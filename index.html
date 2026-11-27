@@ -10,9 +10,14 @@
   <div id="app">
     <header id="hud"></header>
     <div id="notice" role="status" aria-live="polite" hidden></div>
+    <div id="save-notice" role="status" aria-live="polite" hidden></div>
     <section id="perks"></section>
     <details id="year"><summary id="year-summary"></summary><div id="year-body"></div></details>
     <main id="board"></main>
+    <details id="run-panel">
+      <summary>Run, autosave and backup</summary>
+      <div id="run-body"></div>
+    </details>
     <details id="settings">
       <summary>Stage settings (slots / speed) and seeds</summary>
       <div id="settings-body"></div>
@@ -23,11 +28,13 @@
   </div>
   <div id="fx-layer" aria-hidden="true"></div>
   <div id="perk-tip" role="tooltip" hidden></div>
+  <input type="file" id="import-file" accept=".json,application/json" hidden>
   <script src="src/config.js"></script>
   <script src="src/scoring.js"></script>
   <script src="src/engine.js"></script>
   <script src="src/feedback.js"></script>
   <script src="src/hover.js"></script>
+  <script src="src/save.js"></script>
   <script src="src/ui.js"></script>
 </body>
 </html>

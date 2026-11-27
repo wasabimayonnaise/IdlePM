@@ -4,17 +4,39 @@
   const PM = window.IdlePM;
   const E = PM.engine;
   const FB = PM.feedback;
-  const params = new URLSearchParams(location.search);
-  const opts = { seeds: {} };
-  if (params.get('week')) opts.weekSeconds = Math.max(1, Number(params.get('week')));
-  if (params.get('seed')) opts.seed = Number(params.get('seed'));
-  ['arrivals', 'issues', 'draft', 'opening'].forEach(function (k) { if (params.get(k + 'Seed')) opts.seeds[k] = Number(params.get(k + 'Seed')); });
-  const config = JSON.parse(JSON.stringify(PM.config));
-  if (params.get('issueChance')) config.issues.chance = Math.min(1, Math.max(0, Number(params.get('issueChance'))));
+  const SV = PM.save;
 
-  config.autoWeekReport = true;
-  const state = E.newRun(config, opts);
-  window.idlePMState = state; // handy for the dev console
+  // ---------- address-bar options ----------
+  // ?seed=N picks the master seed (like typing it in New Run). The test options below also change the rules, so a run
+  // that uses them is recorded as "custom settings".
+  const params = new URLSearchParams(location.search);
+  const url = { seeds: {}, custom: [], warnings: [] };
+  if (params.get('week')) { url.weekSeconds = Math.max(1, Number(params.get('week'))); url.custom.push('week=' + url.weekSeconds); }
+  if (params.get('issueChance')) { url.issueChance = Math.min(1, Math.max(0, Number(params.get('issueChance')))); url.custom.push('issueChance=' + url.issueChance); }
+  const urlSeed = function (name, apply) {
+    const raw = params.get(name);
+    if (!raw) return;
+    const p = SV.parseSeed(raw);
+    if (p.ok && p.seed !== null) apply(p.seed); else url.warnings.push('Ignored ?' + name + '=' + raw + ': ' + p.reason);
+  };
+  urlSeed('seed', function (n) { url.seed = n; });
+  ['arrivals', 'issues', 'draft', 'opening'].forEach(function (k) {
+    urlSeed(k + 'Seed', function (n) { url.seeds[k] = n; url.custom.push(k + 'Seed=' + n); });
+  });
+
+  // A new run: the master seed derives every random stream exactly as ?seed=N does; per-stream options still override.
+  function createRun(seed, seedSource) {
+    const config = JSON.parse(JSON.stringify(PM.config));
+    if (url.issueChance !== undefined) config.issues.chance = url.issueChance;
+    config.autoWeekReport = true;
+    const opts = { seed: seed, seeds: Object.assign({}, url.seeds) };
+    if (url.weekSeconds) opts.weekSeconds = url.weekSeconds;
+    return { state: E.newRun(config, opts), run: { id: 'run-' + Date.now().toString(36) + '-' + SV.randomSeed().toString(36), seed: seed,
+      seedSource: seedSource, custom: url.custom.length > 0, customOptions: url.custom.slice(), startedAt: new Date().toISOString() } };
+  }
+
+  let state = null; // the live run (null on the start screen)
+  let run = null;   // run identity saved beside it: seed, seed source, custom settings
 
   const $ = function (id) { return document.getElementById(id); };
   let message = '';
@@ -39,7 +61,7 @@
 
   // ---------- HUD (static skeleton; text updated in place) ----------
   function speedButtons() {
-    return config.timeSpeeds.map(function (v, i) {
+    return PM.config.timeSpeeds.map(function (v, i) {
       const icon = Array.from({length: i + 1}, (_, j) => '<path d="M' + (2 + 5*j) + ' 3v10l5-5z"/>').join('');
       return '<button class="ghost" data-speed="' + v + '" title="' + v + '× speed" aria-label="' + v + '× speed"><svg viewBox="0 0 23 16" aria-hidden="true">' + icon + '</svg></button>';
     }).join('');
@@ -58,6 +80,7 @@
     '<button id="h-action"></button>';
 
   $('h-action').addEventListener('click', function () {
+    if (!state) return;
     message = '';
     if (state.phase === 'recap') recapHidden = false;
     else if (hasReport()) reportMinimized = false;
@@ -66,10 +89,11 @@
   });
   $('h-speeds').addEventListener('click', function (ev) {
     const btn = ev.target.closest('[data-speed]');
-    if (btn) { E.setTimeSpeed(state, Number(btn.dataset.speed), Date.now()); render(); }
+    if (btn && state) { E.setTimeSpeed(state, Number(btn.dataset.speed), Date.now()); render(); }
   });
-  function hasReport() { return state.phase === 'draft' || (state.phase === 'ready' && state.settlements.length > 0); }
+  function hasReport() { return !!state && (state.phase === 'draft' || (state.phase === 'ready' && state.settlements.length > 0)); }
   $('h-pause').addEventListener('click', function () {
+    if (!state) return;
     const r = state.paused ? E.resume(state, Date.now()) : E.pause(state, Date.now());
     message = r.ok ? '' : r.reason;
     render();
@@ -285,6 +309,8 @@
 
   // ---------- overlay (single dialog: issue, settlement + draft, perk replacement, recap) ----------
   function overlayMode() {
+    if (screen) return screen.mode;
+    if (!state) return null;
     if (state.issue) return 'issue';
     if (state.phase === 'opening') return 'opening';
     if (hasReport() && reportMinimized) return null;
@@ -382,7 +408,7 @@
   }
   function renderOverlay() {
     const mode = overlayMode();
-    const key = [mode, state.phase, state.week, replaceOffer, upgradeView, upgradeSel, state.issue ? state.issue.id : '', state.tokens,
+    const key = screen ? 'screen|' + screenRev : !state ? 'none' : [mode, state.phase, state.week, replaceOffer, upgradeView, upgradeSel, state.issue ? state.issue.id : '', state.tokens,
       state.draft ? state.draft.offered.map(function (c) { return c.familyId + c.rarity; }).join() : ''].join('|');
     if (key === lastOverlayKey) return;
     lastOverlayKey = key;
@@ -390,6 +416,7 @@
     const dlg = $('dialog');
     $('app').inert = !!mode;
     if (!mode) { overlay.hidden = true; dlg.innerHTML = ''; return; }
+    if (screen) { dlg.innerHTML = screenHtml(screen); overlay.hidden = false; (dlg.querySelector('[data-autofocus]') || dlg.querySelector('button:not(:disabled)') || dlg).focus(); return; }
     let html = '';
     const last = state.settlements[state.settlements.length - 1];
     if (mode === 'issue') {
@@ -410,7 +437,8 @@
     } else if (mode === 'opening') {
       html += '<h2 id="dlg-title">Pick Your Starting Perk</h2><p>Choose one permanent perk before January Week 1. It equips immediately; ' +
         'the clock does not start until you press Start January Week 1. This pick happens once per run.</p><div class="cards">' +
-        state.opening.offered.map(function (c, i) { return cardHtml(c, i, 'opening'); }).join('') + '</div>';
+        state.opening.offered.map(function (c, i) { return cardHtml(c, i, 'opening'); }).join('') + '</div>' +
+        '<p class="meta">' + seedLine() + ' <button class="mini" data-sv="newrun">Start with a different seed</button></p>';
     } else if (mode === 'draft') {
       const m = E.monthView(state);
       html += weeklyHeader(last) + equippedSummary(false, last);
@@ -472,8 +500,9 @@
           '<div class="kpi"><span>' + esc(r.month) + ' result</span>' + resultBadge(r) + '</div></div>' + tokenLine(r) +
           '<p>' + esc(r.month) + ': ' + fmt(r.goalCredit) + ' / ' + fmt(r.target) + ' goal credit, ' + fmt(r.rawPassings) + ' raw passings, ' + r.pushes.length + ' Job(s) unfinished.</p>' +
           '<details><summary>Monthly breakdown, ' + esc(r.month) + ' Week 4 stats, and unfinished Jobs</summary><div class="details-scroll">' + monthsTable() + weekStats + pushed + '</div></details>' +
-          '<p>The prototype ends after ' + esc(r.month) + '; there is no final draft. Reload the page to start a new run.</p>' +
-          '<div class="actions"><button data-hide-recap="1">View board</button></div>';
+          '<p class="meta">' + seedLine() + '</p>' +
+          '<p>The prototype ends after ' + esc(r.month) + '; there is no final draft. Use <b>New Run</b> to play another year.</p>' +
+          '<div class="actions"><button class="ghost" data-sv="export">Export backup</button><button class="ghost" data-sv="newrun">New Run</button><button data-hide-recap="1">View board</button></div>';
       }
     }
     if (mode === 'draft' || mode === 'week-ready' || mode === 'upgrade' || mode === 'replace') {
@@ -491,6 +520,8 @@
     const t = ev.target.closest('button');
     if (!t) return;
     const d = t.dataset;
+    if (d.sv !== undefined) { screenAction(d.sv); return; }
+    if (!state || screen) return;
     if (d.minimize !== undefined) {
       reportMinimized = true;
       render(); $('h-action').focus(); return;
@@ -568,9 +599,9 @@
   // Keep Tab focus inside the open dialog.
   document.addEventListener('keydown', function (ev) {
     if ($('overlay').hidden) return;
-    if (ev.key === 'Escape' && hasReport()) { reportMinimized = true; render(); $('h-action').focus(); return; }
+    if (ev.key === 'Escape' && !screen && hasReport()) { reportMinimized = true; render(); $('h-action').focus(); return; }
     if (ev.key !== 'Tab') return;
-    const items = Array.prototype.slice.call($('dialog').querySelectorAll('button:not(:disabled), select, summary, [tabindex="0"]')).filter(el => el.getClientRects().length);
+    const items = Array.prototype.slice.call($('dialog').querySelectorAll('button:not(:disabled), input, select, summary, [tabindex="0"]')).filter(el => el.getClientRects().length);
     if (!items.length) return;
     const i = items.indexOf(document.activeElement);
     if (ev.shiftKey && (i <= 0)) { items[items.length - 1].focus(); ev.preventDefault(); }
@@ -584,7 +615,7 @@
       html += '<tr><td>' + esc(s.name) + '</td><td><input type="number" min="0" step="1" data-i="' + i + '" data-k="slots" value="' + s.slots + '"></td>' +
         '<td><input type="number" min="0" step="0.1" data-i="' + i + '" data-k="speed" value="' + s.speed + '"></td></tr>';
     });
-    html += '</table><p>Week length ' + state.config.weekSeconds + 's (<code>?week=SECONDS</code>). Seeds: arrivals ' + state.seeds.arrivals +
+    html += '</table><p>Run seed <b>' + run.seed + '</b> (' + seedSourceText(run.seedSource) + '). Week length ' + state.config.weekSeconds + 's (<code>?week=SECONDS</code>). Stream seeds: arrivals ' + state.seeds.arrivals +
       ', issues ' + state.seeds.issues + ', draft ' + state.seeds.draft + ', opening ' + state.seeds.opening + ' (<code>?seed=N</code> or <code>?arrivalsSeed=</code>, <code>?issuesSeed=</code>, <code>?draftSeed=</code>, <code>?openingSeed=</code>). ' +
       'Issue chance ' + state.config.issues.chance + ' (<code>?issueChance=1</code>). Defaults live in <code>src/config.js</code>.</p>';
     $('settings-body').innerHTML = html;
@@ -595,6 +626,8 @@
     const v = Number(t.value);
     if (!isFinite(v) || v < 0) { t.value = state.config.stages[t.dataset.i][t.dataset.k]; return; }
     state.config.stages[t.dataset.i][t.dataset.k] = t.dataset.k === 'slots' ? Math.floor(v) : v;
+    // Changed rules: recorded with the run so later stats can tell it apart from a standard run.
+    if (run.customOptions.indexOf('stage settings') < 0) { run.customOptions.push('stage settings'); run.custom = true; renderRunPanel(); }
     render();
   });
 
@@ -673,7 +706,14 @@
   }, true);
 
   // ---------- loop ----------
-  function render() { renderHud(); renderPerks(); renderYear(); renderNotice(); renderBoard(); renderOverlay(); syncTip(); if (state.paused || state.issue || state.phase !== 'running') forgetPointer(); }
+  function render() {
+    if (state) { renderHud(); renderPerks(); renderYear(); renderNotice(); renderBoard(); }
+    renderOverlay();
+    if (!state) return;
+    syncTip();
+    if (state.paused || state.issue || state.phase !== 'running' || passive) forgetPointer();
+    autosave(Date.now());
+  }
   // autoActive: Crew Check-In's timer is running for hoverButton (the only state a replacement pickup can follow).
   let pointer = null, hoverButton = null, nextAutoAt = 0, autoActive = false;
   const pickup = PM.hover.createPickup();
@@ -735,9 +775,350 @@
       if (E.followUpView(state, id).stage !== stage) lostTarget(now, id);
     }
   }
-  function tick() { const now = Date.now(); E.syncClock(state, now); render(); autoFollowUp(now); }
-  document.addEventListener('visibilitychange', function () { forgetPointer(); if (!document.hidden) tick(); });
-  renderSettings();
-  render();
-  setInterval(tick, 200);
+  let lastBeat = 0;
+  function tick() {
+    if (!state) return;
+    const now = Date.now();
+    E.syncClock(state, now);
+    // Tab lock: refresh it about once a second; if another tab took control, stop here and stop saving.
+    if (!passive && !unloading && now - lastBeat >= 1000) { lastBeat = now; if (store.heartbeat() === 'lost') loseControl(store.otherOwner()); }
+    render();
+    autoFollowUp(now);
+  }
+  document.addEventListener('visibilitychange', function () {
+    forgetPointer();
+    if (document.hidden) saveNow(Date.now()); // switching tabs or closing on mobile: save before the tab is frozen
+    else tick();
+  });
+
+  // ---------- autosave ----------
+  // Saves immediately at every meaningful transition (anything in transitionKey changes: opening pick, Start, Pause/Resume,
+  // speed, queue order, issue shown or resolved, settlement, rollover, reroll, pick/upgrade/replace/skip, report view, stage
+  // settings) and every CHECKPOINT_MS while a week runs. Clicks and hover autoclicks only change progress inside a running
+  // week, so they are covered by the next checkpoint instead of writing per click. A reload or tab close saves first
+  // (pagehide), so normally nothing is lost; after a crash at most the last CHECKPOINT_MS of a running week is lost.
+  const store = SV.createStore((function () { try { return window.localStorage; } catch (e) { return null; } })());
+  let passive = false;       // another tab is in control: this tab is stopped and never saves
+  let unloading = false;     // after pagehide: no more saves or lock writes (see the pagehide handler)
+  let lastSaveKey = null, lastSaveAt = 0, saveStatus = { ok: null, at: 0, error: null };
+  function uiView() {
+    return { reportMinimized: reportMinimized, recapHidden: recapHidden, view: replaceOffer !== null ? 'replace' : upgradeView ? 'upgrade' : null,
+      replaceOffer: replaceOffer, upgradeSel: upgradeSel };
+  }
+  function transitionKey() {
+    const running = state.phase === 'running' && !state.paused && !state.issue;
+    // Queue order only changes by hand while the clock is stopped (pause, between weeks); while a week runs, Jobs entering
+    // stages also renumber, which the checkpoint covers, so the order is left out then to avoid a save per stage change.
+    return JSON.stringify([state.phase, state.week, state.paused, state.issue ? state.issue.id : null, state.draft, state.opening ? 1 : 0, state.tokens,
+      state.equipped, state.activeWeekCards, state.nextWeekCards, state.settlements.length, state.monthResults.length, state.issueLog.length,
+      state.timeSpeed, running ? '' : state.jobs.map(function (j) { return j.seq; }).join(), state.config.stages.map(function (st) { return st.slots + '/' + st.speed; }).join(),
+      run.customOptions.length, uiView()]);
+  }
+  function autosave(now) {
+    if (!state || passive || !store.isAvailable()) return;
+    const key = transitionKey();
+    const running = state.phase === 'running' && !state.paused && !state.issue;
+    if (key !== lastSaveKey || (running && now - lastSaveAt >= SV.CHECKPOINT_MS)) saveNow(now, key);
+  }
+  function saveNow(now, key) {
+    if (!state || passive || unloading || !store.isAvailable()) return;
+    if (state.phase === 'running') E.syncClock(state, now);
+    const r = store.write(SV.stringify(SV.makeSave(state, run, uiView())));
+    lastSaveKey = key || transitionKey();
+    lastSaveAt = now;
+    if (r.ok) {
+      saveStatus = { ok: true, at: now, error: null };
+      if (saveNoticeKind === 'failed') hideSaveNotice();
+    } else if (r.reason === 'lost') loseControl(r.owner);
+    else {
+      saveStatus = { ok: false, at: now, error: r.error };
+      showSaveNotice('failed', 'Autosave failed (' + (r.error || 'unknown error') + '). The game keeps running and nothing was lost from this tab, but a reload could lose progress. Export a backup to be safe.');
+    }
+    renderRunStatus();
+  }
+  // Unloading fires pagehide and then visibilitychange (hidden): save once here and touch nothing afterwards, or the late
+  // save would re-create the lock this page just released and the reloaded page would think another tab is open.
+  window.addEventListener('pagehide', function () { if (state && !passive) saveNow(Date.now()); unloading = true; store.release(); });
+  window.addEventListener('pageshow', function (ev) {
+    if (!ev.persisted || !state || passive) return; // restored from the back/forward cache: check who is in control now
+    unloading = false;
+    const other = store.otherOwner();
+    if (other) loseControl(other); else store.claim();
+  });
+  window.addEventListener('storage', function (ev) {
+    if (ev.key === SV.KEYS.ping && state && !passive && !unloading) store.heartbeat(); // a starting tab asks: answer that this tab is alive
+    if (ev.key === SV.KEYS.lock && state && !passive) { const other = store.otherOwner(); if (other) loseControl(other); }
+    if (ev.key === SV.KEYS.run && screen && screen.mode === 'start') showStart(); // keep the start screen's summary current
+  });
+
+  // Another tab took control of the run: stop the clock, stop saving, and say which tab is in control.
+  function loseControl(owner) {
+    if (passive || !state) return;
+    passive = true;
+    if (state.phase === 'running' && !state.paused && !state.issue) E.pause(state, Date.now());
+    forgetPointer();
+    setScreen({ mode: 'passive', owner: owner || null });
+    renderRunStatus();
+  }
+
+  // ---------- notices (non-blocking) ----------
+  let saveNoticeKind = null;
+  function showSaveNotice(kind, text) {
+    saveNoticeKind = kind;
+    const n = $('save-notice');
+    // Storage problems always offer a backup (the run starts right after the page-load notice); other notices do not.
+    n.innerHTML = '<span>' + esc(text) + '</span>' + (kind === 'unavailable' || kind === 'failed' ? '<button class="mini" data-notice-export>Export backup</button>' : '') +
+      '<button class="mini" data-notice-dismiss>Dismiss</button>';
+    n.hidden = false;
+  }
+  function hideSaveNotice() { saveNoticeKind = null; $('save-notice').hidden = true; }
+  $('save-notice').addEventListener('click', function (ev) {
+    if (ev.target.closest('[data-notice-export]')) exportBackup();
+    if (ev.target.closest('[data-notice-dismiss]')) hideSaveNotice();
+  });
+
+  // ---------- run panel ----------
+  function seedSourceText(src) { return src === 'chosen' ? 'chosen in New Run' : src === 'url' ? 'from the address bar' : 'random'; }
+  function seedLine() { return 'Run seed <b>' + run.seed + '</b> (' + seedSourceText(run.seedSource) + ').'; }
+  function customText(r) { return r.custom ? 'Custom settings: ' + r.customOptions.join(', ') + '.' : 'Standard settings.'; }
+  function renderRunPanel() {
+    $('run-body').innerHTML = '<p>' + seedLine() + ' Replay it with the same seed in <b>New Run</b>. ' + esc(customText(run)) + '</p>' +
+      '<p>Autosave: <span id="run-status"></span></p>' +
+      '<p class="meta">Saves in this browser at every step (start, pause, issue, report, draft) and every ' + (SV.CHECKPOINT_MS / 1000) + ' s while a week runs. ' +
+      'Reloading or closing the tab saves first. If the browser crashes, a running week loses at most its last ' + (SV.CHECKPOINT_MS / 1000) + ' s. ' +
+      'A running week always comes back paused.</p>' +
+      '<div class="actions"><button class="ghost" data-run="export">Export backup</button><button class="ghost" data-run="import">Import backup</button>' +
+      '<button class="ghost" data-run="newrun">New Run</button></div>';
+    renderRunStatus();
+  }
+  function clockText(ms) { return new Date(ms).toLocaleTimeString(); }
+  function renderRunStatus() {
+    const el = $('run-status');
+    if (!el) return;
+    el.textContent = passive ? 'stopped in this tab, another tab is in control.'
+      : !store.isAvailable() ? 'off, this browser does not allow storage for this page. Use Export backup to keep progress.'
+        : saveStatus.ok === false ? 'failed at ' + clockText(saveStatus.at) + ' (' + saveStatus.error + ').'
+          : saveStatus.ok ? 'on, last saved ' + clockText(saveStatus.at) + '.' : 'on.';
+  }
+  $('run-body').addEventListener('click', function (ev) {
+    const b = ev.target.closest('[data-run]');
+    if (!b || !state) return;
+    if (b.dataset.run === 'export') exportBackup();
+    else if (b.dataset.run === 'import') $('import-file').click();
+    else if (b.dataset.run === 'newrun') screenAction('newrun');
+  });
+
+  // ---------- backup files ----------
+  function download(name, text) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
+  }
+  function exportBackup() {
+    if (state) {
+      if (state.phase === 'running' && !passive) E.syncClock(state, Date.now());
+      download(SV.backupFileName(state, run), SV.stringify(SV.makeSave(state, run, uiView())));
+    } else if (saved && saved.parsed.ok) {
+      const L = SV.loadEnvelope(saved.parsed.envelope, 0);
+      download(SV.backupFileName(L.state, L.run), saved.text);
+    }
+  }
+  $('import-file').addEventListener('change', function () {
+    const input = this, file = input.files && input.files[0];
+    input.value = ''; // the same file can be chosen again
+    if (!file) return;
+    file.text().then(function (text) {
+      const p = SV.parseSave(text);
+      if (!p.ok) { importFailed(file.name, p.reason); return; }
+      const replacing = state ? !passive : saved && saved.parsed.ok;
+      if (replacing || (saved && !saved.parsed.ok)) setScreen({ mode: 'confirm-import', env: p.envelope, file: file.name, back: screen });
+      else loadRun(SV.loadEnvelope(p.envelope, Date.now()), 'Backup loaded.');
+    }, function (e) { importFailed(file.name, 'The file could not be read (' + (e && e.message) + ').'); });
+  });
+  function importFailed(name, reason) {
+    const text = 'Import failed for ' + name + ': ' + reason + ' Your current run was not changed.';
+    if (screen && (screen.mode === 'start' || screen.mode === 'confirm-import')) setScreen(Object.assign({}, screen.mode === 'start' ? screen : screen.back || { mode: 'start' }, { error: text }));
+    else showSaveNotice('import', text);
+  }
+
+  // ---------- start screen, New Run, confirmations, tab conflicts ----------
+  let screen = null, screenRev = 0;
+  let saved = null; // { text, parsed } of the save found in storage
+  function setScreen(sc) { screen = sc; screenRev++; render(); }
+  function readSaved() {
+    const text = store.readRun();
+    saved = text ? { text: text, parsed: SV.parseSave(text) } : null;
+    return saved;
+  }
+  function savedSummary() { return saved && saved.parsed.ok ? SV.summarize(saved.parsed.envelope) : null; }
+  function ago(ms) {
+    const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+    return s < 90 ? s + ' s ago' : s < 5400 ? Math.round(s / 60) + ' min ago' : Math.round(s / 3600) + ' h ago';
+  }
+  function ownerText(owner) { return owner ? 'This run is open in another tab, which is in control.' : ''; }
+  // While the start screen is up, watch the lock: another tab counts as open only if its lock is seen being refreshed
+  // (it refreshes every second and answers a ping at once). A lock left by a page that died or a browser that quit
+  // without unloading stays still, so it is ignored instead of showing a false warning.
+  let ownerWatch = null;
+  function watchOwner() {
+    if (ownerWatch || !store.isAvailable()) return;
+    const w = ownerWatch = { at: undefined, changedAt: 0, live: false, owner: null };
+    const read = function () {
+      if (state) { clearInterval(w.timer); ownerWatch = null; return; }
+      const o = store.otherOwner();
+      const at = o ? o.at : null;
+      if (w.at !== undefined && o && at !== w.at) w.changedAt = Date.now();
+      w.at = at;
+      const live = !!o && Date.now() - w.changedAt < 3000;
+      w.owner = live ? o : null;
+      if (live !== w.live) { w.live = live; if (screen && screen.mode === 'start') setScreen(Object.assign({}, screen, { owner: w.owner })); }
+    };
+    read();
+    store.ping();
+    w.timer = setInterval(read, 500);
+  }
+  function summaryHtml(sum) {
+    return '<div class="save-box"><p><b>' + esc(sum.label) + '</b></p><p>Seed <b>' + sum.seed + '</b> (' + esc(seedSourceText(sum.seedSource)) + ') &middot; ' +
+      fmt(sum.rawPassings) + ' raw passings so far &middot; saved ' + esc(new Date(sum.savedAt).toLocaleString()) + '</p>' +
+      (sum.custom ? '<p class="meta">Custom settings: ' + esc(sum.customOptions.join(', ')) + '</p>' : '') + '</div>';
+  }
+  function screenHtml(sc) {
+    const err = sc.error ? '<p class="form-error" role="alert">' + esc(sc.error) + '</p>' : '';
+    if (sc.mode === 'start') {
+      const sum = savedSummary();
+      let html = '<h2 id="dlg-title">Idle PM</h2>' + err;
+      if (sum) {
+        html += '<p>You have a saved run.</p>' + summaryHtml(sum) +
+          (sc.owner ? '<p class="warn-line"><b>' + esc(ownerText(sc.owner)) + '</b> Continuing here takes control; the other tab stops and stops saving.</p>' : '') +
+          (url.custom.length || url.seed !== undefined ? '<p class="meta">Address-bar options apply only to a new run; a continued run keeps its own settings.</p>' : '') +
+          (sum.phase === 'running' ? '<p class="meta">The week comes back paused. Press Resume when you are ready.</p>' : '') +
+          '<div class="actions"><button class="ghost" data-sv="import">Import backup</button><button class="ghost" data-sv="export">Export backup</button>' +
+          '<button class="ghost" data-sv="newrun">New Run</button><button data-sv="continue" data-autofocus>Continue Run</button></div>';
+      } else {
+        html += '<p class="form-error">A saved run was found but cannot be loaded: ' + esc(saved ? saved.parsed.reason : 'unknown') + '</p>' +
+          '<p>Starting a new run replaces it. You can download the unreadable save first.</p>' +
+          '<div class="actions"><button class="ghost" data-sv="export-raw">Download unreadable save</button><button class="ghost" data-sv="import">Import backup</button>' +
+          '<button data-sv="newrun" data-autofocus>New Run</button></div>';
+      }
+      return html;
+    }
+    if (sc.mode === 'newrun') {
+      return '<h2 id="dlg-title">New Run</h2><form class="seed-form" data-newrun novalidate>' +
+        '<label for="seed-input">Seed (optional)<input id="seed-input" name="seed" inputmode="numeric" autocomplete="off" spellcheck="false" data-autofocus value="' +
+        esc(sc.value || '') + '"' + (sc.error ? ' aria-invalid="true" aria-describedby="seed-error"' : '') + '></label>' +
+        (sc.error ? '<p class="form-error" id="seed-error" role="alert">' + esc(sc.error) + '</p>' : '') +
+        '<p class="meta">Leave blank for a random seed. A whole number from 0 to ' + SV.SEED_MAX.toLocaleString() + '. The same seed and the same choices replay the same run.</p>' +
+        (url.custom.length ? '<p class="meta">Address-bar test options apply to this run (' + esc(url.custom.join(', ')) + '), so it is recorded as using custom settings.</p>' : '') +
+        '<div class="actions"><button type="button" class="ghost" data-sv="back">Back</button><button type="submit">Start new run</button></div></form>';
+    }
+    if (sc.mode === 'confirm-new' || sc.mode === 'confirm-import') {
+      const cur = state && !passive ? { label: SV.phaseLabel(state), seed: run.seed } : savedSummary();
+      const what = cur ? '<b>' + esc(cur.label) + '</b> (seed ' + cur.seed + ')' : 'the unreadable saved run';
+      const head = sc.mode === 'confirm-new' ? 'Replace your run?' : 'Load this backup?';
+      const body = sc.mode === 'confirm-new'
+        ? '<p>Starting a new run ' + (sc.seed === null ? 'with a random seed' : 'with seed <b>' + sc.seed + '</b>') + ' replaces ' + what + '. This cannot be undone unless you export a backup first.</p>'
+        : '<p>' + esc(sc.file) + ' contains:</p>' + summaryHtml(SV.summarize(sc.env)) + '<p>Loading it replaces ' + what + '. Export a backup first if you want to keep it.</p>';
+      return '<h2 id="dlg-title">' + head + '</h2>' + err + body + '<div class="actions">' +
+        (cur ? '<button class="ghost" data-sv="export">Export backup first</button>' : '') +
+        '<button class="ghost" data-sv="back" data-autofocus>Cancel</button>' +
+        '<button data-sv="' + (sc.mode === 'confirm-new' ? 'confirm-new">Replace and start' : 'confirm-import">Replace and load backup') + '</button></div>';
+    }
+    if (sc.mode === 'passive') {
+      return '<h2 id="dlg-title">This run is open in another tab</h2>' + err +
+        '<p>Another tab took control of this run' + (sc.owner ? ' (' + ago(sc.owner.at) + ')' : '') + '. That tab is the one in control: it keeps playing and saving.</p>' +
+        '<p>This tab has stopped and no longer saves, so it cannot overwrite that tab\'s progress.</p>' +
+        '<div class="actions"><button data-sv="take-control" data-autofocus>Take control here</button></div>' +
+        '<p class="meta">Taking control loads the latest save in this tab and stops the other one.</p>';
+    }
+    return '';
+  }
+  // Starting over discards progress only once the opening perk has been picked; a run still at the opening pick has none.
+  function wouldDiscard() {
+    if (state && !passive) return state.phase !== 'opening';
+    if (!saved) return false;
+    const sum = savedSummary();
+    return !sum || sum.phase !== 'opening';
+  }
+  function screenAction(a) {
+    if (a === 'continue') {
+      readSaved();
+      if (!saved || !saved.parsed.ok) { showStart(); return; }
+      loadRun(SV.loadEnvelope(saved.parsed.envelope, Date.now()), 'Run restored.');
+    } else if (a === 'newrun') setScreen({ mode: 'newrun', value: url.seed !== undefined ? String(url.seed) : '', back: screen });
+    else if (a === 'back') setScreen(screen && screen.back ? screen.back : null);
+    else if (a === 'import') $('import-file').click();
+    else if (a === 'export') exportBackup();
+    else if (a === 'export-raw') { if (saved) download('idle-pm-unreadable-save.json', saved.text); }
+    else if (a === 'confirm-new') beginNewRun(screen.seed, screen.source);
+    else if (a === 'confirm-import') loadRun(SV.loadEnvelope(screen.env, Date.now()), 'Backup loaded.');
+    else if (a === 'take-control') {
+      readSaved();
+      if (!saved || !saved.parsed.ok) { setScreen(Object.assign({}, screen, { error: 'No readable save to take over: ' + (saved ? saved.parsed.reason : 'storage is empty') })); return; }
+      loadRun(SV.loadEnvelope(saved.parsed.envelope, Date.now()), 'Took control of the run.');
+    }
+  }
+  $('dialog').addEventListener('submit', function (ev) {
+    const form = ev.target.closest('[data-newrun]');
+    if (!form) return;
+    ev.preventDefault();
+    const value = form.elements.seed.value;
+    const p = SV.parseSeed(value);
+    if (!p.ok) { setScreen(Object.assign({}, screen, { value: value, error: p.reason })); return; }
+    const source = p.seed === null ? 'random' : url.seed !== undefined && p.seed === url.seed ? 'url' : 'chosen';
+    if (wouldDiscard()) setScreen({ mode: 'confirm-new', seed: p.seed, source: source, back: screen });
+    else beginNewRun(p.seed, source);
+  });
+  function showStart(error) {
+    readSaved();
+    setScreen({ mode: 'start', owner: ownerWatch ? ownerWatch.owner : null, error: error || null });
+    watchOwner();
+  }
+  function beginNewRun(seed, source) {
+    const r = createRun(seed === null || seed === undefined ? SV.randomSeed() : seed, seed === null || seed === undefined ? 'random' : source);
+    startRun(r.state, r.run, null, '');
+  }
+  function loadRun(L, note) {
+    startRun(L.state, L.run, L.ui, note + (L.state.phase === 'running' ? ' The week is paused: press Resume to continue.' : ''));
+  }
+
+  // Install a run in this tab: reset every piece of browser-only state (views, pointer, hover, bubbles, tooltips),
+  // take control of the save and write it at once. Nothing from the old run's timers or hover carries over.
+  let ticking = null;
+  function startRun(newState, meta, ui, note) {
+    ui = ui || {};
+    state = newState; run = meta; window.idlePMState = state; // handy for the dev console
+    passive = false; unloading = false; screen = null; screenRev++;
+    message = note || '';
+    replaceOffer = ui.view === 'replace' ? ui.replaceOffer : null;
+    upgradeView = ui.view === 'upgrade'; upgradeSel = ui.view === 'upgrade' ? ui.upgradeSel : null;
+    reportMinimized = !!ui.reportMinimized; recapHidden = !!ui.recapHidden;
+    lastNoticeId = state.lastIssueResult ? state.lastIssueResult.id : null; $('notice').hidden = true;
+    lastBoard = ''; $('board').innerHTML = ''; lastOverlayKey = ''; lastPerks = ''; lastYearKey = -1;
+    forgetPointer();
+    bubbles.slice().forEach(removeBubble);
+    tipHover = tipFocus = tipShown = tipDismissed = null;
+    if (saveNoticeKind === 'import') hideSaveNotice();
+    // A save can only stop on an unsettled Friday if the page closed mid-settlement: settle it once now.
+    if (state.phase === 'friday' && state.config.autoWeekReport) {
+      E.endWeek(state);
+      if (state.phase === 'recap' && !state.runComplete) E.continueToNextMonth(state);
+    }
+    renderSettings();
+    renderRunPanel();
+    store.claim();
+    lastSaveKey = null;
+    saveNow(Date.now());
+    render();
+    if (!ticking) ticking = setInterval(tick, 200);
+  }
+
+  // ---------- page load ----------
+  const probe = store.probe();
+  if (!probe.ok) showSaveNotice('unavailable', 'Autosave is off: this browser does not allow storage for this page (' + (probe.error || 'blocked') + '). ' +
+    'The game is fully playable, but reloading or closing the tab starts over. Use Export backup in "Run, autosave and backup" to keep your progress.');
+  else if (url.warnings.length) showSaveNotice('url', url.warnings.join(' '));
+  if (store.isAvailable() && readSaved()) showStart();
+  else beginNewRun(url.seed, url.seed !== undefined ? 'url' : 'random');
 })();
