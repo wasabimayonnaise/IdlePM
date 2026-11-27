@@ -3,7 +3,7 @@
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
   const PM = isNode
-    ? { config: require('../src/config.js'), scoring: require('../src/scoring.js'), engine: require('../src/engine.js') }
+    ? { config: require('../src/config.js'), scoring: require('../src/scoring.js'), engine: require('../src/engine.js'), feedback: require('../src/feedback.js'), hover: require('../src/hover.js') }
     : root.IdlePM;
   const AP = isNode ? require('./autoplay.js') : root.IdlePMAutoplay;
   const suite = factory(PM, AP);
@@ -1311,6 +1311,104 @@
     eq(s.jobs[0].stage,'design');
     eq(E.followUp(s,'J',T0+D(s),'ce').ok,false);
     eq(E.followUp(s,'J',T0+D(s),'design').ok,true);
+  });
+  // ---------- presentation helpers (src/feedback.js): Follow Up bubbles and perk tooltips ----------
+  test('Follow Up bubble label shows credited work as minus whole minutes: full 24, partial, under 1, none', function () {
+    const F = PM.feedback, M = '−';
+    eq(F.creditLabel(0.04), M + '24 min', 'full click');
+    eq(F.creditLabel(0.015), M + '9 min', 'partial');
+    eq(F.creditLabel(0.0399), M + '24 min', 'rounds to whole minutes');
+    eq(F.creditLabel(0.001), M + '<1 min', 'under one minute');
+    eq(F.creditLabel(0), null, 'nothing credited'); eq(F.creditLabel(undefined), null); eq(F.creditLabel(-0.04), null);
+    assert(F.creditLabel(0.04).charCodeAt(0) === 0x2212, 'real minus sign, not a hyphen');
+    // Real engine credits: a task with less than 24 minutes left credits only what is left.
+    const s = E.createGame(testCfg([jd({ id: 'P', work: { ce: 0.015, design: 4 } }), jd({ id: 'Q', work: { ce: 0.001, design: 4 } }), jd({ id: 'R', work: { ce: 4 } })]));
+    E.startWeek(s, T0);
+    eq(F.creditLabel(E.followUp(s, 'R', T0).workDays), M + '24 min', 'engine full credit');
+    eq(F.creditLabel(E.followUp(s, 'P', T0).workDays), M + '9 min', 'engine partial credit');
+    eq(F.creditLabel(E.followUp(s, 'Q', T0).workDays), M + '<1 min', 'engine tiny credit');
+    const refused = E.followUp(s, 'missing', T0);
+    eq(refused.ok, false); eq(F.creditLabel(refused.workDays), null, 'refused click: no bubble');
+  });
+  test('Follow Up bubbles are capped at 12; the oldest are dropped first', function () {
+    const F = PM.feedback, live = [], dropped = [];
+    eq(F.MAX_BUBBLES, 12);
+    for (let i = 1; i <= 15; i++) dropped.push.apply(dropped, F.pushCapped(live, i));
+    eq(live.length, 12); eq(live[0], 4); eq(live[11], 15); eq(dropped.join(), '1,2,3');
+    eq(F.pushCapped([1, 2], 3, 2).join(), '1', 'custom cap');
+  });
+  test('perk tooltip for an equipped stage perk: name, spelled-out rarity, stage, draft-card effect text, no expiry', function () {
+    const s = E.newRun(PM.config, { seed: 1 }), card = { familyId: 'construction-speed', rarity: 'A' };
+    const t = PM.feedback.perkTooltip(E, s, card, 'permanent'), d = E.describeCard(s, card);
+    eq(t.name, 'Crew Productivity'); eq(t.rarity, 'Rare'); eq(t.stage, 'Construction');
+    eq(t.effect, d.effect, 'same effect text as the draft card'); assert(t.effect.indexOf('35') >= 0, 'exact A-tier value');
+    eq(t.trigger, d.trigger); eq(t.duration, 'Permanent perk'); eq(t.expires, null);
+  });
+  test('perk tooltip for a one-shot says when it expires: this week, next week, or already used', function () {
+    const F = PM.feedback, s = E.newRun(PM.config, { seed: 1 }), card = { familyId: 'construction-slots', rarity: 'C' };
+    s.week = 6; s.phase = 'running';
+    let t = F.perkTooltip(E, s, card, 'active');
+    eq(t.name, 'Second Crew'); eq(t.rarity, 'Common'); eq(t.duration, 'Next week only');
+    eq(t.expires, 'One-shot: expires when February Week 2 ends (Friday).');
+    s.phase = 'draft';
+    eq(F.perkTooltip(E, s, card, 'active').expires, 'One-shot: expired when February Week 2 ended.');
+    eq(F.perkTooltip(E, s, card, 'next').expires, 'One-shot for February Week 3 only; expires when that week ends.', 'picked in the draft: next week');
+    s.week = 7; s.phase = 'ready';
+    eq(F.perkTooltip(E, s, card, 'next').expires, 'One-shot for February Week 3 only; expires when that week ends.', 'draft resolved, week not started');
+    eq(F.perkTooltip(E, s, card, 'used', 6).expires, 'One-shot used in February Week 2; expired when that week ended.');
+  });
+  test('perk tooltip for a Fiscal Close scoring card shows "Scoring card" instead of a rarity', function () {
+    const s = E.newRun(PM.config, { seed: 1 }), card = { familyId: 'strong-finish', rarity: null };
+    const t = PM.feedback.perkTooltip(E, s, card, 'permanent');
+    eq(t.name, 'Strong Finish'); eq(t.rarity, 'Scoring card'); eq(t.stage, 'Fiscal Close');
+    eq(t.effect, E.describeCard(s, card).effect); eq(t.expires, null);
+  });
+  // ---------- Crew Check-In replacement pickup (src/hover.js) ----------
+  const ACTIVE_CON = { jobId: 'B', stage: 'construction', active: true, available: true, autoHz: 1.25 };
+  test('pickup: after the 0.5 s wait, binds to a different active Construction job under the still pointer', function () {
+    const H = PM.hover, p = H.createPickup();
+    eq(H.PICKUP_DELAY_MS, 500);
+    p.arm(1000, 'A', 300, 200);
+    let asked = 0; const cand = () => { asked++; return ACTIVE_CON; };
+    eq(p.poll(1000, cand).state, 'waiting'); eq(p.poll(1499, cand).state, 'waiting');
+    eq(asked, 0, 'nothing is checked (or clicked) during the wait');
+    eq(JSON.stringify(p.position()), '[300,200]', 'uses the last pointer position');
+    const r = p.poll(1500, cand);
+    eq(r.state, 'pickup'); eq(r.jobId, 'B'); eq(asked, 1);
+    eq(p.isPending(), false, 'one decision per arm');
+  });
+  test('pickup: ignores a queued Job, an unavailable Job, the same Job, and empty space', function () {
+    const H = PM.hover;
+    const tryWith = function (c) { const p = H.createPickup(); p.arm(0, 'A', 1, 1); return p.poll(500, () => c).state; };
+    eq(tryWith(Object.assign({}, ACTIVE_CON, { active: false })), 'stop', 'queued card');
+    eq(tryWith(Object.assign({}, ACTIVE_CON, { available: false })), 'stop', 'not eligible for Follow Up');
+    eq(tryWith(Object.assign({}, ACTIVE_CON, { autoHz: 0 })), 'stop', 'no hover rate');
+    eq(tryWith(Object.assign({}, ACTIVE_CON, { jobId: 'A' })), 'stop', 'the job that just left');
+    eq(tryWith(null), 'stop', 'nothing under the pointer');
+  });
+  test('pickup: ignores an active Job outside Construction', function () {
+    const H = PM.hover;
+    ['ce', 'design', 'permit', 'activation', 'cleared'].forEach(function (stage) {
+      const p = H.createPickup(); p.arm(0, 'A', 1, 1);
+      eq(p.poll(500, () => Object.assign({}, ACTIVE_CON, { stage: stage })).state, 'stop', stage);
+    });
+  });
+  test('pickup: pointer movement during the wait cancels it; a zero-distance move does not', function () {
+    const H = PM.hover, p = H.createPickup();
+    p.arm(0, 'A', 300, 200); p.pointerMoved(300, 200);
+    eq(p.isPending(), true, 'same position is not a move');
+    p.pointerMoved(301, 200);
+    eq(p.isPending(), false); eq(p.poll(9999, () => ACTIVE_CON).state, 'idle', 'cancelled: normal hover decides');
+    const q = H.createPickup(); q.arm(0, 'A', 5, 5); q.cancel();
+    eq(q.poll(9999, () => ACTIVE_CON).state, 'idle', 'cancel() (pause, issue, Friday, focus loss, pointer exit)');
+  });
+  test('pickup: never fires outside the replacement case (no arm means no pickup, ever)', function () {
+    const H = PM.hover, p = H.createPickup();
+    // Page load, resume after pause, closing an issue dialog, the report's Start: none of these arm a pickup.
+    for (let t = 0; t <= 5000; t += 100) eq(p.poll(t, () => ACTIVE_CON).state, 'idle', 'unarmed at ' + t);
+    p.arm(0, 'A', 1, 1); eq(p.poll(500, () => ACTIVE_CON).state, 'pickup');
+    eq(p.poll(1000, () => ACTIVE_CON).state, 'idle', 'a resolved pickup does not repeat');
+    eq(H.canPickUp(ACTIVE_CON, 'A'), true); eq(H.canPickUp(ACTIVE_CON, 'B'), false);
   });
   function run() {
     return tests.map(function (t) {

@@ -1,0 +1,60 @@
+// Idle PM - presentation helpers for Follow Up bubbles and perk tooltips.
+// Pure functions: no DOM, no game-state changes, no use of the seeded game RNG streams.
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else { root.IdlePM = root.IdlePM || {}; root.IdlePM.feedback = api; }
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  // A simulated workday is 10 work hours, so 0.04 workdays = 24 work minutes (see config followUp).
+  const MINUTES_PER_WORKDAY = 600;
+  const MAX_BUBBLES = 12;
+  const MINUS = '−'; // real minus sign, not a hyphen
+
+  // Bubble text for the work a Follow Up actually credited, shown as time taken off the task.
+  // Returns null when nothing was credited (no bubble).
+  function creditLabel(workDays) {
+    if (!(workDays > 0)) return null;
+    const minutes = workDays * MINUTES_PER_WORKDAY;
+    return minutes < 1 ? MINUS + '<1 min' : MINUS + Math.round(minutes) + ' min';
+  }
+
+  // Adds an item to a list of live bubbles and returns the oldest ones that must be removed
+  // so that at most `max` stay on screen.
+  function pushCapped(list, item, max) {
+    const limit = max === undefined ? MAX_BUBBLES : max;
+    list.push(item);
+    return list.length > limit ? list.splice(0, list.length - limit) : [];
+  }
+
+  function weekLabel(config, week) {
+    const m = config.months[Math.floor((week - 1) / config.weeksPerMonth)];
+    return m ? m.name + ' Week ' + ((week - 1) % config.weeksPerMonth + 1) : 'a later week';
+  }
+
+  // Tooltip contents for a perk chip. Text comes from engine.describeCard, the same source the draft cards use.
+  // slot: 'permanent' (equipped), 'active' (one-shot in this week), 'next' (one-shot waiting for its week),
+  // 'used' (shown in a report for the settled week `usedWeek`).
+  function perkTooltip(engine, state, card, slot, usedWeek) {
+    const d = engine.describeCard(state, card);
+    const tip = { name: d.name, rarity: d.rarity ? d.rarityName : 'Scoring card', stage: d.stage, effect: d.effect,
+      trigger: d.trigger, duration: d.duration, expires: null };
+    if (d.duration !== 'Permanent perk') {
+      const cfg = state.config;
+      if (slot === 'next') {
+        const week = state.phase === 'ready' ? state.week : state.week + 1;
+        tip.expires = 'One-shot for ' + weekLabel(cfg, week) + ' only; expires when that week ends.';
+      } else if (slot === 'used') {
+        tip.expires = 'One-shot used in ' + weekLabel(cfg, usedWeek) + '; expired when that week ended.';
+      } else {
+        tip.expires = state.phase === 'running' ? 'One-shot: expires when ' + weekLabel(cfg, state.week) + ' ends (Friday).'
+          : 'One-shot: expired when ' + weekLabel(cfg, state.week) + ' ended.';
+      }
+    }
+    return tip;
+  }
+
+  return { MINUTES_PER_WORKDAY: MINUTES_PER_WORKDAY, MAX_BUBBLES: MAX_BUBBLES, creditLabel: creditLabel, pushCapped: pushCapped,
+    weekLabel: weekLabel, perkTooltip: perkTooltip };
+});

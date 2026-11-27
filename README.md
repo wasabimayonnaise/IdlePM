@@ -36,9 +36,10 @@ Download or clone this repository, then open `index.html` directly in **Brave, F
 | Start the next week | **Start *Month* Week *N*** in the top bar or in the Friday report |
 | Pause / resume | **Pause** / **Resume** in the top bar |
 | Game speed | The 1×, 1.5×, 3× and 5× playback icons |
-| Follow Up on a Job | Click the body of an active Job card, or focus it and press **Space** or **Enter**. Each click credits up to 24 simulated work minutes to that Job's task nearest completion. There's no cap or cooldown. |
-| Crew Check-In (perk) | Hover over an active Construction Job for automatic Follow Ups (1 / 1.25 / 2 / 2.5 per second by rarity) |
+| Follow Up on a Job | Click the body of an active Job card, or focus it and press **Space** or **Enter**. Each click credits up to 24 simulated work minutes to that Job's task nearest completion, and a small bubble shows the time taken off (for example **−24 min**). There's no cap or cooldown. |
+| Crew Check-In (perk) | Hover over an active Construction Job for automatic Follow Ups (1 / 1.25 / 2 / 2.5 per second by rarity). If that Job finishes or moves away while your pointer stays still, after half a second Crew Check-In carries on with the next active Construction Job that is now under the pointer. It never starts by itself after a pause, a dialog or the start of a week; move onto a Job to begin. |
 | Reorder queued work | **Up**, **Down**, **Move to top** while paused or between weeks. Active work can't be pre-empted. |
+| Perk details | Hover a perk chip, or Tab to it, for its rarity, stage, exact effect and (for one-shots) when it expires. **Esc** closes the tooltip. |
 | Work on the board during a report | **Minimize to reorder queues**, or press **Esc**. **Open week report** brings it back. |
 | Draft | **Take**, **Take (replace a perk)**, **Reroll offers (1 token)**, **Upgrade Perk**, **Skip Draft (keep build)** |
 
@@ -65,6 +66,8 @@ Try `index.html?seed=29&issueChance=0`. Take the first opening perk, pick **Crew
 | `src/config.js` | Editable data: months and goals, milestone slots, job generation, issues, card families and rarity, clock speeds, tokens, Follow Up strength |
 | `src/engine.js` | Run state, seeded random streams, simulation clock, intake, milestones, issues, drafts, tokens, Follow Up, settlement and year rollover. No DOM. |
 | `src/scoring.js` | Weekly scoring and the order in which score modifiers apply. No DOM. |
+| `src/feedback.js` | Presentation helpers: Follow Up bubble text and cap, perk tooltip contents. No DOM, no game-state changes. |
+| `src/hover.js` | Crew Check-In replacement-pickup decision (wait, cancel on movement, eligibility). No DOM. |
 | `src/ui.js` | URL options, board and controls, dialogs, input handling and hover auto-clicks |
 | `tests.html`, `tests/tests.js` | Regression tests for the browser or Node |
 | `balance.html`, `tests/autoplay.js` | Scripted, deterministic players for balance comparisons. These aren't human playthroughs. |

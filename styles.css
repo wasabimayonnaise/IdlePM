@@ -142,3 +142,21 @@ body:has(#overlay:not([hidden])) { overflow: hidden; }
 .job-follow:focus-visible { outline:2px solid #3a5bd9; outline-offset:1px; }
 .job-follow-label { font-size:10px; font-weight:700; color:#304cb2; margin-bottom:3px; }
 .job-scope, .job .reorder { position:relative; z-index:2; }
+
+/* Follow Up bubbles: one fixed layer outside the board. Never takes input, so clicks, hover and
+   Crew Check-In's elementFromPoint check all pass straight through to the job card. */
+#fx-layer { position: fixed; inset: 0; z-index: 5; pointer-events: none; overflow: hidden; }
+.fx-bubble { position: absolute; pointer-events: none; user-select: none; -webkit-user-select: none; white-space: nowrap;
+  transform: translate(-50%, calc(-100% - 4px)); padding: 1px 6px; border-radius: 3px; background: #304cb2; color: #fff;
+  font-size: 12px; font-weight: 700; line-height: 1.3; font-variant-numeric: tabular-nums; animation: fx-rise 0.8s ease-out forwards; }
+@keyframes fx-rise { from { opacity: 1; transform: translate(-50%, calc(-100% - 4px)); } to { opacity: 0; transform: translate(-50%, calc(-100% - 30px)); } }
+@keyframes fx-fade { from { opacity: 1; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .fx-bubble { animation-name: fx-fade; } }
+
+/* Perk tooltips: one shared element above the board and report dialog; never takes input. */
+.chip[data-perk] { cursor: help; }
+.chip[data-perk]:focus-visible { outline: 2px solid #3a5bd9; outline-offset: 1px; }
+#perk-tip { position: fixed; left: 0; top: 0; z-index: 20; max-width: 320px; pointer-events: none; padding: 6px 8px; border-radius: 4px;
+  background: #1d2330; color: #fff; font-size: 12px; line-height: 1.35; box-shadow: 0 2px 8px rgba(0, 0, 0, .25); }
+#perk-tip[hidden] { display: none; }
+#perk-tip .tip-meta { color: #c9d1e0; }

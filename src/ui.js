@@ -3,6 +3,7 @@
   'use strict';
   const PM = window.IdlePM;
   const E = PM.engine;
+  const FB = PM.feedback;
   const params = new URLSearchParams(location.search);
   const opts = { seeds: {} };
   if (params.get('week')) opts.weekSeconds = Math.max(1, Number(params.get('week')));
@@ -104,20 +105,33 @@
   }
 
   // ---------- perks ----------
-  function chip(card, cls) {
+  // slot: 'permanent' | 'active' (one-shot this week) | 'next' (one-shot waiting) | 'used' (settled week `week`).
+  // Chips are focusable and show the shared perk tooltip on hover or focus; empty slots are plain spans.
+  function chip(card, cls, slot, week) {
     const d = E.describeCard(state, card);
-    return '<span class="chip ' + (cls || '') + '" title="' + esc(d.effect + ' Trigger: ' + d.trigger) + '">' +
+    return '<span class="chip ' + (cls || '') + '" tabindex="0" aria-describedby="perk-tip" data-perk="' + esc(card.familyId) +
+      '" data-rarity="' + esc(card.rarity || '') + '" data-slot="' + (slot || 'permanent') + '"' + (week ? ' data-week="' + week + '"' : '') + '>' +
       (d.rarity ? '[' + d.rarity + '] ' : '[FC] ') + esc(d.name) + '</span>';
   }
+  let lastPerks = '';
   function renderPerks() {
     const max = state.config.maxPermanentPerks;
     let html = '<b>Permanent perks (' + state.equipped.length + '/' + max + '):</b>';
-    for (let i = 0; i < max; i++) html += state.equipped[i] ? chip(state.equipped[i]) : '<span class="chip empty">empty</span>';
+    for (let i = 0; i < max; i++) html += state.equipped[i] ? chip(state.equipped[i], '', 'permanent') : '<span class="chip empty">empty</span>';
     const thisWeek = state.activeWeekCards;
-    html += '&nbsp;<b>Tokens: ' + state.tokens + ' / ' + state.config.rerolls.maxTokens + '</b>&nbsp;<b>This week only:</b>' + (thisWeek.length ? thisWeek.map(function (c) { return chip(c, 'next'); }).join('') : ' <span class="chip empty">none</span>');
-    if (state.nextWeekCards.length) html += '&nbsp;<b>Starts with this week:</b>' + state.nextWeekCards.map(function (c) { return chip(c, 'next'); }).join('');
+    html += '&nbsp;<b>Tokens: ' + state.tokens + ' / ' + state.config.rerolls.maxTokens + '</b>&nbsp;<b>This week only:</b>' + (thisWeek.length ? thisWeek.map(function (c) { return chip(c, 'next', 'active'); }).join('') : ' <span class="chip empty">none</span>');
+    if (state.nextWeekCards.length) html += '&nbsp;<b>Starts with this week:</b>' + state.nextWeekCards.map(function (c) { return chip(c, 'next', 'next'); }).join('');
     html += '&nbsp;<span class="rules" title="Speed % bonuses on a stage add together. Each card family can be held once. Scoring: milestone credit and Same Hub pair (job level) first, then weekly multipliers, then round once.">Stacking rules (hover)</span>';
-    $('perks').innerHTML = html;
+    // Rebuild only on change, so a hovered or focused chip survives the 200 ms clock refresh.
+    if (html === lastPerks) return;
+    const bar = $('perks');
+    const had = bar.contains(document.activeElement) && document.activeElement.dataset.perk ? document.activeElement : null;
+    bar.innerHTML = html;
+    lastPerks = html;
+    if (had) {
+      const again = bar.querySelector('.chip[data-slot="' + had.dataset.slot + '"][data-perk="' + had.dataset.perk + '"]');
+      if (again) again.focus();
+    }
   }
 
   // Compact Year Results view; re-rendered only when a month closes so its open/closed state sticks.
@@ -249,7 +263,13 @@
     const follow = ev.target.closest('[data-follow-up]');
     if (follow && $('overlay').hidden) {
       const r = E.followUp(state, follow.dataset.followUp, Date.now(), follow.dataset.followStage);
-      message = r.ok ? 'Followed up on ' + r.jobId + ': ' + Number((r.workDays * 600).toFixed(1)) + ' work minutes credited.' : r.reason;
+      message = r.ok ? '' : r.reason; // success feedback is the bubble; failure reasons stay in the status line
+      if (r.ok) {
+        // Position before render(): a finished stage can move the card to another column.
+        const text = FB.creditLabel(r.workDays);
+        if (ev.detail === 0) bubbleAtCard(follow, text); // keyboard Space/Enter (or a scripted click)
+        else showBubble(text, ev.clientX, ev.clientY);
+      }
       render();
       return;
     }
@@ -337,11 +357,11 @@
   }
 
   function equippedSummary(ready, last) {
-    const row = cards => cards.length ? cards.map(c => chip(c)).join(' ') : 'None';
+    const row = (cards, slot, week) => cards.length ? cards.map(c => chip(c, '', slot, week)).join(' ') : 'None';
     const temporary = ready ? state.nextWeekCards : state.activeWeekCards;
     return '<div class="report-loadout"><b>Equipped perks ' + state.equipped.length + '/' + state.config.maxPermanentPerks + '</b><div>' +
-      row(state.equipped) + '</div><div><b>' + (ready ? 'Next week only' : 'One-shots used this week') + ':</b> ' + row(temporary) + '</div>' +
-      (ready ? '<details><summary>Cards used in the settled week</summary><div>' + row(last.cardsInEffect) + '</div></details>' : '') + '</div>';
+      row(state.equipped, 'permanent') + '</div><div><b>' + (ready ? 'Next week only' : 'One-shots used this week') + ':</b> ' + row(temporary, ready ? 'next' : 'active') + '</div>' +
+      (ready ? '<details><summary>Cards used in the settled week</summary><div>' + row(last.cardsInEffect, 'used', last.week) + '</div></details>' : '') + '</div>';
   }
   function rawPlan(view, isClose) {
     const target = view.target;
@@ -578,33 +598,141 @@
     render();
   });
 
+  // ---------- Follow Up bubbles ----------
+  // One fixed layer outside #app and the board (aria-hidden, pointer-events: none), so clock refreshes never touch
+  // bubbles, the stable card/button DOM is unchanged, and elementFromPoint (Crew Check-In) sees through them.
+  const fxLayer = $('fx-layer');
+  const bubbles = [];
+  function removeBubble(el) { const i = bubbles.indexOf(el); if (i >= 0) bubbles.splice(i, 1); el.remove(); }
+  function showBubble(text, x, y) {
+    if (!text) return; // nothing credited: no bubble
+    const el = document.createElement('div');
+    el.className = 'fx-bubble';
+    el.textContent = text;
+    el.style.left = x + 'px';
+    el.style.top = y + 'px';
+    FB.pushCapped(bubbles, el).forEach(function (old) { old.remove(); }); // cap: drop the oldest
+    fxLayer.appendChild(el);
+    el.addEventListener('animationend', function () { removeBubble(el); });
+    setTimeout(function () { removeBubble(el); }, 1200); // fallback if animations never run
+  }
+  // Keyboard and hover autoclicks: near the top-center of the card, with a small random sideways offset.
+  // Math.random is presentation-only; the game's seeded RNG streams are untouched.
+  function bubbleAtCard(button, text) {
+    const r = (button.closest('.job') || button).getBoundingClientRect();
+    showBubble(text, r.left + r.width / 2 + (Math.random() * 2 - 1) * Math.min(24, r.width / 4), r.top + 14);
+  }
+
+  // ---------- perk tooltips ----------
+  // One shared element outside #app (so it also works over the report dialog), pointer-events: none.
+  // Shown for the hovered chip, else the focused chip; hidden on leave, blur, Escape, or when its chip goes away.
+  const tipEl = $('perk-tip');
+  let tipHover = null, tipFocus = null, tipShown = null, tipDismissed = null;
+  function tipHtml(t) {
+    return '<b>' + esc(t.name) + '</b><div class="tip-meta">' + esc(t.rarity) + ' &middot; ' + esc(t.stage) + '</div>' +
+      '<div>' + esc(t.effect) + '</div><div class="tip-meta">Trigger: ' + esc(t.trigger) + '</div>' +
+      '<div class="tip-meta">' + esc(t.expires || t.duration) + '</div>';
+  }
+  function placeTip(anchor) {
+    const r = anchor.getBoundingClientRect(), gap = 6, pad = 8;
+    const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
+    const w = tipEl.offsetWidth, h = tipEl.offsetHeight;
+    // Below the chip if it fits, else above; never over the chip itself. Clamp sideways inside the viewport.
+    const top = r.bottom + gap + h <= vh - pad ? r.bottom + gap : r.top - gap - h >= pad ? r.top - gap - h : Math.max(pad, vh - pad - h);
+    const left = Math.min(Math.max(pad, r.left + r.width / 2 - w / 2), Math.max(pad, vw - pad - w));
+    tipEl.style.left = Math.round(left) + 'px';
+    tipEl.style.top = Math.round(top) + 'px';
+  }
+  function syncTip() {
+    const usable = el => el && el.isConnected && !el.closest('[inert]') ? el : null;
+    tipHover = usable(tipHover); tipFocus = usable(tipFocus);
+    const target = tipHover || tipFocus;
+    if (!target || target === tipDismissed) { tipEl.hidden = true; tipShown = null; return; }
+    if (target !== tipShown) {
+      const d = target.dataset;
+      tipEl.innerHTML = tipHtml(FB.perkTooltip(E, state, { familyId: d.perk, rarity: d.rarity || null }, d.slot, Number(d.week) || null));
+      tipEl.hidden = false;
+      tipShown = target;
+    }
+    placeTip(target);
+  }
+  const perkChip = el => el && el.closest ? el.closest('.chip[data-perk]') : null;
+  document.addEventListener('pointerover', function (ev) {
+    if (ev.pointerType === 'touch') return;
+    const c = perkChip(ev.target);
+    if (c !== tipHover) { tipHover = c; if (c) tipDismissed = null; syncTip(); }
+  });
+  document.addEventListener('pointerout', function (ev) { if (!ev.relatedTarget && tipHover) { tipHover = null; syncTip(); } });
+  document.addEventListener('focusin', function (ev) { const c = perkChip(ev.target); tipFocus = c; if (c) tipDismissed = null; syncTip(); });
+  document.addEventListener('focusout', function (ev) { if (ev.target === tipFocus) { tipFocus = null; syncTip(); } });
+  document.addEventListener('scroll', function () { if (tipShown) syncTip(); }, true);
+  window.addEventListener('blur', function () { tipHover = null; syncTip(); });
+  // Escape closes a visible tooltip first (capture phase), without also minimizing the report.
+  window.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' && tipShown) { tipDismissed = tipShown; syncTip(); ev.stopPropagation(); ev.preventDefault(); }
+  }, true);
+
   // ---------- loop ----------
-  function render() { renderHud(); renderPerks(); renderYear(); renderNotice(); renderBoard(); renderOverlay(); if (state.paused || state.issue || state.phase !== 'running') forgetPointer(); }
-  let pointer = null, hoverButton = null, nextAutoAt = 0;
-  function forgetPointer() { pointer = null; hoverButton = null; }
+  function render() { renderHud(); renderPerks(); renderYear(); renderNotice(); renderBoard(); renderOverlay(); syncTip(); if (state.paused || state.issue || state.phase !== 'running') forgetPointer(); }
+  // autoActive: Crew Check-In's timer is running for hoverButton (the only state a replacement pickup can follow).
+  let pointer = null, hoverButton = null, nextAutoAt = 0, autoActive = false;
+  const pickup = PM.hover.createPickup();
+  let pickupButton = null;
+  function forgetPointer() { pointer = null; hoverButton = null; autoActive = false; pickup.cancel(); }
   document.addEventListener('pointermove', function (ev) {
+    pickup.pointerMoved(ev.clientX, ev.clientY); // any real movement cancels a pending pickup
     const button = ev.target.closest('.job-follow:not(:disabled)');
     if (ev.pointerType === 'touch' || !button) { forgetPointer(); return; }
     pointer = [ev.clientX, ev.clientY];
-    if (hoverButton !== button) { hoverButton = button; nextAutoAt = 0; }
+    if (hoverButton !== button) { hoverButton = button; nextAutoAt = 0; autoActive = false; }
   });
   document.addEventListener('pointerout', ev => { if (!ev.relatedTarget) forgetPointer(); });
   window.addEventListener('blur', forgetPointer);
+  // What sits under the pointer's last position once the pickup wait is over (see src/hover.js).
+  function candidateAt(x, y) {
+    const el = document.elementFromPoint(x, y);
+    const card = el && el.closest('#board [data-job]');
+    if (!card) return null;
+    const v = E.followUpView(state, card.dataset.job);
+    const button = el.closest('.job-follow');
+    pickupButton = button && !button.disabled && button.dataset.followUp === card.dataset.job && button.dataset.followStage === v.stage ? button : null;
+    return { jobId: card.dataset.job, stage: v.stage, active: !!pickupButton, available: v.available, autoHz: v.autoHz };
+  }
+  // The bound job failed its own checks. If Crew Check-In was running and the job's card is no longer under the
+  // still pointer (it finished Construction, moved, or disappeared), arm a pickup; otherwise (e.g. the same job is
+  // still there but inactive) just stop. Either way nothing is clicked now and no time is caught up later.
+  function lostTarget(now, jobId) {
+    const at = pointer, wasActive = autoActive;
+    forgetPointer();
+    if (!wasActive || !at) return;
+    const under = document.elementFromPoint(at[0], at[1]);
+    const underCard = under && under.closest('[data-job]');
+    if (underCard && underCard.dataset.job === jobId) return;
+    pickup.arm(now, jobId, at[0], at[1]);
+  }
   function autoFollowUp(now) {
+    if (hoverButton) pickup.cancel(); // normal hover handling has taken over
+    if (pickup.isPending()) {
+      if (document.hidden || !document.hasFocus() || !$('overlay').hidden) { forgetPointer(); return; }
+      const at = pickup.position();
+      const r = pickup.poll(now, () => candidateAt(at[0], at[1]));
+      if (r.state === 'pickup') { pointer = at; hoverButton = pickupButton; nextAutoAt = 0; autoActive = false; }
+      return; // a picked-up job starts like a fresh hover: first autoclick one gap from the next tick
+    }
     if (!pointer || !hoverButton || document.hidden || !document.hasFocus() || !$('overlay').hidden) { forgetPointer(); return; }
-    const atPointer = document.elementFromPoint(pointer[0], pointer[1]);
-    if (atPointer !== hoverButton || hoverButton.disabled) { forgetPointer(); return; }
     const {followUp: id, followStage: stage} = hoverButton.dataset;
+    const atPointer = document.elementFromPoint(pointer[0], pointer[1]);
+    if (atPointer !== hoverButton || hoverButton.disabled) { lostTarget(now, id); return; }
     const v = E.followUpView(state, id);
-    if (!v.available || !v.autoHz || v.stage !== stage) { forgetPointer(); return; }
+    if (!v.available || !v.autoHz || v.stage !== stage) { lostTarget(now, id); return; }
     const gap = 1000 / v.autoHz;
-    if (!nextAutoAt) { nextAutoAt = now + gap; return; }
+    if (!nextAutoAt) { nextAutoAt = now + gap; autoActive = true; return; }
     if (now >= nextAutoAt) {
       const r = E.followUp(state, id, now, stage);
-      if (r.ok) message = 'Auto follow-up on ' + r.jobId + ': +' + Number((r.workDays * 600).toFixed(1)) + ' work min.';
+      if (r.ok) bubbleAtCard(hoverButton, FB.creditLabel(r.workDays));
       nextAutoAt = Math.max(nextAutoAt + gap, now + 50);
-      if (E.followUpView(state, id).stage !== stage) forgetPointer();
-      render();
+      render(); // update the board first so lostTarget sees what is under the pointer now
+      if (E.followUpView(state, id).stage !== stage) lostTarget(now, id);
     }
   }
   function tick() { const now = Date.now(); E.syncClock(state, now); render(); autoFollowUp(now); }
