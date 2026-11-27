@@ -1,0 +1,325 @@
+// Idle PM - save format, autosave storage, tab lock, backup validation and run seeds. No DOM; storage is passed in.
+//
+// Envelope (one JSON object, stored under KEYS.run and used as the backup file format):
+//   { format: 'idlepm-save', version, savedAt (ISO), build,
+//     run:   { id, build, seed, seedSource: 'random'|'chosen'|'url', custom, customOptions[], startedAt }, (run identity, for later history;
+//            build = the game build the run started in, kept when continued; 'unknown' for saves made before it existed)
+//     ui:    { reportMinimized, recapHidden, view: null|'upgrade'|'replace', replaceOffer, upgradeSel }, (which report view was open)
+//     state: the engine state as plain JSON (non-finite numbers tagged, wall-clock time dropped) }
+// The gameplay snapshot never holds timers, pointer, focus, hover or Crew Check-In state.
+(function (root, factory) {
+  const isNode = typeof module === 'object' && module.exports;
+  const engine = isNode ? require('./engine.js') : root.IdlePM.engine;
+  const api = factory(engine);
+  if (isNode) module.exports = api;
+  else { root.IdlePM = root.IdlePM || {}; root.IdlePM.save = api; }
+})(typeof self !== 'undefined' ? self : this, function (E) {
+  'use strict';
+
+  const FORMAT = 'idlepm-save';
+  const VERSION = 1;
+  const BUILD = '9';                   // game build; also recorded in each run's metadata when it starts
+  const KEYS = { run: 'idlepm:run', lock: 'idlepm:lock', ping: 'idlepm:ping', probe: 'idlepm:probe' };
+  const CHECKPOINT_MS = 5000;          // autosave interval while a week is running
+  const MAX_IMPORT_CHARS = 20 * 1024 * 1024;
+  const SEED_MAX = 4294967295;         // seeds are 32-bit unsigned integers
+  const RANDOM_SEED_MAX = 999999999;   // random seeds stay at most 9 digits so they are easy to type
+  const PHASES = ['opening', 'ready', 'running', 'friday', 'draft', 'recap'];
+  const RNG_STREAMS = ['arrivals', 'issues', 'draft', 'opening', 'risk', 'reroll', 'scope', 'reserve', 'reserveBase'];
+
+  // Older saves are upgraded one version at a time: MIGRATIONS[n] turns a version-n envelope into version n+1.
+  // A later phase that adds fields (stat counters, history) adds a step here that marks them not tracked.
+  const MIGRATIONS = {};
+
+  // ---------- seeds ----------
+  function parseSeed(text) {
+    const s = String(text === undefined || text === null ? '' : text).trim().replace(/[,_\s]/g, '');
+    if (!s) return { ok: true, seed: null }; // blank = random
+    if (!/^\d+$/.test(s)) return { ok: false, reason: 'A seed is a whole number from 0 to ' + SEED_MAX.toLocaleString('en-US') + ' (digits only).' };
+    const n = Number(s);
+    if (!Number.isSafeInteger(n) || n > SEED_MAX) return { ok: false, reason: 'That seed is too large. Use a whole number from 0 to ' + SEED_MAX.toLocaleString('en-US') + '.' };
+    return { ok: true, seed: n };
+  }
+  // uint32: optional source of a random 32-bit integer (crypto when available). Only picks the seed;
+  // all gameplay randomness stays on the engine's seeded streams.
+  function randomSeed(uint32) {
+    let u;
+    if (uint32) u = uint32();
+    else if (typeof crypto !== 'undefined' && crypto.getRandomValues) u = crypto.getRandomValues(new Uint32Array(1))[0];
+    else u = Math.floor(Math.random() * 4294967296);
+    return 1 + (u % RANDOM_SEED_MAX);
+  }
+
+  // ---------- gameplay snapshot ----------
+  // Deep copy to plain JSON: frozen objects become plain, Infinity/NaN are tagged, wall-clock time is dropped.
+  function encodeValue(v) {
+    if (typeof v === 'number') return isFinite(v) ? v : { $nonFinite: String(v) };
+    if (!v || typeof v !== 'object') return v;
+    if (Array.isArray(v)) return v.map(function (x) { return x === undefined ? null : encodeValue(x); });
+    const out = {};
+    Object.keys(v).forEach(function (k) { if (v[k] !== undefined && typeof v[k] !== 'function') out[k] = encodeValue(v[k]); });
+    return out;
+  }
+  function decodeValue(v) {
+    if (!v || typeof v !== 'object') return v;
+    if (Array.isArray(v)) return v.map(decodeValue);
+    const keys = Object.keys(v);
+    if (keys.length === 1 && keys[0] === '$nonFinite') {
+      const t = v.$nonFinite;
+      if (t === 'Infinity') return Infinity;
+      if (t === '-Infinity') return -Infinity;
+      if (t === 'NaN') return NaN;
+      throw new Error('Unknown number tag ' + JSON.stringify(t));
+    }
+    const out = {};
+    keys.forEach(function (k) { out[k] = decodeValue(v[k]); });
+    return out;
+  }
+  function encodeState(state) {
+    const s = encodeValue(state);
+    s.lastRealMs = null; // a browser timestamp, rebased on load
+    return s;
+  }
+  function deepFreeze(o) {
+    Object.values(o).forEach(function (v) { if (v && typeof v === 'object') deepFreeze(v); });
+    return Object.freeze(o);
+  }
+  const same = function (a, b) { return JSON.stringify(a) === JSON.stringify(b); };
+  function relinkPushes(r) {
+    if (!r || !Array.isArray(r.pushGroups) || !Array.isArray(r.pushes)) return;
+    r.pushGroups.forEach(function (g) {
+      g.jobs = g.jobs.map(function (j) { return r.pushes.find(function (p) { return p.jobId === j.jobId && same(p, j); }) || j; });
+    });
+  }
+  // Rebuild a live engine state. The engine shares a few read-only objects (a recap's pushGroups list its pushes,
+  // the open recap is the latest monthResults entry, lastIssueResult is the latest issueLog entry) and freezes
+  // settlements and recaps; both are restored here. A running week comes back paused (manual Resume) and the
+  // clock is rebased to nowMs, so no time passes while the game was closed.
+  function decodeState(raw, nowMs) {
+    const s = decodeValue(raw);
+    s.monthResults.forEach(relinkPushes);
+    if (s.recap) {
+      relinkPushes(s.recap);
+      const m = s.monthResults.find(function (r) { return r.monthIndex === s.recap.monthIndex && same(r, s.recap); });
+      if (m) s.recap = m;
+    }
+    if (s.lastIssueResult) {
+      const l = s.issueLog.find(function (x) { return x.id === s.lastIssueResult.id && same(x, s.lastIssueResult); });
+      if (l) s.lastIssueResult = l;
+    }
+    s.settlements.forEach(deepFreeze);
+    s.monthResults.forEach(deepFreeze);
+    if (s.recap) deepFreeze(s.recap);
+    if (s.phase === 'running') s.paused = true;
+    s.lastRealMs = nowMs;
+    return s;
+  }
+
+  // ---------- envelope ----------
+  function cleanUi(ui) {
+    ui = ui || {};
+    return { reportMinimized: !!ui.reportMinimized, recapHidden: !!ui.recapHidden,
+      view: ui.view === 'upgrade' || ui.view === 'replace' ? ui.view : null,
+      replaceOffer: Number.isInteger(ui.replaceOffer) ? ui.replaceOffer : null,
+      upgradeSel: typeof ui.upgradeSel === 'string' ? ui.upgradeSel : null };
+  }
+  function makeSave(state, run, ui, savedAt) {
+    return { format: FORMAT, version: VERSION, savedAt: savedAt || new Date().toISOString(), build: BUILD,
+      run: Object.assign({}, run), ui: cleanUi(ui), state: encodeState(state) };
+  }
+  function stringify(env) { return JSON.stringify(env); }
+
+  function migrate(env, migrations, target) {
+    migrations = migrations || MIGRATIONS;
+    target = target || VERSION;
+    let e = env;
+    while (e.version < target) {
+      const step = migrations[e.version];
+      if (!step) throw new Error('No upgrade path from save version ' + e.version + '.');
+      const from = e.version;
+      e = step(JSON.parse(JSON.stringify(e)));
+      if (e.version !== from + 1) throw new Error('Save upgrade from version ' + from + ' did not produce version ' + (from + 1) + '.');
+    }
+    return e;
+  }
+
+  // ---------- validation ----------
+  const isObj = function (v) { return !!v && typeof v === 'object' && !Array.isArray(v); };
+  const isInt = function (v, lo, hi) { return Number.isInteger(v) && v >= (lo === undefined ? -Infinity : lo) && v <= (hi === undefined ? Infinity : hi); };
+  function check(cond, msg) { if (!cond) throw new Error(msg); }
+  function validateRun(run) {
+    check(isObj(run), 'run details are missing');
+    check(isInt(run.seed, 0, SEED_MAX), 'the run seed is missing or invalid');
+    check(['random', 'chosen', 'url'].indexOf(run.seedSource) >= 0, 'the seed source is invalid');
+    check(typeof run.custom === 'boolean', 'the custom-settings flag is missing');
+    check(Array.isArray(run.customOptions) && run.customOptions.every(function (x) { return typeof x === 'string'; }), 'the custom options list is invalid');
+    check(run.build === undefined || typeof run.build === 'string', 'the run build is invalid');
+  }
+  function validateRawState(s) {
+    check(isObj(s), 'game data is missing');
+    const c = s.config;
+    check(isObj(c) && Array.isArray(c.stages) && c.stages.length > 0 && Array.isArray(c.months) && c.months.length > 0 &&
+      isInt(c.weeksPerMonth, 1) && typeof c.weekSeconds === 'number' && c.weekSeconds > 0 && Array.isArray(c.cardFamilies) &&
+      isObj(c.rerolls) && Array.isArray(c.timeSpeeds) && isObj(c.issues), 'the rules (config) are incomplete');
+    check(isObj(s.rng) && RNG_STREAMS.every(function (k) { return isInt(s.rng[k], 0, SEED_MAX); }), 'the random streams are incomplete');
+    check(isObj(s.seeds), 'the seeds are missing');
+    const weeks = c.months.length * c.weeksPerMonth;
+    check(isInt(s.week, 1, weeks), 'the week number is out of range');
+    check(PHASES.indexOf(s.phase) >= 0, 'the phase is unknown');
+    check(typeof s.paused === 'boolean', 'the pause flag is missing');
+    check(typeof s.simMs === 'number' && s.simMs >= 0 && s.simMs <= c.weekSeconds * 1000 + 1e-6, 'the week clock is out of range');
+    check(c.timeSpeeds.indexOf(s.timeSpeed) >= 0, 'the game speed is invalid');
+    check(isInt(s.tokens, 0, c.rerolls.maxTokens), 'the token count is out of range');
+    check(Array.isArray(s.jobs) && s.jobs.every(function (j) { return isObj(j) && typeof j.id === 'string'; }), 'the Job list is invalid');
+    check(new Set(s.jobs.map(function (j) { return j.id; })).size === s.jobs.length, 'the Job list has duplicate IDs');
+    check(isInt(s.nextId) && isInt(s.seq) && isInt(s.arrivalCursor, 0) && isInt(s.reserveCount, 0), 'the intake counters are invalid');
+    check(isObj(s.schedule), 'the arrival schedule is missing');
+    const famIds = c.cardFamilies.map(function (f) { return f.id; });
+    const cards = function (list) { return Array.isArray(list) && list.every(function (x) { return isObj(x) && famIds.indexOf(x.familyId) >= 0; }); };
+    check(cards(s.equipped) && cards(s.activeWeekCards) && cards(s.nextWeekCards), 'a perk list refers to an unknown card');
+    ['settlements', 'monthResults', 'issueLog', 'tempMods'].forEach(function (k) { check(Array.isArray(s[k]), k + ' is missing'); });
+    check(isObj(s.totals) && isObj(s.runTotals), 'the totals are missing');
+    check(s.issue === null || (isObj(s.issue) && Array.isArray(s.issue.options) && s.issue.options.length === 2 && s.phase === 'running'), 'the pending issue is invalid');
+    check(s.phase !== 'draft' || (isObj(s.draft) && cards(s.draft.offered)), 'the draft offers are missing');
+    check(s.phase !== 'opening' || (isObj(s.opening) && cards(s.opening.offered)), 'the opening offers are missing');
+    check(s.phase !== 'recap' || isObj(s.recap), 'the month recap is missing');
+  }
+  // Rehydrate a copy and run the read-only views the board and reports use, so a file that would only fail later is rejected now.
+  function dryRun(raw) {
+    const s = decodeState(raw, 0);
+    E.monthView(s); E.clockView(s); E.fiscalYearView(s);
+    s.config.stages.forEach(function (st) { E.stageJobs(s, st.id); E.queueOrder(s, st.id); E.stageSlots(s, st.id); });
+    s.jobs.forEach(function (j) { if (j.stage !== 'cleared') { E.jobView(s, j); E.whereIs(s, j); E.followUpView(s, j.id); } });
+    s.equipped.concat(s.activeWeekCards, s.nextWeekCards, s.draft ? s.draft.offered : [], s.opening ? s.opening.offered : [])
+      .forEach(function (card) { E.describeCard(s, card); });
+    return s;
+  }
+
+  // Parse save or backup text. Never touches any live state; returns { ok, envelope, migrated } or { ok: false, reason }.
+  function parseSave(text, options) {
+    options = options || {};
+    if (typeof text !== 'string' || !text.trim()) return { ok: false, reason: 'The file is empty.' };
+    if (text.length > MAX_IMPORT_CHARS) return { ok: false, reason: 'The file is too large to be an Idle PM backup.' };
+    let env;
+    try { env = JSON.parse(text); } catch (e) { return { ok: false, reason: 'The file is not valid JSON.' }; }
+    if (!isObj(env) || env.format !== FORMAT) return { ok: false, reason: 'This is not an Idle PM save file.' };
+    const target = options.version || VERSION;
+    if (!isInt(env.version, 1)) return { ok: false, reason: 'The save has no valid format version.' };
+    if (env.version > target) return { ok: false, reason: 'This save was made by a newer version of Idle PM (format ' + env.version + '; this page reads up to ' + target + ').' };
+    const from = env.version;
+    try { env = migrate(env, options.migrations, target); } catch (e) { return { ok: false, reason: e.message }; }
+    try {
+      validateRun(env.run);
+      validateRawState(env.state);
+      dryRun(env.state);
+    } catch (e) { return { ok: false, reason: 'The save is damaged or incomplete: ' + e.message + '.' }; }
+    env.ui = cleanUi(env.ui);
+    // run.build arrived after the first v1 saves (format not yet released, so no version bump): fill it in, never guess.
+    if (typeof env.run.build !== 'string' || !env.run.build) env.run.build = 'unknown';
+    return { ok: true, envelope: env, migrated: from !== env.version, fromVersion: from };
+  }
+
+  // Load a parsed envelope into a live state (running weeks come back paused) plus sanitized UI view state.
+  function loadEnvelope(env, nowMs) {
+    const state = decodeState(env.state, nowMs);
+    const ui = cleanUi(env.ui);
+    if (state.phase !== 'draft' || (ui.view === 'replace' && !state.draft.offered[ui.replaceOffer])) { ui.view = null; ui.replaceOffer = null; }
+    if (ui.view === 'upgrade' && ui.upgradeSel && !E.upgradeOptions(state).some(function (c) { return c.familyId === ui.upgradeSel; })) ui.upgradeSel = null;
+    if (ui.view !== 'upgrade') ui.upgradeSel = null;
+    return { state: state, run: Object.assign({}, env.run), ui: ui };
+  }
+
+  // ---------- describing a run ----------
+  function phaseLabel(state) {
+    const m = E.monthView(state);
+    const wk = m.name + ' Week ' + m.weekOfMonth;
+    if (state.phase === 'opening') return 'Opening perk pick (before January Week 1)';
+    if (state.phase === 'ready') return state.settlements.length ? 'Before ' + wk + ' (draft done, waiting for Start)' : 'Before ' + wk;
+    if (state.phase === 'running') return wk + ' in progress, ' + E.clockView(state).day + (state.issue ? ', waiting on an issue' : '');
+    if (state.phase === 'friday') return wk + ', Friday close';
+    if (state.phase === 'draft') return wk + ' report, draft open';
+    if (state.phase === 'recap') return state.runComplete ? 'Year complete (' + m.name + ' closed)' : m.name + ' closed';
+    return state.phase;
+  }
+  function summarize(env) {
+    const s = decodeState(env.state, 0);
+    const m = E.monthView(s);
+    return { month: m.name, weekOfMonth: m.weekOfMonth, week: s.week, phase: s.phase, label: phaseLabel(s), seed: env.run.seed,
+      seedSource: env.run.seedSource, custom: env.run.custom, customOptions: env.run.customOptions.slice(), savedAt: env.savedAt,
+      runComplete: !!s.runComplete, rawPassings: s.runTotals.rawPassings, build: env.run.build || 'unknown' };
+  }
+  function backupFileName(state, run) {
+    const m = E.monthView(state);
+    return 'idle-pm-' + m.name.toLowerCase() + '-week-' + m.weekOfMonth + '-seed-' + run.seed + '.json';
+  }
+
+  // ---------- storage with a tab lock ----------
+  // storage: a Storage-like object (window.localStorage) or null. Every access is guarded: a browser that blocks
+  // storage or throws on write never breaks the game, it only reports the failure.
+  // Lock protocol: the tab in control writes { tab, at } under KEYS.lock and refreshes it about once a second; it removes
+  // the lock when the page goes away (browsers do not always get the chance). A tab never writes the save while another
+  // tab holds the lock; it reports 'lost' instead. Whether a lock belongs to a live tab is judged by watching it being
+  // refreshed (a tab that asks writes KEYS.ping, and the tab in control answers at once), never by its age alone.
+  function createStore(storage, opts) {
+    opts = opts || {};
+    const tab = opts.tabId || ('tab-' + randomSeed());
+    const now = opts.now || Date.now;
+    let available = !!storage;
+    let lastError = storage ? null : 'Storage is not available.';
+    function errText(e) { return (e && (e.name || e.message)) ? String(e.name || '') + (e.message ? ': ' + e.message : '') : String(e); }
+    function get(key) { try { return storage.getItem(key); } catch (e) { lastError = errText(e); return null; } }
+    function readLock() {
+      if (!available) return null;
+      const t = get(KEYS.lock);
+      if (!t) return null;
+      try { const l = JSON.parse(t); return isObj(l) && typeof l.tab === 'string' ? l : null; } catch (e) { return null; }
+    }
+    function writeLock() { storage.setItem(KEYS.lock, JSON.stringify({ tab: tab, at: now() })); }
+    return {
+      tabId: tab,
+      probe: function () {
+        if (!storage) { available = false; return { ok: false, error: lastError }; }
+        try { storage.setItem(KEYS.probe, '1'); storage.removeItem(KEYS.probe); available = true; lastError = null; return { ok: true }; }
+        catch (e) { available = false; lastError = errText(e); return { ok: false, error: lastError }; }
+      },
+      isAvailable: function () { return available; },
+      lastError: function () { return lastError; },
+      readRun: function () { return available ? get(KEYS.run) : null; },
+      // The other tab holding the lock, if any: { tab, at }.
+      otherOwner: function () { const l = readLock(); return l && l.tab !== tab ? l : null; },
+      // Ask a live tab in control to refresh its lock now (it listens for this key's storage event).
+      ping: function () { if (available) { try { storage.setItem(KEYS.ping, JSON.stringify({ tab: tab, at: now() })); } catch (e) { lastError = errText(e); } } },
+      claim: function () {
+        if (!available) return { ok: false, error: lastError };
+        try { writeLock(); return { ok: true }; } catch (e) { lastError = errText(e); return { ok: false, error: lastError }; }
+      },
+      // While in control: 'ok' (lock refreshed), 'lost' (another tab took it) or 'error'.
+      heartbeat: function () {
+        if (!available) return 'error';
+        const l = readLock();
+        if (l && l.tab !== tab) return 'lost';
+        try { writeLock(); return 'ok'; } catch (e) { lastError = errText(e); return 'error'; }
+      },
+      write: function (text) {
+        if (!available) return { ok: false, reason: 'unavailable', error: lastError };
+        const l = readLock();
+        if (l && l.tab !== tab) return { ok: false, reason: 'lost', owner: l };
+        try { storage.setItem(KEYS.run, text); writeLock(); lastError = null; return { ok: true }; }
+        catch (e) { lastError = errText(e); return { ok: false, reason: 'error', error: lastError }; }
+      },
+      release: function () {
+        if (!available) return;
+        const l = readLock();
+        if (l && l.tab === tab) { try { storage.removeItem(KEYS.lock); } catch (e) { lastError = errText(e); } }
+      }
+    };
+  }
+
+  return {
+    FORMAT: FORMAT, VERSION: VERSION, BUILD: BUILD, KEYS: KEYS, CHECKPOINT_MS: CHECKPOINT_MS, SEED_MAX: SEED_MAX, RANDOM_SEED_MAX: RANDOM_SEED_MAX,
+    MIGRATIONS: MIGRATIONS, parseSeed: parseSeed, randomSeed: randomSeed,
+    encodeState: encodeState, decodeState: decodeState, makeSave: makeSave, stringify: stringify, migrate: migrate,
+    parseSave: parseSave, loadEnvelope: loadEnvelope, summarize: summarize, phaseLabel: phaseLabel, backupFileName: backupFileName,
+    createStore: createStore
+  };
+});

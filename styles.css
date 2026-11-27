@@ -32,6 +32,21 @@ button:focus-visible { outline: 3px solid #ffb703; outline-offset: 1px; }
 
 #notice { margin: 6px 14px 0; padding: 6px 10px; background: #fff6d6; border: 1px solid #e0a106; border-radius: 6px; font-size: 12px; }
 #notice[hidden] { display: none; }
+/* Autosave problems (storage blocked, write failed): non-blocking, never covers the board. */
+#save-notice { margin: 6px 14px 0; padding: 6px 10px; background: #fdecea; border: 1px solid #d0473b; border-radius: 6px; font-size: 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+#save-notice[hidden] { display: none; }
+#run-panel { margin: 0 14px 8px; background: #fff; border: 1px solid #d5d9e2; border-radius: 6px; padding: 6px 12px; }
+#run-panel summary, #settings summary { cursor: pointer; }
+#run-body p { margin: 6px 0; }
+#run-body .actions { justify-content: flex-start; }
+.save-box { border: 1px solid #d5d9e2; border-radius: 6px; padding: 8px 10px; margin: 8px 0; background: #f7f8fa; }
+.save-box p { margin: 3px 0; }
+.warn-line { color: #8a3b00; }
+.form-error { color: #b42318; font-weight: bold; }
+.seed-form label { display: flex; flex-direction: column; gap: 4px; font-weight: bold; max-width: 320px; }
+.seed-form input { font: inherit; font-size: 15px; padding: 5px 8px; border: 1px solid #98a2b3; border-radius: 4px; }
+.seed-form input:focus-visible { outline: 3px solid #ffb703; outline-offset: 1px; }
+.seed-form input[aria-invalid="true"] { border-color: #b42318; }
 /* End Week cue: slow glow; static ring when reduced motion is requested. */
 #h-action.cue { box-shadow: 0 0 0 3px #ffd27a; animation: cue-glow 2.4s ease-in-out infinite; }
 @keyframes cue-glow { 0%, 100% { box-shadow: 0 0 0 2px #ffd27a; } 50% { box-shadow: 0 0 0 7px rgba(255, 210, 122, .35); } }

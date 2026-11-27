@@ -3,7 +3,7 @@
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
   const PM = isNode
-    ? { config: require('../src/config.js'), scoring: require('../src/scoring.js'), engine: require('../src/engine.js'), feedback: require('../src/feedback.js'), hover: require('../src/hover.js') }
+    ? { config: require('../src/config.js'), scoring: require('../src/scoring.js'), engine: require('../src/engine.js'), feedback: require('../src/feedback.js'), hover: require('../src/hover.js'), save: require('../src/save.js') }
     : root.IdlePM;
   const AP = isNode ? require('./autoplay.js') : root.IdlePMAutoplay;
   const suite = factory(PM, AP);
@@ -1410,6 +1410,365 @@
     eq(p.poll(1000, () => ACTIVE_CON).state, 'idle', 'a resolved pickup does not repeat');
     eq(H.canPickUp(ACTIVE_CON, 'A'), true); eq(H.canPickUp(ACTIVE_CON, 'B'), false);
   });
+  // ---------- save and resume ----------
+  // Deterministic scripted year using the browser's settings (automatic Friday report). at(label, s, t) runs at each
+  // checkpoint; if it returns a state (a save/reload), play continues on that state. A reloaded running week comes
+  // back paused, so the script resumes it at the same simulated timestamp, exactly as a player pressing Resume.
+  const SAVE_AT = '2026-01-01T00:00:00.000Z';
+  const RUN_META = { id: 'run-test', seed: 1, seedSource: 'chosen', custom: false, customOptions: [], startedAt: SAVE_AT };
+  function uiCfg(extra) { const c = clone(PM.config); c.autoWeekReport = true; if (extra) extra(c); return c; }
+  function saveText(s, ui) { return PM.save.stringify(PM.save.makeSave(s, RUN_META, ui, SAVE_AT)); }
+  function reload(s, t, ui) {
+    const p = PM.save.parseSave(saveText(s, ui));
+    assert(p.ok, 'parseSave: ' + p.reason);
+    return PM.save.loadEnvelope(p.envelope, t).state;
+  }
+  function digest(s) {
+    return [s.phase, s.week, s.simMs, s.tokens, JSON.stringify(s.rng), s.totals.rawPassings, s.totals.goalCredit, s.runTotals.rawPassings,
+      s.runTotals.goalCredit, s.settlements.length, s.monthResults.length, s.jobs.length, s.nextId, s.arrivalCursor, s.reserveCount,
+      JSON.stringify(s.issuePlan), s.issue ? JSON.stringify(s.issue.options) : '-', s.draft ? JSON.stringify(s.draft) : '-',
+      JSON.stringify(s.equipped), JSON.stringify(s.nextWeekCards), s.issueLog.length].join('|');
+  }
+  function savePlayYear(seed, opts) {
+    opts = opts || {};
+    let s = E.newRun(uiCfg(opts.cfg), { seed: seed, weekSeconds: 60 });
+    let t = T0;
+    const marks = [];
+    const at = function (label, w) {
+      marks.push(label + ' ' + digest(s));
+      if (!opts.at) return;
+      const wasPaused = s.paused;
+      const r = opts.at(label, s, t, w);
+      if (!r) return;
+      s = r;
+      if (s.phase === 'running' && s.paused && !wasPaused && !s.issue) E.resume(s, t);
+    };
+    at('opening', 0);
+    eq(E.pickOpening(s, seed % 3).ok, true, 'opening pick');
+    at('ready', 0);
+    const weeks = opts.weeks || 48;
+    for (let w = 1; w <= weeks; w++) {
+      if (w % 5 === 0) eq(E.setTimeSpeed(s, [1, 1.5, 3, 5][w % 4], t).ok, true, 'speed');
+      const q = E.queueOrder(s, 'construction');
+      if (q.length > 1) E.reorder(s, q[q.length - 1].id, 'front');
+      eq(E.startWeek(s, t).ok, true, 'startWeek ' + w);
+      at('started', w);
+      let step = 0;
+      while (s.phase === 'running') {
+        t += 2500; step++;
+        E.syncClock(s, t);
+        if (s.issue) {
+          at('issue', w);
+          eq(E.resolveIssue(s, w % 2, t).ok, true, 'resolveIssue');
+          if (s.paused) E.resume(s, t); // a reloaded week comes back paused
+          continue;
+        }
+        if (s.phase !== 'running') break;
+        if (step % 3 === 0) {
+          const j = E.stageJobs(s, 'construction').find(function (x) { return E.activeCount(x) > 0; });
+          if (j) for (let k = 0; k < 4; k++) E.followUp(s, j.id, t, 'construction');
+        }
+        if (step === 5) { eq(E.pause(s, t).ok, true, 'pause'); at('midweek', w); eq(E.resume(s, t).ok, true, 'resume'); }
+        if (step === 6 && w % 4 === 2) {
+          E.pause(s, t);
+          const cq = E.queueOrder(s, 'construction');
+          if (cq.length > 1) E.reorder(s, cq[1].id, 'up');
+          at('paused-reorder', w);
+          E.resume(s, t);
+        }
+      }
+      if (s.phase === 'recap') { at('december', w); break; }
+      eq(s.phase, 'draft', 'draft after week ' + w);
+      at(s.draft.rollover ? 'month-close' : 'draft', w);
+      if (s.tokens >= 1 && !s.draft.rerolled && w % 3 === 0 && E.rerollDraft(s).ok) at('rerolled', w);
+      if (s.tokens >= 2 && w % 4 === 0 && E.upgradeOptions(s).length) {
+        at('upgrade-selection', w);
+        eq(E.upgradePerk(s, E.upgradeOptions(s)[0].familyId).ok, true, 'upgrade');
+      } else {
+        const full = s.equipped.length >= s.config.maxPermanentPerks;
+        const r = E.pickCard(s, w % 3, full ? s.equipped[w % s.equipped.length].familyId : undefined);
+        if (!r.ok) eq(E.skipDraft(s).ok, true, 'skip');
+      }
+      at('ready', w);
+    }
+    return { state: s, marks: marks, t: t };
+  }
+  const YEAR_SEED = 4;
+  const yearCfg = function (c) { c.rerolls.startTokens = 3; }; // fixture: tokens from the start so reroll and upgrade happen
+  let controlYear = null;
+  function control() { return controlYear || (controlYear = savePlayYear(YEAR_SEED, { cfg: yearCfg })); }
+  const encoded = function (s) { return JSON.stringify(PM.save.encodeState(s)); };
+
+  test('save: a full year with save/reload at every checkpoint matches an uninterrupted run exactly', function () {
+    const reloads = {};
+    const run = savePlayYear(YEAR_SEED, { cfg: yearCfg, at: function (label, s, t, w) {
+      // Reload at every checkpoint in the first five weeks and every seventh week, and at every month and year close.
+      if (w > 5 && w % 7 !== 0 && label !== 'month-close' && label !== 'december' && label !== 'issue') return null;
+      reloads[label] = (reloads[label] || 0) + 1;
+      return reload(s, t);
+    } });
+    const base = control();
+    ['opening', 'ready', 'started', 'midweek', 'paused-reorder', 'issue', 'draft', 'rerolled', 'upgrade-selection', 'month-close', 'december']
+      .forEach(function (l) { assert(reloads[l] > 0, 'no reload at ' + l + ' (' + JSON.stringify(reloads) + ')'); });
+    eq(run.marks.length, base.marks.length, 'same number of checkpoints');
+    run.marks.forEach(function (m, i) { if (m !== base.marks[i]) throw new Error('diverged at checkpoint ' + i + ': ' + m.slice(0, 60)); });
+    eq(base.state.runComplete, true, 'played the whole year');
+    eq(base.state.settlements.length, 48, 'one settlement per week');
+    assert(base.state.issueLog.some(function (x) { return x.outcome.kind === 'risky'; }) && base.state.issueLog.some(function (x) { return x.outcome.kind === 'safe'; }), 'both issue kinds');
+    eq(encoded(run.state), encoded(base.state), 'final state (arrivals, issues, drafts, rollover, totals, RNG)');
+  });
+
+  test('save: format round trip is exact: Infinity, frozen settlements and recaps, shared references, no wall clock', function () {
+    const s = control().state;
+    const text = saveText(s);
+    assert(text.indexOf('Infinity') > 0 && text.indexOf('"lastRealMs":null') > 0, 'tagged Infinity, dropped wall clock');
+    const back = reload(s, 777);
+    eq(back.reserveCheckMs, s.reserveCheckMs, 'reserveCheckMs');
+    eq(back.lastRealMs, 777, 'clock rebased to the load time');
+    eq(encoded(back), encoded(s), 'same game data');
+    eq(back.recap, back.monthResults[back.monthResults.length - 1], 'open recap is the latest month result');
+    eq(back.lastIssueResult, back.issueLog[back.issueLog.length - 1], 'last issue result is the latest log entry');
+    const r = back.monthResults[0];
+    assert(r.pushGroups.every(function (g) { return g.jobs.every(function (j) { return r.pushes.indexOf(j) >= 0; }); }), 'pushGroups share pushes');
+    assert(Object.isFrozen(back.settlements[0]) && Object.isFrozen(back.settlements[0].lines) && Object.isFrozen(back.monthResults[0].pushes), 'frozen like the engine');
+    eq(saveText(back), text, 'save of a reload is byte-identical');
+  });
+
+  test('save: a midweek save restores stopped; no progress while closed; Resume continues from the same moment', function () {
+    const s = E.newRun(uiCfg(), { seed: 11, weekSeconds: 60 });
+    E.pickOpening(s, 0); E.startWeek(s, T0); E.syncClock(s, T0 + 20000);
+    if (s.issue) E.resolveIssue(s, 0, T0 + 20000);
+    const sim = s.simMs, week = s.week;
+    const later = T0 + 3600 * 1000; // reopened an hour later
+    const b = reload(s, later);
+    eq(b.phase, 'running'); eq(b.paused, true, 'restored paused');
+    E.syncClock(b, later + 60000);
+    eq(b.simMs, sim, 'no time passes while closed or while stopped');
+    eq(E.followUp(b, b.jobs[0].id, later, b.jobs[0].stage).ok, false, 'no clicks or autoclicks while stopped');
+    eq(E.resume(b, later + 60000).ok, true);
+    E.syncClock(s, T0 + 21000); E.syncClock(b, later + 61000);
+    eq(b.week, week); eq(b.simMs, s.simMs, 'one more real second at the same speed');
+    eq(encoded(Object.assign(b, { paused: false })), encoded(s), 'same state as the uninterrupted run');
+  });
+
+  test('save: a pending issue restores with the same two choices; Safe and Risky resolve identically', function () {
+    let found = null;
+    for (let seed = 1; seed < 40 && !found; seed++) {
+      const s = E.newRun(uiCfg(function (c) { c.issues.chance = 1; }), { seed: seed, weekSeconds: 60 });
+      E.pickOpening(s, 0); E.startWeek(s, T0);
+      let t = T0;
+      while (s.phase === 'running' && !s.issue) { t += 1000; E.syncClock(s, t); }
+      if (s.issue && s.issue.options[1].kind === 'risky') found = { s: s, t: t };
+    }
+    assert(found, 'an issue with a Risky option');
+    [0, 1].forEach(function (choice) {
+      const a = reload(found.s, found.t), b = reload(found.s, found.t + 5000);
+      eq(JSON.stringify(b.issue), JSON.stringify(found.s.issue), 'same issue and the same two choices');
+      eq(b.paused, true, 'board stays stopped');
+      const ra = E.resolveIssue(a, choice, found.t), rb = E.resolveIssue(b, choice, found.t + 5000);
+      eq(JSON.stringify(rb.outcome), JSON.stringify(ra.outcome), choice ? 'same Risky roll' : 'Safe');
+      eq(b.rng.risk, a.rng.risk, 'risk stream');
+      if (!choice) eq(b.rng.risk, found.s.rng.risk, 'Safe consumes no risky roll');
+    });
+  });
+
+  test('save: an unsettled Friday settles exactly once after reload (no extra settlement or token)', function () {
+    const cfg = uiCfg(); cfg.autoWeekReport = false; // the only way to stop on an unsettled Friday
+    const s = E.newRun(cfg, { seed: 5, weekSeconds: 60 });
+    E.pickOpening(s, 0);
+    for (let w = 1; w <= 4; w++) {
+      E.startWeek(s, T0);
+      let t = T0;
+      while (s.phase === 'running') { t += 3000; E.syncClock(s, t); if (s.issue) E.resolveIssue(s, 0, t); }
+      eq(s.phase, 'friday');
+      if (w < 4) { E.endWeek(s); pickAny(s); continue; }
+      const b = reload(s, t);
+      eq(b.phase, 'friday'); eq(b.settlements.length, 3, 'not settled by loading');
+      eq(E.endWeek(b).ok, true); eq(E.endWeek(b).ok, false, 'second settle refused');
+      E.endWeek(s);
+      eq(b.settlements.length, 4); eq(b.tokens, s.tokens, 'token award once'); eq(b.runTotals.goalCredit, s.runTotals.goalCredit, 'no extra bonus');
+      eq(encoded(b), encoded(s));
+    }
+  });
+
+  test('save: settled draft, reroll and upgrade selection reload with the same offers, tokens and limits; Back charges nothing', function () {
+    const s = E.newRun(uiCfg(function (c) { c.rerolls.startTokens = 3; }), { seed: 8, weekSeconds: 60 });
+    E.pickOpening(s, 1); E.startWeek(s, T0);
+    let t = T0;
+    while (s.phase === 'running') { t += 3000; E.syncClock(s, t); if (s.issue) E.resolveIssue(s, 0, t); }
+    eq(s.phase, 'draft', 'settled draft');
+    let b = reload(s, t);
+    eq(JSON.stringify(b.draft), JSON.stringify(s.draft), 'same offers');
+    eq(E.rerollDraft(s).ok, true); eq(E.rerollDraft(b).ok, true);
+    eq(JSON.stringify(b.draft), JSON.stringify(s.draft), 'same rerolled offers (reroll stream)');
+    b = reload(b, t);
+    eq(b.tokens, 2, 'reroll charged once'); eq(E.rerollDraft(b).ok, false, 'still only one reroll after reload');
+    // Upgrade selection is a report view: saved in the ui section, restored, and Back never charges.
+    const opt = E.upgradeOptions(b)[0];
+    const p = PM.save.parseSave(saveText(b, { view: 'upgrade', upgradeSel: opt.familyId }));
+    const L = PM.save.loadEnvelope(p.envelope, t);
+    eq(L.ui.view, 'upgrade'); eq(L.ui.upgradeSel, opt.familyId, 'selection restored');
+    eq(L.state.tokens, 2, 'previewing an upgrade charges nothing');
+    eq(encoded(L.state), encoded(b), 'Back from the upgrade view leaves the run unchanged');
+    eq(E.upgradePerk(L.state, opt.familyId).ok, true); eq(E.upgradePerk(b, opt.familyId).ok, true);
+    eq(encoded(L.state), encoded(b), 'confirming after reload matches');
+    const bad = PM.save.loadEnvelope(PM.save.parseSave(saveText(s, { view: 'replace', replaceOffer: 9 })).envelope, t);
+    eq(bad.ui.view, null, 'an impossible saved view falls back to the offers');
+  });
+
+  test('save: after resolving a draft but before Start, the next week starts identically', function () {
+    const s = E.newRun(uiCfg(), { seed: 9, weekSeconds: 60 });
+    E.pickOpening(s, 2); E.startWeek(s, T0);
+    let t = T0;
+    while (s.phase === 'running') { t += 3000; E.syncClock(s, t); if (s.issue) E.resolveIssue(s, 1, t); }
+    pickAny(s);
+    eq(s.phase, 'ready'); eq(s.week, 2);
+    const b = reload(s, t + 99999);
+    eq(b.phase, 'ready'); eq(b.paused, false, 'nothing to resume before Start');
+    E.startWeek(s, t); E.startWeek(b, t);
+    eq(JSON.stringify(b.issuePlan), JSON.stringify(s.issuePlan), 'same issue plan');
+    E.syncClock(s, t + 30000); E.syncClock(b, t + 30000);
+    eq(encoded(b), encoded(s));
+  });
+
+  test('save: month close and December close reload with no extra settlement, token award or bonus', function () {
+    const base = control();
+    let checked = 0;
+    savePlayYear(YEAR_SEED, { cfg: yearCfg, at: function (label, s, t) {
+      if (label !== 'month-close' && label !== 'december') return null;
+      const b = reload(s, t);
+      eq(b.settlements.length, s.settlements.length); eq(b.monthResults.length, s.monthResults.length);
+      eq(b.tokens, s.tokens, 'tokens'); eq(b.runTotals.goalCredit, s.runTotals.goalCredit); eq(b.totals.rawPassings, s.totals.rawPassings);
+      eq(E.endWeek(b).ok, false, 'already settled');
+      if (label === 'december') {
+        eq(b.runComplete, true); eq(b.phase, 'recap'); eq(E.continueToNextMonth(b).ok, false, 'no draft after December');
+        eq(b.settlements.length, 48);
+      } else eq(b.draft.rollover, true, 'rollover draft');
+      checked++;
+      return b;
+    } });
+    eq(checked, 12, 'eleven month closes and December');
+    eq(base.state.monthResults.length, 12);
+  });
+
+  test('save: run metadata records the build the run started in, kept when continued; older v1 saves load as "unknown"', function () {
+    const s = E.newRun(uiCfg(), { seed: 21, weekSeconds: 60 });
+    E.pickOpening(s, 0);
+    eq(PM.save.BUILD, '9', 'current build');
+    const meta = Object.assign({}, RUN_META, { build: PM.save.BUILD });
+    const p = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, meta, null, SAVE_AT)));
+    eq(p.ok, true, p.reason); eq(p.envelope.version, 1, 'no version bump'); eq(p.envelope.run.build, '9');
+    const L = PM.save.loadEnvelope(p.envelope, 0);
+    eq(L.run.build, '9', 'continued run keeps it');
+    const again = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L.state, L.run, null, SAVE_AT)));
+    eq(again.envelope.run.build, '9', 'and saves it again unchanged');
+    // Build 9 continuing an older run must not relabel it as Build 9.
+    const old = JSON.parse(saveText(s)); assert(!('build' in old.run), 'fixture: a v1 save from before the field');
+    const q = PM.save.parseSave(JSON.stringify(old));
+    eq(q.ok, true, q.reason); eq(q.migrated, false); eq(q.envelope.run.build, 'unknown', 'older save');
+    eq(PM.save.summarize(q.envelope).build, 'unknown');
+    eq(PM.save.loadEnvelope(q.envelope, 0).run.build, 'unknown', 'kept as unknown when continued');
+    eq(PM.save.parseSave(JSON.stringify(Object.assign({}, old, { run: Object.assign({}, old.run, { build: 9 }) }))).ok, false, 'a non-text build is rejected');
+  });
+
+  test('save: rejected imports never touch the current run', function () {
+    const s = E.newRun(uiCfg(), { seed: 3, weekSeconds: 60 });
+    E.pickOpening(s, 0);
+    const before = encoded(s);
+    const good = JSON.parse(saveText(s));
+    const variant = function (f) { const e = clone(good); f(e); return JSON.stringify(e); };
+    const bad = {
+      'not JSON': '{"format": "idlepm-save", ',
+      'empty': '   ',
+      'another file': JSON.stringify({ hello: 'world' }),
+      'newer version': variant(function (e) { e.version = 99; }),
+      'missing RNG stream': variant(function (e) { delete e.state.rng.risk; }),
+      'unknown phase': variant(function (e) { e.state.phase = 'lunch'; }),
+      'week out of range': variant(function (e) { e.state.week = 49; }),
+      'unknown card': variant(function (e) { e.state.equipped[0].familyId = 'nope'; }),
+      'bad seed': variant(function (e) { e.run.seed = -1; }),
+      'broken job': variant(function (e) { e.state.jobs[0].stage = 'nowhere'; })
+    };
+    Object.keys(bad).forEach(function (k) {
+      const p = PM.save.parseSave(bad[k]);
+      eq(p.ok, false, k);
+      assert(typeof p.reason === 'string' && p.reason.length > 10, k + ': has a reason');
+    });
+    eq(encoded(s), before, 'current run unchanged');
+    eq(PM.save.parseSave(JSON.stringify(good)).ok, true, 'the untouched file is accepted');
+  });
+
+  test('save: a v1 save loads under a simulated v2 migration, with the new fields marked not tracked', function () {
+    const s = E.newRun(uiCfg(), { seed: 12, weekSeconds: 60 });
+    E.pickOpening(s, 0);
+    const v1 = saveText(s);
+    eq(JSON.parse(v1).version, 1);
+    const v2 = { 1: function (e) { e.version = 2; e.stats = { tracked: false }; e.history = { tracked: false }; return e; } };
+    const p = PM.save.parseSave(v1, { version: 2, migrations: v2 });
+    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.envelope.version, 2);
+    eq(p.envelope.stats.tracked, false, 'stat counters not tracked'); eq(p.envelope.history.tracked, false, 'history not tracked');
+    eq(encoded(PM.save.loadEnvelope(p.envelope, 0).state), encoded(s), 'game data unchanged by the migration');
+    eq(PM.save.parseSave(v1, { version: 3, migrations: v2 }).ok, false, 'a missing step is reported, not guessed');
+  });
+
+  test('save: storage that is missing or throws never breaks the game; writes report the failure', function () {
+    const throwing = { getItem: function () { throw new Error('denied'); }, setItem: function () { const e = new Error('quota'); e.name = 'QuotaExceededError'; throw e; }, removeItem: function () { throw new Error('denied'); } };
+    [null, throwing].forEach(function (st) {
+      const store = PM.save.createStore(st, { tabId: 'A' });
+      eq(store.probe().ok, false); eq(store.isAvailable(), false);
+      eq(store.readRun(), null); eq(store.write('x').ok, false); eq(store.heartbeat(), 'error'); store.release();
+    });
+    const map = {};
+    let fail = false;
+    const flaky = { getItem: function (k) { return k in map ? map[k] : null; }, setItem: function (k, v) { if (fail && k === PM.save.KEYS.run) { const e = new Error('full'); e.name = 'QuotaExceededError'; throw e; } map[k] = v; }, removeItem: function (k) { delete map[k]; } };
+    const store = PM.save.createStore(flaky, { tabId: 'A' });
+    eq(store.probe().ok, true); eq(store.write('one').ok, true);
+    fail = true;
+    const r = store.write('two');
+    eq(r.ok, false); eq(r.reason, 'error'); assert(/QuotaExceeded/.test(r.error), r.error);
+    eq(map[PM.save.KEYS.run], 'one', 'the last good save is kept');
+  });
+
+  test('save: a second tab cannot silently overwrite the run; the tab in control is reported', function () {
+    const map = {};
+    const shared = { getItem: function (k) { return k in map ? map[k] : null; }, setItem: function (k, v) { map[k] = v; }, removeItem: function (k) { delete map[k]; } };
+    let now = 1000;
+    const A = PM.save.createStore(shared, { tabId: 'A', now: function () { return now; } });
+    const B = PM.save.createStore(shared, { tabId: 'B', now: function () { return now; } });
+    A.probe(); B.probe();
+    eq(A.write('A1').ok, true);
+    eq(B.otherOwner().tab, 'A', 'B sees that A is in control'); eq(B.otherOwner().at, 1000);
+    B.ping(); eq(JSON.parse(map[PM.save.KEYS.ping]).tab, 'B', 'B can ask a live tab in control to answer');
+    now = 2000; eq(A.heartbeat(), 'ok'); eq(B.otherOwner().at, 2000, 'a live tab refreshes its lock (how B tells it from a leftover lock)');
+    now = 1000;
+    const w = B.write('B1');
+    eq(w.ok, false); eq(w.reason, 'lost'); eq(map[PM.save.KEYS.run], 'A1', 'B did not overwrite');
+    now = 5000; eq(B.claim().ok, true, 'B takes control on request');
+    eq(A.heartbeat(), 'lost', 'A notices'); eq(A.write('A2').reason, 'lost'); eq(map[PM.save.KEYS.run], 'A1');
+    A.release(); eq(B.otherOwner(), null, 'A cannot release a lock it does not hold');
+    eq(B.write('B2').ok, true); B.release();
+    eq(A.otherOwner(), null, 'released on close'); eq(map[PM.save.KEYS.run], 'B2', 'the save stays');
+  });
+
+  test('seeds: random seeds differ; typed seeds are validated; a typed seed reproduces the same run as ?seed', function () {
+    const a = PM.save.randomSeed(), b = PM.save.randomSeed();
+    assert(a !== b, 'two new runs get different seeds (' + a + ', ' + b + ')');
+    [a, b, PM.save.randomSeed(function () { return 0; }), PM.save.randomSeed(function () { return 4294967295; })].forEach(function (x) {
+      assert(Number.isInteger(x) && x >= 1 && x <= PM.save.RANDOM_SEED_MAX, 'range ' + x);
+    });
+    eq(PM.save.parseSeed('').seed, null, 'blank means random');
+    eq(PM.save.parseSeed(' 123,456 ').seed, 123456); eq(PM.save.parseSeed('0').seed, 0); eq(PM.save.parseSeed('4294967295').seed, 4294967295);
+    ['abc', '12a', '-5', '1.5', '1e5', '4294967296', '99999999999999999999'].forEach(function (x) {
+      const r = PM.save.parseSeed(x); eq(r.ok, false, x); assert(/whole number/.test(r.reason), x + ': clear message');
+    });
+    const play = function (seed) { return savePlayYear(seed, { weeks: 3 }).state; };
+    const typed = PM.save.parseSeed('2718').seed;
+    eq(encoded(play(typed)), encoded(play(2718)), 'same seed, same run');
+    assert(encoded(play(typed)) !== encoded(play(2719)), 'a different seed gives a different run');
+    const viaUrl = E.newRun(uiCfg(), { seed: 2718 });
+    eq(JSON.stringify(viaUrl.seeds), JSON.stringify(E.newRun(uiCfg(), { seed: typed }).seeds), 'derived exactly as ?seed=N');
+  });
+
   function run() {
     return tests.map(function (t) {
       try { t.fn(); return { name: t.name, ok: true }; } catch (e) { return { name: t.name, ok: false, error: e && e.message }; }
