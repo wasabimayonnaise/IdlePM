@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Fiscal Close - balance sweep</title>
+  <style>body{font:13px system-ui,sans-serif;margin:16px} table{border-collapse:collapse;margin:8px 0} td,th{padding:2px 8px;border-bottom:1px solid #ddd;text-align:right} td.l,th.l{text-align:left} .met{color:#1f8a4c} .miss{color:#c2410c} .flag{background:#fff1d6} code{background:#f2f4f7;padding:0 3px}</style>
+</head>
+<body>
+  <h1>Fiscal Close balance harness (scripted players; not browser play)</h1>
+  <p>Strategies (all make the opening pick; none reads targets, results, or future draws/arrivals/issues):
+    <b>good</b> = value-density queue sorting every half day while paused, cheaper issue option, throughput perks only;
+    <b>passive</b> = no reordering, option A, first card offered;
+    <b>throughput-queue / throughput-noqueue</b> = good's card + issue rules with queue sorting on / off;
+    <b>mixed-queue / mixed-noqueue</b> = board-based card valuation (throughput or scoring; rules in <code>tests/autoplay.js</code>), cheaper issue option, queue sorting on / off.</p>
+  <p>Modes: <code>?mode=opening&amp;pairs=2300,3000;2100,2600</code> &middot; <code>?mode=year&amp;strategies=good,passive</code> &middot;
+    <code>?mode=matched</code> &middot; <code>?mode=diag&amp;strategy=good</code> (base vs +1 Construction slot) &middot; <code>?mode=tune</code> (previous vs gentle ramp vs +1 Construction slot).
+    <code>?mode=scope</code> (job mix and reserve intake). All take <code>from</code>/<code>to</code> seed range (default 1-30). Config overrides: <code>constructionSlots=N</code>, <code>targets=t1,...,t12</code>.</p>
+  <div id="out">running...</div>
+  <script src="src/config.js"></script>
+  <script src="src/scoring.js"></script>
+  <script src="src/engine.js"></script>
+  <script src="tests/autoplay.js"></script>
+  <script>
+    const E = FiscalClose.engine, A = FiscalCloseAutoplay, P = new URLSearchParams(location.search);
+    const from = Number(P.get('from') || 1), to = Number(P.get('to') || 30), mode = P.get('mode') || 'year';
+    const N = to - from + 1;
+    const LATE = [8, 9, 10, 11]; // September-December
+    const PREVIOUS = [2100, 2600, 2700, 2800, 2900, 3000, 3100, 3200, 3300, 3400, 3500, 3600]; // +100/month ramp before this pass
+    const GENTLE = [2100, 2600, 2650, 2700, 2750, 2800, 2850, 2900, 2950, 3000, 3050, 3100];
+    const median = a => { const s = a.slice().sort((x, y) => x - y); return s.length ? s[Math.floor((s.length - 1) / 2)] : 0; };
+    const p90 = a => { const s = a.slice().sort((x, y) => x - y); return s.length ? s[Math.floor((s.length - 1) * 0.9)] : 0; };
+    const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
+    const r1 = x => Math.round(x * 10) / 10;
+    function makeConfig(over) {
+      const c = JSON.parse(JSON.stringify(FiscalClose.config));
+      over = over || {};
+      if (over.constructionSlots) c.stages.find(s => s.id === 'construction').slots = over.constructionSlots;
+      if (over.targets) over.targets.forEach((t, i) => { c.months[i].target = t; });
+      return c;
+    }
+    const baseOver = {};
+    if (P.get('constructionSlots')) baseOver.constructionSlots = Number(P.get('constructionSlots'));
+    if (P.get('targets')) baseOver.targets = P.get('targets').split(',').map(Number);
+    function runs(strategy, over, diagnostics) {
+      const cfg = makeConfig(Object.assign({}, baseOver, over));
+      const out = [];
+      for (let seed = from; seed <= to; seed++) out.push(A.playRun(E, cfg, { seed, strategy, diagnostics }));
+      return out;
+    }
+    // Strategies never read targets, so one playthrough can be scored against any target list.
+    const metAt = (r, targets) => r.state.monthResults.map((m, i) => m.goalCredit >= targets[i]);
+    const lateRaw = r => LATE.reduce((a, i) => a + r.state.monthResults[i].rawPassings, 0);
+    const lateCredit = r => LATE.reduce((a, i) => a + r.state.monthResults[i].goalCredit, 0);
+    const lateJobs = r => r.state.settlements.filter(x => x.week > 32).reduce((a, x) => a + x.lines.length, 0);
+    const annual = (r, k) => r.state.monthResults.reduce((a, m) => a + m[k], 0);
+    function summaryRow(label, rs, targets) {
+      const met = rs.map(r => metAt(r, targets));
+      return '<tr><td class="l">' + label + '</td><td>' + median(met.map(m => m.filter(Boolean).length)) + '</td><td>' + met.filter(m => m[10] || m[11]).length + '/' + N +
+        '</td>' + LATE.map(i => '<td>' + met.filter(m => m[i]).length + '</td>').join('') + '<td>' + met.filter(m => m[0]).length + ' / ' + met.filter(m => m[1]).length +
+        '</td><td>' + median(rs.map(r => annual(r, 'rawPassings'))) + '</td><td>' + median(rs.map(r => annual(r, 'goalCredit'))) + '</td><td>' + median(rs.map(lateRaw)) +
+        '</td><td>' + median(rs.map(lateCredit)) + '</td></tr>';
+    }
+    const summaryHead = '<tr><th class="l">strategy / config</th><th>median months met</th><th>cleared Nov or Dec</th><th>Sep</th><th>Oct</th><th>Nov</th><th>Dec</th><th>Jan / Feb clears</th>' +
+      '<th>median annual raw</th><th>median annual credit</th><th>median Sep-Dec raw</th><th>median Sep-Dec credit</th></tr>';
+    let html = '';
+
+    if (mode === 'scope') {
+      html += '<h2>Job mix and reserve intake</h2><table><tr><th>Variant</th><th>Median annual raw</th><th>December Construction backlog</th><th>Median reserve JBs</th><th>Housing mix (1 / 2 / 3 / 4)</th><th>Median / P90 JB passings</th></tr>';
+      [ ['Legacy',false,false], ['Scoped, no reserve',true,false], ['Scoped + reserve',true,true] ].forEach(([name,scope,reserve]) => {
+        const cfg = makeConfig(baseOver);
+        cfg.scopedJobs.enabled = scope; cfg.intakeReserve.enabled = reserve;
+        const rs = []; for (let seed=from; seed<=to; seed++) rs.push(A.playRun(E,cfg,{seed,strategy:'good'}).state);
+        const jobs = rs.flatMap(s=>s.jobs);
+        const mix = [1,2,3,4].map(n=>Math.round(1000*jobs.filter(j=>j.housings===n).length/jobs.length)/10+'%').join(' / ');
+        const passing = jobs.map(j=>j.basePassings);
+        const values = [name, median(rs.map(s=>s.runTotals.rawPassings)), median(rs.map(s=>E.stageJobs(s,'construction').length)), median(rs.map(s=>s.jobs.filter(j=>j.reserveIntake).length)), mix, median(passing)+' / '+p90(passing)];
+        html += '<tr>'+values.map(v=>'<td>'+v+'</td>').join('')+'</tr>';
+      });
+      html += '</table><p>Scripted throughput policy. No optional capacity slot allocated.</p>';
+    } else if (mode === 'opening') {
+      const pairs = (P.get('pairs') || '2300,3000;2100,2600').split(';').map(p => p.split(',').map(Number));
+      const res = {};
+      ['good', 'passive'].forEach(st => { res[st] = []; for (let seed = from; seed <= to; seed++) res[st].push(A.playMonth(E, makeConfig(baseOver), { seed, strategy: st, months: 2 }).state.monthResults); });
+      html += '<table><tr><th class="l">strategy</th><th>targets (Jan / Feb)</th><th>January clears</th><th>February clears</th><th>at least one opening month</th><th>missed both</th></tr>';
+      ['good', 'passive'].forEach(st => pairs.forEach(([tj, tf]) => {
+        let j = 0, f = 0, any = 0, none = 0;
+        res[st].forEach(([jan, feb]) => { const a = jan.goalCredit >= tj, b = feb.goalCredit >= tf; j += a; f += b; any += a || b; none += !a && !b; });
+        html += '<tr><td class="l">' + st + '</td><td>' + tj + ' / ' + tf + '</td><td>' + j + '</td><td>' + f + '</td><td>' + any + '</td><td>' + none + '</td></tr>';
+      }));
+      html += '</table>';
+    } else if (mode === 'year') {
+      const strategies = (P.get('strategies') || 'good,passive').split(',');
+      const cfg = makeConfig(baseOver);
+      const res = {}; strategies.forEach(st => { res[st] = runs(st, {}); });
+      html += '<table><tr><th class="l">month</th><th>target</th>' + strategies.map(st => '<th>' + st + ' clears</th><th>' + st + ' median raw / credit</th>').join('') + '</tr>';
+      cfg.months.forEach((m, i) => {
+        html += '<tr><td class="l">' + m.name + '</td><td>' + m.target + '</td>' + strategies.map(st => {
+          const ms = res[st].map(r => r.state.monthResults[i]);
+          return '<td>' + ms.filter(x => x.met).length + '/' + N + '</td><td>' + median(ms.map(x => x.rawPassings)) + ' / ' + median(ms.map(x => x.goalCredit)) + '</td>';
+        }).join('') + '</tr>';
+      });
+      html += '</table><table>' + summaryHead + strategies.map(st => summaryRow(st, res[st], cfg.months.map(m => m.target))).join('') + '</table>';
+    } else if (mode === 'matched') {
+      const cfg = makeConfig(baseOver), targets = cfg.months.map(m => m.target);
+      const names = ['throughput-queue', 'throughput-noqueue', 'mixed-queue', 'mixed-noqueue', 'passive'];
+      const res = {}; names.forEach(st => { res[st] = runs(st, {}); });
+      html += '<h2>Summary (same seeds, same targets)</h2><table>' + summaryHead + names.map(st => summaryRow(st, res[st], targets)).join('') + '</table>';
+      html += '<h2>Queue management on vs off (same card + issue rules, per seed)</h2><table><tr><th class="l">card policy</th><th>seeds where queue-on clears more annual raw</th><th>median annual raw diff (on - off)</th>' +
+        '<th>median annual credit diff</th><th>seeds where queue-on meets more months</th><th>seeds where queue-on meets fewer months</th><th>median months met (on / off)</th></tr>';
+      [['throughput', 'throughput-queue', 'throughput-noqueue'], ['mixed', 'mixed-queue', 'mixed-noqueue']].forEach(([lbl, on, off]) => {
+        const d = res[on].map((r, i) => annual(r, 'rawPassings') - annual(res[off][i], 'rawPassings'));
+        const dc = res[on].map((r, i) => annual(r, 'goalCredit') - annual(res[off][i], 'goalCredit'));
+        const mm = res[on].map((r, i) => metAt(r, targets).filter(Boolean).length - metAt(res[off][i], targets).filter(Boolean).length);
+        html += '<tr><td class="l">' + lbl + '</td><td>' + d.filter(x => x > 0).length + '/' + N + '</td><td>' + median(d) + '</td><td>' + median(dc) + '</td><td>' + mm.filter(x => x > 0).length +
+          '</td><td>' + mm.filter(x => x < 0).length + '</td><td>' + median(res[on].map(r => metAt(r, targets).filter(Boolean).length)) + ' / ' + median(res[off].map(r => metAt(r, targets).filter(Boolean).length)) + '</td></tr>';
+      });
+      html += '</table><h2>Mixed vs throughput (both with queue sorting)</h2><table><tr><th class="l">metric</th><th>mixed better</th><th>throughput better</th><th>median diff (mixed - throughput)</th></tr>';
+      [['annual raw', r => annual(r, 'rawPassings')], ['annual goal credit', r => annual(r, 'goalCredit')], ['months met', r => metAt(r, targets).filter(Boolean).length], ['Sep-Dec raw', lateRaw]].forEach(([lbl, f]) => {
+        const d = res['mixed-queue'].map((r, i) => f(r) - f(res['throughput-queue'][i]));
+        html += '<tr><td class="l">' + lbl + '</td><td>' + d.filter(x => x > 0).length + '</td><td>' + d.filter(x => x < 0).length + '</td><td>' + median(d) + '</td></tr>';
+      });
+      const fiscalShare = res['mixed-queue'].map(r => r.state.equipped.filter(c => E.family(r.state, c.familyId).category === 'fiscal' || E.family(r.state, c.familyId).mechanic === 'milestoneCredit').length);
+      html += '</table><p>Mixed-queue runs ending with at least one scoring perk (Fiscal Close or milestone credit) equipped: ' + fiscalShare.filter(x => x > 0).length + '/' + N + '.</p>';
+    } else if (mode === 'diag') {
+      const strategy = P.get('strategy') || 'good';
+      const baseSlots = makeConfig(baseOver).stages.find(s => s.id === 'construction').slots;
+      const variants = [['base (' + baseSlots + ' Construction slots)', {}], ['+1 Construction slot (' + (baseSlots + 1) + ')', { constructionSlots: baseSlots + 1 }]];
+      const res = variants.map(([lbl, over]) => [lbl, runs(strategy, over, true)]);
+      const stages = makeConfig(baseOver).stages;
+      res.forEach(([lbl, rs]) => {
+        html += '<h2>' + lbl + ' &middot; strategy ' + strategy + '</h2><table><tr><th class="l">stage</th><th>utilization (all year)</th><th>utilization (Sep-Dec)</th><th>slots full with a queue (Sep-Dec)</th>' +
+          '<th>avg queued units (Sep-Dec)</th><th>median wait days (all)</th><th>median / p90 wait days (Sep-Dec starts)</th><th>avg unfinished JBs at Sep-Dec close</th><th>avg unscored passings at Sep-Dec close</th></tr>';
+        stages.forEach(st => {
+          const all = rs.map(r => r.diagnostics.stages[st.id]);
+          const late = rs.map(r => LATE.map(i => r.diagnostics.months[i][st.id]));
+          const sum = (arr, k) => arr.reduce((a, b) => a + b[k], 0);
+          const lateFlat = late.reduce((a, x) => a.concat(x), []);
+          const groups = rs.map(r => LATE.map(i => r.state.monthResults[i].pushGroups.find(g => g.stage === st.id) || { count: 0, passings: 0 })).reduce((a, x) => a.concat(x), []);
+          html += '<tr><td class="l">' + st.name + '</td><td>' + r1(100 * sum(all, 'active') / sum(all, 'slots')) + '%</td><td>' + r1(100 * sum(lateFlat, 'active') / sum(lateFlat, 'slots')) + '%</td><td>' +
+            r1(100 * sum(lateFlat, 'full') / sum(lateFlat, 'samples')) + '%</td><td>' + r1(sum(lateFlat, 'queued') / sum(lateFlat, 'samples')) + '</td><td>' + r1(median(all.reduce((a, b) => a.concat(b.waits), []))) +
+            '</td><td>' + r1(median(lateFlat.reduce((a, b) => a.concat(b.waits), []))) + ' / ' + r1(p90(lateFlat.reduce((a, b) => a.concat(b.waits), []))) + '</td><td>' + r1(mean(groups.map(g => g.count))) + '</td><td>' + Math.round(mean(groups.map(g => g.passings))) + '</td></tr>';
+        });
+        html += '</table><p>Median Sep-Dec raw passings ' + median(rs.map(lateRaw)) + ', median Sep-Dec JBs completed ' + median(rs.map(lateJobs)) + ', median annual raw ' + median(rs.map(r => annual(r, 'rawPassings'))) +
+          ', median annual JBs completed ' + median(rs.map(r => r.state.settlements.reduce((a, x) => a + x.lines.length, 0))) + '.</p>';
+      });
+      html += '<p>Waits are measured from stage entry to first start, sampled every 0.1 sim day while the week runs (pauses and issue dialogs excluded). JBs still waiting at year end are not in the wait figures; see the unfinished columns.</p>';
+      const [b, v] = [res[0][1], res[1][1]];
+      const dRaw = v.map((r, i) => lateRaw(r) - lateRaw(b[i])), dJobs = v.map((r, i) => lateJobs(r) - lateJobs(b[i]));
+      html += '<h2>Per-seed effect of +1 Construction slot</h2><p>Sep-Dec raw passings higher on ' + dRaw.filter(x => x > 0).length + '/' + N + ' seeds (median diff ' + median(dRaw) +
+        '); Sep-Dec completed JBs higher on ' + dJobs.filter(x => x > 0).length + '/' + N + ' seeds (median diff ' + median(dJobs) + ').</p>';
+    } else if (mode === 'tune') {
+      const names = ['good', 'mixed-queue', 'passive'];
+      const base = {}, slot = {};
+      names.forEach(st => { base[st] = runs(st, {}); slot[st] = runs(st, { constructionSlots: makeConfig(baseOver).stages.find(s => s.id === 'construction').slots + 1 }); });
+      html += '<p>Previous ramp: ' + PREVIOUS.join(', ') + '<br>Gentle ramp: ' + GENTLE.join(', ') + '<br>Stage settings are identical except the +1 Construction slot rows, which use the previous ramp.</p><table>' + summaryHead;
+      names.forEach(st => {
+        html += summaryRow(st + ' / previous ramp', base[st], PREVIOUS);
+        html += summaryRow(st + ' / gentle ramp', base[st], GENTLE);
+        html += summaryRow(st + ' / +1 Construction slot, previous ramp', slot[st], PREVIOUS);
+      });
+      html += '</table>';
+    }
+    document.getElementById('out').innerHTML = html + '<p>Seeds ' + from + '-' + to + '. Shipped targets: ' + FiscalClose.config.months.map(m => m.name.slice(0, 3) + ' ' + m.target).join(', ') + '</p>';
+  </script>
+</body>
+</html>

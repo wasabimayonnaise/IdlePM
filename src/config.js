@@ -1,0 +1,253 @@
+// Fiscal Close - editable game data. All jobs, hubs, and numbers are fictional.
+// Work is measured in work days; a simulated week is 5 work days (Mon-Fri).
+(function (root, factory) {
+  const data = factory();
+  if (typeof module === 'object' && module.exports) module.exports = data;
+  else { root.FiscalClose = root.FiscalClose || {}; root.FiscalClose.config = data; }
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  // ---------- stage cards: 8 mechanics x 5 milestones = 40 families, 4 rarities each ----------
+  // tiers are the C / B / A / S values of the same effect; {v} is replaced in the text.
+  const mechanics = {
+    speed: { duration: 'permanent', tiers: { C: 10, B: 20, A: 35, S: 50 },
+      text: '{stage} works {v}% faster.', trigger: 'Always on.' },
+    slots: { duration: 'nextWeek', tiers: { C: 1, B: 2, A: 3, S: 4 },
+      text: '+{v} {stage} slot(s).', trigger: 'Always on during next week.' },
+    hubStreak: { duration: 'permanent', tiers: { C: 10, B: 20, A: 30, S: 45 },
+      text: '{v}% less {stage} work for a JB that starts {stage} right after a JB from the same hub.',
+      trigger: 'Consecutive same-hub start in {stage}.' },
+    reworkShield: { duration: 'permanent', tiers: { C: 25, B: 40, A: 60, S: 80 },
+      text: 'Issue-added {stage} work is reduced by {v}%.', trigger: 'An issue adds {stage} work.' },
+    milestoneCredit: { duration: 'permanent', tiers: { C: 5, B: 10, A: 15, S: 25 },
+      text: '+{v} goal credit for each multi-housing JB that completes {stage}. Paid at settlement only if the JB clears.',
+      trigger: 'A JB with 2+ housings completes {stage}.' },
+    smallLane: { duration: 'permanent', tiers: { C: 15, B: 30, A: 50, S: 75 },
+      text: 'Single-housing JBs work {v}% faster in {stage}.', trigger: 'JB has exactly 1 housing.' },
+    kickoff: { duration: 'nextWeek', tiers: { C: 25, B: 50, A: 75, S: 100 },
+      text: '{stage} works {v}% faster on Monday and Tuesday.', trigger: 'Monday-Tuesday of next week.' },
+    queueAging: { duration: 'permanent', tiers: { C: 20, B: 35, A: 50, S: 75 },
+      text: 'JBs that waited 1+ day in the {stage} queue work {v}% faster once started.',
+      trigger: 'JB queued 1+ work day before starting {stage}.' }
+  };
+
+  const familyNames = {
+    ce: { speed: 'Load Study Fast Track', slots: 'CE Overtime', hubStreak: 'Hub Batch Review', reworkShield: 'Survey Buffer',
+      milestoneCredit: 'Capacity Sign-off Bonus', smallLane: 'Single-Drop Lane', kickoff: 'Monday Intake Blitz', queueAging: 'Stale Ticket Sweep' },
+    design: { speed: 'Design Fast Track', slots: 'Contract Drafters', hubStreak: 'Hub Template Reuse', reworkShield: 'Redline Shield',
+      milestoneCredit: 'Design Approval Bonus', smallLane: 'Simple Route Lane', kickoff: 'Design Sprint Kickoff', queueAging: 'Backlog Triage' },
+    permit: { speed: 'Permit Expediter', slots: 'Permit Runner', hubStreak: 'Same-Municipality Bundle', reworkShield: 'Resubmittal Kit',
+      milestoneCredit: 'Permit Issued Bonus', smallLane: 'Over-the-Counter Lane', kickoff: 'Monday Filing Push', queueAging: 'Aged Permit Escalation' },
+    construction: { speed: 'Crew Productivity', slots: 'Second Crew', hubStreak: 'Hub Staging Yard', reworkShield: 'Locate Shield',
+      milestoneCredit: 'Build Complete Bonus', smallLane: 'Single-Housing Crew', kickoff: 'Early Mobilization', queueAging: 'Idle Site Restart' },
+    activation: { speed: 'Splice Crew Surge', slots: 'Extra Cut Window', hubStreak: 'Same-Hub Cut Night', reworkShield: 'Light Level Buffer',
+      milestoneCredit: 'Activation Credit', smallLane: 'Quick Cut Lane', kickoff: 'Monday Cut Window', queueAging: 'Overdue Cut Priority' }
+  };
+
+  const cardFamilies = [];
+  Object.keys(familyNames).forEach(function (stage) {
+    Object.keys(mechanics).forEach(function (mech) {
+      const m = mechanics[mech];
+      cardFamilies.push({ id: stage + '-' + mech, category: 'stage', stage: stage, mechanic: mech, name: familyNames[stage][mech],
+        duration: m.duration, tiers: m.tiers, text: m.text, trigger: m.trigger });
+    });
+  });
+
+  // Fiscal Close scoring cards: fixed values, no rarity.
+  cardFamilies.push({ id: 'construction-hoverFollowUp', category: 'stage', stage: 'construction',
+    mechanic: 'hoverFollowUp', name: 'Crew Check-In', duration: 'permanent', tiers: { C: 1, B: 1.25, A: 2, S: 2.5 },
+    text: '{v} automatic Follow Ups per second in {stage}.', trigger: 'Hover over an active Construction JB to follow up on that job.' });
+  cardFamilies.push(
+    { id: 'same-hub-same-night', category: 'fiscal', name: 'Same Hub, Same Night', duration: 'permanent',
+      effects: [{ type: 'pairBonus', mult: 1.5 }],
+      text: 'x1.5 combined goal credit for the first pair of same-hub JBs settled in a week.',
+      trigger: 'Two cleared JBs share a hub (pair chosen by clear time, then JB ID).' },
+    { id: 'strong-finish', category: 'fiscal', name: 'Strong Finish', duration: 'permanent',
+      effects: [{ type: 'weeklyBonus', minJobs: 3, mult: 1.2 }],
+      text: 'x1.2 weekly goal credit.', trigger: '3+ whole JBs clear in the week.' }
+  );
+
+  return {
+    // Provisional seasonal base targets. Annual raw target is their sum.
+    months: [
+      { name: 'January', target: 3100 },
+      { name: 'February', target: 3800 },
+      { name: 'March', target: 4200 },
+      { name: 'April', target: 4600 },
+      { name: 'May', target: 5000 },
+      { name: 'June', target: 5350 },
+      { name: 'July', target: 5600 },
+      { name: 'August', target: 5450 },
+      { name: 'September', target: 4850 },
+      { name: 'October', target: 4400 },
+      { name: 'November', target: 3900 },
+      { name: 'December', target: 3650 }
+    ],
+    weeksPerMonth: 4,
+    weekSeconds: 60,
+    followUp: { workDaysPerClick: 0.04 },
+    maxPermanentPerks: 6,
+    timeSpeeds: [1, 1.5, 3, 5],
+    cardsPerDraft: 3,
+    // Independent seeded streams; changing one does not shift the others.
+    seeds: { arrivals: 1101, issues: 2202, draft: 3303, opening: 4404, risk: 5505, reroll: 6606 },
+    rarityWeights: { C: 55, B: 30, A: 12, S: 3 },
+
+    // One-time starting perk, dealt before January Week 1: permanent only, distinct milestones.
+    openingDraft: { count: 3, rarities: ['C', 'B'], mechanics: ['speed', 'hubStreak', 'smallLane', 'queueAging', 'reworkShield'] },
+
+    stages: [
+      { id: 'ce', name: 'Capacity Engineering', level: 'job', slots: 3, speed: 1 },
+      { id: 'design', name: 'Design', level: 'job', slots: 2, speed: 1 },
+      { id: 'permit', name: 'Permitting', level: 'job', slots: 3, speed: 1, skippable: true },
+      { id: 'construction', name: 'Construction', level: 'housing', slots: 3, speed: 1 },
+      { id: 'activation', name: 'Activation', level: 'housing', slots: 2, speed: 1 }
+    ],
+
+    // Limits for generated JBs. Ranges are [min, max]; housing-stage work is per housing.
+    jobGen: {
+      idStart: 25001,
+      hubs: ['North Yard', 'South Hub', 'East Ridge', 'West Gate'],
+      streets: ['Birchwood', 'Harbor', 'Quarry', 'Elm', 'Cedar Bluff', 'Old Mill', 'Lakeview', 'Granite Park', 'Sparrow Hill',
+        'Pine Hollow', 'Maple Ridge', 'Foxglove', 'Juniper', 'Copper Creek', 'Willow Bend', 'Stonegate'],
+      suffixes: ['Ct Extension', 'Lane Infill', 'Rd Rebuild', 'MDU Riser', 'Loop', 'Spur', 'Terrace', 'Phase 2', 'Drop', 'Lateral'],
+      passingsPerHousing: [30, 80],
+      housings: [1, 4],
+      permitChance: 0.6,
+      workDays: { ce: [0.5, 1.25], design: [0.75, 1.75], permit: [1, 2.5], construction: [0.75, 1.75], activation: [0.25, 0.6] }
+    },
+
+    scopedJobs: {
+      enabled: true,
+      housingWeights: [50, 30, 15, 5],
+      maxPassings: 800,
+      passingBands: [
+        { weight: 59, passings: [25, 65] }, { weight: 24, passings: [55, 120] },
+        { weight: 10, passings: [90, 180] }, { weight: 6, passings: [230, 480] },
+        { weight: 1, passings: [480, 800] }
+      ],
+      // Fictional probabilities and workload values for game tuning, not field rules.
+      design: { heavyMinHousings: 3, heavyMinAverage: 155, heavyMinTotal: 500,
+        fiber: 'Fiber construction', coax: 'Coax construction', pedestal: 'Pedestal replacement' },
+      permitReview: { lightChance: 0.18, coaxChance: 0.67, fiberChance: 0.90,
+        pedestalChance: 0.67, extraHousingChance: 0.025, maxChance: 0.97 }
+    },
+    // Scheduled reserve checks can add at most two JBs per week, and stop if Construction is backed up.
+    intakeReserve: { enabled: true, minWaiting: 2, intervalDays: 0.5, maxJobsPerWeek: 2, maxConstructionQueuedHousings: 8 },
+    // Week 1 starts with this batch queued in Capacity Engineering (nothing preloaded downstream).
+    // Set `jobs` to an array of explicit job definitions to replace the generated batch.
+    starter: { count: 6, housings: [1, 2], permitChance: 0.4, workScale: 0.7, jobs: null },
+
+    arrivals: { minJobsPerWeek: 3, batchesPerWeek: [2, 4], batchSize: [1, 3], windowEnd: 0.9 },
+
+    // chance: odds a week schedules an issue; at most one decision per week.
+    // earliest/latest: fraction of the week; retryDays: re-check delay when no JB is eligible.
+    // Each template has options [Safe, Risky]. Safe = one known effect list. Risky = `chance` of `success`,
+    // otherwise `failure` (worse than Safe). `requires`/`fallback` swap in a valid Risky choice when the board can't support it.
+    issues: {
+      chance: 0.6, earliest: 0.1, latest: 0.85, retryDays: 0.5, lastRetry: 0.95,
+      templates: [
+        { id: 'ce-survey-gap', stage: 'ce', title: 'Survey data gap',
+          text: 'The field survey is missing pole attachment data.',
+          options: [
+            { kind: 'safe', label: 'Wait for survey clarification', effects: [{ type: 'addWork', days: 1 }] },
+            { kind: 'risky', label: 'Put another CE slot on the review', requires: { stage: 'ce', minSlots: 2 }, chance: 0.7,
+              success: { label: 'Review clears it', effects: [{ type: 'tempSlots', stage: 'ce', add: -1, days: 1.5 }] },
+              failure: { label: 'Review finds more gaps', effects: [{ type: 'tempSlots', stage: 'ce', add: -1, days: 1.5 }, { type: 'addWork', days: 1.5 }] },
+              fallback: { label: 'Escalate to the hub planner', chance: 0.6,
+                success: { label: 'Planner answers today', effects: [{ type: 'addWork', days: 0.25 }] },
+                failure: { label: 'Planner is backlogged', effects: [{ type: 'addWork', days: 2 }] } } }
+          ] },
+        { id: 'ce-node-conflict', stage: 'ce', title: 'Node capacity conflict',
+          text: 'An adjacent build already reserved the node capacity this JB needs.',
+          options: [
+            { kind: 'safe', label: 'Wait for the node split', effects: [{ type: 'addWork', days: 1.5 }] },
+            { kind: 'risky', label: 'Re-route to an alternate node', chance: 0.6,
+              success: { label: 'Alternate node has room', effects: [{ type: 'addWork', days: 0.25 }] },
+              failure: { label: 'Alternate node needs a longer build', effects: [{ type: 'addWork', days: 1 }, { type: 'addLaterWork', stage: 'construction', days: 1 }] } }
+          ] },
+        { id: 'design-row-conflict', stage: 'design', title: 'Right-of-way conflict',
+          text: 'The planned route crosses a parcel without an easement.',
+          options: [
+            { kind: 'safe', label: 'Redesign the route', effects: [{ type: 'addWork', days: 1 }] },
+            { kind: 'risky', label: 'Request a temporary easement', chance: 0.6,
+              success: { label: 'Easement granted', effects: [] },
+              failure: { label: 'Easement denied; route trimmed', effects: [{ type: 'addWork', days: 1 }, { type: 'passingsPct', pct: -15 }] } }
+          ] },
+        { id: 'design-reviewer-out', stage: 'design', title: 'Design reviewer out',
+          text: 'The assigned design reviewer is out for two days.',
+          options: [
+            { kind: 'safe', label: 'Wait for the reviewer', effects: [{ type: 'addWork', days: 0.75 }] },
+            { kind: 'risky', label: 'Borrow a CE engineer to review', requires: { stage: 'ce', minSlots: 2 }, chance: 0.7,
+              success: { label: 'Borrowed review passes', effects: [{ type: 'tempSlots', stage: 'ce', add: -1, days: 1 }] },
+              failure: { label: 'Borrowed review is sent back', effects: [{ type: 'tempSlots', stage: 'ce', add: -1, days: 1 }, { type: 'addWork', days: 1.25 }] },
+              fallback: { label: 'Approve with field notes', chance: 0.6,
+                success: { label: 'Field notes are enough', effects: [{ type: 'addLaterWork', stage: 'construction', days: 0.2 }] },
+                failure: { label: 'Field notes cause rework', effects: [{ type: 'addLaterWork', stage: 'construction', days: 1 }] } } }
+          ] },
+        { id: 'permit-drawings', stage: 'permit', title: 'City requests more drawings',
+          text: 'The municipality wants revised plan sheets before issuing.',
+          options: [
+            { kind: 'safe', label: 'Accept the permit delay', effects: [{ type: 'addWork', days: 1.5 }] },
+            { kind: 'risky', label: 'Push back with the current drawings', chance: 0.5,
+              success: { label: 'City accepts the drawings', effects: [] },
+              failure: { label: 'City rejects; revise the Design and resubmit', effects: [{ type: 'reworkTo', stage: 'design', days: 0.5, permitFactor: 1 }] } }
+          ] },
+        { id: 'permit-traffic-plan', stage: 'permit', title: 'Traffic control plan rejected',
+          text: 'The traffic control plan was returned with comments.',
+          options: [
+            { kind: 'safe', label: 'Wait for the city traffic review', effects: [{ type: 'addWork', days: 1 }] },
+            { kind: 'risky', label: 'Hire a traffic consultant', requires: { stage: 'permit', minSlots: 2 }, chance: 0.65,
+              success: { label: 'Consultant fixes it', effects: [{ type: 'tempSlots', stage: 'permit', add: -1, days: 1.5 }] },
+              failure: { label: 'Consultant plan also rejected', effects: [{ type: 'tempSlots', stage: 'permit', add: -1, days: 2 }, { type: 'addWork', days: 1.5 }] },
+              fallback: { label: 'Narrow the work zone', chance: 0.6,
+                success: { label: 'Narrow zone approved', effects: [{ type: 'addWork', days: 0.25 }] },
+                failure: { label: 'Narrow zone rejected', effects: [{ type: 'addWork', days: 1 }, { type: 'passingsPct', pct: -5 }] } } }
+          ] },
+        { id: 'cons-crew-no-show', stage: 'construction', title: 'Crew no-show',
+          text: 'The scheduled crew did not arrive for one housing.',
+          options: [
+            { kind: 'safe', label: 'Wait for a crew', effects: [{ type: 'addWork', scope: 'housing', days: 1 }] },
+            { kind: 'risky', label: 'Divert a crew from another Construction JB', requires: { otherActive: true }, chance: 0.7,
+              success: { label: 'Diverted crew takes the job now', effects: [{ type: 'divert', days: 1 }] },
+              failure: { label: 'Diverted crew cannot start', effects: [{ type: 'addWork', scope: 'housing', days: 1.5 }] },
+              fallback: { label: 'Call a backup contractor', chance: 0.7,
+                success: { label: 'Backup crew takes the job now', effects: [] },
+                failure: { label: 'Backup crew unavailable', effects: [{ type: 'addWork', scope: 'housing', days: 2 }] } } }
+          ] },
+        { id: 'cons-locate-miss', stage: 'construction', title: 'Locate miss',
+          text: 'Crews hit an unmarked conduit at one housing.',
+          options: [
+            { kind: 'safe', label: 'Repair and continue', effects: [{ type: 'addWork', scope: 'housing', days: 1.5 }] },
+            { kind: 'risky', label: 'Reroute around the strike', chance: 0.55,
+              success: { label: 'Reroute works', effects: [{ type: 'addWork', scope: 'housing', days: 0.25 }] },
+              failure: { label: 'Reroute hits another line', effects: [{ type: 'addWork', scope: 'housing', days: 2.5 }] } }
+          ] },
+        { id: 'act-window-missed', stage: 'activation', title: 'Maintenance window missed',
+          text: 'The cut window closed before one housing was spliced.',
+          options: [
+            { kind: 'safe', label: 'Wait for the next window', effects: [{ type: 'addWork', scope: 'housing', days: 1 }] },
+            { kind: 'risky', label: 'Request an emergency window', requires: { stage: 'activation', minSlots: 2 }, chance: 0.6,
+              success: { label: 'Emergency window approved', effects: [{ type: 'tempSlots', stage: 'activation', add: -1, days: 1 }] },
+              failure: { label: 'Emergency window denied', effects: [{ type: 'tempSlots', stage: 'activation', add: -1, days: 1 }, { type: 'addWork', scope: 'housing', days: 1.5 }] },
+              fallback: { label: 'Escalate to network ops', chance: 0.5,
+                success: { label: 'Network ops opens a window', effects: [] },
+                failure: { label: 'Escalation stalls', effects: [{ type: 'addWork', scope: 'housing', days: 2 }] } } }
+          ] },
+        { id: 'act-light-levels', stage: 'activation', title: 'Light levels failing',
+          text: 'Optical light levels are out of spec at the node.',
+          options: [
+            { kind: 'safe', label: 'Re-splice every housing', effects: [{ type: 'addWork', scope: 'allHousings', days: 0.4 }] },
+            { kind: 'risky', label: 'Re-test once and cut over', chance: 0.6,
+              success: { label: 'Re-test passes', effects: [] },
+              failure: { label: 'Re-test fails; full re-splice plus cleanup', effects: [{ type: 'addWork', scope: 'allHousings', days: 1 }] } }
+          ] }
+      ]
+    },
+
+    // Reroll tokens: start with one, bank at most three, one reroll per regular draft.
+    rerolls: { startTokens: 0, maxTokens: 3, upgradeCost: 2 },
+
+    cardFamilies: cardFamilies
+  };
+});

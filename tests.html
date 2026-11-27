@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Fiscal Close - tests</title>
+  <style>body{font:14px system-ui,sans-serif;margin:20px} .ok{color:#1f8a4c} .fail{color:#c2410c} pre{margin:0 0 0 20px}</style>
+</head>
+<body>
+  <h1>Fiscal Close tests</h1>
+  <div id="summary">running...</div>
+  <ul id="results"></ul>
+  <script src="src/config.js"></script>
+  <script src="src/scoring.js"></script>
+  <script src="src/engine.js"></script>
+  <script src="tests/autoplay.js"></script>
+  <script src="tests/tests.js"></script>
+  <script>
+    const results = FiscalCloseTests.run();
+    const failed = results.filter(r => !r.ok).length;
+    document.getElementById('summary').innerHTML =
+      '<b class="' + (failed ? 'fail' : 'ok') + '">' + (results.length - failed) + '/' + results.length + ' passed</b>';
+    document.getElementById('results').innerHTML = results.map(r =>
+      '<li class="' + (r.ok ? 'ok' : 'fail') + '">' + (r.ok ? 'PASS ' : 'FAIL ') + r.name +
+      (r.ok ? '' : '<pre>' + String(r.error).replace(/</g, '&lt;') + '</pre>') + '</li>').join('');
+  </script>
+</body>
+</html>

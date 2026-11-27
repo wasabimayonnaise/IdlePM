@@ -1,0 +1,1322 @@
+// Fiscal Close - test suite. Runs in a browser (tests.html) or Node (`node tests/tests.js`).
+// Uses a controllable clock (plain numbers) and seeded random streams.
+(function (root, factory) {
+  const isNode = typeof module === 'object' && module.exports;
+  const FC = isNode
+    ? { config: require('../src/config.js'), scoring: require('../src/scoring.js'), engine: require('../src/engine.js') }
+    : root.FiscalClose;
+  const AP = isNode ? require('./autoplay.js') : root.FiscalCloseAutoplay;
+  const suite = factory(FC, AP);
+  if (isNode) {
+    const results = suite.run();
+    results.forEach(function (r) { console.log((r.ok ? 'PASS ' : 'FAIL ') + r.name + (r.ok ? '' : '\n     ' + r.error)); });
+    const failed = results.filter(function (r) { return !r.ok; }).length;
+    console.log(results.length - failed + '/' + results.length + ' passed');
+    process.exitCode = failed ? 1 : 0;
+  } else {
+    root.FiscalCloseTests = suite;
+  }
+})(typeof self !== 'undefined' ? self : this, function (FC, AP) {
+  'use strict';
+  const E = FC.engine;
+  const legacy = clone(FC.config);
+  legacy.cardFamilies = legacy.cardFamilies.filter(f => f.mechanic !== 'hoverFollowUp');
+  legacy.scopedJobs.enabled = false; legacy.intakeReserve.enabled = false;
+  legacy.months[0].target = 2100; legacy.months[1].target = 2600;
+  const S = FC.scoring;
+  const T0 = 1000000;
+
+  function assert(cond, msg) { if (!cond) throw new Error(msg || 'assertion failed'); }
+  function eq(a, b, msg) { if (a !== b) throw new Error((msg || 'not equal') + ': expected ' + JSON.stringify(b) + ', got ' + JSON.stringify(a)); }
+  function near(a, b, msg, tol) { if (Math.abs(a - b) > (tol || 1e-6)) throw new Error((msg || 'not near') + ': expected ' + b + ', got ' + a); }
+  function clone(v) { return JSON.parse(JSON.stringify(v)); }
+
+  // Deterministic fixture config: explicit starter JBs, no arrivals, no issues unless asked.
+  function testCfg(jobs, opts) {
+    opts = opts || {};
+    const c = clone(FC.config);
+    c.starter = { count: 0, jobs: jobs };
+    c.intakeReserve.enabled = false;
+    c.arrivals = { minJobsPerWeek: 0, batchesPerWeek: [0, 0], batchSize: [1, 1], windowEnd: 0.9 };
+    c.issues.chance = 0;
+    Object.keys(opts.slots || {}).forEach(function (id) { c.stages.find(function (s) { return s.id === id; }).slots = opts.slots[id]; });
+    if (opts.issues) {
+      c.issues.chance = 1;
+      c.issues.earliest = c.issues.latest = opts.issues.at;
+      c.issues.templates = c.issues.templates.filter(function (t) { return opts.issues.templates.indexOf(t.id) >= 0; });
+    }
+    if (opts.target) c.months[0].target = opts.target;
+    return c;
+  }
+  function jd(o) {
+    const housings = o.housings || 1;
+    const w = Object.assign({ ce: 0.1, design: 0.1, permit: 0.1, construction: 0.1, activation: 0.1 }, o.work || {});
+    return { id: o.id, hub: o.hub || 'Hub One', name: 'Test ' + (o.id || ''), passings: o.passings || 100, housings: housings,
+      permitRequired: !!o.permit, work: w };
+  }
+  function D(s) { return E.dayMs(s); }
+  function W(s) { return E.weekMs(s); }
+  function runWeek(s, t) {
+    eq(E.startWeek(s, t).ok, true, 'startWeek');
+    E.syncClock(s, t + W(s));
+    eq(s.phase, 'friday', 'phase after full week');
+    return t + W(s);
+  }
+  function pickAny(s) {
+    const r = E.pickCard(s, 0, s.equipped.length ? s.equipped[0].familyId : undefined);
+    eq(r.ok, true, 'pickCard');
+  }
+  function threeJobCfg() {
+    return testCfg([jd({ id: 'JB-A', hub: 'Hub One' }), jd({ id: 'JB-B', hub: 'Hub Two' }), jd({ id: 'JB-C', hub: 'Hub One' })]);
+  }
+
+  const tests = [];
+  function test(name, fn) { tests.push({ name: name, fn: fn }); }
+
+  // ---------- configuration ----------
+  test('config: 41 stage card families with four valid, strictly increasing C/B/A/S tiers', function () {
+    const stageFams = FC.config.cardFamilies.filter(function (f) { return f.category === 'stage'; });
+    eq(stageFams.length, 41, 'stage families');
+    eq(new Set(stageFams.map(function (f) { return f.id; })).size, 41, 'unique ids');
+    FC.config.stages.forEach(function (st) {
+      const mine = stageFams.filter(function (f) { return f.stage === st.id; });
+      eq(mine.length, st.id === 'construction' ? 9 : 8, st.id + ' families');
+      eq(new Set(mine.map(function (f) { return f.mechanic; })).size, mine.length, st.id + ' mechanics distinct');
+      assert(mine.some(function (f) { return f.duration === 'permanent'; }) && mine.some(function (f) { return f.duration === 'nextWeek'; }), st.id + ' duration mix');
+    });
+    stageFams.forEach(function (f) {
+      const v = ['C', 'B', 'A', 'S'].map(function (r) { return f.tiers[r]; });
+      v.forEach(function (x) { assert(typeof x === 'number' && isFinite(x) && x > 0, f.id + ' tier value ' + x); });
+      assert(v[0] < v[1] && v[1] < v[2] && v[2] < v[3], f.id + ' tiers increase: ' + v.join(','));
+      assert(f.text.indexOf('{v}') >= 0, f.id + ' text shows the value');
+    });
+    eq(stageFams.length * 4, 164, 'variants');
+    const fiscal = FC.config.cardFamilies.filter(function (f) { return f.category === 'fiscal'; }).map(function (f) { return f.id; });
+    assert(fiscal.indexOf('same-hub-same-night') >= 0 && fiscal.indexOf('strong-finish') >= 0, 'Fiscal Close category');
+    const w = FC.config.rarityWeights;
+    eq([w.C, w.B, w.A, w.S].join(), '55,30,12,3', 'rarity weights');
+  });
+
+  test('config: at least two issue templates per milestone, each with exactly two options', function () {
+    FC.config.stages.forEach(function (st) {
+      const t = FC.config.issues.templates.filter(function (x) { return x.stage === st.id; });
+      assert(t.length >= 2, st.id + ' has ' + t.length + ' templates');
+      t.forEach(function (x) { eq(x.options.length, 2, x.id + ' options'); });
+    });
+    eq(FC.config.stages[0].slots, 3, 'CE starts with 3 slots');
+  });
+
+  // ---------- intake ----------
+  test('January starts with a seeded batch in Capacity Engineering only; IDs unique', function () {
+    const s = E.createGame(FC.config);
+    assert(s.jobs.length >= 3, 'starter batch');
+    s.jobs.forEach(function (j) { eq(j.stage, 'ce', j.id + ' starts in CE'); });
+    const ids = s.jobs.map(function (j) { return j.id; });
+    Object.keys(s.schedule).forEach(function (w) { s.schedule[w].forEach(function (b) { b.jobs.forEach(function (d) { ids.push(d.id); }); }); });
+    eq(new Set(ids).size, ids.length, 'all scheduled IDs unique');
+  });
+
+  test('recurring arrivals in every week, driven by simulated time, at least the weekly minimum', function () {
+    const a = E.createGame(FC.config);
+    const b = E.createGame(FC.config);
+    a.config.issues.chance = 0; b.config.issues.chance = 0;
+    for (let w = 1; w <= 4; w++) {
+      const n = a.schedule[w].reduce(function (x, bt) { return x + bt.jobs.length; }, 0);
+      assert(n >= FC.config.arrivals.minJobsPerWeek, 'week ' + w + ' has ' + n + ' arrivals');
+    }
+    let t = T0;
+    for (let w = 1; w <= 4; w++) {
+      E.startWeek(a, t); E.startWeek(b, t);
+      E.syncClock(a, t + 50 * W(a)); // one huge jump
+      for (let x = t; x <= t + W(b); x += 777) E.syncClock(b, x);
+      E.syncClock(b, t + W(b));
+      t += W(a);
+      eq(JSON.stringify(a.jobs.map(function (j) { return [j.id, j.arrivedAbs, j.stage]; })),
+        JSON.stringify(b.jobs.map(function (j) { return [j.id, j.arrivedAbs, j.stage]; })), 'week ' + w + ': one jump == many ticks');
+      E.endWeek(a); E.endWeek(b);
+      if (w < 4) { pickAny(a); pickAny(b); }
+    }
+    [2, 3, 4].forEach(function (w) { assert(a.jobs.some(function (j) { return j.arrivedWeek === w; }), 'arrivals in week ' + w); });
+  });
+
+  test('random streams are independent: draft/issue seeds do not change arrivals, and vice versa', function () {
+    const base = E.createGame(FC.config, { seeds: { arrivals: 5, issues: 6, draft: 7 } });
+    const otherDraft = E.createGame(FC.config, { seeds: { arrivals: 5, issues: 99, draft: 1234 } });
+    eq(JSON.stringify(otherDraft.schedule), JSON.stringify(base.schedule), 'arrivals unchanged');
+    const otherArr = E.createGame(FC.config, { seeds: { arrivals: 777, issues: 6, draft: 7 } });
+    eq(JSON.stringify(E.dealCards(otherArr, 3)), JSON.stringify(E.dealCards(base, 3)), 'draft unchanged by arrivals seed');
+    E.startWeek(base, T0); E.startWeek(otherArr, T0);
+    eq(JSON.stringify(otherArr.issuePlan), JSON.stringify(base.issuePlan), 'issue plan unchanged by arrivals seed');
+  });
+
+  test('default seed: a quick Week 1 clearance happens without skipping steps', function () {
+    const s = E.createGame(FC.config);
+    s.config.issues.chance = 0;
+    runWeek(s, T0);
+    const r = E.endWeek(s).settlement;
+    assert(r.rawPassings > 0, 'week 1 raw passings ' + r.rawPassings);
+  });
+
+  // ---------- lifecycle ----------
+  test('jobs progress without clicks; time away stops at Friday and matches small ticks', function () {
+    const a = E.createGame(FC.config); a.config.issues.chance = 0;
+    const b = E.createGame(FC.config); b.config.issues.chance = 0;
+    E.startWeek(a, T0); E.startWeek(b, T0);
+    E.syncClock(a, T0 + 2 * D(a));
+    assert(a.jobs.some(function (j) { return j.stage !== 'ce'; }), 'something moved past CE without clicks');
+    E.syncClock(a, T0 + 10 * W(a));
+    for (let t = T0; t <= T0 + W(b); t += 1000) E.syncClock(b, t);
+    eq(a.simMs, W(a), 'capped at Friday'); eq(a.phase, 'friday'); eq(a.week, 1, 'no multi-week catch-up');
+    E.syncClock(a, T0 + 20 * W(a));
+    eq(a.simMs, W(a), 'frozen at Friday');
+    eq(JSON.stringify(a.jobs.map(function (j) { return [j.id, j.stage, j.clearedAtMs]; })),
+      JSON.stringify(b.jobs.map(function (j) { return [j.id, j.stage, j.clearedAtMs]; })), 'one jump == many ticks');
+  });
+
+  test('JBs skip Permitting only when not required', function () {
+    const s = E.createGame(testCfg([jd({ id: 'NP', permit: false }), jd({ id: 'YP', permit: true, work: { permit: 3 } })]));
+    E.startWeek(s, T0);
+    const seen = { NP: [], YP: [] };
+    for (let t = T0; t <= T0 + W(s); t += D(s) / 20) {
+      E.syncClock(s, t);
+      s.jobs.forEach(function (j) { const l = seen[j.id]; if (l[l.length - 1] !== j.stage) l.push(j.stage); });
+    }
+    eq(seen.NP.join('>'), 'ce>design>construction>activation>cleared');
+    eq(seen.YP.join('>'), 'ce>design>permit>construction>activation>cleared');
+  });
+
+  test('construction gate: 3-housing JB with 2 built stays as one Construction card; moves once; scores once', function () {
+    const s = E.createGame(testCfg([jd({ id: 'JB-G', housings: 3, passings: 180,
+      work: { construction: [0.5, 0.5, 3], activation: [0.2, 0.2, 1] } })], { slots: { construction: 3, activation: 2 } }));
+    const job = s.jobs[0];
+    E.startWeek(s, T0);
+    const stages = [];
+    let checkedGate = false, checkedPartial = false;
+    for (let t = T0; t <= T0 + W(s); t += D(s) / 20) {
+      E.syncClock(s, t);
+      if (stages[stages.length - 1] !== job.stage) stages.push(job.stage);
+      const v = E.jobView(s, job);
+      if (job.stage === 'construction' && v.done === 2) {
+        checkedGate = true;
+        eq(v.active + v.queued, 1, 'one housing still in Construction');
+        eq(s.jobs.filter(function (j) { return j.stage === 'construction'; }).length, 1, 'one board card in Construction');
+        eq(E.stageJobs(s, 'activation').length, 0, 'nothing queued or active in Activation');
+        eq(E.stageJobs(s, 'activation').reduce(function (x, j) { return x + E.activeCount(j); }, 0), 0, 'no Activation slot reserved');
+        eq(job.clearedWeek, null, 'not cleared'); eq(s.totals.rawPassings, 0, 'zero scored');
+      }
+      if (job.stage === 'activation' && v.done === 2) {
+        checkedPartial = true;
+        eq(job.clearedWeek, null, '2/3 activated is not cleared');
+      }
+    }
+    assert(checkedGate && checkedPartial, 'observed both intermediate states');
+    eq(stages.join('>'), 'ce>design>construction>activation>cleared', 'moved into Activation exactly once');
+    const r = E.endWeek(s);
+    eq(r.settlement.rawPassings, 180, 'scored after the third Activation');
+    eq(E.endWeek(s).ok, false, 'cannot settle again');
+    pickAny(s);
+    runWeek(s, T0 + W(s));
+    eq(E.endWeek(s).settlement.rawPassings, 0, 'not scored again in week 2');
+    eq(s.totals.rawPassings, 180);
+  });
+
+  test('a partially activated JB scores zero at Friday', function () {
+    const s = E.createGame(testCfg([jd({ id: 'JB-P', housings: 2, passings: 200, work: { activation: [0.5, 9] } })]));
+    runWeek(s, T0);
+    eq(E.jobView(s, s.jobs[0]).done, 1, 'one housing activated');
+    const r = E.endWeek(s).settlement;
+    eq(r.rawPassings, 0); eq(r.goalCredit, 0);
+  });
+
+  test('multi-housing JB with active and queued housings is one card with both counts', function () {
+    const s = E.createGame(testCfg([jd({ id: 'JB-M', housings: 3, work: { construction: [2, 2, 2] } })], { slots: { construction: 2 } }));
+    E.startWeek(s, T0);
+    E.syncClock(s, T0 + D(s));
+    const j = s.jobs[0];
+    eq(j.stage, 'construction');
+    eq(E.activeCount(j), 2); eq(E.queuedCount(j), 1);
+    eq(E.queueOrder(s, 'construction').indexOf(j), 0, 'its queued housing has a queue position');
+  });
+
+  // ---------- pause, resume, queue control ----------
+  test('pause freezes timer, work, arrivals, and issue scheduling; resume applies no catch-up', function () {
+    const c = testCfg([jd({ id: 'JB-1', work: { ce: 4 } })], { issues: { at: 0.6, templates: ['ce-survey-gap'] } });
+    const s = E.createGame(c);
+    E.startWeek(s, T0);
+    s.schedule[1] = [{ atMs: 0.3 * W(s), jobs: [jd({ id: 'JB-LATE' })] }];
+    E.syncClock(s, T0 + D(s));
+    eq(E.pause(s, T0 + D(s)).ok, true);
+    const snap = JSON.stringify([s.simMs, s.jobs, s.issuePlan]);
+    E.syncClock(s, T0 + 30 * W(s));
+    eq(JSON.stringify([s.simMs, s.jobs, s.issuePlan]), snap, 'nothing moved while paused');
+    eq(E.resume(s, T0 + 30 * W(s)).ok, true);
+    E.syncClock(s, T0 + 30 * W(s) + 0.25 * D(s));
+    near(s.simMs, 1.25 * D(s), 'only post-resume time applied');
+    E.syncClock(s, T0 + 30 * W(s) + 0.5 * D(s));
+    assert(s.jobs.some(function (j) { return j.id === 'JB-LATE'; }), 'arrival processed after resume at its simulated time');
+  });
+
+  test('queue reordering: only while paused, unlimited moves, no preemption, new order used on resume', function () {
+    const s = E.createGame(testCfg([jd({ id: 'A', work: { ce: 1 } }), jd({ id: 'B' }), jd({ id: 'C' }), jd({ id: 'D' })], { slots: { ce: 1 } }));
+    E.startWeek(s, T0);
+    E.syncClock(s, T0 + 0.1 * D(s));
+    eq(E.reorder(s, 'C', 'front').ok, false, 'not while running');
+    E.pause(s, T0 + 0.1 * D(s));
+    eq(E.reorder(s, 'A', 'front').ok, false, 'active work cannot be moved');
+    eq(E.reorder(s, 'D', 'front').ok, true);
+    eq(E.reorder(s, 'C', 'front').ok, true);
+    eq(E.reorder(s, 'B', 'up').ok, true);
+    eq(E.reorder(s, 'B', 'down').ok, true);
+    eq(E.reorder(s, 'B', 'down').ok, false, 'already last');
+    eq(E.queueOrder(s, 'ce').map(function (j) { return j.id; }).join(), 'C,D,B');
+    eq(E.activeCount(E.jobById(s, 'A')), 1, 'A still active');
+    E.resume(s, T0 + 5 * W(s));
+    E.syncClock(s, T0 + 5 * W(s) + D(s));
+    eq(E.jobById(s, 'C').stage, 'design', 'C started first after A');
+    eq(E.jobById(s, 'B').stage, 'ce');
+  });
+
+  test('multi-housing JB with active work: only its queued housings move, as a group', function () {
+    const s = E.createGame(testCfg([jd({ id: 'X', housings: 3, work: { construction: [1, 1.5, 1] } }), jd({ id: 'Y', work: { ce: 0.2, design: 0.1 } })],
+      { slots: { construction: 2 } }));
+    E.startWeek(s, T0);
+    E.syncClock(s, T0 + 0.5 * D(s));
+    const x = E.jobById(s, 'X');
+    eq(E.activeCount(x), 2); eq(E.queueOrder(s, 'construction').map(function (j) { return j.id; }).join(), 'X,Y');
+    E.pause(s, T0 + 0.5 * D(s));
+    eq(E.reorder(s, 'Y', 'front').ok, true);
+    eq(E.activeCount(x), 2, 'X keeps its active housings');
+    E.resume(s, T0 + D(s));
+    E.syncClock(s, T0 + D(s) + 0.75 * D(s));
+    const y = E.jobById(s, 'Y');
+    assert(E.activeCount(y) === 1 || y.stage !== 'construction', 'Y got the freed slot before X housing 3');
+    eq(x.h[2].active || x.h[2].done ? 'started' : 'waiting', 'waiting', 'X housing 3 waited');
+  });
+
+  // ---------- issues ----------
+  function issueGame(templates, jobs, slots, at, riskSeed) {
+    const s = E.createGame(testCfg(jobs, { issues: { at: at || 0.5, templates: templates }, slots: slots }), riskSeed ? { seeds: { risk: riskSeed } } : undefined);
+    E.startWeek(s, T0);
+    return s;
+  }
+  // Finds a risk seed whose single Risky roll gives the wanted outcome, probing on a copy so the returned game is untouched.
+  function riskyIssue(templates, jobs, slots, at, wantSuccess) {
+    for (let rs = 1; rs < 200; rs++) {
+      const s = issueGame(templates, jobs, slots, at, rs);
+      for (let t = T0; t <= T0 + W(s) && !s.issue; t += D(s) / 20) E.syncClock(s, t);
+      assert(s.issue, 'issue raised');
+      if (E.resolveIssue(clone(s), 1, T0).outcome.success === wantSuccess) return s;
+    }
+    throw new Error('no risk seed found');
+  }
+
+  test('issue freezes the whole board during background catch-up at the exact instant', function () {
+    const s = issueGame(['ce-survey-gap'], [jd({ id: 'JB-1', work: { ce: 4 } }), jd({ id: 'JB-2', work: { ce: 0.5, design: 4 } })]);
+    s.schedule[1] = [{ atMs: 0.7 * W(s), jobs: [jd({ id: 'JB-LATE' })] }];
+    E.syncClock(s, T0 + 100 * W(s)); // tab hidden for a long time
+    assert(s.issue, 'issue raised');
+    eq(s.simMs, 0.5 * W(s), 'stopped at Wednesday midday');
+    eq(E.clockView(s).day.indexOf('Wednesday'), 0);
+    eq(s.phase, 'running', 'not Friday');
+    eq(s.jobs.length, 2, 'no later arrival processed');
+    const snap = JSON.stringify(s.jobs);
+    E.syncClock(s, T0 + 200 * W(s));
+    eq(JSON.stringify(s.jobs), snap, 'frozen behind the overlay');
+    eq(E.endWeek(s).ok, false, 'no settlement behind the overlay');
+    E.resolveIssue(s, 0, T0 + 300 * W(s));
+    E.syncClock(s, T0 + 300 * W(s) + 0.1 * W(s));
+    near(s.simMs, 0.6 * W(s), 'resumed from the issue timestamp; waiting time discarded', 1e-3);
+  });
+
+  test('issue option A applies exactly once (added work)', function () {
+    const s = issueGame(['ce-survey-gap'], [jd({ id: 'JB-1', work: { ce: 3.5 } })], null, 0.2);
+    E.syncClock(s, T0 + W(s));
+    const j = E.jobById(s, 'JB-1');
+    eq(s.issue.jobId, 'JB-1');
+    eq(s.issue.options.length, 2);
+    eq(E.resolveIssue(s, 0, T0 + W(s)).ok, true);
+    eq(j.cur.work, 4.5, '+1 day once');
+    eq(E.resolveIssue(s, 0, T0 + W(s)).ok, false, 'cannot apply twice');
+    eq(j.cur.work, 4.5);
+    E.syncClock(s, T0 + W(s) + 3.4 * D(s));
+    eq(j.stage, 'ce', 'still in CE before day 4.5');
+    E.syncClock(s, T0 + W(s) + 3.55 * D(s));
+    eq(j.stage, 'design', 'finished CE at day 4.5');
+    E.syncClock(s, T0 + 2 * W(s));
+    eq(s.issueLog.length, 1, 'one issue this week');
+  });
+
+  test('issue Risky success: CE slot borrowed for 1.5 days, no preemption, then restored', function () {
+    const s = riskyIssue(['ce-survey-gap'], [jd({ id: 'A', work: { ce: 4 } }), jd({ id: 'B', work: { ce: 4 } }), jd({ id: 'C', work: { ce: 4 } }), jd({ id: 'D' })], null, 0.2, true);
+    eq(s.issue.options[1].label, 'Put another CE slot on the review');
+    eq(s.issue.options[1].substituted, false);
+    eq(E.resolveIssue(s, 1, T0).outcome.success, true);
+    eq(E.stageSlots(s, 'ce'), 2, 'one CE slot on the review');
+    eq(E.stageJobs(s, 'ce').reduce(function (x, j) { return x + E.activeCount(j); }, 0), 3, 'active work not interrupted');
+    E.syncClock(s, T0 + 1.6 * D(s));
+    eq(E.stageSlots(s, 'ce'), 3, 'slot returned after 1.5 days');
+    ['A', 'B', 'C'].forEach(function (id) { eq(E.jobById(s, id).cur.work, 4, id + ' no added work'); });
+  });
+
+  test('issue options that cannot apply are substituted', function () {
+    const s = issueGame(['ce-survey-gap'], [jd({ id: 'A', work: { ce: 4 } })], { ce: 1 }, 0.2);
+    E.syncClock(s, T0 + W(s));
+    eq(s.issue.options[1].substituted, true);
+    eq(s.issue.options[1].label, 'Escalate to the hub planner');
+    const c = issueGame(['cons-crew-no-show'], [jd({ id: 'A', work: { construction: 4 } })], null, 0.2);
+    E.syncClock(c, T0 + W(c));
+    eq(c.issue.options[1].substituted, true, 'no other Construction JB to divert from');
+  });
+
+  test('permit issue Risky failure re-enters Design and must pass Permitting again', function () {
+    const s = riskyIssue(['permit-drawings'], [jd({ id: 'P', permit: true, work: { permit: 2 } }), jd({ id: 'Q', work: { design: 3 } })], null, 0.2, false);
+    const seen = [];
+    const p = E.jobById(s, 'P');
+    eq(p.stage, 'permit');
+    eq(E.resolveIssue(s, 1, T0).outcome.success, false);
+    eq(p.stage, 'design'); eq(p.cur.work, 0.5);
+    eq(p.work.permit, 2, 'permit restarts at 100%');
+    let t = T0;
+    while (s.phase === 'running') { t += D(s) / 20; E.syncClock(s, t); if (seen[seen.length - 1] !== p.stage) seen.push(p.stage); }
+    eq(seen.slice(0, 3).join('>'), 'design>permit>construction', 'Permitting not skipped');
+  });
+
+  test('construction issue Risky success diverts a crew from another eligible Construction JB', function () {
+    const s = riskyIssue(['cons-crew-no-show'], [jd({ id: 'A', work: { construction: 3 } }), jd({ id: 'B', work: { construction: 3 } })], null, 0.3, true);
+    const iss = s.issue;
+    const other = E.jobById(s, iss.divertJobId);
+    const mine = E.jobById(s, iss.jobId);
+    assert(other && other !== mine, 'divert target is another JB');
+    eq(E.resolveIssue(s, 1, T0).outcome.success, true);
+    eq(mine.h[0].work, 3, 'affected JB not delayed');
+    eq(other.h[0].work, 4, 'diverted JB takes +1 day');
+  });
+
+  test('issues: chance 0 means none; never more than one decision per week', function () {
+    const none = AP.playMonth(E, Object.assign(clone(FC.config), { issues: Object.assign(clone(FC.config.issues), { chance: 0 }) }), { seed: 3, strategy: 'passive' });
+    eq(none.state.issueLog.length, 0);
+    const always = AP.playMonth(E, Object.assign(clone(FC.config), { issues: Object.assign(clone(FC.config.issues), { chance: 1 }) }), { seed: 3, strategy: 'passive' });
+    [1, 2, 3, 4].forEach(function (w) { assert(always.state.issueLog.filter(function (i) { return i.week === w; }).length <= 1, 'week ' + w); });
+    assert(always.state.issueLog.length >= 1, 'at least one issue when chance is 1');
+  });
+
+  // ---------- settlement and scoring ----------
+  test('settling twice cannot double-count a JB', function () {
+    const s = E.createGame(threeJobCfg());
+    const t = runWeek(s, T0);
+    eq(E.endWeek(s).ok, true);
+    const totals = clone(s.totals);
+    eq(E.endWeek(s).ok, false, 'second settle rejected');
+    eq(JSON.stringify(s.totals), JSON.stringify(totals));
+    pickAny(s);
+    runWeek(s, t);
+    eq(E.endWeek(s).settlement.lines.length, 0, 'week-1 JBs do not score again');
+    eq(s.totals.rawPassings, 300);
+  });
+
+  test('a drafted card cannot change an already-settled score (no retroactive bonuses)', function () {
+    const s = E.createGame(threeJobCfg());
+    runWeek(s, T0);
+    eq(E.endWeek(s).settlement.goalCredit, 300);
+    s.draft.offered = [{ familyId: 'strong-finish', rarity: null }, { familyId: 'same-hub-same-night', rarity: null }, { familyId: 'ce-speed', rarity: 'S' }];
+    eq(E.pickCard(s, 0).ok, true);
+    eq(s.settlements[0].goalCredit, 300); eq(s.totals.goalCredit, 300);
+    assert(Object.isFrozen(s.settlements[0]), 'settlement frozen');
+    eq(E.endWeek(s).ok, false);
+  });
+
+  test('scoring fixture: three 100-passing JBs, one same-hub pair, both bonuses -> 300 raw / 480 credit', function () {
+    const cards = ['same-hub-same-night', 'strong-finish'].map(function (id) { return FC.config.cardFamilies.find(function (c) { return c.id === id; }); });
+    eq(cards[0].effects[0].mult, 1.5); eq(cards[1].effects[0].mult, 1.2); eq(cards[1].effects[0].minJobs, 3);
+    const jobs = [
+      { id: 'JB-A', name: 'A', hub: 'Hub One', passings: 100, clearedAtMs: 10 },
+      { id: 'JB-B', name: 'B', hub: 'Hub Two', passings: 100, clearedAtMs: 10 },
+      { id: 'JB-C', name: 'C', hub: 'Hub One', passings: 100, clearedAtMs: 20 }
+    ];
+    const r = S.scoreWeek(jobs, cards);
+    eq(r.rawPassings, 300); eq(r.jobLevelCredit, 400); eq(r.goalCredit, 480); eq(r.bonusCredit, 180);
+    eq(S.scoreWeek(jobs, [cards[0]]).goalCredit, 400, 'pair only');
+    eq(S.scoreWeek(jobs, [cards[1]]).goalCredit, 360, 'strong finish only');
+    const two = S.scoreWeek(jobs.slice(0, 2), [cards[1]]);
+    eq(two.goalCredit, 200); eq(two.weeklyBonuses[0].applied, false, 'shows not applied');
+  });
+
+  test('scoring: pair tie-breaker is stable and rounding happens once', function () {
+    const pair = FC.config.cardFamilies.find(function (c) { return c.id === 'same-hub-same-night'; });
+    const jobs = [
+      { id: 'JB-3', name: '3', hub: 'H', passings: 33, clearedAtMs: 5 },
+      { id: 'JB-1', name: '1', hub: 'H', passings: 11, clearedAtMs: 5 },
+      { id: 'JB-2', name: '2', hub: 'H', passings: 21, clearedAtMs: 1 }
+    ];
+    const r = S.scoreWeek(jobs, [pair]);
+    eq(r.lines.filter(function (l) { return l.bonuses.length; }).map(function (l) { return l.jobId; }).join(), 'JB-2,JB-1');
+    eq(r.goalCredit, Math.round(21 * 1.5 + 11 * 1.5 + 33));
+    eq(S.scoreWeek(jobs.slice().reverse(), [pair]).goalCredit, r.goalCredit);
+  });
+
+  test('both scoring bonuses stack end-to-end through settlement', function () {
+    const s = E.createGame(threeJobCfg());
+    s.equipped = [{ familyId: 'same-hub-same-night', rarity: null }, { familyId: 'strong-finish', rarity: null }];
+    runWeek(s, T0);
+    const r = E.endWeek(s).settlement;
+    eq(r.rawPassings, 300); eq(r.goalCredit, 480);
+    eq(s.totals.rawPassings, 300); eq(s.totals.goalCredit, 480);
+  });
+
+  // ---------- stage cards ----------
+  test('stage cards: speed, kickoff (Mon-Tue only), and rework shield change work as stated', function () {
+    const a = E.createGame(testCfg([jd({ id: 'A', work: { ce: 1.5 } })]));
+    a.equipped = [{ familyId: 'ce-speed', rarity: 'S' }];
+    E.startWeek(a, T0); E.syncClock(a, T0 + 0.99 * D(a));
+    eq(a.jobs[0].stage, 'ce');
+    E.syncClock(a, T0 + 1.01 * D(a));
+    eq(a.jobs[0].stage, 'design', '1.5 days at +50% takes 1 day');
+
+    const b = E.createGame(testCfg([jd({ id: 'B', work: { ce: 5 } })]));
+    b.nextWeekCards = [{ familyId: 'ce-kickoff', rarity: 'S' }];
+    E.startWeek(b, T0);
+    E.syncClock(b, T0 + 2.99 * D(b)); eq(b.jobs[0].stage, 'ce');
+    E.syncClock(b, T0 + 3.01 * D(b)); eq(b.jobs[0].stage, 'design', '4 days of work Mon-Tue at 2x, then 1 day at 1x');
+
+    const c = issueGame(['ce-survey-gap'], [jd({ id: 'C', work: { ce: 4 } })], null, 0.2);
+    c.equipped = [{ familyId: 'ce-reworkShield', rarity: 'S' }];
+    E.syncClock(c, T0 + W(c));
+    eq(c.issue.options[0].consequences[0].indexOf('+0.2 day'), 0, 'consequence shows shielded value');
+    E.resolveIssue(c, 0, T0);
+    near(c.jobs[0].cur.work, 4.2, '+1 day reduced by 80%');
+  });
+
+  test('stage cards: hub streak and queue aging trigger only when qualified', function () {
+    const s = E.createGame(testCfg([jd({ id: 'A', hub: 'H1', work: { ce: 1 } }), jd({ id: 'B', hub: 'H1', work: { ce: 1 } }), jd({ id: 'C', hub: 'H2', work: { ce: 1 } })], { slots: { ce: 1 } }));
+    s.equipped = [{ familyId: 'ce-hubStreak', rarity: 'S' }, { familyId: 'ce-queueAging', rarity: 'C' }];
+    E.startWeek(s, T0);
+    E.syncClock(s, T0 + 3 * D(s));
+    eq(E.jobById(s, 'A').notes.length, 0, 'first JB: no streak');
+    assert(E.jobById(s, 'B').notes.length === 1, 'B follows same hub: streak');
+    eq(E.jobById(s, 'C').notes.length, 0, 'C is another hub');
+    eq(!!E.jobById(s, 'A').aged.ce, false, 'A never waited');
+    eq(E.jobById(s, 'C').aged.ce, true, 'C waited 1+ day');
+  });
+
+  test('stage cards: milestone credit pays at settlement only if the JB clears, never retroactively', function () {
+    const s = E.createGame(testCfg([jd({ id: 'M', housings: 2, passings: 100 }), jd({ id: 'N', passings: 50 })]));
+    s.equipped = [{ familyId: 'construction-milestoneCredit', rarity: 'S' }];
+    runWeek(s, T0);
+    const r = E.endWeek(s).settlement;
+    eq(r.rawPassings, 150); eq(r.goalCredit, 175, '+25 for the multi-housing JB only');
+    assert(r.lines.find(function (l) { return l.jobId === 'M'; }).bonuses[0].label.indexOf('Build Complete Bonus') === 0, 'bonus shown');
+    const late = E.createGame(testCfg([jd({ id: 'L', housings: 2 })]));
+    E.startWeek(late, T0); E.syncClock(late, T0 + 0.35 * D(late));
+    eq(late.jobs[0].stage, 'activation');
+    late.equipped = [{ familyId: 'construction-milestoneCredit', rarity: 'S' }];
+    E.syncClock(late, T0 + W(late));
+    eq(E.endWeek(late).settlement.goalCredit, 100, 'no credit for a milestone completed before the perk');
+  });
+
+  // ---------- draft ----------
+  test('draft: seeded, three distinct families, excludes equipped permanents, rarity weights respected', function () {
+    const a = E.createGame(threeJobCfg(), { seeds: { draft: 42 } });
+    const b = E.createGame(threeJobCfg(), { seeds: { draft: 42 } });
+    runWeek(a, T0); runWeek(b, T0); E.endWeek(a); E.endWeek(b);
+    eq(JSON.stringify(a.draft.offered), JSON.stringify(b.draft.offered), 'same seed, same deal');
+    eq(new Set(a.draft.offered.map(function (c) { return c.familyId; })).size, 3, 'distinct families');
+    a.equipped = FC.config.cardFamilies.filter(function (f) { return f.duration === 'permanent'; }).slice(0, 4).map(function (f) { return { familyId: f.id, rarity: f.tiers ? 'C' : null }; });
+    const equippedIds = a.equipped.map(function (c) { return c.familyId; });
+    const counts = { C: 0, B: 0, A: 0, S: 0 };
+    for (let i = 0; i < 3000; i++) {
+      E.dealCards(a, 3).forEach(function (c) {
+        assert(equippedIds.indexOf(c.familyId) < 0, 'equipped family dealt');
+        if (c.rarity) counts[c.rarity]++;
+      });
+    }
+    const n = counts.C + counts.B + counts.A + counts.S;
+    near(counts.C / n, 0.55, 'C share', 0.03); near(counts.B / n, 0.30, 'B share', 0.03);
+    near(counts.A / n, 0.12, 'A share', 0.02); near(counts.S / n, 0.03, 'S share', 0.01);
+  });
+
+  test('draft: perk cap of six with replacement; next-week card lasts one week', function () {
+    const s = E.createGame(threeJobCfg());
+    runWeek(s, T0); E.endWeek(s);
+    s.equipped = ['ce-speed', 'design-speed', 'permit-speed', 'construction-speed', 'ce-smallLane', 'design-smallLane'].map(function (id) { return { familyId: id, rarity: 'C' }; });
+    s.draft.offered = [{ familyId: 'activation-speed', rarity: 'A' }, { familyId: 'activation-slots', rarity: 'B' }, { familyId: 'strong-finish', rarity: null }];
+    const r = E.pickCard(s, 0);
+    eq(r.ok, false); eq(r.needsReplace, true);
+    eq(E.pickCard(s, 0, 'design-speed').ok, true);
+    eq(s.equipped.length, 6);
+    assert(s.equipped.some(function (c) { return c.familyId === 'activation-speed' && c.rarity === 'A'; }), 'replaced with the A variant');
+    runWeek(s, T0 + W(s)); E.endWeek(s);
+    s.draft.offered = [{ familyId: 'activation-slots', rarity: 'B' }, { familyId: 'ce-slots', rarity: 'C' }, { familyId: 'ce-kickoff', rarity: 'C' }];
+    E.pickCard(s, 0);
+    const base = FC.config.stages.find(function (x) { return x.id === 'activation'; }).slots;
+    eq(E.stageSlots(s, 'activation'), base, 'not active before the week starts');
+    E.startWeek(s, T0); eq(E.stageSlots(s, 'activation'), base + 2, '+2 in week 3');
+    E.syncClock(s, T0 + W(s)); E.endWeek(s);
+    s.draft.offered = [{ familyId: 'ce-slots', rarity: 'C' }, { familyId: 'design-slots', rarity: 'C' }, { familyId: 'permit-slots', rarity: 'C' }];
+    E.pickCard(s, 0); E.startWeek(s, T0);
+    eq(E.stageSlots(s, 'activation'), base, 'expired in week 4');
+  });
+
+  // ---------- month ----------
+  test('January close: no draft until Continue; recap shows miss and the unfinished JB as a February push', function () {
+    const s = E.createGame(testCfg([jd({ id: 'DONE' }), jd({ id: 'LATE', housings: 2, passings: 500, work: { ce: 40 } })], { target: 100000 }));
+    let t = T0;
+    for (let w = 1; w <= 4; w++) { t = runWeek(s, t); eq(E.endWeek(s).ok, true); if (w < 4) pickAny(s); }
+    eq(s.phase, 'recap'); eq(s.draft, null);
+    eq(s.recap.met, false); eq(s.recap.rawPassings, 100);
+    eq(s.recap.pushes.length, 1); eq(s.recap.pushes[0].jobId, 'LATE');
+    eq(s.runComplete, false, 'January close is not the end of the run');
+    eq(E.startWeek(s, t).ok, false, 'February needs Continue and a pick first');
+  });
+
+  test('balance seed 18: good queue play + throughput perks meets the January target with no scoring multiplier; passive play misses', function () {
+    const good = AP.playMonth(E, legacy, { seed: 18, strategy: 'good' }).state;
+    good.equipped.concat(good.settlements.reduce(function (a, s) { return a.concat(s.cardsInEffect); }, [])).forEach(function (c) {
+      const f = E.family(good, c.familyId);
+      assert(f.category === 'stage' && f.mechanic !== 'milestoneCredit', 'no scoring card used: ' + c.familyId);
+    });
+    eq(good.recap.goalCredit, good.recap.rawPassings, 'goal credit is raw passings only');
+    eq(good.recap.met, true, 'good play meets target (' + good.recap.goalCredit + ' vs ' + good.recap.target + ')');
+    const passive = AP.playMonth(E, legacy, { seed: 18, strategy: 'passive' }).state;
+    eq(passive.recap.met, false, 'passive play misses (' + passive.recap.goalCredit + ')');
+  });
+
+  test('default January is playable end to end and totals reconcile', function () {
+    const s = AP.playMonth(E, FC.config, { strategy: 'passive' }).state;
+    eq(s.phase, 'recap');
+    eq(s.recap.rawPassings, s.settlements.reduce(function (a, x) { return a + x.rawPassings; }, 0));
+    eq(s.recap.goalCredit, s.settlements.reduce(function (a, x) { return a + x.goalCredit; }, 0));
+    const settledIds = s.settlements.reduce(function (a, x) { return a.concat(x.lines.map(function (l) { return l.jobId; })); }, []);
+    eq(new Set(settledIds).size, settledIds.length, 'no JB settled twice');
+  });
+
+  // ---------- opening draft ----------
+  test('opening draft: three distinct permanent C/B stage perks from three milestones, seeded', function () {
+    const od = FC.config.openingDraft;
+    for (let seed = 1; seed <= 200; seed++) {
+      const s = E.newRun(FC.config, { seed: seed });
+      eq(s.phase, 'opening', 'seed ' + seed);
+      const offers = s.opening.offered;
+      eq(offers.length, 3);
+      const fams = offers.map(function (c) { return E.family(s, c.familyId); });
+      eq(new Set(fams.map(function (f) { return f.id; })).size, 3, 'distinct families');
+      eq(new Set(fams.map(function (f) { return f.stage; })).size, 3, 'three milestones');
+      fams.forEach(function (f, i) {
+        eq(f.category, 'stage', 'no Fiscal Close cards'); eq(f.duration, 'permanent', 'no one-shots');
+        assert(od.mechanics.indexOf(f.mechanic) >= 0, 'opening-relevant mechanic ' + f.mechanic);
+        assert(offers[i].rarity === 'C' || offers[i].rarity === 'B', 'C or B only, got ' + offers[i].rarity);
+      });
+    }
+    eq(JSON.stringify(E.newRun(FC.config, { seed: 9 }).opening), JSON.stringify(E.newRun(FC.config, { seed: 9 }).opening), 'same seed, same choices');
+    assert(JSON.stringify(E.newRun(FC.config, { seed: 9 }).opening) !== JSON.stringify(E.newRun(FC.config, { seed: 9, seeds: { opening: 77 } }).opening), 'opening seed matters');
+  });
+
+  test('opening draft uses its own stream: arrivals, issues, and Friday draws are unchanged', function () {
+    const plain = E.createGame(FC.config, { seed: 12 });
+    const run = E.newRun(FC.config, { seed: 12 });
+    eq(JSON.stringify(run.schedule), JSON.stringify(plain.schedule), 'arrival schedule');
+    eq(run.rng.arrivals, plain.rng.arrivals); eq(run.rng.issues, plain.rng.issues); eq(run.rng.draft, plain.rng.draft);
+    E.pickOpening(run, 0);
+    plain.equipped = clone(run.equipped); // same equipped set, so only the stream could differ
+    E.startWeek(run, T0); E.startWeek(plain, T0);
+    eq(JSON.stringify(run.issuePlan), JSON.stringify(plain.issuePlan), 'issue plan');
+    eq(JSON.stringify(E.dealCards(run, 3)), JSON.stringify(E.dealCards(plain, 3)), 'Friday draws aligned');
+  });
+
+  test('opening draft: nothing advances during the pick; pick equips without starting the clock', function () {
+    const s = E.newRun(FC.config);
+    const before = JSON.stringify(s.jobs);
+    eq(E.startWeek(s, T0).ok, false, 'Start Week blocked during the pick');
+    E.syncClock(s, T0 + 10 * W(s));
+    eq(s.simMs, 0); eq(JSON.stringify(s.jobs), before, 'board frozen');
+    const chosen = s.opening.offered[1];
+    eq(E.pickOpening(s, 1).ok, true);
+    eq(s.equipped.length, 1); eq(s.equipped[0].familyId, chosen.familyId); eq(s.equipped[0].rarity, chosen.rarity);
+    eq(s.phase, 'ready'); eq(s.simMs, 0, 'clock not started');
+    E.syncClock(s, T0 + 20 * W(s));
+    eq(s.simMs, 0, 'still waiting for Start Week 1');
+    eq(E.pickOpening(s, 0).ok, false, 'cannot pick twice');
+    eq(E.dealOpeningDraft(s).ok, false, 'cannot deal again');
+    eq(E.startWeek(s, T0).ok, true);
+  });
+
+  // ---------- January -> February handoff (seed 4: January misses, natural perk replacement) ----------
+  function firstPermanent(s) {
+    const i = s.draft.offered.findIndex(function (c) { return E.family(s, c.familyId).duration === 'permanent'; });
+    return i < 0 ? 0 : i;
+  }
+  function playWeekScripted(s, t) {
+    E.startWeek(s, t);
+    while (s.phase === 'running') { t += D(s) / 4; E.syncClock(s, t); if (s.issue) E.resolveIssue(s, 0, t); }
+    eq(E.endWeek(s).ok, true);
+    return t;
+  }
+  // Opening card 0, issue option A, first permanent card each Friday. Stops at the January recap.
+  function playJanuarySeed4() {
+    const s = E.newRun(legacy, { seed: 4 });
+    E.pickOpening(s, 0);
+    let t = T0;
+    for (let w = 1; w <= 4; w++) {
+      t = playWeekScripted(s, t);
+      if (s.phase === 'draft') eq(E.pickCard(s, firstPermanent(s), s.equipped[0].familyId).ok, true);
+    }
+    eq(s.phase, 'recap');
+    return { s: s, t: t };
+  }
+  function liveSnapshot(s) {
+    return JSON.stringify(s.jobs.filter(function (j) { return j.stage !== 'cleared'; })
+      .map(function (j) { return [j.id, j.stage, j.seq, j.cur, j.h, j.extra, j.passings]; }));
+  }
+
+  test('handoff: missed January is recorded once; February resets counters and adds raw shortfall to catch-up', function () {
+    const g = playJanuarySeed4(); const s = g.s;
+    eq(s.monthResults.length, 1);
+    const jan = s.monthResults[0];
+    eq(jan.month, 'January'); eq(jan.target, legacy.months[0].target); eq(jan.met, false, 'January missed (' + jan.goalCredit + ')');
+    assert(Object.isFrozen(jan), 'January result frozen');
+    const janJson = JSON.stringify(jan);
+    eq(E.continueToNextMonth(s).ok, true);
+    eq(s.draft.rollover, true);
+    eq(E.continueToNextMonth(s).ok, false, 'continue only once');
+    const r = E.pickCard(s, s.draft.offered.findIndex(function (c) { return E.family(s, c.familyId).duration === 'nextWeek'; }) >= 0
+      ? s.draft.offered.findIndex(function (c) { return E.family(s, c.familyId).duration === 'nextWeek'; }) : firstPermanent(s), s.equipped[0].familyId);
+    eq(r.ok, true);
+    eq(s.phase, 'ready'); eq(s.week, 5);
+    const m = E.monthView(s);
+    eq(m.name, 'February'); eq(m.weekOfMonth, 1);
+    eq(m.target, legacy.months[1].target, 'base goal stays fixed');
+    eq(m.catchUpTarget, m.target + jan.carryOut, 'raw catch-up includes prior gap');
+    assert(m.target > jan.target, 'February target is higher');
+    eq(s.totals.rawPassings, 0); eq(s.totals.goalCredit, 0);
+    let t = g.t;
+    for (let w = 1; w <= 4; w++) {
+      t = playWeekScripted(s, t);
+      if (s.phase === 'draft') E.pickCard(s, 0, s.equipped[0].familyId);
+    }
+    eq(s.phase, 'recap'); eq(s.runComplete, false, 'February is not the last month'); eq(s.draft, null, 'no draft until Continue');
+    eq(E.continueToNextMonth(s).ok, true, 'March is playable');
+    eq(s.draft.rollover, true);
+    eq(s.monthResults.length, 2);
+    eq(JSON.stringify(s.monthResults[0]), janJson, 'January never revised');
+    const feb = s.monthResults[1];
+    eq(feb.month, 'February');
+    const febSettled = s.settlements.filter(function (x) { return x.week >= 5; });
+    eq(feb.goalCredit, febSettled.reduce(function (a, x) { return a + x.goalCredit; }, 0), 'February counts only February weeks');
+    eq(s.runTotals.goalCredit, jan.goalCredit + feb.goalCredit); eq(s.runTotals.rawPassings, jan.rawPassings + feb.rawPassings);
+    const ids = s.settlements.reduce(function (a, x) { return a.concat(x.lines.map(function (l) { return l.jobId; })); }, []);
+    eq(new Set(ids).size, ids.length, 'no JB settled twice across months');
+  });
+
+  test('handoff: unfinished JBs carry over exactly (stage, queue order, active work, housing progress)', function () {
+    const g = playJanuarySeed4(); const s = g.s;
+    const snap = liveSnapshot(s);
+    const orders = JSON.stringify(s.config.stages.map(function (st) { return E.queueOrder(s, st.id).map(function (j) { return j.id; }); }));
+    const count = s.jobs.length;
+    const p = E.jobById(s, 'JB-25018');
+    eq(p.stage, 'activation');
+    const doneBefore = E.jobView(s, p).done;
+    assert(doneBefore > 0 && doneBefore < p.housings, 'JB-25018 is partially activated at January close');
+    assert(s.recap.pushes.some(function (x) { return x.jobId === 'JB-25018' && x.readiness === 'Nearly ready'; }), 'recap marks it nearly ready');
+    E.continueToNextMonth(s);
+    E.pickCard(s, firstPermanent(s), s.equipped[0].familyId);
+    eq(liveSnapshot(s), snap, 'identical live board after the rollover pick');
+    eq(JSON.stringify(s.config.stages.map(function (st) { return E.queueOrder(s, st.id).map(function (j) { return j.id; }); })), orders, 'queue order kept');
+    eq(s.jobs.length, count, 'no starter batch regenerated');
+    eq(s.phase, 'ready');
+    let t = g.t;
+    E.startWeek(s, t);
+    while (s.phase === 'running') { t += D(s) / 4; E.syncClock(s, t); if (s.issue) E.resolveIssue(s, 0, t); }
+    s.jobs.filter(function (j) { return j.arrivedWeek >= 5; }).forEach(function (j) {
+      assert(j.arrivedAbs >= 4 * W(s), j.id + ' arrived in February');
+      assert(Number(j.id.slice(3)) > 25000 && s.jobs.filter(function (x) { return x.id === j.id; }).length === 1, 'unique ID ' + j.id);
+    });
+    assert(s.jobs.some(function (j) { return j.arrivedWeek === 5; }), 'February intake arrives');
+    const allIds = s.jobs.map(function (j) { return j.id; });
+    eq(new Set(allIds).size, allIds.length, 'IDs unique across both months');
+    const housingsAtClose = JSON.parse(snap).find(function (x) { return x[0] === 'JB-25018'; })[4];
+    eq(housingsAtClose.filter(function (h) { return h.done; }).length, doneBefore, 'exact housing progress carried');
+    E.endWeek(s);
+    for (let w = 6; w <= 8 && p.stage !== 'cleared'; w++) {
+      E.pickCard(s, 0, s.equipped[0].familyId);
+      t = playWeekScripted(s, t);
+    }
+    assert(p.clearedWeek >= 5 && p.clearedWeek <= 8, 'JB-25018 clears in February (week ' + p.clearedWeek + ')');
+    const scoredIn = s.settlements.filter(function (x) { return x.lines.some(function (l) { return l.jobId === 'JB-25018'; }); }).map(function (x) { return x.week; });
+    eq(scoredIn.join(), String(p.clearedWeek), 'scored exactly once, in February');
+    eq(s.monthResults[0].pushes.some(function (x) { return x.jobId === 'JB-25018'; }), true, 'January record still lists it as pushed');
+  });
+
+  test('handoff: a January Week 4 one-shot applies in February Week 1 only', function () {
+    const g = playJanuarySeed4(); const s = g.s;
+    E.continueToNextMonth(s);
+    s.draft.offered[0] = { familyId: 'activation-slots', rarity: 'B' };
+    eq(E.pickCard(s, 0).ok, true, 'next-week card needs no permanent slot even with 4 equipped');
+    eq(s.equipped.length, 4);
+    const base = s.config.stages.find(function (x) { return x.id === 'activation'; }).slots;
+    eq(E.stageSlots(s, 'activation'), base, 'not before February Week 1 starts');
+    let t = g.t;
+    E.startWeek(s, t);
+    eq(E.stageSlots(s, 'activation'), base + 2, 'active in February Week 1');
+    while (s.phase === 'running') { t += D(s) / 4; E.syncClock(s, t); if (s.issue) E.resolveIssue(s, 0, t); }
+    E.endWeek(s);
+    E.pickCard(s, firstPermanent(s), s.equipped[0].familyId);
+    E.startWeek(s, t);
+    eq(E.stageSlots(s, 'activation') - base, E.perk(s, 'slots', 'activation'), 'expired after February Week 1');
+    assert(s.activeWeekCards.every(function (c) { return c.familyId !== 'activation-slots'; }), 'not carried to Week 2');
+  });
+
+  test('natural play fills six slots and then requires replacement', function () {
+    const {s, t: time} = playJanuarySeed4();
+    E.continueToNextMonth(s);
+    let t = time;
+    for (let count = 5; count <= 6; count++) {
+      eq(E.pickCard(s, firstPermanent(s)).ok, true); eq(s.equipped.length, count);
+      t = playWeekScripted(s, t);
+    }
+    const i = firstPermanent(s);
+    eq(E.pickCard(s, i).needsReplace, true);
+    eq(E.pickCard(s, i, s.equipped[0].familyId).ok, true); eq(s.equipped.length, 6);
+  });
+
+  // ---------- full year ----------
+  test('config: 12 four-week months, targets rise to July then taper through December', function () {
+    eq(FC.config.months.length, 12); eq(FC.config.weeksPerMonth, 4);
+    eq(FC.config.months[0].target, 3100); eq(FC.config.months[6].target, 5600); eq(FC.config.months[11].target, 3650);
+    eq(FC.config.months[11].name, 'December');
+    for (let i = 1; i < 12; i++) assert(i <= 6 ? FC.config.months[i].target > FC.config.months[i - 1].target : FC.config.months[i].target < FC.config.months[i - 1].target, FC.config.months[i].name + ' seasonal direction');
+  });
+
+  // Seed 4 scripted year: opening card 0, issue option A, first permanent card each Friday (replacing the oldest perk).
+  // hooks.atClose(s) runs at each month recap; hooks.atRollover(s) runs once the rollover draft is dealt.
+  function playYearScripted(hooks) {
+    hooks = hooks || {};
+    const s = E.newRun(legacy, { seed: 4 });
+    const phases = [s.phase];
+    E.pickOpening(s, 0);
+    let t = T0;
+    for (let w = 1; w <= E.totalWeeks(s); w++) {
+      eq(E.startWeek(s, t).ok, true, 'start week ' + w);
+      if (hooks.atStart) hooks.atStart(s);
+      while (s.phase === 'running') { t += D(s) / 4; E.syncClock(s, t); if (s.issue) E.resolveIssue(s, 0, t); }
+      eq(E.endWeek(s).ok, true, 'end week ' + w);
+      phases.push(s.phase);
+      if (s.phase === 'recap') {
+        if (hooks.atClose) hooks.atClose(s);
+        if (s.runComplete) break;
+        eq(E.continueToNextMonth(s).ok, true);
+        if (hooks.atRollover) hooks.atRollover(s);
+      }
+      if (s.phase === 'draft') eq(E.pickCard(s, firstPermanent(s), s.equipped[0].familyId).ok, true);
+    }
+    return { s: s, t: t, phases: phases };
+  }
+  let yearCache = null;
+  function scriptedYear() {
+    if (!yearCache) {
+      const closes = [];
+      yearCache = playYearScripted({ atClose: function (s) { closes.push(JSON.stringify(s.monthResults)); } });
+      yearCache.closes = closes;
+    }
+    return yearCache;
+  }
+
+  test('full year: 48 weeks, 12 recorded months, one opening draft, December settles once with no final draft', function () {
+    const y = scriptedYear(); const s = y.s;
+    eq(s.week, 48); eq(s.settlements.length, 48, 'every week settled once');
+    eq(s.monthResults.length, 12);
+    s.monthResults.forEach(function (r, i) { eq(r.month, legacy.months[i].name); eq(r.target, legacy.months[i].target); assert(Object.isFrozen(r)); });
+    eq(y.phases.filter(function (p) { return p === 'opening'; }).length, 1, 'opening draft only before January');
+    eq(y.phases.filter(function (p) { return p === 'recap'; }).length, 12, 'one recap per month');
+    eq(s.phase, 'recap'); eq(s.runComplete, true); eq(s.draft, null, 'no draft after December');
+    eq(E.continueToNextMonth(s).ok, false, 'no month after December');
+    eq(E.endWeek(s).ok, false, 'December cannot settle twice');
+    eq(E.startWeek(s, y.t).ok, false);
+    eq(E.dealOpeningDraft(s).ok, false, 'no repeat opening draft');
+    eq(s.runTotals.goalCredit, s.monthResults.reduce(function (a, r) { return a + r.goalCredit; }, 0));
+    eq(s.runTotals.rawPassings, s.monthResults.reduce(function (a, r) { return a + r.rawPassings; }, 0));
+    const ids = s.settlements.reduce(function (a, x) { return a.concat(x.lines.map(function (l) { return l.jobId; })); }, []);
+    eq(new Set(ids).size, ids.length, 'no JB scored twice in the year');
+    const all = s.jobs.map(function (j) { return j.id; });
+    eq(new Set(all).size, all.length, 'IDs unique across the year');
+    for (let w = 1; w <= 48; w++) assert(s.jobs.some(function (j) { return j.arrivedWeek === w && j.arrivedAbs > 0; }) || w === 1, 'intake in week ' + w);
+  });
+
+  test('full year: a missed month continues; each month records its own deliveries and base goal', function () {
+    const s = scriptedYear().s;
+    const missed = s.monthResults.findIndex(function (r, i) { return !r.met && i < 11; });
+    assert(missed >= 0, 'some month missed');
+    eq(s.monthResults[missed + 1].target, legacy.months[missed + 1].target, 'base goal unchanged by the miss');
+    s.monthResults.forEach(function (r, i) {
+      const weeks = s.settlements.filter(function (x) { return Math.floor((x.week - 1) / 4) === i; });
+      eq(weeks.length, 4);
+      eq(r.goalCredit, weeks.reduce(function (a, x) { return a + x.goalCredit; }, 0), r.month + ' credit is its own weeks only');
+      eq(r.rawPassings, weeks.reduce(function (a, x) { return a + x.rawPassings; }, 0), r.month + ' raw is its own weeks only');
+    });
+  });
+
+  test('full year: a JB pushed across several months scores once, in the month it clears; earlier results never change', function () {
+    const y = scriptedYear(); const s = y.s;
+    const multi = s.jobs.filter(function (j) {
+      return j.stage === 'cleared' && s.monthResults.filter(function (r) { return r.pushes.some(function (p) { return p.jobId === j.id; }); }).length >= 2;
+    });
+    assert(multi.length > 0, 'at least one JB pushed across 2+ month closes and later cleared');
+    multi.forEach(function (j) {
+      const scored = s.settlements.filter(function (x) { return x.lines.some(function (l) { return l.jobId === j.id; }); });
+      eq(scored.length, 1, j.id + ' scored once');
+      eq(scored[0].week, j.clearedWeek, j.id + ' scored in its clear week');
+      const clearMonth = Math.floor((j.clearedWeek - 1) / 4);
+      s.monthResults.slice(0, clearMonth).forEach(function (r) {
+        assert(!s.settlements.some(function (x) { return Math.floor((x.week - 1) / 4) === r.monthIndex && x.lines.some(function (l) { return l.jobId === j.id; }); }), 'not in ' + r.month);
+      });
+    });
+    y.closes.forEach(function (snap, i) {
+      eq(JSON.stringify(s.monthResults.slice(0, i + 1)), snap, 'results through ' + FC.config.months[i].name + ' unchanged at year end');
+    });
+  });
+
+  test('full year: a one-shot drafted at May close applies in June Week 1 only, then expires', function () {
+    const base = FC.config.stages.find(function (x) { return x.id === 'construction'; }).slots;
+    const seen = [];
+    playYearScripted({
+      atRollover: function (s) {
+        if (E.monthView(s).name !== 'May') return;
+        s.draft.offered[0] = { familyId: 'construction-slots', rarity: 'A' };
+        eq(E.pickCard(s, 0).ok, true, 'one-shot taken without using a permanent slot');
+      },
+      atStart: function (s) {
+        if (s.week >= 20 && s.week <= 23) seen.push([s.week, E.stageSlots(s, 'construction') - base, s.activeWeekCards.map(function (c) { return c.familyId; }).join()]);
+      }
+    });
+    eq(JSON.stringify(seen), JSON.stringify([[20, 0, ''], [21, 3, 'construction-slots'], [22, 0, ''], [23, 0, '']]),
+      '+3 Construction slots in June Week 1 (week 21) only');
+  });
+
+  test('balance diagnostics are read-only: same results, issues, cards, and random-stream positions with sampling on or off', function () {
+    [['good', 12], ['mixed-queue', 3], ['passive', 3]].forEach(function (p) {
+      const plain = AP.playMonth(E, FC.config, { seed: 7, strategy: p[0], months: p[1] });
+      const diag = AP.playMonth(E, FC.config, { seed: 7, strategy: p[0], months: p[1], diagnostics: true });
+      assert(!plain.diagnostics && diag.diagnostics && diag.diagnostics.stages.construction.samples > 0, p[0] + ': diagnostics collected only when asked');
+      const view = function (r) { return JSON.stringify([r.state.settlements, r.state.monthResults, r.state.issueLog, r.state.equipped, r.state.rng, r.log]); };
+      eq(view(diag), view(plain), p[0] + ': identical run');
+    });
+  });
+
+  // ---------- Safe / Risky issues ----------
+  function delayCost(effects) {
+    return effects.reduce(function (c, e) {
+      if (e.type === 'addWork') return c + e.days * (e.scope === 'allHousings' ? 2 : 1);
+      if (e.type === 'addLaterWork') return c + e.days;
+      if (e.type === 'tempSlots') return c + e.days * 0.5;
+      if (e.type === 'passingsPct') return c + 5;
+      if (e.type === 'reworkTo') return c + e.days + 2 * e.permitFactor;
+      if (e.type === 'divert') return c + e.days * 0.6;
+      return c;
+    }, 0);
+  }
+
+  test('issue data: every template offers Safe then Risky; Risky success beats Safe and failure is worse (fallbacks too)', function () {
+    FC.config.issues.templates.forEach(function (t) {
+      const safe = t.options[0], risky = t.options[1];
+      eq(safe.kind, 'safe', t.id); eq(risky.kind, 'risky', t.id);
+      [risky].concat(risky.fallback ? [risky.fallback] : []).forEach(function (r) {
+        assert(r.chance > 0 && r.chance < 1, t.id + ' odds in (0,1)');
+        assert(delayCost(r.success.effects) < delayCost(safe.effects), t.id + ' success better than Safe');
+        assert(delayCost(r.failure.effects) > delayCost(safe.effects), t.id + ' failure worse than Safe');
+      });
+    });
+  });
+
+  test('issue: odds and both outcomes are shown before choosing', function () {
+    const s = issueGame(['cons-locate-miss'], [jd({ id: 'L', work: { construction: 4 } })], null, 0.3);
+    E.syncClock(s, T0 + W(s));
+    const r = s.issue.options[1];
+    eq(r.kind, 'risky'); eq(r.chance, 0.55);
+    assert(r.consequences[0].indexOf('55% Reroute works') === 0 && r.consequences[0].indexOf('+0.25 day') > 0, r.consequences[0]);
+    assert(r.consequences[1].indexOf('45% Reroute hits another line') === 0 && r.consequences[1].indexOf('+2.5 day') > 0, r.consequences[1]);
+    eq(s.issue.options[0].consequences[0].indexOf('+1.5 day'), 0, 'Safe shows its known result');
+  });
+
+  test('issue: Safe is guaranteed and never draws from the risk stream; repeated clicks apply once', function () {
+    const s = issueGame(['cons-locate-miss'], [jd({ id: 'L', work: { construction: 4 } })], null, 0.3);
+    E.syncClock(s, T0 + W(s));
+    const rng = clone(s.rng);
+    const r = E.resolveIssue(s, 0, T0);
+    eq(r.outcome.kind, 'safe');
+    eq(E.jobById(s, 'L').h[0].work, 5.5, '+1.5 days exactly');
+    eq(JSON.stringify(s.rng), JSON.stringify(rng), 'no random draw for Safe');
+    eq(E.resolveIssue(s, 0, T0).ok, false); eq(E.resolveIssue(s, 1, T0).ok, false);
+    eq(E.jobById(s, 'L').h[0].work, 5.5, 'still applied once');
+    eq(s.issueLog.length, 1);
+  });
+
+  test('issue: both seeded Risky outcomes apply exactly as shown, rolled once, and are reproducible', function () {
+    [[true, 4.25, 'Reroute works'], [false, 6.5, 'Reroute hits another line']].forEach(function (c) {
+      const s = riskyIssue(['cons-locate-miss'], [jd({ id: 'L', work: { construction: 4 } })], null, 0.3, c[0]);
+      const twin = clone(s);
+      const before = clone(s.rng);
+      const r = E.resolveIssue(s, 1, T0);
+      eq(r.outcome.success, c[0]); eq(r.outcome.label, c[2]);
+      eq(E.jobById(s, 'L').h[0].work, c[1], c[2] + ' work');
+      assert(s.rng.risk !== before.risk, 'one risk draw');
+      ['arrivals', 'issues', 'draft', 'opening', 'reroll'].forEach(function (k) { eq(s.rng[k], before[k], k + ' stream untouched'); });
+      eq(E.resolveIssue(s, 1, T0).ok, false, 'second click ignored');
+      eq(E.resolveIssue(twin, 1, T0).outcome.success, c[0], 'same seed, same outcome');
+      eq(s.lastIssueResult.outcome.label, c[2], 'actual outcome recorded for display');
+    });
+  });
+
+  // ---------- draft fixtures ----------
+  function draftGame(equipped, opts) {
+    const s = E.createGame(threeJobCfg(), opts);
+    if (equipped) s.equipped = equipped.map(function (x) { return { familyId: x[0], rarity: x[1] }; });
+    runWeek(s, T0);
+    eq(E.endWeek(s).ok, true);
+    eq(s.phase, 'draft');
+    return s;
+  }
+  const FULL = [['ce-speed', 'C'], ['design-speed', 'B'], ['permit-speed', 'A'], ['construction-speed', 'S'], ['ce-smallLane','C'], ['design-smallLane','A']];
+
+  // ---------- upgrades ----------
+  test('upgrade: each tier moves exactly one step using the family values (C>B, B>A, A>S)', function () {
+    [['C', 'B'], ['B', 'A'], ['A', 'S']].forEach(function (p) {
+      const s = draftGame([['ce-speed', p[0]]]);
+      eq(E.upgradeOptions(s).length, 1);
+      s.tokens = 3;
+      const r = E.upgradePerk(s, 'ce-speed');
+      eq(r.ok, true); eq(r.from, p[0]); eq(r.to, p[1]);
+      eq(s.equipped[0].rarity, p[1]); eq(s.equipped.length, 1, 'no extra slot');
+      eq(E.perk(s, 'speed', 'ce'), FC.config.cardFamilies.find(function (f) { return f.id === 'ce-speed'; }).tiers[p[1]]);
+      eq(s.phase, 'ready', 'draft resolved'); eq(s.week, 2);
+      eq(s.tokens, 1, 'spent two tokens');
+    });
+  });
+
+  test('upgrade: S-tier, temporary, and Fiscal Close perks are not eligible; opening draft has no upgrade', function () {
+    const s = draftGame([['ce-speed', 'S'], ['strong-finish', null]]);
+    s.nextWeekCards = [{ familyId: 'ce-slots', rarity: 'C' }];
+    eq(E.upgradeOptions(s).length, 0);
+    eq(E.upgradePerk(s, 'ce-speed').ok, false); eq(E.upgradePerk(s, 'strong-finish').ok, false); eq(E.upgradePerk(s, 'ce-slots').ok, false);
+    eq(s.phase, 'draft', 'failed upgrade does not use the pick');
+    const o = E.newRun(FC.config);
+    o.equipped = [{ familyId: 'ce-speed', rarity: 'C' }];
+    eq(E.upgradePerk(o, 'ce-speed').ok, false, 'not in the opening draft');
+    eq(E.rerollDraft(o).ok, false, 'no reroll in the opening draft'); eq(E.skipDraft(o).ok, false);
+  });
+
+  test('upgrade: applies from next week and never changes the settled score', function () {
+    const s = E.createGame(testCfg([jd({ id: 'M', housings: 2, passings: 100 })]));
+    s.equipped = [{ familyId: 'construction-milestoneCredit', rarity: 'A' }];
+    runWeek(s, T0);
+    const settled = E.endWeek(s).settlement;
+    eq(settled.goalCredit, 115, 'week 1 paid at A (+15)');
+    const snap = JSON.stringify(s.settlements);
+    s.tokens = 2;
+    eq(E.upgradePerk(s, 'construction-milestoneCredit').ok, true);
+    eq(JSON.stringify(s.settlements), snap, 'settled weeks unchanged'); eq(s.totals.goalCredit, 115);
+    const b = E.createGame(testCfg([jd({ id: 'B', work: { ce: 1.5 } })]));
+    b.equipped = [{ familyId: 'ce-speed', rarity: 'A' }];
+    runWeek(b, T0); E.endWeek(b);
+    b.tokens = 2;
+    E.upgradePerk(b, 'ce-speed');
+    eq(E.perk(b, 'speed', 'ce'), 50, 'S value active for the next week');
+  });
+
+  // ---------- rerolls and tokens ----------
+  test('reroll: costs one token, one per draft, replaces all offers with three distinct new families', function () {
+    const s = draftGame(FULL);
+    const before = s.draft.offered.map(function (c) { return c.familyId; });
+    eq(s.tokens, 0, 'runs start with zero tokens');
+    s.tokens = 1;
+    const r = E.rerollDraft(s);
+    eq(r.ok, true); eq(s.tokens, 0);
+    const after = s.draft.offered.map(function (c) { return c.familyId; });
+    eq(new Set(after).size, 3, 'distinct');
+    after.forEach(function (id) {
+      assert(before.indexOf(id) < 0, id + ' was discarded');
+      assert(FULL.every(function (x) { return x[0] !== id; }), id + ' is an equipped permanent family');
+    });
+    s.tokens = 2;
+    eq(E.rerollDraft(s).ok, false, 'only one reroll per draft'); eq(s.tokens, 2, 'refused reroll costs nothing');
+    eq(s.phase, 'draft', 'reroll does not use the pick');
+    const z = draftGame(); z.tokens = 0;
+    eq(E.rerollDraft(z).ok, false, 'no token, no reroll');
+  });
+
+  test('reroll: token kept when a valid replacement set cannot be dealt; seeded and reproducible', function () {
+    const c = threeJobCfg();
+    c.cardFamilies = c.cardFamilies.filter(function (f) { return f.id === 'ce-slots' || f.id === 'design-slots'; });
+    const s = E.createGame(c);
+    runWeek(s, T0); E.endWeek(s);
+    eq(s.draft.offered.length, 2);
+    s.tokens = 1;
+    eq(E.rerollDraft(s).ok, false); eq(s.tokens, 1, 'token not spent');
+    const a = draftGame(null, { seeds: { reroll: 77 } }), b = draftGame(null, { seeds: { reroll: 77 } });
+    a.tokens = b.tokens = 1;
+    eq(E.rerollDraft(a).ok, true); eq(E.rerollDraft(b).ok, true);
+    eq(JSON.stringify(a.draft.offered), JSON.stringify(b.draft.offered), 'same reroll seed, same offers');
+  });
+
+  test('reroll and risk rolls do not shift standard draft, arrival, or issue streams', function () {
+    const a = draftGame(FULL), b = draftGame(FULL);
+    a.tokens = 1;
+    eq(E.rerollDraft(a).ok, true);
+    ['arrivals', 'issues', 'draft', 'risk', 'opening'].forEach(function (k) { eq(a.rng[k], b.rng[k], k); });
+    E.skipDraft(a); E.skipDraft(b);
+    runWeek(a, T0 + W(a)); runWeek(b, T0 + W(b));
+    E.endWeek(a); E.endWeek(b);
+    eq(JSON.stringify(a.draft.offered), JSON.stringify(b.draft.offered), 'next standard draft identical');
+    eq(JSON.stringify(a.schedule), JSON.stringify(b.schedule), 'arrivals identical');
+  });
+
+  function monthGame(passings, target, equipped) {
+    const s = E.createGame(testCfg(passings.map(function (p, i) { return jd({ id: 'J' + i, hub: 'Hub ' + (i === 2 ? 'One' : i === 0 ? 'One' : 'Two'), passings: p }); }), { target: target }));
+    if (equipped) s.equipped = equipped.map(function (id) { return { familyId: id, rarity: null }; });
+    let t = T0;
+    for (let w = 1; w <= 4; w++) { t = runWeek(s, t); eq(E.endWeek(s).ok, true); if (w < 4) E.skipDraft(s).ok || pickAny(s); }
+    eq(s.phase, 'recap');
+    return s;
+  }
+
+  test('tokens: awarded only when RAW passings strictly exceed the target; bonus credit never earns one', function () {
+    const credit = monthGame([100, 100, 100], 400, ['same-hub-same-night', 'strong-finish']);
+    eq(credit.recap.goalCredit, 480); eq(credit.recap.rawPassings, 300);
+    eq(credit.recap.met, true, 'met on goal credit');
+    eq(credit.recap.tokenAward.status, 'notEarned', 'raw 300 < 400: no token'); eq(credit.tokens, 0);
+    const exact = monthGame([100, 100, 100], 300);
+    eq(exact.recap.met, true); eq(exact.recap.tokenAward.status, 'notEarned', 'matching the target is not enough'); eq(exact.tokens, 0);
+    const beat = monthGame([100, 100, 100], 299);
+    eq(beat.recap.tokenAward.status, 'earned'); eq(beat.tokens, 1);
+  });
+
+  test('tokens: bank caps at three and a month never awards twice', function () {
+    const s = E.createGame(testCfg([jd({ id: 'A' })], { target: 50 }));
+    s.tokens = 3;
+    let t = T0;
+    for (let w = 1; w <= 4; w++) { t = runWeek(s, t); E.endWeek(s); if (w < 4) pickAny(s); }
+    eq(s.recap.tokenAward.status, 'bankFull'); eq(s.tokens, 3, 'capped');
+    s.tokens = 1;
+    eq(E.endWeek(s).ok, false, 'month settles once'); eq(s.tokens, 1, 'no second award');
+    eq(E.continueToNextMonth(s).ok, true); eq(s.tokens, 1, 'rollover awards nothing');
+    eq(E.rerollDraft(s).ok, true, 'reroll allowed in the rollover draft'); eq(s.tokens, 0);
+  });
+
+  // ---------- skip ----------
+  test('skip: only with six perks; resolves once, keeps the build, never refunds a token, even after a reroll', function () {
+    const few = draftGame([['ce-speed', 'C']]);
+    eq(E.skipDraft(few).ok, false, 'not available below six perks');
+    const s = draftGame(FULL);
+    const build = JSON.stringify(s.equipped);
+    const settled = JSON.stringify(s.settlements);
+    s.tokens = 1;
+    eq(E.rerollDraft(s).ok, true); eq(s.tokens, 0);
+    const permIdx = s.draft.offered.findIndex(function (c) { return E.family(s, c.familyId).duration === 'permanent'; });
+    if (permIdx >= 0) {
+      const r = E.pickCard(s, permIdx);
+      eq(r.needsReplace, true); eq(s.phase, 'draft', 'backing out of replacement leaves the draft open');
+    }
+    eq(E.skipDraft(s).ok, true);
+    eq(JSON.stringify(s.equipped), build, 'build unchanged'); eq(s.tokens, 0, 'no refund');
+    eq(JSON.stringify(s.settlements), settled, 'settled score unchanged');
+    eq(s.phase, 'ready'); eq(s.week, 2); eq(s.simMs, 0, 'next week waits for Start');
+    E.syncClock(s, T0 + 10 * W(s)); eq(s.simMs, 0);
+    eq(E.skipDraft(s).ok, false); eq(E.pickCard(s, 0).ok, false); eq(E.upgradePerk(s, 'ce-speed').ok, false);
+  });
+
+  test('skip: works in a month rollover draft and starts the next month fresh', function () {
+    const s = E.createGame(testCfg([jd({ id: 'A' })]));
+    s.equipped = FULL.map(function (x) { return { familyId: x[0], rarity: x[1] }; });
+    let t = T0;
+    for (let w = 1; w <= 4; w++) { t = runWeek(s, t); E.endWeek(s); if (w < 4) eq(E.skipDraft(s).ok, true); }
+    const jan = JSON.stringify(s.monthResults[0]);
+    E.continueToNextMonth(s);
+    eq(s.draft.rollover, true);
+    eq(E.skipDraft(s).ok, true);
+    eq(E.monthView(s).name, 'February'); eq(s.totals.goalCredit, 0); eq(s.phase, 'ready');
+    eq(JSON.stringify(s.monthResults[0]), jan, 'January unchanged');
+  });
+
+  test('automatic Friday settles once, allows queue edits before a pick, then waits for Start', function () {
+    const c = testCfg([jd({id:'A'}), jd({id:'B'}), jd({id:'C'})], {slots:{ce:0}});
+    c.autoWeekReport = true;
+    const s = E.createGame(c);
+    E.startWeek(s,T0); E.syncClock(s,T0+9*W(s));
+    eq(s.phase,'draft'); eq(s.settlements.length,1);
+    eq(E.reorder(s,'C','front').ok,true);
+    eq(E.startWeek(s,T0).ok,false);
+    E.syncClock(s,T0+10*W(s)); eq(s.settlements.length,1);
+    pickAny(s); eq(s.phase,'ready'); eq(s.simMs,0);
+    eq(E.queueOrder(s,'ce')[0].id,'C');
+  });
+  test('automatic month close drafts once, without granting a free slot', function () {
+    const c = threeJobCfg(); c.autoWeekReport = true;
+    const s = E.createGame(c); let t = T0;
+    const before = E.stageSlots(s,'construction');
+    for (let w=1;w<=4;w++) { E.startWeek(s,t); t+=W(s); E.syncClock(s,t); if (w<4) pickAny(s); }
+    eq(s.phase,'draft'); eq(s.monthResults.length,1); eq(s.draft.rollover,true);
+    eq(s.capacityChoice, undefined);
+    pickAny(s); eq(s.week,5); eq(s.simMs,0); eq(E.stageSlots(s,'construction'),before);
+  });
+  test('5x stops at issue, then auto-closes Friday without using waiting time', function () {
+    const s = issueGame(['ce-survey-gap'],[jd({id:'X',work:{ce:4}})]);
+    s.config.autoWeekReport = true;
+    eq(E.setTimeSpeed(s,5,T0+1000).ok,true); eq(s.simMs,1000);
+    E.syncClock(s,T0+W(s)); eq(s.simMs,W(s)/2); assert(s.issue); eq(s.settlements.length,0);
+    E.resolveIssue(s,0,T0+2*W(s)); E.syncClock(s,T0+2*W(s)+1000); eq(s.simMs,W(s)/2+5000);
+    E.syncClock(s,T0+3*W(s)); eq(s.phase,'draft'); eq(s.settlements.length,1);
+  });
+  test('upgrade needs two tokens; refusal leaves draft and token balance unchanged', function () {
+    const s = draftGame(FULL); s.tokens=1;
+    eq(E.upgradePerk(s,'ce-speed').ok,false); eq(s.phase,'draft'); eq(s.tokens,1);
+    s.tokens=3; eq(E.rerollDraft(s).ok,true); eq(E.upgradePerk(s,'ce-speed').ok,true); eq(s.tokens,0);
+  });
+  test('scoped generation is seeded, bounded per housing and independent of scheduled arrival timing', function () {
+    const a=E.createGame(FC.config,{seed:27}), b=E.createGame(FC.config,{seed:27}), c=E.createGame(legacy,{seed:27});
+    const schedule = x => Object.values(x.schedule).flat();
+    const sig = x => schedule(x).map(bt => [bt.atMs,bt.jobs.map(j=>j.id)]);
+    eq(JSON.stringify(a.schedule),JSON.stringify(b.schedule)); eq(JSON.stringify(sig(a)),JSON.stringify(sig(c)));
+    const jobs= a.jobs.concat(schedule(a).flatMap(bt=>bt.jobs));
+    const counts=[0,0,0,0];
+    jobs.forEach(j=>{ counts[j.housings-1]++; eq(j.housingDetails.length,j.housings);
+      eq(j.passings,j.housingDetails.reduce((n,h)=>n+h.passings,0));
+      assert(j.housingDetails.every(h=>Number.isInteger(h.passings)&&h.passings>=1&&h.passings<=800));
+      assert(j.complexity == null && j.permitRequired === null); assert(j.housingDetails.every(h => h.scope === null));
+    });
+    assert(counts.every((n,i)=>n>0&&(!i||n<counts[i-1]))); assert(jobs.some(j=>j.passings>800));
+    eq(a.rng.issues,c.rng.issues); eq(a.rng.draft,c.rng.draft);
+  });
+  test('reserve intake fills a gap, respects cap and Construction guard, and is tick-size independent', function () {
+    const c=testCfg([], {slots:{ce:0}}); Object.assign(c.intakeReserve,{enabled:true,minWaiting:6});
+    const a=E.createGame(c), b=E.createGame(c);
+    E.startWeek(a,T0); E.startWeek(b,T0); E.syncClock(a,T0+W(a));
+    for(let i=1;i<=200;i++) E.syncClock(b,T0+W(b)*i/200);
+    eq(a.jobs.length,2); eq(JSON.stringify(a.jobs),JSON.stringify(b.jobs));
+    assert(a.jobs.every(j=>j.stage==='ce'&&j.reserveIntake));
+    const d=testCfg([jd({id:'BLOCK',housings:2,work:{construction:5}})],{slots:{construction:0}});
+    Object.assign(d.intakeReserve,{enabled:true,maxConstructionQueuedHousings:2});
+    const held=E.createGame(d); E.startWeek(held,T0); E.syncClock(held,T0+W(held)); eq(held.reserveCount,0);
+  });
+  test('scoped job issue adjusts each housing and keeps quoted and awarded totals consistent', function () {
+    const c=testCfg([Object.assign(jd({id:'R',housings:2,passings:1002,work:{design:3}}),{
+      housingDetails:[{passings:700,scope:['Fiber construction']},{passings:302,scope:['Coax construction']}],exposure:2.5})],
+      {issues:{at:0.5,templates:['design-row-conflict']}});
+    const s=E.createGame(c); E.startWeek(s,T0); E.syncClock(s,T0+W(s)); assert(s.issue);
+    const failure=s.issue.options[1].failure.consequences.join(' '); assert(failure.includes('852'));
+    s.issue.options[1].chance=0;
+    E.resolveIssue(s,1,T0+W(s)); eq(s.jobs[0].passings,852); eq(s.jobs[0].housingDetails[0].passings,595);
+    E.syncClock(s,T0+2*W(s)); E.endWeek(s); eq(s.settlements[0].rawPassings,852);
+  });
+  function revealFixture(n, each, designSeed, permitSeed) {
+    return Object.assign(jd({id:'J',housings:n,passings:n*each,work:{ce:0.1,design:0.4,permit:2}}), {
+      scoped:true, designSeed, permitSeed, workScale:1,
+      housingDetails:Array.from({length:n},()=>({passings:each,scope:null}))
+    });
+  }
+  test('intake and active Design do not expose scope or approvals; fiber appears on large three-housing JBs', function () {
+    const c=testCfg([revealFixture(3,350,55,0)],{slots:{construction:0}});
+    const s=E.createGame(c), j=s.jobs[0];
+    eq(j.stage,'ce'); eq(j.passings,1050); eq(j.permitRequired,null); eq(j.scopeRevealed,false);
+    E.startWeek(s,T0); E.syncClock(s,T0+0.2*D(s));
+    eq(j.stage,'design'); assert(j.housingDetails.every(h=>h.scope===null)); eq(j.permitRequired,null);
+    E.syncClock(s,T0+0.6*D(s));
+    assert(j.scopeRevealed); assert(j.housingDetails.some(h=>h.scope.includes('Fiber construction')));
+    eq(j.passings,1050); eq(j.stage,'permit'); assert(j.permits.length && j.exposure>1);
+    assert(j.housingDetails.some(h=>JSON.stringify(h.scope)!==JSON.stringify(j.housingDetails[0].scope)));
+  });
+  test('job scope influences permit odds without making permits automatic or impossible', function () {
+    let smallLight=0, smallPermit=0, largePermit=0;
+    for (let seed=1;seed<=64;seed++) {
+      for (const [n,each] of [[1,85],[3,350]]) {
+        const c=testCfg([revealFixture(n,each,seed,seed)],{slots:{construction:0}});
+        const s=E.createGame(c), j=s.jobs[0]; E.startWeek(s,T0); E.syncClock(s,T0+0.6*D(s));
+        if(n===1) { if(!j.housingDetails[0].scope.length) { smallLight++; if(j.permitRequired) smallPermit++; } }
+        else { assert(j.housingDetails.some(h=>h.scope.includes('Fiber construction'))); if(j.permitRequired) largePermit++; }
+        eq(j.stage,j.permitRequired?'permit':'construction'); eq(j.passings,n*each);
+      }
+    }
+    assert(smallLight>48 && smallPermit>0 && smallPermit<smallLight);
+    assert(largePermit>smallPermit && largePermit<64);
+  });
+  test('permit rework repeats the stage without rerolling scope, approval list, or passings', function () {
+    const c=testCfg([revealFixture(3,350,55,0)],{issues:{at:0.2,templates:['permit-drawings']}});
+    const s=E.createGame(c), j=s.jobs[0]; E.startWeek(s,T0); E.syncClock(s,T0+W(s));
+    assert(s.issue && j.stage==='permit');
+    const before=JSON.stringify([j.housingDetails,j.permits,j.passings,j.exposure,j.work.construction]);
+    s.issue.options[1].chance=0;
+    E.resolveIssue(s,1,T0+W(s)); eq(j.stage,'design');
+    E.syncClock(s,T0+W(s)+1.5*D(s)); eq(j.stage,'permit');
+    eq(JSON.stringify([j.housingDetails,j.permits,j.passings,j.exposure,j.work.construction]),before);
+  });
+  test('raw deficit rolls forward only once, bonus credit does not pay it, and overdelivery builds surplus', function () {
+    const c=testCfg([]); c.weeksPerMonth=1; c.months=c.months.slice(0,4).map(m=>({name:m.name,target:1000}));
+    const s=E.createGame(c);
+    function close(raw, credit) {
+      E.startWeek(s,T0); E.syncClock(s,T0+W(s));
+      s.totals.rawPassings=raw; s.totals.goalCredit=credit; s.runTotals.rawPassings+=raw; s.runTotals.goalCredit+=credit;
+      eq(E.endWeek(s).ok,true); return s.recap;
+    }
+    function next() { eq(E.continueToNextMonth(s).ok,true); pickAny(s); }
+    const jan=close(700,1100); eq(jan.met,true); eq(jan.carryOut,300); eq(s.tokens,0); next();
+    eq(E.monthView(s).catchUpTarget,1300);
+    eq(close(1100,1100).carryOut,200); next();
+    eq(E.monthView(s).catchUpTarget,1200); eq(close(1400,1400).carryOut,0); next();
+    eq(E.monthView(s).catchUpTarget,800); eq(E.fiscalYearView(s).won,false);
+    close(800,800); eq(E.fiscalYearView(s).won,true); eq(E.fiscalYearView(s).target,4000); eq(jan.carryOut,300);
+  });
+  test('annual result uses only raw passings, never credits or months met', function () {
+    const s=E.createGame(testCfg([])); s.runComplete=true;
+    const year=E.fiscalYearView(s); s.runTotals.goalCredit=year.target+1000; s.runTotals.rawPassings=year.target-1;
+    eq(E.fiscalYearView(s).won,false); eq(E.fiscalYearView(s).remaining,1);
+    s.runTotals.rawPassings++; eq(E.fiscalYearView(s).won,true);
+  });
+  test('Follow Up credits one task, accepts rapid repeat clicks without advancing the clock', function () {
+    const s=E.createGame(testCfg([jd({id:'J',work:{ce:4}}),jd({id:'K',work:{ce:3}})]));
+    eq(E.followUp(s,'K',T0).ok,false);
+    E.startWeek(s,T0); const rng=JSON.stringify(s.rng);
+    for(let i=0;i<12;i++){ const r=E.followUp(s,'J',T0); eq(r.ok,true); eq(r.jobId,'J'); near(r.workDays,0.04); }
+    near(s.jobs[0].cur.progress,0.48); eq(s.jobs[1].cur.progress,0); eq(s.simMs,0);
+    eq(E.followUp(s,'missing',T0).ok,false); eq(JSON.stringify(s.rng),rng);
+    eq(E.followUp(s,'K',T0+D(s)).ok,true);
+    E.pause(s,T0+D(s)); eq(E.followUp(s,'K',T0+2*D(s)).ok,false);
+    E.resume(s,T0+2*D(s)); eq(E.followUp(s,'K',T0+2*W(s)).ok,false); eq(s.phase,'friday');
+  });
+  test('Follow Up honors a newly reached issue and does not charge a click', function () {
+    const s=issueGame(['ce-survey-gap'],[jd({id:'X',work:{ce:4}})]);
+    eq(E.followUp(s,'X',T0+W(s)).ok,false); assert(s.issue);
+    eq(E.followUpView(s,'X').available,false); eq(s.simMs,W(s)/2);
+  });
+  test('Follow Up finishes only one housing at a time; whole-JB gates and scoring still apply', function () {
+    const c=testCfg([jd({id:'J',housings:2,passings:180,work:{construction:[0.02,0.03],activation:[0.02,0.03]}})],{slots:{construction:1,activation:1}});
+    const s=E.createGame(c), j=s.jobs[0]; E.startWeek(s,T0);
+    const t=T0+(0.1/c.stages[0].speed+0.1/c.stages[1].speed+0.001)*D(s); E.syncClock(s,t); eq(j.stage,'construction');
+    eq(E.followUp(s,'J',t).ok,true); eq(j.stage,'construction'); eq(E.stageJobs(s,'activation').length,0);
+    eq(E.followUp(s,'J',t).ok,true); eq(j.stage,'activation');
+    eq(E.followUp(s,'J',t).ok,true); eq(j.stage,'activation'); eq(s.totals.rawPassings,0);
+    eq(E.followUp(s,'J',t).ok,true); eq(j.stage,'cleared'); eq(s.totals.rawPassings,0);
+    E.syncClock(s,T0+W(s)); E.endWeek(s); eq(s.totals.rawPassings,180); eq(E.endWeek(s).ok,false);
+  });
+  test('Crew Check-In is a Construction-only permanent perk with four hover rates', function () {
+    const s = E.createGame(threeJobCfg());
+    const j = s.jobs[0]; j.stage = 'construction';
+    eq(E.followUpView(s,j.id).autoHz,0);
+    for (const [rarity,hz] of [['C',1],['B',1.25],['A',2],['S',2.5]]) {
+      const card = {familyId:'construction-hoverFollowUp',rarity}; s.equipped = [card];
+      eq(E.followUpView(s,j.id).autoHz,hz); eq(E.followUpView(s,s.jobs[1].id).autoHz,0);
+      assert(E.describeCard(s,card).effect.includes(hz+' automatic Follow Ups per second'));
+    }
+  });
+  test('job targeting refuses queued JBs and stale clicks after a milestone move', function () {
+    const c=testCfg([jd({id:'J',work:{ce:0.1,design:4}}),jd({id:'K',work:{ce:4}})],{slots:{ce:1}});
+    const s=E.createGame(c); E.startWeek(s,T0);
+    eq(E.followUp(s,'K',T0).ok,false);
+    eq(E.followUp(s,'J',T0+D(s),'ce').ok,false);
+    eq(s.jobs[0].stage,'design');
+    eq(E.followUp(s,'J',T0+D(s),'ce').ok,false);
+    eq(E.followUp(s,'J',T0+D(s),'design').ok,true);
+  });
+  function run() {
+    return tests.map(function (t) {
+      try { t.fn(); return { name: t.name, ok: true }; } catch (e) { return { name: t.name, ok: false, error: e && e.message }; }
+    });
+  }
+
+  return { run: run };
+});

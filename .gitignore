@@ -1,0 +1,21 @@
+# OS / editor clutter
+.DS_Store
+Thumbs.db
+desktop.ini
+*~
+*.swp
+.vscode/
+.idea/
+
+# Node (no dependencies today, but in case tooling is added later)
+node_modules/
+npm-debug.log*
+
+# Local exports, backups, and scratch output
+*.log
+*.zip
+/saves/
+/tmp/
+
+# Private local handoff notes (never tracked)
+HANDOFF.md

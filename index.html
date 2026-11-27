@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fiscal Close</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app">
+    <header id="hud"></header>
+    <div id="notice" role="status" aria-live="polite" hidden></div>
+    <section id="perks"></section>
+    <details id="year"><summary id="year-summary"></summary><div id="year-body"></div></details>
+    <main id="board"></main>
+    <details id="settings">
+      <summary>Stage settings (slots / speed) and seeds</summary>
+      <div id="settings-body"></div>
+    </details>
+  </div>
+  <div id="overlay" hidden>
+    <div id="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-title" tabindex="-1"></div>
+  </div>
+  <script src="src/config.js"></script>
+  <script src="src/scoring.js"></script>
+  <script src="src/engine.js"></script>
+  <script src="src/ui.js"></script>
+</body>
+</html>
