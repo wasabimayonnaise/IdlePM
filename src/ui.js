@@ -674,31 +674,65 @@
 
   // ---------- loop ----------
   function render() { renderHud(); renderPerks(); renderYear(); renderNotice(); renderBoard(); renderOverlay(); syncTip(); if (state.paused || state.issue || state.phase !== 'running') forgetPointer(); }
-  let pointer = null, hoverButton = null, nextAutoAt = 0;
-  function forgetPointer() { pointer = null; hoverButton = null; }
+  // autoActive: Crew Check-In's timer is running for hoverButton (the only state a replacement pickup can follow).
+  let pointer = null, hoverButton = null, nextAutoAt = 0, autoActive = false;
+  const pickup = PM.hover.createPickup();
+  let pickupButton = null;
+  function forgetPointer() { pointer = null; hoverButton = null; autoActive = false; pickup.cancel(); }
   document.addEventListener('pointermove', function (ev) {
+    pickup.pointerMoved(ev.clientX, ev.clientY); // any real movement cancels a pending pickup
     const button = ev.target.closest('.job-follow:not(:disabled)');
     if (ev.pointerType === 'touch' || !button) { forgetPointer(); return; }
     pointer = [ev.clientX, ev.clientY];
-    if (hoverButton !== button) { hoverButton = button; nextAutoAt = 0; }
+    if (hoverButton !== button) { hoverButton = button; nextAutoAt = 0; autoActive = false; }
   });
   document.addEventListener('pointerout', ev => { if (!ev.relatedTarget) forgetPointer(); });
   window.addEventListener('blur', forgetPointer);
+  // What sits under the pointer's last position once the pickup wait is over (see src/hover.js).
+  function candidateAt(x, y) {
+    const el = document.elementFromPoint(x, y);
+    const card = el && el.closest('#board [data-job]');
+    if (!card) return null;
+    const v = E.followUpView(state, card.dataset.job);
+    const button = el.closest('.job-follow');
+    pickupButton = button && !button.disabled && button.dataset.followUp === card.dataset.job && button.dataset.followStage === v.stage ? button : null;
+    return { jobId: card.dataset.job, stage: v.stage, active: !!pickupButton, available: v.available, autoHz: v.autoHz };
+  }
+  // The bound job failed its own checks. If Crew Check-In was running and the job's card is no longer under the
+  // still pointer (it finished Construction, moved, or disappeared), arm a pickup; otherwise (e.g. the same job is
+  // still there but inactive) just stop. Either way nothing is clicked now and no time is caught up later.
+  function lostTarget(now, jobId) {
+    const at = pointer, wasActive = autoActive;
+    forgetPointer();
+    if (!wasActive || !at) return;
+    const under = document.elementFromPoint(at[0], at[1]);
+    const underCard = under && under.closest('[data-job]');
+    if (underCard && underCard.dataset.job === jobId) return;
+    pickup.arm(now, jobId, at[0], at[1]);
+  }
   function autoFollowUp(now) {
+    if (hoverButton) pickup.cancel(); // normal hover handling has taken over
+    if (pickup.isPending()) {
+      if (document.hidden || !document.hasFocus() || !$('overlay').hidden) { forgetPointer(); return; }
+      const at = pickup.position();
+      const r = pickup.poll(now, () => candidateAt(at[0], at[1]));
+      if (r.state === 'pickup') { pointer = at; hoverButton = pickupButton; nextAutoAt = 0; autoActive = false; }
+      return; // a picked-up job starts like a fresh hover: first autoclick one gap from the next tick
+    }
     if (!pointer || !hoverButton || document.hidden || !document.hasFocus() || !$('overlay').hidden) { forgetPointer(); return; }
-    const atPointer = document.elementFromPoint(pointer[0], pointer[1]);
-    if (atPointer !== hoverButton || hoverButton.disabled) { forgetPointer(); return; }
     const {followUp: id, followStage: stage} = hoverButton.dataset;
+    const atPointer = document.elementFromPoint(pointer[0], pointer[1]);
+    if (atPointer !== hoverButton || hoverButton.disabled) { lostTarget(now, id); return; }
     const v = E.followUpView(state, id);
-    if (!v.available || !v.autoHz || v.stage !== stage) { forgetPointer(); return; }
+    if (!v.available || !v.autoHz || v.stage !== stage) { lostTarget(now, id); return; }
     const gap = 1000 / v.autoHz;
-    if (!nextAutoAt) { nextAutoAt = now + gap; return; }
+    if (!nextAutoAt) { nextAutoAt = now + gap; autoActive = true; return; }
     if (now >= nextAutoAt) {
       const r = E.followUp(state, id, now, stage);
       if (r.ok) bubbleAtCard(hoverButton, FB.creditLabel(r.workDays));
       nextAutoAt = Math.max(nextAutoAt + gap, now + 50);
-      if (E.followUpView(state, id).stage !== stage) forgetPointer();
-      render();
+      render(); // update the board first so lostTarget sees what is under the pointer now
+      if (E.followUpView(state, id).stage !== stage) lostTarget(now, id);
     }
   }
   function tick() { const now = Date.now(); E.syncClock(state, now); render(); autoFollowUp(now); }

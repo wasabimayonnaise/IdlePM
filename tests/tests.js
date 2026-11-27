@@ -3,7 +3,7 @@
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
   const PM = isNode
-    ? { config: require('../src/config.js'), scoring: require('../src/scoring.js'), engine: require('../src/engine.js'), feedback: require('../src/feedback.js') }
+    ? { config: require('../src/config.js'), scoring: require('../src/scoring.js'), engine: require('../src/engine.js'), feedback: require('../src/feedback.js'), hover: require('../src/hover.js') }
     : root.IdlePM;
   const AP = isNode ? require('./autoplay.js') : root.IdlePMAutoplay;
   const suite = factory(PM, AP);
@@ -1362,6 +1362,53 @@
     const t = PM.feedback.perkTooltip(E, s, card, 'permanent');
     eq(t.name, 'Strong Finish'); eq(t.rarity, 'Scoring card'); eq(t.stage, 'Fiscal Close');
     eq(t.effect, E.describeCard(s, card).effect); eq(t.expires, null);
+  });
+  // ---------- Crew Check-In replacement pickup (src/hover.js) ----------
+  const ACTIVE_CON = { jobId: 'B', stage: 'construction', active: true, available: true, autoHz: 1.25 };
+  test('pickup: after the 0.5 s wait, binds to a different active Construction job under the still pointer', function () {
+    const H = PM.hover, p = H.createPickup();
+    eq(H.PICKUP_DELAY_MS, 500);
+    p.arm(1000, 'A', 300, 200);
+    let asked = 0; const cand = () => { asked++; return ACTIVE_CON; };
+    eq(p.poll(1000, cand).state, 'waiting'); eq(p.poll(1499, cand).state, 'waiting');
+    eq(asked, 0, 'nothing is checked (or clicked) during the wait');
+    eq(JSON.stringify(p.position()), '[300,200]', 'uses the last pointer position');
+    const r = p.poll(1500, cand);
+    eq(r.state, 'pickup'); eq(r.jobId, 'B'); eq(asked, 1);
+    eq(p.isPending(), false, 'one decision per arm');
+  });
+  test('pickup: ignores a queued Job, an unavailable Job, the same Job, and empty space', function () {
+    const H = PM.hover;
+    const tryWith = function (c) { const p = H.createPickup(); p.arm(0, 'A', 1, 1); return p.poll(500, () => c).state; };
+    eq(tryWith(Object.assign({}, ACTIVE_CON, { active: false })), 'stop', 'queued card');
+    eq(tryWith(Object.assign({}, ACTIVE_CON, { available: false })), 'stop', 'not eligible for Follow Up');
+    eq(tryWith(Object.assign({}, ACTIVE_CON, { autoHz: 0 })), 'stop', 'no hover rate');
+    eq(tryWith(Object.assign({}, ACTIVE_CON, { jobId: 'A' })), 'stop', 'the job that just left');
+    eq(tryWith(null), 'stop', 'nothing under the pointer');
+  });
+  test('pickup: ignores an active Job outside Construction', function () {
+    const H = PM.hover;
+    ['ce', 'design', 'permit', 'activation', 'cleared'].forEach(function (stage) {
+      const p = H.createPickup(); p.arm(0, 'A', 1, 1);
+      eq(p.poll(500, () => Object.assign({}, ACTIVE_CON, { stage: stage })).state, 'stop', stage);
+    });
+  });
+  test('pickup: pointer movement during the wait cancels it; a zero-distance move does not', function () {
+    const H = PM.hover, p = H.createPickup();
+    p.arm(0, 'A', 300, 200); p.pointerMoved(300, 200);
+    eq(p.isPending(), true, 'same position is not a move');
+    p.pointerMoved(301, 200);
+    eq(p.isPending(), false); eq(p.poll(9999, () => ACTIVE_CON).state, 'idle', 'cancelled: normal hover decides');
+    const q = H.createPickup(); q.arm(0, 'A', 5, 5); q.cancel();
+    eq(q.poll(9999, () => ACTIVE_CON).state, 'idle', 'cancel() (pause, issue, Friday, focus loss, pointer exit)');
+  });
+  test('pickup: never fires outside the replacement case (no arm means no pickup, ever)', function () {
+    const H = PM.hover, p = H.createPickup();
+    // Page load, resume after pause, closing an issue dialog, the report's Start: none of these arm a pickup.
+    for (let t = 0; t <= 5000; t += 100) eq(p.poll(t, () => ACTIVE_CON).state, 'idle', 'unarmed at ' + t);
+    p.arm(0, 'A', 1, 1); eq(p.poll(500, () => ACTIVE_CON).state, 'pickup');
+    eq(p.poll(1000, () => ACTIVE_CON).state, 'idle', 'a resolved pickup does not repeat');
+    eq(H.canPickUp(ACTIVE_CON, 'A'), true); eq(H.canPickUp(ACTIVE_CON, 'B'), false);
   });
   function run() {
     return tests.map(function (t) {
