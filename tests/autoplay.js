@@ -1,8 +1,8 @@
-// Fiscal Close - scripted players for balance checks and tests. Uses only the public engine API and a fake clock.
+// Idle PM - scripted players for balance checks and tests. Uses only the public engine API and a fake clock.
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
   const api = factory();
-  if (isNode) module.exports = api; else root.FiscalCloseAutoplay = api;
+  if (isNode) module.exports = api; else root.IdlePMAutoplay = api;
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
@@ -81,8 +81,8 @@
   //   fully, on other stages at 25%.
   // - speed/smallLane/queueAging/hubStreak scale recent weekly raw passings by the bonus (with fixed shares for
   //   conditional ones); slots and kickoff are one-week effects; reworkShield is valued as minor.
-  // - milestoneCredit pays per multi-housing JB that recently cleared; Strong Finish pays only if recent weeks
-  //   cleared 3+ JBs; Same Hub pays ~one average JB per week if a same-hub pair cleared recently.
+  // - milestoneCredit pays per multi-housing Job that recently cleared; Strong Finish pays only if recent weeks
+  //   cleared 3+ Jobs; Same Hub pays ~one average Job per week if a same-hub pair cleared recently.
   // - Permanent values cover the remaining weeks (capped at 8). When perks are full, a permanent card must beat
   //   the weakest equipped perk's value; otherwise the best next-week card is taken.
   function boardStats(E, s) {

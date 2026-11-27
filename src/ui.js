@@ -1,19 +1,19 @@
-// Fiscal Close - browser rendering and input. All game rules live in engine.js / scoring.js.
+// Idle PM - browser rendering and input. All game rules live in engine.js / scoring.js.
 (function () {
   'use strict';
-  const FC = window.FiscalClose;
-  const E = FC.engine;
+  const PM = window.IdlePM;
+  const E = PM.engine;
   const params = new URLSearchParams(location.search);
   const opts = { seeds: {} };
   if (params.get('week')) opts.weekSeconds = Math.max(1, Number(params.get('week')));
   if (params.get('seed')) opts.seed = Number(params.get('seed'));
   ['arrivals', 'issues', 'draft', 'opening'].forEach(function (k) { if (params.get(k + 'Seed')) opts.seeds[k] = Number(params.get(k + 'Seed')); });
-  const config = JSON.parse(JSON.stringify(FC.config));
+  const config = JSON.parse(JSON.stringify(PM.config));
   if (params.get('issueChance')) config.issues.chance = Math.min(1, Math.max(0, Number(params.get('issueChance'))));
 
   config.autoWeekReport = true;
   const state = E.newRun(config, opts);
-  window.fiscalCloseState = state; // handy for the dev console
+  window.idlePMState = state; // handy for the dev console
 
   const $ = function (id) { return document.getElementById(id); };
   let message = '';
@@ -44,7 +44,7 @@
     }).join('');
   }
   $('hud').innerHTML =
-    '<h1>Fiscal Close</h1>' +
+    '<h1>Idle PM</h1>' +
     '<div class="stat">Month / week<b id="h-week"></b></div>' +
     '<div class="timer"><div class="stat">Week clock<b id="h-day"></b><div class="timebar"><span id="h-bar"></span></div></div>' +
     '<div class="stat">Remaining<b id="h-time"></b></div><button id="h-pause" class="ghost"></button></div>' +
@@ -131,16 +131,16 @@
   }
 
   // ---------- board ----------
-  function jbCard(job, stageId, queuePos, canMove, queueLen) {
+  function jobCard(job, stageId, queuePos, canMove, queueLen) {
     const v = E.jobView(state, job);
     const isHousing = !!job.h;
-    let html = '<div class="jb' + (v.active ? ' active' : '') + '" data-job="' + esc(job.id) + '">';
+    let html = '<div class="job' + (v.active ? ' active' : '') + '" data-job="' + esc(job.id) + '">';
     if (v.active) {
       const fu = E.followUpView(state, job.id);
-      html += '<button type="button" class="jb-follow" data-follow-up="' + esc(job.id) + '" data-follow-stage="' + esc(stageId) +
+      html += '<button type="button" class="job-follow" data-follow-up="' + esc(job.id) + '" data-follow-stage="' + esc(stageId) +
         '" aria-label="Follow Up on ' + esc(job.id) + '" title="' + esc(fu.reason || 'Click to follow up on ' + job.id) + '"' +
         (fu.available ? '' : ' disabled') + '></button>';
-      html += '<div class="jb-follow-label" aria-hidden="true"' + (fu.available ? '' : ' hidden') + '>Click to follow up' +
+      html += '<div class="job-follow-label" aria-hidden="true"' + (fu.available ? '' : ' hidden') + '>Click to follow up' +
         (fu.autoHz ? ' &middot; Hover: ' + fu.autoHz + '/s' : '') + '</div>';
     }
     html += '<div class="top"><b>' + esc(job.id) + '</b><span>' + fmt(job.passings) + (job.scoped && !job.scopeRevealed ? ' est. passings' : ' passings') + '</span></div>';
@@ -152,7 +152,7 @@
     if (job.complexity) html += '<span class="tag scope">' + esc(job.complexity) + '</span>';
     if (job.reserveIntake) html += '<span class="tag">Reserve intake</span>';
     html += '</div>';
-    if (job.housingDetails && job.scopeRevealed) html += '<details class="jb-scope"><summary>Housing scope &amp; passings</summary><ul>' +
+    if (job.housingDetails && job.scopeRevealed) html += '<details class="job-scope"><summary>Housing scope &amp; passings</summary><ul>' +
       job.housingDetails.map((h, i) => '<li><b>H' + (i+1) + ': ' + fmt(h.passings) + ' passings</b><br>' + esc(h.scope.length ? h.scope.join(', ') : 'Basic field work only') + '</li>').join('') +
       '</ul><small>' + (job.permitRequired ? (job.permits ? 'Permits: ' + esc(job.permits.join(', ')) : 'Permit required') : 'No permit required') + ' &middot; ' +
       (job.exposure > 1 ? 'Elevated issue exposure' : 'Standard issue exposure') + '</small></details>';
@@ -186,22 +186,22 @@
       const used = jobs.reduce(function (s, j) { return s + E.activeCount(j); }, 0);
       const speedPct = E.perk(state, 'speed', st.id);
       html += '<div class="col" data-stage="' + st.id + '"><h2>' + esc(st.name) + '<small>' + used + '/' + E.stageSlots(state, st.id) + ' ' +
-        (st.level === 'job' ? 'JB' : 'housing') + ' slots &middot; speed x' + fmt(st.speed) + (speedPct ? ' +' + speedPct + '%' : '') + '</small></h2>';
+        (st.level === 'job' ? 'Job' : 'housing') + ' slots &middot; speed x' + fmt(st.speed) + (speedPct ? ' +' + speedPct + '%' : '') + '</small></h2>';
       html += '<div class="stage-work">';
-      html += '<h3>In progress (' + active.length + ')</h3>' + (active.length ? active.map(function (j) { return jbCard(j, st.id, pos(j), canMove, order.length); }).join('') : '<div class="empty-note">idle</div>');
-      html += '<h3>Queue (' + queued.length + ')</h3>' + (order.length > 1 ? '<div class="queue-help">' + (canMove ? 'Reorder queued work below.' : state.phase === 'running' && !state.issue ? '<button class="mini" data-queue-pause>Pause to reorder</button>' : '') + '</div>' : '') + (queued.length ? queued.map(function (j) { return jbCard(j, st.id, pos(j), canMove, order.length); }).join('') : '<div class="empty-note">empty</div>');
+      html += '<h3>In progress (' + active.length + ')</h3>' + (active.length ? active.map(function (j) { return jobCard(j, st.id, pos(j), canMove, order.length); }).join('') : '<div class="empty-note">idle</div>');
+      html += '<h3>Queue (' + queued.length + ')</h3>' + (order.length > 1 ? '<div class="queue-help">' + (canMove ? 'Reorder queued work below.' : state.phase === 'running' && !state.issue ? '<button class="mini" data-queue-pause>Pause to reorder</button>' : '') + '</div>' : '') + (queued.length ? queued.map(function (j) { return jobCard(j, st.id, pos(j), canMove, order.length); }).join('') : '<div class="empty-note">empty</div>');
       html += '</div></div>';
     });
-    const cleared = state.jobs.filter(function (j) { return j.clearedWeek === state.week && j.settledWeek === null; }).sort(FC.scoring.clearOrder);
+    const cleared = state.jobs.filter(function (j) { return j.clearedWeek === state.week && j.settledWeek === null; }).sort(PM.scoring.clearOrder);
     html += '<div class="col cleared" data-stage="cleared"><h2>Cleared this week<small>Settles automatically Friday</small></h2>';
     html += cleared.length ? cleared.map(function (j) {
-      return '<div class="jb" data-job="' + esc(j.id) + '"><div class="top"><b>' + esc(j.id) + '</b><span>' + fmt(j.passings) + ' passings</span></div><div class="name">' +
+      return '<div class="job" data-job="' + esc(j.id) + '"><div class="top"><b>' + esc(j.id) + '</b><span>' + fmt(j.passings) + ' passings</span></div><div class="name">' +
         esc(j.name) + ' &middot; ' + esc(j.hub) + '</div><div class="counts">' + j.housings + '/' + j.housings + ' activated</div></div>';
     }).join('') : '<div class="empty-note">nothing yet</div>';
     html += '</div>';
     if (html !== lastBoard) {
       const board = $('board');
-      const open = new Set(Array.from(board.querySelectorAll('.jb-scope[open]'), d => d.closest('[data-job]').dataset.job));
+      const open = new Set(Array.from(board.querySelectorAll('.job-scope[open]'), d => d.closest('[data-job]').dataset.job));
       if (!board.children.length) board.innerHTML = html;
       else {
         const template = document.createElement('template');
@@ -225,9 +225,9 @@
             const freshChildren = Array.from(fresh.children);
             freshChildren.forEach(function (child, i) {
               const old = oldChildren[i];
-              if (old?.classList.contains('jb-follow') && child.classList.contains('jb-follow')) {
+              if (old?.classList.contains('job-follow') && child.classList.contains('job-follow')) {
                 old.disabled = child.disabled; old.title = child.title;
-              } else if (old?.classList.contains('jb-scope') && child.classList.contains('jb-scope') && old.innerHTML === child.innerHTML) {
+              } else if (old?.classList.contains('job-scope') && child.classList.contains('job-scope') && old.innerHTML === child.innerHTML) {
                 return; // Keep open details and their native summary control.
               } else if (!old) el.append(child);
               else if (!old.isEqualNode(child)) old.replaceWith(child);
@@ -240,7 +240,7 @@
           desired.forEach((el, i) => { if (work.children[i] !== el) work.insertBefore(el, work.children[i] || null); });
         });
       }
-      board.querySelectorAll('.jb-scope').forEach(d => { d.open = open.has(d.closest('[data-job]').dataset.job); });
+      board.querySelectorAll('.job-scope').forEach(d => { d.open = open.has(d.closest('[data-job]').dataset.job); });
       lastBoard = html;
     }
   }
@@ -290,10 +290,10 @@
       '<div class="kpi"><span>' + esc(m.name) + ' to date: goal credit / base goal</span><b>' + fmt(credit) + ' / ' + fmt(m.target) + '</b></div></div>';
   }
   function settlementDetails(s) {
-    let html = '<details><summary>Settlement details: ' + s.lines.length + ' JB(s) cleared, bonuses applied</summary><div class="details-scroll">';
-    if (!s.lines.length) html += '<p>No JBs cleared this week.</p>';
+    let html = '<details><summary>Settlement details: ' + s.lines.length + ' Job(s) cleared, bonuses applied</summary><div class="details-scroll">';
+    if (!s.lines.length) html += '<p>No Jobs cleared this week.</p>';
     else {
-      html += '<table><tr><th>JB</th><th>Hub</th><th class="num">Raw passings</th><th>Job-level bonuses applied</th><th class="num">Credit</th></tr>';
+      html += '<table><tr><th>Job</th><th>Hub</th><th class="num">Raw passings</th><th>Job-level bonuses applied</th><th class="num">Credit</th></tr>';
       s.lines.forEach(function (l) {
         html += '<tr><td>' + esc(l.jobId) + ' ' + esc(l.name) + '</td><td>' + esc(l.hub) + '</td><td class="num">' + fmt(l.raw) + '</td><td>' +
           (l.bonuses.map(function (b) { return esc(b.label); }).join(', ') || '-') + '</td><td class="num">' + fmt(l.credit) + '</td></tr>';
@@ -316,10 +316,10 @@
   }
 
   function pushGroupsHtml(r) {
-    if (!r.pushGroups.length) return '<p>No unfinished JBs.</p>';
+    if (!r.pushGroups.length) return '<p>No unfinished Jobs.</p>';
     return '<p>Grouped by current milestone. A large group is a clue, not proof of a bottleneck.</p>' + r.pushGroups.map(function (g) {
-      return '<details><summary>' + esc(g.stageName) + ': ' + g.count + ' JB(s), ' + fmt(g.passings) + ' unscored passings</summary>' +
-        '<table><tr><th>JB</th><th class="num">Passings</th><th>Stage / housing progress</th><th class="num">Stages left</th><th>Readiness</th></tr>' +
+      return '<details><summary>' + esc(g.stageName) + ': ' + g.count + ' Job(s), ' + fmt(g.passings) + ' unscored passings</summary>' +
+        '<table><tr><th>Job</th><th class="num">Passings</th><th>Stage / housing progress</th><th class="num">Stages left</th><th>Readiness</th></tr>' +
         g.jobs.map(function (p) {
           return '<tr><td>' + esc(p.jobId) + ' ' + esc(p.name) + '</td><td class="num">' + fmt(p.passings) + '</td><td>' + esc(p.progress) + '</td><td class="num">' +
             p.stagesLeft + '</td><td>' + esc(p.readiness) + '</td></tr>';
@@ -328,7 +328,7 @@
   }
 
   function monthsTable() {
-    return '<table><tr><th>Month</th><th class="num">Base goal</th><th class="num">Raw passings</th><th class="num">Goal credit</th><th>Result</th><th class="num">Pushed JBs</th><th class="num">Raw target with carry</th><th class="num">Raw shortfall</th></tr>' +
+    return '<table><tr><th>Month</th><th class="num">Base goal</th><th class="num">Raw passings</th><th class="num">Goal credit</th><th>Result</th><th class="num">Pushed Jobs</th><th class="num">Raw target with carry</th><th class="num">Raw shortfall</th></tr>' +
       state.monthResults.map(function (r) {
         return '<tr><td>' + esc(r.month) + '</td><td class="num">' + fmt(r.target) + '</td><td class="num">' + fmt(r.rawPassings) + '</td><td class="num">' +
           fmt(r.goalCredit) + '</td><td>' + resultBadge(r) + '</td><td class="num">' + r.pushes.length + '</td><td class="num">' + fmt(r.catchUpTarget) + '</td><td class="num">' + fmt(r.carryOut) + '</td></tr>';
@@ -357,8 +357,8 @@
     const closed = state.monthResults[index];
     const week = (last.week - 1) % state.config.weeksPerMonth + 1;
     return '<h2 id="dlg-title">' + esc(state.config.months[index].name) + ' Week ' + week + ' report</h2>' +
-      settlementSummary(last) + (closed ? '<p class="month-line">' + esc(closed.month) + ' closed: ' + resultBadge(closed) + ' &middot; ' + fmt(closed.rawPassings) + ' monthly raw passings &middot; ' + closed.pushes.length + ' JBs carry forward.</p>' + rawPlan(closed, true) + tokenLine(closed) : '') +
-      settlementDetails(last) + (closed ? '<details><summary>Pushed JBs by milestone</summary><div class="details-scroll">' + pushGroupsHtml(closed) + '</div></details>' : '');
+      settlementSummary(last) + (closed ? '<p class="month-line">' + esc(closed.month) + ' closed: ' + resultBadge(closed) + ' &middot; ' + fmt(closed.rawPassings) + ' monthly raw passings &middot; ' + closed.pushes.length + ' Jobs carry forward.</p>' + rawPlan(closed, true) + tokenLine(closed) : '') +
+      settlementDetails(last) + (closed ? '<details><summary>Pushed Jobs by milestone</summary><div class="details-scroll">' + pushGroupsHtml(closed) + '</div></details>' : '');
   }
   function renderOverlay() {
     const mode = overlayMode();
@@ -433,14 +433,14 @@
       const lead = '<div class="kpis"><div class="kpi"><span>' + esc(r.month) + ' result</span>' + resultBadge(r) + '</div>' +
         '<div class="kpi"><span>Goal credit / target</span><b>' + fmt(r.goalCredit) + ' / ' + fmt(r.target) + '</b></div>' +
         '<div class="kpi"><span>Raw passings</span><b>' + fmt(r.rawPassings) + '</b></div>' +
-        '<div class="kpi"><span>Pushed JBs</span><b>' + r.pushes.length + '</b></div></div>' + tokenLine(r);
-      const weekStats = '<h3>Week ' + E.monthView(state).weekOfMonth + ' stats</h3>' + settlementSummary(last) + '<p>Week ' + E.monthView(state).weekOfMonth + ' JBs: ' +
+        '<div class="kpi"><span>Pushed Jobs</span><b>' + r.pushes.length + '</b></div></div>' + tokenLine(r);
+      const weekStats = '<h3>Week ' + E.monthView(state).weekOfMonth + ' stats</h3>' + settlementSummary(last) + '<p>Week ' + E.monthView(state).weekOfMonth + ' Jobs: ' +
         (last.lines.map(function (l) { return esc(l.jobId); }).join(', ') || 'none') + '</p>';
-      const pushed = '<h3>Pushed JBs by milestone</h3>' + pushGroupsHtml(r);
+      const pushed = '<h3>Pushed Jobs by milestone</h3>' + pushGroupsHtml(r);
       if (!state.runComplete) {
         html += '<h2 id="dlg-title">' + esc(r.month) + ' closed</h2>' + lead +
-          '<details><summary>Week ' + E.monthView(state).weekOfMonth + ' stats and pushed JBs</summary><div class="details-scroll">' + weekStats + pushed + '</div></details>' +
-          '<p>A miss does not end the run. ' + esc(next) + ' starts with fresh monthly counters. Outstanding raw shortfall and unfinished JBs carry forward.</p>' +
+          '<details><summary>Week ' + E.monthView(state).weekOfMonth + ' stats and pushed Jobs</summary><div class="details-scroll">' + weekStats + pushed + '</div></details>' +
+          '<p>A miss does not end the run. ' + esc(next) + ' starts with fresh monthly counters. Outstanding raw shortfall and unfinished Jobs carry forward.</p>' +
           '<div class="actions"><button data-continue="1">Continue to ' + esc(next) + '</button></div>';
       } else {
         const year = E.fiscalYearView(state);
@@ -450,8 +450,8 @@
           '<div class="kpi"><span>Annual raw passings</span><b>' + fmt(state.runTotals.rawPassings) + '</b></div>' +
           '<div class="kpi"><span>Annual goal credit</span><b>' + fmt(state.runTotals.goalCredit) + '</b></div>' +
           '<div class="kpi"><span>' + esc(r.month) + ' result</span>' + resultBadge(r) + '</div></div>' + tokenLine(r) +
-          '<p>' + esc(r.month) + ': ' + fmt(r.goalCredit) + ' / ' + fmt(r.target) + ' goal credit, ' + fmt(r.rawPassings) + ' raw passings, ' + r.pushes.length + ' JB(s) unfinished.</p>' +
-          '<details><summary>Monthly breakdown, ' + esc(r.month) + ' Week 4 stats, and unfinished JBs</summary><div class="details-scroll">' + monthsTable() + weekStats + pushed + '</div></details>' +
+          '<p>' + esc(r.month) + ': ' + fmt(r.goalCredit) + ' / ' + fmt(r.target) + ' goal credit, ' + fmt(r.rawPassings) + ' raw passings, ' + r.pushes.length + ' Job(s) unfinished.</p>' +
+          '<details><summary>Monthly breakdown, ' + esc(r.month) + ' Week 4 stats, and unfinished Jobs</summary><div class="details-scroll">' + monthsTable() + weekStats + pushed + '</div></details>' +
           '<p>The prototype ends after ' + esc(r.month) + '; there is no final draft. Reload the page to start a new run.</p>' +
           '<div class="actions"><button data-hide-recap="1">View board</button></div>';
       }
@@ -583,7 +583,7 @@
   let pointer = null, hoverButton = null, nextAutoAt = 0;
   function forgetPointer() { pointer = null; hoverButton = null; }
   document.addEventListener('pointermove', function (ev) {
-    const button = ev.target.closest('.jb-follow:not(:disabled)');
+    const button = ev.target.closest('.job-follow:not(:disabled)');
     if (ev.pointerType === 'touch' || !button) { forgetPointer(); return; }
     pointer = [ev.clientX, ev.clientY];
     if (hoverButton !== button) { hoverButton = button; nextAutoAt = 0; }

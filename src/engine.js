@@ -1,10 +1,10 @@
-// Fiscal Close - simulation engine. Pure state + functions, no DOM. Wall-clock time is always passed in.
+// Idle PM - simulation engine. Pure state + functions, no DOM. Wall-clock time is always passed in.
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
-  const scoring = isNode ? require('./scoring.js') : root.FiscalClose.scoring;
+  const scoring = isNode ? require('./scoring.js') : root.IdlePM.scoring;
   const api = factory(scoring);
   if (isNode) module.exports = api;
-  else { root.FiscalClose = root.FiscalClose || {}; root.FiscalClose.engine = api; }
+  else { root.IdlePM = root.IdlePM || {}; root.IdlePM.engine = api; }
 })(typeof self !== 'undefined' ? self : this, function (scoring) {
   'use strict';
 
@@ -201,7 +201,7 @@
     return state.config.scopedJobs && state.config.scopedJobs.enabled ? scoped : def;
   }
 
-  function newJobId(state) { return 'JB-' + (state.nextId++); }
+  function newJobId(state) { return 'Job-' + (state.nextId++); }
 
   function materializeJob(state, def) {
     const housings = Math.max(1, def.housings || 1);
@@ -210,7 +210,7 @@
       if (!Array.isArray(work[k])) work[k] = new Array(housings).fill(work[k]);
     });
     const job = {
-      id: def.id || newJobId(state), name: def.name || 'Fictional JB', hub: def.hub, passings: def.passings, basePassings: def.passings,
+      id: def.id || newJobId(state), name: def.name || 'Fictional Job', hub: def.hub, passings: def.passings, basePassings: def.passings,
       housings: housings, permitRequired: def.scoped ? null : def.permitRequired !== false, work: work, extra: {},
       scoped: !!def.scoped, scopeRevealed: !def.scoped, permits: null,
       designSeed: def.designSeed, permitSeed: def.permitSeed, workScale: def.workScale,
@@ -407,7 +407,7 @@
         u.unit.progress = u.unit.work;
         if (job.cur) { completeStage(state, job); return; }
         u.unit.done = true;
-        // Construction gate: the JB moves on only when every housing is done.
+        // Construction gate: the Job moves on only when every housing is done.
         if (job.h.every(function (h) { return h.done; })) completeStage(state, job);
       });
   }
@@ -589,7 +589,7 @@
     const cfg = state.config.followUp, job = state.jobs.find(j => j.id === jobId);
     if (!cfg || !job || !stageById(state, job.stage)) return { available: false, autoHz: 0, reason: 'Follow Up unavailable.' };
     const reason = !canRun(state) ? 'Available while the week is running.' :
-      !activeCount(job) ? 'This JB is waiting for a slot.' : '';
+      !activeCount(job) ? 'This Job is waiting for a slot.' : '';
     return { stage: job.stage, autoHz: perk(state, 'hoverFollowUp', job.stage), workDays: cfg.workDaysPerClick, available: !reason, reason };
   }
   function followUp(state, jobId, nowMs, expectedStage) {
@@ -598,7 +598,7 @@
     syncClock(state, nowMs);
     const v = followUpView(state, jobId);
     if (!v.available) return { ok: false, reason: v.reason };
-    if (v.stage !== before.stage || (expectedStage && v.stage !== expectedStage)) return { ok: false, reason: 'This JB moved to another milestone.' };
+    if (v.stage !== before.stage || (expectedStage && v.stage !== expectedStage)) return { ok: false, reason: 'This Job moved to another milestone.' };
     const target = activeUnits(state).filter(u => u.job.id === jobId)
       .sort((a,b) => (a.unit.work-a.unit.progress)-(b.unit.work-b.unit.progress))[0];
     if (!target) return { ok: false, reason: 'No active work to follow up on.' };
@@ -713,10 +713,10 @@
   function reorder(state, jobId, dir) {
     if (!canReorder(state)) return { ok: false, reason: 'Pause the week to reorder queues.' };
     const job = jobById(state, jobId);
-    if (!job || !job.stage || job.stage === 'cleared') return { ok: false, reason: 'Unknown JB.' };
+    if (!job || !job.stage || job.stage === 'cleared') return { ok: false, reason: 'Unknown Job.' };
     const order = queueOrder(state, job.stage);
     const idx = order.indexOf(job);
-    if (idx < 0) return { ok: false, reason: 'That JB has no queued work to move.' };
+    if (idx < 0) return { ok: false, reason: 'That Job has no queued work to move.' };
     let swap = null;
     if (dir === 'up' && idx > 0) swap = order[idx - 1];
     else if (dir === 'down' && idx < order.length - 1) swap = order[idx + 1];
@@ -946,7 +946,7 @@
     };
   }
 
-  // Progress detail for a pushed JB: how far along it is, not just where.
+  // Progress detail for a pushed Job: how far along it is, not just where.
   function pushDetail(state, job) {
     const v = jobView(state, job);
     const stages = state.config.stages.filter(function (s) { return !(s.skippable && job.permitRequired === false); });
