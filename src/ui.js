@@ -31,7 +31,7 @@
     config.autoWeekReport = true;
     const opts = { seed: seed, seeds: Object.assign({}, url.seeds) };
     if (url.weekSeconds) opts.weekSeconds = url.weekSeconds;
-    return { state: E.newRun(config, opts), run: { id: 'run-' + Date.now().toString(36) + '-' + SV.randomSeed().toString(36), seed: seed,
+    return { state: E.newRun(config, opts), run: { id: 'run-' + Date.now().toString(36) + '-' + SV.randomSeed().toString(36), build: SV.BUILD, seed: seed,
       seedSource: seedSource, custom: url.custom.length > 0, customOptions: url.custom.slice(), startedAt: new Date().toISOString() } };
   }
 
@@ -882,7 +882,8 @@
   function seedLine() { return 'Run seed <b>' + run.seed + '</b> (' + seedSourceText(run.seedSource) + ').'; }
   function customText(r) { return r.custom ? 'Custom settings: ' + r.customOptions.join(', ') + '.' : 'Standard settings.'; }
   function renderRunPanel() {
-    $('run-body').innerHTML = '<p>' + seedLine() + ' Replay it with the same seed in <b>New Run</b>. ' + esc(customText(run)) + '</p>' +
+    $('run-body').innerHTML = '<p>Idle PM <b>Build ' + esc(SV.BUILD) + '</b>. This run started in Build ' + esc(run.build || 'unknown') + '.</p>' +
+      '<p>' + seedLine() + ' Replay it with the same seed in <b>New Run</b>. ' + esc(customText(run)) + '</p>' +
       '<p>Autosave: <span id="run-status"></span></p>' +
       '<p class="meta">Saves in this browser at every step (start, pause, issue, report, draft) and every ' + (SV.CHECKPOINT_MS / 1000) + ' s while a week runs. ' +
       'Reloading or closing the tab saves first. If the browser crashes, a running week loses at most its last ' + (SV.CHECKPOINT_MS / 1000) + ' s. ' +
@@ -981,14 +982,14 @@
   }
   function summaryHtml(sum) {
     return '<div class="save-box"><p><b>' + esc(sum.label) + '</b></p><p>Seed <b>' + sum.seed + '</b> (' + esc(seedSourceText(sum.seedSource)) + ') &middot; ' +
-      fmt(sum.rawPassings) + ' raw passings so far &middot; saved ' + esc(new Date(sum.savedAt).toLocaleString()) + '</p>' +
+      fmt(sum.rawPassings) + ' raw passings so far &middot; saved ' + esc(new Date(sum.savedAt).toLocaleString()) + ' &middot; started in Build ' + esc(sum.build) + '</p>' +
       (sum.custom ? '<p class="meta">Custom settings: ' + esc(sum.customOptions.join(', ')) + '</p>' : '') + '</div>';
   }
   function screenHtml(sc) {
     const err = sc.error ? '<p class="form-error" role="alert">' + esc(sc.error) + '</p>' : '';
     if (sc.mode === 'start') {
       const sum = savedSummary();
-      let html = '<h2 id="dlg-title">Idle PM</h2>' + err;
+      let html = '<h2 id="dlg-title">Idle PM</h2><p class="meta">Build ' + esc(SV.BUILD) + '</p>' + err;
       if (sum) {
         html += '<p>You have a saved run.</p>' + summaryHtml(sum) +
           (sc.owner ? '<p class="warn-line"><b>' + esc(ownerText(sc.owner)) + '</b> Continuing here takes control; the other tab stops and stops saving.</p>' : '') +

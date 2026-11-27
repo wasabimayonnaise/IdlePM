@@ -2,7 +2,8 @@
 //
 // Envelope (one JSON object, stored under KEYS.run and used as the backup file format):
 //   { format: 'idlepm-save', version, savedAt (ISO), build,
-//     run:   { id, seed, seedSource: 'random'|'chosen'|'url', custom, customOptions[], startedAt },   (run identity, for later history)
+//     run:   { id, build, seed, seedSource: 'random'|'chosen'|'url', custom, customOptions[], startedAt }, (run identity, for later history;
+//            build = the game build the run started in, kept when continued; 'unknown' for saves made before it existed)
 //     ui:    { reportMinimized, recapHidden, view: null|'upgrade'|'replace', replaceOffer, upgradeSel }, (which report view was open)
 //     state: the engine state as plain JSON (non-finite numbers tagged, wall-clock time dropped) }
 // The gameplay snapshot never holds timers, pointer, focus, hover or Crew Check-In state.
@@ -17,7 +18,7 @@
 
   const FORMAT = 'idlepm-save';
   const VERSION = 1;
-  const BUILD = '8.1';
+  const BUILD = '9';                   // game build; also recorded in each run's metadata when it starts
   const KEYS = { run: 'idlepm:run', lock: 'idlepm:lock', ping: 'idlepm:ping', probe: 'idlepm:probe' };
   const CHECKPOINT_MS = 5000;          // autosave interval while a week is running
   const MAX_IMPORT_CHARS = 20 * 1024 * 1024;
@@ -152,6 +153,7 @@
     check(['random', 'chosen', 'url'].indexOf(run.seedSource) >= 0, 'the seed source is invalid');
     check(typeof run.custom === 'boolean', 'the custom-settings flag is missing');
     check(Array.isArray(run.customOptions) && run.customOptions.every(function (x) { return typeof x === 'string'; }), 'the custom options list is invalid');
+    check(run.build === undefined || typeof run.build === 'string', 'the run build is invalid');
   }
   function validateRawState(s) {
     check(isObj(s), 'game data is missing');
@@ -212,6 +214,8 @@
       dryRun(env.state);
     } catch (e) { return { ok: false, reason: 'The save is damaged or incomplete: ' + e.message + '.' }; }
     env.ui = cleanUi(env.ui);
+    // run.build arrived after the first v1 saves (format not yet released, so no version bump): fill it in, never guess.
+    if (typeof env.run.build !== 'string' || !env.run.build) env.run.build = 'unknown';
     return { ok: true, envelope: env, migrated: from !== env.version, fromVersion: from };
   }
 
@@ -242,7 +246,7 @@
     const m = E.monthView(s);
     return { month: m.name, weekOfMonth: m.weekOfMonth, week: s.week, phase: s.phase, label: phaseLabel(s), seed: env.run.seed,
       seedSource: env.run.seedSource, custom: env.run.custom, customOptions: env.run.customOptions.slice(), savedAt: env.savedAt,
-      runComplete: !!s.runComplete, rawPassings: s.runTotals.rawPassings };
+      runComplete: !!s.runComplete, rawPassings: s.runTotals.rawPassings, build: env.run.build || 'unknown' };
   }
   function backupFileName(state, run) {
     const m = E.monthView(state);

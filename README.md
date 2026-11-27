@@ -10,7 +10,7 @@ The tension is between clearing small jobs quickly and committing scarce capacit
 
 All jobs, hubs, streets, numbers and goals are invented for gameplay. They are not field data.
 
-**Current build:** 8.1
+**Current build:** 9
 
 ## Play
 
@@ -97,7 +97,7 @@ Try `index.html?seed=29&issueChance=0`. Take the first opening perk, pick **Crew
   node tests/tests.js
   ```
 
-The suite has **101** tests and all pass. They include full-year save/reload runs that must match an uninterrupted run exactly.
+The suite has **102** tests and all pass. They include full-year save/reload runs that must match an uninterrupted run exactly.
 
 The balance harness runs at `balance.html?mode=scope&from=1&to=30`. Other modes are `year`, `matched`, `diag`, `tune` and `opening`. Some modes compare against historical baselines, so check their settings before reading too much into the numbers.
 
@@ -114,6 +114,7 @@ The balance harness runs at `balance.html?mode=scope&from=1&to=30`. Other modes 
 - **Builds 6–7: Follow Up experiments.** A limited number of Follow Ups per milestone per day was tried and dropped because it felt like a rationed assist.
 - **Build 8: Job-targeted Follow Up.** Clicking now targets individual active Job cards, with no milestone buttons, caps or cooldowns. Added the Crew Check-In hover perk. 78/78 tests.
 - **Build 8.1:** Rapid clicking on a job card no longer selects card text.
+- **Build 9: Saves and feedback.** Autosave with Continue Run, export/import backups, one tab in control of a run, and random seeds you can see and replay. Follow Up shows the time it took off, perk chips have tooltips, and Crew Check-In carries on to the next Job under a still pointer. 102/102 tests.
 
 ## License
 

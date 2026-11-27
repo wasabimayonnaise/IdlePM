@@ -1651,6 +1651,26 @@
     eq(base.state.monthResults.length, 12);
   });
 
+  test('save: run metadata records the build the run started in, kept when continued; older v1 saves load as "unknown"', function () {
+    const s = E.newRun(uiCfg(), { seed: 21, weekSeconds: 60 });
+    E.pickOpening(s, 0);
+    eq(PM.save.BUILD, '9', 'current build');
+    const meta = Object.assign({}, RUN_META, { build: PM.save.BUILD });
+    const p = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, meta, null, SAVE_AT)));
+    eq(p.ok, true, p.reason); eq(p.envelope.version, 1, 'no version bump'); eq(p.envelope.run.build, '9');
+    const L = PM.save.loadEnvelope(p.envelope, 0);
+    eq(L.run.build, '9', 'continued run keeps it');
+    const again = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L.state, L.run, null, SAVE_AT)));
+    eq(again.envelope.run.build, '9', 'and saves it again unchanged');
+    // Build 9 continuing an older run must not relabel it as Build 9.
+    const old = JSON.parse(saveText(s)); assert(!('build' in old.run), 'fixture: a v1 save from before the field');
+    const q = PM.save.parseSave(JSON.stringify(old));
+    eq(q.ok, true, q.reason); eq(q.migrated, false); eq(q.envelope.run.build, 'unknown', 'older save');
+    eq(PM.save.summarize(q.envelope).build, 'unknown');
+    eq(PM.save.loadEnvelope(q.envelope, 0).run.build, 'unknown', 'kept as unknown when continued');
+    eq(PM.save.parseSave(JSON.stringify(Object.assign({}, old, { run: Object.assign({}, old.run, { build: 9 }) }))).ok, false, 'a non-text build is rejected');
+  });
+
   test('save: rejected imports never touch the current run', function () {
     const s = E.newRun(uiCfg(), { seed: 3, weekSeconds: 60 });
     E.pickOpening(s, 0);
