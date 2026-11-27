@@ -16,7 +16,7 @@ All jobs, hubs, streets, numbers and goals are invented for gameplay. They are n
 
 Download or clone this repository, then open `index.html` directly in **Brave, Firefox, Chrome or Edge**. You don't need to install anything, run a server or go online.
 
-> Reloading the page starts a new run. Save/resume is not implemented yet (see [Limitations](#limitations)).
+Your run saves itself in the browser as you play, and reopening the page offers **Continue Run** (see [Saves, backups and seeds](#saves-backups-and-seeds)).
 
 ## How a run works
 
@@ -42,8 +42,21 @@ Download or clone this repository, then open `index.html` directly in **Brave, F
 | Perk details | Hover a perk chip, or Tab to it, for its rarity, stage, exact effect and (for one-shots) when it expires. **Esc** closes the tooltip. |
 | Work on the board during a report | **Minimize to reorder queues**, or press **Esc**. **Open week report** brings it back. |
 | Draft | **Take**, **Take (replace a perk)**, **Reroll offers (1 token)**, **Upgrade Perk**, **Skip Draft (keep build)** |
+| Saves and runs | **Continue Run** or **New Run** when the page opens with a saved run. **Export backup**, **Import backup** and **New Run** are in the *Run, autosave and backup* panel below the board. |
 
 Scope details on a card and the queue buttons never trigger a Follow Up. Text in reports and scope details stays selectable.
+
+## Saves, backups and seeds
+
+- **Autosave.** The run is saved in this browser's local storage for the page. It saves at every step: the opening pick, Start, Pause and Resume, speed changes, queue changes, issues appearing and being resolved, the Friday report, month and year close, rerolls, and taking, upgrading, replacing or skipping a card. While a week runs it also saves every 5 seconds. Clicks and Crew Check-In autoclicks are covered by that 5-second save, not written one by one.
+- **How much can be lost.** Reloading or closing the tab saves first, so normally nothing is lost. If the browser crashes or is killed, a running week loses at most its last 5 real seconds. Nothing else can be lost.
+- **Continue Run.** Opening the page with a saved run shows **Continue Run** with the saved month, week, phase and seed, plus **New Run**. A week that was running comes back **paused**: press **Resume** when you are ready. No time passes while the game is closed, and no clicks or autoclicks are replayed.
+- **New Run.** You can type a seed or leave the field blank for a random one. A seed is a whole number from 0 to 4,294,967,295. Before replacing a run that has progressed past the opening pick, the game asks first and offers a backup.
+- **One tab at a time.** If the run is already open in another tab, the start screen says so. Continuing in the new tab takes control: the other tab stops, stops saving and says which tab is in control. **Take control here** switches back. Neither tab can silently overwrite the other's progress.
+- **No storage.** If the browser blocks storage for the page, or a save fails, a notice says so. The game stays fully playable; use **Export backup** to keep your progress.
+- **Backups.** **Export backup** downloads the run as a JSON file, and **Import backup** loads one. Damaged files, other files and files from a newer version are rejected with a reason, and the current run is left as it was. Loading a valid backup asks before replacing your run.
+- **Where saves live.** Saves stay in one browser and one profile. Private windows and clearing site data remove them. On the website they belong to that site. Export a backup before moving the game folder, switching browsers or clearing data.
+- **Seeds.** Each new run picks a random seed, unless you type one or use `?seed=N`. All of the run's randomness comes from that seed: arrivals, issues, drafts and the opening pick. The same seed gives the same opening offers and Job arrivals, and later issues and drafts match as long as your choices and timing match. The seed is shown on the Continue screen, in the year recap, in the *Run, autosave and backup* panel and in the stage settings panel.
 
 ## URL options
 
@@ -51,12 +64,14 @@ Add these to the address bar after `index.html`, for example `index.html?seed=4&
 
 | Option | Effect |
 |---|---|
-| `seed=N` | Fixed seed for a reproducible run |
+| `seed=N` | Seed for a new run, the same as typing it in **New Run** (without it, each new run gets a random seed) |
 | `week=N` | Real seconds per week at 1× (default 60) |
 | `issueChance=0..1` | Chance of an issue each week (job eligibility still applies) |
 | `arrivalsSeed`, `issuesSeed`, `draftSeed`, `openingSeed` | Override one random stream independently |
 
-Try `index.html?seed=29&issueChance=0`. Take the first opening perk, pick **Crew Check-In** in the first Friday draft, then hover an active Construction Job in Week 2.
+These options apply to new runs only; a continued run keeps the settings it started with. A run that uses `week`, `issueChance` or a per-stream seed, or whose stage settings were edited, is recorded in its save as using **custom settings**.
+
+Try `index.html?seed=29&issueChance=0`. Take the first opening perk, pick **Crew Check-In** in the first Friday draft, then hover an active Construction Job in Week 2. If a run is already saved, choose **New Run** first; the seed field is filled in from the address bar.
 
 ## Files
 
@@ -68,7 +83,8 @@ Try `index.html?seed=29&issueChance=0`. Take the first opening perk, pick **Crew
 | `src/scoring.js` | Weekly scoring and the order in which score modifiers apply. No DOM. |
 | `src/feedback.js` | Presentation helpers: Follow Up bubble text and cap, perk tooltip contents. No DOM, no game-state changes. |
 | `src/hover.js` | Crew Check-In replacement-pickup decision (wait, cancel on movement, eligibility). No DOM. |
-| `src/ui.js` | URL options, board and controls, dialogs, input handling and hover auto-clicks |
+| `src/save.js` | Save format and version migrations, backup validation, storage with the one-tab lock, and run seeds. No DOM. |
+| `src/ui.js` | URL options, board and controls, dialogs, input handling, hover auto-clicks, autosave, the start and New Run screens, and backups |
 | `tests.html`, `tests/tests.js` | Regression tests for the browser or Node |
 | `balance.html`, `tests/autoplay.js` | Scripted, deterministic players for balance comparisons. These aren't human playthroughs. |
 
@@ -81,16 +97,16 @@ Try `index.html?seed=29&issueChance=0`. Take the first opening perk, pick **Crew
   node tests/tests.js
   ```
 
-Build 8.1 expects **78/78** passing.
+The suite has **101** tests and all pass. They include full-year save/reload runs that must match an uninterrupted run exactly.
 
 The balance harness runs at `balance.html?mode=scope&from=1&to=30`. Other modes are `year`, `matched`, `diag`, `tune` and `opening`. Some modes compare against historical baselines, so check their settings before reading too much into the numbers.
 
 ## Limitations
 
-- **No save/resume yet.** Reloading or closing the tab starts a new run. Local autosave and JSON export/import are planned next.
 - **Balance isn't final.** Goals and card strengths are first-pass values.
 - **Plain visuals.** The board is functional, and a visual redesign comes after saves and balance.
-- **Limited browser testing.** Browser checks so far have been in Chromium-based browsers. Firefox hasn't been checked in depth yet.
+- **Browser testing.** Firefox has been checked by hand for rapid clicks without text selection, keyboard Follow Up, perk tooltips, Crew Check-In and replacement pickup, and the Friday report. Saves, backups and seeds have been checked with scripted input in headless Brave and Firefox, opened directly from the file, but not yet by hand. Chrome and Edge haven't been checked separately from Brave.
+- **No run history yet.** Only the current run is kept. A history and stats screen is planned.
 
 ## Build history
 
