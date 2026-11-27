@@ -1,0 +1,101 @@
+# Idle PM
+
+A small browser game about running a fictional network-upgrade project for one year. It mixes three things:
+
+- **An idle pipeline.** Jobs move through five milestones by themselves while the clock runs.
+- **Clicking.** Click an active job to push it along faster.
+- **Perk drafts.** Every Friday you draft a card that bends the rules in your favour.
+
+The tension is between clearing small jobs quickly and committing scarce capacity to big, high-reward work.
+
+All jobs, hubs, streets, numbers and goals are invented for gameplay. They are not field data.
+
+**Current build:** 8.1
+
+## Play
+
+Download or clone this repository, then open `index.html` directly in **Brave, Firefox, Chrome or Edge**. You don't need to install anything, run a server or go online.
+
+> Reloading the page starts a new run. Save/resume is not implemented yet (see [Limitations](#limitations)).
+
+## How a run works
+
+- **The year.** You pick one opening perk, then play January through December. Each month has four weeks, for 48 weeks in total. A week lasts 60 real seconds at 1× speed.
+- **The pipeline.** Each Job goes through **Capacity Engineering → Design → Permitting (only if required) → Construction → Activation**. Each milestone has a limited number of slots (base 3 / 2 / 3 / 3 / 2).
+- **Housings and scope.** A Job has one to four housings, and its scope is only revealed when Design finishes. Every housing must finish Construction before any housing can start Activation. A Job scores its passings once, after all of its housings are activated. There's no partial credit.
+- **Issues.** At most one issue per week freezes the board until you choose **Safe** (a known, modest result) or **Risky** (shown odds, a better upside and a worse drawback).
+- **Fridays.** The week settles automatically and a report opens with the week's result and a perk draft. Month-end adds the monthly result. December ends with the year recap and no draft.
+- **Perks.** You have six permanent slots. One-shot cards take no slot and last one week. Rarities are **[C]** Common, **[B]** Uncommon, **[A]** Rare and **[S]** Superior. **[FC]** marks the *Fiscal Close* scoring cards, which have no rarity.
+- **Tokens.** You hold up to three. You earn one at month close when raw passings strictly beat that month's base goal. A reroll costs 1 and replaces all three offers. An upgrade costs 2, raises a permanent C/B/A card one tier, and uses your pick.
+- **Winning.** Deliver at least **53,900 raw passings** in the year, which is the sum of the twelve monthly base goals. Score multipliers raise monthly goal credit but don't count toward the annual win. Missing a month never ends the run.
+
+## Controls
+
+| Action | How |
+|---|---|
+| Start the next week | **Start *Month* Week *N*** in the top bar or in the Friday report |
+| Pause / resume | **Pause** / **Resume** in the top bar |
+| Game speed | The 1×, 1.5×, 3× and 5× playback icons |
+| Follow Up on a Job | Click the body of an active Job card, or focus it and press **Space** or **Enter**. Each click credits up to 24 simulated work minutes to that Job's task nearest completion. There's no cap or cooldown. |
+| Crew Check-In (perk) | Hover over an active Construction Job for automatic Follow Ups (1 / 1.25 / 2 / 2.5 per second by rarity) |
+| Reorder queued work | **Up**, **Down**, **Move to top** while paused or between weeks. Active work can't be pre-empted. |
+| Work on the board during a report | **Minimize to reorder queues**, or press **Esc**. **Open week report** brings it back. |
+| Draft | **Take**, **Take (replace a perk)**, **Reroll offers (1 token)**, **Upgrade Perk**, **Skip Draft (keep build)** |
+
+Scope details on a card and the queue buttons never trigger a Follow Up. Text in reports and scope details stays selectable.
+
+## URL options
+
+Add these to the address bar after `index.html`, for example `index.html?seed=4&week=5`.
+
+| Option | Effect |
+|---|---|
+| `seed=N` | Fixed seed for a reproducible run |
+| `week=N` | Real seconds per week at 1× (default 60) |
+| `issueChance=0..1` | Chance of an issue each week (job eligibility still applies) |
+| `arrivalsSeed`, `issuesSeed`, `draftSeed`, `openingSeed` | Override one random stream independently |
+
+Try `index.html?seed=29&issueChance=0`. Take the first opening perk, pick **Crew Check-In** in the first Friday draft, then hover an active Construction Job in Week 2.
+
+## Files
+
+| File | What it does |
+|---|---|
+| `index.html`, `styles.css` | The game page and its styling |
+| `src/config.js` | Editable data: months and goals, milestone slots, job generation, issues, card families and rarity, clock speeds, tokens, Follow Up strength |
+| `src/engine.js` | Run state, seeded random streams, simulation clock, intake, milestones, issues, drafts, tokens, Follow Up, settlement and year rollover. No DOM. |
+| `src/scoring.js` | Weekly scoring and the order in which score modifiers apply. No DOM. |
+| `src/ui.js` | URL options, board and controls, dialogs, input handling and hover auto-clicks |
+| `tests.html`, `tests/tests.js` | Regression tests for the browser or Node |
+| `balance.html`, `tests/autoplay.js` | Scripted, deterministic players for balance comparisons. These aren't human playthroughs. |
+
+## Tests
+
+- **Browser:** open `tests.html`. The page shows the pass count.
+- **Node (optional):** from the project root, run:
+
+  ```sh
+  node tests/tests.js
+  ```
+
+Build 8.1 expects **78/78** passing.
+
+The balance harness runs at `balance.html?mode=scope&from=1&to=30`. Other modes are `year`, `matched`, `diag`, `tune` and `opening`. Some modes compare against historical baselines, so check their settings before reading too much into the numbers.
+
+## Limitations
+
+- **No save/resume yet.** Reloading or closing the tab starts a new run. Local autosave and JSON export/import are planned next.
+- **Balance isn't final.** Goals and card strengths are first-pass values.
+- **Plain visuals.** The board is functional, and a visual redesign comes after saves and balance.
+- **Limited browser testing.** Browser checks so far have been in Chromium-based browsers. Firefox hasn't been checked in depth yet.
+
+## Build history
+
+- **Build 5: Seasonal goals and the annual win.** Removed the free permanent slot after playtesting. Added seasonal monthly base goals (3,100 to 5,600, summing to 53,900). Split the monthly result (goal credit vs. base goal) from the annual plan (raw passings only), and made raw shortfalls carry forward once as a catch-up target.
+- **Builds 6–7: Follow Up experiments.** A limited number of Follow Ups per milestone per day was tried and dropped because it felt like a rationed assist.
+- **Build 8: Job-targeted Follow Up.** Clicking now targets individual active Job cards, with no milestone buttons, caps or cooldowns. Added the Crew Check-In hover perk. 78/78 tests.
+- **Build 8.1:** Rapid clicking on a job card no longer selects card text.
+
+## License
+
+Idle PM is free software, licensed under **GPL-3.0-or-later**: you can redistribute and modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License or (at your option) any later version. The full text of version 3 is in [LICENSE](LICENSE).

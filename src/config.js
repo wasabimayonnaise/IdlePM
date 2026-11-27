@@ -1,9 +1,9 @@
-// Fiscal Close - editable game data. All jobs, hubs, and numbers are fictional.
+// Idle PM - editable game data. All jobs, hubs, and numbers are fictional.
 // Work is measured in work days; a simulated week is 5 work days (Mon-Fri).
 (function (root, factory) {
   const data = factory();
   if (typeof module === 'object' && module.exports) module.exports = data;
-  else { root.FiscalClose = root.FiscalClose || {}; root.FiscalClose.config = data; }
+  else { root.IdlePM = root.IdlePM || {}; root.IdlePM.config = data; }
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
@@ -15,20 +15,20 @@
     slots: { duration: 'nextWeek', tiers: { C: 1, B: 2, A: 3, S: 4 },
       text: '+{v} {stage} slot(s).', trigger: 'Always on during next week.' },
     hubStreak: { duration: 'permanent', tiers: { C: 10, B: 20, A: 30, S: 45 },
-      text: '{v}% less {stage} work for a JB that starts {stage} right after a JB from the same hub.',
+      text: '{v}% less {stage} work for a Job that starts {stage} right after a Job from the same hub.',
       trigger: 'Consecutive same-hub start in {stage}.' },
     reworkShield: { duration: 'permanent', tiers: { C: 25, B: 40, A: 60, S: 80 },
       text: 'Issue-added {stage} work is reduced by {v}%.', trigger: 'An issue adds {stage} work.' },
     milestoneCredit: { duration: 'permanent', tiers: { C: 5, B: 10, A: 15, S: 25 },
-      text: '+{v} goal credit for each multi-housing JB that completes {stage}. Paid at settlement only if the JB clears.',
-      trigger: 'A JB with 2+ housings completes {stage}.' },
+      text: '+{v} goal credit for each multi-housing Job that completes {stage}. Paid at settlement only if the Job clears.',
+      trigger: 'A Job with 2+ housings completes {stage}.' },
     smallLane: { duration: 'permanent', tiers: { C: 15, B: 30, A: 50, S: 75 },
-      text: 'Single-housing JBs work {v}% faster in {stage}.', trigger: 'JB has exactly 1 housing.' },
+      text: 'Single-housing Jobs work {v}% faster in {stage}.', trigger: 'Job has exactly 1 housing.' },
     kickoff: { duration: 'nextWeek', tiers: { C: 25, B: 50, A: 75, S: 100 },
       text: '{stage} works {v}% faster on Monday and Tuesday.', trigger: 'Monday-Tuesday of next week.' },
     queueAging: { duration: 'permanent', tiers: { C: 20, B: 35, A: 50, S: 75 },
-      text: 'JBs that waited 1+ day in the {stage} queue work {v}% faster once started.',
-      trigger: 'JB queued 1+ work day before starting {stage}.' }
+      text: 'Jobs that waited 1+ day in the {stage} queue work {v}% faster once started.',
+      trigger: 'Job queued 1+ work day before starting {stage}.' }
   };
 
   const familyNames = {
@@ -53,18 +53,19 @@
     });
   });
 
-  // Fiscal Close scoring cards: fixed values, no rarity.
   cardFamilies.push({ id: 'construction-hoverFollowUp', category: 'stage', stage: 'construction',
     mechanic: 'hoverFollowUp', name: 'Crew Check-In', duration: 'permanent', tiers: { C: 1, B: 1.25, A: 2, S: 2.5 },
-    text: '{v} automatic Follow Ups per second in {stage}.', trigger: 'Hover over an active Construction JB to follow up on that job.' });
+    text: '{v} automatic Follow Ups per second in {stage}.', trigger: 'Hover over an active Construction Job to follow up on that Job.' });
+
+  // Fiscal Close scoring cards: fixed values, no rarity.
   cardFamilies.push(
     { id: 'same-hub-same-night', category: 'fiscal', name: 'Same Hub, Same Night', duration: 'permanent',
       effects: [{ type: 'pairBonus', mult: 1.5 }],
-      text: 'x1.5 combined goal credit for the first pair of same-hub JBs settled in a week.',
-      trigger: 'Two cleared JBs share a hub (pair chosen by clear time, then JB ID).' },
+      text: 'x1.5 combined goal credit for the first pair of same-hub Jobs settled in a week.',
+      trigger: 'Two cleared Jobs share a hub (pair chosen by clear time, then Job ID).' },
     { id: 'strong-finish', category: 'fiscal', name: 'Strong Finish', duration: 'permanent',
       effects: [{ type: 'weeklyBonus', minJobs: 3, mult: 1.2 }],
-      text: 'x1.2 weekly goal credit.', trigger: '3+ whole JBs clear in the week.' }
+      text: 'x1.2 weekly goal credit.', trigger: '3+ whole Jobs clear in the week.' }
   );
 
   return {
@@ -104,7 +105,7 @@
       { id: 'activation', name: 'Activation', level: 'housing', slots: 2, speed: 1 }
     ],
 
-    // Limits for generated JBs. Ranges are [min, max]; housing-stage work is per housing.
+    // Limits for generated Jobs. Ranges are [min, max]; housing-stage work is per housing.
     jobGen: {
       idStart: 25001,
       hubs: ['North Yard', 'South Hub', 'East Ridge', 'West Gate'],
@@ -132,7 +133,7 @@
       permitReview: { lightChance: 0.18, coaxChance: 0.67, fiberChance: 0.90,
         pedestalChance: 0.67, extraHousingChance: 0.025, maxChance: 0.97 }
     },
-    // Scheduled reserve checks can add at most two JBs per week, and stop if Construction is backed up.
+    // Scheduled reserve checks can add at most two Jobs per week, and stop if Construction is backed up.
     intakeReserve: { enabled: true, minWaiting: 2, intervalDays: 0.5, maxJobsPerWeek: 2, maxConstructionQueuedHousings: 8 },
     // Week 1 starts with this batch queued in Capacity Engineering (nothing preloaded downstream).
     // Set `jobs` to an array of explicit job definitions to replace the generated batch.
@@ -141,7 +142,7 @@
     arrivals: { minJobsPerWeek: 3, batchesPerWeek: [2, 4], batchSize: [1, 3], windowEnd: 0.9 },
 
     // chance: odds a week schedules an issue; at most one decision per week.
-    // earliest/latest: fraction of the week; retryDays: re-check delay when no JB is eligible.
+    // earliest/latest: fraction of the week; retryDays: re-check delay when no Job is eligible.
     // Each template has options [Safe, Risky]. Safe = one known effect list. Risky = `chance` of `success`,
     // otherwise `failure` (worse than Safe). `requires`/`fallback` swap in a valid Risky choice when the board can't support it.
     issues: {
@@ -159,7 +160,7 @@
                 failure: { label: 'Planner is backlogged', effects: [{ type: 'addWork', days: 2 }] } } }
           ] },
         { id: 'ce-node-conflict', stage: 'ce', title: 'Node capacity conflict',
-          text: 'An adjacent build already reserved the node capacity this JB needs.',
+          text: 'An adjacent build already reserved the node capacity this Job needs.',
           options: [
             { kind: 'safe', label: 'Wait for the node split', effects: [{ type: 'addWork', days: 1.5 }] },
             { kind: 'risky', label: 'Re-route to an alternate node', chance: 0.6,
@@ -208,7 +209,7 @@
           text: 'The scheduled crew did not arrive for one housing.',
           options: [
             { kind: 'safe', label: 'Wait for a crew', effects: [{ type: 'addWork', scope: 'housing', days: 1 }] },
-            { kind: 'risky', label: 'Divert a crew from another Construction JB', requires: { otherActive: true }, chance: 0.7,
+            { kind: 'risky', label: 'Divert a crew from another Construction Job', requires: { otherActive: true }, chance: 0.7,
               success: { label: 'Diverted crew takes the job now', effects: [{ type: 'divert', days: 1 }] },
               failure: { label: 'Diverted crew cannot start', effects: [{ type: 'addWork', scope: 'housing', days: 1.5 }] },
               fallback: { label: 'Call a backup contractor', chance: 0.7,

@@ -1,14 +1,14 @@
-// Fiscal Close - weekly settlement scoring. Pure functions, no DOM.
+// Idle PM - weekly settlement scoring. Pure functions, no DOM.
 // Order: job-level effects (milestone credit, then same-hub pair) -> weekly multipliers -> round once.
 // Stacking: each card applies once; multipliers from different cards multiply together.
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
-  else { root.FiscalClose = root.FiscalClose || {}; root.FiscalClose.scoring = api; }
+  else { root.IdlePM = root.IdlePM || {}; root.IdlePM.scoring = api; }
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  // Stable order: earliest clear first, then JB ID.
+  // Stable order: earliest clear first, then Job ID.
   function clearOrder(a, b) {
     if (a.clearedAtMs !== b.clearedAtMs) return a.clearedAtMs - b.clearedAtMs;
     return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
@@ -58,7 +58,7 @@
         const applied = lines.length >= eff.minJobs;
         if (applied) weeklyCredit *= eff.mult;
         weeklyBonuses.push({ cardId: card.id, label: card.name + ' x' + eff.mult, applied: applied,
-          reason: applied ? lines.length + ' JBs cleared' : 'needs ' + eff.minJobs + '+ JBs, had ' + lines.length });
+          reason: applied ? lines.length + ' Jobs cleared' : 'needs ' + eff.minJobs + '+ Jobs, had ' + lines.length });
       });
     });
 
