@@ -5,6 +5,7 @@
   const E = PM.engine;
   const FB = PM.feedback;
   const SV = PM.save;
+  const ST = PM.stats, H = PM.history;
 
   // ---------- address-bar options ----------
   // ?seed=N picks the master seed (like typing it in New Run). The test options below also change the rules, so a run
@@ -94,7 +95,9 @@
   function hasReport() { return !!state && (state.phase === 'draft' || (state.phase === 'ready' && state.settlements.length > 0)); }
   $('h-pause').addEventListener('click', function () {
     if (!state) return;
-    const r = state.paused ? E.resume(state, Date.now()) : E.pause(state, Date.now());
+    const pausing = !state.paused;
+    const r = pausing ? E.pause(state, Date.now()) : E.resume(state, Date.now());
+    if (r.ok && pausing) ST.onPause(state); // manual pauses only (Pause button, Pause to reorder)
     message = r.ok ? '' : r.reason;
     render();
   });
@@ -289,6 +292,7 @@
       const r = E.followUp(state, follow.dataset.followUp, Date.now(), follow.dataset.followStage);
       message = r.ok ? '' : r.reason; // success feedback is the bubble; failure reasons stay in the status line
       if (r.ok) {
+        ST.onFollowUp(state, ev.detail === 0 ? 'keyboard' : 'mouse', r.workDays, Date.now(), clickWindow); // detail 0: Space/Enter
         // Position before render(): a finished stage can move the card to another column.
         const text = FB.creditLabel(r.workDays);
         if (ev.detail === 0) bubbleAtCard(follow, text); // keyboard Space/Enter (or a scripted click)
@@ -631,6 +635,37 @@
     render();
   });
 
+  // ---------- Stats (raw, temporary) ----------
+  // A plain-text dump of the current run's counters and the game history, for checking. Replaced by the stats screen.
+  let lastStatsText = '', lastStatsAt = 0;
+  function flat(v, path, out) {
+    if (v === null || v === undefined) out.push(path + ': -');
+    else if (Array.isArray(v)) {
+      if (v.every(function (x) { return x === null || typeof x !== 'object'; })) out.push(path + ': ' + v.map(function (x) { return x === null ? '-' : x; }).join(', '));
+      else { out.push(path + ': (' + v.length + ')'); v.forEach(function (x, i) { out.push('  ' + (i + 1) + '. ' + JSON.stringify(x)); }); }
+    } else if (typeof v === 'object') Object.keys(v).forEach(function (k) { flat(v[k], path ? path + '.' + k : k, out); });
+    else out.push(path + ': ' + v);
+    return out;
+  }
+  function statsText() {
+    const lines = ['TEMPORARY raw view for checking the counters. A stats screen will replace it.', '',
+      'Current game ' + run.id + ' | seed ' + run.seed + ' | build ' + (run.build || 'unknown') + ' | ' + H.statusOf(state)];
+    flat(ST.snapshot(state, E), '', lines);
+    lines.push('', 'History: ' + history.length + ' game(s), most recent first');
+    history.forEach(function (h) {
+      lines.push(h.status + ' | seed ' + h.seed + ' | build ' + h.build + ' | ' + h.progress.label + ' | raw passings ' +
+        (h.stats.delivery ? h.stats.delivery.yearRaw : '-') + ' | last played ' + h.lastPlayed + (h.id === run.id ? ' | (this game)' : ''));
+    });
+    return lines.join('\n');
+  }
+  function renderStatsRaw(now) {
+    if (!$('stats-raw').open || now - lastStatsAt < 1000) return;
+    lastStatsAt = now;
+    const text = statsText();
+    if (text !== lastStatsText) { $('stats-body').textContent = text; lastStatsText = text; }
+  }
+  $('stats-raw').addEventListener('toggle', function () { lastStatsAt = 0; if (state) renderStatsRaw(Date.now()); });
+
   // ---------- Follow Up bubbles ----------
   // One fixed layer outside #app and the board (aria-hidden, pointer-events: none), so clock refreshes never touch
   // bubbles, the stable card/button DOM is unchanged, and elementFromPoint (Crew Check-In) sees through them.
@@ -713,6 +748,7 @@
     syncTip();
     if (state.paused || state.issue || state.phase !== 'running' || passive) forgetPointer();
     autosave(Date.now());
+    renderStatsRaw(Date.now());
   }
   // autoActive: Crew Check-In's timer is running for hoverButton (the only state a replacement pickup can follow).
   let pointer = null, hoverButton = null, nextAutoAt = 0, autoActive = false;
@@ -769,7 +805,7 @@
     if (!nextAutoAt) { nextAutoAt = now + gap; autoActive = true; return; }
     if (now >= nextAutoAt) {
       const r = E.followUp(state, id, now, stage);
-      if (r.ok) bubbleAtCard(hoverButton, FB.creditLabel(r.workDays));
+      if (r.ok) { ST.onFollowUp(state, 'crew', r.workDays, now, clickWindow); bubbleAtCard(hoverButton, FB.creditLabel(r.workDays)); }
       nextAutoAt = Math.max(nextAutoAt + gap, now + 50);
       render(); // update the board first so lostTarget sees what is under the pointer now
       if (E.followUpView(state, id).stage !== stage) lostTarget(now, id);
@@ -779,6 +815,9 @@
   function tick() {
     if (!state) return;
     const now = Date.now();
+    // Real time with the run loaded and the tab visible (capped per tick so a sleeping computer does not count).
+    if (!document.hidden && !passive) ST.onVisible(state, Math.min(1000, Math.max(0, now - lastTickAt)));
+    lastTickAt = now;
     E.syncClock(state, now);
     // Tab lock: refresh it about once a second; if another tab took control, stop here and stop saving.
     if (!passive && !unloading && now - lastBeat >= 1000) { lastBeat = now; if (store.heartbeat() === 'lost') loseControl(store.otherOwner()); }
@@ -787,7 +826,7 @@
   }
   document.addEventListener('visibilitychange', function () {
     forgetPointer();
-    if (document.hidden) saveNow(Date.now()); // switching tabs or closing on mobile: save before the tab is frozen
+    if (document.hidden) saveNow(Date.now(), null, true); // switching tabs or closing on mobile: save (and history) before the tab is frozen
     else tick();
   });
 
@@ -801,6 +840,9 @@
   let passive = false;       // another tab is in control: this tab is stopped and never saves
   let unloading = false;     // after pagehide: no more saves or lock writes (see the pagehide handler)
   let lastSaveKey = null, lastSaveAt = 0, saveStatus = { ok: null, at: 0, error: null };
+  let clickWindow = [], lastTickAt = Date.now(); // transient input state for stats (not saved)
+  // Game history (history.js): kept in memory and written under idlepm:history by the tab in control only.
+  let history = [], historyDirty = false, lastHistoryKey = null;
   function uiView() {
     return { reportMinimized: reportMinimized, recapHidden: recapHidden, view: replaceOffer !== null ? 'replace' : upgradeView ? 'upgrade' : null,
       replaceOffer: replaceOffer, upgradeSel: upgradeSel };
@@ -815,20 +857,23 @@
       run.customOptions.length, uiView()]);
   }
   function autosave(now) {
-    if (!state || passive || !store.isAvailable()) return;
+    if (!state || passive) return; // without storage, saveNow still keeps the history current in memory (for Export)
     const key = transitionKey();
     const running = state.phase === 'running' && !state.paused && !state.issue;
     if (key !== lastSaveKey || (running && now - lastSaveAt >= SV.CHECKPOINT_MS)) saveNow(now, key);
   }
-  function saveNow(now, key) {
-    if (!state || passive || unloading || !store.isAvailable()) return;
+  function saveNow(now, key, forceHistory) {
+    if (!state || passive || unloading) return;
     if (state.phase === 'running') E.syncClock(state, now);
-    const r = store.write(SV.stringify(SV.makeSave(state, run, uiView())));
+    updateHistory(now, forceHistory);
     lastSaveKey = key || transitionKey();
     lastSaveAt = now;
+    if (!store.isAvailable()) return;
+    const r = store.write(SV.stringify(SV.makeSave(state, run, uiView())));
     if (r.ok) {
       saveStatus = { ok: true, at: now, error: null };
       if (saveNoticeKind === 'failed') hideSaveNotice();
+      persistHistory();
     } else if (r.reason === 'lost') loseControl(r.owner);
     else {
       saveStatus = { ok: false, at: now, error: r.error };
@@ -838,7 +883,41 @@
   }
   // Unloading fires pagehide and then visibilitychange (hidden): save once here and touch nothing afterwards, or the late
   // save would re-create the lock this page just released and the reloaded page would think another tab is open.
-  window.addEventListener('pagehide', function () { if (state && !passive) saveNow(Date.now()); unloading = true; store.release(); });
+  // History entry: refreshed at run start, every settlement, month and year close, and when the page is hidden or closed.
+  function updateHistory(now, force) {
+    const key = [state.settlements.length, state.monthResults.length, !!state.runComplete].join('|');
+    if (!force && key === lastHistoryKey) return;
+    lastHistoryKey = key;
+    history = H.upsert(history, H.entry(state, run, null, new Date(now).toISOString()));
+    historyDirty = true;
+  }
+  function persistHistory() {
+    if (!historyDirty || passive || unloading || !store.isAvailable()) return;
+    const r = store.writeHistory(JSON.stringify(H.section(history)));
+    if (r.ok) historyDirty = false;
+    else if (r.reason === 'lost') loseControl(r.owner);
+    else showSaveNotice('failed', 'Saving the game history failed (' + (r.error || 'unknown error') + '). The run itself is unaffected; Export backup includes the history.');
+  }
+  // Re-read the stored history before this tab changes it (another tab may have been in control meanwhile).
+  function reloadHistory() {
+    if (!store.isAvailable()) return;
+    const hp = H.parseText(store.readHistory());
+    history = hp.entries;
+    if (!hp.ok) showSaveNotice('history', 'Part of the saved game history could not be read (' + hp.reason + '); it will be left out from now on.');
+  }
+  // The run being replaced by New Run or an import: Abandoned if it was played (Finished stays Finished); a run still at
+  // the opening pick was never played, so its entry is removed. The run in this tab, else the saved run on the start screen.
+  function retireCurrent(nextId, now) {
+    let cur = null;
+    if (state && !passive) cur = { state: state, run: run };
+    else if (!state && saved && saved.parsed.ok) cur = SV.loadEnvelope(saved.parsed.envelope, 0);
+    if (!cur || cur.run.id === nextId) return;
+    history = H.hasProgress(cur.state)
+      ? H.upsert(history, H.entry(cur.state, cur.run, cur.state.runComplete ? 'finished' : 'abandoned', new Date(now).toISOString()))
+      : H.remove(history, cur.run.id);
+    historyDirty = true;
+  }
+  window.addEventListener('pagehide', function () { if (state && !passive) saveNow(Date.now(), null, true); unloading = true; store.release(); });
   window.addEventListener('pageshow', function (ev) {
     if (!ev.persisted || !state || passive) return; // restored from the back/forward cache: check who is in control now
     unloading = false;
@@ -917,13 +996,17 @@
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
   }
+  // Backups carry the game history too.
   function exportBackup() {
     if (state) {
-      if (state.phase === 'running' && !passive) E.syncClock(state, Date.now());
-      download(SV.backupFileName(state, run), SV.stringify(SV.makeSave(state, run, uiView())));
+      if (!passive) { if (state.phase === 'running') E.syncClock(state, Date.now()); updateHistory(Date.now(), true); persistHistory(); }
+      download(SV.backupFileName(state, run), SV.stringify(SV.makeSave(state, run, uiView(), undefined, history)));
     } else if (saved && saved.parsed.ok) {
       const L = SV.loadEnvelope(saved.parsed.envelope, 0);
-      download(SV.backupFileName(L.state, L.run), saved.text);
+      reloadHistory();
+      const env = JSON.parse(saved.text);
+      env.history = H.section(history);
+      download(SV.backupFileName(L.state, L.run), JSON.stringify(env));
     }
   }
   $('import-file').addEventListener('change', function () {
@@ -934,8 +1017,8 @@
       const p = SV.parseSave(text);
       if (!p.ok) { importFailed(file.name, p.reason); return; }
       const replacing = state ? !passive : saved && saved.parsed.ok;
-      if (replacing || (saved && !saved.parsed.ok)) setScreen({ mode: 'confirm-import', env: p.envelope, file: file.name, back: screen });
-      else loadRun(SV.loadEnvelope(p.envelope, Date.now()), 'Backup loaded.');
+      if (replacing || (saved && !saved.parsed.ok)) setScreen({ mode: 'confirm-import', env: p.envelope, hist: p.history, file: file.name, back: screen });
+      else importRun(p.envelope, p.history);
     }, function (e) { importFailed(file.name, 'The file could not be read (' + (e && e.message) + ').'); });
   });
   function importFailed(name, reason) {
@@ -1053,7 +1136,7 @@
     else if (a === 'export') exportBackup();
     else if (a === 'export-raw') { if (saved) download('idle-pm-unreadable-save.json', saved.text); }
     else if (a === 'confirm-new') beginNewRun(screen.seed, screen.source);
-    else if (a === 'confirm-import') loadRun(SV.loadEnvelope(screen.env, Date.now()), 'Backup loaded.');
+    else if (a === 'confirm-import') importRun(screen.env, screen.hist);
     else if (a === 'take-control') {
       readSaved();
       if (!saved || !saved.parsed.ok) { setScreen(Object.assign({}, screen, { error: 'No readable save to take over: ' + (saved ? saved.parsed.reason : 'storage is empty') })); return; }
@@ -1078,10 +1161,23 @@
   }
   function beginNewRun(seed, source) {
     const r = createRun(seed === null || seed === undefined ? SV.randomSeed() : seed, seed === null || seed === undefined ? 'random' : source);
+    reloadHistory();
+    retireCurrent(r.run.id, Date.now());
     startRun(r.state, r.run, null, '');
   }
   function loadRun(L, note) {
+    reloadHistory();
     startRun(L.state, L.run, L.ui, note + (L.state.phase === 'running' ? ' The week is paused: press Resume to continue.' : ''));
+  }
+  // A backup replaces the run: retire the current one, merge the backup's history by game id (newer copy wins), then load.
+  // A damaged history section never blocks the run; it is reported instead.
+  function importRun(env, hist) {
+    const L = SV.loadEnvelope(env, Date.now());
+    reloadHistory();
+    retireCurrent(L.run.id, Date.now());
+    if (hist && hist.entries.length) { history = H.merge(history, hist.entries); historyDirty = true; }
+    startRun(L.state, L.run, L.ui, 'Backup loaded.' + (L.state.phase === 'running' ? ' The week is paused: press Resume to continue.' : ''));
+    if (hist && hist.present && !hist.ok) showSaveNotice('history', 'Backup loaded, but its game history was ' + (hist.entries.length ? 'only partly used: ' : 'skipped: ') + hist.reason + '.');
   }
 
   // Install a run in this tab: reset every piece of browser-only state (views, pointer, hover, bubbles, tooltips),
@@ -1100,7 +1196,8 @@
     forgetPointer();
     bubbles.slice().forEach(removeBubble);
     tipHover = tipFocus = tipShown = tipDismissed = null;
-    if (saveNoticeKind === 'import') hideSaveNotice();
+    if (saveNoticeKind === 'import' || saveNoticeKind === 'history') hideSaveNotice();
+    clickWindow = []; lastTickAt = Date.now(); lastHistoryKey = null; lastStatsText = '';
     // A save can only stop on an unsettled Friday if the page closed mid-settlement: settle it once now.
     if (state.phase === 'friday' && state.config.autoWeekReport) {
       E.endWeek(state);
@@ -1120,6 +1217,7 @@
   if (!probe.ok) showSaveNotice('unavailable', 'Autosave is off: this browser does not allow storage for this page (' + (probe.error || 'blocked') + '). ' +
     'The game is fully playable, but reloading or closing the tab starts over. Use Export backup in "Run, autosave and backup" to keep your progress.');
   else if (url.warnings.length) showSaveNotice('url', url.warnings.join(' '));
+  if (store.isAvailable()) reloadHistory();
   if (store.isAvailable() && readSaved()) showStart();
   else beginNewRun(url.seed, url.seed !== undefined ? 'url' : 'random');
 })();

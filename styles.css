@@ -175,3 +175,6 @@ body:has(#overlay:not([hidden])) { overflow: hidden; }
   background: #1d2330; color: #fff; font-size: 12px; line-height: 1.35; box-shadow: 0 2px 8px rgba(0, 0, 0, .25); }
 #perk-tip[hidden] { display: none; }
 #perk-tip .tip-meta { color: #c9d1e0; }
+/* Temporary raw stats dump (replaced by the stats screen). */
+#stats-raw { margin-top: 6px; }
+#stats-body { max-height: 360px; overflow: auto; white-space: pre-wrap; font-size: 11px; background: #f7f8fa; border: 1px solid #d5d9e2; border-radius: 4px; padding: 6px 8px; }
