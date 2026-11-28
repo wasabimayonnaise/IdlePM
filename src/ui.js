@@ -822,7 +822,9 @@
     // Tab lock: refresh it about once a second; if another tab took control, stop here and stop saving.
     if (!passive && !unloading && now - lastBeat >= 1000) { lastBeat = now; if (store.heartbeat() === 'lost') loseControl(store.otherOwner()); }
     render();
-    autoFollowUp(now);
+    // A fresh timestamp: render() may already have synced the clock later than `now` (autosave), and syncing with an
+    // older time would move the clock's reference backwards and count those milliseconds twice.
+    autoFollowUp(Date.now());
   }
   document.addEventListener('visibilitychange', function () {
     forgetPointer();
