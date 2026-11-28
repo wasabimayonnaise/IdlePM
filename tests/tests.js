@@ -3,7 +3,7 @@
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
   const PM = isNode
-    ? { config: require('../src/config.js'), scoring: require('../src/scoring.js'), engine: require('../src/engine.js'), feedback: require('../src/feedback.js'), hover: require('../src/hover.js'), save: require('../src/save.js'), stats: require('../src/stats.js'), history: require('../src/history.js') }
+    ? { config: require('../src/config.js'), scoring: require('../src/scoring.js'), engine: require('../src/engine.js'), feedback: require('../src/feedback.js'), hover: require('../src/hover.js'), save: require('../src/save.js'), stats: require('../src/stats.js'), history: require('../src/history.js'), statsui: require('../src/statsui.js') }
     : root.IdlePM;
   const AP = isNode ? require('./autoplay.js') : root.IdlePMAutoplay;
   const suite = factory(PM, AP);
@@ -1899,6 +1899,201 @@
     const part = PM.save.parseSave(JSON.stringify(Object.assign({}, good, { history: cases['one damaged entry'] })));
     eq(part.history.entries.length, 1, 'good entries are kept'); eq(part.history.skipped, 1);
     eq(PM.save.parseSave(JSON.stringify(good)).history.present, false, 'no history section is fine');
+  });
+
+  // ---------- phase 2b ----------
+  test('stats: a full week at each speed, with and without an issue (and a reload at it), records exactly the week\'s real running time', function () {
+    [1, 1.5, 3, 5].forEach(function (v) {
+      [false, true].forEach(function (withIssue) {
+        let s = E.newRun(uiCfg(function (c) { c.issues.chance = withIssue ? 1 : 0; }), { seed: 9, weekSeconds: 60 });
+        E.pickOpening(s, 0);
+        eq(E.setTimeSpeed(s, v, T0).ok, true);
+        E.startWeek(s, T0);
+        let t = T0, real = 0, sawIssue = false;
+        while (s.phase === 'running') {
+          if (s.issue) {
+            sawIssue = true;
+            t += 8000;                                    // 8 s reading the issue: the board is frozen
+            s = reload(s, t);                             // ...and a reload while it is open
+            eq(E.resolveIssue(s, 1, t).ok, true);         // Risky
+            if (s.paused) E.resume(s, t);
+            continue;
+          }
+          const j = E.stageJobs(s, 'ce').find(function (x) { return E.activeCount(x) > 0; });
+          if (j) E.followUp(s, j.id, t, 'ce');            // clicks sync the clock too
+          const before = s.simMs;
+          t += 200; E.syncClock(s, t);
+          if (s.phase === 'running' && !s.issue) real += 200; else real += (s.issue ? s.simMs - before : E.weekMs(s) - before) / v;
+        }
+        eq(sawIssue, withIssue, 'issue ' + withIssue);
+        near(s.stats.sim.runMsBySpeed[String(v)], 60000 / v, v + 'x ' + (withIssue ? 'with' : 'without') + ' an issue', 1e-6);
+        near(real, 60000 / v, 'real running time of the week', 1e-6);
+        Object.keys(s.stats.sim.runMsBySpeed).forEach(function (k) { if (k !== String(v)) eq(s.stats.sim.runMsBySpeed[k], 0, 'nothing at ' + k); });
+      });
+    });
+  });
+
+  test('history: the current game\'s entry refreshes at the opening pick, each week start, settlement, month and year close, and not in between', function () {
+    const H = PM.history;
+    const changes = [];
+    let s = E.newRun(uiCfg(function (c) { c.issues.chance = 1; }), { seed: 4, weekSeconds: 60 });
+    let key = H.refreshKey(s);
+    const note = function (label) { const k = H.refreshKey(s); if (k !== key) { changes.push(label); key = k; } };
+    E.pickOpening(s, 0); note('opening pick');
+    let t = T0;
+    for (let w = 1; w <= 48; w++) {
+      E.startWeek(s, t); note('start ' + w);
+      while (s.phase === 'running') {
+        t += 3000; E.syncClock(s, t); note('tick');
+        const j = E.stageJobs(s, 'ce').find(function (x) { return E.activeCount(x) > 0; });
+        if (j) { E.followUp(s, j.id, t, 'ce'); note('click'); }
+        if (s.phase === 'running' && !s.issue) { E.pause(s, t); note('pause'); E.resume(s, t); note('resume'); }
+        if (s.issue) { E.resolveIssue(s, 0, t); note('issue'); }
+      }
+      changes.push('|');
+      if (s.phase === 'recap') break;
+      const full = s.equipped.length >= s.config.maxPermanentPerks;
+      if (!E.pickCard(s, 0, full ? s.equipped[0].familyId : undefined).ok) E.skipDraft(s);
+      note('pick');
+    }
+    const flat = changes.join(' ');
+    eq(changes[0], 'opening pick');
+    ['click', 'pause', 'resume', 'issue', 'pick'].forEach(function (x) { assert(changes.indexOf(x) < 0, 'no refresh on ' + x + ': ' + flat.slice(0, 120)); });
+    eq(changes.filter(function (x) { return /^start /.test(x); }).length, 48, 'every week start');
+    eq(changes.filter(function (x) { return x === 'tick'; }).length, 48, 'one refresh per week inside the clock: the Friday settlement (month and year close happen in the same step)');
+    eq(s.runComplete, true);
+  });
+
+  test('history: damaged stored history is preserved under idlepm:history-damaged (newest replaces older) and can be exported', function () {
+    const map = {};
+    const fake = { getItem: function (k) { return k in map ? map[k] : null; }, setItem: function (k, v) { map[k] = v; }, removeItem: function (k) { delete map[k]; } };
+    const store = PM.save.createStore(fake, { tabId: 'A' }); store.probe();
+    const keep = function (t) { store.keepDamagedHistory(t); };
+    const good = JSON.stringify(PM.history.section([fakeEntry(1), fakeEntry(2)]));
+    let r = PM.history.load(good, keep, iso(T0));
+    eq(r.ok, true); eq(r.entries.length, 2); eq(store.readDamagedHistory(), null, 'nothing set aside for good history');
+    const partial = JSON.stringify({ format: 'idlepm-history', version: 1, entries: [fakeEntry(1), { id: 7, broken: true }] });
+    r = PM.history.load(partial, keep, iso(T0));
+    eq(r.ok, false); eq(r.entries.length, 1, 'readable games kept');
+    let kept = JSON.parse(store.readDamagedHistory());
+    eq(kept.format, 'idlepm-history-damaged'); eq(kept.raw, partial, 'the damaged raw data is kept exactly'); assert(/damaged/.test(kept.reason));
+    r = PM.history.load('{"format": "idlepm-history", "entries": [', keep, iso(T0 + 1));
+    kept = JSON.parse(store.readDamagedHistory());
+    eq(kept.raw, '{"format": "idlepm-history", "entries": [', 'newest damaged data replaces older'); eq(kept.savedAt, iso(T0 + 1));
+    eq(map[PM.save.KEYS.historyDamaged], store.readDamagedHistory()); eq(PM.save.KEYS.historyDamaged, 'idlepm:history-damaged');
+  });
+
+  // Minimal history entry for records tests.
+  function recEntry(id, o) {
+    o = o || {};
+    const NT = PM.stats.NOT_TRACKED;
+    return { id: id, seed: o.seed || 1, seedSource: 'random', build: '10', custom: !!o.custom, customOptions: o.custom ? ['week=5'] : [], status: o.status || 'finished',
+      started: o.started || iso(T0), lastPlayed: o.played || o.started || iso(T0), finished: o.status === 'finished' || !o.status ? (o.finished || o.played || o.started || iso(T0)) : undefined,
+      progress: { week: 48, month: 'December', weekOfMonth: 4, phase: 'recap', label: 'Year complete' },
+      stats: { delivery: { yearRaw: o.raw === undefined ? 50000 : o.raw, yearTarget: 53900, credit: [o.credit === undefined ? 50000 : o.credit], monthsMet: o.met === undefined ? 5 : o.met },
+        jobs: { biggest: o.big === undefined ? { id: 'Job-1', passings: 900 } : o.big, cycleDays: { fastest: o.fast === undefined ? { id: 'Job-2', days: 3 } : o.fast } },
+        clicks: o.clicks === NT ? NT : { total: o.clicks === undefined ? 100 : o.clicks, peakPerSecond: o.peak === undefined ? 5 : o.peak },
+        issues: { riskyBetter: o.risky === undefined ? 2 : o.risky } } };
+  }
+  const recOf = function (list, key) { return PM.history.records(list).find(function (r) { return r.key === key; }); };
+  test('records: each record picks the right game; custom games never count; year totals from Finished games only', function () {
+    const d = function (n) { return iso(T0 + n * 86400000); };
+    const list = [
+      recEntry('a', { started: d(1), raw: 54000, credit: 60000, met: 7, big: { id: 'Job-A', passings: 1200 }, fast: { id: 'Job-F', days: 2.5 }, clicks: 300, peak: 9, risky: 3 }),
+      recEntry('b', { started: d(2), raw: 58000, credit: 59000, met: 9 }),
+      recEntry('c', { started: d(3), status: 'abandoned', raw: 99999, credit: 99999, met: 12, big: { id: 'Job-C', passings: 2000 }, fast: { id: 'Job-G', days: 1.2 }, clicks: 900, peak: 12, risky: 6 }),
+      recEntry('x', { started: d(4), custom: true, raw: 70000, credit: 80000, met: 12, big: { id: 'Job-X', passings: 5000 }, fast: { id: 'Job-Y', days: 0.5 }, clicks: 5000, peak: 40, risky: 20 })
+    ];
+    eq(recOf(list, 'yearRaw').entry.id, 'b'); eq(recOf(list, 'yearRaw').value, 58000, 'abandoned 99,999 and custom 70,000 ignored');
+    eq(recOf(list, 'yearCredit').entry.id, 'a'); eq(recOf(list, 'monthsMet').entry.id, 'b');
+    eq(recOf(list, 'biggestJob').entry.id, 'c', 'single-moment records may come from any non-custom game'); eq(recOf(list, 'biggestJob').detail, 'Job-C');
+    eq(recOf(list, 'fastestJob').entry.id, 'c'); eq(recOf(list, 'fastestJob').value, 1.2, 'fastest is the lowest');
+    eq(recOf(list, 'mostClicks').entry.id, 'c'); eq(recOf(list, 'peakSecond').value, 12); eq(recOf(list, 'riskyPaidOff').value, 6);
+    PM.history.records(list).forEach(function (r) { assert(!r.entry || r.entry.id !== 'x', r.key + ' must not come from a custom game'); });
+    eq(recOf([recEntry('only-custom', { custom: true })], 'yearRaw').entry, null, 'no record from custom games alone');
+  });
+
+  test('records: ties go to the earlier game; "not tracked" values are skipped; wins in a row by finish date', function () {
+    const NT = PM.stats.NOT_TRACKED, d = function (n) { return iso(T0 + n * 86400000); };
+    const tie = [recEntry('late', { started: d(5), raw: 56000 }), recEntry('early', { started: d(1), raw: 56000 })];
+    eq(recOf(tie, 'yearRaw').entry.id, 'early', 'tie: earlier game');
+    const nt = [recEntry('old', { started: d(1), clicks: NT }), recEntry('new', { started: d(2), clicks: 10, peak: 2 })];
+    eq(recOf(nt, 'mostClicks').entry.id, 'new'); eq(recOf(nt, 'peakSecond').entry.id, 'new');
+    eq(recOf([recEntry('old', { clicks: NT })], 'mostClicks').entry, null, 'only not-tracked games: no record');
+    eq(recOf([recEntry('z', { risky: 0 })], 'riskyPaidOff').entry, null, 'zero is not a record');
+    // Finish order: W W L W W W (one abandoned and one custom win in between do not break or extend streaks).
+    const g = function (id, n, won, o) { return recEntry(id, Object.assign({ started: d(n), finished: d(n + 1), played: d(n + 1), raw: won ? 54000 : 40000 }, o || {})); };
+    const games = [g('w1', 1, true), g('w2', 2, true), g('l3', 3, false), g('w4', 4, true), recEntry('ab', { status: 'abandoned', started: d(5), raw: 1000 }),
+      g('cx', 6, true, { custom: true }), g('w7', 7, true), g('w8', 8, true)];
+    const st = recOf(games, 'winStreak');
+    eq(st.value, 3); eq(st.entry.id, 'w8'); eq(st.detail.games.join(), 'w4,w7,w8');
+    const st2 = recOf([g('a1', 1, true), g('a2', 2, true), g('b3', 3, false), g('b4', 4, true), g('b5', 5, true)], 'winStreak');
+    eq(st2.detail.games.join(), 'a1,a2', 'equal streaks: the earlier one keeps the record');
+    eq(recOf([g('l', 1, false)], 'winStreak').value, null, 'no wins, no streak');
+    let e = PM.history.upsert([], Object.assign(recEntry('f', { status: 'finished', played: d(3) }), { finished: undefined }));
+    eq(e[0].finished, d(3), 'finish date set when it first becomes finished');
+    e = PM.history.upsert(e, Object.assign(recEntry('f', { status: 'finished', played: d(9) }), { finished: undefined }));
+    eq(e[0].finished, d(3), 'and kept when the finished game is refreshed later'); eq(e[0].lastPlayed, d(9));
+  });
+
+  test('stats screen: human-friendly formatting helpers and "Not tracked"', function () {
+    const U = PM.statsui, C = PM.config;
+    eq(U.num(53900), '53,900'); eq(U.num(1234567.4), '1,234,567'); eq(U.signed(-1285), '−1,285'); eq(U.signed(12), '+12'); eq(U.signed(0), '0');
+    eq(U.pct(0.873), '87%'); eq(U.pct(1), '100%'); eq(U.workdays(1.79), '1.8 workdays'); eq(U.workdays(1), '1.0 workday');
+    eq(U.duration(0), '0 s'); eq(U.duration(68.07), '1 m 8 s'); eq(U.duration(3725), '1 h 2 m 5 s'); eq(U.duration(3600), '1 h 0 m');
+    eq(U.workTime(144), '2 h 24 min of work (0.2 workdays)'); eq(U.workTime(24), '24 min of work (0.0 workdays)');
+    const stage = C.cardFamilies.find(function (f) { return f.category === 'stage'; }), fiscal = C.cardFamilies.find(function (f) { return f.category === 'fiscal'; });
+    eq(U.cardName(C, stage.id, 'B'), stage.name + ' (Uncommon)'); eq(U.cardName(C, fiscal.id, null), fiscal.name + ' (Scoring card)');
+    eq(U.cardName(C, 'no-such-card', 'C'), 'Unknown perk'); eq(U.rarityName('S'), 'Superior');
+    eq(U.weekLabel(C, 1), 'January Week 1'); eq(U.weekLabel(C, 48), 'December Week 4');
+    assert(/class="nt">Not tracked</.test(U.show(PM.stats.NOT_TRACKED)), 'not tracked is shown as words, styled quietly');
+    eq(U.show(0, U.num), '0', 'a real zero stays zero');
+  });
+
+  test('stats screen: every tab renders readable text for a full year and for a migrated game; charts have the right bars and points', function () {
+    const U = PM.statsui, C = PM.config, s = control().state, snap = PM.stats.snapshot(s, E);
+    const meta = { status: 'finished', seed: 4, seedSource: 'chosen', build: '10', custom: false, customOptions: [], progressLabel: 'Year complete' };
+    const count = function (html, cls) { return (html.match(new RegExp('class="' + cls + '[ "]', 'g')) || []).length; };
+    U.TABS.forEach(function (t) {
+      const html = U.tabHtml(t.id, snap, meta, C);
+      assert(html.length > 200, t.id);
+      assert(!/\b(ce|design|permit|construction|activation)-[a-z]+[A-Z]\w*/.test(html), t.id + ': no perk codes');
+      assert(!/undefined|NaN|\[object/.test(html), t.id + ': no raw values');
+    });
+    const ov = U.tabHtml('overview', snap, meta, C);
+    eq(count(ov, 'ch-bar'), 12); eq(count(ov, 'ch-goal'), 12); eq(count(ov, 'pt-raw'), 12); eq(count(ov, 'pt-plan'), 12);
+    assert(/role="img" aria-label="Raw passings by month/.test(ov) && /<title>/.test(ov), 'charts have a text summary');
+    eq(count(U.tabHtml('bottlenecks', snap, meta, C), 'ch-hbar'), 5); eq(count(U.tabHtml('clicking', snap, meta, C), 'ch-week'), 48);
+    const part = PM.stats.snapshot(savePlayYear(6, { weeks: 6 }).state, E);
+    eq(count(U.monthlyChart(part, C), 'ch-bar'), 2, 'only months with data get a bar'); eq(count(U.monthlyChart(part, C), 'ch-goal'), 12, 'every month shows its goal');
+    eq(count(U.cumulativeChart(part, C), 'pt-raw'), 2);
+    const old = JSON.parse(JSON.stringify(part)); old.stages = PM.stats.NOT_TRACKED; old.clicks = PM.stats.NOT_TRACKED; old.perks.log = PM.stats.NOT_TRACKED;
+    old.time = { visibleSec: PM.stats.NOT_TRACKED, runSecBySpeed: PM.stats.NOT_TRACKED, pauses: PM.stats.NOT_TRACKED };
+    ['bottlenecks', 'clicking', 'issues', 'time'].forEach(function (t) { assert(/Not tracked/.test(U.tabHtml(t, old, meta, C)), t + ' shows Not tracked'); });
+    assert(!/>0<\/td>/.test(U.tabHtml('time', old, meta, C)), 'never 0 for a not-tracked value');
+  });
+
+  test('stats screen: Stats so far pauses a running week without counting a pause or run time, resumes only what it paused, and leaves issues and Friday alone', function () {
+    const U = PM.statsui;
+    const s = E.newRun(uiCfg(function (c) { c.issues.chance = 0; }), { seed: 2, weekSeconds: 60 });
+    E.pickOpening(s, 0); E.startWeek(s, T0); E.syncClock(s, T0 + 10000);
+    const pauses = s.stats.input.pauses;
+    let tok = U.openPause(E, s, T0 + 10000);
+    eq(tok.autoPaused, true); eq(s.paused, true);
+    E.syncClock(s, T0 + 500000);                          // open for a long time: well past Friday in real time
+    eq(s.simMs, 10000, 'no time passes'); eq(s.phase, 'running', 'Friday does not arrive while it is open'); near(s.stats.sim.runMsBySpeed['1'], 10000, 'not run time');
+    eq(U.closeResume(E, s, T0 + 500000, tok), true); eq(s.paused, false);
+    E.syncClock(s, T0 + 501000); near(s.stats.sim.runMsBySpeed['1'], 11000, 'counting resumes'); eq(s.stats.input.pauses, pauses, 'not a manual pause');
+    E.pause(s, T0 + 501000);                              // already paused by the player
+    tok = U.openPause(E, s, T0 + 502000); eq(tok.autoPaused, false);
+    eq(U.closeResume(E, s, T0 + 503000, tok), false); eq(s.paused, true, 'stays paused');
+    E.resume(s, T0 + 503000);
+    const s2 = E.newRun(uiCfg(function (c) { c.issues.chance = 1; }), { seed: 4, weekSeconds: 60 });
+    E.pickOpening(s2, 0); E.startWeek(s2, T0);
+    let t = T0; while (!s2.issue) { t += 1000; E.syncClock(s2, t); }
+    tok = U.openPause(E, s2, t); eq(tok.autoPaused, false, 'at an issue nothing changes'); eq(s2.paused, false); assert(s2.issue, 'issue still waiting');
+    const s3 = E.newRun(uiCfg(), { seed: 4 }); E.pickOpening(s3, 0);
+    tok = U.openPause(E, s3, T0); eq(tok.autoPaused, false, 'between weeks nothing changes'); eq(s3.phase, 'ready');
   });
 
   function run() {

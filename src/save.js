@@ -23,7 +23,7 @@
   const FORMAT = 'idlepm-save';
   const VERSION = 2;
   const BUILD = '10';                  // game build; also recorded in each run's metadata when it starts
-  const KEYS = { run: 'idlepm:run', history: 'idlepm:history', lock: 'idlepm:lock', ping: 'idlepm:ping', probe: 'idlepm:probe' };
+  const KEYS = { run: 'idlepm:run', history: 'idlepm:history', historyDamaged: 'idlepm:history-damaged', lock: 'idlepm:lock', ping: 'idlepm:ping', probe: 'idlepm:probe' };
   const CHECKPOINT_MS = 5000;          // autosave interval while a week is running
   const MAX_IMPORT_CHARS = 20 * 1024 * 1024;
   const SEED_MAX = 4294967295;         // seeds are 32-bit unsigned integers
@@ -321,6 +321,12 @@
       write: function (text) { return this.writeKey(KEYS.run, text); },
       readHistory: function () { return available ? get(KEYS.history) : null; },
       writeHistory: function (text) { return this.writeKey(KEYS.history, text); },
+      // Damaged history is preserved by whichever tab finds it (no lock needed: it only ever adds a copy, never removes data).
+      keepDamagedHistory: function (text) {
+        if (!available) return { ok: false };
+        try { storage.setItem(KEYS.historyDamaged, text); return { ok: true }; } catch (e) { lastError = errText(e); return { ok: false, error: lastError }; }
+      },
+      readDamagedHistory: function () { return available ? get(KEYS.historyDamaged) : null; },
       // Only the tab in control writes (save or history); another tab's lock means 'lost'.
       writeKey: function (key, text) {
         if (!available) return { ok: false, reason: 'unavailable', error: lastError };
