@@ -1,0 +1,207 @@
+// Idle PM - run statistics. No DOM. Never reads or advances a random stream and never changes timing or scoring.
+//
+// Counted while playing, stored in state.stats (so they save and reload with the run):
+//   sim    (recorded by the engine)  simulated time, per-stage busy/available slot-time and queue length over
+//                                    simulated time, real time the clock ran at each speed
+//   perks  (recorded by the engine)  the perk log: opening pick, take, replace, upgrade, skip, reroll
+//   input  (recorded by ui.js)       Follow Ups by source, work credited by clicks, clicks per week, peak clicks in
+//                                    one real second, real time loaded with the tab visible, manual pauses
+// Everything the saved game state already records exactly (monthly delivery, Jobs, issues, tokens, one-shots,
+// loadout) is computed from it by snapshot() rather than counted twice.
+// A run saved before stats existed has its counted groups set to NOT_TRACKED (never zero) for the whole run.
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else { root.IdlePM = root.IdlePM || {}; root.IdlePM.stats = api; }
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  const NOT_TRACKED = 'not tracked';
+  const MINUTES_PER_WORKDAY = 600;
+  const SOURCES = ['mouse', 'keyboard', 'crew'];
+  const live = function (g) { return !!g && typeof g === 'object'; };
+  const r2 = function (n) { return Math.round(n * 100) / 100; };
+  const r3 = function (n) { return Math.round(n * 1000) / 1000; };
+
+  function create(config) {
+    const stages = {};
+    config.stages.forEach(function (st) { stages[st.id] = { busy: 0, avail: 0, queue: 0 }; });
+    const bySpeed = {};
+    config.timeSpeeds.forEach(function (v) { bySpeed[String(v)] = 0; });
+    return {
+      sim: { ms: 0, stages: stages, runMsBySpeed: bySpeed },
+      perks: [],
+      input: { mouse: 0, keyboard: 0, crew: 0, workMinutes: 0, perWeek: new Array(config.months.length * config.weeksPerMonth).fill(0),
+        peakPerSecond: 0, visibleMs: 0, pauses: 0 }
+    };
+  }
+  function notTracked() { return { sim: NOT_TRACKED, perks: NOT_TRACKED, input: NOT_TRACKED }; }
+
+  // ---------- engine hooks ----------
+  // One simulated step of length ms with the board unchanged during it. perStage: { id: { active, queued, slots } }.
+  function onStep(state, ms, perStage) {
+    const sim = state.stats && state.stats.sim;
+    if (!live(sim) || !(ms > 0)) return;
+    sim.ms += ms;
+    Object.keys(perStage).forEach(function (id) {
+      const g = sim.stages[id] || (sim.stages[id] = { busy: 0, avail: 0, queue: 0 });
+      const p = perStage[id];
+      g.busy += p.active * ms; g.avail += p.slots * ms; g.queue += p.queued * ms;
+    });
+  }
+  // The clock advanced simMs at speed: that took simMs / speed of real running time.
+  function onClock(state, simMs, speed) {
+    const sim = state.stats && state.stats.sim;
+    if (!live(sim) || !(simMs > 0)) return;
+    const k = String(speed);
+    sim.runMsBySpeed[k] = (sim.runMsBySpeed[k] || 0) + simMs / speed;
+  }
+  // entry: { a: 'opening'|'take'|'replace'|'upgrade'|'skip'|'reroll', f?, r?, x? (replaced), xr?, from? }
+  function onPerk(state, week, entry) {
+    const log = state.stats && state.stats.perks;
+    if (!Array.isArray(log)) return;
+    log.push(Object.assign({ w: week }, entry));
+  }
+
+  // ---------- ui hooks (input) ----------
+  // recent: a transient list of recent click times (not saved) used for the peak within any 1 real second.
+  function onFollowUp(state, source, workDays, realMs, recent) {
+    const inp = state.stats && state.stats.input;
+    if (!live(inp) || SOURCES.indexOf(source) < 0) return;
+    inp[source]++;
+    inp.workMinutes += workDays * MINUTES_PER_WORKDAY;
+    if (state.week >= 1 && state.week <= inp.perWeek.length) inp.perWeek[state.week - 1]++;
+    if (recent) {
+      recent.push(realMs);
+      while (recent.length && recent[0] <= realMs - 1000) recent.shift();
+      if (recent.length > inp.peakPerSecond) inp.peakPerSecond = recent.length;
+    }
+  }
+  function onVisible(state, ms) { const inp = state.stats && state.stats.input; if (live(inp) && ms > 0) inp.visibleMs += ms; }
+  function onPause(state) { const inp = state.stats && state.stats.input; if (live(inp)) inp.pauses++; }
+
+  // ---------- snapshot: compact aggregates for the panel and the history ----------
+  function snapshot(state, E) {
+    const cfg = state.config, stats = state.stats || notTracked();
+    const dayMs = E.dayMs(state), weekMs = E.weekMs(state);
+    const fam = function (id) { return E.family(state, id); };
+
+    // Delivery: closed months from their results, the open month from its running totals, later months null.
+    const idx = E.monthView(state).index;
+    const raw = [], credit = [], base = cfg.months.map(function (m) { return m.target; });
+    cfg.months.forEach(function (m, i) {
+      const r = state.monthResults[i];
+      if (r) { raw.push(r.rawPassings); credit.push(r.goalCredit); }
+      else if (i === idx) { raw.push(state.totals.rawPassings); credit.push(state.totals.goalCredit); }
+      else { raw.push(null); credit.push(null); }
+    });
+    let milestone = 0, scoring = 0;
+    state.settlements.forEach(function (s) {
+      const m = s.lines.reduce(function (sum, l) {
+        const j = E.jobById(state, l.jobId);
+        return sum + (j ? j.milestoneCredits.reduce(function (a, c) { return a + c.credit; }, 0) : 0);
+      }, 0);
+      milestone += m; scoring += s.goalCredit - s.rawPassings - m;
+    });
+    const year = E.fiscalYearView(state);
+
+    // Jobs, from the Job list (every Job ever received stays in it).
+    const jobs = state.jobs;
+    const starterN = Math.min(jobs.length, cfg.starter.jobs ? cfg.starter.jobs.length : cfg.starter.count);
+    const reserve = jobs.filter(function (j) { return j.reserveIntake; }).length;
+    const done = jobs.filter(function (j) { return j.stage === 'cleared'; });
+    const activated = jobs.reduce(function (n, j) {
+      return n + (j.stage === 'cleared' ? j.housings : j.stage === 'activation' && j.h ? j.h.filter(function (h) { return h.done; }).length : 0);
+    }, 0);
+    let biggest = null, fastest = null, slowest = null, cycleSum = 0;
+    done.forEach(function (j) {
+      if (!biggest || j.passings > biggest.passings) biggest = { id: j.id, passings: j.passings };
+      const days = ((j.clearedWeek - 1) * weekMs + j.clearedAtMs - j.arrivedAbs) / dayMs;
+      cycleSum += days;
+      if (!fastest || days < fastest.days) fastest = { id: j.id, days: r2(days) };
+      if (!slowest || days > slowest.days) slowest = { id: j.id, days: r2(days) };
+    });
+    const known = jobs.filter(function (j) { return j.permitRequired !== null; });
+    const permits = known.filter(function (j) { return j.permitRequired; }).length;
+    const d = cfg.scopedJobs && cfg.scopedJobs.design;
+    const scope = { fiber: 0, coax: 0, pedestal: 0, basic: 0 };
+    jobs.forEach(function (j) {
+      if (!j.scopeRevealed || !j.housingDetails || !d) return;
+      j.housingDetails.forEach(function (h) {
+        if (!h.scope || !h.scope.length) scope.basic++;
+        if (h.scope.indexOf(d.fiber) >= 0) scope.fiber++;
+        if (h.scope.indexOf(d.coax) >= 0) scope.coax++;
+        if (h.scope.indexOf(d.pedestal) >= 0) scope.pedestal++;
+      });
+    });
+
+    // Bottlenecks and run time (counted in simulated time by the engine).
+    let stages = NOT_TRACKED, runSecBySpeed = NOT_TRACKED;
+    if (live(stats.sim)) {
+      stages = {};
+      Object.keys(stats.sim.stages).forEach(function (id) {
+        const g = stats.sim.stages[id];
+        stages[id] = { util: g.avail > 0 ? r3(g.busy / g.avail) : null, avgQueue: stats.sim.ms > 0 ? r2(g.queue / stats.sim.ms) : null };
+      });
+      runSecBySpeed = {};
+      Object.keys(stats.sim.runMsBySpeed).forEach(function (k) { runSecBySpeed[k] = r2(stats.sim.runMsBySpeed[k] / 1000); });
+    }
+    let clicks = NOT_TRACKED, visibleSec = NOT_TRACKED, pauses = NOT_TRACKED;
+    if (live(stats.input)) {
+      const inp = stats.input;
+      let bw = 0;
+      inp.perWeek.forEach(function (n, i) { if (n > inp.perWeek[bw]) bw = i; });
+      clicks = { mouse: inp.mouse, keyboard: inp.keyboard, crew: inp.crew, total: inp.mouse + inp.keyboard + inp.crew,
+        workMinutes: Math.round(inp.workMinutes * 10) / 10, perWeek: inp.perWeek.slice(),
+        busiestWeek: inp.perWeek[bw] > 0 ? { week: bw + 1, count: inp.perWeek[bw] } : null, peakPerSecond: inp.peakPerSecond };
+      visibleSec = Math.round(inp.visibleMs / 1000);
+      pauses = inp.pauses;
+    }
+
+    // Issues, from the issue log.
+    const log = state.issueLog;
+    const risky = log.filter(function (x) { return x.outcome.kind === 'risky'; });
+
+    // Perks: tokens from month closes and the bank; one-shots from the cards each settled week used.
+    const earned = state.monthResults.filter(function (r) { return r.tokenAward && r.tokenAward.status === 'earned'; }).length;
+    const oneShots = state.settlements.reduce(function (n, s) {
+      return n + s.cardsInEffect.filter(function (c) { const f = fam(c.familyId); return f && f.duration !== 'permanent'; }).length;
+    }, 0);
+
+    return {
+      delivery: { raw: raw, credit: credit, base: base, monthsClosed: state.monthResults.length,
+        monthsMet: state.monthResults.filter(function (r) { return r.met; }).length,
+        yearRaw: year.raw, yearTarget: year.target, yearBalance: year.raw - year.target, yearFinal: !!state.runComplete,
+        scoringCardBonus: scoring, milestoneBonus: milestone },
+      jobs: { received: { regular: jobs.length - reserve - starterN, reserve: reserve, starter: starterN }, completed: done.length,
+        unfinished: jobs.length - done.length, housingsActivated: activated,
+        avgHousings: jobs.length ? r2(jobs.reduce(function (n, j) { return n + j.housings; }, 0) / jobs.length) : null,
+        biggest: biggest, cycleDays: { avg: done.length ? r2(cycleSum / done.length) : null, fastest: fastest, slowest: slowest },
+        permitShare: known.length ? r3(permits / known.length) : null, permitKnown: known.length, scope: scope },
+      stages: stages,
+      clicks: clicks,
+      issues: { count: log.length, safe: log.length - risky.length, risky: risky.length,
+        riskyBetter: risky.filter(function (x) { return x.outcome.success; }).length, riskyWorse: risky.filter(function (x) { return !x.outcome.success; }).length },
+      perks: { log: Array.isArray(stats.perks) ? stats.perks.slice() : NOT_TRACKED, tokensEarned: earned,
+        tokensSpent: cfg.rerolls.startTokens + earned - state.tokens, oneShotsUsed: oneShots,
+        loadout: state.equipped.map(function (c) { return { f: c.familyId, r: c.rarity }; }) },
+      time: { visibleSec: visibleSec, runSecBySpeed: runSecBySpeed, pauses: pauses }
+    };
+  }
+
+  // Structural check for a saved stats object (save validation).
+  function validate(stats, config) {
+    if (!live(stats)) return 'stats are missing';
+    if (stats.sim !== NOT_TRACKED && !(live(stats.sim) && typeof stats.sim.ms === 'number' && live(stats.sim.stages) && live(stats.sim.runMsBySpeed))) return 'simulated-time stats are invalid';
+    if (stats.perks !== NOT_TRACKED && !Array.isArray(stats.perks)) return 'the perk log is invalid';
+    if (stats.input !== NOT_TRACKED) {
+      const i = stats.input;
+      if (!live(i) || !Array.isArray(i.perWeek) || i.perWeek.length !== config.months.length * config.weeksPerMonth ||
+        !SOURCES.concat(['workMinutes', 'peakPerSecond', 'visibleMs', 'pauses']).every(function (k) { return typeof i[k] === 'number' && i[k] >= 0; })) return 'input stats are invalid';
+    }
+    return null;
+  }
+
+  return { NOT_TRACKED: NOT_TRACKED, SOURCES: SOURCES, create: create, notTracked: notTracked, onStep: onStep, onClock: onClock, onPerk: onPerk,
+    onFollowUp: onFollowUp, onVisible: onVisible, onPause: onPause, snapshot: snapshot, validate: validate };
+});
