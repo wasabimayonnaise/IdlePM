@@ -2,10 +2,11 @@
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
   const scoring = isNode ? require('./scoring.js') : root.IdlePM.scoring;
-  const api = factory(scoring);
+  const stats = isNode ? require('./stats.js') : root.IdlePM.stats;
+  const api = factory(scoring, stats);
   if (isNode) module.exports = api;
   else { root.IdlePM = root.IdlePM || {}; root.IdlePM.engine = api; }
-})(typeof self !== 'undefined' ? self : this, function (scoring) {
+})(typeof self !== 'undefined' ? self : this, function (scoring, stats) {
   'use strict';
 
   const DAYS = 5;
@@ -296,7 +297,8 @@
       openingDealt: false,
       opening: null,
       draft: null,
-      recap: null
+      recap: null,
+      stats: stats.create(cfg) // counters only; see stats.js. Never read by the rules.
     };
     const starterDefs = cfg.starter.jobs ? cfg.starter.jobs.map(clone)
       : Array.from({ length: cfg.starter.count }, function () { return genJob(state, cfg.starter); });
@@ -629,6 +631,7 @@
       if (state.simMs < kick - EPS) next = Math.min(next, kick);
 
       const step = next - state.simMs;
+      recordStep(state, step);
       units.forEach(function (u) { u.unit.progress += u.rate * step; });
       state.simMs = next;
       completeUnits(state, units);
@@ -647,12 +650,22 @@
     return state.simMs - start;
   }
 
+  // Stats: slot use and queue length per stage during one step (the board does not change inside a step).
+  function recordStep(state, step) {
+    if (!state.stats || typeof state.stats.sim !== 'object' || !(step > 0)) return;
+    const by = {};
+    state.config.stages.forEach(function (st) { by[st.id] = { active: 0, queued: 0, slots: stageSlots(state, st.id) }; });
+    state.jobs.forEach(function (j) { const b = by[j.stage]; if (b) { b.active += activeCount(j); b.queued += queuedCount(j); } });
+    stats.onStep(state, step, by);
+  }
+
   // Applies real elapsed time since the last sync. Stops at the first issue or Friday; leftover time is discarded.
   function syncClock(state, nowMs) {
     if (!canRun(state)) { state.lastRealMs = nowMs; return 0; }
     const dt = Math.max(0, nowMs - state.lastRealMs);
     state.lastRealMs = nowMs;
     const advanced = advance(state, dt * state.timeSpeed);
+    stats.onClock(state, advanced, state.timeSpeed);
     if (state.config.autoWeekReport && state.phase === 'friday') {
       endWeek(state);
       if (state.phase === 'recap' && !state.runComplete) continueToNextMonth(state);
@@ -811,6 +824,7 @@
     const card = state.opening.offered[offerIndex];
     if (!card) return { ok: false, reason: 'Card was not offered.' };
     state.equipped.push(clone(card));
+    stats.onPerk(state, state.week, { a: 'opening', f: card.familyId, r: card.rarity });
     state.opening = null;
     state.phase = 'ready';
     fillSlots(state);
@@ -857,6 +871,7 @@
     state.draft.rerolled = true;
     state.draft.discarded = discarded;
     state.tokens -= 1;
+    stats.onPerk(state, state.week, { a: 'reroll' });
     return { ok: true };
   }
 
@@ -875,6 +890,7 @@
     state.tokens -= cost;
     const from = card.rarity;
     card.rarity = nextRarity(from);
+    stats.onPerk(state, state.week, { a: 'upgrade', f: card.familyId, r: card.rarity, from: from });
     resolveDraft(state);
     return { ok: true, from: from, to: card.rarity };
   }
@@ -882,6 +898,7 @@
   function skipDraft(state) {
     if (state.phase !== 'draft') return { ok: false, reason: 'No draft in progress.' };
     if (state.equipped.length < state.config.maxPermanentPerks) return { ok: false, reason: 'Skip is only available with all permanent slots filled.' };
+    stats.onPerk(state, state.week, { a: 'skip' });
     resolveDraft(state);
     return { ok: true };
   }
@@ -894,9 +911,10 @@
       if (state.equipped.length >= state.config.maxPermanentPerks) {
         const idx = state.equipped.findIndex(function (c) { return c.familyId === replaceFamilyId; });
         if (idx < 0) return { ok: false, needsReplace: true, reason: 'Perks are full; choose one to replace.' };
+        stats.onPerk(state, state.week, { a: 'replace', f: card.familyId, r: card.rarity, x: state.equipped[idx].familyId, xr: state.equipped[idx].rarity });
         state.equipped[idx] = clone(card);
-      } else state.equipped.push(clone(card));
-    } else state.nextWeekCards.push(clone(card));
+      } else { state.equipped.push(clone(card)); stats.onPerk(state, state.week, { a: 'take', f: card.familyId, r: card.rarity }); }
+    } else { state.nextWeekCards.push(clone(card)); stats.onPerk(state, state.week, { a: 'take', f: card.familyId, r: card.rarity }); }
     resolveDraft(state);
     return { ok: true };
   }
@@ -963,6 +981,10 @@
     };
   }
 
+  // A month is met when its goal credit reaches the fixed base goal (raw passings and the catch-up target do not decide it).
+  // The one rule for "met": month close records it, and the stats screen marks met months with it.
+  function monthMet(goalCredit, target) { return goalCredit >= target; }
+
   function buildRecap(state, tokenAward) {
     const m = monthView(state);
     const pushes = state.jobs.filter(function (j) { return j.stage !== 'cleared'; }).map(function (j) { return pushDetail(state, j); })
@@ -975,7 +997,7 @@
       month: m.name, monthIndex: m.index, target: m.target,
       carryIn: m.carryIn, catchUpTarget: m.catchUpTarget, carryOut: m.remainingRaw,
       rawPassings: state.totals.rawPassings, goalCredit: state.totals.goalCredit,
-      met: state.totals.goalCredit >= m.target, pushes: pushes, pushGroups: pushGroups, tokenAward: tokenAward || null,
+      met: monthMet(state.totals.goalCredit, m.target), pushes: pushes, pushGroups: pushGroups, tokenAward: tokenAward || null,
       weeks: state.settlements.filter(function (s) { return Math.floor((s.week - 1) / state.config.weeksPerMonth) === m.index; })
         .map(function (s) { return { week: s.week, rawPassings: s.rawPassings, goalCredit: s.goalCredit }; })
     });
@@ -1013,7 +1035,7 @@
     followUp: followUp, followUpView: followUpView,
     stageJobs: stageJobs, queueOrder: queueOrder, activeCount: activeCount, queuedCount: queuedCount,
     stageSlots: stageSlots, speedBonus: speedBonus, perk: perk, family: family, describeCard: describeCard,
-    jobById: jobById, jobView: jobView, whereIs: whereIs, pushDetail: pushDetail, clockView: clockView, monthView: monthView, fiscalYearView: fiscalYearView,
+    jobById: jobById, jobView: jobView, whereIs: whereIs, pushDetail: pushDetail, clockView: clockView, monthView: monthView, fiscalYearView: fiscalYearView, monthMet: monthMet,
     totalWeeks: totalWeeks, dayMs: dayMs, weekMs: weekMs
   };
 });

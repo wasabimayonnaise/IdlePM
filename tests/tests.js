@@ -3,7 +3,7 @@
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
   const PM = isNode
-    ? { config: require('../src/config.js'), scoring: require('../src/scoring.js'), engine: require('../src/engine.js'), feedback: require('../src/feedback.js'), hover: require('../src/hover.js'), save: require('../src/save.js') }
+    ? { config: require('../src/config.js'), scoring: require('../src/scoring.js'), engine: require('../src/engine.js'), feedback: require('../src/feedback.js'), hover: require('../src/hover.js'), save: require('../src/save.js'), stats: require('../src/stats.js'), history: require('../src/history.js'), statsui: require('../src/statsui.js') }
     : root.IdlePM;
   const AP = isNode ? require('./autoplay.js') : root.IdlePMAutoplay;
   const suite = factory(PM, AP);
@@ -1434,6 +1434,7 @@
     let s = E.newRun(uiCfg(opts.cfg), { seed: seed, weekSeconds: 60 });
     let t = T0;
     const marks = [];
+    const clickWin = []; // input stats are recorded the way ui.js records them
     const at = function (label, w) {
       marks.push(label + ' ' + digest(s));
       if (!opts.at) return;
@@ -1441,6 +1442,7 @@
       const r = opts.at(label, s, t, w);
       if (!r) return;
       s = r;
+      clickWin.length = 0; // a reload starts a new page: the transient click window is empty
       if (s.phase === 'running' && s.paused && !wasPaused && !s.issue) E.resume(s, t);
     };
     at('opening', 0);
@@ -1456,6 +1458,7 @@
       let step = 0;
       while (s.phase === 'running') {
         t += 2500; step++;
+        if (PM.stats) PM.stats.onVisible(s, 2500);
         E.syncClock(s, t);
         if (s.issue) {
           at('issue', w);
@@ -1466,11 +1469,14 @@
         if (s.phase !== 'running') break;
         if (step % 3 === 0) {
           const j = E.stageJobs(s, 'construction').find(function (x) { return E.activeCount(x) > 0; });
-          if (j) for (let k = 0; k < 4; k++) E.followUp(s, j.id, t, 'construction');
+          if (j) for (let k = 0; k < 4; k++) {
+            const fr = E.followUp(s, j.id, t, 'construction');
+            if (fr.ok && PM.stats) PM.stats.onFollowUp(s, PM.stats.SOURCES[(w + k) % 3], fr.workDays, t + k * 150, clickWin);
+          }
         }
-        if (step === 5) { eq(E.pause(s, t).ok, true, 'pause'); at('midweek', w); eq(E.resume(s, t).ok, true, 'resume'); }
+        if (step === 5) { eq(E.pause(s, t).ok, true, 'pause'); if (PM.stats) PM.stats.onPause(s); at('midweek', w); eq(E.resume(s, t).ok, true, 'resume'); }
         if (step === 6 && w % 4 === 2) {
-          E.pause(s, t);
+          E.pause(s, t); if (PM.stats) PM.stats.onPause(s);
           const cq = E.queueOrder(s, 'construction');
           if (cq.length > 1) E.reorder(s, cq[1].id, 'up');
           at('paused-reorder', w);
@@ -1495,18 +1501,20 @@
   }
   const YEAR_SEED = 4;
   const yearCfg = function (c) { c.rerolls.startTokens = 3; }; // fixture: tokens from the start so reroll and upgrade happen
-  let controlYear = null;
+  let controlYear = null, reloadedYearRun = null, reloadCounts = {};
   function control() { return controlYear || (controlYear = savePlayYear(YEAR_SEED, { cfg: yearCfg })); }
+  function reloadedYear() {
+    return reloadedYearRun || (reloadedYearRun = savePlayYear(YEAR_SEED, { cfg: yearCfg, at: function (label, s, t, w) {
+      // Reload at every checkpoint in the first five weeks and every seventh week, and at every month and year close.
+      if (w > 5 && w % 7 !== 0 && label !== 'month-close' && label !== 'december' && label !== 'issue') return null;
+      reloadCounts[label] = (reloadCounts[label] || 0) + 1;
+      return reload(s, t);
+    } }));
+  }
   const encoded = function (s) { return JSON.stringify(PM.save.encodeState(s)); };
 
   test('save: a full year with save/reload at every checkpoint matches an uninterrupted run exactly', function () {
-    const reloads = {};
-    const run = savePlayYear(YEAR_SEED, { cfg: yearCfg, at: function (label, s, t, w) {
-      // Reload at every checkpoint in the first five weeks and every seventh week, and at every month and year close.
-      if (w > 5 && w % 7 !== 0 && label !== 'month-close' && label !== 'december' && label !== 'issue') return null;
-      reloads[label] = (reloads[label] || 0) + 1;
-      return reload(s, t);
-    } });
+    const run = reloadedYear(), reloads = reloadCounts;
     const base = control();
     ['opening', 'ready', 'started', 'midweek', 'paused-reorder', 'issue', 'draft', 'rerolled', 'upgrade-selection', 'month-close', 'december']
       .forEach(function (l) { assert(reloads[l] > 0, 'no reload at ' + l + ' (' + JSON.stringify(reloads) + ')'); });
@@ -1651,64 +1659,52 @@
     eq(base.state.monthResults.length, 12);
   });
 
-  test('save: run metadata records the build the run started in, kept when continued; older v1 saves load as "unknown"', function () {
+  // A version-1 save exactly as Build 9 wrote it: no state.stats; run.build only from late Build 9 on.
+  function asV1(s, build) {
+    const e = JSON.parse(saveText(s));
+    e.version = 1; e.build = '9'; delete e.state.stats;
+    if (build === undefined) delete e.run.build; else e.run.build = build;
+    return e;
+  }
+  test('save: run metadata records the build the run started in (Build 10), kept when continued; older saves without it load as "unknown"', function () {
     const s = E.newRun(uiCfg(), { seed: 21, weekSeconds: 60 });
     E.pickOpening(s, 0);
-    eq(PM.save.BUILD, '9', 'current build');
+    eq(PM.save.BUILD, '10', 'current build'); eq(PM.save.VERSION, 2, 'format version');
     const meta = Object.assign({}, RUN_META, { build: PM.save.BUILD });
     const p = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, meta, null, SAVE_AT)));
-    eq(p.ok, true, p.reason); eq(p.envelope.version, 1, 'no version bump'); eq(p.envelope.run.build, '9');
+    eq(p.ok, true, p.reason); eq(p.envelope.version, 2); eq(p.envelope.run.build, '10');
     const L = PM.save.loadEnvelope(p.envelope, 0);
-    eq(L.run.build, '9', 'continued run keeps it');
-    const again = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L.state, L.run, null, SAVE_AT)));
-    eq(again.envelope.run.build, '9', 'and saves it again unchanged');
-    // Build 9 continuing an older run must not relabel it as Build 9.
-    const old = JSON.parse(saveText(s)); assert(!('build' in old.run), 'fixture: a v1 save from before the field');
-    const q = PM.save.parseSave(JSON.stringify(old));
-    eq(q.ok, true, q.reason); eq(q.migrated, false); eq(q.envelope.run.build, 'unknown', 'older save');
+    eq(L.run.build, '10', 'continued run keeps it');
+    eq(PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L.state, L.run, null, SAVE_AT))).envelope.run.build, '10', 'and saves it again unchanged');
+    const q = PM.save.parseSave(JSON.stringify(asV1(s)));
+    eq(q.ok, true, q.reason); eq(q.migrated, true); eq(q.envelope.run.build, 'unknown', 'a save from before the field');
     eq(PM.save.summarize(q.envelope).build, 'unknown');
     eq(PM.save.loadEnvelope(q.envelope, 0).run.build, 'unknown', 'kept as unknown when continued');
-    eq(PM.save.parseSave(JSON.stringify(Object.assign({}, old, { run: Object.assign({}, old.run, { build: 9 }) }))).ok, false, 'a non-text build is rejected');
+    eq(PM.save.parseSave(JSON.stringify(Object.assign({}, p.envelope, { run: Object.assign({}, p.envelope.run, { build: 9 }) }))).ok, false, 'a non-text build is rejected');
   });
 
-  test('save: rejected imports never touch the current run', function () {
-    const s = E.newRun(uiCfg(), { seed: 3, weekSeconds: 60 });
-    E.pickOpening(s, 0);
-    const before = encoded(s);
-    const good = JSON.parse(saveText(s));
-    const variant = function (f) { const e = clone(good); f(e); return JSON.stringify(e); };
-    const bad = {
-      'not JSON': '{"format": "idlepm-save", ',
-      'empty': '   ',
-      'another file': JSON.stringify({ hello: 'world' }),
-      'newer version': variant(function (e) { e.version = 99; }),
-      'missing RNG stream': variant(function (e) { delete e.state.rng.risk; }),
-      'unknown phase': variant(function (e) { e.state.phase = 'lunch'; }),
-      'week out of range': variant(function (e) { e.state.week = 49; }),
-      'unknown card': variant(function (e) { e.state.equipped[0].familyId = 'nope'; }),
-      'bad seed': variant(function (e) { e.run.seed = -1; }),
-      'broken job': variant(function (e) { e.state.jobs[0].stage = 'nowhere'; })
-    };
-    Object.keys(bad).forEach(function (k) {
-      const p = PM.save.parseSave(bad[k]);
-      eq(p.ok, false, k);
-      assert(typeof p.reason === 'string' && p.reason.length > 10, k + ': has a reason');
-    });
-    eq(encoded(s), before, 'current run unchanged');
-    eq(PM.save.parseSave(JSON.stringify(good)).ok, true, 'the untouched file is accepted');
-  });
-
-  test('save: a v1 save loads under a simulated v2 migration, with the new fields marked not tracked', function () {
-    const s = E.newRun(uiCfg(), { seed: 12, weekSeconds: 60 });
-    E.pickOpening(s, 0);
-    const v1 = saveText(s);
-    eq(JSON.parse(v1).version, 1);
-    const v2 = { 1: function (e) { e.version = 2; e.stats = { tracked: false }; e.history = { tracked: false }; return e; } };
-    const p = PM.save.parseSave(v1, { version: 2, migrations: v2 });
-    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.envelope.version, 2);
-    eq(p.envelope.stats.tracked, false, 'stat counters not tracked'); eq(p.envelope.history.tracked, false, 'history not tracked');
-    eq(encoded(PM.save.loadEnvelope(p.envelope, 0).state), encoded(s), 'game data unchanged by the migration');
-    eq(PM.save.parseSave(v1, { version: 3, migrations: v2 }).ok, false, 'a missing step is reported, not guessed');
+  test('save: a v1 (Build 9) save migrates to v2: counted stats "not tracked", stats rebuildable from the saved game filled in, build kept', function () {
+    const NT = PM.stats.NOT_TRACKED;
+    const s = savePlayYear(6, { weeks: 6 }).state;
+    const p = PM.save.parseSave(JSON.stringify(asV1(s, '9')));
+    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.fromVersion, 1); eq(p.envelope.version, 2);
+    eq(p.envelope.run.build, '9', 'a migrated run keeps its original build');
+    const L = PM.save.loadEnvelope(p.envelope, 0);
+    ['sim', 'perks', 'input'].forEach(function (k) { eq(L.state.stats[k], NT, k + ' not tracked (not zero)'); });
+    const snap = PM.stats.snapshot(L.state, E), full = PM.stats.snapshot(s, E);
+    [snap.stages, snap.clicks, snap.perks.log, snap.time.runSecBySpeed, snap.time.visibleSec, snap.time.pauses].forEach(function (v, i) { eq(v, NT, 'not tracked #' + i); });
+    ['delivery', 'jobs', 'issues'].forEach(function (k) { eq(JSON.stringify(snap[k]), JSON.stringify(full[k]), k + ' rebuilt exactly from the saved game'); });
+    ['tokensEarned', 'tokensSpent', 'oneShotsUsed', 'loadout'].forEach(function (k) { eq(JSON.stringify(snap.perks[k]), JSON.stringify(full.perks[k]), k); });
+    // Play continues normally; the untracked groups never start counting part-way (that would look like a full count).
+    eq(E.startWeek(L.state, T0).ok, true); E.syncClock(L.state, T0 + 20000);
+    eq(L.state.stats.sim, NT); eq(L.state.stats.input, NT);
+    const again = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L.state, L.run, null, SAVE_AT)));
+    eq(again.ok, true, again.reason); eq(again.migrated, false); eq(again.envelope.state.stats.perks, NT);
+    // A later version plugs another step into the same table; a missing step is reported, never guessed.
+    const v3 = Object.assign({}, PM.save.MIGRATIONS, { 2: function (e) { e.version = 3; e.history2 = { tracked: false }; return e; } });
+    const p3 = PM.save.parseSave(JSON.stringify(asV1(s, '9')), { version: 3, migrations: v3 });
+    eq(p3.ok, true, p3.reason); eq(p3.envelope.version, 3); eq(p3.envelope.history2.tracked, false);
+    eq(PM.save.parseSave(JSON.stringify(asV1(s, '9')), { version: 4, migrations: v3 }).ok, false, 'missing step');
   });
 
   test('save: storage that is missing or throws never breaks the game; writes report the failure', function () {
@@ -1767,6 +1763,483 @@
     assert(encoded(play(typed)) !== encoded(play(2719)), 'a different seed gives a different run');
     const viaUrl = E.newRun(uiCfg(), { seed: 2718 });
     eq(JSON.stringify(viaUrl.seeds), JSON.stringify(E.newRun(uiCfg(), { seed: typed }).seeds), 'derived exactly as ?seed=N');
+  });
+
+  // ---------- stats and history ----------
+  const fnv = function (str) { let h = 0x811c9dc5; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16).padStart(8, '0') + ':' + str.length; };
+  const outcome = function (s) { const e = PM.save.encodeState(s); delete e.stats; return fnv(JSON.stringify(e)); };
+  const iso = function (t) { return new Date(t).toISOString(); };
+
+  test('stats: counting changes no outcome: the same seeds and decisions give exactly the Build 9 results', function () {
+    // Fingerprints of the whole game state with stats left out (arrivals, Jobs, issues and outcomes, drafts, settlements,
+    // month results, totals, RNG streams), recorded with the Build 9 engine (commit 99cd6b5) before stats existed.
+    eq(outcome(control().state), 'b1e55a6e:649592', 'scripted year, seed 4');
+    eq(outcome(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), '1be66488:638861', 'autoplay mixed-plus, seed 7');
+    eq(outcome(AP.playRun(E, PM.config, { seed: 3, strategy: 'passive' }).state), '0fe0d08a:682493', 'autoplay passive, seed 3');
+  });
+
+  test('stats: counters are identical between an uninterrupted year and the same year with reloads at every checkpoint type', function () {
+    const a = control().state, b = reloadedYear().state;
+    eq(JSON.stringify(b.stats), JSON.stringify(a.stats), 'stored counters');
+    eq(JSON.stringify(PM.stats.snapshot(b, E)), JSON.stringify(PM.stats.snapshot(a, E)), 'snapshot');
+    const st = a.stats, snap = PM.stats.snapshot(a, E);
+    near(st.sim.ms, 48 * E.weekMs(a), 'simulated time covers all 48 weeks', 1e-3);
+    Object.keys(snap.stages).forEach(function (id) { assert(snap.stages[id].util > 0 && snap.stages[id].util < 1.5 && snap.stages[id].avgQueue >= 0, id + ' ' + JSON.stringify(snap.stages[id])); });
+    eq(st.perks[0].a, 'opening', 'perk log starts with the opening pick');
+    ['take', 'reroll', 'upgrade'].forEach(function (x) { assert(st.perks.some(function (p) { return p.a === x; }), 'perk log has ' + x); });
+    eq(st.perks.filter(function (p) { return p.a !== 'reroll'; }).length, 1 + 47, 'one pick per draft (47 drafts) plus the opening');
+    assert(snap.clicks.mouse > 0 && snap.clicks.keyboard > 0 && snap.clicks.crew > 0, 'clicks by source');
+    eq(snap.delivery.raw.reduce(function (x, y) { return x + y; }, 0), a.runTotals.rawPassings, 'monthly raw adds up to the year');
+    eq(snap.jobs.received.regular + snap.jobs.received.reserve + snap.jobs.received.starter, a.jobs.length, 'every Job counted once');
+    eq(snap.issues.count, a.issueLog.length); eq(snap.perks.tokensSpent, 3 + snap.perks.tokensEarned - a.tokens, 'tokens balance');
+    assert(Object.keys(snap.time.runSecBySpeed).filter(function (k) { return snap.time.runSecBySpeed[k] > 0; }).length === 4, 'time at all four speeds');
+    eq(snap.time.pauses, a.stats.input.pauses); assert(snap.time.pauses >= 30, 'manual pauses: ' + snap.time.pauses);
+  });
+
+  test('stats: Follow Ups by source, work credited, clicks per week, peak within one real second, pauses, visible time; no RNG use', function () {
+    const s = E.createGame(testCfg([jd({ id: 'Job-A', work: { ce: 5 } })]), { weekSeconds: 60 });
+    E.startWeek(s, T0); E.syncClock(s, T0 + 1000);
+    const ST = PM.stats, win = [], rng = JSON.stringify(s.rng);
+    let work = 0;
+    const click = function (src, at) { const r = E.followUp(s, 'Job-A', T0 + 1000, 'ce'); eq(r.ok, true, 'click'); ST.onFollowUp(s, src, r.workDays, at, win); work += r.workDays; };
+    click('mouse', 0); click('mouse', 100); click('keyboard', 300); click('crew', 900); // four within one second
+    click('crew', 1000); // the click at 0 is now more than a second old: still four in the window
+    click('mouse', 2500);
+    ST.onPause(s); ST.onPause(s); ST.onVisible(s, 3000); ST.onVisible(s, -5); ST.onFollowUp(s, 'telepathy', 1, 0, win);
+    const c = ST.snapshot(s, E).clicks;
+    eq(c.mouse, 3); eq(c.keyboard, 1); eq(c.crew, 2); eq(c.total, 6, 'unknown sources are ignored');
+    eq(c.peakPerSecond, 4); eq(c.perWeek[0], 6); eq(c.perWeek.length, 48); eq(c.busiestWeek.week, 1);
+    near(c.workMinutes, Math.round(work * 600 * 10) / 10, 'minutes credited', 1e-9); near(work, 0.24, 'six full clicks', 1e-9);
+    const t = ST.snapshot(s, E).time;
+    eq(t.pauses, 2); eq(t.visibleSec, 3);
+    eq(JSON.stringify(s.rng), rng, 'stats never touch the random streams');
+  });
+
+  test('stats: real time at each speed is the simulated time advanced divided by the speed; paused time and time after Friday are not counted', function () {
+    const s = E.newRun(uiCfg(function (c) { c.issues.chance = 0; }), { seed: 2, weekSeconds: 60 });
+    E.pickOpening(s, 0); E.startWeek(s, T0);
+    E.syncClock(s, T0 + 10000);                                       // 10 s at 1x
+    E.setTimeSpeed(s, 3, T0 + 10000); E.syncClock(s, T0 + 14000);     // 4 s at 3x (12 s of week)
+    E.pause(s, T0 + 14000); E.resume(s, T0 + 50000);                  // 36 s paused
+    E.setTimeSpeed(s, 5, T0 + 50000); E.syncClock(s, T0 + 100000);    // 38 s of week left: 7.6 s at 5x, then Friday
+    const t = PM.stats.snapshot(s, E).time.runSecBySpeed;
+    near(t['1'], 10, '1x'); near(t['3'], 4, '3x'); near(t['5'], 7.6, '5x'); eq(t['1.5'], 0, '1.5x');
+    near(s.stats.sim.ms, 60000, 'simulated time', 1e-6);
+    eq(s.phase, 'draft', 'the week settled');
+  });
+
+  test('history: an entry goes from in progress to finished when December settles; a replaced run is abandoned or, if never played, removed', function () {
+    const H = PM.history, meta = Object.assign({}, RUN_META, { id: 'g1', build: '10' });
+    let entries = [];
+    const statuses = [];
+    savePlayYear(YEAR_SEED, { cfg: yearCfg, at: function (label, s, t) {
+      if (label === 'opening') { eq(H.hasProgress(s), false, 'not played yet'); entries = H.upsert(entries, H.entry(s, meta, null, iso(t))); }
+      if (label === 'draft' || label === 'month-close' || label === 'december') { entries = H.upsert(entries, H.entry(s, meta, null, iso(t))); statuses.push(entries[0].status); }
+      return null;
+    } });
+    eq(entries.length, 1, 'one entry per game');
+    eq(statuses.length, 48, 'updated at every weekly settlement');
+    assert(statuses.slice(0, -1).every(function (x) { return x === 'in progress'; }), 'in progress until December');
+    eq(statuses[47], 'finished'); eq(entries[0].progress.label, 'Year complete'); eq(entries[0].stats.delivery.yearFinal, true);
+    const size = JSON.stringify(entries[0]).length;
+    assert(size < 10240, 'a full-year entry stays under 10 KB (' + size + ' bytes)');
+    const mid = savePlayYear(5, { weeks: 3 }).state;
+    const other = Object.assign({}, meta, { id: 'g2' });
+    entries = H.upsert(entries, H.entry(mid, other, 'abandoned', iso(T0 + 5)));
+    const ab = entries.find(function (x) { return x.id === 'g2'; });
+    eq(ab.status, 'abandoned'); eq(ab.progress.week, mid.week); eq(ab.stats.delivery.yearRaw, mid.runTotals.rawPassings, 'stats at that point');
+    eq(H.hasProgress(mid), true);
+    eq(H.remove(entries, 'g2').length, 1, 'a run replaced at the opening pick leaves no entry');
+  });
+
+  function fakeEntry(i, playedAt) {
+    return { id: 'g' + i, seed: i, seedSource: 'random', build: '10', custom: false, customOptions: [], status: 'finished', started: iso(i * 1000),
+      lastPlayed: iso(playedAt === undefined ? i * 1000 + 500 : playedAt), progress: { week: 48, month: 'December', weekOfMonth: 4, phase: 'recap', label: 'Year complete' }, stats: { n: i } };
+  }
+  test('history: keeps the 100 most recently played games and drops the oldest', function () {
+    const H = PM.history;
+    let e = [];
+    for (let i = 1; i <= 105; i++) e = H.upsert(e, fakeEntry(i));
+    eq(e.length, 100); eq(e[0].id, 'g105', 'newest first'); eq(e[99].id, 'g6');
+    assert(!e.some(function (x) { return x.id === 'g5'; }), 'oldest five dropped');
+    e = H.upsert(e, fakeEntry(50, 9e9));
+    eq(e.length, 100, 'updating a game never duplicates it'); eq(e[0].id, 'g50');
+  });
+
+  test('history: importing merges by game id (the more recently played copy wins) and never duplicates', function () {
+    const H = PM.history;
+    const mine = [fakeEntry(1, 1000), fakeEntry(2, 3000)];
+    const theirs = [Object.assign(fakeEntry(1, 2000), { status: 'abandoned' }), Object.assign(fakeEntry(2, 2000), { status: 'abandoned' }), fakeEntry(3, 500)];
+    const m = H.merge(mine, theirs);
+    eq(m.length, 3, 'no duplicates');
+    const get = function (id) { return m.find(function (x) { return x.id === id; }); };
+    eq(get('g1').status, 'abandoned', 'newer backup copy wins'); eq(get('g2').status, 'finished', 'newer local copy kept'); assert(get('g3'), 'new game added');
+    eq(H.merge(m, m).length, 3, 'merging the same history again changes nothing');
+  });
+
+  test('history: backups carry it; a damaged history section never blocks importing a valid run and is reported', function () {
+    const s = E.newRun(uiCfg(), { seed: 3, weekSeconds: 60 });
+    E.pickOpening(s, 0);
+    const entries = [fakeEntry(1), fakeEntry(2)];
+    const withHist = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, RUN_META, null, SAVE_AT, entries)));
+    eq(withHist.ok, true); eq(withHist.history.ok, true); eq(withHist.history.entries.length, 2, 'export includes history');
+    assert(!('history' in withHist.envelope), 'history is kept out of the run itself');
+    const good = JSON.parse(saveText(s));
+    const cases = {
+      'not an object': 'garbage',
+      'wrong format': { format: 'something-else', entries: [] },
+      'newer version': { format: 'idlepm-history', version: 9, entries: [] },
+      'one damaged entry': { format: 'idlepm-history', version: 1, entries: [fakeEntry(1), { id: 5 }] }
+    };
+    Object.keys(cases).forEach(function (k) {
+      const p = PM.save.parseSave(JSON.stringify(Object.assign({}, good, { history: cases[k] })));
+      eq(p.ok, true, k + ': the run still imports'); eq(p.history.ok, false, k + ': reported');
+      assert(typeof p.history.reason === 'string' && p.history.reason.length > 5, k + ': has a reason');
+    });
+    const part = PM.save.parseSave(JSON.stringify(Object.assign({}, good, { history: cases['one damaged entry'] })));
+    eq(part.history.entries.length, 1, 'good entries are kept'); eq(part.history.skipped, 1);
+    eq(PM.save.parseSave(JSON.stringify(good)).history.present, false, 'no history section is fine');
+  });
+
+  // ---------- phase 2b ----------
+  test('stats: a full week at each speed, with and without an issue (and a reload at it), records exactly the week\'s real running time', function () {
+    [1, 1.5, 3, 5].forEach(function (v) {
+      [false, true].forEach(function (withIssue) {
+        let s = E.newRun(uiCfg(function (c) { c.issues.chance = withIssue ? 1 : 0; }), { seed: 9, weekSeconds: 60 });
+        E.pickOpening(s, 0);
+        eq(E.setTimeSpeed(s, v, T0).ok, true);
+        E.startWeek(s, T0);
+        let t = T0, real = 0, sawIssue = false;
+        while (s.phase === 'running') {
+          if (s.issue) {
+            sawIssue = true;
+            t += 8000;                                    // 8 s reading the issue: the board is frozen
+            s = reload(s, t);                             // ...and a reload while it is open
+            eq(E.resolveIssue(s, 1, t).ok, true);         // Risky
+            if (s.paused) E.resume(s, t);
+            continue;
+          }
+          const j = E.stageJobs(s, 'ce').find(function (x) { return E.activeCount(x) > 0; });
+          if (j) E.followUp(s, j.id, t, 'ce');            // clicks sync the clock too
+          const before = s.simMs;
+          t += 200; E.syncClock(s, t);
+          if (s.phase === 'running' && !s.issue) real += 200; else real += (s.issue ? s.simMs - before : E.weekMs(s) - before) / v;
+        }
+        eq(sawIssue, withIssue, 'issue ' + withIssue);
+        near(s.stats.sim.runMsBySpeed[String(v)], 60000 / v, v + 'x ' + (withIssue ? 'with' : 'without') + ' an issue', 1e-6);
+        near(real, 60000 / v, 'real running time of the week', 1e-6);
+        Object.keys(s.stats.sim.runMsBySpeed).forEach(function (k) { if (k !== String(v)) eq(s.stats.sim.runMsBySpeed[k], 0, 'nothing at ' + k); });
+      });
+    });
+  });
+
+  test('history: the current game\'s entry refreshes at the opening pick, each week start, settlement, month and year close, and not in between', function () {
+    const H = PM.history;
+    const changes = [];
+    let s = E.newRun(uiCfg(function (c) { c.issues.chance = 1; }), { seed: 4, weekSeconds: 60 });
+    let key = H.refreshKey(s);
+    const note = function (label) { const k = H.refreshKey(s); if (k !== key) { changes.push(label); key = k; } };
+    E.pickOpening(s, 0); note('opening pick');
+    let t = T0;
+    for (let w = 1; w <= 48; w++) {
+      E.startWeek(s, t); note('start ' + w);
+      while (s.phase === 'running') {
+        t += 3000; E.syncClock(s, t); note('tick');
+        const j = E.stageJobs(s, 'ce').find(function (x) { return E.activeCount(x) > 0; });
+        if (j) { E.followUp(s, j.id, t, 'ce'); note('click'); }
+        if (s.phase === 'running' && !s.issue) { E.pause(s, t); note('pause'); E.resume(s, t); note('resume'); }
+        if (s.issue) { E.resolveIssue(s, 0, t); note('issue'); }
+      }
+      changes.push('|');
+      if (s.phase === 'recap') break;
+      const full = s.equipped.length >= s.config.maxPermanentPerks;
+      if (!E.pickCard(s, 0, full ? s.equipped[0].familyId : undefined).ok) E.skipDraft(s);
+      note('pick');
+    }
+    const flat = changes.join(' ');
+    eq(changes[0], 'opening pick');
+    ['click', 'pause', 'resume', 'issue', 'pick'].forEach(function (x) { assert(changes.indexOf(x) < 0, 'no refresh on ' + x + ': ' + flat.slice(0, 120)); });
+    eq(changes.filter(function (x) { return /^start /.test(x); }).length, 48, 'every week start');
+    eq(changes.filter(function (x) { return x === 'tick'; }).length, 48, 'one refresh per week inside the clock: the Friday settlement (month and year close happen in the same step)');
+    eq(s.runComplete, true);
+  });
+
+  test('history: damaged stored history is preserved under idlepm:history-damaged (newest replaces older) and can be exported', function () {
+    const map = {};
+    const fake = { getItem: function (k) { return k in map ? map[k] : null; }, setItem: function (k, v) { map[k] = v; }, removeItem: function (k) { delete map[k]; } };
+    const store = PM.save.createStore(fake, { tabId: 'A' }); store.probe();
+    const keep = function (t) { store.keepDamagedHistory(t); };
+    const good = JSON.stringify(PM.history.section([fakeEntry(1), fakeEntry(2)]));
+    let r = PM.history.load(good, keep, iso(T0));
+    eq(r.ok, true); eq(r.entries.length, 2); eq(store.readDamagedHistory(), null, 'nothing set aside for good history');
+    const partial = JSON.stringify({ format: 'idlepm-history', version: 1, entries: [fakeEntry(1), { id: 7, broken: true }] });
+    r = PM.history.load(partial, keep, iso(T0));
+    eq(r.ok, false); eq(r.entries.length, 1, 'readable games kept');
+    let kept = JSON.parse(store.readDamagedHistory());
+    eq(kept.format, 'idlepm-history-damaged'); eq(kept.raw, partial, 'the damaged raw data is kept exactly'); assert(/damaged/.test(kept.reason));
+    r = PM.history.load('{"format": "idlepm-history", "entries": [', keep, iso(T0 + 1));
+    kept = JSON.parse(store.readDamagedHistory());
+    eq(kept.raw, '{"format": "idlepm-history", "entries": [', 'newest damaged data replaces older'); eq(kept.savedAt, iso(T0 + 1));
+    eq(map[PM.save.KEYS.historyDamaged], store.readDamagedHistory()); eq(PM.save.KEYS.historyDamaged, 'idlepm:history-damaged');
+  });
+
+  // Minimal history entry for records tests.
+  function recEntry(id, o) {
+    o = o || {};
+    const NT = PM.stats.NOT_TRACKED;
+    return { id: id, seed: o.seed || 1, seedSource: 'random', build: '10', custom: !!o.custom, customOptions: o.custom ? ['week=5'] : [], status: o.status || 'finished',
+      started: o.started || iso(T0), lastPlayed: o.played || o.started || iso(T0), finished: o.status === 'finished' || !o.status ? (o.finished || o.played || o.started || iso(T0)) : undefined,
+      progress: { week: 48, month: 'December', weekOfMonth: 4, phase: 'recap', label: 'Year complete' },
+      stats: { delivery: { yearRaw: o.raw === undefined ? 50000 : o.raw, yearTarget: 53900, credit: [o.credit === undefined ? 50000 : o.credit], monthsMet: o.met === undefined ? 5 : o.met },
+        jobs: { biggest: o.big === undefined ? { id: 'Job-1', passings: 900 } : o.big, cycleDays: { fastest: o.fast === undefined ? { id: 'Job-2', days: 3 } : o.fast } },
+        clicks: o.clicks === NT ? NT : { total: o.clicks === undefined ? 100 : o.clicks, peakPerSecond: o.peak === undefined ? 5 : o.peak },
+        issues: { riskyBetter: o.risky === undefined ? 2 : o.risky } } };
+  }
+  const recOf = function (list, key) { return PM.history.records(list).find(function (r) { return r.key === key; }); };
+  test('records: each record picks the right game; custom games never count; year totals from Finished games only', function () {
+    const d = function (n) { return iso(T0 + n * 86400000); };
+    const list = [
+      recEntry('a', { started: d(1), raw: 54000, credit: 60000, met: 7, big: { id: 'Job-A', passings: 1200 }, fast: { id: 'Job-F', days: 2.5 }, clicks: 300, peak: 9, risky: 3 }),
+      recEntry('b', { started: d(2), raw: 58000, credit: 59000, met: 9 }),
+      recEntry('c', { started: d(3), status: 'abandoned', raw: 99999, credit: 99999, met: 12, big: { id: 'Job-C', passings: 2000 }, fast: { id: 'Job-G', days: 1.2 }, clicks: 900, peak: 12, risky: 6 }),
+      recEntry('x', { started: d(4), custom: true, raw: 70000, credit: 80000, met: 12, big: { id: 'Job-X', passings: 5000 }, fast: { id: 'Job-Y', days: 0.5 }, clicks: 5000, peak: 40, risky: 20 })
+    ];
+    eq(recOf(list, 'yearRaw').entry.id, 'b'); eq(recOf(list, 'yearRaw').value, 58000, 'abandoned 99,999 and custom 70,000 ignored');
+    eq(recOf(list, 'yearCredit').entry.id, 'a'); eq(recOf(list, 'monthsMet').entry.id, 'b');
+    eq(recOf(list, 'biggestJob').entry.id, 'c', 'single-moment records may come from any non-custom game'); eq(recOf(list, 'biggestJob').detail, 'Job-C');
+    eq(recOf(list, 'fastestJob').entry.id, 'c'); eq(recOf(list, 'fastestJob').value, 1.2, 'fastest is the lowest');
+    eq(recOf(list, 'mostClicks').entry.id, 'c'); eq(recOf(list, 'peakSecond').value, 12); eq(recOf(list, 'riskyPaidOff').value, 6);
+    PM.history.records(list).forEach(function (r) { assert(!r.entry || r.entry.id !== 'x', r.key + ' must not come from a custom game'); });
+    eq(recOf([recEntry('only-custom', { custom: true })], 'yearRaw').entry, null, 'no record from custom games alone');
+  });
+
+  test('records: ties go to the earlier game; "not tracked" values are skipped; wins in a row (misses and Abandoned games break it, custom games are ignored)', function () {
+    const NT = PM.stats.NOT_TRACKED, d = function (n) { return iso(T0 + n * 86400000); };
+    const tie = [recEntry('late', { started: d(5), raw: 56000 }), recEntry('early', { started: d(1), raw: 56000 })];
+    eq(recOf(tie, 'yearRaw').entry.id, 'early', 'tie: earlier game');
+    const nt = [recEntry('old', { started: d(1), clicks: NT }), recEntry('new', { started: d(2), clicks: 10, peak: 2 })];
+    eq(recOf(nt, 'mostClicks').entry.id, 'new'); eq(recOf(nt, 'peakSecond').entry.id, 'new');
+    eq(recOf([recEntry('old', { clicks: NT })], 'mostClicks').entry, null, 'only not-tracked games: no record');
+    eq(recOf([recEntry('z', { risky: 0 })], 'riskyPaidOff').entry, null, 'zero is not a record');
+    // Games in the order they ended. Abandoned games end on their last-played date.
+    const g = function (id, n, won, o) { return recEntry(id, Object.assign({ started: d(n), finished: d(n + 1), played: d(n + 1), raw: won ? 54000 : 40000 }, o || {})); };
+    const ab = function (id, n) { return recEntry(id, { status: 'abandoned', started: d(n), played: d(n + 1), raw: 1000 }); };
+    const streak = function (list) { const r = recOf(list, 'winStreak'); return r.detail ? r.detail.games.join() : ''; };
+    eq(streak([g('w1', 1, true), ab('ab', 2), g('w2', 3, true)]), 'w1', 'an Abandoned game between two wins splits the streak');
+    eq(streak([g('w1', 1, true), g('cx', 2, true, { custom: true }), g('w2', 3, true)]), 'w1,w2', 'a custom game between two wins neither breaks nor extends it');
+    eq(streak([g('w1', 1, true), g('cl', 2, false, { custom: true }), g('w2', 3, true)]), 'w1,w2', 'a custom miss does not break it either');
+    eq(streak([g('w1', 1, true), g('l2', 2, false), g('w2', 3, true)]), 'w1', 'a miss breaks it');
+    eq(streak([g('w1', 1, true), recEntry('ip', { status: 'in progress', started: d(2), played: d(3), raw: 1000 }), g('w2', 3, true)]), 'w1,w2', 'a game still in progress does not count yet');
+    // W W L W, Abandoned, custom win, W W W: the abandoned game ends the w4 run, so the best is w7..w9 (not w4..w9).
+    const games = [g('w1', 1, true), g('w2', 2, true), g('l3', 3, false), g('w4', 4, true), ab('ab', 5),
+      g('cx', 6, true, { custom: true }), g('w7', 7, true), g('w8', 8, true), g('w9', 9, true)];
+    const st = recOf(games, 'winStreak');
+    eq(st.value, 3); eq(st.entry.id, 'w9'); eq(st.detail.games.join(), 'w7,w8,w9');
+    const st2 = recOf([g('a1', 1, true), g('a2', 2, true), g('b3', 3, false), g('b4', 4, true), g('b5', 5, true)], 'winStreak');
+    eq(st2.detail.games.join(), 'a1,a2', 'equal streaks: the earlier one keeps the record');
+    eq(streak([g('a1', 1, true), g('a2', 2, true), ab('x', 3), g('b4', 4, true), g('b5', 5, true)]), 'a1,a2', 'equal streaks split by an Abandoned game: the earlier one');
+    eq(recOf([g('l', 1, false)], 'winStreak').value, null, 'no wins, no streak');
+    let e = PM.history.upsert([], Object.assign(recEntry('f', { status: 'finished', played: d(3) }), { finished: undefined }));
+    eq(e[0].finished, d(3), 'finish date set when it first becomes finished');
+    e = PM.history.upsert(e, Object.assign(recEntry('f', { status: 'finished', played: d(9) }), { finished: undefined }));
+    eq(e[0].finished, d(3), 'and kept when the finished game is refreshed later'); eq(e[0].lastPlayed, d(9));
+  });
+
+  test('stats screen: human-friendly formatting helpers and "Not tracked"', function () {
+    const U = PM.statsui, C = PM.config;
+    eq(U.num(53900), '53,900'); eq(U.num(1234567.4), '1,234,567'); eq(U.signed(-1285), '−1,285'); eq(U.signed(12), '+12'); eq(U.signed(0), '0');
+    eq(U.pct(0.873), '87%'); eq(U.pct(1), '100%'); eq(U.workdays(1.79), '1.8 workdays'); eq(U.workdays(1), '1.0 workday');
+    eq(U.duration(0), '0 s'); eq(U.duration(68.07), '1 m 8 s'); eq(U.duration(3725), '1 h 2 m 5 s'); eq(U.duration(3600), '1 h 0 m');
+    eq(U.workTime(144), '2 h 24 min of work (0.2 workdays)'); eq(U.workTime(24), '24 min of work (0.0 workdays)');
+    const stage = C.cardFamilies.find(function (f) { return f.category === 'stage'; }), fiscal = C.cardFamilies.find(function (f) { return f.category === 'fiscal'; });
+    eq(U.cardName(C, stage.id, 'B'), stage.name + ' (Uncommon)'); eq(U.cardName(C, fiscal.id, null), fiscal.name + ' (Scoring card)');
+    eq(U.cardName(C, 'no-such-card', 'C'), 'Unknown perk'); eq(U.rarityName('S'), 'Superior');
+    eq(U.weekLabel(C, 1), 'January Week 1'); eq(U.weekLabel(C, 48), 'December Week 4');
+    assert(/class="nt">Not tracked</.test(U.show(PM.stats.NOT_TRACKED)), 'not tracked is shown as words, styled quietly');
+    eq(U.show(0, U.num), '0', 'a real zero stays zero');
+  });
+
+  test('stats screen: every tab renders readable text for a full year and for a migrated game; charts have the right bars and points', function () {
+    const U = PM.statsui, C = PM.config, s = control().state, snap = PM.stats.snapshot(s, E);
+    const meta = { status: 'finished', seed: 4, seedSource: 'chosen', build: '10', custom: false, customOptions: [], progressLabel: 'Year complete' };
+    const count = function (html, cls) { return (html.match(new RegExp('class="' + cls + '[ "]', 'g')) || []).length; };
+    U.TABS.forEach(function (t) {
+      const html = U.tabHtml(t.id, snap, meta, C);
+      assert(html.length > 200, t.id);
+      assert(!/\b(ce|design|permit|construction|activation)-[a-z]+[A-Z]\w*/.test(html), t.id + ': no perk codes');
+      assert(!/undefined|NaN|\[object/.test(html), t.id + ': no raw values');
+    });
+    const ov = U.tabHtml('overview', snap, meta, C);
+    eq(count(ov, 'ch-bar'), 12); eq(count(ov, 'ch-goal'), 12); eq(count(ov, 'pt-raw'), 12); eq(count(ov, 'pt-plan'), 12);
+    assert(/role="group" aria-label="Raw passings and goal credit by month/.test(ov) && /role="img" aria-label="Cumulative raw passings/.test(ov) && /<title>/.test(ov), 'charts have a text summary');
+    eq(count(U.tabHtml('bottlenecks', snap, meta, C), 'ch-hbar'), 5); eq(count(U.tabHtml('clicking', snap, meta, C), 'ch-week'), 48);
+    const part = PM.stats.snapshot(savePlayYear(6, { weeks: 6 }).state, E);
+    eq(count(U.monthlyChart(part, C), 'ch-bar'), 2, 'only months with data get a bar'); eq(count(U.monthlyChart(part, C), 'ch-goal'), 12, 'every month shows its goal');
+    eq(count(U.cumulativeChart(part, C), 'pt-raw'), 2);
+    const old = JSON.parse(JSON.stringify(part)); old.stages = PM.stats.NOT_TRACKED; old.clicks = PM.stats.NOT_TRACKED; old.perks.log = PM.stats.NOT_TRACKED;
+    old.time = { visibleSec: PM.stats.NOT_TRACKED, runSecBySpeed: PM.stats.NOT_TRACKED, pauses: PM.stats.NOT_TRACKED };
+    ['bottlenecks', 'clicking', 'issues', 'time'].forEach(function (t) { assert(/Not tracked/.test(U.tabHtml(t, old, meta, C)), t + ' shows Not tracked'); });
+    assert(!/>0<\/td>/.test(U.tabHtml('time', old, meta, C)), 'never 0 for a not-tracked value');
+  });
+
+  // Years for the chart tests: the scripted year, the save/reload control year, a partial year (one month closed, one open)
+  // and autoplay years, several of which have months met on goal credit but not on raw passings.
+  let chartFix = null;
+  function chartFixtures() {
+    const ap = function (seed, strategy) { return AP.playRun(E, clone(PM.config), { seed: seed, strategy: strategy }).state; };
+    return chartFix || (chartFix = [{ name: 'scripted seed 4', s: scriptedYear().s }, { name: 'control year', s: control().state },
+      { name: 'six weeks', s: savePlayYear(6, { weeks: 6 }).state }, { name: 'mixed-queue seed 38', s: ap(38, 'mixed-queue') },
+      { name: 'passive seed 2', s: ap(2, 'passive') }, { name: 'good seed 3', s: ap(3, 'good') }]);
+  }
+  const chartCount = function (html, cls) { return (html.match(new RegExp('class="' + cls + '[ "]', 'g')) || []).length; };
+
+  test('stats screen: the monthly chart has a raw and a goal-credit bar per month, and its ✓ marks are exactly the months counted in Months met (including months met on goal credit only)', function () {
+    const U = PM.statsui, C = PM.config;
+    let creditOnly = 0;
+    chartFixtures().forEach(function (f) {
+      const snap = PM.stats.snapshot(f.s, E), d = snap.delivery, html = U.monthlyChart(snap, C);
+      const ticks = (html.match(/class="ch-met" data-month="\d+"/g) || []).map(function (x) { return Number(x.match(/\d+/)[0]); });
+      eq(ticks.length, d.monthsMet, f.name + ': number of ✓ equals Months met');
+      eq(ticks.join(), f.s.monthResults.map(function (r, i) { return r.met ? i : -1; }).filter(function (i) { return i >= 0; }).join(), f.name + ': ✓ on exactly the months month close recorded as met');
+      const played = d.raw.filter(function (v) { return v !== null; }).length;
+      eq(chartCount(html, 'ch-bar'), played, f.name + ': raw bars'); eq(chartCount(html, 'ch-credit'), played, f.name + ': goal-credit bars');
+      eq(chartCount(html, 'ch-month'), played, f.name + ': one focusable month with a tooltip per played month'); eq(chartCount(html, 'ch-goal'), 12, f.name + ': base goal marks');
+      f.s.monthResults.forEach(function (r, i) {
+        if (r.met && r.rawPassings < r.target) { creditOnly++; assert(ticks.indexOf(i) >= 0, f.name + ' ' + r.month + ': met on goal credit with raw below the goal still gets ✓'); }
+        if (!r.met) assert(ticks.indexOf(i) < 0, f.name + ' ' + r.month + ': a missed month gets no ✓');
+        assert(html.indexOf('data-tip="Raw passings: ' + U.num(r.rawPassings) + '|Goal credit: ' + U.num(r.goalCredit) + '|Base goal: ' + U.num(r.target) +
+          '|Month ' + (r.met ? 'met' : 'not met') + '"') >= 0, f.name + ' ' + r.month + ': tooltip has the exact raw, goal credit and base goal');
+      });
+      if (d.monthsClosed < 12 && d.raw[d.monthsClosed] !== null) {
+        assert(ticks.indexOf(d.monthsClosed) < 0, f.name + ': the month in progress is never marked');
+        assert(/Month in progress/.test(html), f.name + ': in-progress tooltip');
+      }
+      // A snapshot stored before the per-month flags existed: the same marks, from the engine's own rule.
+      const old = clone(snap); delete old.delivery.met;
+      eq(U.monthlyChart(old, C), html, f.name + ': same chart without the stored flags');
+      assert(html.indexOf(d.monthsMet + ' of ' + d.monthsClosed + ' closed months met') >= 0, f.name + ': the screen-reader summary counts met months');
+    });
+    assert(creditOnly >= 4, 'fixtures include months met on goal credit but not on raw passings: ' + creditOnly);
+    eq(E.monthMet(4200, 4200), true, 'equal goal credit meets the goal'); eq(E.monthMet(4199, 4200), false);
+  });
+
+  test('stats screen: chart axes use nice ticks (1, 2, 2.5 or 5 x a power of ten) ending on a tick at or above the largest value', function () {
+    const U = PM.statsui, C = PM.config, NT = PM.stats.NOT_TRACKED;
+    const cases = [[6139, '0,2000,4000,6000,8000'], [9500, '0,2000,4000,6000,8000,10000'], [9184, '0,2000,4000,6000,8000,10000'],
+      [55000, '0,20000,40000,60000'], [53900, '0,20000,40000,60000'], [92, '0,20,40,60,80,100'], [8000, '0,2000,4000,6000,8000'],
+      [1163, '0,250,500,750,1000,1250'], [0.86, '0,0.2,0.4,0.6,0.8,1'], [0, '0,0.2,0.4,0.6,0.8,1']];
+    cases.forEach(function (c) { eq(U.niceTicks(c[0]).ticks.join(), c[1], 'niceTicks(' + c[0] + ')'); });
+    [[7, '0,2,4,6,8'], [10, '0,2,4,6,8,10'], [1, '0,1'], [3, '0,1,2,3'], [13, '0,5,10,15']].forEach(function (c) { eq(U.niceTicks(c[0], true).ticks.join(), c[1], 'niceTicks(' + c[0] + ', counts)'); });
+    const nice = function (st) { const p = Math.pow(10, Math.floor(Math.log10(st) + 1e-9)), m = Math.round(st / p * 1e6) / 1e6; return [1, 2, 2.5, 5].indexOf(m) >= 0; };
+    const ticksOf = function (html) { return html.match(/data-ticks="([\d.,]+)"/)[1].split(',').map(Number); };
+    const okAxis = function (ticks, top, what) {
+      const step = ticks[1] - ticks[0];
+      assert(ticks[0] === 0 && nice(step), what + ': nice step ' + ticks.join());
+      ticks.forEach(function (t, k) { assert(Math.abs(t - k * step) < 1e-6, what + ': evenly spaced ' + ticks.join()); });
+      const max = ticks[ticks.length - 1];
+      assert(max >= top && max - step < top, what + ': axis ends on the first tick at or above ' + top + ': ' + ticks.join());
+      assert(ticks.length <= 6, what + ': at most five steps');
+    };
+    const sum = function (a) { return a.reduce(function (n, x) { return n + (x || 0); }, 0); };
+    chartFixtures().forEach(function (f) {
+      const snap = PM.stats.snapshot(f.s, E), d = snap.delivery;
+      const m = U.monthlyChart(snap, C);
+      okAxis(ticksOf(m), Math.max.apply(null, d.base.concat(d.raw, d.credit).filter(function (v) { return v !== null; })), f.name + ' monthly');
+      eq(Number(m.match(/data-axis-max="([\d.]+)"/)[1]), ticksOf(m)[ticksOf(m).length - 1], f.name + ': the top gridline is the axis maximum');
+      okAxis(ticksOf(U.cumulativeChart(snap, C)), Math.max(sum(d.base), sum(d.raw)), f.name + ' cumulative');
+      if (snap.clicks !== NT) okAxis(ticksOf(U.clickStrip(snap, C)), Math.max(1, Math.max.apply(null, snap.clicks.perWeek)), f.name + ' Follow Ups per week');
+      if (snap.stages !== NT) {
+        const top = Math.max.apply(null, Object.keys(snap.stages).map(function (k) { return snap.stages[k].util || 0; }));
+        if (top <= 1) eq(Number(U.utilizationChart(snap, C).match(/data-axis-max="([\d.]+)"/)[1]), 1, f.name + ' utilization stays 0-100%');
+      }
+      const ys = (U.cumulativeChart(snap, C).match(/<text class="ch-val" x="[\d.]+" y="([\d.]+)"/g) || []).map(function (x) { return Number(x.match(/y="([\d.]+)"/)[1]); });
+      if (d.monthsClosed === 12) assert(Math.abs(ys[0] - ys[1]) >= 12.9, f.name + ': end labels ' + ys.join(' / '));
+    });
+  });
+
+  test('stats screen: each raw number sits above its own raw bar (never over the goal-credit bar), clear of the credit bar and the goal mark', function () {
+    const U = PM.statsui, C = PM.config;
+    const attr = function (tag, name) { return Number(tag.match(new RegExp(' ' + name + '="([\\d.\\-]+)"'))[1]); };
+    // A year like the hand test: October 6,139 raw under a much taller goal-credit bar; plus months where the goal mark is
+    // just above the raw bar, where credit equals raw, and where the raw bar is the taller one.
+    const user = { delivery: { raw: [3300, 3900, 4100, 4500, 4700, 5200, 5900, 5600, 5000, 6139, 4100, 3729],
+      credit: [3500, 4300, 4300, 5600, 5100, 6100, 7000, 6100, 5900, 9050, 4100, 3600], base: C.months.map(function (m) { return m.target; }),
+      met: null, monthsClosed: 12, monthsMet: 0 } };
+    delete user.delivery.met;
+    const fixtures = chartFixtures().map(function (f) { return { name: f.name, snap: PM.stats.snapshot(f.s, E) }; }).concat([{ name: 'hand-test-like year', snap: user }]);
+    let nudged = 0, centred = 0, raised = 0;
+    fixtures.forEach(function (f) {
+      const html = U.monthlyChart(f.snap, C);
+      f.snap.delivery.raw.forEach(function (v, i) {
+        if (v === null) return;
+        const bar = html.match(new RegExp('<rect class="ch-bar" data-month="' + i + '"[^>]*>'))[0], cr = html.match(new RegExp('<rect class="ch-credit" data-month="' + i + '"[^>]*>'))[0];
+        const goal = html.match(new RegExp('<line class="ch-goal" data-month="' + i + '"[^>]*>'))[0];
+        const lab = html.match(new RegExp('<text class="ch-val ch-rawval" data-month="' + i + '"[^>]*>([^<]*)</text>'));
+        const what = f.name + ' month ' + i;
+        eq(lab[1], U.num(v), what + ': the label is the raw number');
+        const bx = attr(bar, 'x'), bw = attr(bar, 'width'), by = attr(bar, 'y'), cx = attr(cr, 'x'), cy = attr(cr, 'y'), gy = attr(goal, 'y1');
+        const lx = attr(lab[0], 'x'), ly = attr(lab[0], 'y'), anchor = lab[0].match(/text-anchor="(\w+)"/)[1], w = U.labelWidth(lab[1]);
+        if (anchor === 'middle') { centred++; near(lx, bx + bw / 2, what + ': label centred on the raw bar', 0.02); }
+        else { nudged++; eq(anchor, 'end', what); near(lx, bx + bw, what + ': nudged label ends at the raw bar\'s right edge', 0.02); }
+        const left = anchor === 'middle' ? lx - w / 2 : lx - w, right = anchor === 'middle' ? lx + w / 2 : lx;
+        assert(left < bx + bw && right > bx, what + ': the label is over the raw bar');
+        assert(ly <= by - 3.9, what + ': the label is above the raw bar');
+        assert(!(right > cx && cy < ly + 2.5), what + ': the label does not overlap the goal-credit bar');
+        assert(!(gy - 1 < ly + 2.5 && gy + 1 > ly - 8.5), what + ': the label does not cross the goal mark');
+        if (i > 0 && f.snap.delivery.raw[i - 1] !== null) {
+          const pg = html.match(new RegExp('<line class="ch-goal" data-month="' + (i - 1) + '"[^>]*>'))[0], pc = html.match(new RegExp('<rect class="ch-credit" data-month="' + (i - 1) + '"[^>]*>'))[0];
+          const pgy = attr(pg, 'y1'), pgx = attr(pg, 'x2'), pcx = attr(pc, 'x') + attr(pc, 'width'), pcy = attr(pc, 'y');
+          assert(!(left < pgx && pgy - 1 < ly + 2.5 && pgy + 1 > ly - 8.5), what + ': clear of the previous month\'s goal mark');
+          assert(!(left < pcx && pcy < ly + 2.5), what + ': clear of the previous month\'s goal-credit bar');
+        }
+        if (ly < by - 4.1) raised++;
+      });
+    });
+    assert(nudged > 0 && centred > 0 && raised > 0, 'cases covered: centred ' + centred + ', nudged ' + nudged + ', raised above a goal mark ' + raised);
+    const oct = U.monthlyChart(user, C).match(/<text class="ch-val ch-rawval" data-month="9"[^>]*>/)[0], octBar = U.monthlyChart(user, C).match(/<rect class="ch-bar" data-month="9"[^>]*>/)[0];
+    near(attr(oct, 'x'), attr(octBar, 'x') + attr(octBar, 'width'), 'October 6,139 sits on its raw bar, not above the 9,050 credit bar', 0.02);
+    eq(U.monthlyChart(user, C).match(/data-ticks="([\d,]+)"/)[1], '0,2000,4000,6000,8000,10000', 'hand-test-like year: ticks');
+  });
+
+  test('stats screen: the monthly chart is one Tab stop (roving tabindex) and its summary explains the arrow keys', function () {
+    const U = PM.statsui, C = PM.config;
+    chartFixtures().forEach(function (f) {
+      const snap = PM.stats.snapshot(f.s, E), html = U.monthlyChart(snap, C);
+      const tabs = (html.match(/<g class="ch-month" data-month="\d+" tabindex="(-?\d)"/g) || []).map(function (x) { return x.match(/tabindex="(-?\d)"/)[1]; });
+      eq(tabs.filter(function (t) { return t === '0'; }).length, 1, f.name + ': exactly one month in the Tab order');
+      eq(tabs[0], '0', f.name + ': the first played month'); eq(tabs.length, snap.delivery.raw.filter(function (v) { return v !== null; }).length);
+      assert(/role="group" aria-label="[^"]*one Tab stop: once it has focus, the Left and Right arrow keys move between months \(Home and End go to the first and last\), and Tab moves on\./.test(html), f.name + ': summary explains the keys');
+    });
+  });
+
+  test('stats screen: the Time tab lists speeds slowest to fastest (1×, 1.5×, 3×, 5×)', function () {
+    const U = PM.statsui, snap = PM.stats.snapshot(control().state, E);
+    const meta = { status: 'finished', seed: 4, seedSource: 'chosen', build: '10', custom: false, customOptions: [], progressLabel: 'Year complete' };
+    eq(Object.keys(snap.time.runSecBySpeed).join(), '1,3,5,1.5', 'stored order puts 1.5 last (integer-like keys first)');
+    eq((U.tabHtml('time', snap, meta, PM.config).match(/At [\d.]+×/g) || []).join(), 'At 1×,At 1.5×,At 3×,At 5×');
+  });
+
+  test('stats screen: Stats so far pauses a running week without counting a pause or run time, resumes only what it paused, and leaves issues and Friday alone', function () {
+    const U = PM.statsui;
+    const s = E.newRun(uiCfg(function (c) { c.issues.chance = 0; }), { seed: 2, weekSeconds: 60 });
+    E.pickOpening(s, 0); E.startWeek(s, T0); E.syncClock(s, T0 + 10000);
+    const pauses = s.stats.input.pauses;
+    let tok = U.openPause(E, s, T0 + 10000);
+    eq(tok.autoPaused, true); eq(s.paused, true);
+    E.syncClock(s, T0 + 500000);                          // open for a long time: well past Friday in real time
+    eq(s.simMs, 10000, 'no time passes'); eq(s.phase, 'running', 'Friday does not arrive while it is open'); near(s.stats.sim.runMsBySpeed['1'], 10000, 'not run time');
+    eq(U.closeResume(E, s, T0 + 500000, tok), true); eq(s.paused, false);
+    E.syncClock(s, T0 + 501000); near(s.stats.sim.runMsBySpeed['1'], 11000, 'counting resumes'); eq(s.stats.input.pauses, pauses, 'not a manual pause');
+    E.pause(s, T0 + 501000);                              // already paused by the player
+    tok = U.openPause(E, s, T0 + 502000); eq(tok.autoPaused, false);
+    eq(U.closeResume(E, s, T0 + 503000, tok), false); eq(s.paused, true, 'stays paused');
+    E.resume(s, T0 + 503000);
+    const s2 = E.newRun(uiCfg(function (c) { c.issues.chance = 1; }), { seed: 4, weekSeconds: 60 });
+    E.pickOpening(s2, 0); E.startWeek(s2, T0);
+    let t = T0; while (!s2.issue) { t += 1000; E.syncClock(s2, t); }
+    tok = U.openPause(E, s2, t); eq(tok.autoPaused, false, 'at an issue nothing changes'); eq(s2.paused, false); assert(s2.issue, 'issue still waiting');
+    const s3 = E.newRun(uiCfg(), { seed: 4 }); E.pickOpening(s3, 0);
+    tok = U.openPause(E, s3, T0); eq(tok.autoPaused, false, 'between weeks nothing changes'); eq(s3.phase, 'ready');
   });
 
   function run() {

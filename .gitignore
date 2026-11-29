@@ -19,3 +19,6 @@ npm-debug.log*
 
 # Private local handoff notes (never tracked)
 HANDOFF.md
+
+# Local screenshots from browser checks
+screenshots/

@@ -5,21 +5,25 @@
 //     run:   { id, build, seed, seedSource: 'random'|'chosen'|'url', custom, customOptions[], startedAt }, (run identity, for later history;
 //            build = the game build the run started in, kept when continued; 'unknown' for saves made before it existed)
 //     ui:    { reportMinimized, recapHidden, view: null|'upgrade'|'replace', replaceOffer, upgradeSel }, (which report view was open)
-//     state: the engine state as plain JSON (non-finite numbers tagged, wall-clock time dropped) }
+//     state: the engine state as plain JSON (non-finite numbers tagged, wall-clock time dropped), including state.stats,
+//     history: (backup files only) the game history section, see history.js }
+// Version 2 (Build 10) added state.stats. Version-1 saves are migrated with every counted stat marked "not tracked".
 // The gameplay snapshot never holds timers, pointer, focus, hover or Crew Check-In state.
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
   const engine = isNode ? require('./engine.js') : root.IdlePM.engine;
-  const api = factory(engine);
+  const stats = isNode ? require('./stats.js') : root.IdlePM.stats;
+  const history = isNode ? require('./history.js') : root.IdlePM.history;
+  const api = factory(engine, stats, history);
   if (isNode) module.exports = api;
   else { root.IdlePM = root.IdlePM || {}; root.IdlePM.save = api; }
-})(typeof self !== 'undefined' ? self : this, function (E) {
+})(typeof self !== 'undefined' ? self : this, function (E, ST, H) {
   'use strict';
 
   const FORMAT = 'idlepm-save';
-  const VERSION = 1;
-  const BUILD = '9';                   // game build; also recorded in each run's metadata when it starts
-  const KEYS = { run: 'idlepm:run', lock: 'idlepm:lock', ping: 'idlepm:ping', probe: 'idlepm:probe' };
+  const VERSION = 2;
+  const BUILD = '10';                  // game build; also recorded in each run's metadata when it starts
+  const KEYS = { run: 'idlepm:run', history: 'idlepm:history', historyDamaged: 'idlepm:history-damaged', lock: 'idlepm:lock', ping: 'idlepm:ping', probe: 'idlepm:probe' };
   const CHECKPOINT_MS = 5000;          // autosave interval while a week is running
   const MAX_IMPORT_CHARS = 20 * 1024 * 1024;
   const SEED_MAX = 4294967295;         // seeds are 32-bit unsigned integers
@@ -29,7 +33,12 @@
 
   // Older saves are upgraded one version at a time: MIGRATIONS[n] turns a version-n envelope into version n+1.
   // A later phase that adds fields (stat counters, history) adds a step here that marks them not tracked.
-  const MIGRATIONS = {};
+  const MIGRATIONS = {
+    // v1 (Build 9) -> v2 (Build 10): stats did not exist, so every counted group is "not tracked" for the whole run.
+    // Stats that the saved game already records exactly (deliveries, Jobs, issues, tokens, one-shots, loadout) are
+    // computed from it by stats.snapshot(), so they are complete for a migrated run too. run.build is kept as it was.
+    1: function (e) { e.version = 2; e.state.stats = ST.notTracked(); return e; }
+  };
 
   // ---------- seeds ----------
   function parseSeed(text) {
@@ -123,9 +132,12 @@
       replaceOffer: Number.isInteger(ui.replaceOffer) ? ui.replaceOffer : null,
       upgradeSel: typeof ui.upgradeSel === 'string' ? ui.upgradeSel : null };
   }
-  function makeSave(state, run, ui, savedAt) {
-    return { format: FORMAT, version: VERSION, savedAt: savedAt || new Date().toISOString(), build: BUILD,
+  // historyEntries: only for backup files (Export); the autosave keeps history under its own key.
+  function makeSave(state, run, ui, savedAt, historyEntries) {
+    const env = { format: FORMAT, version: VERSION, savedAt: savedAt || new Date().toISOString(), build: BUILD,
       run: Object.assign({}, run), ui: cleanUi(ui), state: encodeState(state) };
+    if (historyEntries) env.history = H.section(historyEntries);
+    return env;
   }
   function stringify(env) { return JSON.stringify(env); }
 
@@ -183,6 +195,8 @@
     check(s.phase !== 'draft' || (isObj(s.draft) && cards(s.draft.offered)), 'the draft offers are missing');
     check(s.phase !== 'opening' || (isObj(s.opening) && cards(s.opening.offered)), 'the opening offers are missing');
     check(s.phase !== 'recap' || isObj(s.recap), 'the month recap is missing');
+    const bad = ST.validate(s.stats, c);
+    check(!bad, bad);
   }
   // Rehydrate a copy and run the read-only views the board and reports use, so a file that would only fail later is rejected now.
   function dryRun(raw) {
@@ -192,10 +206,12 @@
     s.jobs.forEach(function (j) { if (j.stage !== 'cleared') { E.jobView(s, j); E.whereIs(s, j); E.followUpView(s, j.id); } });
     s.equipped.concat(s.activeWeekCards, s.nextWeekCards, s.draft ? s.draft.offered : [], s.opening ? s.opening.offered : [])
       .forEach(function (card) { E.describeCard(s, card); });
+    ST.snapshot(s, E);
     return s;
   }
 
-  // Parse save or backup text. Never touches any live state; returns { ok, envelope, migrated } or { ok: false, reason }.
+  // Parse save or backup text. Never touches any live state; returns { ok, envelope, migrated, history } or { ok: false, reason }.
+  // A backup's history section is checked on its own: a damaged one is reported in history.reason and never blocks the run.
   function parseSave(text, options) {
     options = options || {};
     if (typeof text !== 'string' || !text.trim()) return { ok: false, reason: 'The file is empty.' };
@@ -207,6 +223,8 @@
     if (!isInt(env.version, 1)) return { ok: false, reason: 'The save has no valid format version.' };
     if (env.version > target) return { ok: false, reason: 'This save was made by a newer version of Idle PM (format ' + env.version + '; this page reads up to ' + target + ').' };
     const from = env.version;
+    const hist = H.parse(env.history);
+    delete env.history;
     try { env = migrate(env, options.migrations, target); } catch (e) { return { ok: false, reason: e.message }; }
     try {
       validateRun(env.run);
@@ -216,7 +234,7 @@
     env.ui = cleanUi(env.ui);
     // run.build arrived after the first v1 saves (format not yet released, so no version bump): fill it in, never guess.
     if (typeof env.run.build !== 'string' || !env.run.build) env.run.build = 'unknown';
-    return { ok: true, envelope: env, migrated: from !== env.version, fromVersion: from };
+    return { ok: true, envelope: env, migrated: from !== env.version, fromVersion: from, history: hist };
   }
 
   // Load a parsed envelope into a live state (running weeks come back paused) plus sanitized UI view state.
@@ -300,11 +318,21 @@
         if (l && l.tab !== tab) return 'lost';
         try { writeLock(); return 'ok'; } catch (e) { lastError = errText(e); return 'error'; }
       },
-      write: function (text) {
+      write: function (text) { return this.writeKey(KEYS.run, text); },
+      readHistory: function () { return available ? get(KEYS.history) : null; },
+      writeHistory: function (text) { return this.writeKey(KEYS.history, text); },
+      // Damaged history is preserved by whichever tab finds it (no lock needed: it only ever adds a copy, never removes data).
+      keepDamagedHistory: function (text) {
+        if (!available) return { ok: false };
+        try { storage.setItem(KEYS.historyDamaged, text); return { ok: true }; } catch (e) { lastError = errText(e); return { ok: false, error: lastError }; }
+      },
+      readDamagedHistory: function () { return available ? get(KEYS.historyDamaged) : null; },
+      // Only the tab in control writes (save or history); another tab's lock means 'lost'.
+      writeKey: function (key, text) {
         if (!available) return { ok: false, reason: 'unavailable', error: lastError };
         const l = readLock();
         if (l && l.tab !== tab) return { ok: false, reason: 'lost', owner: l };
-        try { storage.setItem(KEYS.run, text); writeLock(); lastError = null; return { ok: true }; }
+        try { storage.setItem(key, text); writeLock(); lastError = null; return { ok: true }; }
         catch (e) { lastError = errText(e); return { ok: false, reason: 'error', error: lastError }; }
       },
       release: function () {

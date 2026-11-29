@@ -10,7 +10,7 @@ The tension is between clearing small jobs quickly and committing scarce capacit
 
 All jobs, hubs, streets, numbers and goals are invented for gameplay. They are not field data.
 
-**Current build:** 9
+**Current build:** 10
 
 ## Play
 
@@ -42,7 +42,8 @@ Your run saves itself in the browser as you play, and reopening the page offers 
 | Perk details | Hover a perk chip, or Tab to it, for its rarity, stage, exact effect and (for one-shots) when it expires. **Esc** closes the tooltip. |
 | Work on the board during a report | **Minimize to reorder queues**, or press **Esc**. **Open week report** brings it back. |
 | Draft | **Take**, **Take (replace a perk)**, **Reroll offers (1 token)**, **Upgrade Perk**, **Skip Draft (keep build)** |
-| Saves and runs | **Continue Run** or **New Run** when the page opens with a saved run. **Export backup**, **Import backup** and **New Run** are in the *Run, autosave and backup* panel below the board. |
+| Saves and runs | **Continue Run** or **New Run** when the page opens with a saved run. **Export backup**, **Import backup**, **New Run** and **Game history** are in the *Run, autosave and backup* panel below the board. |
+| Stats | **Stats so far** in the top bar; **View year stats** in the December recap; **Game history** for past games and records |
 
 Scope details on a card and the queue buttons never trigger a Follow Up. Text in reports and scope details stays selectable.
 
@@ -54,9 +55,21 @@ Scope details on a card and the queue buttons never trigger a Follow Up. Text in
 - **New Run.** You can type a seed or leave the field blank for a random one. A seed is a whole number from 0 to 4,294,967,295. Before replacing a run that has progressed past the opening pick, the game asks first and offers a backup.
 - **One tab at a time.** If the run is already open in another tab, the start screen says so. Continuing in the new tab takes control: the other tab stops, stops saving and says which tab is in control. **Take control here** switches back. Neither tab can silently overwrite the other's progress.
 - **No storage.** If the browser blocks storage for the page, or a save fails, a notice says so. The game stays fully playable; use **Export backup** to keep your progress.
-- **Backups.** **Export backup** downloads the run as a JSON file, and **Import backup** loads one. Damaged files, other files and files from a newer version are rejected with a reason, and the current run is left as it was. Loading a valid backup asks before replacing your run.
+- **Backups.** **Export backup** downloads the run and your game history as a JSON file, and **Import backup** loads one. Damaged files, other files and files from a newer version are rejected with a reason, and the current run is left as it was. Loading a valid backup asks before replacing your run. Its history is merged with yours, one entry per game (the more recently played copy wins). A damaged history section is reported and skipped; it never stops the run from loading.
+- **Older saves.** Saves and backups from Build 9 still load. Stats that a Build 9 run never counted show as *not tracked* for that run.
 - **Where saves live.** Saves stay in one browser and one profile. Private windows and clearing site data remove them. On the website they belong to that site. Export a backup before moving the game folder, switching browsers or clearing data.
 - **Seeds.** Each new run picks a random seed, unless you type one or use `?seed=N`. All of the run's randomness comes from that seed: arrivals, issues, drafts and the opening pick. The same seed gives the same opening offers and Job arrivals, and later issues and drafts match as long as your choices and timing match. The seed is shown on the Continue screen, in the year recap, in the *Run, autosave and backup* panel and in the stage settings panel.
+
+## Stats and game history
+
+- **Stats.** Each run counts, as you play, its deliveries (raw passings, goal credit and base goal per month, months met, year-end shortfall or surplus, scoring-card bonus credit), its Jobs (received, completed, housings activated, biggest Job, arrival-to-activation time, permits, scope mix), its bottlenecks (how busy each milestone's slots were and how long its queue was, over simulated time), your Follow Ups (mouse, keyboard or Crew Check-In, minutes credited, clicks per week, the most in one second), issues and their outcomes, every perk decision, tokens, one-shots, and play time at each speed. Counting never changes the game: the same seed and choices give exactly the same results.
+- **History.** The game keeps a short record of each of your last 100 games in this browser: its seed, build, settings, status (in progress, finished or abandoned), dates, progress and stats. A game starting a new run over one you had played is recorded as abandoned.
+- **Stats screen.** **Stats so far** in the top bar opens the stats for the game you are playing, in six tabs: *Overview* (result, goal credit, months met, best and worst month, a monthly chart and a year-to-date chart against the plan), *Jobs*, *Bottlenecks* (how busy each milestone was, with the busiest named), *Clicking*, *Issues & perks* (including a perk timeline) and *Time*. Opening it during a running week pauses the week, and closing it carries on; that pause isn't counted as one of yours and no running time passes while it is open. At the end of December, **View year stats** in the year recap opens the same screen. Use the mouse, or Tab to the tabs and the arrow keys to move between them.
+- **Charts.** The monthly chart shows two bars per month: raw passings (solid) and goal credit (hatched), with the month's base goal as a dashed mark. The raw number sits directly above the solid raw bar, and a ✓ under the month marks a month met by goal credit (the same months that Months met counts). Hover over a month to see its exact raw passings, goal credit and base goal; with the keyboard the chart is one Tab stop, and Left/Right (Home/End) move between months, showing each month's values. Chart scales use round steps (such as 0 / 2,000 / 4,000 / 6,000 / 8,000) and end on the first step at or above the largest value, and every chart has a written summary for screen readers. The Time tab lists speeds from 1× to 5×.
+- **History screen.** **Game history**, on the start screen and in the *Run, autosave and backup* panel, lists your games newest first, filtered by All, Finished, Abandoned or In progress. Each game shows its status, seed, build, dates, progress and raw passings, with **Stats** to open its stats and **Play this seed** to start a New Run with that seed filled in (the usual replace confirmation applies). **Clear history** removes past games after asking; the game you are playing keeps its entry.
+- **Records.** The *Records* tab of the history screen shows your best results and which game set each one, with a link to its stats and **Play this seed**. Only games without custom settings count. Year totals (most raw passings, most goal credit, most months met) come from Finished games; the other records (biggest Job delivered, fastest Job, most Follow Ups in a game, most Follow Ups in one second, most Risky choices that paid off) can come from any game. *Wins in a row* counts consecutive Finished games that met the annual goal; a missed year or an Abandoned game ends the streak, so abandoning a losing year can't protect it (games with custom settings neither end nor extend it, and a game still in progress counts once it ends). Ties go to the earlier game.
+- **Not tracked.** Games started before Build 10 never counted some stats (slot use, Follow Ups, the perk timeline and play time). Those show as *Not tracked*, never as zero, and such games are skipped for records that need them. Everything the saved game already recorded (deliveries, Jobs, issues, tokens, loadout) is shown in full.
+- **Damaged history.** If part of the stored history can't be read, the readable games are kept and the damaged data is set aside, with an **Export damaged history** button in the notice so nothing is lost.
 
 ## URL options
 
@@ -83,7 +96,10 @@ Try `index.html?seed=29&issueChance=0`. Take the first opening perk, pick **Crew
 | `src/scoring.js` | Weekly scoring and the order in which score modifiers apply. No DOM. |
 | `src/feedback.js` | Presentation helpers: Follow Up bubble text and cap, perk tooltip contents. No DOM, no game-state changes. |
 | `src/hover.js` | Crew Check-In replacement-pickup decision (wait, cancel on movement, eligibility). No DOM. |
-| `src/save.js` | Save format and version migrations, backup validation, storage with the one-tab lock, and run seeds. No DOM. |
+| `src/stats.js` | Run statistics: counters recorded during play and the summary built from the saved game. No DOM. |
+| `src/history.js` | Local game history: one compact entry per game, merging, the 100-game limit and records. No DOM. |
+| `src/statsui.js` | Stats screen contents: number and time formatting, the inline SVG charts and the six tabs. No DOM. |
+| `src/save.js` | Save format (version 2) and migrations, backup validation, storage with the one-tab lock, and run seeds. No DOM. |
 | `src/ui.js` | URL options, board and controls, dialogs, input handling, hover auto-clicks, autosave, the start and New Run screens, and backups |
 | `tests.html`, `tests/tests.js` | Regression tests for the browser or Node |
 | `balance.html`, `tests/autoplay.js` | Scripted, deterministic players for balance comparisons. These aren't human playthroughs. |
@@ -97,7 +113,7 @@ Try `index.html?seed=29&issueChance=0`. Take the first opening perk, pick **Crew
   node tests/tests.js
   ```
 
-The suite has **102** tests and all pass. They include full-year save/reload runs that must match an uninterrupted run exactly.
+The suite has **122** tests and all pass. They include full-year save/reload runs that must match an uninterrupted run exactly, stats included, and fingerprints proving that counting stats leaves every game outcome unchanged.
 
 The balance harness runs at `balance.html?mode=scope&from=1&to=30`. Other modes are `year`, `matched`, `diag`, `tune` and `opening`. Some modes compare against historical baselines, so check their settings before reading too much into the numbers.
 
@@ -106,7 +122,6 @@ The balance harness runs at `balance.html?mode=scope&from=1&to=30`. Other modes 
 - **Balance isn't final.** Goals and card strengths are first-pass values.
 - **Plain visuals.** The board is functional, and a visual redesign comes after saves and balance.
 - **Browser testing.** Firefox has been checked by hand for rapid clicks without text selection, keyboard Follow Up, perk tooltips, Crew Check-In and replacement pickup, and the Friday report. Saves, backups and seeds have been checked with scripted input in headless Brave and Firefox, opened directly from the file, but not yet by hand. Chrome and Edge haven't been checked separately from Brave.
-- **No run history yet.** Only the current run is kept. A history and stats screen is planned.
 
 ## Build history
 
@@ -115,6 +130,7 @@ The balance harness runs at `balance.html?mode=scope&from=1&to=30`. Other modes 
 - **Build 8: Job-targeted Follow Up.** Clicking now targets individual active Job cards, with no milestone buttons, caps or cooldowns. Added the Crew Check-In hover perk. 78/78 tests.
 - **Build 8.1:** Rapid clicking on a job card no longer selects card text.
 - **Build 9: Saves and feedback.** Autosave with Continue Run, export/import backups, one tab in control of a run, and random seeds you can see and replay. Follow Up shows the time it took off, perk chips have tooltips, and Crew Check-In carries on to the next Job under a still pointer. 102/102 tests.
+- **Build 10: Stats and history.** Each run counts deliveries, Jobs, bottlenecks, Follow Ups, issues, perk decisions and play time, and a local history keeps your last 100 games. A stats screen with charts, a history screen with records, and Stats so far during a game. Save format version 2; Build 9 saves still load. 122/122 tests.
 
 ## License
 
