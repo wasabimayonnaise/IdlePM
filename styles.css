@@ -214,6 +214,7 @@ button.big { font-weight: bold; padding: 7px 16px; }
 .ch-month:hover .ch-hit, .ch-month:focus .ch-hit { fill: #f1f3f8; }
 .ch-month:focus-visible .ch-hit { stroke: #ffb703; stroke-width: 2; }
 .chart .ch-met { font-size: 13px; font-weight: bold; fill: #1f6f3f; }
+.chart .ch-rawval { font-size: 10.5px; paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
 .ch-week.busiest { fill: #1d2330; }
 .ch-track { fill: #eef0f4; }
 .ch-goal { stroke: #1d2330; stroke-width: 2; stroke-dasharray: 4 2; }

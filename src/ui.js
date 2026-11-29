@@ -617,6 +617,18 @@
       screenAction(next.dataset.sv, next);
       return;
     }
+    // Monthly chart: one Tab stop; Left/Right move between months (no wrap), Home/End go to the first/last month.
+    // The month that has focus keeps tabindex 0 (roving), so Tab leaves the chart and Shift+Tab comes back to it.
+    const month = ev.target.closest && ev.target.closest('.ch-month');
+    if (month && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].indexOf(ev.key) >= 0) {
+      const all = Array.prototype.slice.call(month.ownerSVGElement.querySelectorAll('.ch-month'));
+      const i = all.indexOf(month);
+      const next = ev.key === 'Home' ? all[0] : ev.key === 'End' ? all[all.length - 1] : all[Math.max(0, Math.min(all.length - 1, i + (ev.key === 'ArrowRight' ? 1 : -1)))];
+      ev.preventDefault();
+      all.forEach(function (g) { g.setAttribute('tabindex', g === next ? '0' : '-1'); });
+      next.focus();
+      return;
+    }
     if (ev.key !== 'Tab') return;
     const items = Array.prototype.slice.call($('dialog').querySelectorAll('button:not(:disabled), input, select, summary, [tabindex="0"]')).filter(el => el.getClientRects().length);
     if (!items.length) return;
@@ -717,6 +729,11 @@
   document.addEventListener('pointerout', function (ev) { if (!ev.relatedTarget && tipHover) { tipHover = null; syncTip(); } });
   document.addEventListener('focusin', function (ev) { const c = perkChip(ev.target); tipFocus = c; if (c) tipDismissed = null; syncTip(); });
   document.addEventListener('focusout', function (ev) { if (ev.target === tipFocus) { tipFocus = null; syncTip(); } });
+  // Roving tabindex for the monthly chart: whichever month gets focus (arrow keys or a click) becomes the chart's Tab stop.
+  document.addEventListener('focusin', function (ev) {
+    const m = ev.target.closest && ev.target.closest('.ch-month');
+    if (m && m.ownerSVGElement) m.ownerSVGElement.querySelectorAll('.ch-month').forEach(function (g) { g.setAttribute('tabindex', g === m ? '0' : '-1'); });
+  });
   document.addEventListener('scroll', function () { if (tipShown) syncTip(); }, true);
   window.addEventListener('blur', function () { tipHover = null; syncTip(); });
   // Escape closes a visible tooltip first (capture phase), without also minimizing the report.

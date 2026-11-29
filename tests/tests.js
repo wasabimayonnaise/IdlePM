@@ -2123,26 +2123,92 @@
     eq(E.monthMet(4200, 4200), true, 'equal goal credit meets the goal'); eq(E.monthMet(4199, 4200), false);
   });
 
-  test('stats screen: every chart axis ends at a rounded value just above its largest bar, point or goal mark', function () {
+  test('stats screen: chart axes use nice ticks (1, 2, 2.5 or 5 x a power of ten) ending on a tick at or above the largest value', function () {
     const U = PM.statsui, C = PM.config, NT = PM.stats.NOT_TRACKED;
-    [[6238, 6500], [6100, 6500], [53900, 55000], [10000, 10000], [9909, 10000], [143, 160], [70, 70], [1163, 1200], [0.86, 0.9], [1, 1], [0, 1]]
-      .forEach(function (p) { eq(U.axisMax(p[0]), p[1], 'axisMax(' + p[0] + ')'); });
-    const axis = function (html) { return Number(html.match(/data-axis-max="([\d.]+)"/)[1]); };
-    const fits = function (m, top, what) { assert(m >= top && m <= top * 1.2 + 1e-9, what + ': axis ' + m + ' for a largest value of ' + top); };
+    const cases = [[6139, '0,2000,4000,6000,8000'], [9500, '0,2000,4000,6000,8000,10000'], [9184, '0,2000,4000,6000,8000,10000'],
+      [55000, '0,20000,40000,60000'], [53900, '0,20000,40000,60000'], [92, '0,20,40,60,80,100'], [8000, '0,2000,4000,6000,8000'],
+      [1163, '0,250,500,750,1000,1250'], [0.86, '0,0.2,0.4,0.6,0.8,1'], [0, '0,0.2,0.4,0.6,0.8,1']];
+    cases.forEach(function (c) { eq(U.niceTicks(c[0]).ticks.join(), c[1], 'niceTicks(' + c[0] + ')'); });
+    [[7, '0,2,4,6,8'], [10, '0,2,4,6,8,10'], [1, '0,1'], [3, '0,1,2,3'], [13, '0,5,10,15']].forEach(function (c) { eq(U.niceTicks(c[0], true).ticks.join(), c[1], 'niceTicks(' + c[0] + ', counts)'); });
+    const nice = function (st) { const p = Math.pow(10, Math.floor(Math.log10(st) + 1e-9)), m = Math.round(st / p * 1e6) / 1e6; return [1, 2, 2.5, 5].indexOf(m) >= 0; };
+    const ticksOf = function (html) { return html.match(/data-ticks="([\d.,]+)"/)[1].split(',').map(Number); };
+    const okAxis = function (ticks, top, what) {
+      const step = ticks[1] - ticks[0];
+      assert(ticks[0] === 0 && nice(step), what + ': nice step ' + ticks.join());
+      ticks.forEach(function (t, k) { assert(Math.abs(t - k * step) < 1e-6, what + ': evenly spaced ' + ticks.join()); });
+      const max = ticks[ticks.length - 1];
+      assert(max >= top && max - step < top, what + ': axis ends on the first tick at or above ' + top + ': ' + ticks.join());
+      assert(ticks.length <= 6, what + ': at most five steps');
+    };
     const sum = function (a) { return a.reduce(function (n, x) { return n + (x || 0); }, 0); };
     chartFixtures().forEach(function (f) {
       const snap = PM.stats.snapshot(f.s, E), d = snap.delivery;
-      fits(axis(U.monthlyChart(snap, C)), Math.max.apply(null, d.base.concat(d.raw, d.credit).filter(function (v) { return v !== null; })), f.name + ' monthly');
-      fits(axis(U.cumulativeChart(snap, C)), Math.max(sum(d.base), sum(d.raw)), f.name + ' cumulative');
+      const m = U.monthlyChart(snap, C);
+      okAxis(ticksOf(m), Math.max.apply(null, d.base.concat(d.raw, d.credit).filter(function (v) { return v !== null; })), f.name + ' monthly');
+      eq(Number(m.match(/data-axis-max="([\d.]+)"/)[1]), ticksOf(m)[ticksOf(m).length - 1], f.name + ': the top gridline is the axis maximum');
+      okAxis(ticksOf(U.cumulativeChart(snap, C)), Math.max(sum(d.base), sum(d.raw)), f.name + ' cumulative');
+      if (snap.clicks !== NT) okAxis(ticksOf(U.clickStrip(snap, C)), Math.max(1, Math.max.apply(null, snap.clicks.perWeek)), f.name + ' Follow Ups per week');
       if (snap.stages !== NT) {
         const top = Math.max.apply(null, Object.keys(snap.stages).map(function (k) { return snap.stages[k].util || 0; }));
-        const m = axis(U.utilizationChart(snap, C));
-        if (top <= 1) eq(m, 1, f.name + ' utilization: a share stays on a 0-100% scale'); else fits(m, top, f.name + ' utilization');
+        if (top <= 1) eq(Number(U.utilizationChart(snap, C).match(/data-axis-max="([\d.]+)"/)[1]), 1, f.name + ' utilization stays 0-100%');
       }
-      if (snap.clicks !== NT) fits(axis(U.clickStrip(snap, C)), Math.max(1, Math.max.apply(null, snap.clicks.perWeek)), f.name + ' Follow Ups per week');
-      // The year-so-far and plan labels at the end of the cumulative chart never overlap.
       const ys = (U.cumulativeChart(snap, C).match(/<text class="ch-val" x="[\d.]+" y="([\d.]+)"/g) || []).map(function (x) { return Number(x.match(/y="([\d.]+)"/)[1]); });
       if (d.monthsClosed === 12) assert(Math.abs(ys[0] - ys[1]) >= 12.9, f.name + ': end labels ' + ys.join(' / '));
+    });
+  });
+
+  test('stats screen: each raw number sits above its own raw bar (never over the goal-credit bar), clear of the credit bar and the goal mark', function () {
+    const U = PM.statsui, C = PM.config;
+    const attr = function (tag, name) { return Number(tag.match(new RegExp(' ' + name + '="([\\d.\\-]+)"'))[1]); };
+    // A year like the hand test: October 6,139 raw under a much taller goal-credit bar; plus months where the goal mark is
+    // just above the raw bar, where credit equals raw, and where the raw bar is the taller one.
+    const user = { delivery: { raw: [3300, 3900, 4100, 4500, 4700, 5200, 5900, 5600, 5000, 6139, 4100, 3729],
+      credit: [3500, 4300, 4300, 5600, 5100, 6100, 7000, 6100, 5900, 9050, 4100, 3600], base: C.months.map(function (m) { return m.target; }),
+      met: null, monthsClosed: 12, monthsMet: 0 } };
+    delete user.delivery.met;
+    const fixtures = chartFixtures().map(function (f) { return { name: f.name, snap: PM.stats.snapshot(f.s, E) }; }).concat([{ name: 'hand-test-like year', snap: user }]);
+    let nudged = 0, centred = 0, raised = 0;
+    fixtures.forEach(function (f) {
+      const html = U.monthlyChart(f.snap, C);
+      f.snap.delivery.raw.forEach(function (v, i) {
+        if (v === null) return;
+        const bar = html.match(new RegExp('<rect class="ch-bar" data-month="' + i + '"[^>]*>'))[0], cr = html.match(new RegExp('<rect class="ch-credit" data-month="' + i + '"[^>]*>'))[0];
+        const goal = html.match(new RegExp('<line class="ch-goal" data-month="' + i + '"[^>]*>'))[0];
+        const lab = html.match(new RegExp('<text class="ch-val ch-rawval" data-month="' + i + '"[^>]*>([^<]*)</text>'));
+        const what = f.name + ' month ' + i;
+        eq(lab[1], U.num(v), what + ': the label is the raw number');
+        const bx = attr(bar, 'x'), bw = attr(bar, 'width'), by = attr(bar, 'y'), cx = attr(cr, 'x'), cy = attr(cr, 'y'), gy = attr(goal, 'y1');
+        const lx = attr(lab[0], 'x'), ly = attr(lab[0], 'y'), anchor = lab[0].match(/text-anchor="(\w+)"/)[1], w = U.labelWidth(lab[1]);
+        if (anchor === 'middle') { centred++; near(lx, bx + bw / 2, what + ': label centred on the raw bar', 0.02); }
+        else { nudged++; eq(anchor, 'end', what); near(lx, bx + bw, what + ': nudged label ends at the raw bar\'s right edge', 0.02); }
+        const left = anchor === 'middle' ? lx - w / 2 : lx - w, right = anchor === 'middle' ? lx + w / 2 : lx;
+        assert(left < bx + bw && right > bx, what + ': the label is over the raw bar');
+        assert(ly <= by - 3.9, what + ': the label is above the raw bar');
+        assert(!(right > cx && cy < ly + 2.5), what + ': the label does not overlap the goal-credit bar');
+        assert(!(gy - 1 < ly + 2.5 && gy + 1 > ly - 8.5), what + ': the label does not cross the goal mark');
+        if (i > 0 && f.snap.delivery.raw[i - 1] !== null) {
+          const pg = html.match(new RegExp('<line class="ch-goal" data-month="' + (i - 1) + '"[^>]*>'))[0], pc = html.match(new RegExp('<rect class="ch-credit" data-month="' + (i - 1) + '"[^>]*>'))[0];
+          const pgy = attr(pg, 'y1'), pgx = attr(pg, 'x2'), pcx = attr(pc, 'x') + attr(pc, 'width'), pcy = attr(pc, 'y');
+          assert(!(left < pgx && pgy - 1 < ly + 2.5 && pgy + 1 > ly - 8.5), what + ': clear of the previous month\'s goal mark');
+          assert(!(left < pcx && pcy < ly + 2.5), what + ': clear of the previous month\'s goal-credit bar');
+        }
+        if (ly < by - 4.1) raised++;
+      });
+    });
+    assert(nudged > 0 && centred > 0 && raised > 0, 'cases covered: centred ' + centred + ', nudged ' + nudged + ', raised above a goal mark ' + raised);
+    const oct = U.monthlyChart(user, C).match(/<text class="ch-val ch-rawval" data-month="9"[^>]*>/)[0], octBar = U.monthlyChart(user, C).match(/<rect class="ch-bar" data-month="9"[^>]*>/)[0];
+    near(attr(oct, 'x'), attr(octBar, 'x') + attr(octBar, 'width'), 'October 6,139 sits on its raw bar, not above the 9,050 credit bar', 0.02);
+    eq(U.monthlyChart(user, C).match(/data-ticks="([\d,]+)"/)[1], '0,2000,4000,6000,8000,10000', 'hand-test-like year: ticks');
+  });
+
+  test('stats screen: the monthly chart is one Tab stop (roving tabindex) and its summary explains the arrow keys', function () {
+    const U = PM.statsui, C = PM.config;
+    chartFixtures().forEach(function (f) {
+      const snap = PM.stats.snapshot(f.s, E), html = U.monthlyChart(snap, C);
+      const tabs = (html.match(/<g class="ch-month" data-month="\d+" tabindex="(-?\d)"/g) || []).map(function (x) { return x.match(/tabindex="(-?\d)"/)[1]; });
+      eq(tabs.filter(function (t) { return t === '0'; }).length, 1, f.name + ': exactly one month in the Tab order');
+      eq(tabs[0], '0', f.name + ': the first played month'); eq(tabs.length, snap.delivery.raw.filter(function (v) { return v !== null; }).length);
+      assert(/role="group" aria-label="[^"]*one Tab stop: once it has focus, the Left and Right arrow keys move between months \(Home and End go to the first and last\), and Tab moves on\./.test(html), f.name + ': summary explains the keys');
     });
   });
 
