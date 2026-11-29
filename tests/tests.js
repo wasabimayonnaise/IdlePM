@@ -2071,7 +2071,7 @@
     });
     const ov = U.tabHtml('overview', snap, meta, C);
     eq(count(ov, 'ch-bar'), 12); eq(count(ov, 'ch-goal'), 12); eq(count(ov, 'pt-raw'), 12); eq(count(ov, 'pt-plan'), 12);
-    assert(/role="img" aria-label="Raw passings by month/.test(ov) && /<title>/.test(ov), 'charts have a text summary');
+    assert(/role="group" aria-label="Raw passings and goal credit by month/.test(ov) && /role="img" aria-label="Cumulative raw passings/.test(ov) && /<title>/.test(ov), 'charts have a text summary');
     eq(count(U.tabHtml('bottlenecks', snap, meta, C), 'ch-hbar'), 5); eq(count(U.tabHtml('clicking', snap, meta, C), 'ch-week'), 48);
     const part = PM.stats.snapshot(savePlayYear(6, { weeks: 6 }).state, E);
     eq(count(U.monthlyChart(part, C), 'ch-bar'), 2, 'only months with data get a bar'); eq(count(U.monthlyChart(part, C), 'ch-goal'), 12, 'every month shows its goal');
@@ -2080,6 +2080,77 @@
     old.time = { visibleSec: PM.stats.NOT_TRACKED, runSecBySpeed: PM.stats.NOT_TRACKED, pauses: PM.stats.NOT_TRACKED };
     ['bottlenecks', 'clicking', 'issues', 'time'].forEach(function (t) { assert(/Not tracked/.test(U.tabHtml(t, old, meta, C)), t + ' shows Not tracked'); });
     assert(!/>0<\/td>/.test(U.tabHtml('time', old, meta, C)), 'never 0 for a not-tracked value');
+  });
+
+  // Years for the chart tests: the scripted year, the save/reload control year, a partial year (one month closed, one open)
+  // and autoplay years, several of which have months met on goal credit but not on raw passings.
+  let chartFix = null;
+  function chartFixtures() {
+    const ap = function (seed, strategy) { return AP.playRun(E, clone(PM.config), { seed: seed, strategy: strategy }).state; };
+    return chartFix || (chartFix = [{ name: 'scripted seed 4', s: scriptedYear().s }, { name: 'control year', s: control().state },
+      { name: 'six weeks', s: savePlayYear(6, { weeks: 6 }).state }, { name: 'mixed-queue seed 38', s: ap(38, 'mixed-queue') },
+      { name: 'passive seed 2', s: ap(2, 'passive') }, { name: 'good seed 3', s: ap(3, 'good') }]);
+  }
+  const chartCount = function (html, cls) { return (html.match(new RegExp('class="' + cls + '[ "]', 'g')) || []).length; };
+
+  test('stats screen: the monthly chart has a raw and a goal-credit bar per month, and its ✓ marks are exactly the months counted in Months met (including months met on goal credit only)', function () {
+    const U = PM.statsui, C = PM.config;
+    let creditOnly = 0;
+    chartFixtures().forEach(function (f) {
+      const snap = PM.stats.snapshot(f.s, E), d = snap.delivery, html = U.monthlyChart(snap, C);
+      const ticks = (html.match(/class="ch-met" data-month="\d+"/g) || []).map(function (x) { return Number(x.match(/\d+/)[0]); });
+      eq(ticks.length, d.monthsMet, f.name + ': number of ✓ equals Months met');
+      eq(ticks.join(), f.s.monthResults.map(function (r, i) { return r.met ? i : -1; }).filter(function (i) { return i >= 0; }).join(), f.name + ': ✓ on exactly the months month close recorded as met');
+      const played = d.raw.filter(function (v) { return v !== null; }).length;
+      eq(chartCount(html, 'ch-bar'), played, f.name + ': raw bars'); eq(chartCount(html, 'ch-credit'), played, f.name + ': goal-credit bars');
+      eq(chartCount(html, 'ch-month'), played, f.name + ': one focusable month with a tooltip per played month'); eq(chartCount(html, 'ch-goal'), 12, f.name + ': base goal marks');
+      f.s.monthResults.forEach(function (r, i) {
+        if (r.met && r.rawPassings < r.target) { creditOnly++; assert(ticks.indexOf(i) >= 0, f.name + ' ' + r.month + ': met on goal credit with raw below the goal still gets ✓'); }
+        if (!r.met) assert(ticks.indexOf(i) < 0, f.name + ' ' + r.month + ': a missed month gets no ✓');
+        assert(html.indexOf('data-tip="Raw passings: ' + U.num(r.rawPassings) + '|Goal credit: ' + U.num(r.goalCredit) + '|Base goal: ' + U.num(r.target) +
+          '|Month ' + (r.met ? 'met' : 'not met') + '"') >= 0, f.name + ' ' + r.month + ': tooltip has the exact raw, goal credit and base goal');
+      });
+      if (d.monthsClosed < 12 && d.raw[d.monthsClosed] !== null) {
+        assert(ticks.indexOf(d.monthsClosed) < 0, f.name + ': the month in progress is never marked');
+        assert(/Month in progress/.test(html), f.name + ': in-progress tooltip');
+      }
+      // A snapshot stored before the per-month flags existed: the same marks, from the engine's own rule.
+      const old = clone(snap); delete old.delivery.met;
+      eq(U.monthlyChart(old, C), html, f.name + ': same chart without the stored flags');
+      assert(html.indexOf(d.monthsMet + ' of ' + d.monthsClosed + ' closed months met') >= 0, f.name + ': the screen-reader summary counts met months');
+    });
+    assert(creditOnly >= 4, 'fixtures include months met on goal credit but not on raw passings: ' + creditOnly);
+    eq(E.monthMet(4200, 4200), true, 'equal goal credit meets the goal'); eq(E.monthMet(4199, 4200), false);
+  });
+
+  test('stats screen: every chart axis ends at a rounded value just above its largest bar, point or goal mark', function () {
+    const U = PM.statsui, C = PM.config, NT = PM.stats.NOT_TRACKED;
+    [[6238, 6500], [6100, 6500], [53900, 55000], [10000, 10000], [9909, 10000], [143, 160], [70, 70], [1163, 1200], [0.86, 0.9], [1, 1], [0, 1]]
+      .forEach(function (p) { eq(U.axisMax(p[0]), p[1], 'axisMax(' + p[0] + ')'); });
+    const axis = function (html) { return Number(html.match(/data-axis-max="([\d.]+)"/)[1]); };
+    const fits = function (m, top, what) { assert(m >= top && m <= top * 1.2 + 1e-9, what + ': axis ' + m + ' for a largest value of ' + top); };
+    const sum = function (a) { return a.reduce(function (n, x) { return n + (x || 0); }, 0); };
+    chartFixtures().forEach(function (f) {
+      const snap = PM.stats.snapshot(f.s, E), d = snap.delivery;
+      fits(axis(U.monthlyChart(snap, C)), Math.max.apply(null, d.base.concat(d.raw, d.credit).filter(function (v) { return v !== null; })), f.name + ' monthly');
+      fits(axis(U.cumulativeChart(snap, C)), Math.max(sum(d.base), sum(d.raw)), f.name + ' cumulative');
+      if (snap.stages !== NT) {
+        const top = Math.max.apply(null, Object.keys(snap.stages).map(function (k) { return snap.stages[k].util || 0; }));
+        const m = axis(U.utilizationChart(snap, C));
+        if (top <= 1) eq(m, 1, f.name + ' utilization: a share stays on a 0-100% scale'); else fits(m, top, f.name + ' utilization');
+      }
+      if (snap.clicks !== NT) fits(axis(U.clickStrip(snap, C)), Math.max(1, Math.max.apply(null, snap.clicks.perWeek)), f.name + ' Follow Ups per week');
+      // The year-so-far and plan labels at the end of the cumulative chart never overlap.
+      const ys = (U.cumulativeChart(snap, C).match(/<text class="ch-val" x="[\d.]+" y="([\d.]+)"/g) || []).map(function (x) { return Number(x.match(/y="([\d.]+)"/)[1]); });
+      if (d.monthsClosed === 12) assert(Math.abs(ys[0] - ys[1]) >= 12.9, f.name + ': end labels ' + ys.join(' / '));
+    });
+  });
+
+  test('stats screen: the Time tab lists speeds slowest to fastest (1×, 1.5×, 3×, 5×)', function () {
+    const U = PM.statsui, snap = PM.stats.snapshot(control().state, E);
+    const meta = { status: 'finished', seed: 4, seedSource: 'chosen', build: '10', custom: false, customOptions: [], progressLabel: 'Year complete' };
+    eq(Object.keys(snap.time.runSecBySpeed).join(), '1,3,5,1.5', 'stored order puts 1.5 last (integer-like keys first)');
+    eq((U.tabHtml('time', snap, meta, PM.config).match(/At [\d.]+×/g) || []).join(), 'At 1×,At 1.5×,At 3×,At 5×');
   });
 
   test('stats screen: Stats so far pauses a running week without counting a pause or run time, resumes only what it paused, and leaves issues and Friday alone', function () {

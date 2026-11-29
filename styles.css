@@ -175,6 +175,7 @@ body:has(#overlay:not([hidden])) { overflow: hidden; }
   background: #1d2330; color: #fff; font-size: 12px; line-height: 1.35; box-shadow: 0 2px 8px rgba(0, 0, 0, .25); }
 #perk-tip[hidden] { display: none; }
 #perk-tip .tip-meta { color: #c9d1e0; }
+#perk-tip .tip-line { display: block; }
 /* Stats and history screens: a fixed-height dialog; only the tab panel scrolls. Same palette as the board. */
 button.big { font-weight: bold; padding: 7px 16px; }
 .info-screen { display: flex; flex-direction: column; gap: 8px; height: min(84vh, 640px); min-height: 0; }
@@ -182,7 +183,7 @@ button.big { font-weight: bold; padding: 7px 16px; }
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid #d5d9e2; flex-wrap: wrap; }
 .tabs [role="tab"] { background: #fff; color: #3a5bd9; border: 1px solid #d5d9e2; border-bottom: none; border-radius: 6px 6px 0 0; padding: 5px 12px; margin-bottom: -1px; }
 .tabs [role="tab"][aria-selected="true"] { background: #3a5bd9; color: #fff; border-color: #3a5bd9; font-weight: bold; }
-.tab-panel { flex: 1; min-height: 0; overflow: auto; padding: 4px 2px; }
+.tab-panel { flex: 1; min-height: 0; overflow: auto; padding: 4px 2px 14px; }
 .tab-panel:focus-visible { outline: 3px solid #ffb703; outline-offset: -3px; }
 .st-table { width: 100%; font-size: 13px; }
 .st-table th { width: 34%; font-weight: normal; color: #475467; }
@@ -207,6 +208,12 @@ button.big { font-weight: bold; padding: 7px 16px; }
 .chart .ch-val { font-weight: bold; }
 .ch-grid { stroke: #e3e6ec; stroke-width: 1; }
 .ch-bar, .ch-hbar, .ch-week { fill: #3a5bd9; }
+.ch-credit { fill: url(#ch-hatch); stroke: #3a5bd9; stroke-width: 1; }
+.ch-hit { fill: transparent; pointer-events: all; }
+.ch-month { cursor: help; outline: none; }
+.ch-month:hover .ch-hit, .ch-month:focus .ch-hit { fill: #f1f3f8; }
+.ch-month:focus-visible .ch-hit { stroke: #ffb703; stroke-width: 2; }
+.chart .ch-met { font-size: 13px; font-weight: bold; fill: #1f6f3f; }
 .ch-week.busiest { fill: #1d2330; }
 .ch-track { fill: #eef0f4; }
 .ch-goal { stroke: #1d2330; stroke-width: 2; stroke-dasharray: 4 2; }
@@ -214,9 +221,13 @@ button.big { font-weight: bold; padding: 7px 16px; }
 .ch-raw { fill: none; stroke: #3a5bd9; stroke-width: 2.5; }
 .pt-raw { fill: #3a5bd9; }
 .pt-plan { fill: #fff; stroke: #667085; stroke-width: 1.5; }
-.ch-legend { font-size: 11px; color: #475467; margin: 0 0 6px; }
-.ch-legend span { display: inline-block; width: 18px; height: 0; vertical-align: middle; margin-right: 3px; }
+.ch-legend { font-size: 11px; line-height: 1.6; color: #475467; margin: 2px 0 0; }
+.ch-legend span { display: inline-block; width: 18px; height: 0; vertical-align: middle; margin: 0 4px 0 10px; }
+.ch-legend span:first-child { margin-left: 0; }
 .ch-legend .key-bar { height: 10px; background: #3a5bd9; }
+.ch-legend .key-credit { height: 8px; border: 1px solid #3a5bd9; background: repeating-linear-gradient(45deg, #3a5bd9 0 2px, #dfe5fb 2px 5px); }
+.ch-legend .key-busiest { height: 10px; background: #1d2330; }
+.ch-legend .key-met { color: #1f6f3f; margin-left: 10px; }
 .ch-legend .key-goal { border-top: 2px dashed #1d2330; }
 .ch-legend .key-raw { border-top: 3px solid #3a5bd9; }
 .ch-legend .key-plan { border-top: 2px dashed #667085; }

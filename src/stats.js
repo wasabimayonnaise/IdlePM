@@ -169,7 +169,9 @@
     }, 0);
 
     return {
-      delivery: { raw: raw, credit: credit, base: base, monthsClosed: state.monthResults.length,
+      // met: each closed month's own result, as month close recorded it (the same flags "Months met" counts); null while open.
+      delivery: { raw: raw, credit: credit, base: base, met: cfg.months.map(function (m, i) { return state.monthResults[i] ? !!state.monthResults[i].met : null; }),
+        monthsClosed: state.monthResults.length,
         monthsMet: state.monthResults.filter(function (r) { return r.met; }).length,
         yearRaw: year.raw, yearTarget: year.target, yearBalance: year.raw - year.target, yearFinal: !!state.runComplete,
         scoringCardBonus: scoring, milestoneBonus: milestone },

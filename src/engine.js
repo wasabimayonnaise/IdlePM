@@ -981,6 +981,10 @@
     };
   }
 
+  // A month is met when its goal credit reaches the fixed base goal (raw passings and the catch-up target do not decide it).
+  // The one rule for "met": month close records it, and the stats screen marks met months with it.
+  function monthMet(goalCredit, target) { return goalCredit >= target; }
+
   function buildRecap(state, tokenAward) {
     const m = monthView(state);
     const pushes = state.jobs.filter(function (j) { return j.stage !== 'cleared'; }).map(function (j) { return pushDetail(state, j); })
@@ -993,7 +997,7 @@
       month: m.name, monthIndex: m.index, target: m.target,
       carryIn: m.carryIn, catchUpTarget: m.catchUpTarget, carryOut: m.remainingRaw,
       rawPassings: state.totals.rawPassings, goalCredit: state.totals.goalCredit,
-      met: state.totals.goalCredit >= m.target, pushes: pushes, pushGroups: pushGroups, tokenAward: tokenAward || null,
+      met: monthMet(state.totals.goalCredit, m.target), pushes: pushes, pushGroups: pushGroups, tokenAward: tokenAward || null,
       weeks: state.settlements.filter(function (s) { return Math.floor((s.week - 1) / state.config.weeksPerMonth) === m.index; })
         .map(function (s) { return { week: s.week, rawPassings: s.rawPassings, goalCredit: s.goalCredit }; })
     });
@@ -1031,7 +1035,7 @@
     followUp: followUp, followUpView: followUpView,
     stageJobs: stageJobs, queueOrder: queueOrder, activeCount: activeCount, queuedCount: queuedCount,
     stageSlots: stageSlots, speedBonus: speedBonus, perk: perk, family: family, describeCard: describeCard,
-    jobById: jobById, jobView: jobView, whereIs: whereIs, pushDetail: pushDetail, clockView: clockView, monthView: monthView, fiscalYearView: fiscalYearView,
+    jobById: jobById, jobView: jobView, whereIs: whereIs, pushDetail: pushDetail, clockView: clockView, monthView: monthView, fiscalYearView: fiscalYearView, monthMet: monthMet,
     totalWeeks: totalWeeks, dayMs: dayMs, weekMs: weekMs
   };
 });

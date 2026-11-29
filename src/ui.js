@@ -507,7 +507,7 @@
           '<p>' + esc(r.month) + ': ' + fmt(r.goalCredit) + ' / ' + fmt(r.target) + ' goal credit, ' + fmt(r.rawPassings) + ' raw passings, ' + r.pushes.length + ' Job(s) unfinished.</p>' +
           '<details><summary>Monthly breakdown, ' + esc(r.month) + ' Week 4 stats, and unfinished Jobs</summary><div class="details-scroll">' + monthsTable() + weekStats + pushed + '</div></details>' +
           '<p class="meta">' + seedLine() + '</p>' +
-          '<p>The prototype ends after ' + esc(r.month) + '; there is no final draft. Use <b>New Run</b> to play another year.</p>' +
+          '<p>The year is over. Start a <b>New Run</b> to play another year.</p>' +
           '<div class="actions"><button class="ghost" data-sv="export">Export backup</button><button class="ghost" data-sv="newrun">New Run</button><button class="ghost" data-hide-recap="1">View board</button>' +
           '<button class="big" data-sv="year-stats">View year stats</button></div>';
       }
@@ -673,9 +673,10 @@
     showBubble(text, r.left + r.width / 2 + (Math.random() * 2 - 1) * Math.min(24, r.width / 4), r.top + 14);
   }
 
-  // ---------- perk tooltips ----------
+  // ---------- perk and chart tooltips ----------
   // One shared element outside #app (so it also works over the report dialog), pointer-events: none.
   // Shown for the hovered chip, else the focused chip; hidden on leave, blur, Escape, or when its chip goes away.
+  // The same element shows the stats screen's monthly chart values (a month with data-tip: title plus lines split on |).
   const tipEl = $('perk-tip');
   let tipHover = null, tipFocus = null, tipShown = null, tipDismissed = null;
   function tipHtml(t) {
@@ -700,13 +701,14 @@
     if (!target || target === tipDismissed) { tipEl.hidden = true; tipShown = null; return; }
     if (target !== tipShown) {
       const d = target.dataset;
-      tipEl.innerHTML = tipHtml(FB.perkTooltip(E, state, { familyId: d.perk, rarity: d.rarity || null }, d.slot, Number(d.week) || null));
+      tipEl.innerHTML = d.perk ? tipHtml(FB.perkTooltip(E, state, { familyId: d.perk, rarity: d.rarity || null }, d.slot, Number(d.week) || null))
+        : '<b>' + esc(d.tipTitle || '') + '</b>' + String(d.tip || '').split('|').map(function (l) { return '<span class="tip-line">' + esc(l) + '</span>'; }).join('');
       tipEl.hidden = false;
       tipShown = target;
     }
     placeTip(target);
   }
-  const perkChip = el => el && el.closest ? el.closest('.chip[data-perk]') : null;
+  const perkChip = el => el && el.closest ? el.closest('.chip[data-perk], .ch-month[data-tip]') : null;
   document.addEventListener('pointerover', function (ev) {
     if (ev.pointerType === 'touch') return;
     const c = perkChip(ev.target);
