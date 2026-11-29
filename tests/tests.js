@@ -2013,7 +2013,7 @@
     eq(recOf([recEntry('only-custom', { custom: true })], 'yearRaw').entry, null, 'no record from custom games alone');
   });
 
-  test('records: ties go to the earlier game; "not tracked" values are skipped; wins in a row by finish date', function () {
+  test('records: ties go to the earlier game; "not tracked" values are skipped; wins in a row (misses and Abandoned games break it, custom games are ignored)', function () {
     const NT = PM.stats.NOT_TRACKED, d = function (n) { return iso(T0 + n * 86400000); };
     const tie = [recEntry('late', { started: d(5), raw: 56000 }), recEntry('early', { started: d(1), raw: 56000 })];
     eq(recOf(tie, 'yearRaw').entry.id, 'early', 'tie: earlier game');
@@ -2021,14 +2021,23 @@
     eq(recOf(nt, 'mostClicks').entry.id, 'new'); eq(recOf(nt, 'peakSecond').entry.id, 'new');
     eq(recOf([recEntry('old', { clicks: NT })], 'mostClicks').entry, null, 'only not-tracked games: no record');
     eq(recOf([recEntry('z', { risky: 0 })], 'riskyPaidOff').entry, null, 'zero is not a record');
-    // Finish order: W W L W W W (one abandoned and one custom win in between do not break or extend streaks).
+    // Games in the order they ended. Abandoned games end on their last-played date.
     const g = function (id, n, won, o) { return recEntry(id, Object.assign({ started: d(n), finished: d(n + 1), played: d(n + 1), raw: won ? 54000 : 40000 }, o || {})); };
-    const games = [g('w1', 1, true), g('w2', 2, true), g('l3', 3, false), g('w4', 4, true), recEntry('ab', { status: 'abandoned', started: d(5), raw: 1000 }),
-      g('cx', 6, true, { custom: true }), g('w7', 7, true), g('w8', 8, true)];
+    const ab = function (id, n) { return recEntry(id, { status: 'abandoned', started: d(n), played: d(n + 1), raw: 1000 }); };
+    const streak = function (list) { const r = recOf(list, 'winStreak'); return r.detail ? r.detail.games.join() : ''; };
+    eq(streak([g('w1', 1, true), ab('ab', 2), g('w2', 3, true)]), 'w1', 'an Abandoned game between two wins splits the streak');
+    eq(streak([g('w1', 1, true), g('cx', 2, true, { custom: true }), g('w2', 3, true)]), 'w1,w2', 'a custom game between two wins neither breaks nor extends it');
+    eq(streak([g('w1', 1, true), g('cl', 2, false, { custom: true }), g('w2', 3, true)]), 'w1,w2', 'a custom miss does not break it either');
+    eq(streak([g('w1', 1, true), g('l2', 2, false), g('w2', 3, true)]), 'w1', 'a miss breaks it');
+    eq(streak([g('w1', 1, true), recEntry('ip', { status: 'in progress', started: d(2), played: d(3), raw: 1000 }), g('w2', 3, true)]), 'w1,w2', 'a game still in progress does not count yet');
+    // W W L W, Abandoned, custom win, W W W: the abandoned game ends the w4 run, so the best is w7..w9 (not w4..w9).
+    const games = [g('w1', 1, true), g('w2', 2, true), g('l3', 3, false), g('w4', 4, true), ab('ab', 5),
+      g('cx', 6, true, { custom: true }), g('w7', 7, true), g('w8', 8, true), g('w9', 9, true)];
     const st = recOf(games, 'winStreak');
-    eq(st.value, 3); eq(st.entry.id, 'w8'); eq(st.detail.games.join(), 'w4,w7,w8');
+    eq(st.value, 3); eq(st.entry.id, 'w9'); eq(st.detail.games.join(), 'w7,w8,w9');
     const st2 = recOf([g('a1', 1, true), g('a2', 2, true), g('b3', 3, false), g('b4', 4, true), g('b5', 5, true)], 'winStreak');
     eq(st2.detail.games.join(), 'a1,a2', 'equal streaks: the earlier one keeps the record');
+    eq(streak([g('a1', 1, true), g('a2', 2, true), ab('x', 3), g('b4', 4, true), g('b5', 5, true)]), 'a1,a2', 'equal streaks split by an Abandoned game: the earlier one');
     eq(recOf([g('l', 1, false)], 'winStreak').value, null, 'no wins, no streak');
     let e = PM.history.upsert([], Object.assign(recEntry('f', { status: 'finished', played: d(3) }), { finished: undefined }));
     eq(e[0].finished, d(3), 'finish date set when it first becomes finished');

@@ -123,10 +123,13 @@
       const b = best(d.list, d.value, d.lower);
       return { key: d.key, label: d.label, value: b ? b.value : null, detail: b ? b.detail : null, entry: b ? b.entry : null };
     });
-    // Wins in a row: consecutive Finished games that won, ordered by finish date. A longer streak must be strictly longer.
+    // Wins in a row: consecutive won Finished games, in the order games ended (finish date, or the date an Abandoned game
+    // was last played). A miss or an Abandoned game breaks the streak, so abandoning a losing year cannot protect it.
+    // Custom games are not in the pool (neither break nor extend), and games still in progress do not count until they
+    // end. A longer streak must be strictly longer, so equal streaks keep the earlier one.
     let run = [], longest = [];
-    finished.slice().sort(finishOrder).forEach(function (e) {
-      const won = usable(e.stats.delivery.yearRaw) && e.stats.delivery.yearRaw >= e.stats.delivery.yearTarget;
+    pool.filter(function (e) { return e.status === 'finished' || e.status === 'abandoned'; }).sort(finishOrder).forEach(function (e) {
+      const won = e.status === 'finished' && usable(e.stats.delivery.yearRaw) && e.stats.delivery.yearRaw >= e.stats.delivery.yearTarget;
       run = won ? run.concat([e]) : [];
       if (run.length > longest.length) longest = run.slice();
     });
