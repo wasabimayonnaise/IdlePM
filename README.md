@@ -102,9 +102,12 @@ Try `index.html?seed=29&issueChance=0`. Take the first opening perk, pick **Crew
 | `src/save.js` | Save format (version 2) and migrations, backup validation, storage with the one-tab lock, and run seeds. No DOM. |
 | `src/ui.js` | URL options, board and controls, dialogs, input handling, hover auto-clicks, autosave, the start and New Run screens, and backups |
 | `tests.html`, `tests/tests.js` | Regression tests for the browser or Node |
+| `tests/browser/` | End-to-end tests that play the real game in headless Brave and Firefox |
 | `balance.html`, `tests/autoplay.js` | Scripted, deterministic players for balance comparisons. These aren't human playthroughs. |
 
 ## Tests
+
+**Unit tests** cover the game rules, saves and stats.
 
 - **Browser:** open `tests.html`. The page shows the pass count.
 - **Node (optional):** from the project root, run:
@@ -114,6 +117,22 @@ Try `index.html?seed=29&issueChance=0`. Take the first opening perk, pick **Crew
   ```
 
 The suite has **122** tests and all pass. They include full-year save/reload runs that must match an uninterrupted run exactly, stats included, and fingerprints proving that counting stats leaves every game outcome unchanged.
+
+**Browser tests** (`tests/browser/`) play the real page in headless Brave and Firefox with real clicks. They cover:
+
+- loading the page, starting a new run and picking a perk
+- Follow Up clicks, pause and the speed buttons
+- the week report and draft (reroll, minimize, take a card)
+- Safe and Risky issues, month close and a full year
+- autosave across a reload, the stats screen, the two-tab lock, and backup export and import
+
+They need Node 22 or newer and the two browsers, with no packages to install:
+
+```sh
+node tests/browser/run.js
+```
+
+The same command takes `--flow=NAME` (one flow) and `--browser=brave` or `--browser=firefox`. [`tests/browser/README.md`](tests/browser/README.md) lists every flow and option, and the `data-test` hooks the tests rely on.
 
 The balance harness runs at `balance.html?mode=scope&from=1&to=30`. Other modes are `year`, `matched`, `diag`, `tune` and `opening`. Some modes compare against historical baselines, so check their settings before reading too much into the numbers.
 
