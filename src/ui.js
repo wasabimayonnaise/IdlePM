@@ -265,47 +265,51 @@
   }
   // JobTile: the whole tile is the Follow Up button (aria-disabled, not disabled, so it stays focusable and keeps its tooltip
   // while Follow Up is unavailable). ID and passings, name · hub, one bar segment per unit of work, one status line.
-  function jobCard(job, stageId) {
+  // One card per Job: a Job with some housings active and others waiting is this one tile; its waiting housings are empty,
+  // dimmed segments, its status gives their count and queue position, and while the queue can be reordered it gets the grip.
+  function jobCard(job, stageId, order, canMove) {
     const v = E.jobView(state, job);
     const fu = E.followUpView(state, job.id);
     const est = job.scoped && !job.scopeRevealed;
-    const st = FB.tileStatus(job, fu.autoHz, !!state.issue && state.issue.jobId === job.id);
-    const left = job.h ? '<span>' + v.done + '/' + job.housings + ' ' + (stageId === 'construction' ? 'built' : 'activated') + '</span>'
+    const qpos = v.queued > 0 ? order.indexOf(job) + 1 : 0;
+    const waiting = qpos ? { count: v.queued, pos: qpos } : null;
+    const st = FB.tileStatus(job, fu.autoHz, !!state.issue && state.issue.jobId === job.id, waiting);
+    const left = waiting ? '' : job.h ? '<span>' + v.done + '/' + job.housings + ' ' + (stageId === 'construction' ? 'built' : 'activated') + '</span>'
       : pips(job.housings, job.housings);
+    const movable = !!waiting && canMove;
     const segs = v.units.map(function (u) {
       const pct = u.done ? 100 : Math.min(100, 100 * u.progress / u.work);
       return '<span class="seg' + (u.done ? ' done' : u.active ? '' : ' idle') + '"><i style="width:' + pct.toFixed(1) + '%"></i></span>';
     }).join('');
-    return '<div class="job" data-test="job" data-job="' + esc(job.id) + '"><button type="button" class="job-follow tile" data-test="job-follow" data-follow-up="' + esc(job.id) +
+    return '<div class="job' + (movable ? ' has-grip" data-queue-item="' + esc(job.id) : '') + '" data-test="job" data-job="' + esc(job.id) + '"><button type="button" class="job-follow tile' + (movable ? ' has-grip' : '') + '" data-test="job-follow" data-follow-up="' + esc(job.id) +
       '" data-follow-stage="' + esc(stageId) + '" aria-label="Follow Up on ' + esc(job.id + ', ' + fmt(job.passings) + (est ? ' estimated' : '') + ' passings, ' + job.name + ', ' + job.hub) +
       (st ? ', ' + esc(st.text) : '') + '" aria-describedby="perk-tip"' + (fu.available ? '' : ' aria-disabled="true"') +
       ' data-tip-title="' + esc(job.id + ' · ' + job.name) + '" data-tip="' + jobTip(job, v, fu, stageId) + '">' +
       '<span class="t-top"><span class="tile-id">' + esc(job.id) + '</span><span class="tile-number">' + fmt(job.passings) + (est ? '<small>est</small>' : '') + '</span></span>' +
       '<span class="t-name">' + esc(job.name) + ' · ' + esc(job.hub) + '</span>' +
       '<span class="t-bars">' + segs + '</span>' +
-      '<span class="t-foot">' + left + (st ? '<span class="t-status s-' + st.kind + '">' + esc(st.text) + '</span>' : '') + '</span></button></div>';
+      '<span class="t-foot">' + left + (st ? '<span class="t-status s-' + st.kind + '">' + esc(st.text) + '</span>' : '') + '</span></button>' +
+      (movable ? grip(job, qpos, order.length) : '') + '</div>';
   }
-  // A queued Job: a compact, dimmed tile (not a Follow Up button) with its queue number, ID, passings and name · hub.
-  // While the queue can be reordered it carries Up / Down / Move to top. Partly active Jobs appear for their queued housings.
+  // The drag grip (a 3 x 3 dot square): drag it to move the Job in its stage's queue, or focus it and use Up, Down and Home.
+  function grip(job, pos, len) {
+    return '<button type="button" class="grip" data-test="queue-grip" data-grip="' + esc(job.id) + '" aria-label="Reorder ' + esc(job.id) + ', queue position ' + pos + ' of ' + len +
+      '" aria-describedby="queue-help"><span class="grip-dots" aria-hidden="true"></span></button>';
+  }
+  // A queued Job (no housing active): a compact, dimmed tile (not a Follow Up button) with its queue number, ID, passings and
+  // name · hub. While the queue can be reordered it gets the grip at its left edge (the tile keeps its height).
   function queueTile(job, stageId, pos, canMove, len) {
-    const v = E.jobView(state, job);
     const est = job.scoped && !job.scopeRevealed;
-    let html = '<div class="qtile' + (canMove ? ' movable' : '') + '" data-test="queue-job" data-job="' + esc(job.id) + '" data-tip-title="' + esc('Queue #' + pos + ': ' + job.id + ' · ' + job.name) +
+    return '<div class="qtile' + (canMove ? ' has-grip' : '') + '" data-test="queue-job" data-job="' + esc(job.id) + '"' + (canMove ? ' data-queue-item="' + esc(job.id) + '"' : '') +
+      ' data-tip-title="' + esc('Queue #' + pos + ': ' + job.id + ' · ' + job.name) +
       '" data-tip="' + esc(fmt(job.passings) + (est ? ' estimated passings' : ' passings') + ' · ' + job.housings + (job.housings === 1 ? ' housing' : ' housings') + ' · ' + job.hub +
-      (v.active ? '|' + v.active + ' active, ' + v.queued + ' queued' : '') + (est ? '|Scope pending' : job.complexity ? '|' + job.complexity : '')) + '">' +
+      (est ? '|Scope pending' : job.complexity ? '|' + job.complexity : '')) + '">' + (canMove ? grip(job, pos, len) : '') +
       '<span class="q-top"><span class="q-num">#' + pos + '</span><span class="tile-id">' + esc(job.id) + '</span><span class="q-pass">' + fmt(job.passings) + (est ? '<small>est</small>' : '') + '</span></span>' +
-      '<span class="t-name">' + esc(job.name) + ' · ' + esc(job.hub) + '</span>';
-    if (canMove) {
-      const first = pos === 1 ? ' disabled' : '', last = pos === len ? ' disabled' : '';
-      html += '<span class="reorder"><button class="mini" data-test="queue-up" data-move="up" data-id="' + esc(job.id) + '" aria-label="Move ' + esc(job.id) + ' up"' + first + '>Up</button>' +
-        '<button class="mini" data-test="queue-down" data-move="down" data-id="' + esc(job.id) + '" aria-label="Move ' + esc(job.id) + ' down"' + last + '>Down</button>' +
-        '<button class="mini" data-test="queue-top" data-move="front" data-id="' + esc(job.id) + '" aria-label="Move ' + esc(job.id) + ' to top"' + first + '>Move to top</button></span>';
-    }
-    return html + '</div>';
+      '<span class="t-name">' + esc(job.name) + ' · ' + esc(job.hub) + '</span></div>';
   }
   // How tall the troughs are: from their top down to just above the perk hand and dock (or the window's bottom when those
   // sit in the page flow on narrow screens). Measured from the last render; element heights are cached by kind.
-  const sizes = { tile: 90, slot: 38, deck: 46, q: 46, qMove: 76 };
+  const sizes = { tile: 90, slot: 38, deck: 46, q: 46 };
   function troughHeight() {
     const tr = $('board').querySelector('.trough');
     if (!tr) return null;
@@ -317,12 +321,14 @@
     const clear = Math.max(16, Math.round(window.innerHeight - bottom)) + 'px';
     if ($('app').style.getPropertyValue('--dock-clear') !== clear) $('app').style.setProperty('--dock-clear', clear);
     $('board').querySelectorAll('.tile').forEach(function (t) { sizes.tile = Math.max(t.offsetHeight, 40); });
-    const q = $('board').querySelector('.qtile:not(.movable)'), qm = $('board').querySelector('.qtile.movable');
-    if (q) sizes.q = q.offsetHeight; if (qm) sizes.qMove = qm.offsetHeight;
+    const q = $('board').querySelector('.qtile');
+    if (q) sizes.q = q.offsetHeight;
     return Math.max(0, Math.round(bottom - top));
   }
 
+  let drag = null; // a grip drag in progress (see below); the board is not re-rendered under it
   function renderBoard() {
+    if (drag) return;
     const canMove = E.canReorder(state);
     const cols = state.config.stages.map(function (st) {
       const jobs = E.stageJobs(state, st.id);
@@ -349,19 +355,22 @@
         '×' + fmt(st.speed) + (speedPct ? ' +' + speedPct + '%' : '') +
         '<span class="sr-only">: ' + c.used + ' of ' + c.slots + ' ' + unit + ' slots in use' + (c === neck ? ', bottleneck' : '') + '</span></div></div>';
       html += '<div class="trough stage-work">';
-      html += c.active.map(function (j) { return jobCard(j, st.id); }).join('');
+      html += c.active.map(function (j) { return jobCard(j, st.id, c.order, canMove); }).join('');
       const slotsShown = Math.min(c.free, 8);
       for (let i = 0; i < slotsShown; i++) html += '<div class="slot-open label" aria-hidden="true">open slot</div>';
-      const n = c.order.length;
+      // Queued tiles are the Jobs with no housing active; partly active Jobs stay on their one active tile.
+      const waitingOnly = c.order.filter(function (j) { return E.activeCount(j) === 0; });
+      const pos = function (j) { return c.order.indexOf(j) + 1; };
+      const n = waitingOnly.length;
       if (!n) html += '<div class="deck empty" data-test="queue-deck">Queue empty</div>';
       else {
         // Queued tiles in queue order, as many as fit; the rest go into the deck (N = the hidden count).
         const gap = 8, budget = H - 20 + gap;
         const fixedH = c.active.length * (sizes.tile + gap) + slotsShown * (sizes.slot + gap);
-        const qh = (canMove ? sizes.qMove : sizes.q) + gap;
+        const qh = sizes.q + gap;
         let shown = fixedH + n * qh <= budget ? n : Math.max(0, Math.floor((budget - fixedH - (sizes.deck + gap)) / qh));
         const hidden = n - shown;
-        if (shown) html += '<div class="queue-tiles">' + c.order.slice(0, shown).map(function (j, i) { return queueTile(j, st.id, i + 1, canMove, n); }).join('') + '</div>';
+        if (shown) html += '<div class="queue-tiles">' + waitingOnly.slice(0, shown).map(function (j) { return queueTile(j, st.id, pos(j), canMove, c.order.length); }).join('') + '</div>';
         if (hidden) {
           const open = openQueues.has(st.id);
           html += '<button type="button" class="deck" data-test="queue-deck" data-queue-toggle="' + st.id + '" aria-expanded="' + open + '" aria-label="Queue: ' + hidden + ' more waiting. ' +
@@ -369,8 +378,8 @@
             (hidden > 2 ? '<span class="card-back b2"></span>' : '') + (hidden > 1 ? '<span class="card-back b1"></span>' : '') +
             '<span class="card-face">QUEUE +' + hidden + '</span></button>';
           if (open) {
-            html += '<div class="queue-list">' + c.order.slice(shown).map(function (j, i) { return queueTile(j, st.id, shown + i + 1, canMove, n); }).join('') +
-              (!canMove && n > 1 ? (state.phase === 'running' && !state.issue ? '<button class="mini" data-test="queue-pause" data-queue-pause="' + st.id + '">Pause to reorder</button>'
+            html += '<div class="queue-list">' + waitingOnly.slice(shown).map(function (j) { return queueTile(j, st.id, pos(j), canMove, c.order.length); }).join('') +
+              (!canMove && c.order.length > 1 ? (state.phase === 'running' && !state.issue ? '<button class="mini" data-test="queue-pause" data-queue-pause="' + st.id + '">Pause to reorder</button>'
                 : '<p class="queue-note">Reorder while paused or between weeks.</p>') : '') + '</div>';
           }
         }
@@ -461,14 +470,102 @@
     }
     const qp = ev.target.closest('[data-queue-pause]');
     if (qp) { openQueues.add(qp.dataset.queuePause); $('h-pause').click(); $('h-pause').focus(); return; }
-    const btn = ev.target.closest('[data-move]');
-    if (!btn) return;
-    const r = E.reorder(state, btn.dataset.id, btn.dataset.move);
+  });
+
+  // ---------- queue reordering: drag a grip, or focus it and use Up / Down / Home ----------
+  // Moves use the engine's own reorder steps (up / down one place, or to the front), so the rules stay the engine's.
+  function moveInQueue(jobId, to) {
+    const job = E.jobById(state, jobId);
+    if (!job) return { ok: false, reason: 'Unknown Job.' };
+    let from = E.queueOrder(state, job.stage).indexOf(job);
+    if (from < 0 || to === from) return { ok: false, same: true };
+    if (to === 0) return E.reorder(state, jobId, 'front');
+    let r = { ok: true };
+    while (r.ok && from !== to) { r = E.reorder(state, jobId, to < from ? 'up' : 'down'); from += to < from ? -1 : 1; }
+    return r;
+  }
+  function announceQueue(jobId) {
+    const job = E.jobById(state, jobId);
+    const order = job ? E.queueOrder(state, job.stage) : [];
+    const p = order.indexOf(job) + 1;
+    $('queue-status').textContent = p ? jobId + ' is now number ' + p + ' of ' + order.length + ' in the queue.' : '';
+  }
+  // Put focus back on a Job's grip after a re-render (opening the deck if the Job moved into it).
+  function focusGrip(jobId) {
+    let g = $('board').querySelector('[data-grip="' + jobId + '"]');
+    const job = E.jobById(state, jobId);
+    if (!g && job) { openQueues.add(job.stage); render(); g = $('board').querySelector('[data-grip="' + jobId + '"]'); }
+    if (g) g.focus();
+  }
+  $('board').addEventListener('keydown', function (ev) {
+    const g = ev.target.closest && ev.target.closest('[data-grip]');
+    if (!g || drag) return;
+    const dir = { ArrowUp: 'up', ArrowDown: 'down', Home: 'front' }[ev.key];
+    if (!dir) return;
+    ev.preventDefault();
+    const id = g.dataset.grip;
+    const r = E.reorder(state, id, dir);
     message = r.ok ? '' : r.reason;
     render();
-    const again = $('board').querySelector('[data-id="' + btn.dataset.id + '"][data-move="' + btn.dataset.move + '"]');
-    if (again) again.focus();
+    announceQueue(id);
+    focusGrip(id);
   });
+  // Drag: the lifted tile follows the pointer and a line shows where it will land; dropping moves the Job there. Pointer
+  // events with capture, so a mouse, pen or (later) touch all work; Escape or a cancelled pointer puts everything back.
+  $('board').addEventListener('pointerdown', function (ev) {
+    const g = ev.target.closest('[data-grip]');
+    if (!g || drag || ev.button !== 0 || !state || !E.canReorder(state)) return;
+    const item = g.closest('[data-queue-item]'), col = g.closest('[data-stage]');
+    if (!item || !col) return;
+    ev.preventDefault();
+    const r = item.getBoundingClientRect();
+    const ghost = item.cloneNode(true);
+    [ghost].concat(Array.from(ghost.querySelectorAll('*'))).forEach(function (el) { el.removeAttribute('data-test'); el.removeAttribute('id'); el.removeAttribute('data-tip'); });
+    ghost.classList.add('drag-ghost');
+    ghost.setAttribute('aria-hidden', 'true');
+    ghost.style.cssText = 'left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px';
+    const line = document.createElement('div');
+    line.className = 'drop-line';
+    line.hidden = true;
+    document.body.append(ghost, line);
+    item.classList.add('drag-source');
+    try { g.setPointerCapture(ev.pointerId); } catch (e) { /* the pointer is already gone */ }
+    drag = { id: g.dataset.grip, stage: col.dataset.stage, col: col, grip: g, item: item, ghost: ghost, line: line, x0: ev.clientX, y0: ev.clientY, pointerId: ev.pointerId, moved: false, target: null };
+    syncTip();
+  });
+  $('board').addEventListener('pointermove', function (ev) {
+    if (!drag || ev.pointerId !== drag.pointerId) return;
+    const dx = ev.clientX - drag.x0, dy = ev.clientY - drag.y0;
+    if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 4) return;
+    drag.moved = true;
+    drag.ghost.style.transform = 'translate(' + dx + 'px,' + dy + 'px) rotate(-1.5deg)';
+    const cr = drag.col.getBoundingClientRect();
+    const items = Array.from(drag.col.querySelectorAll('[data-queue-item]')).filter(function (el) { return el !== drag.item; });
+    if (!items.length || ev.clientX < cr.left - 24 || ev.clientX > cr.right + 24) { drag.target = null; drag.line.hidden = true; return; } // only within this stage
+    let i = items.findIndex(function (el) { const b = el.getBoundingClientRect(); return ev.clientY < b.top + b.height / 2; });
+    if (i < 0) i = items.length;
+    const ref = items[Math.min(i, items.length - 1)].getBoundingClientRect();
+    drag.target = i < items.length ? { before: items[i].dataset.queueItem } : { after: items[items.length - 1].dataset.queueItem };
+    drag.line.hidden = false;
+    drag.line.style.cssText = 'left:' + ref.left + 'px;width:' + ref.width + 'px;top:' + Math.round((i < items.length ? ref.top - 4 : ref.bottom + 4) - 1.5) + 'px';
+  });
+  function endDrag(apply) {
+    const d = drag;
+    if (!d) return;
+    drag = null;
+    d.ghost.remove(); d.line.remove(); d.item.classList.remove('drag-source');
+    try { d.grip.releasePointerCapture(d.pointerId); } catch (e) { /* already released */ }
+    if (apply && d.moved && d.target) {
+      const order = E.queueOrder(state, d.stage).map(function (j) { return j.id; }).filter(function (id) { return id !== d.id; });
+      const to = d.target.before ? order.indexOf(d.target.before) : order.indexOf(d.target.after) + 1;
+      const r = moveInQueue(d.id, to);
+      if (!r.same) { message = r.ok ? '' : r.reason; announceQueue(d.id); }
+    }
+    render();
+  }
+  $('board').addEventListener('pointerup', function (ev) { if (drag && ev.pointerId === drag.pointerId) endDrag(true); });
+  $('board').addEventListener('pointercancel', function (ev) { if (drag && ev.pointerId === drag.pointerId) endDrag(false); });
+  document.addEventListener('keydown', function (ev) { if (drag && ev.key === 'Escape') { ev.preventDefault(); endDrag(false); } }, true);
 
   // ---------- overlay (single dialog: issue, settlement + draft, perk replacement, recap) ----------
   function overlayMode() {
@@ -878,7 +975,7 @@
     tipHover = usable(tipHover); tipFocus = usable(tipFocus);
     const target = tipHover || tipFocus;
     const crewOnIt = isTile(target) && target === hoverButton && autoActive;
-    if (!target || target === tipDismissed || crewOnIt) { tipEl.hidden = true; tipShown = null; return; }
+    if (!target || target === tipDismissed || crewOnIt || drag) { tipEl.hidden = true; tipShown = null; return; }
     const key = target.dataset.perk ? '' : (target.dataset.tipTitle || '') + '|' + (target.dataset.tip || '');
     if (target !== tipShown || key !== tipKey) {
       const d = target.dataset;

@@ -181,8 +181,27 @@ button:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
 .q-pass { margin-left: auto; color: var(--ink-muted); }
 .q-pass small { font-weight: 400; font-size: 9px; color: var(--ink-dim); margin-left: 2px; }
 .qtile .t-name { font-size: 11px; line-height: 14px; color: var(--ink-dim); }
-.qtile .reorder { display: flex; gap: 3px; }
-.qtile .reorder button { flex: 1 1 auto; min-height: 22px; padding: 0 4px; font-size: 11px; white-space: nowrap; box-shadow: none; }
+.s-wait { color: var(--scope-text); }
+.seg.idle { opacity: .55; }
+/* Drag grip: a 3 x 3 dot square at a queued tile's left edge, only while the queue can be reordered. */
+.qtile.has-grip { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 6px; padding-left: 4px; }
+.qtile.has-grip > .grip { grid-row: 1 / span 2; align-self: center; }
+.grip { flex: none; width: 18px; height: 28px; min-height: 28px; padding: 0; border-radius: var(--radius-sm); color: var(--ink-dim); background: transparent; box-shadow: none;
+  display: inline-flex; align-items: center; justify-content: center; cursor: grab; touch-action: none; }
+.grip:hover { color: var(--ink); background: var(--bg-400); }
+.grip:active:not(:disabled) { transform: none; box-shadow: none; cursor: grabbing; }
+.grip-dots { display: block; width: 12px; height: 12px; background: radial-gradient(circle, currentColor 0 1.4px, transparent 1.7px) 0 0 / 4px 4px; }
+/* A partly active Job's tile with the grip: the grip sits over the tile's left edge (a button cannot hold a button). */
+.job.has-grip { position: relative; }
+.job.has-grip > .grip { position: absolute; left: 4px; top: 50%; transform: translateY(-50%); z-index: 1; }
+.tile.has-grip { padding-left: 26px; }
+/* While dragging: the lifted tile follows the pointer; a line shows where it will land; the original waits dimmed. */
+.drag-source { opacity: .35; }
+.drag-ghost { position: fixed; z-index: 35; margin: 0; pointer-events: none; opacity: .95; background: var(--bg-300); box-shadow: var(--press), 0 0 0 2px var(--brand-light), var(--glow-brand); }
+.drag-ghost .tile { box-shadow: var(--press), 0 0 0 2px var(--brand-light), var(--glow-brand); }
+.drag-ghost.job { background: none; box-shadow: none; opacity: 1; }
+.drop-line { position: fixed; z-index: 34; height: 3px; border-radius: 3px; background: var(--brand-light); box-shadow: var(--glow-brand); pointer-events: none; }
+.drop-line[hidden] { display: none; }
 .queue-note { font: 400 11px/1.3 var(--font-mono); color: var(--ink-dim); text-align: center; }
 
 /* Cleared this week. */

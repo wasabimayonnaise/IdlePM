@@ -41,7 +41,7 @@ The unit tests stay where they were: `node tests/tests.js` or `tests.html` (122/
 | `week-report` | The week closes by itself and the report with the draft opens. Reroll replaces the offers and spends the token. Minimize, then Open week report, shows the same offers. Taking a card doesn't start the week; Start begins Week 2. |
 | `issue` | With `issueChance=1`, an issue offers Safe and Risky and freezes the board. Safe is chosen at one issue and Risky at a later one; each is recorded and shown in the result notice. |
 | `month-close` | January closes inside the Week 4 report: the month result, the token line and the February draft. Then February Week 1 starts. |
-| `queue` | Queued Jobs show as compact, non-button queued tiles in queue order. While paused they carry Up / Down / Move to top, and Down, Move to top and Up reorder the queue. In a short window the Jobs that don't fit go into the QUEUE +N deck (N = the hidden count). The deck expands into the rest in order, offers Pause to reorder while running, and Up works on a Job hidden in the deck. |
+| `queue` | Queued tiles show the waiting Jobs in queue order, and no Job appears as two cards. There are no grips while running. Paused, every queued tile has a grip and keeps its height. Drags with the real mouse move a Job up, move a Job down, and change nothing when dropped outside the stage; mid-drag the lifted tile, the drop line and the dimmed original show. Up and Home on a focused grip reorder, the new position is announced, and focus stays on the grip. In a short window the deck counts and lists the hidden Jobs in order, offers Pause to reorder while running, and its rows have grips that drag. A partly active Job is one tile with one segment per housing (waiting ones dimmed), the status "n housing(s) waiting · queue #k" and a grip while paused. |
 | `board-ui` | A tile's tooltip waits about 600 ms of rest, hides on a press, and comes back only after the pointer leaves and returns. Perk cards and the goal bar have tooltips, the goal bar's holding the raw plan. Menu opens the drawer with year results, the run panel and stage settings, and Close (and Escape) shuts it. The dock icons are centred and the four speed icons are the same size. Triple clicks select no text on the board, HUD and dock. Troughs end just above the perk hand and dock. Keyboard focus shows a 2px ring. At most one bottleneck stage. At 390px the page fits and the board scrolls sideways. |
 | `crew` | With Crew Check-In equipped, a Construction tile shows its rate. Resting the pointer on the tile autoclicks without showing the tooltip, and moving off stops it. |
 | `year-end` | A full year of 2 s weeks at 5×. December closes the year in the year-end recap popup, with no final draft. View year stats opens and closes back to the recap. |
@@ -49,7 +49,9 @@ The unit tests stay where they were: `node tests/tests.js` or `tests.html` (122/
 | `stats` | Stats so far pauses the week. Every tab selects its panel. Close resumes. |
 | `two-tab` | A second tab shows "open in another tab" and does not load or write the run. Continue there stops the first tab. Take control here moves control back. |
 | `backup` | Export backup (Menu → Run, autosave and backup) downloads a save with history. A fresh browser context imports it (with the confirm step), and the run matches the exported one exactly. |
-| `screenshots` | Opt-in (`--screenshots`). Saves PNGs to `screenshots/` (git-ignored) at 1440×900 and 390×844: the board mid-week (paused, so it is stable), the week report with draft, the stats screen and an issue popup. At desktop size it also saves `board-queue`: a long Design queue, with queued tiles and the deck. |
+| `screenshots` | Opt-in (`--screenshots`). Saves PNGs to `screenshots/` (git-ignored) at 1440×900 and 390×844: the board mid-week, the week report with draft, the stats screen and an issue popup. At desktop size it also saves `board-queue` (a long Design queue while running: queued tiles and the deck) and `board-paused` (the same, paused: the grips). The board shots are taken while the week runs. |
+
+**Removed hooks:** `queue-up`, `queue-down` and `queue-top` (the Up / Down / Move to top buttons) were replaced by `queue-grip`.
 
 **Fixtures and hand checks** (shown in the output):
 - `week-report` gives itself one token through `window.idlePMState`, because tokens are only earned at month close.
@@ -77,6 +79,7 @@ The hooks are plain attributes: nothing styles them, and the game's code never r
 | `perks` | The perk bar. |
 | `dialog` | The one popup element. It carries `data-test-screen` (below). |
 | `issue-result` | The IssueToast that shows an issue's outcome. |
+| `queue-status` | A visually hidden polite live region announcing a Job's new queue position after a keyboard or drag move. |
 | `dock` | The dock at the bottom right (Pause, speeds, main action). |
 | `menu`, `menu-close` | The Menu drawer and its Close button. Year results, the run panel and the stage settings live inside it. |
 | `year-results`, `year-results-toggle` | The Year results table (a `<details>`) and its summary. |
@@ -99,11 +102,12 @@ The hooks are plain attributes: nothing styles them, and the game's code never r
 | `menu-button` | Menu (opens the drawer; `aria-expanded`). |
 | `goal-bar` | The score panel's bar toward the month's base goal (focusable; tooltip with the raw plan). |
 | `stage-ce`, `stage-design`, `stage-permit`, `stage-construction`, `stage-activation`, `stage-cleared` | The six columns, in board order. |
-| `job` | A Job on the board: an active Job tile's wrapper, or a block in Cleared this week. Its `data-job` attribute holds the Job id (e.g. `Job-25001`). Queued Jobs are `queue-job` rows instead. |
+| `job` | A Job on the board: an active Job tile's wrapper, or a block in Cleared this week. Its `data-job` attribute holds the Job id (e.g. `Job-25001`). A Job with some housings active and others waiting is this one tile (with `data-queue-item` and a grip while the queue can be reordered). Jobs with nothing active are `queue-job` instead; a Job is never both. |
 | `job-follow` | The JobTile: the whole tile is the Follow Up `<button>`. When Follow Up is unavailable it has `aria-disabled="true"` (not `disabled`), so it stays focusable and keeps its tooltip. |
 | `queue-deck` | A stage's QUEUE +N deck, holding only the queued Jobs that don't fit as tiles (N = that hidden count). It is a button (`data-queue-toggle`, `aria-expanded`) that lists them. It reads "Queue empty" when nothing waits, and is absent when every queued Job fits. |
-| `queue-job` | A queued Job (`data-job` = the Job id): a queued tile under the active tiles, or a row in the expanded deck list. Both are in queue order. |
-| `queue-up`, `queue-down`, `queue-top`, `queue-pause` | Up, Down and Move to top on each queued tile and deck row while the queue can be reordered (paused or between weeks). "Pause to reorder" sits in the expanded deck list while the week runs. |
+| `queue-job` | A Job with no housing active (`data-job` = the Job id): a queued tile under the active tiles, or a row in the expanded deck list, both in queue order. While the queue can be reordered it carries `data-queue-item` and a grip. |
+| `queue-grip` | The drag grip: a button (3×3 dots, `data-grip` = the Job id, aria-label "Reorder Job-…, queue position k of n"). It sits on each queued tile and deck row, and on a partly active Job's tile, only while the queue can be reordered. Drag it with a mouse, pen or touch (pointer events) to move the Job within its stage's queue, or focus it and press Up, Down or Home. |
+| `queue-pause` | "Pause to reorder" in the expanded deck list while the week runs. |
 
 ### Popups (src/ui.js)
 

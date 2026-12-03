@@ -75,10 +75,11 @@
   }
 
   // The one status shown on a Job tile, by priority (the rest goes in the tile's tooltip):
-  // an open issue on this Job, Crew Check-In's autoclick rate, scope still pending, the revealed field work,
-  // no permit needed, reserve intake. Returns { text, kind } (kind picks the color) or null.
-  function tileStatus(job, autoHz, hasIssue) {
+  // an open issue on this Job, housings still waiting in the queue (waiting = { count, pos }), Crew Check-In's autoclick
+  // rate, scope still pending, the revealed field work, no permit needed, reserve intake. Returns { text, kind } or null.
+  function tileStatus(job, autoHz, hasIssue, waiting) {
     if (hasIssue) return { text: 'Issue', kind: 'alert' };
+    if (waiting && waiting.count) return { text: waiting.count + (waiting.count === 1 ? ' housing' : ' housings') + ' waiting · queue #' + waiting.pos, kind: 'wait' };
     if (autoHz) return { text: 'Crew ' + autoHz + '/s', kind: 'crew' };
     if (job.scoped && !job.scopeRevealed) return { text: 'Scope pending', kind: 'scope' };
     if (job.complexity) return { text: job.complexity, kind: 'plain' };

@@ -15,7 +15,7 @@ function findBinary(names) {
 }
 
 // WebDriver key codes for the few special keys the flows use.
-const KEYS = { Space: ' ', Enter: '\uE007', Backspace: '\uE003', Tab: '\uE004', Escape: '\uE00C' };
+const KEYS = { Space: ' ', Enter: '\uE007', Backspace: '\uE003', Tab: '\uE004', Escape: '\uE00C', ArrowUp: '\uE013', ArrowDown: '\uE015', Home: '\uE011' };
 
 class Page {
   constructor(browser, ctx, id) {
@@ -41,6 +41,14 @@ class Page {
   async move(x, y) {
     await this.send('input.performActions', { context: this.id, actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' },
       actions: [{ type: 'pointerMove', x: Math.round(x), y: Math.round(y), origin: 'viewport' }] }] });
+  }
+  // Press, move and release separately (drags). The pressed state of the 'mouse' input source carries across calls.
+  async down(x, y) {
+    await this.send('input.performActions', { context: this.id, actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' },
+      actions: [{ type: 'pointerMove', x: Math.round(x), y: Math.round(y), origin: 'viewport' }, { type: 'pointerDown', button: 0 }] }] });
+  }
+  async up() {
+    await this.send('input.performActions', { context: this.id, actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [{ type: 'pointerUp', button: 0 }] }] });
   }
   async tripleClick(x, y) {
     const press = [{ type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }];
