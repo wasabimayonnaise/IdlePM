@@ -25,3 +25,6 @@ screenshots/
 
 # Local reference art boards (PNG mockups, kept local like screenshots/)
 ArtBoards/
+
+# Chat handoff documents stay local (never tracked)
+/Idle PM *handoff*.md
