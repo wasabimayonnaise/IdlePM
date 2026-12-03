@@ -8,27 +8,27 @@
 </head>
 <body>
   <div id="app">
-    <header id="hud"></header>
-    <div id="notice" role="status" aria-live="polite" hidden></div>
-    <div id="save-notice" role="status" aria-live="polite" hidden></div>
-    <section id="perks"></section>
+    <header id="hud" data-test="hud"></header>
+    <div id="notice" data-test="issue-result" role="status" aria-live="polite" hidden></div>
+    <div id="save-notice" data-test="save-notice" role="status" aria-live="polite" hidden></div>
+    <section id="perks" data-test="perks"></section>
     <details id="year"><summary id="year-summary"></summary><div id="year-body"></div></details>
-    <main id="board"></main>
-    <details id="run-panel">
-      <summary>Run, autosave and backup</summary>
+    <main id="board" data-test="board"></main>
+    <details id="run-panel" data-test="run-panel">
+      <summary data-test="run-panel-toggle">Run, autosave and backup</summary>
       <div id="run-body"></div>
     </details>
-    <details id="settings">
-      <summary>Stage settings (slots / speed) and seeds</summary>
+    <details id="settings" data-test="settings-panel">
+      <summary data-test="settings-panel-toggle">Stage settings (slots / speed) and seeds</summary>
       <div id="settings-body"></div>
     </details>
   </div>
   <div id="overlay" hidden>
-    <div id="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-title" tabindex="-1"></div>
+    <div id="dialog" data-test="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-title" tabindex="-1"></div>
   </div>
-  <div id="fx-layer" aria-hidden="true"></div>
+  <div id="fx-layer" data-test="fx-layer" aria-hidden="true"></div>
   <div id="perk-tip" role="tooltip" hidden></div>
-  <input type="file" id="import-file" accept=".json,application/json" hidden>
+  <input type="file" id="import-file" data-test="import-file" accept=".json,application/json" hidden>
   <script src="src/config.js"></script>
   <script src="src/scoring.js"></script>
   <script src="src/stats.js"></script>

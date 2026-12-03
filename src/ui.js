@@ -64,22 +64,22 @@
   function speedButtons() {
     return PM.config.timeSpeeds.map(function (v, i) {
       const icon = Array.from({length: i + 1}, (_, j) => '<path d="M' + (2 + 5*j) + ' 3v10l5-5z"/>').join('');
-      return '<button class="ghost" data-speed="' + v + '" title="' + v + '× speed" aria-label="' + v + '× speed"><svg viewBox="0 0 23 16" aria-hidden="true">' + icon + '</svg></button>';
+      return '<button class="ghost" data-test="speed-' + v + 'x" data-speed="' + v + '" title="' + v + '× speed" aria-label="' + v + '× speed"><svg viewBox="0 0 23 16" aria-hidden="true">' + icon + '</svg></button>';
     }).join('');
   }
   $('hud').innerHTML =
     '<h1>Idle PM</h1>' +
-    '<div class="stat">Month / week<b id="h-week"></b></div>' +
-    '<div class="timer"><div class="stat">Week clock<b id="h-day"></b><div class="timebar"><span id="h-bar"></span></div></div>' +
-    '<div class="stat">Remaining<b id="h-time"></b></div><button id="h-pause" class="ghost"></button></div>' +
+    '<div class="stat">Month / week<b id="h-week" data-test="hud-week"></b></div>' +
+    '<div class="timer"><div class="stat">Week clock<b id="h-day" data-test="hud-clock"></b><div class="timebar"><span id="h-bar"></span></div></div>' +
+    '<div class="stat">Remaining<b id="h-time"></b></div><button id="h-pause" class="ghost" data-test="pause"></button></div>' +
     '<div id="h-speeds" role="group" aria-label="Simulation speed">' + speedButtons() + '</div>' +
     '<div class="stat"><span id="h-target-label"></span><b id="h-target"></b></div>' +
     '<div class="stat">Goal credit to date<b id="h-credit"></b></div>' +
     '<div class="stat">Raw passings to date<b id="h-raw"></b></div>' +
     '<div id="h-raw-plan" class="meta"></div>' +
     '<div class="spacer"></div><span class="msg" id="h-msg"></span>' +
-    '<button id="h-stats" class="ghost">Stats so far</button>' +
-    '<button id="h-action"></button>';
+    '<button id="h-stats" class="ghost" data-test="stats-button">Stats so far</button>' +
+    '<button id="h-action" data-test="main-action"></button>';
 
   $('h-action').addEventListener('click', function () {
     if (!state) return;
@@ -177,10 +177,10 @@
   function jobCard(job, stageId, queuePos, canMove, queueLen) {
     const v = E.jobView(state, job);
     const isHousing = !!job.h;
-    let html = '<div class="job' + (v.active ? ' active' : '') + '" data-job="' + esc(job.id) + '">';
+    let html = '<div class="job' + (v.active ? ' active' : '') + '" data-test="job" data-job="' + esc(job.id) + '">';
     if (v.active) {
       const fu = E.followUpView(state, job.id);
-      html += '<button type="button" class="job-follow" data-follow-up="' + esc(job.id) + '" data-follow-stage="' + esc(stageId) +
+      html += '<button type="button" class="job-follow" data-test="job-follow" data-follow-up="' + esc(job.id) + '" data-follow-stage="' + esc(stageId) +
         '" aria-label="Follow Up on ' + esc(job.id) + '" title="' + esc(fu.reason || 'Click to follow up on ' + job.id) + '"' +
         (fu.available ? '' : ' disabled') + '></button>';
       html += '<div class="job-follow-label" aria-hidden="true"' + (fu.available ? '' : ' hidden') + '>Click to follow up' +
@@ -210,9 +210,9 @@
     if (canMove && queuePos) {
       const first = queuePos === 1 ? ' disabled' : '';
       const last = queuePos === queueLen ? ' disabled' : '';
-      html += '<div class="reorder"><button class="mini" data-move="up" data-id="' + esc(job.id) + '"' + first + '>Up</button>' +
-        '<button class="mini" data-move="down" data-id="' + esc(job.id) + '"' + last + '>Down</button>' +
-        '<button class="mini" data-move="front" data-id="' + esc(job.id) + '"' + first + '>Move to top</button></div>';
+      html += '<div class="reorder"><button class="mini" data-test="queue-up" data-move="up" data-id="' + esc(job.id) + '"' + first + '>Up</button>' +
+        '<button class="mini" data-test="queue-down" data-move="down" data-id="' + esc(job.id) + '"' + last + '>Down</button>' +
+        '<button class="mini" data-test="queue-top" data-move="front" data-id="' + esc(job.id) + '"' + first + '>Move to top</button></div>';
     }
     return html + '</div>';
   }
@@ -228,17 +228,17 @@
       const queued = order.filter(function (j) { return E.activeCount(j) === 0; });
       const used = jobs.reduce(function (s, j) { return s + E.activeCount(j); }, 0);
       const speedPct = E.perk(state, 'speed', st.id);
-      html += '<div class="col" data-stage="' + st.id + '"><h2>' + esc(st.name) + '<small>' + used + '/' + E.stageSlots(state, st.id) + ' ' +
+      html += '<div class="col" data-test="stage-' + st.id + '" data-stage="' + st.id + '"><h2>' + esc(st.name) + '<small>' + used + '/' + E.stageSlots(state, st.id) + ' ' +
         (st.level === 'job' ? 'Job' : 'housing') + ' slots &middot; speed x' + fmt(st.speed) + (speedPct ? ' +' + speedPct + '%' : '') + '</small></h2>';
       html += '<div class="stage-work">';
       html += '<h3>In progress (' + active.length + ')</h3>' + (active.length ? active.map(function (j) { return jobCard(j, st.id, pos(j), canMove, order.length); }).join('') : '<div class="empty-note">idle</div>');
-      html += '<h3>Queue (' + queued.length + ')</h3>' + (order.length > 1 ? '<div class="queue-help">' + (canMove ? 'Reorder queued work below.' : state.phase === 'running' && !state.issue ? '<button class="mini" data-queue-pause>Pause to reorder</button>' : '') + '</div>' : '') + (queued.length ? queued.map(function (j) { return jobCard(j, st.id, pos(j), canMove, order.length); }).join('') : '<div class="empty-note">empty</div>');
+      html += '<h3>Queue (' + queued.length + ')</h3>' + (order.length > 1 ? '<div class="queue-help">' + (canMove ? 'Reorder queued work below.' : state.phase === 'running' && !state.issue ? '<button class="mini" data-test="queue-pause" data-queue-pause>Pause to reorder</button>' : '') + '</div>' : '') + (queued.length ? queued.map(function (j) { return jobCard(j, st.id, pos(j), canMove, order.length); }).join('') : '<div class="empty-note">empty</div>');
       html += '</div></div>';
     });
     const cleared = state.jobs.filter(function (j) { return j.clearedWeek === state.week && j.settledWeek === null; }).sort(PM.scoring.clearOrder);
-    html += '<div class="col cleared" data-stage="cleared"><h2>Cleared this week<small>Settles automatically Friday</small></h2>';
+    html += '<div class="col cleared" data-test="stage-cleared" data-stage="cleared"><h2>Cleared this week<small>Settles automatically Friday</small></h2>';
     html += cleared.length ? cleared.map(function (j) {
-      return '<div class="job" data-job="' + esc(j.id) + '"><div class="top"><b>' + esc(j.id) + '</b><span>' + fmt(j.passings) + ' passings</span></div><div class="name">' +
+      return '<div class="job" data-test="job" data-job="' + esc(j.id) + '"><div class="top"><b>' + esc(j.id) + '</b><span>' + fmt(j.passings) + ' passings</span></div><div class="name">' +
         esc(j.name) + ' &middot; ' + esc(j.hub) + '</div><div class="counts">' + j.housings + '/' + j.housings + ' activated</div></div>';
     }).join('') : '<div class="empty-note">nothing yet</div>';
     html += '</div>';
@@ -364,7 +364,7 @@
     return '<div class="card c-' + (d.rarity || 'F') + '"><div class="head"><span>' + esc(d.stage) + '</span>' + rarityBadge(d) + '</div>' +
       '<b>' + esc(d.name) + '</b><div class="eff">' + esc(d.effect) + '</div>' +
       '<div class="meta">Trigger: ' + esc(d.trigger) + '</div><div class="meta">Duration: ' + esc(d.duration) + '</div>' +
-      '<button data-' + (attr || 'pick') + '="' + i + '">' + (full ? 'Take (replace a perk)' : 'Take') + '</button></div>';
+      '<button data-test="' + (attr === 'opening' ? 'opening-pick' : 'draft-pick') + '" data-' + (attr || 'pick') + '="' + i + '">' + (full ? 'Take (replace a perk)' : 'Take') + '</button></div>';
   }
 
   function pushGroupsHtml(r) {
@@ -409,7 +409,7 @@
     const closed = state.monthResults[index];
     const week = (last.week - 1) % state.config.weeksPerMonth + 1;
     return '<h2 id="dlg-title">' + esc(state.config.months[index].name) + ' Week ' + week + ' report</h2>' +
-      settlementSummary(last) + (closed ? '<p class="month-line">' + esc(closed.month) + ' closed: ' + resultBadge(closed) + ' &middot; ' + fmt(closed.rawPassings) + ' monthly raw passings &middot; ' + closed.pushes.length + ' Jobs carry forward.</p>' + rawPlan(closed, true) + tokenLine(closed) : '') +
+      settlementSummary(last) + (closed ? '<p class="month-line" data-test="month-result">' + esc(closed.month) + ' closed: ' + resultBadge(closed) + ' &middot; ' + fmt(closed.rawPassings) + ' monthly raw passings &middot; ' + closed.pushes.length + ' Jobs carry forward.</p>' + rawPlan(closed, true) + tokenLine(closed) : '') +
       settlementDetails(last) + (closed ? '<details><summary>Pushed Jobs by milestone</summary><div class="details-scroll">' + pushGroupsHtml(closed) + '</div></details>' : '');
   }
   function renderOverlay() {
@@ -421,6 +421,8 @@
     const overlay = $('overlay');
     const dlg = $('dialog');
     $('app').inert = !!mode;
+    // Test hook: which popup is open (tests/browser/README.md). An attribute only; nothing styles or reads it.
+    if (mode) dlg.setAttribute('data-test-screen', mode); else dlg.removeAttribute('data-test-screen');
     if (!mode) { overlay.hidden = true; dlg.innerHTML = ''; return; }
     if (screen) { dlg.innerHTML = screenHtml(screen); overlay.hidden = false; (dlg.querySelector('[data-autofocus]') || dlg.querySelector('button:not(:disabled)') || dlg).focus(); return; }
     let html = '';
@@ -437,14 +439,14 @@
         html += '<div class="option ' + o.kind + '"><b>' + kind + ': ' + esc(o.label) + '</b><span class="meta">' +
           (o.kind === 'risky' ? Math.round(o.chance * 100) + '% / ' + (100 - Math.round(o.chance * 100)) + '% odds, rolled once when confirmed' : 'Guaranteed result') +
           '</span><ul>' + o.consequences.map(function (c) { return '<li>' + esc(c) + '</li>'; }).join('') + '</ul>' +
-          '<button data-issue="' + i + '">Choose ' + kind + ': ' + esc(o.label) + '</button></div>';
+          '<button data-test="issue-' + o.kind + '" data-issue="' + i + '">Choose ' + kind + ': ' + esc(o.label) + '</button></div>';
       });
       html += '</div>';
     } else if (mode === 'opening') {
       html += '<h2 id="dlg-title">Pick Your Starting Perk</h2><p>Choose one permanent perk before January Week 1. It equips immediately; ' +
         'the clock does not start until you press Start January Week 1. This pick happens once per run.</p><div class="cards">' +
         state.opening.offered.map(function (c, i) { return cardHtml(c, i, 'opening'); }).join('') + '</div>' +
-        '<p class="meta">' + seedLine() + ' <button class="mini" data-sv="newrun">Start with a different seed</button></p>';
+        '<p class="meta">' + seedLine() + ' <button class="mini" data-test="opening-newrun" data-sv="newrun">Start with a different seed</button></p>';
     } else if (mode === 'draft') {
       const m = E.monthView(state);
       html += weeklyHeader(last) + equippedSummary(false, last);
@@ -459,7 +461,7 @@
       E.upgradeOptions(state).forEach(function (c) {
         const cur = E.describeCard(state, c);
         html += '<div class="card c-' + c.rarity + (upgradeSel === c.familyId ? ' selected' : '') + '"><div class="head"><span>' + esc(cur.stage) + '</span>' + rarityBadge(cur) +
-          '</div><b>' + esc(cur.name) + '</b><div class="eff">' + esc(cur.effect) + '</div><button data-upsel="' + esc(c.familyId) + '">Preview upgrade</button></div>';
+          '</div><b>' + esc(cur.name) + '</b><div class="eff">' + esc(cur.effect) + '</div><button data-test="upgrade-select" data-upsel="' + esc(c.familyId) + '">Preview upgrade</button></div>';
       });
       html += '</div>';
       if (upgradeSel) {
@@ -469,8 +471,8 @@
         html += '<div class="preview"><b>' + esc(cur.name) + '</b><div>Current ' + rarityBadge(cur) + ' ' + esc(cur.effect) + '</div>' +
           '<div>Upgraded ' + rarityBadge(up) + ' ' + esc(up.effect) + '</div></div>';
       }
-      html += '<div class="actions"><button class="ghost" data-back="1">Back to offers</button>' +
-        (upgradeSel ? '<button data-upconfirm="1">Confirm upgrade</button>' : '') + '</div>';
+      html += '<div class="actions"><button class="ghost" data-test="dialog-back" data-back="1">Back to offers</button>' +
+        (upgradeSel ? '<button data-test="upgrade-confirm" data-test-primary data-upconfirm="1">Confirm upgrade</button>' : '') + '</div>';
     } else if (mode === 'replace') {
       const d = E.describeCard(state, state.draft.offered[replaceOffer]);
       html += '<h2 id="dlg-title">Permanent perks are full (' + state.config.maxPermanentPerks + ')</h2><p>Replace which perk with <b>' +
@@ -478,9 +480,9 @@
       state.equipped.forEach(function (c) {
         const e = E.describeCard(state, c);
         html += '<div class="card c-' + (e.rarity || 'F') + '"><div class="head"><span>' + esc(e.stage) + '</span>' + rarityBadge(e) + '</div><b>' +
-          esc(e.name) + '</b><div class="eff">' + esc(e.effect) + '</div><button data-replace="' + esc(c.familyId) + '">Replace ' + esc(e.name) + '</button></div>';
+          esc(e.name) + '</b><div class="eff">' + esc(e.effect) + '</div><button data-test="replace-pick" data-replace="' + esc(c.familyId) + '">Replace ' + esc(e.name) + '</button></div>';
       });
-      html += '</div><div class="actions"><button class="ghost" data-back="1">Back to draft</button></div>';
+      html += '</div><div class="actions"><button class="ghost" data-test="dialog-back" data-back="1">Back to draft</button></div>';
     } else if (mode === 'recap') {
       const r = state.recap || state.monthResults[state.monthResults.length - 1];
       const next = E.monthView(state).nextName;
@@ -495,7 +497,7 @@
         html += '<h2 id="dlg-title">' + esc(r.month) + ' closed</h2>' + lead +
           '<details><summary>Week ' + E.monthView(state).weekOfMonth + ' stats and pushed Jobs</summary><div class="details-scroll">' + weekStats + pushed + '</div></details>' +
           '<p>A miss does not end the run. ' + esc(next) + ' starts with fresh monthly counters. Outstanding raw shortfall and unfinished Jobs carry forward.</p>' +
-          '<div class="actions"><button data-continue="1">Continue to ' + esc(next) + '</button></div>';
+          '<div class="actions"><button data-test="recap-continue" data-test-primary data-continue="1">Continue to ' + esc(next) + '</button></div>';
       } else {
         const year = E.fiscalYearView(state);
         const met = state.monthResults.filter(function (x) { return x.met; }).length;
@@ -508,14 +510,14 @@
           '<details><summary>Monthly breakdown, ' + esc(r.month) + ' Week 4 stats, and unfinished Jobs</summary><div class="details-scroll">' + monthsTable() + weekStats + pushed + '</div></details>' +
           '<p class="meta">' + seedLine() + '</p>' +
           '<p>The year is over. Start a <b>New Run</b> to play another year.</p>' +
-          '<div class="actions"><button class="ghost" data-sv="export">Export backup</button><button class="ghost" data-sv="newrun">New Run</button><button class="ghost" data-hide-recap="1">View board</button>' +
-          '<button class="big" data-sv="year-stats">View year stats</button></div>';
+          '<div class="actions"><button class="ghost" data-test="recap-export" data-sv="export">Export backup</button><button class="ghost" data-test="recap-newrun" data-sv="newrun">New Run</button><button class="ghost" data-test="recap-view-board" data-hide-recap="1">View board</button>' +
+          '<button class="big" data-test="recap-year-stats" data-test-primary data-sv="year-stats">View year stats</button></div>';
       }
     }
     if (mode === 'draft' || mode === 'week-ready' || mode === 'upgrade' || mode === 'replace') {
       const m = E.monthView(state);
-      const start = mode === 'week-ready' ? '<button data-start-next>Start ' + esc(m.name) + ' Week ' + m.weekOfMonth + '</button>' : '';
-      html = '<div class="report-body">' + html + '</div><div class="actions report-footer"><button class="ghost" data-minimize>Minimize to reorder queues</button>' + start + '</div>';
+      const start = mode === 'week-ready' ? '<button data-test="report-start" data-test-primary data-start-next>Start ' + esc(m.name) + ' Week ' + m.weekOfMonth + '</button>' : '';
+      html = '<div class="report-body">' + html + '</div><div class="actions report-footer"><button class="ghost" data-test="report-minimize" data-minimize>Minimize to reorder queues</button>' + start + '</div>';
     }
     dlg.innerHTML = html;
     overlay.hidden = false;
@@ -574,10 +576,10 @@
     const max = state.config.rerolls.maxTokens;
     const rerollNote = state.draft.rerolled ? 'Already rerolled this draft' : state.tokens < 1 ? 'No tokens' : 'Spends 1 token; replaces all three offers';
     let html = '<div class="draft-tools"><span class="tokens" aria-label="Tokens">Tokens: <b>' + state.tokens + ' / ' + max + '</b></span>' +
-      '<button class="ghost" data-reroll="1"' + (state.draft.rerolled || state.tokens < 1 ? ' disabled' : '') + ' title="' + esc(rerollNote) + '">Reroll offers (1 token)</button>';
+      '<button class="ghost" data-test="draft-reroll" data-reroll="1"' + (state.draft.rerolled || state.tokens < 1 ? ' disabled' : '') + ' title="' + esc(rerollNote) + '">Reroll offers (1 token)</button>';
     const cost = state.config.rerolls.upgradeCost;
-    if (E.upgradeOptions(state).length) html += '<button class="ghost" data-upgrade-open="1"' + (state.tokens < cost ? ' disabled' : '') + '>Upgrade Perk (' + cost + ' tokens)</button>';
-    if (state.equipped.length >= state.config.maxPermanentPerks) html += '<button class="ghost" data-skip="1">Skip Draft (keep build)</button>';
+    if (E.upgradeOptions(state).length) html += '<button class="ghost" data-test="draft-upgrade" data-upgrade-open="1"' + (state.tokens < cost ? ' disabled' : '') + '>Upgrade Perk (' + cost + ' tokens)</button>';
+    if (state.equipped.length >= state.config.maxPermanentPerks) html += '<button class="ghost" data-test="draft-skip" data-skip="1">Skip Draft (keep build)</button>';
     return html + '<span class="meta">' + esc(rerollNote) + '</span></div>';
   }
 
@@ -587,7 +589,7 @@
     const text = a.status === 'earned' ? 'Token earned: raw passings ' + fmt(r.rawPassings) + ' beat the ' + fmt(r.target) + ' target. Bank: ' + a.tokensAfter + ' / ' + a.maxTokens + '.'
       : a.status === 'bankFull' ? 'Raw passings beat the target, but the token bank was already full (' + a.maxTokens + ' / ' + a.maxTokens + ').'
         : 'No token: raw passings ' + fmt(r.rawPassings) + ' did not exceed the ' + fmt(r.target) + ' target (bonus credit does not count). Bank: ' + a.tokensAfter + ' / ' + a.maxTokens + '.';
-    return '<p class="token-line">' + esc(text) + '</p>';
+    return '<p class="token-line" data-test="token-line">' + esc(text) + '</p>';
   }
 
   // Non-blocking result of the last issue choice.
@@ -598,7 +600,7 @@
     const o = r.outcome;
     const head = o.kind === 'safe' ? 'Safe choice' : 'Risky choice: ' + (o.success ? 'SUCCESS' : 'FAILURE') + ' (' + Math.round(r.options[r.choice].chance * 100) + '% success odds)';
     $('notice').innerHTML = '<b>' + esc(r.jobId) + ' ' + esc(r.title) + ' - ' + esc(head) + '.</b> ' + esc(o.label) + ': ' + esc(o.consequences.join(' ')) +
-      ' <button class="mini" data-dismiss="1">Dismiss</button>';
+      ' <button class="mini" data-test="issue-result-dismiss" data-dismiss="1">Dismiss</button>';
     $('notice').hidden = false;
   }
   $('notice').addEventListener('click', function (ev) { if (ev.target.closest('[data-dismiss]')) $('notice').hidden = true; });
@@ -972,8 +974,8 @@
       '<p class="meta">Saves in this browser at every step (start, pause, issue, report, draft) and every ' + (SV.CHECKPOINT_MS / 1000) + ' s while a week runs. ' +
       'Reloading or closing the tab saves first. If the browser crashes, a running week loses at most its last ' + (SV.CHECKPOINT_MS / 1000) + ' s. ' +
       'A running week always comes back paused.</p>' +
-      '<div class="actions"><button class="ghost" data-run="export">Export backup</button><button class="ghost" data-run="import">Import backup</button>' +
-      '<button class="ghost" data-run="newrun">New Run</button><button class="ghost" data-run="history">Game history</button></div>';
+      '<div class="actions"><button class="ghost" data-test="run-export" data-run="export">Export backup</button><button class="ghost" data-test="run-import" data-run="import">Import backup</button>' +
+      '<button class="ghost" data-test="run-newrun" data-run="newrun">New Run</button><button class="ghost" data-test="run-history" data-run="history">Game history</button></div>';
     renderRunStatus();
   }
   function clockText(ms) { return new Date(ms).toLocaleTimeString(); }
@@ -1081,27 +1083,27 @@
       let html = '<h2 id="dlg-title">Idle PM</h2><p class="meta">Build ' + esc(SV.BUILD) + '</p>' + err;
       if (sum) {
         html += '<p>You have a saved run.</p>' + summaryHtml(sum) +
-          (sc.owner ? '<p class="warn-line"><b>' + esc(ownerText(sc.owner)) + '</b> Continuing here takes control; the other tab stops and stops saving.</p>' : '') +
+          (sc.owner ? '<p class="warn-line" data-test="owner-warning"><b>' + esc(ownerText(sc.owner)) + '</b> Continuing here takes control; the other tab stops and stops saving.</p>' : '') +
           (url.custom.length || url.seed !== undefined ? '<p class="meta">Address-bar options apply only to a new run; a continued run keeps its own settings.</p>' : '') +
           (sum.phase === 'running' ? '<p class="meta">The week comes back paused. Press Resume when you are ready.</p>' : '') +
-          '<div class="actions"><button class="ghost" data-sv="import">Import backup</button><button class="ghost" data-sv="export">Export backup</button>' +
-          '<button class="ghost" data-sv="history">Game history</button><button class="ghost" data-sv="newrun">New Run</button><button data-sv="continue" data-autofocus>Continue Run</button></div>';
+          '<div class="actions"><button class="ghost" data-test="start-import" data-sv="import">Import backup</button><button class="ghost" data-test="start-export" data-sv="export">Export backup</button>' +
+          '<button class="ghost" data-test="start-history" data-sv="history">Game history</button><button class="ghost" data-test="start-newrun" data-sv="newrun">New Run</button><button data-test="start-continue" data-test-primary data-sv="continue" data-autofocus>Continue Run</button></div>';
       } else {
         html += '<p class="form-error">A saved run was found but cannot be loaded: ' + esc(saved ? saved.parsed.reason : 'unknown') + '</p>' +
           '<p>Starting a new run replaces it. You can download the unreadable save first.</p>' +
-          '<div class="actions"><button class="ghost" data-sv="export-raw">Download unreadable save</button><button class="ghost" data-sv="import">Import backup</button><button class="ghost" data-sv="history">Game history</button>' +
-          '<button data-sv="newrun" data-autofocus>New Run</button></div>';
+          '<div class="actions"><button class="ghost" data-test="start-download-unreadable" data-sv="export-raw">Download unreadable save</button><button class="ghost" data-test="start-import" data-sv="import">Import backup</button><button class="ghost" data-test="start-history" data-sv="history">Game history</button>' +
+          '<button data-test="start-newrun" data-test-primary data-sv="newrun" data-autofocus>New Run</button></div>';
       }
       return html;
     }
     if (sc.mode === 'newrun') {
       return '<h2 id="dlg-title">New Run</h2><form class="seed-form" data-newrun novalidate>' +
-        '<label for="seed-input">Seed (optional)<input id="seed-input" name="seed" inputmode="numeric" autocomplete="off" spellcheck="false" data-autofocus value="' +
+        '<label for="seed-input">Seed (optional)<input id="seed-input" data-test="seed-input" name="seed" inputmode="numeric" autocomplete="off" spellcheck="false" data-autofocus value="' +
         esc(sc.value || '') + '"' + (sc.error ? ' aria-invalid="true" aria-describedby="seed-error"' : '') + '></label>' +
         (sc.error ? '<p class="form-error" id="seed-error" role="alert">' + esc(sc.error) + '</p>' : '') +
         '<p class="meta">Leave blank for a random seed. A whole number from 0 to ' + SV.SEED_MAX.toLocaleString() + '. The same seed and the same choices replay the same run.</p>' +
         (url.custom.length ? '<p class="meta">Address-bar test options apply to this run (' + esc(url.custom.join(', ')) + '), so it is recorded as using custom settings.</p>' : '') +
-        '<div class="actions"><button type="button" class="ghost" data-sv="back">Back</button><button type="submit">Start new run</button></div></form>';
+        '<div class="actions"><button type="button" class="ghost" data-test="dialog-back" data-sv="back">Back</button><button type="submit" data-test="newrun-submit" data-test-primary>Start new run</button></div></form>';
     }
     if (sc.mode === 'confirm-new' || sc.mode === 'confirm-import') {
       const cur = state && !passive ? { label: SV.phaseLabel(state), seed: run.seed } : savedSummary();
@@ -1111,9 +1113,9 @@
         ? '<p>Starting a new run ' + (sc.seed === null ? 'with a random seed' : 'with seed <b>' + sc.seed + '</b>') + ' replaces ' + what + '. This cannot be undone unless you export a backup first.</p>'
         : '<p>' + esc(sc.file) + ' contains:</p>' + summaryHtml(SV.summarize(sc.env)) + '<p>Loading it replaces ' + what + '. Export a backup first if you want to keep it.</p>';
       return '<h2 id="dlg-title">' + head + '</h2>' + err + body + '<div class="actions">' +
-        (cur ? '<button class="ghost" data-sv="export">Export backup first</button>' : '') +
-        '<button class="ghost" data-sv="back" data-autofocus>Cancel</button>' +
-        '<button data-sv="' + (sc.mode === 'confirm-new' ? 'confirm-new">Replace and start' : 'confirm-import">Replace and load backup') + '</button></div>';
+        (cur ? '<button class="ghost" data-test="confirm-export" data-sv="export">Export backup first</button>' : '') +
+        '<button class="ghost" data-test="confirm-cancel" data-sv="back" data-autofocus>Cancel</button>' +
+        '<button data-test="confirm-replace" data-test-primary data-sv="' + (sc.mode === 'confirm-new' ? 'confirm-new">Replace and start' : 'confirm-import">Replace and load backup') + '</button></div>';
     }
     if (sc.mode === 'stats') return statsScreenHtml(sc);
     if (sc.mode === 'history') return historyScreenHtml(sc);
@@ -1122,13 +1124,13 @@
       const n = history.filter(function (e) { return e.id !== keep; }).length;
       return '<h2 id="dlg-title">Clear game history?</h2>' + err + '<p>This removes ' + n + ' past game' + (n === 1 ? '' : 's') + ' and their stats and records from this browser. ' +
         (keep ? 'The current game\'s entry is kept.' : '') + ' It cannot be undone; Export backup first if you want to keep them.</p>' +
-        '<div class="actions"><button class="ghost" data-sv="back" data-autofocus>Cancel</button><button data-sv="confirm-clear">Clear history</button></div>';
+        '<div class="actions"><button class="ghost" data-test="confirm-cancel" data-sv="back" data-autofocus>Cancel</button><button data-test="confirm-clear" data-test-primary data-sv="confirm-clear">Clear history</button></div>';
     }
     if (sc.mode === 'passive') {
       return '<h2 id="dlg-title">This run is open in another tab</h2>' + err +
         '<p>Another tab took control of this run' + (sc.owner ? ' (' + ago(sc.owner.at) + ')' : '') + '. That tab is the one in control: it keeps playing and saving.</p>' +
         '<p>This tab has stopped and no longer saves, so it cannot overwrite that tab\'s progress.</p>' +
-        '<div class="actions"><button data-sv="take-control" data-autofocus>Take control here</button></div>' +
+        '<div class="actions"><button data-test="take-control" data-test-primary data-sv="take-control" data-autofocus>Take control here</button></div>' +
         '<p class="meta">Taking control loads the latest save in this tab and stops the other one.</p>';
     }
     return '';
@@ -1218,27 +1220,27 @@
     const title = live ? (state.runComplete ? 'Year stats' : 'Stats so far') : 'Game stats';
     const tabs = SU.TABS.map(function (t) {
       const on = t.id === sc.tab;
-      return '<button role="tab" id="stab-' + t.id + '" aria-selected="' + on + '" aria-controls="stats-panel" tabindex="' + (on ? 0 : -1) + '" data-sv="stats-tab" data-arg="' + t.id + '"' + (on ? ' data-autofocus' : '') + '>' + esc(t.label) + '</button>';
+      return '<button role="tab" id="stab-' + t.id + '" data-test="stats-tab-' + t.id + '" aria-selected="' + on + '" aria-controls="stats-panel" tabindex="' + (on ? 0 : -1) + '" data-sv="stats-tab" data-arg="' + t.id + '"' + (on ? ' data-autofocus' : '') + '>' + esc(t.label) + '</button>';
     }).join('');
     return '<div class="info-screen"><h2 id="dlg-title">' + esc(title) + '</h2>' +
       '<p class="meta">Seed ' + esc(String(meta.seed)) + ' &middot; Build ' + esc(meta.build) + ' &middot; ' + esc(SU.statusLabel(meta.status)) + ' &middot; ' + esc(meta.progressLabel) +
       (meta.custom ? ' &middot; <b>Custom settings</b>' : '') + (live && infoPause && infoPause.autoPaused ? ' &middot; the week is paused while this is open' : '') + '</p>' +
       '<div role="tablist" class="tabs" aria-label="Stats sections">' + tabs + '</div>' +
-      '<div role="tabpanel" id="stats-panel" class="tab-panel" tabindex="0" aria-labelledby="stab-' + sc.tab + '">' + SU.tabHtml(sc.tab, snap, meta, PM.config) + '</div>' +
-      '<div class="actions">' + (sc.entry && !live ? '<button class="ghost" data-sv="play-seed" data-arg="' + esc(String(meta.seed)) + '">Play this seed</button>' : '') +
-      '<button data-sv="close">' + (sc.back ? 'Back' : 'Close') + '</button></div></div>';
+      '<div role="tabpanel" id="stats-panel" data-test="stats-panel" class="tab-panel" tabindex="0" aria-labelledby="stab-' + sc.tab + '">' + SU.tabHtml(sc.tab, snap, meta, PM.config) + '</div>' +
+      '<div class="actions">' + (sc.entry && !live ? '<button class="ghost" data-test="stats-play-seed" data-sv="play-seed" data-arg="' + esc(String(meta.seed)) + '">Play this seed</button>' : '') +
+      '<button data-test="dialog-close" data-test-primary data-sv="close">' + (sc.back ? 'Back' : 'Close') + '</button></div></div>';
   }
   function historyRow(e) {
     const cur = e.id === currentGameId();
-    return '<li class="hist-row" data-game="' + esc(e.id) + '"><div><b class="status st-' + e.status.replace(' ', '-') + '">' + esc(SU.statusLabel(e.status)) + '</b>' + (cur ? ' <span class="meta">(current game)</span>' : '') +
+    return '<li class="hist-row" data-test="history-game" data-game="' + esc(e.id) + '"><div><b class="status st-' + e.status.replace(' ', '-') + '">' + esc(SU.statusLabel(e.status)) + '</b>' + (cur ? ' <span class="meta">(current game)</span>' : '') +
       ' &middot; Seed ' + esc(String(e.seed)) + ' &middot; Build ' + esc(e.build) + (e.custom ? ' &middot; <span class="meta">custom settings</span>' : '') + '</div>' +
       '<div class="meta">' + esc(e.progress.label) + ' &middot; ' + SU.num(e.stats.delivery ? e.stats.delivery.yearRaw : 0) + ' raw passings &middot; started ' + esc(dateText(e.started)) + ' &middot; last played ' + esc(dateText(e.lastPlayed)) + '</div>' +
-      '<div class="row-actions"><button class="mini" data-sv="entry-stats" data-arg="' + esc(e.id) + '">Stats</button><button class="mini" data-sv="play-seed" data-arg="' + esc(String(e.seed)) + '">Play this seed</button></div></li>';
+      '<div class="row-actions"><button class="mini" data-test="history-game-stats" data-sv="entry-stats" data-arg="' + esc(e.id) + '">Stats</button><button class="mini" data-test="history-game-play" data-sv="play-seed" data-arg="' + esc(String(e.seed)) + '">Play this seed</button></div></li>';
   }
   function historyScreenHtml(sc) {
     const views = [['games', 'Games'], ['records', 'Records']].map(function (v) {
       const on = v[0] === sc.view;
-      return '<button role="tab" id="htab-' + v[0] + '" aria-selected="' + on + '" aria-controls="history-panel" tabindex="' + (on ? 0 : -1) + '" data-sv="history-view" data-arg="' + v[0] + '"' + (on ? ' data-autofocus' : '') + '>' + v[1] + '</button>';
+      return '<button role="tab" id="htab-' + v[0] + '" data-test="history-tab-' + v[0] + '" aria-selected="' + on + '" aria-controls="history-panel" tabindex="' + (on ? 0 : -1) + '" data-sv="history-view" data-arg="' + v[0] + '"' + (on ? ' data-autofocus' : '') + '>' + v[1] + '</button>';
     }).join('');
     let body;
     if (sc.view === 'records') {
@@ -1253,14 +1255,14 @@
       const f = sc.filter || 'all';
       const shown = history.filter(function (e) { return f === 'all' || e.status === f; });
       body = '<div class="filters" role="group" aria-label="Show">' + [['all', 'All'], ['finished', 'Finished'], ['abandoned', 'Abandoned'], ['in progress', 'In progress']].map(function (x) {
-        return '<button class="mini" data-sv="history-filter" data-arg="' + x[0] + '" aria-pressed="' + (f === x[0]) + '">' + x[1] + ' (' + (x[0] === 'all' ? history.length : history.filter(function (e) { return e.status === x[0]; }).length) + ')</button>';
+        return '<button class="mini" data-test="history-filter-' + x[0].replace(' ', '-') + '" data-sv="history-filter" data-arg="' + x[0] + '" aria-pressed="' + (f === x[0]) + '">' + x[1] + ' (' + (x[0] === 'all' ? history.length : history.filter(function (e) { return e.status === x[0]; }).length) + ')</button>';
       }).join('') + '</div>' + (shown.length ? '<ol class="hist-list">' + shown.map(historyRow).join('') + '</ol>' : '<p>' + (history.length ? 'No games with this status.' : 'No games yet.') + '</p>');
     }
     return '<div class="info-screen"><h2 id="dlg-title">Game history</h2>' + (sc.error ? '<p class="form-error" role="alert">' + esc(sc.error) + '</p>' : '') +
       '<p class="meta">Your last ' + H.MAX_ENTRIES + ' games in this browser, most recently played first.</p>' +
       '<div role="tablist" class="tabs" aria-label="History sections">' + views + '</div>' +
-      '<div role="tabpanel" id="history-panel" class="tab-panel" tabindex="0" aria-labelledby="htab-' + sc.view + '">' + body + '</div>' +
-      '<div class="actions"><button class="ghost" data-sv="clear-history"' + (history.some(function (e) { return e.id !== currentGameId(); }) ? '' : ' disabled') + '>Clear history</button><button data-sv="close">' + (sc.back ? 'Back' : 'Close') + '</button></div></div>';
+      '<div role="tabpanel" id="history-panel" data-test="history-panel" class="tab-panel" tabindex="0" aria-labelledby="htab-' + sc.view + '">' + body + '</div>' +
+      '<div class="actions"><button class="ghost" data-test="history-clear" data-sv="clear-history"' + (history.some(function (e) { return e.id !== currentGameId(); }) ? '' : ' disabled') + '>Clear history</button><button data-test="dialog-close" data-test-primary data-sv="close">' + (sc.back ? 'Back' : 'Close') + '</button></div></div>';
   }
   // Clear past games; the current game's entry stays. Only the tab in control writes, so on the start screen this tab
   // takes the lock first (refused if another tab is live and in control).
