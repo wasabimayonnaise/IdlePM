@@ -1,0 +1,135 @@
+# Idle PM browser tests
+
+End-to-end checks that drive the real game in **headless Brave** and **headless Firefox**. They are for guarding the game during changes such as the restyle. They don't change the game: `index.html` still opens directly with no build step and no dependencies.
+
+- **No packages.** Node (22 or newer, for the built-in `WebSocket`) talks to the browsers directly:
+  - Brave through the Chrome DevTools Protocol (`cdp.js`).
+  - Firefox through WebDriver BiDi (`bidi.js`), with no geckodriver.
+- **No visible windows.** Each browser runs headless with a throwaway profile in the system temp folder, deleted afterwards.
+- **Real input.** Each flow gets fresh storage (a new browser context). Clicks are real pointer events at the element's position, after checking that the element is visible, enabled, not behind a dialog and not covered.
+- **Repeatable.** The game loads from `file://` with a fixed seed (`?seed=4`, or 9 or 777 where a second run is needed). Short weeks (`?week=`) and `?issueChance=1` are used where a flow needs them.
+
+## Running
+
+From the project root:
+
+```sh
+node tests/browser/run.js                          # every flow, Brave then Firefox
+node tests/browser/run.js --flow=autosave          # one flow (both browsers)
+node tests/browser/run.js --flow=issue,stats --browser=firefox
+node tests/browser/run.js --list                   # flow names
+node tests/browser/run.js --screenshots            # also save screenshots (prefix "baseline")
+node tests/browser/run.js --flow=screenshots --browser=brave --screenshots=after
+```
+
+- **Exit code:** 0 when every flow passes.
+- **Result marks:** each flow is printed as `PASS`, `FAIL`, or `PASS*`. `PASS*` means it passed but lists a "hand check": a part the headless browser cannot test, which a person has to check by hand.
+- **Browser paths:** set `BRAVE_BIN` or `FIREFOX_BIN` if the browsers are not on `PATH` as `brave` / `firefox`.
+- **Run time:** a full run takes about 3 minutes; `year-end` takes about 45 s per browser.
+
+The unit tests stay where they were: `node tests/tests.js` or `tests.html` (122/122). The `unit-tests` flow also opens `tests.html` in each browser.
+
+## Flows
+
+| Flow | What it proves |
+|---|---|
+| `unit-tests` | `tests.html` passes in the browser. |
+| `load` | No console errors on load. The board shows Capacity Engineering, Design, Permitting, Construction, Activation and Cleared this week, in order. The opening pick offers 3 perks. |
+| `new-run` | New Run (from the opening pick) with a typed seed. Pick a starting perk; the clock waits. Start January Week 1; the clock and the HUD advance. |
+| `follow-up` | A mouse click on an active Job credits one click of work (0.04 workdays) to that Job only and counts one mouse Follow Up. A time bubble appears. Nothing else starts: same week, speed and phase, no popup. Also checks Space on a focused Job (keyboard). |
+| `pause-speed` | Pause stops the clock and Resume restarts it. Each speed button sets its speed, shows as pressed alone, and the clock runs at about that rate. |
+| `week-report` | The week closes by itself and the report with the draft opens. Reroll replaces the offers and spends the token. Minimize, then Open week report, shows the same offers. Taking a card doesn't start the week; Start begins Week 2. |
+| `issue` | With `issueChance=1`, an issue offers Safe and Risky and freezes the board. Safe is chosen at one issue and Risky at a later one; each is recorded and shown in the result notice. |
+| `month-close` | January closes inside the Week 4 report: the month result, the token line and the February draft. Then February Week 1 starts. |
+| `year-end` | A full year of 2 s weeks at 5×. December closes the year in the year-end recap popup, with no final draft. View year stats opens and closes back to the recap. |
+| `autosave` | Pause, reload, then Continue gives exactly the same state. Reload during a running week: Continue brings it back paused, in the same week, with no time lost or added. |
+| `stats` | Stats so far pauses the week. Every tab selects its panel. Close resumes. |
+| `two-tab` | A second tab shows "open in another tab" and does not load or write the run. Continue there stops the first tab. Take control here moves control back. |
+| `backup` | Export backup downloads a save with history. A fresh browser context imports it (with the confirm step), and the run matches the exported one exactly. |
+| `screenshots` | Opt-in (`--screenshots`). Saves PNGs to `screenshots/` (git-ignored) at 1440×900 and 390×844: the board mid-week (paused, so it is stable), the week report with draft, the stats screen and an issue popup. |
+
+**Fixtures and hand checks** (shown in the output):
+- `week-report` gives itself one token through `window.idlePMState`, because tokens are only earned at month close.
+- `backup` hands the file straight to the hidden file input, so the native file picker is a hand check.
+- In headless Firefox the page never gets document focus, so keyboard checks are a hand check there. That covers the keyboard Follow Up, and typing the seed if typing fails. Hover checks (Crew Check-In) are not automated in either browser.
+
+## Test hooks: the restyle must keep these
+
+The tests find elements **only** through `data-test` attributes. They never use classes, ids, colors, text positions or layout. They read game state through the dev-console handle `window.idlePMState`.
+
+The hooks are plain attributes: nothing styles them, and the game's code never reads them. A restyle may change any markup, as long as every hook below stays on the element that does the same job. If the restyle merges elements, put the hook on the new element. For example, when the whole Job tile becomes the Follow Up button, move `job-follow` onto the tile. When adding a new screen or control, add a hook for it.
+
+### Page (index.html)
+
+| Hook | Element |
+|---|---|
+| `hud` | The HUD bar. |
+| `board` | The board that holds the stage columns. |
+| `perks` | The perk bar. |
+| `dialog` | The one popup element. It carries `data-test-screen` (below). |
+| `issue-result` | The notice that shows an issue's outcome. |
+| `save-notice` | The autosave/storage/import notice. |
+| `fx-layer` | The layer that holds Follow Up time bubbles (one child per bubble). |
+| `import-file` | The hidden `<input type=file>` behind Import backup. |
+| `run-panel`, `run-panel-toggle` | The "Run, autosave and backup" panel and the control that opens it. |
+| `settings-panel`, `settings-panel-toggle` | The stage settings and seeds panel and its toggle. |
+
+### HUD and board (src/ui.js)
+
+| Hook | Element |
+|---|---|
+| `hud-week` | Month and week text (e.g. "February - Week 1 of 4"). |
+| `hud-clock` | The week clock text; it contains PAUSED or ISSUE when stopped. |
+| `pause` | Pause/Resume button (its text says Pause or Resume). |
+| `speed-1x`, `speed-1.5x`, `speed-3x`, `speed-5x` | Speed buttons, with `aria-pressed` on the active one. |
+| `main-action` | The main phase button (Start … Week N / Week running / Open week report). |
+| `stats-button` | Stats so far. |
+| `stage-ce`, `stage-design`, `stage-permit`, `stage-construction`, `stage-activation`, `stage-cleared` | The six columns, in board order. |
+| `job` | A Job card. Its `data-job` attribute holds the Job id (e.g. `Job-25001`). |
+| `job-follow` | The Follow Up control of an active Job; it is disabled when unavailable. |
+| `queue-up`, `queue-down`, `queue-top`, `queue-pause` | Queue reorder buttons and "Pause to reorder". |
+
+### Popups (src/ui.js)
+
+`data-test-screen` on `dialog` names the open popup:
+- **Game popups:** `opening`, `draft`, `week-ready`, `upgrade`, `replace`, `issue`, `recap` (year end).
+- **Start, run and confirm screens:** `start`, `newrun`, `confirm-new`, `confirm-import`, `confirm-clear`, `passive`.
+- **Info screens:** `stats`, `history`.
+
+The attribute is removed when no popup is open.
+
+`data-test-primary` marks each popup's one primary action: `report-start`, `recap-continue`, `recap-year-stats`, `upgrade-confirm`, `start-continue`, `start-newrun` (unreadable save), `newrun-submit`, `confirm-replace`, `confirm-clear`, `take-control`, and `dialog-close` (stats, history).
+
+| Hook | Element |
+|---|---|
+| `opening-pick`, `opening-newrun` | Opening perk "Take" buttons (one per card) and "Start with a different seed". |
+| `draft-pick` | Draft card "Take" buttons, one per card, in offer order. |
+| `draft-reroll`, `draft-upgrade`, `draft-skip` | Draft tools. |
+| `upgrade-select`, `upgrade-confirm` | Upgrade view: pick a perk, confirm. |
+| `replace-pick` | Replace view: one button per equipped perk. |
+| `dialog-back`, `dialog-close` | Back (draft sub-views, New Run) and Close/Back (stats, history). |
+| `report-minimize`, `report-start` | Week report: Minimize to reorder queues, and Start next week. |
+| `month-result`, `token-line` | Month-close line in the Week 4 report ("January closed: MET …") and the token award line. |
+| `issue-safe`, `issue-risky`, `issue-result-dismiss` | Issue choices and the result notice's Dismiss. |
+| `recap-continue`, `recap-export`, `recap-newrun`, `recap-view-board`, `recap-year-stats` | Recap actions (Continue appears only when month recaps are not folded into the report). |
+| `start-continue`, `start-newrun`, `start-import`, `start-export`, `start-history`, `start-download-unreadable` | Start screen actions. |
+| `owner-warning` | Start screen line: the run is open in another tab. |
+| `seed-input`, `newrun-submit` | New Run seed field and Start new run. |
+| `confirm-replace`, `confirm-cancel`, `confirm-export`, `confirm-clear` | Confirm screens (replace run, load backup, clear history). |
+| `take-control` | "Take control here" on the passive (another tab) screen. |
+| `stats-tab-overview`, `stats-tab-jobs`, `stats-tab-bottlenecks`, `stats-tab-clicking`, `stats-tab-issues`, `stats-tab-time` | Stats tabs (`role=tab`, `aria-selected`). |
+| `stats-panel`, `stats-play-seed` | Stats tab panel (`aria-labelledby` = the selected tab's id) and Play this seed. |
+| `history-tab-games`, `history-tab-records`, `history-panel` | History screen tabs and panel. |
+| `history-filter-all`, `history-filter-finished`, `history-filter-abandoned`, `history-filter-in-progress` | History filters. |
+| `history-game`, `history-game-stats`, `history-game-play`, `history-clear` | A game row, its Stats and Play this seed buttons, and Clear history. |
+| `run-export`, `run-import`, `run-newrun`, `run-history` | Run panel buttons. |
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `run.js` | Command line, flow runner, results. |
+| `flows.js` | The flows and the `Game` helper (hooks only). |
+| `cdp.js` | Brave driver (Chrome DevTools Protocol). |
+| `bidi.js` | Firefox driver (WebDriver BiDi). |
+| `util.js` | Shared helpers. |
