@@ -67,7 +67,8 @@
       // Every speed icon uses the same 23 x 16 box with its 1 to 4 triangles centred in it, so all four draw at one size.
       const x0 = (23 - 5 * (i + 1)) / 2;
       const icons = Array.from({length: i + 1}, (_, j) => '<path d="M' + (x0 + 5 * j) + ' 3v10l5-5z"/>').join('');
-      return '<button data-test="speed-' + v + 'x" data-speed="' + v + '" title="' + v + '× speed" aria-label="' + v + '× speed"><svg viewBox="0 0 23 16" aria-hidden="true">' + icons + '</svg></button>';
+      return '<button data-test="speed-' + v + 'x" data-speed="' + v + '" aria-label="' + v + '× speed" aria-describedby="perk-tip" data-tip-title="' + v + '× speed" data-tip="">' +
+        '<svg viewBox="0 0 23 16" aria-hidden="true">' + icons + '</svg></button>';
     }).join('');
   }
   // Top-left: the clock ring (seconds left in the week) with the month and week. Top-center: the score panel.
@@ -129,6 +130,8 @@
   function renderHud() {
     $('h-speeds').querySelectorAll('[data-speed]').forEach(function (b) {
       b.setAttribute('aria-pressed', Number(b.dataset.speed) === state.timeSpeed);
+      const tip = 'A week lasts ' + fmt(state.config.weekSeconds / Number(b.dataset.speed)) + ' real seconds at this speed.';
+      if (b.dataset.tip !== tip) b.dataset.tip = tip;
       b.disabled = !!state.issue || !['ready','running'].includes(state.phase);
     });
     const c = E.clockView(state);
@@ -167,8 +170,7 @@
     const pause = $('h-pause');
     const pauseKey = state.paused ? 'resume' : 'pause';
     if (pauseKey !== lastPauseKey) {
-      pause.innerHTML = state.paused ? icon('play') + '<span class="sr-only">Resume</span>' : icon('pause') + '<span class="sr-only">Pause</span>';
-      pause.title = state.paused ? 'Resume' : 'Pause';
+      pause.textContent = state.paused ? 'Play' : 'Pause';
       lastPauseKey = pauseKey;
     }
     pause.disabled = state.phase !== 'running' || !!state.issue;
@@ -309,7 +311,7 @@
   }
   // How tall the troughs are: from their top down to just above the perk hand and dock (or the window's bottom when those
   // sit in the page flow on narrow screens). Measured from the last render; element heights are cached by kind.
-  const sizes = { tile: 90, slot: 38, deck: 46, q: 46 };
+  const sizes = { tile: 90, slot: 38, deck: 46, q: 46, divider: 14 };
   function troughHeight() {
     const tr = $('board').querySelector('.trough');
     if (!tr) return null;
@@ -321,8 +323,9 @@
     const clear = Math.max(16, Math.round(window.innerHeight - bottom)) + 'px';
     if ($('app').style.getPropertyValue('--dock-clear') !== clear) $('app').style.setProperty('--dock-clear', clear);
     $('board').querySelectorAll('.tile').forEach(function (t) { sizes.tile = Math.max(t.offsetHeight, 40); });
-    const q = $('board').querySelector('.qtile');
+    const q = $('board').querySelector('.qtile'), dv = $('board').querySelector('.q-divider');
     if (q) sizes.q = q.offsetHeight;
+    if (dv) sizes.divider = dv.offsetHeight;
     return Math.max(0, Math.round(bottom - top));
   }
 
@@ -358,15 +361,16 @@
       html += c.active.map(function (j) { return jobCard(j, st.id, c.order, canMove); }).join('');
       const slotsShown = Math.min(c.free, 8);
       for (let i = 0; i < slotsShown; i++) html += '<div class="slot-open label" aria-hidden="true">open slot</div>';
+      // The divider between the active area and the queue (dropping a dragged Job above it means "plays next").
+      html += '<div class="q-divider" data-test="queue-divider"><span class="label">Queue</span></div>';
       // Queued tiles are the Jobs with no housing active; partly active Jobs stay on their one active tile.
       const waitingOnly = c.order.filter(function (j) { return E.activeCount(j) === 0; });
       const pos = function (j) { return c.order.indexOf(j) + 1; };
       const n = waitingOnly.length;
-      if (!n) html += '<div class="deck empty" data-test="queue-deck">Queue empty</div>';
-      else {
+      if (n) {
         // Queued tiles in queue order, as many as fit; the rest go into the deck (N = the hidden count).
         const gap = 8, budget = H - 20 + gap;
-        const fixedH = c.active.length * (sizes.tile + gap) + slotsShown * (sizes.slot + gap);
+        const fixedH = c.active.length * (sizes.tile + gap) + slotsShown * (sizes.slot + gap) + sizes.divider + gap;
         const qh = sizes.q + gap;
         let shown = fixedH + n * qh <= budget ? n : Math.max(0, Math.floor((budget - fixedH - (sizes.deck + gap)) / qh));
         const hidden = n - shown;
@@ -539,15 +543,32 @@
     if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 4) return;
     drag.moved = true;
     drag.ghost.style.transform = 'translate(' + dx + 'px,' + dy + 'px) rotate(-1.5deg)';
+    // Where the Job would land, as a queue index (to). Above the divider (over the active area) means the front of the queue:
+    // it plays next, once a slot frees up. Below it, the gap between queued tiles under the pointer. A drop that would change
+    // nothing shows no indicator.
     const cr = drag.col.getBoundingClientRect();
-    const items = Array.from(drag.col.querySelectorAll('[data-queue-item]')).filter(function (el) { return el !== drag.item; });
-    if (!items.length || ev.clientX < cr.left - 24 || ev.clientX > cr.right + 24) { drag.target = null; drag.line.hidden = true; return; } // only within this stage
-    let i = items.findIndex(function (el) { const b = el.getBoundingClientRect(); return ev.clientY < b.top + b.height / 2; });
-    if (i < 0) i = items.length;
-    const ref = items[Math.min(i, items.length - 1)].getBoundingClientRect();
-    drag.target = i < items.length ? { before: items[i].dataset.queueItem } : { after: items[items.length - 1].dataset.queueItem };
+    const none = function () { drag.target = null; drag.line.hidden = true; };
+    if (ev.clientX < cr.left - 24 || ev.clientX > cr.right + 24) { none(); return; } // only within this stage
+    const order = E.queueOrder(state, drag.stage).map(function (j) { return j.id; });
+    const from = order.indexOf(drag.id), rest = order.filter(function (id) { return id !== drag.id; });
+    const db = drag.col.querySelector('.q-divider').getBoundingClientRect();
+    let to, top, left = db.left, width = db.width, label = '';
+    if (ev.clientY < db.bottom) { to = 0; top = db.bottom + 4; label = 'plays next'; }
+    else {
+      const items = Array.from(drag.col.querySelectorAll('.qtile[data-queue-item]')).filter(function (el) { return el !== drag.item; });
+      if (!items.length) { none(); return; }
+      let i = items.findIndex(function (el) { const b = el.getBoundingClientRect(); return ev.clientY < b.top + b.height / 2; });
+      if (i < 0) i = items.length;
+      const ref = items[Math.min(i, items.length - 1)].getBoundingClientRect();
+      to = i < items.length ? rest.indexOf(items[i].dataset.queueItem) : rest.indexOf(items[items.length - 1].dataset.queueItem) + 1;
+      top = i < items.length ? ref.top - 4 : ref.bottom + 4;
+      left = ref.left; width = ref.width;
+    }
+    if (to === from || to < 0) { none(); return; }
+    drag.target = { to: to };
     drag.line.hidden = false;
-    drag.line.style.cssText = 'left:' + ref.left + 'px;width:' + ref.width + 'px;top:' + Math.round((i < items.length ? ref.top - 4 : ref.bottom + 4) - 1.5) + 'px';
+    if (label) drag.line.dataset.label = label; else delete drag.line.dataset.label;
+    drag.line.style.cssText = 'left:' + left + 'px;width:' + width + 'px;top:' + Math.round(top - 1.5) + 'px';
   });
   function endDrag(apply) {
     const d = drag;
@@ -556,9 +577,7 @@
     d.ghost.remove(); d.line.remove(); d.item.classList.remove('drag-source');
     try { d.grip.releasePointerCapture(d.pointerId); } catch (e) { /* already released */ }
     if (apply && d.moved && d.target) {
-      const order = E.queueOrder(state, d.stage).map(function (j) { return j.id; }).filter(function (id) { return id !== d.id; });
-      const to = d.target.before ? order.indexOf(d.target.before) : order.indexOf(d.target.after) + 1;
-      const r = moveInQueue(d.id, to);
+      const r = moveInQueue(d.id, d.target.to); // to 0 uses the engine's move-to-front
       if (!r.same) { message = r.ok ? '' : r.reason; announceQueue(d.id); }
     }
     render();
@@ -854,8 +873,12 @@
     const o = r.outcome;
     const head = o.kind === 'safe' ? 'Safe choice' : 'Risky choice: ' + (o.success ? 'SUCCESS' : 'FAILURE') + ' (' + Math.round(r.options[r.choice].chance * 100) + '% success odds)';
     // IssueToast: a badge naming the choice and outcome, one line of effect, and OK to dismiss.
-    const badge = o.kind === 'safe' ? 'SAFE' : 'RISKY ' + icon(o.success ? 'check' : 'cross', o.success ? 'paid off' : 'went wrong');
-    $('notice').innerHTML = '<span class="toast-badge">' + badge + '</span><span class="toast-text"><b>' + esc(r.jobId) + ' ' + esc(r.title) + '</b> ' + esc(head) + '. ' +
+    // Coloured by outcome: success (green), failure (warn), Safe (brand).
+    const outcome = o.kind === 'safe' ? 'safe' : o.success ? 'success' : 'failed';
+    const badge = outcome === 'safe' ? 'SAFE' : outcome === 'success' ? 'RISKY · SUCCESS ' + icon('check') : 'RISKY · FAILED ' + icon('cross');
+    $('notice').className = 'toast-' + outcome;
+    $('notice').dataset.outcome = outcome;
+    $('notice').innerHTML = '<span class="toast-badge" data-test="issue-result-badge">' + badge + '</span><span class="toast-text"><b>' + esc(r.jobId) + ' ' + esc(r.title) + '</b> ' + esc(head) + '. ' +
       esc(o.label) + ': ' + esc(o.consequences.join(' ')) + '</span><button class="ghost" data-test="issue-result-dismiss" data-dismiss="1" aria-label="Dismiss the issue result">OK</button>';
     $('notice').hidden = false;
   }

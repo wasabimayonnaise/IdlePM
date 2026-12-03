@@ -233,13 +233,15 @@ flows['pause-speed'] = async function (env) {
   await g.click('pause');
   let s = await g.status();
   env.check(s.paused, 'Pause pauses');
-  env.check(/Resume/.test(await g.text('pause')) && /PAUSED/.test(await g.text('hud-clock')), 'button says Resume and the clock says PAUSED');
+  env.check((await g.text('pause')).trim() === 'Play' && /PAUSED/.test(await g.text('hud-clock')), 'the button says Play and the clock says PAUSED');
   await sleep(700);
   env.check((await g.status()).simMs === s.simMs, 'the clock stands still while paused');
   await g.click('pause');
   await sleep(600);
   const s2 = await g.status();
-  env.check(!s2.paused && s2.simMs > s.simMs, 'Resume runs the clock again');
+  env.check(!s2.paused && s2.simMs > s.simMs && (await g.text('pause')).trim() === 'Pause', 'Play runs the clock again and the button says Pause');
+  const tips = await g.run(() => Array.from(document.querySelectorAll('[data-test^="speed-"]'), (b) => b.getAttribute('aria-label') + '|' + b.getAttribute('data-tip-title')));
+  env.check(tips.join() === ['1× speed|1× speed', '1.5× speed|1.5× speed', '3× speed|3× speed', '5× speed|5× speed'].join(), 'speed buttons carry their speed as label and tooltip: ' + tips.join(', '));
   for (const v of [1, 1.5, 3, 5]) {
     await g.speed(v);
     const pressed = await g.run(() => Array.from(document.querySelectorAll('[data-test^="speed-"]'), (b) => b.getAttribute('data-test') + '=' + b.getAttribute('aria-pressed')));
@@ -309,6 +311,11 @@ flows['issue'] = async function (env) {
     env.check(r.n === n + 1 && r.kind === kind, kind + ' choice recorded (' + r.kind + ')');
     const notice = await g.run(() => { const el = document.querySelector('[data-test="issue-result"]'); return el.hidden ? '' : el.textContent; });
     env.check(new RegExp(kind === 'safe' ? 'Safe choice' : 'Risky choice: (SUCCESS|FAILURE)').test(notice), 'result notice shows the ' + kind + ' outcome');
+    const toast = await g.run(() => { const n = document.querySelector('[data-test="issue-result"]'); const r = window.idlePMState.lastIssueResult.outcome;
+      return { outcome: n.getAttribute('data-outcome'), badge: n.querySelector('[data-test="issue-result-badge"]').textContent.trim(), icon: !!n.querySelector('[data-test="issue-result-badge"] svg'),
+        want: r.kind === 'safe' ? 'safe' : r.success ? 'success' : 'failed', ring: getComputedStyle(n).borderTopColor }; });
+    const badgeText = { safe: 'SAFE', success: 'RISKY · SUCCESS', failed: 'RISKY · FAILED' }[toast.want];
+    env.check(toast.outcome === toast.want && toast.badge === badgeText && toast.icon === (toast.want !== 'safe'), 'the toast is coloured and labelled by outcome: ' + JSON.stringify(toast));
     await g.click('issue-result-dismiss');
   }
 };
@@ -403,6 +410,8 @@ flows['queue'] = async function (env) {
   env.check(q.tiles.join() === q.waiting.slice(0, q.tiles.length).join(), 'queued tiles show the waiting Jobs in queue order (' + q.tiles.length + ' of ' + q.waiting.length + ')');
   env.check((await g.run(pageOneCard)).length === 0, 'no Job appears as two cards');
   env.check(await g.count('queue-grip') === 0, 'no grips while the week runs');
+  env.check(await g.run((ids) => ids.every((x) => document.querySelectorAll('[data-test="stage-' + x + '"] [data-test="queue-divider"]').length === 1) &&
+    !/Queue empty/i.test(document.querySelector('[data-test="board"]').textContent), STAGE_IDS), 'every stage has one queue divider and no "Queue empty" box');
   const h1 = await g.run((st) => document.querySelector('[data-test="stage-' + st + '"] .qtile').offsetHeight, stage);
   // Paused: grips, same height.
   await g.click('pause');
@@ -437,6 +446,33 @@ flows['queue'] = async function (env) {
   await g.page.up();
   await sleep(150);
   env.check((await g.run(pageQueue, stage)).order.join() === before, 'a drop outside the stage changes nothing');
+  // Plays next: a drop anywhere above the divider (over the active area) moves the Job to the front; nothing starts early.
+  const active = () => { const E = window.IdlePM.engine, st = window.idlePMState; return st.jobs.map((j) => j.id + ':' + E.activeCount(j)).join() + '@' + st.simMs; };
+  q = await g.run(pageQueue, stage);
+  const pn = q.tiles[q.tiles.length - 1];
+  const pnFrom = await g.run(pageGripPoint, stage, pn);
+  const dv = await g.run((st) => { const r = document.querySelector('[data-test="stage-' + st + '"] [data-test="queue-divider"]').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), top: Math.round(r.top), bottom: Math.round(r.bottom) }; }, stage);
+  const act0 = await g.run(active);
+  await dragTo(g, pnFrom, { x: dv.x, y: dv.top - 60 });
+  const ind = await g.run(() => { const l = document.querySelector('.drop-line'); return l && !l.hidden ? { label: l.getAttribute('data-label'), top: l.getBoundingClientRect().top } : null; });
+  env.check(ind && ind.label === 'plays next' && ind.top >= dv.bottom, 'over the active area the indicator snaps under the divider and says "plays next" (' + JSON.stringify(ind) + ')');
+  await g.page.up();
+  await sleep(150);
+  o = (await g.run(pageQueue, stage)).order;
+  env.check(o[0] === pn, 'dropping it there makes ' + pn + ' queue position 1');
+  env.check(await g.run(active) === act0, 'no Job started or stopped, and the clock did not move');
+  // Drops that would change nothing show no indicator: the first Job onto the active area, a tile onto its own place.
+  await dragTo(g, await g.run(pageGripPoint, stage, pn), { x: dv.x, y: dv.top - 60 });
+  const none1 = await g.run(() => { const l = document.querySelector('.drop-line'); return !l || l.hidden; });
+  await g.page.up();
+  q = await g.run(pageQueue, stage);
+  const self = q.tiles[1];
+  const sp = await g.run(pageGripPoint, stage, self);
+  await dragTo(g, sp, { x: sp.x + 30, y: sp.y + 3 });
+  const none2 = await g.run(() => { const l = document.querySelector('.drop-line'); return !l || l.hidden; });
+  await g.page.up();
+  await sleep(150);
+  env.check(none1 && none2 && (await g.run(pageQueue, stage)).order.join() === q.order.join(), 'drops that change nothing show no indicator and change nothing');
   // Keyboard: Up moves one place, Home to the top, announced politely.
   q = await g.run(pageQueue, stage);
   const kid = q.tiles[q.tiles.length - 1], kpos = q.order.indexOf(kid);
@@ -490,12 +526,14 @@ flows['queue'] = async function (env) {
     const card = document.querySelector('[data-test="job"][data-job="' + id + '"]');
     return { stage: j.stage, housings: j.housings, queued: v.queued, pos: E.queueOrder(s, j.stage).indexOf(j) + 1,
       segs: card.querySelectorAll('.seg').length, idle: card.querySelectorAll('.seg.idle').length, status: card.querySelector('.t-status').textContent,
+      cut: card.querySelector('.t-status').scrollWidth > card.querySelector('.t-status').clientWidth + 1,
       grip: !!card.querySelector('[data-test="queue-grip"]'), queuedTile: !!document.querySelector('[data-test="queue-job"][data-job="' + id + '"]') };
   }, part);
   env.check(!pv.queuedTile && (await g.run(pageOneCard)).length === 0, part + ' shows as one card only');
   env.check(pv.segs === pv.housings && pv.idle === pv.queued, 'one segment per housing, the ' + pv.queued + ' waiting one(s) dimmed (' + pv.segs + ' segments)');
   env.check(new RegExp(pv.queued + ' housings? waiting · queue #' + pv.pos).test(pv.status), 'its status line: ' + pv.status);
   env.check(pv.grip, 'while paused it has the grip');
+  env.check(!pv.cut, 'its status line fits beside the grip (not cut off)');
 };
 
 // Board details the restyle added: tooltips (tile, perk, goal bar), the Menu drawer, focus rings, the bottleneck, 390px width.
@@ -526,11 +564,12 @@ flows['board-ui'] = async function (env) {
   env.check(/passings/.test(await g.run(tip)), 'leaving and coming back shows it again after the delay');
   await g.page.move(5, 5);
   // Dock: icons centred in their buttons, all four speed icons the same size.
-  const dock = await g.run(() => Array.from(document.querySelectorAll('[data-test="pause"], [data-test^="speed-"]'), (b) => {
+  env.check(/^(Pause|Play)$/.test((await g.text('pause')).trim()), 'the pause button is a text button');
+  const dock = await g.run(() => Array.from(document.querySelectorAll('[data-test^="speed-"]'), (b) => {
     const r = b.getBoundingClientRect(), i = b.querySelector('svg').getBoundingClientRect();
     return { h: b.getAttribute('data-test'), dx: Math.abs((i.left + i.width / 2) - (r.left + r.width / 2)), dy: Math.abs((i.top + i.height / 2) - (r.top + r.height / 2)), w: i.width, ih: i.height };
   }));
-  env.check(dock.every((d) => d.dx <= 0.75 && d.dy <= 0.75), 'dock icons are centred: ' + dock.map((d) => d.h + ' ' + d.dx.toFixed(1) + '/' + d.dy.toFixed(1)).join(', '));
+  env.check(dock.every((d) => d.dx <= 0.75 && d.dy <= 0.75), 'speed icons are centred: ' + dock.map((d) => d.h + ' ' + d.dx.toFixed(1) + '/' + d.dy.toFixed(1)).join(', '));
   const sp = dock.filter((d) => d.h.indexOf('speed-') === 0);
   env.check(sp.length === 4 && sp.every((d) => d.w === sp[0].w && d.ih === sp[0].ih), 'all speed icons are the same size: ' + sp.map((d) => d.w + 'x' + d.ih).join(' '));
   // No text selection on the playfield, even after a triple click.
@@ -646,7 +685,7 @@ flows['autosave'] = async function (env) {
   const s1 = await g.status();
   env.check(s1.paused && s1.phase === 'running' && s1.week === s0.week, 'a running week comes back paused in the same week');
   env.check(s1.simMs >= s0.simMs && s1.simMs - s0.simMs < 2000, 'no time lost or added across the reload (' + s0.simMs + ' -> ' + s1.simMs + ')');
-  env.check(/Resume/.test(await g.text('pause')), 'the Pause button offers Resume');
+  env.check((await g.text('pause')).trim() === 'Play', 'the pause button offers Play');
 };
 
 flows['stats'] = async function (env) {
@@ -789,6 +828,21 @@ flows['screenshots'] = async function (env) {
           await shot(gq, 'board-paused'); // paused: the drag grips
           break;
         } catch (e) { if (tries >= 3) throw e; }
+      }
+    }
+    if (!mobile) {
+      // The issue toast after a Risky roll that succeeds and one that fails (play on with Risky choices until both happen).
+      const gt = await env.game();
+      await gt.page.viewport(w, h, mobile);
+      await gt.startWeek1('seed=4&week=6&issueChance=1');
+      await gt.speed(3);
+      const got = {};
+      for (let n = 0; n < 12 && !(got.success && got.failed); n++) {
+        await gt.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="issue"]'), [], { stopAtIssue: true, timeout: 60000, label: 'an issue' });
+        await gt.click('issue-risky');
+        await gt.waitFor(() => !window.idlePMState.issue, [], 3000, 'issue resolved');
+        const outcome = await gt.run(() => document.querySelector('[data-test="issue-result"]').getAttribute('data-outcome'));
+        if (!got[outcome]) { await gt.click('pause'); await gt.run(() => window.scrollTo(0, 0)); await shot(gt, outcome === 'success' ? 'toast-success' : 'toast-fail'); await gt.click('pause'); got[outcome] = true; }
       }
     }
     const gi = await env.game();

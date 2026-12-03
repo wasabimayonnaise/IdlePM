@@ -16,7 +16,7 @@
   --crystal: #39F2C3; --crystal-light: #8CF7DD; --crystal-deep: #123029;
   --boss: #FF4D6D; --boss-light: #FFB0BF; --boss-deep: #3A1426;
   --rework: #FF4FB0; --rework-light: #FF8CCB; --rework-deep: #3A1230;
-  --warn: #FF8A5C; --warn-deep: #2E1A22; --alert-text: #FF9AAE; --scope-text: #FFC98A;
+  --warn: #FF8A5C; --warn-deep: #2E1A22; --success: #5BE38A; --success-deep: #11291C; --alert-text: #FF9AAE; --scope-text: #FFC98A;
   --chip-raw: #5AB8FF; --chip-bonus: #FF6A8A;
   --press: inset 0 -4px 0 rgba(0,0,0,0.38); --pressed: inset 0 -1px 0 rgba(0,0,0,0.38); --trough: inset 0 4px 0 rgba(0,0,0,0.25);
   --glow-brand: 0 0 20px rgba(155,123,255,0.5); --glow-gold: 0 0 24px rgba(255,213,74,0.55); --glow-crystal: 0 0 22px rgba(57,242,195,0.35);
@@ -100,6 +100,11 @@ button:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
 #notice { position: absolute; left: 24px; top: 108px; z-index: 3; width: 440px; max-width: calc(100% - 48px); display: flex; gap: 10px; align-items: flex-start;
   background: var(--warn-deep); border: 2px solid var(--warn); border-radius: var(--radius-lg); padding: 7px 10px 7px 12px; font-size: 12px; line-height: 1.4; }
 #notice[hidden] { display: none; }
+/* Coloured by outcome: failure = warn, success = success, Safe = brand. */
+#notice.toast-success { background: var(--success-deep); border-color: var(--success); }
+#notice.toast-success .toast-badge { background: var(--success); }
+#notice.toast-safe { background: var(--bg-100); border-color: var(--brand); }
+#notice.toast-safe .toast-badge { background: var(--brand); }
 .toast-badge { flex: none; display: inline-flex; align-items: center; gap: 3px; font: 700 11px/1 var(--font-mono); color: var(--on-brand); background: var(--warn); border-radius: var(--radius-sm); padding: 4px 6px; margin-top: 1px; }
 .toast-text { flex: 1; min-width: 0; }
 #notice button { flex: none; min-height: 26px; font-size: 12px; padding: 0 10px; }
@@ -171,7 +176,10 @@ button:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
   display: flex; align-items: center; justify-content: center; gap: 6px; }
 .deck:active:not(:disabled) { transform: translateY(2px); }
 .col.bottleneck .deck { color: var(--gold); }
-.deck.empty { margin-top: auto; height: 34px; min-height: 34px; padding: 0; border: 2px dashed var(--line-100); border-radius: 10px; display: flex; align-items: center; justify-content: center; color: var(--ink-faint); }
+.q-divider { display: flex; align-items: center; gap: 8px; min-height: 14px; }
+.q-divider::before, .q-divider::after { content: ""; height: 2px; background: var(--line-200); border-radius: 2px; }
+.q-divider::before { width: 10px; }
+.q-divider::after { flex: 1; }
 .queue-tiles, .queue-list { display: flex; flex-direction: column; gap: 8px; }
 /* Queued Jobs: smaller, dimmed tiles (no press lip, no glow, not a Follow Up button). */
 .qtile { display: flex; flex-direction: column; gap: 4px; padding: 6px 9px 7px; border-radius: var(--radius-md); background: var(--bg-200); box-shadow: 0 0 0 1px var(--line-100); color: var(--ink-muted); min-width: 0; cursor: default; }
@@ -181,7 +189,7 @@ button:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
 .q-pass { margin-left: auto; color: var(--ink-muted); }
 .q-pass small { font-weight: 400; font-size: 9px; color: var(--ink-dim); margin-left: 2px; }
 .qtile .t-name { font-size: 11px; line-height: 14px; color: var(--ink-dim); }
-.s-wait { color: var(--scope-text); }
+.s-wait { color: var(--scope-text); letter-spacing: 0; } /* the longest status; it must fit beside the grip */
 .seg.idle { opacity: .55; }
 /* Drag grip: a 3 x 3 dot square at a queued tile's left edge, only while the queue can be reordered. */
 .qtile.has-grip { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 6px; padding-left: 4px; }
@@ -202,6 +210,8 @@ button:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
 .drag-ghost.job { background: none; box-shadow: none; opacity: 1; }
 .drop-line { position: fixed; z-index: 34; height: 3px; border-radius: 3px; background: var(--brand-light); box-shadow: var(--glow-brand); pointer-events: none; }
 .drop-line[hidden] { display: none; }
+.drop-line[data-label]::after { content: attr(data-label); position: absolute; right: 0; top: 6px; font: 400 10px/12px var(--font-mono); letter-spacing: .1em; text-transform: uppercase;
+  color: var(--on-brand); background: var(--brand-light); border-radius: var(--radius-sm); padding: 2px 6px; }
 .queue-note { font: 400 11px/1.3 var(--font-mono); color: var(--ink-dim); text-align: center; }
 
 /* Cleared this week. */
@@ -252,7 +262,7 @@ button:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
 #h-speeds button { padding: 0 10px; }
 #h-speeds button svg { width: 23px; height: 16px; fill: currentColor; display: block; flex: none; }
 #h-speeds button[aria-pressed="true"] { background: var(--brand); color: var(--on-brand); box-shadow: var(--press), var(--glow-brand); }
-#h-pause svg { width: 16px; height: 16px; display: block; flex: none; }
+#h-pause { min-width: 72px; }
 #h-action { min-width: 190px; color: var(--on-brand); background: var(--brand); box-shadow: var(--press), var(--glow-brand); }
 #h-action:disabled { opacity: 1; color: var(--ink-dim); background: transparent; box-shadow: none; border: 2px dashed var(--line-100); }
 /* Report waiting cue: slow glow; a static ring when reduced motion is requested. */

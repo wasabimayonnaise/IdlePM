@@ -8,7 +8,7 @@ Reference boards: the "Round 2 · Game columns" desktop and phone artboards on t
 
 1. **A playfield, not a form.** The board is the screen. Stats, settings and history live behind buttons and popups, never as panels on the board. Testing panels (Run, autosave and backup; Stage settings) are not part of the game look.
 2. **The whole thing is the button.** A Job tile is pressed directly: there is no separate Follow Up button. Anything pressable has the `press` lip and collapses to `pressed` while held.
-3. **Color is a reward.** The ground is dark violet. Saturated color is saved for moments that pay out: `gold` (golden Jobs, big totals, surplus), `crystal` (crystals), `boss` (escalations), `rework` (reworks), `warn` (issues). If something is gold and isn't worth something, it's wrong.
+3. **Color is a reward.** The ground is dark violet. Saturated color is saved for moments that pay out: `gold` (golden Jobs, big totals, surplus), `crystal` (crystals), `boss` (escalations), `rework` (reworks), `warn` (issues and failed rolls), `success` (Risky rolls that succeed). If something is gold and isn't worth something, it's wrong.
 4. **Numbers are the hero.** Passings, totals and score chips are big Space Mono numerals. Labels are small, uppercase and quiet.
 5. **Drafting-table details.** A faint grid on the ground, a dashed route line joining the stages, station badges like CAD nodes, dashed outlines for empty slots. Keep them as texture; they never compete with the numbers.
 6. **Juice on every payoff.** Pops (`−24 min`, `+224`), glows and a quick press are what make clicking feel good. Effects stay readable: a pop lasts under a second and never covers the tile it came from for long.
@@ -20,6 +20,8 @@ One dark theme. Surfaces climb from `bg-000` (ground) through `bg-100` (panels, 
 `brand` violet is the interface's own color: progress fills, the selected stage, the active speed and the primary button. Text on any bright fill uses `on-brand`.
 
 Reward and alert colors each have a `-deep` ground and a `-light` text partner. Use them as a set, for example a golden tile is `gold-deep` ground, `gold` ring and glow, `gold` number and `gold-light` small text.
+
+Issue results are colored by outcome: `success` / `success-deep` only for Risky rolls that succeed, `warn` / `warn-deep` for rolls that fail, and `brand` for Safe choices. `success` is never used for anything else.
 
 Status text on tiles: `alert-text` for blockers (No permit, Permits not reviewed), `scope-text` for Scope pending, `crystal-light` for Crew Check-In.
 
