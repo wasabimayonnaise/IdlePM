@@ -33,19 +33,20 @@ Your run saves itself in the browser as you play, and reopening the page offers 
 
 | Action | How |
 |---|---|
-| Start the next week | **Start *Month* Week *N*** in the top bar or in the Friday report |
-| Pause / resume | **Pause** / **Resume** in the top bar |
-| Game speed | The 1×, 1.5×, 3× and 5× playback icons |
-| Follow Up on a Job | Click the body of an active Job card, or focus it and press **Space** or **Enter**. Each click credits up to 24 simulated work minutes to that Job's task nearest completion, and a small bubble shows the time taken off (for example **−24 min**). There's no cap or cooldown. |
+| Start the next week | **Start *Month* Week *N*** in the dock at the bottom right, or in the Friday report |
+| Pause / resume | The pause / play button in the dock |
+| Game speed | The 1×, 1.5×, 3× and 5× playback icons in the dock |
+| Month score | The panel at the top: raw passings + bonus credit = goal credit, with a bar toward the month's base goal. Hover or focus the bar for the raw plan to stay on pace. |
+| Follow Up on a Job | Click an active Job tile (the whole tile is the button), or focus it and press **Space** or **Enter**. Hover or focus a tile for its housings, scope, permits and tags. Each click credits up to 24 simulated work minutes to that Job's task nearest completion, and a number pops up with the time taken off (for example **−24 min**). There's no cap or cooldown. |
 | Crew Check-In (perk) | Hover over an active Construction Job for automatic Follow Ups (1 / 1.25 / 2 / 2.5 per second by rarity). If that Job finishes or moves away while your pointer stays still, after half a second Crew Check-In carries on with the next active Construction Job that is now under the pointer. It never starts by itself after a pause, a dialog or the start of a week; move onto a Job to begin. |
-| Reorder queued work | **Up**, **Down**, **Move to top** while paused or between weeks. Active work can't be pre-empted. |
-| Perk details | Hover a perk chip, or Tab to it, for its rarity, stage, exact effect and (for one-shots) when it expires. **Esc** closes the tooltip. |
+| Reorder queued work | Press a stage's **QUEUE +N** deck to list its queued Jobs, then **Up**, **Down** or **Top** while paused or between weeks (**Pause to reorder** while a week runs). Active work can't be pre-empted. |
+| Perk details | Hover a perk card in the hand at the bottom left, or Tab to it, for its rarity, stage, exact effect and (for one-shots) when it expires. **Esc** closes the tooltip. |
 | Work on the board during a report | **Minimize to reorder queues**, or press **Esc**. **Open week report** brings it back. |
 | Draft | **Take**, **Take (replace a perk)**, **Reroll offers (1 token)**, **Upgrade Perk**, **Skip Draft (keep build)** |
-| Saves and runs | **Continue Run** or **New Run** when the page opens with a saved run. **Export backup**, **Import backup**, **New Run** and **Game history** are in the *Run, autosave and backup* panel below the board. |
-| Stats | **Stats so far** in the top bar; **View year stats** in the December recap; **Game history** for past games and records |
+| Saves and runs | **Continue Run** or **New Run** when the page opens with a saved run. **Export backup**, **Import backup**, **New Run** and **Game history** are in **Menu** → *Run, autosave and backup*. |
+| Stats | **Stats** in the top bar; **View year stats** in the December recap; **Game history** for past games and records |
 
-Scope details on a card and the queue buttons never trigger a Follow Up. Text in reports and scope details stays selectable.
+The queue deck and its buttons never trigger a Follow Up. Text in reports stays selectable. **Menu** (top right) also holds the year results table and the stage settings and seeds.
 
 ## Saves, backups and seeds
 
@@ -64,7 +65,7 @@ Scope details on a card and the queue buttons never trigger a Follow Up. Text in
 
 - **Stats.** Each run counts, as you play, its deliveries (raw passings, goal credit and base goal per month, months met, year-end shortfall or surplus, scoring-card bonus credit), its Jobs (received, completed, housings activated, biggest Job, arrival-to-activation time, permits, scope mix), its bottlenecks (how busy each milestone's slots were and how long its queue was, over simulated time), your Follow Ups (mouse, keyboard or Crew Check-In, minutes credited, clicks per week, the most in one second), issues and their outcomes, every perk decision, tokens, one-shots, and play time at each speed. Counting never changes the game: the same seed and choices give exactly the same results.
 - **History.** The game keeps a short record of each of your last 100 games in this browser: its seed, build, settings, status (in progress, finished or abandoned), dates, progress and stats. A game starting a new run over one you had played is recorded as abandoned.
-- **Stats screen.** **Stats so far** in the top bar opens the stats for the game you are playing, in six tabs: *Overview* (result, goal credit, months met, best and worst month, a monthly chart and a year-to-date chart against the plan), *Jobs*, *Bottlenecks* (how busy each milestone was, with the busiest named), *Clicking*, *Issues & perks* (including a perk timeline) and *Time*. Opening it during a running week pauses the week, and closing it carries on; that pause isn't counted as one of yours and no running time passes while it is open. At the end of December, **View year stats** in the year recap opens the same screen. Use the mouse, or Tab to the tabs and the arrow keys to move between them.
+- **Stats screen.** **Stats** in the top bar opens the stats for the game you are playing, in six tabs: *Overview* (result, goal credit, months met, best and worst month, a monthly chart and a year-to-date chart against the plan), *Jobs*, *Bottlenecks* (how busy each milestone was, with the busiest named), *Clicking*, *Issues & perks* (including a perk timeline) and *Time*. Opening it during a running week pauses the week, and closing it carries on; that pause isn't counted as one of yours and no running time passes while it is open. At the end of December, **View year stats** in the year recap opens the same screen. Use the mouse, or Tab to the tabs and the arrow keys to move between them.
 - **Charts.** The monthly chart shows two bars per month: raw passings (solid) and goal credit (hatched), with the month's base goal as a dashed mark. The raw number sits directly above the solid raw bar, and a ✓ under the month marks a month met by goal credit (the same months that Months met counts). Hover over a month to see its exact raw passings, goal credit and base goal; with the keyboard the chart is one Tab stop, and Left/Right (Home/End) move between months, showing each month's values. Chart scales use round steps (such as 0 / 2,000 / 4,000 / 6,000 / 8,000) and end on the first step at or above the largest value, and every chart has a written summary for screen readers. The Time tab lists speeds from 1× to 5×.
 - **History screen.** **Game history**, on the start screen and in the *Run, autosave and backup* panel, lists your games newest first, filtered by All, Finished, Abandoned or In progress. Each game shows its status, seed, build, dates, progress and raw passings, with **Stats** to open its stats and **Play this seed** to start a New Run with that seed filled in (the usual replace confirmation applies). **Clear history** removes past games after asking; the game you are playing keeps its entry.
 - **Records.** The *Records* tab of the history screen shows your best results and which game set each one, with a link to its stats and **Play this seed**. Only games without custom settings count. Year totals (most raw passings, most goal credit, most months met) come from Finished games; the other records (biggest Job delivered, fastest Job, most Follow Ups in a game, most Follow Ups in one second, most Risky choices that paid off) can come from any game. *Wins in a row* counts consecutive Finished games that met the annual goal; a missed year or an Abandoned game ends the streak, so abandoning a losing year can't protect it (games with custom settings neither end nor extend it, and a game still in progress counts once it ends). Ties go to the earlier game.
@@ -91,6 +92,7 @@ Try `index.html?seed=29&issueChance=0`. Take the first opening perk, pick **Crew
 | File | What it does |
 |---|---|
 | `index.html`, `styles.css` | The game page and its styling |
+| `fonts/` | Space Grotesk and Space Mono (local copies, with their SIL Open Font License texts) |
 | `src/config.js` | Editable data: months and goals, milestone slots, job generation, issues, card families and rarity, clock speeds, tokens, Follow Up strength |
 | `src/engine.js` | Run state, seeded random streams, simulation clock, intake, milestones, issues, drafts, tokens, Follow Up, settlement and year rollover. No DOM. |
 | `src/scoring.js` | Weekly scoring and the order in which score modifiers apply. No DOM. |
@@ -154,3 +156,5 @@ The balance harness runs at `balance.html?mode=scope&from=1&to=30`. Other modes 
 ## License
 
 Idle PM is free software, licensed under **GPL-3.0-or-later**: you can redistribute and modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License or (at your option) any later version. The full text of version 3 is in [LICENSE](LICENSE).
+
+The fonts in `fonts/` (Space Grotesk and Space Mono) are licensed separately under the SIL Open Font License 1.1; their license texts are `fonts/OFL-SpaceGrotesk.txt` and `fonts/OFL-SpaceMono.txt`.

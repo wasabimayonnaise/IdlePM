@@ -60,26 +60,45 @@
       : '<span class="rar rar-F">FC &middot; Scoring</span>';
   }
 
-  // ---------- HUD (static skeleton; text updated in place) ----------
+  // ---------- HUD and dock (static skeletons; text updated in place) ----------
+  const icon = FB.icon;
   function speedButtons() {
     return PM.config.timeSpeeds.map(function (v, i) {
-      const icon = Array.from({length: i + 1}, (_, j) => '<path d="M' + (2 + 5*j) + ' 3v10l5-5z"/>').join('');
-      return '<button class="ghost" data-test="speed-' + v + 'x" data-speed="' + v + '" title="' + v + '× speed" aria-label="' + v + '× speed"><svg viewBox="0 0 23 16" aria-hidden="true">' + icon + '</svg></button>';
+      const icons = Array.from({length: i + 1}, (_, j) => '<path d="M' + (2 + 5*j) + ' 3v10l5-5z"/>').join('');
+      return '<button data-test="speed-' + v + 'x" data-speed="' + v + '" title="' + v + '× speed" aria-label="' + v + '× speed"><svg viewBox="0 0 ' + (8 + 5 * i) + ' 16" aria-hidden="true">' + icons + '</svg></button>';
     }).join('');
   }
+  // Top-left: the clock ring (seconds left in the week) with the month and week. Top-center: the score panel.
+  // Top-right: Stats and Menu. Surplus, Crystals and the Tech tree belong to the planned economy and are not shown yet.
   $('hud').innerHTML =
-    '<h1>Idle PM</h1>' +
-    '<div class="stat">Month / week<b id="h-week" data-test="hud-week"></b></div>' +
-    '<div class="timer"><div class="stat">Week clock<b id="h-day" data-test="hud-clock"></b><div class="timebar"><span id="h-bar"></span></div></div>' +
-    '<div class="stat">Remaining<b id="h-time"></b></div><button id="h-pause" class="ghost" data-test="pause"></button></div>' +
+    '<div class="clock-hud"><div class="ring" id="h-ring"><svg viewBox="0 0 64 64" aria-hidden="true"><circle class="track" cx="32" cy="32" r="27" fill="none" stroke-width="8"/>' +
+    '<circle class="fill" id="h-ring-fill" cx="32" cy="32" r="27" fill="none" stroke-width="8" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0"/></svg>' +
+    '<div class="ring-center" id="h-time"></div></div>' +
+    '<div><div id="h-week" data-test="hud-week"><span class="month" id="h-month"></span><span class="sr-only"> - </span><span class="hud-data" id="h-weekline"></span></div>' +
+    '<div id="h-day" data-test="hud-clock"></div></div></div>' +
+    '<div class="score" id="h-score"><div class="score-head"><span class="label" id="h-target-label"></span><span class="label">Goal <span id="h-target"></span></span></div>' +
+    '<div class="score-row"><div class="score-chip raw"><b id="h-raw"></b><span class="label">Raw</span></div><span class="score-op" aria-hidden="true">+</span>' +
+    '<div class="score-chip bonus"><b id="h-bonus"></b><span class="label">Bonus</span></div><span class="score-op" aria-hidden="true">=</span>' +
+    '<div class="score-chip total"><b id="h-credit"></b><span class="label">Goal credit</span></div></div>' +
+    '<div class="goalbar" id="h-goalbar" data-test="goal-bar" tabindex="0" role="progressbar" aria-valuemin="0" aria-describedby="perk-tip"><span id="h-bar"></span></div></div>' +
+    '<div class="hud-right"><div class="hud-buttons"><button id="h-stats" class="ghost" data-test="stats-button">Stats</button>' +
+    '<button id="h-menu" class="ghost" data-test="menu-button" aria-expanded="false" aria-controls="menu">Menu</button></div><div id="h-msg" role="status"></div></div>';
+  // Bottom-right dock: Pause, the four speed steps and the phase button.
+  $('dock').innerHTML = '<button id="h-pause" data-test="pause"></button>' +
     '<div id="h-speeds" role="group" aria-label="Simulation speed">' + speedButtons() + '</div>' +
-    '<div class="stat"><span id="h-target-label"></span><b id="h-target"></b></div>' +
-    '<div class="stat">Goal credit to date<b id="h-credit"></b></div>' +
-    '<div class="stat">Raw passings to date<b id="h-raw"></b></div>' +
-    '<div id="h-raw-plan" class="meta"></div>' +
-    '<div class="spacer"></div><span class="msg" id="h-msg"></span>' +
-    '<button id="h-stats" class="ghost" data-test="stats-button">Stats so far</button>' +
     '<button id="h-action" data-test="main-action"></button>';
+
+  // Menu drawer: Year results and the testing panels (run, autosave and backup; stage settings and seeds).
+  function setMenu(open, refocus) {
+    $('menu').hidden = !open;
+    $('h-menu').setAttribute('aria-expanded', String(open));
+    if (open) $('menu-close').focus(); else if (refocus) $('h-menu').focus();
+  }
+  $('h-menu').addEventListener('click', function () { setMenu($('menu').hidden, true); });
+  $('menu-close').addEventListener('click', function () { setMenu(false, true); });
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' && !$('menu').hidden && $('overlay').hidden) { setMenu(false, true); ev.preventDefault(); }
+  });
 
   $('h-action').addEventListener('click', function () {
     if (!state) return;
@@ -104,6 +123,7 @@
     render();
   });
 
+  let lastPauseKey = '';
   function renderHud() {
     $('h-speeds').querySelectorAll('[data-speed]').forEach(function (b) {
       b.setAttribute('aria-pressed', Number(b.dataset.speed) === state.timeSpeed);
@@ -111,22 +131,47 @@
     });
     const c = E.clockView(state);
     const m = E.monthView(state);
-    $('h-week').textContent = m.name + ' - Week ' + m.weekOfMonth + ' of ' + m.weeksInMonth;
-    $('h-day').innerHTML = esc(state.phase === 'ready' || state.phase === 'opening' ? 'Monday 08:00 (not started)' : c.day) +
-      (state.paused ? ' <span class="paused-tag">PAUSED</span>' : state.issue ? ' <span class="paused-tag">ISSUE</span>' : '');
-    $('h-time').textContent = Math.ceil(c.remainingMs / (1000 * state.timeSpeed)) + 's';
-    $('h-bar').style.width = (100 - c.fraction * 100) + '%';
-    $('h-target-label').textContent = m.name + ' base goal (goal credit)';
+    const notStarted = state.phase === 'ready' || state.phase === 'opening';
+    $('h-month').textContent = m.name;
+    $('h-weekline').textContent = 'Week ' + m.weekOfMonth + ' of ' + m.weeksInMonth;
+    const day = notStarted ? 'Mon 08:00 · not started' : String(c.day).replace(/^([A-Za-z]{3})[A-Za-z]*/, '$1');
+    $('h-day').innerHTML = esc(day) + (state.paused ? ' <span class="paused-tag">PAUSED</span>' : state.issue ? ' <span class="paused-tag">ISSUE</span>' : '');
+    // Ring: the share of the week still to run; seconds left (real time at this speed) in the middle, ❚❚ while paused.
+    const ring = $('h-ring');
+    ring.classList.toggle('paused', !!state.paused);
+    ring.classList.toggle('issue', !!state.issue && !state.paused);
+    $('h-ring-fill').setAttribute('stroke-dashoffset', (c.fraction * 100).toFixed(2));
+    const secs = Math.ceil(c.remainingMs / (1000 * state.timeSpeed)) + 's';
+    const center = state.paused ? icon('pause') + '<span class="sr-only">Paused, ' + secs + ' left</span>' : esc(secs);
+    if ($('h-time').innerHTML !== center) $('h-time').innerHTML = center;
+    // Score panel: this month's raw passings + bonus credit = goal credit, against the month's base goal.
+    // Bonus is goal credit minus raw passings (milestone-perk credit and scoring-card multipliers), as in each settlement.
+    const raw = state.totals.rawPassings, credit = state.totals.goalCredit, bonus = credit - raw;
+    $('h-target-label').textContent = m.name + ' goal credit';
     $('h-target').textContent = fmt(m.target);
-    $('h-credit').textContent = fmt(state.totals.goalCredit);
-    $('h-raw').textContent = fmt(state.totals.rawPassings);
-    $('h-raw-plan').innerHTML = rawPlan(m, false);
-    $('h-msg').textContent = message;
+    $('h-raw').textContent = fmt(raw);
+    $('h-bonus').textContent = (bonus < 0 ? '−' + fmt(-bonus) : fmt(bonus));
+    $('h-credit').textContent = fmt(credit);
+    const pct = m.target > 0 ? Math.min(100, 100 * credit / m.target) : 0;
+    $('h-bar').style.width = pct.toFixed(1) + '%';
+    const bar = $('h-goalbar');
+    bar.setAttribute('aria-valuemax', String(m.target));
+    bar.setAttribute('aria-valuenow', String(credit));
+    bar.setAttribute('aria-label', m.name + ' goal credit ' + fmt(credit) + ' of ' + fmt(m.target) + ' base goal');
+    bar.dataset.tipTitle = m.name + ': ' + fmt(credit) + ' / ' + fmt(m.target) + ' goal credit (' + Math.floor(pct) + '%)';
+    bar.dataset.tip = 'Raw passings ' + fmt(raw) + ' + bonus credit ' + (bonus < 0 ? '−' + fmt(-bonus) : fmt(bonus)) + ' = goal credit ' + fmt(credit) + '.|' +
+      rawPlan(m, false).replace(/<[^>]+>/g, '') + '|A month is met on goal credit; tokens and the annual goal count raw passings only.';
+    if ($('h-msg').textContent !== message) $('h-msg').textContent = message;
     const pause = $('h-pause');
-    pause.textContent = state.paused ? 'Resume' : 'Pause';
+    const pauseKey = state.paused ? 'resume' : 'pause';
+    if (pauseKey !== lastPauseKey) {
+      pause.innerHTML = state.paused ? icon('play') + '<span class="sr-only">Resume</span>' : icon('pause') + '<span class="sr-only">Pause</span>';
+      pause.title = state.paused ? 'Resume' : 'Pause';
+      lastPauseKey = pauseKey;
+    }
     pause.disabled = state.phase !== 'running' || !!state.issue;
     const btn = $('h-action');
-    const labels = { opening: 'Pick a starting perk', ready: 'Start ' + m.name + ' Week ' + m.weekOfMonth, running: 'Week running', friday: 'Closing week',
+    const labels = { opening: 'Pick a starting perk', ready: 'Start ' + m.name + ' Week ' + m.weekOfMonth, running: 'Week running…', friday: 'Closing week',
       draft: 'Draft open', recap: state.runComplete ? 'Show year recap' : 'Show ' + m.name + ' recap' };
     btn.textContent = hasReport() ? 'Open week report' : labels[state.phase];
     btn.disabled = !(hasReport() || state.phase === 'ready' || (state.phase === 'recap' && recapHidden));
@@ -142,16 +187,34 @@
       '" data-rarity="' + esc(card.rarity || '') + '" data-slot="' + (slot || 'permanent') + '"' + (week ? ' data-week="' + week + '"' : '') + '>' +
       (d.rarity ? '[' + d.rarity + '] ' : '[FC] ') + esc(d.name) + '</span>';
   }
+  // Perk hand (bottom-left): permanent perks as fanned cards with dashed empty slots, the token pips, then smaller
+  // cards for one-shots (this week, next week). Each card keeps the perk tooltip (hover or focus).
+  function handCard(card, slot, small) {
+    const d = E.describeCard(state, card);
+    const label = small ? (slot === 'next' ? 'Next week' : 'This week') : d.rarity ? d.rarityName : '[FC]';
+    return '<span class="chip r-' + (d.rarity || 'F') + (small ? ' small' : '') + '" tabindex="0" role="img" aria-label="' + esc(label + ' perk: ' + d.name) +
+      '" aria-describedby="perk-tip" data-perk="' + esc(card.familyId) + '" data-rarity="' + esc(card.rarity || '') + '" data-slot="' + slot + '">' +
+      '<span class="rar-label" aria-hidden="true">' + esc(label) + '</span><span class="perk-name" aria-hidden="true">' + esc(d.name) + '</span></span>';
+  }
+  function pips(used, total, cls) {
+    let html = '';
+    for (let i = 0; i < total; i++) html += '<span class="pip' + (i < used ? '' : ' free') + (cls ? ' ' + cls : '') + '"></span>';
+    return html;
+  }
   let lastPerks = '';
   function renderPerks() {
     const max = state.config.maxPermanentPerks;
-    let html = '<b>Permanent perks (' + state.equipped.length + '/' + max + '):</b>';
-    for (let i = 0; i < max; i++) html += state.equipped[i] ? chip(state.equipped[i], '', 'permanent') : '<span class="chip empty">empty</span>';
-    const thisWeek = state.activeWeekCards;
-    html += '&nbsp;<b>Tokens: ' + state.tokens + ' / ' + state.config.rerolls.maxTokens + '</b>&nbsp;<b>This week only:</b>' + (thisWeek.length ? thisWeek.map(function (c) { return chip(c, 'next', 'active'); }).join('') : ' <span class="chip empty">none</span>');
-    if (state.nextWeekCards.length) html += '&nbsp;<b>Starts with this week:</b>' + state.nextWeekCards.map(function (c) { return chip(c, 'next', 'next'); }).join('');
-    html += '&nbsp;<span class="rules" title="Speed % bonuses on a stage add together. Each card family can be held once. Scoring: milestone credit and Same Hub pair (job level) first, then weekly multipliers, then round once.">Stacking rules (hover)</span>';
-    // Rebuild only on change, so a hovered or focused chip survives the 200 ms clock refresh.
+    let html = '<div class="hand">';
+    for (let i = 0; i < max; i++) html += state.equipped[i] ? handCard(state.equipped[i], 'permanent', false) : '<span class="chip empty" aria-hidden="true"></span>';
+    const maxTokens = state.config.rerolls.maxTokens;
+    html += '</div><div class="hand-info"><span class="label">Perks ' + state.equipped.length + '/' + max + '</span>' +
+      '<span class="label tokens" role="img" aria-label="Tokens ' + state.tokens + ' of ' + maxTokens + '">Tokens ' + pips(state.tokens, maxTokens) + '</span>' +
+      '<span class="label rules" tabindex="0" aria-describedby="perk-tip" data-tip-title="Stacking rules" data-tip="Speed % bonuses on a stage add together.|Each card family can be held once.|' +
+      'Scoring: milestone credit and Same Hub pair (job level) first, then weekly multipliers, then round once.">Stacking rules</span></div>';
+    const one = state.activeWeekCards.map(function (c) { return handCard(c, 'active', true); })
+      .concat(state.nextWeekCards.map(function (c) { return handCard(c, 'next', true); }));
+    if (one.length) html += '<div class="hand small-cards" aria-label="One-shot perks">' + one.join('') + '</div>';
+    // Rebuild only on change, so a hovered or focused card survives the 200 ms clock refresh.
     if (html === lastPerks) return;
     const bar = $('perks');
     const had = bar.contains(document.activeElement) && document.activeElement.dataset.perk ? document.activeElement : null;
@@ -174,83 +237,127 @@
   }
 
   // ---------- board ----------
-  function jobCard(job, stageId, queuePos, canMove, queueLen) {
+  const STATION = { ce: 'CAP', design: 'DES', permit: 'PER', construction: 'CON', activation: 'ACT' };
+  const openQueues = new Set(); // stages whose queue deck is expanded into the reorder list (view state only)
+  // Everything a tile no longer shows: tags, housing scope and passings, permits and exposure. Lines are split on '|'.
+  function jobTip(job, v, fu, stageId) {
+    const lines = [];
+    lines.push(fu.available ? 'Click, or press Space or Enter, to follow up.' + (fu.autoHz ? ' Crew Check-In: hover for ' + fu.autoHz + ' autoclicks/s.' : '') : 'Follow Up: ' + (fu.reason || 'unavailable.'));
+    const est = job.scoped && !job.scopeRevealed;
+    lines.push(fmt(job.passings) + (est ? ' estimated passings' : ' passings') + ' · ' + job.housings + (job.housings === 1 ? ' housing' : ' housings') + ' · ' + job.hub);
+    const tags = [];
+    if (est) tags.push('Scope pending', 'Permits not reviewed');
+    if (job.permitRequired === false) tags.push('No permit');
+    if (job.complexity) tags.push(job.complexity);
+    if (job.reserveIntake) tags.push('Reserve intake');
+    const order = E.queueOrder(state, stageId), q = order.indexOf(job);
+    if (q >= 0) tags.push('Queue #' + (q + 1));
+    if (tags.length) lines.push('Tags: ' + tags.join(', '));
+    if (job.h) lines.push(v.done + '/' + job.housings + ' ' + (stageId === 'construction' ? 'built' : 'activated') + ' · ' + v.active + ' active · ' + v.queued + ' queued');
+    if (job.housingDetails && job.scopeRevealed) {
+      job.housingDetails.forEach(function (h, i) { lines.push('H' + (i + 1) + ': ' + fmt(h.passings) + ' passings, ' + (h.scope.length ? h.scope.join(', ') : 'basic field work only')); });
+      lines.push((job.permitRequired ? (job.permits ? 'Permits: ' + job.permits.join(', ') : 'Permit required') : 'No permit required') + ' · ' +
+        (job.exposure > 1 ? 'elevated issue exposure' : 'standard issue exposure'));
+    }
+    return esc(lines.join('|'));
+  }
+  // JobTile: the whole tile is the Follow Up button (aria-disabled, not disabled, so it stays focusable and keeps its tooltip
+  // while Follow Up is unavailable). ID and passings, name · hub, one bar segment per unit of work, one status line.
+  function jobCard(job, stageId) {
     const v = E.jobView(state, job);
-    const isHousing = !!job.h;
-    let html = '<div class="job' + (v.active ? ' active' : '') + '" data-test="job" data-job="' + esc(job.id) + '">';
-    if (v.active) {
-      const fu = E.followUpView(state, job.id);
-      html += '<button type="button" class="job-follow" data-test="job-follow" data-follow-up="' + esc(job.id) + '" data-follow-stage="' + esc(stageId) +
-        '" aria-label="Follow Up on ' + esc(job.id) + '" title="' + esc(fu.reason || 'Click to follow up on ' + job.id) + '"' +
-        (fu.available ? '' : ' disabled') + '></button>';
-      html += '<div class="job-follow-label" aria-hidden="true"' + (fu.available ? '' : ' hidden') + '>Click to follow up' +
-        (fu.autoHz ? ' &middot; Hover: ' + fu.autoHz + '/s' : '') + '</div>';
-    }
-    html += '<div class="top"><b>' + esc(job.id) + '</b><span>' + fmt(job.passings) + (job.scoped && !job.scopeRevealed ? ' est. passings' : ' passings') + '</span></div>';
-    html += '<div class="name">' + esc(job.name) + ' &middot; ' + esc(job.hub) + '</div><div class="tags">';
-    if (job.housings > 1 || job.scoped) html += '<span class="tag multi">' + job.housings + (job.housings === 1 ? ' housing' : ' housings') + '</span>';
-    if (job.scoped && !job.scopeRevealed) html += '<span class="tag scope">Scope pending</span><span class="tag">Permits not reviewed</span>';
-    if (job.permitRequired === false) html += '<span class="tag np">No permit</span>';
-    if (queuePos) html += '<span class="tag q">Queue #' + queuePos + '</span>';
-    if (job.complexity) html += '<span class="tag scope">' + esc(job.complexity) + '</span>';
-    if (job.reserveIntake) html += '<span class="tag">Reserve intake</span>';
-    html += '</div>';
-    if (job.housingDetails && job.scopeRevealed) html += '<details class="job-scope"><summary>Housing scope &amp; passings</summary><ul>' +
-      job.housingDetails.map((h, i) => '<li><b>H' + (i+1) + ': ' + fmt(h.passings) + ' passings</b><br>' + esc(h.scope.length ? h.scope.join(', ') : 'Basic field work only') + '</li>').join('') +
-      '</ul><small>' + (job.permitRequired ? (job.permits ? 'Permits: ' + esc(job.permits.join(', ')) : 'Permit required') : 'No permit required') + ' &middot; ' +
-      (job.exposure > 1 ? 'Elevated issue exposure' : 'Standard issue exposure') + '</small></details>';
-    if (isHousing) {
-      const doneWord = stageId === 'construction' ? 'built' : 'activated';
-      html += '<div class="counts">' + v.done + '/' + job.housings + ' ' + doneWord + ' &middot; ' + v.active + ' active &middot; ' + v.queued + ' queued</div>';
-    }
-    html += '<div class="bars">' + v.units.map(function (u) {
+    const fu = E.followUpView(state, job.id);
+    const est = job.scoped && !job.scopeRevealed;
+    const st = FB.tileStatus(job, fu.autoHz, !!state.issue && state.issue.jobId === job.id);
+    const left = job.h ? '<span>' + v.done + '/' + job.housings + ' ' + (stageId === 'construction' ? 'built' : 'activated') + '</span>'
+      : pips(job.housings, job.housings);
+    const segs = v.units.map(function (u) {
       const pct = u.done ? 100 : Math.min(100, 100 * u.progress / u.work);
-      return '<div class="bar' + (u.done ? ' done' : u.active ? '' : ' idle') + '"><span style="width:' + pct.toFixed(1) + '%"></span></div>';
-    }).join('') + '</div>';
-    if (canMove && queuePos) {
-      const first = queuePos === 1 ? ' disabled' : '';
-      const last = queuePos === queueLen ? ' disabled' : '';
-      html += '<div class="reorder"><button class="mini" data-test="queue-up" data-move="up" data-id="' + esc(job.id) + '"' + first + '>Up</button>' +
-        '<button class="mini" data-test="queue-down" data-move="down" data-id="' + esc(job.id) + '"' + last + '>Down</button>' +
-        '<button class="mini" data-test="queue-top" data-move="front" data-id="' + esc(job.id) + '"' + first + '>Move to top</button></div>';
+      return '<span class="seg' + (u.done ? ' done' : u.active ? '' : ' idle') + '"><i style="width:' + pct.toFixed(1) + '%"></i></span>';
+    }).join('');
+    return '<div class="job" data-test="job" data-job="' + esc(job.id) + '"><button type="button" class="job-follow tile" data-test="job-follow" data-follow-up="' + esc(job.id) +
+      '" data-follow-stage="' + esc(stageId) + '" aria-label="Follow Up on ' + esc(job.id + ', ' + fmt(job.passings) + (est ? ' estimated' : '') + ' passings, ' + job.name + ', ' + job.hub) +
+      (st ? ', ' + esc(st.text) : '') + '" aria-describedby="perk-tip"' + (fu.available ? '' : ' aria-disabled="true"') +
+      ' data-tip-title="' + esc(job.id + ' · ' + job.name) + '" data-tip="' + jobTip(job, v, fu, stageId) + '">' +
+      '<span class="t-top"><span class="tile-id">' + esc(job.id) + '</span><span class="tile-number">' + fmt(job.passings) + (est ? '<small>est</small>' : '') + '</span></span>' +
+      '<span class="t-name">' + esc(job.name) + ' · ' + esc(job.hub) + '</span>' +
+      '<span class="t-bars">' + segs + '</span>' +
+      '<span class="t-foot">' + left + (st ? '<span class="t-status s-' + st.kind + '">' + esc(st.text) + '</span>' : '') + '</span></button></div>';
+  }
+  // One row of the expanded queue (reorder list). Jobs with some housings active appear here for their queued housings.
+  function queueRow(job, stageId, pos, canMove, len) {
+    const v = E.jobView(state, job);
+    let html = '<div class="qrow" data-test="queue-job" data-job="' + esc(job.id) + '"><span class="tile-id">#' + pos + ' ' + esc(job.id) + '</span><span>' + fmt(job.passings) +
+      (job.scoped && !job.scopeRevealed ? ' est' : '') + '</span>' + (v.active ? '<span class="meta">' + v.queued + ' queued</span>' : '');
+    if (canMove) {
+      const first = pos === 1 ? ' disabled' : '', last = pos === len ? ' disabled' : '';
+      html += '<span class="reorder"><button class="mini" data-test="queue-up" data-move="up" data-id="' + esc(job.id) + '" aria-label="Move ' + esc(job.id) + ' up"' + first + '>Up</button>' +
+        '<button class="mini" data-test="queue-down" data-move="down" data-id="' + esc(job.id) + '" aria-label="Move ' + esc(job.id) + ' down"' + last + '>Down</button>' +
+        '<button class="mini" data-test="queue-top" data-move="front" data-id="' + esc(job.id) + '" aria-label="Move ' + esc(job.id) + ' to top"' + first + '>Top</button></span>';
     }
     return html + '</div>';
   }
 
   function renderBoard() {
     const canMove = E.canReorder(state);
-    let html = '';
-    state.config.stages.forEach(function (st) {
+    const cols = state.config.stages.map(function (st) {
       const jobs = E.stageJobs(state, st.id);
       const order = E.queueOrder(state, st.id);
-      const pos = function (j) { const i = order.indexOf(j); return i < 0 ? 0 : i + 1; };
       const active = jobs.filter(function (j) { return E.activeCount(j) > 0; });
-      const queued = order.filter(function (j) { return E.activeCount(j) === 0; });
       const used = jobs.reduce(function (s, j) { return s + E.activeCount(j); }, 0);
-      const speedPct = E.perk(state, 'speed', st.id);
-      html += '<div class="col" data-test="stage-' + st.id + '" data-stage="' + st.id + '"><h2>' + esc(st.name) + '<small>' + used + '/' + E.stageSlots(state, st.id) + ' ' +
-        (st.level === 'job' ? 'Job' : 'housing') + ' slots &middot; speed x' + fmt(st.speed) + (speedPct ? ' +' + speedPct + '%' : '') + '</small></h2>';
-      html += '<div class="stage-work">';
-      html += '<h3>In progress (' + active.length + ')</h3>' + (active.length ? active.map(function (j) { return jobCard(j, st.id, pos(j), canMove, order.length); }).join('') : '<div class="empty-note">idle</div>');
-      html += '<h3>Queue (' + queued.length + ')</h3>' + (order.length > 1 ? '<div class="queue-help">' + (canMove ? 'Reorder queued work below.' : state.phase === 'running' && !state.issue ? '<button class="mini" data-test="queue-pause" data-queue-pause>Pause to reorder</button>' : '') + '</div>' : '') + (queued.length ? queued.map(function (j) { return jobCard(j, st.id, pos(j), canMove, order.length); }).join('') : '<div class="empty-note">empty</div>');
-      html += '</div></div>';
+      const slots = E.stageSlots(state, st.id);
+      return { st: st, order: order, active: active, used: used, slots: slots, free: Math.max(0, slots - used) };
     });
+    // Bottleneck: the full stage with the longest queue (ties: the earlier stage). None while no full stage has a queue.
+    let neck = null;
+    cols.forEach(function (c) { if (c.free === 0 && c.order.length && (!neck || c.order.length > neck.order.length)) neck = c; });
+    let html = '';
+    cols.forEach(function (c) {
+      const st = c.st;
+      const speedPct = E.perk(state, 'speed', st.id);
+      const unit = st.level === 'job' ? 'Job' : 'housing';
+      html += '<section class="col' + (c === neck ? ' bottleneck' : '') + '" data-test="stage-' + st.id + '" data-stage="' + st.id + '"><div class="col-head">' +
+        '<span class="badge" aria-hidden="true">' + STATION[st.id] + '</span><h2>' + esc(st.name) + '</h2>' +
+        '<div class="slots label"><span aria-hidden="true">' + pips(c.used, c.slots) + '</span>' + (c.free === 0 ? ' FULL' : '') + ' · ' + (unit === 'housing' ? 'housing · ' : '') +
+        '×' + fmt(st.speed) + (speedPct ? ' +' + speedPct + '%' : '') +
+        '<span class="sr-only">: ' + c.used + ' of ' + c.slots + ' ' + unit + ' slots in use' + (c === neck ? ', bottleneck' : '') + '</span></div></div>';
+      html += '<div class="trough stage-work">';
+      html += c.active.map(function (j) { return jobCard(j, st.id); }).join('');
+      for (let i = 0; i < Math.min(c.free, 8); i++) html += '<div class="slot-open label" aria-hidden="true">open slot</div>';
+      const n = c.order.length;
+      if (!n) html += '<div class="deck empty" data-test="queue-deck">Queue empty</div>';
+      else {
+        const open = openQueues.has(st.id);
+        html += '<button type="button" class="deck" data-test="queue-deck" data-queue-toggle="' + st.id + '" aria-expanded="' + open + '" aria-label="Queue: ' + n + ' waiting. ' +
+          (open ? 'Hide the queue' : 'Show the queue' + (canMove ? ' to reorder it' : '')) + '">' +
+          (n > 2 ? '<span class="card-back b2"></span>' : '') + (n > 1 ? '<span class="card-back b1"></span>' : '') +
+          '<span class="card-face">QUEUE +' + n + '</span></button>';
+        if (open) {
+          html += '<div class="queue-list">' + c.order.map(function (j, i) { return queueRow(j, st.id, i + 1, canMove, n); }).join('') +
+            (!canMove && n > 1 ? (state.phase === 'running' && !state.issue ? '<button class="mini" data-test="queue-pause" data-queue-pause="' + st.id + '">Pause to reorder</button>'
+              : '<p class="queue-note">Reorder while paused or between weeks.</p>') : '') + '</div>';
+        }
+      }
+      html += '</div></section>';
+    });
+    // Cleared this week: the week's raw total and one block per cleared Job (settles on Friday).
     const cleared = state.jobs.filter(function (j) { return j.clearedWeek === state.week && j.settledWeek === null; }).sort(PM.scoring.clearOrder);
-    html += '<div class="col cleared" data-test="stage-cleared" data-stage="cleared"><h2>Cleared this week<small>Settles automatically Friday</small></h2>';
-    html += cleared.length ? cleared.map(function (j) {
-      return '<div class="job" data-test="job" data-job="' + esc(j.id) + '"><div class="top"><b>' + esc(j.id) + '</b><span>' + fmt(j.passings) + ' passings</span></div><div class="name">' +
-        esc(j.name) + ' &middot; ' + esc(j.hub) + '</div><div class="counts">' + j.housings + '/' + j.housings + ' activated</div></div>';
-    }).join('') : '<div class="empty-note">nothing yet</div>';
-    html += '</div>';
+    const total = cleared.reduce(function (s, j) { return s + j.passings; }, 0);
+    html += '<section class="col cleared" data-test="stage-cleared" data-stage="cleared"><div class="col-head"><span class="badge" aria-hidden="true">' + icon('target') + '</span>' +
+      '<h2>Cleared this week</h2><div class="label">Settles Friday</div></div>';
+    html += '<div class="bin"><div class="bin-total' + (total ? '' : ' zero') + '">' + fmt(total) + '</div><div class="label">week raw · ' + cleared.length + (cleared.length === 1 ? ' Job' : ' Jobs') + '</div>' +
+      '<div class="blocks">' + cleared.map(function (j) {
+        return '<span class="job cblock" data-test="job" data-job="' + esc(j.id) + '" tabindex="0" role="img" aria-label="' + esc(j.id + ', ' + fmt(j.passings) + ' passings, ' + j.name) +
+          '" aria-describedby="perk-tip" data-tip-title="' + esc(j.id + ' · ' + j.name) + '" data-tip="' + esc(fmt(j.passings) + ' passings · ' + j.hub + '|' + j.housings + '/' + j.housings + ' activated') + '"></span>';
+      }).join('') + '</div></div></section>';
     if (html !== lastBoard) {
       const board = $('board');
-      const open = new Set(Array.from(board.querySelectorAll('.job-scope[open]'), d => d.closest('[data-job]').dataset.job));
       if (!board.children.length) board.innerHTML = html;
       else {
         const template = document.createElement('template');
         template.innerHTML = html;
         Array.from(template.content.children).forEach(function (next, i) {
           const col = board.children[i];
+          if (col.className !== next.className) col.className = next.className;
           const work = col.querySelector('.stage-work');
           if (!work) { if (next.innerHTML !== col.innerHTML) col.innerHTML = next.innerHTML; return; }
           if (col.firstElementChild.innerHTML !== next.firstElementChild.innerHTML) col.firstElementChild.innerHTML = next.firstElementChild.innerHTML;
@@ -263,15 +370,18 @@
             }
             const el = oldCards.get(fresh.dataset.job);
             if (!el || el.className !== fresh.className) return fresh;
-            // Preserve the actual button across ticks to keep pointer and keyboard input reliable.
+            // Keep the tile's actual <button> across ticks so rapid presses and hover autoclicks stay reliable; refresh its
+            // attributes and contents in place (its children ignore the pointer, so a press always lands on the button).
             const oldChildren = Array.from(el.children);
             const freshChildren = Array.from(fresh.children);
             freshChildren.forEach(function (child, i) {
               const old = oldChildren[i];
               if (old?.classList.contains('job-follow') && child.classList.contains('job-follow')) {
-                old.disabled = child.disabled; old.title = child.title;
-              } else if (old?.classList.contains('job-scope') && child.classList.contains('job-scope') && old.innerHTML === child.innerHTML) {
-                return; // Keep open details and their native summary control.
+                ['class', 'aria-disabled', 'aria-label', 'data-tip', 'data-tip-title', 'data-follow-stage'].forEach(function (a) {
+                  const v = child.getAttribute(a);
+                  if (v === null) old.removeAttribute(a); else if (old.getAttribute(a) !== v) old.setAttribute(a, v);
+                });
+                if (old.innerHTML !== child.innerHTML) old.innerHTML = child.innerHTML;
               } else if (!old) el.append(child);
               else if (!old.isEqualNode(child)) old.replaceWith(child);
             });
@@ -283,7 +393,6 @@
           desired.forEach((el, i) => { if (work.children[i] !== el) work.insertBefore(el, work.children[i] || null); });
         });
       }
-      board.querySelectorAll('.job-scope').forEach(d => { d.open = open.has(d.closest('[data-job]').dataset.job); });
       lastBoard = html;
     }
   }
@@ -292,7 +401,7 @@
     const follow = ev.target.closest('[data-follow-up]');
     if (follow && $('overlay').hidden) {
       const r = E.followUp(state, follow.dataset.followUp, Date.now(), follow.dataset.followStage);
-      message = r.ok ? '' : r.reason; // success feedback is the bubble; failure reasons stay in the status line
+      message = r.ok ? '' : r.reason; // success feedback is the pop; failure reasons stay in the status line
       if (r.ok) {
         ST.onFollowUp(state, ev.detail === 0 ? 'keyboard' : 'mouse', r.workDays, Date.now(), clickWindow); // detail 0: Space/Enter
         // Position before render(): a finished stage can move the card to another column.
@@ -303,7 +412,17 @@
       render();
       return;
     }
-    if (ev.target.closest('[data-queue-pause]')) { $('h-pause').click(); $('h-pause').focus(); return; }
+    const toggle = ev.target.closest('[data-queue-toggle]');
+    if (toggle) {
+      const id = toggle.dataset.queueToggle;
+      if (openQueues.has(id)) openQueues.delete(id); else openQueues.add(id);
+      render();
+      const again = $('board').querySelector('[data-queue-toggle="' + id + '"]');
+      if (again) again.focus();
+      return;
+    }
+    const qp = ev.target.closest('[data-queue-pause]');
+    if (qp) { openQueues.add(qp.dataset.queuePause); $('h-pause').click(); $('h-pause').focus(); return; }
     const btn = ev.target.closest('[data-move]');
     if (!btn) return;
     const r = E.reorder(state, btn.dataset.id, btn.dataset.move);
@@ -599,8 +718,10 @@
     lastNoticeId = r.id;
     const o = r.outcome;
     const head = o.kind === 'safe' ? 'Safe choice' : 'Risky choice: ' + (o.success ? 'SUCCESS' : 'FAILURE') + ' (' + Math.round(r.options[r.choice].chance * 100) + '% success odds)';
-    $('notice').innerHTML = '<b>' + esc(r.jobId) + ' ' + esc(r.title) + ' - ' + esc(head) + '.</b> ' + esc(o.label) + ': ' + esc(o.consequences.join(' ')) +
-      ' <button class="mini" data-test="issue-result-dismiss" data-dismiss="1">Dismiss</button>';
+    // IssueToast: a badge naming the choice and outcome, one line of effect, and OK to dismiss.
+    const badge = o.kind === 'safe' ? 'SAFE' : 'RISKY ' + icon(o.success ? 'check' : 'cross', o.success ? 'paid off' : 'went wrong');
+    $('notice').innerHTML = '<span class="toast-badge">' + badge + '</span><span class="toast-text"><b>' + esc(r.jobId) + ' ' + esc(r.title) + '</b> ' + esc(head) + '. ' +
+      esc(o.label) + ': ' + esc(o.consequences.join(' ')) + '</span><button class="ghost" data-test="issue-result-dismiss" data-dismiss="1" aria-label="Dismiss the issue result">OK</button>';
     $('notice').hidden = false;
   }
   $('notice').addEventListener('click', function (ev) { if (ev.target.closest('[data-dismiss]')) $('notice').hidden = true; });
@@ -692,7 +813,7 @@
   // Shown for the hovered chip, else the focused chip; hidden on leave, blur, Escape, or when its chip goes away.
   // The same element shows the stats screen's monthly chart values (a month with data-tip: title plus lines split on |).
   const tipEl = $('perk-tip');
-  let tipHover = null, tipFocus = null, tipShown = null, tipDismissed = null;
+  let tipHover = null, tipFocus = null, tipShown = null, tipDismissed = null, tipKey = '';
   function tipHtml(t) {
     return '<b>' + esc(t.name) + '</b><div class="tip-meta">' + esc(t.rarity) + ' &middot; ' + esc(t.stage) + '</div>' +
       '<div>' + esc(t.effect) + '</div><div class="tip-meta">Trigger: ' + esc(t.trigger) + '</div>' +
@@ -713,8 +834,10 @@
     tipHover = usable(tipHover); tipFocus = usable(tipFocus);
     const target = tipHover || tipFocus;
     if (!target || target === tipDismissed) { tipEl.hidden = true; tipShown = null; return; }
-    if (target !== tipShown) {
+    const key = target.dataset.perk ? '' : (target.dataset.tipTitle || '') + '|' + (target.dataset.tip || '');
+    if (target !== tipShown || key !== tipKey) {
       const d = target.dataset;
+      tipKey = key;
       tipEl.innerHTML = d.perk ? tipHtml(FB.perkTooltip(E, state, { familyId: d.perk, rarity: d.rarity || null }, d.slot, Number(d.week) || null))
         : '<b>' + esc(d.tipTitle || '') + '</b>' + String(d.tip || '').split('|').map(function (l) { return '<span class="tip-line">' + esc(l) + '</span>'; }).join('');
       tipEl.hidden = false;
@@ -722,7 +845,7 @@
     }
     placeTip(target);
   }
-  const perkChip = el => el && el.closest ? el.closest('.chip[data-perk], .ch-month[data-tip]') : null;
+  const perkChip = el => el && el.closest ? el.closest('.chip[data-perk], [data-tip]') : null;
   document.addEventListener('pointerover', function (ev) {
     if (ev.pointerType === 'touch') return;
     const c = perkChip(ev.target);
@@ -759,7 +882,7 @@
   function forgetPointer() { pointer = null; hoverButton = null; autoActive = false; pickup.cancel(); }
   document.addEventListener('pointermove', function (ev) {
     pickup.pointerMoved(ev.clientX, ev.clientY); // any real movement cancels a pending pickup
-    const button = ev.target.closest('.job-follow:not(:disabled)');
+    const button = ev.target.closest('.job-follow:not([aria-disabled="true"])');
     if (ev.pointerType === 'touch' || !button) { forgetPointer(); return; }
     pointer = [ev.clientX, ev.clientY];
     if (hoverButton !== button) { hoverButton = button; nextAutoAt = 0; autoActive = false; }
@@ -773,7 +896,7 @@
     if (!card) return null;
     const v = E.followUpView(state, card.dataset.job);
     const button = el.closest('.job-follow');
-    pickupButton = button && !button.disabled && button.dataset.followUp === card.dataset.job && button.dataset.followStage === v.stage ? button : null;
+    pickupButton = button && button.getAttribute('aria-disabled') !== 'true' && button.dataset.followUp === card.dataset.job && button.dataset.followStage === v.stage ? button : null;
     return { jobId: card.dataset.job, stage: v.stage, active: !!pickupButton, available: v.available, autoHz: v.autoHz };
   }
   // The bound job failed its own checks. If Crew Check-In was running and the job's card is no longer under the
@@ -800,7 +923,7 @@
     if (!pointer || !hoverButton || document.hidden || !document.hasFocus() || !$('overlay').hidden) { forgetPointer(); return; }
     const {followUp: id, followStage: stage} = hoverButton.dataset;
     const atPointer = document.elementFromPoint(pointer[0], pointer[1]);
-    if (atPointer !== hoverButton || hoverButton.disabled) { lostTarget(now, id); return; }
+    if (atPointer !== hoverButton || hoverButton.getAttribute('aria-disabled') === 'true') { lostTarget(now, id); return; }
     const v = E.followUpView(state, id);
     if (!v.available || !v.autoHz || v.stage !== stage) { lostTarget(now, id); return; }
     const gap = 1000 / v.autoHz;

@@ -55,6 +55,38 @@
     return tip;
   }
 
+  // Small inline SVG icons for the symbols the game fonts lack (Space Grotesk and Space Mono have no ◆ ★ ▶ ❚❚ ● ○ ◎ ✓ ✗).
+  // They draw in the current text color. With a label they are announced as an image; without one they are hidden.
+  const ICONS = {
+    play: '<path d="M4 2.5v11l9.5-5.5z"/>',
+    pause: '<rect x="3" y="2.5" width="3.6" height="11" rx="1"/><rect x="9.4" y="2.5" width="3.6" height="11" rx="1"/>',
+    dot: '<circle cx="8" cy="8" r="5"/>',
+    ring: '<circle cx="8" cy="8" r="4.2" fill="none" stroke="currentColor" stroke-width="2"/>',
+    diamond: '<path d="M8 1.5l6 6.5-6 6.5-6-6.5z"/>',
+    star: '<path d="M8 1.2l2.05 4.4 4.75.55-3.55 3.25.95 4.7L8 11.7l-4.2 2.4.95-4.7L1.2 6.15l4.75-.55z"/>',
+    target: '<circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="8" cy="8" r="2.6"/>',
+    check: '<path d="M3 8.5l3.2 3.1L13 4.6" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>',
+    cross: '<path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/>'
+  };
+  function icon(name, label) {
+    const safe = label ? String(label).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }) : '';
+    return '<svg class="ic ic-' + name + '" viewBox="0 0 16 16" fill="currentColor" focusable="false"' +
+      (label ? ' role="img" aria-label="' + safe + '"' : ' aria-hidden="true"') + '>' + ICONS[name] + '</svg>';
+  }
+
+  // The one status shown on a Job tile, by priority (the rest goes in the tile's tooltip):
+  // an open issue on this Job, Crew Check-In's autoclick rate, scope still pending, the revealed field work,
+  // no permit needed, reserve intake. Returns { text, kind } (kind picks the color) or null.
+  function tileStatus(job, autoHz, hasIssue) {
+    if (hasIssue) return { text: 'Issue', kind: 'alert' };
+    if (autoHz) return { text: 'Crew ' + autoHz + '/s', kind: 'crew' };
+    if (job.scoped && !job.scopeRevealed) return { text: 'Scope pending', kind: 'scope' };
+    if (job.complexity) return { text: job.complexity, kind: 'plain' };
+    if (job.permitRequired === false) return { text: 'No permit', kind: 'plain' };
+    if (job.reserveIntake) return { text: 'Reserve intake', kind: 'plain' };
+    return null;
+  }
+
   return { MINUTES_PER_WORKDAY: MINUTES_PER_WORKDAY, MAX_BUBBLES: MAX_BUBBLES, creditLabel: creditLabel, pushCapped: pushCapped,
-    weekLabel: weekLabel, perkTooltip: perkTooltip };
+    weekLabel: weekLabel, perkTooltip: perkTooltip, ICON_NAMES: Object.keys(ICONS), icon: icon, tileStatus: tileStatus };
 });

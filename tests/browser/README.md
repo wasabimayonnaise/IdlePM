@@ -25,7 +25,7 @@ node tests/browser/run.js --flow=screenshots --browser=brave --screenshots=after
 - **Exit code:** 0 when every flow passes.
 - **Result marks:** each flow is printed as `PASS`, `FAIL`, or `PASS*`. `PASS*` means it passed but lists a "hand check": a part the headless browser cannot test, which a person has to check by hand.
 - **Browser paths:** set `BRAVE_BIN` or `FIREFOX_BIN` if the browsers are not on `PATH` as `brave` / `firefox`.
-- **Run time:** a full run takes about 3 minutes; `year-end` takes about 45 s per browser.
+- **Run time:** a full run takes about 3.5 minutes; `year-end` takes about 45 s per browser.
 
 The unit tests stay where they were: `node tests/tests.js` or `tests.html` (122/122). The `unit-tests` flow also opens `tests.html` in each browser.
 
@@ -34,24 +34,33 @@ The unit tests stay where they were: `node tests/tests.js` or `tests.html` (122/
 | Flow | What it proves |
 |---|---|
 | `unit-tests` | `tests.html` passes in the browser. |
-| `load` | No console errors on load. The board shows Capacity Engineering, Design, Permitting, Construction, Activation and Cleared this week, in order. The opening pick offers 3 perks. |
+| `load` | No console errors on load. The board shows Capacity Engineering, Design, Permitting, Construction, Activation and Cleared this week, in order. The opening pick offers 3 perks. The local fonts load, and every SVG icon (the symbols the fonts lack: ◆ ★ ▶ ❚❚ ● ○ ◎ ✓ ✗) draws. |
 | `new-run` | New Run (from the opening pick) with a typed seed. Pick a starting perk; the clock waits. Start January Week 1; the clock and the HUD advance. |
 | `follow-up` | A mouse click on an active Job credits one click of work (0.04 workdays) to that Job only and counts one mouse Follow Up. A time bubble appears. Nothing else starts: same week, speed and phase, no popup. Also checks Space on a focused Job (keyboard). |
 | `pause-speed` | Pause stops the clock and Resume restarts it. Each speed button sets its speed, shows as pressed alone, and the clock runs at about that rate. |
 | `week-report` | The week closes by itself and the report with the draft opens. Reroll replaces the offers and spends the token. Minimize, then Open week report, shows the same offers. Taking a card doesn't start the week; Start begins Week 2. |
 | `issue` | With `issueChance=1`, an issue offers Safe and Risky and freezes the board. Safe is chosen at one issue and Risky at a later one; each is recorded and shown in the result notice. |
 | `month-close` | January closes inside the Week 4 report: the month result, the token line and the February draft. Then February Week 1 starts. |
+| `queue` | A stage's QUEUE deck expands into its queued Jobs. While running, the list offers Pause to reorder. Paused, Down, Top and Up reorder the queue, the list shows the new order, and the deck collapses again. |
+| `board-ui` | Hovering a tile shows its details tooltip (no separate "Click to follow up" label). Perk cards and the goal bar have tooltips, the goal bar's holding the raw plan. Menu opens the drawer with year results, the run panel and stage settings, and Close (and Escape) shuts it. Keyboard focus shows a 2px ring. At most one bottleneck stage. At 390px the page fits and the board scrolls sideways. |
+| `crew` | With Crew Check-In equipped, a Construction tile shows its rate. Resting the pointer on the tile autoclicks, and moving off stops it. |
 | `year-end` | A full year of 2 s weeks at 5×. December closes the year in the year-end recap popup, with no final draft. View year stats opens and closes back to the recap. |
 | `autosave` | Pause, reload, then Continue gives exactly the same state. Reload during a running week: Continue brings it back paused, in the same week, with no time lost or added. |
 | `stats` | Stats so far pauses the week. Every tab selects its panel. Close resumes. |
 | `two-tab` | A second tab shows "open in another tab" and does not load or write the run. Continue there stops the first tab. Take control here moves control back. |
-| `backup` | Export backup downloads a save with history. A fresh browser context imports it (with the confirm step), and the run matches the exported one exactly. |
+| `backup` | Export backup (Menu → Run, autosave and backup) downloads a save with history. A fresh browser context imports it (with the confirm step), and the run matches the exported one exactly. |
 | `screenshots` | Opt-in (`--screenshots`). Saves PNGs to `screenshots/` (git-ignored) at 1440×900 and 390×844: the board mid-week (paused, so it is stable), the week report with draft, the stats screen and an issue popup. |
 
 **Fixtures and hand checks** (shown in the output):
 - `week-report` gives itself one token through `window.idlePMState`, because tokens are only earned at month close.
+- `crew` equips Crew Check-In through `window.idlePMState`, so it doesn't have to win the card in a draft.
 - `backup` hands the file straight to the hidden file input, so the native file picker is a hand check.
-- In headless Firefox the page never gets document focus, so keyboard checks are a hand check there. That covers the keyboard Follow Up, and typing the seed if typing fails. Hover checks (Crew Check-In) are not automated in either browser.
+- In headless Firefox the page never gets document focus, so these are a hand check there:
+  - the keyboard Follow Up, and typing the seed if typing fails
+  - Escape on the Menu drawer, focus rings and tooltips on keyboard focus
+  - Crew Check-In autoclicks, which need window focus
+
+  Crew Check-In's replacement pickup (carrying on to the next Job under a still pointer) is not automated in either browser.
 
 ## Test hooks: the restyle must keep these
 
@@ -67,12 +76,15 @@ The hooks are plain attributes: nothing styles them, and the game's code never r
 | `board` | The board that holds the stage columns. |
 | `perks` | The perk bar. |
 | `dialog` | The one popup element. It carries `data-test-screen` (below). |
-| `issue-result` | The notice that shows an issue's outcome. |
+| `issue-result` | The IssueToast that shows an issue's outcome. |
+| `dock` | The dock at the bottom right (Pause, speeds, main action). |
+| `menu`, `menu-close` | The Menu drawer and its Close button. Year results, the run panel and the stage settings live inside it. |
+| `year-results`, `year-results-toggle` | The Year results table (a `<details>`) and its summary. |
 | `save-notice` | The autosave/storage/import notice. |
 | `fx-layer` | The layer that holds Follow Up time bubbles (one child per bubble). |
 | `import-file` | The hidden `<input type=file>` behind Import backup. |
-| `run-panel`, `run-panel-toggle` | The "Run, autosave and backup" panel and the control that opens it. |
-| `settings-panel`, `settings-panel-toggle` | The stage settings and seeds panel and its toggle. |
+| `run-panel`, `run-panel-toggle` | The "Run, autosave and backup" panel (inside the Menu drawer) and the control that opens it. |
+| `settings-panel`, `settings-panel-toggle` | The stage settings and seeds panel (inside the Menu drawer) and its toggle. |
 
 ### HUD and board (src/ui.js)
 
@@ -80,14 +92,18 @@ The hooks are plain attributes: nothing styles them, and the game's code never r
 |---|---|
 | `hud-week` | Month and week text (e.g. "February - Week 1 of 4"). |
 | `hud-clock` | The week clock text; it contains PAUSED or ISSUE when stopped. |
-| `pause` | Pause/Resume button (its text says Pause or Resume). |
+| `pause` | Pause/Resume button. It shows an icon, and its visually hidden text says Pause or Resume. |
 | `speed-1x`, `speed-1.5x`, `speed-3x`, `speed-5x` | Speed buttons, with `aria-pressed` on the active one. |
 | `main-action` | The main phase button (Start … Week N / Week running / Open week report). |
-| `stats-button` | Stats so far. |
+| `stats-button` | Stats ("Stats so far" screen). |
+| `menu-button` | Menu (opens the drawer; `aria-expanded`). |
+| `goal-bar` | The score panel's bar toward the month's base goal (focusable; tooltip with the raw plan). |
 | `stage-ce`, `stage-design`, `stage-permit`, `stage-construction`, `stage-activation`, `stage-cleared` | The six columns, in board order. |
-| `job` | A Job card. Its `data-job` attribute holds the Job id (e.g. `Job-25001`). |
-| `job-follow` | The Follow Up control of an active Job; it is disabled when unavailable. |
-| `queue-up`, `queue-down`, `queue-top`, `queue-pause` | Queue reorder buttons and "Pause to reorder". |
+| `job` | A Job on the board: an active Job tile's wrapper, or a block in Cleared this week. Its `data-job` attribute holds the Job id (e.g. `Job-25001`). Queued Jobs are `queue-job` rows instead. |
+| `job-follow` | The JobTile: the whole tile is the Follow Up `<button>`. When Follow Up is unavailable it has `aria-disabled="true"` (not `disabled`), so it stays focusable and keeps its tooltip. |
+| `queue-deck` | A stage's QUEUE +N deck. It is a button (`data-queue-toggle`, `aria-expanded`) that expands the queue list, or "Queue empty". |
+| `queue-job` | A row in an expanded queue list (`data-job` = the Job id). |
+| `queue-up`, `queue-down`, `queue-top`, `queue-pause` | In an expanded queue list: the reorder buttons (Up, Down, Top), and "Pause to reorder" while running. |
 
 ### Popups (src/ui.js)
 
@@ -110,7 +126,7 @@ The attribute is removed when no popup is open.
 | `dialog-back`, `dialog-close` | Back (draft sub-views, New Run) and Close/Back (stats, history). |
 | `report-minimize`, `report-start` | Week report: Minimize to reorder queues, and Start next week. |
 | `month-result`, `token-line` | Month-close line in the Week 4 report ("January closed: MET …") and the token award line. |
-| `issue-safe`, `issue-risky`, `issue-result-dismiss` | Issue choices and the result notice's Dismiss. |
+| `issue-safe`, `issue-risky`, `issue-result-dismiss` | Issue choices and the IssueToast's OK (dismiss) button. |
 | `recap-continue`, `recap-export`, `recap-newrun`, `recap-view-board`, `recap-year-stats` | Recap actions (Continue appears only when month recaps are not folded into the report). |
 | `start-continue`, `start-newrun`, `start-import`, `start-export`, `start-history`, `start-download-unreadable` | Start screen actions. |
 | `owner-warning` | Start screen line: the run is open in another tab. |

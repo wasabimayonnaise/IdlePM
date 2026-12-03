@@ -11,17 +11,22 @@
     <header id="hud" data-test="hud"></header>
     <div id="notice" data-test="issue-result" role="status" aria-live="polite" hidden></div>
     <div id="save-notice" data-test="save-notice" role="status" aria-live="polite" hidden></div>
-    <section id="perks" data-test="perks"></section>
-    <details id="year"><summary id="year-summary"></summary><div id="year-body"></div></details>
-    <main id="board" data-test="board"></main>
-    <details id="run-panel" data-test="run-panel">
-      <summary data-test="run-panel-toggle">Run, autosave and backup</summary>
-      <div id="run-body"></div>
-    </details>
-    <details id="settings" data-test="settings-panel">
-      <summary data-test="settings-panel-toggle">Stage settings (slots / speed) and seeds</summary>
-      <div id="settings-body"></div>
-    </details>
+    <main id="board" data-test="board" aria-label="Board"></main>
+    <section id="perks" data-test="perks" aria-label="Perks"></section>
+    <div id="dock" class="dock" data-test="dock"></div>
+    <!-- Menu: a temporary drawer for the year table and the testing panels (phase 2 moves it into the shared popup frame). -->
+    <div id="menu" class="drawer" data-test="menu" role="region" aria-labelledby="menu-title" hidden>
+      <div class="drawer-head"><h2 id="menu-title">Menu</h2><button type="button" class="ghost" id="menu-close" data-test="menu-close">Close</button></div>
+      <details id="year" data-test="year-results"><summary id="year-summary" data-test="year-results-toggle"></summary><div id="year-body"></div></details>
+      <details id="run-panel" data-test="run-panel">
+        <summary data-test="run-panel-toggle">Run, autosave and backup</summary>
+        <div id="run-body"></div>
+      </details>
+      <details id="settings" data-test="settings-panel">
+        <summary data-test="settings-panel-toggle">Stage settings (slots / speed) and seeds</summary>
+        <div id="settings-body"></div>
+      </details>
+    </div>
   </div>
   <div id="overlay" hidden>
     <div id="dialog" data-test="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-title" tabindex="-1"></div>

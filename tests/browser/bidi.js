@@ -15,7 +15,7 @@ function findBinary(names) {
 }
 
 // WebDriver key codes for the few special keys the flows use.
-const KEYS = { Space: ' ', Enter: '', Backspace: '', Tab: '' };
+const KEYS = { Space: ' ', Enter: '\uE007', Backspace: '\uE003', Tab: '\uE004', Escape: '\uE00C' };
 
 class Page {
   constructor(browser, ctx, id) {
@@ -37,6 +37,10 @@ class Page {
   async click(x, y) {
     await this.send('input.performActions', { context: this.id, actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' },
       actions: [{ type: 'pointerMove', x: Math.round(x), y: Math.round(y), origin: 'viewport' }, { type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }] }] });
+  }
+  async move(x, y) {
+    await this.send('input.performActions', { context: this.id, actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' },
+      actions: [{ type: 'pointerMove', x: Math.round(x), y: Math.round(y), origin: 'viewport' }] }] });
   }
   async key(name) {
     const value = KEYS[name];
