@@ -1,0 +1,35 @@
+# Idle PM design reference (for Claude Code)
+
+This folder is the visual direction for Idle PM's restyle. It was designed in claude.ai chat from mockups the user picked: the "Game columns" boards, built on the "Neon drafting" look. Use it as the **basis** for the restyle, not a pixel-exact spec.
+
+## What's here
+
+| Path | What |
+| --- | --- |
+| `design-system.md` | The brand book: principles, color and type rules, desktop and phone layouts, popup and action-bar rules, Job tile states. **Read this first.** |
+| `tokens.json` / `tokens.css` | Every color, type style, spacing step, radius, shadow and layout size, with a usage note on each. `tokens.css` is generated from `tokens.json`; use its CSS custom properties rather than hard-coding values. |
+| `components/<Name>/README.md` | Guidelines for each part: JobTile, StageColumn, ScorePanel, PerkCard, Button, ClockRing, Counter, IssueToast, PopupFrame. |
+| `components/<Name>/preview.html` | A static picture of that part in its states. Open it directly in a browser; it loads `../../tokens.css`. |
+| `boards/game-columns-desktop.html` | The chosen desktop board mockup (1440 × 900). |
+| `boards/game-columns-phone.html` | The chosen phone board mockup (390 × 844). |
+
+## How to use it
+
+1. **Adapt, don't copy.** The mockups were drawn without the real code. You know what the game actually tracks and renders, so map the design onto the real data and screens. Where the mockup and the game disagree about what exists, the game wins, and you report the difference.
+2. **Keep the card content and its presentation.** The user likes the information on the Job tiles and how it's laid out:
+   - the ID and the big passings number on top
+   - the name and hub on one line
+   - a progress bar (one segment per housing)
+   - one short status line (scope pending, no permit, golden, crew check-in)
+
+   Everything else that's on today's cards (the housing scope and passings breakdown, the full tag list) moves into a hover/focus tooltip. Present real fields the same way, even where they differ from the mockup's.
+3. **The whole Job tile is the Follow Up control.** There is no separate "Click to follow up" button or label; the tile is a real `<button>`. Hover autoclick and Crew Check-In act on the tile.
+4. **Placeholders in the mockups:** all names, hubs, numbers and perk names are invented. Some elements belong to the planned economy and do **not** exist yet: Surplus, Crystals, the Tech tree button, golden Jobs, escalation (boss) Jobs, reworks, and crystal drops. Leave space for them in the layout where it's cheap, but don't build their game logic during the restyle.
+5. **Testing panels are not part of the game look.** "Run, autosave and backup" and "Stage settings (slots / speed) and seeds" stay available for testing, but move them out of the board, for example behind a small dev/settings button or into a popup. Don't style them as board panels.
+6. **Popups follow the PopupFrame rules exactly.**
+   - Every popup is the same size and position, with a fixed header and a fixed action bar at the bottom.
+   - In the action bar: secondary actions on the left, tools after a divider, and one primary action on the right.
+   - Choice cards are laid out identically everywhere.
+   - These rules are decided; don't change them.
+7. **Fonts:** Space Grotesk and Space Mono come from Google Fonts. If the game must stay fully offline, bundle the font files locally instead (both are under the SIL Open Font License) and say so in your summary.
+8. **When you deviate, say so.** Each summary should list where you adapted the design and why.

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<link rel="stylesheet" href="../../tokens.css">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:var(--bg-000);color:var(--ink);font-family:var(--font-display)}
+.lb{font:400 10px/1.2 var(--font-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--ink-dim)}
+.t{display:flex;flex-direction:column;gap:5px;width:200px;box-sizing:border-box;padding:9px 10px 11px;border:0;border-radius:var(--radius-lg);background:var(--bg-300);color:var(--ink);text-align:left;font:inherit;cursor:pointer;box-shadow:var(--press),0 0 0 1px var(--line-200)}
+.t:focus-visible{outline:2px solid var(--brand-light);outline-offset:2px}
+.top{display:flex;justify-content:space-between;align-items:baseline}
+.id{font:700 10px/1 var(--font-mono);color:var(--brand-light)}
+.num{font:700 20px/1 var(--font-mono)}
+.nm{font:500 12px/1.2 var(--font-display);color:var(--ink-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar{display:block;height:6px;border-radius:var(--radius-pill);background:var(--bg-500);overflow:hidden}
+.bar>span{display:block;height:100%;background:var(--brand)}
+.st{display:flex;gap:4px;align-items:center;font:400 9px/1 var(--font-mono);color:var(--ink-muted);letter-spacing:.06em}
+.pip{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--brand)}
+.b{font:700 14px/1 var(--font-display);color:var(--ink);background:var(--bg-400);border:0;border-radius:var(--radius-md);box-shadow:var(--press);height:44px;min-width:44px;padding:0 14px;cursor:pointer}
+.b:focus-visible{outline:2px solid var(--brand-light);outline-offset:2px}
+.b.p{background:var(--brand);color:var(--on-brand);box-shadow:var(--press),var(--glow-brand)}
+.b.g{background:transparent;color:var(--ink-dim);box-shadow:none;border:2px dashed var(--line-100)}
+</style>
+</head><body>
+<div style="padding:20px;display:flex;gap:12px;position:relative">
+<div aria-hidden="true" style="position:absolute;left:20px;right:20px;top:46px;height:18px;border-radius:18px;background:var(--bg-400)"></div>
+<section style="width:224px;display:flex;flex-direction:column;gap:10px;position:relative">
+<button aria-label="Design stage, full, bottleneck" style="align-self:center;width:52px;height:52px;border-radius:50%;background:var(--bg-100);border:5px solid var(--gold);box-shadow:var(--glow-gold);color:var(--ink);font:700 12px/1 var(--font-display)">DES</button>
+<div style="text-align:center;margin-top:-4px"><div style="font:700 14px/1.2 var(--font-display)">Design</div><div class="lb" style="color:var(--gold)">● ● ● ● FULL · ×1.2</div></div>
+<div style="display:flex;flex-direction:column;gap:8px;background:var(--bg-100);border-radius:var(--radius-xl);padding:10px;box-shadow:var(--trough),0 0 0 2px rgba(255,213,74,.45);min-height:300px">
+<button class="t" style="width:auto"><span class="top"><span class="id">JOB-25024</span><span class="num">188</span></span><span class="nm">Mill Creek tap swap · Fenwick</span><span class="bar"><span style="width:55%"></span></span><span class="st"><span class="pip"></span></span></button>
+<button class="t" style="width:auto"><span class="top"><span class="id">JOB-25026</span><span class="num">72</span></span><span class="nm">Old Mill Loop · East Ridge</span><span class="bar"><span style="width:20%"></span></span><span class="st"><span class="pip"></span></span></button>
+<span class="lb" style="height:38px;border:2px dashed var(--line-100);border-radius:var(--radius-lg);display:flex;align-items:center;justify-content:center">open slot</span>
+<div style="margin-top:auto;position:relative;height:46px"><span style="position:absolute;left:0;right:0;top:12px;height:34px;border-radius:10px;background:var(--bg-400);opacity:.5"></span><span style="position:absolute;left:0;right:0;top:6px;height:34px;border-radius:10px;background:var(--bg-400);opacity:.75"></span><span style="position:absolute;left:0;right:0;top:0;height:34px;border-radius:10px;background:var(--bg-400);box-shadow:var(--press);display:flex;align-items:center;justify-content:center;font:700 12px/1 var(--font-mono);color:var(--gold)">QUEUE +5</span></div>
+</div></section>
+<section style="width:224px;display:flex;flex-direction:column;gap:10px;position:relative">
+<button aria-label="Permitting stage" style="align-self:center;width:52px;height:52px;border-radius:50%;background:var(--bg-100);border:5px solid var(--brand);color:var(--ink);font:700 12px/1 var(--font-display)">PER</button>
+<div style="text-align:center;margin-top:-4px"><div style="font:700 14px/1.2 var(--font-display)">Permitting</div><div class="lb">● ○ · ×1.0</div></div>
+<div style="display:flex;flex-direction:column;gap:8px;background:var(--bg-100);border-radius:var(--radius-xl);padding:10px;box-shadow:var(--trough);min-height:300px">
+<button class="t" style="width:auto"><span class="top"><span class="id">JOB-25019</span><span class="num">212</span></span><span class="nm">Heron Way overbuild · Ashby</span><span class="bar"><span style="width:28%"></span></span><span class="st"><span class="pip"></span><span class="pip"></span><span style="margin-left:auto;color:var(--alert-text)">NO PERMIT</span></span></button>
+<span class="lb" style="height:38px;border:2px dashed var(--line-100);border-radius:var(--radius-lg);display:flex;align-items:center;justify-content:center">open slot</span>
+<div style="margin-top:auto;height:46px"><span style="height:34px;border-radius:10px;border:2px dashed var(--line-100);display:flex;align-items:center;justify-content:center;font:700 12px/1 var(--font-mono);color:var(--ink-faint)">QUEUE EMPTY</span></div>
+</div></section></div>
+<script>/* static preview */</script>
+</body></html>

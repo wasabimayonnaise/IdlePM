@@ -1,0 +1,84 @@
+/* Idle PM — generated from tokens.json */
+:root{
+  --bg-000: #120F1C;
+  --bg-100: #1B1729;
+  --bg-200: #211C33;
+  --bg-300: #2A2342;
+  --bg-400: #2C2545;
+  --bg-500: #17132A;
+  --line-100: #3A3260;
+  --line-200: #4A3F78;
+  --line-300: #5A4C93;
+  --grid: rgba(155,123,255,0.08);
+  --ink: #F2EEFF;
+  --ink-muted: #D6CEF5;
+  --ink-dim: #A89CCF;
+  --ink-faint: #8A7FB5;
+  --brand: #9B7BFF;
+  --brand-light: #B79BFF;
+  --brand-deep: #7B5CFF;
+  --on-brand: #120F1C;
+  --gold: #FFD54A;
+  --gold-light: #FFE28A;
+  --gold-deep: #3A2F14;
+  --crystal: #39F2C3;
+  --crystal-light: #8CF7DD;
+  --crystal-deep: #123029;
+  --boss: #FF4D6D;
+  --boss-light: #FFB0BF;
+  --boss-deep: #3A1426;
+  --rework: #FF4FB0;
+  --rework-light: #FF8CCB;
+  --rework-deep: #3A1230;
+  --warn: #FF8A5C;
+  --warn-deep: #2E1A22;
+  --alert-text: #FF9AAE;
+  --scope-text: #FFC98A;
+  --chip-raw: #5AB8FF;
+  --chip-bonus: #FF6A8A;
+  --press: inset 0 -4px 0 rgba(0,0,0,0.38);
+  --pressed: inset 0 -1px 0 rgba(0,0,0,0.38);
+  --trough: inset 0 4px 0 rgba(0,0,0,0.25);
+  --glow-brand: 0 0 20px rgba(155,123,255,0.5);
+  --glow-gold: 0 0 24px rgba(255,213,74,0.55);
+  --glow-crystal: 0 0 22px rgba(57,242,195,0.35);
+  --glow-boss: 0 0 30px rgba(255,77,109,0.5);
+  --glow-rework: 0 0 34px rgba(255,79,176,0.55);
+  --frame: 0 30px 80px rgba(0,0,0,0.7);
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --radius-sm: 6px;
+  --radius-md: 12px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --radius-2xl: 22px;
+  --radius-pill: 999px;
+  --touch-min: 44px;
+  --tile-w-phone: 100%;
+  --popup-w: 880px;
+  --popup-h: 620px;
+  --popup-header-h: 72px;
+  --action-bar-h: 68px;
+  --font-display: "Space Grotesk", system-ui, sans-serif;
+  --font-mono: "Space Mono", ui-monospace, monospace;
+}
+.month{font-family:var(--font-display);font-size:28px;line-height:28px;font-weight:700;}
+.popup-title{font-family:var(--font-display);font-size:26px;line-height:28px;font-weight:700;}
+.card-title{font-family:var(--font-display);font-size:20px;line-height:22px;font-weight:700;}
+.section{font-family:var(--font-display);font-size:17px;line-height:20px;font-weight:700;}
+.stage{font-family:var(--font-display);font-size:14px;line-height:17px;font-weight:700;}
+.body{font-family:var(--font-display);font-size:14px;line-height:20px;font-weight:400;}
+.job-name{font-family:var(--font-display);font-size:12px;line-height:15px;font-weight:500;}
+.button{font-family:var(--font-display);font-size:14px;line-height:14px;font-weight:700;}
+.score-total{font-family:var(--font-mono);font-size:34px;line-height:34px;font-weight:700;}
+.bin-total{font-family:var(--font-mono);font-size:44px;line-height:46px;font-weight:700;}
+.counter{font-family:var(--font-mono);font-size:28px;line-height:31px;font-weight:700;}
+.chip{font-family:var(--font-mono);font-size:26px;line-height:26px;font-weight:700;}
+.tile-number{font-family:var(--font-mono);font-size:20px;line-height:20px;font-weight:700;}
+.pop{font-family:var(--font-mono);font-size:18px;line-height:18px;font-weight:700;}
+.data{font-family:var(--font-mono);font-size:12px;line-height:18px;font-weight:400;}
+.tile-id{font-family:var(--font-mono);font-size:10px;line-height:10px;font-weight:700;}
+.label{font-family:var(--font-mono);font-size:10px;line-height:12px;font-weight:400; letter-spacing:0.1em;}

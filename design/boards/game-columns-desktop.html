@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Idle PM reference board · desktop 1440×900</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&amp;family=Space+Mono:wght@400;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.lb{font:400 10px/1.2 'Space Mono',monospace;letter-spacing:.1em;text-transform:uppercase;color:#A89CCF}
+.t{display:flex;flex-direction:column;gap:5px;box-sizing:border-box;padding:9px 9px 11px;border:0;border-radius:14px;background:#2A2342;color:#F2EEFF;text-align:left;font:inherit;cursor:pointer;box-shadow:inset 0 -4px 0 rgba(0,0,0,.38),0 0 0 1px #4A3F78;min-width:0}
+.t-id{font:700 10px/1 'Space Mono',monospace;color:#B79BFF}
+.t-p{font:700 20px/1 'Space Mono',monospace}
+.t-bar{display:block;height:6px;border-radius:6px;background:#17132A;overflow:hidden}
+.t-f{display:flex;gap:4px;align-items:center;font:400 9px/1 'Space Mono',monospace;color:#D6CEF5}
+.pip{display:inline-block;width:7px;height:7px;border-radius:50%;background:#9B7BFF}
+.lane{display:flex;flex-direction:column;align-items:stretch;gap:10px;min-width:0}
+.bdg{align-self:center;width:52px;height:52px;box-sizing:border-box;border-radius:50%;background:#1B1729;border:5px solid #9B7BFF;display:flex;align-items:center;justify-content:center;font:700 12px/1 'Space Grotesk',sans-serif}
+.tr{flex:1;display:flex;flex-direction:column;gap:8px;background:rgba(27,23,41,.85);border-radius:18px;padding:10px;box-shadow:inset 0 4px 0 rgba(0,0,0,.25)}
+.g{display:flex;flex-direction:column;gap:8px}
+.t-top{display:flex;justify-content:space-between;align-items:baseline}
+.t-nm{font:500 12px/1.2 'Space Grotesk',sans-serif;color:#D6CEF5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.slot{height:38px;border:2px dashed #3A3260;border-radius:14px;display:flex;align-items:center;justify-content:center}
+.deck{margin-top:auto;position:relative;height:46px}
+.deck span{position:absolute;left:0;right:0;height:34px;border-radius:10px;background:#2C2545;box-shadow:inset 0 -3px 0 rgba(0,0,0,.3)}
+.pk{width:74px;height:100px;box-sizing:border-box;border:0;border-radius:11px;background:#2A2342;color:#F2EEFF;box-shadow:inset 0 -4px 0 rgba(0,0,0,.35),0 0 0 2px #5A4C93;display:flex;flex-direction:column;justify-content:space-between;padding:8px;font:700 12px/1.1 'Space Grotesk',sans-serif;text-align:left;cursor:pointer}
+.b{font:700 14px/1 'Space Grotesk',sans-serif;color:#F2EEFF;background:#2C2545;border:0;border-radius:12px;box-shadow:inset 0 -4px 0 rgba(0,0,0,.35);height:46px;min-width:46px;padding:0 14px;cursor:pointer}
+</style>
+</head>
+<body style="background:#0B0913">
+<div style="width:1440px;height:900px;position:relative;overflow:hidden;background-color:#120F1C;background-image:linear-gradient(rgba(155,123,255,.08) 1px,transparent 1px),linear-gradient(90deg,rgba(155,123,255,.08) 1px,transparent 1px);background-size:40px 40px;color:#F2EEFF;font-family:'Space Grotesk',sans-serif">
+
+<div style="position:absolute;left:24px;top:22px;display:flex;gap:14px;align-items:center;background:#1B1729;border:2px solid #3A3260;border-radius:20px;padding:12px 18px 12px 12px">
+  <div style="width:64px;height:64px;border-radius:50%;background:conic-gradient(#9B7BFF 0 38%,#2C2545 38% 100%);display:flex;align-items:center;justify-content:center"><div style="width:48px;height:48px;border-radius:50%;background:#1B1729;display:flex;align-items:center;justify-content:center;font:700 13px/1 'Space Mono',monospace">12s</div></div>
+  <div><div style="font:700 28px/1 'Space Grotesk',sans-serif">MARCH</div><div style="font:400 12px/1.5 'Space Mono',monospace;color:#D6CEF5">Week 2 of 4 · Tue 14:20</div></div>
+</div>
+
+<div style="position:absolute;left:470px;top:16px;width:500px;box-sizing:border-box;background:#1B1729;border:2px solid #5A4C93;border-radius:22px;padding:12px 18px 14px;box-shadow:0 0 40px rgba(155,123,255,.18)">
+  <div style="display:flex;justify-content:space-between"><span class="lb">March goal credit</span><span class="lb">Goal 4,500</span></div>
+  <div style="display:flex;align-items:center;gap:10px;margin-top:6px">
+    <span style="flex:1;text-align:center;font:700 26px/1 'Space Mono',monospace;color:#120F1C;background:#5AB8FF;border-radius:12px;padding:8px 0;box-shadow:inset 0 -4px 0 rgba(0,0,0,.25)">2,410</span>
+    <span style="font:700 24px/1 'Space Grotesk',sans-serif;color:#A89CCF">+</span>
+    <span style="flex:1;text-align:center;font:700 26px/1 'Space Mono',monospace;color:#120F1C;background:#FF6A8A;border-radius:12px;padding:8px 0;box-shadow:inset 0 -4px 0 rgba(0,0,0,.25)">550</span>
+    <span style="font:700 24px/1 'Space Grotesk',sans-serif;color:#A89CCF">=</span>
+    <span style="flex:1.3;text-align:center;font:700 34px/1 'Space Mono',monospace;color:#FFD54A;text-shadow:0 0 16px rgba(255,213,74,.6)">2,960</span>
+  </div>
+  <div style="height:8px;border-radius:8px;background:#2C2545;margin-top:10px;overflow:hidden"><div style="width:66%;height:8px;background:linear-gradient(90deg,#7B5CFF,#FFD54A)"></div></div>
+</div>
+
+<div style="position:absolute;right:24px;top:22px;display:flex;gap:10px;align-items:stretch">
+  <div style="background:#1B1729;border:2px solid #3A3260;border-radius:18px;padding:10px 16px"><div class="lb">Surplus</div><div style="font:700 28px/1.1 'Space Mono',monospace;color:#FFD54A">+0</div></div>
+  <div style="background:#123029;border:2px solid #39F2C3;border-radius:18px;padding:10px 16px;box-shadow:0 0 22px rgba(57,242,195,.35)"><div class="lb" style="color:#8CF7DD">Crystals</div><div style="font:700 28px/1.1 'Space Mono',monospace;color:#39F2C3;text-shadow:0 0 12px rgba(57,242,195,.7)">◆ 7</div></div>
+  <div style="display:flex;flex-direction:column;gap:6px"><button class="b" style="height:36px">Tech tree</button><button class="b" style="height:36px">Stats</button></div>
+</div>
+
+<svg aria-hidden="true" width="1440" height="900" style="position:absolute;left:0;top:0">
+  <line x1="60" y1="190" x2="1380" y2="190" stroke="#2C2545" stroke-width="18" stroke-linecap="round"></line>
+  <line x1="60" y1="190" x2="1380" y2="190" stroke="#7B5CFF" stroke-width="4" stroke-dasharray="2 12" stroke-linecap="round"></line>
+</svg>
+
+<main style="position:absolute;left:24px;right:24px;top:164px;height:584px;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px">
+  <section class="lane">
+    <div class="bdg">CAP</div>
+    <div style="text-align:center;margin-top:-4px"><div style="font:700 14px/1.2 'Space Grotesk',sans-serif">Capacity Eng.</div><div class="lb">● ● ○ · ×1.0</div></div>
+    <div class="tr">
+      <div class="g">
+        <button class="t"><span class="t-top"><span class="t-id">JOB-25031</span><span class="t-p">140</span></span><span class="t-nm">Birch Ln node split · Larkspur</span><span class="t-bar"><span style="display:block;width:42%;height:6px;background:#9B7BFF"></span></span><span class="t-f"><span class="pip"></span><span class="pip"></span><span style="margin-left:auto;color:#FFC98A">SCOPE PENDING</span></span></button>
+        <button class="t"><span class="t-top"><span class="t-id">JOB-25033</span><span class="t-p">96</span></span><span class="t-nm">Quarry Rd extension · Fenwick</span><span class="t-bar"><span style="display:block;width:12%;height:6px;background:#9B7BFF"></span></span><span class="t-f"><span class="pip"></span><span style="margin-left:auto;color:#A89CCF">est.</span></span></button>
+        <span class="slot lb">open slot</span>
+      </div>
+      <div class="deck"><span style="top:12px;opacity:0.5"></span><span style="top:6px;opacity:0.75"></span><span style="top:0;display:flex;align-items:center;justify-content:center;font:700 12px/1 'Space Mono',monospace;color:#D6CEF5">QUEUE +3</span></div>
+    </div>
+  </section>
+  <section class="lane">
+    <div class="bdg" style="border-color:#FFD54A;box-shadow:0 0 22px rgba(255,213,74,.45)">DES</div>
+    <div style="text-align:center;margin-top:-4px"><div style="font:700 14px/1.2 'Space Grotesk',sans-serif">Design</div><div class="lb" style="color:#FFD54A">● ● ● ● FULL · ×1.2</div></div>
+    <div class="tr" style="box-shadow:inset 0 4px 0 rgba(0,0,0,.25),0 0 0 2px rgba(255,213,74,.45)">
+      <div class="g">
+        <button class="t" style="background:linear-gradient(160deg,#5A4612,#2E2516);box-shadow:inset 0 -4px 0 rgba(0,0,0,.4),0 0 0 2px #FFD54A,0 0 24px rgba(255,213,74,.55)"><span class="t-top"><span class="t-id" style="color:#FFD54A">★ JOB-25027</span><span class="t-p" style="color:#FFD54A">630</span></span><span class="t-nm">Ashby Ct rebuild · Larkspur</span><span class="t-bar" style="background:#3A2F14"><span style="display:block;width:71%;height:6px;background:#FFD54A"></span></span><span class="t-f"><span class="pip" style="background:#FFD54A"></span><span class="pip" style="background:#FFD54A"></span><span class="pip" style="background:#FFD54A"></span><span style="margin-left:auto;color:#FFE28A">GOLDEN ×3</span></span></button>
+        <button class="t" style="transform:translateY(3px) scale(.97);box-shadow:inset 0 -1px 0 rgba(0,0,0,.38),0 0 0 2px #B79BFF,0 0 20px rgba(155,123,255,.5)"><span class="t-top"><span class="t-id">JOB-25024</span><span class="t-p">188</span></span><span class="t-nm">Mill Creek tap swap · Fenwick</span><span class="t-bar"><span style="display:block;width:55%;height:6px;background:#9B7BFF"></span></span><span class="t-f"><span class="pip"></span><span style="margin-left:auto;color:#C9B6FF">−24 min</span></span></button>
+        <button class="t"><span class="t-top"><span class="t-id">JOB-25026</span><span class="t-p">72</span></span><span class="t-nm">Old Mill Loop · East Ridge</span><span class="t-bar"><span style="display:block;width:20%;height:6px;background:#9B7BFF"></span></span><span class="t-f"><span class="pip"></span></span></button>
+        <button class="t"><span class="t-top"><span class="t-id">JOB-25028</span><span class="t-p">155</span></span><span class="t-nm">Sparrow Hill Terrace · West</span><span class="t-bar"><span style="display:block;width:8%;height:6px;background:#9B7BFF"></span></span><span class="t-f"><span class="pip"></span><span class="pip"></span></span></button>
+      </div>
+      <div class="deck"><span style="top:12px;opacity:0.5"></span><span style="top:6px;opacity:0.75"></span><span style="top:0;display:flex;align-items:center;justify-content:center;font:700 12px/1 'Space Mono',monospace;color:#FFD54A">QUEUE +5</span></div>
+    </div>
+  </section>
+  <section class="lane">
+    <div class="bdg">PER</div>
+    <div style="text-align:center;margin-top:-4px"><div style="font:700 14px/1.2 'Space Grotesk',sans-serif">Permitting</div><div class="lb">● ○ · ×1.0</div></div>
+    <div class="tr" style="position:relative">
+      <div class="g">
+        <button class="t"><span class="t-top"><span class="t-id">JOB-25019</span><span class="t-p">212</span></span><span class="t-nm">Heron Way overbuild · Ashby</span><span class="t-bar"><span style="display:block;width:28%;height:6px;background:#9B7BFF"></span></span><span class="t-f"><span class="pip"></span><span class="pip"></span><span style="margin-left:auto;color:#FF9AAE">NO PERMIT</span></span></button>
+        <span class="slot lb">open slot</span>
+        <button style="position:absolute;left:24px;top:200px;width:160px;box-sizing:border-box;border:0;border-radius:16px;background:#3A1230;color:#F2EEFF;text-align:left;font:inherit;padding:10px;display:flex;flex-direction:column;gap:6px;cursor:pointer;transform:rotate(-6deg);box-shadow:0 0 0 3px #FF4FB0,0 0 0 9px rgba(255,79,176,.15),0 0 34px rgba(255,79,176,.55);z-index:2">
+        <span style="display:flex;justify-content:space-between;font:700 10px/1 'Space Mono',monospace;color:#FF8CCB"><span>REWORK 24988</span><span>0:08</span></span>
+        <span style="font:700 22px/1 'Space Mono',monospace">−180</span>
+        <span style="display:flex;gap:4px"><span style="flex:1;height:8px;border-radius:8px;background:#FF4FB0"></span><span style="flex:1;height:8px;border-radius:8px;background:#FF4FB0"></span><span style="flex:1;height:8px;border-radius:8px;border:1px solid #FF4FB0"></span></span>
+      </button>
+      </div>
+      <div class="deck"><span style="top:6px;opacity:0.75"></span><span style="top:0;display:flex;align-items:center;justify-content:center;font:700 12px/1 'Space Mono',monospace;color:#D6CEF5">QUEUE +1</span></div>
+    </div>
+  </section>
+  <section class="lane">
+    <div class="bdg">CON</div>
+    <div style="text-align:center;margin-top:-4px"><div style="font:700 14px/1.2 'Space Grotesk',sans-serif">Construction</div><div class="lb">● ● ● ○ housing · ×1.1</div></div>
+    <div class="tr">
+      <div class="g">
+        <button class="t" style="background:#3A1426;box-shadow:inset 0 -5px 0 rgba(0,0,0,.4),0 0 0 3px #FF4D6D,0 0 30px rgba(255,77,109,.5)"><span class="t-top"><span class="t-id" style="color:#FF9AAE">ESCALATION</span><span class="t-id" style="color:#FF9AAE">25012</span></span><span class="t-p" style="font-size:30px">1,240</span><span class="t-nm">Harbor St trunk · Larkspur</span><span class="t-bar" style="height:12px;background:#5A1E33"><span style="display:block;width:55%;height:12px;background:linear-gradient(90deg,#FF4D6D,#FF8A5C)"></span></span><span class="t-f" style="color:#FFB0BF">BOSS HP 22 / 40</span></button>
+        <button class="t"><span class="t-top"><span class="t-id">JOB-25015</span><span class="t-p">164</span></span><span class="t-nm">Pine Hollow · Ashby</span><span style="display:flex;gap:3px"><span style="flex:1;height:6px;border-radius:6px;background:#9B7BFF"></span><span style="flex:1;height:6px;border-radius:6px;background:#9B7BFF"></span><span style="flex:1;height:6px;border-radius:6px;background:#17132A"></span></span><span class="t-f"><span>2/3 built</span><span style="margin-left:auto;color:#8CF7DD">CREW 3/s</span></span></button>
+      </div>
+      <div class="deck"><span style="top:6px;opacity:0.75"></span><span style="top:0;display:flex;align-items:center;justify-content:center;font:700 12px/1 'Space Mono',monospace;color:#D6CEF5">QUEUE +2</span></div>
+    </div>
+  </section>
+  <section class="lane">
+    <div class="bdg">ACT</div>
+    <div style="text-align:center;margin-top:-4px"><div style="font:700 14px/1.2 'Space Grotesk',sans-serif">Activation</div><div class="lb">● ○ · ×1.0</div></div>
+    <div class="tr">
+      <div class="g">
+        <button class="t"><span class="t-top"><span class="t-id">JOB-25009</span><span class="t-p">244</span></span><span class="t-nm">Cedar Bluff · Fenwick</span><span class="t-bar"><span style="display:block;width:86%;height:6px;background:#9B7BFF"></span></span><span class="t-f"><span class="pip"></span><span style="margin-left:auto">ACTIVATING</span></span></button>
+        <span class="slot lb">open slot</span>
+      </div>
+      <div class="deck"><span style="top:0;display:flex;align-items:center;justify-content:center;font:700 12px/1 'Space Mono',monospace;color:#8A7FB5;background:transparent;box-shadow:none;border:2px dashed #3A3260">QUEUE EMPTY</span></div>
+    </div>
+  </section>
+  <section class="lane">
+    <div class="bdg" style="border-color:#FFD54A;background:#2A2215">◎</div>
+    <div style="text-align:center;margin-top:-4px"><div style="font:700 14px/1.2 'Space Grotesk',sans-serif">Cleared</div><div class="lb">Settles Friday</div></div>
+    <div class="tr" style="border:2px dashed #5A4C93;align-items:center;justify-content:center;gap:12px">
+      <div aria-hidden="true" style="font:700 22px/1 'Space Mono',monospace;color:#FFD54A;text-shadow:0 0 12px #FFD54A">+224</div>
+      <div style="font:700 48px/1 'Space Mono',monospace;color:#FFD54A;text-shadow:0 0 20px rgba(255,213,74,.6)">1,018</div>
+      <div class="lb">week raw · 4 Jobs</div>
+      <div style="display:flex;gap:5px"><span style="width:20px;height:26px;border-radius:6px;background:#9B7BFF"></span><span style="width:20px;height:26px;border-radius:6px;background:#9B7BFF"></span><span style="width:20px;height:26px;border-radius:6px;background:#39F2C3;box-shadow:0 0 12px #39F2C3"></span><span style="width:20px;height:26px;border-radius:6px;background:#9B7BFF"></span></div>
+      <div style="font:700 13px/1 'Space Mono',monospace;color:#39F2C3">+1 ◆ crystal</div>
+    </div>
+  </section>
+</main>
+
+<div role="status" style="position:absolute;left:24px;top:124px;width:420px;display:flex;gap:10px;align-items:center;background:#2E1A22;border:2px solid #FF8A5C;border-radius:14px;padding:6px 12px;font-size:12px;line-height:1.35;box-sizing:border-box;z-index:2">
+  <span style="font:700 11px/1 'Space Mono',monospace;color:#120F1C;background:#FF8A5C;border-radius:6px;padding:4px 6px">RISKY ✗</span>
+  <span style="flex:1">Job-25008 survey gap: −1 Capacity slot for 1.5 days.</span>
+  <button class="b" style="height:26px;font-size:12px;padding:0 10px">OK</button>
+</div>
+
+<div style="position:absolute;left:24px;bottom:18px;display:flex;align-items:flex-end;gap:16px">
+  <div style="display:flex;gap:8px;align-items:flex-end">
+    <button class="pk" style="transform:rotate(-5deg)"><span style="font:400 9px/1 'Space Mono',monospace;color:#A89CCF">COMMON</span>Critical Path</button>
+    <button class="pk" style="transform:rotate(-1deg) translateY(-6px)"><span style="font:400 9px/1 'Space Mono',monospace;color:#A89CCF">COMMON</span>Joint Trench</button>
+    <button class="pk" style="transform:rotate(3deg);background:linear-gradient(160deg,#5A4612,#2E2516);box-shadow:inset 0 -4px 0 rgba(0,0,0,.35),0 0 0 2px #FFD54A,0 0 18px rgba(255,213,74,.4);color:#FFD54A"><span style="font:400 9px/1 'Space Mono',monospace;color:#FFE28A">LEGEND</span>Golden Ticket</button>
+    <span style="width:74px;height:100px;box-sizing:border-box;border:2px dashed #3A3260;border-radius:11px"></span>
+    <span style="width:74px;height:100px;box-sizing:border-box;border:2px dashed #3A3260;border-radius:11px"></span>
+  </div>
+  <div class="lb" style="padding-bottom:6px">Perks 3/5<br>Tokens ●●○</div>
+  <div style="display:flex;gap:6px;align-items:flex-end">
+    <button class="pk" style="width:62px;height:84px;box-shadow:inset 0 -4px 0 rgba(0,0,0,.35),0 0 0 2px #39F2C3"><span style="font:400 9px/1 'Space Mono',monospace;color:#8CF7DD">WEEK</span>Overtime</button>
+    <button class="pk" style="width:62px;height:84px;box-shadow:inset 0 -4px 0 rgba(0,0,0,.35),0 0 0 2px #FF8A5C"><span style="font:400 9px/1 'Space Mono',monospace;color:#FFC0A8">[FC]</span>Clean Books</button>
+    <button class="pk" style="width:62px;height:84px;box-shadow:inset 0 -4px 0 rgba(0,0,0,.35),0 0 0 2px #FF8A5C"><span style="font:400 9px/1 'Space Mono',monospace;color:#FFC0A8">[FC]</span>Early Close</button>
+  </div>
+</div>
+
+<div style="position:absolute;right:24px;bottom:18px;display:flex;gap:8px;align-items:center;background:#1B1729;border:2px solid #3A3260;border-radius:20px;padding:10px">
+  <button class="b" aria-label="Pause">❚❚</button>
+  <div role="group" aria-label="Simulation speed" style="display:flex;gap:4px">
+    <button class="b" aria-label="Speed 1" style="padding:0 10px">▶</button><button class="b" aria-label="Speed 2" style="padding:0 10px">▶▶</button><button class="b" aria-label="Speed 3" style="padding:0 10px">▶▶▶</button><button class="b" aria-label="Speed 4" style="padding:0 10px;background:#9B7BFF;color:#120F1C">▶▶▶▶</button>
+  </div>
+  <button class="b" style="width:170px;color:#A89CCF;background:transparent;box-shadow:none;border:2px dashed #3A3260">Week running…</button>
+</div>
+</div>
+</body>
+</html>
