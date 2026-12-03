@@ -64,8 +64,10 @@
   const icon = FB.icon;
   function speedButtons() {
     return PM.config.timeSpeeds.map(function (v, i) {
-      const icons = Array.from({length: i + 1}, (_, j) => '<path d="M' + (2 + 5*j) + ' 3v10l5-5z"/>').join('');
-      return '<button data-test="speed-' + v + 'x" data-speed="' + v + '" title="' + v + '× speed" aria-label="' + v + '× speed"><svg viewBox="0 0 ' + (8 + 5 * i) + ' 16" aria-hidden="true">' + icons + '</svg></button>';
+      // Every speed icon uses the same 23 x 16 box with its 1 to 4 triangles centred in it, so all four draw at one size.
+      const x0 = (23 - 5 * (i + 1)) / 2;
+      const icons = Array.from({length: i + 1}, (_, j) => '<path d="M' + (x0 + 5 * j) + ' 3v10l5-5z"/>').join('');
+      return '<button data-test="speed-' + v + 'x" data-speed="' + v + '" title="' + v + '× speed" aria-label="' + v + '× speed"><svg viewBox="0 0 23 16" aria-hidden="true">' + icons + '</svg></button>';
     }).join('');
   }
   // Top-left: the clock ring (seconds left in the week) with the month and week. Top-center: the score panel.
@@ -283,18 +285,41 @@
       '<span class="t-bars">' + segs + '</span>' +
       '<span class="t-foot">' + left + (st ? '<span class="t-status s-' + st.kind + '">' + esc(st.text) + '</span>' : '') + '</span></button></div>';
   }
-  // One row of the expanded queue (reorder list). Jobs with some housings active appear here for their queued housings.
-  function queueRow(job, stageId, pos, canMove, len) {
+  // A queued Job: a compact, dimmed tile (not a Follow Up button) with its queue number, ID, passings and name · hub.
+  // While the queue can be reordered it carries Up / Down / Move to top. Partly active Jobs appear for their queued housings.
+  function queueTile(job, stageId, pos, canMove, len) {
     const v = E.jobView(state, job);
-    let html = '<div class="qrow" data-test="queue-job" data-job="' + esc(job.id) + '"><span class="tile-id">#' + pos + ' ' + esc(job.id) + '</span><span>' + fmt(job.passings) +
-      (job.scoped && !job.scopeRevealed ? ' est' : '') + '</span>' + (v.active ? '<span class="meta">' + v.queued + ' queued</span>' : '');
+    const est = job.scoped && !job.scopeRevealed;
+    let html = '<div class="qtile' + (canMove ? ' movable' : '') + '" data-test="queue-job" data-job="' + esc(job.id) + '" data-tip-title="' + esc('Queue #' + pos + ': ' + job.id + ' · ' + job.name) +
+      '" data-tip="' + esc(fmt(job.passings) + (est ? ' estimated passings' : ' passings') + ' · ' + job.housings + (job.housings === 1 ? ' housing' : ' housings') + ' · ' + job.hub +
+      (v.active ? '|' + v.active + ' active, ' + v.queued + ' queued' : '') + (est ? '|Scope pending' : job.complexity ? '|' + job.complexity : '')) + '">' +
+      '<span class="q-top"><span class="q-num">#' + pos + '</span><span class="tile-id">' + esc(job.id) + '</span><span class="q-pass">' + fmt(job.passings) + (est ? '<small>est</small>' : '') + '</span></span>' +
+      '<span class="t-name">' + esc(job.name) + ' · ' + esc(job.hub) + '</span>';
     if (canMove) {
       const first = pos === 1 ? ' disabled' : '', last = pos === len ? ' disabled' : '';
       html += '<span class="reorder"><button class="mini" data-test="queue-up" data-move="up" data-id="' + esc(job.id) + '" aria-label="Move ' + esc(job.id) + ' up"' + first + '>Up</button>' +
         '<button class="mini" data-test="queue-down" data-move="down" data-id="' + esc(job.id) + '" aria-label="Move ' + esc(job.id) + ' down"' + last + '>Down</button>' +
-        '<button class="mini" data-test="queue-top" data-move="front" data-id="' + esc(job.id) + '" aria-label="Move ' + esc(job.id) + ' to top"' + first + '>Top</button></span>';
+        '<button class="mini" data-test="queue-top" data-move="front" data-id="' + esc(job.id) + '" aria-label="Move ' + esc(job.id) + ' to top"' + first + '>Move to top</button></span>';
     }
     return html + '</div>';
+  }
+  // How tall the troughs are: from their top down to just above the perk hand and dock (or the window's bottom when those
+  // sit in the page flow on narrow screens). Measured from the last render; element heights are cached by kind.
+  const sizes = { tile: 90, slot: 38, deck: 46, q: 46, qMove: 76 };
+  function troughHeight() {
+    const tr = $('board').querySelector('.trough');
+    if (!tr) return null;
+    const top = tr.getBoundingClientRect().top + window.scrollY;
+    const fixed = getComputedStyle($('perks')).position === 'fixed';
+    const bottom = fixed ? Math.min($('perks').getBoundingClientRect().top, $('dock').getBoundingClientRect().top) - 14 : window.innerHeight - 16;
+    // The page's bottom padding is exactly the room under the troughs, so a board that fits needs no page scroll and a taller
+    // one can still scroll its last row clear of the fixed perk hand and dock.
+    const clear = Math.max(16, Math.round(window.innerHeight - bottom)) + 'px';
+    if ($('app').style.getPropertyValue('--dock-clear') !== clear) $('app').style.setProperty('--dock-clear', clear);
+    $('board').querySelectorAll('.tile').forEach(function (t) { sizes.tile = Math.max(t.offsetHeight, 40); });
+    const q = $('board').querySelector('.qtile:not(.movable)'), qm = $('board').querySelector('.qtile.movable');
+    if (q) sizes.q = q.offsetHeight; if (qm) sizes.qMove = qm.offsetHeight;
+    return Math.max(0, Math.round(bottom - top));
   }
 
   function renderBoard() {
@@ -308,6 +333,9 @@
       return { st: st, order: order, active: active, used: used, slots: slots, free: Math.max(0, slots - used) };
     });
     // Bottleneck: the full stage with the longest queue (ties: the earlier stage). None while no full stage has a queue.
+    const measured = troughHeight();
+    const H = measured === null ? Math.max(240, window.innerHeight - 420) : Math.max(240, measured);
+    if ($('board').style.getPropertyValue('--trough-h') !== H + 'px') $('board').style.setProperty('--trough-h', H + 'px');
     let neck = null;
     cols.forEach(function (c) { if (c.free === 0 && c.order.length && (!neck || c.order.length > neck.order.length)) neck = c; });
     let html = '';
@@ -322,19 +350,29 @@
         '<span class="sr-only">: ' + c.used + ' of ' + c.slots + ' ' + unit + ' slots in use' + (c === neck ? ', bottleneck' : '') + '</span></div></div>';
       html += '<div class="trough stage-work">';
       html += c.active.map(function (j) { return jobCard(j, st.id); }).join('');
-      for (let i = 0; i < Math.min(c.free, 8); i++) html += '<div class="slot-open label" aria-hidden="true">open slot</div>';
+      const slotsShown = Math.min(c.free, 8);
+      for (let i = 0; i < slotsShown; i++) html += '<div class="slot-open label" aria-hidden="true">open slot</div>';
       const n = c.order.length;
       if (!n) html += '<div class="deck empty" data-test="queue-deck">Queue empty</div>';
       else {
-        const open = openQueues.has(st.id);
-        html += '<button type="button" class="deck" data-test="queue-deck" data-queue-toggle="' + st.id + '" aria-expanded="' + open + '" aria-label="Queue: ' + n + ' waiting. ' +
-          (open ? 'Hide the queue' : 'Show the queue' + (canMove ? ' to reorder it' : '')) + '">' +
-          (n > 2 ? '<span class="card-back b2"></span>' : '') + (n > 1 ? '<span class="card-back b1"></span>' : '') +
-          '<span class="card-face">QUEUE +' + n + '</span></button>';
-        if (open) {
-          html += '<div class="queue-list">' + c.order.map(function (j, i) { return queueRow(j, st.id, i + 1, canMove, n); }).join('') +
-            (!canMove && n > 1 ? (state.phase === 'running' && !state.issue ? '<button class="mini" data-test="queue-pause" data-queue-pause="' + st.id + '">Pause to reorder</button>'
-              : '<p class="queue-note">Reorder while paused or between weeks.</p>') : '') + '</div>';
+        // Queued tiles in queue order, as many as fit; the rest go into the deck (N = the hidden count).
+        const gap = 8, budget = H - 20 + gap;
+        const fixedH = c.active.length * (sizes.tile + gap) + slotsShown * (sizes.slot + gap);
+        const qh = (canMove ? sizes.qMove : sizes.q) + gap;
+        let shown = fixedH + n * qh <= budget ? n : Math.max(0, Math.floor((budget - fixedH - (sizes.deck + gap)) / qh));
+        const hidden = n - shown;
+        if (shown) html += '<div class="queue-tiles">' + c.order.slice(0, shown).map(function (j, i) { return queueTile(j, st.id, i + 1, canMove, n); }).join('') + '</div>';
+        if (hidden) {
+          const open = openQueues.has(st.id);
+          html += '<button type="button" class="deck" data-test="queue-deck" data-queue-toggle="' + st.id + '" aria-expanded="' + open + '" aria-label="Queue: ' + hidden + ' more waiting. ' +
+            (open ? 'Hide them' : 'Show them' + (canMove ? ' to reorder' : '')) + '">' +
+            (hidden > 2 ? '<span class="card-back b2"></span>' : '') + (hidden > 1 ? '<span class="card-back b1"></span>' : '') +
+            '<span class="card-face">QUEUE +' + hidden + '</span></button>';
+          if (open) {
+            html += '<div class="queue-list">' + c.order.slice(shown).map(function (j, i) { return queueTile(j, st.id, shown + i + 1, canMove, n); }).join('') +
+              (!canMove && n > 1 ? (state.phase === 'running' && !state.issue ? '<button class="mini" data-test="queue-pause" data-queue-pause="' + st.id + '">Pause to reorder</button>'
+                : '<p class="queue-note">Reorder while paused or between weeks.</p>') : '') + '</div>';
+          }
         }
       }
       html += '</div></section>';
@@ -814,6 +852,12 @@
   // The same element shows the stats screen's monthly chart values (a month with data-tip: title plus lines split on |).
   const tipEl = $('perk-tip');
   let tipHover = null, tipFocus = null, tipShown = null, tipDismissed = null, tipKey = '';
+  // Job tiles: a mouse tooltip appears only after the pointer rests on the tile for TILE_TIP_MS; a press hides it until the
+  // pointer leaves the tile and comes back; it never shows while Crew Check-In is autoclicking that tile. Keyboard focus
+  // shows it at once.
+  const TILE_TIP_MS = 600;
+  let tipPointer = null, tipTimer = 0, tipBlocked = null;
+  const isTile = el => !!el && !!el.classList && el.classList.contains('tile');
   function tipHtml(t) {
     return '<b>' + esc(t.name) + '</b><div class="tip-meta">' + esc(t.rarity) + ' &middot; ' + esc(t.stage) + '</div>' +
       '<div>' + esc(t.effect) + '</div><div class="tip-meta">Trigger: ' + esc(t.trigger) + '</div>' +
@@ -833,7 +877,8 @@
     const usable = el => el && el.isConnected && !el.closest('[inert]') ? el : null;
     tipHover = usable(tipHover); tipFocus = usable(tipFocus);
     const target = tipHover || tipFocus;
-    if (!target || target === tipDismissed) { tipEl.hidden = true; tipShown = null; return; }
+    const crewOnIt = isTile(target) && target === hoverButton && autoActive;
+    if (!target || target === tipDismissed || crewOnIt) { tipEl.hidden = true; tipShown = null; return; }
     const key = target.dataset.perk ? '' : (target.dataset.tipTitle || '') + '|' + (target.dataset.tip || '');
     if (target !== tipShown || key !== tipKey) {
       const d = target.dataset;
@@ -849,10 +894,36 @@
   document.addEventListener('pointerover', function (ev) {
     if (ev.pointerType === 'touch') return;
     const c = perkChip(ev.target);
-    if (c !== tipHover) { tipHover = c; if (c) tipDismissed = null; syncTip(); }
+    if (c === tipPointer) return;
+    tipPointer = c;
+    clearTimeout(tipTimer);
+    if (tipBlocked && c !== tipBlocked) tipBlocked = null; // the pointer left the pressed tile
+    if (isTile(c)) {
+      tipHover = null;
+      if (c !== tipBlocked) tipTimer = setTimeout(function () { if (tipPointer === c && c !== tipBlocked) { tipHover = c; tipDismissed = null; syncTip(); } }, TILE_TIP_MS);
+    } else { tipHover = c; if (c) tipDismissed = null; }
+    syncTip();
   });
-  document.addEventListener('pointerout', function (ev) { if (!ev.relatedTarget && tipHover) { tipHover = null; syncTip(); } });
-  document.addEventListener('focusin', function (ev) { const c = perkChip(ev.target); tipFocus = c; if (c) tipDismissed = null; syncTip(); });
+  document.addEventListener('pointerout', function (ev) {
+    if (ev.relatedTarget) return; // left the window
+    tipPointer = null; tipBlocked = null; clearTimeout(tipTimer);
+    if (tipHover) { tipHover = null; syncTip(); }
+  });
+  document.addEventListener('pointerdown', function (ev) {
+    const t = ev.target.closest && ev.target.closest('.tile');
+    if (!t) return;
+    tipBlocked = t; clearTimeout(tipTimer);
+    if (tipHover === t) tipHover = null;
+    if (tipFocus === t) tipFocus = null;
+    syncTip();
+  });
+  // Focus from a mouse press on a tile is not keyboard focus: no tooltip then.
+  document.addEventListener('focusin', function (ev) {
+    const c = perkChip(ev.target);
+    tipFocus = isTile(c) && (c === tipBlocked || !c.matches(':focus-visible')) ? null : c;
+    if (tipFocus) tipDismissed = null;
+    syncTip();
+  });
   document.addEventListener('focusout', function (ev) { if (ev.target === tipFocus) { tipFocus = null; syncTip(); } });
   // Roving tabindex for the monthly chart: whichever month gets focus (arrow keys or a click) becomes the chart's Tab stop.
   document.addEventListener('focusin', function (ev) {

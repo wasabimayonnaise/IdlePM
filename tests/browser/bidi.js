@@ -42,6 +42,11 @@ class Page {
     await this.send('input.performActions', { context: this.id, actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' },
       actions: [{ type: 'pointerMove', x: Math.round(x), y: Math.round(y), origin: 'viewport' }] }] });
   }
+  async tripleClick(x, y) {
+    const press = [{ type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }];
+    await this.send('input.performActions', { context: this.id, actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' },
+      actions: [{ type: 'pointerMove', x: Math.round(x), y: Math.round(y), origin: 'viewport' }].concat(press, press, press) }] });
+  }
   async key(name) {
     const value = KEYS[name];
     if (!value) throw new Error('unknown key ' + name);

@@ -78,6 +78,12 @@ class Page {
     await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
   }
   async move(x, y) { await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }); }
+  async tripleClick(x, y) {
+    for (let n = 1; n <= 3; n++) {
+      await this.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: n });
+      await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: n });
+    }
+  }
   async key(name) {
     const k = { Space: { key: ' ', code: 'Space', keyCode: 32, text: ' ' }, Enter: { key: 'Enter', code: 'Enter', keyCode: 13, text: '\r' },
       Backspace: { key: 'Backspace', code: 'Backspace', keyCode: 8 }, Tab: { key: 'Tab', code: 'Tab', keyCode: 9 },

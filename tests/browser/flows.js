@@ -352,39 +352,74 @@ flows['year-end'] = async function (env) {
 };
 flows['year-end'].timeout = 240000;
 
-// The queue deck: expands into the reorder list; Up, Down and Top reorder while paused; "Pause to reorder" while running.
+// Queued Jobs: compact queued tiles in queue order (as many as fit), Up / Down / Move to top on them while paused, and the
+// QUEUE +N deck for the ones that don't fit (expanded list, "Pause to reorder" while running).
 flows['queue'] = async function (env) {
   const g = await env.game();
   await g.startWeek1('seed=4&week=600');
-  const stage = await g.waitFor(() => {
-    const decks = Array.from(document.querySelectorAll('[data-test="board"] [data-test="queue-deck"][data-queue-toggle]'));
-    const d = decks.find((x) => window.idlePMState && window.IdlePM.engine.queueOrder(window.idlePMState, x.getAttribute('data-queue-toggle')).length >= 3);
-    return d ? d.getAttribute('data-queue-toggle') : null;
-  }, [], 15000, 'a stage with 3+ queued Jobs');
-  const deckIndex = await g.run((st) => Array.from(document.querySelectorAll('[data-test="queue-deck"]')).findIndex((d) => d.getAttribute('data-queue-toggle') === st), stage);
-  const order = (st) => window.IdlePM.engine.queueOrder(window.idlePMState, st).map((j) => j.id).join();
-  // Running: the deck opens the list, which offers Pause to reorder (no reorder buttons yet).
-  await g.click('queue-deck', deckIndex);
-  env.check(await g.count('queue-job', 'stage-' + stage) >= 3, 'the deck expands into the queued Jobs');
-  env.check(await g.count('queue-up', 'stage-' + stage) === 0 && await g.count('queue-pause', 'stage-' + stage) === 1, 'while running the list offers Pause to reorder');
-  await g.click('queue-pause', 0, 'stage-' + stage);
-  env.check((await g.status()).paused, 'Pause to reorder pauses the week');
-  const o1 = await g.run(order, stage);
-  await g.click('queue-down', 0, 'stage-' + stage);
+  await g.waitFor(() => ['ce', 'design', 'permit', 'construction', 'activation'].some((x) => window.IdlePM.engine.queueOrder(window.idlePMState, x).length >= 3), [], 15000, 'a stage with 3+ queued Jobs');
+  await sleep(300);
+  // The stage with 3+ queued Jobs that shows the most queued tiles.
+  const stage = await g.run(() => ['ce', 'design', 'permit', 'construction', 'activation'].filter((x) => window.IdlePM.engine.queueOrder(window.idlePMState, x).length >= 3)
+    .map((x) => [x, document.querySelectorAll('[data-test="stage-' + x + '"] .queue-tiles [data-test="queue-job"]').length]).sort((p, q) => q[1] - p[1])[0][0]);
+  const scope = 'stage-' + stage;
+  const order = (st) => window.IdlePM.engine.queueOrder(window.idlePMState, st).map((j) => j.id);
+  const tiles = (st) => Array.from(document.querySelectorAll('[data-test="stage-' + st + '"] .queue-tiles [data-test="queue-job"]'), (r) => r.getAttribute('data-job'));
+  await sleep(300);
+  let o = await g.run(order, stage), t = await g.run(tiles, stage);
+  env.check(t.length >= 1 && t.join() === o.slice(0, t.length).join(), 'queued tiles show the queue in order (' + t.length + ' of ' + o.length + ')');
+  env.check(await g.run((st) => !document.querySelector('[data-test="stage-' + st + '"] .qtile button[data-follow-up], [data-test="stage-' + st + '"] .qtile.tile'), stage), 'queued tiles are not Follow Up buttons');
+  env.check(await g.count('queue-up', scope) === 0, 'no reorder buttons while the week runs');
+  // Paused: the queued tiles get Up / Down / Move to top directly.
+  await g.click('pause');
+  await sleep(300);
+  env.check(await g.count('queue-down', scope) >= 1, 'paused: queued tiles get reorder buttons');
+  o = await g.run(order, stage);
+  await g.click('queue-down', 0, scope);
   const o2 = await g.run(order, stage);
-  const a = o1.split(','), b = o2.split(',');
-  env.check(b[0] === a[1] && b[1] === a[0], 'Down swaps the first two queued Jobs (' + o1 + ' -> ' + o2 + ')');
-  const n = b.length;
-  await g.click('queue-top', n - 1, 'stage-' + stage);
-  const o3 = (await g.run(order, stage)).split(',');
-  env.check(o3[0] === b[n - 1], 'Top moves the last queued Job to the front');
-  await g.click('queue-up', 1, 'stage-' + stage);
-  const o4 = (await g.run(order, stage)).split(',');
+  env.check(o2[0] === o[1] && o2[1] === o[0], 'Down swaps the first two queued Jobs');
+  t = await g.run(tiles, stage);
+  env.note(stage + ': ' + t.length + ' queued tile(s) visible while paused at 1440x900');
+  // Fewer than three visible: open the deck so the rest are listed too (same hooks, in queue order after the tiles).
+  if (t.length < 3) await g.click('queue-deck', await g.run((st) => Array.from(document.querySelectorAll('[data-test="queue-deck"]')).findIndex((d) => d.getAttribute('data-queue-toggle') === st), stage));
+  const qids = (st) => Array.from(document.querySelectorAll('[data-test="stage-' + st + '"] [data-test="queue-job"]'), (r) => r.getAttribute('data-job'));
+  env.check((await g.run(qids, stage)).join() === (await g.run(order, stage)).join(), 'tiles plus the deck list show the whole queue in order');
+  const last = (await g.run(qids, stage)).length - 1;
+  const moved = (await g.run(qids, stage))[last];
+  await g.click('queue-top', last, scope);
+  const o3 = await g.run(order, stage);
+  env.check(o3[0] === moved, 'Move to top brings the last queued Job (' + moved + ') to the front');
+  await g.click('queue-up', 1, scope);
+  const o4 = await g.run(order, stage);
   env.check(o4[0] === o3[1] && o4[1] === o3[0], 'Up moves a Job up one place');
-  const rows = await g.run((st) => Array.from(document.querySelectorAll('[data-test="stage-' + st + '"] [data-test="queue-job"]'), (r) => r.getAttribute('data-job')).join(), stage);
-  env.check(rows === o4.join(), 'the list shows the new order');
-  await g.click('queue-deck', deckIndex);
-  env.check(await g.count('queue-job', 'stage-' + stage) === 0, 'the deck collapses the list again');
+  const t4 = await g.run(tiles, stage);
+  env.check(t4.join() === o4.slice(0, t4.length).join(), 'the tiles show the new order');
+  if (t.length < 3) await g.click('queue-deck', await g.run((st) => Array.from(document.querySelectorAll('[data-test="queue-deck"]')).findIndex((d) => d.getAttribute('data-queue-toggle') === st), stage));
+  // A short window: the queued Jobs that don't fit go into the deck (N = hidden), which expands into the rest.
+  await g.click('pause'); // resume
+  await g.page.viewport(1440, 560, false);
+  await sleep(600);
+  const deck = await g.run((st) => { const d = document.querySelector('[data-test="stage-' + st + '"] [data-test="queue-deck"][data-queue-toggle]'); return d ? d.textContent : null; }, stage);
+  const shown = (await g.run(tiles, stage)).length, total = (await g.run(order, stage)).length;
+  env.check(deck && new RegExp('QUEUE \\+' + (total - shown)).test(deck), 'the deck counts the hidden Jobs: ' + deck + ' (' + shown + ' of ' + total + ' shown)');
+  const di = await g.run((st) => Array.from(document.querySelectorAll('[data-test="queue-deck"]')).findIndex((d) => d.getAttribute('data-queue-toggle') === st), stage);
+  await g.click('queue-deck', di);
+  const listed = await g.run((st) => Array.from(document.querySelectorAll('[data-test="stage-' + st + '"] .queue-list [data-test="queue-job"]'), (r) => r.getAttribute('data-job')), stage);
+  env.check(listed.join() === (await g.run(order, stage)).slice(shown).join(), 'the expanded deck lists the hidden Jobs in order');
+  env.check(await g.count('queue-pause', scope) === 1, 'while running the list offers Pause to reorder');
+  await g.click('queue-pause', 0, scope);
+  env.check((await g.status()).paused, 'Pause to reorder pauses the week');
+  await sleep(300);
+  const shownPaused = (await g.run(tiles, stage)).length;
+  const before = await g.run(order, stage);
+  // The first Job in the deck list that is not already first in the queue.
+  const firstHidden = await g.run((st) => { const r = Array.from(document.querySelectorAll('[data-test="stage-' + st + '"] .queue-list [data-test="queue-job"]'))
+    .map((x) => x.getAttribute('data-job')).find((id) => window.IdlePM.engine.queueOrder(window.idlePMState, st)[0].id !== id); return r || null; }, stage);
+  const upIndex = await g.run((st, id) => Array.from(document.querySelectorAll('[data-test="stage-' + st + '"] [data-test="queue-up"]')).findIndex((b) => b.getAttribute('data-id') === id), stage, firstHidden);
+  await g.click('queue-up', upIndex, scope);
+  const after = await g.run(order, stage);
+  env.check(after.indexOf(firstHidden) === before.indexOf(firstHidden) - 1 && shownPaused >= 0, 'Up on a Job hidden in the deck moves it up (' + firstHidden + ')');
+  await g.page.viewport(1440, 900, false);
 };
 
 // Board details the restyle added: tooltips (tile, perk, goal bar), the Menu drawer, focus rings, the bottleneck, 390px width.
@@ -392,18 +427,54 @@ flows['board-ui'] = async function (env) {
   const g = await env.game();
   await g.startWeek1('seed=4&week=600');
   const tip = () => { const t = document.getElementById('perk-tip'); return t.hidden ? '' : t.textContent; };
-  const hover = async (hook, i) => { const p = await g.run(pagePoint, hook, i || 0, null); if (p.error) throw new Error(p.error); await g.page.click(p.x, p.y); };
-  // Hover by moving the pointer (a click is a move plus press; on a tile that is fine, it follows up).
+  const point = async (hook, i) => { const p = await g.run(pagePoint, hook, i || 0, null); if (p.error) throw new Error(p.error); return p; };
+  const hover = async (hook, i) => { const p = await point(hook, i); await g.page.move(p.x, p.y); return p; };
   await g.waitFor(() => !!document.querySelector('[data-test="job-follow"]:not([aria-disabled="true"])'), [], 10000, 'an active tile');
-  await hover('job-follow', 0);
-  await sleep(150);
+  // Tile tooltip: only after resting ~600 ms; a press hides it until the pointer leaves and comes back.
+  await g.page.move(5, 5);
+  const tp = await hover('job-follow', 0);
+  await sleep(250);
+  env.check(await g.run(tip) === '', 'no tile tooltip right after the pointer arrives');
+  await sleep(600);
   const t1 = await g.run(tip);
-  env.check(/passings/.test(t1) && /Tags|housing/.test(t1), 'hovering a tile shows its details tooltip: ' + t1.slice(0, 80));
+  env.check(/passings/.test(t1) && /Tags|housing/.test(t1), 'resting on a tile shows its details tooltip: ' + t1.slice(0, 80));
+  await g.page.click(tp.x, tp.y);
+  await sleep(100);
+  env.check(await g.run(tip) === '', 'pressing the tile hides the tooltip');
+  await sleep(900);
+  env.check(await g.run(tip) === '', 'it stays hidden while the pointer stays on the tile');
+  await g.page.move(5, 5);
+  await sleep(100);
+  await g.page.move(tp.x, tp.y);
+  await sleep(900);
+  env.check(/passings/.test(await g.run(tip)), 'leaving and coming back shows it again after the delay');
+  await g.page.move(5, 5);
+  // Dock: icons centred in their buttons, all four speed icons the same size.
+  const dock = await g.run(() => Array.from(document.querySelectorAll('[data-test="pause"], [data-test^="speed-"]'), (b) => {
+    const r = b.getBoundingClientRect(), i = b.querySelector('svg').getBoundingClientRect();
+    return { h: b.getAttribute('data-test'), dx: Math.abs((i.left + i.width / 2) - (r.left + r.width / 2)), dy: Math.abs((i.top + i.height / 2) - (r.top + r.height / 2)), w: i.width, ih: i.height };
+  }));
+  env.check(dock.every((d) => d.dx <= 0.75 && d.dy <= 0.75), 'dock icons are centred: ' + dock.map((d) => d.h + ' ' + d.dx.toFixed(1) + '/' + d.dy.toFixed(1)).join(', '));
+  const sp = dock.filter((d) => d.h.indexOf('speed-') === 0);
+  env.check(sp.length === 4 && sp.every((d) => d.w === sp[0].w && d.ih === sp[0].ih), 'all speed icons are the same size: ' + sp.map((d) => d.w + 'x' + d.ih).join(' '));
+  // No text selection on the playfield, even after a triple click.
+  for (const hk of ['stage-design', 'hud-week', 'dock']) {
+    const p = await g.run((h) => { const el = document.querySelector('[data-test="' + h + '"] h2, [data-test="' + h + '"]'); const r = el.getBoundingClientRect(); return { x: Math.round(r.left + 12), y: Math.round(r.top + Math.min(r.height / 2, 60)) }; }, hk);
+    await g.page.click(p.x, p.y); await g.page.click(p.x, p.y); await g.page.click(p.x, p.y);
+    await g.page.tripleClick(p.x, p.y);
+  }
+  await g.page.tripleClick(tp.x, tp.y);
+  env.check(await g.run(() => String(window.getSelection())) === '', 'triple clicks on a column, the HUD, the dock and a tile select no text');
+  env.check(await g.run(() => ['hud', 'board', 'perks', 'dock'].every((h) => { const cs = getComputedStyle(document.querySelector('[data-test="' + h + '"]')); return (cs.userSelect || cs.webkitUserSelect) === 'none'; })), 'user-select is none on the HUD, board, perks and dock');
+  // Troughs reach down to just above the perk hand and dock.
+  const fill = await g.run(() => { const t = document.querySelector('.trough').getBoundingClientRect(); const h = document.querySelector('[data-test="perks"]').getBoundingClientRect(); const d = document.querySelector('[data-test="dock"]').getBoundingClientRect();
+    return { bottom: Math.round(t.bottom), limit: Math.round(Math.min(h.top, d.top)) }; });
+  env.check(fill.bottom <= fill.limit && fill.limit - fill.bottom <= 40, 'troughs end just above the perk hand and dock (' + JSON.stringify(fill) + ')');
   env.check(await g.count('job-follow') > 0 && await g.run(() => !document.querySelector('.job-follow-label')), 'no separate "Click to follow up" label');
   const permPerk = await g.run(() => document.querySelectorAll('[data-test="perks"] .chip[data-perk]').length);
   env.check(permPerk >= 1, 'the perk hand shows the starting perk');
   const pp = await g.run(() => { const c = document.querySelector('[data-test="perks"] .chip[data-perk]'); const r = c.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; });
-  await g.page.click(pp.x, pp.y);
+  await g.page.move(pp.x, pp.y);
   await sleep(150);
   env.check(/Trigger/.test(await g.run(tip)), 'hovering a perk card shows the perk tooltip');
   await hover('goal-bar');
@@ -465,6 +536,7 @@ flows['crew'] = async function (env) {
   await sleep(2500);
   const c1 = await g.run(() => window.idlePMState.stats.input.crew);
   env.check(c1 - c0 >= 3, 'resting the pointer on the tile autoclicks (' + (c1 - c0) + ' in 2.5 s)');
+  env.check(await g.run(() => document.getElementById('perk-tip').hidden), 'no tile tooltip while Crew Check-In acts on the tile');
   await g.page.move(5, 5);
   await sleep(600);
   const c2 = await g.run(() => window.idlePMState.stats.input.crew);
@@ -623,6 +695,19 @@ flows['screenshots'] = async function (env) {
     await g.click('stats-button');
     await g.waitScreen('stats');
     await shot(g, 'stats');
+    if (!mobile) {
+      // A long Design queue, so queued tiles and the deck both show.
+      const gq = await env.game();
+      await gq.page.viewport(w, h, mobile);
+      await gq.startWeek1('seed=4&week=8&issueChance=0');
+      await gq.speed(5);
+      await gq.playUntil(() => window.idlePMState.phase === 'running' && !window.idlePMState.issue && window.idlePMState.simMs > 0 &&
+        document.querySelectorAll('[data-test="stage-design"] .queue-tiles [data-test="queue-job"]').length >= 2 && !!document.querySelector('[data-test="stage-design"] [data-queue-toggle]'),
+        [], { timeout: 120000, label: 'a long Design queue (queued tiles and the deck)' });
+      await gq.click('pause');
+      await gq.run(() => window.scrollTo(0, 0));
+      await shot(gq, 'board-queue');
+    }
     const gi = await env.game();
     await gi.page.viewport(w, h, mobile);
     await gi.startWeek1('seed=4&issueChance=1');

@@ -55,6 +55,8 @@ button:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
 :focus-visible, button:focus-visible, summary:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--brand-light); outline-offset: 2px; }
 
 #app { position: relative; min-height: 100vh; padding-bottom: var(--dock-clear); }
+/* Rapid clicking never selects text on the playfield; popups and the Menu stay selectable. */
+#hud, #board, #perks, #dock { user-select: none; -webkit-user-select: none; }
 
 /* ---------- HUD ---------- */
 #hud { display: grid; grid-template-columns: 1fr minmax(0, 500px) 1fr; gap: var(--space-4); align-items: start; padding: 16px 24px 0; }
@@ -110,12 +112,11 @@ button:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
 #board { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; padding: 0 24px; margin-top: 64px; }
 .col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .col-head { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
-/* The route line: a dark rail with brand dashes, drawn per column so it scrolls with the board. */
-.col-head::before, .col-head::after { content: ""; position: absolute; left: -7px; right: -7px; top: 17px; height: 18px; z-index: 0; }
-.col-head::before { background: var(--bg-400); }
-.col-head::after { top: 24px; height: 4px; background: repeating-linear-gradient(90deg, var(--brand-deep) 0 3px, transparent 3px 14px); }
-.col:first-child .col-head::before, .col:first-child .col-head::after { left: 50%; }
-.col:last-child .col-head::before, .col:last-child .col-head::after { right: 50%; }
+/* The route line: a dark rail with round dots. Each gap gets one segment running from its badge's centre to the next badge's
+   centre (every gap is the same length, so the dots are spaced the same everywhere: 'space' spreads them evenly), centred on
+   the badges' centre line (badge 52px, so 26px down; rail 18px tall from 17px). The badges cover the segment ends. */
+.col:not(:last-child) .col-head::before { content: ""; position: absolute; z-index: 0; left: 50%; width: calc(100% + 12px); top: 17px; height: 18px;
+  background: radial-gradient(circle, var(--brand-deep) 0 2px, transparent 2.6px) center / 14px 18px space no-repeat, var(--bg-400); }
 .badge { position: relative; z-index: 1; width: 52px; height: 52px; border-radius: 50%; background: var(--bg-100); border: 5px solid var(--brand);
   display: flex; align-items: center; justify-content: center; font: 700 12px/1 var(--font-display); margin-bottom: 4px; }
 .col h2 { margin: 0; font: 700 14px/17px var(--font-display); }
@@ -127,7 +128,8 @@ button:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
 .col.bottleneck .slots { color: var(--gold); }
 .col.bottleneck .trough { box-shadow: var(--trough), 0 0 0 2px rgba(255,213,74,.45); }
 
-.trough { flex: 1; display: flex; flex-direction: column; gap: 8px; background: rgba(27,23,41,.85); border-radius: var(--radius-xl); padding: 10px; box-shadow: var(--trough); min-height: 240px; }
+/* Troughs reach down to just above the perk hand and dock: ui.js measures that space and sets --trough-h. */
+.trough { flex: none; display: flex; flex-direction: column; gap: 8px; background: rgba(27,23,41,.85); border-radius: var(--radius-xl); padding: 10px; box-shadow: var(--trough); min-height: var(--trough-h, 240px); }
 .slot-open { height: 38px; border: 2px dashed var(--line-100); border-radius: var(--radius-lg); display: flex; align-items: center; justify-content: center; }
 .slot-open.label { color: var(--ink-faint); }
 .empty-note { color: var(--ink-faint); font: 400 11px/1.3 var(--font-mono); text-align: center; padding: 6px 0; }
@@ -170,17 +172,23 @@ button:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
 .deck:active:not(:disabled) { transform: translateY(2px); }
 .col.bottleneck .deck { color: var(--gold); }
 .deck.empty { margin-top: auto; height: 34px; min-height: 34px; padding: 0; border: 2px dashed var(--line-100); border-radius: 10px; display: flex; align-items: center; justify-content: center; color: var(--ink-faint); }
-.queue-list { display: flex; flex-direction: column; gap: 4px; }
-.qrow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 5px 6px; border-radius: 10px; background: var(--bg-200); font: 400 11px/1.2 var(--font-mono); }
-.qrow .tile-id { flex: 1; }
-.qrow .reorder { display: flex; gap: 3px; width: 100%; }
-.qrow .reorder button { flex: 1; }
+.queue-tiles, .queue-list { display: flex; flex-direction: column; gap: 8px; }
+/* Queued Jobs: smaller, dimmed tiles (no press lip, no glow, not a Follow Up button). */
+.qtile { display: flex; flex-direction: column; gap: 4px; padding: 6px 9px 7px; border-radius: var(--radius-md); background: var(--bg-200); box-shadow: 0 0 0 1px var(--line-100); color: var(--ink-muted); min-width: 0; cursor: default; }
+.q-top { display: flex; align-items: baseline; gap: 6px; font: 700 11px/1 var(--font-mono); white-space: nowrap; }
+.q-num { color: var(--ink-dim); }
+.qtile .tile-id { color: var(--ink-dim); }
+.q-pass { margin-left: auto; color: var(--ink-muted); }
+.q-pass small { font-weight: 400; font-size: 9px; color: var(--ink-dim); margin-left: 2px; }
+.qtile .t-name { font-size: 11px; line-height: 14px; color: var(--ink-dim); }
+.qtile .reorder { display: flex; gap: 3px; }
+.qtile .reorder button { flex: 1 1 auto; min-height: 22px; padding: 0 4px; font-size: 11px; white-space: nowrap; box-shadow: none; }
 .queue-note { font: 400 11px/1.3 var(--font-mono); color: var(--ink-dim); text-align: center; }
 
 /* Cleared this week. */
 .col.cleared .badge { border-color: var(--gold); background: var(--gold-deep); color: var(--gold); font-size: 20px; }
-.bin { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; border: 2px dashed var(--line-300); border-radius: var(--radius-xl);
-  background: rgba(27,23,41,.85); box-shadow: var(--trough); padding: 14px 10px; min-height: 240px; text-align: center; }
+.bin { flex: none; min-height: var(--trough-h, 240px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; border: 2px dashed var(--line-300); border-radius: var(--radius-xl);
+  background: rgba(27,23,41,.85); box-shadow: var(--trough); padding: 14px 10px; text-align: center; }
 .bin-total { font: 700 44px/46px var(--font-mono); color: var(--gold); text-shadow: 0 0 20px rgba(255,213,74,.6); }
 .bin-total.zero { color: var(--ink-dim); text-shadow: none; }
 .blocks { display: flex; flex-wrap: wrap; gap: 5px; justify-content: center; }
@@ -219,12 +227,13 @@ button:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
 /* ---------- dock (bottom-right) ---------- */
 .dock { position: fixed; right: 24px; bottom: 18px; z-index: 4; display: flex; gap: 8px; align-items: center; background: var(--bg-100); border: 2px solid var(--line-100);
   border-radius: 20px; padding: 10px; }
-.dock button { min-height: 46px; min-width: 46px; color: var(--ink); background: var(--bg-400); }
+/* Dock icons sit exactly in the middle of their buttons; all four speed icons share one 23 x 16 box. */
+.dock button { min-height: 46px; min-width: 46px; color: var(--ink); background: var(--bg-400); display: inline-flex; align-items: center; justify-content: center; }
 #h-speeds { display: flex; gap: 4px; }
 #h-speeds button { padding: 0 10px; }
-#h-speeds button svg { height: 14px; width: auto; fill: currentColor; display: block; }
+#h-speeds button svg { width: 23px; height: 16px; fill: currentColor; display: block; flex: none; }
 #h-speeds button[aria-pressed="true"] { background: var(--brand); color: var(--on-brand); box-shadow: var(--press), var(--glow-brand); }
-#h-pause svg { width: 16px; height: 16px; display: block; }
+#h-pause svg { width: 16px; height: 16px; display: block; flex: none; }
 #h-action { min-width: 190px; color: var(--on-brand); background: var(--brand); box-shadow: var(--press), var(--glow-brand); }
 #h-action:disabled { opacity: 1; color: var(--ink-dim); background: transparent; box-shadow: none; border: 2px dashed var(--line-100); }
 /* Report waiting cue: slow glow; a static ring when reduced motion is requested. */
