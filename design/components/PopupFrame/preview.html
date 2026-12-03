@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<link rel="stylesheet" href="../../tokens.css">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:var(--bg-000);color:var(--ink);font-family:var(--font-display)}
+.lb{font:400 10px/1.2 var(--font-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--ink-dim)}
+.t{display:flex;flex-direction:column;gap:5px;width:200px;box-sizing:border-box;padding:9px 10px 11px;border:0;border-radius:var(--radius-lg);background:var(--bg-300);color:var(--ink);text-align:left;font:inherit;cursor:pointer;box-shadow:var(--press),0 0 0 1px var(--line-200)}
+.t:focus-visible{outline:2px solid var(--brand-light);outline-offset:2px}
+.top{display:flex;justify-content:space-between;align-items:baseline}
+.id{font:700 10px/1 var(--font-mono);color:var(--brand-light)}
+.num{font:700 20px/1 var(--font-mono)}
+.nm{font:500 12px/1.2 var(--font-display);color:var(--ink-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar{display:block;height:6px;border-radius:var(--radius-pill);background:var(--bg-500);overflow:hidden}
+.bar>span{display:block;height:100%;background:var(--brand)}
+.st{display:flex;gap:4px;align-items:center;font:400 9px/1 var(--font-mono);color:var(--ink-muted);letter-spacing:.06em}
+.pip{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--brand)}
+.b{font:700 14px/1 var(--font-display);color:var(--ink);background:var(--bg-400);border:0;border-radius:var(--radius-md);box-shadow:var(--press);height:44px;min-width:44px;padding:0 14px;cursor:pointer}
+.b:focus-visible{outline:2px solid var(--brand-light);outline-offset:2px}
+.b.p{background:var(--brand);color:var(--on-brand);box-shadow:var(--press),var(--glow-brand)}
+.b.g{background:transparent;color:var(--ink-dim);box-shadow:none;border:2px dashed var(--line-100)}
+</style>
+</head><body>
+<div style="padding:20px"><section role="dialog" aria-label="March Week 2 report" style="width:720px;height:500px;box-sizing:border-box;border:1px solid var(--line-300);border-radius:var(--radius-2xl);background:var(--bg-100);box-shadow:var(--frame);display:flex;flex-direction:column;overflow:hidden">
+<header style="height:72px;box-sizing:border-box;padding:0 24px;display:flex;align-items:center;gap:14px;border-bottom:1px dashed var(--line-100)"><div style="flex:1"><div class="lb">Week report · draft</div><h2 style="margin:4px 0 0;font:700 26px/1 var(--font-display)">March Week 2 report</h2></div><div style="background:var(--bg-200);border-radius:12px;padding:8px 12px"><span class="lb">Tokens </span><span style="font:700 16px/1 var(--font-mono)">2/3</span></div></header>
+<div style="flex:1;padding:18px 24px;display:flex;gap:14px">
+<div style="flex:1;background:var(--bg-200);border:1px solid var(--line-100);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:8px"><div class="lb">Common · permanent</div><div style="font:700 20px/1.1 var(--font-display)">Joint Trench</div><div style="font-size:14px;line-height:1.45;color:var(--ink-muted)">Construction speed +15%.</div></div>
+<div style="flex:1;background:var(--bg-200);border:2px solid var(--brand);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:8px;box-shadow:var(--glow-brand);transform:translateY(-6px)"><div class="lb" style="color:var(--brand-light)">Rare · selected</div><div style="font:700 20px/1.1 var(--font-display)">Critical Path II</div><div style="font-size:14px;line-height:1.45;color:var(--ink-muted)">The busiest stage gets +1 slot.</div></div>
+<div style="flex:1;background:var(--gold-deep);border:2px solid var(--gold);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:8px;box-shadow:var(--glow-gold)"><div class="lb" style="color:var(--gold-light)">Legendary · this week</div><div style="font:700 20px/1.1 var(--font-display);color:var(--gold)">Gold Rush</div><div style="font-size:14px;line-height:1.45">Next 3 Design Jobs turn golden.</div></div>
+</div>
+<footer style="height:68px;box-sizing:border-box;padding:0 24px;display:flex;align-items:center;gap:8px;background:var(--bg-000);border-top:1px dashed var(--line-100)">
+<button class="b">Minimize</button><button class="b">Skip draft</button><span style="width:1px;height:24px;background:var(--line-100);margin:0 4px"></span><button class="b">Reroll · 1</button>
+<button class="b p" style="margin-left:auto">Take Critical Path II</button></footer>
+</section></div>
+<script>/* static preview */</script>
+</body></html>
