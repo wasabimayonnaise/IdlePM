@@ -12,7 +12,7 @@ This folder is the visual direction for Idle PM's restyle. It was designed in cl
 | `components/<Name>/preview.html` | A static picture of that part in its states. Open it directly in a browser; it loads `../../tokens.css`. |
 | `boards/game-columns-desktop.html` | The chosen desktop board mockup (1440 × 900). |
 | `boards/game-columns-phone.html` | The chosen phone board mockup (390 × 844). |
-| `boards/drafted-sheet-desktop.html` | The approved "Drafted sheet" desktop board (1440 × 900): the board as a hand-drafted technical drawing sheet under the rounded, glowing pieces (frames, construction lines, dimensions, general notes, title block). See "Drafted sheet" in `design-system.md`. A self-contained page (its fonts and runtime are packed inside); open it directly in a browser. |
+| `boards/drafted-sheet-desktop.html` | The approved "Drafted sheet" desktop board (1440 × 900): the board as a hand-drafted technical drawing sheet under the rounded, glowing pieces (frames, construction lines, dimensions, general notes, title block). See "Drafted sheet" in `design-system.md`. Plain HTML like the other boards (fonts from Google Fonts); open it directly in a browser. |
 
 ## How to use it
 
