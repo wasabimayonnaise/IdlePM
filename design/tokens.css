@@ -32,10 +32,15 @@
   --rework-deep: #3A1230;
   --warn: #FF8A5C;
   --warn-deep: #2E1A22;
+  --success: #5BE38A;
+  --success-deep: #11291C;
   --alert-text: #FF9AAE;
   --scope-text: #FFC98A;
   --chip-raw: #5AB8FF;
   --chip-bonus: #FF6A8A;
+  --ink-line: #8A7FB5;
+  --construction: rgba(90,184,255,0.17);
+  --pencil: rgba(90,184,255,0.35);
   --press: inset 0 -4px 0 rgba(0,0,0,0.38);
   --pressed: inset 0 -1px 0 rgba(0,0,0,0.38);
   --trough: inset 0 4px 0 rgba(0,0,0,0.25);

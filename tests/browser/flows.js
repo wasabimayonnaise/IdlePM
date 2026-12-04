@@ -25,7 +25,7 @@ function pagePoint(hook, index, within) {
   el.scrollIntoView({ block: 'center', inline: 'center' });
   const r = el.getBoundingClientRect();
   if (!r.width || !r.height) return { error: hook + ' is not visible' };
-  if (el.disabled) return { error: hook + ' is disabled' };
+  if (el.disabled || el.getAttribute('aria-disabled') === 'true') return { error: hook + ' is disabled' };
   if (el.closest('[inert]')) return { error: hook + ' is inert (behind a dialog)' };
   for (const [fx, fy] of [[0.5, 0.5], [0.5, 0.25], [0.25, 0.5], [0.75, 0.75]]) {
     const x = r.left + r.width * fx, y = r.top + r.height * fy;
@@ -91,8 +91,9 @@ class Game {
     opts = opts || {};
     const end = Date.now() + (opts.timeout || 60000);
     while (Date.now() < end) {
-      if (await this.run(done, ...(args || []))) return;
+      // Read the popup first, then the goal: an open popup waits for input, so the goal can't slip past between the two reads.
       const s = await this.status();
+      if (await this.run(done, ...(args || []))) return;
       if (s.screen === 'issue' && !opts.stopAtIssue) await this.click('issue-safe');
       else if (s.screen === 'opening') await this.click('opening-pick', 0);
       else if (s.screen === 'draft') await this.click('draft-pick', 0);
@@ -129,6 +130,22 @@ flows['load'] = async function (env) {
   const names = await g.run(() => Array.from(document.querySelectorAll('[data-test="board"] [data-test^="stage-"]'), (el) => el.textContent));
   ['Capacity Engineering', 'Design', 'Permitting', 'Construction', 'Activation', 'Cleared this week'].forEach((n, i) => env.check(names[i].indexOf(n) >= 0, 'column ' + (i + 1) + ' is ' + n));
   env.check((await g.status()).screen === 'opening', 'a fresh page starts at the opening pick');
+  // Fonts: the local Space Grotesk and Space Mono files load. Icons: every symbol the fonts lack draws as SVG.
+  const fonts = await g.run(() => document.fonts.ready.then(() => ['400 14px "Space Grotesk"', '700 14px "Space Grotesk"', '400 12px "Space Mono"', '700 12px "Space Mono"']
+    .filter((f) => !document.fonts.check(f) || !Array.from(document.fonts).some((ff) => ff.status === 'loaded' && f.indexOf(ff.family) >= 0))));
+  env.check(fonts.length === 0, 'local fonts loaded (missing: ' + fonts.join(', ') + ')');
+  const icons = await g.run(() => {
+    const box = document.createElement('div');
+    box.style.cssText = 'position:fixed;left:0;top:0;font-size:16px';
+    box.innerHTML = window.IdlePM.feedback.ICON_NAMES.map((n) => window.IdlePM.feedback.icon(n)).join('');
+    document.body.appendChild(box);
+    const bad = Array.from(box.querySelectorAll('svg')).filter((sv) => { const r = sv.getBoundingClientRect(); const b = sv.getBBox(); return !(r.width >= 12 && b.width > 4 && b.height > 4); })
+      .map((sv) => sv.getAttribute('class'));
+    const n = box.querySelectorAll('svg').length;
+    box.remove();
+    return { n, bad };
+  });
+  env.check(icons.n >= 9 && icons.bad.length === 0, 'all ' + icons.n + ' icons render (◆ ★ ▶ ❚❚ ● ○ ◎ ✓ ✗); bad: ' + icons.bad.join(', '));
   env.check(await g.count('opening-pick') === 3, 'three opening perks offered');
 };
 
@@ -174,7 +191,7 @@ flows['follow-up'] = async function (env) {
   // An active Job whose nearest unit has plenty of work left, so one click cannot finish it.
   const pick = await g.waitFor(() => {
     const s = window.idlePMState;
-    const btns = Array.from(document.querySelectorAll('[data-test="job-follow"]')).filter((b) => !b.disabled);
+    const btns = Array.from(document.querySelectorAll('[data-test="job-follow"]')).filter((b) => !b.disabled && b.getAttribute('aria-disabled') !== 'true');
     for (let i = 0; i < btns.length; i++) {
       const id = btns[i].closest('[data-test="job"]').getAttribute('data-job');
       const j = s.jobs.find((x) => x.id === id);
@@ -216,13 +233,15 @@ flows['pause-speed'] = async function (env) {
   await g.click('pause');
   let s = await g.status();
   env.check(s.paused, 'Pause pauses');
-  env.check(/Resume/.test(await g.text('pause')) && /PAUSED/.test(await g.text('hud-clock')), 'button says Resume and the clock says PAUSED');
+  env.check((await g.text('pause')).trim() === 'Play' && /PAUSED/.test(await g.text('hud-clock')), 'the button says Play and the clock says PAUSED');
   await sleep(700);
   env.check((await g.status()).simMs === s.simMs, 'the clock stands still while paused');
   await g.click('pause');
   await sleep(600);
   const s2 = await g.status();
-  env.check(!s2.paused && s2.simMs > s.simMs, 'Resume runs the clock again');
+  env.check(!s2.paused && s2.simMs > s.simMs && (await g.text('pause')).trim() === 'Pause', 'Play runs the clock again and the button says Pause');
+  const tips = await g.run(() => Array.from(document.querySelectorAll('[data-test^="speed-"]'), (b) => b.getAttribute('aria-label') + '|' + b.getAttribute('data-tip-title')));
+  env.check(tips.join() === ['1× speed|1× speed', '1.5× speed|1.5× speed', '3× speed|3× speed', '5× speed|5× speed'].join(), 'speed buttons carry their speed as label and tooltip: ' + tips.join(', '));
   for (const v of [1, 1.5, 3, 5]) {
     await g.speed(v);
     const pressed = await g.run(() => Array.from(document.querySelectorAll('[data-test^="speed-"]'), (b) => b.getAttribute('data-test') + '=' + b.getAttribute('aria-pressed')));
@@ -292,6 +311,11 @@ flows['issue'] = async function (env) {
     env.check(r.n === n + 1 && r.kind === kind, kind + ' choice recorded (' + r.kind + ')');
     const notice = await g.run(() => { const el = document.querySelector('[data-test="issue-result"]'); return el.hidden ? '' : el.textContent; });
     env.check(new RegExp(kind === 'safe' ? 'Safe choice' : 'Risky choice: (SUCCESS|FAILURE)').test(notice), 'result notice shows the ' + kind + ' outcome');
+    const toast = await g.run(() => { const n = document.querySelector('[data-test="issue-result"]'); const r = window.idlePMState.lastIssueResult.outcome;
+      return { outcome: n.getAttribute('data-outcome'), badge: n.querySelector('[data-test="issue-result-badge"]').textContent.trim(), icon: !!n.querySelector('[data-test="issue-result-badge"] svg'),
+        want: r.kind === 'safe' ? 'safe' : r.success ? 'success' : 'failed', ring: getComputedStyle(n).borderTopColor }; });
+    const badgeText = { safe: 'SAFE', success: 'RISKY · SUCCESS', failed: 'RISKY · FAILED' }[toast.want];
+    env.check(toast.outcome === toast.want && toast.badge === badgeText && toast.icon === (toast.want !== 'safe'), 'the toast is coloured and labelled by outcome: ' + JSON.stringify(toast));
     await g.click('issue-result-dismiss');
   }
 };
@@ -335,6 +359,306 @@ flows['year-end'] = async function (env) {
 };
 flows['year-end'].timeout = 240000;
 
+// Queues: queued tiles in queue order; one card per Job; while paused a grip on each queued tile (same height) that reorders by
+// dragging with the real mouse or with Up / Down / Home; the QUEUE +N deck lists the Jobs that don't fit, with grips too.
+const STAGE_IDS = ['ce', 'design', 'permit', 'construction', 'activation'];
+function pageQueue(st) {
+  const order = window.IdlePM.engine.queueOrder(window.idlePMState, st).map((j) => j.id);
+  const col = document.querySelector('[data-test="stage-' + st + '"]');
+  const tiles = Array.from(col.querySelectorAll('.queue-tiles [data-test="queue-job"]'), (r) => r.getAttribute('data-job'));
+  const listed = Array.from(col.querySelectorAll('.queue-list [data-test="queue-job"]'), (r) => r.getAttribute('data-job'));
+  const waiting = order.filter((id) => window.IdlePM.engine.activeCount(window.IdlePM.engine.jobById(window.idlePMState, id)) === 0);
+  return { order, tiles, listed, waiting, grips: Array.from(col.querySelectorAll('[data-test="queue-grip"]'), (b) => b.getAttribute('data-grip')) };
+}
+// Centre of a Job's grip, or of a queued tile (fy: 0 = top edge, 1 = bottom edge), after scrolling it into view.
+function pageGripPoint(st, id) {
+  const g = document.querySelector('[data-test="stage-' + st + '"] [data-test="queue-grip"][data-grip="' + id + '"]');
+  if (!g) return null;
+  g.scrollIntoView({ block: 'center' });
+  const r = g.getBoundingClientRect();
+  return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+}
+function pageItemPoint(st, id, fy) {
+  const el = document.querySelector('[data-test="stage-' + st + '"] [data-queue-item="' + id + '"]');
+  const r = el.getBoundingClientRect();
+  return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height * fy) };
+}
+function pageOneCard() {
+  const seen = {};
+  const dup = [];
+  document.querySelectorAll('[data-test="board"] [data-test="job"], [data-test="board"] [data-test="queue-job"]').forEach((el) => {
+    const id = el.getAttribute('data-job');
+    if (el.closest('.drag-ghost')) return;
+    if (seen[id]) dup.push(id);
+    seen[id] = true;
+  });
+  return dup;
+}
+async function dragTo(g, from, to) {
+  await g.page.down(from.x, from.y);
+  const steps = 6;
+  for (let k = 1; k <= steps; k++) { await g.page.move(from.x + (to.x - from.x) * k / steps, from.y + (to.y - from.y) * k / steps); await sleep(25); }
+}
+flows['queue'] = async function (env) {
+  const g = await env.game();
+  await g.startWeek1('seed=4&week=600');
+  await g.waitFor((ids) => ids.some((x) => document.querySelectorAll('[data-test="stage-' + x + '"] .queue-tiles [data-test="queue-job"]').length >= 3), [STAGE_IDS], 15000, 'a stage with 3+ queued tiles');
+  await sleep(300);
+  const stage = await g.run((ids) => ids.map((x) => [x, document.querySelectorAll('[data-test="stage-' + x + '"] .queue-tiles [data-test="queue-job"]').length]).sort((p, q) => q[1] - p[1])[0][0], STAGE_IDS);
+  const scope = 'stage-' + stage;
+  let q = await g.run(pageQueue, stage);
+  env.check(q.tiles.join() === q.waiting.slice(0, q.tiles.length).join(), 'queued tiles show the waiting Jobs in queue order (' + q.tiles.length + ' of ' + q.waiting.length + ')');
+  env.check((await g.run(pageOneCard)).length === 0, 'no Job appears as two cards');
+  env.check(await g.count('queue-grip') === 0, 'no grips while the week runs');
+  env.check(await g.run((ids) => ids.every((x) => document.querySelectorAll('[data-test="stage-' + x + '"] [data-test="queue-divider"]').length === 1) &&
+    !/Queue empty/i.test(document.querySelector('[data-test="board"]').textContent), STAGE_IDS), 'every stage has one queue divider and no "Queue empty" box');
+  const h1 = await g.run((st) => document.querySelector('[data-test="stage-' + st + '"] .qtile').offsetHeight, stage);
+  // Paused: grips, same height.
+  await g.click('pause');
+  await sleep(300);
+  q = await g.run(pageQueue, stage);
+  const h2 = await g.run((st) => document.querySelector('[data-test="stage-' + st + '"] .qtile').offsetHeight, stage);
+  env.check(q.tiles.every((id) => q.grips.indexOf(id) >= 0), 'paused: every queued tile has a grip');
+  env.check(Math.abs(h2 - h1) <= 2, 'queued tiles keep their height when paused (' + h1 + ' -> ' + h2 + ' px)');
+  env.note(stage + ': ' + q.tiles.length + ' queued tiles visible while paused at 1440x900');
+  // Drag up with the real mouse: the last visible queued tile onto the top half of the first one.
+  const movedUp = q.tiles[q.tiles.length - 1], firstTile = q.tiles[0];
+  await dragTo(g, await g.run(pageGripPoint, stage, movedUp), await g.run(pageItemPoint, stage, firstTile, 0.2));
+  const mid = await g.run(() => ({ ghost: !!document.querySelector('.drag-ghost'), line: !!document.querySelector('.drop-line:not([hidden])'), dim: !!document.querySelector('.drag-source') }));
+  env.check(mid.ghost && mid.line && mid.dim, 'while dragging: the lifted tile, the drop line and the dimmed original show (' + JSON.stringify(mid) + ')');
+  await g.page.up();
+  await sleep(150);
+  let o = (await g.run(pageQueue, stage)).order;
+  env.check(o.indexOf(movedUp) === o.indexOf(firstTile) - 1, 'dragging ' + movedUp + ' above ' + firstTile + ' moves it there (' + o.join(',') + ')');
+  env.check(await g.run(() => !document.querySelector('.drag-ghost, .drop-line, .drag-source')), 'the drag leaves nothing behind');
+  // Drag down: the first queued tile below the second one.
+  q = await g.run(pageQueue, stage);
+  const a = q.tiles[0], b = q.tiles[1];
+  await dragTo(g, await g.run(pageGripPoint, stage, a), await g.run(pageItemPoint, stage, b, 0.85));
+  await g.page.up();
+  await sleep(150);
+  o = (await g.run(pageQueue, stage)).order;
+  env.check(o.indexOf(a) === o.indexOf(b) + 1, 'dragging ' + a + ' below ' + b + ' moves it there');
+  // Dropped outside the stage: nothing changes.
+  const before = o.join();
+  const far = await g.run(pageGripPoint, stage, o.find((id) => q.tiles.indexOf(id) >= 0));
+  await dragTo(g, far, { x: far.x + 600, y: far.y });
+  await g.page.up();
+  await sleep(150);
+  env.check((await g.run(pageQueue, stage)).order.join() === before, 'a drop outside the stage changes nothing');
+  // Plays next: a drop anywhere above the divider (over the active area) moves the Job to the front; nothing starts early.
+  const active = () => { const E = window.IdlePM.engine, st = window.idlePMState; return st.jobs.map((j) => j.id + ':' + E.activeCount(j)).join() + '@' + st.simMs; };
+  q = await g.run(pageQueue, stage);
+  const pn = q.tiles[q.tiles.length - 1];
+  const pnFrom = await g.run(pageGripPoint, stage, pn);
+  const dv = await g.run((st) => { const r = document.querySelector('[data-test="stage-' + st + '"] [data-test="queue-divider"]').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), top: Math.round(r.top), bottom: Math.round(r.bottom) }; }, stage);
+  const act0 = await g.run(active);
+  await dragTo(g, pnFrom, { x: dv.x, y: dv.top - 60 });
+  const ind = await g.run(() => { const l = document.querySelector('.drop-line'); return l && !l.hidden ? { label: l.getAttribute('data-label'), top: l.getBoundingClientRect().top } : null; });
+  env.check(ind && ind.label === 'plays next' && ind.top >= dv.bottom, 'over the active area the indicator snaps under the divider and says "plays next" (' + JSON.stringify(ind) + ')');
+  await g.page.up();
+  await sleep(150);
+  o = (await g.run(pageQueue, stage)).order;
+  env.check(o[0] === pn, 'dropping it there makes ' + pn + ' queue position 1');
+  env.check(await g.run(active) === act0, 'no Job started or stopped, and the clock did not move');
+  // Drops that would change nothing show no indicator: the first Job onto the active area, a tile onto its own place.
+  await dragTo(g, await g.run(pageGripPoint, stage, pn), { x: dv.x, y: dv.top - 60 });
+  const none1 = await g.run(() => { const l = document.querySelector('.drop-line'); return !l || l.hidden; });
+  await g.page.up();
+  q = await g.run(pageQueue, stage);
+  const self = q.tiles[1];
+  const sp = await g.run(pageGripPoint, stage, self);
+  await dragTo(g, sp, { x: sp.x + 30, y: sp.y + 3 });
+  const none2 = await g.run(() => { const l = document.querySelector('.drop-line'); return !l || l.hidden; });
+  await g.page.up();
+  await sleep(150);
+  env.check(none1 && none2 && (await g.run(pageQueue, stage)).order.join() === q.order.join(), 'drops that change nothing show no indicator and change nothing');
+  // Keyboard: Up moves one place, Home to the top, announced politely.
+  q = await g.run(pageQueue, stage);
+  const kid = q.tiles[q.tiles.length - 1], kpos = q.order.indexOf(kid);
+  await g.run((st, id) => document.querySelector('[data-test="stage-' + st + '"] [data-grip="' + id + '"]').focus(), stage, kid);
+  await g.page.key('ArrowUp');
+  await sleep(150);
+  const k1 = (await g.run(pageQueue, stage)).order.indexOf(kid);
+  if (k1 === kpos && !env.browser.hasFocus) env.hand('reordering with Up / Down / Home on a focused grip (headless Firefox gives the page no focus)');
+  else {
+    env.check(k1 === kpos - 1, 'Up on a focused grip moves the Job up one place');
+    await g.page.key('Home');
+    await sleep(150);
+    env.check((await g.run(pageQueue, stage)).order[0] === kid, 'Home moves it to the top');
+    env.check(/number 1 of/.test(await g.run(() => document.querySelector('[data-test="queue-status"]').textContent)), 'the new position is announced');
+    env.check(await g.run((id) => document.activeElement && document.activeElement.getAttribute('data-grip') === id, kid), 'focus stays on the moved Job\'s grip');
+  }
+  // A short window: the Jobs that don't fit wait in the deck, which lists them with grips (Pause to reorder while running).
+  await g.click('pause'); // resume
+  await g.page.viewport(1440, 560, false);
+  await sleep(600);
+  q = await g.run(pageQueue, stage);
+  const deck = await g.run((st) => { const d = document.querySelector('[data-test="stage-' + st + '"] [data-queue-toggle]'); return d ? d.textContent : null; }, stage);
+  env.check(deck && new RegExp('QUEUE \\+' + (q.waiting.length - q.tiles.length) + '$').test(deck), 'the deck counts the hidden Jobs: ' + deck);
+  await g.click('queue-deck', await g.run((st) => Array.from(document.querySelectorAll('[data-test="queue-deck"]')).findIndex((d) => d.getAttribute('data-queue-toggle') === st), stage));
+  q = await g.run(pageQueue, stage);
+  env.check(q.listed.join() === q.waiting.slice(q.tiles.length).join(), 'the expanded deck lists the hidden Jobs in order');
+  await g.click('queue-pause', 0, scope);
+  env.check((await g.status()).paused, 'Pause to reorder pauses the week');
+  await sleep(300);
+  q = await g.run(pageQueue, stage);
+  env.check(q.listed.length >= 2 && q.listed.every((id) => q.grips.indexOf(id) >= 0), 'deck rows have grips');
+  const r2 = q.listed[1], r1 = q.listed[0];
+  await dragTo(g, await g.run(pageGripPoint, stage, r2), await g.run(pageItemPoint, stage, r1, 0.2));
+  await g.page.up();
+  await sleep(150);
+  o = (await g.run(pageQueue, stage)).order;
+  env.check(o.indexOf(r2) === o.indexOf(r1) - 1, 'dragging inside the deck list reorders too');
+  await g.page.viewport(1440, 900, false);
+  // One card per Job: a partly active Job is one tile with its waiting housings as dimmed segments, a status and a grip.
+  await g.click('pause'); // resume
+  await g.speed(5);
+  const part = await g.waitFor(() => {
+    const E = window.IdlePM.engine, s = window.idlePMState;
+    const j = s.jobs.find((x) => x.h && E.activeCount(x) > 0 && E.jobView(s, x).queued > 0);
+    return j ? j.id : null;
+  }, [], 60000, 'a partly active Job');
+  await g.click('pause');
+  await sleep(300);
+  const pv = await g.run((id) => {
+    const E = window.IdlePM.engine, s = window.idlePMState, j = E.jobById(s, id), v = E.jobView(s, j);
+    const card = document.querySelector('[data-test="job"][data-job="' + id + '"]');
+    return { stage: j.stage, housings: j.housings, queued: v.queued, pos: E.queueOrder(s, j.stage).indexOf(j) + 1,
+      segs: card.querySelectorAll('.seg').length, idle: card.querySelectorAll('.seg.idle').length, status: card.querySelector('.t-status').textContent,
+      cut: card.querySelector('.t-status').scrollWidth > card.querySelector('.t-status').clientWidth + 1,
+      grip: !!card.querySelector('[data-test="queue-grip"]'), queuedTile: !!document.querySelector('[data-test="queue-job"][data-job="' + id + '"]') };
+  }, part);
+  env.check(!pv.queuedTile && (await g.run(pageOneCard)).length === 0, part + ' shows as one card only');
+  env.check(pv.segs === pv.housings && pv.idle === pv.queued, 'one segment per housing, the ' + pv.queued + ' waiting one(s) dimmed (' + pv.segs + ' segments)');
+  env.check(new RegExp(pv.queued + ' housings? waiting · queue #' + pv.pos).test(pv.status), 'its status line: ' + pv.status);
+  env.check(pv.grip, 'while paused it has the grip');
+  env.check(!pv.cut, 'its status line fits beside the grip (not cut off)');
+};
+
+// Board details the restyle added: tooltips (tile, perk, goal bar), the Menu drawer, focus rings, the bottleneck, 390px width.
+flows['board-ui'] = async function (env) {
+  const g = await env.game();
+  await g.startWeek1('seed=4&week=600');
+  const tip = () => { const t = document.getElementById('perk-tip'); return t.hidden ? '' : t.textContent; };
+  const point = async (hook, i) => { const p = await g.run(pagePoint, hook, i || 0, null); if (p.error) throw new Error(p.error); return p; };
+  const hover = async (hook, i) => { const p = await point(hook, i); await g.page.move(p.x, p.y); return p; };
+  await g.waitFor(() => !!document.querySelector('[data-test="job-follow"]:not([aria-disabled="true"])'), [], 10000, 'an active tile');
+  // Tile tooltip: only after resting ~600 ms; a press hides it until the pointer leaves and comes back.
+  await g.page.move(5, 5);
+  const tp = await hover('job-follow', 0);
+  await sleep(250);
+  env.check(await g.run(tip) === '', 'no tile tooltip right after the pointer arrives');
+  await sleep(600);
+  const t1 = await g.run(tip);
+  env.check(/passings/.test(t1) && /Tags|housing/.test(t1), 'resting on a tile shows its details tooltip: ' + t1.slice(0, 80));
+  await g.page.click(tp.x, tp.y);
+  await sleep(100);
+  env.check(await g.run(tip) === '', 'pressing the tile hides the tooltip');
+  await sleep(900);
+  env.check(await g.run(tip) === '', 'it stays hidden while the pointer stays on the tile');
+  await g.page.move(5, 5);
+  await sleep(100);
+  await g.page.move(tp.x, tp.y);
+  await sleep(900);
+  env.check(/passings/.test(await g.run(tip)), 'leaving and coming back shows it again after the delay');
+  await g.page.move(5, 5);
+  // Dock: icons centred in their buttons, all four speed icons the same size.
+  env.check(/^(Pause|Play)$/.test((await g.text('pause')).trim()), 'the pause button is a text button');
+  const dock = await g.run(() => Array.from(document.querySelectorAll('[data-test^="speed-"]'), (b) => {
+    const r = b.getBoundingClientRect(), i = b.querySelector('svg').getBoundingClientRect();
+    return { h: b.getAttribute('data-test'), dx: Math.abs((i.left + i.width / 2) - (r.left + r.width / 2)), dy: Math.abs((i.top + i.height / 2) - (r.top + r.height / 2)), w: i.width, ih: i.height };
+  }));
+  env.check(dock.every((d) => d.dx <= 0.75 && d.dy <= 0.75), 'speed icons are centred: ' + dock.map((d) => d.h + ' ' + d.dx.toFixed(1) + '/' + d.dy.toFixed(1)).join(', '));
+  const sp = dock.filter((d) => d.h.indexOf('speed-') === 0);
+  env.check(sp.length === 4 && sp.every((d) => d.w === sp[0].w && d.ih === sp[0].ih), 'all speed icons are the same size: ' + sp.map((d) => d.w + 'x' + d.ih).join(' '));
+  // No text selection on the playfield, even after a triple click.
+  for (const hk of ['stage-design', 'hud-week', 'dock']) {
+    const p = await g.run((h) => { const el = document.querySelector('[data-test="' + h + '"] h2, [data-test="' + h + '"]'); const r = el.getBoundingClientRect(); return { x: Math.round(r.left + 12), y: Math.round(r.top + Math.min(r.height / 2, 60)) }; }, hk);
+    await g.page.click(p.x, p.y); await g.page.click(p.x, p.y); await g.page.click(p.x, p.y);
+    await g.page.tripleClick(p.x, p.y);
+  }
+  await g.page.tripleClick(tp.x, tp.y);
+  env.check(await g.run(() => String(window.getSelection())) === '', 'triple clicks on a column, the HUD, the dock and a tile select no text');
+  env.check(await g.run(() => ['hud', 'board', 'perks', 'dock'].every((h) => { const cs = getComputedStyle(document.querySelector('[data-test="' + h + '"]')); return (cs.userSelect || cs.webkitUserSelect) === 'none'; })), 'user-select is none on the HUD, board, perks and dock');
+  // Troughs reach down to just above the perk hand and dock.
+  const fill = await g.run(() => { const t = document.querySelector('.trough').getBoundingClientRect(); const h = document.querySelector('[data-test="perks"]').getBoundingClientRect(); const d = document.querySelector('[data-test="dock"]').getBoundingClientRect();
+    return { bottom: Math.round(t.bottom), limit: Math.round(Math.min(h.top, d.top)) }; });
+  env.check(fill.bottom <= fill.limit && fill.limit - fill.bottom <= 40, 'troughs end just above the perk hand and dock (' + JSON.stringify(fill) + ')');
+  env.check(await g.count('job-follow') > 0 && await g.run(() => !document.querySelector('.job-follow-label')), 'no separate "Click to follow up" label');
+  const permPerk = await g.run(() => document.querySelectorAll('[data-test="perks"] .chip[data-perk]').length);
+  env.check(permPerk >= 1, 'the perk hand shows the starting perk');
+  const pp = await g.run(() => { const c = document.querySelector('[data-test="perks"] .chip[data-perk]'); const r = c.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; });
+  await g.page.move(pp.x, pp.y);
+  await sleep(150);
+  env.check(/Trigger/.test(await g.run(tip)), 'hovering a perk card shows the perk tooltip');
+  await hover('goal-bar');
+  await sleep(150);
+  env.check(/Raw plan/.test(await g.run(tip)), 'the goal bar tooltip holds the raw plan');
+  // Menu drawer with the year table and testing panels.
+  await g.click('menu-button');
+  env.check(await g.run(() => !document.querySelector('[data-test="menu"]').hidden), 'Menu opens the drawer');
+  for (const h of ['year-results-toggle', 'run-panel-toggle', 'settings-panel-toggle']) await g.click(h);
+  env.check(await g.run(() => ['year-results', 'run-panel', 'settings-panel'].every((h) => document.querySelector('[data-test="' + h + '"]').open)), 'year results, run panel and stage settings open inside it');
+  env.check(await g.run(() => !document.querySelector('[data-test="board"] details, [data-test="board"] ~ details')), 'no testing panels on the board');
+  await g.click('menu-close');
+  env.check(await g.run(() => document.querySelector('[data-test="menu"]').hidden), 'Close hides the drawer');
+  if (env.browser.hasFocus) {
+    await g.click('menu-button');
+    await g.page.key('Escape');
+    env.check(await g.run(() => document.querySelector('[data-test="menu"]').hidden && document.activeElement.getAttribute('data-test') === 'menu-button'), 'Escape closes the drawer and returns focus to Menu');
+    // Keyboard focus: a 2px ring and the tooltip on a tile.
+    await g.run(() => document.querySelector('[data-test="job-follow"]').focus());
+    await g.page.key('Tab'); await g.page.key('Tab');
+    const ring = await g.run(() => { const el = document.activeElement; const cs = getComputedStyle(el); return { hook: el.getAttribute('data-test') || el.tagName, w: cs.outlineWidth, s: cs.outlineStyle }; });
+    env.check(ring.w === '2px' && ring.s === 'solid', 'keyboard focus shows a 2px ring (' + JSON.stringify(ring) + ')');
+  } else env.hand('Escape closes the Menu drawer, focus rings and tile tooltips on keyboard focus (headless Firefox gives the page no focus)');
+  // Bottleneck: a full stage with the longest queue gets the gold ring.
+  const neck = await g.run(() => Array.from(document.querySelectorAll('[data-test^="stage-"].bottleneck'), (c) => c.getAttribute('data-test')));
+  env.check(neck.length <= 1, 'at most one bottleneck stage: ' + neck.join());
+  // 390px: nothing wider than the screen outside the board, which scrolls sideways.
+  await g.page.viewport(390, 844, true);
+  await sleep(300);
+  const wide = await g.run(() => ({ page: document.documentElement.scrollWidth, vw: document.documentElement.clientWidth,
+    board: getComputedStyle(document.querySelector('[data-test="board"]')).overflowX }));
+  env.check(wide.page <= wide.vw && wide.board === 'auto', 'at 390px the page fits and the board scrolls sideways (' + JSON.stringify(wide) + ')');
+  await g.page.viewport(1440, 900, false);
+};
+
+// Crew Check-In: hover autoclicks on the tile under a still pointer (fixture: the perk is equipped through the dev handle).
+flows['crew'] = async function (env) {
+  const g = await env.game();
+  await g.startWeek1('seed=4&week=200');
+  await g.run(() => { window.idlePMState.equipped.push({ familyId: 'construction-hoverFollowUp', rarity: 'S' }); });
+  env.note('Crew Check-In equipped through window.idlePMState (fixture)');
+  await g.speed(5);
+  let i = await g.waitFor(() => {
+    const all = Array.from(document.querySelectorAll('[data-test="job-follow"]'));
+    const k = all.findIndex((b) => b.getAttribute('data-follow-stage') === 'construction' && b.getAttribute('aria-disabled') !== 'true');
+    return k >= 0 ? k + 1 : 0;
+  }, [], 40000, 'an active Construction tile') - 1;
+  await g.speed(1);
+  i = await g.waitFor(() => {
+    const all = Array.from(document.querySelectorAll('[data-test="job-follow"]'));
+    const k = all.findIndex((b) => b.getAttribute('data-follow-stage') === 'construction' && b.getAttribute('aria-disabled') !== 'true');
+    return k >= 0 ? k + 1 : 0;
+  }, [], 40000, 'an active Construction tile at 1x') - 1;
+  env.check(/Crew \d/.test(await g.run((k) => document.querySelectorAll('[data-test="job-follow"]')[k].textContent, i)), 'the tile status shows the Crew Check-In rate');
+  if (!env.browser.hasFocus) { env.hand('Crew Check-In hover autoclicks (they need window focus, which headless Firefox never gives)'); return; }
+  const p = await g.run(pagePoint, 'job-follow', i, null);
+  const c0 = await g.run(() => window.idlePMState.stats.input.crew);
+  await g.page.move(p.x, p.y);
+  await sleep(2500);
+  const c1 = await g.run(() => window.idlePMState.stats.input.crew);
+  env.check(c1 - c0 >= 3, 'resting the pointer on the tile autoclicks (' + (c1 - c0) + ' in 2.5 s)');
+  env.check(await g.run(() => document.getElementById('perk-tip').hidden), 'no tile tooltip while Crew Check-In acts on the tile');
+  await g.page.move(5, 5);
+  await sleep(600);
+  const c2 = await g.run(() => window.idlePMState.stats.input.crew);
+  await sleep(1000);
+  env.check(await g.run(() => window.idlePMState.stats.input.crew) === c2, 'moving off the tile stops the autoclicks');
+};
+
 flows['autosave'] = async function (env) {
   const g = await env.game();
   await g.startWeek1('seed=4&week=600');
@@ -361,7 +685,7 @@ flows['autosave'] = async function (env) {
   const s1 = await g.status();
   env.check(s1.paused && s1.phase === 'running' && s1.week === s0.week, 'a running week comes back paused in the same week');
   env.check(s1.simMs >= s0.simMs && s1.simMs - s0.simMs < 2000, 'no time lost or added across the reload (' + s0.simMs + ' -> ' + s1.simMs + ')');
-  env.check(/Resume/.test(await g.text('pause')), 'the Pause button offers Resume');
+  env.check((await g.text('pause')).trim() === 'Play', 'the pause button offers Play');
 };
 
 flows['stats'] = async function (env) {
@@ -411,6 +735,7 @@ flows['backup'] = async function (env) {
   await g.startWeek1('seed=4&week=600');
   await sleep(1500);
   await g.click('pause');
+  await g.click('menu-button');
   await g.click('run-panel-toggle');
   await g.click('run-export');
   const downloaded = await waitDownload(g.page.ctx.downloadDir, 10000);
@@ -426,6 +751,7 @@ flows['backup'] = async function (env) {
   await g2.waitScreen('opening');
   await g2.click('opening-pick', 0);
   await g2.waitNoScreen();
+  await g2.click('menu-button');
   await g2.click('run-panel-toggle');
   env.check((await g2.run(pagePoint, 'run-import', 0, null)).x !== undefined, 'Import backup button is visible and enabled');
   env.hand('the native file picker opened by Import backup (the test hands the file to the input directly)');
@@ -454,6 +780,104 @@ async function waitDownload(dir, timeout) {
   throw new Error('no download appeared in ' + dir);
 }
 
+// ---------- drafted sheet: linework, notes, dimension, title block; nothing moves between refreshes ----------
+// A snapshot of every drafted line: each frame's strokes (markup, and positions relative to their panel) and the sheet SVG's
+// fixed linework (border, registration marks, construction and centre lines).
+function sheetSnapshot() {
+  const frames = {};
+  document.querySelectorAll('.fr').forEach(function (fr) {
+    const host = fr.parentElement, hr = host.getBoundingClientRect();
+    const key = (host.closest('[data-stage]') ? host.closest('[data-stage]').dataset.stage + ':' : '') + (host.id || host.className.split(' ')[0]);
+    frames[key] = { html: fr.innerHTML, size: Math.round(hr.width * 100) / 100 + 'x' + Math.round(hr.height * 100) / 100,
+      lines: Array.from(fr.children, function (l) { const r = l.getBoundingClientRect(); return [r.left - hr.left, r.top - hr.top, r.width, r.height].map(function (n) { return Math.round(n * 100) / 100; }).join(','); }).join(' ') };
+  });
+  const sheet = document.querySelector('[data-test="sheet"]');
+  const fixed = Array.from(sheet.querySelectorAll('.sh-border, .sh-reg, .sh-construction, .sh-center'), function (g) { return g.outerHTML; }).join('');
+  return { frames: frames, sheet: fixed, w: innerWidth, h: innerHeight };
+}
+flows['sheet'] = async function (env) {
+  const g = await env.game();
+  await g.startWeek1('seed=4&issueChance=0&week=120'); // 24 s weeks at 5x: the whole 10 s check runs inside one week
+  await g.speed(5);
+  await sleep(600);
+  // The sheet: border, registration marks and construction lines; frames on the clock, score, troughs, dock and title block.
+  const sh = await g.run(() => {
+    const sv = document.querySelector('[data-test="sheet"]');
+    return { border: sv.querySelectorAll('.sh-border path').length, reg: sv.querySelectorAll('.sh-reg circle').length, construction: sv.querySelectorAll('[data-test="construction-lines"] path').length,
+      center: sv.querySelectorAll('.sh-center path').length, hidden: sv.getAttribute('aria-hidden'),
+      framed: ['.clock-hud', '#h-score', '[data-test="dock"]', '[data-test="title-block"]', '[data-test="stage-design"] .trough', '[data-test="stage-cleared"] .bin']
+        .filter((q) => { const el = document.querySelector(q); return !el || el.querySelectorAll(':scope > .fr > .ln.t, :scope > .fr > .ln.b, :scope > .fr > .ln.l, :scope > .fr > .ln.r').length !== 4; }),
+      troughRadius: getComputedStyle(document.querySelector('.trough')).borderTopLeftRadius, tileRadius: getComputedStyle(document.querySelector('.tile')).borderTopLeftRadius };
+  });
+  env.check(sh.border === 8 && sh.reg === 4 && sh.hidden === 'true', 'the sheet has a two-line border (8 strokes) and 4 registration marks, hidden from assistive tech (' + JSON.stringify(sh) + ')');
+  env.check(sh.construction === 4 + 2 + 6 && sh.center === 6, 'construction lines: 4 across, 2 margins, 6 stations; 6 centre lines (' + sh.construction + ', ' + sh.center + ')');
+  env.check(sh.framed.length === 0, 'clock, score, dock, title block and troughs are drawn as four-stroke frames' + (sh.framed.length ? ' (missing: ' + sh.framed.join(', ') + ')' : ''));
+  env.check(sh.troughRadius === '0px' && sh.tileRadius !== '0px', 'troughs are square, tiles stay rounded (' + sh.troughRadius + ' / ' + sh.tileRadius + ')');
+  const hidden = await g.run(() => {
+    const slot = document.querySelector('.slot-open'), empty = document.querySelector('[data-test="perks"] .chip.empty');
+    return { slot: slot ? getComputedStyle(slot).borderTopStyle : 'none shown', empty: empty ? getComputedStyle(empty).borderTopStyle : 'none shown' };
+  });
+  env.check(['dashed', 'none shown'].includes(hidden.slot) && ['dashed', 'none shown'].includes(hidden.empty), 'open slots and empty perk slots are dashed hidden lines (' + JSON.stringify(hidden) + ')');
+  // Title block: real fields only.
+  const tb = await g.run(() => {
+    const t = (h) => document.querySelector('[data-test="' + h + '"]').textContent;
+    const m = window.IdlePM.engine.monthView(window.idlePMState);
+    const r = document.querySelector('[data-test="title-block"]').getBoundingClientRect(), d = document.querySelector('[data-test="dock"]').getBoundingClientRect(), p = document.querySelector('[data-test="perks"]').getBoundingClientRect();
+    return { sheet: t('title-sheet'), scale: t('title-scale'), build: t('title-build'), want: m.name.slice(0, 3).toUpperCase() + '·' + m.weekOfMonth, speed: window.idlePMState.timeSpeed + '×',
+      build0: window.IdlePM.save.BUILD, clear: r.right <= d.left && r.left >= p.right, visible: getComputedStyle(document.querySelector('[data-test="title-block"]')).visibility };
+  });
+  env.check(tb.sheet === tb.want && tb.scale === tb.speed && tb.build === tb.build0, 'title block: sheet ' + tb.sheet + ', scale ' + tb.scale + ', build ' + tb.build);
+  env.check(tb.visible === 'visible' && tb.clear, 'the title block sits between the perk hand and the dock without touching either');
+  // General notes: every note's number also sits beside what it refers to; the bottleneck has its slot dimension.
+  const nb = await g.run(() => {
+    const notes = Array.from(document.querySelectorAll('[data-test="note"]'), (n) => n.dataset.note + n.querySelector('.balloon').textContent);
+    const balloons = Array.from(document.querySelectorAll('[data-test="note-balloon"]:not([hidden])'), (b) => b.dataset.note + b.textContent);
+    const neck = document.querySelector('[data-test^="stage-"].bottleneck');
+    const dim = document.querySelector('[data-test="dimension"]');
+    const st = neck && window.idlePMState.config.stages.find((s) => s.id === neck.dataset.stage);
+    return { notes, balloons, panel: !document.querySelector('[data-test="general-notes"]').hidden, neck: neck && neck.dataset.stage,
+      inNeck: neck ? !!neck.querySelector('.badge [data-test="note-balloon"][data-note="neck"]') : null,
+      dim: dim && dim.textContent, dimFor: dim && dim.getAttribute('data-dim'), slots: st ? window.IdlePM.engine.stageSlots(window.idlePMState, st.id) : null };
+  });
+  env.check(nb.notes.join() === nb.balloons.slice().sort((a, b) => a.slice(-1) - b.slice(-1)).join() && nb.panel === nb.notes.length > 0,
+    'each note has its numbered balloon on the board (notes ' + nb.notes.join() + ' / balloons ' + nb.balloons.join() + ')');
+  if (nb.neck) {
+    env.check(nb.inNeck && nb.notes.some((n) => /^neck/.test(n)), 'the bottleneck (' + nb.neck + ') has a note and its balloon on the badge');
+    env.check(nb.dimFor === 'slots-' + nb.neck && nb.dim === nb.slots + (nb.slots === 1 ? ' SLOT' : ' SLOTS'), 'the bottleneck dimension shows its real slot count: ' + nb.dim);
+  } else env.check(!nb.dim && !nb.notes.some((n) => /^neck/.test(n)), 'no bottleneck: no bottleneck note and no dimension');
+  // No jitter: at 5x for 10 seconds, sampled every refresh (~200 ms), no stroke moves or changes.
+  const first = await g.run(sheetSnapshot);
+  const day0 = await g.text('hud-clock');
+  let samples = 0, moved = [];
+  const end = Date.now() + 10000;
+  while (Date.now() < end) {
+    await sleep(200);
+    const s = await g.run(sheetSnapshot);
+    samples++;
+    if (s.sheet !== first.sheet) moved.push('sheet linework @' + samples);
+    Object.keys(first.frames).forEach((k) => {
+      const a = first.frames[k], b = s.frames[k];
+      if (!b) return; // a panel that left the page (none expected while the week runs)
+      if (a.html !== b.html) moved.push(k + ' strokes changed @' + samples);
+      else if (a.size === b.size && a.lines !== b.lines) moved.push(k + ' strokes moved @' + samples);
+    });
+  }
+  const st = await g.status(), day1 = await g.text('hud-clock');
+  env.check(st.phase === 'running' && st.speed === 5, 'the week ran at 5x for the whole check (' + st.phase + ', ' + st.speed + 'x)');
+  env.check(moved.length === 0, 'no frame line or sheet line moved across ' + samples + ' refreshes at 5x (' + Object.keys(first.frames).length + ' frames)' + (moved.length ? ': ' + moved.slice(0, 6).join('; ') : ''));
+  env.note('no-jitter: ' + samples + ' samples over 10 s at 5x (' + day0 + ' to ' + day1 + '), ' + Object.keys(first.frames).length + ' frames + sheet linework, 0 moved');
+  // Deterministic per element: a reload draws the very same strokes.
+  await g.page.reload();
+  await g.waitScreen('start');
+  await g.click('start-continue');
+  await g.waitNoScreen();
+  await g.waitFor(() => !!window.idlePMState && document.querySelectorAll('.fr').length > 8, [], 10000, 'board after reload');
+  await sleep(400);
+  const again = await g.run(sheetSnapshot);
+  const differ = Object.keys(first.frames).filter((k) => again.frames[k] && again.frames[k].html !== first.frames[k].html);
+  env.check(differ.length === 0 && again.sheet === first.sheet, 'after a reload every frame and sheet line is identical' + (differ.length ? ' (changed: ' + differ.join(', ') + ')' : again.sheet === first.sheet ? '' : ' (sheet linework changed)'));
+};
+
 // ---------- baseline screenshots (opt-in: --screenshots) ----------
 flows['screenshots'] = async function (env) {
   const dir = path.join(ROOT, 'screenshots');
@@ -471,10 +895,8 @@ flows['screenshots'] = async function (env) {
     await g.startWeek1('seed=4&issueChance=0');
     await g.speed(5);
     await g.waitFor(() => window.idlePMState.simMs > window.idlePMState.config.weekSeconds * 400, [], 20000, 'mid-week');
-    await g.click('pause');
     await g.run(() => window.scrollTo(0, 0));
-    await shot(g, 'board');
-    await g.click('pause');
+    await shot(g, 'board'); // running mid-week (no grips)
     await g.waitScreen('draft', 30000);
     await shot(g, 'report-draft');
     await g.click('draft-pick', 0);
@@ -484,6 +906,43 @@ flows['screenshots'] = async function (env) {
     await g.click('stats-button');
     await g.waitScreen('stats');
     await shot(g, 'stats');
+    if (!mobile) {
+      // A long Design queue, so queued tiles and the deck both show.
+      const gq = await env.game();
+      await gq.page.viewport(w, h, mobile);
+      await gq.startWeek1('seed=4&week=8&issueChance=0');
+      await gq.speed(5);
+      const longQueue = () => window.idlePMState.phase === 'running' && !window.idlePMState.issue && window.idlePMState.simMs > 0 &&
+        document.querySelectorAll('[data-test="stage-design"] .queue-tiles [data-test="queue-job"]').length >= 2 && !!document.querySelector('[data-test="stage-design"] [data-queue-toggle]');
+      // Short weeks get there quickly at 5x; then slow to 1x for the pictures. If a week ends in between, play on and retry.
+      for (let tries = 0; ; tries++) {
+        await gq.speed(5).catch(() => {});
+        await gq.playUntil(longQueue, [], { timeout: 120000, label: 'a long Design queue (queued tiles and the deck)' });
+        try {
+          await gq.speed(1);
+          await gq.run(() => window.scrollTo(0, 0));
+          await shot(gq, 'board-queue'); // running: queued tiles and the deck
+          await gq.click('pause');
+          await shot(gq, 'board-paused'); // paused: the drag grips
+          break;
+        } catch (e) { if (tries >= 3) throw e; }
+      }
+    }
+    if (!mobile) {
+      // The issue toast after a Risky roll that succeeds and one that fails (play on with Risky choices until both happen).
+      const gt = await env.game();
+      await gt.page.viewport(w, h, mobile);
+      await gt.startWeek1('seed=4&week=6&issueChance=1');
+      await gt.speed(3);
+      const got = {};
+      for (let n = 0; n < 12 && !(got.success && got.failed); n++) {
+        await gt.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="issue"]'), [], { stopAtIssue: true, timeout: 60000, label: 'an issue' });
+        await gt.click('issue-risky');
+        await gt.waitFor(() => !window.idlePMState.issue, [], 3000, 'issue resolved');
+        const outcome = await gt.run(() => document.querySelector('[data-test="issue-result"]').getAttribute('data-outcome'));
+        if (!got[outcome]) { await gt.click('pause'); await gt.run(() => window.scrollTo(0, 0)); await shot(gt, outcome === 'success' ? 'toast-success' : 'toast-fail'); await gt.click('pause'); got[outcome] = true; }
+      }
+    }
     const gi = await env.game();
     await gi.page.viewport(w, h, mobile);
     await gi.startWeek1('seed=4&issueChance=1');
@@ -494,6 +953,6 @@ flows['screenshots'] = async function (env) {
   env.note('saved ' + saved.join(', '));
 };
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'autosave', 'stats', 'two-tab', 'backup'];
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'autosave', 'stats', 'two-tab', 'backup'];
 
 module.exports = { flows, DEFAULT_ORDER, Game };

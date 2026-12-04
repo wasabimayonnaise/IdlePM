@@ -23,7 +23,7 @@ class Connection {
       const msg = JSON.parse(ev.data);
       if (msg.id && this.pending.has(msg.id)) {
         const p = this.pending.get(msg.id); this.pending.delete(msg.id);
-        if (msg.error) p.reject(new Error(p.method + ': ' + msg.error.message)); else p.resolve(msg.result);
+        if (msg.error) p.reject(new Error(p.method + ': ' + msg.error.message + (msg.error.data ? ' (' + msg.error.data + ')' : ''))); else p.resolve(msg.result);
       } else if (msg.method) this.listeners.forEach((fn) => fn(msg));
     };
   }
@@ -77,9 +77,21 @@ class Page {
     await this.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
     await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
   }
+  async move(x, y) { this.at = [Math.round(x), Math.round(y)]; await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: this.at[0], y: this.at[1], buttons: this.pressed ? 1 : 0, button: this.pressed ? 'left' : 'none' }); }
+  // Press, move and release separately (drags); move() carries the held button while pressed.
+  async down(x, y) { await this.move(x, y); this.pressed = true; await this.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 }); }
+  async up(x, y) { const at = x === undefined ? this.at : [Math.round(x), Math.round(y)]; this.pressed = false; await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at[0], y: at[1], button: 'left', buttons: 0, clickCount: 1 }); }
+  async tripleClick(x, y) {
+    for (let n = 1; n <= 3; n++) {
+      await this.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: n });
+      await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: n });
+    }
+  }
   async key(name) {
     const k = { Space: { key: ' ', code: 'Space', keyCode: 32, text: ' ' }, Enter: { key: 'Enter', code: 'Enter', keyCode: 13, text: '\r' },
-      Backspace: { key: 'Backspace', code: 'Backspace', keyCode: 8 }, Tab: { key: 'Tab', code: 'Tab', keyCode: 9 } }[name];
+      Backspace: { key: 'Backspace', code: 'Backspace', keyCode: 8 }, Tab: { key: 'Tab', code: 'Tab', keyCode: 9 },
+      Escape: { key: 'Escape', code: 'Escape', keyCode: 27 }, ArrowUp: { key: 'ArrowUp', code: 'ArrowUp', keyCode: 38 },
+      ArrowDown: { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40 }, Home: { key: 'Home', code: 'Home', keyCode: 36 } }[name];
     if (!k) throw new Error('unknown key ' + name);
     await this.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k.key, code: k.code, windowsVirtualKeyCode: k.keyCode, text: k.text });
     await this.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k.key, code: k.code, windowsVirtualKeyCode: k.keyCode });

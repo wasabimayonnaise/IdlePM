@@ -134,7 +134,7 @@
         'The chart is one Tab stop: once it has focus, the Left and Right arrow keys move between months (Home and End go to the first and last), and Tab moves on.'
         : 'No month played yet.'), max, 'group', nt.ticks);
     s += '<defs><pattern id="ch-hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">' +
-      '<rect width="5" height="5" fill="#dfe5fb"/><line x1="0" y1="0" x2="0" y2="5" stroke="#3a5bd9" stroke-width="2"/></pattern></defs>';
+      '<rect class="ch-hatch-bg" width="5" height="5"/><line class="ch-hatch-line" x1="0" y1="0" x2="0" y2="5" stroke-width="2"/></pattern></defs>';
     s += yGrid(nt.ticks, y, L, W - R);
     let labels = '';
     names.forEach(function (n, i) {

@@ -2,13 +2,13 @@
 
 Neon drafting, played as a game. Idle PM is a browser game about running a network-upgrade pipeline across a fiscal year. It should feel like a game (Balatro's tactile cards and punchy numbers, Mini Motorways' clean route lines), not a dashboard. This system is the reference every screen follows, on desktop and on phones.
 
-Reference boards: the "Round 2 · Game columns" desktop and phone artboards on the **Idle PM look: board mockups** canvas.
+Reference boards: the "Round 2 · Game columns" desktop and phone artboards on the **Idle PM look: board mockups** canvas, and the "Round 3 · Drafted sheet (technical drawing)" desktop artboard (`boards/drafted-sheet-desktop.html`) for the sheet the pieces sit on (see **Drafted sheet**).
 
 ## Principles
 
 1. **A playfield, not a form.** The board is the screen. Stats, settings and history live behind buttons and popups, never as panels on the board. Testing panels (Run, autosave and backup; Stage settings) are not part of the game look.
 2. **The whole thing is the button.** A Job tile is pressed directly: there is no separate Follow Up button. Anything pressable has the `press` lip and collapses to `pressed` while held.
-3. **Color is a reward.** The ground is dark violet. Saturated color is saved for moments that pay out: `gold` (golden Jobs, big totals, surplus), `crystal` (crystals), `boss` (escalations), `rework` (reworks), `warn` (issues). If something is gold and isn't worth something, it's wrong.
+3. **Color is a reward.** The ground is dark violet. Saturated color is saved for moments that pay out: `gold` (golden Jobs, big totals, surplus), `crystal` (crystals), `boss` (escalations), `rework` (reworks), `warn` (issues and failed rolls), `success` (Risky rolls that succeed). If something is gold and isn't worth something, it's wrong.
 4. **Numbers are the hero.** Passings, totals and score chips are big Space Mono numerals. Labels are small, uppercase and quiet.
 5. **Drafting-table details.** A faint grid on the ground, a dashed route line joining the stages, station badges like CAD nodes, dashed outlines for empty slots. Keep them as texture; they never compete with the numbers.
 6. **Juice on every payoff.** Pops (`−24 min`, `+224`), glows and a quick press are what make clicking feel good. Effects stay readable: a pop lasts under a second and never covers the tile it came from for long.
@@ -20,6 +20,8 @@ One dark theme. Surfaces climb from `bg-000` (ground) through `bg-100` (panels, 
 `brand` violet is the interface's own color: progress fills, the selected stage, the active speed and the primary button. Text on any bright fill uses `on-brand`.
 
 Reward and alert colors each have a `-deep` ground and a `-light` text partner. Use them as a set, for example a golden tile is `gold-deep` ground, `gold` ring and glow, `gold` number and `gold-light` small text.
+
+Issue results are colored by outcome: `success` / `success-deep` only for Risky rolls that succeed, `warn` / `warn-deep` for rolls that fail, and `brand` for Safe choices. `success` is never used for anything else.
 
 Status text on tiles: `alert-text` for blockers (No permit, Permits not reviewed), `scope-text` for Scope pending, `crystal-light` for Crew Check-In.
 
@@ -33,7 +35,7 @@ Every number uses `mono`. Labels are `label`: 10px uppercase with 0.1em tracking
 
 ## Shape and depth
 
-Everything is rounded: tiles `radius-lg`, panels `radius-xl`, the score panel and popups `radius-2xl`, bars and pips `radius-pill`. Depth comes from the `press` lip (a dark bottom inset) instead of drop shadows. Glows (`glow-*`) are only for reward and alert states and the selected or primary thing.
+Every game piece is rounded: tiles `radius-lg`, cards, chips, buttons, toasts and badges, popups `radius-2xl`, bars and pips `radius-pill`. The board itself is drafted: troughs and the HUD panels are square-cornered frames on the sheet (see **Drafted sheet**). Depth comes from the `press` lip (a dark bottom inset) instead of drop shadows. Glows (`glow-*`) are only for reward and alert states and the selected or primary thing.
 
 ## Desktop board (1440 × 900 reference)
 
@@ -41,11 +43,28 @@ Everything is rounded: tiles `radius-lg`, panels `radius-xl`, the score panel an
 - **Top-center:** the score panel. Raw chip + bonus chip = goal-credit total, with a progress bar toward the month's base goal.
 - **Top-right:** the Surplus and Crystals counters, then the Tech tree and Stats buttons.
 - **Under the clock:** the issue toast, when there is one.
-- **Middle:** six columns: Capacity Engineering, Design, Permitting, Construction, Activation, Cleared this week. Each stage column has a station badge on the dashed route line, the stage name, slot pips and a speed label. Under them sits a sunk trough with that stage's Job tiles stacked one per row, then dashed open slots, then the queue as a stacked deck ("QUEUE +3"). The bottleneck stage's badge and trough get a gold ring.
+- **Middle:** six columns: Capacity Engineering, Design, Permitting, Construction, Activation, Cleared this week. Each stage column has a station badge on the dashed route line, the stage name, slot pips and a speed label. Under them sits a sunk trough with that stage's Job tiles stacked one per row, then dashed open slots, then the queue as a stacked deck ("QUEUE +3"). The bottleneck stage's badge gets a gold ring and its trough frame is inked in gold.
 - **Cleared this week:** the last column. The week's raw total in `bin-total`, one block per cleared Job (crystal drops glow), and "Settles Friday".
 - **Bottom-left:** the perk hand. Permanent perks as fanned cards, dashed empty slots, the token pips, then the week-only and [FC] month-end cards, which are smaller.
 - **Bottom-right:** the control dock. Pause, four speed steps (▶ to ▶▶▶▶) and the primary phase button ("Start March Week 3", or dashed "Week running…" while the week runs).
 - **Floating:** rework Jobs float over the board, tilted, with a pulsing `rework` glow.
+
+## Drafted sheet
+
+The board is an old hand-drafted technical drawing sheet; tiles, cards, chips, buttons, toasts and badges are the rounded, glowing game pieces sitting on it. Reference: `boards/drafted-sheet-desktop.html`.
+
+- **Straight lines only.** Every line is drawn with a T-square and triangle: never wobbly, never a displacement or turbulence filter. The hand shows in uneven line ends: overshoot past corners, a fade where the pen lifts, a fraction of a degree off level.
+- **Deterministic.** Every irregularity (overshoot lengths, tilts, fades, pencil offsets, where a construction line starts and stops) is derived from a stable id (a panel name such as `score`, or a stage key such as `design`). The same element draws the same lines on every refresh and after a reload; nothing jitters. Plain CSS and inline SVG only.
+- **Colors.** `ink-line` for drafted linework (frames, sheet border, registration marks, centre lines, dimensions, hidden lines). `construction` for construction lines. `pencil` for pencil underdrawing and compass circles. None of them is ever used for text or fills.
+- **Sheet.** A heavy outer border and a light inner border around the page, four strokes each, corners crossing unevenly. A fine 8px paper grid under the 40px grid. Small registration marks (circle and cross) at the four sheet corners.
+- **Frames.** Stage troughs, the Cleared this week bin, the clock panel, the score panel, the general notes, the dock and the title block are square-cornered frames drawn as four separate straight strokes. Each stroke overshoots its corners by its own amount, fades at both ends and may sit a hair off level. The score panel is inked a little heavier (`ink-dim`); the bottleneck's trough frame is inked in `gold`. Faint `pencil` layout lines peek out past the top and left edges of some frames.
+- **Construction lines.** Very faint `construction` lines run across the sheet at the HUD baseline, the route line and the trough tops and bottoms, and down the sheet margins and through each station. Each starts and stops unevenly.
+- **Hidden lines.** Open slots and empty perk slots are drawn dashed (1px `line-300`) with square-ish corners (3px).
+- **Centre lines and compass.** A dash-dot centre line below each column, through its station. A faint `pencil` compass circle slightly off-centre behind each station badge.
+- **Section hatching** (45°, faint gold) fills the Cleared this week bin; its figures sit on cleared patches of paper.
+- **Dimensions** use open arrowheads, extension lines that start a small gap from the edge they measure, and the value on a cleared patch. Only real values the game has: today one dimension, the bottleneck stage's slot count ("4 SLOTS") under its trough. Never invent numbers.
+- **General notes and callouts.** A "General notes" panel at the top lists live notes from the real game state, in a fixed order, each with a numbered balloon; the same balloon sits beside what the note refers to. Notes today: an open issue (balloon on the Job's tile), the bottleneck (on its badge), a week report's draft waiting (on the phase button), the month's goal met (on the score panel) and a full token bank (beside the tokens). No notes means no panel. Reworks will join as another kind.
+- **Title block** between the perk hand and the dock: Project (IDLE PM), Sheet (month · week, "MAR·2"), Scale (the current speed, "5×") and Build with the revision triangle. It repeats what the HUD and dock say, so it is hidden from assistive tech, and it steps aside when the perk hand needs the room.
 
 ## Phone board (390 × 844 reference)
 
