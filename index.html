@@ -8,6 +8,8 @@
 </head>
 <body>
   <div id="app">
+    <!-- The drafted sheet: border, registration marks, construction and centre lines, dimensions (drawn by ui.js from src/sheet.js). -->
+    <svg id="sheet" data-test="sheet" aria-hidden="true" focusable="false"></svg>
     <header id="hud" data-test="hud"></header>
     <div id="notice" data-test="issue-result" role="status" aria-live="polite" hidden></div>
     <div id="save-notice" data-test="save-notice" role="status" aria-live="polite" hidden></div>
@@ -15,7 +17,9 @@
     <p id="queue-help" class="sr-only">Drag to a new place in the queue, or press the Up and Down arrows to move one place and Home to move to the top. Only while paused or between weeks.</p>
     <main id="board" data-test="board" aria-label="Board"></main>
     <section id="perks" data-test="perks" aria-label="Perks"></section>
-    <div id="dock" class="dock" data-test="dock"></div>
+    <div id="dock" class="dock framed" data-test="dock"></div>
+    <!-- Title block: a drafted sheet's label (project, sheet = month and week, scale = speed, build). Everything in it is also shown elsewhere. -->
+    <div id="titleblock" class="titleblock framed" data-test="title-block" aria-hidden="true"></div>
     <!-- Menu: a temporary drawer for the year table and the testing panels (phase 2 moves it into the shared popup frame). -->
     <div id="menu" class="drawer" data-test="menu" role="region" aria-labelledby="menu-title" hidden>
       <div class="drawer-head"><h2 id="menu-title">Menu</h2><button type="button" class="ghost" id="menu-close" data-test="menu-close">Close</button></div>
@@ -41,6 +45,7 @@
   <script src="src/stats.js"></script>
   <script src="src/engine.js"></script>
   <script src="src/feedback.js"></script>
+  <script src="src/sheet.js"></script>
   <script src="src/hover.js"></script>
   <script src="src/history.js"></script>
   <script src="src/statsui.js"></script>

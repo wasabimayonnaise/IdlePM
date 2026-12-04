@@ -4,6 +4,7 @@
   const PM = window.IdlePM;
   const E = PM.engine;
   const FB = PM.feedback;
+  const SH = PM.sheet;
   const SV = PM.save;
   const ST = PM.stats, H = PM.history, SU = PM.statsui;
 
@@ -73,23 +74,35 @@
   }
   // Top-left: the clock ring (seconds left in the week) with the month and week. Top-center: the score panel.
   // Top-right: Stats and Menu. Surplus, Crystals and the Tech tree belong to the planned economy and are not shown yet.
+  // Panels sit on the drafted sheet as square frames (SH.frame, hashed from the panel's name, so the strokes never move).
+  // Note balloons (.pin) are filled in by renderNotes().
+  const balloonPin = function (kind) { return '<span class="pin balloon n-' + kind + '" id="b-' + kind + '" data-test="note-balloon" data-note="' + kind + '" aria-hidden="true" hidden></span>'; };
   $('hud').innerHTML =
-    '<div class="clock-hud"><div class="ring" id="h-ring"><svg viewBox="0 0 64 64" aria-hidden="true"><circle class="track" cx="32" cy="32" r="27" fill="none" stroke-width="8"/>' +
+    '<div class="clock-hud framed">' + SH.frame('clock') + '<div class="ring" id="h-ring"><svg viewBox="0 0 64 64" aria-hidden="true"><circle class="track" cx="32" cy="32" r="27" fill="none" stroke-width="8"/>' +
     '<circle class="fill" id="h-ring-fill" cx="32" cy="32" r="27" fill="none" stroke-width="8" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0"/></svg>' +
     '<div class="ring-center" id="h-time"></div></div>' +
     '<div><div id="h-week" data-test="hud-week"><span class="month" id="h-month"></span><span class="sr-only"> - </span><span class="hud-data" id="h-weekline"></span></div>' +
     '<div id="h-day" data-test="hud-clock"></div></div></div>' +
-    '<div class="score" id="h-score"><div class="score-head"><span class="label" id="h-target-label"></span><span class="label">Goal <span id="h-target"></span></span></div>' +
+    '<div class="score framed" id="h-score">' + SH.frame('score') + balloonPin('goal') + '<div class="score-head"><span class="label" id="h-target-label"></span><span class="label">Goal <span id="h-target"></span></span></div>' +
     '<div class="score-row"><div class="score-chip raw"><b id="h-raw"></b><span class="label">Raw</span></div><span class="score-op" aria-hidden="true">+</span>' +
     '<div class="score-chip bonus"><b id="h-bonus"></b><span class="label">Bonus</span></div><span class="score-op" aria-hidden="true">=</span>' +
     '<div class="score-chip total"><b id="h-credit"></b><span class="label">Goal credit</span></div></div>' +
     '<div class="goalbar" id="h-goalbar" data-test="goal-bar" tabindex="0" role="progressbar" aria-valuemin="0" aria-describedby="perk-tip"><span id="h-bar"></span></div></div>' +
-    '<div class="hud-right"><div class="hud-buttons"><button id="h-stats" class="ghost" data-test="stats-button">Stats</button>' +
+    '<div class="hud-right"><section class="notes framed" id="notes" data-test="general-notes" aria-labelledby="notes-title" hidden>' + SH.frame('notes') +
+    '<h2 class="label" id="notes-title">General notes</h2><ol id="notes-list"></ol></section><div class="hud-buttons"><button id="h-stats" class="ghost" data-test="stats-button">Stats</button>' +
     '<button id="h-menu" class="ghost" data-test="menu-button" aria-expanded="false" aria-controls="menu">Menu</button></div><div id="h-msg" role="status"></div></div>';
   // Bottom-right dock: Pause, the four speed steps and the phase button.
-  $('dock').innerHTML = '<button id="h-pause" data-test="pause"></button>' +
+  $('dock').innerHTML = SH.frame('dock') + balloonPin('report') + '<button id="h-pause" data-test="pause"></button>' +
     '<div id="h-speeds" role="group" aria-label="Simulation speed">' + speedButtons() + '</div>' +
     '<button id="h-action" data-test="main-action"></button>';
+  // Title block: Project, Sheet (month · week), Scale (speed) and Build with the revision triangle. aria-hidden: it repeats
+  // what the HUD, the dock and the Menu already say.
+  $('titleblock').innerHTML = SH.frame('titleblock', { pencil: true }) +
+    '<div class="tb wide"><span class="tb-k">Project</span><span class="tb-v">IDLE PM</span></div>' +
+    '<div class="tb sep"><span class="tb-k">Sheet</span><span class="tb-v" id="tb-sheet" data-test="title-sheet"></span></div>' +
+    '<div class="tb sep"><span class="tb-k">Scale</span><span class="tb-v" id="tb-scale" data-test="title-scale"></span></div>' +
+    '<div class="tb"><span class="tb-k">Build</span><span class="tb-v" data-test="title-build"><svg viewBox="0 0 14 12"><path d="M7 1 L13 11 H1 Z" fill="none" stroke="var(--warn)" stroke-width="1.2"/></svg>' +
+    esc(SV.BUILD) + '</span></div>';
 
   // Menu drawer: Year results and the testing panels (run, autosave and backup; stage settings and seeds).
   function setMenu(open, refocus) {
@@ -180,6 +193,51 @@
     btn.textContent = hasReport() ? 'Open week report' : labels[state.phase];
     btn.disabled = !(hasReport() || state.phase === 'ready' || (state.phase === 'recap' && recapHidden));
     btn.classList.toggle('cue', hasReport() && reportMinimized);
+    // Title block: Sheet = month · week of month, Scale = the current speed. It sits left of the dock and steps aside
+    // (hidden) when the perk hand reaches it.
+    const sheetText = m.name.slice(0, 3).toUpperCase() + '·' + m.weekOfMonth, scaleText = state.timeSpeed + '×';
+    if ($('tb-sheet').textContent !== sheetText) $('tb-sheet').textContent = sheetText;
+    if ($('tb-scale').textContent !== scaleText) $('tb-scale').textContent = scaleText;
+    const dockW = $('dock').offsetWidth + 'px';
+    if ($('app').style.getPropertyValue('--dock-w') !== dockW) $('app').style.setProperty('--dock-w', dockW);
+    const tb = $('titleblock');
+    if (getComputedStyle(tb).position === 'fixed') {
+      const cramped = $('perks').getBoundingClientRect().right + 12 > $('dock').getBoundingClientRect().left - 16 - tb.offsetWidth;
+      if (cramped !== tb.hasAttribute('data-cramped')) tb.toggleAttribute('data-cramped', cramped);
+    }
+  }
+
+  // ---------- general notes ----------
+  // Live notes from the real game state (SH.notes: fixed order, numbered over the ones that apply). Each note's balloon also
+  // sits beside what it refers to: the open issue's tile, the bottleneck's badge, the phase button, the score panel, the tokens.
+  let notes = [], lastNotes = '';
+  function noteNumber(kind) { const n = notes.find(function (x) { return x.kind === kind; }); return n ? n.n : 0; }
+  function balloon(kind, pin) {
+    const n = noteNumber(kind);
+    return n ? '<span class="' + (pin ? 'pin ' : '') + 'balloon n-' + kind + '" data-test="note-balloon" data-note="' + kind + '" aria-hidden="true">' + n + '</span>' : '';
+  }
+  function computeNotes(model) {
+    const m = E.monthView(state);
+    const issueJob = state.issue ? state.issue.jobId : null;
+    const last = state.settlements[state.settlements.length - 1]; // the week report's week (the draft follows it)
+    notes = SH.notes({
+      issue: issueJob ? { jobId: issueJob, title: state.issue.title } : null,
+      neck: model.neck ? { name: model.neck.st.name, queued: model.neck.order.length } : null,
+      report: state.phase === 'draft' && last ? { label: state.config.months[Math.floor((last.week - 1) / state.config.weeksPerMonth)].name + ' week ' + ((last.week - 1) % state.config.weeksPerMonth + 1) } : null,
+      goal: m.target > 0 && E.monthMet(state.totals.goalCredit, m.target) ? { month: m.name, credit: state.totals.goalCredit, target: m.target } : null,
+      tokens: state.tokens >= state.config.rerolls.maxTokens ? { n: state.tokens, max: state.config.rerolls.maxTokens } : null
+    });
+  }
+  function renderNotes() {
+    const html = notes.map(function (x) {
+      return '<li data-test="note" data-note="' + x.kind + '">' + '<span class="balloon n-' + x.kind + '" aria-hidden="true">' + x.n + '</span><span>' + esc(x.text) + '</span></li>';
+    }).join('');
+    if (html !== lastNotes) { $('notes-list').innerHTML = html; $('notes').hidden = !notes.length; lastNotes = html; }
+    ['goal', 'report'].forEach(function (k) {
+      const el = $('b-' + k), n = String(noteNumber(k) || '');
+      if (el.textContent !== n) el.textContent = n;
+      if (el.hidden !== !n) el.hidden = !n;
+    });
   }
 
   // ---------- perks ----------
@@ -212,7 +270,7 @@
     for (let i = 0; i < max; i++) html += state.equipped[i] ? handCard(state.equipped[i], 'permanent', false) : '<span class="chip empty" aria-hidden="true"></span>';
     const maxTokens = state.config.rerolls.maxTokens;
     html += '</div><div class="hand-info"><span class="label">Perks ' + state.equipped.length + '/' + max + '</span>' +
-      '<span class="label tokens" role="img" aria-label="Tokens ' + state.tokens + ' of ' + maxTokens + '">Tokens ' + pips(state.tokens, maxTokens) + '</span>' +
+      '<span class="label tokens" role="img" aria-label="Tokens ' + state.tokens + ' of ' + maxTokens + '">Tokens ' + pips(state.tokens, maxTokens) + balloon('tokens') + '</span>' +
       '<span class="label rules" tabindex="0" aria-describedby="perk-tip" data-tip-title="Stacking rules" data-tip="Speed % bonuses on a stage add together.|Each card family can be held once.|' +
       'Scoring: milestone credit and Same Hub pair (job level) first, then weekly multipliers, then round once.">Stacking rules</span></div>';
     const one = state.activeWeekCards.map(function (c) { return handCard(c, 'active', true); })
@@ -291,7 +349,7 @@
       '<span class="t-name">' + esc(job.name) + ' · ' + esc(job.hub) + '</span>' +
       '<span class="t-bars">' + segs + '</span>' +
       '<span class="t-foot">' + left + (st ? '<span class="t-status s-' + st.kind + '">' + esc(st.text) + '</span>' : '') + '</span></button>' +
-      (movable ? grip(job, qpos, order.length) : '') + '</div>';
+      (movable ? grip(job, qpos, order.length) : '') + (state.issue && state.issue.jobId === job.id ? balloon('issue', true) : '') + '</div>';
   }
   // The drag grip (a 3 x 3 dot square): drag it to move the Job in its stage's queue, or focus it and use Up, Down and Home.
   function grip(job, pos, len) {
@@ -317,7 +375,8 @@
     if (!tr) return null;
     const top = tr.getBoundingClientRect().top + window.scrollY;
     const fixed = getComputedStyle($('perks')).position === 'fixed';
-    const bottom = fixed ? Math.min($('perks').getBoundingClientRect().top, $('dock').getBoundingClientRect().top) - 14 : window.innerHeight - 16;
+    // 30px of paper under the troughs: room for the centre lines and the bottleneck's slot dimension above the perk hand.
+    const bottom = fixed ? Math.min($('perks').getBoundingClientRect().top, $('dock').getBoundingClientRect().top) - 30 : window.innerHeight - 16;
     // The page's bottom padding is exactly the room under the troughs, so a board that fits needs no page scroll and a taller
     // one can still scroll its last row clear of the fixed perk hand and dock.
     const clear = Math.max(16, Math.round(window.innerHeight - bottom)) + 'px';
@@ -330,9 +389,9 @@
   }
 
   let drag = null; // a grip drag in progress (see below); the board is not re-rendered under it
-  function renderBoard() {
-    if (drag) return;
-    const canMove = E.canReorder(state);
+  // The stage columns as the board shows them, and the bottleneck: the full stage with the longest queue (ties: the earlier
+  // stage); none while no full stage has a queue. Shared by the board, the general notes and the sheet's dimension.
+  function boardModel() {
     const cols = state.config.stages.map(function (st) {
       const jobs = E.stageJobs(state, st.id);
       const order = E.queueOrder(state, st.id);
@@ -341,23 +400,28 @@
       const slots = E.stageSlots(state, st.id);
       return { st: st, order: order, active: active, used: used, slots: slots, free: Math.max(0, slots - used) };
     });
-    // Bottleneck: the full stage with the longest queue (ties: the earlier stage). None while no full stage has a queue.
+    let neck = null;
+    cols.forEach(function (c) { if (c.free === 0 && c.order.length && (!neck || c.order.length > neck.order.length)) neck = c; });
+    return { cols: cols, neck: neck };
+  }
+  function renderBoard(model) {
+    if (drag) return;
+    const canMove = E.canReorder(state);
+    const cols = model.cols, neck = model.neck;
     const measured = troughHeight();
     const H = measured === null ? Math.max(240, window.innerHeight - 420) : Math.max(240, measured);
     if ($('board').style.getPropertyValue('--trough-h') !== H + 'px') $('board').style.setProperty('--trough-h', H + 'px');
-    let neck = null;
-    cols.forEach(function (c) { if (c.free === 0 && c.order.length && (!neck || c.order.length > neck.order.length)) neck = c; });
     let html = '';
     cols.forEach(function (c) {
       const st = c.st;
       const speedPct = E.perk(state, 'speed', st.id);
       const unit = st.level === 'job' ? 'Job' : 'housing';
       html += '<section class="col' + (c === neck ? ' bottleneck' : '') + '" data-test="stage-' + st.id + '" data-stage="' + st.id + '"><div class="col-head">' +
-        '<span class="badge" aria-hidden="true">' + STATION[st.id] + '</span><h2>' + esc(st.name) + '</h2>' +
+        '<span class="badge" aria-hidden="true">' + SH.compass(st.id) + STATION[st.id] + (c === neck ? balloon('neck', true) : '') + '</span><h2>' + esc(st.name) + '</h2>' +
         '<div class="slots label"><span aria-hidden="true">' + pips(c.used, c.slots) + '</span>' + (c.free === 0 ? ' FULL' : '') + ' · ' + (unit === 'housing' ? 'housing · ' : '') +
         '×' + fmt(st.speed) + (speedPct ? ' +' + speedPct + '%' : '') +
         '<span class="sr-only">: ' + c.used + ' of ' + c.slots + ' ' + unit + ' slots in use' + (c === neck ? ', bottleneck' : '') + '</span></div></div>';
-      html += '<div class="trough stage-work">';
+      html += '<div class="trough stage-work">' + SH.frame('trough-' + st.id);
       html += c.active.map(function (j) { return jobCard(j, st.id, c.order, canMove); }).join('');
       const slotsShown = Math.min(c.free, 8);
       for (let i = 0; i < slotsShown; i++) html += '<div class="slot-open label" aria-hidden="true">open slot</div>';
@@ -393,9 +457,9 @@
     // Cleared this week: the week's raw total and one block per cleared Job (settles on Friday).
     const cleared = state.jobs.filter(function (j) { return j.clearedWeek === state.week && j.settledWeek === null; }).sort(PM.scoring.clearOrder);
     const total = cleared.reduce(function (s, j) { return s + j.passings; }, 0);
-    html += '<section class="col cleared" data-test="stage-cleared" data-stage="cleared"><div class="col-head"><span class="badge" aria-hidden="true">' + icon('target') + '</span>' +
+    html += '<section class="col cleared" data-test="stage-cleared" data-stage="cleared"><div class="col-head"><span class="badge" aria-hidden="true">' + SH.compass('cleared') + icon('target') + '</span>' +
       '<h2>Cleared this week</h2><div class="label">Settles Friday</div></div>';
-    html += '<div class="bin"><div class="bin-total' + (total ? '' : ' zero') + '">' + fmt(total) + '</div><div class="label">week raw · ' + cleared.length + (cleared.length === 1 ? ' Job' : ' Jobs') + '</div>' +
+    html += '<div class="bin">' + SH.frame('trough-cleared') + '<div class="bin-total' + (total ? '' : ' zero') + '">' + fmt(total) + '</div><div class="label">week raw · ' + cleared.length + (cleared.length === 1 ? ' Job' : ' Jobs') + '</div>' +
       '<div class="blocks">' + cleared.map(function (j) {
         return '<span class="job cblock" data-test="job" data-job="' + esc(j.id) + '" tabindex="0" role="img" aria-label="' + esc(j.id + ', ' + fmt(j.passings) + ' passings, ' + j.name) +
           '" aria-describedby="perk-tip" data-tip-title="' + esc(j.id + ' · ' + j.name) + '" data-tip="' + esc(fmt(j.passings) + ' passings · ' + j.hub + '|' + j.housings + '/' + j.housings + ' activated') + '"></span>';
@@ -446,6 +510,33 @@
       }
       lastBoard = html;
     }
+  }
+
+  // ---------- the drafted sheet (one SVG behind the page) ----------
+  // Geometry is measured from the board as it stands (rounded to half pixels by SH.sheetSvg), and the irregular line ends
+  // are hashed from fixed ids, so the markup is identical from one refresh to the next until the layout itself changes.
+  // Construction lines, centre lines and the dimension follow the desktop board; narrow screens keep only the border and marks.
+  let lastSheet = '';
+  function renderSheet(model) {
+    const app = $('app'), a = app.getBoundingClientRect();
+    const g = { w: app.offsetWidth, h: app.offsetHeight };
+    const badges = Array.from($('board').querySelectorAll('.col .badge'));
+    const tr = $('board').querySelector('.trough'), score = $('h-score');
+    if (getComputedStyle($('perks')).position === 'fixed' && tr && badges.length) {
+      const y = function (r, k) { return r[k] - a.top; };
+      const t = tr.getBoundingClientRect(), b0 = badges[0].getBoundingClientRect();
+      g.hudBase = y(score.getBoundingClientRect(), 'bottom');
+      g.routeY = y(b0, 'top') + b0.height / 2;
+      g.troughTop = y(t, 'top'); g.troughBottom = y(t, 'bottom');
+      g.marginL = t.left - a.left; g.marginR = g.w - (g.marginL);
+      g.stations = badges.map(function (el) { const r = el.getBoundingClientRect(); return { id: el.closest('.col').dataset.stage, x: r.left - a.left + r.width / 2 }; });
+      if (model.neck) {
+        const nt = $('board').querySelector('[data-stage="' + model.neck.st.id + '"] .trough').getBoundingClientRect();
+        g.dim = { id: 'slots-' + model.neck.st.id, x1: nt.left - a.left, x2: nt.right - a.left, y: y(nt, 'bottom'), label: model.neck.slots + (model.neck.slots === 1 ? ' SLOT' : ' SLOTS') };
+      }
+    }
+    const svg = SH.sheetSvg(g);
+    if (svg !== lastSheet) { $('sheet').innerHTML = svg; lastSheet = svg; }
   }
 
   $('board').addEventListener('click', function (ev) {
@@ -1059,7 +1150,11 @@
 
   // ---------- loop ----------
   function render() {
-    if (state) { renderHud(); renderPerks(); renderYear(); renderNotice(); renderBoard(); }
+    if (state) {
+      const model = boardModel();
+      computeNotes(model);
+      renderHud(); renderNotes(); renderPerks(); renderYear(); renderNotice(); renderBoard(model); renderSheet(model);
+    }
     renderOverlay();
     if (!state) return;
     syncTip();

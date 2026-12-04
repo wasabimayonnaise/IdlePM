@@ -3,7 +3,7 @@
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
   const PM = isNode
-    ? { config: require('../src/config.js'), scoring: require('../src/scoring.js'), engine: require('../src/engine.js'), feedback: require('../src/feedback.js'), hover: require('../src/hover.js'), save: require('../src/save.js'), stats: require('../src/stats.js'), history: require('../src/history.js'), statsui: require('../src/statsui.js') }
+    ? { config: require('../src/config.js'), scoring: require('../src/scoring.js'), engine: require('../src/engine.js'), feedback: require('../src/feedback.js'), sheet: require('../src/sheet.js'), hover: require('../src/hover.js'), save: require('../src/save.js'), stats: require('../src/stats.js'), history: require('../src/history.js'), statsui: require('../src/statsui.js') }
     : root.IdlePM;
   const AP = isNode ? require('./autoplay.js') : root.IdlePMAutoplay;
   const suite = factory(PM, AP);
@@ -2240,6 +2240,36 @@
     tok = U.openPause(E, s2, t); eq(tok.autoPaused, false, 'at an issue nothing changes'); eq(s2.paused, false); assert(s2.issue, 'issue still waiting');
     const s3 = E.newRun(uiCfg(), { seed: 4 }); E.pickOpening(s3, 0);
     tok = U.openPause(E, s3, T0); eq(tok.autoPaused, false, 'between weeks nothing changes'); eq(s3.phase, 'ready');
+  });
+
+  // ---------- drafted sheet (src/sheet.js) ----------
+  test('sheet: frames, compass circles and sheet lines are the same for the same id and differ between ids', function () {
+    const SH = PM.sheet;
+    eq(SH.frame('trough-design'), SH.frame('trough-design'), 'same frame twice');
+    assert(SH.frame('trough-design') !== SH.frame('trough-permit'), 'two stages draw different frames');
+    eq(SH.compass('ce'), SH.compass('ce'), 'same compass twice');
+    const frame = SH.frame('score');
+    eq((frame.match(/class="ln [tblr]"/g) || []).length, 4, 'four separate strokes');
+    assert(/^<span class="fr" aria-hidden="true">/.test(frame), 'one aria-hidden wrapper');
+    eq((SH.frame('x', { pencil: false }).match(/ln p[tl]/g) || []).length, 0, 'no pencil lines when turned off');
+    eq((SH.frame('x', { pencil: true }).match(/ln p[tl]/g) || []).length, 2, 'two pencil lines when asked for');
+    // Every stroke overshoots (negative inset) and tilts by at most a fraction of a degree.
+    frame.replace(/--o1:(-?[\d.]+)px;--o2:(-?[\d.]+)px;[^"]*--r:(-?[\d.]+)deg/g, function (m, a, b, r) {
+      assert(Number(a) < 0 && Number(b) < 0, 'overshoot ' + m); assert(Math.abs(Number(r)) <= 0.12, 'tilt ' + r); return m;
+    });
+    const g = { w: 1440, h: 900, hudBase: 134, routeY: 224, troughTop: 296, troughBottom: 754, marginL: 24, marginR: 1416,
+      stations: [{ id: 'ce', x: 135 }, { id: 'design', x: 369 }], dim: { id: 'slots-design', x1: 258, x2: 480, y: 754, label: '2 SLOTS' } };
+    eq(SH.sheetSvg(g), SH.sheetSvg(JSON.parse(JSON.stringify(g))), 'same geometry, same sheet');
+    assert(/data-test="dimension"[^>]*>.*2 SLOTS<\/text>/.test(SH.sheetSvg(g)), 'the dimension carries its label');
+    assert(!/sh-construction/.test(SH.sheetSvg({ w: 390, h: 844 })), 'no construction lines without board geometry');
+  });
+  test('sheet: general notes come in a fixed order, numbered over the ones that apply, and only for real conditions', function () {
+    const SH = PM.sheet;
+    eq(SH.notes({}).length, 0, 'nothing to say: no notes');
+    const n = SH.notes({ tokens: { n: 3, max: 3 }, neck: { name: 'Design', queued: 4 }, issue: { jobId: 'Job-1', title: 'Late survey' } });
+    eq(n.map(function (x) { return x.kind + x.n; }).join(), 'issue1,neck2,tokens3');
+    eq(n[1].text, 'DESIGN AT CAPACITY, 4 QUEUED. BOTTLENECK.');
+    eq(SH.notes({ goal: { month: 'March', credit: 4510, target: 4500 } })[0].text, 'MARCH GOAL MET: 4,510 / 4,500.');
   });
 
   function run() {

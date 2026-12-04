@@ -43,6 +43,7 @@ The unit tests stay where they were: `node tests/tests.js` or `tests.html` (122/
 | `month-close` | January closes inside the Week 4 report: the month result, the token line and the February draft. Then February Week 1 starts. |
 | `queue` | Every stage has one queue divider (no "Queue empty" box). Queued tiles show the waiting Jobs in queue order, and no Job appears as two cards. There are no grips while running. Paused, every queued tile has a grip and keeps its height. Drags with the real mouse move a Job up, move a Job down, and change nothing when dropped outside the stage. Dropping over the active area (above the divider) shows a "plays next" indicator under the divider, makes the Job queue position 1, and starts nothing early. Drops that would change nothing show no indicator; mid-drag the lifted tile, the drop line and the dimmed original show. Up and Home on a focused grip reorder, the new position is announced, and focus stays on the grip. In a short window the deck counts and lists the hidden Jobs in order, offers Pause to reorder while running, and its rows have grips that drag. A partly active Job is one tile with one segment per housing (waiting ones dimmed), the status "n housing(s) waiting · queue #k" and a grip while paused. |
 | `board-ui` | A tile's tooltip waits about 600 ms of rest, hides on a press, and comes back only after the pointer leaves and returns. Perk cards and the goal bar have tooltips, the goal bar's holding the raw plan. Menu opens the drawer with year results, the run panel and stage settings, and Close (and Escape) shuts it. The dock icons are centred and the four speed icons are the same size. Triple clicks select no text on the board, HUD and dock. Troughs end just above the perk hand and dock. Keyboard focus shows a 2px ring. At most one bottleneck stage. At 390px the page fits and the board scrolls sideways. |
+| `sheet` | The drafted sheet. The sheet SVG has a two-line border (8 strokes) and 4 registration marks; 12 construction lines (4 across, 2 margins, 6 stations) and 6 centre lines. The clock, score, dock, title block and troughs are four-stroke frames; troughs are square while tiles stay rounded; open slots and empty perk slots are dashed. The title block shows the real month · week, speed and build, and sits between the perk hand and the dock. Every general note has its numbered balloon on the board; a bottleneck has its note, its badge balloon and a slot dimension matching its real slot count (none of them without one). No jitter: 10 s at 5× (24 s weeks), sampled every ~200 ms: no stroke changes or moves, and a reload draws the very same strokes. |
 | `crew` | With Crew Check-In equipped, a Construction tile shows its rate. Resting the pointer on the tile autoclicks without showing the tooltip, and moving off stops it. |
 | `year-end` | A full year of 2 s weeks at 5×. December closes the year in the year-end recap popup, with no final draft. View year stats opens and closes back to the recap. |
 | `autosave` | Pause, reload, then Continue gives exactly the same state. Reload during a running week: Continue brings it back paused, in the same week, with no time lost or added. |
@@ -82,6 +83,8 @@ The hooks are plain attributes: nothing styles them, and the game's code never r
 | `issue-result-badge` | The toast's badge: "SAFE", "RISKY · SUCCESS" + ✓ icon, or "RISKY · FAILED" + ✗ icon. |
 | `queue-status` | A visually hidden polite live region announcing a Job's new queue position after a keyboard or drag move. |
 | `dock` | The dock at the bottom right (Pause, speeds, main action). |
+| `sheet` | The drafted sheet: one aria-hidden SVG behind the page (border, registration marks, construction and centre lines, dimensions). |
+| `title-block` | The title block between the perk hand and the dock (aria-hidden; it repeats the HUD and dock). |
 | `menu`, `menu-close` | The Menu drawer and its Close button. Year results, the run panel and the stage settings live inside it. |
 | `year-results`, `year-results-toggle` | The Year results table (a `<details>`) and its summary. |
 | `save-notice` | The autosave/storage/import notice. |
@@ -110,6 +113,12 @@ The hooks are plain attributes: nothing styles them, and the game's code never r
 | `queue-job` | A Job with no housing active (`data-job` = the Job id): a queued tile under the active tiles, or a row in the expanded deck list, both in queue order. While the queue can be reordered it carries `data-queue-item` and a grip. |
 | `queue-grip` | The drag grip: a button (3×3 dots, `data-grip` = the Job id, aria-label "Reorder Job-…, queue position k of n"). It sits on each queued tile and deck row, and on a partly active Job's tile, only while the queue can be reordered. Drag it with a mouse, pen or touch (pointer events) to move the Job within its stage's queue, or focus it and press Up, Down or Home. |
 | `queue-pause` | "Pause to reorder" in the expanded deck list while the week runs. |
+| `general-notes` | The General notes panel in the HUD (hidden when there is nothing to say). |
+| `note` | One live note in it (`data-note` = issue, neck, report, goal or tokens), in order, starting with its numbered balloon. |
+| `note-balloon` | A note's numbered balloon beside what it refers to (`data-note` as above): on the open issue's tile, the bottleneck's badge, the dock, the score panel or the tokens. Hidden when its note is absent. |
+| `construction-lines` | The group of construction lines in the sheet SVG (desktop board only). |
+| `dimension` | A dimension in the sheet SVG (`data-dim` = `slots-<stage>`): the bottleneck's slot count under its trough. |
+| `title-sheet`, `title-scale`, `title-build` | The title block's Sheet (month · week), Scale (speed) and Build values. |
 
 ### Popups (src/ui.js)
 

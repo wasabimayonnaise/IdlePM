@@ -97,6 +97,7 @@ Try `index.html?seed=29&issueChance=0`. Take the first opening perk, pick **Crew
 | `src/engine.js` | Run state, seeded random streams, simulation clock, intake, milestones, issues, drafts, tokens, Follow Up, settlement and year rollover. No DOM. |
 | `src/scoring.js` | Weekly scoring and the order in which score modifiers apply. No DOM. |
 | `src/feedback.js` | Presentation helpers: Follow Up bubble text and cap, perk tooltip contents. No DOM, no game-state changes. |
+| `src/sheet.js` | The drafted sheet under the board: four-stroke frames, compass circles, the sheet SVG (border, registration marks, construction and centre lines, dimensions) and the general notes, with every irregularity hashed from a stable id. No DOM. |
 | `src/hover.js` | Crew Check-In replacement-pickup decision (wait, cancel on movement, eligibility). No DOM. |
 | `src/stats.js` | Run statistics: counters recorded during play and the summary built from the saved game. No DOM. |
 | `src/history.js` | Local game history: one compact entry per game, merging, the 100-game limit and records. No DOM. |
@@ -118,7 +119,7 @@ Try `index.html?seed=29&issueChance=0`. Take the first opening perk, pick **Crew
   node tests/tests.js
   ```
 
-The suite has **122** tests and all pass. They include full-year save/reload runs that must match an uninterrupted run exactly, stats included, and fingerprints proving that counting stats leaves every game outcome unchanged.
+The suite has **124** tests and all pass. They include full-year save/reload runs that must match an uninterrupted run exactly, stats included, and fingerprints proving that counting stats leaves every game outcome unchanged.
 
 **Browser tests** (`tests/browser/`) play the real page in headless Brave and Firefox with real clicks. They cover:
 

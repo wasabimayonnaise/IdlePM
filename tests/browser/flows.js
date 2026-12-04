@@ -780,6 +780,104 @@ async function waitDownload(dir, timeout) {
   throw new Error('no download appeared in ' + dir);
 }
 
+// ---------- drafted sheet: linework, notes, dimension, title block; nothing moves between refreshes ----------
+// A snapshot of every drafted line: each frame's strokes (markup, and positions relative to their panel) and the sheet SVG's
+// fixed linework (border, registration marks, construction and centre lines).
+function sheetSnapshot() {
+  const frames = {};
+  document.querySelectorAll('.fr').forEach(function (fr) {
+    const host = fr.parentElement, hr = host.getBoundingClientRect();
+    const key = (host.closest('[data-stage]') ? host.closest('[data-stage]').dataset.stage + ':' : '') + (host.id || host.className.split(' ')[0]);
+    frames[key] = { html: fr.innerHTML, size: Math.round(hr.width * 100) / 100 + 'x' + Math.round(hr.height * 100) / 100,
+      lines: Array.from(fr.children, function (l) { const r = l.getBoundingClientRect(); return [r.left - hr.left, r.top - hr.top, r.width, r.height].map(function (n) { return Math.round(n * 100) / 100; }).join(','); }).join(' ') };
+  });
+  const sheet = document.querySelector('[data-test="sheet"]');
+  const fixed = Array.from(sheet.querySelectorAll('.sh-border, .sh-reg, .sh-construction, .sh-center'), function (g) { return g.outerHTML; }).join('');
+  return { frames: frames, sheet: fixed, w: innerWidth, h: innerHeight };
+}
+flows['sheet'] = async function (env) {
+  const g = await env.game();
+  await g.startWeek1('seed=4&issueChance=0&week=120'); // 24 s weeks at 5x: the whole 10 s check runs inside one week
+  await g.speed(5);
+  await sleep(600);
+  // The sheet: border, registration marks and construction lines; frames on the clock, score, troughs, dock and title block.
+  const sh = await g.run(() => {
+    const sv = document.querySelector('[data-test="sheet"]');
+    return { border: sv.querySelectorAll('.sh-border path').length, reg: sv.querySelectorAll('.sh-reg circle').length, construction: sv.querySelectorAll('[data-test="construction-lines"] path').length,
+      center: sv.querySelectorAll('.sh-center path').length, hidden: sv.getAttribute('aria-hidden'),
+      framed: ['.clock-hud', '#h-score', '[data-test="dock"]', '[data-test="title-block"]', '[data-test="stage-design"] .trough', '[data-test="stage-cleared"] .bin']
+        .filter((q) => { const el = document.querySelector(q); return !el || el.querySelectorAll(':scope > .fr > .ln.t, :scope > .fr > .ln.b, :scope > .fr > .ln.l, :scope > .fr > .ln.r').length !== 4; }),
+      troughRadius: getComputedStyle(document.querySelector('.trough')).borderTopLeftRadius, tileRadius: getComputedStyle(document.querySelector('.tile')).borderTopLeftRadius };
+  });
+  env.check(sh.border === 8 && sh.reg === 4 && sh.hidden === 'true', 'the sheet has a two-line border (8 strokes) and 4 registration marks, hidden from assistive tech (' + JSON.stringify(sh) + ')');
+  env.check(sh.construction === 4 + 2 + 6 && sh.center === 6, 'construction lines: 4 across, 2 margins, 6 stations; 6 centre lines (' + sh.construction + ', ' + sh.center + ')');
+  env.check(sh.framed.length === 0, 'clock, score, dock, title block and troughs are drawn as four-stroke frames' + (sh.framed.length ? ' (missing: ' + sh.framed.join(', ') + ')' : ''));
+  env.check(sh.troughRadius === '0px' && sh.tileRadius !== '0px', 'troughs are square, tiles stay rounded (' + sh.troughRadius + ' / ' + sh.tileRadius + ')');
+  const hidden = await g.run(() => {
+    const slot = document.querySelector('.slot-open'), empty = document.querySelector('[data-test="perks"] .chip.empty');
+    return { slot: slot ? getComputedStyle(slot).borderTopStyle : 'none shown', empty: empty ? getComputedStyle(empty).borderTopStyle : 'none shown' };
+  });
+  env.check(['dashed', 'none shown'].includes(hidden.slot) && ['dashed', 'none shown'].includes(hidden.empty), 'open slots and empty perk slots are dashed hidden lines (' + JSON.stringify(hidden) + ')');
+  // Title block: real fields only.
+  const tb = await g.run(() => {
+    const t = (h) => document.querySelector('[data-test="' + h + '"]').textContent;
+    const m = window.IdlePM.engine.monthView(window.idlePMState);
+    const r = document.querySelector('[data-test="title-block"]').getBoundingClientRect(), d = document.querySelector('[data-test="dock"]').getBoundingClientRect(), p = document.querySelector('[data-test="perks"]').getBoundingClientRect();
+    return { sheet: t('title-sheet'), scale: t('title-scale'), build: t('title-build'), want: m.name.slice(0, 3).toUpperCase() + '·' + m.weekOfMonth, speed: window.idlePMState.timeSpeed + '×',
+      build0: window.IdlePM.save.BUILD, clear: r.right <= d.left && r.left >= p.right, visible: getComputedStyle(document.querySelector('[data-test="title-block"]')).visibility };
+  });
+  env.check(tb.sheet === tb.want && tb.scale === tb.speed && tb.build === tb.build0, 'title block: sheet ' + tb.sheet + ', scale ' + tb.scale + ', build ' + tb.build);
+  env.check(tb.visible === 'visible' && tb.clear, 'the title block sits between the perk hand and the dock without touching either');
+  // General notes: every note's number also sits beside what it refers to; the bottleneck has its slot dimension.
+  const nb = await g.run(() => {
+    const notes = Array.from(document.querySelectorAll('[data-test="note"]'), (n) => n.dataset.note + n.querySelector('.balloon').textContent);
+    const balloons = Array.from(document.querySelectorAll('[data-test="note-balloon"]:not([hidden])'), (b) => b.dataset.note + b.textContent);
+    const neck = document.querySelector('[data-test^="stage-"].bottleneck');
+    const dim = document.querySelector('[data-test="dimension"]');
+    const st = neck && window.idlePMState.config.stages.find((s) => s.id === neck.dataset.stage);
+    return { notes, balloons, panel: !document.querySelector('[data-test="general-notes"]').hidden, neck: neck && neck.dataset.stage,
+      inNeck: neck ? !!neck.querySelector('.badge [data-test="note-balloon"][data-note="neck"]') : null,
+      dim: dim && dim.textContent, dimFor: dim && dim.getAttribute('data-dim'), slots: st ? window.IdlePM.engine.stageSlots(window.idlePMState, st.id) : null };
+  });
+  env.check(nb.notes.join() === nb.balloons.slice().sort((a, b) => a.slice(-1) - b.slice(-1)).join() && nb.panel === nb.notes.length > 0,
+    'each note has its numbered balloon on the board (notes ' + nb.notes.join() + ' / balloons ' + nb.balloons.join() + ')');
+  if (nb.neck) {
+    env.check(nb.inNeck && nb.notes.some((n) => /^neck/.test(n)), 'the bottleneck (' + nb.neck + ') has a note and its balloon on the badge');
+    env.check(nb.dimFor === 'slots-' + nb.neck && nb.dim === nb.slots + (nb.slots === 1 ? ' SLOT' : ' SLOTS'), 'the bottleneck dimension shows its real slot count: ' + nb.dim);
+  } else env.check(!nb.dim && !nb.notes.some((n) => /^neck/.test(n)), 'no bottleneck: no bottleneck note and no dimension');
+  // No jitter: at 5x for 10 seconds, sampled every refresh (~200 ms), no stroke moves or changes.
+  const first = await g.run(sheetSnapshot);
+  const day0 = await g.text('hud-clock');
+  let samples = 0, moved = [];
+  const end = Date.now() + 10000;
+  while (Date.now() < end) {
+    await sleep(200);
+    const s = await g.run(sheetSnapshot);
+    samples++;
+    if (s.sheet !== first.sheet) moved.push('sheet linework @' + samples);
+    Object.keys(first.frames).forEach((k) => {
+      const a = first.frames[k], b = s.frames[k];
+      if (!b) return; // a panel that left the page (none expected while the week runs)
+      if (a.html !== b.html) moved.push(k + ' strokes changed @' + samples);
+      else if (a.size === b.size && a.lines !== b.lines) moved.push(k + ' strokes moved @' + samples);
+    });
+  }
+  const st = await g.status(), day1 = await g.text('hud-clock');
+  env.check(st.phase === 'running' && st.speed === 5, 'the week ran at 5x for the whole check (' + st.phase + ', ' + st.speed + 'x)');
+  env.check(moved.length === 0, 'no frame line or sheet line moved across ' + samples + ' refreshes at 5x (' + Object.keys(first.frames).length + ' frames)' + (moved.length ? ': ' + moved.slice(0, 6).join('; ') : ''));
+  env.note('no-jitter: ' + samples + ' samples over 10 s at 5x (' + day0 + ' to ' + day1 + '), ' + Object.keys(first.frames).length + ' frames + sheet linework, 0 moved');
+  // Deterministic per element: a reload draws the very same strokes.
+  await g.page.reload();
+  await g.waitScreen('start');
+  await g.click('start-continue');
+  await g.waitNoScreen();
+  await g.waitFor(() => !!window.idlePMState && document.querySelectorAll('.fr').length > 8, [], 10000, 'board after reload');
+  await sleep(400);
+  const again = await g.run(sheetSnapshot);
+  const differ = Object.keys(first.frames).filter((k) => again.frames[k] && again.frames[k].html !== first.frames[k].html);
+  env.check(differ.length === 0 && again.sheet === first.sheet, 'after a reload every frame and sheet line is identical' + (differ.length ? ' (changed: ' + differ.join(', ') + ')' : again.sheet === first.sheet ? '' : ' (sheet linework changed)'));
+};
+
 // ---------- baseline screenshots (opt-in: --screenshots) ----------
 flows['screenshots'] = async function (env) {
   const dir = path.join(ROOT, 'screenshots');
@@ -855,6 +953,6 @@ flows['screenshots'] = async function (env) {
   env.note('saved ' + saved.join(', '));
 };
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'autosave', 'stats', 'two-tab', 'backup'];
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'autosave', 'stats', 'two-tab', 'backup'];
 
 module.exports = { flows, DEFAULT_ORDER, Game };
