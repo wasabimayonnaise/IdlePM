@@ -79,9 +79,9 @@
     '<div><div id="h-week" data-test="hud-week"><span class="month" id="h-month"></span><span class="sr-only"> - </span><span class="hud-data" id="h-weekline"></span></div>' +
     '<div id="h-day" data-test="hud-clock"></div></div></div>' +
     '<div class="score framed" id="h-score">' + SH.frame('score') + balloonPin('goal') + '<div class="score-head"><span class="label" id="h-target-label"></span><span class="label">Goal <span id="h-target"></span></span></div>' +
-    '<div class="score-row"><div class="score-chip raw"><b id="h-raw"></b><span class="label">Raw</span></div><span class="score-op" aria-hidden="true">+</span>' +
-    '<div class="score-chip bonus"><b id="h-bonus"></b><span class="label">Bonus</span></div><span class="score-op" aria-hidden="true">=</span>' +
-    '<div class="score-chip total"><b id="h-credit"></b><span class="label">Goal credit</span></div></div>' +
+    '<div class="score-row"><div class="score-chip raw"><b id="h-raw" data-test="score-raw"></b><span class="label">Raw</span></div><span class="score-op" aria-hidden="true">+</span>' +
+    '<div class="score-chip bonus"><b id="h-bonus" data-test="score-bonus"></b><span class="label">Bonus</span></div><span class="score-op" aria-hidden="true">=</span>' +
+    '<div class="score-chip total"><b id="h-credit" data-test="score-credit"></b><span class="label">Goal credit</span></div></div>' +
     '<div class="goalbar" id="h-goalbar" data-test="goal-bar" tabindex="0" role="progressbar" aria-valuemin="0" aria-describedby="perk-tip"><span id="h-bar"></span></div></div>' +
     '<div class="hud-right"><section class="notes framed" id="notes" data-test="general-notes" aria-labelledby="notes-title" hidden>' + SH.frame('notes') +
     '<h2 class="label" id="notes-title">General notes</h2><ol id="notes-list"></ol></section><div class="hud-buttons"><button id="h-stats" class="ghost" data-test="stats-button">Stats</button>' +
@@ -127,6 +127,42 @@
   });
 
   let lastPauseKey = '';
+  // Score count-up: when a week settles, goal credit counts from its old value to the new one over about a second; the raw
+  // chip pulses as its part is added (first half), then the bonus chip (second half). Display only: the engine's numbers
+  // are already final, and with reduced motion (or on load, or when the month resets) the values show at once.
+  let scoreShown = null, scoreAnim = null;
+  const bonusText = function (b) { return b < 0 ? '−' + fmt(-b) : fmt(b); };
+  function scoreCount(raw, bonus, credit) {
+    const n = state.settlements.length;
+    const prev = scoreShown;
+    scoreShown = { state: state, n: n, raw: raw, bonus: bonus, credit: credit };
+    if (prev && prev.state === state && n > prev.n && credit > prev.credit && raw >= prev.raw && !reducedMotion()) {
+      scoreAnim = { from: prev, to: scoreShown, t0: performance.now(), phase: 0 };
+      $('h-credit').dataset.counting = '1';
+      requestAnimationFrame(scoreStep);
+    }
+    if (scoreAnim) return;
+    if ($('h-raw').textContent !== fmt(raw)) $('h-raw').textContent = fmt(raw);
+    if ($('h-bonus').textContent !== bonusText(bonus)) $('h-bonus').textContent = bonusText(bonus);
+    if ($('h-credit').textContent !== fmt(credit)) $('h-credit').textContent = fmt(credit);
+  }
+  const SCORE_MS = 1000;
+  function pulse(el) { el.classList.remove('pulse'); void el.offsetWidth; el.classList.add('pulse'); }
+  function scoreStep(now) {
+    const a = scoreAnim;
+    if (!a) return;
+    if (a.to.state !== state) { scoreAnim = null; delete $('h-credit').dataset.counting; return; }
+    const k = Math.min(1, Math.max(0, (now - a.t0) / SCORE_MS));
+    if (a.phase === 0) { a.phase = 1; $('h-raw').textContent = fmt(a.to.raw); pulse($('h-raw')); }
+    if (a.phase === 1 && k >= 0.5) { a.phase = 2; $('h-bonus').textContent = bonusText(a.to.bonus); pulse($('h-bonus')); }
+    const mid = a.from.credit + (a.to.raw - a.from.raw);
+    const v = k < 0.5 ? a.from.credit + (mid - a.from.credit) * (k / 0.5) : mid + (a.to.credit - mid) * ((k - 0.5) / 0.5);
+    $('h-credit').textContent = fmt(Math.round(v));
+    if (k < 1) { requestAnimationFrame(scoreStep); return; }
+    scoreAnim = null;
+    delete $('h-credit').dataset.counting;
+    scoreCount(scoreShown.raw, scoreShown.bonus, scoreShown.credit);
+  }
   function renderHud() {
     $('h-speeds').querySelectorAll('[data-speed]').forEach(function (b) {
       b.setAttribute('aria-pressed', Number(b.dataset.speed) === state.timeSpeed);
@@ -154,9 +190,7 @@
     const raw = state.totals.rawPassings, credit = state.totals.goalCredit, bonus = credit - raw;
     $('h-target-label').textContent = m.name + ' goal credit';
     $('h-target').textContent = fmt(m.target);
-    $('h-raw').textContent = fmt(raw);
-    $('h-bonus').textContent = (bonus < 0 ? '−' + fmt(-bonus) : fmt(bonus));
-    $('h-credit').textContent = fmt(credit);
+    scoreCount(raw, bonus, credit);
     const pct = m.target > 0 ? Math.min(100, 100 * credit / m.target) : 0;
     $('h-bar').style.width = pct.toFixed(1) + '%';
     const bar = $('h-goalbar');
@@ -232,7 +266,7 @@
   // Chips are focusable and show the shared perk tooltip on hover or focus; empty slots are plain spans.
   function chip(card, cls, slot, week) {
     const d = E.describeCard(state, card);
-    return '<span class="chip ' + (cls || '') + '" tabindex="0" aria-describedby="perk-tip" data-perk="' + esc(card.familyId) +
+    return '<span class="chip r-' + (d.rarity || 'F') + ' ' + (cls || '') + '" tabindex="0" aria-describedby="perk-tip" data-perk="' + esc(card.familyId) +
       '" data-rarity="' + esc(card.rarity || '') + '" data-slot="' + (slot || 'permanent') + '"' + (week ? ' data-week="' + week + '"' : '') + '>' +
       (d.rarity ? '[' + d.rarity + '] ' : '[FC] ') + esc(d.name) + '</span>';
   }
@@ -683,12 +717,13 @@
   // frame, and a fixed action bar: secondary actions on the left, tools after a thin divider, exactly one primary action on
   // the right. Drafted like the board panels: four strokes and two section lines hashed from the popup's name (SH.frame,
   // SH.rule), so they never move. Nothing a popup shows changes the frame's size.
-  // p: { id, label, title, counter, body, fill (the body holds tabs and a panel that scrolls by itself), secondary, tools, primary }
+  // p: { id, label, title, views (header buttons that swap the body), counter, body, fill (the body holds tabs or a view
+  //      panel that scrolls by itself), secondary, tools, primary }
   function popupHtml(p) {
     const tools = (p.tools || []).filter(Boolean);
     return SH.frame('popup:' + p.id, { pencil: true }) +
       '<header class="pf-head" data-test="popup-header"><div class="pf-titles"><span class="label pf-label">' + p.label + '</span><h2 id="dlg-title">' + p.title + '</h2></div>' +
-      (p.counter ? '<div class="pf-counter" data-test="popup-counter">' + p.counter + '</div>' : '') + SH.rule('head:' + p.id) + '</header>' +
+      (p.views ? '<div class="pf-views">' + p.views + '</div>' : '') + (p.counter ? '<div class="pf-counter" data-test="popup-counter">' + p.counter + '</div>' : '') + SH.rule('head:' + p.id) + '</header>' +
       '<div class="pf-body' + (p.fill ? ' pf-fill' : '') + '" data-test="popup-body">' + p.body + '</div>' +
       '<footer class="pf-bar" data-test="action-bar">' + SH.rule('bar:' + p.id) + '<div class="pf-left">' + (p.secondary || []).filter(Boolean).join('') +
       (tools.length ? '<span class="pf-div" aria-hidden="true"></span>' + tools.join('') : '') + '</div>' + (p.primary || '') + '</footer>';
@@ -707,34 +742,60 @@
   // selection; Enter on the selected card confirms it. Nothing is selected when a popup opens. The selection is view state
   // only (the upgrade view keeps it in upgradeSel, which the save already carried).
   let choiceSel = null, choiceKey = '';
-  // A perk as a playing card: corner index (rarity letter, repeated upside down bottom-right), ring by rarity, the stage on
-  // top, a small technical drawing of the stage on graph paper, name, effect, and Trigger / Lasts from the real perk data.
-  function perkCard(card, value, hook, action, effect) {
+  // The report's body view: 'cards' (the report itself), 'equipped', 'settlement' or 'breakdown' (year end). View state only.
+  let reportView = 'cards';
+  // Attributes that give a perk card the shared perk tooltip (full effect, Trigger, and when a one-shot expires).
+  const perkTipAttrs = function (card, slot) {
+    return ' aria-describedby="perk-tip" data-perk="' + esc(card.familyId) + '" data-rarity="' + esc(card.rarity || '') + '" data-slot="' + (slot || 'permanent') + '"';
+  };
+  // A perk as a playing card, one fixed size: corner index (rarity letter, repeated upside down bottom-right), ring by
+  // rarity, the stage on top, a small technical drawing of the stage on graph paper, name, effect (at most 4 lines: it
+  // steps down one size, then clamps; see fitCards) and Lasts. Trigger and the full effect are in the card's tooltip.
+  // o: { value, hook, action, effect, slot, static (a card to look at, not to choose) }
+  function perkCard(card, o) {
     const d = E.describeCard(state, card);
     const f = E.family(state, card.familyId);
     const letter = d.rarity || 'FC';
-    return '<button type="button" class="pcard r-' + (d.rarity || 'F') + '" role="radio" aria-checked="false" tabindex="-1" data-test="' + hook + '" data-choice="' + esc(value) +
-      '" data-action="' + esc(action) + '" data-rarity="' + letter + '">' +
-      '<span class="ix"><span class="ix-l">' + letter + '</span><span class="ix-n">' + esc(d.rarityName) + '</span></span>' +
+    const slot = o.slot || (d.duration === 'Permanent perk' ? 'permanent' : 'next');
+    const inner = '<span class="ix"><span class="ix-l">' + letter + '</span><span class="ix-n">' + esc(d.rarityName) + '</span></span>' +
       '<span class="ix ix2" aria-hidden="true"><span class="ix-l">' + letter + '</span></span>' +
       '<span class="pc-stage label">' + esc(d.stage) + '</span>' +
       '<span class="pc-win">' + SH.art(f.category === 'fiscal' ? 'fiscal' : f.stage) + '</span>' +
       '<span class="pc-name">' + esc(d.name) + '</span>' +
-      '<span class="pc-eff">' + (effect || esc(d.effect)) + '</span>' +
-      '<span class="pc-ft"><span><span class="label">Trigger</span><span class="fv">' + esc(d.trigger) + '</span></span>' +
-      '<span><span class="label">Lasts</span><span class="fv">' + esc(d.duration) + '</span></span></span>' +
+      '<span class="pc-eff">' + (o.effect || esc(d.effect)) + '</span>' +
+      '<span class="pc-ft"><span class="label">Lasts</span><span class="fv">' + esc(d.duration) + '</span></span>';
+    const cls = 'pcard r-' + (d.rarity || 'F');
+    if (o.static) return '<div class="' + cls + '" tabindex="0" role="group" aria-label="' + esc(d.rarityName + ' perk: ' + d.name) + '" data-test="' + o.hook + '"' + perkTipAttrs(card, slot) + '>' + inner + '</div>';
+    return '<button type="button" class="' + cls + '" role="radio" aria-checked="false" tabindex="-1" data-test="' + o.hook + '" data-choice="' + esc(o.value) +
+      '" data-action="' + esc(o.action) + '" data-rarity-letter="' + letter + '"' + perkTipAttrs(card, slot) + '>' + inner +
+      '<span class="selt" data-test="selected-tab" aria-hidden="true">Selected</span></button>';
+  }
+  // A small perk card (Replace, Upgrade, Equipped): corner letter, stage, name and a one-line effect; the full text is in
+  // its tooltip. o: { value, hook, action, static, stamp (Replace: struck through and stamped REPLACED when selected) }
+  function smallCard(card, o) {
+    const d = E.describeCard(state, card);
+    const inner = '<span class="sc-top"><span class="ix-l">' + (d.rarity || 'FC') + '</span><span class="label">' + esc(d.stage) + '</span></span>' +
+      '<span class="sc-name">' + esc(d.name) + '</span><span class="sc-eff">' + esc(d.effect) + '</span>';
+    const cls = 'scard r-' + (d.rarity || 'F');
+    if (o.static) return '<div class="' + cls + '" tabindex="0" role="group" aria-label="' + esc(d.rarityName + ' perk: ' + d.name) + '" data-test="' + o.hook + '"' + perkTipAttrs(card, o.slot) + '>' + inner + '</div>';
+    return '<button type="button" class="' + cls + '" role="radio" aria-checked="false" tabindex="-1" data-test="' + o.hook + '" data-choice="' + esc(o.value) +
+      '" data-action="' + esc(o.action) + '"' + perkTipAttrs(card, 'permanent') + '>' + inner +
+      (o.stamp ? '<span class="strike" aria-hidden="true"></span><span class="stamp" data-test="replaced-stamp" aria-hidden="true">REPLACED</span>' : '') +
       '<span class="selt" data-test="selected-tab" aria-hidden="true">Selected</span></button>';
   }
   // A Safe or Risky choice: badge, title, an odds bar (Safe one solid bar; Risky split by its real odds), and each outcome as
-  // a big percentage beside what happens. Everything comes from the issue's own options.
+  // a big percentage beside what happens. Everything comes from the issue's own options. Outcome text that does not fit
+  // steps down one size, then clamps, with the full text in the card's tooltip (fitCards).
   function issueCard(o, i) {
     const risky = o.kind === 'risky';
     const pct = risky ? Math.round(o.chance * 100) : 100;
     const row = function (p, cls, label, cons) {
       return '<span class="orow"><span class="opct ' + cls + '">' + p + '%</span><span class="otext">' + (label ? '<b>' + esc(label) + ':</b> ' : '') + esc(cons.join(' ')) + '</span></span>';
     };
+    const full = risky ? [pct + '% ' + o.success.label + ': ' + o.success.consequences.join(' '), (100 - pct) + '% ' + o.failure.label + ': ' + o.failure.consequences.join(' ')]
+      : ['100%: ' + o.consequences.join(' ')];
     return '<button type="button" class="ocard o-' + o.kind + '" role="radio" aria-checked="false" tabindex="-1" data-test="issue-' + o.kind + '" data-choice="' + i +
-      '" data-action="' + (risky ? 'Choose Risky · roll' : 'Choose Safe') + '">' +
+      '" data-action="' + (risky ? 'Choose Risky · roll' : 'Choose Safe') + '" data-full-title="' + esc(o.label) + '" data-full="' + esc(full.join('|')) + '">' +
       '<span class="ohead"><span class="obadge">' + (risky ? 'RISKY' : 'SAFE') + '</span><span class="label">' + (risky ? 'rolled once on confirm' : 'guaranteed') + '</span></span>' +
       '<span class="otitle">' + esc(o.label) + '</span>' +
       '<span class="odds" aria-hidden="true">' + (risky ? '<span class="ok" style="flex:' + pct + '"></span><span class="bad" style="flex:' + (100 - pct) + '"></span>' : '<span class="safe"></span>') + '</span>' +
@@ -744,6 +805,29 @@
   }
   function choicesHtml(label, cards, cls) {
     return '<div class="choices' + (cls ? ' ' + cls : '') + '" role="radiogroup" aria-label="' + esc(label) + '" data-test="choices">' + cards + '</div>';
+  }
+  // Text that must fit a fixed card: a perk's effect (4 lines) and an issue card's outcomes. Too long: one size down
+  // (eff-sm); still too long: clamp (eff-clamp). data-fit records which, for the tests. Perk cards always carry the full
+  // text in their tooltip; an issue card gets one (data-tip) only when its text was clamped.
+  function fitCards(root) {
+    root.querySelectorAll('.pc-eff').forEach(function (el) {
+      el.classList.remove('eff-sm', 'eff-clamp');
+      el.removeAttribute('data-fit');
+      if (el.scrollHeight <= el.clientHeight + 1) return;
+      el.classList.add('eff-sm'); el.dataset.fit = 'sm';
+      if (el.scrollHeight <= el.clientHeight + 1) return;
+      el.classList.add('eff-clamp'); el.dataset.fit = 'clamp';
+    });
+    root.querySelectorAll('.ocard').forEach(function (c) {
+      const texts = Array.prototype.slice.call(c.querySelectorAll('.otext'));
+      texts.forEach(function (t) { t.classList.remove('eff-sm', 'eff-clamp'); t.removeAttribute('data-fit'); });
+      c.removeAttribute('data-tip'); c.removeAttribute('data-tip-title'); c.removeAttribute('aria-describedby');
+      if (c.scrollHeight <= c.clientHeight + 1) return;
+      texts.forEach(function (t) { t.classList.add('eff-sm'); t.dataset.fit = 'sm'; });
+      if (c.scrollHeight <= c.clientHeight + 1) return;
+      texts.forEach(function (t) { t.classList.add('eff-clamp'); t.dataset.fit = 'clamp'; });
+      c.dataset.tipTitle = c.dataset.fullTitle; c.dataset.tip = c.dataset.full; c.setAttribute('aria-describedby', 'perk-tip');
+    });
   }
   // Show the selection: aria-checked, one Tab stop (the selected card, else the first), dimming, and the primary's name.
   function applyChoice() {
@@ -756,6 +840,10 @@
     dlg.querySelector('.choices').classList.toggle('has-sel', !!sel);
     const p = dlg.querySelector('[data-confirm]');
     if (p) { p.disabled = !sel; p.textContent = sel ? sel.dataset.action : p.dataset.idle; }
+    // Upgrade: the preview of the selected perk after the upgrade, as one full card on the left.
+    dlg.querySelectorAll('[data-preview]').forEach(function (el) { el.hidden = !sel || el.dataset.preview !== choiceSel; });
+    const hole = dlg.querySelector('[data-preview-hole]');
+    if (hole) hole.hidden = !!sel;
     if (overlayMode() === 'upgrade') upgradeSel = choiceSel;
   }
   function selectChoice(card, focus) {
@@ -780,21 +868,47 @@
     render();
   }
 
-  // ---------- week report parts ----------
-  function kpi(i, label, value, cls) {
-    return '<div class="kp">' + SH.frame('kpi:' + i, { pencil: false, reach: 5 }) + '<span class="label">' + label + '</span><b' + (cls ? ' class="' + cls + '"' : '') + '>' + value + '</b></div>';
+  // ---------- counting up (display only: the engine's numbers are already final) ----------
+  const reducedMotion = function () { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); };
+  // Count an element's number from `from` to `to` over `ms` (ease-out), formatted like the rest of the game. With reduced
+  // motion, or if the element goes away, the final value shows at once.
+  function countUp(el, from, to, ms) {
+    if (reducedMotion() || from === to) { el.textContent = fmt(to); return; }
+    const t0 = performance.now();
+    el.dataset.counting = '1';
+    (function step(now) {
+      if (!el.isConnected) return;
+      const k = Math.min(1, Math.max(0, (now - t0) / ms)); // a frame's timestamp can be a little before t0
+      el.textContent = fmt(Math.round(from + (to - from) * (1 - Math.pow(1 - k, 3))));
+      if (k < 1) requestAnimationFrame(step); else delete el.dataset.counting;
+    })(t0);
   }
-  function settlementSummary(s) {
+  // The week report's raw passings count up from 0 the first time each settlement's report opens.
+  let reportCounted = -1;
+  function countReport(dlg) {
+    const el = dlg.querySelector('[data-count]');
+    if (!el) return;
+    const n = state.settlements.length;
+    if (n === reportCounted) return;
+    reportCounted = n;
+    countUp(el, 0, Number(el.dataset.count), 1000);
+  }
+
+  // ---------- week report parts ----------
+  // The week's four numbers on one slim strip (raw passings, bonus credit, goal credit, month to date / goal).
+  function weekStrip(s, count) {
     const i = Math.floor((s.week - 1) / state.config.weeksPerMonth);
     const m = state.config.months[i];
     const closed = state.monthResults[i];
     const credit = closed ? closed.goalCredit : state.totals.goalCredit;
-    return '<div class="kpis">' + kpi(1, 'Raw passings (wk ' + ((s.week - 1) % state.config.weeksPerMonth + 1) + ')', fmt(s.rawPassings), 'gold') +
-      kpi(2, 'Bonus credit', (s.bonusCredit >= 0 ? '+' : '') + fmt(s.bonusCredit)) + kpi(3, 'Goal credit (wk)', fmt(s.goalCredit)) +
-      kpi(4, esc(m.name) + ' to date / goal', fmt(credit) + '<small> / ' + fmt(m.target) + '</small>') + '</div>';
+    const cell = function (label, value) { return '<span><span class="label">' + label + '</span>' + value + '</span>'; };
+    return '<div class="strip" data-test="report-strip">' +
+      cell('Raw (wk ' + ((s.week - 1) % state.config.weeksPerMonth + 1) + ')', '<b class="gold"' + (count ? ' data-test="report-raw" data-count="' + s.rawPassings + '"' : '') + '>' + fmt(s.rawPassings) + '</b>') +
+      cell('Bonus', '<b>' + (s.bonusCredit >= 0 ? '+' : '') + fmt(s.bonusCredit) + '</b>') + cell('Goal credit (wk)', '<b>' + fmt(s.goalCredit) + '</b>') +
+      cell(esc(m.name) + ' to date', '<b>' + fmt(credit) + '</b><small>/ ' + fmt(m.target) + '</small>') + '</div>';
   }
-  function settlementDetails(s) {
-    let html = '<details><summary>Settlement details: ' + s.lines.length + ' Job(s) cleared, bonuses applied</summary><div class="details-scroll">';
+  function settlementHtml(s) {
+    let html = '<h3>Settlement: ' + s.lines.length + ' Job' + (s.lines.length === 1 ? '' : 's') + ' cleared</h3>';
     if (!s.lines.length) html += '<p>No Jobs cleared this week.</p>';
     else {
       html += '<table><tr><th>Job</th><th>Hub</th><th class="num">Raw passings</th><th>Job-level bonuses applied</th><th class="num">Credit</th></tr>';
@@ -806,19 +920,18 @@
     }
     s.weeklyBonuses.forEach(function (b) { html += '<p>Weekly: ' + esc(b.label) + ' - ' + (b.applied ? 'APPLIED' : 'not applied') + ' (' + esc(b.reason) + ')</p>'; });
     s.notApplied.forEach(function (b) { html += '<p>Job-level: ' + esc(b.label) + ' - not applied (' + esc(b.reason) + ')</p>'; });
-    html += '<p>Week goal credit, rounded once: <b>' + fmt(s.goalCredit) + '</b>.</p>';
-    return html + '</div></details>';
+    return html + '<p>Week goal credit, rounded once: <b>' + fmt(s.goalCredit) + '</b>.</p>';
   }
-
+  // Unfinished Jobs at a month close, grouped by milestone (one small table per group).
   function pushGroupsHtml(r) {
     if (!r.pushGroups.length) return '<p>No unfinished Jobs.</p>';
-    return '<p>Grouped by current milestone. A large group is a clue, not proof of a bottleneck.</p>' + r.pushGroups.map(function (g) {
-      return '<details><summary>' + esc(g.stageName) + ': ' + g.count + ' Job(s), ' + fmt(g.passings) + ' unscored passings</summary>' +
+    return '<p class="meta">Grouped by current milestone. A large group is a clue, not proof of a bottleneck.</p>' + r.pushGroups.map(function (g) {
+      return '<p><b>' + esc(g.stageName) + ': ' + g.count + ' Job(s), ' + fmt(g.passings) + ' unscored passings</b></p>' +
         '<table><tr><th>Job</th><th class="num">Passings</th><th>Stage / housing progress</th><th class="num">Stages left</th><th>Readiness</th></tr>' +
         g.jobs.map(function (p) {
           return '<tr><td>' + esc(p.jobId) + ' ' + esc(p.name) + '</td><td class="num">' + fmt(p.passings) + '</td><td>' + esc(p.progress) + '</td><td class="num">' +
             p.stagesLeft + '</td><td>' + esc(p.readiness) + '</td></tr>';
-        }).join('') + '</table></details>';
+        }).join('') + '</table>';
     }).join('');
   }
 
@@ -831,12 +944,24 @@
       fmt(state.runTotals.goalCredit) + '</b></td><td></td><td></td><td></td><td></td></tr></table>';
   }
 
-  function equippedSummary(ready, last) {
+  // The perks in play: permanent perks and one-shots as pills (week ready), or as small cards with empty slots (Equipped view).
+  function equippedSummary(ready) {
+    const row = (cards, slot) => cards.length ? cards.map(c => chip(c, '', slot)).join(' ') : 'None';
+    return '<div class="report-loadout"><div><b>Perks ' + state.equipped.length + '/' + state.config.maxPermanentPerks + ':</b> ' + row(state.equipped, 'permanent') + '</div>' +
+      '<div><b>' + (ready ? 'Next week only' : 'One-shots used this week') + ':</b> ' + row(ready ? state.nextWeekCards : state.activeWeekCards, ready ? 'next' : 'active') + '</div></div>';
+  }
+  function equippedView(ready, last) {
+    const max = state.config.maxPermanentPerks;
+    let grid = '';
+    for (let i = 0; i < max; i++) grid += state.equipped[i] ? smallCard(state.equipped[i], { hook: 'equipped-card', static: true, slot: 'permanent' }) : '<span class="card-hole" aria-hidden="true">Empty slot</span>';
     const row = (cards, slot, week) => cards.length ? cards.map(c => chip(c, '', slot, week)).join(' ') : 'None';
-    const temporary = ready ? state.nextWeekCards : state.activeWeekCards;
-    return '<div class="report-loadout"><b>Equipped perks ' + state.equipped.length + '/' + state.config.maxPermanentPerks + '</b><div>' +
-      row(state.equipped, 'permanent') + '</div><div><b>' + (ready ? 'Next week only' : 'One-shots used this week') + ':</b> ' + row(temporary, ready ? 'next' : 'active') + '</div>' +
-      (ready ? '<details><summary>Cards used in the settled week</summary><div>' + row(last.cardsInEffect, 'used', last.week) + '</div></details>' : '') + '</div>';
+    return '<div class="view-panel" data-test="equipped-view"><h3>Equipped perks ' + state.equipped.length + ' / ' + max + '</h3><div class="loadout-grid">' + grid + '</div>' +
+      '<div class="report-loadout"><div><b>' + (ready ? 'Next week only' : 'One-shots used this week') + ':</b> ' + row(ready ? state.nextWeekCards : state.activeWeekCards, ready ? 'next' : 'active') + '</div>' +
+      (ready ? '<div><b>Cards used in the settled week:</b> ' + row(last.cardsInEffect, 'used', last.week) + '</div>' : '') + '</div></div>';
+  }
+  function settlementView(last, closed) {
+    return '<div class="view-panel" data-test="settlement-view" tabindex="0">' + (closed ? '<p>' + rawPlan(closed, true) + '</p>' : '') + settlementHtml(last) +
+      (closed ? '<h3>Pushed Jobs by milestone</h3>' + pushGroupsHtml(closed) : '') + '</div>';
   }
   function rawPlan(view, isClose) {
     const target = view.target;
@@ -868,19 +993,26 @@
         '<span class="sr-only">. ' + esc(tokenText(r)) + '</span></span>' : '') + '</div>' +
       (withPlan ? '<div class="mb-plan">' + rawPlan(r, true) + '</div>' : '') + '</div>';
   }
-  // Header title and the top of a week report body (month banner on Week 4, then the KPIs).
+  // Header title and the top of a week report body (month banner on Week 4, then the strip).
   function reportTop(last) {
     const wpm = state.config.weeksPerMonth;
     const index = Math.floor((last.week - 1) / wpm);
     const closed = state.monthResults[index];
     return { title: esc(state.config.months[index].name) + ' Week ' + ((last.week - 1) % wpm + 1) + ' report', closed: closed,
-      html: (closed ? monthBanner(closed, index) : '') + settlementSummary(last) };
-  }
-  function reportDetails(last, closed, ready) {
-    return '<div class="pf-details">' + (closed ? '<p class="pf-plan">' + rawPlan(closed, true) + '</p>' : '') + (ready ? '' : '<details><summary>Equipped perks ' + state.equipped.length + ' / ' + state.config.maxPermanentPerks + '</summary>' + equippedSummary(false, last) + '</details>') +
-      settlementDetails(last) + (closed ? '<details><summary>Pushed Jobs by milestone</summary><div class="details-scroll">' + pushGroupsHtml(closed) + '</div></details>' : '') + '</div>';
+      html: (closed ? monthBanner(closed, index) : '') + weekStrip(last, true) };
   }
   const minimizeBtn = function () { return secBtn('data-test="report-minimize" data-minimize data-esc title="Minimize to reorder queues"', 'Minimize'); };
+  // The header's view buttons (Equipped n/6, Settlement; Breakdown at year end): each swaps the body inside the same frame.
+  function viewButtons(list) {
+    return list.map(function (v) {
+      return '<button type="button" data-test="' + v[2] + '" data-view="' + v[0] + '" aria-pressed="' + (reportView === v[0]) + '">' + v[1] + '</button>';
+    }).join('');
+  }
+  const reportViews = function () { return viewButtons([['equipped', 'Equipped ' + state.equipped.length + '/' + state.config.maxPermanentPerks, 'report-equipped'], ['settlement', 'Settlement', 'report-settlement']]); };
+  // A report in one of its views: the view's body, and one action (Back, also on Escape).
+  function inView(spec, body, back) {
+    return Object.assign(spec, { body: body, fill: true, secondary: [], tools: [], primary: primaryBtn('data-test="report-back" data-view="cards" data-esc', back) });
+  }
 
   // ---------- the game's popups ----------
   function gamePopup(mode) {
@@ -898,59 +1030,63 @@
     if (mode === 'opening') {
       return { id: 'opening', label: 'Starting perk · once per run', title: 'Pick your starting perk', counter: counter('Perks', state.equipped.length + ' / ' + maxPerks),
         body: '<p class="pf-intro">Choose one permanent perk before January Week 1. It equips immediately; the clock does not start until you press Start January Week 1.</p>' +
-          choicesHtml('Starting perks', state.opening.offered.map(function (c, i) { return perkCard(c, i, 'opening-pick', 'Take ' + E.describeCard(state, c).name); }).join('')) +
+          choicesHtml('Starting perks', state.opening.offered.map(function (c, i) { return perkCard(c, { value: i, hook: 'opening-pick', action: 'Take ' + E.describeCard(state, c).name, slot: 'permanent' }); }).join('')) +
           '<p class="meta pf-foot">' + seedLine() + '</p>',
         secondary: [secBtn('data-test="opening-newrun" data-sv="newrun"', 'Start with a different seed')],
         primary: confirmBtn('opening-take', 'Select a perk') };
     }
-    if (mode === 'draft') {
+    if (mode === 'draft' || mode === 'week-ready') {
       const m = E.monthView(state);
       const top = reportTop(last);
+      const spec = { id: mode, label: mode === 'draft' ? 'Week report · draft' : 'Week report · draft resolved', title: top.title, counter: tokensCounter(), views: reportViews() };
+      const back = mode === 'draft' ? 'Back to cards' : 'Back to report';
+      if (reportView === 'equipped') return inView(spec, equippedView(mode === 'week-ready', last), back);
+      if (reportView === 'settlement') return inView(spec, settlementView(last, top.closed), back);
+      if (mode === 'week-ready') {
+        return Object.assign(spec, {
+          body: top.html + '<div class="pf-row"><h3>Draft resolved</h3><span class="label">Reorder your queues before starting if needed</span></div>' + equippedSummary(true),
+          secondary: [minimizeBtn()],
+          primary: primaryBtn('data-test="report-start" data-start-next', 'Start ' + esc(m.name) + ' Week ' + m.weekOfMonth) });
+      }
       const full = state.equipped.length >= maxPerks;
       const cost = state.config.rerolls.upgradeCost;
       const rerollNote = state.draft.rerolled ? 'Already rerolled this draft' : state.tokens < 1 ? 'No tokens' : 'Spends 1 token; replaces all three offers';
       const cards = state.draft.offered.map(function (c, i) {
         const d = E.describeCard(state, c);
-        return perkCard(c, i, 'draft-pick', 'Take ' + d.name + (full && d.duration === 'Permanent perk' ? ' · replace a perk' : ''));
+        return perkCard(c, { value: i, hook: 'draft-pick', action: 'Take ' + d.name + (full && d.duration === 'Permanent perk' ? ' · replace a perk' : '') });
       }).join('');
-      return { id: 'draft', label: 'Week report · draft', title: top.title, counter: tokensCounter(),
-        body: top.html + '<div class="pf-row"><h3>Pick a card for ' + esc(state.draft.rollover ? m.nextName + ' Week 1' : m.name + ' Week ' + (m.weekOfMonth + 1)) + '</h3>' +
-          '<span class="label">Equipped ' + state.equipped.length + ' / ' + maxPerks + '</span></div>' + choicesHtml('Draft offers', cards) + reportDetails(last, top.closed, false),
+      return Object.assign(spec, {
+        body: top.html + '<div class="pf-row"><h3>Pick a card for ' + esc(state.draft.rollover ? m.nextName + ' Week 1' : m.name + ' Week ' + (m.weekOfMonth + 1)) + '</h3></div>' + choicesHtml('Draft offers', cards),
         secondary: [minimizeBtn(), full ? secBtn('data-test="draft-skip" data-skip="1" title="Keep your build; no card this week"', 'Skip draft') : ''],
         tools: ['<button type="button" class="ghost" data-test="draft-reroll" data-reroll="1"' + (state.draft.rerolled || state.tokens < 1 ? ' disabled' : '') + ' title="' + esc(rerollNote) + '">Reroll · 1 token</button>',
           E.upgradeOptions(state).length ? '<button type="button" class="ghost" data-test="draft-upgrade" data-upgrade-open="1"' + (state.tokens < cost ? ' disabled' : '') +
             ' title="Spends ' + cost + ' tokens and uses this pick: one perk goes up one tier">Upgrade perk · ' + cost + '</button>' : ''],
-        primary: confirmBtn('draft-take', 'Select a card') };
-    }
-    if (mode === 'week-ready') {
-      const m = E.monthView(state);
-      const top = reportTop(last);
-      return { id: 'week-ready', label: 'Week report · draft resolved', title: top.title, counter: tokensCounter(),
-        body: top.html + '<div class="pf-row"><h3>Draft resolved</h3><span class="label">Reorder your queues before starting if needed</span></div>' +
-          equippedSummary(true, last) + reportDetails(last, top.closed, true),
-        secondary: [minimizeBtn()],
-        primary: primaryBtn('data-test="report-start" data-start-next', 'Start ' + esc(m.name) + ' Week ' + m.weekOfMonth) };
+        primary: confirmBtn('draft-take', 'Select a card') });
     }
     if (mode === 'upgrade') {
       const cost = state.config.rerolls.upgradeCost;
-      const cards = E.upgradeOptions(state).map(function (c) {
+      const opts = E.upgradeOptions(state);
+      const cards = opts.map(function (c) {
+        return smallCard(c, { value: c.familyId, hook: 'upgrade-select', action: 'Upgrade ' + E.describeCard(state, c).name + ' · ' + cost + ' tokens' });
+      }).join('');
+      const previews = opts.map(function (c) {
         const cur = E.describeCard(state, c);
-        const up = E.describeCard(state, { familyId: c.familyId, rarity: E.nextRarity(c.rarity) });
-        return perkCard(c, c.familyId, 'upgrade-select', 'Upgrade ' + cur.name + ' · ' + cost + ' tokens',
-          '<span class="pc-now">Now: ' + esc(cur.effect) + '</span><span class="pc-up">' + esc(up.rarityName) + ': ' + esc(up.effect) + '</span>');
+        return '<div class="swap-left" data-preview="' + esc(c.familyId) + '" hidden><span class="label">After upgrade · ' + esc(E.RARITY_NAMES[E.nextRarity(c.rarity)]) + '</span>' +
+          perkCard({ familyId: c.familyId, rarity: E.nextRarity(c.rarity) }, { hook: 'upgrade-preview', static: true, slot: 'permanent' }) +
+          '<p class="meta">Now (' + esc(cur.rarityName) + '): ' + esc(cur.effect) + '</p></div>';
       }).join('');
       return { id: 'upgrade', label: 'Week report · upgrade a perk', title: 'Upgrade perk', counter: tokensCounter(),
-        body: '<p class="pf-intro">Costs ' + cost + ' tokens and uses this draft pick. The perk goes up exactly one tier and takes effect from next week. Settled scores do not change.</p>' +
-          choicesHtml('Perks you can upgrade', cards),
+        body: '<div class="swap"><div>' + previews + '<div class="swap-left" data-preview-hole><span class="label">After upgrade</span><span class="card-hole">Select a perk to see it one tier up</span></div></div>' +
+          '<div class="swap-right"><span class="label">' + cost + ' tokens · uses this draft pick · one tier up, from next week</span>' + choicesHtml('Perks you can upgrade', cards, 'grid') + '</div></div>',
         secondary: [secBtn('data-test="dialog-back" data-back="1" data-esc', 'Back to offers')],
         primary: confirmBtn('upgrade-confirm', 'Select a perk to upgrade') };
     }
     if (mode === 'replace') {
-      const d = E.describeCard(state, state.draft.offered[replaceOffer]);
-      const cards = state.equipped.map(function (c) { return perkCard(c, c.familyId, 'replace-pick', 'Replace ' + E.describeCard(state, c).name); }).join('');
+      const incoming = state.draft.offered[replaceOffer];
+      const cards = state.equipped.map(function (c) { return smallCard(c, { value: c.familyId, hook: 'replace-pick', action: 'Replace ' + E.describeCard(state, c).name, stamp: true }); }).join('');
       return { id: 'replace', label: 'Week report · replace a perk', title: 'Permanent perks are full (' + maxPerks + ')', counter: counter('Perks', state.equipped.length + ' / ' + maxPerks),
-        body: '<p class="pf-intro">Taking <b>' + esc(d.name) + '</b> (' + (d.rarity ? '[' + d.rarity + '] ' + esc(d.rarityName) : '[FC] Scoring') + '): ' + esc(d.effect) +
-          ' Pick the perk it replaces.</p>' + choicesHtml('Equipped perks', cards),
+        body: '<div class="swap"><div class="swap-left"><span class="label">Taking</span>' + perkCard(incoming, { hook: 'taking-card', static: true, slot: 'permanent' }) + '</div>' +
+          '<div class="swap-right"><span class="label">Equipped ' + state.equipped.length + ' / ' + maxPerks + '</span>' + choicesHtml('Equipped perks', cards, 'grid replace-grid') + '</div></div>',
         secondary: [secBtn('data-test="dialog-back" data-back="1" data-esc', 'Back to draft')],
         primary: confirmBtn('replace-confirm', 'Select a perk to replace') };
     }
@@ -958,37 +1094,40 @@
       const r = state.recap || state.monthResults[state.monthResults.length - 1];
       const index = state.monthResults.indexOf(r) >= 0 ? state.monthResults.indexOf(r) : state.monthResults.length - 1;
       const wk = E.monthView(state).weekOfMonth;
-      const weekStats = '<h3>Week ' + wk + ' stats</h3>' + settlementSummary(last) + '<p>Week ' + wk + ' Jobs: ' +
-        (last.lines.map(function (l) { return esc(l.jobId); }).join(', ') || 'none') + '</p>';
-      const pushed = '<h3>Pushed Jobs by milestone</h3>' + pushGroupsHtml(r);
+      const weekStats = '<h3>' + esc(r.month) + ' Week ' + wk + '</h3>' + weekStrip(last, false) + settlementHtml(last);
+      const pushed = '<h3>' + (state.runComplete ? 'Unfinished Jobs' : 'Pushed Jobs') + ' by milestone</h3>' + pushGroupsHtml(r);
+      const views = viewButtons([['breakdown', 'Breakdown', 'recap-breakdown']]);
       if (!state.runComplete) {
         const next = E.monthView(state).nextName;
-        return { id: 'recap', label: 'Month closed', title: esc(r.month) + ' closed',
-          body: monthBanner(r, index, true) + '<div class="pf-details"><details><summary>Week ' + wk + ' stats and pushed Jobs</summary><div class="details-scroll">' + weekStats + pushed + '</div></details></div>' +
+        const spec = { id: 'recap', label: 'Month closed', title: esc(r.month) + ' closed', views: views };
+        if (reportView === 'breakdown') return inView(spec, '<div class="view-panel" data-test="breakdown-view" tabindex="0">' + weekStats + pushed + '</div>', 'Back to results');
+        return Object.assign(spec, { body: monthBanner(r, index, true) +
             '<p>A miss does not end the run. ' + esc(next) + ' starts with fresh monthly counters. Outstanding raw shortfall and unfinished Jobs carry forward.</p>',
-          primary: primaryBtn('data-test="recap-continue" data-continue="1"', 'Continue to ' + esc(next)) };
+          primary: primaryBtn('data-test="recap-continue" data-continue="1"', 'Continue to ' + esc(next)) });
       }
       const year = E.fiscalYearView(state);
       const met = state.monthResults.filter(function (x) { return x.met; }).length;
-      return { id: 'recap', label: 'Year result', title: 'Fiscal year closed', counter: counter('Months met', met + ' / ' + state.monthResults.length),
+      const spec = { id: 'recap', label: 'Year result', title: 'Fiscal year closed', counter: counter('Months met', met + ' / ' + state.monthResults.length), views: views };
+      if (reportView === 'breakdown') return inView(spec, '<div class="view-panel" data-test="breakdown-view" tabindex="0"><h3>Months</h3>' + monthsTable() + weekStats + pushed + '</div>', 'Back to results');
+      const cell = function (label, value) { return '<span><span class="label">' + label + '</span>' + value + '</span>'; };
+      return Object.assign(spec, {
         body: '<div class="month-banner year ' + (year.won ? 'met' : 'missed') + '" data-test="year-result"><div class="mb-row"><span class="mb-badge">' +
           (year.won ? 'ANNUAL GOAL MET ' + icon('check') : 'ANNUAL GOAL MISSED ' + icon('cross')) + '</span><span class="mb-text">' + fmt(year.raw) + ' / ' + fmt(year.target) + ' raw passings' +
           (year.remaining ? ' · short by ' + fmt(year.remaining) : '') + '</span></div></div>' +
-          '<div class="kpis">' + kpi(1, 'Months met', met + '<small> of ' + state.monthResults.length + '</small>') + kpi(2, 'Annual raw passings', fmt(state.runTotals.rawPassings), 'gold') +
-          kpi(3, 'Annual goal credit', fmt(state.runTotals.goalCredit)) + kpi(4, 'Unfinished Jobs', String(r.pushes.length)) + '</div>' +
+          '<div class="strip" data-test="report-strip">' + cell('Months met', '<b>' + met + '</b><small>of ' + state.monthResults.length + '</small>') + cell('Annual raw', '<b class="gold">' + fmt(state.runTotals.rawPassings) + '</b>') +
+          cell('Annual goal credit', '<b>' + fmt(state.runTotals.goalCredit) + '</b>') + cell('Unfinished Jobs', '<b>' + r.pushes.length + '</b>') + '</div>' +
           monthBanner(r, index, true) +
-          '<div class="pf-details"><details><summary>Monthly breakdown, ' + esc(r.month) + ' Week 4 stats, and unfinished Jobs</summary><div class="details-scroll">' + monthsTable() + weekStats + pushed + '</div></details></div>' +
-          '<p class="meta">' + seedLine() + '</p><p>The year is over. Start a <b>New Run</b> to play another year.</p>',
+          '<p class="meta">' + seedLine() + '</p><p>The year is over. Start a <b>New Run</b> to play another year. <b>Breakdown</b> (in the header) shows every month, the last week and the unfinished Jobs.</p>',
         secondary: [secBtn('data-test="recap-view-board" data-hide-recap="1" data-esc', 'View board'), secBtn('data-test="recap-newrun" data-sv="newrun"', 'New Run')],
         tools: [secBtn('data-test="recap-export" data-sv="export"', 'Export backup')],
-        primary: primaryBtn('data-test="recap-year-stats" data-sv="year-stats"', 'View year stats') };
+        primary: primaryBtn('data-test="recap-year-stats" data-sv="year-stats"', 'View year stats') });
     }
     return null;
   }
 
   function renderOverlay() {
     const mode = overlayMode();
-    const key = screen ? 'screen|' + screenRev : !state ? 'none' : [mode, state.phase, state.week, replaceOffer, upgradeView, state.issue ? state.issue.id : '', state.tokens,
+    const key = screen ? 'screen|' + screenRev : !state ? 'none' : [mode, state.phase, state.week, replaceOffer, upgradeView, reportView, state.issue ? state.issue.id : '', state.tokens,
       state.draft ? state.draft.offered.map(function (c) { return c.familyId + c.rarity; }).join() : ''].join('|');
     if (key === lastOverlayKey) return;
     lastOverlayKey = key;
@@ -997,7 +1136,7 @@
     $('app').inert = !!mode;
     // Test hook: which popup is open (tests/browser/README.md). An attribute only; nothing styles or reads it.
     if (mode) dlg.setAttribute('data-test-screen', mode); else dlg.removeAttribute('data-test-screen');
-    if (!mode) { overlay.hidden = true; dlg.innerHTML = ''; choiceKey = ''; choiceSel = null; return; }
+    if (!mode) { overlay.hidden = true; dlg.innerHTML = ''; choiceKey = ''; choiceSel = null; reportView = 'cards'; return; }
     if (screen) {
       choiceKey = ''; choiceSel = null;
       dlg.innerHTML = popupHtml(screenPopup(screen));
@@ -1008,10 +1147,17 @@
     }
     // A new choice (another popup, other offers, another issue) starts with nothing selected.
     const ck = [mode, state.issue ? state.issue.id : '', state.draft ? state.draft.offered.map(function (c) { return c.familyId + c.rarity; }).join() : '', replaceOffer, state.week].join('|');
-    if (ck !== choiceKey) { choiceKey = ck; choiceSel = mode === 'upgrade' ? upgradeSel : null; }
+    if (ck !== choiceKey) {
+      // A new choice starts with nothing selected and the report's own view (not Equipped / Settlement). The key is
+      // rebuilt with that view so the frame is drawn once.
+      if (reportView !== 'cards') { reportView = 'cards'; lastOverlayKey = ''; return renderOverlay(); }
+      choiceKey = ck; choiceSel = mode === 'upgrade' ? upgradeSel : null;
+    }
     dlg.innerHTML = popupHtml(gamePopup(mode));
-    applyChoice();
     overlay.hidden = false;
+    fitCards(dlg);
+    applyChoice();
+    countReport(dlg);
     // A choice popup opens with focus on the frame, not on a card (a focus ring there would look like a selection); the
     // arrow keys or Tab go to the cards from there.
     const first = dlg.querySelector('[data-choice]') ? dlg : dlg.querySelector('[data-start-next]') || dlg.querySelector('[data-test-primary]:not(:disabled)') || dlg.querySelector('button:not(:disabled)');
@@ -1026,6 +1172,14 @@
     if (d.run !== undefined) { runAction(d.run); return; }
     if (!state || screen) return;
     if (d.choice !== undefined) { selectChoice(t, true); return; }
+    // The report's header views (Equipped, Settlement, Breakdown) and Back: the body swaps inside the same frame.
+    if (d.view !== undefined) {
+      reportView = d.view === reportView ? 'cards' : d.view;
+      render();
+      const again = $('dialog').querySelector(reportView === 'cards' ? '[data-view="' + d.view + '"]' : '[data-test="report-back"]');
+      (again || $('dialog')).focus();
+      return;
+    }
     if (d.confirm !== undefined) { confirmChoice(); return; }
     message = '';
     if (d.minimize !== undefined) {
@@ -1048,6 +1202,8 @@
     else if (d.hideRecap) recapHidden = true;
     render();
   });
+  // Card text is fitted for the frame's width; fit it again when the window changes size.
+  window.addEventListener('resize', function () { if (!$('overlay').hidden) fitCards($('dialog')); });
   // A double click on a card takes it at once.
   $('dialog').addEventListener('dblclick', function (ev) {
     const c = ev.target.closest && ev.target.closest('[data-choice]');
@@ -1195,14 +1351,14 @@
   // The same element shows the stats screen's monthly chart values (a month with data-tip: title plus lines split on |).
   const tipEl = $('perk-tip');
   let tipHover = null, tipFocus = null, tipShown = null, tipDismissed = null, tipKey = '';
-  // Job tiles: a mouse tooltip appears only after the pointer rests on the tile for TILE_TIP_MS; a press hides it until the
-  // pointer leaves the tile and comes back; it never shows while Crew Check-In is autoclicking that tile. Keyboard focus
-  // shows it at once.
+  // Job tiles and popup choice cards: a mouse tooltip appears only after the pointer rests on it for TILE_TIP_MS; a press
+  // hides it until the pointer leaves and comes back; it never shows while Crew Check-In is autoclicking that tile.
+  // Keyboard focus shows it at once.
   const TILE_TIP_MS = 600;
   let tipPointer = null, tipTimer = 0, tipBlocked = null;
-  const isTile = el => !!el && !!el.classList && el.classList.contains('tile');
-  function tipHtml(t) {
-    return '<b>' + esc(t.name) + '</b><div class="tip-meta">' + esc(t.rarity) + ' &middot; ' + esc(t.stage) + '</div>' +
+  const isTile = el => !!el && !!el.classList && (el.classList.contains('tile') || el.hasAttribute('data-choice'));
+  function tipHtml(t, letter) {
+    return '<b>' + esc(t.name) + '</b><div class="tip-meta"><span class="tip-r r-' + (letter || 'F') + '">' + esc(t.rarity) + '</span> &middot; ' + esc(t.stage) + '</div>' +
       '<div>' + esc(t.effect) + '</div><div class="tip-meta">Trigger: ' + esc(t.trigger) + '</div>' +
       '<div class="tip-meta">' + esc(t.expires || t.duration) + '</div>';
   }
@@ -1226,14 +1382,14 @@
     if (target !== tipShown || key !== tipKey) {
       const d = target.dataset;
       tipKey = key;
-      tipEl.innerHTML = d.perk ? tipHtml(FB.perkTooltip(E, state, { familyId: d.perk, rarity: d.rarity || null }, d.slot, Number(d.week) || null))
+      tipEl.innerHTML = d.perk ? tipHtml(FB.perkTooltip(E, state, { familyId: d.perk, rarity: d.rarity || null }, d.slot, Number(d.week) || null), d.rarity)
         : '<b>' + esc(d.tipTitle || '') + '</b>' + String(d.tip || '').split('|').map(function (l) { return '<span class="tip-line">' + esc(l) + '</span>'; }).join('');
       tipEl.hidden = false;
       tipShown = target;
     }
     placeTip(target);
   }
-  const perkChip = el => el && el.closest ? el.closest('.chip[data-perk], [data-tip]') : null;
+  const perkChip = el => el && el.closest ? el.closest('[data-perk], [data-tip]') : null;
   document.addEventListener('pointerover', function (ev) {
     if (ev.pointerType === 'touch') return;
     const c = perkChip(ev.target);
@@ -1253,7 +1409,7 @@
     if (tipHover) { tipHover = null; syncTip(); }
   });
   document.addEventListener('pointerdown', function (ev) {
-    const t = ev.target.closest && ev.target.closest('.tile');
+    const t = ev.target.closest && ev.target.closest('.tile, [data-choice]');
     if (!t) return;
     tipBlocked = t; clearTimeout(tipTimer);
     if (tipHover === t) tipHover = null;
