@@ -6,6 +6,7 @@
 //   node tests/browser/run.js --flow=issue,autosave   only these flows
 //   node tests/browser/run.js --browser=firefox       only one browser
 //   node tests/browser/run.js --screenshots[=prefix]  also save screenshots (default prefix "baseline") to screenshots/
+//   node tests/browser/run.js --flow=popup-shots --screenshots=p2   every popup (desktop; phone in Brave) to screenshots/
 //   node tests/browser/run.js --list                  list the flows
 'use strict';
 const { flows, DEFAULT_ORDER } = require('./flows');
@@ -14,11 +15,11 @@ const DRIVERS = { brave: require('./cdp').Browser, firefox: require('./bidi').Br
 
 const args = {};
 process.argv.slice(2).forEach((a) => { const m = /^--([^=]+)(?:=(.*))?$/.exec(a); if (m) args[m[1]] = m[2] === undefined ? true : m[2]; });
-if (args.list) { console.log(DEFAULT_ORDER.concat('screenshots').join('\n')); process.exit(0); }
+if (args.list) { console.log(DEFAULT_ORDER.concat('screenshots', 'popup-shots').join('\n')); process.exit(0); }
 
 const browsers = args.browser ? String(args.browser).split(',') : ['brave', 'firefox'];
 let names = args.flow ? String(args.flow).split(',') : DEFAULT_ORDER.slice();
-if (args.screenshots && names.indexOf('screenshots') < 0) names.push('screenshots');
+if (args.screenshots && !args.flow && names.indexOf('screenshots') < 0) names.push('screenshots'); // with --flow, only the flows named
 const shotPrefix = typeof args.screenshots === 'string' ? args.screenshots : 'baseline';
 const unknown = names.filter((n) => !flows[n]).concat(browsers.filter((b) => !DRIVERS[b]));
 if (unknown.length) { console.error('Unknown: ' + unknown.join(', ') + '. Use --list.'); process.exit(2); }

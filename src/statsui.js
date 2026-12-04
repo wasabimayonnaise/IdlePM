@@ -7,6 +7,8 @@
   else { root.IdlePM = root.IdlePM || {}; root.IdlePM.statsui = api; }
 })(typeof self !== 'undefined' ? self : this, function (E, ST) {
   'use strict';
+  // Charts are drawn 820 wide: the popup frame's body width (880 minus its padding), so they fill it at 1:1 on desktop.
+  const CHART_W = 820;
 
   const NT = ST.NOT_TRACKED;
   const TABS = [
@@ -118,7 +120,7 @@
   function monthlyChart(snap, config) {
     const d = snap.delivery, raw = d.raw, credit = d.credit, base = d.base, met = monthsMetFlags(d);
     const full = config.months.map(function (m) { return m.name; }), names = full.map(function (n) { return n.slice(0, 3); });
-    const W = 660, H = 236, L = 46, R = 8, T = 22, B = 40, pw = W - L - R, ph = H - T - B, slot = pw / names.length, bw = slot * 0.28, gap = 2;
+    const W = CHART_W, H = 236, L = 46, R = 8, T = 22, B = 40, pw = W - L - R, ph = H - T - B, slot = pw / names.length, bw = slot * 0.28, gap = 2;
     const shown = base.concat(raw.filter(function (x) { return x !== null; }), credit.filter(function (x) { return x !== null; }));
     const nt = niceTicks(Math.max.apply(null, shown)), max = nt.max;
     const y = function (v) { return T + ph - Math.max(0, v) / max * ph; };
@@ -173,7 +175,7 @@
     acc = 0;
     const cum = [];
     raw.forEach(function (v) { if (v !== null) { acc += v; cum.push(acc); } });
-    const W = 660, H = 220, L = 52, R = 96, T = 14, B = 30, pw = W - L - R, ph = H - T - B, step = pw / (names.length - 1);
+    const W = CHART_W, H = 220, L = 52, R = 96, T = 14, B = 30, pw = W - L - R, ph = H - T - B, step = pw / (names.length - 1);
     const nt = niceTicks(Math.max(plan[plan.length - 1], cum.length ? cum[cum.length - 1] : 0)), max = nt.max;
     const x = function (i) { return L + i * step; }, y = function (v) { return T + ph - v / max * ph; };
     const last = cum.length ? cum[cum.length - 1] : 0, planAt = cum.length ? plan[cum.length - 1] : 0;
@@ -201,7 +203,7 @@
   // Stage utilization: one horizontal bar per milestone, with the percentage written next to it.
   function utilizationChart(snap, config) {
     const ids = config.stages.map(function (s) { return s.id; }).filter(function (id) { return snap.stages[id]; });
-    const W = 660, rowH = 30, L = 170, R = 60, T = 6, H = T + ids.length * rowH + 22, pw = W - L - R;
+    const W = CHART_W, rowH = 30, L = 170, R = 60, T = 6, H = T + ids.length * rowH + 22, pw = W - L - R;
     // A share of slot time: the scale is 0-100%, widened (to a rounded value just above) only if a milestone went over 100%.
     const top = Math.max.apply(null, [1].concat(ids.map(function (id) { return snap.stages[id].util || 0; })));
     const max = top > 1 ? niceTicks(top).max : 1;
@@ -219,7 +221,7 @@
   }
   // Follow Ups per week: 48 small bars; the busiest week is labelled.
   function clickStrip(snap, config) {
-    const pw = snap.clicks.perWeek, n = pw.length, W = 660, H = 140, L = 40, R = 8, T = 16, B = 22, plotW = W - L - R, ph = H - T - B, slot = plotW / n;
+    const pw = snap.clicks.perWeek, n = pw.length, W = CHART_W, H = 140, L = 40, R = 8, T = 16, B = 22, plotW = W - L - R, ph = H - T - B, slot = plotW / n;
     const nt = niceTicks(Math.max.apply(null, pw.concat([1])), true), max = nt.max;
     const bw = snap.clicks.busiestWeek;
     let s = svgOpen('ch-weeks', W, H, 'Follow Ups per week over ' + n + ' weeks. ' + (bw ? 'Busiest: ' + weekLabel(config, bw.week) + ' with ' + num(bw.count) + '.' : 'No Follow Ups yet.'), max, null, nt.ticks);

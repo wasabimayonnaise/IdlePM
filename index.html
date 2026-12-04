@@ -20,22 +20,9 @@
     <div id="dock" class="dock framed" data-test="dock"></div>
     <!-- Title block: a drafted sheet's label (project, sheet = month and week, scale = speed, build). Everything in it is also shown elsewhere. -->
     <div id="titleblock" class="titleblock framed" data-test="title-block" aria-hidden="true"></div>
-    <!-- Menu: a temporary drawer for the year table and the testing panels (phase 2 moves it into the shared popup frame). -->
-    <div id="menu" class="drawer" data-test="menu" role="region" aria-labelledby="menu-title" hidden>
-      <div class="drawer-head"><h2 id="menu-title">Menu</h2><button type="button" class="ghost" id="menu-close" data-test="menu-close">Close</button></div>
-      <details id="year" data-test="year-results"><summary id="year-summary" data-test="year-results-toggle"></summary><div id="year-body"></div></details>
-      <details id="run-panel" data-test="run-panel">
-        <summary data-test="run-panel-toggle">Run, autosave and backup</summary>
-        <div id="run-body"></div>
-      </details>
-      <details id="settings" data-test="settings-panel">
-        <summary data-test="settings-panel-toggle">Stage settings (slots / speed) and seeds</summary>
-        <div id="settings-body"></div>
-      </details>
-    </div>
   </div>
   <div id="overlay" hidden>
-    <div id="dialog" data-test="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-title" tabindex="-1"></div>
+    <div id="dialog" class="popup framed" data-test="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-title" tabindex="-1"></div>
   </div>
   <div id="fx-layer" data-test="fx-layer" aria-hidden="true"></div>
   <div id="perk-tip" role="tooltip" hidden></div>

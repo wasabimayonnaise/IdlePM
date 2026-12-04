@@ -33,9 +33,10 @@
   function frame(id, opts) {
     const r = stream('frame:' + id);
     const o = opts || {};
+    const reach = o.reach || 13; // longest corner overshoot in px (small panels set by side use less, so strokes stay out of the next one)
     let html = '<span class="fr" aria-hidden="true">';
     ['t', 'b', 'l', 'r'].forEach(function (side) {
-      html += '<span class="ln ' + side + '" style="--o1:' + f1(-r(1.5, 13)) + 'px;--o2:' + f1(-r(1.5, 13)) + 'px;--d:' + f1(r(-0.4, 0.3)) +
+      html += '<span class="ln ' + side + '" style="--o1:' + f1(-r(1.5, reach)) + 'px;--o2:' + f1(-r(1.5, reach)) + 'px;--d:' + f1(r(-0.4, 0.3)) +
         'px;--a:' + f1(r(3.5, 9)) + 'px;--b:' + f1(r(1, 5)) + 'px;--op:' + r(0.76, 1).toFixed(2) + ';--r:' + f3(r(-0.12, 0.1)) + 'deg"></span>';
     });
     // Pencil underdrawing: on roughly two frames in three (never when opts.pencil is false), one line along the top and one
@@ -47,6 +48,41 @@
         'px;--b:' + f1(r(3, 4)) + 'px;--op:' + r(0.55, 0.9).toFixed(2) + '"></span>';
     }
     return html + '</span>';
+  }
+
+  // A section line across a panel (a popup's header and action-bar lines): it runs out past both edges by its own amounts.
+  function rule(id) {
+    const r = stream('rule:' + id);
+    return '<span class="rule" aria-hidden="true" style="--o1:' + f1(-r(4, 11)) + 'px;--o2:' + f1(-r(4, 11)) + 'px;--op:' + r(0.7, 0.9).toFixed(2) + '"></span>';
+  }
+
+  // The little technical drawing in a choice card's window, one per stage (plus Fiscal Close and a generic one).
+  // Drawn in the ink colour on a 220 x 104 box: .a1 is the object line, .a2 the thin dimension and centre lines.
+  const ART = {
+    // Capacity Engineering: a hub feeding two nodes, on a centre line.
+    ce: '<path class="a2 cl" d="M20 50 H200"/><circle class="a1" cx="60" cy="50" r="14"/><circle class="a1" cx="160" cy="30" r="10"/><circle class="a1" cx="160" cy="72" r="10"/>' +
+      '<path class="a1" d="M74 50 L150 30 M74 50 L150 72"/><text x="60" y="54" text-anchor="middle">N1</text>',
+    // Design: a street with three lots and their drops, a dimension under the lots.
+    design: '<path class="a1" d="M20 28 H200 M20 44 H200"/><path class="a2 cl" d="M20 36 H200"/>' +
+      '<path class="a1" d="M42 58 h34 v24 h-34 z M93 58 h34 v24 h-34 z M144 58 h34 v24 h-34 z M59 44 V58 M110 44 V58 M161 44 V58"/>' +
+      '<path class="a2" d="M42 93 H178 M42 89 V97 M178 89 V97"/>',
+    // Permitting: a permit sheet with its corner folded and an approval stamp.
+    permit: '<path class="a1" d="M72 10 H134 L148 24 V94 H72 Z M134 10 V24 H148"/><path class="a2" d="M82 30 H126 M82 40 H138 M82 50 H138 M82 60 H112"/>' +
+      '<circle class="a1" cx="132" cy="76" r="14"/><path class="a1" d="M125 76 l5 5 l9 -10"/>',
+    // Construction: poles with the aerial strand, the ground line and a span dimension.
+    construction: '<path class="a1" d="M30 78 V22 M24 28 H36 M110 78 V22 M104 28 H116 M190 78 V22 M184 28 H196"/>' +
+      '<path class="a1" d="M30 30 Q70 44 110 30 Q150 44 190 30"/><path class="a1" d="M18 78 H202"/><path class="a2" d="M30 90 H110 M30 86 V94 M110 86 V94"/>',
+    // Activation: a pedestal on the ground line, lit, with its signal arcs.
+    activation: '<path class="a1" d="M60 88 H160 M94 88 V46 L110 36 L126 46 V88"/><circle class="a1" cx="110" cy="58" r="4"/><path class="a2" d="M102 72 H118 M102 78 H118"/>' +
+      '<path class="a2" d="M84 30 A30 30 0 0 1 136 30 M74 22 A42 42 0 0 1 146 22"/>',
+    // Fiscal Close: a ledger with a tick.
+    fiscal: '<path class="a1" d="M40 16 H180 V86 H40 Z"/><path class="a2" d="M40 32 H180 M40 46 H180 M40 60 H180 M40 74 H180 M110 16 V86 M30 94 H190"/>' +
+      '<path class="a1" d="M124 70 L132 78 L150 58"/>',
+    // Anything else: a square in a circle on crossed centre lines.
+    generic: '<path class="a2 cl" d="M66 52 H154 M110 8 V96"/><circle class="a1" cx="110" cy="52" r="32"/><path class="a1" d="M94 36 h32 v32 h-32 z"/>'
+  };
+  function art(kind) {
+    return '<svg class="art" viewBox="0 0 220 104" aria-hidden="true" focusable="false" data-art="' + (ART[kind] ? kind : 'generic') + '">' + (ART[kind] || ART.generic) + '</svg>';
   }
 
   // The faint compass circle behind a station badge: a little off-centre, by a fixed amount per station.
@@ -137,5 +173,5 @@
     return out;
   }
 
-  return { hash: hash, stream: stream, frame: frame, compass: compass, sheetSvg: sheetSvg, notes: notes, NOTE_ORDER: NOTE_ORDER };
+  return { hash: hash, stream: stream, frame: frame, rule: rule, art: art, ART_KINDS: Object.keys(ART), compass: compass, sheetSvg: sheetSvg, notes: notes, NOTE_ORDER: NOTE_ORDER };
 });

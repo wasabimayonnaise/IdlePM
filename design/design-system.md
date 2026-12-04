@@ -80,11 +80,18 @@ Tap targets are at least `touch-min`.
 
 ## Popups
 
-- **One frame.** Every popup uses the same frame, size and position: `popup-w` × `popup-h`, centered, `radius-2xl`, `line-300` border. Only the body changes, and it scrolls inside the frame if it's too tall.
+- **One frame.** Every popup uses the same frame, size and position: `popup-w` × `popup-h`, centered over the dimmed board. It is drawn like the board panels: a drafted-sheet frame (straight strokes, uneven crossed corners, pencil underdrawing, the same for each popup every time). Only the body changes, and it scrolls inside the frame if it's too tall. The Menu (Year results, Run and backup, Stage settings), Stats, Game history, the start screen, New Run and every confirmation use it too. See `boards/popup-report-draft.html` and `boards/popup-issue.html`.
 - **Fixed header:** `popup-header-h` tall. A small `label` line on top (for example "Week report · draft"), the title in `popup-title`, and an optional counter on the right (Tokens 2/3).
 - **Fixed action bar:** `action-bar-h` tall, along the bottom, the same in every popup. Secondary actions sit on the left (Minimize, Skip draft, Back, Cancel). Tools follow after a divider (Reroll · 1 token, Upgrade perk · 2 tokens). The one primary action sits on the right in `brand` with `glow-brand`, named for what it does ("Take Critical Path II", "Continue to April").
-- **Choice cards:** draft perks and Safe/Risky issue choices are laid out the same way everywhere: equal-width cards in a row, each with a rarity or odds label, a name and a description. Picking a card selects it (brand ring, lifted 6px). The primary button then confirms it. A card may keep a small "Take" button for one-click play.
+- **Choice cards** are playing cards in a row, the same for the starting perk, the draft, Upgrade and Replace.
+  - **Perk cards:** a corner index (rarity letter C, B, A or S, or FC for scoring) top-left, repeated upside down bottom-right. The ring color follows rarity: `line-300` common, blue uncommon, `brand` rare, `gold` superior with `glow-gold`, `warn` for [FC]. Then the stage name, a small technical drawing on graph paper (one per stage, inline SVG in the ink line color), the name, the effect, and a footer with Trigger and Lasts from the real perk data. Long text wraps; the card grows rather than cutting it.
+  - **Issue cards:** a SAFE or RISKY badge, the title, an odds bar (Safe one solid bar; Risky split success `success` / failure `warn` by its real odds), and each outcome as a big percentage beside what happens.
+- **Select, then confirm.** Nothing is selected when a popup opens and the primary is disabled. A click, Enter or Space selects a card: it lifts 10px with a "Selected" tab, and the others dim (about 50% opacity, desaturated). The arrow keys move the selection. The primary names the action ("Take Crew Productivity", "Choose Risky · roll"). A double click, or Enter on the selected card, takes it at once.
+- **Escape** triggers Minimize, Back, Cancel or Close where the popup has one. Never during an issue.
+- **Month close** stays in the Week 4 report, as a banner at the top of the body: gold "JANUARY CLOSED · MET ✓" or `warn` "· MISSED ✗", with goal credit vs goal, raw, pushed Jobs and the token earned.
+- **Issue result toast:** one line (badge and a short result, full text in its tooltip), under the clock and clear of the route line and station badges.
 - **Nothing outside the frame:** never put buttons above the cards or alone at the bottom of the screen.
+- **Phone:** the frame is the full width minus 24px and the full height minus 24px; the body scrolls and the action bar wraps.
 
 ## Job tile states
 
