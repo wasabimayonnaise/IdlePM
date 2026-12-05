@@ -55,7 +55,9 @@ function pageScroll() {
   });
   return { over: over, vw: innerWidth, vh: innerHeight, screen: document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') };
 }
-// Popups that must fit their frame with no scrolling at 1440 x 900 (only Stats, Game history and the Menu may scroll).
+// The two sizes where popups are checked: the desktop (frame 880 x 620) and the phone (frame = screen minus 12px a side).
+const CHECKED = { '1440x900': '880x620', '390x844': '366x820' };
+// Popups that must fit their frame with no scrolling at 1440 x 900 and at 390 x 844 (only Stats, Game history and the Menu may scroll).
 const NO_SCROLL = ['opening', 'draft', 'week-ready', 'upgrade', 'replace', 'issue', 'recap', 'start', 'newrun', 'confirm-new', 'confirm-import', 'confirm-clear', 'passive'];
 // Text that had to step down one size (sm) or clamp (clamp) to fit a fixed card, by card name.
 function pageFit() {
@@ -97,18 +99,19 @@ class Game {
   // Wait for a popup, then check its frame: at the 1440 x 900 desktop size every popup is exactly 880 x 620 (PopupFrame).
   async waitScreen(screen, timeout) {
     await this.waitFor((s) => { const d = document.querySelector('[data-test="dialog"]'); return (d && d.getAttribute('data-test-screen')) === s; }, [screen], timeout, 'popup "' + screen + '"');
-    const f = await this.run(pageFrame);
-    if (f.vw === 1440 && f.vh === 900 && f.size !== '880x620') throw new Error('popup "' + screen + '" frame is ' + f.size + ', not 880x620');
+    const f = await this.run(pageFrame), want = CHECKED[f.vw + 'x' + f.vh];
+    if (want && f.size !== want) throw new Error('popup "' + screen + '" frame is ' + f.size + ' at ' + f.vw + 'x' + f.vh + ', not ' + want);
     if (this.env.frames) this.env.frames.add(screen + ' ' + f.size + ' @' + f.vw + 'x' + f.vh);
     await this.noScroll();
     return f;
   }
-  // At 1440 x 900 a choice popup must fit its frame: no scrollbar in the body or in anything inside it.
+  // At 1440 x 900 and at 390 x 844 a choice popup must fit its frame: no scrollbar in the body or in anything inside it.
   async noScroll() {
     const r = await this.run(pageScroll);
-    if (!r || r.vw !== 1440 || r.vh !== 900 || NO_SCROLL.indexOf(r.screen) < 0) return;
-    if (r.over.length) throw new Error('popup "' + r.screen + '" scrolls at 1440x900: ' + r.over.join('; '));
-    if (this.env.scrollChecked) this.env.scrollChecked.add(r.screen);
+    const size = r && r.vw + 'x' + r.vh;
+    if (!r || !CHECKED[size] || NO_SCROLL.indexOf(r.screen) < 0) return;
+    if (r.over.length) throw new Error('popup "' + r.screen + '" scrolls at ' + size + ': ' + r.over.join('; '));
+    if (this.env.scrollChecked) this.env.scrollChecked.add(r.screen + (size === '1440x900' ? '' : ' @' + size));
     const fit = await this.run(pageFit);
     if (this.env.fitSeen) fit.forEach((x) => this.env.fitSeen.add(x));
   }
@@ -128,6 +131,32 @@ class Game {
     await sleep(60);
   }
   async speed(v) { await this.click('speed-' + v + 'x'); }
+  // Touch (phone flows): a tap or a double tap on a hooked element, and a finger pressed at a point.
+  async tap(hook, index, within) {
+    const p = await this.run(pagePoint, hook, index || 0, within || null);
+    if (p.error) throw new Error('cannot tap: ' + p.error);
+    await this.page.tap(p.x, p.y);
+    await sleep(80);
+  }
+  async doubleTap(hook, index, within) {
+    const p = await this.run(pagePoint, hook, index || 0, within || null);
+    if (p.error) throw new Error('cannot double tap: ' + p.error);
+    await this.page.doubleTap(p.x, p.y);
+    await sleep(120);
+  }
+  // A finger moved from one point to another in steps (each step a separate move, as a real finger reports them).
+  async swipe(x0, y0, x1, y1, steps, holdMs) {
+    await this.page.touchDown(x0, y0);
+    if (holdMs) await sleep(holdMs);
+    for (let i = 1; i <= steps; i++) { await this.page.touchMove(x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps); await sleep(16); }
+    await this.page.touchUp();
+    await sleep(120);
+  }
+  // Phone: the one speed button cycles; tap it until the speed is v.
+  async phoneSpeed(v) {
+    for (let i = 0; i < 5 && (await this.status()).speed !== v; i++) await this.tap('phone-speed');
+    if ((await this.status()).speed !== v) throw new Error('phone-speed did not reach ' + v + 'x');
+  }
   // New game at the opening pick: take the first perk and start Week 1.
   async startWeek1(query) {
     await this.goto(query);
@@ -682,12 +711,18 @@ flows['board-ui'] = async function (env) {
   // Bottleneck: a full stage with the longest queue gets the gold ring.
   const neck = await g.run(() => Array.from(document.querySelectorAll('[data-test^="stage-"].bottleneck'), (c) => c.getAttribute('data-test')));
   env.check(neck.length <= 1, 'at most one bottleneck stage: ' + neck.join());
-  // 390px: nothing wider than the screen outside the board, which scrolls sideways.
+  // 800px (narrow, between the phone and the desktop): the page fits and the six columns scroll sideways.
+  await g.page.viewport(800, 900, false);
+  await sleep(300);
+  const narrow = await g.run(() => ({ page: document.documentElement.scrollWidth, vw: document.documentElement.clientWidth,
+    board: getComputedStyle(document.querySelector('[data-test="board"]')).overflowX, tabs: !!document.querySelector('[data-test="stage-tabs"]').offsetParent }));
+  env.check(narrow.page <= narrow.vw && narrow.board === 'auto' && !narrow.tabs, 'at 800px the page fits and the board scrolls sideways, no stage tabs (' + JSON.stringify(narrow) + ')');
+  // 390px (phone): the page fits the screen with no page scroll; stage tabs and one stage column (see the phone flows).
   await g.page.viewport(390, 844, true);
   await sleep(300);
-  const wide = await g.run(() => ({ page: document.documentElement.scrollWidth, vw: document.documentElement.clientWidth,
-    board: getComputedStyle(document.querySelector('[data-test="board"]')).overflowX }));
-  env.check(wide.page <= wide.vw && wide.board === 'auto', 'at 390px the page fits and the board scrolls sideways (' + JSON.stringify(wide) + ')');
+  const wide = await g.run(() => ({ page: document.documentElement.scrollWidth, vw: document.documentElement.clientWidth, h: document.documentElement.scrollHeight, vh: innerHeight,
+    tabs: document.querySelectorAll('[data-test="stage-tab"]').length, cols: Array.from(document.querySelectorAll('[data-test^="stage-"]')).filter((c) => /^stage-(ce|design|permit|construction|activation|cleared)$/.test(c.getAttribute('data-test')) && c.offsetParent).length }));
+  env.check(wide.page <= wide.vw && wide.h <= wide.vh && wide.tabs === 6 && wide.cols === 1, 'at 390px the page fits the screen, with six stage tabs and one column (' + JSON.stringify(wide) + ')');
   await g.page.viewport(1440, 900, false);
 };
 
@@ -1361,6 +1396,267 @@ flows['screenshots'] = async function (env) {
   env.note('saved ' + saved.join(', '));
 };
 
+// ---------- phone (design/phone.md): 390 x 844, touch ----------
+// Brave: CDP touch emulation and Input.dispatchTouchEvent (the browser's own touch handling, native scrolling included).
+// Firefox: WebDriver BiDi pointer actions of type touch (pointer, touch and click events; Firefox does not scroll the page
+// from them and sends no dblclick for a double tap).
+async function phoneGame(env, query) {
+  const g = await env.game();
+  await g.page.viewport(390, 844, true);
+  await g.goto(query);
+  return g;
+}
+// The stage columns that show (on a phone: exactly one) and the selected stage tab.
+function pagePhoneStage() {
+  const cols = Array.from(document.querySelectorAll('[data-test="board"] > [data-stage]')).filter((c) => c.offsetParent).map((c) => c.getAttribute('data-stage'));
+  const tab = document.querySelector('[data-test="stage-tab"][aria-selected="true"]');
+  return { cols: cols, tab: tab && tab.getAttribute('data-stage') };
+}
+// The open column's scrolling area, in viewport px.
+function pageOpenColumn() {
+  const t = document.querySelector('[data-test="board"] > [data-stage]:not([hidden]) .trough, [data-test="board"] > [data-stage] .bin');
+  const col = Array.from(document.querySelectorAll('[data-test="board"] > [data-stage]')).find((c) => c.offsetParent);
+  const tr = col.querySelector('.trough, .bin'), r = tr.getBoundingClientRect();
+  return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), right: Math.round(r.right),
+    scrollTop: tr.scrollTop, scrollMax: tr.scrollHeight - tr.clientHeight, stage: col.getAttribute('data-stage'), t: !!t };
+}
+// Follow Ups counted so far (a tap counts as 'mouse', like a click).
+const inputCount = () => { const i = window.idlePMState.stats.input; return i.mouse + i.keyboard + i.crew; };
+
+flows['phone-board'] = async function (env) {
+  const g = await phoneGame(env, 'seed=4&week=600&issueChance=0');
+  await g.waitScreen('opening');
+  await g.tap('opening-pick', 0, 'dialog');
+  await g.tap('opening-take');
+  await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  // The layout: six stage tabs, one stage column, the phone dock and a one-line title block; the page never scrolls.
+  const lay = await g.run(() => {
+    const vis = (h) => { const e = document.querySelector('[data-test="' + h + '"]'); return !!(e && e.offsetParent); };
+    const tb = Array.from(document.querySelectorAll('[data-test="title-block"] .tb'), (e) => e.getBoundingClientRect().top);
+    const labels = Array.from(document.querySelectorAll('[data-test="title-block"] .tb-k'), (e) => e.textContent.trim());
+    return { tabs: document.querySelectorAll('[data-test="stage-tab"]').length, cycle: vis('phone-speed'), perks: vis('perks-button'), fourSpeeds: vis('speed-1x'),
+      sheet: vis('perk-sheet'), tbOneLine: tb.length === 4 && tb.every((y) => Math.abs(y - tb[0]) < 2), build: labels[labels.length - 1],
+      pageW: document.documentElement.scrollWidth, pageH: document.documentElement.scrollHeight, vw: innerWidth, vh: innerHeight };
+  });
+  env.check(lay.tabs === 6 && lay.cycle && lay.perks && !lay.fourSpeeds && !lay.sheet, 'phone layout: six stage tabs, one speed button, a Perks button, the hand closed (' + JSON.stringify(lay) + ')');
+  env.check(lay.tbOneLine && /build/i.test(lay.build), 'the title block is one line and its last field is labelled Build (' + lay.build + ')');
+  env.check(lay.pageW <= lay.vw && lay.pageH <= lay.vh, 'the page fits 390 x 844 with no page scroll (' + lay.pageW + 'x' + lay.pageH + ')');
+  let st = await g.run(pagePhoneStage);
+  env.check(st.cols.length === 1 && st.cols[0] === 'ce' && st.tab === 'ce', 'one column shows, Capacity Engineering, and its tab is selected: ' + JSON.stringify(st));
+  await g.tap('main-action');
+  await g.waitFor(() => window.idlePMState.phase === 'running', [], 5000, 'week running');
+  // Tab tap switches the stage.
+  await g.tap('stage-tab', 3);
+  st = await g.run(pagePhoneStage);
+  env.check(st.cols.join() === 'construction' && st.tab === 'construction', 'tapping the Construction tab shows its column only: ' + JSON.stringify(st));
+  // Swipe: left = next stage, right = previous; up and down, or a short move, does not switch.
+  let c = await g.run(pageOpenColumn);
+  await g.swipe(c.x + 110, c.y, c.x - 110, c.y + 10, 8);
+  st = await g.run(pagePhoneStage);
+  env.check(st.cols.join() === 'activation' && st.tab === 'activation', 'a swipe to the left opens the next stage (Activation): ' + JSON.stringify(st));
+  await g.swipe(c.x - 110, c.y, c.x + 110, c.y - 6, 8);
+  st = await g.run(pagePhoneStage);
+  env.check(st.cols.join() === 'construction', 'a swipe to the right opens the previous stage: ' + JSON.stringify(st));
+  await g.swipe(c.x + 20, c.y + 90, c.x - 20, c.y - 90, 8);
+  await g.swipe(c.x + 20, c.y, c.x - 20, c.y, 4);
+  st = await g.run(pagePhoneStage);
+  env.check(st.cols.join() === 'construction', 'a mostly vertical move and a short sideways move do not switch the stage: ' + JSON.stringify(st));
+  await g.tap('stage-tab', 0);
+  c = await g.run(pageOpenColumn);
+  await g.swipe(c.x - 110, c.y, c.x + 110, c.y, 8);
+  env.check((await g.run(pagePhoneStage)).cols.join() === 'ce', 'swiping right on the first stage stays there');
+  await sleep(400); // a tap right after a swipe can be taken as stopping a fling
+  // The one speed button cycles 1x, 1.5x, 3x, 5x, back to 1x.
+  const speeds = [];
+  for (let i = 0; i < 4; i++) { await g.tap('phone-speed'); speeds.push((await g.status()).speed); }
+  env.check(speeds.join() === '1.5,3,5,1', 'the speed button cycles 1.5x, 3x, 5x, 1x: ' + speeds.join());
+  env.check(/1×/.test(await g.text('phone-speed')), 'the speed button shows its speed: ' + await g.text('phone-speed'));
+  // The perk hand opens as a bottom sheet, shows a card's details, closes, and the week keeps running.
+  const s0 = await g.status();
+  await g.tap('perks-button');
+  await g.waitFor(() => { const e = document.querySelector('[data-test="perk-sheet"]'); return !!(e && e.offsetParent); }, [], 3000, 'perk hand open');
+  const name = await g.run(() => window.IdlePM.engine.describeCard(window.idlePMState, window.idlePMState.equipped[0]).name);
+  env.check(/Perk hand/.test(await g.text('perk-sheet')) && await g.count('perk-card', 'perk-sheet') >= 1, 'the Perks button opens the perk hand with the equipped card');
+  await g.tap('perk-card', 0, 'perk-sheet');
+  const detail = await g.text('perk-detail');
+  env.check(detail.indexOf(name) >= 0 && /Trigger/.test(detail) && /Lasts/.test(detail), 'tapping a card shows its details (' + detail.slice(0, 90) + ')');
+  env.check(await g.run(() => document.querySelector('[data-test="perk-card"]').getAttribute('aria-pressed')) === 'true', 'the tapped card shows as selected');
+  await sleep(700);
+  const s1 = await g.status();
+  env.check(s1.phase === 'running' && !s1.paused && !s1.screen && s1.simMs > s0.simMs, 'with the hand open the week keeps running (' + s0.simMs + ' -> ' + s1.simMs + ' ms)');
+  await g.tap('perks-close');
+  await g.waitFor(() => { const e = document.querySelector('[data-test="perk-sheet"]'); return !e || !e.offsetParent; }, [], 3000, 'perk hand closed');
+  const s2 = await g.status();
+  env.check(s2.phase === 'running' && !s2.paused, 'Close closes the hand; the week is still running');
+  // Long-press an active tile: its details, and no Follow Up.
+  const tile = await g.run(() => {
+    const b = Array.from(document.querySelectorAll('[data-test="stage-ce"] [data-test="job-follow"]')).find((e) => e.offsetParent);
+    const r = b.getBoundingClientRect();
+    return { x: Math.round(r.left + r.width * 0.6), y: Math.round(r.top + r.height / 2), id: b.closest('[data-test="job"]').getAttribute('data-job') };
+  });
+  const n0 = await g.run(inputCount), p0 = (await g.run(pageProgress))[tile.id];
+  await g.page.touchDown(tile.x, tile.y);
+  await sleep(750);
+  const tip = await g.run(() => { const t = document.querySelector('[data-test="tooltip"]'); return { shown: !t.hidden, text: t.textContent }; });
+  await g.page.touchUp();
+  await sleep(250);
+  const n1 = await g.run(inputCount), p1 = (await g.run(pageProgress))[tile.id];
+  env.check(tip.shown && tip.text.length > 10, 'a long press on a tile shows its details (' + tip.text.slice(0, 70) + ')');
+  env.check(n1 === n0, 'the long press is not a Follow Up (inputs ' + n0 + ' -> ' + n1 + ')');
+  env.check(!(await g.run(() => document.querySelector('[data-test="tooltip"]').hidden)), 'the details stay up after the finger lifts');
+  await g.tap('stage-tab', 0);
+  env.check(await g.run(() => document.querySelector('[data-test="tooltip"]').hidden), 'the next touch puts the details away');
+  // A plain tap on the tile is a Follow Up.
+  await g.page.tap(tile.x, tile.y);
+  await sleep(150);
+  env.check(await g.run(inputCount) === n1 + 1, 'a tap on a tile is one Follow Up');
+  // Touch drag of a queued tile: only while paused; hold, then drag; the column scrolls near its edges.
+  await g.tap('pause');
+  await g.waitFor(() => window.idlePMState.paused, [], 3000, 'paused');
+  if (await g.count('queue-deck', 'stage-ce')) await g.tap('queue-deck', 0, 'stage-ce');
+  const q = await g.run(() => {
+    const tiles = Array.from(document.querySelectorAll('[data-test="stage-ce"] [data-test="queue-job"]'));
+    return tiles.map((t) => { const r = t.getBoundingClientRect(); return { id: t.getAttribute('data-job'), x: Math.round(r.left + r.width * 0.65), y: Math.round(r.top + r.height / 2), top: Math.round(r.top) }; });
+  });
+  env.check(q.length >= 2, 'the paused Capacity Engineering column shows queued tiles (' + q.length + ')');
+  const queueIds = () => Array.from(document.querySelectorAll('[data-test="stage-ce"] [data-test="queue-job"]'), (t) => t.getAttribute('data-job'));
+  const before = await g.run(queueIds);
+  // Scroll the column so the last queued tile is in view, then hold it and drag it above the first queued tile.
+  await g.run((id) => document.querySelector('[data-test="stage-ce"] [data-test="queue-job"][data-job="' + id + '"]').scrollIntoView({ block: 'center' }), before[before.length - 1]);
+  const last = await g.run((id) => { const r = document.querySelector('[data-test="stage-ce"] [data-test="queue-job"][data-job="' + id + '"]').getBoundingClientRect(); return { x: Math.round(r.left + r.width * 0.65), y: Math.round(r.top + r.height / 2) }; }, before[before.length - 1]);
+  const first = await g.run((id) => { const r = document.querySelector('[data-test="stage-ce"] [data-test="queue-job"][data-job="' + id + '"]').getBoundingClientRect(); return { y: Math.round(r.top + 4) }; }, before[0]);
+  await g.run(() => { window.__ev = []; ['pointerdown','pointerup','pointercancel','pointermove','lostpointercapture','touchcancel'].forEach((t) => document.addEventListener(t, (e) => { const l = window.__ev[window.__ev.length - 1], k = t + ':' + (e.target.className || e.target.tagName); if (l && l.k === k) l.n++; else window.__ev.push({ k: k, n: 1, line: document.querySelector('.drop-line') && !document.querySelector('.drop-line').hidden }); }, true)); });
+  await g.page.touchDown(last.x, last.y);
+  await sleep(600); // the hold
+  const lifted = await g.run(() => !!document.querySelector('.drag-ghost'));
+  if (!lifted) env.note('DEBUG ' + JSON.stringify(last) + ' ' + JSON.stringify(await g.run(() => window.__ev)) + ' ' + JSON.stringify(await g.status()));
+  for (let i = 1; i <= 8; i++) { await g.page.touchMove(last.x, last.y + (first.y - last.y) * i / 10); await sleep(30); }
+  // Aim at the first queued tile where it is now (the column may have scrolled while the finger moved).
+  const aim = await g.run((id) => Math.round(document.querySelector('[data-test="stage-ce"] [data-test="queue-job"][data-job="' + id + '"]').getBoundingClientRect().top + 4), before[0]);
+  await g.page.touchMove(last.x, aim);
+  await sleep(60);
+  await g.page.touchUp();
+  await sleep(250);
+  const after = await g.run(queueIds);
+  if (after[0] !== before[before.length - 1]) env.note('DEBUG ' + JSON.stringify(last) + JSON.stringify(first) + ' ' + JSON.stringify(await g.run(() => window.__ev)));
+  env.check(lifted, 'holding a queued tile lifts it (the drag ghost shows)');
+  env.check(after[0] === before[before.length - 1] && after.length === before.length, 'the held tile, dragged above the first queued tile, moved up the queue: ' + before.join(' ') + ' -> ' + after.join(' '));
+  // Auto-scroll: holding a dragged tile near the column's top edge scrolls the column up.
+  c = await g.run(pageOpenColumn);
+  if (c.scrollMax > 20) {
+    await g.run(() => { const t = Array.from(document.querySelectorAll('[data-test="board"] > [data-stage]')).find((x) => x.offsetParent).querySelector('.trough'); t.scrollTop = t.scrollHeight; });
+    const qq = await g.run(() => { const t = Array.from(document.querySelectorAll('[data-test="stage-ce"] [data-test="queue-job"]')).filter((e) => e.getBoundingClientRect().bottom < innerHeight).pop(); const r = t.getBoundingClientRect(); return { x: Math.round(r.left + r.width * 0.65), y: Math.round(r.top + r.height / 2) }; });
+    const top0 = (await g.run(pageOpenColumn)).scrollTop;
+    await g.page.touchDown(qq.x, qq.y);
+    await sleep(600);
+    for (let i = 1; i <= 8; i++) { await g.page.touchMove(qq.x, qq.y + (c.top + 8 - qq.y) * i / 8); await sleep(30); }
+    await sleep(500);
+    const top1 = (await g.run(pageOpenColumn)).scrollTop;
+    await g.page.touchUp();
+    await sleep(200);
+    env.check(top1 < top0, 'dragging near the column\'s top edge scrolls the column up (' + top0 + ' -> ' + top1 + ')');
+  } else env.note('auto-scroll not checked: the open column does not scroll (' + JSON.stringify(c) + ')');
+  // While running, holding a queued tile does not lift it.
+  await g.tap('pause');
+  await g.waitFor(() => !window.idlePMState.paused, [], 3000, 'running again');
+  const rq = await g.run(() => { const t = document.querySelector('[data-test="stage-ce"] [data-test="queue-job"]'); if (!t) return null; t.scrollIntoView({ block: 'center' }); const r = t.getBoundingClientRect(); return { x: Math.round(r.left + r.width * 0.65), y: Math.round(r.top + r.height / 2) }; });
+  if (rq) {
+    await g.page.touchDown(rq.x, rq.y);
+    await sleep(600);
+    const ghost = await g.run(() => !!document.querySelector('.drag-ghost'));
+    await g.page.touchUp();
+    env.check(!ghost, 'while the week runs, holding a queued tile does not lift it');
+  }
+  if (env.browser.name === 'firefox') env.hand('native touch scrolling of the open column (headless Firefox does not scroll from synthetic touch; checked in Brave)');
+  else {
+    // Brave: a real vertical finger pan scrolls the open column (native scrolling), and is not a swipe.
+    await g.tap('stage-tab', 0);
+    await g.run(() => { const t = Array.from(document.querySelectorAll('[data-test="board"] > [data-stage]')).find((x) => x.offsetParent).querySelector('.trough'); t.scrollTop = 0; });
+    c = await g.run(pageOpenColumn);
+    if (c.scrollMax > 20) {
+      await g.swipe(c.x, c.y + 120, c.x, c.y - 120, 12);
+      await sleep(300);
+      const c2 = await g.run(pageOpenColumn);
+      env.check(c2.scrollTop > 0 && c2.stage === 'ce', 'a vertical finger pan scrolls the open column (scrollTop ' + c2.scrollTop + ') and stays on its stage');
+    }
+  }
+};
+flows['phone-board'].timeout = 150000;
+
+// Phone popups: they fit 390 x 844 with no scrolling; tap selects, the primary confirms; a double tap never takes a card.
+flows['phone-popups'] = async function (env) {
+  const g = await phoneGame(env, 'seed=4&week=4&issueChance=1');
+  await g.waitScreen('opening'); // waitScreen checks the phone frame (366 x 820) and that nothing scrolls
+  // A double tap on a card selects it and takes nothing.
+  await g.doubleTap('opening-pick', 1, 'dialog');
+  await sleep(300);
+  let o = await g.run(() => ({ screen: document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen'), eq: window.idlePMState.equipped.length,
+    sel: Array.from(document.querySelectorAll('[data-test="opening-pick"]'), (c) => c.getAttribute('aria-checked')).join() }));
+  env.check(o.screen === 'opening' && o.eq === 0 && o.sel === 'false,true,false', 'a double tap selects the card and takes nothing (' + JSON.stringify(o) + ')');
+  // Tap selects, the details box shows the card, the primary confirms.
+  await g.tap('opening-pick', 0, 'dialog');
+  const want = await g.run(() => { const c = document.querySelector('[data-test="opening-pick"]'); return window.IdlePM.engine.describeCard(window.idlePMState, { familyId: c.getAttribute('data-perk'), rarity: c.getAttribute('data-rarity') || null }).name; });
+  const cd = await g.text('choice-detail');
+  env.check(cd.indexOf(want) >= 0 && /Lasts/.test(cd), 'a tap selects the card and its full text shows in the details box (' + cd.slice(0, 80) + ')');
+  env.check(await g.run(() => window.idlePMState.equipped.length) === 0, 'the tap alone takes nothing');
+  await g.tap('opening-take');
+  await g.waitFor(() => window.idlePMState.phase === 'ready' && window.idlePMState.equipped.length === 1, [], 5000, 'perk taken by the primary');
+  env.check(true, 'the primary confirms the selected card');
+  await g.tap('main-action');
+  await g.phoneSpeed(5);
+  // The issue popup: Safe / Risky cards, no scrolling, tap then confirm.
+  await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="issue"]'), [], { stopAtIssue: true, label: 'an issue' });
+  await g.doubleTap('issue-risky', 0, 'dialog');
+  await sleep(200);
+  env.check(!!(await g.status()).issue && await g.run(() => document.querySelector('[data-test="issue-risky"]').getAttribute('aria-checked')) === 'true', 'a double tap on Risky only selects it; the issue stays open');
+  env.check(/%/.test(await g.text('choice-detail')), 'the details box shows the selected option\'s outcomes');
+  await g.tap('issue-safe', 0, 'dialog');
+  await g.tap('issue-confirm');
+  await g.waitFor(() => !window.idlePMState.issue, [], 3000, 'issue resolved');
+  // The draft: short labels on a phone, three cards in one row, no scrolling; then Upgrade and Replace.
+  await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], { label: 'the week report' });
+  const labels = await g.run(() => ({ skip: (document.querySelector('[data-test="draft-skip"]') || {}).textContent || null, reroll: document.querySelector('[data-test="draft-reroll"]').textContent,
+    row: new Set(Array.from(document.querySelectorAll('[data-test="draft-pick"]'), (c) => Math.round(c.getBoundingClientRect().top))).size }));
+  env.check(labels.reroll === 'Reroll · 1' && labels.row === 1, 'the draft uses the short phone labels and its cards sit in one row (' + JSON.stringify(labels) + ')');
+  await g.run(() => {
+    const s = window.idlePMState, E = window.IdlePM.engine;
+    s.tokens = 3;
+    const used = new Set(s.equipped.map((c) => c.familyId).concat(s.draft.offered.map((c) => c.familyId)));
+    const fams = s.config.cardFamilies.filter((f) => f.category === 'stage' && f.duration === 'permanent' && !used.has(f.id));
+    ['B', 'A', 'C', 'S', 'B'].slice(0, s.config.maxPermanentPerks - s.equipped.length).forEach((r, i) => s.equipped.push({ familyId: fams[i * 3].id, rarity: r }));
+    if (E.describeCard(s, s.draft.offered[0]).duration !== 'Permanent perk') s.draft.offered[0] = { familyId: fams[1].id, rarity: 'A' };
+  });
+  env.note('Upgrade and Replace use six perks and 3 tokens granted through window.idlePMState (fixture)');
+  await g.tap('report-minimize');
+  await g.waitNoScreen();
+  await g.tap('main-action');
+  await g.waitScreen('draft');
+  env.check(/^Upgrade · \d$/.test(await g.text('draft-upgrade')) && await g.text('draft-skip') === 'Skip', 'with a full hand: Skip and Upgrade · n (short labels)');
+  await g.tap('report-equipped');
+  await g.noScroll();
+  await g.tap('report-back');
+  await g.tap('draft-upgrade');
+  await g.waitScreen('upgrade');
+  await g.tap('upgrade-select', 1, 'dialog');
+  env.check(/After/.test(await g.text('choice-detail')), 'Upgrade: the details box shows the perk now and after the upgrade');
+  await g.noScroll();
+  await g.tap('dialog-back');
+  await g.waitScreen('draft');
+  await g.doubleTap('draft-pick', 0, 'dialog');
+  await sleep(200);
+  env.check((await g.status()).screen === 'draft', 'a double tap on a draft card does not take it');
+  await g.tap('draft-take');
+  await g.waitScreen('replace');
+  await g.tap('replace-pick', 2, 'dialog');
+  await g.noScroll();
+  await g.tap('replace-confirm');
+  await g.waitScreen('week-ready');
+  await g.tap('report-start');
+  await g.waitNoScreen();
+  env.check((await g.status()).phase === 'running', 'the next week starts from the phone briefing');
+};
+flows['phone-popups'].timeout = 150000;
+
 // ---------- popup screenshots (opt-in: --flow=popup-shots --screenshots=p2) ----------
 // Every popup at 1440 x 900 in both browsers, and at 390 x 844 (mobile emulation) in Brave, from real play.
 flows['popup-shots'] = async function (env) {
@@ -1491,6 +1787,107 @@ flows['popup-shots'] = async function (env) {
 };
 flows['popup-shots'].timeout = 400000;
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup'];
+// ---------- phone screenshots (opt-in: --flow=phone-shots --screenshots=p3 --browser=brave) ----------
+// At 390 x 844 with touch: the board on each stage tab, the perk hand, the draft, an issue, Upgrade, Replace, the report on
+// each tab, the week briefing, Menu and Stats; and one desktop board at 1440 x 900 (<prefix>-desktop-check.png).
+flows['phone-shots'] = async function (env) {
+  const dir = path.join(ROOT, 'screenshots');
+  fs.mkdirSync(dir, { recursive: true });
+  const saved = [];
+  const shot = async (g, what, wait) => {
+    await sleep(wait || 450);
+    await g.page.screenshot(path.join(dir, env.shotPrefix + '-' + what + '.png'));
+    saved.push(env.shotPrefix + '-' + what + '.png');
+  };
+  // The board mid-month with work in every stage, paused (so the queue shows "hold to drag").
+  const g = await phoneGame(env, 'seed=4&week=8&issueChance=0');
+  await g.waitScreen('opening');
+  await g.tap('opening-pick', 0, 'dialog');
+  await g.tap('opening-take');
+  await g.tap('main-action');
+  await g.phoneSpeed(5);
+  await g.playUntil(() => { const s = window.idlePMState; return s.phase === 'running' && s.week >= 3 && s.simMs > s.config.weekSeconds * 450 && !s.issue; }, [], { timeout: 120000, label: 'mid-week 3' });
+  await g.phoneSpeed(1);
+  await g.tap('pause');
+  const stages = ['ce', 'design', 'permit', 'construction', 'activation', 'cleared'];
+  for (let i = 0; i < stages.length; i++) { await g.tap('stage-tab', i); await shot(g, 'board-' + stages[i]); }
+  await g.tap('stage-tab', 1);
+  await g.tap('perks-button');
+  await g.tap('perk-card', 0, 'perk-sheet');
+  await shot(g, 'perk-hand');
+  await g.tap('perks-close');
+  await g.tap('notes-toggle');
+  await shot(g, 'notes-open');
+  await g.tap('notes-toggle');
+  await g.tap('stats-button');
+  await g.waitScreen('stats');
+  await shot(g, 'stats');
+  await g.tap('dialog-close');
+  await g.waitNoScreen();
+  await g.tap('menu-button');
+  await g.waitScreen('menu');
+  await shot(g, 'menu');
+  await g.tap('menu-close');
+  await g.waitNoScreen();
+  // The week report and its draft, with fixtures for Upgrade and Replace (six perks, 3 tokens, a permanent card first).
+  await g.tap('pause');
+  await g.phoneSpeed(5);
+  await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], { label: 'a week report', timeout: 90000 });
+  await g.run(() => {
+    const s = window.idlePMState, E = window.IdlePM.engine;
+    s.tokens = 3;
+    const used = new Set(s.equipped.map((c) => c.familyId).concat(s.draft.offered.map((c) => c.familyId)));
+    const fams = s.config.cardFamilies.filter((f) => f.category === 'stage' && f.duration === 'permanent' && !used.has(f.id));
+    ['B', 'A', 'C', 'S', 'B', 'A'].slice(0, s.config.maxPermanentPerks - s.equipped.length).forEach((r, i) => s.equipped.push({ familyId: fams[i * 3].id, rarity: r }));
+    if (E.describeCard(s, s.draft.offered[0]).duration !== 'Permanent perk') s.draft.offered[0] = { familyId: fams[1].id, rarity: 'A' };
+  });
+  await g.tap('report-minimize');
+  await g.waitNoScreen();
+  await g.tap('main-action');
+  await g.waitScreen('draft');
+  await g.tap('draft-pick', 1, 'dialog');
+  await shot(g, 'draft');
+  await g.tap('report-equipped');
+  await shot(g, 'report-equipped');
+  await g.tap('report-settlement');
+  await shot(g, 'report-settlement');
+  await g.tap('report-back');
+  await g.tap('draft-upgrade');
+  await g.waitScreen('upgrade');
+  await g.tap('upgrade-select', 1, 'dialog');
+  await shot(g, 'upgrade');
+  await g.tap('dialog-back');
+  await g.waitScreen('draft');
+  await g.tap('draft-pick', 0, 'dialog');
+  await g.tap('draft-take');
+  await g.waitScreen('replace');
+  await g.tap('replace-pick', 2, 'dialog');
+  await shot(g, 'replace');
+  await g.tap('replace-confirm');
+  await g.waitScreen('week-ready');
+  await shot(g, 'week-ready');
+  // An issue, Risky selected.
+  const gi = await phoneGame(env, 'seed=4&issueChance=1');
+  await gi.waitScreen('opening');
+  await gi.tap('opening-pick', 0, 'dialog');
+  await gi.tap('opening-take');
+  await gi.tap('main-action');
+  await gi.phoneSpeed(5);
+  await gi.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="issue"]'), [], { stopAtIssue: true, label: 'an issue' });
+  await gi.tap('issue-risky', 0, 'dialog');
+  await shot(gi, 'issue');
+  // The desktop, unchanged: the board mid-week at 1440 x 900.
+  const gd = await env.game();
+  await gd.startWeek1('seed=4&week=8&issueChance=0');
+  await gd.speed(5);
+  await gd.playUntil(() => { const s = window.idlePMState; return s.phase === 'running' && s.week >= 3 && s.simMs > s.config.weekSeconds * 450 && !s.issue; }, [], { timeout: 120000, label: 'mid-week 3 (desktop)' });
+  await gd.speed(1);
+  await gd.click('pause');
+  await shot(gd, 'desktop-check');
+  env.note('saved ' + saved.length + ': ' + saved.join(', '));
+};
+flows['phone-shots'].timeout = 400000;
+
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups'];
 
 module.exports = { flows, DEFAULT_ORDER, Game };

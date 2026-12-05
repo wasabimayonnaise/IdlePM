@@ -2263,6 +2263,23 @@
     assert(/data-test="dimension"[^>]*>.*2 SLOTS<\/text>/.test(SH.sheetSvg(g)), 'the dimension carries its label');
     assert(!/sh-construction/.test(SH.sheetSvg({ w: 390, h: 844 })), 'no construction lines without board geometry');
   });
+  test('sheet (phone): the same geometry draws the same sheet; station lines stop above the stage tabs; one centre line for the open stage', function () {
+    const SH = PM.sheet;
+    const g = { w: 390, h: 844, layout: 'phone', hudBase: 146, routeY: 214, troughTop: 302, troughBottom: 716, marginL: 15, marginR: 377,
+      stations: [{ id: 'ce', x: 40 }, { id: 'design', x: 102 }, { id: 'permit', x: 164 }], open: { id: 'design', x: 102 } };
+    const svg = SH.sheetSvg(g);
+    eq(svg, SH.sheetSvg(JSON.parse(JSON.stringify(g))), 'same geometry, same sheet');
+    assert(/sh-construction/.test(svg), 'construction lines are drawn');
+    eq((svg.match(/<g class="sh-center">/g) || []).length, 1, 'one centre line group');
+    assert(/<g class="sh-center"><path d="M102(\.\d)? 254(\.\d)? V299(\.\d)?"\/><\/g>/.test(svg), 'the centre line runs from under the open tab to the column: ' + (svg.match(/<g class="sh-center">.*?<\/g>/) || [''])[0]);
+    // Station verticals (x = 40, 102, 164) end above the tabs (routeY - 26 = 188, plus a small random overshoot), not at the column.
+    const ends = ['40', '102', '164'].map(function (x) { const m = new RegExp('d="M' + x + '(?:\\.\\d)? [\\d.]+ V([\\d.]+)"').exec(svg); return m ? Number(m[1]) : null; });
+    assert(ends.every(function (y) { return y !== null && y >= 180 && y <= 197; }), 'station lines stop above the stage tabs: ' + ends.join());
+    assert(!/data-test="dimension"/.test(svg), 'no sheet dimension on a phone (the column carries its slot dimension)');
+    const other = SH.sheetSvg(Object.assign({}, g, { open: { id: 'permit', x: 164 } }));
+    assert(other !== svg && /sh-center"><path d="M164/.test(other), 'another open stage moves the centre line');
+    eq(SH.sheetSvg(Object.assign({}, g, { open: null })).indexOf('sh-center'), -1, 'no open stage, no centre line');
+  });
   test('sheet: general notes come in a fixed order, numbered over the ones that apply, and only for real conditions', function () {
     const SH = PM.sheet;
     eq(SH.notes({}).length, 0, 'nothing to say: no notes');

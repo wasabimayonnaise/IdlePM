@@ -94,6 +94,12 @@ class Page {
       await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: n });
     }
   }
+  // Touch (needs viewport(w, h, true), which turns on touch emulation): one finger, pressed, moved and lifted separately.
+  async touchDown(x, y) { this.touchAt = [Math.round(x), Math.round(y)]; await this.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: this.touchAt[0], y: this.touchAt[1], id: 1 }] }); }
+  async touchMove(x, y) { this.touchAt = [Math.round(x), Math.round(y)]; await this.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: this.touchAt[0], y: this.touchAt[1], id: 1 }] }); }
+  async touchUp() { await this.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); }
+  async tap(x, y) { await this.touchDown(x, y); await this.touchUp(); }
+  async doubleTap(x, y) { await this.tap(x, y); await sleep(90); await this.tap(x, y); }
   async key(name) {
     const k = { Space: { key: ' ', code: 'Space', keyCode: 32, text: ' ' }, Enter: { key: 'Enter', code: 'Enter', keyCode: 13, text: '\r' },
       Backspace: { key: 'Backspace', code: 'Backspace', keyCode: 8 }, Tab: { key: 'Tab', code: 'Tab', keyCode: 9 },

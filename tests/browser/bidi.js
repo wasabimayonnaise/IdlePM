@@ -61,6 +61,25 @@ class Page {
     await this.send('input.performActions', { context: this.id, actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' },
       actions: [{ type: 'pointerMove', x: Math.round(x), y: Math.round(y), origin: 'viewport' }].concat(press, press, press) }] });
   }
+  // Touch: a 'finger' input source of pointer type touch, pressed, moved and lifted separately (its state carries across
+  // calls, like the mouse's).
+  async touchDown(x, y) {
+    await this.send('input.performActions', { context: this.id, actions: [{ type: 'pointer', id: 'finger', parameters: { pointerType: 'touch' },
+      actions: [{ type: 'pointerMove', x: Math.round(x), y: Math.round(y), origin: 'viewport' }, { type: 'pointerDown', button: 0 }] }] });
+  }
+  async touchMove(x, y) {
+    await this.send('input.performActions', { context: this.id, actions: [{ type: 'pointer', id: 'finger', parameters: { pointerType: 'touch' },
+      actions: [{ type: 'pointerMove', x: Math.round(x), y: Math.round(y), origin: 'viewport' }] }] });
+  }
+  async touchUp() {
+    await this.send('input.performActions', { context: this.id, actions: [{ type: 'pointer', id: 'finger', parameters: { pointerType: 'touch' }, actions: [{ type: 'pointerUp', button: 0 }] }] });
+  }
+  async tap(x, y) { await this.touchDown(x, y); await this.touchUp(); }
+  async doubleTap(x, y) {
+    const press = [{ type: 'pointerDown', button: 0 }, { type: 'pause', duration: 30 }, { type: 'pointerUp', button: 0 }];
+    await this.send('input.performActions', { context: this.id, actions: [{ type: 'pointer', id: 'finger', parameters: { pointerType: 'touch' },
+      actions: [{ type: 'pointerMove', x: Math.round(x), y: Math.round(y), origin: 'viewport' }].concat(press, [{ type: 'pause', duration: 90 }], press) }] });
+  }
   async key(name) {
     const value = KEYS[name];
     if (!value) throw new Error('unknown key ' + name);
