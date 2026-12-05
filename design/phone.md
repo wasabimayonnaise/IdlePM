@@ -105,9 +105,13 @@ Approved by the user after the step 2 review (2026-12-04), as built.
 - **Grips stay** on queued tiles: a grip drags at once (and keeps keyboard reordering); hold-then-drag works on the rest of a queued tile.
 - **Long-press details** stay up until the next touch anywhere.
 
-## After the real-phone check (release 11.1, 2026-12-04, proposed)
+## After the real-phone check (release 11.1, 2026-12-04)
 
-Found on real iPhones with the live Build 11 site; not yet approved.
+Found on real iPhones with the live Build 11 site. Approved by the user (2026-12-04), as built:
+
+- **Release numbering:** a fix without a new build is a release of that build: `11.1`, then `11.2`; a new build starts at `12.0`. The one version lives in `index.html` (`IDLEPM_RELEASE`) and is added as `?v=` to every loaded file.
+- **Card drawings hidden on short screens:** on popups 760px tall or less, the choice cards drop their drawing and mirrored corner index (see below).
+- **The details box keeps its scroll fallback** for the longest texts on very small phones (320×640, an iPhone SE in a browser), with the "More ↓" hint.
 
 - **Nothing reaches past the screen's sides.** An iPhone laid the page out about 660px wide, so the narrow board showed instead of the phone layout. iOS WebKit lays a page that is wider than the screen out wider still; past 600px the phone layout gives way. Fixed and guarded:
   - the frame strokes of the popup and the perk sheet are clipped by their layer;
