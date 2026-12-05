@@ -60,8 +60,8 @@ const NO_SCROLL = ['opening', 'draft', 'week-ready', 'upgrade', 'replace', 'issu
 // Text that had to step down one size (sm) or clamp (clamp) to fit a fixed card, by card name.
 function pageFit() {
   return Array.from(document.querySelectorAll('[data-test="dialog"] [data-fit]'), function (e) {
-    const c = e.closest('.pcard, .ocard');
-    return (c.querySelector('.pc-name, .otitle').textContent) + (c.classList.contains('ocard') ? ' (' + c.getAttribute('data-test') + ')' : ' [' + (c.getAttribute('data-perk') || '') + ' ' + (c.getAttribute('data-rarity') || 'FC') + ']') + ': ' + e.dataset.fit;
+    const c = e.closest('.pcard, .ocard, .scard');
+    return (c.querySelector('.pc-name, .otitle, .sc-name').textContent) + (c.classList.contains('scard') ? ' (small)' : '') + (c.classList.contains('ocard') ? ' (' + c.getAttribute('data-test') + ')' : ' [' + (c.getAttribute('data-perk') || '') + ' ' + (c.getAttribute('data-rarity') || 'FC') + ']') + ': ' + e.dataset.fit;
   });
 }
 // The full game state minus fields that keep changing while a page is merely open.
@@ -1065,18 +1065,33 @@ flows['popups'] = async function (env) {
   await frame('draft');
   // Score count-up: goal credit counted from its old value to the new one (the raw chip, then the bonus chip, pulsed), and
   // the report's raw passings counted up from 0. Display only: the final values are the engine's.
+  // While the report is open the board keeps its old values; minimizing it plays the count-up on the visible board.
+  await sleep(1200);
+  const held = await g.run(() => ({ credit: document.querySelector('[data-test="score-credit"]').textContent, n: window.__countRec.credit.filter((e) => e.n === 1).length }));
+  env.check(held.credit === '0' && held.n === 0, 'while the report is open the score panel still shows the old goal credit (' + held.credit + ')');
+  await g.click('report-minimize');
+  await g.waitNoScreen();
   await sleep(1400);
   const cnt = await g.run(() => { const r = window.__countRec, s = window.idlePMState, last = s.settlements[0];
     const num = (t) => Number(String(t).replace(/[^0-9]/g, ''));
     const credit = r.credit.filter((e) => e.n === 1).map((e) => num(e.t)), raw = r.raw.filter((e) => e.n === 1).map((e) => num(e.t));
     return { credit, raw, pulse: r.pulse, finalCredit: s.totals.goalCredit, finalRaw: last.rawPassings,
-      shown: num(document.querySelector('[data-test="score-credit"]').textContent), shownRaw: num(document.querySelector('[data-test="report-raw"]').textContent) }; });
+      shown: num(document.querySelector('[data-test="score-credit"]').textContent), shownRaw: raw[raw.length - 1] }; });
   const rising = (a) => a.every((x, i) => i === 0 || x >= a[i - 1]);
   env.check(cnt.credit.length >= 4 && rising(cnt.credit) && cnt.credit[cnt.credit.length - 1] === cnt.finalCredit && cnt.shown === cnt.finalCredit,
-    'the score panel counts goal credit up to ' + cnt.finalCredit + ' through ' + cnt.credit.length + ' values (' + cnt.credit.slice(0, 4).join(', ') + ' ...)');
+    'after Minimize the score panel counts goal credit up to ' + cnt.finalCredit + ' through ' + cnt.credit.length + ' values (' + cnt.credit.slice(0, 4).join(', ') + ' ...)');
   env.check(cnt.pulse['score-raw'] >= 1 && cnt.pulse['score-bonus'] >= 1, 'the raw and bonus chips pulse once as their part is added (' + JSON.stringify(cnt.pulse) + ')');
   env.check(cnt.raw.length >= 4 && cnt.raw[0] < cnt.finalRaw && rising(cnt.raw) && cnt.shownRaw === cnt.finalRaw,
     'the report\'s raw passings count up to ' + cnt.finalRaw + ' (' + cnt.raw.slice(0, 3).join(', ') + ' ...)');
+  await g.click('main-action');
+  await g.waitScreen('draft');
+  const again = await g.run(() => window.__countRec.credit.filter((e) => e.n === 1).length);
+  await g.click('report-minimize');
+  await g.waitNoScreen();
+  await sleep(600);
+  env.check(await g.run((k) => window.__countRec.credit.filter((e) => e.n === 1).length === k, again), 'reopening and closing the report does not count up again (once per settlement)');
+  await g.click('main-action');
+  await g.waitScreen('draft');
   await g.run(() => { window.idlePMState.tokens = 3; });
   env.note('the draft checks grant 3 tokens and fill the perk slots through window.idlePMState (fixtures)');
   await reopen('draft');
@@ -1108,6 +1123,7 @@ flows['popups'] = async function (env) {
     const pick = (k, ok) => { const out = []; for (const c of all) { if (out.length < k && ok(c) && !taken.has(c.familyId)) { taken.add(c.familyId); out.push({ familyId: c.familyId, rarity: c.rarity }); } } return out; };
     s.draft.offered = pick(3, () => true);
     s.equipped = pick(s.config.maxPermanentPerks, (c) => c.rarity !== 'S' && c.rarity !== null);
+    s.equipped[1].rarity = 'C'; s.equipped[2].rarity = 'B'; // every ring colour shows (A, C, B)
     return 0;
   });
   env.note('fixtures: the longest real perk texts offered (' + (await g.run(() => window.idlePMState.draft.offered.map((c) => c.familyId + ' ' + c.rarity).join(', '))) + ') and equipped');
@@ -1115,11 +1131,17 @@ flows['popups'] = async function (env) {
   env.check((await g.run(pageScroll)).over.length === 0, 'with the longest perk texts and six perks the draft fits without scrolling');
   // The header views: Equipped and Settlement swap the body inside the same frame; Back (and Escape) returns to the cards.
   await g.click('draft-pick', 1, 'dialog');
+  const tabs0 = await g.run(() => Array.from(document.querySelectorAll('[data-test="report-tabs"] [role="tab"]'), (t) => t.getAttribute('data-test') + (t.getAttribute('aria-selected') === 'true' ? '*' : '')));
+  env.check(tabs0.join() === 'report-tab-report*,report-equipped,report-settlement', 'the report has a tab row: Report (active), Equipped, Settlement (' + tabs0.join(', ') + ')');
   await g.click('report-equipped');
   const eq = await g.run(() => ({ view: !!document.querySelector('[data-test="equipped-view"]'), cards: document.querySelectorAll('[data-test="equipped-view"] [data-test="equipped-card"]').length,
-    choices: !!document.querySelector('[data-test="choices"]'), pressed: document.querySelector('[data-test="report-equipped"]').getAttribute('aria-pressed'),
-    primary: document.querySelector('[data-test-primary]').getAttribute('data-test') }));
-  env.check(eq.view && eq.cards === 6 && !eq.choices && eq.pressed === 'true' && eq.primary === 'report-back', 'Equipped 6/6 shows the six perks in place of the cards, with Back as the action (' + JSON.stringify(eq) + ')');
+    choices: !!document.querySelector('[data-test="choices"]'), selected: document.querySelector('[data-test="report-equipped"]').getAttribute('aria-selected'),
+    back: (document.querySelector('[data-test="action-bar"] .pf-left [data-test="report-back"]') || {}).textContent,
+    primary: document.querySelector('[data-test-primary]').getAttribute('data-test'), ptext: document.querySelector('[data-test-primary]').textContent, pdis: document.querySelector('[data-test-primary]').disabled }));
+  env.check(eq.view && eq.cards === 6 && !eq.choices && eq.selected === 'true' && eq.back === 'Back to report' && eq.primary === 'draft-take' && !eq.pdis && /^Take /.test(eq.ptext),
+    'the Equipped tab shows the six perks in place of the cards; the bar\'s left side is Back to report and the primary still takes the selection (' + JSON.stringify(eq) + ')');
+  await g.click('report-equipped');
+  env.check(await g.run(() => !!document.querySelector('[data-test="equipped-view"]')), 'clicking the active tab does nothing');
   env.check((await frame('draft equipped')).size === f0.size && (await g.run(pageScroll)).over.length === 0, 'the Equipped view keeps the frame and does not scroll');
   await key('Escape');
   c = await choices();
@@ -1127,7 +1149,7 @@ flows['popups'] = async function (env) {
   await g.click('report-settlement');
   env.check(await g.run(() => !!document.querySelector('[data-test="settlement-view"]') && /Settlement/.test(document.querySelector('[data-test="settlement-view"]').textContent)), 'Settlement shows the week\'s settlement');
   await g.click('report-back');
-  env.check((await choices()).n === 3, 'Back returns to the cards');
+  env.check((await choices()).n === 3, 'Back to report returns to the cards');
   await g.click('draft-upgrade');
   await g.waitScreen('upgrade');
   const up0 = await g.run(() => ({ n: document.querySelectorAll('[data-test="upgrade-select"]').length, preview: Array.from(document.querySelectorAll('[data-test="upgrade-preview"]')).filter((e) => e.offsetParent).length }));
@@ -1159,6 +1181,17 @@ flows['popups'] = async function (env) {
       stamps: Array.from(document.querySelectorAll('[data-test="replaced-stamp"]'), (e) => getComputedStyle(e).display !== 'none'), intro: !!document.querySelector('[data-test="dialog"] .pf-intro') }));
     env.check(rp.taking === rp.want && rp.stamps.join() === 'false,false,true,false,false,false' && c.opacity[0] <= 0.55 && !rp.intro,
       'Replace: the incoming perk as the Taking card; only the selected perk is stamped REPLACED, the others dim; no intro sentence');
+    const sc = await g.run(() => { const s = window.idlePMState, E = window.IdlePM.engine;
+      const cards = Array.from(document.querySelectorAll('[data-test="replace-pick"]'));
+      return { h: cards.map((c) => Math.round(c.getBoundingClientRect().height)), art: cards.every((c) => !!c.querySelector('.sc-art svg')),
+        full: cards.every((c) => c.querySelector('.sc-eff').textContent === E.describeCard(s, s.equipped.find((x) => x.familyId === c.getAttribute('data-choice'))).effect),
+        clamped: cards.filter((c) => c.querySelector('.sc-eff').dataset.fit === 'clamp').length, cut: cards.filter((c) => { const e = c.querySelector('.sc-eff'); return e.scrollHeight > e.clientHeight + 1; }).length,
+        rings: cards.filter((c) => c.getAttribute('aria-checked') !== 'true').map((c) => c.getAttribute('data-rarity') + ' ' + getComputedStyle(c).boxShadow) }; });
+    const ring = (r) => sc.rings.filter((x) => x.startsWith(r + ' '));
+    env.check(Math.min.apply(null, sc.h) >= 180 && sc.art && sc.full && sc.clamped === 0 && sc.cut === 0,
+      'Replace: the small cards fill the height (' + sc.h.join('/') + ' px), with the stage drawing strip and the full effect, nothing cut off');
+    env.check(ring('A').every((x) => /rgb\(155, 123, 255\)/.test(x) && /18px/.test(x)) && ring('A').length > 0 && ring('C').length > 0 && ring('C').every((x) => /rgb\(110, 106, 126\)/.test(x) && !/18px|24px/.test(x)) &&
+      ring('B').every((x) => /rgb\(90, 184, 255\)/.test(x)), 'small cards take the rarity rings: A violet with its glow, C neutral grey without, B blue (' + sc.rings.map((x) => x.slice(0, 1)).join(' ') + ')');
     const con = await g.run(pageRarityContrast);
     const low = con.tokens.concat(con.shown).filter((x) => x.r < 4.5);
     env.check(low.length === 0, 'every rarity corner letter is at least 4.5:1 on its card ground (lowest ' + Math.min.apply(null, con.tokens.concat(con.shown).map((x) => x.r)) + ')');
@@ -1170,6 +1203,18 @@ flows['popups'] = async function (env) {
   }
   await g.waitScreen('week-ready');
   await frame('week-ready');
+  const br = await g.run(() => { const s = window.idlePMState, E = window.IdlePM.engine, m = E.monthView(s);
+    const need = Math.max(0, m.target - s.totals.goalCredit), left = Math.max(1, m.weeksInMonth - m.weekOfMonth + 1);
+    const q = (h) => { const e = document.querySelector('[data-test="' + h + '"]'); return e ? e.textContent : null; };
+    return { added: (document.querySelector('[data-test="briefing-added"]') || {}).getAttribute && document.querySelector('[data-test="briefing-added"]').getAttribute('data-perk'), label: q('briefing-added-label'),
+      goal: q('briefing-goal'), per: Math.ceil(need / left), neck: q('briefing-neck'), slots: q('briefing-slots'), next: q('briefing-next'),
+      hand: Array.from(document.querySelectorAll('[data-test="briefing-hand"] .chip:not(.empty)'), (c) => c.className.match(/r-[A-Z]/)[0]).length, eq: s.equipped.length,
+      hint: !!document.querySelector('[data-test="action-bar"] .pf-left [data-test="ready-hint"]'), nextCards: s.nextWeekCards.length }; });
+  env.check(br.label === 'Added' && br.added === await g.run(() => window.idlePMState.equipped.find((c) => c.familyId === window.idlePMState.stats.perks.slice(-1)[0].f).familyId),
+    'week ready: the perk just taken is the Added card (' + br.added + ')');
+  env.check((br.per === 0 ? /Base goal made/.test(br.goal) : br.goal.indexOf(br.per.toLocaleString('en-US') + ' raw per week') >= 0) && /Bottleneck/i.test(br.neck) && /Open slots/i.test(br.slots) &&
+    (br.nextCards ? !/None$/.test(br.next) : /None$/.test(br.next)), 'the briefing shows raw per week (' + br.per + '), the bottleneck, open slots and next-week-only perks: ' + [br.neck, br.slots, br.next].join(' | '));
+  env.check(br.hand === br.eq && br.hint && (await g.run(pageScroll)).over.length === 0, 'the equipped perks are a row of hand cards with rarity rings, the hint sits by Minimize, and nothing scrolls');
   await key('Escape');
   await g.waitNoScreen();
   await g.click('main-action');
@@ -1182,7 +1227,7 @@ flows['popups'] = async function (env) {
   await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]') && window.idlePMState.draft.rollover, [], { label: 'the January close', timeout: 90000 });
   const banner = () => { const b = document.querySelector('[data-test="month-banner"]'); const r = window.idlePMState.monthResults[0];
     return { met: b.getAttribute('data-met'), want: String(r.met), badge: b.querySelector('[data-test="month-result"]').textContent.trim(), bg: getComputedStyle(b.querySelector('[data-test="month-result"]')).backgroundColor,
-      token: b.querySelector('[data-test="token-line"]').textContent, first: b === document.querySelector('[data-test="popup-body"]').firstElementChild }; };
+      token: b.querySelector('[data-test="token-line"]').textContent, first: b === document.querySelector('#report-panel').firstElementChild }; };
   const rm = await g.run(() => { const r = window.__countRec; const later = (a) => a.filter((e) => e.n >= 2);
     const per = (a) => { const m = {}; later(a).forEach((e) => { m[e.n] = (m[e.n] || 0) + 1; }); return Object.values(m); };
     return { counting: later(r.credit).some((e) => e.counting), credit: per(r.credit), raw: per(r.raw) }; });
@@ -1197,6 +1242,13 @@ flows['popups'] = async function (env) {
   const b2 = await g.run(banner);
   env.check(ok(b2) && b2.met !== b1.met, 'flipped by a fixture, the banner shows the other state: ' + b2.badge + ' (' + b2.bg + ')');
   env.note('month banner: ' + b1.badge + ' from play, ' + b2.badge + ' from the fixture');
+  await g.click('draft-skip');
+  await g.waitScreen('week-ready');
+  env.check(await g.text('briefing-added-label') === 'No perk taken' && await g.count('briefing-added', 'dialog') === 1, 'after Skip draft the briefing shows an empty card: No perk taken');
+  await g.click('report-settlement');
+  env.check(await g.run(() => !!document.querySelector('[data-test="settlement-view"] [data-test="month-banner"]')), 'in week ready the closed month\'s banner is in the Settlement tab');
+  await key('Escape');
+  env.check(await g.run(() => !!document.querySelector('[data-test="briefing"]')), 'Escape returns from the Settlement tab to the briefing');
   await g.click('report-minimize');
   await g.waitNoScreen();
 
@@ -1344,11 +1396,17 @@ flows['popup-shots'] = async function (env) {
   await g.run(() => window.scrollTo(0, 0));
   await shot(g, 'issue-toast'); // the one-line result toast under the clock
   await g.click('pause');
-  // The first settlement: the score panel counting up behind the report (shot at once, desktop only).
+  // The first settlement: the report is minimized and the score panel counts up on the board (shot mid count-up, desktop only).
   await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], { label: 'a week report' });
+  await g.click('report-minimize');
+  await g.waitNoScreen();
+  await sleep(380);
   const counting = await g.run(() => document.querySelector('[data-test="score-credit"]').hasAttribute('data-counting'));
   await g.page.screenshot(path.join(dir, env.shotPrefix + '-' + env.browser.name + '-desktop-board-countup.png'));
   saved.push('desktop-board-countup' + (counting ? '' : ' (count-up already over)'));
+  await sleep(900);
+  await g.click('main-action');
+  await g.waitScreen('draft');
   // Fixtures for the Upgrade and Replace shots: 3 tokens, six perks of mixed rarity, a permanent card offered first.
   await g.run(() => {
     const s = window.idlePMState, E = window.IdlePM.engine;
@@ -1381,6 +1439,12 @@ flows['popup-shots'] = async function (env) {
   await shot(g, 'replace');
   await g.click('replace-confirm');
   await g.waitScreen('week-ready');
+  await shot(g, 'week-ready');
+  await g.click('report-equipped');
+  await shot(g, 'week-ready-equipped');
+  await g.click('report-settlement');
+  await shot(g, 'week-ready-settlement');
+  await g.click('report-back');
   await g.click('report-start');
   await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]') && window.idlePMState.draft.rollover, [], { label: 'the January close', timeout: 90000 });
   // The Week 4 report with the month banner: the real result, then the other one (a fixture flips January's result).
@@ -1421,6 +1485,8 @@ flows['popup-shots'] = async function (env) {
   await gy.speed(5);
   await gy.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="recap"]'), [], { timeout: 200000, label: 'the year-end recap' });
   await shot(gy, 'year-closed');
+  await gy.click('recap-breakdown');
+  await shot(gy, 'year-closed-breakdown');
   env.note('saved ' + saved.length + ': ' + saved.join(', '));
 };
 flows['popup-shots'].timeout = 400000;

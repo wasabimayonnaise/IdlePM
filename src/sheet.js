@@ -81,8 +81,9 @@
     // Anything else: a square in a circle on crossed centre lines.
     generic: '<path class="a2 cl" d="M66 52 H154 M110 8 V96"/><circle class="a1" cx="110" cy="52" r="32"/><path class="a1" d="M94 36 h32 v32 h-32 z"/>'
   };
-  function art(kind) {
-    return '<svg class="art" viewBox="0 0 220 104" aria-hidden="true" focusable="false" data-art="' + (ART[kind] ? kind : 'generic') + '">' + (ART[kind] || ART.generic) + '</svg>';
+  // strip: a thin band through the middle of the drawing (the SVG fills its box and crops top and bottom).
+  function art(kind, strip) {
+    return '<svg class="art" viewBox="0 0 220 104"' + (strip ? ' preserveAspectRatio="xMidYMid slice"' : '') + ' aria-hidden="true" focusable="false" data-art="' + (ART[kind] ? kind : 'generic') + '">' + (ART[kind] || ART.generic) + '</svg>';
   }
 
   // The faint compass circle behind a station badge: a little off-centre, by a fixed amount per station.
