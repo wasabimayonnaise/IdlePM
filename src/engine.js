@@ -1030,7 +1030,7 @@
     createGame: createGame, newRun: newRun, dealOpeningDraft: dealOpeningDraft, pickOpening: pickOpening,
     startWeek: startWeek, syncClock: syncClock, setTimeSpeed: setTimeSpeed, advance: advance,
     pause: pause, resume: resume, canReorder: canReorder, reorder: reorder,
-    resolveIssue: resolveIssue, endWeek: endWeek, continueToNextMonth: continueToNextMonth, pickCard: pickCard, dealCards: dealCards,
+    buildIssue: buildIssue, resolveIssue: resolveIssue, endWeek: endWeek, continueToNextMonth: continueToNextMonth, pickCard: pickCard, dealCards: dealCards,
     rerollDraft: rerollDraft, upgradeOptions: upgradeOptions, upgradePerk: upgradePerk, skipDraft: skipDraft, nextRarity: nextRarity,
     followUp: followUp, followUpView: followUpView,
     stageJobs: stageJobs, queueOrder: queueOrder, activeCount: activeCount, queuedCount: queuedCount,

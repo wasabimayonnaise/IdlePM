@@ -91,6 +91,10 @@ class Page {
     await this.send('input.performActions', { context: this.id, actions: [{ type: 'key', id: 'kbd', actions }] });
   }
   async viewport(width, height) { await this.send('browsingContext.setViewport', { context: this.id, viewport: { width, height }, devicePixelRatio: 1 }); }
+  // The closest headless Firefox gets to a phone: the size and device pixel ratio 3 (touch input works through BiDi). It does
+  // not apply the page's viewport meta (Firefox's mobile viewport prefs stall headless Firefox), so a phone's own layout-width
+  // rules are not emulated here; Brave covers them.
+  async mobileViewport(width, height) { await this.send('browsingContext.setViewport', { context: this.id, viewport: { width, height }, devicePixelRatio: 3 }); }
   async screenshot(file) {
     const r = await this.send('browsingContext.captureScreenshot', { context: this.id });
     fs.writeFileSync(file, Buffer.from(r.data, 'base64'));

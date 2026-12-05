@@ -119,6 +119,7 @@ Try `index.html?seed=29&issueChance=0`. Take the first opening perk, pick **Crew
 | `src/statsui.js` | Stats screen contents: number and time formatting, the inline SVG charts and the six tabs. No DOM. |
 | `src/save.js` | Save format (version 2) and migrations, backup validation, storage with the one-tab lock, and run seeds. No DOM. |
 | `src/ui.js` | URL options, board and controls, dialogs, input handling, hover auto-clicks, autosave, the start and New Run screens, and backups |
+| `src/viewport.js` | The viewport check: the page's layout width and anything reaching past the screen's sides. Used by the browser tests, and shown on screen with `?debug=viewport` (for checking a real phone). |
 | `tests.html`, `tests/tests.js` | Regression tests for the browser or Node |
 | `tests/browser/` | End-to-end tests that play the real game in headless Brave and Firefox |
 | `balance.html`, `tests/autoplay.js` | Scripted, deterministic players for balance comparisons. These aren't human playthroughs. |
@@ -134,7 +135,7 @@ Try `index.html?seed=29&issueChance=0`. Take the first opening perk, pick **Crew
   node tests/tests.js
   ```
 
-The suite has **125** tests and all pass. They include full-year save/reload runs that must match an uninterrupted run exactly, stats included, and fingerprints proving that counting stats leaves every game outcome unchanged.
+The suite has **126** tests and all pass (125 in the browser; the release check reads files, so it runs in Node only). They include full-year save/reload runs that must match an uninterrupted run exactly, stats included, and fingerprints proving that counting stats leaves every game outcome unchanged.
 
 **Browser tests** (`tests/browser/`) play the real page in headless Brave and Firefox with real clicks. They cover:
 
@@ -145,6 +146,7 @@ The suite has **125** tests and all pass. They include full-year save/reload run
 - Safe and Risky issues, month close and a full year
 - autosave across a reload, the stats screen, the two-tab lock, and backup export and import
 - the phone layout at 390×844 with touch: stage tabs and swipes, the speed button, the perk hand, long-press details, hold-and-drag reordering, and every choice popup fitting the screen with tap-then-confirm
+- true phone emulation at 360×800, 375×667, 390×844 and 430×932: the phone layout applies and nothing reaches past the screen's sides on the board or in any popup, and the details box shows the longest perk texts and issue options in full above the action bar
 
 They need Node 22 or newer and the two browsers, with no packages to install:
 
@@ -155,6 +157,15 @@ node tests/browser/run.js
 The same command takes `--flow=NAME` (one flow) and `--browser=brave` or `--browser=firefox`. [`tests/browser/README.md`](tests/browser/README.md) lists every flow and option, and the `data-test` hooks the tests rely on.
 
 The balance harness runs at `balance.html?mode=scope&from=1&to=30`. Other modes are `year`, `matched`, `diag`, `tune` and `opening`. Some modes compare against historical baselines, so check their settings before reading too much into the numbers.
+
+## Releasing
+
+Every file the game loads is fetched with the release in its address (`styles.css?v=11.1`, `src/ui.js?v=11.1`), so after a release a browser fetches the new files instead of mixing cached old ones with new ones. The release is set in one place, `window.IDLEPM_RELEASE` at the top of `index.html`, which writes the stylesheet and script tags.
+
+- **Format:** `BUILD.N`. `BUILD` is the build number (`SV.BUILD` in `src/save.js`, shown in the title block and recorded in saves). `N` counts the releases of that build: a fix without a new build is `11.1`, then `11.2`; a new build starts at `12.0`.
+- **On every release:** raise `IDLEPM_RELEASE` in `index.html` (and, for a new build, `SV.BUILD` too). A unit test fails if the release does not start with the current build, if it is set more than once, or if a script or stylesheet is loaded without it.
+- **Fonts** keep plain addresses: they never change. If one ever does, give the file a new name.
+- **Viewport readout:** add `?debug=viewport` to the address to see the page's layout width (innerWidth, clientWidth, visualViewport), whether the phone layout applies, and the element reaching furthest past the screen's sides, at load and now.
 
 ## Limitations
 
@@ -171,6 +182,7 @@ The balance harness runs at `balance.html?mode=scope&from=1&to=30`. Other modes 
 - **Build 9: Saves and feedback.** Autosave with Continue Run, export/import backups, one tab in control of a run, and random seeds you can see and replay. Follow Up shows the time it took off, perk chips have tooltips, and Crew Check-In carries on to the next Job under a still pointer. 102/102 tests.
 - **Build 10: Stats and history.** Each run counts deliveries, Jobs, bottlenecks, Follow Ups, issues, perk decisions and play time, and a local history keeps your last 100 games. A stats screen with charts, a history screen with records, and Stats so far during a game. Save format version 2; Build 9 saves still load. 122/122 tests.
 - **Build 11: Phone layout (restyle phase 3).** At 600px wide and below: one stage column at a time (stage tabs or a swipe), a cycling speed button, the perk hand as a bottom sheet, long-press details, hold-and-drag queue reordering with auto-scroll, and popups that fit the screen with tap-then-confirm. On desktop, long perk names in the board's hand step down a size instead of being cut off, and a selected card's "Selected" tab shows in full. Save format unchanged. 125/125 tests.
+  - **11.1:** phones. Nothing on a phone reaches past the screen's sides any more (frame strokes, Follow Up time bubbles, a dragged tile, the Settlement table, a long Stats label), with guards so nothing can widen the page and `shrink-to-fit=no` for iOS. The details box under choice cards always shows its full text above the action bar: on short screens the cards drop their drawing and the popup tightens, long text steps down a size, and only as a last resort does the box scroll inside itself, with a "More" hint. Every file now loads with the release in its address. 126/126 tests.
 
 ## License
 

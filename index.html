@@ -2,9 +2,17 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- shrink-to-fit=no: iOS WebKit must not lay the page out wider than the screen to fit something that sticks out. -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
   <title>Idle PM</title>
-  <link rel="stylesheet" href="styles.css">
+  <script>
+    // The release: every file the game loads is fetched as name?v=RELEASE, so after a release no browser keeps using a cached
+    // older file. This is the one place it is set. Bump it on every release: BUILD.N, where BUILD is SV.BUILD in src/save.js
+    // and N counts the releases of that build (README, "Releasing"; a unit test checks it starts with the build).
+    window.IDLEPM_RELEASE = '11.1';
+    window.IDLEPM_FILES = ['config', 'scoring', 'stats', 'engine', 'feedback', 'sheet', 'hover', 'history', 'statsui', 'save', 'viewport', 'ui'];
+    document.write('<link rel="stylesheet" href="styles.css?v=' + window.IDLEPM_RELEASE + '">');
+  </script>
 </head>
 <body>
   <div id="app">
@@ -29,16 +37,10 @@
   <div id="fx-layer" data-test="fx-layer" aria-hidden="true"></div>
   <div id="perk-tip" data-test="tooltip" role="tooltip" hidden></div>
   <input type="file" id="import-file" data-test="import-file" accept=".json,application/json" hidden>
-  <script src="src/config.js"></script>
-  <script src="src/scoring.js"></script>
-  <script src="src/stats.js"></script>
-  <script src="src/engine.js"></script>
-  <script src="src/feedback.js"></script>
-  <script src="src/sheet.js"></script>
-  <script src="src/hover.js"></script>
-  <script src="src/history.js"></script>
-  <script src="src/statsui.js"></script>
-  <script src="src/save.js"></script>
-  <script src="src/ui.js"></script>
+  <!-- The game's scripts, in order, each with the release (see the head). Written by the parser, so they load and run
+       exactly as plain script tags would. -->
+  <script>
+    window.IDLEPM_FILES.forEach(function (n) { document.write('<script src="src/' + n + '.js?v=' + window.IDLEPM_RELEASE + '"><\/script>'); });
+  </script>
 </body>
 </html>

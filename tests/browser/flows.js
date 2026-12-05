@@ -56,7 +56,7 @@ function pageScroll() {
   return { over: over, vw: innerWidth, vh: innerHeight, screen: document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') };
 }
 // The two sizes where popups are checked: the desktop (frame 880 x 620) and the phone (frame = screen minus 12px a side).
-const CHECKED = { '1440x900': '880x620', '390x844': '366x820' };
+const CHECKED = { '1440x900': '880x620', '390x844': '366x820', '360x800': '336x776', '375x667': '351x643', '430x932': '406x908' };
 // The selected choice card: is its Selected tab fully visible (points across it hit-test to the tab: nothing clips or covers it),
 // and does every card's own content stay inside the card (so only the tab hangs out)?
 function pageSelectedTab() {
@@ -1691,6 +1691,214 @@ flows['phone-popups'] = async function (env) {
 };
 flows['phone-popups'].timeout = 150000;
 
+// ---------- phone fit: true mobile emulation ----------
+// A real phone lays a page that is wider than its screen out wider still (iOS WebKit), and past 600px the phone layout gives
+// way to the narrow board: the Build 11 iPhone bug. So at these phone sizes, with true mobile emulation (Brave: the page's
+// viewport meta, device pixel ratio 3, touch; Firefox: the size and DPR 3, see bidi.js mobileViewport), the phone query must
+// match and nothing may reach past the screen's sides, in every state. IdlePM.viewport.measure (src/viewport.js) is the
+// same check the ?debug=viewport readout shows.
+const PHONE_SIZES = [[360, 800], [375, 667], [390, 844], [430, 932]];
+async function mobileGame(env, size, query) {
+  const g = await env.game();
+  await g.page.mobileViewport(size[0], size[1]);
+  await g.goto(query);
+  return g;
+}
+async function fitCheck(env, g, size, what) {
+  await sleep(200);
+  const m = await g.run(() => window.IdlePM.viewport.measure());
+  const at = size.join('x') + ' ' + what;
+  env.check(m.phone && m.innerWidth === size[0] && m.clientWidth === size[0] && m.pageWidth <= size[0],
+    at + ': phone layout at the screen width (innerWidth ' + m.innerWidth + ', clientWidth ' + m.clientWidth + ', visualViewport ' + m.visualWidth + ', page ' + m.pageWidth + ', phone query ' + m.phone + ')');
+  env.check(!m.wide.length, at + ': nothing past the screen\'s sides, found ' + m.wide.join(', '));
+}
+flows['phone-fit-board'] = async function (env) {
+  for (const size of PHONE_SIZES) {
+    const g = await mobileGame(env, size, 'seed=4&week=600&issueChance=0');
+    await g.waitScreen('opening');
+    await fitCheck(env, g, size, 'at load (starting perk)');
+    await g.tap('opening-pick', 0, 'dialog');
+    await fitCheck(env, g, size, 'starting perk selected');
+    await g.tap('opening-take');
+    await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+    await fitCheck(env, g, size, 'board');
+    await g.tap('main-action');
+    for (let i = 0; i < 6; i++) { await g.tap('stage-tab', i); await fitCheck(env, g, size, 'board, stage tab ' + (i + 1)); }
+    await g.tap('stage-tab', 0);
+    await g.tap('notes-toggle'); await fitCheck(env, g, size, 'notes open'); await g.tap('notes-toggle');
+    await g.tap('perks-button');
+    await g.waitFor(() => { const e = document.querySelector('[data-test="perk-sheet"]'); return !!(e && e.offsetParent); }, [], 3000, 'perk hand open');
+    await fitCheck(env, g, size, 'perk hand');
+    await g.tap('perk-card', 0, 'perk-sheet'); await fitCheck(env, g, size, 'perk hand, card details');
+    await g.tap('perks-close');
+    // Near the right edge: long-press details, Follow Up floats, a dragged queued tile pulled sideways.
+    const edge = await g.run(() => { const b = Array.from(document.querySelectorAll('[data-test="job-follow"]')).filter((e) => e.offsetParent).pop(); const r = b.getBoundingClientRect(); return { x: Math.round(r.right - 6), y: Math.round(r.top + r.height / 2) }; });
+    await g.page.touchDown(edge.x, edge.y); await sleep(700);
+    await fitCheck(env, g, size, 'long-press details');
+    await g.page.touchUp(); await g.tap('stage-tab', 0);
+    for (let i = 0; i < 10; i++) { await g.page.tap(edge.x, edge.y); await sleep(30); }
+    await fitCheck(env, g, size, 'Follow Up floats at the edge');
+    await g.tap('pause');
+    await g.waitFor(() => window.idlePMState.paused, [], 3000, 'paused');
+    if (await g.count('queue-deck', 'stage-ce')) await g.tap('queue-deck', 0, 'stage-ce');
+    const q = await g.run(() => { const t = Array.from(document.querySelectorAll('[data-test="stage-ce"] [data-test="queue-job"]')).pop(); t.scrollIntoView({ block: 'center' }); const r = t.getBoundingClientRect(); return { x: Math.round(r.right - 10), y: Math.round(r.top + r.height / 2) }; });
+    await g.page.touchDown(q.x, q.y); await sleep(600);
+    for (let i = 1; i <= 5; i++) { await g.page.touchMove(Math.min(q.x + i * 8, size[0] - 2), q.y - i * 10); await sleep(40); } // to the screen's edge (Firefox refuses a move outside it)
+    env.check(await g.run(() => !!document.querySelector('.drag-ghost')), size.join('x') + ': the held queued tile lifted');
+    await fitCheck(env, g, size, 'dragging a tile pulled to the right');
+    await g.page.touchUp(); await sleep(200);
+    await g.tap('menu-button'); await sleep(300); await fitCheck(env, g, size, 'Menu');
+    await g.tap('menu-close'); await g.waitNoScreen();
+    await g.tap('stats-button'); await sleep(300);
+    const tabs = await g.run(() => document.querySelectorAll('#dialog [role="tab"]').length);
+    await fitCheck(env, g, size, 'Stats');
+    for (let i = 1; i < tabs; i++) { await g.run((n) => document.querySelectorAll('#dialog [role="tab"]')[n].click(), i); await fitCheck(env, g, size, 'Stats tab ' + (i + 1)); }
+  }
+  if (env.browser.name === 'firefox') env.note('Firefox: size and DPR 3 only; it does not apply the viewport meta headless (Brave does)');
+};
+flows['phone-fit-board'].timeout = 240000;
+
+// Six equipped perks and three tokens (for Upgrade and Replace), and a permanent perk first in the draft.
+function pageFullHand() {
+  const s = window.idlePMState, E = window.IdlePM.engine;
+  s.tokens = 3;
+  const used = new Set(s.equipped.map((c) => c.familyId).concat(s.draft.offered.map((c) => c.familyId)));
+  const fams = s.config.cardFamilies.filter((f) => f.category === 'stage' && f.duration === 'permanent' && !used.has(f.id));
+  ['B', 'A', 'C', 'S', 'B'].slice(0, s.config.maxPermanentPerks - s.equipped.length).forEach((r, i) => s.equipped.push({ familyId: fams[i * 3].id, rarity: r }));
+  if (E.describeCard(s, s.draft.offered[0]).duration !== 'Permanent perk') s.draft.offered[0] = { familyId: fams[1].id, rarity: 'A' };
+}
+flows['phone-fit-popups'] = async function (env) {
+  for (const size of PHONE_SIZES) {
+    const g = await mobileGame(env, size, 'seed=4&week=4&issueChance=1');
+    await g.waitScreen('opening');
+    await g.tap('opening-pick', 0, 'dialog'); await g.tap('opening-take');
+    await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+    await g.tap('main-action'); await g.phoneSpeed(5);
+    await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="issue"]'), [], { stopAtIssue: true, label: 'an issue' });
+    await fitCheck(env, g, size, 'issue');
+    await g.tap('issue-risky', 0, 'dialog'); await fitCheck(env, g, size, 'issue, Risky selected');
+    await g.tap('issue-safe', 0, 'dialog'); await g.tap('issue-confirm');
+    await g.waitFor(() => !window.idlePMState.issue, [], 3000, 'issue resolved');
+    await fitCheck(env, g, size, 'issue result');
+    await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], { label: 'the week report' });
+    for (let i = 0; i < 3; i++) { await g.tap('draft-pick', i, 'dialog'); await fitCheck(env, g, size, 'draft, card ' + (i + 1)); }
+    await g.tap('report-equipped'); await fitCheck(env, g, size, 'report, Equipped'); await g.tap('report-back');
+    await g.tap('report-settlement'); await fitCheck(env, g, size, 'report, Settlement'); await g.tap('report-back');
+    await g.run(pageFullHand);
+    await g.tap('report-minimize'); await g.waitNoScreen();
+    await g.tap('main-action'); await g.waitScreen('draft');
+    await g.tap('draft-upgrade'); await g.waitScreen('upgrade');
+    for (let i = 0; i < await g.count('upgrade-select', 'dialog'); i++) { await g.tap('upgrade-select', i, 'dialog'); await fitCheck(env, g, size, 'upgrade, perk ' + (i + 1)); }
+    await g.tap('dialog-back'); await g.waitScreen('draft');
+    await g.tap('draft-pick', 0, 'dialog'); await g.tap('draft-take'); await g.waitScreen('replace');
+    for (let i = 0; i < 6; i++) { await g.tap('replace-pick', i, 'dialog'); await fitCheck(env, g, size, 'replace, perk ' + (i + 1)); }
+    await g.tap('replace-confirm'); await g.waitScreen('week-ready');
+    await fitCheck(env, g, size, 'week ready');
+  }
+  env.note('Upgrade and Replace use six perks and 3 tokens granted through window.idlePMState (fixture)');
+};
+flows['phone-fit-popups'].timeout = 300000;
+
+// The details box under the choice cards: for the longest perk texts and the longest issue options in the game, every line
+// is on screen, inside the box and above the action bar, with no scrolling (the box's scroll is a last resort for screens
+// shorter than these), at every phone size. Texts are swapped into a real card of the open popup and the card tapped.
+function pageDetailLines() {
+  const box = document.querySelector('[data-test="choice-detail"]'), bar = document.querySelector('[data-test="action-bar"]');
+  const body = box.querySelector('.cd-body'), b = body.getBoundingClientRect(), a = bar.getBoundingClientRect();
+  const limit = Math.min(a.top, innerHeight, b.bottom);
+  let lines = 0;
+  const cut = [];
+  const w = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+  for (let n = w.nextNode(); n; n = w.nextNode()) {
+    if (!n.textContent.trim()) continue;
+    const r = document.createRange(); r.selectNodeContents(n);
+    // A glyph box can overhang its line box by a pixel or two (the font's ascent and descent): 3px is allowed for that.
+    for (const q of r.getClientRects()) { if (!q.width) continue; lines++; if (q.bottom > limit + 3 || q.top < b.top - 3) cut.push(n.textContent.trim().slice(0, 30) + ' (' + Math.round(q.top - b.top) + '/' + Math.round(q.bottom - limit) + 'px)'); }
+  }
+  return { lines: lines, cut: cut, fit: box.dataset.detailFit, text: body.textContent, boxBottom: Math.round(box.getBoundingClientRect().bottom), barTop: Math.round(a.top) };
+}
+// The perks with the most details text (name, effect, Trigger, Lasts; Upgrade: the effect now and after), longest first.
+function pageLongestPerks(n, upgrade) {
+  const s = window.idlePMState, E = window.IdlePM.engine, all = [];
+  s.config.cardFamilies.forEach((f) => (f.category === 'fiscal' ? [null] : E.RARITIES).forEach((r) => {
+    if (upgrade && !E.nextRarity(r)) return;
+    const c = { familyId: f.id, rarity: r }, d = E.describeCard(s, c);
+    const len = d.name.length + d.effect.length + d.trigger.length + (upgrade ? E.describeCard(s, { familyId: f.id, rarity: E.nextRarity(r) }).effect.length : 0);
+    all.push({ c: c, len: len, name: d.name });
+  }));
+  return all.sort((x, y) => y.len - x.len).slice(0, n);
+}
+function pageLoadPerk(c) {
+  const card = document.querySelector('#dialog [data-perk][data-choice]');
+  card.dataset.perk = c.familyId;
+  if (c.rarity) card.dataset.rarity = c.rarity; else delete card.dataset.rarity;
+  card.dataset.choice = card.dataset.choice; // unchanged: the tap below selects it and the box is redrawn from these attributes
+}
+// Every issue option in the game (each template, and its fallback options), through the engine's own text, longest first.
+function pageLongestIssueOptions(n) {
+  const s = window.idlePMState, E = window.IdlePM.engine, job = s.jobs.find((j) => j.id === s.issue.jobId), all = [];
+  s.config.issues.templates.forEach((tpl) => [false, true].forEach((alt) => {
+    if (alt && !tpl.options.some((o) => o.fallback)) return;
+    const t = alt ? Object.assign({}, tpl, { options: tpl.options.map((o) => o.fallback ? Object.assign({ kind: o.kind }, o.fallback) : o) }) : tpl;
+    E.buildIssue(s, t, job).options.forEach((o) => {
+      const pct = Math.round((o.chance || 1) * 100);
+      const full = o.kind === 'risky' ? [pct + '% ' + o.success.label + ': ' + o.success.consequences.join(' '), (100 - pct) + '% ' + o.failure.label + ': ' + o.failure.consequences.join(' ')]
+        : ['100%: ' + o.consequences.join(' ')];
+      all.push({ kind: o.kind, title: o.label, full: full.join('|'), len: o.label.length + full.join(' ').length, id: tpl.id + (alt ? ' (fallback)' : '') });
+    });
+  }));
+  return all.sort((x, y) => y.len - x.len).slice(0, n);
+}
+function pageLoadIssue(o) {
+  const card = document.querySelector('#dialog [data-test="issue-' + o.kind + '"]');
+  card.dataset.fullTitle = o.title; card.dataset.full = o.full;
+}
+flows['phone-details'] = async function (env) {
+  const tapFirst = async (g) => { await g.run(() => { document.querySelector('[data-test="dialog"] .choices > [data-choice], [data-test="dialog"] .choices [data-choice]').click(); }); };
+  const sweep = async (g, size, screen, items, load, label) => {
+    for (const it of items) {
+      await g.run(load, it.c || it);
+      if (screen === 'issue') await g.run((k) => document.querySelector('#dialog [data-test="issue-' + k + '"]').click(), it.kind);
+      else await tapFirst(g);
+      const r = await g.run(pageDetailLines);
+      const what = size.join('x') + ' ' + screen + ', ' + label(it);
+      env.check(!r.cut.length && r.fit !== 'scroll' && r.boxBottom <= r.barTop, what + ': every line of the details box shows above the action bar (' + r.lines + ' lines, ' + r.fit + (r.cut.length ? '; cut: ' + r.cut.join(', ') : '') + ')');
+      env.check(r.text.indexOf(it.name || it.title) >= 0 && (/Trigger/.test(r.text) || screen === 'issue'), what + ': the box shows this text, with its Trigger line for a perk');
+    }
+    await g.noScroll();
+  };
+  const perkLabel = (it) => it.name + ' ' + (it.c.rarity || 'FC');
+  for (const size of PHONE_SIZES) {
+    const g = await mobileGame(env, size, 'seed=4&week=4&issueChance=1');
+    await g.waitScreen('opening');
+    const longest = await g.run(pageLongestPerks, 6, false), longestUp = await g.run(pageLongestPerks, 6, true);
+    await sweep(g, size, 'opening', longest, pageLoadPerk, perkLabel);
+    await g.tap('opening-pick', 0, 'dialog'); await g.tap('opening-take');
+    await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+    await g.tap('main-action'); await g.phoneSpeed(5);
+    await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="issue"]'), [], { stopAtIssue: true, label: 'an issue' });
+    const options = await g.run(pageLongestIssueOptions, 6);
+    await sweep(g, size, 'issue', options, pageLoadIssue, (o) => o.id + ' ' + o.kind);
+    await g.tap('issue-safe', 0, 'dialog'); await g.tap('issue-confirm');
+    await g.waitFor(() => !window.idlePMState.issue, [], 3000, 'issue resolved');
+    await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], { label: 'the week report' });
+    await g.run(pageFullHand);
+    await g.tap('report-minimize'); await g.waitNoScreen();
+    await g.tap('main-action'); await g.waitScreen('draft');
+    await sweep(g, size, 'draft', longest, pageLoadPerk, perkLabel);
+    await g.tap('dialog-back').catch(() => {});
+    await g.run(pageFullHand); // the draft's first card was swapped above: put a permanent perk back for Replace
+    await g.tap('report-minimize'); await g.waitNoScreen(); await g.tap('main-action'); await g.waitScreen('draft');
+    await g.tap('draft-upgrade'); await g.waitScreen('upgrade');
+    await sweep(g, size, 'upgrade', longestUp, pageLoadPerk, perkLabel);
+    await g.tap('dialog-back'); await g.waitScreen('draft');
+    await g.tap('draft-pick', 0, 'dialog'); await g.tap('draft-take'); await g.waitScreen('replace');
+    await sweep(g, size, 'replace', longest, pageLoadPerk, perkLabel);
+  }
+  env.note('the longest texts are swapped into a real card of the open popup (data attributes), then the card is tapped');
+};
+flows['phone-details'].timeout = 300000;
+
 // ---------- popup screenshots (opt-in: --flow=popup-shots --screenshots=p2) ----------
 // Every popup at 1440 x 900 in both browsers, and at 390 x 844 (mobile emulation) in Brave, from real play.
 flows['popup-shots'] = async function (env) {
@@ -1933,6 +2141,6 @@ flows['phone-shots'] = async function (env) {
 };
 flows['phone-shots'].timeout = 400000;
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups'];
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details'];
 
 module.exports = { flows, DEFAULT_ORDER, Game };

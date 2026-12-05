@@ -44,6 +44,12 @@
 /* ---------- base ---------- */
 * { box-sizing: border-box; }
 html, body { margin: 0; }
+/* Nothing may make the page wider than the screen. A phone's browser lays a page that is wider than the screen out wider
+   still (iOS WebKit "shrink to fit"), and past 600px the phone layout gives way to the narrow board. So: the page never
+   scrolls sideways (html), and nothing in it can push it wider (body clips; hidden where clip is not supported). Fixed
+   layers clip themselves (#overlay, #fx-layer, the phone's #perks sheet). */
+html { overflow-x: hidden; }
+body { overflow-x: hidden; overflow-x: clip; }
 html { touch-action: manipulation; } /* a double tap never zooms the page (pinch zoom still works) */
 /* Phone-only pieces (design/phone.md; shown in the phone block at the end): hidden on wider screens. */
 /* A queued tile that can be dragged (paused): the browser must not take a held finger for a scroll (ui.js scrolls instead). */
@@ -372,9 +378,9 @@ button:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
 #perk-tip .tip-line { display: block; }
 
 /* ---------- popups: one frame for every popup (PopupFrame; design/boards/popup-report-draft.html, popup-issue.html) ---------- */
-#overlay { position: fixed; inset: 0; background: rgba(11, 9, 19, .72); display: flex; align-items: center; justify-content: center; z-index: 10; }
+#overlay { position: fixed; inset: 0; background: rgba(11, 9, 19, .72); display: flex; align-items: center; justify-content: center; z-index: 10; overflow: hidden; }
 #overlay[hidden] { display: none; }
-body:has(#overlay:not([hidden])) { overflow: hidden; }
+html:has(#overlay:not([hidden])) { overflow: hidden; }
 /* The frame: the same size and place whatever it shows (popup-w x popup-h, centred). Square corners, drawn as four strokes
    (SH.frame, hashed from the popup's name) with section lines (SH.rule) under the header and over the action bar. */
 #dialog { position: relative; flex: none; width: min(var(--popup-w), calc(100vw - 24px)); height: min(var(--popup-h), calc(100vh - 24px));
@@ -642,7 +648,7 @@ details summary { cursor: pointer; }
 @keyframes col-in-prev { from { transform: translateX(-28px); opacity: .35; } to { transform: none; opacity: 1; } }
 @keyframes sheet-up { from { transform: translateY(48px); opacity: .5; } to { transform: none; opacity: 1; } }
 @media (max-width: 600px) {
-  body { overflow: hidden; }
+  html { overflow: hidden; }
   #app { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px;
     grid-template-rows: auto auto auto auto auto auto auto minmax(0, 1fr) auto auto;
     grid-template-areas: "clock btns" "score score" "notice notice" "save save" "notes notes" "msg msg" "tabs tabs" "board board" "dock dock" "tb tb";
@@ -758,7 +764,7 @@ details summary { cursor: pointer; }
   .tb.wide { grid-column: auto; border-bottom: 0; border-right: 1px solid var(--ink-line); }
   .tb-v, .tb.wide .tb-v { font-size: 11px; }
   /* The perk hand: a bottom sheet over the dimmed board (the week keeps running). */
-  #perks { position: fixed; inset: 0; z-index: 20; display: none; max-width: none; margin: 0; padding: 0 8px; align-items: flex-end; justify-content: center; background: rgba(11, 9, 19, .66); }
+  #perks { position: fixed; inset: 0; z-index: 20; display: none; max-width: none; margin: 0; padding: 0 8px; align-items: flex-end; justify-content: center; background: rgba(11, 9, 19, .66); overflow: hidden; }
   #perks[data-open] { display: flex; }
   .psheet { width: 100%; max-height: calc(100% - 48px); display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 12px; background: var(--bg-100); animation: sheet-up .2s ease-out; }
   .ps-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
@@ -807,7 +813,8 @@ details summary { cursor: pointer; }
   #dialog { width: calc(100vw - 24px); height: calc(100vh - 24px); height: calc(100dvh - 24px); }
   .pf-head { height: auto; min-height: 60px; padding: 10px 14px; gap: 10px; }
   .pf-titles { gap: 3px; }
-  .pf-label { font-size: 9px; }
+  .pf-label { font-size: 9px; white-space: normal; } /* a long label wraps instead of running past the screen */
+  #dialog th, #dialog td { padding: 4px 5px; overflow-wrap: anywhere; } /* five columns fit a 320px screen */
   #dialog h2 { font-size: 20px; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .pf-counter { max-width: 34%; }
   .pf-counter b { font-size: 15px; }
@@ -865,7 +872,21 @@ details summary { cursor: pointer; }
   .opct { min-width: 0; font-size: 17px; }
   .orows { flex-direction: row; flex-wrap: wrap; gap: 4px 12px; }
   .otext { display: none; } /* the outcomes are in the details box */
-  .choice-detail { flex: none; margin-top: 2px; min-height: 92px; }
+  /* The details box takes the height left above the action bar (the popup never scrolls). Its text that does not fit steps
+     down one size (cd-sm); only if it still does not fit does the box scroll inside itself, with a "more" hint (cd-scroll).
+     ui.js fitDetail picks the step. */
+  .choice-detail { flex: 0 1 auto; margin-top: 2px; min-height: 0; }
+  .pf-body > .choice-detail, .report-panel > .choice-detail, .swap-right > .choice-detail { flex-shrink: 1; }
+  .pf-body:has(> .choice-detail) { overflow: hidden; }
+  .cd-body { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+  .choice-detail.cd-sm .pd-meta { font-size: 9px; }
+  .choice-detail.cd-sm .pd-name { font-size: 14px; }
+  .choice-detail.cd-sm .pd-eff { font-size: 12px; line-height: 1.3; }
+  .choice-detail.cd-sm .pd-foot { font-size: 11px; }
+  .choice-detail.cd-scroll .cd-body { overflow-y: auto; overscroll-behavior: contain; padding-bottom: 14px; }
+  .cd-more { display: none; position: absolute; right: 8px; bottom: 6px; padding: 2px 6px; font: 700 9px/1.2 var(--font-mono); letter-spacing: .1em;
+    text-transform: uppercase; color: var(--ink); background: var(--bg-400); box-shadow: 0 -10px 12px 2px var(--bg-000); border-radius: 3px; pointer-events: none; }
+  .choice-detail.cd-scroll:not(.cd-end) .cd-more { display: block; }
   .cd-arrow { display: none; position: absolute; left: var(--ax, 50%); top: -15px; width: 1px; height: 14px; background: var(--ink-line); }
   .cd-arrow::after { content: ""; position: absolute; left: -3px; bottom: 0; width: 5px; height: 5px; border-right: 1px solid var(--ink-line); border-bottom: 1px solid var(--ink-line); transform: rotate(45deg); }
   .choice-detail.has-sel .cd-arrow { display: block; }
@@ -908,6 +929,27 @@ details summary { cursor: pointer; }
   #dialog .brief-hand .chip span { overflow-wrap: normal; hyphens: manual; }
   #dialog .brief-hand .chip .rar-label { font-size: 7px; }
   .ocard .otext b { font-weight: 700; }
+}
+/* Short phone screens (most phones once the browser's own bars are counted): the choice cards are only as tall as their
+   content and drop their drawing, and the popup's chrome tightens, so the details box under them has room for the full text. */
+@media (max-width: 760px) and (max-height: 760px) {
+  .pcard, .ocard { height: auto; }
+  .choices.grid { grid-template-rows: repeat(2, auto); flex: none; }
+  .choices > .pcard .pc-win, .swap-left .pcard .pc-win, .brief-card .pcard .pc-win, .choices.grid .scard .sc-art { display: none; }
+  .brief-card .pcard .ix2 { display: none; }
+  #dialog .brief-hand .chip { height: 44px; }
+  .pc-stage { margin-top: 26px; letter-spacing: .04em; } /* "CONSTRUCTION" fits an 84px card (320px screens) */
+  .swap-left .pcard { height: auto; }
+  .ocard { padding: 10px 10px; gap: 6px; }
+  .choices > .pcard, .swap-left .pcard { padding-bottom: 10px; }
+  .choices.grid { gap: 10px 8px; padding-bottom: 12px; }
+  .choices > .pcard .ix2, .swap-left .pcard .ix2 { display: none; } /* the mirrored corner index repeats the top one */
+  .pf-head { min-height: 52px; padding: 7px 14px; }
+  .strip > span { padding: 4px 10px; row-gap: 2px; }
+  .strip b { font-size: 14px; }
+  .pf-bar { padding: 8px 14px 10px; gap: 6px; }
+  .pf-bar button { height: 36px; }
+  .pf-bar .pf-primary { height: 44px; }
 }
 @media (max-width: 760px) and (prefers-reduced-motion: reduce) {
   .col.on[data-slide], .psheet { animation: none; }
