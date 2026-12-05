@@ -125,7 +125,8 @@ class Context {
 
 class Browser {
   static binary() { return process.env.FIREFOX_BIN || findBinary(['firefox']); }
-  static async launch() {
+  // extraPrefs: more Firefox prefs for this instance only (the touch flows launch one with a coarse main pointer).
+  static async launch(extraPrefs) {
     const bin = Browser.binary();
     if (!bin) throw new Error('Firefox not found (set FIREFOX_BIN)');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'idlepm-firefox-'));
@@ -138,7 +139,8 @@ class Browser {
       'browser.shell.checkDefaultBrowser': false, 'browser.aboutwelcome.enabled': false, 'browser.startup.homepage_override.mstone': 'ignore',
       'datareporting.policy.dataSubmissionEnabled': false, 'toolkit.telemetry.reportingpolicy.firstRun': false, 'app.update.disabledForTesting': true,
       'browser.tabs.warnOnClose': false, 'browser.safebrowsing.malware.enabled': false, 'browser.safebrowsing.phishing.enabled': false,
-      'browser.safebrowsing.downloads.enabled': false, 'network.captive-portal-service.enabled': false
+      'browser.safebrowsing.downloads.enabled': false, 'network.captive-portal-service.enabled': false,
+      ...(extraPrefs || {})
     };
     fs.writeFileSync(path.join(dir, 'user.js'), Object.entries(prefs).map(([k, v]) => 'user_pref(' + JSON.stringify(k) + ', ' + JSON.stringify(v) + ');').join('\n'));
     const proc = spawn(bin, ['--headless', '--no-remote', '--profile', dir, '--remote-debugging-port', '0', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });

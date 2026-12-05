@@ -4,9 +4,28 @@
 // values on screen (for checking a real phone); without it nothing is drawn and nothing runs.
 //
 // Why it matters: iOS WebKit lays a page that is wider than the screen out wider still ("shrink to fit"), and past 600px
-// the phone layout gives way to the narrow board. So nothing on a phone may reach past the screen's sides.
+// (on a mouse, or a touch screen held sideways) the phone layout gives way to the narrow board. So nothing on a phone may
+// reach past the screen's sides. It also holds the phone condition itself (below).
 (function (root) {
   'use strict';
+  // ---------- the phone condition (the one definition for the code) ----------
+  // The phone layout (design/phone.md) applies when EITHER rule matches:
+  //   width:          600px or less (every phone in portrait at normal settings);
+  //   touch-portrait: the main input is touch and the screen is held upright, up to 760px wide (a phone whose zoom or
+  //                   display-size setting lays pages out wider than usual, a small tablet held upright).
+  // A mouse at any width and a touch screen held sideways keep the board for their width. styles.css's phone block uses
+  // exactly PHONE_QUERY as its media query (a unit test checks the two texts match), so the CSS and the code never disagree.
+  const PHONE_RULES = [
+    ['width', '(max-width: 600px)'],
+    ['touch-portrait', '(pointer: coarse) and (orientation: portrait) and (max-width: 760px)']
+  ];
+  const PHONE_QUERY = PHONE_RULES.map(function (r) { return r[1]; }).join(', ');
+  const phoneMQ = root.matchMedia(PHONE_QUERY);
+  // Which rule turns the phone layout on: 'width', 'touch-portrait' or 'none'.
+  function phoneRule() {
+    for (let i = 0; i < PHONE_RULES.length; i++) if (root.matchMedia(PHONE_RULES[i][1]).matches) return PHONE_RULES[i][0];
+    return 'none';
+  }
   // A short readable name for an element: #id, else tag.first-class, with its data-test hook.
   function label(e) {
     if (e.id) return '#' + e.id;
@@ -52,14 +71,16 @@
     return {
       innerWidth: root.innerWidth, clientWidth: vw, visualWidth: vv ? Math.round(vv.width * 10) / 10 : null,
       visualScale: vv ? Math.round(vv.scale * 100) / 100 : null, screenWidth: root.screen ? root.screen.width : null, dpr: root.devicePixelRatio,
-      phone: root.matchMedia('(max-width: 600px)').matches, pageWidth: Math.max(de.scrollWidth, document.body.scrollWidth),
+      phone: phoneMQ.matches, phoneRule: phoneRule(),
+      pointer: root.matchMedia('(pointer: coarse)').matches ? 'coarse' : root.matchMedia('(pointer: fine)').matches ? 'fine' : 'none',
+      orientation: root.matchMedia('(orientation: portrait)').matches ? 'portrait' : 'landscape', pageWidth: Math.max(de.scrollWidth, document.body.scrollWidth),
       wide: top.map(function (o) { return o.text; }), // past a side, clipped or not
       escaping: top.filter(function (o) { return !o.clip; }).map(function (o) { return o.text; }), // past a side and nothing clips it
       widest: widest ? widest.text : null
     };
   }
   root.IdlePM = root.IdlePM || {};
-  root.IdlePM.viewport = { measure: measure };
+  root.IdlePM.viewport = { measure: measure, PHONE_RULES: PHONE_RULES, PHONE_QUERY: PHONE_QUERY, phoneMQ: phoneMQ, phoneRule: phoneRule };
 
   if (!/[?&]debug=viewport(&|$)/.test(root.location.search)) return;
   // ---------- the readout (?debug=viewport only) ----------
@@ -76,7 +97,7 @@
   const t0 = Date.now();
   function line(m) {
     return 'innerWidth ' + m.innerWidth + ' · clientWidth ' + m.clientWidth + ' · visualViewport ' + m.visualWidth + ' (×' + m.visualScale + ')\n' +
-      '  (max-width: 600px) ' + (m.phone ? 'MATCHES' : 'does not match') + ' · page ' + m.pageWidth + '\n' +
+      '  pointer ' + m.pointer + ' · ' + m.orientation + ' · phone layout: ' + (m.phone ? 'ON by ' + m.phoneRule : 'off (none)') + ' · page ' + m.pageWidth + '\n' +
       '  widest: ' + (m.widest || 'nothing past the sides') + (m.wide.length > 1 ? ' (+' + (m.wide.length - 1) + ' more)' : '');
   }
   function update() {

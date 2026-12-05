@@ -50,11 +50,11 @@
   let reportMinimized = false;
   let lastBoard = '';
   let lastOverlayKey = '';
-  // Phone layout (design/phone.md): below PHONE_MAX px wide the board shows one stage column at a time, picked with the
-  // stage tabs or a sideways swipe; the perk hand opens as a bottom sheet; popups use the phone frame. The same CSS width
-  // (styles.css "phone") switches the layout; this query only tells the code which one is showing.
-  const PHONE_MAX = 600;
-  const phoneMQ = window.matchMedia('(max-width: ' + PHONE_MAX + 'px)');
+  // Phone layout (design/phone.md): the board shows one stage column at a time, picked with the stage tabs or a sideways
+  // swipe; the perk hand opens as a bottom sheet; popups use the phone frame. When it applies (600px or less, or an upright
+  // touch screen up to 760px) is defined once in viewport.js (PHONE_QUERY), which styles.css's phone block matches; this
+  // query only tells the code which layout is showing.
+  const phoneMQ = PM.viewport.phoneMQ;
   const isPhone = function () { return phoneMQ.matches; };
   let phoneStage = 'ce';    // the open stage column on a phone (view state only)
   let perkSheet = false;    // the phone perk hand is open (it never pauses the week)
@@ -1896,18 +1896,19 @@
 
   // ---------- the phone perk hand (bottom sheet) ----------
   $('perks').addEventListener('click', function (ev) {
-    if (!perkSheet) return;
+    if (!perkSheet || !isPhone()) return;
     if (ev.target === $('perks') || ev.target.closest('[data-perks-close]')) { setPerkSheet(false); return; } // the dimmed board around the sheet, or Close
     const c = ev.target.closest('[data-perk-key]');
     if (c) { perkSel = c.dataset.perkKey; render(); }
   });
   document.addEventListener('keydown', function (ev) {
-    if (ev.key === 'Escape' && perkSheet && $('overlay').hidden) { ev.preventDefault(); setPerkSheet(false); }
+    if (ev.key === 'Escape' && perkSheet && isPhone() && $('overlay').hidden) { ev.preventDefault(); setPerkSheet(false); }
   });
-  // Crossing the phone width: redraw everything for the other layout.
+  // Switching layout (crossing 600px, or turning a touch screen): redraw everything for the other layout. The open stage,
+  // an open popup and the perk sheet are kept: on the wider board the hand shows on the board, and a sheet that was open
+  // opens again when the phone layout returns (turned sideways and back).
   const onLayoutChange = function () {
     lastBoard = ''; lastPerks = ''; lastOverlayKey = ''; lastTabs = '';
-    if (!isPhone()) { perkSheet = false; perkSel = null; }
     if (state) render();
   };
   if (phoneMQ.addEventListener) phoneMQ.addEventListener('change', onLayoutChange); else phoneMQ.addListener(onLayoutChange); // older Safari

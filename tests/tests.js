@@ -1677,6 +1677,32 @@
     assert(!/<script[^>]*\ssrc=/i.test(plain) && !/<link[^>]*\shref=/i.test(plain), 'every script and stylesheet goes through the versioned loader');
     assert(/styles\.css\?v=' \+ window\.IDLEPM_RELEASE/.test(html) && /\.js\?v=' \+ window\.IDLEPM_RELEASE/.test(html), 'the stylesheet and the scripts carry ?v=RELEASE');
   });
+  // The phone condition (design/phone.md) is defined once for the code (PHONE_RULES in src/viewport.js) and once for the
+  // layout (the media query of styles.css's phone block); both must be the same text, so the two can never disagree.
+  // Node only (it reads the files).
+  if (typeof module === 'object' && module.exports) test('phone condition: styles.css\'s phone block uses exactly the PHONE_QUERY of viewport.js, and nothing else checks for a phone', function () {
+    const fs = require('fs'), path = require('path'), root = path.join(__dirname, '..');
+    const vp = fs.readFileSync(path.join(root, 'src', 'viewport.js'), 'utf8');
+    const block = /const PHONE_RULES = \[([\s\S]*?)\];/.exec(vp);
+    assert(block, 'viewport.js defines PHONE_RULES');
+    const rules = []; block[1].replace(/\['([a-z-]+)', '([^']+)'\]/g, function (m, name, q) { rules.push([name, q]); return m; });
+    eq(rules.map(function (r) { return r[0]; }).join(), 'width,touch-portrait', 'the two rules, in order');
+    eq(rules[0][1], '(max-width: 600px)', 'width: 600px or less');
+    eq(rules[1][1], '(pointer: coarse) and (orientation: portrait) and (max-width: 760px)', 'touch-portrait: an upright touch screen up to 760px');
+    const query = rules.map(function (r) { return r[1]; }).join(', ');
+    const css = fs.readFileSync(path.join(root, 'styles.css'), 'utf8');
+    const phone = /---------- phone \([\s\S]*?\*\/[\s\S]*?@media ([^{]+)\{/.exec(css);
+    assert(phone, 'styles.css has the phone block');
+    eq(phone[1].trim(), query, 'the phone block\'s media query is PHONE_QUERY');
+    eq((css.match(/@media[^{]*max-width: 600px/g) || []).length, 1, 'no other media query checks the phone width');
+    eq((css.match(/@media[^{]*pointer: coarse/g) || []).length, 1, 'no other media query checks for touch');
+    // The code asks viewport.js; no script has its own width or pointer query.
+    fs.readdirSync(path.join(root, 'src')).forEach(function (f) {
+      if (f === 'viewport.js' || !/\.js$/.test(f)) return;
+      const s = fs.readFileSync(path.join(root, 'src', f), 'utf8');
+      assert(!/matchMedia\([^)]*(width|pointer|orientation)/.test(s), f + ' asks viewport.js for the phone layout, not its own media query');
+    });
+  });
   // A version-1 save exactly as Build 9 wrote it: no state.stats; run.build only from late Build 9 on.
   function asV1(s, build) {
     const e = JSON.parse(saveText(s));

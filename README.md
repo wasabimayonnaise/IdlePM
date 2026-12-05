@@ -49,7 +49,7 @@ Your run saves itself in the browser as you play, and reopening the page offers 
 
 ### On a phone
 
-At 600px wide and below (a phone held upright) the same game has a one-column layout:
+At 600px wide and below, and on a touch screen held upright up to 760px wide (a phone whose zoom or display-size setting lays pages out wider, a small tablet held upright), the same game has a one-column layout. A mouse at any width and a touch screen held sideways keep the board for their width. The rule is defined once in `src/viewport.js` (`PHONE_RULES`), and the phone block in `styles.css` uses the same media query (a unit test checks they match):
 
 | Action | How |
 |---|---|
@@ -119,7 +119,7 @@ Try `index.html?seed=29&issueChance=0`. Take the first opening perk, pick **Crew
 | `src/statsui.js` | Stats screen contents: number and time formatting, the inline SVG charts and the six tabs. No DOM. |
 | `src/save.js` | Save format (version 2) and migrations, backup validation, storage with the one-tab lock, and run seeds. No DOM. |
 | `src/ui.js` | URL options, board and controls, dialogs, input handling, hover auto-clicks, autosave, the start and New Run screens, and backups |
-| `src/viewport.js` | The viewport check: the page's layout width and anything reaching past the screen's sides. Used by the browser tests, and shown on screen with `?debug=viewport` (for checking a real phone). |
+| `src/viewport.js` | The phone condition (`PHONE_RULES`, `PHONE_QUERY`: 600px or less, or an upright touch screen up to 760px) and the viewport check: the page's layout width and anything reaching past the screen's sides. Used by the game and the browser tests, and shown on screen with `?debug=viewport` (for checking a real phone). |
 | `tests.html`, `tests/tests.js` | Regression tests for the browser or Node |
 | `tests/browser/` | End-to-end tests that play the real game in headless Brave and Firefox |
 | `balance.html`, `tests/autoplay.js` | Scripted, deterministic players for balance comparisons. These aren't human playthroughs. |
@@ -135,7 +135,7 @@ Try `index.html?seed=29&issueChance=0`. Take the first opening perk, pick **Crew
   node tests/tests.js
   ```
 
-The suite has **126** tests and all pass (125 in the browser; the release check reads files, so it runs in Node only). They include full-year save/reload runs that must match an uninterrupted run exactly, stats included, and fingerprints proving that counting stats leaves every game outcome unchanged.
+The suite has **127** tests and all pass (125 in the browser; the release and phone-condition checks read files, so they run in Node only). They include full-year save/reload runs that must match an uninterrupted run exactly, stats included, and fingerprints proving that counting stats leaves every game outcome unchanged.
 
 **Browser tests** (`tests/browser/`) play the real page in headless Brave and Firefox with real clicks. They cover:
 
@@ -160,12 +160,12 @@ The balance harness runs at `balance.html?mode=scope&from=1&to=30`. Other modes 
 
 ## Releasing
 
-Every file the game loads is fetched with the release in its address (`styles.css?v=11.1`, `src/ui.js?v=11.1`), so after a release a browser fetches the new files instead of mixing cached old ones with new ones. The release is set in one place, `window.IDLEPM_RELEASE` at the top of `index.html`, which writes the stylesheet and script tags.
+Every file the game loads is fetched with the release in its address (`styles.css?v=11.2`, `src/ui.js?v=11.2`), so after a release a browser fetches the new files instead of mixing cached old ones with new ones. The release is set in one place, `window.IDLEPM_RELEASE` at the top of `index.html`, which writes the stylesheet and script tags.
 
 - **Format:** `BUILD.N`. `BUILD` is the build number (`SV.BUILD` in `src/save.js`, shown in the title block and recorded in saves). `N` counts the releases of that build: a fix without a new build is `11.1`, then `11.2`; a new build starts at `12.0`.
 - **On every release:** raise `IDLEPM_RELEASE` in `index.html` (and, for a new build, `SV.BUILD` too). A unit test fails if the release does not start with the current build, if it is set more than once, or if a script or stylesheet is loaded without it.
 - **Fonts** keep plain addresses: they never change. If one ever does, give the file a new name.
-- **Viewport readout:** add `?debug=viewport` to the address to see the page's layout width (innerWidth, clientWidth, visualViewport), whether the phone layout applies, and the element reaching furthest past the screen's sides, at load and now.
+- **Viewport readout:** add `?debug=viewport` to the address to see the page's layout width (innerWidth, clientWidth, visualViewport), the main pointer (coarse or fine), the orientation, whether the phone layout applies and which rule turned it on (width, touch-portrait or none), and the element reaching furthest past the screen's sides, at load and now.
 
 ## Limitations
 
@@ -183,6 +183,7 @@ Every file the game loads is fetched with the release in its address (`styles.cs
 - **Build 10: Stats and history.** Each run counts deliveries, Jobs, bottlenecks, Follow Ups, issues, perk decisions and play time, and a local history keeps your last 100 games. A stats screen with charts, a history screen with records, and Stats so far during a game. Save format version 2; Build 9 saves still load. 122/122 tests.
 - **Build 11: Phone layout (restyle phase 3).** At 600px wide and below: one stage column at a time (stage tabs or a swipe), a cycling speed button, the perk hand as a bottom sheet, long-press details, hold-and-drag queue reordering with auto-scroll, and popups that fit the screen with tap-then-confirm. On desktop, long perk names in the board's hand step down a size instead of being cut off, and a selected card's "Selected" tab shows in full. Save format unchanged. 125/125 tests.
   - **11.1:** phones. Nothing on a phone reaches past the screen's sides any more (frame strokes, Follow Up time bubbles, a dragged tile, the Settlement table, a long Stats label), with guards so nothing can widen the page and `shrink-to-fit=no` for iOS. The details box under choice cards always shows its full text above the action bar: on short screens the cards drop their drawing and the popup tightens, long text steps down a size, and only as a last resort does the box scroll inside itself, with a "More" hint. Every file now loads with the release in its address. 126/126 tests.
+  - **11.2:** the phone layout also applies on a touch screen held upright up to 760px wide, so a phone whose zoom or display-size setting lays pages out wider than 600px (an Android phone in Firefox at 612px) still gets it; small tablets held upright up to 760px (an iPad mini) get it too. A mouse at any width and a touch screen held sideways are unchanged. Turning the screen keeps the open stage, an open popup and the perk hand. 127/127 tests.
 
 ## License
 

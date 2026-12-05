@@ -45,7 +45,7 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; }
 /* Nothing may make the page wider than the screen. A phone's browser lays a page that is wider than the screen out wider
-   still (iOS WebKit "shrink to fit"), and past 600px the phone layout gives way to the narrow board. So: the page never
+   still (iOS WebKit "shrink to fit"), and then the phone layout can give way to the narrow board. So: the page never
    scrolls sideways (html), and nothing in it can push it wider (body clips; hidden where clip is not supported). Fixed
    layers clip themselves (#overlay, #fx-layer, the phone's #perks sheet). */
 html { overflow-x: hidden; }
@@ -640,14 +640,16 @@ details summary { cursor: pointer; }
   .hand { flex-wrap: wrap; row-gap: 12px; }
   .dock { justify-content: flex-start; }
 }
-/* ---------- phone (≤ 600px; design/phone.md, design/boards/phone-*.html) ----------
-   Every phone in portrait is narrower than 600px; from 601px up (small tablets, phones on their side) the narrow layout
-   above stays. One stage column at a time (stage tabs on the route line, a sideways swipe), the dock and a one-line title
+/* ---------- phone (design/phone.md, design/boards/phone-*.html) ----------
+   Applies at 600px or less (every phone in portrait at normal settings), and on an upright touch screen up to 760px (a
+   phone whose zoom or display-size setting lays pages out wider, a small tablet held upright). A mouse at any width and a
+   touch screen held sideways keep the narrow layout above. The media query is exactly PHONE_QUERY in src/viewport.js, the
+   code's one definition (a unit test checks they match); change both together. One stage column at a time (stage tabs on the route line, a sideways swipe), the dock and a one-line title
    block at the bottom, the perk hand as a bottom sheet, and popups at the screen's width with a two-row action bar. */
 @keyframes col-in-next { from { transform: translateX(28px); opacity: .35; } to { transform: none; opacity: 1; } }
 @keyframes col-in-prev { from { transform: translateX(-28px); opacity: .35; } to { transform: none; opacity: 1; } }
 @keyframes sheet-up { from { transform: translateY(48px); opacity: .5; } to { transform: none; opacity: 1; } }
-@media (max-width: 600px) {
+@media (max-width: 600px), (pointer: coarse) and (orientation: portrait) and (max-width: 760px) {
   html { overflow: hidden; }
   #app { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px;
     grid-template-rows: auto auto auto auto auto auto auto minmax(0, 1fr) auto auto;
@@ -796,7 +798,8 @@ details summary { cursor: pointer; }
 
 }
 /* Popups in the phone frame up to 760px wide: from there down three full-size cards no longer fit the 880px frame (before
-   phase 3 the draft broke there, its third card cut off and its tools under the primary). The board switches at 600px. */
+   phase 3 the draft broke there, its third card cut off and its tools under the primary). The board switches at 600px, or
+   at 760px on an upright touch screen (the phone block above). */
 @media (max-width: 760px) {
   .ps-detail, .choice-detail { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; background: var(--bg-000); box-shadow: 0 0 0 1px var(--ink-line); }
   .ps-detail { min-height: 104px; }
