@@ -97,7 +97,7 @@ The game wins in each case.
 
 Approved by the user after the step 2 review (2026-12-04), as built.
 
-- **Breakpoint:** the phone layout applies at **600px wide and below** (every phone in portrait). From 601px to 1100px the existing narrow board stays (six columns that scroll sideways).
+- **Breakpoint:** the phone layout applies at **600px wide and below** (every phone in portrait). From 601px to 1100px the existing narrow board stays (six columns that scroll sideways). Widened in release 11.2 to upright touch screens up to 760px (see "Touch screens held upright").
 - **Popups up to 760px** use the phone popup frame too (cards in one row with the details box, the two-row action bar), with the full button labels above 600px. Below about 750px three full-size cards no longer fit the 880px frame: before phase 3 the draft there had its third card cut off and its tools under the primary.
 - **Title block:** last field labelled "Build" with the real build number (see above).
 - **Short popup labels** on phone widths only (see above).
@@ -126,6 +126,16 @@ Found on real iPhones with the live Build 11 site. Approved by the user (2026-12
   2. Text that still does not fit steps down one size.
   3. Only then does the box scroll inside itself, with a "More ↓" hint.
 - **Where it applies:** at 360×800, 375×667, 390×844, 393×852, 430×932 and with the browser's bars (390×664, 430×746) every perk and issue option fits without scrolling. At 320×640 and on an iPhone SE in a browser (375×553), the longest texts use the box's scroll.
+
+## Touch screens held upright (release 11.2, 2026-12-04)
+
+Decided by the user after a real Android phone (Firefox) reported a 612px wide screen (devicePixelRatio 1.76): its zoom or display-size setting lays pages out wider than usual, so the 600px rule missed it and the cramped six-column board showed. The game must not depend on the player's zoom or display-size settings.
+
+- **The phone layout applies when EITHER** the width is 600px or less, **OR** the main input is touch and the screen is held upright, up to 760px wide: `(pointer: coarse) and (orientation: portrait) and (max-width: 760px)`.
+- A mouse at any width and a touch screen held sideways keep the board for their width, unchanged.
+- **One definition:** `PHONE_RULES` in `src/viewport.js` for the code (swipe, perk sheet, short labels, the board's layout); the phone block in `styles.css` uses the same text as its media query, and a unit test checks they match.
+- **Turning the screen** switches layout without losing the open stage, an open popup (and its selected card) or the perk hand: sideways, the hand shows on the board; turned back, the sheet is open again.
+- **Also affected:** small tablets held upright up to 760px wide (an iPad mini at 744, 7 and 8 inch Android tablets) and a foldable's inner screen held upright, if 760px or less, now get the phone layout.
 
 ## Phase 3 checklist
 

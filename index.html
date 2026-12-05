@@ -9,7 +9,7 @@
     // The release: every file the game loads is fetched as name?v=RELEASE, so after a release no browser keeps using a cached
     // older file. This is the one place it is set. Bump it on every release: BUILD.N, where BUILD is SV.BUILD in src/save.js
     // and N counts the releases of that build (README, "Releasing"; a unit test checks it starts with the build).
-    window.IDLEPM_RELEASE = '11.1';
+    window.IDLEPM_RELEASE = '11.2';
     window.IDLEPM_FILES = ['config', 'scoring', 'stats', 'engine', 'feedback', 'sheet', 'hover', 'history', 'statsui', 'save', 'viewport', 'ui'];
     document.write('<link rel="stylesheet" href="styles.css?v=' + window.IDLEPM_RELEASE + '">');
   </script>

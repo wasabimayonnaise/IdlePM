@@ -25,11 +25,15 @@ const shotPrefix = typeof args.screenshots === 'string' ? args.screenshots : 'ba
 const unknown = names.filter((n) => !flows[n]).concat(browsers.filter((b) => !DRIVERS[b]));
 if (unknown.length) { console.error('Unknown: ' + unknown.join(', ') + '. Use --list.'); process.exit(2); }
 const FLOW_TIMEOUT = Number(args.timeout || 120) * 1000;
+// A touch screen's main pointer is coarse. Brave emulates that per page (touch emulation); headless Firefox cannot be told
+// at run time, so the touch flows get their own Firefox with these prefs (coarse main pointer, no hover).
+const FIREFOX_TOUCH_PREFS = { 'ui.primaryPointerCapabilities': 1, 'ui.allPointerCapabilities': 1 };
 
 // Per browser, across all flows: the popups checked for no scrolling, how many times, and the card texts that had to fit.
 let seen = null;
 async function runFlow(browser, name) {
   const contexts = [], pages = [];
+  let touchBrowser = null;
   const result = { browser: browser.name, flow: name, status: 'pass', checks: 0, hand: [], notes: [], error: null };
   const env = {
     browser, shotPrefix, scrollChecked: seen.scroll, fitSeen: seen.fit,
@@ -38,7 +42,14 @@ async function runFlow(browser, name) {
     note(msg) { result.notes.push(msg); },
     async context() { const c = await browser.newContext(); contexts.push(c); return c; },
     async page(ctx) { const p = await (ctx || await env.context()).newPage(); pages.push(p); return p; },
-    async game() { return new Game(env, await env.page()); }
+    async game() { return new Game(env, await env.page()); },
+    // A game on a touch screen (the main pointer is coarse; size it with page.mobileViewport).
+    async touchGame() {
+      if (browser.name !== 'firefox') return env.game();
+      if (!touchBrowser) touchBrowser = await DRIVERS.firefox.launch(FIREFOX_TOUCH_PREFS);
+      const c = await touchBrowser.newContext(); contexts.push(c);
+      return new Game(env, await env.page(c));
+    }
   };
   const t0 = Date.now();
   let timer;
@@ -51,6 +62,7 @@ async function runFlow(browser, name) {
   } finally {
     clearTimeout(timer);
     for (const c of contexts) await c.close().catch(() => {});
+    if (touchBrowser) await touchBrowser.close().catch(() => {});
   }
   result.seconds = (Date.now() - t0) / 1000;
   return result;

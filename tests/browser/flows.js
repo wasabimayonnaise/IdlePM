@@ -56,7 +56,7 @@ function pageScroll() {
   return { over: over, vw: innerWidth, vh: innerHeight, screen: document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') };
 }
 // The two sizes where popups are checked: the desktop (frame 880 x 620) and the phone (frame = screen minus 12px a side).
-const CHECKED = { '1440x900': '880x620', '390x844': '366x820', '360x800': '336x776', '375x667': '351x643', '430x932': '406x908' };
+const CHECKED = { '1440x900': '880x620', '390x844': '366x820', '360x800': '336x776', '375x667': '351x643', '430x932': '406x908', '612x1300': '588x1276', '744x1133': '720x1109' };
 // The selected choice card: is its Selected tab fully visible (points across it hit-test to the tab: nothing clips or covers it),
 // and does every card's own content stay inside the card (so only the tab hangs out)?
 function pageSelectedTab() {
@@ -1694,12 +1694,16 @@ flows['phone-popups'].timeout = 150000;
 // ---------- phone fit: true mobile emulation ----------
 // A real phone lays a page that is wider than its screen out wider still (iOS WebKit), and past 600px the phone layout gives
 // way to the narrow board: the Build 11 iPhone bug. So at these phone sizes, with true mobile emulation (Brave: the page's
-// viewport meta, device pixel ratio 3, touch; Firefox: the size and DPR 3, see bidi.js mobileViewport), the phone query must
-// match and nothing may reach past the screen's sides, in every state. IdlePM.viewport.measure (src/viewport.js) is the
-// same check the ?debug=viewport readout shows.
+// viewport meta, device pixel ratio 3, touch; Firefox: the size and DPR 3 in its own instance with a coarse main pointer,
+// see bidi.js mobileViewport and run.js touchGame), the phone layout must show and nothing may reach past the screen's
+// sides, in every state. IdlePM.viewport.measure (src/viewport.js) is the same check the ?debug=viewport readout shows.
+// TOUCH_PORTRAIT_SIZES: upright touch screens wider than 600px, where the touch-portrait rule turns the phone layout on (an
+// Android phone whose display-size setting lays pages out 612px wide; a small tablet held upright).
 const PHONE_SIZES = [[360, 800], [375, 667], [390, 844], [430, 932]];
+const TOUCH_PORTRAIT_SIZES = [[612, 1300], [744, 1133]];
+const FIT_SIZES = PHONE_SIZES.concat(TOUCH_PORTRAIT_SIZES);
 async function mobileGame(env, size, query) {
-  const g = await env.game();
+  const g = await env.touchGame();
   await g.page.mobileViewport(size[0], size[1]);
   await g.goto(query);
   return g;
@@ -1707,13 +1711,13 @@ async function mobileGame(env, size, query) {
 async function fitCheck(env, g, size, what) {
   await sleep(200);
   const m = await g.run(() => window.IdlePM.viewport.measure());
-  const at = size.join('x') + ' ' + what;
-  env.check(m.phone && m.innerWidth === size[0] && m.clientWidth === size[0] && m.pageWidth <= size[0],
-    at + ': phone layout at the screen width (innerWidth ' + m.innerWidth + ', clientWidth ' + m.clientWidth + ', visualViewport ' + m.visualWidth + ', page ' + m.pageWidth + ', phone query ' + m.phone + ')');
+  const at = size.join('x') + ' ' + what, rule = size[0] <= 600 ? 'width' : 'touch-portrait';
+  env.check(m.phone && m.phoneRule === rule && m.innerWidth === size[0] && m.clientWidth === size[0] && m.pageWidth <= size[0],
+    at + ': phone layout (by ' + rule + ') at the screen width (innerWidth ' + m.innerWidth + ', clientWidth ' + m.clientWidth + ', visualViewport ' + m.visualWidth + ', page ' + m.pageWidth + ', phone ' + m.phone + ' by ' + m.phoneRule + ', pointer ' + m.pointer + ')');
   env.check(!m.wide.length, at + ': nothing past the screen\'s sides, found ' + m.wide.join(', '));
 }
 flows['phone-fit-board'] = async function (env) {
-  for (const size of PHONE_SIZES) {
+  for (const size of FIT_SIZES) {
     const g = await mobileGame(env, size, 'seed=4&week=600&issueChance=0');
     await g.waitScreen('opening');
     await fitCheck(env, g, size, 'at load (starting perk)');
@@ -1754,9 +1758,9 @@ flows['phone-fit-board'] = async function (env) {
     await fitCheck(env, g, size, 'Stats');
     for (let i = 1; i < tabs; i++) { await g.run((n) => document.querySelectorAll('#dialog [role="tab"]')[n].click(), i); await fitCheck(env, g, size, 'Stats tab ' + (i + 1)); }
   }
-  if (env.browser.name === 'firefox') env.note('Firefox: size and DPR 3 only; it does not apply the viewport meta headless (Brave does)');
+  if (env.browser.name === 'firefox') env.note('Firefox: size, DPR 3 and a coarse main pointer (prefs); it does not apply the viewport meta headless (Brave does)');
 };
-flows['phone-fit-board'].timeout = 240000;
+flows['phone-fit-board'].timeout = 360000;
 
 // Six equipped perks and three tokens (for Upgrade and Replace), and a permanent perk first in the draft.
 function pageFullHand() {
@@ -1768,7 +1772,7 @@ function pageFullHand() {
   if (E.describeCard(s, s.draft.offered[0]).duration !== 'Permanent perk') s.draft.offered[0] = { familyId: fams[1].id, rarity: 'A' };
 }
 flows['phone-fit-popups'] = async function (env) {
-  for (const size of PHONE_SIZES) {
+  for (const size of FIT_SIZES) {
     const g = await mobileGame(env, size, 'seed=4&week=4&issueChance=1');
     await g.waitScreen('opening');
     await g.tap('opening-pick', 0, 'dialog'); await g.tap('opening-take');
@@ -1797,7 +1801,7 @@ flows['phone-fit-popups'] = async function (env) {
   }
   env.note('Upgrade and Replace use six perks and 3 tokens granted through window.idlePMState (fixture)');
 };
-flows['phone-fit-popups'].timeout = 300000;
+flows['phone-fit-popups'].timeout = 450000;
 
 // The details box under the choice cards: for the longest perk texts and the longest issue options in the game, every line
 // is on screen, inside the box and above the action bar, with no scrolling (the box's scroll is a last resort for screens
@@ -1868,7 +1872,7 @@ flows['phone-details'] = async function (env) {
     await g.noScroll();
   };
   const perkLabel = (it) => it.name + ' ' + (it.c.rarity || 'FC');
-  for (const size of PHONE_SIZES) {
+  for (const size of FIT_SIZES) {
     const g = await mobileGame(env, size, 'seed=4&week=4&issueChance=1');
     await g.waitScreen('opening');
     const longest = await g.run(pageLongestPerks, 6, false), longestUp = await g.run(pageLongestPerks, 6, true);
@@ -1897,7 +1901,84 @@ flows['phone-details'] = async function (env) {
   }
   env.note('the longest texts are swapped into a real card of the open popup (data attributes), then the card is tapped');
 };
-flows['phone-details'].timeout = 300000;
+flows['phone-details'].timeout = 450000;
+
+// The phone layout's two rules (src/viewport.js PHONE_RULES): 600px or less, or an upright touch screen up to 760px. A touch
+// screen held sideways and a mouse at any width keep the board for their width (six columns; geometry compared with main
+// by hand, see README). Turning a touch screen switches layout cleanly: the open stage, an open popup (and its selected
+// card) and the perk sheet survive portrait -> landscape -> portrait.
+function pageLayout() {
+  const m = window.IdlePM.viewport.measure(), vis = (e) => !!(e && e.getClientRects().length && e.getBoundingClientRect().width);
+  const d = document.querySelector('[data-test="dialog"]'), on = document.querySelector('.stab.on');
+  return {
+    phone: m.phone, rule: m.phoneRule, pointer: m.pointer, orientation: m.orientation, w: innerWidth, h: innerHeight,
+    tabs: vis(document.querySelector('.stage-tabs')), cols: Array.from(document.querySelectorAll('#board .col')).filter(vis).length,
+    stage: on ? on.dataset.stage : null,
+    sheet: document.querySelector('#perks').hasAttribute('data-open') && vis(document.querySelector('[data-test="perk-sheet"]')),
+    hand: vis(document.querySelector('#perks .hand')),
+    screen: d && !document.querySelector('#overlay').hidden ? d.getAttribute('data-test-screen') : null,
+    selected: d ? (d.querySelector('[aria-checked="true"][data-choice]') || { dataset: {} }).dataset.choice || null : null,
+    escaping: m.escaping
+  };
+}
+flows['phone-touch-switch'] = async function (env) {
+  const today = async (g, at) => {
+    const l = await g.run(pageLayout);
+    env.check(!l.phone && l.rule === 'none' && !l.tabs && l.cols === 6, at + ': today\'s board, six columns and no stage tabs (phone ' + l.phone + ' by ' + l.rule + ', pointer ' + l.pointer + ', ' + l.orientation + ', ' + l.cols + ' columns)');
+    env.check(!l.escaping.length, at + ': nothing escapes the screen, found ' + l.escaping.join(', '));
+    return l;
+  };
+  // A touch screen held sideways, and a mouse at any width: no phone layout.
+  for (const size of [[760, 360], [844, 390]]) {
+    const g = await mobileGame(env, size, 'seed=4&week=600&issueChance=0');
+    await g.waitScreen('opening');
+    await today(g, size.join('x') + ' touch, landscape');
+  }
+  for (const size of [[612, 900], [760, 900], [1024, 768], [1440, 900]]) {
+    const g = await env.game();
+    await g.page.viewport(size[0], size[1]);
+    await g.goto('seed=4&week=600&issueChance=0');
+    await g.waitScreen('opening');
+    const l = await today(g, size.join('x') + ' mouse');
+    env.check(l.pointer !== 'coarse', size.join('x') + ' mouse: the main pointer is not coarse (' + l.pointer + ')');
+  }
+  // Turning a touch screen: 390x844 (the width rule) and 612x1300 (the touch-portrait rule), each to landscape and back.
+  for (const size of [[390, 844], [612, 1300]]) {
+    const at = size.join('x'), turn = async (g, w, h) => { await g.page.mobileViewport(w, h); await sleep(400); return g.run(pageLayout); };
+    const g = await mobileGame(env, size, 'seed=4&week=600&issueChance=0');
+    await g.waitScreen('opening');
+    await g.tap('opening-pick', 1, 'dialog');
+    let l = await g.run(pageLayout);
+    const chosen = l.selected;
+    env.check(l.phone && l.screen === 'opening' && chosen, at + ': phone layout, starting perk ' + chosen + ' selected');
+    l = await turn(g, size[1], size[0]);
+    env.check(!l.phone && l.screen === 'opening' && l.selected === chosen, at + ' turned sideways: today\'s layout, the popup still open with the same card selected (' + l.screen + ', ' + l.selected + ')');
+    l = await turn(g, size[0], size[1]);
+    env.check(l.phone && l.screen === 'opening' && l.selected === chosen, at + ' turned back: phone layout, the popup still open with the same card selected (' + l.screen + ', ' + l.selected + ')');
+    await g.tap('opening-take');
+    await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+    await g.tap('main-action');
+    await g.tap('stage-tab', 3);
+    const stage = (await g.run(pageLayout)).stage;
+    env.check(!!stage, at + ': stage tab 4 open (' + stage + ')');
+    await g.tap('perks-button');
+    await g.waitFor(() => { const e = document.querySelector('[data-test="perk-sheet"]'); return !!(e && e.offsetParent); }, [], 3000, 'perk hand open');
+    l = await turn(g, size[1], size[0]);
+    env.check(!l.phone && l.cols === 6 && !l.sheet && l.hand, at + ' turned sideways: six columns, the hand on the board (columns ' + l.cols + ', sheet ' + l.sheet + ', hand ' + l.hand + ')');
+    env.check(!l.escaping.length, at + ' turned sideways: nothing escapes the screen, found ' + l.escaping.join(', '));
+    l = await turn(g, size[0], size[1]);
+    env.check(l.phone && l.stage === stage && l.sheet, at + ' turned back: the same stage open (' + l.stage + ') and the perk sheet open again (' + l.sheet + ')');
+    await g.tap('perks-close');
+    await g.tap('menu-button'); await g.waitScreen('menu');
+    l = await turn(g, size[1], size[0]);
+    env.check(l.screen === 'menu', at + ' turned sideways: the Menu popup still open (' + l.screen + ')');
+    l = await turn(g, size[0], size[1]);
+    env.check(l.phone && l.screen === 'menu' && l.stage === stage, at + ' turned back: the Menu popup still open over the same stage (' + l.screen + ', ' + l.stage + ')');
+    await fitCheck(env, g, size, 'after turning');
+  }
+  if (env.browser.name === 'firefox') env.note('Firefox: touch screens in their own instance with a coarse main pointer (prefs); turning is a resize (no orientation event)');
+};
+flows['phone-touch-switch'].timeout = 240000;
 
 // ---------- popup screenshots (opt-in: --flow=popup-shots --screenshots=p2) ----------
 // Every popup at 1440 x 900 in both browsers, and at 390 x 844 (mobile emulation) in Brave, from real play.
@@ -2141,6 +2222,6 @@ flows['phone-shots'] = async function (env) {
 };
 flows['phone-shots'].timeout = 400000;
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details'];
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch'];
 
 module.exports = { flows, DEFAULT_ORDER, Game };
