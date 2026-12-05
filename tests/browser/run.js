@@ -7,6 +7,7 @@
 //   node tests/browser/run.js --browser=firefox       only one browser
 //   node tests/browser/run.js --screenshots[=prefix]  also save screenshots (default prefix "baseline") to screenshots/
 //   node tests/browser/run.js --flow=popup-shots --screenshots=p2   every popup (desktop; phone in Brave) to screenshots/
+//   node tests/browser/run.js --flow=phone-shots --screenshots=p3 --browser=brave   the phone (390x844, touch) to screenshots/
 //   node tests/browser/run.js --list                  list the flows
 'use strict';
 const { flows, DEFAULT_ORDER } = require('./flows');
@@ -15,7 +16,7 @@ const DRIVERS = { brave: require('./cdp').Browser, firefox: require('./bidi').Br
 
 const args = {};
 process.argv.slice(2).forEach((a) => { const m = /^--([^=]+)(?:=(.*))?$/.exec(a); if (m) args[m[1]] = m[2] === undefined ? true : m[2]; });
-if (args.list) { console.log(DEFAULT_ORDER.concat('screenshots', 'popup-shots').join('\n')); process.exit(0); }
+if (args.list) { console.log(DEFAULT_ORDER.concat('screenshots', 'popup-shots', 'phone-shots').join('\n')); process.exit(0); }
 
 const browsers = args.browser ? String(args.browser).split(',') : ['brave', 'firefox'];
 let names = args.flow ? String(args.flow).split(',') : DEFAULT_ORDER.slice();
@@ -74,7 +75,7 @@ async function runFlow(browser, name) {
         (r.error ? '\n         ' + r.error : '') + r.notes.map((x) => '\n         note: ' + x).join('') + r.hand.map((x) => '\n         hand check: ' + x).join(''));
     }
     await browser.close();
-    if (seen.scroll.size) console.log('  no-scroll at 1440x900, checked: ' + Array.from(seen.scroll).sort().join(', ') +
+    if (seen.scroll.size) console.log('  no-scroll checked (1440x900; @390x844 = phone): ' + Array.from(seen.scroll).sort().join(', ') +
       '\n  card text fitted: ' + (seen.fit.size ? Array.from(seen.fit).sort().join('; ') : 'none needed'));
   }
   const failed = results.filter((r) => r.status === 'fail');

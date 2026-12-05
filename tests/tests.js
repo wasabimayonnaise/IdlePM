@@ -1666,16 +1666,18 @@
     if (build === undefined) delete e.run.build; else e.run.build = build;
     return e;
   }
-  test('save: run metadata records the build the run started in (Build 10), kept when continued; older saves without it load as "unknown"', function () {
+  test('save: run metadata records the build the run started in (Build 11), kept when continued (a Build 10 run stays Build 10); older saves without it load as "unknown"', function () {
     const s = E.newRun(uiCfg(), { seed: 21, weekSeconds: 60 });
     E.pickOpening(s, 0);
-    eq(PM.save.BUILD, '10', 'current build'); eq(PM.save.VERSION, 2, 'format version');
+    eq(PM.save.BUILD, '11', 'current build'); eq(PM.save.VERSION, 2, 'format version');
     const meta = Object.assign({}, RUN_META, { build: PM.save.BUILD });
     const p = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, meta, null, SAVE_AT)));
-    eq(p.ok, true, p.reason); eq(p.envelope.version, 2); eq(p.envelope.run.build, '10');
+    eq(p.ok, true, p.reason); eq(p.envelope.version, 2); eq(p.envelope.run.build, '11');
     const L = PM.save.loadEnvelope(p.envelope, 0);
-    eq(L.run.build, '10', 'continued run keeps it');
-    eq(PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L.state, L.run, null, SAVE_AT))).envelope.run.build, '10', 'and saves it again unchanged');
+    eq(L.run.build, '11', 'continued run keeps it');
+    eq(PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L.state, L.run, null, SAVE_AT))).envelope.run.build, '11', 'and saves it again unchanged');
+    const old = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, Object.assign({}, RUN_META, { build: '10' }), null, SAVE_AT)));
+    eq(PM.save.loadEnvelope(old.envelope, 0).run.build, '10', 'a run started in Build 10 keeps Build 10 when continued in Build 11');
     const q = PM.save.parseSave(JSON.stringify(asV1(s)));
     eq(q.ok, true, q.reason); eq(q.migrated, true); eq(q.envelope.run.build, 'unknown', 'a save from before the field');
     eq(PM.save.summarize(q.envelope).build, 'unknown');
@@ -2262,6 +2264,23 @@
     eq(SH.sheetSvg(g), SH.sheetSvg(JSON.parse(JSON.stringify(g))), 'same geometry, same sheet');
     assert(/data-test="dimension"[^>]*>.*2 SLOTS<\/text>/.test(SH.sheetSvg(g)), 'the dimension carries its label');
     assert(!/sh-construction/.test(SH.sheetSvg({ w: 390, h: 844 })), 'no construction lines without board geometry');
+  });
+  test('sheet (phone): the same geometry draws the same sheet; station lines stop above the stage tabs; one centre line for the open stage', function () {
+    const SH = PM.sheet;
+    const g = { w: 390, h: 844, layout: 'phone', hudBase: 146, routeY: 214, troughTop: 302, troughBottom: 716, marginL: 15, marginR: 377,
+      stations: [{ id: 'ce', x: 40 }, { id: 'design', x: 102 }, { id: 'permit', x: 164 }], open: { id: 'design', x: 102 } };
+    const svg = SH.sheetSvg(g);
+    eq(svg, SH.sheetSvg(JSON.parse(JSON.stringify(g))), 'same geometry, same sheet');
+    assert(/sh-construction/.test(svg), 'construction lines are drawn');
+    eq((svg.match(/<g class="sh-center">/g) || []).length, 1, 'one centre line group');
+    assert(/<g class="sh-center"><path d="M102(\.\d)? 254(\.\d)? V299(\.\d)?"\/><\/g>/.test(svg), 'the centre line runs from under the open tab to the column: ' + (svg.match(/<g class="sh-center">.*?<\/g>/) || [''])[0]);
+    // Station verticals (x = 40, 102, 164) end above the tabs (routeY - 26 = 188, plus a small random overshoot), not at the column.
+    const ends = ['40', '102', '164'].map(function (x) { const m = new RegExp('d="M' + x + '(?:\\.\\d)? [\\d.]+ V([\\d.]+)"').exec(svg); return m ? Number(m[1]) : null; });
+    assert(ends.every(function (y) { return y !== null && y >= 180 && y <= 197; }), 'station lines stop above the stage tabs: ' + ends.join());
+    assert(!/data-test="dimension"/.test(svg), 'no sheet dimension on a phone (the column carries its slot dimension)');
+    const other = SH.sheetSvg(Object.assign({}, g, { open: { id: 'permit', x: 164 } }));
+    assert(other !== svg && /sh-center"><path d="M164/.test(other), 'another open stage moves the centre line');
+    eq(SH.sheetSvg(Object.assign({}, g, { open: null })).indexOf('sh-center'), -1, 'no open stage, no centre line');
   });
   test('sheet: general notes come in a fixed order, numbered over the ones that apply, and only for real conditions', function () {
     const SH = PM.sheet;

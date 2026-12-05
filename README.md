@@ -10,7 +10,7 @@ The tension is between clearing small jobs quickly and committing scarce capacit
 
 All jobs, hubs, streets, numbers and goals are invented for gameplay. They are not field data.
 
-**Current build:** 10
+**Current build:** 11
 
 ## Play
 
@@ -46,6 +46,20 @@ Your run saves itself in the browser as you play, and reopening the page offers 
 | Draft | **Take**, **Take … · replace a perk**, **Reroll · 1 token**, **Upgrade perk · 2**, **Skip draft** (keep build). The **Equipped** and **Settlement** tabs at the top of the report show your perks and the week's settlement; **Back to report** or **Esc** returns. Once the draft is done the report becomes a briefing for the next week: the perk you added, the goal credit needed per remaining week, the bottleneck, open slots and next-week-only perks. Rest the pointer on a card (or focus it) for its full text and trigger. |
 | Saves and runs | **Continue Run** or **New Run** when the page opens with a saved run. **Export backup**, **Import backup**, **New Run** and **Game history** are in **Menu** → *Run and backup*. |
 | Stats | **Stats** in the top bar; **View year stats** in the December recap; **Game history** for past games and records |
+
+### On a phone
+
+At 600px wide and below (a phone held upright) the same game has a one-column layout:
+
+| Action | How |
+|---|---|
+| Switch stage | Tap a station badge on the route line (the stage tabs), or swipe the column left or right. Under each badge: slots in use ("2/3", "4/4 full"); under Cleared, the Jobs cleared this week. The bottleneck has the gold ring and its note number. |
+| Speed | The one speed button in the dock cycles 1× → 1.5× → 3× → 5× → 1×. |
+| Perks | **Perks** in the dock opens the perk hand as a sheet over the board (the week keeps running). Tap a card for its details; **Close** (or **Esc**) closes it. |
+| Job details | Long-press an active Job tile (about half a second). The details stay until your next touch. A tap is a Follow Up, as on desktop. |
+| Reorder queued work | While paused: hold a queued tile, then drag it (or drag its grip at once). Near the column's top or bottom edge the column scrolls. |
+| General notes | One line under the score; tap it for all the notes. |
+| Choose a card | Tap selects (the card's full text shows under the cards), the button at the bottom confirms. A double tap never takes a card. The draft's tools read **Skip**, **Reroll · 1** and **Upgrade · 2** on a phone. |
 
 The queue deck and its buttons never trigger a Follow Up. Text in reports stays selectable. **Menu** (top right) opens a popup with three tabs: *Year results*, *Run and backup*, and *Stage settings and seeds*. Like Stats, it pauses a running week until you close it.
 
@@ -120,7 +134,7 @@ Try `index.html?seed=29&issueChance=0`. Take the first opening perk, pick **Crew
   node tests/tests.js
   ```
 
-The suite has **124** tests and all pass. They include full-year save/reload runs that must match an uninterrupted run exactly, stats included, and fingerprints proving that counting stats leaves every game outcome unchanged.
+The suite has **125** tests and all pass. They include full-year save/reload runs that must match an uninterrupted run exactly, stats included, and fingerprints proving that counting stats leaves every game outcome unchanged.
 
 **Browser tests** (`tests/browser/`) play the real page in headless Brave and Firefox with real clicks. They cover:
 
@@ -130,6 +144,7 @@ The suite has **124** tests and all pass. They include full-year save/reload run
 - every popup in the same fixed frame, select-then-confirm with mouse and keyboard, Escape, and the month banner
 - Safe and Risky issues, month close and a full year
 - autosave across a reload, the stats screen, the two-tab lock, and backup export and import
+- the phone layout at 390×844 with touch: stage tabs and swipes, the speed button, the perk hand, long-press details, hold-and-drag reordering, and every choice popup fitting the screen with tap-then-confirm
 
 They need Node 22 or newer and the two browsers, with no packages to install:
 
@@ -155,6 +170,7 @@ The balance harness runs at `balance.html?mode=scope&from=1&to=30`. Other modes 
 - **Build 8.1:** Rapid clicking on a job card no longer selects card text.
 - **Build 9: Saves and feedback.** Autosave with Continue Run, export/import backups, one tab in control of a run, and random seeds you can see and replay. Follow Up shows the time it took off, perk chips have tooltips, and Crew Check-In carries on to the next Job under a still pointer. 102/102 tests.
 - **Build 10: Stats and history.** Each run counts deliveries, Jobs, bottlenecks, Follow Ups, issues, perk decisions and play time, and a local history keeps your last 100 games. A stats screen with charts, a history screen with records, and Stats so far during a game. Save format version 2; Build 9 saves still load. 122/122 tests.
+- **Build 11: Phone layout (restyle phase 3).** At 600px wide and below: one stage column at a time (stage tabs or a swipe), a cycling speed button, the perk hand as a bottom sheet, long-press details, hold-and-drag queue reordering with auto-scroll, and popups that fit the screen with tap-then-confirm. On desktop, long perk names in the board's hand step down a size instead of being cut off, and a selected card's "Selected" tab shows in full. Save format unchanged. 125/125 tests.
 
 ## License
 

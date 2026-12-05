@@ -107,6 +107,9 @@
   // g: measured geometry, in px from the page's top-left (all optional except w and h):
   //   { w, h, hudBase, routeY, troughTop, troughBottom, marginL, marginR, stations: [{ id, x }],
   //     dim: { id, x1, x2, y, label } }   (y = the bottom edge the dimension hangs from)
+  // Phone (design/phone.md): g.layout = 'phone' and g.open = the open stage's station { id, x }. The station lines stop
+  // above the stage tabs, and the open stage gets a centre line from under its tab down to its column; the slot dimension
+  // is drawn inside the column (it scrolls with the tiles), so there is no g.dim.
   // Returns the SVG's inner markup.
   function sheetSvg(g) {
     const w = g.w, h = g.h;
@@ -135,8 +138,13 @@
     s += hline('hud', g.hudBase, 4, w - 60, -8, 14) + hline('route', g.routeY, 20, w - 40, -6, 12) +
       hline('trough-top', g.troughTop, 46, w - 66, -10, 10) + hline('trough-bottom', g.troughBottom, 54, w - 72, -10, 10);
     s += vline('margin-left', g.marginL, 34, h - 60, -8, 14) + vline('margin-right', g.marginR, 12, h - 40, -8, 14);
-    g.stations.forEach(function (st) { s += vline('station:' + st.id, st.x, g.hudBase + 6, g.troughTop + 4, -2, 8); });
+    const phone = g.layout === 'phone';
+    g.stations.forEach(function (st) { s += vline('station:' + st.id, st.x, g.hudBase + 6, phone ? g.routeY - 26 : g.troughTop + 4, -2, 8); });
     s += '</g>';
+    if (phone) {
+      if (g.open) s += '<g class="sh-center"><path d="M' + half(g.open.x) + ' ' + half(g.routeY + 40) + ' V' + half(g.troughTop - 3) + '"/></g>';
+      return s;
+    }
     // Centre lines (dash-dot) through each station, below its column.
     s += '<g class="sh-center">';
     g.stations.forEach(function (st) { s += '<path d="M' + half(st.x) + ' ' + half(g.troughBottom + 4) + ' V' + half(g.troughBottom + 26) + '"/>'; });

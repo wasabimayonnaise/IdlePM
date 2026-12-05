@@ -1,0 +1,125 @@
+# Idle PM on a phone (restyle phase 3)
+
+The spec for the phone build step. The phone is portrait, 390 × 844, the same game as on desktop: same engine, same rules, same save format. Only the layout and the way you touch things change.
+
+References (plain HTML, open directly in a browser):
+
+| Page | What it shows |
+| --- | --- |
+| `boards/phone-board.html` | The board: one stage column, stage tabs on the route line, dock, title block. |
+| `boards/phone-perks.html` | The perk hand open as a bottom sheet over the dimmed board, a card selected and its details below. |
+| `boards/phone-draft.html` | The week report with its draft in the phone popup frame: tabs, month banner, three cards in one row, the details box, the two-row action bar. |
+
+`boards/game-columns-phone.html` is the earlier phone mockup; where they differ, these three pages win. The mockups use invented names, hubs and numbers. The game wins wherever it disagrees with them (see "Where the mockups differ from the game" at the end).
+
+## Board (portrait phone)
+
+**One stage column at a time.**
+- The six station badges sit on the dotted route line and work as **stage tabs**. Tapping a tab shows that stage's column.
+- **Swipe** left or right on the column to move to the next or previous stage. A swipe must never get in the way of scrolling up and down, or of dragging a queued Job: only a clearly sideways move counts as a swipe.
+
+**The badges.**
+- The open stage: a filled violet badge with a small pointer under it.
+- The bottleneck: a gold ring plus the numbered callout balloon (the number matches its General note). Both can apply to the same badge at once.
+- Under each stage badge: the slots in use, for example "2/3" ("4/4 full" when full).
+- Under Cleared: the Jobs cleared this week.
+
+**Order, top to bottom.**
+1. HUD: clock ring, month, week and day, Stats, Menu.
+2. Score panel: raw + bonus = goal credit, the month's goal, the bar.
+3. Issue toast: one line, only when there is one.
+4. General notes as one line: the first note plus the numbered balloons. Tap to expand to all notes.
+5. Stage tabs on the route line.
+6. The open stage's name, with its slot dots and multiplier.
+7. The column.
+8. The dock.
+9. A one-line title block: Project · Sheet · Scale · Build. The last field is labelled "Build" and shows the real build number, as on desktop.
+
+**The column.**
+- The same Job tiles as on desktop, at full width, one card per Job.
+- The QUEUE divider, then compact, dimmed queued tiles, then a "QUEUE +N" deck for the rest.
+- A drafted dimension line along the active slots shows the real slot count ("4 SLOTS").
+
+**Touch.**
+- Tap a tile: Follow Up, as on desktop.
+- Long-press an active tile: show its details. This replaces the hover tooltip.
+- Queued tiles: hold, then drag. Only while paused. The column auto-scrolls when the dragged tile nears its top or bottom edge. A plain swipe still scrolls.
+- Dropping above the divider still means "plays next".
+
+**The dock.**
+- Play / Pause, a text button.
+- One speed button that cycles 1× → 1.5× → 3× → 5× → 1× on each tap, showing that speed's triangles and its label.
+- Perks, with the equipped count ("4/6").
+- The phase button (Start week, Open week report and so on, as on desktop).
+
+**The drafted sheet on a phone.**
+- Grid, heavy and light sheet border, faint blue construction lines, registration marks, drafted frames on the panels.
+- Centre and dimension lines only where they show real state.
+- All deterministic, as on desktop: the same game draws the same lines every time.
+- Every note, dimension and title-block field shows real game state only.
+
+## Perk hand (phone)
+
+- The Perks button opens a **bottom sheet** over the dimmed board. It does **not** pause the week (the sheet's label says so: "week keeps running").
+- The six permanent slots as small playing cards in a 3 × 2 grid; empty slots are dashed. Below them, this week's perks.
+- Long names wrap to two lines, then step down one font size. Never cut off with "…".
+- Tapping a card shows a **details box** under the grid: rarity · stage, name, effect, Trigger, Lasts.
+- A Close button closes the sheet.
+
+## Popups (phone)
+
+- **Frame:** full width minus 24px (12px each side), the same drafted frame as on desktop, a fixed header, a tab row where the popup has tabs, and a fixed action bar.
+- **Action bar: two rows.**
+  - Row 1: the secondary actions and the tools, with a divider between them.
+  - Row 2: the one primary, full width, named for its action ("Take Crew Productivity").
+- **Choice cards shrink** so all the choices fit in one row with no scrolling. The selected card's full text shows in a **details box** under the cards, with a small drafted arrow from the card to the box.
+- **Tap selects** (the card lifts with its "Selected" tab, the others dim); the primary confirms. A double tap must **not** take a card.
+- **Choice popups never scroll at 390 × 844**, the same rule as at 1440 × 900 on desktop. Only Stats, history, the Menu's long panels and the report's Settlement and Breakdown tabs may scroll, inside their own panel.
+
+## Unchanged from desktop
+
+- **Rarity:** C Common grey, B Uncommon blue, A Rare violet with glow, S Superior gold with glow, FC scoring orange. Same tokens, same rings.
+- **Placeholder economy items stay hidden:** golden, escalation and rework Jobs, Surplus, Crystals, the Tech tree.
+- **Testing panels stay in the Menu popup.** Opening Menu or Stats pauses the week; closing it carries on.
+
+## Where the mockups differ from the game
+
+The game wins in each case.
+
+- **Hubs and names:** the mockups use invented hubs (Larkspur, Fenwick) and Job names. The game's hubs are North Yard, South Hub, East Ridge and West Gate. The title block's Project shows "IDLE PM" only, as on desktop, not a hub.
+- **Tile status lines:** "DRAWINGS", "REVIEW" and "−24 MIN" are mock labels. Tiles show the game's real status lines, as on desktop (scope pending, "1/3 built", "2/3 activated", light field work and so on).
+- **Rev in the title block:** the mockups label the last field "Rev". Decided: it is labelled "Build" on a phone too and shows the real build number, as on desktop.
+- **Draft report numbers:** the mockup shows three boxes (Raw wk 4, Bonus, Goal cr wk). The game's report has the one-line strip (raw, bonus, goal credit, month to date / goal); on a phone it may wrap or use boxes, with the same values.
+- **Short button labels:** "Skip", "Reroll · 1" and "Upgrade · 2" in the mockup are the game's "Skip draft", "Reroll · 1 token" and "Upgrade perk · 2". Decided: the short labels are used on phone widths only (≤ 600px); desktop keeps the full labels. Each button's title keeps the full meaning.
+- **The draft's tabs** in the mockup match the game: Report · Equipped n/6 · Settlement.
+
+## Decisions made while building (step 2)
+
+Approved by the user after the step 2 review (2026-12-04), as built.
+
+- **Breakpoint:** the phone layout applies at **600px wide and below** (every phone in portrait). From 601px to 1100px the existing narrow board stays (six columns that scroll sideways).
+- **Popups up to 760px** use the phone popup frame too (cards in one row with the details box, the two-row action bar), with the full button labels above 600px. Below about 750px three full-size cards no longer fit the 880px frame: before phase 3 the draft there had its third card cut off and its tools under the primary.
+- **Title block:** last field labelled "Build" with the real build number (see above).
+- **Short popup labels** on phone widths only (see above).
+- **Replace and Upgrade:** the six equipped perks are small cards in a **3 × 2 grid**, not one row (six in a row would be about 53px wide each); the selected card's full text is in the details box.
+- **Grips stay** on queued tiles: a grip drags at once (and keeps keyboard reordering); hold-then-drag works on the rest of a queued tile.
+- **Long-press details** stay up until the next touch anywhere.
+
+## Phase 3 checklist
+
+From HANDOFF.md (2026-12-04, after the phase 2 merge `1d4220e`):
+
+1. **Phone layout** at 390 × 844:
+   - station badges as **stage tabs** on the route line (with count bubbles);
+   - **one stage column**, full width;
+   - a bottom **dock** (Pause, a single cycling speed button, the phase button);
+   - the **perk hand behind a button** (opens the hand instead of showing it on the board).
+2. **The drafted sheet adapted to narrow screens:** today at ≤ 1100px only the sheet border and registration marks are drawn; the phone needs its own construction and centre lines, frames that fit, the title block and general notes placed for a narrow screen.
+3. **Popups at phone size:** the phase 2 frame at 390 × 844 (today it gets basic ≤ 480px rules only: one-column swap, two-column grids, a scrolling body; the briefing and report tabs stack). Design them properly: header, tabs, cards and action bar sized for a phone, and decide what may scroll there.
+4. **Touch drag** for queue reordering, with **auto-scroll** when the dragged tile nears the top or bottom edge (and the board's sideways edges where it scrolls).
+5. **Tap, then confirm, on touch** instead of double-click: a double tap is not a double click, so touch users select a card with one tap and confirm with the primary; the double-click-to-take shortcut stays for the mouse only.
+6. **Long perk names cut off in the board's perk hand** (e.g. "Same-Municipality Bundle" clips at the bottom of its card); the briefing's hand row already wraps them (`overflow-wrap: anywhere; hyphens: auto`). Fix the board hand the same way or give it room.
+7. Hand checks on a real phone.
+8. **Bump to Build 11** (`SV.BUILD` in `src/save.js`, README build history) when phase 3 merges.
+
+Status (2026-12-04, on `restyle-phase3`, not merged): items 1 to 6 are built and covered by the `phone-board` and `phone-popups` browser flows (Brave and Firefox at 390 × 844 with touch); item 6 also changes the desktop hand (a name that does not fit steps down one or two sizes, and only then breaks a word). Item 7: the layout was hand-tested in Firefox's responsive mode with no problems; a real phone comes after the merge. Item 8: done (Build 11), ahead of the merge. Also fixed: the desktop "Selected" tab under a choice card was half clipped by the card's edge; it now shows in full, as on a phone.

@@ -44,6 +44,11 @@
 /* ---------- base ---------- */
 * { box-sizing: border-box; }
 html, body { margin: 0; }
+html { touch-action: manipulation; } /* a double tap never zooms the page (pinch zoom still works) */
+/* Phone-only pieces (design/phone.md; shown in the phone block at the end): hidden on wider screens. */
+/* A queued tile that can be dragged (paused): the browser must not take a held finger for a scroll (ui.js scrolls instead). */
+.qtile[data-queue-item] { touch-action: none; }
+.stage-tabs, .notes-toggle, #h-speed-cycle, #h-perks, .q-hint, .slot-dim, .col-frame, .choice-detail, .phone-only { display: none; }
 body { font: 400 14px/20px var(--font-display); color: var(--ink); background-color: var(--bg-000);
   background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px),
     linear-gradient(var(--grid-fine) 1px, transparent 1px), linear-gradient(90deg, var(--grid-fine) 1px, transparent 1px);
@@ -294,6 +299,9 @@ button:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
   box-shadow: inset 0 -4px 0 rgba(0,0,0,.35), 0 0 0 var(--rw) var(--ring), var(--rg); }
 .chip .rar-label { font: 400 9px/1 var(--font-mono); letter-spacing: .06em; color: var(--rt); text-transform: uppercase; }
 .chip .perk-name { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
+/* A name too long for its card (ui.js renderPerks measures): one size down, then two; a word that still does not fit breaks. */
+.chip .perk-name.sm { font-size: 10.5px; line-height: 1.12; }
+.chip .perk-name.xs { font-size: 9px; line-height: 1.12; letter-spacing: -.01em; overflow-wrap: anywhere; hyphens: auto; }
 .hand .chip:nth-child(1) { transform: rotate(-5deg); } .hand .chip:nth-child(2) { transform: rotate(-2deg) translateY(-6px); }
 .hand .chip:nth-child(3) { transform: rotate(1deg) translateY(-8px); } .hand .chip:nth-child(4) { transform: rotate(3deg) translateY(-6px); }
 .hand .chip:nth-child(5) { transform: rotate(5deg) translateY(-2px); } .hand .chip:nth-child(6) { transform: rotate(7deg); }
@@ -436,7 +444,7 @@ body:has(#overlay:not([hidden])) { overflow: hidden; }
 /* ---------- choice cards: perks and Safe / Risky as playing cards ---------- */
 .choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 26px; padding: 10px 0 16px; user-select: none; -webkit-user-select: none; }
 /* The default ring (Common) has no specificity, so the rarity classes (.r-C ... .r-F, above) win on every card. */
-:where(.pcard, .ocard, .scard) { --ring: var(--rarity-common); --rt: var(--rarity-common-text); --rw: 2px; --rg: 0 0 0 transparent; }
+:where(.pcard, .ocard, .scard, .hcard) { --ring: var(--rarity-common); --rt: var(--rarity-common-text); --rw: 2px; --rg: 0 0 0 transparent; }
 .pcard, .ocard, .scard { position: relative; flex: none; border-radius: 16px;
   display: flex; flex-direction: column; align-items: stretch; gap: 6px; text-align: left; font: inherit; color: var(--ink); background: var(--bg-200);
   box-shadow: inset 0 -5px 0 rgba(0,0,0,.35), 0 0 0 var(--rw) var(--ring), var(--rg); transition: transform .12s ease-out, opacity .12s, filter .12s; }
@@ -559,6 +567,8 @@ div.scard { cursor: help; }
 .replace-grid .scard[aria-checked="true"] > :not(.stamp):not(.strike) { opacity: .55; }
 .selt { display: none; position: absolute; left: 50%; bottom: -13px; transform: translateX(-50%); font: 700 10px/1 var(--font-mono); letter-spacing: .1em; color: var(--on-brand); background: var(--brand); border-radius: 8px; padding: 5px 9px; white-space: nowrap; }
 [aria-checked="true"] > .selt { display: block; }
+/* A selectable card shows its Selected tab in full below its edge; its own contents stay inside (each part clips itself). */
+.choices > [role="radio"] { overflow: visible; }
 /* The issue popup's Job line. */
 .iss-job { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .iss-id { font: 700 12px/1 var(--font-mono); color: var(--brand-light); }
@@ -624,44 +634,284 @@ details summary { cursor: pointer; }
   .hand { flex-wrap: wrap; row-gap: 12px; }
   .dock { justify-content: flex-start; }
 }
-@media (max-width: 480px) {
-  .score-chip b { font-size: 18px; line-height: 20px; }
-  .score-chip.total b { font-size: 24px; line-height: 26px; }
-  .score-op { font-size: 18px; }
-  .month { font-size: 22px; line-height: 24px; }
-  /* Popups at phone width (the phone layout itself is phase 3): the frame is the screen minus 24px, the body scrolls and
-     the action bar wraps. */
+/* ---------- phone (≤ 600px; design/phone.md, design/boards/phone-*.html) ----------
+   Every phone in portrait is narrower than 600px; from 601px up (small tablets, phones on their side) the narrow layout
+   above stays. One stage column at a time (stage tabs on the route line, a sideways swipe), the dock and a one-line title
+   block at the bottom, the perk hand as a bottom sheet, and popups at the screen's width with a two-row action bar. */
+@keyframes col-in-next { from { transform: translateX(28px); opacity: .35; } to { transform: none; opacity: 1; } }
+@keyframes col-in-prev { from { transform: translateX(-28px); opacity: .35; } to { transform: none; opacity: 1; } }
+@keyframes sheet-up { from { transform: translateY(48px); opacity: .5; } to { transform: none; opacity: 1; } }
+@media (max-width: 600px) {
+  body { overflow: hidden; }
+  #app { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px;
+    grid-template-rows: auto auto auto auto auto auto auto minmax(0, 1fr) auto auto;
+    grid-template-areas: "clock btns" "score score" "notice notice" "save save" "notes notes" "msg msg" "tabs tabs" "board board" "dock dock" "tb tb";
+    height: 100vh; height: 100dvh; min-height: 0; padding: 14px 14px 12px; overflow: hidden; overflow: clip; } /* clip: the frames' overshooting strokes never make it scroll */
+  #hud, .hud-right { display: contents; }
+  .wide-only { display: none; }
+  .phone-only { display: inline; }
+  /* HUD: clock ring, month, week and day; Stats and Menu beside it. */
+  .clock-hud { grid-area: clock; justify-self: stretch; min-width: 0; height: 54px; padding: 0 8px 0 5px; gap: 9px; }
+  .ring, .ring > svg { width: 42px; height: 42px; }
+  .ring-center { font-size: 10px; }
+  .ring-center .ic { width: 14px; height: 14px; }
+  .clock-hud > div:last-child { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; min-width: 0; }
+  #h-week { display: contents; }
+  .month { flex: 1 1 100%; font-size: 19px; line-height: 21px; }
+  .hud-data, #h-day { font-size: 10.5px; line-height: 13px; }
+  .hud-buttons { grid-area: btns; align-self: center; gap: 6px; }
+  .hud-buttons button { min-height: 46px; padding: 0 12px; }
+  /* Score panel: raw + bonus = goal credit, the goal and the bar. */
+  .score { grid-area: score; margin-top: 8px; padding: 8px 12px 9px; }
+  .score-row { gap: 6px; margin-top: 5px; }
+  .score-chip .label { display: none; }
+  .score-chip b { font-size: 17px; line-height: 19px; padding: 4px 0; }
+  .score-chip.total b { font-size: 24px; line-height: 26px; padding: 2px 0; }
+  .score-op { font-size: 15px; padding-bottom: 0; }
+  .goalbar { height: 6px; margin-top: 7px; }
+  #notice { grid-area: notice; position: static; margin: 8px 0 0; max-width: none; }
+  #save-notice { grid-area: save; margin: 8px 0 0; }
+  #h-msg { grid-area: msg; max-width: none; text-align: left; }
+  #h-msg:not(:empty) { margin-top: 6px; }
+  /* General notes as one line: the first note and the other notes' balloons; a tap shows them all. */
+  .notes { grid-area: notes; position: relative; right: auto; top: auto; width: auto; z-index: auto; margin-top: 8px; padding: 0 34px 0 10px; min-height: 30px;
+    flex-direction: row; align-items: center; gap: 8px; }
+  .notes h2 { flex: none; font-size: 9px; }
+  .notes ol { flex: 1; min-width: 0; flex-direction: row; align-items: center; gap: 6px; }
+  .notes li { align-items: center; min-width: 0; }
+  .notes li:first-child { flex: 0 1 auto; }
+  .notes li:first-child > span:last-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .notes li:not(:first-child) > span:last-child { display: none; }
+  .notes-toggle { display: flex; position: absolute; inset: 0; width: 100%; min-height: 0; padding: 0 12px; justify-content: flex-end; align-items: center;
+    background: transparent; box-shadow: none; border-radius: 0; color: var(--ink-dim); }
+  .notes-toggle:active:not(:disabled) { transform: none; box-shadow: none; }
+  .notes-toggle svg { width: 12px; height: 8px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+  .notes[data-open] { flex-direction: column; align-items: stretch; padding: 8px 34px 8px 10px; }
+  .notes[data-open] ol { flex-direction: column; align-items: stretch; }
+  .notes[data-open] li > span:last-child { display: block; white-space: normal; }
+  .notes[data-open] .notes-toggle { align-items: flex-start; padding-top: 12px; }
+  .notes[data-open] .notes-toggle svg { transform: rotate(180deg); }
+  /* Stage tabs: the station badges on the dotted route line. Open: filled with a pointer under it. Bottleneck: gold ring
+     and its note balloon. Under each: slots in use (Cleared: Jobs cleared this week). */
+  .stage-tabs { grid-area: tabs; position: relative; display: flex; justify-content: space-between; margin-top: 10px; padding: 2px 0 10px; }
+  .stage-tabs::before { content: ""; position: absolute; left: 24px; right: 24px; top: 24px; height: 4px;
+    background: radial-gradient(circle, var(--brand-deep) 0 1.7px, transparent 2.2px) 0 0 / 9px 4px repeat-x; }
+  .stab { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 5px; width: 52px; min-height: 0; padding: 0;
+    background: none; box-shadow: none; border-radius: 0; color: var(--ink); }
+  .stab:active:not(:disabled) { transform: none; box-shadow: none; }
+  .stab .badge { width: 44px; height: 44px; margin: 0; border-width: 3px; font-size: 11px; }
+  .stab .badge > .compass { inset: -6px; border-color: rgba(90,184,255,.3); }
+  .stab .badge > .pin { right: -9px; top: -7px; }
+  .stab.on .badge { background: var(--brand); color: var(--on-brand); }
+  .stab.on::after { content: ""; position: absolute; left: 50%; bottom: -10px; margin-left: -5px; border: 5px solid transparent; border-top: 6px solid var(--brand); border-bottom: 0; }
+  .stab.neck .badge { border-color: var(--gold); box-shadow: var(--glow-gold); }
+  .stab.cleared .badge { border-color: var(--gold); color: var(--gold); font-size: 16px; }
+  .stab.cleared.on .badge { background: var(--gold); color: var(--on-brand); }
+  .stab.cleared.on::after { border-top-color: var(--gold); }
+  .stab-n { font-size: 9px; line-height: 10px; white-space: nowrap; }
+  .stab.neck .stab-n { color: var(--gold); }
+  /* The open column: its name with slot dots and multiplier, then the column, which scrolls by itself. */
+  #board { grid-area: board; display: block; margin: 6px 0 0; padding: 0; overflow: hidden; min-height: 0; }
+  .col { display: none; }
+  .col.on { touch-action: pan-y; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); row-gap: 8px; height: 100%; }
+  .col.on[data-slide="next"] { animation: col-in-next .18s ease-out; }
+  .col.on[data-slide="prev"] { animation: col-in-prev .18s ease-out; }
+  .col-head { flex-direction: row; justify-content: space-between; align-items: baseline; gap: 10px; text-align: left; }
+  .col-head > .badge, .col:not(:last-child) .col-head::before { display: none; }
+  .col h2 { font-size: 16px; line-height: 18px; white-space: nowrap; }
+  .col-head > .slots, .col-head > .label { justify-content: flex-end; text-align: right; }
+  .col-frame { display: block; grid-row: 2; grid-column: 1; position: relative; z-index: 1; pointer-events: none; }
+  .col.bottleneck .col-frame > .fr { --lc: color-mix(in srgb, var(--gold) 65%, transparent); }
+  .trough > .fr, .bin > .fr { display: none; }
+  .trough, .bin { grid-row: 2; grid-column: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; -webkit-touch-callout: none; }
+  .trough { padding: 10px 10px 12px 30px; gap: 7px; }
+  .bin { justify-content: flex-start; padding-top: 28px; }
+  /* The drafted dimension along the active slots ("4 SLOTS"), placed by ui.js phoneLayout. */
+  .slot-dim { display: block; position: absolute; left: 8px; width: 14px; top: var(--dim-top, 0); height: var(--dim-h, 0); opacity: var(--dim-o, 0); pointer-events: none; }
+  .slot-dim::before { content: ""; position: absolute; left: 6px; top: 0; bottom: 0; border-left: 1px solid var(--ink-line); }
+  .slot-dim::after { content: ""; position: absolute; left: 0; right: -6px; top: 0; bottom: 0; border-top: 1px solid var(--ink-line); border-bottom: 1px solid var(--ink-line); }
+  .sd-a { position: absolute; left: 3.5px; width: 6px; height: 6px; border: 1px solid var(--ink-line); border-right: 0; border-bottom: 0; }
+  .sd-a.t { top: 1.5px; transform: rotate(45deg); }
+  .sd-a.b { bottom: 1.5px; transform: rotate(225deg); }
+  .sd-l { position: absolute; left: 7px; top: 50%; transform: translate(-50%, -50%) rotate(-90deg); white-space: nowrap; font: 400 9px/1 var(--font-mono); letter-spacing: .1em;
+    color: var(--ink-dim); background: #19152a; padding: 2px 4px; }
+  .q-hint { display: block; order: 3; font-size: 9px; color: var(--ink-faint); white-space: nowrap; }
+  .q-divider::after { order: 2; }
+  .q-divider::before { margin-left: -30px; width: 26px; }
+  .qtile { -webkit-touch-callout: none; }
+  /* The dock: Pause, one speed button (it cycles), Perks with the equipped count, the phase button. */
+  #dock { grid-area: dock; position: static; margin: 8px 0 0; padding: 7px; gap: 6px; max-width: none; flex-wrap: nowrap; }
+  #h-speeds { display: none; }
+  #h-speed-cycle, #h-perks { display: inline-flex; }
+  .dock button { min-height: 46px; padding: 0 12px; }
+  #h-pause { min-width: 0; }
+  #h-speed-cycle { flex-direction: column; gap: 3px; min-width: 52px; padding: 0 8px; background: var(--brand); color: var(--on-brand); box-shadow: var(--press), var(--glow-brand); }
+  #h-speed-cycle svg { width: 23px; height: 12px; fill: currentColor; }
+  #h-speed-cycle:disabled { background: var(--bg-400); color: var(--ink-dim); box-shadow: none; }
+  .cyc-l { font: 700 10px/1 var(--font-mono); }
+  #h-perks { gap: 6px; }
+  .pk-n { font: 700 10px/1 var(--font-mono); color: var(--ink-dim); }
+  #h-action { flex: 1 1 0; min-width: 0; padding: 0 8px; font-size: 12px; line-height: 1.15; white-space: normal; }
+  /* The title block on one line: Project · Sheet · Scale · Build. */
+  .titleblock { grid-area: tb; position: static; margin: 8px 0 0; width: auto; height: 30px; grid-template-columns: minmax(0, 1fr) auto auto auto; visibility: visible; }
+  .tb { flex-direction: row; align-items: center; gap: 5px; padding: 0 7px; }
+  .tb.wide { grid-column: auto; border-bottom: 0; border-right: 1px solid var(--ink-line); }
+  .tb-v, .tb.wide .tb-v { font-size: 11px; }
+  /* The perk hand: a bottom sheet over the dimmed board (the week keeps running). */
+  #perks { position: fixed; inset: 0; z-index: 20; display: none; max-width: none; margin: 0; padding: 0 8px; align-items: flex-end; justify-content: center; background: rgba(11, 9, 19, .66); }
+  #perks[data-open] { display: flex; }
+  .psheet { width: 100%; max-height: calc(100% - 48px); display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 12px; background: var(--bg-100); animation: sheet-up .2s ease-out; }
+  .ps-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+  .ps-head h2 { margin: 4px 0 0; font: 700 22px/1.1 var(--font-display); }
+  .ps-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 10px; padding: 4px 2px 10px; }
+  .hcard { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 3px; height: 142px; min-width: 0; min-height: 0; padding: 8px 8px 9px;
+    border-radius: 13px; background: var(--bg-200); color: var(--ink); text-align: center; font: inherit; box-shadow: inset 0 -4px 0 rgba(0,0,0,.35), 0 0 0 var(--rw) var(--ring), var(--rg); }
+  .hcard .ix { left: 8px; top: 7px; }
+  .hcard .ix2 { left: auto; top: auto; right: 8px; bottom: 6px; }
+  .hcard .ix-l { font-size: 14px; }
+  .hc-rar { font-size: 8px; line-height: 14px; padding-left: 14px; color: var(--rt); }
+  .hc-win { flex: none; display: block; height: 30px; margin: 2px -2px 0; border-top: 1px solid var(--line-100); border-bottom: 1px solid var(--line-100);
+    background: repeating-linear-gradient(0deg, transparent 0 7px, rgba(155,123,255,.05) 7px 8px), repeating-linear-gradient(90deg, transparent 0 7px, rgba(155,123,255,.05) 7px 8px); }
+  .hc-win .art { height: 100%; }
+  .hc-stage { font-size: 8px; line-height: 10px; margin-top: 3px; overflow-wrap: anywhere; }
+  .hc-name { font: 700 13px/1.15 var(--font-display); overflow-wrap: anywhere; hyphens: auto; padding: 0 6px; }
+  .hc-name.sm { font-size: 11px; }
+  .hcard.r-S { background: var(--gold-deep); }
+  .hcard.r-F { background: var(--warn-deep); }
+  .hcard[aria-pressed="true"] { transform: translateY(-4px); box-shadow: inset 0 -4px 0 rgba(0,0,0,.35), 0 0 0 3px var(--ring), 0 0 22px color-mix(in srgb, var(--ring) 55%, transparent); }
+  .hcard[aria-pressed="true"] > .selt { display: block; bottom: -11px; font-size: 9px; padding: 4px 7px; }
+  .hcard.empty { background: none; box-shadow: none; border: 1px dashed var(--line-300); border-radius: 3px; align-items: center; justify-content: center;
+    font: 400 9px/1 var(--font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-faint); }
+  .ps-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .ps-one { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+  .ps-chip { min-height: 30px; padding: 0 10px; font-size: 12px; color: var(--ink); background: var(--bg-400); box-shadow: 0 0 0 1px var(--ring); border-radius: var(--radius-pill); }
+  .ps-chip[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--brand-light); }
+  .ps-foot .pf-primary { flex: none; min-height: 46px; padding: 0 22px; box-shadow: var(--press), var(--glow-brand); }
+
+}
+/* Popups in the phone frame up to 760px wide: from there down three full-size cards no longer fit the 880px frame (before
+   phase 3 the draft broke there, its third card cut off and its tools under the primary). The board switches at 600px. */
+@media (max-width: 760px) {
+  .ps-detail, .choice-detail { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; background: var(--bg-000); box-shadow: 0 0 0 1px var(--ink-line); }
+  .ps-detail { min-height: 104px; }
+  .pd-meta { font: 400 10px/1.2 var(--font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--rt); }
+  .pd-name { display: block; font: 700 16px/1.2 var(--font-display); }
+  .pd-eff { display: block; font-size: 13px; line-height: 1.35; color: var(--ink-muted); }
+  .pd-eff .label { margin-right: 4px; }
+  .pd-foot { display: block; margin-top: 2px; padding-top: 5px; border-top: 1px dashed var(--line-100); font-size: 12px; }
+  .pd-foot .label { margin: 0 3px 0 0; }
+  .pd-foot .label + .label, .pd-foot .label:nth-of-type(2) { margin-left: 10px; }
+  .pd-hint { font-size: 13px; color: var(--ink-dim); }
+  /* Popups: the screen minus 12px on each side, the same drafted frame, a fixed header, tabs where the popup has them, and a
+     fixed action bar in two rows (secondary and tools, then the one primary at full width). */
   #dialog { width: calc(100vw - 24px); height: calc(100vh - 24px); height: calc(100dvh - 24px); }
-  .pf-head { padding: 0 14px; gap: 10px; }
-  #dialog h2 { font-size: 20px; }
+  .pf-head { height: auto; min-height: 60px; padding: 10px 14px; gap: 10px; }
+  .pf-titles { gap: 3px; }
+  .pf-label { font-size: 9px; }
+  #dialog h2 { font-size: 20px; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .pf-counter { max-width: 34%; }
   .pf-counter b { font-size: 15px; }
-  .pf-body { padding: 12px 14px; }
-  .pf-bar { height: auto; min-height: var(--action-bar-h); flex-wrap: wrap; padding: 10px 14px; row-gap: 8px; }
-  .pf-left { flex-wrap: wrap; row-gap: 8px; }
-  .pf-bar button { height: 40px; padding: 0 12px; }
-  .pf-bar .pf-primary { padding: 0 16px; }
-  .mb-row { flex-wrap: wrap; row-gap: 6px; }
-  .mb-text { flex-basis: 100%; order: 3; }
-  .pf-div { display: none; }
-  .choices { gap: 22px; }
-  .strip { height: auto; flex-wrap: wrap; padding: 4px 0; }
-  .strip > span { flex: 1 1 45%; padding: 4px 10px; }
-  .strip > span + span { border-left: 0; }
-  .swap { grid-template-columns: 1fr; row-gap: 14px; justify-items: center; }
-  .swap-right { width: 100%; }
-  .choices.grid, .loadout-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: none; grid-auto-rows: minmax(190px, auto); flex: none; }
-  .pf-body.pf-fill { overflow-y: auto; }
-  .pf-fill > .swap, .report-panel, .view-panel, .briefing { flex: none; }
-  .equipped-panel { overflow: visible; }
-  .briefing { grid-template-columns: 1fr; grid-template-rows: none; justify-items: center; }
-  .brief-panel, .brief-hand { width: 100%; grid-row: auto; }
-  .brief-hand { flex-wrap: wrap; }
-  .brief-hand .hand { flex-wrap: wrap; }
+  .pf-body { padding: 10px 14px; gap: 10px; }
+  .pf-body.pf-fill { gap: 8px; }
+  .pf-bar { height: auto; flex-wrap: wrap; padding: 10px 14px 12px; gap: 8px; }
+  .pf-left { flex: 1 1 100%; gap: 6px; }
+  .pf-left:empty { display: none; }
+  .pf-left > button { flex: 1 1 auto; min-width: 0; padding: 0 8px; white-space: nowrap; }
+  .pf-bar button { height: 40px; font-size: 13px; }
+  .pf-left > button { font-size: 12px; }
+  .pf-div { margin: 0 2px; height: 26px; }
   .pf-hint { display: none; }
-  .pf-head { flex-wrap: wrap; height: auto; min-height: var(--popup-header-h); padding-top: 8px; padding-bottom: 8px; row-gap: 6px; }
-  .pf-titles { flex: 1 1 100%; }
-  .pf-counter { margin-left: auto; flex-direction: row; align-items: baseline; gap: 6px; }
-  .ocard { height: auto; }
+  .pf-bar .pf-primary { flex: 1 1 100%; max-width: none; margin-left: 0; height: 48px; padding: 0 14px; font-size: 15px; }
+  .tabs [role="tab"] { padding: 0 8px; font-size: 10px; }
+  .report-tabs { flex-wrap: nowrap; }
+  .report-tabs [role="tab"] { flex: 1 1 auto; padding: 0 4px; }
+  .report-panel { gap: 8px; }
+  /* The week's numbers: two by two. */
+  .strip { height: auto; display: grid; grid-template-columns: 1fr 1fr; padding: 2px 0; }
+  .strip > span { display: grid; grid-template-columns: auto 1fr; align-items: baseline; column-gap: 5px; row-gap: 3px; padding: 6px 10px; }
+  .strip > span > .label { grid-column: 1 / -1; }
+  .strip > span + span { border-left: 0; }
+  .strip > span:nth-child(2n) { border-left: 1px dashed var(--line-200); }
+  .strip b { font-size: 15px; }
+  .month-banner { padding: 7px 10px; }
+  .mb-row { flex-wrap: wrap; row-gap: 4px; }
+  .mb-text { flex-basis: 100%; order: 3; font-size: 12px; }
+  .pf-intro, .iss-text { font-size: 13px; line-height: 1.4; }
+  /* Choice cards shrink so every choice fits in one row; the selected card's full text is in the details box under them,
+     with a drafted arrow from the card. */
+  .choices { flex-wrap: nowrap; justify-content: stretch; gap: 8px; padding: 12px 0 14px; }
+  .choices:not(.grid) > .pcard, .choices > .ocard { flex: 1 1 0; min-width: 0; width: auto; }
+  .pcard { width: 110px; height: 168px; padding: 8px 8px 9px; gap: 3px; border-radius: 13px; }
+  .pcard .ix { left: 8px; top: 7px; }
+  .pcard .ix2 { left: auto; top: auto; right: 8px; bottom: 7px; }
+  .pcard .ix-l { font-size: 15px; }
+  .pcard .ix-n { font-size: 7px; }
+  /* Phone card: corner index and rarity, the drawing, the stage under it, the name (as in phone-draft.html). */
+  .pc-win { order: 1; margin-top: 24px; }
+  .pc-stage { order: 2; font-size: 8px; line-height: 10px; padding: 0; height: auto; text-align: center; overflow-wrap: anywhere; }
+  .pc-name { order: 3; }
+  .pc-win .art { height: 40px; }
+  .pc-name { font-size: 13px; line-height: 1.15; display: block; overflow-wrap: anywhere; hyphens: auto; margin-top: 2px; }
+  .pc-name.sm { font-size: 11px; }
+  .pc-eff, .pc-ft { display: none; }
+  .pcard[aria-checked="true"] { transform: translateY(-8px); }
+  .selt { bottom: -11px; font-size: 9px; padding: 4px 7px; }
+  .ocard { height: 156px; padding: 12px 10px; gap: 8px; }
+  .ocard[aria-checked="true"] { transform: translateY(-8px); }
+  .ohead .label { display: none; }
+  .otitle { font-size: 14px; line-height: 1.2; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+  .orows { gap: 6px; }
+  .orow { gap: 6px; }
+  .opct { min-width: 0; font-size: 17px; }
+  .orows { flex-direction: row; flex-wrap: wrap; gap: 4px 12px; }
+  .otext { display: none; } /* the outcomes are in the details box */
+  .choice-detail { flex: none; margin-top: 2px; min-height: 92px; }
+  .cd-arrow { display: none; position: absolute; left: var(--ax, 50%); top: -15px; width: 1px; height: 14px; background: var(--ink-line); }
+  .cd-arrow::after { content: ""; position: absolute; left: -3px; bottom: 0; width: 5px; height: 5px; border-right: 1px solid var(--ink-line); border-bottom: 1px solid var(--ink-line); transform: rotate(45deg); }
+  .choice-detail.has-sel .cd-arrow { display: block; }
+  .cd-body { display: flex; flex-direction: column; gap: 4px; }
+  /* Replace and Upgrade: the Taking card on top (Upgrade: its after-upgrade text is in the details box), the perks as small
+     cards in a 3 x 2 grid, the details box under them. */
+  .swap, .pf-fill > .swap { display: flex; flex-direction: column; gap: 8px; padding-top: 2px; }
+  [data-test-screen="upgrade"] .swap > div:first-child { display: none; }
+  .swap-left { flex-direction: row; align-items: center; gap: 12px; }
+  .swap-left .pcard { height: 150px; }
+  .pf-fill > .swap > .swap-right { flex: 1 1 0; min-height: 0; gap: 6px; }
+  .choices.grid { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 12px 8px; padding: 4px 2px 14px; flex: 1 1 auto; min-height: 0; }
+  .scard { padding: 7px 8px 8px; gap: 3px; border-radius: 11px; }
+  .choices .scard .sc-eff { display: none; }
+  .scard .sc-top { gap: 5px; }
+  .scard .sc-top .label { font-size: 8px; }
+  .scard .ix-l { font-size: 13px; }
+  .scard .sc-name { font-size: 12px; -webkit-line-clamp: 3; overflow-wrap: anywhere; hyphens: auto; }
+  .scard .sc-art { height: 20px; }
+  .scard .sc-eff { font-size: 11px; line-height: 1.3; }
+  .scard .sc-eff.eff-sm { font-size: 10px; }
+  .stamp { font-size: 10px; letter-spacing: .1em; padding: 3px 5px; }
+  .loadout-grid { gap: 8px; }
+  /* Week ready: the added perk and the goal side by side, the briefing's rows across, the equipped perks as a row of cards. */
+  .briefing { grid-template-columns: 110px minmax(0, 1fr); grid-template-rows: none; grid-auto-rows: auto; align-content: start; gap: 8px 12px; padding-top: 10px; }
+  .brief-panel { display: contents; }
+  .brief-card { grid-column: 1; grid-row: 1 / span 2; }
+  .brief-card .card-hole { width: 110px; height: 168px; padding: 8px; font-size: 11px; }
+  .added-tag { left: 8px; top: -9px; font-size: 9px; padding: 3px 6px; }
+  .brief-panel > h3 { grid-column: 2; grid-row: 1; font-size: 14px !important; }
+  .brief-goal { grid-column: 2; grid-row: 2; gap: 4px; }
+  .brief-goal .meta { font-size: 11px; line-height: 1.3; }
+  .brief-big b { font-size: 24px; }
+  .brief-row { grid-column: 1 / -1; grid-template-columns: 96px minmax(0, 1fr); gap: 8px; padding-top: 6px; }
+  .brief-val { font-size: 12px; }
+  .brief-hand { grid-row: auto; grid-column: 1 / -1; flex-direction: column; align-items: stretch; gap: 6px; margin-top: 4px; }
+  .brief-hand > .label { width: auto; }
+  .brief-hand .hand { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 8px; }
+  #dialog .brief-hand .chip { width: auto; min-width: 0; height: 50px; padding: 5px 7px; font-size: 11px; border-radius: 9px; }
+  #dialog .brief-hand .chip span { overflow-wrap: normal; hyphens: manual; }
+  #dialog .brief-hand .chip .rar-label { font-size: 7px; }
+  .ocard .otext b { font-weight: 700; }
+}
+@media (max-width: 760px) and (prefers-reduced-motion: reduce) {
+  .col.on[data-slide], .psheet { animation: none; }
+  .hcard[aria-pressed="true"], .pcard[aria-checked="true"], .ocard[aria-checked="true"] { transform: none; }
 }
 
 /* ---------- stats and history contents ---------- */

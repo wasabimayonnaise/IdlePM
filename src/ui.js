@@ -50,6 +50,16 @@
   let reportMinimized = false;
   let lastBoard = '';
   let lastOverlayKey = '';
+  // Phone layout (design/phone.md): below PHONE_MAX px wide the board shows one stage column at a time, picked with the
+  // stage tabs or a sideways swipe; the perk hand opens as a bottom sheet; popups use the phone frame. The same CSS width
+  // (styles.css "phone") switches the layout; this query only tells the code which one is showing.
+  const PHONE_MAX = 600;
+  const phoneMQ = window.matchMedia('(max-width: ' + PHONE_MAX + 'px)');
+  const isPhone = function () { return phoneMQ.matches; };
+  let phoneStage = 'ce';    // the open stage column on a phone (view state only)
+  let perkSheet = false;    // the phone perk hand is open (it never pauses the week)
+  let perkSel = null;       // the card whose details the perk hand shows ('slot:familyId')
+  let notesOpen = false;    // the phone's one-line General notes, expanded
 
   function esc(s) {
     return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
@@ -58,13 +68,15 @@
   function stageName(id) { return state.config.stages.find(function (s) { return s.id === id; }).name; }
   // ---------- HUD and dock (static skeletons; text updated in place) ----------
   const icon = FB.icon;
+  // Every speed icon uses the same 23 x 16 box with its 1 to 4 triangles centred in it, so all four draw at one size.
+  function speedIcon(i) {
+    const x0 = (23 - 5 * (i + 1)) / 2;
+    return '<svg viewBox="0 0 23 16" aria-hidden="true">' + Array.from({length: i + 1}, (_, j) => '<path d="M' + (x0 + 5 * j) + ' 3v10l5-5z"/>').join('') + '</svg>';
+  }
   function speedButtons() {
     return PM.config.timeSpeeds.map(function (v, i) {
-      // Every speed icon uses the same 23 x 16 box with its 1 to 4 triangles centred in it, so all four draw at one size.
-      const x0 = (23 - 5 * (i + 1)) / 2;
-      const icons = Array.from({length: i + 1}, (_, j) => '<path d="M' + (x0 + 5 * j) + ' 3v10l5-5z"/>').join('');
       return '<button data-test="speed-' + v + 'x" data-speed="' + v + '" aria-label="' + v + '× speed" aria-describedby="perk-tip" data-tip-title="' + v + '× speed" data-tip="">' +
-        '<svg viewBox="0 0 23 16" aria-hidden="true">' + icons + '</svg></button>';
+        speedIcon(i) + '</button>';
     }).join('');
   }
   // Top-left: the clock ring (seconds left in the week) with the month and week. Top-center: the score panel.
@@ -84,11 +96,17 @@
     '<div class="score-chip total"><b id="h-credit" data-test="score-credit"></b><span class="label">Goal credit</span></div></div>' +
     '<div class="goalbar" id="h-goalbar" data-test="goal-bar" tabindex="0" role="progressbar" aria-valuemin="0" aria-describedby="perk-tip"><span id="h-bar"></span></div></div>' +
     '<div class="hud-right"><section class="notes framed" id="notes" data-test="general-notes" aria-labelledby="notes-title" hidden>' + SH.frame('notes') +
-    '<h2 class="label" id="notes-title">General notes</h2><ol id="notes-list"></ol></section><div class="hud-buttons"><button id="h-stats" class="ghost" data-test="stats-button">Stats</button>' +
+    '<h2 class="label" id="notes-title"><span class="wide-only">General </span>notes</h2><ol id="notes-list"></ol>' +
+    // Phone: the notes are one line (the first note and the other balloons); this button expands them.
+    '<button type="button" class="notes-toggle" id="notes-toggle" data-test="notes-toggle" aria-expanded="false" aria-controls="notes-list" aria-label="Show all general notes">' +
+    '<svg viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5l5 5 5-5"/></svg></button></section><div class="hud-buttons"><button id="h-stats" class="ghost" data-test="stats-button">Stats</button>' +
     '<button id="h-menu" class="ghost" data-test="menu-button" aria-haspopup="dialog">Menu</button></div><div id="h-msg" role="status"></div></div>';
-  // Bottom-right dock: Pause, the four speed steps and the phase button.
+  // Bottom-right dock: Pause, the four speed steps and the phase button. On a phone: Pause, one speed button that cycles
+  // through the speeds, the Perks button (opens the perk hand) and the phase button.
   $('dock').innerHTML = SH.frame('dock') + balloonPin('report') + '<button id="h-pause" data-test="pause"></button>' +
     '<div id="h-speeds" role="group" aria-label="Simulation speed">' + speedButtons() + '</div>' +
+    '<button id="h-speed-cycle" data-test="phone-speed"></button>' +
+    '<button id="h-perks" data-test="perks-button" aria-controls="perks" aria-expanded="false"></button>' +
     '<button id="h-action" data-test="main-action"></button>';
   // Title block: Project, Sheet (month · week), Scale (speed) and Build with the revision triangle. aria-hidden: it repeats
   // what the HUD, the dock and the Menu already say.
@@ -114,6 +132,24 @@
   $('h-speeds').addEventListener('click', function (ev) {
     const btn = ev.target.closest('[data-speed]');
     if (btn && state) { E.setTimeSpeed(state, Number(btn.dataset.speed), Date.now()); render(); }
+  });
+  // Phone: one speed button; each tap moves to the next speed (1× → 1.5× → 3× → 5× → 1×).
+  $('h-speed-cycle').addEventListener('click', function () {
+    if (!state) return;
+    const list = state.config.timeSpeeds;
+    E.setTimeSpeed(state, list[(list.indexOf(state.timeSpeed) + 1) % list.length], Date.now());
+    render();
+  });
+  $('h-perks').addEventListener('click', function () {
+    if (!state) return;
+    setPerkSheet(!perkSheet);
+  });
+  $('notes-toggle').addEventListener('click', function () {
+    notesOpen = !notesOpen;
+    $('notes').toggleAttribute('data-open', notesOpen);
+    this.setAttribute('aria-expanded', String(notesOpen));
+    this.setAttribute('aria-label', notesOpen ? 'Show one line of general notes' : 'Show all general notes');
+    render();
   });
   $('h-stats').addEventListener('click', function () { if (state && !passive) openInfo({ mode: 'stats', tab: 'overview', source: 'current' }); });
   function hasReport() { return !!state && (state.phase === 'draft' || (state.phase === 'ready' && state.settlements.length > 0)); }
@@ -184,11 +220,21 @@
       if (b.dataset.tip !== tip) b.dataset.tip = tip;
       b.disabled = !!state.issue || !['ready','running'].includes(state.phase);
     });
+    const cyc = $('h-speed-cycle'), si = state.config.timeSpeeds.indexOf(state.timeSpeed);
+    const cycHtml = speedIcon(Math.max(0, si)) + '<span class="cyc-l">' + state.timeSpeed + '×</span>';
+    if (cyc.innerHTML !== cycHtml) {
+      cyc.innerHTML = cycHtml;
+      cyc.setAttribute('aria-label', 'Speed ' + state.timeSpeed + '×. Tap for ' + state.config.timeSpeeds[(si + 1) % state.config.timeSpeeds.length] + '×');
+    }
+    cyc.disabled = !!state.issue || !['ready','running'].includes(state.phase);
+    const perksHtml = 'Perks<span class="pk-n">' + state.equipped.length + '/' + state.config.maxPermanentPerks + '</span>';
+    if ($('h-perks').innerHTML !== perksHtml) $('h-perks').innerHTML = perksHtml;
     const c = E.clockView(state);
     const m = E.monthView(state);
     const notStarted = state.phase === 'ready' || state.phase === 'opening';
     $('h-month').textContent = m.name;
-    $('h-weekline').textContent = 'Week ' + m.weekOfMonth + ' of ' + m.weeksInMonth;
+    const weekline = (isPhone() ? 'Wk ' : 'Week ') + m.weekOfMonth + ' of ' + m.weeksInMonth;
+    if ($('h-weekline').textContent !== weekline) $('h-weekline').textContent = weekline;
     const day = notStarted ? 'Mon 08:00 · not started' : String(c.day).replace(/^([A-Za-z]{3})[A-Za-z]*/, '$1');
     $('h-day').innerHTML = esc(day) + (state.paused ? ' <span class="paused-tag">PAUSED</span>' : state.issue ? ' <span class="paused-tag">ISSUE</span>' : '');
     // Ring: the share of the week still to run; seconds left (real time at this speed) in the middle, ❚❚ while paused.
@@ -299,7 +345,75 @@
     return html;
   }
   let lastPerks = '';
+  // Phone: the perk hand is a bottom sheet over the dimmed board (the week keeps running). The six slots as small playing
+  // cards in a 3 x 2 grid (empty slots dashed), this week's one-shots, and a details box for the tapped card.
+  function sheetCard(card, slot) {
+    const d = E.describeCard(state, card), f = E.family(state, card.familyId);
+    const key = slot + ':' + card.familyId, on = perkSel === key, letter = d.rarity || 'FC';
+    return '<button type="button" class="hcard r-' + (d.rarity || 'F') + '" data-test="perk-card" data-perk-key="' + esc(key) + '" aria-pressed="' + on + '" aria-label="' +
+      esc(d.rarityName + ' perk: ' + d.name) + '"><span class="ix"><span class="ix-l">' + letter + '</span></span><span class="hc-rar label">' + esc(d.rarityName) + '</span>' +
+      '<span class="hc-win">' + SH.art(f.category === 'fiscal' ? 'fiscal' : f.stage, true) + '</span><span class="hc-stage label">' + esc(d.stage) + '</span>' +
+      '<span class="hc-name">' + esc(d.name) + '</span><span class="ix ix2" aria-hidden="true"><span class="ix-l">' + letter + '</span></span>' +
+      '<span class="selt" aria-hidden="true">Selected</span></button>';
+  }
+  function perkDetailHtml(key) {
+    const i = key.indexOf(':'), slot = key.slice(0, i), fid = key.slice(i + 1);
+    const card = (slot === 'permanent' ? state.equipped : slot === 'active' ? state.activeWeekCards : state.nextWeekCards).find(function (c) { return c.familyId === fid; });
+    if (!card) return null;
+    const t = FB.perkTooltip(E, state, card, slot, null), d = E.describeCard(state, card);
+    return '<span class="pd-meta r-' + (d.rarity || 'F') + '">' + esc((d.rarity || 'FC') + ' · ' + t.rarity + ' · ' + t.stage) + '</span><b class="pd-name">' + esc(t.name) + '</b>' +
+      '<span class="pd-eff">' + esc(t.effect) + '</span><span class="pd-foot"><span class="label">Trigger</span> ' + esc(t.trigger) + ' <span class="label">Lasts</span> ' + esc(t.expires || t.duration) + '</span>';
+  }
+  function perkSheetHtml() {
+    const max = state.config.maxPermanentPerks, maxTokens = state.config.rerolls.maxTokens;
+    let grid = '';
+    for (let i = 0; i < max; i++) grid += state.equipped[i] ? sheetCard(state.equipped[i], 'permanent') : '<span class="hcard empty" aria-hidden="true">open</span>';
+    const one = state.activeWeekCards.map(function (c) { return ['active', c]; }).concat(state.nextWeekCards.map(function (c) { return ['next', c]; }));
+    if (perkSel && !perkDetailHtml(perkSel)) perkSel = null;
+    const detail = perkSel ? perkDetailHtml(perkSel) : '<span class="pd-hint">Tap a card for its details.</span><span class="pd-eff">Stacking rules: speed % bonuses on a stage add together. ' +
+      'Each card family can be held once. Scoring: milestone credit and Same Hub pair first, then weekly multipliers, then round once.</span>';
+    return '<div class="psheet framed" role="dialog" aria-modal="false" aria-labelledby="psheet-title" data-test="perk-sheet">' + SH.frame('perk-sheet', { pencil: true }) +
+      '<header class="ps-head"><div><span class="label">Perk hand · week keeps running</span><h2 id="psheet-title">Equipped ' + state.equipped.length + ' / ' + max + '</h2></div>' +
+      '<span class="label tokens" role="img" aria-label="Tokens ' + state.tokens + ' of ' + maxTokens + '">Tokens ' + pips(state.tokens, maxTokens) + '</span></header>' +
+      '<div class="ps-grid">' + grid + '</div>' +
+      '<div class="ps-detail" data-test="perk-detail" aria-live="polite">' + detail + '</div>' +
+      '<footer class="ps-foot"><div class="ps-one"><span class="label">This week</span>' + (one.length ? one.map(function (x) {
+        const d = E.describeCard(state, x[1]), key = x[0] + ':' + x[1].familyId;
+        return '<button type="button" class="ps-chip r-' + (d.rarity || 'F') + '" data-test="perk-card" data-perk-key="' + esc(key) + '" aria-pressed="' + (perkSel === key) + '">' +
+          esc(d.name) + (x[0] === 'next' ? ' · next week' : '') + '</button>';
+      }).join('') : '<span class="meta">none</span>') + '</div>' +
+      '<button type="button" class="pf-primary" data-test="perks-close" data-perks-close="1">Close</button></footer></div>';
+  }
+  // Open or close the phone perk hand; focus goes to its Close button, and back to the Perks button after.
+  function setPerkSheet(open) {
+    perkSheet = !!open && isPhone() && !!state;
+    if (!perkSheet) perkSel = null;
+    render();
+    const close = $('perks').querySelector('[data-perks-close]');
+    if (perkSheet && close) close.focus(); else if (!perkSheet && document.activeElement && $('perks').contains(document.activeElement)) $('h-perks').focus();
+  }
+  // Long names wrap to two lines, then step down one font size (never cut off).
+  function fitSheetNames() {
+    $('perks').querySelectorAll('.hc-name').forEach(function (el) {
+      el.classList.remove('sm');
+      if (el.scrollHeight > 2.5 * parseFloat(getComputedStyle(el).lineHeight)) el.classList.add('sm');
+    });
+  }
   function renderPerks() {
+    const sheet = isPhone();
+    const bar = $('perks');
+    if (bar.hasAttribute('data-open') !== (sheet && perkSheet)) bar.toggleAttribute('data-open', sheet && perkSheet);
+    $('h-perks').setAttribute('aria-expanded', String(sheet && perkSheet));
+    if (sheet) {
+      const html = perkSheetHtml();
+      if (html === lastPerks) return;
+      const had = bar.contains(document.activeElement) ? document.activeElement.getAttribute('data-perk-key') || (document.activeElement.hasAttribute('data-perks-close') ? 'close' : null) : null;
+      bar.innerHTML = html;
+      lastPerks = html;
+      fitSheetNames();
+      if (had) { const again = had === 'close' ? bar.querySelector('[data-perks-close]') : bar.querySelector('[data-perk-key="' + had + '"]'); if (again) again.focus(); }
+      return;
+    }
     const max = state.config.maxPermanentPerks;
     let html = '<div class="hand">';
     for (let i = 0; i < max; i++) html += state.equipped[i] ? handCard(state.equipped[i], 'permanent', false) : '<span class="chip empty" aria-hidden="true"></span>';
@@ -313,10 +427,16 @@
     if (one.length) html += '<div class="hand small-cards" aria-label="One-shot perks">' + one.join('') + '</div>';
     // Rebuild only on change, so a hovered or focused card survives the 200 ms clock refresh.
     if (html === lastPerks) return;
-    const bar = $('perks');
     const had = bar.contains(document.activeElement) && document.activeElement.dataset.perk ? document.activeElement : null;
     bar.innerHTML = html;
     lastPerks = html;
+    // A name that does not fit its card (a word too wide, or cut off at the bottom) steps down one size, then another, and
+    // only then may break inside a word (phase 3 checklist: "Same-Municipality Bundle" was cut off).
+    bar.querySelectorAll('.hand .chip').forEach(function (c) {
+      const n = c.querySelector('.perk-name');
+      const over = function () { return n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1 || c.scrollHeight > c.clientHeight + 1; };
+      if (n && over()) { n.classList.add('sm'); if (over()) { n.classList.remove('sm'); n.classList.add('xs'); } }
+    });
     if (had) {
       const again = bar.querySelector('.chip[data-slot="' + had.dataset.slot + '"][data-perk="' + had.dataset.perk + '"]');
       if (again) again.focus();
@@ -403,6 +523,17 @@
   // sit in the page flow on narrow screens). Measured from the last render; element heights are cached by kind.
   const sizes = { tile: 90, slot: 38, deck: 46, q: 46, divider: 14 };
   function troughHeight() {
+    if (isPhone()) {
+      // Phone: the open column fills the space between the stage tabs and the dock and scrolls by itself.
+      const open = $('board').querySelector('.col.on .trough, .col.on .bin');
+      if (!open || !open.clientHeight) return null;
+      if ($('app').style.getPropertyValue('--dock-clear') !== '0px') $('app').style.setProperty('--dock-clear', '0px');
+      const t = $('board').querySelector('.col.on .tile'), q = $('board').querySelector('.col.on .qtile'), dv = $('board').querySelector('.col.on .q-divider');
+      if (t) sizes.tile = Math.max(t.offsetHeight, 40);
+      if (q) sizes.q = q.offsetHeight;
+      if (dv) sizes.divider = dv.offsetHeight;
+      return open.clientHeight;
+    }
     const tr = $('board').querySelector('.trough');
     if (!tr) return null;
     const top = tr.getBoundingClientRect().top + window.scrollY;
@@ -441,24 +572,28 @@
     const canMove = E.canReorder(state);
     const cols = model.cols, neck = model.neck;
     const measured = troughHeight();
-    const H = measured === null ? Math.max(240, window.innerHeight - 420) : Math.max(240, measured);
+    const H = isPhone() ? (measured === null ? 360 : measured) : measured === null ? Math.max(240, window.innerHeight - 420) : Math.max(240, measured);
     if ($('board').style.getPropertyValue('--trough-h') !== H + 'px') $('board').style.setProperty('--trough-h', H + 'px');
     let html = '';
     cols.forEach(function (c) {
       const st = c.st;
       const speedPct = E.perk(state, 'speed', st.id);
       const unit = st.level === 'job' ? 'Job' : 'housing';
-      html += '<section class="col' + (c === neck ? ' bottleneck' : '') + '" data-test="stage-' + st.id + '" data-stage="' + st.id + '"><div class="col-head">' +
+      html += '<section class="col' + (c === neck ? ' bottleneck' : '') + (st.id === phoneStage ? ' on' : '') + '" id="col-' + st.id + '" data-test="stage-' + st.id + '" data-stage="' + st.id + '"><div class="col-head">' +
         '<span class="badge" data-test="station-badge" aria-hidden="true">' + SH.compass(st.id) + STATION[st.id] + (c === neck ? balloon('neck', true) : '') + '</span><h2>' + esc(st.name) + '</h2>' +
         '<div class="slots label"><span aria-hidden="true">' + pips(c.used, c.slots) + '</span>' + (c.free === 0 ? ' FULL' : '') + ' · ' + (unit === 'housing' ? 'housing · ' : '') +
         '×' + fmt(st.speed) + (speedPct ? ' +' + speedPct + '%' : '') +
         '<span class="sr-only">: ' + c.used + ' of ' + c.slots + ' ' + unit + ' slots in use' + (c === neck ? ', bottleneck' : '') + '</span></div></div>';
-      html += '<div class="trough stage-work">' + SH.frame('trough-' + st.id);
+      // Phone: the column's frame is drawn on a layer over the trough (col-frame), so it stays put while the trough scrolls;
+      // slot-dim is the drafted dimension along the active slots (placed by phoneLayout).
+      html += '<span class="col-frame" aria-hidden="true">' + SH.frame('col-' + st.id) + '</span><div class="trough stage-work">' + SH.frame('trough-' + st.id) +
+        '<span class="slot-dim" data-test="slot-dim" aria-hidden="true"><span class="sd-a t"></span><span class="sd-a b"></span><span class="sd-l">' + c.slots + (c.slots === 1 ? ' SLOT' : ' SLOTS') + '</span></span>';
       html += c.active.map(function (j) { return jobCard(j, st.id, c.order, canMove); }).join('');
       const slotsShown = Math.min(c.free, 8);
       for (let i = 0; i < slotsShown; i++) html += '<div class="slot-open label" aria-hidden="true">open slot</div>';
       // The divider between the active area and the queue (dropping a dragged Job above it means "plays next").
-      html += '<div class="q-divider" data-test="queue-divider"><span class="label">Queue</span></div>';
+      const qHint = canMove ? 'hold to drag' : state.phase === 'running' && !state.issue && c.order.length > 1 ? 'pause to reorder' : '';
+      html += '<div class="q-divider" data-test="queue-divider"><span class="label">Queue</span>' + (qHint ? '<span class="q-hint label">' + qHint + '</span>' : '') + '</div>';
       // Queued tiles are the Jobs with no housing active; partly active Jobs stay on their one active tile.
       const waitingOnly = c.order.filter(function (j) { return E.activeCount(j) === 0; });
       const pos = function (j) { return c.order.indexOf(j) + 1; };
@@ -489,9 +624,9 @@
     // Cleared this week: the week's raw total and one block per cleared Job (settles on Friday).
     const cleared = state.jobs.filter(function (j) { return j.clearedWeek === state.week && j.settledWeek === null; }).sort(PM.scoring.clearOrder);
     const total = cleared.reduce(function (s, j) { return s + j.passings; }, 0);
-    html += '<section class="col cleared" data-test="stage-cleared" data-stage="cleared"><div class="col-head"><span class="badge" data-test="station-badge" aria-hidden="true">' + SH.compass('cleared') + icon('target') + '</span>' +
+    html += '<section class="col cleared' + (phoneStage === 'cleared' ? ' on' : '') + '" id="col-cleared" data-test="stage-cleared" data-stage="cleared"><div class="col-head"><span class="badge" data-test="station-badge" aria-hidden="true">' + SH.compass('cleared') + icon('target') + '</span>' +
       '<h2>Cleared this week</h2><div class="label">Settles Friday</div></div>';
-    html += '<div class="bin">' + SH.frame('trough-cleared') + '<div class="bin-total' + (total ? '' : ' zero') + '">' + fmt(total) + '</div><div class="label">week raw · ' + cleared.length + (cleared.length === 1 ? ' Job' : ' Jobs') + '</div>' +
+    html += '<span class="col-frame" aria-hidden="true">' + SH.frame('col-cleared') + '</span><div class="bin">' + SH.frame('trough-cleared') + '<div class="bin-total' + (total ? '' : ' zero') + '">' + fmt(total) + '</div><div class="label">week raw · ' + cleared.length + (cleared.length === 1 ? ' Job' : ' Jobs') + '</div>' +
       '<div class="blocks">' + cleared.map(function (j) {
         return '<span class="job cblock" data-test="job" data-job="' + esc(j.id) + '" tabindex="0" role="img" aria-label="' + esc(j.id + ', ' + fmt(j.passings) + ' passings, ' + j.name) +
           '" aria-describedby="perk-tip" data-tip-title="' + esc(j.id + ' · ' + j.name) + '" data-tip="' + esc(fmt(j.passings) + ' passings · ' + j.hub + '|' + j.housings + '/' + j.housings + ' activated') + '"></span>';
@@ -542,7 +677,72 @@
       }
       lastBoard = html;
     }
+    renderTabs(model, cleared.length);
+    if (isPhone()) phoneLayout();
   }
+  // Phone: the station badges as stage tabs on the route line. The open stage is a filled badge with a pointer under it;
+  // the bottleneck gets the gold ring and its numbered note balloon. Under each badge: slots in use ("2/3", "4/4 full"),
+  // and under Cleared the Jobs cleared this week. Rendered on desktop too, where it is not shown.
+  let lastTabs = '';
+  function renderTabs(model, clearedCount) {
+    const neckN = noteNumber('neck');
+    const items = model.cols.map(function (c) {
+      return { id: c.st.id, label: STATION[c.st.id], name: c.st.name, count: c.used + '/' + c.slots + (c.free === 0 ? ' full' : ''),
+        say: c.used + ' of ' + c.slots + ' slots in use', neck: c === model.neck };
+    });
+    items.push({ id: 'cleared', label: icon('target'), name: 'Cleared this week', count: clearedCount + (clearedCount === 1 ? ' Job' : ' Jobs'), say: clearedCount + ' cleared', neck: false });
+    const html = items.map(function (t) {
+      const on = t.id === phoneStage;
+      return '<button type="button" role="tab" class="stab' + (on ? ' on' : '') + (t.neck ? ' neck' : '') + (t.id === 'cleared' ? ' cleared' : '') + '" id="sttab-' + t.id + '" data-test="stage-tab" data-stage="' + t.id +
+        '" aria-selected="' + on + '" aria-controls="col-' + t.id + '" tabindex="' + (on ? 0 : -1) + '" aria-label="' + esc(t.name + ', ' + t.say + (t.neck ? ', bottleneck' : '')) + '">' +
+        '<span class="badge" aria-hidden="true">' + SH.compass('tab-' + t.id) + t.label + (t.neck && neckN ? '<span class="pin balloon n-neck">' + neckN + '</span>' : '') + '</span>' +
+        '<span class="stab-n label" aria-hidden="true">' + t.count + '</span></button>';
+    }).join('');
+    if (html !== lastTabs) {
+      const had = $('stage-tabs').contains(document.activeElement) ? document.activeElement.dataset.stage : null;
+      $('stage-tabs').innerHTML = html;
+      lastTabs = html;
+      if (had) { const again = $('stage-tabs').querySelector('[data-stage="' + had + '"]'); if (again) again.focus(); }
+    }
+  }
+  // Phone, after a board render: place the open column's slot dimension along its active tiles and open slots.
+  function phoneLayout() {
+    const tr = $('board').querySelector('.col.on .trough');
+    if (!tr) return;
+    const parts = Array.from(tr.querySelectorAll(':scope > .job, :scope > .slot-open'));
+    let top = Infinity, bottom = -Infinity;
+    parts.forEach(function (el) { top = Math.min(top, el.offsetTop); bottom = Math.max(bottom, el.offsetTop + el.offsetHeight); });
+    const v = parts.length ? [top + 'px', (bottom - top) + 'px', '1'] : ['0px', '0px', '0'];
+    ['--dim-top', '--dim-h', '--dim-o'].forEach(function (k, i) { if (tr.style.getPropertyValue(k) !== v[i]) tr.style.setProperty(k, v[i]); });
+  }
+  // Open another stage column (a tab, the arrow keys on the tabs, or a sideways swipe). dir: +1 next, -1 previous, for the
+  // short slide (none with reduced motion).
+  const PHONE_STAGES = function () { return state.config.stages.map(function (s) { return s.id; }).concat('cleared'); };
+  function setPhoneStage(id, dir, focus) {
+    if (!state || id === phoneStage || PHONE_STAGES().indexOf(id) < 0) return;
+    phoneStage = id;
+    render();
+    const col = $('col-' + id);
+    if (col && dir && !reducedMotion()) {
+      col.dataset.slide = dir > 0 ? 'next' : 'prev';
+      col.addEventListener('animationend', function done() { delete col.dataset.slide; col.removeEventListener('animationend', done); });
+    }
+    if (focus) { const t = $('stage-tabs').querySelector('[data-stage="' + id + '"]'); if (t) t.focus(); }
+  }
+  $('stage-tabs').addEventListener('click', function (ev) {
+    const t = ev.target.closest('[data-stage]');
+    if (!t) return;
+    const list = PHONE_STAGES();
+    setPhoneStage(t.dataset.stage, Math.sign(list.indexOf(t.dataset.stage) - list.indexOf(phoneStage)), true);
+  });
+  $('stage-tabs').addEventListener('keydown', function (ev) {
+    const t = ev.target.closest('[data-stage]');
+    if (!t || ['ArrowLeft', 'ArrowRight', 'Home', 'End'].indexOf(ev.key) < 0) return;
+    ev.preventDefault();
+    const list = PHONE_STAGES(), i = list.indexOf(t.dataset.stage);
+    const j = ev.key === 'Home' ? 0 : ev.key === 'End' ? list.length - 1 : Math.max(0, Math.min(list.length - 1, i + (ev.key === 'ArrowRight' ? 1 : -1)));
+    setPhoneStage(list[j], Math.sign(j - i), true);
+  });
 
   // ---------- the drafted sheet (one SVG behind the page) ----------
   // Geometry is measured from the board as it stands (rounded to half pixels by SH.sheetSvg), and the irregular line ends
@@ -554,7 +754,23 @@
     const g = { w: app.offsetWidth, h: app.offsetHeight };
     const badges = Array.from($('board').querySelectorAll('.col .badge'));
     const tr = $('board').querySelector('.trough'), score = $('h-score');
-    if (getComputedStyle($('perks')).position === 'fixed' && tr && badges.length) {
+    if (isPhone()) {
+      // Phone: the stage tabs are the stations; the open column is the trough.
+      const tabs = Array.from($('stage-tabs').querySelectorAll('.badge'));
+      const open = $('board').querySelector('.col.on .trough, .col.on .bin');
+      if (tabs.length && open && open.clientHeight) {
+        const y = function (r, k) { return r[k] - a.top; };
+        const t = open.getBoundingClientRect(), b0 = tabs[0].getBoundingClientRect();
+        const x = function (el) { const r = el.getBoundingClientRect(); return r.left - a.left + r.width / 2; };
+        g.layout = 'phone';
+        g.hudBase = y(score.getBoundingClientRect(), 'bottom');
+        g.routeY = y(b0, 'top') + b0.height / 2;
+        g.troughTop = y(t, 'top'); g.troughBottom = y(t, 'bottom');
+        g.marginL = t.left - a.left; g.marginR = t.right - a.left;
+        g.stations = tabs.map(function (el) { return { id: el.closest('[data-stage]').dataset.stage, x: x(el) }; });
+        g.open = g.stations.find(function (st) { return st.id === phoneStage; }) || null;
+      }
+    } else if (getComputedStyle($('perks')).position === 'fixed' && tr && badges.length) {
       const y = function (r, k) { return r[k] - a.top; };
       const t = tr.getBoundingClientRect(), b0 = badges[0].getBoundingClientRect();
       g.hudBase = y(score.getBoundingClientRect(), 'bottom');
@@ -638,13 +854,17 @@
     focusGrip(id);
   });
   // Drag: the lifted tile follows the pointer and a line shows where it will land; dropping moves the Job there. Pointer
-  // events with capture, so a mouse, pen or (later) touch all work; Escape or a cancelled pointer puts everything back.
+  // events with capture, so a mouse, pen or touch all work; Escape or a cancelled pointer puts everything back. A grip
+  // drags at once; on a touch screen a queued tile also drags after a hold (see the touch gestures below).
   $('board').addEventListener('pointerdown', function (ev) {
     const g = ev.target.closest('[data-grip]');
     if (!g || drag || ev.button !== 0 || !state || !E.canReorder(state)) return;
     const item = g.closest('[data-queue-item]'), col = g.closest('[data-stage]');
     if (!item || !col) return;
     ev.preventDefault();
+    startDrag(g, item, col, ev.pointerId, ev.clientX, ev.clientY);
+  });
+  function startDrag(g, item, col, pointerId, x, y) {
     const r = item.getBoundingClientRect();
     const ghost = item.cloneNode(true);
     [ghost].concat(Array.from(ghost.querySelectorAll('*'))).forEach(function (el) { el.removeAttribute('data-test'); el.removeAttribute('id'); el.removeAttribute('data-tip'); });
@@ -656,31 +876,52 @@
     line.hidden = true;
     document.body.append(ghost, line);
     item.classList.add('drag-source');
-    try { g.setPointerCapture(ev.pointerId); } catch (e) { /* the pointer is already gone */ }
-    drag = { id: g.dataset.grip, stage: col.dataset.stage, col: col, grip: g, item: item, ghost: ghost, line: line, x0: ev.clientX, y0: ev.clientY, pointerId: ev.pointerId, moved: false, target: null };
+    try { g.setPointerCapture(pointerId); } catch (e) { /* the pointer is already gone */ }
+    // The scroller to move when the pointer nears an edge: the open column on a phone, else the page.
+    const scroller = isPhone() ? col.querySelector('.trough') : document.scrollingElement;
+    drag = { id: item.dataset.queueItem, stage: col.dataset.stage, col: col, grip: g, item: item, ghost: ghost, line: line, x0: x, y0: y, lx: x, ly: y, pointerId: pointerId, moved: false, target: null,
+      scroller: scroller, raf: requestAnimationFrame(dragScroll) };
     syncTip();
-  });
+  }
+  // Auto-scroll while dragging: near the top or bottom edge of the scroller (48px), it scrolls, faster nearer the edge, and
+  // the drop line follows. Nothing moves where nothing can scroll (the desktop board fits the window).
+  function dragScroll() {
+    const d = drag;
+    if (!d) return;
+    const sc = d.scroller;
+    if (sc && d.moved) {
+      const page = sc === document.scrollingElement;
+      const r = page ? { top: 0, bottom: window.innerHeight } : sc.getBoundingClientRect(), edge = 48;
+      const v = d.ly < r.top + edge ? -Math.ceil((r.top + edge - d.ly) / 4) : d.ly > r.bottom - edge ? Math.ceil((d.ly - (r.bottom - edge)) / 4) : 0;
+      if (v) { const before = sc.scrollTop; sc.scrollTop = before + Math.max(-16, Math.min(16, v)); if (sc.scrollTop !== before) dragUpdate(d.lx, d.ly); }
+    }
+    d.raf = requestAnimationFrame(dragScroll);
+  }
   $('board').addEventListener('pointermove', function (ev) {
     if (!drag || ev.pointerId !== drag.pointerId) return;
     const dx = ev.clientX - drag.x0, dy = ev.clientY - drag.y0;
     if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 4) return;
     drag.moved = true;
+    drag.lx = ev.clientX; drag.ly = ev.clientY;
     drag.ghost.style.transform = 'translate(' + dx + 'px,' + dy + 'px) rotate(-1.5deg)';
+    dragUpdate(ev.clientX, ev.clientY);
+  });
+  function dragUpdate(px, py) {
     // Where the Job would land, as a queue index (to). Above the divider (over the active area) means the front of the queue:
     // it plays next, once a slot frees up. Below it, the gap between queued tiles under the pointer. A drop that would change
     // nothing shows no indicator.
     const cr = drag.col.getBoundingClientRect();
     const none = function () { drag.target = null; drag.line.hidden = true; };
-    if (ev.clientX < cr.left - 24 || ev.clientX > cr.right + 24) { none(); return; } // only within this stage
+    if (px < cr.left - 24 || px > cr.right + 24) { none(); return; } // only within this stage
     const order = E.queueOrder(state, drag.stage).map(function (j) { return j.id; });
     const from = order.indexOf(drag.id), rest = order.filter(function (id) { return id !== drag.id; });
     const db = drag.col.querySelector('.q-divider').getBoundingClientRect();
     let to, top, left = db.left, width = db.width, label = '';
-    if (ev.clientY < db.bottom) { to = 0; top = db.bottom + 4; label = 'plays next'; }
+    if (py < db.bottom) { to = 0; top = db.bottom + 4; label = 'plays next'; }
     else {
       const items = Array.from(drag.col.querySelectorAll('.qtile[data-queue-item]')).filter(function (el) { return el !== drag.item; });
       if (!items.length) { none(); return; }
-      let i = items.findIndex(function (el) { const b = el.getBoundingClientRect(); return ev.clientY < b.top + b.height / 2; });
+      let i = items.findIndex(function (el) { const b = el.getBoundingClientRect(); return py < b.top + b.height / 2; });
       if (i < 0) i = items.length;
       const ref = items[Math.min(i, items.length - 1)].getBoundingClientRect();
       to = i < items.length ? rest.indexOf(items[i].dataset.queueItem) : rest.indexOf(items[items.length - 1].dataset.queueItem) + 1;
@@ -692,11 +933,12 @@
     drag.line.hidden = false;
     if (label) drag.line.dataset.label = label; else delete drag.line.dataset.label;
     drag.line.style.cssText = 'left:' + left + 'px;width:' + width + 'px;top:' + Math.round(top - 1.5) + 'px';
-  });
+  }
   function endDrag(apply) {
     const d = drag;
     if (!d) return;
     drag = null;
+    cancelAnimationFrame(d.raf);
     d.ghost.remove(); d.line.remove(); d.item.classList.remove('drag-source');
     try { d.grip.releasePointerCapture(d.pointerId); } catch (e) { /* already released */ }
     if (apply && d.moved && d.target) {
@@ -708,6 +950,79 @@
   $('board').addEventListener('pointerup', function (ev) { if (drag && ev.pointerId === drag.pointerId) endDrag(true); });
   $('board').addEventListener('pointercancel', function (ev) { if (drag && ev.pointerId === drag.pointerId) endDrag(false); });
   document.addEventListener('keydown', function (ev) { if (drag && ev.key === 'Escape') { ev.preventDefault(); endDrag(false); } }, true);
+  // While a touch drags a tile, the page must not scroll under it (touch-action is decided when the finger lands).
+  document.addEventListener('touchmove', function (ev) { if (drag) ev.preventDefault(); }, { passive: false });
+
+  // ---------- touch gestures on the board (design/phone.md) ----------
+  // Long-press an active tile (LONG_PRESS_MS, cancelled by movement): its details, in place of the hover tooltip; the
+  // release does not Follow Up. A queued tile, held for HOLD_DRAG_MS while the queue can be reordered (paused or between
+  // weeks): it lifts and drags like the grip; near the column's edges the column scrolls. On a phone, a sideways swipe on
+  // the column (SWIPE_MIN px, clearly more sideways than down) opens the next or previous stage; up and down stays a scroll.
+  const LONG_PRESS_MS = 500, HOLD_DRAG_MS = 400, MOVE_SLOP = 8, SWIPE_MIN = 50;
+  let gesture = null, suppressClickUntil = 0, lastPointerType = 'mouse';
+  // A new press starts a new gesture: the click left over from the last one (some browsers send none after a long press) no
+  // longer needs suppressing.
+  document.addEventListener('pointerdown', function (ev) { lastPointerType = ev.pointerType || 'mouse'; suppressClickUntil = 0; }, true);
+  $('board').addEventListener('pointerdown', function (ev) {
+    if (gesture) { clearTimeout(gesture.timer); gesture = null; }
+    if (drag || ev.button !== 0 || !state || ev.target.closest('[data-grip]')) return;
+    const touch = ev.pointerType !== 'mouse';
+    if (!touch && !isPhone()) return;
+    gesture = { id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY, swipe: false, timer: 0, done: false, pan: null };
+    const tile = touch && ev.target.closest('.job-follow');
+    const qitem = touch && ev.target.closest('.qtile[data-queue-item]');
+    // A draggable queued tile has touch-action none (styles.css), or the browser would take a held finger for a scroll and
+    // cancel the drag; so an up-and-down move that is not a hold scrolls the column here instead.
+    if (qitem) gesture.pan = isPhone() ? qitem.closest('.trough') : document.scrollingElement;
+    if (tile) gesture.timer = setTimeout(function () { longPress(tile); }, LONG_PRESS_MS);
+    else if (qitem && E.canReorder(state)) {
+      const jobId = qitem.dataset.queueItem;
+      gesture.timer = setTimeout(function () {
+        // The board may have redrawn the tile during the hold: find it again by its Job.
+        const g = gesture, item = qitem.isConnected ? qitem : $('board').querySelector('.qtile[data-queue-item="' + jobId + '"]');
+        const col = item && item.closest('[data-stage]');
+        if (!g || !col || !E.canReorder(state) || drag) return;
+        g.done = true;
+        startDrag(item, item, col, g.id, g.x, g.y); // it follows (and the column auto-scrolls) once the finger moves
+        drag.ghost.style.transform = 'rotate(-1.5deg)';
+      }, HOLD_DRAG_MS);
+    }
+  });
+  function longPress(tile) {
+    if (!gesture || !tile.isConnected) return;
+    gesture.done = true;
+    tipPress = tile; tipDismissed = null;
+    syncTip();
+  }
+  $('board').addEventListener('pointermove', function (ev) {
+    const g = gesture;
+    if (!g || ev.pointerId !== g.id || drag) return;
+    const py = g.y;
+    g.x = ev.clientX; g.y = ev.clientY;
+    const dx = g.x - g.x0, dy = g.y - g.y0;
+    if (g.timer && Math.abs(dx) + Math.abs(dy) > MOVE_SLOP) { clearTimeout(g.timer); g.timer = 0; }
+    if (g.pan && !g.timer && !g.done && !g.swipe && Math.abs(dy) > MOVE_SLOP) g.pan.scrollTop -= g.y - py;
+    if (!g.swipe && !g.done && isPhone() && Math.abs(dx) > 14 && Math.abs(dx) > 1.4 * Math.abs(dy)) g.swipe = true;
+  });
+  $('board').addEventListener('pointerup', function (ev) {
+    const g = gesture;
+    if (!g || ev.pointerId !== g.id) return;
+    clearTimeout(g.timer);
+    gesture = null;
+    const dx = ev.clientX - g.x0, dy = ev.clientY - g.y0;
+    if (g.swipe && Math.abs(dx) >= SWIPE_MIN && Math.abs(dx) > 1.4 * Math.abs(dy)) {
+      suppressClickUntil = Date.now() + 500;
+      const list = PHONE_STAGES(), i = list.indexOf(phoneStage), j = i + (dx < 0 ? 1 : -1);
+      if (j >= 0 && j < list.length) setPhoneStage(list[j], dx < 0 ? 1 : -1, false);
+    } else if (g.done || g.swipe) suppressClickUntil = Date.now() + 500;
+  });
+  $('board').addEventListener('pointercancel', function (ev) { if (gesture && ev.pointerId === gesture.id) { clearTimeout(gesture.timer); gesture = null; } });
+  // The click that ends a swipe, a long-press or a hold-drag is not a Follow Up.
+  $('board').addEventListener('click', function (ev) {
+    if (Date.now() < suppressClickUntil) { suppressClickUntil = 0; ev.preventDefault(); ev.stopImmediatePropagation(); }
+  }, true);
+  // A long press on a touch screen must not open the browser's own menu over a tile.
+  $('board').addEventListener('contextmenu', function (ev) { if (lastPointerType !== 'mouse' && ev.target.closest('.tile, .qtile')) ev.preventDefault(); });
 
   // ---------- popups: one frame for every popup (design/components/PopupFrame, design/boards/popup-*.html) ----------
   function overlayMode() {
@@ -821,8 +1136,27 @@
         : row(100, 'safe', '', o.consequences)) + '</span>' +
       '<span class="selt" data-test="selected-tab" aria-hidden="true">Selected</span></button>';
   }
+  // On a phone the cards are compact; the selected card's full text shows in the details box under them (choice-detail,
+  // filled by applyChoice; hidden on wider screens, where the cards carry their text).
   function choicesHtml(label, cards, cls) {
-    return '<div class="choices' + (cls ? ' ' + cls : '') + '" role="radiogroup" aria-label="' + esc(label) + '" data-test="choices">' + cards + '</div>';
+    return '<div class="choices' + (cls ? ' ' + cls : '') + '" role="radiogroup" aria-label="' + esc(label) + '" data-test="choices">' + cards + '</div>' +
+      '<div class="choice-detail" data-test="choice-detail" aria-live="polite"><span class="cd-arrow" aria-hidden="true"></span><div class="cd-body"></div></div>';
+  }
+  // The details box: the selected card's full text (a perk: rarity · stage, name, effect, Trigger, Lasts; Upgrade adds the
+  // tier after; an issue option: every outcome).
+  function choiceDetailHtml(card) {
+    if (!card) return '<span class="pd-hint">Tap a card to read it, then confirm below.</span>';
+    if (card.dataset.perk) {
+      const c = { familyId: card.dataset.perk, rarity: card.dataset.rarity || null };
+      const t = FB.perkTooltip(E, state, c, card.dataset.slot || 'permanent', null), d = E.describeCard(state, c);
+      let html = '<span class="pd-meta r-' + (d.rarity || 'F') + '">' + esc((d.rarity || 'FC') + ' · ' + t.rarity + ' · ' + t.stage) + '</span><b class="pd-name">' + esc(t.name) + '</b>';
+      if (overlayMode() === 'upgrade' && E.nextRarity(d.rarity)) {
+        const up = E.describeCard(state, { familyId: c.familyId, rarity: E.nextRarity(d.rarity) });
+        html += '<span class="pd-eff"><span class="label">Now</span> ' + esc(d.effect) + '</span><span class="pd-eff"><span class="label">After · ' + esc(up.rarityName) + '</span> ' + esc(up.effect) + '</span>';
+      } else html += '<span class="pd-eff">' + esc(t.effect) + '</span>';
+      return html + '<span class="pd-foot"><span class="label">Trigger</span> ' + esc(t.trigger) + ' <span class="label">Lasts</span> ' + esc(t.expires || t.duration) + '</span>';
+    }
+    return '<b class="pd-name">' + esc(card.dataset.fullTitle || '') + '</b>' + String(card.dataset.full || '').split('|').map(function (l) { return '<span class="pd-eff">' + esc(l) + '</span>'; }).join('');
   }
   // Text that must fit a fixed card: a perk's effect (4 lines) and an issue card's outcomes. Too long: one size down
   // (eff-sm); still too long: clamp (eff-clamp). data-fit records which, for the tests. Perk cards always carry the full
@@ -873,6 +1207,16 @@
     choiceAction = sel ? sel.dataset.action : '';
     cards.forEach(function (c, i) { c.setAttribute('aria-checked', String(c === sel)); c.tabIndex = (sel ? c === sel : i === 0) ? 0 : -1; });
     dlg.querySelector('.choices').classList.toggle('has-sel', !!sel);
+    const box = dlg.querySelector('.choice-detail');
+    if (box) {
+      const html = choiceDetailHtml(sel);
+      if (box.lastElementChild.innerHTML !== html) box.lastElementChild.innerHTML = html;
+      box.classList.toggle('has-sel', !!sel);
+      if (sel && box.offsetParent) {
+        const b = box.getBoundingClientRect(), r = sel.getBoundingClientRect();
+        box.style.setProperty('--ax', Math.round(r.left + r.width / 2 - b.left) + 'px');
+      }
+    }
     if (p) { p.disabled = !sel; p.textContent = sel ? sel.dataset.action : p.dataset.idle; }
     // Upgrade: the preview of the selected perk after the upgrade, as one full card on the left.
     dlg.querySelectorAll('[data-preview]').forEach(function (el) { el.hidden = !sel || el.dataset.preview !== choiceSel; });
@@ -1134,7 +1478,7 @@
           secondary: [minimizeBtn(), '<span class="pf-hint" data-test="ready-hint">Reorder your queues before starting</span>'],
           primary: primaryBtn('data-test="report-start" data-start-next', 'Start ' + esc(m.name) + ' Week ' + m.weekOfMonth) }), reportTabs(), views);
       }
-      const full = state.equipped.length >= maxPerks;
+      const full = state.equipped.length >= maxPerks, phone = isPhone();
       const cost = state.config.rerolls.upgradeCost;
       const rerollNote = state.draft.rerolled ? 'Already rerolled this draft' : state.tokens < 1 ? 'No tokens' : 'Spends 1 token; replaces all three offers';
       const cards = state.draft.offered.map(function (c, i) {
@@ -1143,10 +1487,11 @@
       }).join('');
       return tabbed(Object.assign(spec, {
         body: top.html + '<div class="pf-row"><h3>Pick a card for ' + esc(state.draft.rollover ? m.nextName + ' Week 1' : m.name + ' Week ' + (m.weekOfMonth + 1)) + '</h3></div>' + choicesHtml('Draft offers', cards),
-        secondary: [minimizeBtn(), full ? secBtn('data-test="draft-skip" data-skip="1" title="Keep your build; no card this week"', 'Skip draft') : ''],
-        tools: ['<button type="button" class="ghost" data-test="draft-reroll" data-reroll="1"' + (state.draft.rerolled || state.tokens < 1 ? ' disabled' : '') + ' title="' + esc(rerollNote) + '">Reroll · 1 token</button>',
+        // On a phone the tools take shorter labels (design/phone.md); the full meaning stays in their titles.
+        secondary: [minimizeBtn(), full ? secBtn('data-test="draft-skip" data-skip="1" title="Keep your build; no card this week"', phone ? 'Skip' : 'Skip draft') : ''],
+        tools: ['<button type="button" class="ghost" data-test="draft-reroll" data-reroll="1"' + (state.draft.rerolled || state.tokens < 1 ? ' disabled' : '') + ' title="' + esc(rerollNote) + '">' + (phone ? 'Reroll · 1' : 'Reroll · 1 token') + '</button>',
           E.upgradeOptions(state).length ? '<button type="button" class="ghost" data-test="draft-upgrade" data-upgrade-open="1"' + (state.tokens < cost ? ' disabled' : '') +
-            ' title="Spends ' + cost + ' tokens and uses this pick: one perk goes up one tier">Upgrade perk · ' + cost + '</button>' : ''],
+            ' title="Spends ' + cost + ' tokens and uses this pick: one perk goes up one tier">' + (phone ? 'Upgrade · ' : 'Upgrade perk · ') + cost + '</button>' : ''],
         primary: confirmBtn('draft-take', 'Select a card') }), reportTabs(), views);
     }
     if (mode === 'upgrade') {
@@ -1212,13 +1557,14 @@
 
   function renderOverlay() {
     const mode = overlayMode();
-    const key = screen ? 'screen|' + screenRev : !state ? 'none' : [mode, state.phase, state.week, replaceOffer, upgradeView, reportView, state.issue ? state.issue.id : '', state.tokens,
+    const key = screen ? 'screen|' + screenRev + '|' + isPhone() : !state ? 'none' : [mode, isPhone(), state.phase, state.week, replaceOffer, upgradeView, reportView, state.issue ? state.issue.id : '', state.tokens,
       state.draft ? state.draft.offered.map(function (c) { return c.familyId + c.rarity; }).join() : ''].join('|');
     if (key === lastOverlayKey) return;
     lastOverlayKey = key;
     const overlay = $('overlay');
     const dlg = $('dialog');
     $('app').inert = !!mode;
+    if (mode && perkSheet) { perkSheet = false; perkSel = null; renderPerks(); }
     // Test hook: which popup is open (tests/browser/README.md). An attribute only; nothing styles or reads it.
     if (mode) dlg.setAttribute('data-test-screen', mode); else dlg.removeAttribute('data-test-screen');
     if (!mode) { overlay.hidden = true; dlg.innerHTML = ''; choiceKey = ''; choiceSel = null; reportView = 'cards'; return; }
@@ -1283,10 +1629,11 @@
   });
   // Card text is fitted for the frame's width; fit it again when the window changes size.
   window.addEventListener('resize', function () { if (!$('overlay').hidden) fitCards($('dialog')); });
-  // A double click on a card takes it at once.
+  // A double click on a card takes it at once (a mouse only: on a touch screen a double tap just selects, and the primary
+  // confirms).
   $('dialog').addEventListener('dblclick', function (ev) {
     const c = ev.target.closest && ev.target.closest('[data-choice]');
-    if (!c || !state || screen) return;
+    if (!c || !state || screen || lastPointerType !== 'mouse') return;
     selectChoice(c, false);
     confirmChoice();
   });
@@ -1430,6 +1777,7 @@
   // The same element shows the stats screen's monthly chart values (a month with data-tip: title plus lines split on |).
   const tipEl = $('perk-tip');
   let tipHover = null, tipFocus = null, tipShown = null, tipDismissed = null, tipKey = '';
+  let tipPress = null; // a tile long-pressed on a touch screen: its details stay up until the next press anywhere
   // Job tiles and popup choice cards: a mouse tooltip appears only after the pointer rests on it for TILE_TIP_MS; a press
   // hides it until the pointer leaves and comes back; it never shows while Crew Check-In is autoclicking that tile.
   // Keyboard focus shows it at once.
@@ -1453,8 +1801,8 @@
   }
   function syncTip() {
     const usable = el => el && el.isConnected && !el.closest('[inert]') ? el : null;
-    tipHover = usable(tipHover); tipFocus = usable(tipFocus);
-    const target = tipHover || tipFocus;
+    tipHover = usable(tipHover); tipFocus = usable(tipFocus); tipPress = usable(tipPress);
+    const target = tipPress || tipHover || tipFocus;
     const crewOnIt = isTile(target) && target === hoverButton && autoActive;
     if (!target || target === tipDismissed || crewOnIt || drag) { tipEl.hidden = true; tipShown = null; return; }
     const key = target.dataset.perk ? '' : (target.dataset.tipTitle || '') + '|' + (target.dataset.tip || '');
@@ -1488,6 +1836,7 @@
     if (tipHover) { tipHover = null; syncTip(); }
   });
   document.addEventListener('pointerdown', function (ev) {
+    if (tipPress) { tipPress = null; syncTip(); }
     const t = ev.target.closest && ev.target.closest('.tile, [data-choice]');
     if (!t) return;
     tipBlocked = t; clearTimeout(tipTimer);
@@ -1514,6 +1863,24 @@
   window.addEventListener('keydown', function (ev) {
     if (ev.key === 'Escape' && tipShown) { tipDismissed = tipShown; syncTip(); ev.stopPropagation(); ev.preventDefault(); }
   }, true);
+
+  // ---------- the phone perk hand (bottom sheet) ----------
+  $('perks').addEventListener('click', function (ev) {
+    if (!perkSheet) return;
+    if (ev.target === $('perks') || ev.target.closest('[data-perks-close]')) { setPerkSheet(false); return; } // the dimmed board around the sheet, or Close
+    const c = ev.target.closest('[data-perk-key]');
+    if (c) { perkSel = c.dataset.perkKey; render(); }
+  });
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' && perkSheet && $('overlay').hidden) { ev.preventDefault(); setPerkSheet(false); }
+  });
+  // Crossing the phone width: redraw everything for the other layout.
+  const onLayoutChange = function () {
+    lastBoard = ''; lastPerks = ''; lastOverlayKey = ''; lastTabs = '';
+    if (!isPhone()) { perkSheet = false; perkSel = null; }
+    if (state) render();
+  };
+  if (phoneMQ.addEventListener) phoneMQ.addEventListener('change', onLayoutChange); else phoneMQ.addListener(onLayoutChange); // older Safari
 
   // ---------- loop ----------
   function render() {

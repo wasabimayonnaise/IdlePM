@@ -22,7 +22,7 @@
 
   const FORMAT = 'idlepm-save';
   const VERSION = 2;
-  const BUILD = '10';                  // game build; also recorded in each run's metadata when it starts
+  const BUILD = '11';                  // game build; also recorded in each run's metadata when it starts
   const KEYS = { run: 'idlepm:run', history: 'idlepm:history', historyDamaged: 'idlepm:history-damaged', lock: 'idlepm:lock', ping: 'idlepm:ping', probe: 'idlepm:probe' };
   const CHECKPOINT_MS = 5000;          // autosave interval while a week is running
   const MAX_IMPORT_CHARS = 20 * 1024 * 1024;
