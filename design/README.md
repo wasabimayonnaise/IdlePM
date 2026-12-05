@@ -13,6 +13,8 @@ This folder is the visual direction for Idle PM's restyle. It was designed in cl
 | `boards/game-columns-desktop.html` | The chosen desktop board mockup (1440 × 900). |
 | `boards/game-columns-phone.html` | The chosen phone board mockup (390 × 844). |
 | `boards/drafted-sheet-desktop.html` | The approved "Drafted sheet" desktop board (1440 × 900): the board as a hand-drafted technical drawing sheet under the rounded, glowing pieces (frames, construction lines, dimensions, general notes, title block). See "Drafted sheet" in `design-system.md`. Plain HTML like the other boards (fonts from Google Fonts); open it directly in a browser. |
+| `boards/popup-report-draft.html` | The approved popup reference: the week report with its draft, in the drafted-sheet frame. Perk choice cards as playing cards (corner rarity index, stage, technical-drawing window, name, effect, Trigger and Lasts), select-then-confirm with a "Selected" tab, and the action bar. Plain HTML, fonts from Google Fonts. |
+| `boards/popup-issue.html` | The approved issue popup reference: Safe and Risky cards with badge, odds bar and outcome percentages, in the same frame. |
 
 ## How to use it
 

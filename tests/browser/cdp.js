@@ -81,6 +81,13 @@ class Page {
   // Press, move and release separately (drags); move() carries the held button while pressed.
   async down(x, y) { await this.move(x, y); this.pressed = true; await this.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 }); }
   async up(x, y) { const at = x === undefined ? this.at : [Math.round(x), Math.round(y)]; this.pressed = false; await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at[0], y: at[1], button: 'left', buttons: 0, clickCount: 1 }); }
+  async doubleClick(x, y) {
+    await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+    for (let n = 1; n <= 2; n++) {
+      await this.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: n });
+      await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: n });
+    }
+  }
   async tripleClick(x, y) {
     for (let n = 1; n <= 3; n++) {
       await this.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: n });
@@ -91,7 +98,8 @@ class Page {
     const k = { Space: { key: ' ', code: 'Space', keyCode: 32, text: ' ' }, Enter: { key: 'Enter', code: 'Enter', keyCode: 13, text: '\r' },
       Backspace: { key: 'Backspace', code: 'Backspace', keyCode: 8 }, Tab: { key: 'Tab', code: 'Tab', keyCode: 9 },
       Escape: { key: 'Escape', code: 'Escape', keyCode: 27 }, ArrowUp: { key: 'ArrowUp', code: 'ArrowUp', keyCode: 38 },
-      ArrowDown: { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40 }, Home: { key: 'Home', code: 'Home', keyCode: 36 } }[name];
+      ArrowDown: { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40 }, Home: { key: 'Home', code: 'Home', keyCode: 36 },
+      ArrowLeft: { key: 'ArrowLeft', code: 'ArrowLeft', keyCode: 37 }, ArrowRight: { key: 'ArrowRight', code: 'ArrowRight', keyCode: 39 }, End: { key: 'End', code: 'End', keyCode: 35 } }[name];
     if (!k) throw new Error('unknown key ' + name);
     await this.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k.key, code: k.code, windowsVirtualKeyCode: k.keyCode, text: k.text });
     await this.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k.key, code: k.code, windowsVirtualKeyCode: k.keyCode });

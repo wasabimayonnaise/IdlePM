@@ -18,6 +18,13 @@
   --rework: #FF4FB0; --rework-light: #FF8CCB; --rework-deep: #3A1230;
   --warn: #FF8A5C; --warn-deep: #2E1A22; --success: #5BE38A; --success-deep: #11291C; --alert-text: #FF9AAE; --scope-text: #FFC98A;
   --chip-raw: #5AB8FF; --chip-bonus: #FF6A8A;
+  /* Rarity (design/tokens.json): ring, then corner letter / label text. Distinct in hue and lightness; used on draft cards,
+     corner indexes, the perk hand, Upgrade / Replace and tooltips. */
+  --rarity-common: #6E6A7E; --rarity-common-text: #B8B5C6;
+  --rarity-uncommon: #5AB8FF; --rarity-uncommon-text: #5AB8FF;
+  --rarity-rare: #9B7BFF; --rarity-rare-text: #B79BFF; --rarity-rare-glow: 0 0 18px rgba(155,123,255,0.35);
+  --rarity-superior: #FFD54A; --rarity-superior-text: #FFE28A; --rarity-superior-glow: 0 0 24px rgba(255,213,74,0.55);
+  --rarity-scoring: #FF8A5C; --rarity-scoring-text: #FF8A5C;
   /* Drafted sheet: linework (frames, sheet border, dimensions), construction lines, pencil underdrawing. */
   --ink-line: #8A7FB5; --construction: rgba(90,184,255,0.17); --pencil: rgba(90,184,255,0.35);
   --press: inset 0 -4px 0 rgba(0,0,0,0.38); --pressed: inset 0 -1px 0 rgba(0,0,0,0.38); --trough: inset 0 4px 0 rgba(0,0,0,0.25);
@@ -141,18 +148,20 @@ button:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
 #h-msg { max-width: 300px; text-align: right; font: 400 12px/16px var(--font-mono); color: var(--gold-light); }
 
 /* ---------- toasts ---------- */
-/* IssueToast: the last issue's result, under the clock. */
-#notice { position: absolute; left: 24px; top: 108px; z-index: 3; width: 440px; max-width: calc(100% - 48px); display: flex; gap: 10px; align-items: flex-start;
-  background: var(--warn-deep); border: 2px solid var(--warn); border-radius: var(--radius-lg); padding: 7px 10px 7px 12px; font-size: 12px; line-height: 1.4; }
+/* IssueToast: the last issue's result on one line under the clock (badge, Job and short result, OK); the full text is in its
+   tooltip. It sits between the clock panel and the station badges and stays left of the score panel, so it never covers the
+   route line, the badges or the score. */
+#notice { position: absolute; left: 24px; top: 110px; z-index: 3; height: 30px; max-width: min(440px, calc((100vw - 600px) / 2)); display: flex; gap: 8px; align-items: center;
+  white-space: nowrap; background: var(--warn-deep); border: 2px solid var(--warn); border-radius: var(--radius-md); padding: 0 3px 0 4px; font-size: 12px; line-height: 1; }
 #notice[hidden] { display: none; }
 /* Coloured by outcome: failure = warn, success = success, Safe = brand. */
 #notice.toast-success { background: var(--success-deep); border-color: var(--success); }
 #notice.toast-success .toast-badge { background: var(--success); }
 #notice.toast-safe { background: var(--bg-100); border-color: var(--brand); }
 #notice.toast-safe .toast-badge { background: var(--brand); }
-.toast-badge { flex: none; display: inline-flex; align-items: center; gap: 3px; font: 700 11px/1 var(--font-mono); color: var(--on-brand); background: var(--warn); border-radius: var(--radius-sm); padding: 4px 6px; margin-top: 1px; }
-.toast-text { flex: 1; min-width: 0; }
-#notice button { flex: none; min-height: 26px; font-size: 12px; padding: 0 10px; }
+.toast-badge { flex: none; display: inline-flex; align-items: center; gap: 3px; font: 700 11px/1 var(--font-mono); color: var(--on-brand); background: var(--warn); border-radius: var(--radius-sm); padding: 4px 6px; }
+.toast-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; cursor: help; }
+#notice button { flex: none; min-height: 22px; height: 22px; font-size: 11px; padding: 0 9px; }
 /* Autosave and storage problems: non-blocking, in the page flow above the board. */
 #save-notice { margin: 12px 24px 0; padding: 8px 12px; background: var(--warn-deep); border: 2px solid var(--warn); border-radius: var(--radius-lg); font-size: 12px;
   display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -279,25 +288,26 @@ button:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
 /* ---------- perk hand (bottom-left) ---------- */
 #perks { position: fixed; left: 24px; bottom: 16px; z-index: 4; display: flex; align-items: flex-end; gap: 14px; max-width: calc(100% - 520px); }
 .hand { display: flex; gap: 6px; align-items: flex-end; }
-.chip { position: relative; display: flex; flex-direction: column; justify-content: space-between; width: 74px; height: 100px; padding: 8px; border-radius: 11px;
+.chip { --ring: var(--rarity-common); --rt: var(--rarity-common-text); --rw: 2px; --rg: 0 0 0 transparent;
+  position: relative; display: flex; flex-direction: column; justify-content: space-between; width: 74px; height: 100px; padding: 8px; border-radius: 11px;
   background: var(--bg-300); color: var(--ink); font: 700 12px/1.15 var(--font-display); overflow: hidden; cursor: help;
-  box-shadow: inset 0 -4px 0 rgba(0,0,0,.35), 0 0 0 2px var(--line-300); }
-.chip .rar-label { font: 400 9px/1 var(--font-mono); letter-spacing: .06em; color: var(--ink-dim); text-transform: uppercase; }
+  box-shadow: inset 0 -4px 0 rgba(0,0,0,.35), 0 0 0 var(--rw) var(--ring), var(--rg); }
+.chip .rar-label { font: 400 9px/1 var(--font-mono); letter-spacing: .06em; color: var(--rt); text-transform: uppercase; }
 .chip .perk-name { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
 .hand .chip:nth-child(1) { transform: rotate(-5deg); } .hand .chip:nth-child(2) { transform: rotate(-2deg) translateY(-6px); }
 .hand .chip:nth-child(3) { transform: rotate(1deg) translateY(-8px); } .hand .chip:nth-child(4) { transform: rotate(3deg) translateY(-6px); }
 .hand .chip:nth-child(5) { transform: rotate(5deg) translateY(-2px); } .hand .chip:nth-child(6) { transform: rotate(7deg); }
 .chip:hover, .chip:focus-visible { z-index: 2; }
-.chip.r-B { box-shadow: inset 0 -4px 0 rgba(0,0,0,.35), 0 0 0 2px var(--chip-raw); }
-.chip.r-A { box-shadow: inset 0 -4px 0 rgba(0,0,0,.35), 0 0 0 2px var(--brand); }
-.chip.r-S { background: linear-gradient(160deg, var(--gold-shine), var(--gold-deep)); color: var(--gold); box-shadow: inset 0 -4px 0 rgba(0,0,0,.35), 0 0 0 2px var(--gold), var(--glow-gold); }
-.chip.r-S .rar-label { color: var(--gold-light); }
-.chip.r-F { box-shadow: inset 0 -4px 0 rgba(0,0,0,.35), 0 0 0 2px var(--warn); }
-.chip.r-F .rar-label { color: var(--scope-text); }
-.chip.small { width: 62px; height: 84px; font-size: 11px; box-shadow: inset 0 -4px 0 rgba(0,0,0,.35), 0 0 0 2px var(--crystal); }
-.chip.small .rar-label { color: var(--crystal-light); }
-.chip.small.r-F { box-shadow: inset 0 -4px 0 rgba(0,0,0,.35), 0 0 0 2px var(--warn); }
-.chip.small.r-F .rar-label { color: var(--scope-text); }
+/* Rarity, from the rarity tokens (one set of classes for the hand, the popup cards, the pills and the tooltips). */
+.r-C { --ring: var(--rarity-common); --rt: var(--rarity-common-text); }
+.r-B { --ring: var(--rarity-uncommon); --rt: var(--rarity-uncommon-text); }
+.r-A { --ring: var(--rarity-rare); --rt: var(--rarity-rare-text); --rw: 2.5px; --rg: var(--rarity-rare-glow); }
+.r-S { --ring: var(--rarity-superior); --rt: var(--rarity-superior-text); --rg: var(--rarity-superior-glow); }
+.r-F { --ring: var(--rarity-scoring); --rt: var(--rarity-scoring-text); }
+.chip.r-S { background: linear-gradient(160deg, var(--gold-shine), var(--gold-deep)); color: var(--gold); }
+/* One-shots in the hand: smaller, crystal ring (week-only), [FC] keeps the scoring orange. */
+.chip.small { width: 62px; height: 84px; font-size: 11px; --ring: var(--crystal); --rt: var(--crystal-light); --rw: 2px; --rg: 0 0 0 transparent; }
+.chip.small.r-F { --ring: var(--rarity-scoring); --rt: var(--rarity-scoring-text); }
 /* Hidden-line convention: an empty perk slot is drawn dashed, with square-ish corners. */
 .chip.empty { background: none; box-shadow: none; border: 1px dashed var(--line-300); border-radius: 3px; cursor: default; }
 .hand-info { display: flex; flex-direction: column; gap: 6px; padding-bottom: 6px; }
@@ -333,20 +343,10 @@ button:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
 #h-action:disabled { opacity: 1; color: var(--ink-dim); background: transparent; box-shadow: none; border: 2px dashed var(--line-100); }
 /* Report waiting cue: slow glow; a static ring when reduced motion is requested. */
 #h-action.cue { animation: cue-glow 2.4s ease-in-out infinite; }
+@keyframes chip-pulse { 0% { transform: scale(1); } 35% { transform: scale(1.12); filter: brightness(1.25); } 100% { transform: scale(1); } }
+.score-chip b.pulse { animation: chip-pulse .45s ease-out; }
+.score-chip.total b.counting { color: var(--gold-light); }
 @keyframes cue-glow { 0%, 100% { box-shadow: var(--press), 0 0 0 2px var(--gold); } 50% { box-shadow: var(--press), 0 0 0 7px rgba(255,213,74,.35); } }
-
-/* ---------- menu drawer (temporary; phase 2 gives it the shared popup frame) ---------- */
-.drawer { position: fixed; top: 0; right: 0; bottom: 0; z-index: 9; width: min(560px, 100%); overflow: auto; background: var(--bg-200);
-  border-left: 2px solid var(--line-300); box-shadow: var(--frame); padding: 16px 20px 24px; display: flex; flex-direction: column; gap: 12px; }
-.drawer[hidden] { display: none; }
-.drawer-head { display: flex; justify-content: space-between; align-items: center; }
-.drawer-head h2 { margin: 0; font: 700 26px/28px var(--font-display); }
-.drawer details { background: var(--bg-100); border: 2px solid var(--line-100); border-radius: var(--radius-lg); padding: 8px 12px; }
-.drawer summary { cursor: pointer; font-weight: 700; padding: 4px 0; }
-#year-body { max-height: 320px; overflow: auto; }
-#run-body p { margin: 6px 0; }
-#run-body .actions { justify-content: flex-start; flex-wrap: wrap; }
-#settings input { width: 70px; }
 
 /* ---------- Follow Up pops (fixed layer outside #app, pointer-events: none) ---------- */
 #fx-layer { position: fixed; inset: 0; pointer-events: none; z-index: 30; overflow: hidden; }
@@ -360,71 +360,251 @@ button:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
 #perk-tip[hidden] { display: none; }
 #perk-tip b { display: block; margin-bottom: 2px; }
 #perk-tip .tip-meta { color: var(--ink-dim); font-size: 11px; }
+#perk-tip .tip-r { color: var(--rt); font-weight: 700; }
 #perk-tip .tip-line { display: block; }
 
-/* ---------- popups (restyled in phase 2; colors only for now) ---------- */
+/* ---------- popups: one frame for every popup (PopupFrame; design/boards/popup-report-draft.html, popup-issue.html) ---------- */
 #overlay { position: fixed; inset: 0; background: rgba(11, 9, 19, .72); display: flex; align-items: center; justify-content: center; z-index: 10; }
 #overlay[hidden] { display: none; }
-#dialog { background: var(--bg-200); color: var(--ink); border: 2px solid var(--line-300); border-radius: var(--radius-2xl); box-shadow: var(--frame);
-  width: min(var(--popup-w), 94vw); max-height: 92vh; overflow: hidden; display: flex; flex-direction: column; padding: 16px 20px; gap: 8px; }
+body:has(#overlay:not([hidden])) { overflow: hidden; }
+/* The frame: the same size and place whatever it shows (popup-w x popup-h, centred). Square corners, drawn as four strokes
+   (SH.frame, hashed from the popup's name) with section lines (SH.rule) under the header and over the action bar. */
+#dialog { position: relative; flex: none; width: min(var(--popup-w), calc(100vw - 24px)); height: min(var(--popup-h), calc(100vh - 24px));
+  display: flex; flex-direction: column; background: var(--bg-500); color: var(--ink); box-shadow: var(--frame); }
 #dialog:focus { outline: none; }
-#dialog h2 { margin: 0; font: 700 20px/24px var(--font-display); }
-#dialog h3 { margin: 4px 0 0; font: 700 15px/20px var(--font-display); }
-#dialog p { margin: 4px 0; }
+.rule { position: absolute; left: var(--o1); right: var(--o2); height: 1px; background: var(--ink-line); opacity: var(--op); pointer-events: none; }
+.pf-head { position: relative; flex: none; height: var(--popup-header-h); padding: 0 26px; display: flex; align-items: center; gap: 14px; }
+.pf-head > .rule { bottom: 0; }
+.pf-titles { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.pf-label, #dialog h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#dialog h2 { margin: 0; font: 700 26px/1.05 var(--font-display); }
+.pf-counter { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; max-width: 40%; }
+.pf-counter b { font: 700 18px/1.2 var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.issue-badge { font: 700 11px/1 var(--font-mono); letter-spacing: .08em; color: var(--on-brand); background: var(--warn); border-radius: var(--radius-sm); padding: 5px 8px; }
+/* The body scrolls inside the frame; a "fill" body holds tabs and a panel that scrolls by itself. */
+.pf-body { position: relative; flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; padding: 14px 26px; display: flex; flex-direction: column; gap: 12px; }
+.pf-body > * { flex-shrink: 0; }
+.pf-body.pf-fill { overflow: hidden; gap: 10px; }
+.pf-fill > .tab-panel, .pf-fill > .menu-body { flex: 1 1 0; min-height: 0; }
+.menu-body { display: flex; flex-direction: column; gap: 10px; }
+.menu-body > .tab-panel { flex: 1 1 0; min-height: 0; }
+/* The action bar: secondary actions on the left, tools after a thin divider, one primary action on the right. */
+.pf-bar { position: relative; flex: none; height: var(--action-bar-h); padding: 0 26px; display: flex; align-items: center; gap: 8px; background: var(--bg-000); }
+.pf-bar > .rule { top: 0; }
+.pf-left { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
+.pf-bar button { height: 42px; padding: 0 15px; white-space: nowrap; }
+.pf-hint { font: 400 12px/1.3 var(--font-display); color: var(--ink-dim); white-space: normal; max-width: 220px; }
+.pf-div { flex: none; width: 1px; height: 26px; margin: 0 6px; background: var(--line-300); }
+.pf-bar .pf-primary { flex: none; margin-left: auto; padding: 0 20px; box-shadow: var(--press), var(--glow-brand); max-width: 330px; white-space: normal; line-height: 1.15; }
+.pf-bar .pf-primary:disabled { box-shadow: none; }
+#dialog p { margin: 0; }
+#dialog h3 { margin: 0; font: 700 16px/1.1 var(--font-display); }
+.pf-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.pf-intro { color: var(--ink-muted); max-width: 720px; }
+.pf-foot { text-align: center; }
 .meta { color: var(--ink-dim); font-size: 12px; }
-.kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.kpi { background: var(--bg-100); border-radius: var(--radius-md); padding: 6px 10px; }
-.kpi span { display: block; font-size: 11px; color: var(--ink-dim); }
-.kpi b { font: 700 18px/24px var(--font-mono); }
-.details-scroll { max-height: 28vh; overflow: auto; margin-top: 4px; }
-.details-scroll details { margin: 4px 0; }
-.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-.card { border-radius: var(--radius-lg); padding: 10px; display: flex; flex-direction: column; gap: 4px; background: var(--bg-300); box-shadow: inset 0 -4px 0 rgba(0,0,0,.35), 0 0 0 2px var(--line-300); }
-.card .head { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--ink-dim); }
-.card .eff { font-size: 13px; }
-.card .meta { font-size: 11px; }
-.card button { margin-top: auto; }
-.card.c-B { box-shadow: inset 0 -4px 0 rgba(0,0,0,.35), 0 0 0 2px var(--chip-raw); }
-.card.c-A { box-shadow: inset 0 -4px 0 rgba(0,0,0,.35), 0 0 0 2px var(--brand); }
-.card.c-S { box-shadow: inset 0 -4px 0 rgba(0,0,0,.35), 0 0 0 2px var(--gold), var(--glow-gold); }
-.card.c-F { box-shadow: inset 0 -4px 0 rgba(0,0,0,.35), 0 0 0 2px var(--warn); }
-.card.selected { outline: 2px solid var(--brand-light); outline-offset: 3px; }
-.rar { font: 700 10px/1 var(--font-mono); text-transform: uppercase; letter-spacing: .05em; border-radius: var(--radius-sm); padding: 3px 5px; color: var(--on-brand); background: var(--ink-dim); }
-.rar-B { background: var(--chip-raw); } .rar-A { background: var(--brand); } .rar-S { background: var(--gold); } .rar-F { background: var(--warn); }
-.options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.option { border-radius: var(--radius-lg); padding: 10px; display: flex; flex-direction: column; gap: 6px; background: var(--bg-300); box-shadow: 0 0 0 2px var(--line-300); }
-.option.risky { box-shadow: 0 0 0 2px var(--warn); }
-.option ul { margin: 0; padding-left: 18px; font-size: 12px; }
-.option .meta { font-size: 11px; }
-.actions { display: flex; gap: 8px; justify-content: flex-end; align-items: center; flex-wrap: wrap; }
-.report-body { overflow: auto; display: flex; flex-direction: column; gap: 8px; }
-.report-footer { padding-top: 8px; border-top: 2px solid var(--line-100); }
+/* A report's Equipped / Settlement / Breakdown view: same frame; a long settlement scrolls in its own panel. */
+/* The report's tabs (Report · Equipped · Settlement, or Report · Breakdown) and the panel under them. */
+.report-tabs [role="tab"] { min-height: 30px; }
+.report-panel { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.report-panel > * { flex-shrink: 0; }
+.view-panel { overflow: auto; min-height: 0; flex: 1 1 0; padding: 2px 2px 10px; display: flex; flex-direction: column; gap: 8px; }
+.view-panel > * { flex-shrink: 0; }
+.view-panel h3 { margin-top: 4px !important; }
+/* The week's numbers: one slim strip (raw passings, bonus credit, goal credit, month to date / goal). */
+.strip { flex: none; height: 40px; display: flex; align-items: center; gap: 0; background: var(--bg-100); border-top: 1px solid var(--line-100); border-bottom: 1px solid var(--line-100); }
+.strip > span { flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 8px; padding: 0 14px; white-space: nowrap; }
+.strip > span + span { border-left: 1px dashed var(--line-200); }
+.strip .label { overflow: hidden; text-overflow: ellipsis; }
+.strip b { font: 700 17px/1 var(--font-mono); }
+.strip b.gold { color: var(--gold); }
+.strip small { font: 400 11px/1 var(--font-mono); color: var(--ink-dim); }
+/* Month close banner (top of the Week 4 report) and the year result: gold when met, warn when missed. */
+.month-banner { display: flex; flex-direction: column; gap: 4px; padding: 7px 14px; border-radius: var(--radius-md); background: var(--gold-deep); box-shadow: 0 0 0 2px var(--gold), 0 0 24px rgba(255,213,74,.3); }
+.month-banner.missed { background: var(--warn-deep); box-shadow: 0 0 0 2px var(--warn); }
+.mb-row { display: flex; align-items: center; gap: 12px; }
+.mb-badge { flex: none; display: inline-flex; align-items: center; gap: 4px; font: 700 11px/1 var(--font-mono); letter-spacing: .08em; color: var(--on-brand); background: var(--gold); border-radius: var(--radius-sm); padding: 5px 8px; }
+.missed .mb-badge { background: var(--warn); }
+.mb-text { flex: 1; min-width: 0; font-size: 13px; line-height: 1.3; color: var(--gold-light); }
+.missed .mb-text { color: var(--ink); }
+.mb-token { flex: none; color: var(--gold-light); cursor: help; }
+.missed .mb-token { color: var(--ink-muted); }
+.mb-plan .raw-plan { font-size: 11px; line-height: 1.35; color: var(--ink-muted); }
+.month-banner.year .mb-badge { font-size: 12px; }
+.raw-plan { display: block; font-size: 12px; color: var(--ink-muted); }
+
+/* ---------- choice cards: perks and Safe / Risky as playing cards ---------- */
+.choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 26px; padding: 10px 0 16px; user-select: none; -webkit-user-select: none; }
+/* The default ring (Common) has no specificity, so the rarity classes (.r-C ... .r-F, above) win on every card. */
+:where(.pcard, .ocard, .scard) { --ring: var(--rarity-common); --rt: var(--rarity-common-text); --rw: 2px; --rg: 0 0 0 transparent; }
+.pcard, .ocard, .scard { position: relative; flex: none; border-radius: 16px;
+  display: flex; flex-direction: column; align-items: stretch; gap: 6px; text-align: left; font: inherit; color: var(--ink); background: var(--bg-200);
+  box-shadow: inset 0 -5px 0 rgba(0,0,0,.35), 0 0 0 var(--rw) var(--ring), var(--rg); transition: transform .12s ease-out, opacity .12s, filter .12s; }
+/* Every perk card is one fixed size; nothing it shows makes it taller (the effect steps down, then clamps; Trigger is in its tooltip). */
+.pcard { width: 208px; height: 272px; padding: 12px 14px 11px; overflow: hidden; }
+.pcard:active:not(:disabled), .ocard:active:not(:disabled), .scard:active:not(:disabled) { transform: none; box-shadow: inset 0 -5px 0 rgba(0,0,0,.35), 0 0 0 var(--rw) var(--ring), var(--rg); }
+/* Ring by rarity (the r-C ... r-F classes above): Common grey, Uncommon blue, Rare violet 2.5px with a soft glow, Superior gold with glow, [FC] scoring orange. */
+.pcard.r-S, .scard.r-S { background: var(--gold-deep); }
+.pcard.r-F, .scard.r-F { background: var(--warn-deep); }
+/* Corner index: the rarity letter top-left, repeated upside down bottom-right. */
+.ix { position: absolute; left: 12px; top: 11px; display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--rt); }
+.ix2 { left: auto; top: auto; right: 12px; bottom: 11px; transform: rotate(180deg); }
+.ix-l { font: 700 18px/1 var(--font-mono); }
+.r-F .ix-l { font-size: 14px; }
+.ix-n { font: 400 8px/1.1 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
+.pc-stage { flex: none; display: block; text-align: center; font-size: 9px; line-height: 11px; padding: 0 40px; height: 22px; overflow: hidden; }
+/* The window: graph paper with a line drawing of the stage, in the ink colour. */
+.pc-win { flex: none; display: block; margin: 0 0 2px; border-top: 1px solid var(--line-100); border-bottom: 1px solid var(--line-100);
+  background: repeating-linear-gradient(0deg, transparent 0 7px, rgba(155,123,255,.05) 7px 8px), repeating-linear-gradient(90deg, transparent 0 7px, rgba(155,123,255,.05) 7px 8px); }
+.art { display: block; width: 100%; height: 60px; }
+.art path, .art circle { fill: none; stroke: var(--ink-line); }
+.art .a1 { stroke-width: 1.3; }
+.art .a2 { stroke-width: .8; opacity: .75; }
+.art .cl { stroke-dasharray: 10 3 2 3; }
+.art text { font: 400 9px var(--font-mono); fill: var(--ink-line); }
+.pc-name { flex: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; text-align: center; font: 700 17px/1.15 var(--font-display); }
+/* The effect: at most 4 lines. A longer real effect first steps down one size (eff-sm), and only then clamps (eff-clamp);
+   the full text is always in the card's tooltip. ui.js fitCards() measures and sets the classes. */
+.pc-eff { flex: none; display: block; text-align: center; font: 400 12px/1.38 var(--font-display); color: var(--ink-muted); max-height: calc(4 * 1.38 * 12px); overflow: hidden; }
+.pc-eff.eff-sm { font-size: 11px; line-height: 1.3; max-height: calc(4 * 1.3 * 11px); }
+.pc-eff.eff-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
+/* Footer: Lasts (Trigger is in the tooltip with the full effect). */
+.pc-ft { margin-top: auto; flex: none; display: flex; gap: 8px; align-items: baseline; padding: 7px 22px 0 0; border-top: 1px dashed var(--line-100); }
+.pc-ft .label { font-size: 8px; line-height: 13px; }
+.pc-ft .fv { font: 400 10.5px/1.25 var(--font-display); color: var(--ink-muted); white-space: nowrap; }
+/* Safe / Risky. */
+.ocard { --ring: var(--brand); width: 360px; max-width: 100%; height: 264px; padding: 18px 20px; gap: 12px; overflow: hidden; }
+.ocard.o-risky { --ring: var(--warn); background: var(--warn-deep); }
+.ohead { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.obadge { font: 700 11px/1 var(--font-mono); letter-spacing: .08em; color: var(--on-brand); background: var(--ring); border-radius: var(--radius-sm); padding: 4px 7px; }
+.otitle { display: block; font: 700 19px/1.2 var(--font-display); }
+.odds { display: flex; gap: 2px; height: 10px; border-radius: 6px; overflow: hidden; }
+.odds .safe { flex: 1; background: var(--brand); } .odds .ok { background: var(--success); } .odds .bad { background: var(--warn); }
+.orows { display: flex; flex-direction: column; gap: 10px; }
+.orow { display: flex; gap: 12px; align-items: baseline; }
+.opct { flex: none; min-width: 62px; font: 700 22px/1 var(--font-mono); }
+.opct.safe { color: var(--brand-light); } .opct.ok { color: var(--success); } .opct.bad { color: var(--warn); }
+.otext { font: 400 13px/1.4 var(--font-display); color: var(--ink-muted); }
+/* Outcome text follows the same rule as perk effects: step down one size, then clamp (full text in the card's tooltip). */
+.otext.eff-sm { font-size: 12px; line-height: 1.32; }
+.otext.eff-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.otext b { color: var(--ink); }
+/* Select, then confirm: the selected card lifts with a "Selected" tab; the others dim. */
+.choices:not(.has-sel) > :hover { transform: translateY(-3px); }
+.pcard[aria-checked="true"] { transform: translateY(-10px) rotate(-1deg); box-shadow: inset 0 -5px 0 rgba(0,0,0,.35), 0 0 0 var(--rw) var(--ring), 0 0 0 4px var(--brand-light), 0 0 30px rgba(155,123,255,.6); }
+.ocard[aria-checked="true"] { transform: translateY(-10px); box-shadow: inset 0 -5px 0 rgba(0,0,0,.35), 0 0 0 2px var(--ring), 0 0 0 4px var(--ink), 0 0 30px color-mix(in srgb, var(--ring) 50%, transparent); }
+.scard[aria-checked="true"] { transform: translateY(-4px); box-shadow: inset 0 -4px 0 rgba(0,0,0,.35), 0 0 0 var(--rw) var(--ring), 0 0 0 4px var(--brand-light), 0 0 22px rgba(155,123,255,.5); }
+.choices.has-sel > [aria-checked="false"] { opacity: .5; filter: saturate(.5); }
+/* Replace and Upgrade: one full card on the left ("Taking", or the upgrade preview), the perks as small cards in a 3 x 2 grid. */
+.swap { display: grid; grid-template-columns: 208px minmax(0, 1fr); column-gap: 30px; align-items: start; padding-top: 4px; }
+.pf-fill > .swap { flex: 1 1 0; min-height: 0; align-items: stretch; }
+.pf-fill > .swap > .swap-right { min-height: 0; }
+.swap-left { display: flex; flex-direction: column; gap: 8px; }
+.swap [hidden] { display: none; }
+.swap-left .pcard { cursor: help; }
+.swap-right { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.choices.grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 16px 14px; padding: 6px 4px 14px; justify-content: stretch; flex: 1 1 0; min-height: 0; }
+.card-hole { width: 208px; height: 272px; border: 1px dashed var(--line-300); border-radius: 16px; display: flex; align-items: center; justify-content: center; padding: 20px;
+  text-align: center; color: var(--ink-dim); font-size: 12px; }
+/* A small perk card: corner letter, stage, name, a strip of the stage drawing and the full effect. It takes the height its
+   grid row gives it (two rows fill the space under the label); the effect gets what is left (ui.js fitCards). */
+.scard { height: auto; min-height: 0; padding: 9px 12px 10px; gap: 5px; border-radius: 12px; min-width: 0; overflow: hidden; }
+.scard .sc-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.scard .ix-l { color: var(--rt); font-size: 16px; }
+.scard .sc-top .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9px; }
+.scard .sc-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font: 700 14px/1.15 var(--font-display); }
+.scard .sc-art { flex: none; display: block; height: 26px; border-top: 1px solid var(--line-100); border-bottom: 1px solid var(--line-100);
+  background: repeating-linear-gradient(0deg, transparent 0 7px, rgba(155,123,255,.05) 7px 8px), repeating-linear-gradient(90deg, transparent 0 7px, rgba(155,123,255,.05) 7px 8px); }
+.scard .sc-art .art { height: 100%; }
+.scard .sc-eff { flex: 1 1 0; min-height: 0; overflow: hidden; font: 400 12px/1.36 var(--font-display); color: var(--ink-muted); }
+.scard .sc-eff.eff-sm { font-size: 11px; line-height: 1.3; }
+.scard .sc-eff.eff-clamp { display: -webkit-box; -webkit-box-orient: vertical; }
+.scard > .selt { bottom: -11px; font-size: 9px; padding: 4px 7px; }
+div.scard { cursor: help; }
+.loadout-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 14px; flex: 1 1 0; min-height: 0; padding: 2px; }
+.loadout-grid .card-hole { width: auto; height: auto; border-radius: 12px; }
+.equipped-panel { overflow: hidden; }
+/* Week ready: a briefing for the next week. The perk the draft added (or an empty card), the briefing panel, and the
+   equipped perks as a row of hand cards. */
+.briefing { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: 208px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; gap: 12px 30px; padding-top: 8px; }
+.brief-card { position: relative; grid-row: 1; display: flex; flex-direction: column; gap: 6px; }
+.brief-card .pcard { cursor: help; }
+.brief-card .card-hole { height: 272px; }
+.added-tag { position: absolute; z-index: 1; left: 14px; top: -9px; font: 700 10px/1 var(--font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--on-brand);
+  background: var(--success); border-radius: 6px; padding: 4px 8px; }
+.added-tag.none { background: var(--bg-400); color: var(--ink-muted); }
+.brief-panel { grid-row: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; background: var(--bg-100); border-radius: var(--radius-md); padding: 12px 16px; }
+.brief-goal { display: flex; flex-direction: column; gap: 5px; }
+.brief-big b { font: 700 28px/1 var(--font-mono); color: var(--gold); }
+.brief-big b.met { font-size: 20px; color: var(--success); }
+.brief-big span { font-size: 13px; color: var(--ink-muted); margin-left: 6px; }
+.brief-bar { display: block; height: 8px; border-radius: 6px; background: var(--bg-400); overflow: hidden; }
+.brief-bar span { display: block; height: 100%; background: linear-gradient(90deg, var(--brand-deep), var(--gold)); border-radius: 6px; }
+.brief-row { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 10px; align-items: baseline; border-top: 1px dashed var(--line-100); padding-top: 7px; }
+.brief-val { font-size: 13px; line-height: 1.35; }
+.brief-hand { grid-row: 2; grid-column: 1 / -1; display: flex; align-items: center; gap: 16px; }
+.brief-hand > .label { flex: none; width: 70px; }
+#dialog .brief-hand .chip { display: flex; flex-direction: column; justify-content: space-between; width: 74px; height: 100px; padding: 8px; border-radius: 11px;
+  font: 700 12px/1.15 var(--font-display); background: var(--bg-300); overflow: hidden; transform: none; box-shadow: inset 0 -4px 0 rgba(0,0,0,.35), 0 0 0 var(--rw) var(--ring), var(--rg); }
+#dialog .brief-hand .chip span { overflow-wrap: anywhere; hyphens: auto; }
+#dialog .brief-hand .chip.r-S { background: linear-gradient(160deg, var(--gold-shine), var(--gold-deep)); color: var(--gold); }
+#dialog .brief-hand .chip.empty { background: none; box-shadow: none; border: 1px dashed var(--line-300); border-radius: 3px; }
+/* Replace: the selected perk is struck through and stamped REPLACED, like a revision on a drawing. */
+.stamp { display: none; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) rotate(-8deg); font: 700 15px/1 var(--font-mono); letter-spacing: .16em;
+  color: var(--warn); border: 2px solid var(--warn); border-radius: 4px; padding: 5px 9px; background: rgba(46,26,34,.85); pointer-events: none; }
+.strike { display: none; position: absolute; left: 8px; right: 8px; top: 50%; height: 2px; background: var(--warn); transform: rotate(-8deg); pointer-events: none; }
+.replace-grid [aria-checked="true"] > .stamp, .replace-grid [aria-checked="true"] > .strike { display: block; }
+.replace-grid [aria-checked="true"] > .selt { display: none; }
+.replace-grid .scard[aria-checked="true"] { transform: none; box-shadow: inset 0 -4px 0 rgba(0,0,0,.35), 0 0 0 2px var(--warn); }
+.replace-grid .scard[aria-checked="true"] > :not(.stamp):not(.strike) { opacity: .55; }
+.selt { display: none; position: absolute; left: 50%; bottom: -13px; transform: translateX(-50%); font: 700 10px/1 var(--font-mono); letter-spacing: .1em; color: var(--on-brand); background: var(--brand); border-radius: 8px; padding: 5px 9px; white-space: nowrap; }
+[aria-checked="true"] > .selt { display: block; }
+/* The issue popup's Job line. */
+.iss-job { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.iss-id { font: 700 12px/1 var(--font-mono); color: var(--brand-light); }
+.iss-name { font: 500 13px/1.2 var(--font-display); }
+.iss-text { font-size: 14px; line-height: 1.45; color: var(--ink-muted); max-width: 720px; }
+
+/* ---------- report, start, stats, history and Menu contents ---------- */
 .report-loadout { background: var(--bg-100); border-radius: var(--radius-md); padding: 6px 10px; display: flex; flex-direction: column; gap: 4px; }
+.report-loadout .chip { margin: 2px 0; }
 /* Perk chips inside popups stay small pills. */
 #dialog .chip, .report-loadout .chip { display: inline-block; width: auto; height: auto; padding: 1px 8px; border-radius: var(--radius-pill); font: 400 12px/18px var(--font-display);
-  background: var(--bg-400); box-shadow: 0 0 0 1px var(--line-300); transform: none; overflow: visible; }
-.draft-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.preview { background: var(--bg-100); border-radius: var(--radius-md); padding: 6px 10px; display: flex; flex-direction: column; gap: 3px; }
-.token-line { margin: 0; font-size: 12px; }
+  background: var(--bg-400); box-shadow: 0 0 0 1px var(--ring); transform: none; overflow: visible; }
 .result.met { color: var(--crystal-light); } .result.missed { color: var(--alert-text); }
-.save-box { border: 2px solid var(--line-100); border-radius: var(--radius-md); padding: 8px 10px; margin: 8px 0; background: var(--bg-100); }
+.save-box { border: 2px solid var(--line-100); border-radius: var(--radius-md); padding: 8px 10px; background: var(--bg-100); }
 .save-box p { margin: 3px 0; }
 .warn-line { color: var(--scope-text); }
 .form-error { color: var(--alert-text); font-weight: 700; }
+.seed-form { display: flex; flex-direction: column; gap: 10px; }
 .seed-form label { display: flex; flex-direction: column; gap: 4px; font-weight: 700; max-width: 320px; }
-.seed-form input, #settings input { font: 400 15px/1.3 var(--font-mono); padding: 6px 8px; color: var(--ink); background: var(--bg-000); border: 2px solid var(--line-200); border-radius: var(--radius-sm); }
+.seed-form input, #menu-panel input { font: 400 15px/1.3 var(--font-mono); padding: 6px 8px; color: var(--ink); background: var(--bg-000); border: 2px solid var(--line-200); border-radius: var(--radius-sm); }
+#menu-panel input { width: 80px; }
 .seed-form input[aria-invalid="true"] { border-color: var(--alert-text); }
+.row-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+#menu-panel p { margin: 6px 0; }
 table { border-collapse: collapse; font-size: 12px; }
 th, td { border-bottom: 1px solid var(--line-100); padding: 4px 8px; text-align: left; vertical-align: top; }
 th { color: var(--ink-dim); font-weight: 600; }
 td.num, th.num { text-align: right; font-family: var(--font-mono); }
 details summary { cursor: pointer; }
+.pf-body table, .tab-panel table { width: 100%; }
+/* Tabs at the top of the body: drafted labels underlined in brand when selected. */
+.tabs { display: flex; gap: 2px; flex-wrap: wrap; flex: none; border-bottom: 1px solid var(--line-100); }
+.tabs [role="tab"] { min-height: 34px; padding: 0 12px; border-radius: 0; box-shadow: none; background: transparent; color: var(--ink-dim);
+  font: 400 11px/1 var(--font-mono); letter-spacing: .1em; text-transform: uppercase; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tabs [role="tab"]:hover { color: var(--ink); }
+.tabs [role="tab"][aria-selected="true"] { color: var(--ink); border-bottom-color: var(--brand); }
+.tabs [role="tab"]:active { transform: none; }
+.tab-panel { overflow: auto; padding: 4px 2px 14px; }
+.tab-panel:focus-visible { outline: 2px solid var(--brand-light); outline-offset: -2px; }
 
 /* ---------- motion ---------- */
 @media (prefers-reduced-motion: reduce) {
   #h-action.cue { animation: none; box-shadow: var(--press), 0 0 0 4px var(--gold); }
   .fx-bubble { animation-duration: .01s; }
   .goalbar span, .ring .fill { transition: none; }
+  .score-chip b.pulse { animation: none; }
   .tile:active:not([aria-disabled="true"]) { transform: none; }
 }
 
@@ -434,7 +614,7 @@ details summary { cursor: pointer; }
   .clock-hud, .hud-right { justify-self: stretch; }
   .hud-right { align-items: stretch; }
   #h-msg { text-align: left; max-width: none; }
-  #notice { position: static; width: auto; margin: 12px 12px 0; max-width: none; }
+  #notice { position: static; margin: 12px 12px 0; max-width: none; }
   #board { grid-template-columns: repeat(6, minmax(200px, 1fr)); overflow-x: auto; padding: 0 12px 8px; margin-top: 16px; }
   #save-notice { margin: 12px 12px 0; }
   #app { padding-bottom: 16px; }
@@ -449,28 +629,42 @@ details summary { cursor: pointer; }
   .score-chip.total b { font-size: 24px; line-height: 26px; }
   .score-op { font-size: 18px; }
   .month { font-size: 22px; line-height: 24px; }
-  .cards, .options, .kpis { grid-template-columns: 1fr; }
-  #dialog { width: 96vw; padding: 12px; }
+  /* Popups at phone width (the phone layout itself is phase 3): the frame is the screen minus 24px, the body scrolls and
+     the action bar wraps. */
+  #dialog { width: calc(100vw - 24px); height: calc(100vh - 24px); height: calc(100dvh - 24px); }
+  .pf-head { padding: 0 14px; gap: 10px; }
+  #dialog h2 { font-size: 20px; }
+  .pf-counter b { font-size: 15px; }
+  .pf-body { padding: 12px 14px; }
+  .pf-bar { height: auto; min-height: var(--action-bar-h); flex-wrap: wrap; padding: 10px 14px; row-gap: 8px; }
+  .pf-left { flex-wrap: wrap; row-gap: 8px; }
+  .pf-bar button { height: 40px; padding: 0 12px; }
+  .pf-bar .pf-primary { padding: 0 16px; }
+  .mb-row { flex-wrap: wrap; row-gap: 6px; }
+  .mb-text { flex-basis: 100%; order: 3; }
+  .pf-div { display: none; }
+  .choices { gap: 22px; }
+  .strip { height: auto; flex-wrap: wrap; padding: 4px 0; }
+  .strip > span { flex: 1 1 45%; padding: 4px 10px; }
+  .strip > span + span { border-left: 0; }
+  .swap { grid-template-columns: 1fr; row-gap: 14px; justify-items: center; }
+  .swap-right { width: 100%; }
+  .choices.grid, .loadout-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: none; grid-auto-rows: minmax(190px, auto); flex: none; }
+  .pf-body.pf-fill { overflow-y: auto; }
+  .pf-fill > .swap, .report-panel, .view-panel, .briefing { flex: none; }
+  .equipped-panel { overflow: visible; }
+  .briefing { grid-template-columns: 1fr; grid-template-rows: none; justify-items: center; }
+  .brief-panel, .brief-hand { width: 100%; grid-row: auto; }
+  .brief-hand { flex-wrap: wrap; }
+  .brief-hand .hand { flex-wrap: wrap; }
+  .pf-hint { display: none; }
+  .pf-head { flex-wrap: wrap; height: auto; min-height: var(--popup-header-h); padding-top: 8px; padding-bottom: 8px; row-gap: 6px; }
+  .pf-titles { flex: 1 1 100%; }
+  .pf-counter { margin-left: auto; flex-direction: row; align-items: baseline; gap: 6px; }
+  .ocard { height: auto; }
 }
 
-/* ---------- popups: page lock, report, stats and history screens (layout from phase 0, colors from tokens) ---------- */
-body:has(#overlay:not([hidden])) { overflow: hidden; }
-.report-body { min-height: 0; overflow-y: auto; padding: 2px 3px; }
-.report-body > * { flex-shrink: 0; }
-.report-body p { margin: 2px 0; }
-.report-footer { flex-shrink: 0; }
-.report-loadout .chip { margin: 2px 0; }
-.option button { margin-top: auto; }
-.raw-plan { display: block; font-size: 12px; color: var(--ink-muted); }
-.year-outcome { padding: 8px 10px; background: var(--bg-100); border-radius: var(--radius-md); }
-button.big { padding: 0 18px; min-height: 40px; }
-.info-screen { display: flex; flex-direction: column; gap: 8px; height: min(84vh, 640px); min-height: 0; }
-.info-screen > p { margin: 0; }
-.tabs { display: flex; gap: 4px; border-bottom: 2px solid var(--line-100); flex-wrap: wrap; }
-.tabs [role="tab"] { min-height: 34px; color: var(--ink-muted); background: var(--bg-300); box-shadow: none; border-radius: var(--radius-sm) var(--radius-sm) 0 0; padding: 0 12px; }
-.tabs [role="tab"][aria-selected="true"] { background: var(--brand); color: var(--on-brand); }
-.tab-panel { flex: 1; min-height: 0; overflow: auto; padding: 4px 2px 14px; }
-.tab-panel:focus-visible { outline: 2px solid var(--brand-light); outline-offset: -2px; }
+/* ---------- stats and history contents ---------- */
 .st-table { width: 100%; font-size: 13px; }
 .st-table th { width: 34%; font-weight: normal; color: var(--ink-dim); }
 .st-table.records th { width: 30%; }
@@ -488,7 +682,7 @@ button.big { padding: 0 18px; min-height: 40px; }
 .status.st-abandoned { color: var(--scope-text); }
 .status.st-in-progress { color: var(--brand-light); }
 /* Charts: inline SVG. Bars, dashes and point shapes carry the meaning; colour only repeats it. */
-.chart { width: 100%; max-width: 660px; height: auto; display: block; margin: 4px 0; }
+.chart { width: 100%; height: auto; display: block; margin: 4px 0; } /* charts use the full body width (viewBox 820 wide) */
 .chart text { font: 11px var(--font-display); fill: var(--ink); }
 .chart .ch-axis { fill: var(--ink-dim); }
 .chart .ch-val { font-weight: bold; }

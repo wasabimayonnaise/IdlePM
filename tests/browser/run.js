@@ -6,6 +6,7 @@
 //   node tests/browser/run.js --flow=issue,autosave   only these flows
 //   node tests/browser/run.js --browser=firefox       only one browser
 //   node tests/browser/run.js --screenshots[=prefix]  also save screenshots (default prefix "baseline") to screenshots/
+//   node tests/browser/run.js --flow=popup-shots --screenshots=p2   every popup (desktop; phone in Brave) to screenshots/
 //   node tests/browser/run.js --list                  list the flows
 'use strict';
 const { flows, DEFAULT_ORDER } = require('./flows');
@@ -14,21 +15,23 @@ const DRIVERS = { brave: require('./cdp').Browser, firefox: require('./bidi').Br
 
 const args = {};
 process.argv.slice(2).forEach((a) => { const m = /^--([^=]+)(?:=(.*))?$/.exec(a); if (m) args[m[1]] = m[2] === undefined ? true : m[2]; });
-if (args.list) { console.log(DEFAULT_ORDER.concat('screenshots').join('\n')); process.exit(0); }
+if (args.list) { console.log(DEFAULT_ORDER.concat('screenshots', 'popup-shots').join('\n')); process.exit(0); }
 
 const browsers = args.browser ? String(args.browser).split(',') : ['brave', 'firefox'];
 let names = args.flow ? String(args.flow).split(',') : DEFAULT_ORDER.slice();
-if (args.screenshots && names.indexOf('screenshots') < 0) names.push('screenshots');
+if (args.screenshots && !args.flow && names.indexOf('screenshots') < 0) names.push('screenshots'); // with --flow, only the flows named
 const shotPrefix = typeof args.screenshots === 'string' ? args.screenshots : 'baseline';
 const unknown = names.filter((n) => !flows[n]).concat(browsers.filter((b) => !DRIVERS[b]));
 if (unknown.length) { console.error('Unknown: ' + unknown.join(', ') + '. Use --list.'); process.exit(2); }
 const FLOW_TIMEOUT = Number(args.timeout || 120) * 1000;
 
+// Per browser, across all flows: the popups checked for no scrolling, how many times, and the card texts that had to fit.
+let seen = null;
 async function runFlow(browser, name) {
   const contexts = [], pages = [];
   const result = { browser: browser.name, flow: name, status: 'pass', checks: 0, hand: [], notes: [], error: null };
   const env = {
-    browser, shotPrefix,
+    browser, shotPrefix, scrollChecked: seen.scroll, fitSeen: seen.fit,
     check(cond, msg) { if (!cond) throw new Error(msg); result.checks++; },
     hand(msg) { result.hand.push(msg); },
     note(msg) { result.notes.push(msg); },
@@ -62,6 +65,7 @@ async function runFlow(browser, name) {
       continue;
     }
     console.log('[' + b + '] ' + browser.version);
+    seen = { scroll: new Set(), fit: new Set() };
     for (const n of names) {
       const r = await runFlow(browser, n);
       results.push(r);
@@ -70,6 +74,8 @@ async function runFlow(browser, name) {
         (r.error ? '\n         ' + r.error : '') + r.notes.map((x) => '\n         note: ' + x).join('') + r.hand.map((x) => '\n         hand check: ' + x).join(''));
     }
     await browser.close();
+    if (seen.scroll.size) console.log('  no-scroll at 1440x900, checked: ' + Array.from(seen.scroll).sort().join(', ') +
+      '\n  card text fitted: ' + (seen.fit.size ? Array.from(seen.fit).sort().join('; ') : 'none needed'));
   }
   const failed = results.filter((r) => r.status === 'fail');
   const hand = results.filter((r) => r.hand.length).length;

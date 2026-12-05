@@ -27,6 +27,18 @@ Status text on tiles: `alert-text` for blockers (No permit, Permits not reviewed
 
 Score panel chips: `chip-raw` (blue) + `chip-bonus` (red) = gold total, the way Balatro shows chips × mult.
 
+**Rarity** has its own tokens, used everywhere a perk's rarity shows (draft and opening cards, corner indexes, the perk hand, Upgrade / Replace, Equipped, tooltips, the pills in reports). Each rarity has a ring color and a text color for its corner letter and label; they differ in hue and in lightness:
+
+| Rarity | Ring | Letter and label | Glow | Card ground |
+| --- | --- | --- | --- | --- |
+| C Common | `rarity-common` #6E6A7E (grey, no purple) | `rarity-common-text` #B8B5C6 | none | `bg-200` (hand `bg-300`) |
+| B Uncommon | `rarity-uncommon` #5AB8FF | `rarity-uncommon-text` | none | `bg-200` |
+| A Rare | `rarity-rare` #9B7BFF, 2.5px | `rarity-rare-text` #B79BFF | `rarity-rare-glow` | `bg-200` |
+| S Superior | `rarity-superior` #FFD54A | `rarity-superior-text` #FFE28A | `rarity-superior-glow` | `gold-deep` |
+| [FC] Scoring | `rarity-scoring` #FF8A5C | `rarity-scoring-text` | none | `warn-deep` |
+
+Every corner letter is at least 4.5:1 on its card ground (lowest 6.4:1). The browser tests check it.
+
 ## Type
 
 Two Google fonts: **Space Grotesk** (`display`) for words and **Space Mono** (`mono`) for every number, ID and label. Load: `https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap`.
@@ -80,11 +92,24 @@ Tap targets are at least `touch-min`.
 
 ## Popups
 
-- **One frame.** Every popup uses the same frame, size and position: `popup-w` × `popup-h`, centered, `radius-2xl`, `line-300` border. Only the body changes, and it scrolls inside the frame if it's too tall.
+- **One frame.** Every popup uses the same frame, size and position: `popup-w` × `popup-h`, centered over the dimmed board. It is drawn like the board panels: a drafted-sheet frame (straight strokes, uneven crossed corners, pencil underdrawing, the same for each popup every time). Only the body changes, and it scrolls inside the frame if it's too tall. The Menu (Year results, Run and backup, Stage settings), Stats, Game history, the start screen, New Run and every confirmation use it too. See `boards/popup-report-draft.html` and `boards/popup-issue.html`.
 - **Fixed header:** `popup-header-h` tall. A small `label` line on top (for example "Week report · draft"), the title in `popup-title`, and an optional counter on the right (Tokens 2/3).
 - **Fixed action bar:** `action-bar-h` tall, along the bottom, the same in every popup. Secondary actions sit on the left (Minimize, Skip draft, Back, Cancel). Tools follow after a divider (Reroll · 1 token, Upgrade perk · 2 tokens). The one primary action sits on the right in `brand` with `glow-brand`, named for what it does ("Take Critical Path II", "Continue to April").
-- **Choice cards:** draft perks and Safe/Risky issue choices are laid out the same way everywhere: equal-width cards in a row, each with a rarity or odds label, a name and a description. Picking a card selects it (brand ring, lifted 6px). The primary button then confirms it. A card may keep a small "Take" button for one-click play.
+- **Choice cards** are playing cards in a row, the same for the starting perk, the draft, Upgrade and Replace.
+  - **Perk cards:** one fixed size (208 × 272), never taller. A corner index (rarity letter C, B, A or S, or FC for scoring) top-left, repeated upside down bottom-right; the ring and letter use the rarity tokens (see Color). Then the stage name, a small technical drawing on graph paper (one per stage, inline SVG in the ink line color), the name (at most 2 lines), the effect (at most 4 lines) and Lasts. An effect longer than 4 lines first steps down one font size, and only then clamps. The card's tooltip always holds the full effect and the Trigger.
+  - **Small cards** (Replace, Upgrade, the Equipped tab): two rows of three that share the height under the label (about 200px each at 1440 × 900). Corner letter, stage, name, a thin strip of the stage's line drawing and the full effect; it steps down one font size if needed, and clamps (tooltip) only as a last resort. The ring and glow follow the rarity tokens like every card.
+  - **Issue cards:** one fixed height. A SAFE or RISKY badge, the title, an odds bar (Safe one solid bar; Risky split success `success` / failure `warn` by its real odds), and each outcome as a big percentage beside what happens. Outcome text follows the perk rule: step down one size, then clamp with the full text in the card's tooltip.
+- **Select, then confirm.** Nothing is selected when a popup opens and the primary is disabled. A click, Enter or Space selects a card: it lifts 10px with a "Selected" tab, and the others dim (about 50% opacity, desaturated). The arrow keys move the selection. The primary names the action ("Take Crew Productivity", "Choose Risky · roll"). A double click, or Enter on the selected card, takes it at once.
+- **No scrolling in a choice popup.** At 1440 × 900 the starting perk, the draft, Upgrade, Replace, the issue, week ready, year closed, the start screen, New Run and every confirmation fit the frame. Only Stats, Game history, the Menu's long panels, and a report's Settlement and Breakdown tabs (long lists in their own panel) may scroll; the popup itself never does.
+- **The week report** shows one slim strip (about 40px) with the week's numbers on one line: raw passings, bonus, goal credit, month to date / goal. A tab row at the top of the body, **Report · Equipped n/6 · Settlement**, swaps the body in the same frame; **Back to report** (left of the action bar, or Escape) returns. Settlement holds the cleared Jobs, the bonuses, the raw plan and, at a month close, the pushed Jobs. The year result has **Report · Breakdown** the same way.
+- **Week ready** is a briefing for the next week: on the left the perk this week's draft added as a full card tagged ADDED (or a dashed empty card, "No perk taken", after Skip draft); on the right the goal credit still needed per remaining week toward the month's base goal with a month-to-date bar, the bottleneck stage and its queue (or "No bottleneck"), open slots per stage, and the next-week-only perks (or "None"); below, the equipped perks as a row of hand cards. The hint "Reorder your queues before starting" sits beside Minimize. Every value comes from the game state.
+- **Replace a perk:** the incoming perk as one full card labelled "Taking" on the left; the six equipped perks as small cards in a 3 × 2 grid on the right. The selected perk is struck through and stamped **REPLACED**, like a revision on a drawing; the primary reads "Replace <perk>".
+- **Upgrade:** the same small-card grid; once one is selected, the left shows it one tier up as a full card, with its current effect underneath.
+- **Escape** triggers Minimize, Back, Cancel or Close where the popup has one. Never during an issue.
+- **Month close** stays in the Week 4 report, as a one-line banner at the top of the body, above the strip: gold "JANUARY CLOSED · MET ✓" or `warn` "· MISSED ✗", with goal credit vs goal, raw, pushed Jobs and the token earned.
+- **Issue result toast:** one line (badge and a short result, full text in its tooltip), under the clock and clear of the route line and station badges.
 - **Nothing outside the frame:** never put buttons above the cards or alone at the bottom of the screen.
+- **Phone:** the frame is the full width minus 24px and the full height minus 24px; the body scrolls and the action bar wraps.
 
 ## Job tile states
 

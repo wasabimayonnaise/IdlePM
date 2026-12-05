@@ -35,6 +35,35 @@ function pagePoint(hook, index, within) {
   const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
   return { error: hook + ' is covered by ' + (at ? (at.getAttribute('data-test') || at.tagName + '.' + at.className) : 'nothing') };
 }
+// The popup frame's size (rounded to whole px) and the viewport.
+function pageFrame() {
+  const r = document.querySelector('[data-test="dialog"]').getBoundingClientRect();
+  return { size: Math.round(r.width) + 'x' + Math.round(r.height), x: Math.round(r.left), y: Math.round(r.top), vw: innerWidth, vh: innerHeight };
+}
+// Scrolling inside the popup: the body itself, or anything in it that scrolls. A report's Settlement and Breakdown views
+// (long lists) and the Stats / history / Menu panels may scroll in their own panel; nothing else may.
+function pageScroll() {
+  const b = document.querySelector('[data-test="popup-body"]');
+  if (!b) return null;
+  const allowed = '[data-test="settlement-view"], [data-test="breakdown-view"], [data-test="stats-panel"], [data-test="history-panel"], #menu-panel';
+  const over = [];
+  if (b.scrollHeight > b.clientHeight + 1) over.push('popup-body ' + b.scrollHeight + '>' + b.clientHeight);
+  b.querySelectorAll('*').forEach(function (e) {
+    if (e.matches(allowed) || e.closest(allowed)) return;
+    const cs = getComputedStyle(e);
+    if (/(auto|scroll)/.test(cs.overflowY + cs.overflowX) && (e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1)) over.push((e.getAttribute('data-test') || e.className) + ' ' + e.scrollHeight + '>' + e.clientHeight);
+  });
+  return { over: over, vw: innerWidth, vh: innerHeight, screen: document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') };
+}
+// Popups that must fit their frame with no scrolling at 1440 x 900 (only Stats, Game history and the Menu may scroll).
+const NO_SCROLL = ['opening', 'draft', 'week-ready', 'upgrade', 'replace', 'issue', 'recap', 'start', 'newrun', 'confirm-new', 'confirm-import', 'confirm-clear', 'passive'];
+// Text that had to step down one size (sm) or clamp (clamp) to fit a fixed card, by card name.
+function pageFit() {
+  return Array.from(document.querySelectorAll('[data-test="dialog"] [data-fit]'), function (e) {
+    const c = e.closest('.pcard, .ocard, .scard');
+    return (c.querySelector('.pc-name, .otitle, .sc-name').textContent) + (c.classList.contains('scard') ? ' (small)' : '') + (c.classList.contains('ocard') ? ' (' + c.getAttribute('data-test') + ')' : ' [' + (c.getAttribute('data-perk') || '') + ' ' + (c.getAttribute('data-rarity') || 'FC') + ']') + ': ' + e.dataset.fit;
+  });
+}
 // The full game state minus fields that keep changing while a page is merely open.
 function pageFingerprint() {
   return JSON.parse(JSON.stringify(window.idlePMState, function (k, v) { return k === 'visibleMs' || k === 'lastRealMs' ? undefined : v; }));
@@ -65,7 +94,29 @@ class Game {
     }
     throw new Error('timed out waiting for ' + (label || fn.name) + (last !== undefined ? ' (last: ' + JSON.stringify(last).slice(0, 120) + ')' : ''));
   }
-  waitScreen(screen, timeout) { return this.waitFor((s) => { const d = document.querySelector('[data-test="dialog"]'); return (d && d.getAttribute('data-test-screen')) === s; }, [screen], timeout, 'popup "' + screen + '"'); }
+  // Wait for a popup, then check its frame: at the 1440 x 900 desktop size every popup is exactly 880 x 620 (PopupFrame).
+  async waitScreen(screen, timeout) {
+    await this.waitFor((s) => { const d = document.querySelector('[data-test="dialog"]'); return (d && d.getAttribute('data-test-screen')) === s; }, [screen], timeout, 'popup "' + screen + '"');
+    const f = await this.run(pageFrame);
+    if (f.vw === 1440 && f.vh === 900 && f.size !== '880x620') throw new Error('popup "' + screen + '" frame is ' + f.size + ', not 880x620');
+    if (this.env.frames) this.env.frames.add(screen + ' ' + f.size + ' @' + f.vw + 'x' + f.vh);
+    await this.noScroll();
+    return f;
+  }
+  // At 1440 x 900 a choice popup must fit its frame: no scrollbar in the body or in anything inside it.
+  async noScroll() {
+    const r = await this.run(pageScroll);
+    if (!r || r.vw !== 1440 || r.vh !== 900 || NO_SCROLL.indexOf(r.screen) < 0) return;
+    if (r.over.length) throw new Error('popup "' + r.screen + '" scrolls at 1440x900: ' + r.over.join('; '));
+    if (this.env.scrollChecked) this.env.scrollChecked.add(r.screen);
+    const fit = await this.run(pageFit);
+    if (this.env.fitSeen) fit.forEach((x) => this.env.fitSeen.add(x));
+  }
+  // Select-then-confirm: click a choice card (it selects), then the popup's primary (it confirms).
+  async choose(card, index, confirm) {
+    await this.click(card, index || 0, 'dialog');
+    await this.click(confirm);
+  }
   waitNoScreen(timeout) { return this.waitFor(() => !document.querySelector('[data-test="dialog"]').hasAttribute('data-test-screen'), [], timeout, 'no popup'); }
   count(hook, within) { return this.run((h, w) => { const r = w ? document.querySelector('[data-test="' + w + '"]') : document; return r ? r.querySelectorAll('[data-test="' + h + '"]').length : 0; }, hook, within || null); }
   text(hook) { return this.run((h) => { const el = document.querySelector('[data-test="' + h + '"]'); return el ? el.textContent : null; }, hook); }
@@ -81,7 +132,7 @@ class Game {
   async startWeek1(query) {
     await this.goto(query);
     await this.waitScreen('opening');
-    await this.click('opening-pick', 0);
+    await this.choose('opening-pick', 0, 'opening-take');
     await this.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
     await this.click('main-action');
     await this.waitFor(() => window.idlePMState.phase === 'running', [], 5000, 'week running');
@@ -93,11 +144,12 @@ class Game {
     while (Date.now() < end) {
       // Read the popup first, then the goal: an open popup waits for input, so the goal can't slip past between the two reads.
       const s = await this.status();
+      if (s.screen) await this.noScroll(); // every popup met in play fits its frame
       if (await this.run(done, ...(args || []))) return;
-      if (s.screen === 'issue' && !opts.stopAtIssue) await this.click('issue-safe');
-      else if (s.screen === 'opening') await this.click('opening-pick', 0);
-      else if (s.screen === 'draft') await this.click('draft-pick', 0);
-      else if (s.screen === 'replace') await this.click('replace-pick', 0);
+      if (s.screen === 'issue' && !opts.stopAtIssue) await this.choose('issue-safe', 0, 'issue-confirm');
+      else if (s.screen === 'opening') await this.choose('opening-pick', 0, 'opening-take');
+      else if (s.screen === 'draft') await this.choose('draft-pick', 0, 'draft-take');
+      else if (s.screen === 'replace') await this.choose('replace-pick', 0, 'replace-confirm');
       else if (s.screen === 'week-ready') await this.click('report-start'); // the chosen speed carries over to the next week
       else if (s.screen === 'recap') await this.click('recap-continue');
       else if (!s.screen && s.phase === 'ready') await this.click('main-action');
@@ -170,7 +222,7 @@ flows['new-run'] = async function (env) {
   env.check(await g.run(() => window.idlePMState.seeds.arrivals) === 777, 'New Run started with seed 777');
   const offers = await g.count('opening-pick');
   env.check(offers === 3, 'three opening perks offered');
-  await g.click('opening-pick', 1);
+  await g.choose('opening-pick', 1, 'opening-take');
   await g.waitNoScreen();
   const s = await g.status();
   env.check(s.phase === 'ready' && await g.run(() => window.idlePMState.equipped.length) === 1, 'the starting perk is equipped and the week waits for Start');
@@ -283,7 +335,7 @@ flows['week-report'] = async function (env) {
   await g.waitScreen('draft');
   env.check(await g.run(offers) === o2, 'reopened report shows the same offers');
   const equipped = await g.run(() => window.idlePMState.equipped.length + window.idlePMState.nextWeekCards.length);
-  await g.click('draft-pick', 0);
+  await g.choose('draft-pick', 0, 'draft-take');
   await g.waitScreen('week-ready');
   env.check(await g.run(() => window.idlePMState.equipped.length + window.idlePMState.nextWeekCards.length) === equipped + 1, 'taking a card adds it to the build');
   env.check((await g.status()).simMs === 0 && (await g.status()).phase === 'ready', 'taking a card does not start the week');
@@ -305,7 +357,7 @@ flows['issue'] = async function (env) {
     await sleep(500);
     env.check((await g.status()).simMs === t0, 'the board is frozen while the issue waits');
     const n = await g.run(() => window.idlePMState.issueLog.length);
-    await g.click('issue-' + kind);
+    await g.choose('issue-' + kind, 0, 'issue-confirm');
     await g.waitFor(() => !window.idlePMState.issue, [], 3000, 'issue resolved');
     const r = await g.run(() => ({ n: window.idlePMState.issueLog.length, kind: window.idlePMState.lastIssueResult.outcome.kind }));
     env.check(r.n === n + 1 && r.kind === kind, kind + ' choice recorded (' + r.kind + ')');
@@ -328,12 +380,12 @@ flows['month-close'] = async function (env) {
   await g.speed(5);
   await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]') && window.idlePMState.draft.rollover, [], { label: 'the January close' });
   const line = await g.text('month-result');
-  env.check(/January closed: (MET|MISSED)/.test(line || ''), 'the Week 4 report shows the January result: ' + (line || 'none'));
+  env.check(/^JANUARY CLOSED · (MET|MISSED)/.test((line || '').trim()), 'the Week 4 report shows the January result: ' + (line || 'none'));
   env.check(/January Week 4 report/.test(await g.run(() => document.getElementById('dlg-title').textContent)), 'it is the January Week 4 report');
   env.check(await g.run(() => window.idlePMState.monthResults.length) === 1, 'one month result recorded');
   env.check(/token/i.test(await g.text('token-line') || ''), 'the token award (or its absence) is explained');
   env.check(await g.run(() => /February Week 1/.test(document.querySelector('[data-test="dialog"]').textContent)), 'the draft is for February Week 1');
-  await g.click('draft-pick', 0);
+  await g.choose('draft-pick', 0, 'draft-take');
   await g.waitScreen('week-ready');
   await g.click('report-start');
   await g.waitNoScreen();
@@ -350,6 +402,12 @@ flows['year-end'] = async function (env) {
   const r = await g.run(() => ({ done: window.idlePMState.runComplete, months: window.idlePMState.monthResults.length, title: document.getElementById('dlg-title').textContent }));
   env.check(r.done && r.months === 12 && /Fiscal year closed/.test(r.title), 'December closed the year: ' + r.title + ', ' + r.months + ' months');
   env.check(await g.count('draft-pick', 'dialog') === 0, 'no final draft after December');
+  await g.waitScreen('recap'); // fits its frame without scrolling
+  await g.click('recap-breakdown');
+  const bd = await g.run(() => { const v = document.querySelector('[data-test="breakdown-view"]'); return { view: !!v, months: v ? v.querySelectorAll('table')[0].rows.length : 0 }; });
+  env.check(bd.view && bd.months === 14, 'Breakdown shows the twelve months (' + bd.months + ' rows), the last week and the unfinished Jobs');
+  await g.click('report-back');
+  env.check(await g.run(() => !!document.querySelector('[data-test="year-result"]')), 'Back returns to the year result');
   await g.click('recap-year-stats');
   await g.waitScreen('stats');
   env.check(/Year stats/.test(await g.run(() => document.getElementById('dlg-title').textContent)), 'View year stats opens Year stats');
@@ -536,7 +594,7 @@ flows['queue'] = async function (env) {
   env.check(!pv.cut, 'its status line fits beside the grip (not cut off)');
 };
 
-// Board details the restyle added: tooltips (tile, perk, goal bar), the Menu drawer, focus rings, the bottleneck, 390px width.
+// Board details the restyle added: tooltips (tile, perk, goal bar), the Menu popup, focus rings, the bottleneck, 390px width.
 flows['board-ui'] = async function (env) {
   const g = await env.game();
   await g.startWeek1('seed=4&week=600');
@@ -595,24 +653,32 @@ flows['board-ui'] = async function (env) {
   await hover('goal-bar');
   await sleep(150);
   env.check(/Raw plan/.test(await g.run(tip)), 'the goal bar tooltip holds the raw plan');
-  // Menu drawer with the year table and testing panels.
+  // Menu: a popup in the shared frame; Year results, Run and backup, Stage settings are its tabs. It pauses a running week.
   await g.click('menu-button');
-  env.check(await g.run(() => !document.querySelector('[data-test="menu"]').hidden), 'Menu opens the drawer');
-  for (const h of ['year-results-toggle', 'run-panel-toggle', 'settings-panel-toggle']) await g.click(h);
-  env.check(await g.run(() => ['year-results', 'run-panel', 'settings-panel'].every((h) => document.querySelector('[data-test="' + h + '"]').open)), 'year results, run panel and stage settings open inside it');
-  env.check(await g.run(() => !document.querySelector('[data-test="board"] details, [data-test="board"] ~ details')), 'no testing panels on the board');
+  await g.waitScreen('menu');
+  env.check((await g.status()).paused && await g.count('menu', 'dialog') === 1, 'Menu opens the Menu popup and pauses the running week');
+  for (const h of ['run-panel-toggle', 'settings-panel-toggle', 'year-results-toggle']) {
+    await g.click(h);
+    const panel = h.replace('-toggle', '');
+    env.check(await g.run((t, p) => document.querySelector('[data-test="' + t + '"]').getAttribute('aria-selected') === 'true' && !!document.querySelector('[data-test="dialog"] [data-test="' + p + '"]'), h, panel),
+      h + ' shows ' + panel + ' inside the Menu popup');
+  }
+  env.check(await g.run(() => !document.querySelector('[data-test="board"] details, [data-test="board"] ~ details, #app [data-test="menu"]')), 'no testing panels on the board');
   await g.click('menu-close');
-  env.check(await g.run(() => document.querySelector('[data-test="menu"]').hidden), 'Close hides the drawer');
+  await g.waitNoScreen();
+  env.check(!(await g.status()).paused, 'Close shuts the Menu and the week runs again');
   if (env.browser.hasFocus) {
     await g.click('menu-button');
+    await g.waitScreen('menu');
     await g.page.key('Escape');
-    env.check(await g.run(() => document.querySelector('[data-test="menu"]').hidden && document.activeElement.getAttribute('data-test') === 'menu-button'), 'Escape closes the drawer and returns focus to Menu');
+    await g.waitNoScreen();
+    env.check(await g.run(() => document.activeElement.getAttribute('data-test') === 'menu-button'), 'Escape closes the Menu and returns focus to Menu');
     // Keyboard focus: a 2px ring and the tooltip on a tile.
     await g.run(() => document.querySelector('[data-test="job-follow"]').focus());
     await g.page.key('Tab'); await g.page.key('Tab');
     const ring = await g.run(() => { const el = document.activeElement; const cs = getComputedStyle(el); return { hook: el.getAttribute('data-test') || el.tagName, w: cs.outlineWidth, s: cs.outlineStyle }; });
     env.check(ring.w === '2px' && ring.s === 'solid', 'keyboard focus shows a 2px ring (' + JSON.stringify(ring) + ')');
-  } else env.hand('Escape closes the Menu drawer, focus rings and tile tooltips on keyboard focus (headless Firefox gives the page no focus)');
+  } else env.hand('Escape closes the Menu popup and returns focus to Menu, focus rings and tile tooltips on keyboard focus (headless Firefox gives the page no focus)');
   // Bottleneck: a full stage with the longest queue gets the gold ring.
   const neck = await g.run(() => Array.from(document.querySelectorAll('[data-test^="stage-"].bottleneck'), (c) => c.getAttribute('data-test')));
   env.check(neck.length <= 1, 'at most one bottleneck stage: ' + neck.join());
@@ -736,6 +802,7 @@ flows['backup'] = async function (env) {
   await sleep(1500);
   await g.click('pause');
   await g.click('menu-button');
+  await g.waitScreen('menu');
   await g.click('run-panel-toggle');
   await g.click('run-export');
   const downloaded = await waitDownload(g.page.ctx.downloadDir, 10000);
@@ -749,9 +816,10 @@ flows['backup'] = async function (env) {
   const g2 = await env.game();
   await g2.goto('seed=9');
   await g2.waitScreen('opening');
-  await g2.click('opening-pick', 0);
+  await g2.choose('opening-pick', 0, 'opening-take');
   await g2.waitNoScreen();
   await g2.click('menu-button');
+  await g2.waitScreen('menu');
   await g2.click('run-panel-toggle');
   env.check((await g2.run(pagePoint, 'run-import', 0, null)).x !== undefined, 'Import backup button is visible and enabled');
   env.hand('the native file picker opened by Import backup (the test hands the file to the input directly)');
@@ -878,6 +946,346 @@ flows['sheet'] = async function (env) {
   env.check(differ.length === 0 && again.sheet === first.sheet, 'after a reload every frame and sheet line is identical' + (differ.length ? ' (changed: ' + differ.join(', ') + ')' : again.sheet === first.sheet ? '' : ' (sheet linework changed)'));
 };
 
+// ---------- popups: one frame, select-then-confirm, Escape, the month banner ----------
+// The open popup's choice cards (the children of the "choices" hook) and its primary action.
+function pageChoices() {
+  const d = document.querySelector('[data-test="dialog"]');
+  const cards = Array.from(d.querySelectorAll('[data-test="choices"] > *'));
+  const p = d.querySelector('[data-test-primary]');
+  return { n: cards.length, hooks: cards.map((c) => c.getAttribute('data-test')), checked: cards.map((c) => c.getAttribute('aria-checked') === 'true'),
+    opacity: cards.map((c) => Math.round(Number(getComputedStyle(c).opacity) * 100) / 100), saturate: cards.map((c) => /saturate/.test(getComputedStyle(c).filter)),
+    top: cards.map((c) => Math.round(c.getBoundingClientRect().top)), tab: cards.map((c) => getComputedStyle(c.querySelector('[data-test="selected-tab"]')).display !== 'none'),
+    names: cards.map((c) => c.getAttribute('data-action')), primary: p ? { hook: p.getAttribute('data-test'), text: p.textContent.trim(), disabled: p.disabled } : null };
+}
+// Records what the score panel and the week report's raw number show, per settlement: every value goal credit passes
+// through, and the raw / bonus chip pulses (the count-up). Installed once per page.
+function pageRecordCount() {
+  const rec = window.__countRec = { credit: [], raw: [], pulse: { 'score-raw': 0, 'score-bonus': 0 } };
+  const n = () => window.idlePMState.settlements.length;
+  const c = document.querySelector('[data-test="score-credit"]');
+  new MutationObserver(() => rec.credit.push({ n: n(), t: c.textContent, counting: c.hasAttribute('data-counting') })).observe(c, { childList: true, characterData: true, subtree: true });
+  new MutationObserver(() => { const r = document.querySelector('[data-test="dialog"] [data-test="report-raw"]'); if (!r) return;
+    const last = rec.raw[rec.raw.length - 1]; if (!last || last.t !== r.textContent || last.n !== n()) rec.raw.push({ n: n(), t: r.textContent }); })
+    .observe(document.querySelector('[data-test="dialog"]'), { childList: true, characterData: true, subtree: true });
+  ['score-raw', 'score-bonus'].forEach((h) => { const el = document.querySelector('[data-test="' + h + '"]');
+    new MutationObserver(() => { if (el.classList.contains('pulse')) rec.pulse[h]++; }).observe(el, { attributes: true, attributeFilter: ['class'] }); });
+  return true;
+}
+// Pretend the system asks for reduced motion (matchMedia), or stop pretending.
+function pageReducedMotion(on) {
+  if (!window.__realMatchMedia) window.__realMatchMedia = window.matchMedia.bind(window);
+  window.matchMedia = on ? (q) => /prefers-reduced-motion/.test(q) ? { matches: true, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} } : window.__realMatchMedia(q)
+    : window.__realMatchMedia;
+  return true;
+}
+// Contrast of each rarity's corner letter on its card grounds (tokens), and of every corner letter now shown in the popup.
+function pageRarityContrast() {
+  const rgb = (c) => { const m = c.match(/[\d.]+/g).map(Number); return m.slice(0, 3); };
+  const hex = (h) => { h = h.trim().replace('#', ''); return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)); };
+  const lum = (c) => { const v = c.map((x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+  const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const v = (n) => hex(getComputedStyle(document.documentElement).getPropertyValue('--' + n));
+  const pairs = [['common', ['bg-200', 'bg-300']], ['uncommon', ['bg-200', 'bg-300']], ['rare', ['bg-200', 'bg-300']], ['superior', ['gold-deep', 'gold-shine']], ['scoring', ['warn-deep', 'bg-300']]];
+  const tokens = [];
+  pairs.forEach((p) => p[1].forEach((g) => tokens.push({ what: p[0] + ' on ' + g, r: Math.round(ratio(v('rarity-' + p[0] + '-text'), v(g)) * 100) / 100 })));
+  const shown = Array.from(document.querySelectorAll('[data-test="dialog"] .pcard, [data-test="dialog"] .scard'), (c) => {
+    const l = c.querySelector('.ix-l');
+    return { what: (c.getAttribute('data-rarity') || 'FC') + ' ' + c.className.split(' ')[0], r: Math.round(ratio(rgb(getComputedStyle(l).color), rgb(getComputedStyle(c).backgroundColor)) * 100) / 100 };
+  });
+  return { tokens, shown };
+}
+flows['popups'] = async function (env) {
+  const g = await env.game();
+  const frames = [];
+  const frame = async (label) => { const f = await g.run(pageFrame); frames.push(label + ' ' + f.size + '@' + f.x + ',' + f.y); return f; };
+  // Keys go to the focused element. Headless Firefox gives the page no focus, so there the same keydown is sent by script.
+  const key = async (name) => {
+    if (env.browser.hasFocus) await g.page.key(name);
+    else await g.run((k) => { const d = document.querySelector('[data-test="dialog"]'); const t = d.contains(document.activeElement) ? document.activeElement : d;
+      t.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); }, name);
+    await sleep(250);
+  };
+  if (!env.browser.hasFocus) env.hand('arrow keys, Enter and Escape in popups by real keyboard (sent as script keydown events: headless Firefox gives the page no focus)');
+  const choices = async () => { await sleep(250); return g.run(pageChoices); }; // after the 120 ms lift / dim transition
+  const reopen = async (screen) => { await g.click('report-minimize'); await g.waitNoScreen(); await g.click('main-action'); await g.waitScreen(screen); };
+
+  // Opening pick: nothing selected, primary disabled; arrows select (the others dim), Enter on the selected card takes it.
+  await g.goto('seed=4&week=3&issueChance=1');
+  await g.waitScreen('opening');
+  const f0 = await frame('opening');
+  let c = await choices();
+  env.check(c.n === 3 && c.checked.every((x) => !x) && c.primary.disabled && c.primary.hook === 'opening-take', 'opening: three cards, none selected, primary disabled (' + JSON.stringify(c.primary) + ')');
+  await key('ArrowRight');
+  await key('ArrowRight');
+  c = await choices();
+  env.check(c.checked.join() === 'false,true,false' && c.primary.text === c.names[1] && !c.primary.disabled, 'arrow keys move the selection to the second card and the primary names it: ' + c.primary.text);
+  env.check(c.opacity[0] <= 0.55 && c.opacity[2] <= 0.55 && c.saturate[0] && c.saturate[2] && c.opacity[1] === 1 && c.tab[1] && !c.tab[0] && c.top[1] < c.top[0] - 5,
+    'the selected card lifts with a Selected tab; the others dim and desaturate (' + JSON.stringify({ o: c.opacity, t: c.top }) + ')');
+  env.check((await frame('opening selected')).size === f0.size, 'selecting does not change the frame size');
+  const want = await g.run(() => window.idlePMState.opening.offered[1].familyId);
+  await key('Enter');
+  await g.waitNoScreen();
+  env.check(await g.run((w) => window.idlePMState.phase === 'ready' && window.idlePMState.equipped[0].familyId === w, want), 'Enter on the selected card takes it (' + want + ')');
+  await g.run(pageRecordCount);
+  await g.click('main-action');
+  await g.speed(5);
+
+  // Issue: Escape does nothing; mouse selection switches; a double click takes Safe at once.
+  await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="issue"]'), [], { stopAtIssue: true, timeout: 60000, label: 'an issue' });
+  await frame('issue');
+  c = await choices();
+  env.check(c.hooks.join() === 'issue-safe,issue-risky' && c.checked.every((x) => !x) && c.primary.disabled, 'issue: Safe and Risky cards, none selected, primary disabled');
+  await key('Escape');
+  env.check((await g.status()).screen === 'issue', 'Escape does nothing during an issue');
+  await g.click('issue-risky', 0, 'dialog');
+  c = await choices();
+  env.check(c.checked.join() === 'false,true' && c.primary.text === 'Choose Risky · roll' && c.opacity[0] <= 0.55, 'selecting Risky dims Safe and the primary reads "Choose Risky · roll"');
+  const odds = await g.run(() => { const r = document.querySelector('[data-test="issue-risky"]'); const o = window.idlePMState.issue.options.find((x) => x.kind === 'risky');
+    return { text: r.textContent, pct: Math.round(o.chance * 100) }; });
+  env.check(odds.text.indexOf(odds.pct + '%') >= 0 && odds.text.indexOf((100 - odds.pct) + '%') >= 0, 'the Risky card shows its real odds (' + odds.pct + '% / ' + (100 - odds.pct) + '%)');
+  const n = await g.run(() => window.idlePMState.issueLog.length);
+  const sp = await g.run(pagePoint, 'issue-safe', 0, 'dialog');
+  await g.page.doubleClick(sp.x, sp.y);
+  await g.waitFor(() => !window.idlePMState.issue, [], 3000, 'issue resolved by double click');
+  env.check(await g.run((k) => window.idlePMState.issueLog.length === k + 1 && window.idlePMState.lastIssueResult.outcome.kind === 'safe', n), 'a double click on Safe takes it at once');
+  // The result toast: one line, clear of the station badges and the route line, full text in its tooltip.
+  const toast = await g.run(() => {
+    const t = document.querySelector('[data-test="issue-result"]'), r = t.getBoundingClientRect();
+    const badges = Array.from(document.querySelectorAll('[data-test^="stage-"] [data-test="station-badge"]'), (b) => b.getBoundingClientRect());
+    const txt = t.querySelector('[data-test="issue-result-text"]');
+    return { h: Math.round(r.height), bottom: Math.round(r.bottom), badgeTop: Math.min.apply(null, badges.map((b) => b.top)), badges: badges.length,
+      hit: badges.some((b) => r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top), tip: txt.getAttribute('data-tip') };
+  });
+  env.check(toast.badges === 6 && !toast.hit && toast.bottom < toast.badgeTop && toast.h <= 34, 'the result toast is one line (' + toast.h + 'px) and ends above the station badges and route line (' + toast.bottom + ' < ' + toast.badgeTop + ')');
+  env.check(/Safe choice/.test(toast.tip), 'the full result is in the toast tooltip');
+  await g.click('issue-result-dismiss');
+
+  // Week report and draft: Escape minimizes, reopening starts with nothing selected; Upgrade and Replace in the same frame.
+  await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], { label: 'a week report with its draft' });
+  await frame('draft');
+  // Score count-up: goal credit counted from its old value to the new one (the raw chip, then the bonus chip, pulsed), and
+  // the report's raw passings counted up from 0. Display only: the final values are the engine's.
+  // While the report is open the board keeps its old values; minimizing it plays the count-up on the visible board.
+  await sleep(1200);
+  const held = await g.run(() => ({ credit: document.querySelector('[data-test="score-credit"]').textContent, n: window.__countRec.credit.filter((e) => e.n === 1).length }));
+  env.check(held.credit === '0' && held.n === 0, 'while the report is open the score panel still shows the old goal credit (' + held.credit + ')');
+  await g.click('report-minimize');
+  await g.waitNoScreen();
+  await sleep(1400);
+  const cnt = await g.run(() => { const r = window.__countRec, s = window.idlePMState, last = s.settlements[0];
+    const num = (t) => Number(String(t).replace(/[^0-9]/g, ''));
+    const credit = r.credit.filter((e) => e.n === 1).map((e) => num(e.t)), raw = r.raw.filter((e) => e.n === 1).map((e) => num(e.t));
+    return { credit, raw, pulse: r.pulse, finalCredit: s.totals.goalCredit, finalRaw: last.rawPassings,
+      shown: num(document.querySelector('[data-test="score-credit"]').textContent), shownRaw: raw[raw.length - 1] }; });
+  const rising = (a) => a.every((x, i) => i === 0 || x >= a[i - 1]);
+  env.check(cnt.credit.length >= 4 && rising(cnt.credit) && cnt.credit[cnt.credit.length - 1] === cnt.finalCredit && cnt.shown === cnt.finalCredit,
+    'after Minimize the score panel counts goal credit up to ' + cnt.finalCredit + ' through ' + cnt.credit.length + ' values (' + cnt.credit.slice(0, 4).join(', ') + ' ...)');
+  env.check(cnt.pulse['score-raw'] >= 1 && cnt.pulse['score-bonus'] >= 1, 'the raw and bonus chips pulse once as their part is added (' + JSON.stringify(cnt.pulse) + ')');
+  env.check(cnt.raw.length >= 4 && cnt.raw[0] < cnt.finalRaw && rising(cnt.raw) && cnt.shownRaw === cnt.finalRaw,
+    'the report\'s raw passings count up to ' + cnt.finalRaw + ' (' + cnt.raw.slice(0, 3).join(', ') + ' ...)');
+  await g.click('main-action');
+  await g.waitScreen('draft');
+  const again = await g.run(() => window.__countRec.credit.filter((e) => e.n === 1).length);
+  await g.click('report-minimize');
+  await g.waitNoScreen();
+  await sleep(600);
+  env.check(await g.run((k) => window.__countRec.credit.filter((e) => e.n === 1).length === k, again), 'reopening and closing the report does not count up again (once per settlement)');
+  await g.click('main-action');
+  await g.waitScreen('draft');
+  await g.run(() => { window.idlePMState.tokens = 3; });
+  env.note('the draft checks grant 3 tokens and fill the perk slots through window.idlePMState (fixtures)');
+  await reopen('draft');
+  await g.click('draft-pick', 0, 'dialog');
+  await key('Escape');
+  await g.waitNoScreen();
+  env.check((await g.status()).phase === 'draft', 'Escape minimizes the week report without resolving the draft');
+  await g.click('main-action');
+  await g.waitScreen('draft');
+  c = await choices();
+  env.check(c.checked.every((x) => !x) && c.primary.disabled && c.primary.hook === 'draft-take', 'a reopened report starts with nothing selected');
+  await g.click('draft-upgrade');
+  await g.waitScreen('upgrade');
+  await frame('upgrade');
+  c = await choices();
+  env.check(c.n >= 1 && c.primary.disabled && c.primary.hook === 'upgrade-confirm', 'upgrade: perk cards, primary disabled until one is selected');
+  await key('Escape');
+  await g.waitScreen('draft');
+  env.check(await g.run(() => window.idlePMState.tokens) === 3, 'Escape goes back from Upgrade to the offers without spending tokens');
+  // Fixtures: the six perk slots filled with the perks whose real effect text is longest (below Superior, so they can be
+  // upgraded), and the three longest permanent perks offered. Every popup must still fit its frame without scrolling.
+  const permIndex = await g.run(() => {
+    const s = window.idlePMState, E = window.IdlePM.engine;
+    const all = [];
+    s.config.cardFamilies.filter((f) => f.duration === 'permanent').forEach((f) => (f.category === 'fiscal' ? [null] : ['S', 'A', 'B', 'C']).forEach((r) =>
+      all.push({ familyId: f.id, rarity: r, n: E.describeCard(s, { familyId: f.id, rarity: r }).effect.length + E.describeCard(s, { familyId: f.id, rarity: r }).name.length / 100 })));
+    all.sort((a, b) => b.n - a.n);
+    const taken = new Set();
+    const pick = (k, ok) => { const out = []; for (const c of all) { if (out.length < k && ok(c) && !taken.has(c.familyId)) { taken.add(c.familyId); out.push({ familyId: c.familyId, rarity: c.rarity }); } } return out; };
+    s.draft.offered = pick(3, () => true);
+    s.equipped = pick(s.config.maxPermanentPerks, (c) => c.rarity !== 'S' && c.rarity !== null);
+    s.equipped[1].rarity = 'C'; s.equipped[2].rarity = 'B'; // every ring colour shows (A, C, B)
+    return 0;
+  });
+  env.note('fixtures: the longest real perk texts offered (' + (await g.run(() => window.idlePMState.draft.offered.map((c) => c.familyId + ' ' + c.rarity).join(', '))) + ') and equipped');
+  await reopen('draft');
+  env.check((await g.run(pageScroll)).over.length === 0, 'with the longest perk texts and six perks the draft fits without scrolling');
+  // The header views: Equipped and Settlement swap the body inside the same frame; Back (and Escape) returns to the cards.
+  await g.click('draft-pick', 1, 'dialog');
+  const tabs0 = await g.run(() => Array.from(document.querySelectorAll('[data-test="report-tabs"] [role="tab"]'), (t) => t.getAttribute('data-test') + (t.getAttribute('aria-selected') === 'true' ? '*' : '')));
+  env.check(tabs0.join() === 'report-tab-report*,report-equipped,report-settlement', 'the report has a tab row: Report (active), Equipped, Settlement (' + tabs0.join(', ') + ')');
+  await g.click('report-equipped');
+  const eq = await g.run(() => ({ view: !!document.querySelector('[data-test="equipped-view"]'), cards: document.querySelectorAll('[data-test="equipped-view"] [data-test="equipped-card"]').length,
+    choices: !!document.querySelector('[data-test="choices"]'), selected: document.querySelector('[data-test="report-equipped"]').getAttribute('aria-selected'),
+    back: (document.querySelector('[data-test="action-bar"] .pf-left [data-test="report-back"]') || {}).textContent,
+    primary: document.querySelector('[data-test-primary]').getAttribute('data-test'), ptext: document.querySelector('[data-test-primary]').textContent, pdis: document.querySelector('[data-test-primary]').disabled }));
+  env.check(eq.view && eq.cards === 6 && !eq.choices && eq.selected === 'true' && eq.back === 'Back to report' && eq.primary === 'draft-take' && !eq.pdis && /^Take /.test(eq.ptext),
+    'the Equipped tab shows the six perks in place of the cards; the bar\'s left side is Back to report and the primary still takes the selection (' + JSON.stringify(eq) + ')');
+  await g.click('report-equipped');
+  env.check(await g.run(() => !!document.querySelector('[data-test="equipped-view"]')), 'clicking the active tab does nothing');
+  env.check((await frame('draft equipped')).size === f0.size && (await g.run(pageScroll)).over.length === 0, 'the Equipped view keeps the frame and does not scroll');
+  await key('Escape');
+  c = await choices();
+  env.check(c.n === 3 && c.checked.join() === 'false,true,false', 'Escape returns from Equipped to the cards, the selection kept');
+  await g.click('report-settlement');
+  env.check(await g.run(() => !!document.querySelector('[data-test="settlement-view"]') && /Settlement/.test(document.querySelector('[data-test="settlement-view"]').textContent)), 'Settlement shows the week\'s settlement');
+  await g.click('report-back');
+  env.check((await choices()).n === 3, 'Back to report returns to the cards');
+  await g.click('draft-upgrade');
+  await g.waitScreen('upgrade');
+  const up0 = await g.run(() => ({ n: document.querySelectorAll('[data-test="upgrade-select"]').length, preview: Array.from(document.querySelectorAll('[data-test="upgrade-preview"]')).filter((e) => e.offsetParent).length }));
+  await g.click('upgrade-select', 2, 'dialog');
+  const up1 = await g.run(() => { const sel = document.querySelector('[data-test="upgrade-select"][aria-checked="true"]'); const shown = Array.from(document.querySelectorAll('[data-test="upgrade-preview"]')).filter((e) => e.offsetParent);
+    const s = window.idlePMState, E = window.IdlePM.engine, cur = s.equipped.find((x) => x.familyId === sel.getAttribute('data-choice'));
+    return { shown: shown.length, perk: shown[0] && shown[0].getAttribute('data-perk'), rarity: shown[0] && shown[0].getAttribute('data-rarity'), want: E.nextRarity(cur.rarity), fam: cur.familyId }; });
+  env.check(up0.n === 6 && up0.preview === 0 && up1.shown === 1 && up1.perk === up1.fam && up1.rarity === up1.want,
+    'Upgrade: six small cards; selecting one shows it one tier up as a full card (' + up1.fam + ' ' + up1.rarity + ')');
+  await key('Escape');
+  await g.waitScreen('draft');
+  if (permIndex >= 0) {
+    await g.click('draft-pick', permIndex, 'dialog');
+    c = await choices();
+    env.check(/· replace a perk$/.test(c.primary.text), 'with six perks the primary says the take replaces one: ' + c.primary.text);
+    await g.click('draft-take');
+    await g.waitScreen('replace');
+    await frame('replace');
+    c = await choices();
+    env.check(c.n === 6 && c.primary.disabled && c.primary.hook === 'replace-confirm', 'replace: the six equipped perks as cards, nothing selected');
+    await key('Escape');
+    await g.waitScreen('draft');
+    await g.choose('draft-pick', permIndex, 'draft-take');
+    await g.waitScreen('replace');
+    await g.click('replace-pick', 2, 'dialog');
+    c = await choices();
+    env.check(c.primary.text === c.names[2] && /^Replace /.test(c.primary.text), 'the primary names the perk to replace: ' + c.primary.text);
+    const rp = await g.run(() => ({ taking: document.querySelector('[data-test="taking-card"]').getAttribute('data-perk'), want: window.idlePMState.draft.offered[0].familyId,
+      stamps: Array.from(document.querySelectorAll('[data-test="replaced-stamp"]'), (e) => getComputedStyle(e).display !== 'none'), intro: !!document.querySelector('[data-test="dialog"] .pf-intro') }));
+    env.check(rp.taking === rp.want && rp.stamps.join() === 'false,false,true,false,false,false' && c.opacity[0] <= 0.55 && !rp.intro,
+      'Replace: the incoming perk as the Taking card; only the selected perk is stamped REPLACED, the others dim; no intro sentence');
+    const sc = await g.run(() => { const s = window.idlePMState, E = window.IdlePM.engine;
+      const cards = Array.from(document.querySelectorAll('[data-test="replace-pick"]'));
+      return { h: cards.map((c) => Math.round(c.getBoundingClientRect().height)), art: cards.every((c) => !!c.querySelector('.sc-art svg')),
+        full: cards.every((c) => c.querySelector('.sc-eff').textContent === E.describeCard(s, s.equipped.find((x) => x.familyId === c.getAttribute('data-choice'))).effect),
+        clamped: cards.filter((c) => c.querySelector('.sc-eff').dataset.fit === 'clamp').length, cut: cards.filter((c) => { const e = c.querySelector('.sc-eff'); return e.scrollHeight > e.clientHeight + 1; }).length,
+        rings: cards.filter((c) => c.getAttribute('aria-checked') !== 'true').map((c) => c.getAttribute('data-rarity') + ' ' + getComputedStyle(c).boxShadow) }; });
+    const ring = (r) => sc.rings.filter((x) => x.startsWith(r + ' '));
+    env.check(Math.min.apply(null, sc.h) >= 180 && sc.art && sc.full && sc.clamped === 0 && sc.cut === 0,
+      'Replace: the small cards fill the height (' + sc.h.join('/') + ' px), with the stage drawing strip and the full effect, nothing cut off');
+    env.check(ring('A').every((x) => /rgb\(155, 123, 255\)/.test(x) && /18px/.test(x)) && ring('A').length > 0 && ring('C').length > 0 && ring('C').every((x) => /rgb\(110, 106, 126\)/.test(x) && !/18px|24px/.test(x)) &&
+      ring('B').every((x) => /rgb\(90, 184, 255\)/.test(x)), 'small cards take the rarity rings: A violet with its glow, C neutral grey without, B blue (' + sc.rings.map((x) => x.slice(0, 1)).join(' ') + ')');
+    const con = await g.run(pageRarityContrast);
+    const low = con.tokens.concat(con.shown).filter((x) => x.r < 4.5);
+    env.check(low.length === 0, 'every rarity corner letter is at least 4.5:1 on its card ground (lowest ' + Math.min.apply(null, con.tokens.concat(con.shown).map((x) => x.r)) + ')');
+    env.note('contrast: ' + con.tokens.map((x) => x.what + ' ' + x.r).join(', '));
+    await g.click('replace-confirm');
+  } else {
+    env.note('no permanent card among the offers: Replace not exercised here');
+    await g.choose('draft-pick', 0, 'draft-take');
+  }
+  await g.waitScreen('week-ready');
+  await frame('week-ready');
+  const br = await g.run(() => { const s = window.idlePMState, E = window.IdlePM.engine, m = E.monthView(s);
+    const need = Math.max(0, m.target - s.totals.goalCredit), left = Math.max(1, m.weeksInMonth - m.weekOfMonth + 1);
+    const q = (h) => { const e = document.querySelector('[data-test="' + h + '"]'); return e ? e.textContent : null; };
+    return { added: (document.querySelector('[data-test="briefing-added"]') || {}).getAttribute && document.querySelector('[data-test="briefing-added"]').getAttribute('data-perk'), label: q('briefing-added-label'),
+      goal: q('briefing-goal'), per: Math.ceil(need / left), neck: q('briefing-neck'), slots: q('briefing-slots'), next: q('briefing-next'),
+      hand: Array.from(document.querySelectorAll('[data-test="briefing-hand"] .chip:not(.empty)'), (c) => c.className.match(/r-[A-Z]/)[0]).length, eq: s.equipped.length,
+      hint: !!document.querySelector('[data-test="action-bar"] .pf-left [data-test="ready-hint"]'), nextCards: s.nextWeekCards.length }; });
+  env.check(br.label === 'Added' && br.added === await g.run(() => window.idlePMState.equipped.find((c) => c.familyId === window.idlePMState.stats.perks.slice(-1)[0].f).familyId),
+    'week ready: the perk just taken is the Added card (' + br.added + ')');
+  env.check((br.per === 0 ? /Base goal made/.test(br.goal) : br.goal.indexOf(br.per.toLocaleString('en-US') + ' raw per week') >= 0) && /Bottleneck/i.test(br.neck) && /Open slots/i.test(br.slots) &&
+    (br.nextCards ? !/None$/.test(br.next) : /None$/.test(br.next)), 'the briefing shows raw per week (' + br.per + '), the bottleneck, open slots and next-week-only perks: ' + [br.neck, br.slots, br.next].join(' | '));
+  env.check(br.hand === br.eq && br.hint && (await g.run(pageScroll)).over.length === 0, 'the equipped perks are a row of hand cards with rarity rings, the hint sits by Minimize, and nothing scrolls');
+  await key('Escape');
+  await g.waitNoScreen();
+  await g.click('main-action');
+  await g.waitScreen('week-ready');
+  await g.run(pageReducedMotion, true);
+  env.note('reduced motion is checked by replacing window.matchMedia in the page (no real system setting)');
+  await g.click('report-start');
+
+  // Month close: the Week 4 report opens with the month banner (met or missed, from the real result); a fixture flips it.
+  await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]') && window.idlePMState.draft.rollover, [], { label: 'the January close', timeout: 90000 });
+  const banner = () => { const b = document.querySelector('[data-test="month-banner"]'); const r = window.idlePMState.monthResults[0];
+    return { met: b.getAttribute('data-met'), want: String(r.met), badge: b.querySelector('[data-test="month-result"]').textContent.trim(), bg: getComputedStyle(b.querySelector('[data-test="month-result"]')).backgroundColor,
+      token: b.querySelector('[data-test="token-line"]').textContent, first: b === document.querySelector('#report-panel').firstElementChild }; };
+  const rm = await g.run(() => { const r = window.__countRec; const later = (a) => a.filter((e) => e.n >= 2);
+    const per = (a) => { const m = {}; later(a).forEach((e) => { m[e.n] = (m[e.n] || 0) + 1; }); return Object.values(m); };
+    return { counting: later(r.credit).some((e) => e.counting), credit: per(r.credit), raw: per(r.raw) }; });
+  env.check(!rm.counting && rm.credit.every((k) => k <= 1) && rm.raw.every((k) => k <= 1), 'with reduced motion the final values show at once (one change per settlement: ' + JSON.stringify(rm) + ')');
+  await g.run(pageReducedMotion, false);
+  const b1 = await g.run(banner);
+  const gold = 'rgb(255, 213, 74)', warn = 'rgb(255, 138, 92)';
+  const ok = (b) => b.met === b.want && b.first && (b.want === 'true' ? b.badge === 'JANUARY CLOSED · MET' && b.bg === gold : b.badge === 'JANUARY CLOSED · MISSED' && b.bg === warn) && /token/i.test(b.token);
+  env.check(ok(b1), 'the January banner tops the Week 4 report: ' + b1.badge + ' (' + b1.bg + '), ' + b1.token);
+  await g.run(() => { const s = window.idlePMState; s.monthResults[0] = Object.assign({}, s.monthResults[0], { met: !s.monthResults[0].met }); });
+  await reopen('draft');
+  const b2 = await g.run(banner);
+  env.check(ok(b2) && b2.met !== b1.met, 'flipped by a fixture, the banner shows the other state: ' + b2.badge + ' (' + b2.bg + ')');
+  env.note('month banner: ' + b1.badge + ' from play, ' + b2.badge + ' from the fixture');
+  await g.click('draft-skip');
+  await g.waitScreen('week-ready');
+  env.check(await g.text('briefing-added-label') === 'No perk taken' && await g.count('briefing-added', 'dialog') === 1, 'after Skip draft the briefing shows an empty card: No perk taken');
+  await g.click('report-settlement');
+  env.check(await g.run(() => !!document.querySelector('[data-test="settlement-view"] [data-test="month-banner"]')), 'in week ready the closed month\'s banner is in the Settlement tab');
+  await key('Escape');
+  env.check(await g.run(() => !!document.querySelector('[data-test="briefing"]')), 'Escape returns from the Settlement tab to the briefing');
+  await g.click('report-minimize');
+  await g.waitNoScreen();
+
+  // Stats, Menu, history, New Run and its confirmation: the same frame; Escape is Close / Back / Cancel.
+  await g.click('stats-button');
+  await g.waitScreen('stats');
+  await frame('stats');
+  await key('Escape');
+  await g.waitNoScreen();
+  await g.click('menu-button');
+  await g.waitScreen('menu');
+  await frame('menu');
+  await g.click('run-panel-toggle');
+  await g.click('run-history');
+  await g.waitScreen('history');
+  await frame('history');
+  await key('Escape');
+  await g.waitScreen('menu');
+  await g.click('run-panel-toggle');
+  await g.click('run-newrun');
+  await g.waitScreen('newrun');
+  await frame('newrun');
+  await g.click('newrun-submit');
+  await g.waitScreen('confirm-new');
+  await frame('confirm-new');
+  await key('Escape');
+  await g.waitScreen('newrun');
+  await key('Escape');
+  await g.waitScreen('menu');
+  await key('Escape');
+  await g.waitNoScreen();
+  env.check(true, 'Escape: Close on Stats and Menu, Back on History and New Run, Cancel on the confirmation');
+  const sizes = new Set(frames.map((x) => x.split(' ').pop()));
+  env.check(sizes.size === 1 && f0.size === '880x620', 'every popup used the same 880 x 620 frame in the same place: ' + Array.from(sizes).join(', '));
+  env.note('frames: ' + frames.join('; '));
+};
+
 // ---------- baseline screenshots (opt-in: --screenshots) ----------
 flows['screenshots'] = async function (env) {
   const dir = path.join(ROOT, 'screenshots');
@@ -899,7 +1307,7 @@ flows['screenshots'] = async function (env) {
     await shot(g, 'board'); // running mid-week (no grips)
     await g.waitScreen('draft', 30000);
     await shot(g, 'report-draft');
-    await g.click('draft-pick', 0);
+    await g.choose('draft-pick', 0, 'draft-take');
     await g.click('report-start');
     await g.waitNoScreen();
     await sleep(1500);
@@ -937,7 +1345,7 @@ flows['screenshots'] = async function (env) {
       const got = {};
       for (let n = 0; n < 12 && !(got.success && got.failed); n++) {
         await gt.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="issue"]'), [], { stopAtIssue: true, timeout: 60000, label: 'an issue' });
-        await gt.click('issue-risky');
+        await gt.choose('issue-risky', 0, 'issue-confirm');
         await gt.waitFor(() => !window.idlePMState.issue, [], 3000, 'issue resolved');
         const outcome = await gt.run(() => document.querySelector('[data-test="issue-result"]').getAttribute('data-outcome'));
         if (!got[outcome]) { await gt.click('pause'); await gt.run(() => window.scrollTo(0, 0)); await shot(gt, outcome === 'success' ? 'toast-success' : 'toast-fail'); await gt.click('pause'); got[outcome] = true; }
@@ -953,6 +1361,136 @@ flows['screenshots'] = async function (env) {
   env.note('saved ' + saved.join(', '));
 };
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'autosave', 'stats', 'two-tab', 'backup'];
+// ---------- popup screenshots (opt-in: --flow=popup-shots --screenshots=p2) ----------
+// Every popup at 1440 x 900 in both browsers, and at 390 x 844 (mobile emulation) in Brave, from real play.
+flows['popup-shots'] = async function (env) {
+  const dir = path.join(ROOT, 'screenshots');
+  fs.mkdirSync(dir, { recursive: true });
+  const saved = [];
+  const phone = env.browser.name === 'brave';
+  const shot = async (g, what) => {
+    await sleep(450);
+    await g.page.screenshot(path.join(dir, env.shotPrefix + '-' + env.browser.name + '-desktop-' + what + '.png'));
+    saved.push('desktop-' + what);
+    if (!phone) return;
+    await g.page.viewport(390, 844, true);
+    await sleep(500);
+    await g.page.screenshot(path.join(dir, env.shotPrefix + '-' + env.browser.name + '-phone-' + what + '.png'));
+    saved.push('phone-' + what);
+    await g.page.viewport(1440, 900, false);
+    await sleep(300);
+  };
+  const g = await env.game();
+  await g.goto('seed=4&week=3&issueChance=1');
+  await g.waitScreen('opening');
+  await shot(g, 'starting-perk');
+  await g.choose('opening-pick', 0, 'opening-take');
+  await g.click('main-action');
+  await g.speed(5);
+  await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="issue"]'), [], { stopAtIssue: true, label: 'an issue' });
+  await g.click('issue-risky', 0, 'dialog');
+  await shot(g, 'issue');
+  await g.click('issue-confirm');
+  await g.waitNoScreen();
+  await g.click('pause');
+  await g.run(() => window.scrollTo(0, 0));
+  await shot(g, 'issue-toast'); // the one-line result toast under the clock
+  await g.click('pause');
+  // The first settlement: the report is minimized and the score panel counts up on the board (shot mid count-up, desktop only).
+  await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], { label: 'a week report' });
+  await g.click('report-minimize');
+  await g.waitNoScreen();
+  await sleep(380);
+  const counting = await g.run(() => document.querySelector('[data-test="score-credit"]').hasAttribute('data-counting'));
+  await g.page.screenshot(path.join(dir, env.shotPrefix + '-' + env.browser.name + '-desktop-board-countup.png'));
+  saved.push('desktop-board-countup' + (counting ? '' : ' (count-up already over)'));
+  await sleep(900);
+  await g.click('main-action');
+  await g.waitScreen('draft');
+  // Fixtures for the Upgrade and Replace shots: 3 tokens, six perks of mixed rarity, a permanent card offered first.
+  await g.run(() => {
+    const s = window.idlePMState, E = window.IdlePM.engine;
+    s.tokens = 3;
+    const used = new Set(s.equipped.map((c) => c.familyId).concat(s.draft.offered.map((c) => c.familyId)));
+    const fams = s.config.cardFamilies.filter((f) => f.category === 'stage' && f.duration === 'permanent' && !used.has(f.id));
+    ['B', 'A', 'C', 'S', 'B'].slice(0, s.config.maxPermanentPerks - s.equipped.length).forEach((r, i) => s.equipped.push({ familyId: fams[i * 3].id, rarity: r }));
+    if (E.describeCard(s, s.draft.offered[0]).duration !== 'Permanent perk') s.draft.offered[0] = { familyId: fams[1].id, rarity: 'A' };
+  });
+  await g.click('report-minimize');
+  await g.waitNoScreen();
+  await g.click('main-action');
+  await g.waitScreen('draft');
+  await g.click('draft-pick', 1, 'dialog');
+  await shot(g, 'report-draft');
+  await g.click('report-equipped');
+  await shot(g, 'draft-equipped');
+  await g.click('report-settlement');
+  await shot(g, 'draft-settlement');
+  await g.click('report-back');
+  await g.click('draft-upgrade');
+  await g.waitScreen('upgrade');
+  await g.click('upgrade-select', 1, 'dialog');
+  await shot(g, 'upgrade');
+  await g.click('dialog-back');
+  await g.waitScreen('draft');
+  await g.choose('draft-pick', 0, 'draft-take');
+  await g.waitScreen('replace');
+  await g.click('replace-pick', 2, 'dialog');
+  await shot(g, 'replace');
+  await g.click('replace-confirm');
+  await g.waitScreen('week-ready');
+  await shot(g, 'week-ready');
+  await g.click('report-equipped');
+  await shot(g, 'week-ready-equipped');
+  await g.click('report-settlement');
+  await shot(g, 'week-ready-settlement');
+  await g.click('report-back');
+  await g.click('report-start');
+  await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]') && window.idlePMState.draft.rollover, [], { label: 'the January close', timeout: 90000 });
+  // The Week 4 report with the month banner: the real result, then the other one (a fixture flips January's result).
+  const met = await g.run(() => window.idlePMState.monthResults[0].met);
+  await shot(g, 'month-close-' + (met ? 'met' : 'missed'));
+  await g.run(() => { const s = window.idlePMState; s.monthResults[0] = Object.assign({}, s.monthResults[0], { met: !s.monthResults[0].met }); });
+  await g.click('report-minimize');
+  await g.waitNoScreen();
+  await g.click('main-action');
+  await g.waitScreen('draft');
+  await shot(g, 'month-close-' + (met ? 'missed' : 'met') + '-fixture');
+  await g.click('report-minimize');
+  await g.waitNoScreen();
+  await g.click('stats-button');
+  await g.waitScreen('stats');
+  await shot(g, 'stats');
+  await g.click('dialog-close');
+  await g.waitNoScreen();
+  await g.click('menu-button');
+  await g.waitScreen('menu');
+  await shot(g, 'menu');
+  await g.click('run-panel-toggle');
+  await g.click('run-history');
+  await g.waitScreen('history');
+  await shot(g, 'history');
+  await g.click('dialog-close');
+  await g.waitScreen('menu');
+  await g.click('run-panel-toggle');
+  await g.click('run-newrun');
+  await g.waitScreen('newrun');
+  await shot(g, 'newrun');
+  await g.page.reload();
+  await g.waitScreen('start');
+  await shot(g, 'start');
+  // The year-end popup: a whole year of 2-second weeks at 5x.
+  const gy = await env.game();
+  await gy.startWeek1('seed=4&week=2');
+  await gy.speed(5);
+  await gy.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="recap"]'), [], { timeout: 200000, label: 'the year-end recap' });
+  await shot(gy, 'year-closed');
+  await gy.click('recap-breakdown');
+  await shot(gy, 'year-closed-breakdown');
+  env.note('saved ' + saved.length + ': ' + saved.join(', '));
+};
+flows['popup-shots'].timeout = 400000;
+
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup'];
 
 module.exports = { flows, DEFAULT_ORDER, Game };

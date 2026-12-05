@@ -41,6 +41,16 @@
   --ink-line: #8A7FB5;
   --construction: rgba(90,184,255,0.17);
   --pencil: rgba(90,184,255,0.35);
+  --rarity-common: #6E6A7E;
+  --rarity-common-text: #B8B5C6;
+  --rarity-uncommon: #5AB8FF;
+  --rarity-uncommon-text: #5AB8FF;
+  --rarity-rare: #9B7BFF;
+  --rarity-rare-text: #B79BFF;
+  --rarity-superior: #FFD54A;
+  --rarity-superior-text: #FFE28A;
+  --rarity-scoring: #FF8A5C;
+  --rarity-scoring-text: #FF8A5C;
   --press: inset 0 -4px 0 rgba(0,0,0,0.38);
   --pressed: inset 0 -1px 0 rgba(0,0,0,0.38);
   --trough: inset 0 4px 0 rgba(0,0,0,0.25);
@@ -49,6 +59,8 @@
   --glow-crystal: 0 0 22px rgba(57,242,195,0.35);
   --glow-boss: 0 0 30px rgba(255,77,109,0.5);
   --glow-rework: 0 0 34px rgba(255,79,176,0.55);
+  --rarity-rare-glow: 0 0 18px rgba(155,123,255,0.35);
+  --rarity-superior-glow: 0 0 24px rgba(255,213,74,0.55);
   --frame: 0 30px 80px rgba(0,0,0,0.7);
   --space-1: 4px;
   --space-2: 8px;

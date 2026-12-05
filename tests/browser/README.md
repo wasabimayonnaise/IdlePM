@@ -25,9 +25,11 @@ node tests/browser/run.js --flow=screenshots --browser=brave --screenshots=after
 - **Exit code:** 0 when every flow passes.
 - **Result marks:** each flow is printed as `PASS`, `FAIL`, or `PASS*`. `PASS*` means it passed but lists a "hand check": a part the headless browser cannot test, which a person has to check by hand.
 - **Browser paths:** set `BRAVE_BIN` or `FIREFOX_BIN` if the browsers are not on `PATH` as `brave` / `firefox`.
-- **Run time:** a full run takes about 3.5 minutes; `year-end` takes about 45 s per browser.
+- **Run time:** a full run takes about 4 minutes; `year-end` takes about 50 s per browser.
+- **Popup frame:** `waitScreen` also measures the popup frame: at 1440×900 (both browsers' default) every popup must be exactly 880×620, or the flow fails.
+- **No scrolling:** at 1440×900, `waitScreen` and `playUntil` also fail the flow when a choice popup (opening, draft, week-ready, upgrade, replace, issue, recap, start, newrun, the confirms, passive) scrolls: its body, or anything inside it. Only Stats, history, the Menu's panels and a report's Settlement / Breakdown views may scroll (in their own panel). So every popup met in every flow is checked, including all the drafts of the `year-end` year. At the end of each browser the run prints which popups were checked and which card texts had to step down a size (`sm`) or clamp (`clamp`) to fit.
 
-The unit tests stay where they were: `node tests/tests.js` or `tests.html` (122/122). The `unit-tests` flow also opens `tests.html` in each browser.
+The unit tests stay where they were: `node tests/tests.js` or `tests.html` (124/124). The `unit-tests` flow also opens `tests.html` in each browser.
 
 ## Flows
 
@@ -35,32 +37,36 @@ The unit tests stay where they were: `node tests/tests.js` or `tests.html` (122/
 |---|---|
 | `unit-tests` | `tests.html` passes in the browser. |
 | `load` | No console errors on load. The board shows Capacity Engineering, Design, Permitting, Construction, Activation and Cleared this week, in order. The opening pick offers 3 perks. The local fonts load, and every SVG icon (the symbols the fonts lack: ◆ ★ ▶ ❚❚ ● ○ ◎ ✓ ✗) draws. |
-| `new-run` | New Run (from the opening pick) with a typed seed. Pick a starting perk; the clock waits. Start January Week 1; the clock and the HUD advance. |
+| `new-run` | New Run (from the opening pick) with a typed seed. Pick a starting perk (select the card, then Take); the clock waits. Start January Week 1; the clock and the HUD advance. |
 | `follow-up` | A mouse click on an active Job credits one click of work (0.04 workdays) to that Job only and counts one mouse Follow Up. A time bubble appears. Nothing else starts: same week, speed and phase, no popup. Also checks Space on a focused Job (keyboard). |
 | `pause-speed` | Pause stops the clock (the button then says Play and the clock says PAUSED) and Play restarts it. Each speed button carries its speed as aria-label and tooltip, sets its speed, shows as pressed alone, and runs the clock at about that rate. |
-| `week-report` | The week closes by itself and the report with the draft opens. Reroll replaces the offers and spends the token. Minimize, then Open week report, shows the same offers. Taking a card doesn't start the week; Start begins Week 2. |
-| `issue` | With `issueChance=1`, an issue offers Safe and Risky and freezes the board. Safe is chosen at one issue and Risky at a later one; each is recorded and shown in the IssueToast. The toast is coloured and labelled by outcome (`data-outcome`: safe / success / failed; badge "SAFE", "RISKY · SUCCESS ✓" or "RISKY · FAILED ✗"). |
-| `month-close` | January closes inside the Week 4 report: the month result, the token line and the February draft. Then February Week 1 starts. |
+| `week-report` | The week closes by itself and the report with the draft opens. Reroll replaces the offers and spends the token. Minimize, then Open week report, shows the same offers. Taking a card (select, then Take) doesn't start the week; Start begins Week 2. |
+| `issue` | With `issueChance=1`, an issue offers Safe and Risky and freezes the board. Safe is chosen at one issue and Risky at a later one (select the card, then the primary confirms); each is recorded and shown in the IssueToast. The toast is coloured and labelled by outcome (`data-outcome`: safe / success / failed; badge "SAFE", "RISKY · SUCCESS ✓" or "RISKY · FAILED ✗"). |
+| `month-close` | January closes inside the Week 4 report: the month banner ("JANUARY CLOSED · MET" or "· MISSED"), its token chip and the February draft. Then February Week 1 starts. |
 | `queue` | Every stage has one queue divider (no "Queue empty" box). Queued tiles show the waiting Jobs in queue order, and no Job appears as two cards. There are no grips while running. Paused, every queued tile has a grip and keeps its height. Drags with the real mouse move a Job up, move a Job down, and change nothing when dropped outside the stage. Dropping over the active area (above the divider) shows a "plays next" indicator under the divider, makes the Job queue position 1, and starts nothing early. Drops that would change nothing show no indicator; mid-drag the lifted tile, the drop line and the dimmed original show. Up and Home on a focused grip reorder, the new position is announced, and focus stays on the grip. In a short window the deck counts and lists the hidden Jobs in order, offers Pause to reorder while running, and its rows have grips that drag. A partly active Job is one tile with one segment per housing (waiting ones dimmed), the status "n housing(s) waiting · queue #k" and a grip while paused. |
-| `board-ui` | A tile's tooltip waits about 600 ms of rest, hides on a press, and comes back only after the pointer leaves and returns. Perk cards and the goal bar have tooltips, the goal bar's holding the raw plan. Menu opens the drawer with year results, the run panel and stage settings, and Close (and Escape) shuts it. The dock icons are centred and the four speed icons are the same size. Triple clicks select no text on the board, HUD and dock. Troughs end just above the perk hand and dock. Keyboard focus shows a 2px ring. At most one bottleneck stage. At 390px the page fits and the board scrolls sideways. |
+| `board-ui` | A tile's tooltip waits about 600 ms of rest, hides on a press, and comes back only after the pointer leaves and returns. Perk cards and the goal bar have tooltips, the goal bar's holding the raw plan. Menu opens the Menu popup (and pauses the running week) with Year results, Run and backup, and Stage settings as tabs; Close shuts it and the week runs again; Escape shuts it and focus returns to Menu. The dock icons are centred and the four speed icons are the same size. Triple clicks select no text on the board, HUD and dock. Troughs end just above the perk hand and dock. Keyboard focus shows a 2px ring. At most one bottleneck stage. At 390px the page fits and the board scrolls sideways. |
 | `sheet` | The drafted sheet. The sheet SVG has a two-line border (8 strokes) and 4 registration marks; 12 construction lines (4 across, 2 margins, 6 stations) and 6 centre lines. The clock, score, dock, title block and troughs are four-stroke frames; troughs are square while tiles stay rounded; open slots and empty perk slots are dashed. The title block shows the real month · week, speed and build, and sits between the perk hand and the dock. Every general note has its numbered balloon on the board; a bottleneck has its note, its badge balloon and a slot dimension matching its real slot count (none of them without one). No jitter: 10 s at 5× (24 s weeks), sampled every ~200 ms: no stroke changes or moves, and a reload draws the very same strokes. |
+| `popups` | Every popup in one frame, select-then-confirm, Escape, the month banner. Opening pick: nothing selected and the primary disabled; arrow keys select (the selected card lifts with a Selected tab, the others dim to about 50% and desaturate) and the primary names the card; Enter on the selected card takes it. Issue: Escape does nothing; selecting Risky dims Safe and the primary reads "Choose Risky · roll"; the Risky card shows its real odds; a double click on Safe takes it at once. The result toast is one line and ends above the station badges and the route line, with the full text in its tooltip. Draft: the tab row reads Report (active), Equipped, Settlement; Escape minimizes; a reopened report has nothing selected; Upgrade opens and Escape goes back without spending; with six perks the primary says "· replace a perk", Replace shows the six equipped perks, Escape goes back, and the primary names the perk to replace. Week ready: the briefing shows the perk just taken as the ADDED card, the raw per week (checked against the month's goal and weeks left), the bottleneck, open slots and next-week-only perks, the equipped perks as hand cards and the hint by Minimize, without scrolling; Escape minimizes. After Skip draft at Week 4 it shows the "No perk taken" card, and its Settlement tab holds the closed month's banner. Week 4: the month banner tops the body, gold and MET or warn and MISSED to match the real result, with its token chip; a fixture flips the result and the banner follows. Stats, Menu, history, New Run and its confirmation: Escape is Close, Back or Cancel. Every frame measured is the same 880×620 in the same place, including before and after a selection. Score count-up: while the first report is open the score panel keeps the old total; after Minimize goal credit passes through rising values to the real total, and reopening and closing the report does not count again; the raw and bonus chips pulse, and the report's raw passings count up from 0; with reduced motion (matchMedia replaced in the page) each later settlement shows its final value at once. With the longest real perk texts offered and six long-text perks equipped (fixtures): the draft fits; the Equipped tab shows the six perks in place of the cards with Back to report on the left while the primary still takes the selection, the active tab does nothing, and Escape returns with the selection kept; Settlement shows the settlement; Upgrade shows six small cards and, once one is selected, it one tier up as a full card; Replace shows the Taking card, stamps only the selected perk REPLACED and dims the others, with no intro sentence; its small cards are at least 180px tall with the drawing strip and the full effect, nothing cut off, and take the rarity rings (A violet with its glow, C grey, B blue). Every rarity corner letter is at least 4.5:1 on its card ground (tokens and the cards shown). |
 | `crew` | With Crew Check-In equipped, a Construction tile shows its rate. Resting the pointer on the tile autoclicks without showing the tooltip, and moving off stops it. |
-| `year-end` | A full year of 2 s weeks at 5×. December closes the year in the year-end recap popup, with no final draft. View year stats opens and closes back to the recap. |
+| `year-end` | A full year of 2 s weeks at 5×. December closes the year in the year-end recap popup, with no final draft; it fits without scrolling, and Breakdown shows the twelve months, then Back returns. View year stats opens and closes back to the recap. |
 | `autosave` | Pause, reload, then Continue gives exactly the same state. Reload during a running week: Continue brings it back paused, in the same week, with no time lost or added. |
 | `stats` | Stats so far pauses the week. Every tab selects its panel. Close resumes. |
 | `two-tab` | A second tab shows "open in another tab" and does not load or write the run. Continue there stops the first tab. Take control here moves control back. |
-| `backup` | Export backup (Menu → Run, autosave and backup) downloads a save with history. A fresh browser context imports it (with the confirm step), and the run matches the exported one exactly. |
-| `screenshots` | Opt-in (`--screenshots`). Saves PNGs to `screenshots/` (git-ignored) at 1440×900 and 390×844: the board mid-week, the week report with draft, the stats screen and an issue popup. At desktop size it also saves: `board-queue` (a long Design queue while running: queued tiles and the deck); `board-paused` (the same, paused: the grips); `toast-success` and `toast-fail` (the IssueToast after a Risky roll that succeeded and one that failed). The board shots are taken while the week runs. |
+| `backup` | Export backup (Menu → Run and backup) downloads a save with history. A fresh browser context imports it (with the confirm step), and the run matches the exported one exactly. |
+| `screenshots` | Opt-in (`--screenshots`). Saves PNGs to `screenshots/` (git-ignored) at 1440×900 and 390×844: the board mid-week, the week report with draft, the stats screen and an issue popup. At desktop size it also saves: `board-queue` (a long Design queue while running: queued tiles and the deck); `board-paused` (the same, paused: the grips); `toast-success` and `toast-fail` (the IssueToast after a Risky roll that succeeded and one that failed). The board shots are taken while the week runs. With `--flow=...`, `--screenshots` saves only from the flows named. |
+| `popup-shots` | Opt-in (`--flow=popup-shots --screenshots=p2`). From real play, every popup at 1440×900 in both browsers and at 390×844 (mobile emulation) in Brave: `starting-perk`, `issue` (Risky selected), `issue-toast`, `report-draft` (a card selected), `draft-equipped`, `draft-settlement`, `upgrade` (a perk selected), `replace` (a perk selected), `month-close-met` / `month-close-missed` (the real result, then the other with `-fixture`), `week-ready` (the briefing), `week-ready-equipped`, `week-ready-settlement`, `stats`, `menu`, `history`, `newrun`, `start`, `year-closed`, `year-closed-breakdown`; and desktop only, `board-countup` (the first week's report minimized, mid count-up). The Upgrade / Replace shots use fixtures (3 tokens, six perks). |
 
-**Removed hooks:** `queue-up`, `queue-down` and `queue-top` (the Up / Down / Move to top buttons) were replaced by `queue-grip`.
+**Removed hooks:** `queue-up`, `queue-down` and `queue-top` (the Up / Down / Move to top buttons) were replaced by `queue-grip`. Phase 2 and its follow-up removed none.
 
 **Fixtures and hand checks** (shown in the output):
 - `week-report` gives itself one token through `window.idlePMState`, because tokens are only earned at month close.
 - `crew` equips Crew Check-In through `window.idlePMState`, so it doesn't have to win the card in a draft.
+- `popups` grants 3 tokens, offers the three longest real perk texts and fills the six perk slots with long-text perks through `window.idlePMState` (to open Upgrade and Replace and to prove they fit), flips January's met flag to show the other banner, and replaces `window.matchMedia` to stand in for reduced motion.
 - `backup` hands the file straight to the hidden file input, so the native file picker is a hand check.
 - In headless Firefox the page never gets document focus, so these are a hand check there:
   - the keyboard Follow Up, and typing the seed if typing fails
-  - Escape on the Menu drawer, focus rings and tooltips on keyboard focus
+  - Escape on the Menu popup (and focus back on Menu), focus rings and tooltips on keyboard focus
+  - arrow keys, Enter and Escape in popups (`popups` sends them as script keydown events there)
   - Crew Check-In autoclicks, which need window focus
 
   Crew Check-In's replacement pickup (carrying on to the next Job under a still pointer) is not automated in either browser.
@@ -81,17 +87,14 @@ The hooks are plain attributes: nothing styles them, and the game's code never r
 | `dialog` | The one popup element. It carries `data-test-screen` (below). |
 | `issue-result` | The IssueToast that shows an issue's outcome. It carries `data-outcome` (safe, success or failed). |
 | `issue-result-badge` | The toast's badge: "SAFE", "RISKY · SUCCESS" + ✓ icon, or "RISKY · FAILED" + ✗ icon. |
+| `issue-result-text` | The toast's one-line short result (Job id and outcome label); the full text is its tooltip (`data-tip`, hover and focus) and a visually hidden sentence. |
 | `queue-status` | A visually hidden polite live region announcing a Job's new queue position after a keyboard or drag move. |
 | `dock` | The dock at the bottom right (Pause, speeds, main action). |
 | `sheet` | The drafted sheet: one aria-hidden SVG behind the page (border, registration marks, construction and centre lines, dimensions). |
 | `title-block` | The title block between the perk hand and the dock (aria-hidden; it repeats the HUD and dock). |
-| `menu`, `menu-close` | The Menu drawer and its Close button. Year results, the run panel and the stage settings live inside it. |
-| `year-results`, `year-results-toggle` | The Year results table (a `<details>`) and its summary. |
 | `save-notice` | The autosave/storage/import notice. |
 | `fx-layer` | The layer that holds Follow Up time bubbles (one child per bubble). |
 | `import-file` | The hidden `<input type=file>` behind Import backup. |
-| `run-panel`, `run-panel-toggle` | The "Run, autosave and backup" panel (inside the Menu drawer) and the control that opens it. |
-| `settings-panel`, `settings-panel-toggle` | The stage settings and seeds panel (inside the Menu drawer) and its toggle. |
 
 ### HUD and board (src/ui.js)
 
@@ -103,7 +106,9 @@ The hooks are plain attributes: nothing styles them, and the game's code never r
 | `speed-1x`, `speed-1.5x`, `speed-3x`, `speed-5x` | Speed buttons (triangle icons), with `aria-pressed` on the active one, and their speed as aria-label and tooltip (`data-tip-title`). |
 | `main-action` | The main phase button (Start … Week N / Week running / Open week report). |
 | `stats-button` | Stats ("Stats so far" screen). |
-| `menu-button` | Menu (opens the drawer; `aria-expanded`). |
+| `menu-button` | Menu (opens the Menu popup; `aria-haspopup="dialog"`). |
+| `station-badge` | A column's station badge (CAP, DES, PER, CON, ACT, the Cleared target), on the route line. |
+| `score-raw`, `score-bonus`, `score-credit` | The score panel's raw chip, bonus chip and goal-credit total. A settlement's count-up waits while the week report is open and plays when it closes (Minimize or Start), once per settlement; while the total counts up it carries `data-counting`; the chips get the class `pulse` for their one pulse. |
 | `goal-bar` | The score panel's bar toward the month's base goal (focusable; tooltip with the raw plan). |
 | `stage-ce`, `stage-design`, `stage-permit`, `stage-construction`, `stage-activation`, `stage-cleared` | The six columns, in board order. |
 | `job` | A Job on the board: an active Job tile's wrapper, or a block in Cleared this week. Its `data-job` attribute holds the Job id (e.g. `Job-25001`). A Job with some housings active and others waiting is this one tile (with `data-queue-item` and a grip while the queue can be reordered). Jobs with nothing active are `queue-job` instead; a Job is never both. |
@@ -125,23 +130,33 @@ The hooks are plain attributes: nothing styles them, and the game's code never r
 `data-test-screen` on `dialog` names the open popup:
 - **Game popups:** `opening`, `draft`, `week-ready`, `upgrade`, `replace`, `issue`, `recap` (year end).
 - **Start, run and confirm screens:** `start`, `newrun`, `confirm-new`, `confirm-import`, `confirm-clear`, `passive`.
-- **Info screens:** `stats`, `history`.
+- **Info screens:** `stats`, `history`, `menu`.
 
 The attribute is removed when no popup is open.
 
-`data-test-primary` marks each popup's one primary action: `report-start`, `recap-continue`, `recap-year-stats`, `upgrade-confirm`, `start-continue`, `start-newrun` (unreadable save), `newrun-submit`, `confirm-replace`, `confirm-clear`, `take-control`, and `dialog-close` (stats, history).
+`data-test-primary` marks each popup's one primary action (always in the action bar, on the right): `opening-take`, `draft-take`, `replace-confirm`, `upgrade-confirm`, `issue-confirm`, `report-start`, `recap-continue`, `recap-year-stats`, `start-continue`, `start-newrun` (unreadable save), `newrun-submit`, `confirm-replace`, `confirm-clear`, `take-control`, `dialog-close` (stats, history) and `menu-close`.
+
+**Frame parts** (every popup): `popup-header` (label line, title `#dlg-title`, optional counter), `popup-counter` (the counter, e.g. Tokens 2 / 3), `popup-body` (scrolls inside the frame), `action-bar` (secondary actions left, tools after a divider, the primary right). The button Escape triggers carries `data-esc` (none in the issue popup).
+
+**Choice cards** (opening, draft, upgrade, replace, issue): `choices` is the card row or grid (`role=radiogroup`); each card is a `role=radio` button with `aria-checked` and `data-action` (what the primary will say). A click, Enter or Space selects; arrows, Home and End move the selection; Enter on the selected card or a double click confirms. `selected-tab` is the "Selected" tab on each card (shown only on the selected one; Replace shows `replaced-stamp` instead). Perk cards carry `data-perk` and `data-rarity` for the shared perk tooltip (full effect and Trigger); a card whose effect had to fit has `data-fit` (`sm` or `clamp`) on its effect. Issue cards get a tooltip (`data-tip`) only when their outcome text was clamped.
 
 | Hook | Element |
 |---|---|
-| `opening-pick`, `opening-newrun` | Opening perk "Take" buttons (one per card) and "Start with a different seed". |
-| `draft-pick` | Draft card "Take" buttons, one per card, in offer order. |
+| `opening-pick`, `opening-take`, `opening-newrun` | Opening perk cards (select), Take (primary, disabled until a card is selected) and "Start with a different seed". |
+| `draft-pick`, `draft-take` | Draft cards (select), in offer order, and Take (primary; "Take X · replace a perk" when the slots are full). |
 | `draft-reroll`, `draft-upgrade`, `draft-skip` | Draft tools. |
-| `upgrade-select`, `upgrade-confirm` | Upgrade view: pick a perk, confirm. |
-| `replace-pick` | Replace view: one button per equipped perk. |
-| `dialog-back`, `dialog-close` | Back (draft sub-views, New Run) and Close/Back (stats, history). |
-| `report-minimize`, `report-start` | Week report: Minimize to reorder queues, and Start next week. |
-| `month-result`, `token-line` | Month-close line in the Week 4 report ("January closed: MET …") and the token award line. |
-| `issue-safe`, `issue-risky`, `issue-result-dismiss` | Issue choices and the IssueToast's OK (dismiss) button. |
+| `upgrade-select`, `upgrade-preview`, `upgrade-confirm` | Upgrade view: the perks as small cards in a grid (select), the selected perk one tier up as a full card (one per option, only the selected one shown), and Upgrade (primary, always present, disabled until a card is selected). |
+| `replace-pick`, `replaced-stamp`, `taking-card`, `replace-confirm` | Replace view: one small card per equipped perk (select), the REPLACED stamp on each (shown on the selected one), the incoming perk as the full "Taking" card, and Replace (primary). |
+| `dialog-back`, `dialog-close` | Back (draft sub-views, New Run) and Close/Back (stats, history). Both trigger on Escape. |
+| `report-minimize`, `report-start` | Week report: Minimize (to reorder queues; Escape), and Start next week. |
+| `report-strip`, `report-raw` | The report's one-line strip of the week's numbers (also the year result's annual numbers), and its raw passings value (`data-count` = the final value; it counts up from 0 when the report first opens). |
+| `report-tabs`, `report-tab-report`, `report-equipped`, `report-settlement`, `report-back` | The report's tab row (`role="tablist"`) at the top of the body (draft, week ready, month close and year result), its Report, Equipped n/6 and Settlement tabs (`aria-selected`), and **Back to report** on the action bar's left while another tab shows (Escape too; the primary keeps its action). |
+| `briefing`, `briefing-added`, `briefing-added-label`, `briefing-goal`, `briefing-pick`, `briefing-neck`, `briefing-slots`, `briefing-next`, `briefing-hand`, `ready-hint` | Week ready's briefing: the perk this week's draft added (a full card, or the dashed "No perk taken" card after Skip) and its tag, the goal credit needed per remaining week with the month-to-date bar, what the pick replaced or upgraded (when it did), the bottleneck, open slots per stage, next-week-only perks, the equipped perks as hand cards, and the hint beside Minimize. |
+| `equipped-view`, `equipped-card`, `settlement-view` | The Equipped tab (the six slots as small cards, `equipped-card` each, and the one-shots) and the Settlement tab (cleared Jobs, bonuses, raw plan, pushed Jobs; scrolls in its own panel). |
+| `month-banner`, `month-result`, `token-line` | The month-close banner at the top of the Week 4 report (also in the year-end popup for December; `data-met` = true/false), its badge ("JANUARY CLOSED · MET" + ✓ or "· MISSED" + ✗) and its token chip ("+1 token", "No token", "Bank full · no token"; the full sentence in its tooltip and a visually hidden span). |
+| `year-result` | The annual banner in the year-end popup ("ANNUAL GOAL MET" / "MISSED"). |
+| `recap-breakdown`, `breakdown-view` | The month or year result's Breakdown tab and its panel (every month, the last week, the unfinished Jobs; scrolls in its own panel). Its Report tab is `report-tab-report`; Back to report is `report-back`. |
+| `issue-safe`, `issue-risky`, `issue-confirm`, `issue-result-dismiss` | Issue choice cards (select), the primary ("Choose Safe" / "Choose Risky · roll") and the IssueToast's OK (dismiss) button. |
 | `recap-continue`, `recap-export`, `recap-newrun`, `recap-view-board`, `recap-year-stats` | Recap actions (Continue appears only when month recaps are not folded into the report). |
 | `start-continue`, `start-newrun`, `start-import`, `start-export`, `start-history`, `start-download-unreadable` | Start screen actions. |
 | `owner-warning` | Start screen line: the run is open in another tab. |
@@ -153,7 +168,10 @@ The attribute is removed when no popup is open.
 | `history-tab-games`, `history-tab-records`, `history-panel` | History screen tabs and panel. |
 | `history-filter-all`, `history-filter-finished`, `history-filter-abandoned`, `history-filter-in-progress` | History filters. |
 | `history-game`, `history-game-stats`, `history-game-play`, `history-clear` | A game row, its Stats and Play this seed buttons, and Clear history. |
-| `run-export`, `run-import`, `run-newrun`, `run-history` | Run panel buttons. |
+| `run-export`, `run-import`, `run-newrun`, `run-history` | Run and backup tab buttons. |
+| `menu`, `menu-close` | The Menu popup's contents (`data-test-screen="menu"`; present only while it is open) and its Close (primary; Escape). |
+| `year-results-toggle`, `run-panel-toggle`, `settings-panel-toggle` | The Menu's tabs (`role=tab`, `aria-selected`): Year results, Run and backup, Stage settings and seeds. |
+| `year-results`, `run-panel`, `settings-panel` | The Menu's tab panel, carrying the hook of the tab shown (one at a time). |
 
 ## Files
 

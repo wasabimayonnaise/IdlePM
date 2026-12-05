@@ -3,7 +3,7 @@
 A short result notice after an issue is resolved, shown under the clock HUD (above the dock on phone).
 
 - **Badge:** names the choice and the outcome: "RISKY · SUCCESS ✓", "RISKY · FAILED ✗" or "SAFE" (✓ and ✗ are SVG icons; the fonts lack them).
-- **Text:** one sentence with the effect.
+- **Text:** one line only: the Job and a short result. The full sentence is its tooltip (hover and focus). It never covers the route line or the station badges.
 - **OK button:** dismisses it.
 
 Colored by the outcome, not the choice:

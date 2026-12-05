@@ -15,7 +15,8 @@ function findBinary(names) {
 }
 
 // WebDriver key codes for the few special keys the flows use.
-const KEYS = { Space: ' ', Enter: '\uE007', Backspace: '\uE003', Tab: '\uE004', Escape: '\uE00C', ArrowUp: '\uE013', ArrowDown: '\uE015', Home: '\uE011' };
+const KEYS = { Space: ' ', Enter: '\uE007', Backspace: '\uE003', Tab: '\uE004', Escape: '\uE00C', ArrowUp: '\uE013', ArrowDown: '\uE015', Home: '\uE011',
+  ArrowLeft: '\uE012', ArrowRight: '\uE014', End: '\uE010' };
 
 class Page {
   constructor(browser, ctx, id) {
@@ -49,6 +50,11 @@ class Page {
   }
   async up() {
     await this.send('input.performActions', { context: this.id, actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [{ type: 'pointerUp', button: 0 }] }] });
+  }
+  async doubleClick(x, y) {
+    const press = [{ type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }];
+    await this.send('input.performActions', { context: this.id, actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' },
+      actions: [{ type: 'pointerMove', x: Math.round(x), y: Math.round(y), origin: 'viewport' }].concat(press, press) }] });
   }
   async tripleClick(x, y) {
     const press = [{ type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }];

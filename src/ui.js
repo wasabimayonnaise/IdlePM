@@ -56,11 +56,6 @@
   }
   function fmt(n) { return Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 }); }
   function stageName(id) { return state.config.stages.find(function (s) { return s.id === id; }).name; }
-  function rarityBadge(d) {
-    return d.rarity ? '<span class="rar rar-' + d.rarity + '">' + d.rarity + ' &middot; ' + esc(d.rarityName) + '</span>'
-      : '<span class="rar rar-F">FC &middot; Scoring</span>';
-  }
-
   // ---------- HUD and dock (static skeletons; text updated in place) ----------
   const icon = FB.icon;
   function speedButtons() {
@@ -84,13 +79,13 @@
     '<div><div id="h-week" data-test="hud-week"><span class="month" id="h-month"></span><span class="sr-only"> - </span><span class="hud-data" id="h-weekline"></span></div>' +
     '<div id="h-day" data-test="hud-clock"></div></div></div>' +
     '<div class="score framed" id="h-score">' + SH.frame('score') + balloonPin('goal') + '<div class="score-head"><span class="label" id="h-target-label"></span><span class="label">Goal <span id="h-target"></span></span></div>' +
-    '<div class="score-row"><div class="score-chip raw"><b id="h-raw"></b><span class="label">Raw</span></div><span class="score-op" aria-hidden="true">+</span>' +
-    '<div class="score-chip bonus"><b id="h-bonus"></b><span class="label">Bonus</span></div><span class="score-op" aria-hidden="true">=</span>' +
-    '<div class="score-chip total"><b id="h-credit"></b><span class="label">Goal credit</span></div></div>' +
+    '<div class="score-row"><div class="score-chip raw"><b id="h-raw" data-test="score-raw"></b><span class="label">Raw</span></div><span class="score-op" aria-hidden="true">+</span>' +
+    '<div class="score-chip bonus"><b id="h-bonus" data-test="score-bonus"></b><span class="label">Bonus</span></div><span class="score-op" aria-hidden="true">=</span>' +
+    '<div class="score-chip total"><b id="h-credit" data-test="score-credit"></b><span class="label">Goal credit</span></div></div>' +
     '<div class="goalbar" id="h-goalbar" data-test="goal-bar" tabindex="0" role="progressbar" aria-valuemin="0" aria-describedby="perk-tip"><span id="h-bar"></span></div></div>' +
     '<div class="hud-right"><section class="notes framed" id="notes" data-test="general-notes" aria-labelledby="notes-title" hidden>' + SH.frame('notes') +
     '<h2 class="label" id="notes-title">General notes</h2><ol id="notes-list"></ol></section><div class="hud-buttons"><button id="h-stats" class="ghost" data-test="stats-button">Stats</button>' +
-    '<button id="h-menu" class="ghost" data-test="menu-button" aria-expanded="false" aria-controls="menu">Menu</button></div><div id="h-msg" role="status"></div></div>';
+    '<button id="h-menu" class="ghost" data-test="menu-button" aria-haspopup="dialog">Menu</button></div><div id="h-msg" role="status"></div></div>';
   // Bottom-right dock: Pause, the four speed steps and the phase button.
   $('dock').innerHTML = SH.frame('dock') + balloonPin('report') + '<button id="h-pause" data-test="pause"></button>' +
     '<div id="h-speeds" role="group" aria-label="Simulation speed">' + speedButtons() + '</div>' +
@@ -104,17 +99,9 @@
     '<div class="tb"><span class="tb-k">Build</span><span class="tb-v" data-test="title-build"><svg viewBox="0 0 14 12"><path d="M7 1 L13 11 H1 Z" fill="none" stroke="var(--warn)" stroke-width="1.2"/></svg>' +
     esc(SV.BUILD) + '</span></div>';
 
-  // Menu drawer: Year results and the testing panels (run, autosave and backup; stage settings and seeds).
-  function setMenu(open, refocus) {
-    $('menu').hidden = !open;
-    $('h-menu').setAttribute('aria-expanded', String(open));
-    if (open) $('menu-close').focus(); else if (refocus) $('h-menu').focus();
-  }
-  $('h-menu').addEventListener('click', function () { setMenu($('menu').hidden, true); });
-  $('menu-close').addEventListener('click', function () { setMenu(false, true); });
-  document.addEventListener('keydown', function (ev) {
-    if (ev.key === 'Escape' && !$('menu').hidden && $('overlay').hidden) { setMenu(false, true); ev.preventDefault(); }
-  });
+  // Menu: a popup (the shared frame) with Year results and the testing panels (run, autosave and backup; stage settings
+  // and seeds) as tabs. Like Stats, opening it pauses a running week and closing it resumes.
+  $('h-menu').addEventListener('click', function () { if (state && !passive) openInfo({ mode: 'menu', tab: 'year' }); });
 
   $('h-action').addEventListener('click', function () {
     if (!state) return;
@@ -140,6 +127,56 @@
   });
 
   let lastPauseKey = '';
+  // Score count-up: a settled week's goal credit counts from its old value to the new one over about a second, on the
+  // visible board: it waits while the week report is open and plays when the report closes (Minimize or Start), once per
+  // settlement. The raw chip pulses as its part is added (first half), then the bonus chip (second half). Display only:
+  // the engine's numbers are already final. With reduced motion, on load, or when the month has rolled over by the time
+  // the report closes, the current values show at once.
+  let scoreShown = null, scoreAnim = null, scorePending = null;
+  const bonusText = function (b) { return b < 0 ? '−' + fmt(-b) : fmt(b); };
+  function scoreWrite(v) {
+    if ($('h-raw').textContent !== fmt(v.raw)) $('h-raw').textContent = fmt(v.raw);
+    if ($('h-bonus').textContent !== bonusText(v.bonus)) $('h-bonus').textContent = bonusText(v.bonus);
+    if ($('h-credit').textContent !== fmt(v.credit)) $('h-credit').textContent = fmt(v.credit);
+  }
+  function scoreCount(raw, bonus, credit) {
+    const n = state.settlements.length, month = E.monthView(state).index;
+    const prev = scoreShown;
+    scoreShown = { state: state, n: n, month: month, raw: raw, bonus: bonus, credit: credit };
+    if (prev && prev.state === state && n > prev.n && credit > prev.credit && raw >= prev.raw && month === prev.month && !reducedMotion())
+      scorePending = { from: scorePending ? scorePending.from : prev, n: n };
+    if (scorePending && (scorePending.from.state !== state || scorePending.from.month !== month)) scorePending = null;
+    if (scoreAnim) return;
+    if (scorePending) {
+      if (overlayMode()) { scoreWrite(scorePending.from); return; } // the report (or another popup) is still open
+      const p = scorePending;
+      scorePending = null;
+      if (month === p.from.month && n === p.n) {
+        scoreAnim = { from: p.from, to: scoreShown, t0: performance.now(), phase: 0 };
+        $('h-credit').dataset.counting = '1';
+        requestAnimationFrame(scoreStep);
+        return;
+      }
+    }
+    scoreWrite(scoreShown);
+  }
+  const SCORE_MS = 1000;
+  function pulse(el) { el.classList.remove('pulse'); void el.offsetWidth; el.classList.add('pulse'); }
+  function scoreStep(now) {
+    const a = scoreAnim;
+    if (!a) return;
+    if (a.to.state !== state) { scoreAnim = null; delete $('h-credit').dataset.counting; return; }
+    const k = Math.min(1, Math.max(0, (now - a.t0) / SCORE_MS));
+    if (a.phase === 0) { a.phase = 1; $('h-raw').textContent = fmt(a.to.raw); pulse($('h-raw')); }
+    if (a.phase === 1 && k >= 0.5) { a.phase = 2; $('h-bonus').textContent = bonusText(a.to.bonus); pulse($('h-bonus')); }
+    const mid = a.from.credit + (a.to.raw - a.from.raw);
+    const v = k < 0.5 ? a.from.credit + (mid - a.from.credit) * (k / 0.5) : mid + (a.to.credit - mid) * ((k - 0.5) / 0.5);
+    $('h-credit').textContent = fmt(Math.round(v));
+    if (k < 1) { requestAnimationFrame(scoreStep); return; }
+    scoreAnim = null;
+    delete $('h-credit').dataset.counting;
+    scoreWrite(scoreShown);
+  }
   function renderHud() {
     $('h-speeds').querySelectorAll('[data-speed]').forEach(function (b) {
       b.setAttribute('aria-pressed', Number(b.dataset.speed) === state.timeSpeed);
@@ -167,9 +204,7 @@
     const raw = state.totals.rawPassings, credit = state.totals.goalCredit, bonus = credit - raw;
     $('h-target-label').textContent = m.name + ' goal credit';
     $('h-target').textContent = fmt(m.target);
-    $('h-raw').textContent = fmt(raw);
-    $('h-bonus').textContent = (bonus < 0 ? '−' + fmt(-bonus) : fmt(bonus));
-    $('h-credit').textContent = fmt(credit);
+    scoreCount(raw, bonus, credit);
     const pct = m.target > 0 ? Math.min(100, 100 * credit / m.target) : 0;
     $('h-bar').style.width = pct.toFixed(1) + '%';
     const bar = $('h-goalbar');
@@ -245,7 +280,7 @@
   // Chips are focusable and show the shared perk tooltip on hover or focus; empty slots are plain spans.
   function chip(card, cls, slot, week) {
     const d = E.describeCard(state, card);
-    return '<span class="chip ' + (cls || '') + '" tabindex="0" aria-describedby="perk-tip" data-perk="' + esc(card.familyId) +
+    return '<span class="chip r-' + (d.rarity || 'F') + ' ' + (cls || '') + '" tabindex="0" aria-describedby="perk-tip" data-perk="' + esc(card.familyId) +
       '" data-rarity="' + esc(card.rarity || '') + '" data-slot="' + (slot || 'permanent') + '"' + (week ? ' data-week="' + week + '"' : '') + '>' +
       (d.rarity ? '[' + d.rarity + '] ' : '[FC] ') + esc(d.name) + '</span>';
   }
@@ -288,14 +323,11 @@
     }
   }
 
-  // Compact Year Results view; re-rendered only when a month closes so its open/closed state sticks.
-  let lastYearKey = -1;
-  function renderYear() {
-    if (state.monthResults.length === lastYearKey) return;
-    lastYearKey = state.monthResults.length;
+  // Year results (a Menu tab): one row per closed month.
+  function yearHtml() {
     const met = state.monthResults.filter(function (r) { return r.met; }).length;
-    $('year-summary').textContent = 'Year results: ' + state.monthResults.length + ' of ' + state.config.months.length + ' months closed, ' + met + ' met';
-    $('year-body').innerHTML = state.monthResults.length ? monthsTable() : '<p>No month has closed yet.</p>';
+    return '<p class="meta">' + state.monthResults.length + ' of ' + state.config.months.length + ' months closed, ' + met + ' met.</p>' +
+      (state.monthResults.length ? monthsTable() : '<p>No month has closed yet.</p>');
   }
 
   // ---------- board ----------
@@ -417,7 +449,7 @@
       const speedPct = E.perk(state, 'speed', st.id);
       const unit = st.level === 'job' ? 'Job' : 'housing';
       html += '<section class="col' + (c === neck ? ' bottleneck' : '') + '" data-test="stage-' + st.id + '" data-stage="' + st.id + '"><div class="col-head">' +
-        '<span class="badge" aria-hidden="true">' + SH.compass(st.id) + STATION[st.id] + (c === neck ? balloon('neck', true) : '') + '</span><h2>' + esc(st.name) + '</h2>' +
+        '<span class="badge" data-test="station-badge" aria-hidden="true">' + SH.compass(st.id) + STATION[st.id] + (c === neck ? balloon('neck', true) : '') + '</span><h2>' + esc(st.name) + '</h2>' +
         '<div class="slots label"><span aria-hidden="true">' + pips(c.used, c.slots) + '</span>' + (c.free === 0 ? ' FULL' : '') + ' · ' + (unit === 'housing' ? 'housing · ' : '') +
         '×' + fmt(st.speed) + (speedPct ? ' +' + speedPct + '%' : '') +
         '<span class="sr-only">: ' + c.used + ' of ' + c.slots + ' ' + unit + ' slots in use' + (c === neck ? ', bottleneck' : '') + '</span></div></div>';
@@ -457,7 +489,7 @@
     // Cleared this week: the week's raw total and one block per cleared Job (settles on Friday).
     const cleared = state.jobs.filter(function (j) { return j.clearedWeek === state.week && j.settledWeek === null; }).sort(PM.scoring.clearOrder);
     const total = cleared.reduce(function (s, j) { return s + j.passings; }, 0);
-    html += '<section class="col cleared" data-test="stage-cleared" data-stage="cleared"><div class="col-head"><span class="badge" aria-hidden="true">' + SH.compass('cleared') + icon('target') + '</span>' +
+    html += '<section class="col cleared" data-test="stage-cleared" data-stage="cleared"><div class="col-head"><span class="badge" data-test="station-badge" aria-hidden="true">' + SH.compass('cleared') + icon('target') + '</span>' +
       '<h2>Cleared this week</h2><div class="label">Settles Friday</div></div>';
     html += '<div class="bin">' + SH.frame('trough-cleared') + '<div class="bin-total' + (total ? '' : ' zero') + '">' + fmt(total) + '</div><div class="label">week raw · ' + cleared.length + (cleared.length === 1 ? ' Job' : ' Jobs') + '</div>' +
       '<div class="blocks">' + cleared.map(function (j) {
@@ -677,7 +709,7 @@
   $('board').addEventListener('pointercancel', function (ev) { if (drag && ev.pointerId === drag.pointerId) endDrag(false); });
   document.addEventListener('keydown', function (ev) { if (drag && ev.key === 'Escape') { ev.preventDefault(); endDrag(false); } }, true);
 
-  // ---------- overlay (single dialog: issue, settlement + draft, perk replacement, recap) ----------
+  // ---------- popups: one frame for every popup (design/components/PopupFrame, design/boards/popup-*.html) ----------
   function overlayMode() {
     if (screen) return screen.mode;
     if (!state) return null;
@@ -694,19 +726,223 @@
     return '<b class="result ' + (r.met ? 'met">MET' : 'missed">MISSED by ' + fmt(r.target - r.goalCredit)) + '</b>';
   }
 
-  function settlementSummary(s) {
+  // PopupFrame: the same size and place for every popup (popup-w x popup-h, centred over the dimmed board; on a phone the
+  // screen minus 24px). A fixed header (label line, title, optional counter on the right), a body that scrolls inside the
+  // frame, and a fixed action bar: secondary actions on the left, tools after a thin divider, exactly one primary action on
+  // the right. Drafted like the board panels: four strokes and two section lines hashed from the popup's name (SH.frame,
+  // SH.rule), so they never move. Nothing a popup shows changes the frame's size.
+  // p: { id, label, title, counter, body, fill (the body holds tabs and a panel that sizes or scrolls by itself),
+  //      secondary, tools, primary }
+  function popupHtml(p) {
+    const tools = (p.tools || []).filter(Boolean);
+    return SH.frame('popup:' + p.id, { pencil: true }) +
+      '<header class="pf-head" data-test="popup-header"><div class="pf-titles"><span class="label pf-label">' + p.label + '</span><h2 id="dlg-title">' + p.title + '</h2></div>' +
+      (p.counter ? '<div class="pf-counter" data-test="popup-counter">' + p.counter + '</div>' : '') + SH.rule('head:' + p.id) + '</header>' +
+      '<div class="pf-body' + (p.fill ? ' pf-fill' : '') + '" data-test="popup-body">' + p.body + '</div>' +
+      '<footer class="pf-bar" data-test="action-bar">' + SH.rule('bar:' + p.id) + '<div class="pf-left">' + (p.secondary || []).filter(Boolean).join('') +
+      (tools.length ? '<span class="pf-div" aria-hidden="true"></span>' + tools.join('') : '') + '</div>' + (p.primary || '') + '</footer>';
+  }
+  function counter(label, value) { return '<span class="label">' + esc(label) + '</span><b>' + value + '</b>'; }
+  function tokensCounter() { return counter('Tokens', state.tokens + ' / ' + state.config.rerolls.maxTokens); }
+  // Action-bar buttons. attrs is attribute text written by this file (hooks and data-* actions).
+  const secBtn = function (attrs, text) { return '<button type="button" class="ghost" ' + attrs + '>' + text + '</button>'; };
+  const primaryBtn = function (attrs, text) { return '<button type="button" class="pf-primary" data-test-primary ' + attrs + '>' + text + '</button>'; };
+  // The primary of a choice popup: disabled and named for what to do until a card is selected, then named for the action.
+  const confirmBtn = function (hook, idle) { return primaryBtn('data-test="' + hook + '" data-confirm data-idle="' + esc(idle) + '" disabled', esc(idle)); };
+
+  // ---------- choice cards: perks and Safe / Risky as playing cards ----------
+  // Select, then confirm: a click (or Enter / Space) selects a card; it lifts and gets a "Selected" tab, the others dim, and
+  // the primary button names the action. A double click takes a card at once. Arrow keys (and Home / End) move the
+  // selection; Enter on the selected card confirms it. Nothing is selected when a popup opens. The selection is view state
+  // only (the upgrade view keeps it in upgradeSel, which the save already carried).
+  let choiceSel = null, choiceKey = '', choiceAction = '';
+  // The report's body view: 'cards' (the report itself), 'equipped', 'settlement' or 'breakdown' (year end). View state only.
+  let reportView = 'cards';
+  // Attributes that give a perk card the shared perk tooltip (full effect, Trigger, and when a one-shot expires).
+  const perkTipAttrs = function (card, slot) {
+    return ' aria-describedby="perk-tip" data-perk="' + esc(card.familyId) + '" data-rarity="' + esc(card.rarity || '') + '" data-slot="' + (slot || 'permanent') + '"';
+  };
+  // A perk as a playing card, one fixed size: corner index (rarity letter, repeated upside down bottom-right), ring by
+  // rarity, the stage on top, a small technical drawing of the stage on graph paper, name, effect (at most 4 lines: it
+  // steps down one size, then clamps; see fitCards) and Lasts. Trigger and the full effect are in the card's tooltip.
+  // o: { value, hook, action, effect, slot, static (a card to look at, not to choose) }
+  function perkCard(card, o) {
+    const d = E.describeCard(state, card);
+    const f = E.family(state, card.familyId);
+    const letter = d.rarity || 'FC';
+    const slot = o.slot || (d.duration === 'Permanent perk' ? 'permanent' : 'next');
+    const inner = '<span class="ix"><span class="ix-l">' + letter + '</span><span class="ix-n">' + esc(d.rarityName) + '</span></span>' +
+      '<span class="ix ix2" aria-hidden="true"><span class="ix-l">' + letter + '</span></span>' +
+      '<span class="pc-stage label">' + esc(d.stage) + '</span>' +
+      '<span class="pc-win">' + SH.art(f.category === 'fiscal' ? 'fiscal' : f.stage) + '</span>' +
+      '<span class="pc-name">' + esc(d.name) + '</span>' +
+      '<span class="pc-eff">' + (o.effect || esc(d.effect)) + '</span>' +
+      '<span class="pc-ft"><span class="label">Lasts</span><span class="fv">' + esc(d.duration) + '</span></span>';
+    const cls = 'pcard r-' + (d.rarity || 'F');
+    if (o.static) return '<div class="' + cls + '" tabindex="0" role="group" aria-label="' + esc(d.rarityName + ' perk: ' + d.name) + '" data-test="' + o.hook + '"' + perkTipAttrs(card, slot) + '>' + inner + '</div>';
+    return '<button type="button" class="' + cls + '" role="radio" aria-checked="false" tabindex="-1" data-test="' + o.hook + '" data-choice="' + esc(o.value) +
+      '" data-action="' + esc(o.action) + '" data-rarity-letter="' + letter + '"' + perkTipAttrs(card, slot) + '>' + inner +
+      '<span class="selt" data-test="selected-tab" aria-hidden="true">Selected</span></button>';
+  }
+  // A small perk card (Replace, Upgrade, Equipped): corner letter, stage, name, a thin strip of the stage's line drawing
+  // and the full effect (it steps down one size if needed and clamps only as a last resort; see fitCards). Small cards
+  // share the height they are given (two rows fill the space). The tooltip has the full text and the Trigger.
+  // o: { value, hook, action, static, stamp (Replace: struck through and stamped REPLACED when selected) }
+  function smallCard(card, o) {
+    const d = E.describeCard(state, card);
+    const f = E.family(state, card.familyId);
+    const inner = '<span class="sc-top"><span class="ix-l">' + (d.rarity || 'FC') + '</span><span class="label">' + esc(d.stage) + '</span></span>' +
+      '<span class="sc-name">' + esc(d.name) + '</span><span class="sc-art">' + SH.art(f.category === 'fiscal' ? 'fiscal' : f.stage, true) + '</span>' +
+      '<span class="sc-eff">' + esc(d.effect) + '</span>';
+    const cls = 'scard r-' + (d.rarity || 'F');
+    if (o.static) return '<div class="' + cls + '" tabindex="0" role="group" aria-label="' + esc(d.rarityName + ' perk: ' + d.name) + '" data-test="' + o.hook + '"' + perkTipAttrs(card, o.slot) + '>' + inner + '</div>';
+    return '<button type="button" class="' + cls + '" role="radio" aria-checked="false" tabindex="-1" data-test="' + o.hook + '" data-choice="' + esc(o.value) +
+      '" data-action="' + esc(o.action) + '"' + perkTipAttrs(card, 'permanent') + '>' + inner +
+      (o.stamp ? '<span class="strike" aria-hidden="true"></span><span class="stamp" data-test="replaced-stamp" aria-hidden="true">REPLACED</span>' : '') +
+      '<span class="selt" data-test="selected-tab" aria-hidden="true">Selected</span></button>';
+  }
+  // A Safe or Risky choice: badge, title, an odds bar (Safe one solid bar; Risky split by its real odds), and each outcome as
+  // a big percentage beside what happens. Everything comes from the issue's own options. Outcome text that does not fit
+  // steps down one size, then clamps, with the full text in the card's tooltip (fitCards).
+  function issueCard(o, i) {
+    const risky = o.kind === 'risky';
+    const pct = risky ? Math.round(o.chance * 100) : 100;
+    const row = function (p, cls, label, cons) {
+      return '<span class="orow"><span class="opct ' + cls + '">' + p + '%</span><span class="otext">' + (label ? '<b>' + esc(label) + ':</b> ' : '') + esc(cons.join(' ')) + '</span></span>';
+    };
+    const full = risky ? [pct + '% ' + o.success.label + ': ' + o.success.consequences.join(' '), (100 - pct) + '% ' + o.failure.label + ': ' + o.failure.consequences.join(' ')]
+      : ['100%: ' + o.consequences.join(' ')];
+    return '<button type="button" class="ocard o-' + o.kind + '" role="radio" aria-checked="false" tabindex="-1" data-test="issue-' + o.kind + '" data-choice="' + i +
+      '" data-action="' + (risky ? 'Choose Risky · roll' : 'Choose Safe') + '" data-full-title="' + esc(o.label) + '" data-full="' + esc(full.join('|')) + '">' +
+      '<span class="ohead"><span class="obadge">' + (risky ? 'RISKY' : 'SAFE') + '</span><span class="label">' + (risky ? 'rolled once on confirm' : 'guaranteed') + '</span></span>' +
+      '<span class="otitle">' + esc(o.label) + '</span>' +
+      '<span class="odds" aria-hidden="true">' + (risky ? '<span class="ok" style="flex:' + pct + '"></span><span class="bad" style="flex:' + (100 - pct) + '"></span>' : '<span class="safe"></span>') + '</span>' +
+      '<span class="orows">' + (risky ? row(pct, 'ok', o.success.label, o.success.consequences) + row(100 - pct, 'bad', o.failure.label, o.failure.consequences)
+        : row(100, 'safe', '', o.consequences)) + '</span>' +
+      '<span class="selt" data-test="selected-tab" aria-hidden="true">Selected</span></button>';
+  }
+  function choicesHtml(label, cards, cls) {
+    return '<div class="choices' + (cls ? ' ' + cls : '') + '" role="radiogroup" aria-label="' + esc(label) + '" data-test="choices">' + cards + '</div>';
+  }
+  // Text that must fit a fixed card: a perk's effect (4 lines) and an issue card's outcomes. Too long: one size down
+  // (eff-sm); still too long: clamp (eff-clamp). data-fit records which, for the tests. Perk cards always carry the full
+  // text in their tooltip; an issue card gets one (data-tip) only when its text was clamped.
+  function fitCards(root) {
+    // Small cards: the effect takes the card's leftover height. Too long: one size down; still too long: clamp to the
+    // lines that fit (the tooltip has the full text).
+    root.querySelectorAll('.sc-eff').forEach(function (el) {
+      el.classList.remove('eff-sm', 'eff-clamp');
+      el.removeAttribute('data-fit'); el.style.removeProperty('-webkit-line-clamp');
+      if (el.scrollHeight <= el.clientHeight + 1) return;
+      el.classList.add('eff-sm'); el.dataset.fit = 'sm';
+      if (el.scrollHeight <= el.clientHeight + 1) return;
+      el.classList.add('eff-clamp'); el.dataset.fit = 'clamp';
+      el.style.setProperty('-webkit-line-clamp', String(Math.max(1, Math.floor(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)))));
+    });
+    root.querySelectorAll('.pc-eff').forEach(function (el) {
+      el.classList.remove('eff-sm', 'eff-clamp');
+      el.removeAttribute('data-fit');
+      if (el.scrollHeight <= el.clientHeight + 1) return;
+      el.classList.add('eff-sm'); el.dataset.fit = 'sm';
+      if (el.scrollHeight <= el.clientHeight + 1) return;
+      el.classList.add('eff-clamp'); el.dataset.fit = 'clamp';
+    });
+    root.querySelectorAll('.ocard').forEach(function (c) {
+      const texts = Array.prototype.slice.call(c.querySelectorAll('.otext'));
+      texts.forEach(function (t) { t.classList.remove('eff-sm', 'eff-clamp'); t.removeAttribute('data-fit'); });
+      c.removeAttribute('data-tip'); c.removeAttribute('data-tip-title'); c.removeAttribute('aria-describedby');
+      if (c.scrollHeight <= c.clientHeight + 1) return;
+      texts.forEach(function (t) { t.classList.add('eff-sm'); t.dataset.fit = 'sm'; });
+      if (c.scrollHeight <= c.clientHeight + 1) return;
+      texts.forEach(function (t) { t.classList.add('eff-clamp'); t.dataset.fit = 'clamp'; });
+      c.dataset.tipTitle = c.dataset.fullTitle; c.dataset.tip = c.dataset.full; c.setAttribute('aria-describedby', 'perk-tip');
+    });
+  }
+  // Show the selection: aria-checked, one Tab stop (the selected card, else the first), dimming, and the primary's name.
+  function applyChoice() {
+    const dlg = $('dialog');
+    const cards = Array.prototype.slice.call(dlg.querySelectorAll('[data-choice]'));
+    const p = dlg.querySelector('[data-confirm]');
+    if (!cards.length) {
+      // The report's other tabs: the cards are not shown, but the selection stands and the primary still takes it.
+      if (p) { p.disabled = choiceSel === null; p.textContent = choiceSel === null ? p.dataset.idle : choiceAction; }
+      return;
+    }
+    const sel = cards.find(function (c) { return c.dataset.choice === choiceSel; }) || null;
+    if (!sel) choiceSel = null;
+    choiceAction = sel ? sel.dataset.action : '';
+    cards.forEach(function (c, i) { c.setAttribute('aria-checked', String(c === sel)); c.tabIndex = (sel ? c === sel : i === 0) ? 0 : -1; });
+    dlg.querySelector('.choices').classList.toggle('has-sel', !!sel);
+    if (p) { p.disabled = !sel; p.textContent = sel ? sel.dataset.action : p.dataset.idle; }
+    // Upgrade: the preview of the selected perk after the upgrade, as one full card on the left.
+    dlg.querySelectorAll('[data-preview]').forEach(function (el) { el.hidden = !sel || el.dataset.preview !== choiceSel; });
+    const hole = dlg.querySelector('[data-preview-hole]');
+    if (hole) hole.hidden = !!sel;
+    if (overlayMode() === 'upgrade') upgradeSel = choiceSel;
+  }
+  function selectChoice(card, focus) {
+    choiceSel = card.dataset.choice;
+    applyChoice();
+    if (focus) card.focus();
+  }
+  function confirmChoice() {
+    const mode = overlayMode();
+    if (!state || choiceSel === null) return;
+    const v = choiceSel;
+    message = '';
+    if (mode === 'opening') { const r = E.pickOpening(state, Number(v)); if (!r.ok) message = r.reason; }
+    else if (mode === 'draft') { const r = E.pickCard(state, Number(v)); if (r.needsReplace) replaceOffer = Number(v); else if (!r.ok) message = r.reason; }
+    else if (mode === 'replace') { const r = E.pickCard(state, replaceOffer, v); message = r.ok ? '' : r.reason; replaceOffer = null; }
+    else if (mode === 'upgrade') {
+      const r = E.upgradePerk(state, v);
+      message = r.ok ? 'Upgraded to ' + r.to + '-tier; effective from next week.' : r.reason;
+      upgradeView = false; upgradeSel = null;
+    } else if (mode === 'issue') { const r = E.resolveIssue(state, Number(v), Date.now()); message = r.ok ? '' : r.reason; }
+    else return;
+    render();
+  }
+
+  // ---------- counting up (display only: the engine's numbers are already final) ----------
+  const reducedMotion = function () { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); };
+  // Count an element's number from `from` to `to` over `ms` (ease-out), formatted like the rest of the game. With reduced
+  // motion, or if the element goes away, the final value shows at once.
+  function countUp(el, from, to, ms) {
+    if (reducedMotion() || from === to) { el.textContent = fmt(to); return; }
+    const t0 = performance.now();
+    el.dataset.counting = '1';
+    (function step(now) {
+      if (!el.isConnected) return;
+      const k = Math.min(1, Math.max(0, (now - t0) / ms)); // a frame's timestamp can be a little before t0
+      el.textContent = fmt(Math.round(from + (to - from) * (1 - Math.pow(1 - k, 3))));
+      if (k < 1) requestAnimationFrame(step); else delete el.dataset.counting;
+    })(t0);
+  }
+  // The week report's raw passings count up from 0 the first time each settlement's report opens.
+  let reportCounted = -1;
+  function countReport(dlg) {
+    const el = dlg.querySelector('[data-count]');
+    if (!el) return;
+    const n = state.settlements.length;
+    if (n === reportCounted) return;
+    reportCounted = n;
+    countUp(el, 0, Number(el.dataset.count), 1000);
+  }
+
+  // ---------- week report parts ----------
+  // The week's four numbers on one slim strip (raw passings, bonus credit, goal credit, month to date / goal).
+  function weekStrip(s, count) {
     const i = Math.floor((s.week - 1) / state.config.weeksPerMonth);
     const m = state.config.months[i];
     const closed = state.monthResults[i];
     const credit = closed ? closed.goalCredit : state.totals.goalCredit;
-    return '<div class="kpis">' +
-      '<div class="kpi"><span>Raw passings (week ' + ((s.week - 1) % state.config.weeksPerMonth + 1) + ')</span><b>' + fmt(s.rawPassings) + '</b></div>' +
-      '<div class="kpi"><span>Bonus credit</span><b>' + (s.bonusCredit >= 0 ? '+' : '') + fmt(s.bonusCredit) + '</b></div>' +
-      '<div class="kpi"><span>Goal credit (week)</span><b>' + fmt(s.goalCredit) + '</b></div>' +
-      '<div class="kpi"><span>' + esc(m.name) + ' to date: goal credit / base goal</span><b>' + fmt(credit) + ' / ' + fmt(m.target) + '</b></div></div>';
+    const cell = function (label, value) { return '<span><span class="label">' + label + '</span>' + value + '</span>'; };
+    return '<div class="strip" data-test="report-strip">' +
+      cell('Raw (wk ' + ((s.week - 1) % state.config.weeksPerMonth + 1) + ')', '<b class="gold"' + (count ? ' data-test="report-raw" data-count="' + s.rawPassings + '"' : '') + '>' + fmt(s.rawPassings) + '</b>') +
+      cell('Bonus', '<b>' + (s.bonusCredit >= 0 ? '+' : '') + fmt(s.bonusCredit) + '</b>') + cell('Goal credit (wk)', '<b>' + fmt(s.goalCredit) + '</b>') +
+      cell(esc(m.name) + ' to date', '<b>' + fmt(credit) + '</b><small>/ ' + fmt(m.target) + '</small>') + '</div>';
   }
-  function settlementDetails(s) {
-    let html = '<details><summary>Settlement details: ' + s.lines.length + ' Job(s) cleared, bonuses applied</summary><div class="details-scroll">';
+  function settlementHtml(s) {
+    let html = '<h3>Settlement: ' + s.lines.length + ' Job' + (s.lines.length === 1 ? '' : 's') + ' cleared</h3>';
     if (!s.lines.length) html += '<p>No Jobs cleared this week.</p>';
     else {
       html += '<table><tr><th>Job</th><th>Hub</th><th class="num">Raw passings</th><th>Job-level bonuses applied</th><th class="num">Credit</th></tr>';
@@ -718,28 +954,18 @@
     }
     s.weeklyBonuses.forEach(function (b) { html += '<p>Weekly: ' + esc(b.label) + ' - ' + (b.applied ? 'APPLIED' : 'not applied') + ' (' + esc(b.reason) + ')</p>'; });
     s.notApplied.forEach(function (b) { html += '<p>Job-level: ' + esc(b.label) + ' - not applied (' + esc(b.reason) + ')</p>'; });
-    html += '<p>Week goal credit, rounded once: <b>' + fmt(s.goalCredit) + '</b>.</p>';
-    return html + '</div></details>';
+    return html + '<p>Week goal credit, rounded once: <b>' + fmt(s.goalCredit) + '</b>.</p>';
   }
-
-  function cardHtml(card, i, attr) {
-    const d = E.describeCard(state, card);
-    const full = state.equipped.length >= state.config.maxPermanentPerks && d.duration === 'Permanent perk';
-    return '<div class="card c-' + (d.rarity || 'F') + '"><div class="head"><span>' + esc(d.stage) + '</span>' + rarityBadge(d) + '</div>' +
-      '<b>' + esc(d.name) + '</b><div class="eff">' + esc(d.effect) + '</div>' +
-      '<div class="meta">Trigger: ' + esc(d.trigger) + '</div><div class="meta">Duration: ' + esc(d.duration) + '</div>' +
-      '<button data-test="' + (attr === 'opening' ? 'opening-pick' : 'draft-pick') + '" data-' + (attr || 'pick') + '="' + i + '">' + (full ? 'Take (replace a perk)' : 'Take') + '</button></div>';
-  }
-
+  // Unfinished Jobs at a month close, grouped by milestone (one small table per group).
   function pushGroupsHtml(r) {
     if (!r.pushGroups.length) return '<p>No unfinished Jobs.</p>';
-    return '<p>Grouped by current milestone. A large group is a clue, not proof of a bottleneck.</p>' + r.pushGroups.map(function (g) {
-      return '<details><summary>' + esc(g.stageName) + ': ' + g.count + ' Job(s), ' + fmt(g.passings) + ' unscored passings</summary>' +
+    return '<p class="meta">Grouped by current milestone. A large group is a clue, not proof of a bottleneck.</p>' + r.pushGroups.map(function (g) {
+      return '<p><b>' + esc(g.stageName) + ': ' + g.count + ' Job(s), ' + fmt(g.passings) + ' unscored passings</b></p>' +
         '<table><tr><th>Job</th><th class="num">Passings</th><th>Stage / housing progress</th><th class="num">Stages left</th><th>Readiness</th></tr>' +
         g.jobs.map(function (p) {
           return '<tr><td>' + esc(p.jobId) + ' ' + esc(p.name) + '</td><td class="num">' + fmt(p.passings) + '</td><td>' + esc(p.progress) + '</td><td class="num">' +
             p.stagesLeft + '</td><td>' + esc(p.readiness) + '</td></tr>';
-        }).join('') + '</table></details>';
+        }).join('') + '</table>';
     }).join('');
   }
 
@@ -752,12 +978,20 @@
       fmt(state.runTotals.goalCredit) + '</b></td><td></td><td></td><td></td><td></td></tr></table>';
   }
 
-  function equippedSummary(ready, last) {
+  // The perks in play as small cards with empty slots, and the one-shots (the report's Equipped tab).
+  function equippedView(ready, last) {
+    const max = state.config.maxPermanentPerks;
+    let grid = '';
+    for (let i = 0; i < max; i++) grid += state.equipped[i] ? smallCard(state.equipped[i], { hook: 'equipped-card', static: true, slot: 'permanent' }) : '<span class="card-hole" aria-hidden="true">Empty slot</span>';
     const row = (cards, slot, week) => cards.length ? cards.map(c => chip(c, '', slot, week)).join(' ') : 'None';
-    const temporary = ready ? state.nextWeekCards : state.activeWeekCards;
-    return '<div class="report-loadout"><b>Equipped perks ' + state.equipped.length + '/' + state.config.maxPermanentPerks + '</b><div>' +
-      row(state.equipped, 'permanent') + '</div><div><b>' + (ready ? 'Next week only' : 'One-shots used this week') + ':</b> ' + row(temporary, ready ? 'next' : 'active') + '</div>' +
-      (ready ? '<details><summary>Cards used in the settled week</summary><div>' + row(last.cardsInEffect, 'used', last.week) + '</div></details>' : '') + '</div>';
+    return '<div class="view-panel equipped-panel" data-test="equipped-view"><div class="loadout-grid">' + grid + '</div>' +
+      '<div class="report-loadout"><div><b>' + (ready ? 'Next week only' : 'One-shots used this week') + ':</b> ' + row(ready ? state.nextWeekCards : state.activeWeekCards, ready ? 'next' : 'active') + '</div>' +
+      (ready ? '<div><b>Cards used in the settled week:</b> ' + row(last.cardsInEffect, 'used', last.week) + '</div>' : '') + '</div></div>';
+  }
+  function settlementView(last, closed, banner) {
+    const index = closed ? state.monthResults.indexOf(closed) : -1;
+    return '<div class="view-panel" data-test="settlement-view" tabindex="0">' + (closed && banner ? monthBanner(closed, index) : '') + (closed ? '<p>' + rawPlan(closed, true) + '</p>' : '') + settlementHtml(last) +
+      (closed ? '<h3>Pushed Jobs by milestone</h3>' + pushGroupsHtml(closed) : '') + '</div>';
   }
   function rawPlan(view, isClose) {
     const target = view.target;
@@ -768,17 +1002,217 @@
       '</b> to stay on pace. ' + (isClose ? (left ? '<b>' + fmt(left) + ' raw shortfall' + (view.monthIndex === state.config.months.length - 1 ? ' at year close.' : ' carries forward.') + '</b>' : 'No raw shortfall to carry.') :
       (left ? fmt(left) + ' raw still needed this month.' : 'On pace or ahead.')) + '</span>';
   }
-  function weeklyHeader(last) {
-    const index = Math.floor((last.week - 1) / state.config.weeksPerMonth);
-    const closed = state.monthResults[index];
-    const week = (last.week - 1) % state.config.weeksPerMonth + 1;
-    return '<h2 id="dlg-title">' + esc(state.config.months[index].name) + ' Week ' + week + ' report</h2>' +
-      settlementSummary(last) + (closed ? '<p class="month-line" data-test="month-result">' + esc(closed.month) + ' closed: ' + resultBadge(closed) + ' &middot; ' + fmt(closed.rawPassings) + ' monthly raw passings &middot; ' + closed.pushes.length + ' Jobs carry forward.</p>' + rawPlan(closed, true) + tokenLine(closed) : '') +
-      settlementDetails(last) + (closed ? '<details><summary>Pushed Jobs by milestone</summary><div class="details-scroll">' + pushGroupsHtml(closed) + '</div></details>' : '');
+  function tokenText(r) {
+    const a = r.tokenAward;
+    return a.status === 'earned' ? 'Token earned: raw passings ' + fmt(r.rawPassings) + ' beat the ' + fmt(r.target) + ' target. Bank: ' + a.tokensAfter + ' / ' + a.maxTokens + '.'
+      : a.status === 'bankFull' ? 'Raw passings beat the target, but the token bank was already full (' + a.maxTokens + ' / ' + a.maxTokens + ').'
+        : 'No token: raw passings ' + fmt(r.rawPassings) + ' did not exceed the ' + fmt(r.target) + ' target (bonus credit does not count). Bank: ' + a.tokensAfter + ' / ' + a.maxTokens + '.';
   }
+  // Month close, at the top of the Week 4 report: gold when the month is met (on goal credit), warn when missed, with the
+  // goal credit against the goal, raw passings, pushed Jobs and the token result (full sentence in its tooltip).
+  function monthBanner(r, index, withPlan) {
+    const next = state.config.months[index + 1];
+    const n = r.pushes.length;
+    const pushed = n + ' Job' + (n === 1 ? '' : 's') + (next ? ' pushed to ' + next.name : ' unfinished at year end');
+    const a = r.tokenAward;
+    const tok = !a ? '' : a.status === 'earned' ? '+1 token' : a.status === 'bankFull' ? 'Bank full · no token' : 'No token';
+    return '<div class="month-banner ' + (r.met ? 'met' : 'missed') + '" data-test="month-banner" data-met="' + r.met + '">' +
+      '<div class="mb-row"><span class="mb-badge" data-test="month-result">' + esc(r.month.toUpperCase()) + ' CLOSED · ' + (r.met ? 'MET ' + icon('check') : 'MISSED ' + icon('cross')) + '</span>' +
+      '<span class="mb-text">Goal credit ' + fmt(r.goalCredit) + ' of ' + fmt(r.target) + ' · raw ' + fmt(r.rawPassings) + ' · ' + pushed + '</span>' +
+      (a ? '<span class="mb-token label" data-test="token-line" tabindex="0" aria-describedby="perk-tip" data-tip-title="Tokens" data-tip="' + esc(tokenText(r)) + '">' + tok +
+        '<span class="sr-only">. ' + esc(tokenText(r)) + '</span></span>' : '') + '</div>' +
+      (withPlan ? '<div class="mb-plan">' + rawPlan(r, true) + '</div>' : '') + '</div>';
+  }
+  // Header title and the top of a week report body (month banner on Week 4, then the strip).
+  function reportTop(last) {
+    const wpm = state.config.weeksPerMonth;
+    const index = Math.floor((last.week - 1) / wpm);
+    const closed = state.monthResults[index];
+    return { title: esc(state.config.months[index].name) + ' Week ' + ((last.week - 1) % wpm + 1) + ' report', closed: closed,
+      html: (closed ? monthBanner(closed, index) : '') + weekStrip(last, true) };
+  }
+  const minimizeBtn = function () { return secBtn('data-test="report-minimize" data-minimize data-esc title="Minimize to reorder queues"', 'Minimize'); };
+  // The report's tabs at the top of the body (Report · Equipped n/6 · Settlement; Report · Breakdown at a month or year
+  // result), drafted like the Menu tabs. A tab swaps the body inside the same frame; while one other than Report shows,
+  // the action bar's left side is "Back to report" (also Escape) and the primary stays what it was.
+  // tabs: [[view, label, hook], ...], the report's own first; views: { view: html } for the others.
+  function tabbed(spec, tabs, views) {
+    const cur = tabs.some(function (t) { return t[0] === reportView; }) ? reportView : 'cards';
+    spec.body = '<div role="tablist" class="tabs report-tabs" aria-label="Report sections" data-test="report-tabs">' + tabs.map(function (t) {
+      const on = t[0] === cur;
+      return '<button type="button" role="tab" id="rtab-' + t[0] + '" data-test="' + t[2] + '" data-view="' + t[0] + '" aria-selected="' + on + '" aria-controls="report-panel" tabindex="' + (on ? 0 : -1) + '">' + t[1] + '</button>';
+    }).join('') + '</div><div role="tabpanel" id="report-panel" class="report-panel' + (cur === 'cards' ? '' : ' in-view') + '" aria-labelledby="rtab-' + cur + '">' + (cur === 'cards' ? spec.body : views[cur]) + '</div>';
+    spec.fill = true;
+    if (cur !== 'cards') { spec.secondary = [secBtn('data-test="report-back" data-view="cards" data-esc', 'Back to report')]; spec.tools = []; }
+    return spec;
+  }
+  const reportTabs = function () {
+    return [['cards', 'Report', 'report-tab-report'], ['equipped', 'Equipped ' + state.equipped.length + '/' + state.config.maxPermanentPerks, 'report-equipped'], ['settlement', 'Settlement', 'report-settlement']];
+  };
+  // Switch the report's tab (a tab click, the arrow keys on the tabs, or Back to report); the active tab does nothing.
+  function setReportView(v) {
+    if (v === reportView) return;
+    reportView = v;
+    render();
+    const t = $('dialog').querySelector('[role="tab"][data-view="' + v + '"]');
+    (t || $('dialog')).focus();
+  }
+  // The perk this week's draft added (from the run's perk log): { card, label, note } or null when the draft was skipped.
+  function draftOutcome() {
+    const log = state.stats && Array.isArray(state.stats.perks) ? state.stats.perks : null;
+    if (!log) return { unknown: true };
+    const week = state.week - 1;
+    const e = log.slice().reverse().find(function (x) { return x.w === week && x.a !== 'opening'; });
+    if (!e || e.a === 'skip') return null;
+    const card = { familyId: e.f, rarity: e.r || null };
+    if (e.a === 'upgrade') return { card: card, label: 'Upgraded', note: 'from ' + E.RARITY_NAMES[e.from] };
+    if (e.a === 'replace') return { card: card, label: 'Added', note: 'replaced ' + E.describeCard(state, { familyId: e.x, rarity: e.xr || null }).name };
+    return { card: card, label: 'Added', note: '' };
+  }
+  // Week ready: a briefing for the next week, from the game state only (see the README of the browser tests for the hooks).
+  function briefingHtml() {
+    const m = E.monthView(state);
+    const model = boardModel();
+    const credit = state.totals.goalCredit;
+    const need = Math.max(0, m.target - credit);
+    const weeksLeft = Math.max(1, m.weeksInMonth - m.weekOfMonth + 1);
+    const perWeek = Math.ceil(need / weeksLeft);
+    const pct = m.target > 0 ? Math.min(100, 100 * credit / m.target) : 0;
+    const out = draftOutcome();
+    const left = out && out.card
+      ? '<div class="brief-card"><span class="added-tag" data-test="briefing-added-label">' + out.label + '</span>' + perkCard(out.card, { hook: 'briefing-added', static: true, slot: E.family(state, out.card.familyId).duration === 'permanent' ? 'permanent' : 'next' }) +
+        '</div>'
+      : '<div class="brief-card"><span class="added-tag none" data-test="briefing-added-label">' + (out && out.unknown ? 'Not recorded' : 'No perk taken') + '</span><span class="card-hole" data-test="briefing-added">' +
+        (out && out.unknown ? 'This run\'s draft log was not tracked.' : 'The draft was skipped: your build is unchanged.') + '</span></div>';
+    const open = model.cols.filter(function (c) { return c.free > 0; });
+    const next = state.nextWeekCards;
+    const row = function (hook, label, value) { return '<div class="brief-row" data-test="' + hook + '"><span class="label">' + label + '</span><span class="brief-val">' + value + '</span></div>'; };
+    let hand = '';
+    for (let i = 0; i < state.config.maxPermanentPerks; i++) hand += state.equipped[i] ? handCard(state.equipped[i], 'permanent', false) : '<span class="chip empty" aria-hidden="true"></span>';
+    return '<div class="briefing" data-test="briefing">' + left +
+      '<div class="brief-panel"><h3>Before ' + esc(m.name) + ' Week ' + m.weekOfMonth + '</h3>' +
+      '<div class="brief-goal" data-test="briefing-goal"><div class="brief-big">' + (need ? '<b>' + fmt(perWeek) + '</b><span> raw per week</span>' : '<b class="met">Base goal made</b>') + '</div>' +
+      '<span class="meta">' + (need ? fmt(need) + ' goal credit still needed over ' + weeksLeft + ' week' + (weeksLeft === 1 ? '' : 's') + ' (bonus credit counts too)' : esc(m.name) + ' already has ' + fmt(credit) + ' of its ' + fmt(m.target) + ' base goal') + '</span>' +
+      '<div class="brief-bar" role="img" aria-label="' + esc(m.name + ' goal credit ' + fmt(credit) + ' of ' + fmt(m.target)) + '"><span style="width:' + pct.toFixed(1) + '%"></span></div>' +
+      '<span class="label">' + esc(m.name) + ' to date ' + fmt(credit) + ' / ' + fmt(m.target) + '</span></div>' +
+      (out && out.note ? row('briefing-pick', out.label + ' this week', esc(E.describeCard(state, out.card).name) + ' · ' + esc(out.note)) : '') +
+      row('briefing-neck', 'Bottleneck', model.neck ? '<b>' + esc(model.neck.st.name) + '</b> · ' + model.neck.order.length + ' queued' : 'No bottleneck') +
+      row('briefing-slots', 'Open slots', open.length ? open.map(function (c) { return esc(c.st.name) + ' <b>' + c.free + '</b>'; }).join(' · ') : 'None: every stage is full') +
+      row('briefing-next', 'Next week only', next.length ? next.map(function (c) { return chip(c, '', 'next'); }).join(' ') : 'None') + '</div>' +
+      '<div class="brief-hand" data-test="briefing-hand"><span class="label">Equipped ' + state.equipped.length + '/' + state.config.maxPermanentPerks + '</span><div class="hand">' + hand + '</div></div></div>';
+  }
+
+  // ---------- the game's popups ----------
+  function gamePopup(mode) {
+    const last = state.settlements[state.settlements.length - 1];
+    const maxPerks = state.config.maxPermanentPerks;
+    if (mode === 'issue') {
+      const iss = state.issue;
+      const job = E.jobById(state, iss.jobId);
+      return { id: 'issue', label: 'Issue · board paused', title: esc(iss.title), counter: '<span class="issue-badge">ISSUE</span>',
+        body: '<div class="iss-job"><b class="iss-id">' + esc(job.id) + '</b><span class="iss-name">' + esc(job.name) + ' · ' + esc(job.hub) + '</span><span class="label">' + fmt(job.passings) +
+          ' passings · ' + esc(stageName(iss.stage)) + (iss.housing !== null && iss.housing >= 0 ? ' · housing ' + (iss.housing + 1) + ' of ' + job.housings : '') + ' · ' + esc(E.clockView(state).day) + '</span></div>' +
+          '<p class="iss-text">' + esc(iss.text) + ' The whole board is paused until you choose.</p>' + choicesHtml('Issue choices', iss.options.map(issueCard).join(''), 'issue-choices'),
+        primary: confirmBtn('issue-confirm', 'Select Safe or Risky') };
+    }
+    if (mode === 'opening') {
+      return { id: 'opening', label: 'Starting perk · once per run', title: 'Pick your starting perk', counter: counter('Perks', state.equipped.length + ' / ' + maxPerks),
+        body: '<p class="pf-intro">Choose one permanent perk before January Week 1. It equips immediately; the clock does not start until you press Start January Week 1.</p>' +
+          choicesHtml('Starting perks', state.opening.offered.map(function (c, i) { return perkCard(c, { value: i, hook: 'opening-pick', action: 'Take ' + E.describeCard(state, c).name, slot: 'permanent' }); }).join('')) +
+          '<p class="meta pf-foot">' + seedLine() + '</p>',
+        secondary: [secBtn('data-test="opening-newrun" data-sv="newrun"', 'Start with a different seed')],
+        primary: confirmBtn('opening-take', 'Select a perk') };
+    }
+    if (mode === 'draft' || mode === 'week-ready') {
+      const m = E.monthView(state);
+      const top = reportTop(last);
+      const spec = { id: mode, label: mode === 'draft' ? 'Week report · draft' : 'Week report · next week', title: top.title, counter: tokensCounter() };
+      const views = { equipped: equippedView(mode === 'week-ready', last), settlement: settlementView(last, top.closed, mode === 'week-ready') };
+      if (mode === 'week-ready') {
+        return tabbed(Object.assign(spec, {
+          body: briefingHtml(),
+          secondary: [minimizeBtn(), '<span class="pf-hint" data-test="ready-hint">Reorder your queues before starting</span>'],
+          primary: primaryBtn('data-test="report-start" data-start-next', 'Start ' + esc(m.name) + ' Week ' + m.weekOfMonth) }), reportTabs(), views);
+      }
+      const full = state.equipped.length >= maxPerks;
+      const cost = state.config.rerolls.upgradeCost;
+      const rerollNote = state.draft.rerolled ? 'Already rerolled this draft' : state.tokens < 1 ? 'No tokens' : 'Spends 1 token; replaces all three offers';
+      const cards = state.draft.offered.map(function (c, i) {
+        const d = E.describeCard(state, c);
+        return perkCard(c, { value: i, hook: 'draft-pick', action: 'Take ' + d.name + (full && d.duration === 'Permanent perk' ? ' · replace a perk' : '') });
+      }).join('');
+      return tabbed(Object.assign(spec, {
+        body: top.html + '<div class="pf-row"><h3>Pick a card for ' + esc(state.draft.rollover ? m.nextName + ' Week 1' : m.name + ' Week ' + (m.weekOfMonth + 1)) + '</h3></div>' + choicesHtml('Draft offers', cards),
+        secondary: [minimizeBtn(), full ? secBtn('data-test="draft-skip" data-skip="1" title="Keep your build; no card this week"', 'Skip draft') : ''],
+        tools: ['<button type="button" class="ghost" data-test="draft-reroll" data-reroll="1"' + (state.draft.rerolled || state.tokens < 1 ? ' disabled' : '') + ' title="' + esc(rerollNote) + '">Reroll · 1 token</button>',
+          E.upgradeOptions(state).length ? '<button type="button" class="ghost" data-test="draft-upgrade" data-upgrade-open="1"' + (state.tokens < cost ? ' disabled' : '') +
+            ' title="Spends ' + cost + ' tokens and uses this pick: one perk goes up one tier">Upgrade perk · ' + cost + '</button>' : ''],
+        primary: confirmBtn('draft-take', 'Select a card') }), reportTabs(), views);
+    }
+    if (mode === 'upgrade') {
+      const cost = state.config.rerolls.upgradeCost;
+      const opts = E.upgradeOptions(state);
+      const cards = opts.map(function (c) {
+        return smallCard(c, { value: c.familyId, hook: 'upgrade-select', action: 'Upgrade ' + E.describeCard(state, c).name + ' · ' + cost + ' tokens' });
+      }).join('');
+      const previews = opts.map(function (c) {
+        const cur = E.describeCard(state, c);
+        return '<div class="swap-left" data-preview="' + esc(c.familyId) + '" hidden><span class="label">After upgrade · ' + esc(E.RARITY_NAMES[E.nextRarity(c.rarity)]) + '</span>' +
+          perkCard({ familyId: c.familyId, rarity: E.nextRarity(c.rarity) }, { hook: 'upgrade-preview', static: true, slot: 'permanent' }) +
+          '<p class="meta">Now (' + esc(cur.rarityName) + '): ' + esc(cur.effect) + '</p></div>';
+      }).join('');
+      return { id: 'upgrade', label: 'Week report · upgrade a perk', title: 'Upgrade perk', counter: tokensCounter(),
+        fill: true, body: '<div class="swap"><div>' + previews + '<div class="swap-left" data-preview-hole><span class="label">After upgrade</span><span class="card-hole">Select a perk to see it one tier up</span></div></div>' +
+          '<div class="swap-right"><span class="label">' + cost + ' tokens · uses this draft pick · one tier up, from next week</span>' + choicesHtml('Perks you can upgrade', cards, 'grid') + '</div></div>',
+        secondary: [secBtn('data-test="dialog-back" data-back="1" data-esc', 'Back to offers')],
+        primary: confirmBtn('upgrade-confirm', 'Select a perk to upgrade') };
+    }
+    if (mode === 'replace') {
+      const incoming = state.draft.offered[replaceOffer];
+      const cards = state.equipped.map(function (c) { return smallCard(c, { value: c.familyId, hook: 'replace-pick', action: 'Replace ' + E.describeCard(state, c).name, stamp: true }); }).join('');
+      return { id: 'replace', label: 'Week report · replace a perk', title: 'Permanent perks are full (' + maxPerks + ')', counter: counter('Perks', state.equipped.length + ' / ' + maxPerks),
+        fill: true, body: '<div class="swap"><div class="swap-left"><span class="label">Taking</span>' + perkCard(incoming, { hook: 'taking-card', static: true, slot: 'permanent' }) + '</div>' +
+          '<div class="swap-right"><span class="label">Equipped ' + state.equipped.length + ' / ' + maxPerks + '</span>' + choicesHtml('Equipped perks', cards, 'grid replace-grid') + '</div></div>',
+        secondary: [secBtn('data-test="dialog-back" data-back="1" data-esc', 'Back to draft')],
+        primary: confirmBtn('replace-confirm', 'Select a perk to replace') };
+    }
+    if (mode === 'recap') {
+      const r = state.recap || state.monthResults[state.monthResults.length - 1];
+      const index = state.monthResults.indexOf(r) >= 0 ? state.monthResults.indexOf(r) : state.monthResults.length - 1;
+      const wk = E.monthView(state).weekOfMonth;
+      const weekStats = '<h3>' + esc(r.month) + ' Week ' + wk + '</h3>' + weekStrip(last, false) + settlementHtml(last);
+      const pushed = '<h3>' + (state.runComplete ? 'Unfinished Jobs' : 'Pushed Jobs') + ' by milestone</h3>' + pushGroupsHtml(r);
+      const tabs = [['cards', 'Report', 'report-tab-report'], ['breakdown', 'Breakdown', 'recap-breakdown']];
+      if (!state.runComplete) {
+        const next = E.monthView(state).nextName;
+        return tabbed({ id: 'recap', label: 'Month closed', title: esc(r.month) + ' closed', body: monthBanner(r, index, true) +
+            '<p>A miss does not end the run. ' + esc(next) + ' starts with fresh monthly counters. Outstanding raw shortfall and unfinished Jobs carry forward.</p>',
+          primary: primaryBtn('data-test="recap-continue" data-continue="1"', 'Continue to ' + esc(next)) }, tabs,
+          { breakdown: '<div class="view-panel" data-test="breakdown-view" tabindex="0">' + weekStats + pushed + '</div>' });
+      }
+      const year = E.fiscalYearView(state);
+      const met = state.monthResults.filter(function (x) { return x.met; }).length;
+      const spec = { id: 'recap', label: 'Year result', title: 'Fiscal year closed', counter: counter('Months met', met + ' / ' + state.monthResults.length) };
+      const cell = function (label, value) { return '<span><span class="label">' + label + '</span>' + value + '</span>'; };
+      return tabbed(Object.assign(spec, {
+        body: '<div class="month-banner year ' + (year.won ? 'met' : 'missed') + '" data-test="year-result"><div class="mb-row"><span class="mb-badge">' +
+          (year.won ? 'ANNUAL GOAL MET ' + icon('check') : 'ANNUAL GOAL MISSED ' + icon('cross')) + '</span><span class="mb-text">' + fmt(year.raw) + ' / ' + fmt(year.target) + ' raw passings' +
+          (year.remaining ? ' · short by ' + fmt(year.remaining) : '') + '</span></div></div>' +
+          '<div class="strip" data-test="report-strip">' + cell('Months met', '<b>' + met + '</b><small>of ' + state.monthResults.length + '</small>') + cell('Annual raw', '<b class="gold">' + fmt(state.runTotals.rawPassings) + '</b>') +
+          cell('Annual goal credit', '<b>' + fmt(state.runTotals.goalCredit) + '</b>') + cell('Unfinished Jobs', '<b>' + r.pushes.length + '</b>') + '</div>' +
+          monthBanner(r, index, true) +
+          '<p class="meta">' + seedLine() + '</p><p>The year is over. Start a <b>New Run</b> to play another year. The <b>Breakdown</b> tab shows every month, the last week and the unfinished Jobs.</p>',
+        secondary: [secBtn('data-test="recap-view-board" data-hide-recap="1" data-esc', 'View board'), secBtn('data-test="recap-newrun" data-sv="newrun"', 'New Run')],
+        tools: [secBtn('data-test="recap-export" data-sv="export"', 'Export backup')],
+        primary: primaryBtn('data-test="recap-year-stats" data-sv="year-stats"', 'View year stats') }), tabs,
+        { breakdown: '<div class="view-panel" data-test="breakdown-view" tabindex="0"><h3>Months</h3>' + monthsTable() + weekStats + pushed + '</div>' });
+    }
+    return null;
+  }
+
   function renderOverlay() {
     const mode = overlayMode();
-    const key = screen ? 'screen|' + screenRev : !state ? 'none' : [mode, state.phase, state.week, replaceOffer, upgradeView, upgradeSel, state.issue ? state.issue.id : '', state.tokens,
+    const key = screen ? 'screen|' + screenRev : !state ? 'none' : [mode, state.phase, state.week, replaceOffer, upgradeView, reportView, state.issue ? state.issue.id : '', state.tokens,
       state.draft ? state.draft.offered.map(function (c) { return c.familyId + c.rarity; }).join() : ''].join('|');
     if (key === lastOverlayKey) return;
     lastOverlayKey = key;
@@ -787,105 +1221,31 @@
     $('app').inert = !!mode;
     // Test hook: which popup is open (tests/browser/README.md). An attribute only; nothing styles or reads it.
     if (mode) dlg.setAttribute('data-test-screen', mode); else dlg.removeAttribute('data-test-screen');
-    if (!mode) { overlay.hidden = true; dlg.innerHTML = ''; return; }
-    if (screen) { dlg.innerHTML = screenHtml(screen); overlay.hidden = false; (dlg.querySelector('[data-autofocus]') || dlg.querySelector('button:not(:disabled)') || dlg).focus(); return; }
-    let html = '';
-    const last = state.settlements[state.settlements.length - 1];
-    if (mode === 'issue') {
-      const iss = state.issue;
-      const job = E.jobById(state, iss.jobId);
-      html += '<h2 id="dlg-title">Issue: ' + esc(iss.title) + '</h2>';
-      html += '<p><b>' + esc(job.id) + '</b> ' + esc(job.name) + ' (' + esc(job.hub) + ', ' + fmt(job.passings) + ' passings) &middot; Milestone: <b>' +
-        esc(stageName(iss.stage)) + '</b>' + (iss.housing !== null && iss.housing >= 0 ? ' &middot; Housing ' + (iss.housing + 1) + ' of ' + job.housings : '') +
-        ' &middot; ' + esc(E.clockView(state).day) + '</p><p>' + esc(iss.text) + ' The whole board is paused until you choose.</p><div class="options">';
-      iss.options.forEach(function (o, i) {
-        const kind = o.kind === 'risky' ? 'Risky' : 'Safe';
-        html += '<div class="option ' + o.kind + '"><b>' + kind + ': ' + esc(o.label) + '</b><span class="meta">' +
-          (o.kind === 'risky' ? Math.round(o.chance * 100) + '% / ' + (100 - Math.round(o.chance * 100)) + '% odds, rolled once when confirmed' : 'Guaranteed result') +
-          '</span><ul>' + o.consequences.map(function (c) { return '<li>' + esc(c) + '</li>'; }).join('') + '</ul>' +
-          '<button data-test="issue-' + o.kind + '" data-issue="' + i + '">Choose ' + kind + ': ' + esc(o.label) + '</button></div>';
-      });
-      html += '</div>';
-    } else if (mode === 'opening') {
-      html += '<h2 id="dlg-title">Pick Your Starting Perk</h2><p>Choose one permanent perk before January Week 1. It equips immediately; ' +
-        'the clock does not start until you press Start January Week 1. This pick happens once per run.</p><div class="cards">' +
-        state.opening.offered.map(function (c, i) { return cardHtml(c, i, 'opening'); }).join('') + '</div>' +
-        '<p class="meta">' + seedLine() + ' <button class="mini" data-test="opening-newrun" data-sv="newrun">Start with a different seed</button></p>';
-    } else if (mode === 'draft') {
-      const m = E.monthView(state);
-      html += weeklyHeader(last) + equippedSummary(false, last);
-      html += '<h3>Pick a card for ' + esc(state.draft.rollover ? m.nextName + ' Week 1' : m.name + ' Week ' + (m.weekOfMonth + 1)) + '</h3>';
-      html += draftTools();
-      html += '<div class="cards">' + state.draft.offered.map(function (c, i) { return cardHtml(c, i); }).join('') + '</div>';
-    } else if (mode === 'week-ready') {
-      html += weeklyHeader(last) + equippedSummary(true, last) + '<p>Draft resolved. Reorder your queues before starting if needed.</p>';
-    } else if (mode === 'upgrade') {
-      html += '<h2 id="dlg-title">Upgrade Perk</h2><p>Costs ' + state.config.rerolls.upgradeCost + ' tokens and uses this draft pick. The perk goes up exactly one tier and takes effect from next week. ' +
-        'Settled scores do not change.</p><div class="cards">';
-      E.upgradeOptions(state).forEach(function (c) {
-        const cur = E.describeCard(state, c);
-        html += '<div class="card c-' + c.rarity + (upgradeSel === c.familyId ? ' selected' : '') + '"><div class="head"><span>' + esc(cur.stage) + '</span>' + rarityBadge(cur) +
-          '</div><b>' + esc(cur.name) + '</b><div class="eff">' + esc(cur.effect) + '</div><button data-test="upgrade-select" data-upsel="' + esc(c.familyId) + '">Preview upgrade</button></div>';
-      });
-      html += '</div>';
-      if (upgradeSel) {
-        const c = state.equipped.find(function (x) { return x.familyId === upgradeSel; });
-        const cur = E.describeCard(state, c);
-        const up = E.describeCard(state, { familyId: c.familyId, rarity: E.nextRarity(c.rarity) });
-        html += '<div class="preview"><b>' + esc(cur.name) + '</b><div>Current ' + rarityBadge(cur) + ' ' + esc(cur.effect) + '</div>' +
-          '<div>Upgraded ' + rarityBadge(up) + ' ' + esc(up.effect) + '</div></div>';
-      }
-      html += '<div class="actions"><button class="ghost" data-test="dialog-back" data-back="1">Back to offers</button>' +
-        (upgradeSel ? '<button data-test="upgrade-confirm" data-test-primary data-upconfirm="1">Confirm upgrade</button>' : '') + '</div>';
-    } else if (mode === 'replace') {
-      const d = E.describeCard(state, state.draft.offered[replaceOffer]);
-      html += '<h2 id="dlg-title">Permanent perks are full (' + state.config.maxPermanentPerks + ')</h2><p>Replace which perk with <b>' +
-        esc(d.name) + '</b> ' + rarityBadge(d) + '? ' + esc(d.effect) + '</p><div class="cards">';
-      state.equipped.forEach(function (c) {
-        const e = E.describeCard(state, c);
-        html += '<div class="card c-' + (e.rarity || 'F') + '"><div class="head"><span>' + esc(e.stage) + '</span>' + rarityBadge(e) + '</div><b>' +
-          esc(e.name) + '</b><div class="eff">' + esc(e.effect) + '</div><button data-test="replace-pick" data-replace="' + esc(c.familyId) + '">Replace ' + esc(e.name) + '</button></div>';
-      });
-      html += '</div><div class="actions"><button class="ghost" data-test="dialog-back" data-back="1">Back to draft</button></div>';
-    } else if (mode === 'recap') {
-      const r = state.recap || state.monthResults[state.monthResults.length - 1];
-      const next = E.monthView(state).nextName;
-      const lead = '<div class="kpis"><div class="kpi"><span>' + esc(r.month) + ' result</span>' + resultBadge(r) + '</div>' +
-        '<div class="kpi"><span>Goal credit / target</span><b>' + fmt(r.goalCredit) + ' / ' + fmt(r.target) + '</b></div>' +
-        '<div class="kpi"><span>Raw passings</span><b>' + fmt(r.rawPassings) + '</b></div>' +
-        '<div class="kpi"><span>Pushed Jobs</span><b>' + r.pushes.length + '</b></div></div>' + tokenLine(r);
-      const weekStats = '<h3>Week ' + E.monthView(state).weekOfMonth + ' stats</h3>' + settlementSummary(last) + '<p>Week ' + E.monthView(state).weekOfMonth + ' Jobs: ' +
-        (last.lines.map(function (l) { return esc(l.jobId); }).join(', ') || 'none') + '</p>';
-      const pushed = '<h3>Pushed Jobs by milestone</h3>' + pushGroupsHtml(r);
-      if (!state.runComplete) {
-        html += '<h2 id="dlg-title">' + esc(r.month) + ' closed</h2>' + lead +
-          '<details><summary>Week ' + E.monthView(state).weekOfMonth + ' stats and pushed Jobs</summary><div class="details-scroll">' + weekStats + pushed + '</div></details>' +
-          '<p>A miss does not end the run. ' + esc(next) + ' starts with fresh monthly counters. Outstanding raw shortfall and unfinished Jobs carry forward.</p>' +
-          '<div class="actions"><button data-test="recap-continue" data-test-primary data-continue="1">Continue to ' + esc(next) + '</button></div>';
-      } else {
-        const year = E.fiscalYearView(state);
-        const met = state.monthResults.filter(function (x) { return x.met; }).length;
-        html += '<h2 id="dlg-title">Fiscal year closed</h2><p class="year-outcome"><b>' + (year.won ? 'ANNUAL GOAL MET' : 'ANNUAL GOAL MISSED') + '</b> &middot; ' + fmt(year.raw) + ' / ' + fmt(year.target) + ' raw passings' + (year.remaining ? ' &middot; Short by ' + fmt(year.remaining) : '') + '.</p><div class="kpis">' +
-          '<div class="kpi"><span>Months met</span><b>' + met + ' of ' + state.monthResults.length + '</b></div>' +
-          '<div class="kpi"><span>Annual raw passings</span><b>' + fmt(state.runTotals.rawPassings) + '</b></div>' +
-          '<div class="kpi"><span>Annual goal credit</span><b>' + fmt(state.runTotals.goalCredit) + '</b></div>' +
-          '<div class="kpi"><span>' + esc(r.month) + ' result</span>' + resultBadge(r) + '</div></div>' + tokenLine(r) +
-          '<p>' + esc(r.month) + ': ' + fmt(r.goalCredit) + ' / ' + fmt(r.target) + ' goal credit, ' + fmt(r.rawPassings) + ' raw passings, ' + r.pushes.length + ' Job(s) unfinished.</p>' +
-          '<details><summary>Monthly breakdown, ' + esc(r.month) + ' Week 4 stats, and unfinished Jobs</summary><div class="details-scroll">' + monthsTable() + weekStats + pushed + '</div></details>' +
-          '<p class="meta">' + seedLine() + '</p>' +
-          '<p>The year is over. Start a <b>New Run</b> to play another year.</p>' +
-          '<div class="actions"><button class="ghost" data-test="recap-export" data-sv="export">Export backup</button><button class="ghost" data-test="recap-newrun" data-sv="newrun">New Run</button><button class="ghost" data-test="recap-view-board" data-hide-recap="1">View board</button>' +
-          '<button class="big" data-test="recap-year-stats" data-test-primary data-sv="year-stats">View year stats</button></div>';
-      }
+    if (!mode) { overlay.hidden = true; dlg.innerHTML = ''; choiceKey = ''; choiceSel = null; reportView = 'cards'; return; }
+    if (screen) {
+      choiceKey = ''; choiceSel = null;
+      dlg.innerHTML = popupHtml(screenPopup(screen));
+      renderRunStatus();
+      overlay.hidden = false;
+      (dlg.querySelector('[data-autofocus]') || dlg.querySelector('[data-test-primary]:not(:disabled)') || dlg.querySelector('button:not(:disabled)') || dlg).focus();
+      return;
     }
-    if (mode === 'draft' || mode === 'week-ready' || mode === 'upgrade' || mode === 'replace') {
-      const m = E.monthView(state);
-      const start = mode === 'week-ready' ? '<button data-test="report-start" data-test-primary data-start-next>Start ' + esc(m.name) + ' Week ' + m.weekOfMonth + '</button>' : '';
-      html = '<div class="report-body">' + html + '</div><div class="actions report-footer"><button class="ghost" data-test="report-minimize" data-minimize>Minimize to reorder queues</button>' + start + '</div>';
+    // A new choice (another popup, other offers, another issue) starts with nothing selected.
+    const ck = [mode, state.issue ? state.issue.id : '', state.draft ? state.draft.offered.map(function (c) { return c.familyId + c.rarity; }).join() : '', replaceOffer, state.week].join('|');
+    if (ck !== choiceKey) {
+      // A new choice starts with nothing selected and the report's own view (not Equipped / Settlement). The key is
+      // rebuilt with that view so the frame is drawn once.
+      if (reportView !== 'cards') { reportView = 'cards'; lastOverlayKey = ''; return renderOverlay(); }
+      choiceKey = ck; choiceSel = mode === 'upgrade' ? upgradeSel : null;
     }
-    dlg.innerHTML = html;
+    dlg.innerHTML = popupHtml(gamePopup(mode));
     overlay.hidden = false;
-    const first = dlg.querySelector('[data-start-next]') || dlg.querySelector('[data-minimize]') || dlg.querySelector('button:not(:disabled)');
+    fitCards(dlg);
+    applyChoice();
+    countReport(dlg);
+    // A choice popup opens with focus on the frame, not on a card (a focus ring there would look like a selection); the
+    // arrow keys or Tab go to the cards from there.
+    const first = dlg.querySelector('[data-choice]') ? dlg : dlg.querySelector('[data-start-next]') || dlg.querySelector('[data-test-primary]:not(:disabled)') || dlg.querySelector('button:not(:disabled)');
     (first || dlg).focus();
   }
 
@@ -894,18 +1254,18 @@
     if (!t) return;
     const d = t.dataset;
     if (d.sv !== undefined) { screenAction(d.sv, t); return; }
+    if (d.run !== undefined) { runAction(d.run); return; }
     if (!state || screen) return;
+    if (d.choice !== undefined) { selectChoice(t, true); return; }
+    // The report's header views (Equipped, Settlement, Breakdown) and Back: the body swaps inside the same frame.
+    if (d.view !== undefined) { setReportView(d.view); return; }
+    if (d.confirm !== undefined) { confirmChoice(); return; }
+    message = '';
     if (d.minimize !== undefined) {
       reportMinimized = true;
       render(); $('h-action').focus(); return;
     } else if (d.startNext !== undefined) {
       E.startWeek(state, Date.now());
-    } else if (d.issue !== undefined) {
-      const r = E.resolveIssue(state, Number(d.issue), Date.now());
-      message = r.ok ? '' : r.reason;
-    } else if (d.opening !== undefined) {
-      const r = E.pickOpening(state, Number(d.opening));
-      message = r.ok ? '' : r.reason;
     } else if (d.continue) {
       const r = E.continueToNextMonth(state);
       message = r.ok ? '' : r.reason;
@@ -914,79 +1274,86 @@
       message = r.ok ? '' : r.reason;
     } else if (d.upgradeOpen) {
       upgradeView = true; upgradeSel = null;
-    } else if (d.upsel !== undefined) {
-      upgradeSel = d.upsel;
-    } else if (d.upconfirm) {
-      const r = E.upgradePerk(state, upgradeSel);
-      message = r.ok ? 'Upgraded to ' + r.to + '-tier; effective from next week.' : r.reason;
-      upgradeView = false; upgradeSel = null;
     } else if (d.skip) {
       const r = E.skipDraft(state);
       message = r.ok ? 'Draft skipped; build unchanged.' : r.reason;
-    } else if (d.pick !== undefined) {
-      const r = E.pickCard(state, Number(d.pick));
-      if (r.needsReplace) replaceOffer = Number(d.pick);
-      else message = r.ok ? '' : r.reason;
-    } else if (d.replace !== undefined) {
-      const r = E.pickCard(state, replaceOffer, d.replace);
-      message = r.ok ? '' : r.reason;
-      replaceOffer = null;
     } else if (d.back) { replaceOffer = null; upgradeView = false; upgradeSel = null; }
     else if (d.hideRecap) recapHidden = true;
     render();
   });
+  // Card text is fitted for the frame's width; fit it again when the window changes size.
+  window.addEventListener('resize', function () { if (!$('overlay').hidden) fitCards($('dialog')); });
+  // A double click on a card takes it at once.
+  $('dialog').addEventListener('dblclick', function (ev) {
+    const c = ev.target.closest && ev.target.closest('[data-choice]');
+    if (!c || !state || screen) return;
+    selectChoice(c, false);
+    confirmChoice();
+  });
+  // Choice cards from the keyboard: arrows / Home / End move the selection, Enter selects (and confirms the selected card);
+  // Space selects through the button's own click.
+  $('dialog').addEventListener('keydown', function (ev) {
+    const all = Array.prototype.slice.call($('dialog').querySelectorAll('[data-choice]'));
+    if (!all.length) return;
+    // From the frame itself (where a choice popup puts focus), the arrows step into the cards.
+    if (ev.target === $('dialog') && ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'Home', 'End'].indexOf(ev.key) >= 0) {
+      ev.preventDefault();
+      selectChoice(['ArrowLeft', 'ArrowUp', 'End'].indexOf(ev.key) >= 0 ? all[all.length - 1] : all[0], true);
+      return;
+    }
+    const c = ev.target.closest && ev.target.closest('[data-choice]');
+    if (!c) return;
+    const i = all.indexOf(c);
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[ev.key];
+    if (step || ev.key === 'Home' || ev.key === 'End') {
+      ev.preventDefault();
+      selectChoice(ev.key === 'Home' ? all[0] : ev.key === 'End' ? all[all.length - 1] : all[(i + step + all.length) % all.length], true);
+    } else if (ev.key === 'Enter') {
+      ev.preventDefault();
+      if (ev.repeat) return;
+      if (c.dataset.choice === choiceSel) confirmChoice(); else selectChoice(c, true);
+    }
+  });
 
-  function draftTools() {
-    const max = state.config.rerolls.maxTokens;
-    const rerollNote = state.draft.rerolled ? 'Already rerolled this draft' : state.tokens < 1 ? 'No tokens' : 'Spends 1 token; replaces all three offers';
-    let html = '<div class="draft-tools"><span class="tokens" aria-label="Tokens">Tokens: <b>' + state.tokens + ' / ' + max + '</b></span>' +
-      '<button class="ghost" data-test="draft-reroll" data-reroll="1"' + (state.draft.rerolled || state.tokens < 1 ? ' disabled' : '') + ' title="' + esc(rerollNote) + '">Reroll offers (1 token)</button>';
-    const cost = state.config.rerolls.upgradeCost;
-    if (E.upgradeOptions(state).length) html += '<button class="ghost" data-test="draft-upgrade" data-upgrade-open="1"' + (state.tokens < cost ? ' disabled' : '') + '>Upgrade Perk (' + cost + ' tokens)</button>';
-    if (state.equipped.length >= state.config.maxPermanentPerks) html += '<button class="ghost" data-test="draft-skip" data-skip="1">Skip Draft (keep build)</button>';
-    return html + '<span class="meta">' + esc(rerollNote) + '</span></div>';
-  }
-
-  function tokenLine(r) {
-    const a = r.tokenAward;
-    if (!a) return '';
-    const text = a.status === 'earned' ? 'Token earned: raw passings ' + fmt(r.rawPassings) + ' beat the ' + fmt(r.target) + ' target. Bank: ' + a.tokensAfter + ' / ' + a.maxTokens + '.'
-      : a.status === 'bankFull' ? 'Raw passings beat the target, but the token bank was already full (' + a.maxTokens + ' / ' + a.maxTokens + ').'
-        : 'No token: raw passings ' + fmt(r.rawPassings) + ' did not exceed the ' + fmt(r.target) + ' target (bonus credit does not count). Bank: ' + a.tokensAfter + ' / ' + a.maxTokens + '.';
-    return '<p class="token-line" data-test="token-line">' + esc(text) + '</p>';
-  }
-
-  // Non-blocking result of the last issue choice.
+  // Non-blocking result of the last issue choice (IssueToast): one line, the outcome badge and a short result; the full
+  // outcome is in its tooltip (hover and focus) and read out by screen readers. Coloured by outcome: success (green),
+  // failure (warn), Safe (brand). It sits in the band between the HUD and the board, clear of the route line and badges.
   function renderNotice() {
     const r = state.lastIssueResult;
     if (!r || r.id === lastNoticeId) return;
     lastNoticeId = r.id;
     const o = r.outcome;
     const head = o.kind === 'safe' ? 'Safe choice' : 'Risky choice: ' + (o.success ? 'SUCCESS' : 'FAILURE') + ' (' + Math.round(r.options[r.choice].chance * 100) + '% success odds)';
-    // IssueToast: a badge naming the choice and outcome, one line of effect, and OK to dismiss.
-    // Coloured by outcome: success (green), failure (warn), Safe (brand).
     const outcome = o.kind === 'safe' ? 'safe' : o.success ? 'success' : 'failed';
     const badge = outcome === 'safe' ? 'SAFE' : outcome === 'success' ? 'RISKY · SUCCESS ' + icon('check') : 'RISKY · FAILED ' + icon('cross');
+    const full = head + '.|' + o.label + ': ' + o.consequences.join(' ');
     $('notice').className = 'toast-' + outcome;
     $('notice').dataset.outcome = outcome;
-    $('notice').innerHTML = '<span class="toast-badge" data-test="issue-result-badge">' + badge + '</span><span class="toast-text"><b>' + esc(r.jobId) + ' ' + esc(r.title) + '</b> ' + esc(head) + '. ' +
-      esc(o.label) + ': ' + esc(o.consequences.join(' ')) + '</span><button class="ghost" data-test="issue-result-dismiss" data-dismiss="1" aria-label="Dismiss the issue result">OK</button>';
+    $('notice').innerHTML = '<span class="toast-badge" data-test="issue-result-badge">' + badge + '</span>' +
+      '<span class="toast-text" tabindex="0" aria-describedby="perk-tip" data-test="issue-result-text" data-tip-title="' + esc(r.jobId + ' ' + r.title) + '" data-tip="' + esc(full) + '">' +
+      '<b>' + esc(r.jobId) + '</b> ' + esc(o.label) + '</span><span class="sr-only">' + esc(r.jobId + ' ' + r.title + '. ' + full.replace('|', ' ')) + '</span>' +
+      '<button class="ghost" data-test="issue-result-dismiss" data-dismiss="1" aria-label="Dismiss the issue result">OK</button>';
     $('notice').hidden = false;
   }
   $('notice').addEventListener('click', function (ev) { if (ev.target.closest('[data-dismiss]')) $('notice').hidden = true; });
 
-  // Keep Tab focus inside the open dialog.
   document.addEventListener('keydown', function (ev) {
     if ($('overlay').hidden) return;
-    if (ev.key === 'Escape' && !screen && hasReport()) { reportMinimized = true; render(); $('h-action').focus(); return; }
-    // Tabs (stats screen, history screen): arrow keys, Home and End move between tabs and select them.
+    // Escape = the popup's Minimize / Back / Cancel / Close (the button marked data-esc), where there is one; never during an issue.
+    if (ev.key === 'Escape') {
+      if (overlayMode() === 'issue') return;
+      const b = $('dialog').querySelector('[data-esc]');
+      if (b && !b.disabled) { ev.preventDefault(); b.click(); }
+      return;
+    }
+    // Tabs (stats, history, Menu): arrow keys, Home and End move between tabs and select them.
     const tab = ev.target.closest && ev.target.closest('[role="tab"]');
     if (tab && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].indexOf(ev.key) >= 0) {
       const all = Array.prototype.slice.call(tab.parentNode.querySelectorAll('[role="tab"]'));
       const i = all.indexOf(tab);
       const next = ev.key === 'Home' ? all[0] : ev.key === 'End' ? all[all.length - 1] : all[(i + (ev.key === 'ArrowRight' ? 1 : all.length - 1)) % all.length];
       ev.preventDefault();
-      screenAction(next.dataset.sv, next);
+      if (next.dataset.view !== undefined) setReportView(next.dataset.view); else screenAction(next.dataset.sv, next);
       return;
     }
     // Monthly chart: one Tab stop; Left/Right move between months (no wrap), Home/End go to the first/last month.
@@ -1001,34 +1368,34 @@
       next.focus();
       return;
     }
+    // Keep Tab focus inside the open popup.
     if (ev.key !== 'Tab') return;
-    const items = Array.prototype.slice.call($('dialog').querySelectorAll('button:not(:disabled), input, select, summary, [tabindex="0"]')).filter(el => el.getClientRects().length);
+    const items = Array.prototype.slice.call($('dialog').querySelectorAll('button:not(:disabled):not([tabindex="-1"]), input, select, summary, [tabindex="0"]')).filter(el => el.getClientRects().length);
     if (!items.length) return;
     const i = items.indexOf(document.activeElement);
     if (ev.shiftKey && (i <= 0)) { items[items.length - 1].focus(); ev.preventDefault(); }
     else if (!ev.shiftKey && (i === items.length - 1 || i < 0)) { items[0].focus(); ev.preventDefault(); }
   });
 
-  // ---------- stage settings (rendered once; edits change base values) ----------
-  function renderSettings() {
-    let html = '<table><tr><th>Department</th><th>Base slots</th><th>Base speed</th></tr>';
+  // ---------- stage settings (a Menu tab; edits change base values) ----------
+  function settingsHtml() {
+    let html = '<table class="st-table"><tr><th>Department</th><th>Base slots</th><th>Base speed</th></tr>';
     state.config.stages.forEach(function (s, i) {
-      html += '<tr><td>' + esc(s.name) + '</td><td><input type="number" min="0" step="1" data-i="' + i + '" data-k="slots" value="' + s.slots + '"></td>' +
-        '<td><input type="number" min="0" step="0.1" data-i="' + i + '" data-k="speed" value="' + s.speed + '"></td></tr>';
+      html += '<tr><td>' + esc(s.name) + '</td><td><input type="number" min="0" step="1" data-i="' + i + '" data-k="slots" aria-label="' + esc(s.name) + ' base slots" value="' + s.slots + '"></td>' +
+        '<td><input type="number" min="0" step="0.1" data-i="' + i + '" data-k="speed" aria-label="' + esc(s.name) + ' base speed" value="' + s.speed + '"></td></tr>';
     });
-    html += '</table><p>Run seed <b>' + run.seed + '</b> (' + seedSourceText(run.seedSource) + '). Week length ' + state.config.weekSeconds + 's (<code>?week=SECONDS</code>). Stream seeds: arrivals ' + state.seeds.arrivals +
+    return html + '</table><p>Run seed <b>' + run.seed + '</b> (' + seedSourceText(run.seedSource) + '). Week length ' + state.config.weekSeconds + 's (<code>?week=SECONDS</code>). Stream seeds: arrivals ' + state.seeds.arrivals +
       ', issues ' + state.seeds.issues + ', draft ' + state.seeds.draft + ', opening ' + state.seeds.opening + ' (<code>?seed=N</code> or <code>?arrivalsSeed=</code>, <code>?issuesSeed=</code>, <code>?draftSeed=</code>, <code>?openingSeed=</code>). ' +
       'Issue chance ' + state.config.issues.chance + ' (<code>?issueChance=1</code>). Defaults live in <code>src/config.js</code>.</p>';
-    $('settings-body').innerHTML = html;
   }
-  $('settings-body').addEventListener('change', function (ev) {
+  $('dialog').addEventListener('change', function (ev) {
     const t = ev.target;
-    if (!t.dataset.k) return;
+    if (!state || !t.dataset.k) return;
     const v = Number(t.value);
     if (!isFinite(v) || v < 0) { t.value = state.config.stages[t.dataset.i][t.dataset.k]; return; }
     state.config.stages[t.dataset.i][t.dataset.k] = t.dataset.k === 'slots' ? Math.floor(v) : v;
     // Changed rules: recorded with the run so later stats can tell it apart from a standard run.
-    if (run.customOptions.indexOf('stage settings') < 0) { run.customOptions.push('stage settings'); run.custom = true; renderRunPanel(); }
+    if (run.customOptions.indexOf('stage settings') < 0) { run.customOptions.push('stage settings'); run.custom = true; }
     render();
   });
 
@@ -1063,14 +1430,14 @@
   // The same element shows the stats screen's monthly chart values (a month with data-tip: title plus lines split on |).
   const tipEl = $('perk-tip');
   let tipHover = null, tipFocus = null, tipShown = null, tipDismissed = null, tipKey = '';
-  // Job tiles: a mouse tooltip appears only after the pointer rests on the tile for TILE_TIP_MS; a press hides it until the
-  // pointer leaves the tile and comes back; it never shows while Crew Check-In is autoclicking that tile. Keyboard focus
-  // shows it at once.
+  // Job tiles and popup choice cards: a mouse tooltip appears only after the pointer rests on it for TILE_TIP_MS; a press
+  // hides it until the pointer leaves and comes back; it never shows while Crew Check-In is autoclicking that tile.
+  // Keyboard focus shows it at once.
   const TILE_TIP_MS = 600;
   let tipPointer = null, tipTimer = 0, tipBlocked = null;
-  const isTile = el => !!el && !!el.classList && el.classList.contains('tile');
-  function tipHtml(t) {
-    return '<b>' + esc(t.name) + '</b><div class="tip-meta">' + esc(t.rarity) + ' &middot; ' + esc(t.stage) + '</div>' +
+  const isTile = el => !!el && !!el.classList && (el.classList.contains('tile') || el.hasAttribute('data-choice'));
+  function tipHtml(t, letter) {
+    return '<b>' + esc(t.name) + '</b><div class="tip-meta"><span class="tip-r r-' + (letter || 'F') + '">' + esc(t.rarity) + '</span> &middot; ' + esc(t.stage) + '</div>' +
       '<div>' + esc(t.effect) + '</div><div class="tip-meta">Trigger: ' + esc(t.trigger) + '</div>' +
       '<div class="tip-meta">' + esc(t.expires || t.duration) + '</div>';
   }
@@ -1094,14 +1461,14 @@
     if (target !== tipShown || key !== tipKey) {
       const d = target.dataset;
       tipKey = key;
-      tipEl.innerHTML = d.perk ? tipHtml(FB.perkTooltip(E, state, { familyId: d.perk, rarity: d.rarity || null }, d.slot, Number(d.week) || null))
+      tipEl.innerHTML = d.perk ? tipHtml(FB.perkTooltip(E, state, { familyId: d.perk, rarity: d.rarity || null }, d.slot, Number(d.week) || null), d.rarity)
         : '<b>' + esc(d.tipTitle || '') + '</b>' + String(d.tip || '').split('|').map(function (l) { return '<span class="tip-line">' + esc(l) + '</span>'; }).join('');
       tipEl.hidden = false;
       tipShown = target;
     }
     placeTip(target);
   }
-  const perkChip = el => el && el.closest ? el.closest('.chip[data-perk], [data-tip]') : null;
+  const perkChip = el => el && el.closest ? el.closest('[data-perk], [data-tip]') : null;
   document.addEventListener('pointerover', function (ev) {
     if (ev.pointerType === 'touch') return;
     const c = perkChip(ev.target);
@@ -1121,7 +1488,7 @@
     if (tipHover) { tipHover = null; syncTip(); }
   });
   document.addEventListener('pointerdown', function (ev) {
-    const t = ev.target.closest && ev.target.closest('.tile');
+    const t = ev.target.closest && ev.target.closest('.tile, [data-choice]');
     if (!t) return;
     tipBlocked = t; clearTimeout(tipTimer);
     if (tipHover === t) tipHover = null;
@@ -1153,7 +1520,7 @@
     if (state) {
       const model = boardModel();
       computeNotes(model);
-      renderHud(); renderNotes(); renderPerks(); renderYear(); renderNotice(); renderBoard(model); renderSheet(model);
+      renderHud(); renderNotes(); renderPerks(); renderNotice(); renderBoard(model); renderSheet(model);
     }
     renderOverlay();
     if (!state) return;
@@ -1376,16 +1743,16 @@
   function seedSourceText(src) { return src === 'chosen' ? 'chosen in New Run' : src === 'url' ? 'from the address bar' : 'random'; }
   function seedLine() { return 'Run seed <b>' + run.seed + '</b> (' + seedSourceText(run.seedSource) + ').'; }
   function customText(r) { return r.custom ? 'Custom settings: ' + r.customOptions.join(', ') + '.' : 'Standard settings.'; }
-  function renderRunPanel() {
-    $('run-body').innerHTML = '<p>Idle PM <b>Build ' + esc(SV.BUILD) + '</b>. This run started in Build ' + esc(run.build || 'unknown') + '.</p>' +
+  // The Menu's "Run and backup" tab.
+  function runPanelHtml() {
+    return '<p>Idle PM <b>Build ' + esc(SV.BUILD) + '</b>. This run started in Build ' + esc(run.build || 'unknown') + '.</p>' +
       '<p>' + seedLine() + ' Replay it with the same seed in <b>New Run</b>. ' + esc(customText(run)) + '</p>' +
       '<p>Autosave: <span id="run-status"></span></p>' +
       '<p class="meta">Saves in this browser at every step (start, pause, issue, report, draft) and every ' + (SV.CHECKPOINT_MS / 1000) + ' s while a week runs. ' +
       'Reloading or closing the tab saves first. If the browser crashes, a running week loses at most its last ' + (SV.CHECKPOINT_MS / 1000) + ' s. ' +
       'A running week always comes back paused.</p>' +
-      '<div class="actions"><button class="ghost" data-test="run-export" data-run="export">Export backup</button><button class="ghost" data-test="run-import" data-run="import">Import backup</button>' +
+      '<div class="row-actions"><button class="ghost" data-test="run-export" data-run="export">Export backup</button><button class="ghost" data-test="run-import" data-run="import">Import backup</button>' +
       '<button class="ghost" data-test="run-newrun" data-run="newrun">New Run</button><button class="ghost" data-test="run-history" data-run="history">Game history</button></div>';
-    renderRunStatus();
   }
   function clockText(ms) { return new Date(ms).toLocaleTimeString(); }
   function renderRunStatus() {
@@ -1396,14 +1763,13 @@
         : saveStatus.ok === false ? 'failed at ' + clockText(saveStatus.at) + ' (' + saveStatus.error + ').'
           : saveStatus.ok ? 'on, last saved ' + clockText(saveStatus.at) + '.' : 'on.';
   }
-  $('run-body').addEventListener('click', function (ev) {
-    const b = ev.target.closest('[data-run]');
-    if (!b || !state) return;
-    if (b.dataset.run === 'export') exportBackup();
-    else if (b.dataset.run === 'import') $('import-file').click();
-    else if (b.dataset.run === 'newrun') screenAction('newrun');
-    else if (b.dataset.run === 'history') openInfo({ mode: 'history', view: 'games', filter: 'all' });
-  });
+  function runAction(a) {
+    if (!state) return;
+    if (a === 'export') exportBackup();
+    else if (a === 'import') $('import-file').click();
+    else if (a === 'newrun') screenAction('newrun');
+    else if (a === 'history') openInfo({ mode: 'history', view: 'games', filter: 'all' });
+  }
 
   // ---------- backup files ----------
   function download(name, text) {
@@ -1485,64 +1851,80 @@
       fmt(sum.rawPassings) + ' raw passings so far &middot; saved ' + esc(new Date(sum.savedAt).toLocaleString()) + ' &middot; started in Build ' + esc(sum.build) + '</p>' +
       (sum.custom ? '<p class="meta">Custom settings: ' + esc(sum.customOptions.join(', ')) + '</p>' : '') + '</div>';
   }
-  function screenHtml(sc) {
+  // Start, New Run, confirmations, the other-tab notice, stats, history and the Menu: frame specs for popupHtml().
+  function screenPopup(sc) {
     const err = sc.error ? '<p class="form-error" role="alert">' + esc(sc.error) + '</p>' : '';
+    const back = sc.back ? 'Back' : 'Close';
     if (sc.mode === 'start') {
       const sum = savedSummary();
-      let html = '<h2 id="dlg-title">Idle PM</h2><p class="meta">Build ' + esc(SV.BUILD) + '</p>' + err;
+      const head = { id: 'start', label: 'Build ' + esc(SV.BUILD), title: 'Idle PM' };
       if (sum) {
-        html += '<p>You have a saved run.</p>' + summaryHtml(sum) +
-          (sc.owner ? '<p class="warn-line" data-test="owner-warning"><b>' + esc(ownerText(sc.owner)) + '</b> Continuing here takes control; the other tab stops and stops saving.</p>' : '') +
-          (url.custom.length || url.seed !== undefined ? '<p class="meta">Address-bar options apply only to a new run; a continued run keeps its own settings.</p>' : '') +
-          (sum.phase === 'running' ? '<p class="meta">The week comes back paused. Press Resume when you are ready.</p>' : '') +
-          '<div class="actions"><button class="ghost" data-test="start-import" data-sv="import">Import backup</button><button class="ghost" data-test="start-export" data-sv="export">Export backup</button>' +
-          '<button class="ghost" data-test="start-history" data-sv="history">Game history</button><button class="ghost" data-test="start-newrun" data-sv="newrun">New Run</button><button data-test="start-continue" data-test-primary data-sv="continue" data-autofocus>Continue Run</button></div>';
-      } else {
-        html += '<p class="form-error">A saved run was found but cannot be loaded: ' + esc(saved ? saved.parsed.reason : 'unknown') + '</p>' +
-          '<p>Starting a new run replaces it. You can download the unreadable save first.</p>' +
-          '<div class="actions"><button class="ghost" data-test="start-download-unreadable" data-sv="export-raw">Download unreadable save</button><button class="ghost" data-test="start-import" data-sv="import">Import backup</button><button class="ghost" data-test="start-history" data-sv="history">Game history</button>' +
-          '<button data-test="start-newrun" data-test-primary data-sv="newrun" data-autofocus>New Run</button></div>';
+        return Object.assign(head, { counter: counter('Saved run', esc(sum.label)),
+          body: err + '<p>You have a saved run.</p>' + summaryHtml(sum) +
+            (sc.owner ? '<p class="warn-line" data-test="owner-warning"><b>' + esc(ownerText(sc.owner)) + '</b> Continuing here takes control; the other tab stops and stops saving.</p>' : '') +
+            (url.custom.length || url.seed !== undefined ? '<p class="meta">Address-bar options apply only to a new run; a continued run keeps its own settings.</p>' : '') +
+            (sum.phase === 'running' ? '<p class="meta">The week comes back paused. Press Play when you are ready.</p>' : ''),
+          secondary: [secBtn('data-test="start-newrun" data-sv="newrun"', 'New Run'), secBtn('data-test="start-history" data-sv="history"', 'Game history')],
+          tools: [secBtn('data-test="start-import" data-sv="import"', 'Import backup'), secBtn('data-test="start-export" data-sv="export"', 'Export backup')],
+          primary: primaryBtn('data-test="start-continue" data-sv="continue" data-autofocus', 'Continue Run') });
       }
-      return html;
+      return Object.assign(head, {
+        body: err + '<p class="form-error">A saved run was found but cannot be loaded: ' + esc(saved ? saved.parsed.reason : 'unknown') + '</p>' +
+          '<p>Starting a new run replaces it. You can download the unreadable save first.</p>',
+        secondary: [secBtn('data-test="start-history" data-sv="history"', 'Game history')],
+        tools: [secBtn('data-test="start-download-unreadable" data-sv="export-raw"', 'Download unreadable save'), secBtn('data-test="start-import" data-sv="import"', 'Import backup')],
+        primary: primaryBtn('data-test="start-newrun" data-sv="newrun" data-autofocus', 'New Run') });
     }
     if (sc.mode === 'newrun') {
-      return '<h2 id="dlg-title">New Run</h2><form class="seed-form" data-newrun novalidate>' +
-        '<label for="seed-input">Seed (optional)<input id="seed-input" data-test="seed-input" name="seed" inputmode="numeric" autocomplete="off" spellcheck="false" data-autofocus value="' +
-        esc(sc.value || '') + '"' + (sc.error ? ' aria-invalid="true" aria-describedby="seed-error"' : '') + '></label>' +
-        (sc.error ? '<p class="form-error" id="seed-error" role="alert">' + esc(sc.error) + '</p>' : '') +
-        '<p class="meta">Leave blank for a random seed. A whole number from 0 to ' + SV.SEED_MAX.toLocaleString() + '. The same seed and the same choices replay the same run.</p>' +
-        (url.custom.length ? '<p class="meta">Address-bar test options apply to this run (' + esc(url.custom.join(', ')) + '), so it is recorded as using custom settings.</p>' : '') +
-        '<div class="actions"><button type="button" class="ghost" data-test="dialog-back" data-sv="back">Back</button><button type="submit" data-test="newrun-submit" data-test-primary>Start new run</button></div></form>';
+      return { id: 'newrun', label: 'New run', title: 'New Run',
+        body: '<form class="seed-form" id="seed-form" data-newrun novalidate>' +
+          '<label for="seed-input">Seed (optional)<input id="seed-input" data-test="seed-input" name="seed" inputmode="numeric" autocomplete="off" spellcheck="false" data-autofocus value="' +
+          esc(sc.value || '') + '"' + (sc.error ? ' aria-invalid="true" aria-describedby="seed-error"' : '') + '></label>' +
+          (sc.error ? '<p class="form-error" id="seed-error" role="alert">' + esc(sc.error) + '</p>' : '') +
+          '<p class="meta">Leave blank for a random seed. A whole number from 0 to ' + SV.SEED_MAX.toLocaleString() + '. The same seed and the same choices replay the same run.</p>' +
+          (url.custom.length ? '<p class="meta">Address-bar test options apply to this run (' + esc(url.custom.join(', ')) + '), so it is recorded as using custom settings.</p>' : '') + '</form>',
+        secondary: [secBtn('data-test="dialog-back" data-sv="back" data-esc', 'Back')],
+        primary: '<button type="submit" form="seed-form" class="pf-primary" data-test="newrun-submit" data-test-primary>Start new run</button>' };
     }
     if (sc.mode === 'confirm-new' || sc.mode === 'confirm-import') {
       const cur = state && !passive ? { label: SV.phaseLabel(state), seed: run.seed } : savedSummary();
       const what = cur ? '<b>' + esc(cur.label) + '</b> (seed ' + cur.seed + ')' : 'the unreadable saved run';
-      const head = sc.mode === 'confirm-new' ? 'Replace your run?' : 'Load this backup?';
       const body = sc.mode === 'confirm-new'
         ? '<p>Starting a new run ' + (sc.seed === null ? 'with a random seed' : 'with seed <b>' + sc.seed + '</b>') + ' replaces ' + what + '. This cannot be undone unless you export a backup first.</p>'
         : '<p>' + esc(sc.file) + ' contains:</p>' + summaryHtml(SV.summarize(sc.env)) + '<p>Loading it replaces ' + what + '. Export a backup first if you want to keep it.</p>';
-      return '<h2 id="dlg-title">' + head + '</h2>' + err + body + '<div class="actions">' +
-        (cur ? '<button class="ghost" data-test="confirm-export" data-sv="export">Export backup first</button>' : '') +
-        '<button class="ghost" data-test="confirm-cancel" data-sv="back" data-autofocus>Cancel</button>' +
-        '<button data-test="confirm-replace" data-test-primary data-sv="' + (sc.mode === 'confirm-new' ? 'confirm-new">Replace and start' : 'confirm-import">Replace and load backup') + '</button></div>';
+      return { id: sc.mode, label: 'Confirm', title: sc.mode === 'confirm-new' ? 'Replace your run?' : 'Load this backup?', body: err + body,
+        secondary: [secBtn('data-test="confirm-cancel" data-sv="back" data-autofocus data-esc', 'Cancel')],
+        tools: [cur ? secBtn('data-test="confirm-export" data-sv="export"', 'Export backup first') : ''],
+        primary: primaryBtn('data-test="confirm-replace" data-sv="' + sc.mode + '"', sc.mode === 'confirm-new' ? 'Replace and start' : 'Replace and load backup') };
     }
-    if (sc.mode === 'stats') return statsScreenHtml(sc);
-    if (sc.mode === 'history') return historyScreenHtml(sc);
     if (sc.mode === 'confirm-clear') {
       const keep = currentGameId();
       const n = history.filter(function (e) { return e.id !== keep; }).length;
-      return '<h2 id="dlg-title">Clear game history?</h2>' + err + '<p>This removes ' + n + ' past game' + (n === 1 ? '' : 's') + ' and their stats and records from this browser. ' +
-        (keep ? 'The current game\'s entry is kept.' : '') + ' It cannot be undone; Export backup first if you want to keep them.</p>' +
-        '<div class="actions"><button class="ghost" data-test="confirm-cancel" data-sv="back" data-autofocus>Cancel</button><button data-test="confirm-clear" data-test-primary data-sv="confirm-clear">Clear history</button></div>';
+      return { id: 'confirm-clear', label: 'Confirm', title: 'Clear game history?',
+        body: err + '<p>This removes ' + n + ' past game' + (n === 1 ? '' : 's') + ' and their stats and records from this browser. ' +
+          (keep ? 'The current game\'s entry is kept.' : '') + ' It cannot be undone; Export backup first if you want to keep them.</p>',
+        secondary: [secBtn('data-test="confirm-cancel" data-sv="back" data-autofocus data-esc', 'Cancel')],
+        primary: primaryBtn('data-test="confirm-clear" data-sv="confirm-clear"', 'Clear history') };
     }
     if (sc.mode === 'passive') {
-      return '<h2 id="dlg-title">This run is open in another tab</h2>' + err +
-        '<p>Another tab took control of this run' + (sc.owner ? ' (' + ago(sc.owner.at) + ')' : '') + '. That tab is the one in control: it keeps playing and saving.</p>' +
-        '<p>This tab has stopped and no longer saves, so it cannot overwrite that tab\'s progress.</p>' +
-        '<div class="actions"><button data-test="take-control" data-test-primary data-sv="take-control" data-autofocus>Take control here</button></div>' +
-        '<p class="meta">Taking control loads the latest save in this tab and stops the other one.</p>';
+      return { id: 'passive', label: 'Another tab is in control', title: 'This run is open in another tab',
+        body: err + '<p>Another tab took control of this run' + (sc.owner ? ' (' + ago(sc.owner.at) + ')' : '') + '. That tab is the one in control: it keeps playing and saving.</p>' +
+          '<p>This tab has stopped and no longer saves, so it cannot overwrite that tab\'s progress.</p>' +
+          '<p class="meta">Taking control loads the latest save in this tab and stops the other one.</p>',
+        primary: primaryBtn('data-test="take-control" data-sv="take-control" data-autofocus', 'Take control here') };
     }
-    return '';
+    if (sc.mode === 'stats') return statsPopup(sc, back);
+    if (sc.mode === 'history') return historyPopup(sc, back);
+    if (sc.mode === 'menu') return menuPopup(sc);
+    return { id: 'none', label: '', title: '', body: '' };
+  }
+  // Tabs at the top of the body (role tablist; arrows, Home and End move), then one panel that scrolls by itself.
+  function tabsHtml(label, list, current, sv, hookPrefix, idPrefix, panelId) {
+    return '<div role="tablist" class="tabs" aria-label="' + esc(label) + '">' + list.map(function (t) {
+      const on = t[0] === current;
+      return '<button role="tab" id="' + idPrefix + t[0] + '" data-test="' + (typeof hookPrefix === 'function' ? hookPrefix(t[0]) : hookPrefix + t[0]) + '" aria-selected="' + on + '" aria-controls="' + panelId +
+        '" tabindex="' + (on ? 0 : -1) + '" data-sv="' + sv + '" data-arg="' + t[0] + '"' + (on ? ' data-autofocus' : '') + '>' + esc(t[1]) + '</button>';
+    }).join('') + '</div>';
   }
   // Starting over discards progress only once the opening perk has been picked; a run still at the opening pick has none.
   function wouldDiscard() {
@@ -1556,6 +1938,7 @@
     if (a === 'stats-tab') { setScreen(Object.assign({}, screen, { tab: arg })); return; }
     if (a === 'history-view') { setScreen(Object.assign({}, screen, { view: arg })); return; }
     if (a === 'history-filter') { setScreen(Object.assign({}, screen, { filter: arg })); return; }
+    if (a === 'menu-tab') { setScreen(Object.assign({}, screen, { tab: arg })); return; }
     if (a === 'history') { openInfo({ mode: 'history', view: 'games', filter: 'all' }); return; }
     if (a === 'year-stats') { openInfo({ mode: 'stats', tab: 'overview', source: 'current' }); return; }
     if (a === 'entry-stats') {
@@ -1597,8 +1980,9 @@
   // ---------- stats and history screens ----------
   // Opening an info screen (stats, history) from the game stops a running week the way Pause does, without counting a
   // manual pause; closing the last of them resumes only if opening paused it. Friday, issues and reports are untouched.
-  let infoPause = null;
+  let infoPause = null, infoOpener = null;
   function openInfo(sc) {
+    if (!screen) infoOpener = document.activeElement; // focus goes back here when the last info popup closes
     if (!screen && state && !passive) infoPause = SU.openPause(E, state, Date.now());
     if (sc.mode === 'history') { if (state && !passive) { updateHistory(Date.now(), true); persistHistory(); } else reloadHistory(); }
     sc.back = screen;
@@ -1608,6 +1992,8 @@
     const next = screen && screen.back ? screen.back : null;
     if (!next && infoPause) { SU.closeResume(E, state, Date.now(), infoPause); infoPause = null; }
     setScreen(next);
+    if (!next && infoOpener && infoOpener.isConnected && !infoOpener.closest('[inert]')) infoOpener.focus();
+    if (!next) infoOpener = null;
   }
   function currentGameId() {
     if (state && !passive) return run.id;
@@ -1622,22 +2008,18 @@
     return { status: e.status, seed: e.seed, seedSource: e.seedSource, build: e.build, custom: e.custom, customOptions: e.customOptions || [], progressLabel: e.progress.label };
   }
   function dateText(iso) { return iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '\u2014'; }
-  function statsScreenHtml(sc) {
+  function statsPopup(sc, back) {
     const live = sc.source === 'current' && state && !passive;
     const snap = live ? ST.snapshot(state, E) : sc.entry.stats;
     const meta = live ? liveMeta() : entryMeta(sc.entry);
-    const title = live ? (state.runComplete ? 'Year stats' : 'Stats so far') : 'Game stats';
-    const tabs = SU.TABS.map(function (t) {
-      const on = t.id === sc.tab;
-      return '<button role="tab" id="stab-' + t.id + '" data-test="stats-tab-' + t.id + '" aria-selected="' + on + '" aria-controls="stats-panel" tabindex="' + (on ? 0 : -1) + '" data-sv="stats-tab" data-arg="' + t.id + '"' + (on ? ' data-autofocus' : '') + '>' + esc(t.label) + '</button>';
-    }).join('');
-    return '<div class="info-screen"><h2 id="dlg-title">' + esc(title) + '</h2>' +
-      '<p class="meta">Seed ' + esc(String(meta.seed)) + ' &middot; Build ' + esc(meta.build) + ' &middot; ' + esc(SU.statusLabel(meta.status)) + ' &middot; ' + esc(meta.progressLabel) +
-      (meta.custom ? ' &middot; <b>Custom settings</b>' : '') + (live && infoPause && infoPause.autoPaused ? ' &middot; the week is paused while this is open' : '') + '</p>' +
-      '<div role="tablist" class="tabs" aria-label="Stats sections">' + tabs + '</div>' +
-      '<div role="tabpanel" id="stats-panel" data-test="stats-panel" class="tab-panel" tabindex="0" aria-labelledby="stab-' + sc.tab + '">' + SU.tabHtml(sc.tab, snap, meta, PM.config) + '</div>' +
-      '<div class="actions">' + (sc.entry && !live ? '<button class="ghost" data-test="stats-play-seed" data-sv="play-seed" data-arg="' + esc(String(meta.seed)) + '">Play this seed</button>' : '') +
-      '<button data-test="dialog-close" data-test-primary data-sv="close">' + (sc.back ? 'Back' : 'Close') + '</button></div></div>';
+    return { id: 'stats', label: 'Seed ' + esc(String(meta.seed)) + ' · Build ' + esc(meta.build) + ' · ' + esc(SU.statusLabel(meta.status)) + ' · ' + esc(meta.progressLabel) +
+        (meta.custom ? ' · <b>Custom settings</b>' : ''),
+      title: esc(live ? (state.runComplete ? 'Year stats' : 'Stats so far') : 'Game stats'),
+      counter: live && infoPause && infoPause.autoPaused ? '<span class="label">Week</span><b>Paused</b>' : '', fill: true,
+      body: tabsHtml('Stats sections', SU.TABS.map(function (t) { return [t.id, t.label]; }), sc.tab, 'stats-tab', 'stats-tab-', 'stab-', 'stats-panel') +
+        '<div role="tabpanel" id="stats-panel" data-test="stats-panel" class="tab-panel" tabindex="0" aria-labelledby="stab-' + sc.tab + '">' + SU.tabHtml(sc.tab, snap, meta, PM.config) + '</div>',
+      secondary: [sc.entry && !live ? secBtn('data-test="stats-play-seed" data-sv="play-seed" data-arg="' + esc(String(meta.seed)) + '"', 'Play this seed') : ''],
+      primary: primaryBtn('data-test="dialog-close" data-sv="close" data-esc', back) };
   }
   function historyRow(e) {
     const cur = e.id === currentGameId();
@@ -1646,11 +2028,7 @@
       '<div class="meta">' + esc(e.progress.label) + ' &middot; ' + SU.num(e.stats.delivery ? e.stats.delivery.yearRaw : 0) + ' raw passings &middot; started ' + esc(dateText(e.started)) + ' &middot; last played ' + esc(dateText(e.lastPlayed)) + '</div>' +
       '<div class="row-actions"><button class="mini" data-test="history-game-stats" data-sv="entry-stats" data-arg="' + esc(e.id) + '">Stats</button><button class="mini" data-test="history-game-play" data-sv="play-seed" data-arg="' + esc(String(e.seed)) + '">Play this seed</button></div></li>';
   }
-  function historyScreenHtml(sc) {
-    const views = [['games', 'Games'], ['records', 'Records']].map(function (v) {
-      const on = v[0] === sc.view;
-      return '<button role="tab" id="htab-' + v[0] + '" data-test="history-tab-' + v[0] + '" aria-selected="' + on + '" aria-controls="history-panel" tabindex="' + (on ? 0 : -1) + '" data-sv="history-view" data-arg="' + v[0] + '"' + (on ? ' data-autofocus' : '') + '>' + v[1] + '</button>';
-    }).join('');
+  function historyPopup(sc, back) {
     let body;
     if (sc.view === 'records') {
       const recs = H.records(history);
@@ -1667,11 +2045,22 @@
         return '<button class="mini" data-test="history-filter-' + x[0].replace(' ', '-') + '" data-sv="history-filter" data-arg="' + x[0] + '" aria-pressed="' + (f === x[0]) + '">' + x[1] + ' (' + (x[0] === 'all' ? history.length : history.filter(function (e) { return e.status === x[0]; }).length) + ')</button>';
       }).join('') + '</div>' + (shown.length ? '<ol class="hist-list">' + shown.map(historyRow).join('') + '</ol>' : '<p>' + (history.length ? 'No games with this status.' : 'No games yet.') + '</p>');
     }
-    return '<div class="info-screen"><h2 id="dlg-title">Game history</h2>' + (sc.error ? '<p class="form-error" role="alert">' + esc(sc.error) + '</p>' : '') +
-      '<p class="meta">Your last ' + H.MAX_ENTRIES + ' games in this browser, most recently played first.</p>' +
-      '<div role="tablist" class="tabs" aria-label="History sections">' + views + '</div>' +
-      '<div role="tabpanel" id="history-panel" data-test="history-panel" class="tab-panel" tabindex="0" aria-labelledby="htab-' + sc.view + '">' + body + '</div>' +
-      '<div class="actions"><button class="ghost" data-test="history-clear" data-sv="clear-history"' + (history.some(function (e) { return e.id !== currentGameId(); }) ? '' : ' disabled') + '>Clear history</button><button data-test="dialog-close" data-test-primary data-sv="close">' + (sc.back ? 'Back' : 'Close') + '</button></div></div>';
+    return { id: 'history', label: 'Your last ' + H.MAX_ENTRIES + ' games in this browser, most recently played first', title: 'Game history', counter: counter('Games', String(history.length)), fill: true,
+      body: (sc.error ? '<p class="form-error" role="alert">' + esc(sc.error) + '</p>' : '') + tabsHtml('History sections', [['games', 'Games'], ['records', 'Records']], sc.view, 'history-view', 'history-tab-', 'htab-', 'history-panel') +
+        '<div role="tabpanel" id="history-panel" data-test="history-panel" class="tab-panel" tabindex="0" aria-labelledby="htab-' + sc.view + '">' + body + '</div>',
+      secondary: [secBtn('data-test="history-clear" data-sv="clear-history"' + (history.some(function (e) { return e.id !== currentGameId(); }) ? '' : ' disabled'), 'Clear history')],
+      primary: primaryBtn('data-test="dialog-close" data-sv="close" data-esc', back) };
+  }
+  // The Menu: Year results, Run and backup, Stage settings, as tabs. Each tab keeps the old panel's hooks: the tab button is
+  // its toggle (year-results-toggle, run-panel-toggle, settings-panel-toggle), the panel its section (year-results, ...).
+  const MENU_TABS = [['year', 'Year results', 'year-results'], ['run', 'Run and backup', 'run-panel'], ['settings', 'Stage settings and seeds', 'settings-panel']];
+  function menuPopup(sc) {
+    const t = MENU_TABS.find(function (x) { return x[0] === sc.tab; }) || MENU_TABS[0];
+    const panel = t[0] === 'year' ? yearHtml() : t[0] === 'run' ? runPanelHtml() : settingsHtml();
+    return { id: 'menu', label: 'Menu · seed ' + run.seed + ' · Build ' + esc(SV.BUILD), title: 'Menu', fill: true,
+      body: '<div class="menu-body" data-test="menu">' + tabsHtml('Menu sections', MENU_TABS, t[0], 'menu-tab', function (id) { return MENU_TABS.find(function (x) { return x[0] === id; })[2] + '-toggle'; }, 'mtab-', 'menu-panel') +
+        '<div role="tabpanel" id="menu-panel" data-test="' + t[2] + '" data-panel="' + t[0] + '" class="tab-panel" tabindex="0" aria-labelledby="mtab-' + t[0] + '">' + panel + '</div></div>',
+      primary: primaryBtn('data-test="menu-close" data-sv="close" data-esc', 'Close') };
   }
   // Clear past games; the current game's entry stays. Only the tab in control writes, so on the start screen this tab
   // takes the lock first (refused if another tab is live and in control).
@@ -1701,7 +2090,7 @@
   }
   function loadRun(L, note) {
     reloadHistory();
-    startRun(L.state, L.run, L.ui, note + (L.state.phase === 'running' ? ' The week is paused: press Resume to continue.' : ''));
+    startRun(L.state, L.run, L.ui, note + (L.state.phase === 'running' ? ' The week is paused: press Play to continue.' : ''));
   }
   // A backup replaces the run: retire the current one, merge the backup's history by game id (newer copy wins), then load.
   // A damaged history section never blocks the run; it is reported instead.
@@ -1710,7 +2099,7 @@
     reloadHistory();
     retireCurrent(L.run.id, Date.now());
     if (hist && hist.entries.length) { history = H.merge(history, hist.entries); historyDirty = true; }
-    startRun(L.state, L.run, L.ui, 'Backup loaded.' + (L.state.phase === 'running' ? ' The week is paused: press Resume to continue.' : ''));
+    startRun(L.state, L.run, L.ui, 'Backup loaded.' + (L.state.phase === 'running' ? ' The week is paused: press Play to continue.' : ''));
     if (hist && hist.present && !hist.ok) showSaveNotice('history', 'Backup loaded, but its game history was ' + (hist.entries.length ? 'only partly used: ' : 'skipped: ') + hist.reason + '.');
   }
 
@@ -1726,7 +2115,7 @@
     upgradeView = ui.view === 'upgrade'; upgradeSel = ui.view === 'upgrade' ? ui.upgradeSel : null;
     reportMinimized = !!ui.reportMinimized; recapHidden = !!ui.recapHidden;
     lastNoticeId = state.lastIssueResult ? state.lastIssueResult.id : null; $('notice').hidden = true;
-    lastBoard = ''; $('board').innerHTML = ''; lastOverlayKey = ''; lastPerks = ''; lastYearKey = -1;
+    lastBoard = ''; $('board').innerHTML = ''; lastOverlayKey = ''; lastPerks = '';
     forgetPointer();
     bubbles.slice().forEach(removeBubble);
     tipHover = tipFocus = tipShown = tipDismissed = null;
@@ -1737,8 +2126,6 @@
       E.endWeek(state);
       if (state.phase === 'recap' && !state.runComplete) E.continueToNextMonth(state);
     }
-    renderSettings();
-    renderRunPanel();
     store.claim();
     lastSaveKey = null;
     saveNow(Date.now());
@@ -1749,7 +2136,7 @@
   // ---------- page load ----------
   const probe = store.probe();
   if (!probe.ok) showSaveNotice('unavailable', 'Autosave is off: this browser does not allow storage for this page (' + (probe.error || 'blocked') + '). ' +
-    'The game is fully playable, but reloading or closing the tab starts over. Use Export backup in "Run, autosave and backup" to keep your progress.');
+    'The game is fully playable, but reloading or closing the tab starts over. Use Export backup (Menu, Run and backup) to keep your progress.');
   else if (url.warnings.length) showSaveNotice('url', url.warnings.join(' '));
   if (store.isAvailable()) reloadHistory();
   if (store.isAvailable() && readSaved()) showStart();
