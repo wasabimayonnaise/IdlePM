@@ -80,15 +80,17 @@ The board is an old hand-drafted technical drawing sheet; tiles, cards, chips, b
 
 ## Phone board (390 × 844 reference)
 
-The same parts, stacked vertically:
+The full spec is `phone.md`; it applies at 600px wide and below. The same parts, stacked vertically, with no page scroll:
 
-1. Top row: the clock ring, month and week, then the Surplus and Crystals counters.
+1. Top row: the clock ring, month, week and day, then Stats and Menu. (Surplus and Crystals stay hidden until their economy exists.)
 2. The score panel, smaller.
-3. Station badges on the route line, used as tabs. The selected stage is filled `brand` and slightly enlarged. Each badge has a count bubble.
-4. One stage column filling the screen, with its tiles full width.
-5. The bottom dock: Pause, a single speed button that cycles, a Perks button (opens the hand) and the primary phase button.
+3. The General notes as one line (tap for all).
+4. Station badges on the route line, used as tabs. The open stage is filled `brand` with a pointer under it; the bottleneck has the gold ring and its balloon. Under each badge, the slots in use.
+5. One stage column filling the rest of the screen, its tiles full width; the column scrolls by itself, and a drafted dimension along its active slots gives the real slot count.
+6. The bottom dock: Pause, a single speed button that cycles, a Perks button (opens the hand as a bottom sheet) and the primary phase button.
+7. A one-line title block: Project · Sheet · Scale · Build.
 
-Tap targets are at least `touch-min`.
+Tap targets are at least `touch-min`. Touch: tap = Follow Up or select; long-press a tile = its details; hold a queued tile (paused) = drag; swipe sideways on the column = next or previous stage; a double tap never takes a card or zooms.
 
 ## Popups
 
@@ -109,7 +111,7 @@ Tap targets are at least `touch-min`.
 - **Month close** stays in the Week 4 report, as a one-line banner at the top of the body, above the strip: gold "JANUARY CLOSED · MET ✓" or `warn` "· MISSED ✗", with goal credit vs goal, raw, pushed Jobs and the token earned.
 - **Issue result toast:** one line (badge and a short result, full text in its tooltip), under the clock and clear of the route line and station badges.
 - **Nothing outside the frame:** never put buttons above the cards or alone at the bottom of the screen.
-- **Phone:** the frame is the full width minus 24px and the full height minus 24px; the body scrolls and the action bar wraps.
+- **Phone** (≤ 600px, and popups up to 760px; `phone.md`): the frame is the full width minus 24px and the full height minus 24px. Choice cards shrink to fit one row (Replace and Upgrade: a 3 × 2 grid) and show the corner index, drawing, stage and name; the selected card's full text is in a details box under them, with a drafted arrow from the card. The action bar has two rows: secondary and tools, then the primary at full width. Choice popups do not scroll at 390 × 844 either.
 
 ## Job tile states
 

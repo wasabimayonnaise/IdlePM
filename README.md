@@ -47,6 +47,20 @@ Your run saves itself in the browser as you play, and reopening the page offers 
 | Saves and runs | **Continue Run** or **New Run** when the page opens with a saved run. **Export backup**, **Import backup**, **New Run** and **Game history** are in **Menu** → *Run and backup*. |
 | Stats | **Stats** in the top bar; **View year stats** in the December recap; **Game history** for past games and records |
 
+### On a phone
+
+At 600px wide and below (a phone held upright) the same game has a one-column layout:
+
+| Action | How |
+|---|---|
+| Switch stage | Tap a station badge on the route line (the stage tabs), or swipe the column left or right. Under each badge: slots in use ("2/3", "4/4 full"); under Cleared, the Jobs cleared this week. The bottleneck has the gold ring and its note number. |
+| Speed | The one speed button in the dock cycles 1× → 1.5× → 3× → 5× → 1×. |
+| Perks | **Perks** in the dock opens the perk hand as a sheet over the board (the week keeps running). Tap a card for its details; **Close** (or **Esc**) closes it. |
+| Job details | Long-press an active Job tile (about half a second). The details stay until your next touch. A tap is a Follow Up, as on desktop. |
+| Reorder queued work | While paused: hold a queued tile, then drag it (or drag its grip at once). Near the column's top or bottom edge the column scrolls. |
+| General notes | One line under the score; tap it for all the notes. |
+| Choose a card | Tap selects (the card's full text shows under the cards), the button at the bottom confirms. A double tap never takes a card. The draft's tools read **Skip**, **Reroll · 1** and **Upgrade · 2** on a phone. |
+
 The queue deck and its buttons never trigger a Follow Up. Text in reports stays selectable. **Menu** (top right) opens a popup with three tabs: *Year results*, *Run and backup*, and *Stage settings and seeds*. Like Stats, it pauses a running week until you close it.
 
 ## Saves, backups and seeds
@@ -120,7 +134,7 @@ Try `index.html?seed=29&issueChance=0`. Take the first opening perk, pick **Crew
   node tests/tests.js
   ```
 
-The suite has **124** tests and all pass. They include full-year save/reload runs that must match an uninterrupted run exactly, stats included, and fingerprints proving that counting stats leaves every game outcome unchanged.
+The suite has **125** tests and all pass. They include full-year save/reload runs that must match an uninterrupted run exactly, stats included, and fingerprints proving that counting stats leaves every game outcome unchanged.
 
 **Browser tests** (`tests/browser/`) play the real page in headless Brave and Firefox with real clicks. They cover:
 
@@ -130,6 +144,7 @@ The suite has **124** tests and all pass. They include full-year save/reload run
 - every popup in the same fixed frame, select-then-confirm with mouse and keyboard, Escape, and the month banner
 - Safe and Risky issues, month close and a full year
 - autosave across a reload, the stats screen, the two-tab lock, and backup export and import
+- the phone layout at 390×844 with touch: stage tabs and swipes, the speed button, the perk hand, long-press details, hold-and-drag reordering, and every choice popup fitting the screen with tap-then-confirm
 
 They need Node 22 or newer and the two browsers, with no packages to install:
 

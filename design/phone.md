@@ -33,7 +33,7 @@ References (plain HTML, open directly in a browser):
 6. The open stage's name, with its slot dots and multiplier.
 7. The column.
 8. The dock.
-9. A one-line title block: Project · Sheet · Scale · Rev.
+9. A one-line title block: Project · Sheet · Scale · Build. The last field is labelled "Build" and shows the real build number, as on desktop.
 
 **The column.**
 - The same Job tiles as on desktop, at full width, one card per Job.
@@ -88,10 +88,20 @@ The game wins in each case.
 
 - **Hubs and names:** the mockups use invented hubs (Larkspur, Fenwick) and Job names. The game's hubs are North Yard, South Hub, East Ridge and West Gate. The title block's Project shows "IDLE PM" only, as on desktop, not a hub.
 - **Tile status lines:** "DRAWINGS", "REVIEW" and "−24 MIN" are mock labels. Tiles show the game's real status lines, as on desktop (scope pending, "1/3 built", "2/3 activated", light field work and so on).
-- **Rev in the title block:** desktop labels that field "Build" (with the triangle and the build number). The phone spec says "Rev"; the field shows the same build number.
+- **Rev in the title block:** the mockups label the last field "Rev". Decided: it is labelled "Build" on a phone too and shows the real build number, as on desktop.
 - **Draft report numbers:** the mockup shows three boxes (Raw wk 4, Bonus, Goal cr wk). The game's report has the one-line strip (raw, bonus, goal credit, month to date / goal); on a phone it may wrap or use boxes, with the same values.
-- **Short button labels:** "Skip", "Reroll · 1" and "Upgrade · 2" in the mockup are the game's "Skip draft", "Reroll · 1 token" and "Upgrade perk · 2". Shorter labels on a phone are fine if the meaning stays clear.
+- **Short button labels:** "Skip", "Reroll · 1" and "Upgrade · 2" in the mockup are the game's "Skip draft", "Reroll · 1 token" and "Upgrade perk · 2". Decided: the short labels are used on phone widths only (≤ 600px); desktop keeps the full labels. Each button's title keeps the full meaning.
 - **The draft's tabs** in the mockup match the game: Report · Equipped n/6 · Settlement.
+
+## Decisions made while building (step 2)
+
+- **Breakpoint:** the phone layout applies at **600px wide and below** (every phone in portrait). From 601px to 1100px the existing narrow board stays (six columns that scroll sideways).
+- **Popups up to 760px** use the phone popup frame too (cards in one row with the details box, the two-row action bar), with the full button labels above 600px. Below about 750px three full-size cards no longer fit the 880px frame: before phase 3 the draft there had its third card cut off and its tools under the primary.
+- **Title block:** last field labelled "Build" with the real build number (see above).
+- **Short popup labels** on phone widths only (see above).
+- **Replace and Upgrade:** the six equipped perks are small cards in a **3 × 2 grid**, not one row (six in a row would be about 53px wide each); the selected card's full text is in the details box.
+- **Grips stay** on queued tiles: a grip drags at once (and keeps keyboard reordering); hold-then-drag works on the rest of a queued tile.
+- **Long-press details** stay up until the next touch anywhere.
 
 ## Phase 3 checklist
 
@@ -108,4 +118,6 @@ From HANDOFF.md (2026-12-04, after the phase 2 merge `1d4220e`):
 5. **Tap, then confirm, on touch** instead of double-click: a double tap is not a double click, so touch users select a card with one tap and confirm with the primary; the double-click-to-take shortcut stays for the mouse only.
 6. **Long perk names cut off in the board's perk hand** (e.g. "Same-Municipality Bundle" clips at the bottom of its card); the briefing's hand row already wraps them (`overflow-wrap: anywhere; hyphens: auto`). Fix the board hand the same way or give it room.
 7. Hand checks on a real phone.
+
+Status after step 2 (on `restyle-phase3`, not merged): items 1 to 6 are built and covered by the `phone-board` and `phone-popups` browser flows (Brave and Firefox at 390 × 844 with touch); item 6 also changes the desktop hand (a name that does not fit steps down one or two sizes, and only then breaks a word). Items 7 and 8 wait for the merge.
 8. **Bump to Build 11** (`SV.BUILD` in `src/save.js`, README build history) when phase 3 merges.
