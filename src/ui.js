@@ -880,6 +880,7 @@
     // The scroller to move when the pointer nears an edge: the open column on a phone, else the page.
     const scroller = isPhone() ? col.querySelector('.trough') : document.scrollingElement;
     drag = { id: item.dataset.queueItem, stage: col.dataset.stage, col: col, grip: g, item: item, ghost: ghost, line: line, x0: x, y0: y, lx: x, ly: y, pointerId: pointerId, moved: false, target: null,
+      gl: r.left, gw: r.width,
       scroller: scroller, raf: requestAnimationFrame(dragScroll) };
     syncTip();
   }
@@ -899,10 +900,14 @@
   }
   $('board').addEventListener('pointermove', function (ev) {
     if (!drag || ev.pointerId !== drag.pointerId) return;
-    const dx = ev.clientX - drag.x0, dy = ev.clientY - drag.y0;
+    const dy = ev.clientY - drag.y0;
+    let dx = ev.clientX - drag.x0;
     if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 4) return;
     drag.moved = true;
     drag.lx = ev.clientX; drag.ly = ev.clientY;
+    // The ghost follows the pointer but stays inside the screen's sides (4px margin covers its slight tilt).
+    const vw = document.documentElement.clientWidth;
+    dx = Math.max(4 - drag.gl, Math.min(vw - 4 - drag.gl - drag.gw, dx));
     drag.ghost.style.transform = 'translate(' + dx + 'px,' + dy + 'px) rotate(-1.5deg)';
     dragUpdate(ev.clientX, ev.clientY);
   });
@@ -1140,7 +1145,8 @@
   // filled by applyChoice; hidden on wider screens, where the cards carry their text).
   function choicesHtml(label, cards, cls) {
     return '<div class="choices' + (cls ? ' ' + cls : '') + '" role="radiogroup" aria-label="' + esc(label) + '" data-test="choices">' + cards + '</div>' +
-      '<div class="choice-detail" data-test="choice-detail" aria-live="polite"><span class="cd-arrow" aria-hidden="true"></span><div class="cd-body"></div></div>';
+      '<div class="choice-detail" data-test="choice-detail" aria-live="polite"><span class="cd-arrow" aria-hidden="true"></span><div class="cd-body"></div>' +
+      '<span class="cd-more" data-test="detail-more" aria-hidden="true">More ↓</span></div>';
   }
   // The details box: the selected card's full text (a perk: rarity · stage, name, effect, Trigger, Lasts; Upgrade adds the
   // tier after; an issue option: every outcome).
@@ -1209,9 +1215,10 @@
     dlg.querySelector('.choices').classList.toggle('has-sel', !!sel);
     const box = dlg.querySelector('.choice-detail');
     if (box) {
-      const html = choiceDetailHtml(sel);
-      if (box.lastElementChild.innerHTML !== html) box.lastElementChild.innerHTML = html;
+      const html = choiceDetailHtml(sel), body = box.querySelector('.cd-body');
+      if (body.innerHTML !== html) { body.innerHTML = html; body.scrollTop = 0; }
       box.classList.toggle('has-sel', !!sel);
+      fitDetail(box);
       if (sel && box.offsetParent) {
         const b = box.getBoundingClientRect(), r = sel.getBoundingClientRect();
         box.style.setProperty('--ax', Math.round(r.left + r.width / 2 - b.left) + 'px');
@@ -1224,6 +1231,26 @@
     if (hole) hole.hidden = !!sel;
     if (overlayMode() === 'upgrade') upgradeSel = choiceSel;
   }
+  // The details box has the height left above the action bar. Text that does not fit: one size down; still not: the box
+  // scrolls inside itself and shows "More" until its end is reached (data-detail-fit records the step, for the tests).
+  function fitDetail(box) {
+    if (!box || !box.offsetParent) return;
+    const body = box.querySelector('.cd-body');
+    const over = function () { return body.scrollHeight > body.clientHeight + 1; };
+    box.classList.remove('cd-sm', 'cd-scroll', 'cd-end');
+    box.dataset.detailFit = 'full';
+    if (!over()) return;
+    box.classList.add('cd-sm'); box.dataset.detailFit = 'sm';
+    if (!over()) return;
+    box.classList.add('cd-scroll'); box.dataset.detailFit = 'scroll';
+    detailEnd(body);
+  }
+  function detailEnd(body) {
+    body.parentNode.classList.toggle('cd-end', body.scrollTop + body.clientHeight >= body.scrollHeight - 2);
+  }
+  document.addEventListener('scroll', function (e) { if (e.target.classList && e.target.classList.contains('cd-body')) detailEnd(e.target); }, true);
+  window.addEventListener('resize', function () { fitDetail(document.querySelector('#dialog .choice-detail')); });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { fitDetail(document.querySelector('#dialog .choice-detail')); });
   function selectChoice(card, focus) {
     choiceSel = card.dataset.choice;
     applyChoice();
@@ -1761,6 +1788,9 @@
     el.style.top = y + 'px';
     FB.pushCapped(bubbles, el).forEach(function (old) { old.remove(); }); // cap: drop the oldest
     fxLayer.appendChild(el);
+    // Centred on x, but never past the screen's sides (a float near the edge would widen a phone's page).
+    const half = el.offsetWidth / 2 + 4, vw = document.documentElement.clientWidth;
+    if (x - half < 0 || x + half > vw) el.style.left = Math.round(Math.max(half, Math.min(vw - half, x))) + 'px';
     el.addEventListener('animationend', function () { removeBubble(el); });
     setTimeout(function () { removeBubble(el); }, 1200); // fallback if animations never run
   }

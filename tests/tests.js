@@ -1659,6 +1659,24 @@
     eq(base.state.monthResults.length, 12);
   });
 
+  // The release (index.html): set in one place, BUILD.N, and every file the game loads carries it (?v=), so browsers fetch
+  // fresh files after each release. Node only (it reads index.html and the src folder).
+  if (typeof module === 'object' && module.exports) test('release: index.html loads styles.css and every src script with ?v=RELEASE; RELEASE is BUILD.N for the current build', function () {
+    const fs = require('fs'), path = require('path'), root = path.join(__dirname, '..');
+    const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+    const rel = /window\.IDLEPM_RELEASE = '([^']+)'/.exec(html);
+    assert(rel, 'index.html sets window.IDLEPM_RELEASE');
+    assert(new RegExp('^' + PM.save.BUILD + '\\.\\d+$').test(rel[1]), 'the release (' + rel[1] + ') is BUILD.N for Build ' + PM.save.BUILD);
+    eq((html.match(/IDLEPM_RELEASE = /g) || []).length, 1, 'the release is set in one place');
+    const files = JSON.parse(/window\.IDLEPM_FILES = (\[[^\]]*\])/.exec(html)[1].replace(/'/g, '"'));
+    const src = fs.readdirSync(path.join(root, 'src')).filter(function (f) { return /\.js$/.test(f); }).map(function (f) { return f.replace(/\.js$/, ''); });
+    eq(files.slice().sort().join(), src.sort().join(), 'the loader lists every script in src/');
+    eq(files[files.length - 1], 'ui', 'ui.js runs last');
+    // Nothing is loaded around the release: no plain <script src> or <link href> in the page.
+    const plain = html.replace(/document\.write\([^;]*;/g, '');
+    assert(!/<script[^>]*\ssrc=/i.test(plain) && !/<link[^>]*\shref=/i.test(plain), 'every script and stylesheet goes through the versioned loader');
+    assert(/styles\.css\?v=' \+ window\.IDLEPM_RELEASE/.test(html) && /\.js\?v=' \+ window\.IDLEPM_RELEASE/.test(html), 'the stylesheet and the scripts carry ?v=RELEASE');
+  });
   // A version-1 save exactly as Build 9 wrote it: no state.stats; run.build only from late Build 9 on.
   function asV1(s, build) {
     const e = JSON.parse(saveText(s));

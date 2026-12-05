@@ -120,6 +120,11 @@ class Page {
     await this.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: !!mobile });
     await this.send('Emulation.setTouchEmulationEnabled', { enabled: !!mobile });
   }
+  // True mobile emulation, as on a phone: the page's viewport meta applies, device pixel ratio 3, touch on.
+  async mobileViewport(width, height) {
+    await this.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 3, mobile: true });
+    await this.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  }
   async screenshot(file) {
     const r = await this.send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(file, Buffer.from(r.data, 'base64'));
