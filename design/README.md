@@ -11,10 +11,14 @@ This folder is the visual direction for Idle PM's restyle. It was designed in cl
 | `components/<Name>/README.md` | Guidelines for each part: JobTile, StageColumn, ScorePanel, PerkCard, Button, ClockRing, Counter, IssueToast, PopupFrame. |
 | `components/<Name>/preview.html` | A static picture of that part in its states. Open it directly in a browser; it loads `../../tokens.css`. |
 | `boards/game-columns-desktop.html` | The chosen desktop board mockup (1440 × 900). |
-| `boards/game-columns-phone.html` | The chosen phone board mockup (390 × 844). |
+| `boards/game-columns-phone.html` | The earlier phone board mockup (390 × 844); the `phone-*` pages below replace it where they differ. |
 | `boards/drafted-sheet-desktop.html` | The approved "Drafted sheet" desktop board (1440 × 900): the board as a hand-drafted technical drawing sheet under the rounded, glowing pieces (frames, construction lines, dimensions, general notes, title block). See "Drafted sheet" in `design-system.md`. Plain HTML like the other boards (fonts from Google Fonts); open it directly in a browser. |
 | `boards/popup-report-draft.html` | The approved popup reference: the week report with its draft, in the drafted-sheet frame. Perk choice cards as playing cards (corner rarity index, stage, technical-drawing window, name, effect, Trigger and Lasts), select-then-confirm with a "Selected" tab, and the action bar. Plain HTML, fonts from Google Fonts. |
 | `boards/popup-issue.html` | The approved issue popup reference: Safe and Risky cards with badge, odds bar and outcome percentages, in the same frame. |
+| `phone.md` | The phone spec (restyle phase 3): board, perk hand, popups at 390 × 844, what stays as on desktop, and the phase 3 checklist. **Read it before any phone work.** |
+| `boards/phone-board.html` | The approved phone board (390 × 844): one stage column, stage tabs on the route line, dock, one-line title block. Plain HTML, fonts from Google Fonts. |
+| `boards/phone-perks.html` | The approved phone perk hand: a bottom sheet over the dimmed board, six slots in a 3 × 2 grid, the selected card's details below. |
+| `boards/phone-draft.html` | The approved phone popup: the week report with its draft at full width, tabs, three cards in one row, a details box, a two-row action bar. |
 
 ## How to use it
 
