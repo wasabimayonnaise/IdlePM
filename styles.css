@@ -567,6 +567,8 @@ div.scard { cursor: help; }
 .replace-grid .scard[aria-checked="true"] > :not(.stamp):not(.strike) { opacity: .55; }
 .selt { display: none; position: absolute; left: 50%; bottom: -13px; transform: translateX(-50%); font: 700 10px/1 var(--font-mono); letter-spacing: .1em; color: var(--on-brand); background: var(--brand); border-radius: 8px; padding: 5px 9px; white-space: nowrap; }
 [aria-checked="true"] > .selt { display: block; }
+/* A selectable card shows its Selected tab in full below its edge; its own contents stay inside (each part clips itself). */
+.choices > [role="radio"] { overflow: visible; }
 /* The issue popup's Job line. */
 .iss-job { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .iss-id { font: 700 12px/1 var(--font-mono); color: var(--brand-light); }
@@ -853,7 +855,6 @@ details summary { cursor: pointer; }
   .pc-name.sm { font-size: 11px; }
   .pc-eff, .pc-ft { display: none; }
   .pcard[aria-checked="true"] { transform: translateY(-8px); }
-  .choices > .pcard, .choices > .ocard, .choices > .scard { overflow: visible; } /* the Selected tab hangs below the card */
   .selt { bottom: -11px; font-size: 9px; padding: 4px 7px; }
   .ocard { height: 156px; padding: 12px 10px; gap: 8px; }
   .ocard[aria-checked="true"] { transform: translateY(-8px); }

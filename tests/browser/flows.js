@@ -57,6 +57,27 @@ function pageScroll() {
 }
 // The two sizes where popups are checked: the desktop (frame 880 x 620) and the phone (frame = screen minus 12px a side).
 const CHECKED = { '1440x900': '880x620', '390x844': '366x820' };
+// The selected choice card: is its Selected tab fully visible (points across it hit-test to the tab: nothing clips or covers it),
+// and does every card's own content stay inside the card (so only the tab hangs out)?
+function pageSelectedTab() {
+  const d = document.querySelector('[data-test="dialog"]');
+  const sel = d.querySelector('.choices > [role="radio"][aria-checked="true"]');
+  const out = { selected: !!sel, tab: null, spill: [] };
+  d.querySelectorAll('.choices > [role="radio"]').forEach(function (c) {
+    const r = c.getBoundingClientRect();
+    c.querySelectorAll('*').forEach(function (e) {
+      if (e.closest('.selt, .stamp, .strike') || !e.getClientRects().length) return;
+      const b = e.getBoundingClientRect();
+      if (b.width && b.height && (b.left < r.left - 1 || b.right > r.right + 1 || b.top < r.top - 1 || b.bottom > r.bottom + 1)) out.spill.push((c.getAttribute('data-test') || '') + ' ' + (e.getAttribute('class') || e.tagName));
+    });
+  });
+  if (!sel) return out;
+  const t = sel.querySelector('.selt'), b = t.getBoundingClientRect(), cr = sel.getBoundingClientRect();
+  // Points across the pill, inside its rounded ends (the selected card may also tilt a little).
+  const pts = [0.2, 0.5, 0.8].flatMap(function (fx) { return [0.25, 0.5, 0.75].map(function (fy) { return [b.left + b.width * fx, b.top + b.height * fy]; }); });
+  out.tab = { h: Math.round(b.height), below: Math.round(b.bottom - cr.bottom), seen: pts.every(function (p) { const at = document.elementFromPoint(p[0], p[1]); return !!at && (at === t || t.contains(at)); }), text: t.textContent };
+  return out;
+}
 // Popups that must fit their frame with no scrolling at 1440 x 900 and at 390 x 844 (only Stats, Game history and the Menu may scroll).
 const NO_SCROLL = ['opening', 'draft', 'week-ready', 'upgrade', 'replace', 'issue', 'recap', 'start', 'newrun', 'confirm-new', 'confirm-import', 'confirm-clear', 'passive'];
 // Text that had to step down one size (sm) or clamp (clamp) to fit a fixed card, by card name.
@@ -1030,6 +1051,12 @@ function pageRarityContrast() {
   return { tokens, shown };
 }
 flows['popups'] = async function (env) {
+  // The selected card's Selected tab shows in full (nothing clips or covers it) and no card spills its own content.
+  const selectedTab = async (where) => {
+    await sleep(200); // the lift transition
+    const r = await g.run(pageSelectedTab); // g: the flow's game, declared below (set before any call)
+    env.check(r.tab && r.tab.seen && r.tab.below > 0 && r.spill.length === 0, where + ': the Selected tab shows in full below the card (' + JSON.stringify(r.tab) + '), no card content outside its card' + (r.spill.length ? ': ' + r.spill.join('; ') : ''));
+  };
   const g = await env.game();
   const frames = [];
   const frame = async (label) => { const f = await g.run(pageFrame); frames.push(label + ' ' + f.size + '@' + f.x + ',' + f.y); return f; };
@@ -1057,6 +1084,7 @@ flows['popups'] = async function (env) {
   env.check(c.opacity[0] <= 0.55 && c.opacity[2] <= 0.55 && c.saturate[0] && c.saturate[2] && c.opacity[1] === 1 && c.tab[1] && !c.tab[0] && c.top[1] < c.top[0] - 5,
     'the selected card lifts with a Selected tab; the others dim and desaturate (' + JSON.stringify({ o: c.opacity, t: c.top }) + ')');
   env.check((await frame('opening selected')).size === f0.size, 'selecting does not change the frame size');
+  await selectedTab('opening');
   const want = await g.run(() => window.idlePMState.opening.offered[1].familyId);
   await key('Enter');
   await g.waitNoScreen();
@@ -1075,6 +1103,7 @@ flows['popups'] = async function (env) {
   await g.click('issue-risky', 0, 'dialog');
   c = await choices();
   env.check(c.checked.join() === 'false,true' && c.primary.text === 'Choose Risky · roll' && c.opacity[0] <= 0.55, 'selecting Risky dims Safe and the primary reads "Choose Risky · roll"');
+  await selectedTab('issue (Risky)');
   const odds = await g.run(() => { const r = document.querySelector('[data-test="issue-risky"]'); const o = window.idlePMState.issue.options.find((x) => x.kind === 'risky');
     return { text: r.textContent, pct: Math.round(o.chance * 100) }; });
   env.check(odds.text.indexOf(odds.pct + '%') >= 0 && odds.text.indexOf((100 - odds.pct) + '%') >= 0, 'the Risky card shows its real odds (' + odds.pct + '% / ' + (100 - odds.pct) + '%)');
@@ -1166,6 +1195,7 @@ flows['popups'] = async function (env) {
   env.check((await g.run(pageScroll)).over.length === 0, 'with the longest perk texts and six perks the draft fits without scrolling');
   // The header views: Equipped and Settlement swap the body inside the same frame; Back (and Escape) returns to the cards.
   await g.click('draft-pick', 1, 'dialog');
+  await selectedTab('draft (longest texts)');
   const tabs0 = await g.run(() => Array.from(document.querySelectorAll('[data-test="report-tabs"] [role="tab"]'), (t) => t.getAttribute('data-test') + (t.getAttribute('aria-selected') === 'true' ? '*' : '')));
   env.check(tabs0.join() === 'report-tab-report*,report-equipped,report-settlement', 'the report has a tab row: Report (active), Equipped, Settlement (' + tabs0.join(', ') + ')');
   await g.click('report-equipped');
@@ -1189,6 +1219,7 @@ flows['popups'] = async function (env) {
   await g.waitScreen('upgrade');
   const up0 = await g.run(() => ({ n: document.querySelectorAll('[data-test="upgrade-select"]').length, preview: Array.from(document.querySelectorAll('[data-test="upgrade-preview"]')).filter((e) => e.offsetParent).length }));
   await g.click('upgrade-select', 2, 'dialog');
+  await selectedTab('upgrade (longest texts)');
   const up1 = await g.run(() => { const sel = document.querySelector('[data-test="upgrade-select"][aria-checked="true"]'); const shown = Array.from(document.querySelectorAll('[data-test="upgrade-preview"]')).filter((e) => e.offsetParent);
     const s = window.idlePMState, E = window.IdlePM.engine, cur = s.equipped.find((x) => x.familyId === sel.getAttribute('data-choice'));
     return { shown: shown.length, perk: shown[0] && shown[0].getAttribute('data-perk'), rarity: shown[0] && shown[0].getAttribute('data-rarity'), want: E.nextRarity(cur.rarity), fam: cur.familyId }; });
@@ -1598,6 +1629,9 @@ flows['phone-popups'] = async function (env) {
   const want = await g.run(() => { const c = document.querySelector('[data-test="opening-pick"]'); return window.IdlePM.engine.describeCard(window.idlePMState, { familyId: c.getAttribute('data-perk'), rarity: c.getAttribute('data-rarity') || null }).name; });
   const cd = await g.text('choice-detail');
   env.check(cd.indexOf(want) >= 0 && /Lasts/.test(cd), 'a tap selects the card and its full text shows in the details box (' + cd.slice(0, 80) + ')');
+  await sleep(200);
+  const st = await g.run(pageSelectedTab);
+  env.check(st.tab && st.tab.seen && st.spill.length === 0, 'the Selected tab shows in full below the card (' + JSON.stringify(st.tab) + ')');
   env.check(await g.run(() => window.idlePMState.equipped.length) === 0, 'the tap alone takes nothing');
   await g.tap('opening-take');
   await g.waitFor(() => window.idlePMState.phase === 'ready' && window.idlePMState.equipped.length === 1, [], 5000, 'perk taken by the primary');
@@ -1789,7 +1823,8 @@ flows['popup-shots'].timeout = 400000;
 
 // ---------- phone screenshots (opt-in: --flow=phone-shots --screenshots=p3 --browser=brave) ----------
 // At 390 x 844 with touch: the board on each stage tab, the perk hand, the draft, an issue, Upgrade, Replace, the report on
-// each tab, the week briefing, Menu and Stats; and one desktop board at 1440 x 900 (<prefix>-desktop-check.png).
+// each tab, the week briefing, Menu and Stats; one desktop board at 1440 x 900 (<prefix>-desktop-check.png); and a draft with
+// a card selected at both sizes (<prefix>-selected-desktop.png, <prefix>-selected-phone.png).
 flows['phone-shots'] = async function (env) {
   const dir = path.join(ROOT, 'screenshots');
   fs.mkdirSync(dir, { recursive: true });
@@ -1884,6 +1919,16 @@ flows['phone-shots'] = async function (env) {
   await gd.speed(1);
   await gd.click('pause');
   await shot(gd, 'desktop-check');
+  // A draft with a card selected, its Selected tab in full: at 1440 x 900 and on the phone.
+  for (const [what, phone] of [['selected-desktop', false], ['selected-phone', true]]) {
+    const gs = phone ? await phoneGame(env, 'seed=4&week=4&issueChance=0') : await env.game();
+    if (phone) { await gs.waitScreen('opening'); await gs.tap('opening-pick', 0, 'dialog'); await gs.tap('opening-take'); await gs.tap('main-action'); await gs.phoneSpeed(5); }
+    else { await gs.startWeek1('seed=4&week=4&issueChance=0'); await gs.speed(5); }
+    await gs.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], { label: 'a week report' });
+    await sleep(1500); // the raw count-up
+    if (phone) await gs.tap('draft-pick', 1, 'dialog'); else await gs.click('draft-pick', 1, 'dialog');
+    await shot(gs, what);
+  }
   env.note('saved ' + saved.length + ': ' + saved.join(', '));
 };
 flows['phone-shots'].timeout = 400000;

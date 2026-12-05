@@ -95,6 +95,8 @@ The game wins in each case.
 
 ## Decisions made while building (step 2)
 
+Approved by the user after the step 2 review (2026-12-04), as built.
+
 - **Breakpoint:** the phone layout applies at **600px wide and below** (every phone in portrait). From 601px to 1100px the existing narrow board stays (six columns that scroll sideways).
 - **Popups up to 760px** use the phone popup frame too (cards in one row with the details box, the two-row action bar), with the full button labels above 600px. Below about 750px three full-size cards no longer fit the 880px frame: before phase 3 the draft there had its third card cut off and its tools under the primary.
 - **Title block:** last field labelled "Build" with the real build number (see above).
@@ -118,6 +120,6 @@ From HANDOFF.md (2026-12-04, after the phase 2 merge `1d4220e`):
 5. **Tap, then confirm, on touch** instead of double-click: a double tap is not a double click, so touch users select a card with one tap and confirm with the primary; the double-click-to-take shortcut stays for the mouse only.
 6. **Long perk names cut off in the board's perk hand** (e.g. "Same-Municipality Bundle" clips at the bottom of its card); the briefing's hand row already wraps them (`overflow-wrap: anywhere; hyphens: auto`). Fix the board hand the same way or give it room.
 7. Hand checks on a real phone.
-
-Status after step 2 (on `restyle-phase3`, not merged): items 1 to 6 are built and covered by the `phone-board` and `phone-popups` browser flows (Brave and Firefox at 390 × 844 with touch); item 6 also changes the desktop hand (a name that does not fit steps down one or two sizes, and only then breaks a word). Items 7 and 8 wait for the merge.
 8. **Bump to Build 11** (`SV.BUILD` in `src/save.js`, README build history) when phase 3 merges.
+
+Status (2026-12-04, on `restyle-phase3`, not merged): items 1 to 6 are built and covered by the `phone-board` and `phone-popups` browser flows (Brave and Firefox at 390 × 844 with touch); item 6 also changes the desktop hand (a name that does not fit steps down one or two sizes, and only then breaks a word). Item 7: the layout was hand-tested in Firefox's responsive mode with no problems; a real phone comes after the merge. Item 8: done (Build 11), ahead of the merge. Also fixed: the desktop "Selected" tab under a choice card was half clipped by the card's edge; it now shows in full, as on a phone.
