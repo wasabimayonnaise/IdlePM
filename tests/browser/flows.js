@@ -1967,6 +1967,56 @@ function pageLayout() {
     escaping: m.escaping
   };
 }
+// The phone top row at portrait touch widths (320 to 612), with a 999,999 bonus bank and a five-figure month: the clock
+// block's three lines (month; week; day and status) stay inside the block and clear of Stats, in every status the clock can
+// show (not started, running, PAUSED, Friday close, paused at the close; the ISSUE tag is shorter than PAUSED and takes the
+// same wordings, and a made-up issue would break the issue popup, so it is not set here). The Bonus counter sits in the score
+// panel's number row beside the raw total and the month's bonus, none overlapping; the title block's cells and the main
+// button keep their text inside. Wordings may shorten on the narrowest screens (the full one is then the title).
+flows['phone-title-fit'] = async function (env) {
+  const CASES = [['not started', 'ready', false, null, 0], ['running', 'running', false, null, 0.5], ['PAUSED', 'running', true, null, 0.62],
+    ['Fri close', 'friday', false, null, 1], ['Fri close, paused', 'friday', true, null, 1]];
+  for (const size of [[320, 700], [360, 800], [390, 844], [412, 915], [612, 1300]]) {
+    const g = await mobileGame(env, size, 'seed=4&issueChance=0');
+    await g.waitScreen('opening');
+    await g.tap('opening-pick', 0, 'dialog');
+    await g.tap('opening-take');
+    await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+    await g.run(() => { const s = window.idlePMState; s.bonusBank = 999999; s.totals.rawPassings = 12345; s.totals.bonusPassings = 1234; });
+    const shown = [];
+    for (const c of CASES) {
+      await g.run((phase, paused, issue, frac) => {
+        const s = window.idlePMState; Object.assign(s, { phase, paused, issue, week: 33 + (frac >= 1 ? 3 : Math.floor(frac * 3)), simMs: frac * s.config.weekSeconds * 1000 });
+      }, c[1], c[2], c[3], c[4]);
+      await sleep(450);
+      const m = await g.run(() => {
+        const R = (e) => e.getBoundingClientRect(), fits = (e) => e.scrollWidth <= e.clientWidth + 0.5;
+        const box = document.querySelector('.clock-hud'), b = R(box), inner = b.right - parseFloat(getComputedStyle(box).paddingRight);
+        const stats = R(document.querySelector('[data-test="stats-button"]'));
+        const lines = ['h-month', 'h-weekline', 'h-day'].map((id) => { const e = document.getElementById(id), rg = document.createRange(); rg.selectNodeContents(e);
+          return { text: e.textContent, right: R(rg).right, fits: fits(e) }; });
+        const sc = R(document.querySelector('#h-score')), bank = document.querySelector('[data-test="bonus-counter"]');
+        const row = ['#h-raw', '#h-bonus', '#h-bank-box'].map((q) => R(document.querySelector(q)));
+        const tb = [...document.querySelectorAll('#titleblock .tb')].filter((cell) => { const r = R(cell);
+          return [...cell.querySelectorAll('.tb-k, .tb-v')].some((x) => { const q = R(x); return q.width && (q.left < r.left - 0.5 || q.right > r.right + 0.5); }); }).map((cell) => cell.textContent);
+        const act = document.getElementById('h-action');
+        return { lines, inner, boxRight: b.right, statsLeft: stats.left, height: b.height, inRow: bank.parentNode.classList.contains('score-row'),
+          rowOk: row.every((r) => r.left >= sc.left + 4 && r.right <= sc.right - 4) && row[0].right <= row[1].left && row[1].right <= row[2].left,
+          bank: document.querySelector('[data-test="bonus-bank"]').textContent, bankFits: fits(document.querySelector('[data-test="bonus-bank"]')),
+          tb, act: act.textContent, actFits: fits(act) };
+      });
+      const at = size.join('x') + ' ' + c[0];
+      const out = m.lines.filter((l) => !l.fits || l.right > m.inner + 0.5 || l.right > m.statsLeft - 0.5);
+      env.check(!out.length && m.boxRight <= m.statsLeft && m.height <= 54.5, at + ': the clock lines stay in their block, clear of Stats: ' + m.lines.map((l) => '"' + l.text + '" to ' + Math.round(l.right)).join(', ') + ' (block ends ' + Math.round(m.inner) + ', Stats at ' + Math.round(m.statsLeft) + ')');
+      env.check(m.inRow && m.rowOk && m.bank === '999,999' && m.bankFits, at + ': the Bonus counter (' + m.bank + ') sits in the score row beside the raw total and the month bonus, nothing overlapping');
+      env.check(!m.tb.length && m.actFits, at + ': the title block cells and the main button ("' + m.act + '") keep their text inside' + (m.tb.length ? ', overflowing: ' + m.tb.join(' / ') : ''));
+      shown.push(m.lines.map((l) => l.text).join(' / '));
+    }
+    env.note(size[0] + 'px: ' + shown.join(' | '));
+  }
+};
+flows['phone-title-fit'].timeout = 240000;
+
 flows['phone-touch-switch'] = async function (env) {
   const today = async (g, at) => {
     const l = await g.run(pageLayout);
@@ -2268,6 +2318,6 @@ flows['phone-shots'] = async function (env) {
 };
 flows['phone-shots'].timeout = 400000;
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch'];
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit'];
 
 module.exports = { flows, DEFAULT_ORDER, Game };

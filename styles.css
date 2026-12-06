@@ -686,9 +686,12 @@ details summary { cursor: pointer; }
   .ring, .ring > svg { width: 42px; height: 42px; }
   .ring-center { font-size: 10px; }
   .ring-center .ic { width: 14px; height: 14px; }
-  .clock-hud > div:last-child { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; min-width: 0; }
+  /* Three lines (month; week; day and status), each held inside the block: ui.js picks the longest wording that fits
+     (fitClockLines), and the ellipsis is only the last resort. */
+  .clock-hud > div:last-child { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
   #h-week { display: contents; }
-  .month { flex: 1 1 100%; font-size: 19px; line-height: 21px; }
+  .month, .hud-data, #h-day { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .month { font-size: 19px; line-height: 21px; }
   .hud-data, #h-day { font-size: 10.5px; line-height: 13px; }
   .hud-buttons { grid-area: btns; align-self: center; gap: 6px; }
   .hud-buttons button { min-height: 46px; padding: 0 12px; }
@@ -700,11 +703,12 @@ details summary { cursor: pointer; }
   .score-chip.bonus { min-width: 64px; }
   .score-chip.bonus b { font-size: 14px; line-height: 16px; padding: 3px 8px; }
   .score-chip.total b { font-size: 24px; line-height: 26px; padding: 2px 0; }
-  /* The Bonus counter as a pill in the top row, before Stats and Menu. */
+  /* The Bonus counter as a small stacked pill at the end of the score panel's number row (ui.js placeBankBox moves it
+     there), so the top row keeps its width for the clock block. */
   .hud-buttons { display: flex; }
-  .bonus-counter { width: auto; min-width: 0; flex: 0 1 auto; height: auto; flex-direction: column; justify-content: center; align-items: center; gap: 3px; padding: 0 10px; }
-  .bonus-counter .label { font-size: 8px; line-height: 1; }
-  .bonus-counter b { font-size: 15px; }
+  .bonus-counter { width: auto; min-width: 0; flex: none; height: auto; flex-direction: column; justify-content: center; align-items: center; gap: 3px; padding: 4px 10px; }
+  .bonus-counter .label { font-size: 9px; line-height: 1; }
+  .bonus-counter b { font-size: 15px; line-height: 17px; }
   .goalbar { height: 6px; margin-top: 7px; }
   #notice { grid-area: notice; position: static; margin: 8px 0 0; max-width: none; }
   #save-notice { grid-area: save; margin: 8px 0 0; }
@@ -794,6 +798,7 @@ details summary { cursor: pointer; }
   .tb { flex-direction: row; align-items: center; gap: 5px; padding: 0 7px; }
   .tb.wide { grid-column: auto; border-bottom: 0; border-right: 1px solid var(--ink-line); }
   .tb-v, .tb.wide .tb-v { font-size: 11px; }
+  #h-action { overflow: hidden; }
   /* The perk hand: a bottom sheet over the dimmed board (the week keeps running). */
   #perks { position: fixed; inset: 0; z-index: 20; display: none; max-width: none; margin: 0; padding: 0 8px; align-items: flex-end; justify-content: center; background: rgba(11, 9, 19, .66); overflow: hidden; }
   #perks[data-open] { display: flex; }
@@ -825,6 +830,15 @@ details summary { cursor: pointer; }
   .ps-chip[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--brand-light); }
   .ps-foot .pf-primary { flex: none; min-height: 46px; padding: 0 22px; box-shadow: var(--press), var(--glow-brand); }
 
+}
+/* The narrowest phones (under 360px, e.g. 320): the title block's four cells need about 340px, so the Project cell drops its
+   key ("IDLE PM" names itself) and the cells' padding tightens; the dock's Pause and Perks buttons tighten too, so the main
+   button keeps room for its short label. Every text keeps its size. */
+@media (max-width: 359px) {
+  .tb.wide .tb-k { display: none; }
+  .tb { padding: 0 5px; gap: 4px; }
+  .dock button { padding: 0 8px; }
+  #h-perks { gap: 4px; }
 }
 /* Popups in the phone frame up to 760px wide: from there down three full-size cards no longer fit the 880px frame (before
    phase 3 the draft broke there, its third card cut off and its tools under the primary). The board switches at 600px, or

@@ -42,6 +42,7 @@
 
   const $ = function (id) { return document.getElementById(id); };
   let message = '';
+  let lastClockFit = ''; // the phone clock block's last fitted wording and width (fitClockLines)
   let replaceOffer = null;
   let upgradeView = false;
   let upgradeSel = null;
@@ -113,6 +114,7 @@
     '<button id="h-speed-cycle" data-test="phone-speed"></button>' +
     '<button id="h-perks" data-test="perks-button" aria-controls="perks" aria-expanded="false"></button>' +
     '<button id="h-action" data-test="main-action"></button>';
+  placeBankBox(); // the phone keeps the Bonus counter in the score panel
   // Title block: Project, Sheet (month · week), Scale (speed) and Build with the revision triangle. aria-hidden: it repeats
   // what the HUD, the dock and the Menu already say.
   $('titleblock').innerHTML = SH.frame('titleblock', { pencil: true }) +
@@ -235,11 +237,15 @@
     const c = E.clockView(state);
     const m = E.monthView(state);
     const notStarted = state.phase === 'ready' || state.phase === 'opening';
-    $('h-month').textContent = m.name;
-    const weekline = (isPhone() ? 'Wk ' : 'Week ') + m.weekOfMonth + ' of ' + m.weeksInMonth;
-    if ($('h-weekline').textContent !== weekline) $('h-weekline').textContent = weekline;
     const day = notStarted ? 'Mon 08:00 · not started' : String(c.day).replace(/^([A-Za-z]{3})[A-Za-z]*/, '$1');
-    $('h-day').innerHTML = esc(day) + (state.paused ? ' <span class="paused-tag">PAUSED</span>' : state.issue ? ' <span class="paused-tag">ISSUE</span>' : '');
+    const tag = state.paused ? 'PAUSED' : state.issue ? 'ISSUE' : '';
+    if (!isPhone()) {
+      $('h-month').textContent = m.name; $('h-month').removeAttribute('title');
+      const weekline = 'Week ' + m.weekOfMonth + ' of ' + m.weeksInMonth;
+      if ($('h-weekline').textContent !== weekline) $('h-weekline').textContent = weekline;
+      $('h-day').innerHTML = esc(day) + (tag ? ' <span class="paused-tag">' + tag + '</span>' : ''); $('h-day').removeAttribute('title');
+      lastClockFit = '';
+    } else fitClockLines(m, day, tag, notStarted);
     // Ring: the share of the week still to run; seconds left (real time at this speed) in the middle, ❚❚ while paused.
     const ring = $('h-ring');
     ring.classList.toggle('paused', !!state.paused);
@@ -287,7 +293,16 @@
     const btn = $('h-action');
     const labels = { opening: 'Pick a starting perk', ready: 'Start ' + m.name + ' Week ' + m.weekOfMonth, running: 'Week running…', friday: 'Closing week',
       draft: 'Draft open', recap: state.runComplete ? 'Show year recap' : 'Show ' + m.name + ' recap' };
-    btn.textContent = hasReport() ? 'Open week report' : labels[state.phase];
+    const label = hasReport() ? 'Open week report' : labels[state.phase];
+    if (!isPhone()) { if (btn.textContent !== label) btn.textContent = label; btn.removeAttribute('title'); btn.dataset.fit = ''; }
+    else {
+      // Phone: the main button is a third of the dock; on the narrowest screens the month is shortened, then the words.
+      const mon = m.name.slice(0, 3), short = { ready: ['Start ' + mon + ' Week ' + m.weekOfMonth, 'Start ' + mon + ' Wk ' + m.weekOfMonth, 'Start week'],
+        recap: state.runComplete ? ['Year recap'] : ['Show ' + mon + ' recap', 'Recap'], opening: ['Pick a perk'], running: ['Running…'], friday: ['Closing'], draft: ['Draft'] };
+      const opts = [label].concat(hasReport() ? ['Week report'] : short[state.phase] || []);
+      const key = opts.join('|') + '|' + window.innerWidth;
+      if (btn.dataset.fit !== key) { btn.dataset.fit = key; fitWording(btn, opts.map(esc), label); }
+    }
     btn.disabled = !(hasReport() || state.phase === 'ready' || (state.phase === 'recap' && recapHidden));
     btn.classList.toggle('cue', hasReport() && reportMinimized);
     // Title block: Sheet = month · week of month, Scale = the current speed. It sits left of the dock and steps aside
@@ -1271,6 +1286,7 @@
   }
   document.addEventListener('scroll', function (e) { if (e.target.classList && e.target.classList.contains('cd-body')) detailEnd(e.target); }, true);
   window.addEventListener('resize', function () { fitDetail(document.querySelector('#dialog .choice-detail')); });
+  window.addEventListener('resize', function () { if (state && isPhone()) renderHud(); }); // refit the phone clock lines
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { fitDetail(document.querySelector('#dialog .choice-detail')); });
   function selectChoice(card, focus) {
     choiceSel = card.dataset.choice;
@@ -1955,7 +1971,8 @@
   // an open popup and the perk sheet are kept: on the wider board the hand shows on the board, and a sheet that was open
   // opens again when the phone layout returns (turned sideways and back).
   const onLayoutChange = function () {
-    lastBoard = ''; lastPerks = ''; lastOverlayKey = ''; lastTabs = '';
+    lastBoard = ''; lastPerks = ''; lastOverlayKey = ''; lastTabs = ''; lastClockFit = '';
+    placeBankBox();
     if (state) render();
   };
   if (phoneMQ.addEventListener) phoneMQ.addEventListener('change', onLayoutChange); else phoneMQ.addListener(onLayoutChange); // older Safari
@@ -2202,6 +2219,45 @@
     if (ev.target.closest('[data-notice-damaged]')) { const t = store.readDamagedHistory(); if (t) download('idle-pm-damaged-history.json', t); }
     if (ev.target.closest('[data-notice-dismiss]')) hideSaveNotice();
   });
+
+  // Phone: the clock block's three lines (month; week; day and status) each stay inside the block, beside Stats and Menu.
+  // Each line has wordings from longest to shortest and shows the first that fits its box at the phone type sizes; an
+  // ellipsis (CSS) is only the last resort. Shortened lines keep the full wording as their title. Measured only when the
+  // wording or the screen width changes.
+  function fitClockLines(m, day, tag, notStarted) {
+    const hm = 'Wk ' + m.weekOfMonth;
+    const time = /\d\d:\d\d$/.test(day) ? day.replace(/^[A-Za-z]{3} /, '') : 'Close'; // "Wed 13:00" -> "13:00"; "Fri close" -> "Close"
+    const lines = [
+      ['h-month', [m.name, m.name.slice(0, 3)]],
+      ['h-weekline', [hm + ' of ' + m.weeksInMonth, hm + '/' + m.weeksInMonth]],
+      ['h-day', notStarted ? [[day, tag], ['Not started', tag], ['Mon 08:00', tag], ['', tag]]
+        : [[day, tag], [time, tag], tag ? ['', tag] : [time, '']]]
+    ];
+    const key = JSON.stringify(lines) + '|' + window.innerWidth;
+    if (key === lastClockFit) return;
+    lastClockFit = key;
+    const html = function (o) { return Array.isArray(o) ? esc(o[0]) + (o[1] ? (o[0] ? ' ' : '') + '<span class="paused-tag">' + o[1] + '</span>' : '') : esc(o); };
+    lines.forEach(function (ln) { fitWording($(ln[0]), ln[1].map(html), Array.isArray(ln[1][0]) ? ln[1][0].filter(Boolean).join(' ') : ln[1][0]); });
+  }
+  // Show the first of the wordings (HTML, longest first) that fits el without overflowing it; the last one otherwise (its
+  // CSS ellipsis then applies). A shortened wording keeps the full one as the title.
+  function fitWording(el, htmls, full) {
+    let pick = htmls.length - 1;
+    for (let i = 0; i < htmls.length; i++) {
+      el.innerHTML = htmls[i];
+      if (el.scrollWidth <= el.clientWidth + 0.5) { pick = i; break; }
+    }
+    el.innerHTML = htmls[pick];
+    if (pick) el.title = full; else el.removeAttribute('title');
+  }
+  // The Bonus counter sits above Stats and Menu on desktop; on a phone it moves to the end of the score panel's number row,
+  // so the top row keeps its width for the clock block (design/phone.md: clock, Stats, Menu).
+  function placeBankBox() {
+    const box = $('h-bank-box'), phone = isPhone();
+    const home = phone ? document.querySelector('#h-score .score-row') : document.querySelector('#hud .hud-buttons');
+    if (!box || !home || box.parentNode === home) return;
+    if (phone) home.appendChild(box); else home.insertBefore(box, home.firstChild);
+  }
 
   // ---------- run panel ----------
   function seedSourceText(src) { return src === 'chosen' ? 'chosen in New Run' : src === 'url' ? 'from the address bar' : 'random'; }

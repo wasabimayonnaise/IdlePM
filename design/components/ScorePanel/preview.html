@@ -21,15 +21,24 @@ body{margin:0;background:var(--bg-000);color:var(--ink);font-family:var(--font-d
 .b.g{background:transparent;color:var(--ink-dim);box-shadow:none;border:2px dashed var(--line-100)}
 </style>
 </head><body>
-<div style="padding:20px"><div style="width:500px;box-sizing:border-box;background:var(--bg-100);border:2px solid var(--line-300);border-radius:var(--radius-2xl);padding:12px 18px 14px">
-<div style="display:flex;justify-content:space-between"><span class="lb">March goal credit</span><span class="lb">Goal 4,500</span></div>
+<div style="padding:20px;display:flex;flex-direction:column;gap:16px">
+<!-- Desktop: head (year and month; month goal and year goal), the gold raw total, the outlined bonus chip, the bar. -->
+<div style="width:500px;box-sizing:border-box;background:var(--bg-100);border:2px solid var(--line-300);border-radius:var(--radius-2xl);padding:12px 18px 14px">
+<div style="display:flex;justify-content:space-between"><span class="lb">Year 1 · March</span><span class="lb">Goal 4,500 <span style="color:var(--ink-dim)">· Year 53,900</span></span></div>
 <div style="display:flex;align-items:center;gap:10px;margin-top:6px">
-<span style="flex:1;text-align:center;font:700 26px/1 var(--font-mono);color:var(--on-brand);background:var(--chip-raw);border-radius:12px;padding:8px 0;box-shadow:var(--press)">2,410</span>
-<span style="font:700 24px/1 var(--font-display);color:var(--ink-dim)">+</span>
-<span style="flex:1;text-align:center;font:700 26px/1 var(--font-mono);color:var(--on-brand);background:var(--chip-bonus);border-radius:12px;padding:8px 0;box-shadow:var(--press)">550</span>
-<span style="font:700 24px/1 var(--font-display);color:var(--ink-dim)">=</span>
-<span style="flex:1.3;text-align:center;font:700 34px/1 var(--font-mono);color:var(--gold);text-shadow:0 0 16px rgba(255,213,74,.6)">2,960</span></div>
-<div style="height:8px;border-radius:8px;background:var(--bg-400);margin-top:10px;overflow:hidden"><div style="width:66%;height:8px;background:linear-gradient(90deg,var(--brand-deep),var(--gold))"></div></div>
-</div></div>
+<div style="flex:1.4;display:flex;flex-direction:column;align-items:center;gap:2px"><span style="font:700 34px/34px var(--font-mono);color:var(--gold);text-shadow:0 0 16px rgba(255,213,74,.6);padding:4px 0">2,960</span><span class="lb">Raw passings</span></div>
+<div style="flex:none;min-width:104px;display:flex;flex-direction:column;align-items:center;gap:2px"><span style="display:block;text-align:center;font:700 18px/20px var(--font-mono);color:var(--gold);border:2px solid var(--line-100);border-radius:var(--radius-md);padding:4px 12px">+275</span><span class="lb">Bonus this month</span></div></div>
+<div style="height:10px;border-radius:8px;background:var(--bg-400);margin-top:8px;overflow:hidden"><div style="width:66%;height:10px;background:linear-gradient(90deg,var(--brand-deep),var(--gold))"></div></div>
+</div>
+<!-- Phone (366px wide): labels hidden; raw total, bonus chip, then the Bonus counter at the end of the number row. -->
+<div style="width:362px;box-sizing:border-box;background:var(--bg-100);border:2px solid var(--line-300);border-radius:var(--radius-2xl);padding:8px 12px 9px">
+<div style="display:flex;justify-content:space-between"><span class="lb">Year 1 · March</span><span class="lb">Goal 4,500 <span style="color:var(--ink-dim)">· Year 53,900</span></span></div>
+<div style="display:flex;align-items:center;gap:6px;margin-top:5px">
+<span style="flex:1.4;text-align:center;font:700 24px/26px var(--font-mono);color:var(--gold);text-shadow:0 0 16px rgba(255,213,74,.6)">2,960</span>
+<span style="flex:none;min-width:64px;box-sizing:border-box;text-align:center;font:700 14px/16px var(--font-mono);color:var(--gold);border:2px solid var(--line-100);border-radius:var(--radius-md);padding:3px 8px">+275</span>
+<span style="flex:none;display:flex;flex-direction:column;align-items:center;gap:3px;background:var(--bg-100);border:2px solid var(--line-100);border-radius:var(--radius-xl);padding:4px 10px"><span class="lb" style="font-size:9px;line-height:1">Bonus</span><b style="font:700 15px/17px var(--font-mono);color:var(--gold);text-shadow:0 0 12px rgba(255,213,74,.45)">10,683</b></span></div>
+<div style="height:6px;border-radius:8px;background:var(--bg-400);margin-top:7px;overflow:hidden"><div style="width:66%;height:6px;background:linear-gradient(90deg,var(--brand-deep),var(--gold))"></div></div>
+</div>
+</div>
 <script>/* static preview */</script>
 </body></html>

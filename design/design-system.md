@@ -8,7 +8,7 @@ Reference boards: the "Round 2 · Game columns" desktop and phone artboards on t
 
 1. **A playfield, not a form.** The board is the screen. Stats, settings and history live behind buttons and popups, never as panels on the board. Testing panels (Run, autosave and backup; Stage settings) are not part of the game look.
 2. **The whole thing is the button.** A Job tile is pressed directly: there is no separate Follow Up button. Anything pressable has the `press` lip and collapses to `pressed` while held.
-3. **Color is a reward.** The ground is dark violet. Saturated color is saved for moments that pay out: `gold` (golden Jobs, big totals, surplus), `crystal` (crystals), `boss` (escalations), `rework` (reworks), `warn` (issues and failed rolls), `success` (Risky rolls that succeed). If something is gold and isn't worth something, it's wrong.
+3. **Color is a reward.** The ground is dark violet. Saturated color is saved for moments that pay out: `gold` (golden Jobs, big totals, raw passings, bonus passings), `crystal` (crystals), `boss` (escalations), `rework` (reworks), `warn` (issues and failed rolls), `success` (Risky rolls that succeed). If something is gold and isn't worth something, it's wrong.
 4. **Numbers are the hero.** Passings, totals and score chips are big Space Mono numerals. Labels are small, uppercase and quiet.
 5. **Drafting-table details.** A faint grid on the ground, a dashed route line joining the stages, station badges like CAD nodes, dashed outlines for empty slots. Keep them as texture; they never compete with the numbers.
 6. **Juice on every payoff.** Pops (`−24 min`, `+224`), glows and a quick press are what make clicking feel good. Effects stay readable: a pop lasts under a second and never covers the tile it came from for long.
@@ -25,7 +25,7 @@ Issue results are colored by outcome: `success` / `success-deep` only for Risky 
 
 Status text on tiles: `alert-text` for blockers (No permit, Permits not reviewed), `scope-text` for Scope pending, `crystal-light` for Crew Check-In.
 
-Score panel chips: `chip-raw` (blue) + `chip-bonus` (red) = gold total, the way Balatro shows chips × mult.
+Score panel (since Build 12): the month's raw passings are the big `gold` total with a glow; the month's bonus passings sit beside them as a small outlined chip, a `gold` number inside a 2px `line-100` outline, the same colours as the Bonus counter. There is no chip arithmetic: bonus never counts towards a goal. `chip-raw` and `chip-bonus` are unused; pink (`chip-bonus`, `rework`) is reserved for rework Jobs.
 
 **Rarity** has its own tokens, used everywhere a perk's rarity shows (draft and opening cards, corner indexes, the perk hand, Upgrade / Replace, Equipped, tooltips, the pills in reports). Each rarity has a ring color and a text color for its corner letter and label; they differ in hue and in lightness:
 
@@ -54,8 +54,8 @@ Every game piece is rounded: tiles `radius-lg`, cards, chips, buttons, toasts an
 ## Desktop board (1440 × 900 reference)
 
 - **Top-left:** the clock HUD. A ring counting down the week, the month in `month`, and "Week 2 of 4 · Tue 14:20".
-- **Top-center:** the score panel. Raw chip + bonus chip = goal-credit total, with a progress bar toward the month's base goal.
-- **Top-right:** the Surplus and Crystals counters, then the Tech tree and Stats buttons.
+- **Top-center:** the score panel. Head: "Year 1 · March" and "Goal 4,500 · Year 53,900". The month's raw passings as the gold total, this month's bonus passings as a small outlined chip beside it, and a progress bar toward the month's base goal (raw passings only). See `components/ScorePanel`.
+- **Top-right:** the Bonus counter (the mockups' Surplus counter: the bonus passings bank) as a slim row above Stats and Menu; the general notes hang to their left, and the one-line status message sits under them in their own column. Crystals and the Tech tree button come later.
 - **Under the clock:** the issue toast, when there is one.
 - **Middle:** six columns: Capacity Engineering, Design, Permitting, Construction, Activation, Cleared this week. Each stage column has a station badge on the dashed route line, the stage name, slot pips and a speed label. Under them sits a sunk trough with that stage's Job tiles stacked one per row, then dashed open slots, then the queue as a stacked deck ("QUEUE +3"). The bottleneck stage's badge gets a gold ring and its trough frame is inked in gold.
 - **Cleared this week:** the last column. The week's raw total in `bin-total`, one block per cleared Job (crystal drops glow), and "Settles Friday".
@@ -84,8 +84,8 @@ The board is an old hand-drafted technical drawing sheet; tiles, cards, chips, b
 
 The full spec is `phone.md`; it applies at 600px wide and below. The same parts, stacked vertically, with no page scroll:
 
-1. Top row: the clock ring, month, week and day, then Stats and Menu. (Surplus and Crystals stay hidden until their economy exists.)
-2. The score panel, smaller.
+1. Top row: the clock ring, month, week and day, then Stats and Menu. Each clock line stays inside its block and shortens on the narrowest screens (see `phone.md`). (Crystals stay hidden until their economy exists.)
+2. The score panel, smaller: the raw total, this month's bonus chip, then the Bonus counter at the end of the number row.
 3. The General notes as one line (tap for all).
 4. Station badges on the route line, used as tabs. The open stage is filled `brand` with a pointer under it; the bottleneck has the gold ring and its balloon. Under each badge, the slots in use.
 5. One stage column filling the rest of the screen, its tiles full width; the column scrolls by itself, and a drafted dimension along its active slots gives the real slot count.
@@ -105,12 +105,12 @@ Tap targets are at least `touch-min`. Touch: tap = Follow Up or select; long-pre
   - **Issue cards:** one fixed height. A SAFE or RISKY badge, the title, an odds bar (Safe one solid bar; Risky split success `success` / failure `warn` by its real odds), and each outcome as a big percentage beside what happens. Outcome text follows the perk rule: step down one size, then clamp with the full text in the card's tooltip.
 - **Select, then confirm.** Nothing is selected when a popup opens and the primary is disabled. A click, Enter or Space selects a card: it lifts 10px with a "Selected" tab, and the others dim (about 50% opacity, desaturated). The arrow keys move the selection. The primary names the action ("Take Crew Productivity", "Choose Risky · roll"). A double click, or Enter on the selected card, takes it at once.
 - **No scrolling in a choice popup.** At 1440 × 900 the starting perk, the draft, Upgrade, Replace, the issue, week ready, year closed, the start screen, New Run and every confirmation fit the frame. Only Stats, Game history, the Menu's long panels, and a report's Settlement and Breakdown tabs (long lists in their own panel) may scroll; the popup itself never does.
-- **The week report** shows one slim strip (about 40px) with the week's numbers on one line: raw passings, bonus, goal credit, month to date / goal. A tab row at the top of the body, **Report · Equipped n/6 · Settlement**, swaps the body in the same frame; **Back to report** (left of the action bar, or Escape) returns. Settlement holds the cleared Jobs, the bonuses, the raw plan and, at a month close, the pushed Jobs. The year result has **Report · Breakdown** the same way.
-- **Week ready** is a briefing for the next week: on the left the perk this week's draft added as a full card tagged ADDED (or a dashed empty card, "No perk taken", after Skip draft); on the right the goal credit still needed per remaining week toward the month's base goal with a month-to-date bar, the bottleneck stage and its queue (or "No bottleneck"), open slots per stage, and the next-week-only perks (or "None"); below, the equipped perks as a row of hand cards. The hint "Reorder your queues before starting" sits beside Minimize. Every value comes from the game state.
+- **The week report** shows one slim strip (about 40px) with the week's numbers on one line: raw passings (week), bonus (week), month raw / goal, and the bonus bank. A tab row at the top of the body, **Report · Equipped n/6 · Settlement**, swaps the body in the same frame; **Back to report** (left of the action bar, or Escape) returns. Settlement holds the cleared Jobs, the bonuses, the raw plan and, at a month close, the pushed Jobs. The year result has **Report · Breakdown** the same way.
+- **Week ready** is a briefing for the next week: on the left the perk this week's draft added as a full card tagged ADDED (or a dashed empty card, "No perk taken", after Skip draft); on the right the raw passings still needed per remaining week toward the month's base goal with a month-to-date bar, the bottleneck stage and its queue (or "No bottleneck"), open slots per stage, and the next-week-only perks (or "None"); below, the equipped perks as a row of hand cards. The hint "Reorder your queues before starting" sits beside Minimize. Every value comes from the game state.
 - **Replace a perk:** the incoming perk as one full card labelled "Taking" on the left; the six equipped perks as small cards in a 3 × 2 grid on the right. The selected perk is struck through and stamped **REPLACED**, like a revision on a drawing; the primary reads "Replace <perk>".
 - **Upgrade:** the same small-card grid; once one is selected, the left shows it one tier up as a full card, with its current effect underneath.
 - **Escape** triggers Minimize, Back, Cancel or Close where the popup has one. Never during an issue.
-- **Month close** stays in the Week 4 report, as a one-line banner at the top of the body, above the strip: gold "JANUARY CLOSED · MET ✓" or `warn` "· MISSED ✗", with goal credit vs goal, raw, pushed Jobs and the token earned.
+- **Month close** stays in the Week 4 report, as a one-line banner at the top of the body, above the strip: gold "JANUARY CLOSED · MET ✓" or `warn` "· MISSED ✗", with raw passings vs the goal, pushed Jobs, the month-end payout into the bonus bank ("+1,184 bonus") and the token result ("+1 token", "Token bank full · no token", "No token").
 - **Issue result toast:** one line (badge and a short result, full text in its tooltip), under the clock and clear of the route line and station badges.
 - **Nothing outside the frame:** never put buttons above the cards or alone at the bottom of the screen.
 - **Phone** (≤ 600px, and popups up to 760px; `phone.md`): the frame is the full width minus 24px and the full height minus 24px. Choice cards shrink to fit one row (Replace and Upgrade: a 3 × 2 grid) and show the corner index, drawing, stage and name; the selected card's full text is in a details box under them, with a drafted arrow from the card. The action bar has two rows: secondary and tools, then the primary at full width. Choice popups do not scroll at 390 × 844 either.
