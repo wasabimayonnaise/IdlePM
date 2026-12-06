@@ -29,13 +29,15 @@ Score panel chips: `chip-raw` (blue) + `chip-bonus` (red) = gold total, the way 
 
 **Rarity** has its own tokens, used everywhere a perk's rarity shows (draft and opening cards, corner indexes, the perk hand, Upgrade / Replace, Equipped, tooltips, the pills in reports). Each rarity has a ring color and a text color for its corner letter and label; they differ in hue and in lightness:
 
-| Rarity | Ring | Letter and label | Glow | Card ground |
-| --- | --- | --- | --- | --- |
-| C Common | `rarity-common` #6E6A7E (grey, no purple) | `rarity-common-text` #B8B5C6 | none | `bg-200` (hand `bg-300`) |
-| B Uncommon | `rarity-uncommon` #5AB8FF | `rarity-uncommon-text` | none | `bg-200` |
-| A Rare | `rarity-rare` #9B7BFF, 2.5px | `rarity-rare-text` #B79BFF | `rarity-rare-glow` | `bg-200` |
-| S Superior | `rarity-superior` #FFD54A | `rarity-superior-text` #FFE28A | `rarity-superior-glow` | `gold-deep` |
-| [FC] Scoring | `rarity-scoring` #FF8A5C | `rarity-scoring-text` | none | `warn-deep` |
+| Rarity | Ring | Letter and label | Glow | Ground in the board's perk hand | Ground on popup and phone cards |
+| --- | --- | --- | --- | --- | --- |
+| C Common | `rarity-common` #6E6A7E (grey, no purple) | `rarity-common-text` #B8B5C6 | none | `bg-300` | `bg-200` |
+| B Uncommon | `rarity-uncommon` #5AB8FF | `rarity-uncommon-text` | none | `bg-300` | `bg-200` |
+| A Rare | `rarity-rare` #9B7BFF, 2.5px | `rarity-rare-text` #B79BFF | `rarity-rare-glow` | `bg-300` | `bg-200` |
+| S Superior | `rarity-superior` #FFD54A | `rarity-superior-text` #FFE28A | `rarity-superior-glow` | gold gradient: `linear-gradient(160deg, gold-shine, gold-deep)`, name in `gold` | `gold-deep` |
+| [FC] Scoring | `rarity-scoring` #FF8A5C | `rarity-scoring-text` | none | `bg-300` (full size, like any permanent perk) | `warn-deep` |
+
+"Popup and phone cards" are the full and small cards in popups and the cards in the phone's perk sheet. The board's perk hand also appears inside the week report.
 
 Every corner letter is at least 4.5:1 on its card ground (lowest 6.4:1). The browser tests check it.
 
@@ -57,7 +59,7 @@ Every game piece is rounded: tiles `radius-lg`, cards, chips, buttons, toasts an
 - **Under the clock:** the issue toast, when there is one.
 - **Middle:** six columns: Capacity Engineering, Design, Permitting, Construction, Activation, Cleared this week. Each stage column has a station badge on the dashed route line, the stage name, slot pips and a speed label. Under them sits a sunk trough with that stage's Job tiles stacked one per row, then dashed open slots, then the queue as a stacked deck ("QUEUE +3"). The bottleneck stage's badge gets a gold ring and its trough frame is inked in gold.
 - **Cleared this week:** the last column. The week's raw total in `bin-total`, one block per cleared Job (crystal drops glow), and "Settles Friday".
-- **Bottom-left:** the perk hand. Permanent perks as fanned cards, dashed empty slots, the token pips, then the week-only and [FC] month-end cards, which are smaller.
+- **Bottom-left:** the perk hand. Permanent perks as fanned cards (an equipped [FC] month-end scoring card is a permanent perk: full size, in the fan, on `bg-300`), dashed empty slots, the token pips, then the week-only cards, which are smaller.
 - **Bottom-right:** the control dock. Pause, four speed steps (▶ to ▶▶▶▶) and the primary phase button ("Start March Week 3", or dashed "Week running…" while the week runs).
 - **Floating:** rework Jobs float over the board, tilted, with a pulsing `rework` glow.
 

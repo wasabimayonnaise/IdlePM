@@ -372,7 +372,9 @@
   function completeStage(state, job) {
     const stageId = job.stage;
     const mc = perk(state, 'milestoneCredit', stageId);
-    if (mc && job.housings >= 2) {
+    // At most once per Job per milestone: a Job sent back (e.g. Permitting rework into Design) does not earn it again.
+    const paid = job.milestoneCredits.some(function (m) { return m.stage === stageId; });
+    if (mc && job.housings >= 2 && !paid) {
       job.milestoneCredits.push({ label: family(state, stageId + '-milestoneCredit').name, credit: mc, stage: stageId });
     }
     if (stageId === 'design') {

@@ -110,6 +110,15 @@ class Page {
     await this.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k.key, code: k.code, windowsVirtualKeyCode: k.keyCode, text: k.text });
     await this.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k.key, code: k.code, windowsVirtualKeyCode: k.keyCode });
   }
+  // A held key: one keyDown, then `repeats` auto-repeat keyDowns (event.repeat is true, as from a real keyboard), then keyUp.
+  async holdKey(name, repeats) {
+    const k = { Space: { key: ' ', code: 'Space', keyCode: 32, text: ' ' }, Enter: { key: 'Enter', code: 'Enter', keyCode: 13, text: '\r' } }[name];
+    if (!k) throw new Error('holdKey: unknown key ' + name);
+    const down = { type: 'keyDown', key: k.key, code: k.code, windowsVirtualKeyCode: k.keyCode, text: k.text };
+    await this.send('Input.dispatchKeyEvent', down);
+    for (let i = 0; i < repeats; i++) { await sleep(35); await this.send('Input.dispatchKeyEvent', Object.assign({ autoRepeat: true }, down)); }
+    await this.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k.key, code: k.code, windowsVirtualKeyCode: k.keyCode });
+  }
   async type(text) {
     for (const ch of text) {
       await this.send('Input.dispatchKeyEvent', { type: 'keyDown', key: ch, text: ch });

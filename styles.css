@@ -37,7 +37,7 @@
   --font-display: "Space Grotesk", system-ui, sans-serif; --font-mono: "Space Mono", ui-monospace, monospace;
   /* Layout of this build (not design tokens): heights reserved for the fixed perk hand and dock. */
   --dock-clear: 150px;
-  --gold-shine: #5A4612; /* the mockup's golden-gradient stop; not in tokens.json */
+  --gold-shine: #5A4612; /* the S perk's golden-gradient stop (design/tokens.json gold-shine) */
   --grid-fine: rgba(155,123,255,0.035); /* the drafted sheet's 8px paper grid (the board's stroke opacity); not in tokens.json */
 }
 

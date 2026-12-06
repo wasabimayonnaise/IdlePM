@@ -246,7 +246,7 @@
       ]
     },
 
-    // Reroll tokens: start with one, bank at most three, one reroll per regular draft.
+    // Reroll tokens: start with none (earned at month close), bank at most three, one reroll per regular draft.
     rerolls: { startTokens: 0, maxTokens: 3, upgradeCost: 2 },
 
     cardFamilies: cardFamilies
