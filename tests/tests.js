@@ -1934,19 +1934,62 @@
     eq(TT.cap(s, 'ce-second-analyst'), 1, 'triangles and ends are bought once');
   });
 
+  test('tree: each milestone has its own route drawing (desktop and phone) and every drawing follows the rules', function () {
+    const routes = TT.STAGES.map(function (st) { return TT.routeOf(st); });
+    eq(routes.join(','), 'trunk,staircase,fan,street,u-turn', 'five route shapes');
+    TT.STAGES.forEach(function (st) {
+      ['wide', 'phone'].forEach(function (k) {
+        const L = TT.layout(st, k);
+        eq(Object.keys(L.nodes).length, 22, st + ' ' + k + ': a point for every unlock');
+        if (k === 'wide') eq(L.w + 'x' + L.h, '560x404', 'the desktop map keeps its area');
+        else eq(L.w, 342, 'the phone map keeps its width');
+        // Estimated text boxes here; the browser flow tree-maps measures the real ones in both browsers.
+        eq(TT.checkDrawing(TT.drawingOf(st, k)).join('; '), '', st + ' ' + k + ': straight and 45 degree lines only, no crossings, nothing touching a label, all inside');
+        TT.nodes(st).filter(function (n) { return n.kind === 'tri'; }).forEach(function (n) {
+          const b = TT.band(st, k, n.id), d = TT.drawingOf(st, k), lw = TT.textWidth('CAPS +3', 'band');
+          const x0 = b.label.anchor === 'end' ? b.label.x - lw : b.label.x;
+          d.labels.push({ id: 'CAPS +3', box: [x0, b.label.y - 10, x0 + lw, b.label.y + 3] });
+          eq(TT.checkDrawing(d).join('; '), '', st + ' ' + k + ': the CAPS +3 label of ' + n.id + ' touches nothing');
+        });
+      });
+    });
+    const wide = TT.layout('design', 'wide');
+    eq(wide.edges['design-passing-protection'][0].join(',') === wide.split.join(',') && wide.edges['design-passing-protection'].length === 2 &&
+      wide.nodes['design-passing-protection'].x === wide.split[0], true, 'staircase: branch B drops straight down from the split');
+    const fan = TT.layout('permit', 'wide');
+    eq(fan.nodes['permit-saved-progress'].y < fan.split[1], true, 'fan: branch B rises above its line');
+    const u = TT.layout('activation', 'wide');
+    eq(u.nodes['activation-activation-lead'].x < u.nodes['activation-quick-cut-path'].x && u.nodes['activation-fiscal-close-champion'].x < u.nodes['activation-cutover-batch'].x, true,
+      'U-turn: lines 1 and 3 bend back towards the start');
+    eq(TT.wrapName('Over-the-Counter', 62).join('|'), 'Over-the-|Counter', 'a long name wraps to two lines');
+    eq(TT.wrapName('Hotkeys', 62).join('|'), 'Hotkeys');
+    // The checker itself catches each fault.
+    const fake = { w: 100, h: 100, junctions: [], shapes: [{ id: 'S', box: [40, 40, 60, 60] }], labels: [{ id: 'L', box: [70, 70, 90, 80] }, { id: 'M', box: [85, 75, 99, 85] }, { id: 'N', box: [90, 90, 120, 99] }],
+      segs: [{ a: [0, 10], b: [100, 10], ends: [], owner: 'h', i: 1 }, { a: [20, 0], b: [20, 30], ends: [], owner: 'v', i: 1 }, { a: [0, 50], b: [100, 50], ends: [], owner: 'x', i: 1 }, { a: [0, 0], b: [10, 30], ends: [], owner: 'skew', i: 1 }] };
+    const bad = TT.checkDrawing(fake).join('\n');
+    eq(/lines cross: h/.test(bad) && /line through a shape: x/.test(bad) && /labels touch: L and M/.test(bad) && /label outside the map: N/.test(bad) && /not straight or 45 degrees: skew/.test(bad), true, bad);
+  });
+
   test('tree: unlock order (start first, each unlock needs the one before it, both branches need the triangle before the split) and costs', function () {
     const s = treeGame();
     eq(TT.canBuy(s, 'ce-load-study-templates').ok, false, 'nothing before the start node');
     eq(/Needs Capacity Desk/.test(TT.canBuy(s, 'ce-load-study-templates').reason), true);
-    eq(TT.cost(s, 'ce-start'), 100, 'start 100');
+    eq(TT.cost(s, 'ce-start'), 800, 'start 800');
+    eq(TT.cost(s, 'design-start'), 800, 'every start node 800 while nothing is bought');
     eq(E.buyUnlock(s, 'ce-start').ok, true);
-    eq(TT.cost(s, 'ce-load-study-templates'), 150, 'level 1 at position 0: 150');
-    eq(TT.cost(s, 'ce-load-study-templates', 1), 240, 'level 2: x1.6');
-    eq(TT.cost(s, 'ce-load-study-templates', 2), 380, 'level 3: x1.6 again, rounded to 10 (384)');
-    eq(TT.cost(s, 'ce-desk-follow-ups'), 230, 'position 1: 150 x 1.5 = 225, rounded to 10');
-    eq(TT.cost(s, 'ce-second-analyst'), 1350, 'a triangle: 4 x the level-1 cost at its position (4 x 337.5)');
-    eq(TT.cost(s, 'ce-risk-register'), 11390, 'an end: 10 x the level-1 cost at its position (10 x 1,139.06)');
-    eq(TT.cost(s, 'ce-post-mortem'), 7590, 'branch B\'s end sits at position 4');
+    eq(TT.bought(s), 1);
+    // One level bought: every price x 1.1 (ownedGrowth).
+    eq(TT.cost(s, 'design-start'), 880, 'a second start node: 800 x 1.1');
+    eq(TT.cost(s, 'ce-load-study-templates'), 770, 'level 1 at position 0: 700 x 1.1');
+    eq(TT.cost(s, 'ce-load-study-templates', 1), 1230, 'level 2: x1.6 (1,232, rounded to 10)');
+    eq(TT.cost(s, 'ce-load-study-templates', 2), 1970, 'level 3: x1.6 again (1,971.2)');
+    eq(TT.cost(s, 'ce-desk-follow-ups'), 1160, 'position 1: 700 x 1.5 x 1.1 = 1,155, rounded to 10');
+    eq(TT.cost(s, 'ce-second-analyst'), 6930, 'a triangle: 4 x the level-1 cost at its position (4 x 700 x 2.25 x 1.1)');
+    eq(TT.cost(s, 'ce-risk-register'), 58470, 'an end: 10 x the level-1 cost at its position (10 x 700 x 1.5^5 x 1.1)');
+    eq(TT.cost(s, 'ce-post-mortem'), 38980, 'branch B\'s end sits at position 4');
+    const later = treeGame(null, { 'ce-start': 1, 'design-start': 1, 'permit-start': 1, 'construction-start': 1, 'activation-start': 1 });
+    eq(TT.cost(later, 'ce-load-study-templates'), 1130, 'five levels bought: 700 x 1.1^5 = 1,127.4');
+    eq(TT.cost(later, 'ce-second-analyst') > 5 * TT.cost(later, 'ce-load-study-templates'), true, 'deeper unlocks cost clearly more');
     eq(TT.canBuy(s, 'ce-desk-follow-ups').ok, false, 'Follow-Ups needs Templates');
     ownPath(s, 'ce-data-hygiene');
     eq(TT.canBuy(s, 'ce-calculated-risk').ok, false, 'branch A needs the triangle before the split');
@@ -1965,15 +2008,15 @@
   });
 
   test('tree: buying spends bonus passings, one level at a time up to the cap, only at a quarter close', function () {
-    const s = treeGame(null, null, 1000);
+    const s = treeGame(null, null, 6000);
     eq(E.treeWindow(s).open, true, 'week 13 ready: the Q1 close'); eq(E.treeWindow(s).quarter, 1); eq(E.treeWindow(s).week, 12);
     let r = E.buyUnlock(s, 'ce-start');
-    eq(r.ok, true); eq(r.cost, 100); eq(s.bonusBank, 900); eq(TT.level(s, 'ce-start'), 1);
-    r = E.buyUnlock(s, 'ce-load-study-templates'); eq(r.level, 1); eq(s.bonusBank, 750);
-    r = E.buyUnlock(s, 'ce-load-study-templates'); eq(r.level, 2); eq(s.bonusBank, 510);
-    r = E.buyUnlock(s, 'ce-load-study-templates'); eq(r.level, 3); eq(s.bonusBank, 130);
+    eq(r.ok, true); eq(r.cost, 800); eq(s.bonusBank, 5200); eq(TT.level(s, 'ce-start'), 1);
+    r = E.buyUnlock(s, 'ce-load-study-templates'); eq(r.level, 1); eq(r.cost, 770); eq(s.bonusBank, 4430);
+    r = E.buyUnlock(s, 'ce-load-study-templates'); eq(r.level, 2); eq(r.cost, 1360, '700 x 1.6 x 1.1^2'); eq(s.bonusBank, 3070);
+    r = E.buyUnlock(s, 'ce-load-study-templates'); eq(r.level, 3); eq(s.bonusBank, 680);
     r = E.buyUnlock(s, 'ce-load-study-templates'); eq(r.ok, false); eq(/level cap/.test(r.reason), true, 'at its cap (3/3)');
-    r = E.buyUnlock(s, 'ce-desk-follow-ups'); eq(r.ok, false); eq(/Needs 230 bonus passings; the bank has 130/.test(r.reason), true, r.reason); eq(s.bonusBank, 130, 'a refused buy spends nothing');
+    r = E.buyUnlock(s, 'ce-desk-follow-ups'); eq(r.ok, false); eq(/Needs 1,540 bonus passings; the bank has 680/.test(r.reason), true, r.reason); eq(s.bonusBank, 680, 'a refused buy spends nothing');
     // Outside a close: view-only.
     s.bonusBank = 1e6;
     eq(E.startWeek(s, T0).ok, true);
@@ -2447,7 +2490,7 @@
     eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), '7eb473fe:226573', 'autoplay mixed-plus, seed 7');
     eq(play(AP.playRun(E, PM.config, { seed: 3, strategy: 'passive' }).state), '3e2a61d4:235315', 'autoplay passive, seed 3');
     // And the whole state (stats left out) as Build 13 records it (an empty tech tree added), so any later change shows up here.
-    eq(outcome(control().state), '80ecb9f2:647470', 'scripted year, seed 4 (Build 13 state)');
+    eq(outcome(control().state), 'b3bf5a86:647488', 'scripted year, seed 4 (Build 13 state)');
   });
 
   test('stats: counters are identical between an uninterrupted year and the same year with reloads at every checkpoint type', function () {

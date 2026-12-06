@@ -2392,12 +2392,12 @@ flows['tree'] = async function (env) {
   env.check(!TREE_FORBIDDEN.test(t.text), 'the tree never says tap, amplifier, splitter, terminator, fiber node, span or plant map' + (TREE_FORBIDDEN.test(t.text) ? ': found "' + t.text.match(TREE_FORBIDDEN)[0] + '"' : ''));
   const sc = await g.run(pageScroll);
   env.check(!sc.over.length, 'the tree fits its 880 x 620 frame without scrolling at 1440 x 900' + (sc.over.length ? ': ' + sc.over.join('; ') : ''));
-  env.check(t.sel === 'ce-start' && /^Buy Capacity Desk · 100$/.test(t.buy) && !t.buyDisabled, 'the start node is selected first; the primary reads "' + t.buy + '"');
+  env.check(t.sel === 'ce-start' && /^Buy Capacity Desk · 800$/.test(t.buy) && !t.buyDisabled, 'the start node is selected first; the primary reads "' + t.buy + '"');
   // Buy the start node with the primary button.
   await g.click('tree-buy');
   t = await g.run(pageTree);
   const lv = await g.run(() => Object.assign({}, window.idlePMState.tree.levels));
-  env.check(lv['ce-start'] === 1 && t.bank === '19,900' && t.counts[0] === '1 / 22', 'buying spends bonus passings: bank ' + t.bank + ', CE ' + t.counts[0]);
+  env.check(lv['ce-start'] === 1 && t.bank === '19,200' && t.counts[0] === '1 / 22', 'buying spends bonus passings: bank ' + t.bank + ', CE ' + t.counts[0]);
   // Click upgrades on the map: Templates twice, Follow-Ups once.
   for (const [id, n] of [['ce-load-study-templates', 2], ['ce-desk-follow-ups', 1]]) {
     await g.run((id) => document.querySelector('[data-tree-node="' + id + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true })), id);
@@ -2563,6 +2563,73 @@ flows['tree-shots'] = async function (env) {
 };
 flows['tree-shots'].timeout = 240000;
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree'];
+// Every milestone's map, desktop and phone, measured in the browser (real text and shape boxes, src/tree.js checkDrawing):
+// only straight and 45 degree lines, no crossings, no label touching a label, shape or line, everything inside the map;
+// with each triangle selected, its CAPS +3 label touches nothing either. Something is owned on every tab. With
+// --screenshots=PREFIX it saves PREFIX-desktop-tree-<stage>.png and PREFIX-phone-tree-<stage>.png (390 x 1200, so the whole
+// map shows; at 390 x 844 the popup body scrolls).
+function pageTreeBoxes() {
+  const map = document.querySelector('[data-test="dialog"] [data-test="tree-map"]');
+  const box = (e) => { const b = e.getBBox(); return [b.x, b.y, b.x + b.width, b.y + b.height]; };
+  const vb = map.viewBox.baseVal;
+  return { route: map.getAttribute('data-route'), w: vb.width, h: vb.height,
+    shapes: Array.from(map.querySelectorAll('.tt-shape'), (e) => ({ id: e.getAttribute('data-shape'), box: box(e) })),
+    labels: Array.from(map.querySelectorAll('.tt-lab'), (e) => ({ id: e.getAttribute('data-lab'), box: box(e) }))
+      .concat(Array.from(map.querySelectorAll('text.tt-line'), (e) => ({ id: e.textContent + ' (line name)', box: box(e) }))),
+    band: Array.from(map.querySelectorAll('text.tt-band'), (e) => ({ id: 'CAPS +3', box: box(e) })) };
+}
+const treeModule = () => require(path.join(ROOT, 'src/tree.js'));
+const TREE_BUYS = (st) => [[st + '-start', 1]].concat(treeModule().nodes(st).filter((n) => n.kind === 'upgrade' && n.pos === 0).map((n) => [n.id, 1]))
+  .concat([[treeModule().nodes(st).find((n) => n.line === 0 && n.pos === 1).id, 1]]);
+flows['tree-maps'] = async function (env) {
+  const T = treeModule();
+  const dir = path.join(ROOT, 'screenshots');
+  if (env.shots) fs.mkdirSync(dir, { recursive: true });
+  const saved = [];
+  const pick = (g, id) => g.run((id) => document.querySelector('[data-tree-node="' + id + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true })), id);
+  const routes = { ce: 'trunk', design: 'staircase', permit: 'fan', construction: 'street', activation: 'u-turn' };
+  for (const kind of ['wide', 'phone']) {
+    const g = kind === 'wide' ? await env.game() : await env.touchGame();
+    if (kind === 'phone') { g.touch = true; await g.page.mobileViewport(390, 844); }
+    await importTreeBackup(env, g, 'seed=9', 5000000); // a large bank: the flow buys a few unlocks on every tab
+    await g.waitScreen('tree');
+    for (const st of T.STAGES) {
+      await (g.touch ? g.tap('tree-tab-' + st) : g.click('tree-tab-' + st));
+      for (const [id, n] of TREE_BUYS(st)) { await pick(g, id); for (let i = 0; i < n; i++) await g.click('tree-buy'); }
+      const problems = [];
+      const check = (m, sel) => {
+        const d = T.drawingOf(st, kind);
+        d.shapes = m.shapes; d.labels = m.labels.concat(m.band);
+        T.checkDrawing(d).forEach((p) => problems.push((sel ? '[' + sel + ' selected] ' : '') + p));
+      };
+      const m = await g.run(pageTreeBoxes);
+      env.check(m.route === routes[st] && m.shapes.length === 22 && m.labels.length === 25, kind + ' ' + st + ': the "' + m.route + '" route, 22 unlocks with their labels and 3 line names');
+      check(m, '');
+      for (const tri of T.nodes(st).filter((n) => n.kind === 'tri')) {
+        await pick(g, tri.id);
+        const mb = await g.run(pageTreeBoxes);
+        if (mb.band.length !== 1) problems.push('no CAPS +3 label with ' + tri.id + ' selected');
+        check(mb, tri.id);
+      }
+      env.check(!problems.length, kind + ' ' + st + ': the map follows the drawing rules' + (problems.length ? ': ' + [...new Set(problems)].slice(0, 12).join('; ') : ''));
+      const owned = await g.run(() => document.querySelectorAll('[data-test="dialog"] [data-look="owned"]').length);
+      env.check(owned >= 3, kind + ' ' + st + ': something is owned (' + owned + ' unlocks)');
+      if (env.shots) {
+        await pick(g, T.nodes(st).find((n) => n.kind === 'tri' && n.line === 0).id);
+        await sleep(400);
+        const f = env.shotPrefix + '-' + (kind === 'wide' ? 'desktop' : 'phone') + '-tree-' + st + '.png';
+        // On a phone the map is taller than the popup body (it scrolls): the shot uses a taller screen of the same width.
+        if (kind === 'phone') { await g.page.mobileViewport(390, 1200); await sleep(400); }
+        await g.page.screenshot(path.join(dir, f));
+        if (kind === 'phone') { await g.page.mobileViewport(390, 844); await sleep(200); }
+        saved.push(f);
+      }
+    }
+  }
+  if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
+};
+flows['tree-maps'].timeout = 300000;
+
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps'];
 
 module.exports = { flows, DEFAULT_ORDER, Game };

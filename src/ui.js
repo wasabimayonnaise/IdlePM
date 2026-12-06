@@ -2527,24 +2527,7 @@
   const TT_RGB = { '#5AB8FF': '90,184,255', '#FFB547': '255,181,71', '#B79BFF': '183,155,255', '#9B7BFF': '155,123,255' };
   const TT_TAB = { ce: 'Capacity Eng.', design: 'Design', permit: 'Permitting', construction: 'Construction', activation: 'Activation' };
   let treeSeen = null, treeTab = 'ce';
-  // Map geometry. Desktop (560 x 404): the start node on the left feeds a trunk, three lines run right. Phone (342 x 392):
-  // the start node on top feeds a bus, three columns run down; line 2 splits into branch A (down) and branch B (beside it).
-  const TT_GEO = {
-    wide: { w: 560, h: 404, start: [30, 205], r: 16,
-      at: function (n) {
-        if (n.branch === 'B') return [[335, 400][n.pos - 3], 240];
-        const xs = [[115, 180, 245, 310, 375, 441, 505], [115, 180, 245, 335, 431, 500], [115, 180, 246, 310, 376, 445]][n.line];
-        return [xs[n.pos], [70, 180, 340][n.line]];
-      } },
-    phone: { w: 342, h: 392, start: [171, 20], r: 13,
-      at: function (n) {
-        if (n.branch === 'A') return [128, [228, 281, 328][n.pos - 3]];
-        if (n.branch === 'B') return [168, [228, 262][n.pos - 3]];
-        const ys = [[90, 136, 183, 228, 274, 322, 362], [90, 136, 183], [90, 136, 183, 228, 276, 318]][n.line];
-        return [[30, 143, 256][n.line], ys[n.pos]];
-      } }
-  };
-  const ttHalf = { circle: 11, square: 10, octagon: 13, tri: 12, end: 11 };
+  // The map geometry (each milestone's route shape, desktop 'wide' and 'phone') is data in src/tree.js: TR.layout().
   function ttColor(n) { return n.kind === 'start' ? TR.TRUNK_COLOR : TR.LINE_COLORS[n.line]; }
   function ttRgba(c, a) { return 'rgba(' + TT_RGB[c] + ',' + a + ')'; }
   // How an unlock looks: owned (bought, or an upgrade with a level), buyable (its step can be bought, bank aside), locked,
@@ -2555,7 +2538,7 @@
     if (n.kind === 'upgrade' && TR.level(state, n.id) > 0) return 'owned';
     return st;
   }
-  function ttShape(n, x, y, look, phone) {
+  function ttShape(n, x, y, look, phone, dir) {
     const c = ttColor(n), lv = TR.level(state, n.id), cap = TR.cap(state, n.id);
     const fill = look === 'owned' ? ttRgba(c, n.kind === 'upgrade' ? (0.2 + 0.45 * lv / cap).toFixed(2) : 0.5) : look === 'buyable' ? '#211C33' : '#1B1729';
     const stroke = look === 'locked' ? ttRgba(c, 0.45) : c;
@@ -2566,12 +2549,12 @@
       case 'square': return '<rect x="' + (x - 10) + '" y="' + (y - 10) + '" width="20" height="20" rx="2"' + attrs + '/>';
       case 'octagon': return '<path d="M' + (x - 5.4) + ' ' + (y - 13) + ' L' + (x + 5.4) + ' ' + (y - 13) + ' L' + (x + 13) + ' ' + (y - 5.4) + ' L' + (x + 13) + ' ' + (y + 5.4) +
         ' L' + (x + 5.4) + ' ' + (y + 13) + ' L' + (x - 5.4) + ' ' + (y + 13) + ' L' + (x - 13) + ' ' + (y + 5.4) + ' L' + (x - 13) + ' ' + (y - 5.4) + ' Z" stroke-linejoin="miter"' + attrs + '/>';
-      case 'tri': return '<path d="' + (phone ? 'M' + (x - 12) + ' ' + (y - 11) + ' L' + (x + 12) + ' ' + (y - 11) + ' L' + x + ' ' + (y + 13) + ' Z'
-        : 'M' + (x - 11) + ' ' + (y - 12) + ' L' + (x + 13) + ' ' + y + ' L' + (x - 11) + ' ' + (y + 12) + ' Z') + '" stroke-linejoin="round"' + attrs + '/>';
-      case 'end': {
-        const col = look === 'owned' ? c : ttRgba(c, 0.5);
-        return '<path d="' + (phone ? 'M' + x + ' ' + (y - 11) + ' V' + (y - 2) + ' M' + (x - 13) + ' ' + y + ' H' + (x + 13) : 'M' + (x - 11) + ' ' + y + ' H' + (x - 2) + ' M' + x + ' ' + (y - 13) + ' V' + (y + 13)) +
-          '" fill="none" stroke="' + col + '" stroke-width="3"/><rect x="' + (x - 14) + '" y="' + (y - 14) + '" width="28" height="28" fill="transparent"/>';
+      case 'tri': return '<path d="M' + (x - 11) + ' ' + (y - 12) + ' L' + (x + 13) + ' ' + y + ' L' + (x - 11) + ' ' + (y + 12) + ' Z" stroke-linejoin="round"' +
+        (dir ? ' transform="rotate(' + dir + ' ' + x + ' ' + y + ')"' : '') + attrs + '/>';
+      case 'end': { // a bullseye: a circle with a dot, filled once owned
+        const dot = look === 'owned' ? '#120F1C' : look === 'locked' ? ttRgba(c, 0.45) : c;
+        return '<circle cx="' + x + '" cy="' + y + '" r="11"' + (look === 'owned' ? attrs.replace(/fill="[^"]*"/, 'fill="' + ttRgba(c, 0.65) + '"') : attrs) + '/>' +
+          '<circle cx="' + x + '" cy="' + y + '" r="3.5" fill="' + dot + '"/>';
       }
       default: { // start node
         const r = phone ? 13 : 16;
@@ -2580,92 +2563,76 @@
       }
     }
   }
-  // An SVG text, squeezed (never wrapped) when wider than max.
+  // An SVG text (long names are already wrapped to two lines by the layout).
   function ttText(x, y, text, cls, anchor, max, fill) {
-    const est = text.length * (/tt-lv/.test(cls) ? 5.4 : 5.6);
-    return '<text x="' + x + '" y="' + y + '" class="' + cls + '" text-anchor="' + (anchor || 'middle') + '"' + (fill ? ' fill="' + fill + '"' : '') +
-      (max && est > max ? ' textLength="' + max + '" lengthAdjust="spacingAndGlyphs"' : '') + '>' + esc(text) + '</text>';
+    return '<text x="' + (+(+x).toFixed(2)) + '" y="' + (+(+y).toFixed(2)) + '" class="' + cls + '" text-anchor="' + (anchor || 'middle') + '"' + (fill ? ' fill="' + fill + '"' : '') + '>' + esc(text) + '</text>';
+  }
+  // A polyline as a path, shortened at each end by the shape it starts or ends in.
+  function ttPath(pts, h0, h1) {
+    const p = pts.map(function (q) { return q.slice(); });
+    const cut = function (a, b, h) { const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.sqrt(dx * dx + dy * dy); if (h && l) { a[0] += dx / l * h; a[1] += dy / l * h; } };
+    cut(p[0], p[1], h0);
+    cut(p[p.length - 1], p[p.length - 2], h1);
+    return 'M' + p.map(function (q) { return (+q[0].toFixed(2)) + ' ' + (+q[1].toFixed(2)); }).join(' L');
+  }
+  function ttEdgeAttrs(c, look) {
+    return ' fill="none" stroke="' + (look === 'locked' ? ttRgba(c, 0.35) : c) + '" stroke-width="' + (look === 'owned' ? 2.5 : look === 'buyable' ? 2 : 1.5) + '"' +
+      (look === 'buyable' ? ' stroke-opacity=".75"' : '') + (look === 'locked' ? ' stroke-dasharray="4 4"' : '') + ' stroke-linejoin="round"';
   }
   function ttMap(stage, sel, phone) {
-    const G = phone ? TT_GEO.phone : TT_GEO.wide;
+    const L = TR.layout(stage, phone ? 'phone' : 'wide');
     const nodes = TR.nodes(stage);
-    const pos = {};
-    nodes.forEach(function (n) { pos[n.id] = n.kind === 'start' ? G.start : G.at(n); });
     const start = nodes[0], startOwned = TR.owned(state, start.id);
     let edges = '', band = '', marks = '', labels = '';
-    // The trunk (desktop) or bus (phone) from the start node, in the start node's violet.
-    const trunk = 'fill="none" stroke="#9B7BFF" stroke-width="2.5"' + (startOwned ? '' : ' stroke-opacity=".45" stroke-dasharray="4 4"');
-    edges += phone ? '<path d="M171 33 V44 M30 44 H256" ' + trunk + '/>' : '<path d="M46 205 H70 M70 70 V340" ' + trunk + '/>';
+    // The trunk from the start node, in its violet.
+    const trunk = ' fill="none" stroke="#9B7BFF" stroke-width="2.5" stroke-linejoin="round"' + (startOwned ? '' : ' stroke-opacity=".45" stroke-dasharray="4 4"');
+    L.trunk.forEach(function (pl) { edges += '<path d="' + ttPath(pl, 0, 0) + '"' + trunk + ' data-seg="trunk"/>'; });
+    const half = function (id, p) { const nd = L.nodes[id]; return nd && nd.x === p[0] && nd.y === p[1] ? nd.half : 0; };
     // Each unlock's incoming line: solid when owned, solid and lighter when buyable, dashed when locked.
     nodes.forEach(function (n) {
       if (n.kind === 'start') return;
-      const p = pos[n.id], prev = TR.node(n.needs), pp = pos[prev.id], c = ttColor(n), look = ttLook(n);
-      const h = ttHalf[n.shape], ph = prev.kind === 'start' ? 0 : ttHalf[prev.shape];
-      let d;
-      if (phone) {
-        if (prev.kind === 'start') d = 'M' + p[0] + ' 44 V' + (p[1] - h);
-        else if (n.branch && prev.branch === null) d = 'M' + pp[0] + ' ' + (pp[1] + ph) + ' V205 H' + p[0] + ' V' + (p[1] - h);
-        else d = 'M' + p[0] + ' ' + (pp[1] + ph) + ' V' + (p[1] - h);
-      } else {
-        if (prev.kind === 'start') d = 'M70 ' + p[1] + ' H' + (p[0] - h);
-        else if (n.branch === 'B' && prev.branch === null) d = 'M' + (pp[0] + ph) + ' ' + pp[1] + ' H285 V' + p[1] + ' H' + (p[0] - h);
-        else d = 'M' + (pp[0] + ph) + ' ' + p[1] + ' H' + (p[0] - h);
-      }
-      edges += '<path d="' + d + '" fill="none" stroke="' + (look === 'locked' ? ttRgba(c, 0.35) : c) + '" stroke-width="' + (look === 'owned' ? 2.5 : look === 'buyable' ? 2 : 1.5) + '"' +
-        (look === 'buyable' ? ' stroke-opacity=".75"' : '') + (look === 'locked' ? ' stroke-dasharray="4 4"' : '') + '/>';
+      const pts = L.edges[n.id];
+      edges += '<path d="' + ttPath(pts, half(n.needs, pts[0]), L.nodes[n.id].half) + '"' + ttEdgeAttrs(ttColor(n), ttLook(n)) + ' data-seg="' + n.id + '"/>';
     });
-    // The split point on line 2.
-    const split = nodes.find(function (n) { return n.branch === 'A'; });
-    const splitLook = ttLook(split) === 'locked' ? 0.5 : 1;
-    edges += phone ? '<circle cx="143" cy="205" r="3.5" fill="' + ttRgba(TR.LINE_COLORS[1], splitLook) + '"/>' : '<circle cx="285" cy="180" r="4" fill="' + ttRgba(TR.LINE_COLORS[1], splitLook) + '"/>';
+    // Line 2's fork: from its triangle to the split point, as bright as the brighter branch.
+    const heads = nodes.filter(function (n) { return n.branch && n.needs === nodes.find(function (m) { return m.branch === 'A'; }).needs; });
+    const looks = heads.map(ttLook), stubLook = looks.indexOf('owned') >= 0 ? 'owned' : looks.indexOf('buyable') >= 0 ? 'buyable' : 'locked';
+    if (L.stub) {
+      edges += '<path d="' + ttPath(L.stub, half(heads[0].needs, L.stub[0]), 0) + '"' + ttEdgeAttrs(TR.LINE_COLORS[1], stubLook) + ' data-seg="stub"/>';
+      edges += '<circle cx="' + L.split[0] + '" cy="' + L.split[1] + '" r="' + (phone ? 3.5 : 4) + '" fill="' + ttRgba(TR.LINE_COLORS[1], stubLook === 'locked' ? 0.5 : 1) + '"/>';
+    }
     // Line names in their colours.
-    TR.lineNames(stage).forEach(function (name, li) {
-      labels += phone ? ttText(li ? [30, 143, 256][li] : 12, 57, name.toUpperCase(), 'tt-line', li ? 'middle' : 'start', li ? 104 : 96, TR.LINE_COLORS[li])
-        : ttText(84, [70, 180, 340][li] - 32, name.toUpperCase(), 'tt-line', 'start', 150, TR.LINE_COLORS[li]);
-    });
+    L.names.forEach(function (nm) { labels += ttText(nm.x, nm.y, nm.text, 'tt-line', nm.anchor, 0, TR.LINE_COLORS[nm.line]); });
     // A selected triangle: a dashed band around the upgrades it raises, "CAPS +3".
-    const s = TR.node(sel);
-    if (s && s.kind === 'tri' && s.span.length) {
-      const pts = s.span.map(function (id) { return pos[id]; });
-      const xs = pts.map(function (p) { return p[0]; }), ys = pts.map(function (p) { return p[1]; });
-      const box = phone ? [Math.min.apply(null, xs) - 18, Math.min.apply(null, ys) - 20, Math.max.apply(null, xs) + 84, Math.max.apply(null, ys) + 22]
-        : [Math.min.apply(null, xs) - 21, Math.min.apply(null, ys) - 20, Math.max.apply(null, xs) + 21, Math.max.apply(null, ys) + 42];
-      const c = ttColor(s);
-      band = '<rect x="' + box[0] + '" y="' + box[1] + '" width="' + (box[2] - box[0]) + '" height="' + (box[3] - box[1]) + '" rx="10" fill="' + ttRgba(c, 0.07) + '" stroke="' + c +
-        '" stroke-opacity=".5" stroke-dasharray="4 3" data-test="tree-band"/>' + (phone ? ttText(box[2] - 6, box[3] - 6, 'CAPS +3', 'tt-band', 'end', 0, c) : ttText(box[2] - 4, box[1] - 5, 'CAPS +3', 'tt-band', 'end', 0, c));
+    const bd = TR.band(stage, L.kind, sel);
+    if (bd) {
+      const c = ttColor(TR.node(sel)), b = bd.box;
+      band = '<rect x="' + b[0] + '" y="' + b[1] + '" width="' + (b[2] - b[0]) + '" height="' + (b[3] - b[1]) + '" rx="10" fill="' + ttRgba(c, 0.07) + '" stroke="' + c +
+        '" stroke-opacity=".5" stroke-dasharray="4 3" data-test="tree-band"/>' + ttText(bd.label.x, bd.label.y, 'CAPS +3', 'tt-band', bd.label.anchor, 0, c);
     }
     // The unlocks, in line order (the Tab order): start, line 1, line 2 (branch A, then branch B), line 3.
     nodes.forEach(function (n) {
-      const p = pos[n.id], x = p[0], y = p[1], look = ttLook(n), c = ttColor(n), on = n.id === sel;
+      const nd = L.nodes[n.id], x = nd.x, y = nd.y, look = ttLook(n), c = ttColor(n), on = n.id === sel;
       const lv = TR.level(state, n.id), cap = TR.cap(state, n.id);
-      const nameFill = on ? '#F2EEFF' : look === 'locked' ? '#8A7FB5' : '#D6CEF5';
+      const nameFill = n.kind === 'start' || on ? '#F2EEFF' : look === 'locked' ? '#8A7FB5' : '#D6CEF5';
       const lvFill = look === 'owned' ? c : look === 'locked' ? '#8A7FB5' : '#D6CEF5';
       const lineName = n.kind === 'start' ? 'Start' : TR.lineNames(stage)[n.line];
       const stateWord = TR.status(state, n.id) === 'deferred' ? 'coming in the next update' : n.kind === 'upgrade' ? 'level ' + lv + ' of ' + cap + (TR.status(state, n.id) === 'locked' ? ', locked' : '')
         : TR.owned(state, n.id) ? 'unlocked' : look === 'locked' ? 'locked' : 'can be unlocked';
-      let lab = '';
-      const nm = n.kind === 'start' ? n.name : n.short;
-      if (n.kind === 'start') {
-        lab = phone ? ttText(x + 19, y - 2, nm, 'tt-name b', 'start', 0, '#F2EEFF') + ttText(x + 19, y + 9, startOwned ? 'OWNED' : fmt(TR.cost(state, n.id)), 'tt-lv', 'start', 0, '#B79BFF')
-          : ttText(x, y + 31, nm.split(' ')[0], 'tt-name b', 'middle', 0, '#F2EEFF') + ttText(x, y + 43, nm.split(' ').slice(1).join(' '), 'tt-name b', 'middle', 0, '#F2EEFF');
-      } else if (phone && n.branch === 'A' && n.kind !== 'end') {
-        lab = ttText(x, y + (n.kind === 'tri' ? 25 : 26), nm, 'tt-name sm' + (on ? ' b' : ''), 'middle', 46, nameFill) +
-          (n.kind === 'upgrade' ? ttText(x, y + 36, lv + '/' + cap, 'tt-lv', 'middle', 0, lvFill) : '');
-      } else if (phone) {
-        const lx = x + (n.kind === 'tri' ? 26 : n.kind === 'end' ? 18 : 16), ly = y + (n.kind === 'upgrade' ? -1 : 4);
-        const max = n.branch === 'B' ? 56 : n.line === 0 && n.kind !== 'end' ? 70 : n.line === 2 ? 66 : 76;
-        lab = ttText(lx, ly, nm, 'tt-name' + (on ? ' b' : ''), 'start', max, nameFill) + (n.kind === 'upgrade' ? ttText(lx, ly + 11, lv + '/' + cap, 'tt-lv', 'start', 0, lvFill) : '');
-      } else {
-        const ly = y + (n.kind === 'end' ? 30 : 26);
-        lab = ttText(x, ly, nm, 'tt-name' + (on ? ' b' : ''), 'middle', 62, nameFill) + (n.kind === 'upgrade' ? ttText(x, ly + 11, lv + '/' + cap, 'tt-lv', 'middle', 0, lvFill) : '');
-      }
-      const ring = on ? '<circle cx="' + x + '" cy="' + y + '" r="23" fill="none" stroke="#F2EEFF" stroke-opacity=".35"/><circle cx="' + x + '" cy="' + y + '" r="19" fill="none" stroke="#F2EEFF" stroke-width="1.5" data-test="tree-selected"/>' : '';
+      const lab = '<g class="tt-lab" data-lab="' + n.id + '">' + nd.label.lines.map(function (ln) {
+        if (ln.kind === 'lv') return ttText(nd.label.x, ln.y, lv + '/' + cap, 'tt-lv', nd.label.anchor, 0, lvFill);
+        if (ln.kind === 'cost') return ttText(nd.label.x, ln.y, startOwned ? 'OWNED' : fmt(TR.cost(state, n.id)), 'tt-lv', nd.label.anchor, 0, '#B79BFF');
+        return ttText(nd.label.x, ln.y, ln.text, 'tt-name' + (on || n.kind === 'start' ? ' b' : ''), nd.label.anchor, 0, nameFill);
+      }).join('') + '</g>';
+      // The selected ring (one tighter ring on a phone, where labels sit beside the shapes).
+      const ring = !on ? '' : phone ? '<circle cx="' + x + '" cy="' + y + '" r="17" fill="none" stroke="#F2EEFF" stroke-width="1.5" data-test="tree-selected"/>'
+        : '<circle cx="' + x + '" cy="' + y + '" r="23" fill="none" stroke="#F2EEFF" stroke-opacity=".35"/><circle cx="' + x + '" cy="' + y + '" r="19" fill="none" stroke="#F2EEFF" stroke-width="1.5" data-test="tree-selected"/>';
       marks += '<g class="tt-node" role="button" tabindex="0" data-tree-node="' + n.id + '" data-test="tree-node" data-kind="' + n.kind + '" data-look="' + look + '"' + (on ? ' aria-current="true"' : '') +
         ' aria-label="' + esc(n.name + ', ' + lineName + ', ' + stateWord) + '">' +
         '<circle class="tt-hit" cx="' + x + '" cy="' + y + '" r="20" fill="transparent"/><circle class="tt-focus" cx="' + x + '" cy="' + y + '" r="21" fill="none"/>' +
-        ring + ttShape(n, x, y, look, phone) + lab + '</g>';
+        ring + '<g class="tt-shape" data-shape="' + n.id + '">' + ttShape(n, x, y, look, phone, nd.dir) + '</g>' + lab + '</g>';
     });
-    return '<svg class="tt-map" data-test="tree-map" role="group" aria-label="' + esc(TR.STAGE_NAMES[stage] + ' upgrades: three lines from ' + start.name) + '" viewBox="0 0 ' + G.w + ' ' + G.h + '">' +
+    return '<svg class="tt-map" data-test="tree-map" data-route="' + L.route + '" role="group" aria-label="' + esc(TR.STAGE_NAMES[stage] + ' upgrades: three lines from ' + start.name) + '" viewBox="0 0 ' + L.w + ' ' + L.h + '">' +
       band + edges + labels + marks + '</svg>';
   }
   // The details of the selected unlock: line and name, effect, the caps a triangle raises, needs, cost and the bank after.

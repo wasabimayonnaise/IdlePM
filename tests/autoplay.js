@@ -225,49 +225,98 @@
   };
   const DRAFTS = { throughput: draftGood, first: draftPassive, mixed: draftMixed, 'mixed-plus': draftMixedPlus };
 
+  // ---------- tech tree buying (opt-in: opts.tree) ----------
+  // 'progress': at each quarter close, while the bank allows, buy the cheapest unlock that can be bought, counting an
+  // unlock that continues a line already started (its line owns something) at 0.7 of its cost, so the player keeps
+  // building lines rather than opening every milestone. Returns the unlocks bought, in order.
+  function buyTree(E, s) {
+    const T = E.tree, bought = [];
+    if (!E.treeWindow(s).open) return bought;
+    for (;;) {
+      let best = null;
+      T.nodes().forEach(function (n) {
+        const c = T.canBuy(s, n.id);
+        if (!c.ok) return;
+        const started = n.line !== null && T.nodes(n.stage).some(function (m) { return m.line === n.line && T.owned(s, m.id); });
+        const score = c.cost * (started ? 0.7 : 1);
+        if (!best || score < best.score) best = { id: n.id, score: score };
+      });
+      if (!best) break;
+      const r = E.buyUnlock(s, best.id);
+      if (!r.ok) break;
+      bought.push({ id: best.id, cost: r.cost, level: r.level });
+    }
+    return bought;
+  }
+
   // opts.strategy: a PRESETS name (or opts.policy); opts.months: months to play (default 1);
   // opts.diagnostics: true to sample utilization/queues every 0.1 day of sim time (returned as result.diagnostics).
-  function playMonth(E, config, opts) {
-    const pol = opts.policy || PRESETS[opts.strategy || 'passive'];
-    const s = E.newRun(config, { seed: opts.seed, seeds: opts.seeds, weekSeconds: 60 });
-    openingPick(E, s, pol.opening);
-    const weeks = (opts.months || 1) * s.config.weeksPerMonth;
-    const diag = opts.diagnostics ? makeDiagnostics(s) : null;
-    let t = 0;
-    const log = [];
+  // opts.tree: 'progress' to buy from the tech tree at each quarter close (buyTree); result.closes lists each close:
+  //   { year, quarter, bankBefore, bankAfter, bought }. opts.years (playYears): years to play while each is won.
+  function playWeeks(E, s, pol, opts, weeks, ctx) {
+    const diag = ctx.diag;
     const resolve = function (w) {
       const o = s.issue.options;
       const choice = pol.issues === 'cheap' ? (issueCost(o[1]) < issueCost(o[0]) ? 1 : 0) : 0;
-      log.push('W' + w + ' ' + s.issue.templateId + ' ' + s.issue.jobId + ' -> ' + o[choice].label);
-      E.resolveIssue(s, choice, t);
+      ctx.log.push('W' + w + ' ' + s.issue.templateId + ' ' + s.issue.jobId + ' -> ' + o[choice].label);
+      E.resolveIssue(s, choice, ctx.t);
     };
     for (let w = 1; w <= weeks; w++) {
       if (pol.queue) manageQueues(E, s);
-      E.startWeek(s, t);
+      E.startWeek(s, ctx.t);
       const step = E.dayMs(s) / 2;
       while (s.phase === 'running') {
-        if (pol.queue) { E.pause(s, t); manageQueues(E, s); E.resume(s, t); }
+        if (pol.queue) { E.pause(s, ctx.t); manageQueues(E, s); E.resume(s, ctx.t); }
         if (!diag) {
-          t += step;
-          E.syncClock(s, t);
+          ctx.t += step;
+          E.syncClock(s, ctx.t);
           if (s.issue) resolve(w);
           continue;
         }
         // Same sim-time boundaries as above, split into 5 samples; an issue ends the step exactly as above.
         for (let k = 0; k < 5 && s.phase === 'running'; k++) {
-          t += step / 5;
-          E.syncClock(s, t);
-          if (s.issue) { t += step - (k + 1) * step / 5; resolve(w); break; }
+          ctx.t += step / 5;
+          E.syncClock(s, ctx.t);
+          if (s.issue) { ctx.t += step - (k + 1) * step / 5; resolve(w); break; }
           sampleDiagnostics(E, s, diag);
         }
       }
       E.endWeek(s);
       if (s.phase === 'recap' && w < weeks) E.continueToNextMonth(s);
       if (s.phase === 'draft') DRAFTS[pol.cards](E, s);
+      if (opts.tree) treeClose(E, s, ctx);
     }
-    return { state: s, log: log, diagnostics: diag };
+  }
+  function treeClose(E, s, ctx) {
+    const win = E.treeWindow(s);
+    if (!win.open) return;
+    const before = s.bonusBank, bought = buyTree(E, s);
+    ctx.closes.push({ year: s.year, quarter: win.quarter, bankBefore: Math.round(before), bankAfter: Math.round(s.bonusBank), bought: bought });
+  }
+  function playMonth(E, config, opts) {
+    const pol = opts.policy || PRESETS[opts.strategy || 'passive'];
+    const s = E.newRun(config, { seed: opts.seed, seeds: opts.seeds, weekSeconds: 60 });
+    openingPick(E, s, pol.opening);
+    const ctx = { t: 0, log: [], closes: [], diag: opts.diagnostics ? makeDiagnostics(s) : null };
+    playWeeks(E, s, pol, opts, (opts.months || 1) * s.config.weeksPerMonth, ctx);
+    return { state: s, log: ctx.log, diagnostics: ctx.diag, closes: ctx.closes };
   }
   function playRun(E, config, opts) { return playMonth(E, config, Object.assign({}, opts, { months: config.months.length })); }
+  // Whole years of one Project: after a won year, the tree's Q4 close (opts.tree), Start Year N+1 and its opening pick.
+  function playYears(E, config, opts) {
+    const pol = opts.policy || PRESETS[opts.strategy || 'passive'];
+    const s = E.newRun(config, { seed: opts.seed, seeds: opts.seeds, weekSeconds: 60 });
+    const ctx = { t: 0, log: [], closes: [], diag: null }, years = [];
+    for (let y = 1; y <= (opts.years || 1); y++) {
+      openingPick(E, s, pol.opening);
+      playWeeks(E, s, pol, opts, config.months.length * s.config.weeksPerMonth, ctx);
+      const won = E.fiscalYearView(s).won;
+      years.push({ year: s.year, won: won, raw: E.fiscalYearView(s).raw, goal: E.fiscalYearView(s).target });
+      if (!won || y === opts.years) break;
+      E.startNextYear(s); // the Q4 close already ran in playWeeks (week 48, from the year result)
+    }
+    return { state: s, log: ctx.log, closes: ctx.closes, years: years };
+  }
 
-  return { playMonth: playMonth, playRun: playRun, manageQueues: manageQueues, remainingWork: remainingWork, PRESETS: PRESETS };
+  return { playMonth: playMonth, playRun: playRun, playYears: playYears, buyTree: buyTree, manageQueues: manageQueues, remainingWork: remainingWork, PRESETS: PRESETS };
 });
