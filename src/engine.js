@@ -808,7 +808,7 @@
   }
 
   function dealOpeningDraft(state) {
-    if (state.openingDealt || state.week !== 1 || state.phase !== 'ready' || state.simMs !== 0) return { ok: false, reason: 'The opening draft is only dealt once, before January Week 1.' };
+    if (state.openingDealt || state.week !== 1 || state.phase !== 'ready' || state.simMs !== 0) return { ok: false, reason: 'The opening draft is only dealt once a year, before January Week 1.' };
     const od = state.config.openingDraft;
     const pool = state.config.cardFamilies.filter(function (f) {
       return f.category === 'stage' && f.duration === 'permanent' && od.mechanics.indexOf(f.mechanic) >= 0;
@@ -1051,7 +1051,8 @@
     return t;
   }
   // Start the next year of the Project after a won year. Kept: unfinished Jobs (with their work done and queue order),
-  // perks, tokens, the bonus bank and every random stream. Reset: the months, weeks, settlements, issue log and stats.
+  // tokens, the bonus bank and every random stream. Reset: the perks (all equipped cards and one-shots), the months, weeks,
+  // settlements, issue log and stats. The year then begins with an opening draft, as before January Week 1 of Year 1.
   function startNextYear(state) {
     if (state.phase !== 'recap' || !state.runComplete) return { ok: false, reason: 'The year is not over yet.' };
     const y = fiscalYearView(state);
@@ -1068,11 +1069,13 @@
       year: state.year + 1, week: 1, phase: 'ready', paused: false, issue: null, issuePlan: null, simMs: 0, runComplete: false,
       recap: null, draft: null, settlements: [], monthResults: [], issueLog: [], lastIssueResult: null, tempMods: [],
       totals: { rawPassings: 0, bonusPassings: 0 }, runTotals: { rawPassings: 0, bonusPassings: 0 }, activeWeekCards: [],
-      arrivalCursor: 0, reserveCount: 0, reserveCheckMs: Infinity, yearStartTokens: state.tokens
+      arrivalCursor: 0, reserveCount: 0, reserveCheckMs: Infinity, yearStartTokens: state.tokens,
+      equipped: [], nextWeekCards: [], opening: null, openingDealt: false
     });
     state.schedule = buildSchedule(state);
     state.stats = stats.create(state.config);
     fillSlots(state);
+    dealOpeningDraft(state); // from the opening stream, which continues from Year 1
     return { ok: true, year: state.year, goal: goal };
   }
   function monthView(state) {

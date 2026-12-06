@@ -21,7 +21,7 @@ Your run saves itself in the browser as you play, and reopening the page offers 
 ## How a run works
 
 - **The year.** You pick one opening perk, then play January through December. Each month has four weeks, for 48 weeks in total. A week lasts 60 real seconds at 1× speed.
-- **The Project.** A won year offers **Start Year 2** (then Year 3, …). The next year's goal is last year's goal × 1.3 plus half of the raw passings you beat it by, rounded to 10 (53,900 beaten by 6,000 gives 73,070), and the twelve monthly goals grow by the same factor, keeping their shape. Your bonus bank, perks, tokens and unfinished Jobs carry over. A missed year ends the Project: a New Run starts again at Year 1 with the base goals and an empty bonus bank.
+- **The Project.** A won year offers **Start Year 2** (then Year 3, …). The next year's goal is last year's goal × 1.3 plus half of the raw passings you beat it by, rounded to 10 (53,900 beaten by 6,000 gives 73,070), and the twelve monthly goals grow by the same factor, keeping their shape. Your bonus bank, tokens and unfinished Jobs carry over. Perks reset: every equipped card is cleared and the year begins with an opening draft, as before Year 1. A missed year ends the Project: a New Run starts again at Year 1 with the base goals and an empty bonus bank.
 - **The pipeline.** Each Job goes through **Capacity Engineering → Design → Permitting (only if required) → Construction → Activation**. Each milestone has a limited number of slots (base 3 / 2 / 3 / 3 / 2).
 - **Housings and scope.** A Job has one to four housings, and its scope is only revealed when Design finishes. Every housing must finish Construction before any housing can start Activation. A Job scores its passings once, after all of its housings are activated. There's no partial credit.
 - **Issues.** At most one issue per week freezes the board until you choose **Safe** (a known, modest result) or **Risky** (shown odds, a better upside and a worse drawback).
@@ -49,7 +49,7 @@ Your run saves itself in the browser as you play, and reopening the page offers 
 | Draft | **Take**, **Take … · replace a perk**, **Reroll · 1 token**, **Upgrade perk · 2**, **Skip draft** (keep build). The **Equipped** and **Settlement** tabs at the top of the report show your perks and the week's settlement; **Back to report** or **Esc** returns. Once the draft is done the report becomes a briefing for the next week: the perk you added, the raw passings needed per remaining week, the bottleneck, open slots and next-week-only perks. Rest the pointer on a card (or focus it) for its full text and trigger. |
 | Saves and runs | **Continue Run** or **New Run** when the page opens with a saved run. **Export backup**, **Import backup**, **New Run** and **Game history** are in **Menu** → *Run and backup*. |
 | Stats | **Stats** in the top bar; **Year stats** in the December recap; **Game history** for past games and records |
-| Next year | **Start Year 2** (Year 3, …) in the December recap after a won year, with the new goal and how it was worked out |
+| Next year | **Start Year 2** (Year 3, …) in the December recap after a won year, with the new goal and how it was worked out; then the year's opening draft |
 
 ### On a phone
 
@@ -139,7 +139,7 @@ Try `index.html?seed=29&issueChance=0`. Take the first opening perk, pick **Crew
   node tests/tests.js
   ```
 
-The suite has **134** tests and all pass (132 in the browser; the release and phone-condition checks read files, so they run in Node only). They include full-year save/reload runs that must match an uninterrupted run exactly, stats included, and fingerprints proving that counting stats and paying bonus passings leave every game outcome unchanged (the same seeds and choices play exactly as in Build 11).
+The suite has **135** tests and all pass (133 in the browser; the release and phone-condition checks read files, so they run in Node only). They include full-year save/reload runs that must match an uninterrupted run exactly, stats included, and fingerprints proving that counting stats and paying bonus passings leave every game outcome unchanged (the same seeds and choices play exactly as in Build 11).
 
 **Browser tests** (`tests/browser/`) play the real page in headless Brave and Firefox with real clicks. They cover:
 
@@ -147,7 +147,7 @@ The suite has **134** tests and all pass (132 in the browser; the release and ph
 - Follow Up clicks, pause and the speed buttons
 - the week report and draft (reroll, minimize, select and take a card)
 - every popup in the same fixed frame, select-then-confirm with mouse and keyboard, Escape, and the month banner
-- Safe and Risky issues, month close, a full year and Start Year 2
+- Safe and Risky issues, month close, a full year, Start Year 2 and its opening draft
 - autosave across a reload, the stats screen, the two-tab lock, and backup export and import
 - the phone layout at 390×844 with touch: stage tabs and swipes, the speed button, the perk hand, long-press details, hold-and-drag reordering, and every choice popup fitting the screen with tap-then-confirm
 - true phone emulation at 360×800, 375×667, 390×844 and 430×932: the phone layout applies and nothing reaches past the screen's sides on the board or in any popup, and the details box shows the longest perk texts and issue options in full above the action bar
@@ -189,7 +189,7 @@ Every file the game loads is fetched with the release in its address (`styles.cs
   - **11.1:** phones. Nothing on a phone reaches past the screen's sides any more (frame strokes, Follow Up time bubbles, a dragged tile, the Settlement table, a long Stats label), with guards so nothing can widen the page and `shrink-to-fit=no` for iOS. The details box under choice cards always shows its full text above the action bar: on short screens the cards drop their drawing and the popup tightens, long text steps down a size, and only as a last resort does the box scroll inside itself, with a "More" hint. Every file now loads with the release in its address. 126/126 tests.
   - **11.2:** the phone layout also applies on a touch screen held upright up to 760px wide, so a phone whose zoom or display-size setting lays pages out wider than 600px (an Android phone in Firefox at 612px) still gets it; small tablets held upright up to 760px (an iPad mini) get it too. A mouse at any width and a touch screen held sideways are unchanged. Turning the screen keeps the open stage, an open popup and the perk hand. 127/127 tests.
   - **11.3:** small fixes. A milestone sign-off bonus (Design Approval Bonus and the others) pays at most once per Job, so a Job sent back to Design by "City requests more drawings" no longer earns it twice. Holding Enter or Space on a Job counts one Follow Up instead of repeating. 128/128 tests.
-- **Build 12: Currencies (economy part 1).** Goal credit is gone. Months are met on raw passings; the sign-off and Fiscal Close cards and the month-end payout (raw passings over the base goal) pay **bonus passings** into a bank shown in the new Bonus counter. Follow Up clicks and Crew Check-In count in game time, so a click is worth the same share of a game week at every speed (half of Build 11's value at 5×). A won year offers **Start Year 2** with a grown goal (× 1.3 plus half the overshoot); the bank carries over, and a missed year ends the Project. Save format version 3: Build 10 and 11 saves continue as Year 1 with an empty bank. 134/134 tests.
+- **Build 12: Currencies (economy part 1).** Goal credit is gone. Months are met on raw passings; the sign-off and Fiscal Close cards and the month-end payout (raw passings over the base goal) pay **bonus passings** into a bank shown in the new Bonus counter. Follow Up clicks and Crew Check-In count in game time, so a click is worth the same share of a game week at every speed (half of Build 11's value at 5×). A won year offers **Start Year 2** with a grown goal (× 1.3 plus half the overshoot); the bank carries over, and a missed year ends the Project. Perks reset at the start of each year, followed by an opening draft. The score panel's bonus chip is small and outlined in the Bonus counter's gold. Save format version 3: Build 10 and 11 saves continue as Year 1 with an empty bank. 135/135 tests.
 
 ## License
 

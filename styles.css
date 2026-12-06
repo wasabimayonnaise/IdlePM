@@ -139,7 +139,11 @@ button:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
 .score-chip { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; }
 .score-chip b { display: block; width: 100%; text-align: center; font: 700 26px/26px var(--font-mono); color: var(--on-brand); border-radius: var(--radius-md); padding: 8px 4px; box-shadow: inset 0 -4px 0 rgba(0,0,0,.25); overflow: hidden; text-overflow: ellipsis; }
 .score-chip.raw b { background: var(--chip-raw); }
-.score-chip.bonus b { background: var(--chip-bonus); }
+/* The bonus chip is secondary to raw passings: small and outlined, in the Bonus counter's colours (design/components/Counter,
+   the Surplus counter: a `gold` number on the panel's bg-100 inside a 2px line-100 outline, no glow). chip-bonus pink is
+   not used here: pink belongs to rework Jobs. */
+.score-chip.bonus { flex: 0 0 auto; min-width: 104px; }
+.score-chip.bonus b { background: transparent; box-shadow: none; border: 2px solid var(--line-100); color: var(--gold); font-size: 18px; line-height: 20px; padding: 4px 12px; }
 .score-chip.total { flex: 1.4; }
 .score-chip.total b { background: none; box-shadow: none; padding: 4px 0; font-size: 34px; line-height: 34px; color: var(--gold); text-shadow: 0 0 16px rgba(255,213,74,.6); }
 /* The year's goal beside the month's in the head. */
@@ -166,7 +170,9 @@ button:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
 .bonus-counter .label { font-size: 9px; }
 .bonus-counter b { font: 700 20px/1 var(--font-mono); color: var(--gold); text-shadow: 0 0 12px rgba(255,213,74,.45); }
 /* The one-line message hangs under the top-right group without adding to the HUD's height (the board never moves). */
-#h-msg { position: absolute; top: 100%; right: 0; margin-top: 6px; width: max-content; max-width: 300px; text-align: right; font: 400 12px/16px var(--font-mono); color: var(--gold-light); }
+/* The one-line status message hangs under the top-right group, inside that group's own column (left and right pinned to
+   it), so it never reaches under the general notes panel to its left and never adds to the HUD's height. Long messages wrap. */
+#h-msg { position: absolute; top: 100%; left: 0; right: 0; margin-top: 8px; text-align: right; font: 400 11px/15px var(--font-mono); color: var(--gold-light); overflow-wrap: anywhere; }
 
 /* ---------- toasts ---------- */
 /* IssueToast: the last issue's result on one line under the clock (badge, Job and short result, OK); the full text is in its
@@ -646,7 +652,7 @@ details summary { cursor: pointer; }
   #hud { grid-template-columns: 1fr; padding: 12px 12px 0; }
   .clock-hud, .hud-right { justify-self: stretch; }
   .hud-right { align-items: stretch; }
-  #h-msg { text-align: left; max-width: none; }
+  #h-msg { position: static; margin-top: 6px; text-align: left; max-width: none; }
   #notice { position: static; margin: 12px 12px 0; max-width: none; }
   #board { grid-template-columns: repeat(6, minmax(200px, 1fr)); overflow-x: auto; padding: 0 12px 8px; margin-top: 16px; }
   #save-notice { margin: 12px 12px 0; }
@@ -691,6 +697,8 @@ details summary { cursor: pointer; }
   .score-row { gap: 6px; margin-top: 5px; }
   .score-chip .label { display: none; }
   .score-chip b { font-size: 17px; line-height: 19px; padding: 4px 0; }
+  .score-chip.bonus { min-width: 64px; }
+  .score-chip.bonus b { font-size: 14px; line-height: 16px; padding: 3px 8px; }
   .score-chip.total b { font-size: 24px; line-height: 26px; padding: 2px 0; }
   /* The Bonus counter as a pill in the top row, before Stats and Menu. */
   .hud-buttons { display: flex; }
@@ -700,7 +708,7 @@ details summary { cursor: pointer; }
   .goalbar { height: 6px; margin-top: 7px; }
   #notice { grid-area: notice; position: static; margin: 8px 0 0; max-width: none; }
   #save-notice { grid-area: save; margin: 8px 0 0; }
-  #h-msg { grid-area: msg; position: static; width: auto; margin-top: 0; max-width: none; text-align: left; }
+  #h-msg { grid-area: msg; position: static; margin-top: 0; max-width: none; text-align: left; font-size: 12px; line-height: 16px; }
   #h-msg:not(:empty) { margin-top: 6px; }
   /* General notes as one line: the first note and the other notes' balloons; a tap shows them all. */
   .notes { grid-area: notes; position: relative; right: auto; top: auto; width: auto; z-index: auto; margin-top: 8px; padding: 0 34px 0 10px; min-height: 30px;

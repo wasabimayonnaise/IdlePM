@@ -1399,9 +1399,9 @@
   }
   function tokenText(r) {
     const a = r.tokenAward;
-    return a.status === 'earned' ? 'Token earned: raw passings ' + fmt(r.rawPassings) + ' beat the ' + fmt(r.target) + ' target. Bank: ' + a.tokensAfter + ' / ' + a.maxTokens + '.'
+    return a.status === 'earned' ? 'Token earned: raw passings ' + fmt(r.rawPassings) + ' beat the ' + fmt(r.target) + ' target. Token bank: ' + a.tokensAfter + ' / ' + a.maxTokens + '.'
       : a.status === 'bankFull' ? 'Raw passings beat the target, but the token bank was already full (' + a.maxTokens + ' / ' + a.maxTokens + ').'
-        : 'No token: raw passings ' + fmt(r.rawPassings) + ' did not exceed the ' + fmt(r.target) + ' target (bonus passings do not count). Bank: ' + a.tokensAfter + ' / ' + a.maxTokens + '.';
+        : 'No token: raw passings ' + fmt(r.rawPassings) + ' did not exceed the ' + fmt(r.target) + ' target (bonus passings do not count). Token bank: ' + a.tokensAfter + ' / ' + a.maxTokens + '.';
   }
   // Month close, at the top of the Week 4 report: gold when the month is met (raw passings reached the base goal), warn when
   // missed, with raw passings against the goal, the month-end payout into the bonus bank, pushed Jobs and the token result
@@ -1411,7 +1411,7 @@
     const n = r.pushes.length;
     const pushed = n + ' Job' + (n === 1 ? '' : 's') + (next ? ' pushed to ' + next.name : ' unfinished at year end');
     const a = r.tokenAward;
-    const tok = !a ? '' : a.status === 'earned' ? '+1 token' : a.status === 'bankFull' ? 'Bank full · no token' : 'No token';
+    const tok = !a ? '' : a.status === 'earned' ? '+1 token' : a.status === 'bankFull' ? 'Token bank full · no token' : 'No token'; // "token bank": never read as the bonus bank
     return '<div class="month-banner ' + (r.met ? 'met' : 'missed') + '" data-test="month-banner" data-met="' + r.met + '">' +
       '<div class="mb-row"><span class="mb-badge" data-test="month-result">' + esc(r.month.toUpperCase()) + ' CLOSED · ' + (r.met ? 'MET ' + icon('check') : 'MISSED ' + icon('cross')) + '</span>' +
       '<span class="mb-text">Raw ' + fmt(r.rawPassings) + ' of ' + fmt(r.target) + ' · ' + pushed + '</span>' +
@@ -1520,11 +1520,14 @@
         primary: confirmBtn('issue-confirm', 'Select Safe or Risky') };
     }
     if (mode === 'opening') {
-      return { id: 'opening', label: 'Starting perk · once per run', title: 'Pick your starting perk', counter: counter('Perks', state.equipped.length + ' / ' + maxPerks),
-        body: '<p class="pf-intro">Choose one permanent perk before January Week 1. It equips immediately; the clock does not start until you press Start January Week 1.</p>' +
+      const later = (state.year || 1) > 1;
+      return { id: 'opening', label: 'Starting perk · once per year', title: later ? 'Year ' + state.year + ': pick your starting perk' : 'Pick your starting perk', counter: counter('Perks', state.equipped.length + ' / ' + maxPerks),
+        body: '<p class="pf-intro">' + (later ? 'Your perks were reset for Year ' + state.year + '; your tokens, bonus bank and unfinished Jobs carried over. ' : '') +
+          'Choose one permanent perk before January Week 1. It equips immediately; the clock does not start until you press Start January Week 1.</p>' +
           choicesHtml('Starting perks', state.opening.offered.map(function (c, i) { return perkCard(c, { value: i, hook: 'opening-pick', action: 'Take ' + E.describeCard(state, c).name, slot: 'permanent' }); }).join('')) +
           '<p class="meta pf-foot">' + seedLine() + '</p>',
-        secondary: [secBtn('data-test="opening-newrun" data-sv="newrun"', 'Start with a different seed')],
+        // A new seed would replace the whole Project, so it is only offered before Year 1 (New Run in the Menu still is).
+        secondary: later ? [] : [secBtn('data-test="opening-newrun" data-sv="newrun"', 'Start with a different seed')],
         primary: confirmBtn('opening-take', 'Select a perk') };
     }
     if (mode === 'draft' || mode === 'week-ready') {
@@ -1605,7 +1608,8 @@
         ? '<div class="next-year" data-test="next-year"><h3>Year ' + (year.year + 1) + '</h3>' +
           '<p>Goal: <b class="gold" data-test="next-year-goal">' + fmt(year.nextGoal) + '</b> raw passings <span class="meta">(' + fmt(year.target) + ' × ' + g.goalGrowth +
           ' + ' + (g.overshootShare * 100) + '% of the ' + fmt(over) + ' you beat it by, rounded to ' + g.roundTo + ')</span></p>' +
-          '<p>The twelve monthly goals grow by the same factor. Your bonus bank (<b>' + fmt(state.bonusBank) + '</b>), perks, tokens and unfinished Jobs carry over.</p></div>'
+          '<p>The twelve monthly goals grow by the same factor. Your bonus bank (<b>' + fmt(state.bonusBank) + '</b>), tokens and unfinished Jobs carry over. ' +
+          '<b>Perks reset:</b> every equipped card is cleared, and an opening draft follows, as before Year 1.</p></div>'
         : '<p data-test="project-ended"><b>A missed year ends the Project.</b> A New Run starts again at Year 1 with the base goals and an empty bonus bank.</p>';
       return tabbed(Object.assign(spec, {
         body: '<div class="month-banner year ' + (year.won ? 'met' : 'missed') + '" data-test="year-result"><div class="mb-row"><span class="mb-badge">' +

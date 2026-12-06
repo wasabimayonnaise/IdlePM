@@ -1422,17 +1422,20 @@
     c.months = c.months.map(function (m) { return { name: m.name, target: 1000 }; });
     const s = E.createGame(c); s.tokens = 2;
     s.equipped = [{ familyId: 'ce-speed', rarity: 'B' }];
+    return playShortYear(s, raws, cardBonus);
+  }
+  function playShortYear(s, raws, cardBonus) {
     raws.forEach(function (raw, i) {
       eq(E.startWeek(s, T0).ok, true); E.syncClock(s, T0 + W(s));
       s.totals.rawPassings = raw; s.runTotals.rawPassings += raw;
       s.totals.bonusPassings = cardBonus; s.runTotals.bonusPassings += cardBonus; s.bonusBank += cardBonus;
       eq(E.endWeek(s).ok, true);
-      if (i < raws.length - 1) { eq(E.continueToNextMonth(s).ok, true); eq(E.skipDraft(s).ok || E.pickCard(s, 0, s.equipped[0].familyId).ok, true); }
+      if (i < raws.length - 1) { eq(E.continueToNextMonth(s).ok, true); eq(E.skipDraft(s).ok || E.pickCard(s, 0, s.equipped.length ? s.equipped[0].familyId : undefined).ok, true); }
     });
     return s;
   }
 
-  test('years: after a won year Start Year 2 keeps the bonus bank, perks, tokens and unfinished Jobs; goals grow; a missed year ends the Project', function () {
+  test('years: after a won year Start Year 2 keeps the bonus bank, tokens and unfinished Jobs (perks reset); goals grow; a missed year ends the Project', function () {
     const raws = [1100, 1000, 1300, 900, 1000, 1000, 1200, 1000, 1000, 1000, 1000, 1500];
     const s = shortYear(raws, 10);
     eq(s.runComplete, true); eq(s.phase, 'recap');
@@ -1443,15 +1446,15 @@
     eq(s.bonusBank, 120 + 1100, 'card bonus + month-end payouts'); eq(s.runTotals.bonusPassings, 1220);
     eq(year.nextGoal, 16100, '12,000 x 1.3 + 0.5 x 1,000');
     const long = E.jobById(s, 'LONG'), work = long.cur.progress, arrived = long.arrivedAbs;
-    const equipped = JSON.stringify(s.equipped), tokens = s.tokens, rng = JSON.stringify(s.rng);
+    const tokens = s.tokens, rng = JSON.stringify(s.rng);
     eq(E.startNextYear(clone(s)).ok, true);
     const r = E.startNextYear(s);
     eq(r.ok, true); eq(r.year, 2); eq(r.goal, 16100);
-    eq(s.year, 2); eq(s.week, 1); eq(s.phase, 'ready'); eq(s.runComplete, false); eq(s.recap, null);
+    eq(s.year, 2); eq(s.week, 1); eq(s.phase, 'opening', 'an opening draft first'); eq(s.runComplete, false); eq(s.recap, null);
     eq(s.bonusBank, 1220, 'the bank carries over'); eq(s.runTotals.rawPassings, 0); eq(s.runTotals.bonusPassings, 0); eq(s.totals.rawPassings, 0);
     eq(s.monthResults.length, 0); eq(s.settlements.length, 0);
-    eq(JSON.stringify(s.equipped), equipped, 'perks kept'); eq(s.tokens, tokens, 'tokens kept');
-    Object.keys(s.rng).forEach(function (k) { if (k !== 'arrivals') eq(s.rng[k], JSON.parse(rng)[k], k + ' stream continues untouched'); });
+    eq(s.equipped.length, 0, 'perks reset'); eq(s.tokens, tokens, 'tokens kept');
+    Object.keys(s.rng).forEach(function (k) { if (k !== 'arrivals' && k !== 'opening') eq(s.rng[k], JSON.parse(rng)[k], k + ' stream continues untouched'); });
     assert(s.rng.arrivals !== JSON.parse(rng).arrivals && s.schedule[1], 'the arrivals stream continues into the new year\'s schedule');
     eq(s.config.months.reduce(function (a, m) { return a + m.target; }, 0), 16100, 'months add up to the new goal');
     eq(E.monthView(s).target, s.config.months[0].target); eq(E.fiscalYearView(s).target, 16100); eq(E.fiscalYearView(s).year, 2);
@@ -1460,7 +1463,8 @@
     eq(kept.cur.progress, work, 'unfinished Job keeps its work'); eq(kept.arrivedAbs, arrived - 12 * W(s), 'its arrival moves back one year');
     eq(s.yearStartTokens, tokens);
     eq(E.startNextYear(s).ok, false, 'only once, at the end of a year');
-    // Year 2 plays like Year 1: the first month closes against its scaled goal, payout and all.
+    // Year 2 plays like Year 1: the opening pick, then the first month closes against its scaled goal, payout and all.
+    eq(E.startWeek(s, T0).ok, false, 'no week before the opening pick'); eq(E.pickOpening(s, 0).ok, true); eq(s.phase, 'ready');
     eq(E.startWeek(s, T0).ok, true); E.syncClock(s, T0 + W(s));
     s.totals.rawPassings = 1500; s.runTotals.rawPassings = 1500; eq(E.endWeek(s).ok, true);
     eq(s.recap.target, s.config.months[0].target); eq(s.recap.payout, 1500 - s.config.months[0].target); eq(s.recap.met, true);
@@ -1476,6 +1480,36 @@
     const fresh = E.newRun(PM.config, { seed: 5 });
     eq(fresh.year, 1); eq(fresh.bonusBank, 0); eq(fresh.pastYears.length, 0);
     eq(JSON.stringify(fresh.config.months), JSON.stringify(PM.config.months), 'base goals');
+  });
+
+  test('years: perks reset at the start of every year (equipped cards and one-shots) and an opening draft follows, as before Year 1', function () {
+    const won = [1100, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000];
+    const s = shortYear(won, 0);
+    s.equipped = [{ familyId: 'ce-speed', rarity: 'B' }, { familyId: 'design-milestoneCredit', rarity: 'S' }, { familyId: 'same-hub-same-night', rarity: null }];
+    s.nextWeekCards = [{ familyId: 'ce-kickoff', rarity: 'A' }]; s.tokens = 3;
+    const opening = s.rng.opening, bank = s.bonusBank;
+    eq(E.startNextYear(s).ok, true);
+    eq(s.equipped.length, 0, 'every equipped card cleared'); eq(s.nextWeekCards.length, 0, 'one-shots due next week cleared'); eq(s.activeWeekCards.length, 0);
+    eq(s.tokens, 3, 'tokens carry over'); eq(s.bonusBank, bank, 'the bank carries over'); eq(s.jobs.some(function (j) { return j.id === 'LONG'; }), true, 'unfinished Jobs carry over');
+    eq(s.phase, 'opening'); eq(s.openingDealt, true); assert(s.rng.opening !== opening, 'dealt from the opening stream, which continues');
+    const offers = s.opening.offered, fams = offers.map(function (c) { return E.family(s, c.familyId); });
+    eq(offers.length, s.config.openingDraft.count, 'same number of offers as Year 1');
+    fams.forEach(function (f, i) {
+      assert(f.category === 'stage' && f.duration === 'permanent' && s.config.openingDraft.mechanics.indexOf(f.mechanic) >= 0, 'opening-draft family: ' + f.id);
+      assert(s.config.openingDraft.rarities.indexOf(offers[i].rarity) >= 0, 'opening rarity: ' + offers[i].rarity);
+    });
+    eq(new Set(fams.map(function (f) { return f.stage; })).size, fams.length, 'three different milestones');
+    eq(E.dealOpeningDraft(s).ok, false, 'dealt once a year'); eq(E.startWeek(s, T0).ok, false, 'the clock waits for the pick');
+    eq(E.perk(s, 'speed', 'ce'), 0, 'old perks no longer apply');
+    eq(E.pickOpening(s, 1).ok, true); eq(s.equipped.length, 1); eq(s.equipped[0].familyId, offers[1].familyId); eq(s.phase, 'ready');
+    // The same again into Year 3.
+    playShortYear(s, s.config.months.map(function (m) { return m.target + 100; }), 0);
+    eq(E.fiscalYearView(s).won, true);
+    s.equipped.push({ familyId: 'activation-speed', rarity: 'C' });
+    eq(E.startNextYear(s).ok, true); eq(s.year, 3); eq(s.equipped.length, 0); eq(s.phase, 'opening'); eq(s.opening.offered.length, s.config.openingDraft.count);
+    // A save made at the Year 3 opening draft reloads at that draft.
+    const L = PM.save.loadEnvelope(PM.save.parseSave(saveText(s)).envelope, 0).state;
+    eq(L.phase, 'opening'); eq(L.year, 3); eq(JSON.stringify(L.opening), JSON.stringify(s.opening)); eq(L.equipped.length, 0);
   });
 
   // ---------- presentation helpers (src/feedback.js): Follow Up bubbles and perk tooltips ----------

@@ -487,17 +487,25 @@ flows['year-end'] = async function (env) {
   }
   const ny = await g.run(() => { const s = window.idlePMState, y = window.IdlePM.engine.fiscalYearView(s);
     const q = (h) => { const e = document.querySelector('[data-test="' + h + '"]'); return e ? e.textContent.trim() : null; };
-    return { goal: y.nextGoal, bank: s.bonusBank, shown: q('next-year-goal'), button: q('recap-next-year'), stats: !!document.querySelector('[data-test="recap-year-stats"]') }; });
+    return { goal: y.nextGoal, bank: s.bonusBank, tokens: s.tokens, perks: s.equipped.length, shown: q('next-year-goal'), button: q('recap-next-year'), text: q('next-year'),
+      stats: !!document.querySelector('[data-test="recap-year-stats"]') }; });
   env.check(ny.button === 'Start Year 2' && ny.shown === ny.goal.toLocaleString('en-US') && ny.stats, 'the won-year recap offers Start Year 2 with its goal ' + ny.shown + ' (Year stats still there)');
+  env.check(/Perks reset/.test(ny.text) && /opening draft follows/.test(ny.text), 'the Start Year 2 box says perks reset and an opening draft follows');
   await g.click('recap-next-year');
-  await sleep(600);
+  await g.waitScreen('opening'); // fits its frame without scrolling
+  const op = await g.run(() => ({ title: document.getElementById('dlg-title').textContent, perks: window.idlePMState.equipped.length, tokens: window.idlePMState.tokens,
+    offers: document.querySelectorAll('[data-test="dialog"] [data-test="opening-pick"]').length, newSeed: !!document.querySelector('[data-test="opening-newrun"]') }));
+  env.check(op.perks === 0 && op.offers === 3 && /Year 2: pick your starting perk/.test(op.title) && op.tokens === ny.tokens && !op.newSeed,
+    'Year 2 opens with the opening draft: perks reset (' + ny.perks + ' -> ' + op.perks + '), 3 offers, tokens kept (' + op.tokens + '), no "different seed" button: ' + op.title);
+  await g.choose('opening-pick', 0, 'opening-take');
+  await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready after the Year 2 opening pick');
   const y2 = await g.run(() => { const s = window.idlePMState, E = window.IdlePM.engine;
     const q = (h) => { const e = document.querySelector('[data-test="' + h + '"]'); return e ? e.textContent.trim() : null; };
     const hist = JSON.parse(localStorage.getItem('idlepm:history') || '{"entries":[]}').entries;
     return { year: s.year, week: s.week, phase: s.phase, bank: s.bonusBank, goal: E.fiscalYearView(s).target, label: q('score-year'), yearGoal: q('year-goal'), counter: q('bonus-bank'),
-      months: s.monthResults.length, hist: hist.map((e) => e.status + ':' + e.year), screen: (document.querySelector('[data-test="dialog"]:not([hidden])') || { getAttribute() { return null; } }).getAttribute('data-test-screen') }; });
+      months: s.monthResults.length, perks: s.equipped.length, hist: hist.map((e) => e.status + ':' + e.year), screen: (document.querySelector('[data-test="dialog"]:not([hidden])') || { getAttribute() { return null; } }).getAttribute('data-test-screen') }; });
   env.note('after Start Year 2 the screen is ' + y2.screen);
-  env.check(y2.year === 2 && y2.week === 1 && y2.phase === 'ready' && y2.months === 0 && y2.goal === ny.goal, 'Year 2 starts at week 1 with the new goal ' + y2.goal + ' (' + y2.phase + ')');
+  env.check(y2.year === 2 && y2.week === 1 && y2.phase === 'ready' && y2.months === 0 && y2.goal === ny.goal && y2.perks === 1, 'Year 2 starts at week 1 with the new goal ' + y2.goal + ' and the one opening perk (' + y2.phase + ')');
   env.check(y2.bank === ny.bank && y2.counter === ny.bank.toLocaleString('en-US'), 'the bonus bank carries over and shows in the Bonus counter: ' + y2.counter);
   env.check(/^Year 2 · January$/.test(y2.label) && y2.yearGoal === ny.goal.toLocaleString('en-US'), 'the score panel names Year 2 and its goal: ' + y2.label + ', ' + y2.yearGoal);
   env.check(y2.hist.indexOf('finished:1') >= 0 && y2.hist.indexOf('in progress:2') >= 0, 'history keeps Year 1 as finished and adds Year 2 in progress: ' + y2.hist.join(', '));
