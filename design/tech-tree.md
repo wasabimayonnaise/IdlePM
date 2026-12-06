@@ -109,7 +109,7 @@ Each milestone has its own **route shape**: the same unlocks, rules, prerequisit
 
 - The line name sits by each line's start, in its colour. Names go under the shapes (or beside them on slopes and drops), with the level ("2/3") under the name.
 
-**Phone** (342 wide; the map is 470–515 tall and the popup body scrolls): three columns top to bottom, short names beside the shapes (full names in the details box), the 3-way splitter pointing down under the start node, each milestone with its own bends and split direction:
+**Phone** (342 wide; the map is 482–527 tall and the popup body scrolls): three columns top to bottom, short names beside the shapes (full names in the details box), the 3-way splitter pointing down under the start node, each milestone with its own bends and split direction:
 
 | Milestone | Phone drawing |
 |---|---|
@@ -123,7 +123,7 @@ Each milestone has its own **route shape**: the same unlocks, rules, prerequisit
 - Only straight and 45° segments.
 - No line crosses or touches another line, except where a line leaves a splitter leg.
 - No line runs through a shape (a splitter included) other than the two it joins.
-- No label touches another label, a shape or a line: a long name wraps to two lines (at a space or after a hyphen, e.g. "Over-the- / Counter") instead.
+- No label touches another label, a shape or a line: a long name wraps to two lines (at a space or after a hyphen, e.g. "Over-the- / Counter") instead. On desktop two labels (names, line names and "CAPS +3") also keep **at least 4px apart** as rendered, so neighbouring names never run together (Build 13.0d: "Splice Kits" / "Bridge Calls" looked like one label).
 - Everything fits the map area.
 
 ### Splitters
@@ -132,7 +132,7 @@ Splitters are drawn on the map only: they are not unlocks, cannot be focused or 
 
 - **2-way:** a circle where the incoming line arrives. From the top and bottom of the circle (relative to the direction of travel), two straight legs run out tangentially in the direction of travel, past the circle by about one diameter. The two branches leave from the ends of the legs.
 - **3-way:** the same, plus a third, shorter leg from the middle of the circle's far side. The three lines leave from the ends of the three legs.
-- The symbol **rotates to follow its line**: horizontal, vertical or 45°. Desktop: radius 7, outer legs reaching 21 past the centre, the middle leg 17. Phone: radius 6, 18 and 14.
+- The symbol **rotates to follow its line**: horizontal, vertical or 45°. It is about the size of a circle upgrade, so it reads as the symbol (a smaller one looked like a stray bracket). Desktop: radius 11 (the circle upgrade's), the outer legs reaching 33 from the centre (one diameter past the circle), the middle leg 27. Phone: radius 10, 30 and 25. Points that leave a leg end follow it in the route data (a null coordinate repeats the leg end's), so a size change moves the routes with it.
 
 ### Start node
 

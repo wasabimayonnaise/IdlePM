@@ -266,83 +266,83 @@
     ce: { route: 'trunk',
       wide: { start: [30, 190], s3: [72, 190, 0],
         lines: [
-          { leg: 'L', name: [101, 40], pts: [[132, 60, null, [[93, 60]]], [196, 60], [260, 60], [324, 60], [388, 60], [452, 60], [516, 60]] },
-          { leg: 'M', name: [101, 170], pts: [[132, 190], [196, 190], [260, 190]], s2: [300, 190, 0, 'L'],
-            A: [[356, 183], [420, 183], [484, 183]], B: [[362, 252, null, [[321, 252]]], [430, 252]] },
-          { leg: 'R', name: [101, 300], pts: [[132, 320, null, [[93, 320]]], [196, 320], [260, 320], [324, 320], [388, 320], [452, 320]] }
+          { leg: 'L', name: [111, 40], pts: [[144, 60, null, [[null, 60]]], [208, 60], [272, 60], [336, 60], [400, 60], [464, 60], [528, 60]] },
+          { leg: 'M', name: [111, 170], pts: [[144, 190], [208, 190], [272, 190]], s2: [312, 190, 0, 'L'],
+            A: [[376, null], [440, null], [504, null]], B: [[376, 252, null, [[null, 252]]], [444, 252]] },
+          { leg: 'R', name: [111, 300], pts: [[144, 320, null, [[null, 320]]], [208, 320], [272, 320], [336, 320], [400, 320], [464, 320]] }
         ] },
-      phone: { h: 470, start: [137, 20], s3: [137, 50, 90],
+      phone: { h: 482, start: [137, 20], s3: [137, 50, 90],
         lines: [
-          { leg: 'R', name: [36, 92], pts: [[24, 110, null, [[131, 76], [24, 76]]], [24, 156], [24, 202], [24, 248], [24, 294], [24, 340], [24, 386]] },
-          { leg: 'M', name: [149, 92], pts: [[137, 112], [137, 162], [137, 212]], s2: [137, 248, 90, 'R'],
-            A: [[131, 310], [131, 360], [131, 410]], B: [[250, 380, null, [[160, 283], [227, 283], [227, 357]]], [250, 430]] },
-          { leg: 'L', name: [262, 92], pts: [[250, 110, null, [[143, 76], [250, 76]]], [250, 154], [250, 198], [250, 242], [250, 286], [250, 330]] }
+          { leg: 'R', name: [36, 104], pts: [[24, 122, null, [[null, 88], [24, null]]], [24, 168], [24, 214], [24, 260], [24, 306], [24, 352], [24, 398]] },
+          { leg: 'M', name: [149, 104], pts: [[137, 124], [137, 174], [137, 224]], s2: [137, 260, 90, 'R'],
+            A: [[null, 322], [null, 372], [null, 422]], B: [[250, 392, null, [[164, 307], [227, 307], [227, 369]]], [250, 442]] },
+          { leg: 'L', name: [262, 104], pts: [[250, 122, null, [[null, 88], [250, null]]], [250, 166], [250, 210], [250, 254], [250, 298], [250, 342]] }
         ] } },
     design: { route: 'staircase',
       wide: { start: [30, 150], s3: [72, 150, 0],
         lines: [
-          { leg: 'L', name: [101, 22], pts: [[130, 40, null, [[93, 40]]], [190, 40], [250, 40], [335, 70, null, [[275, 40], [305, 70]]], [395, 70], [480, 100, null, [[420, 70], [450, 100]]], [540, 100]] },
-          { leg: 'M', name: [101, 132], pts: [[130, 150], [190, 150], [250, 150]], s2: [290, 150, 0, 'L'],
-            A: [[390, 180, null, [[335, 143], [372, 180]]], [450, 180], [535, 210, null, [[475, 180], [505, 210]]]], B: [[311, 215], [311, 272]] },
-          { leg: 'R', name: [101, 262], pts: [[130, 280, null, [[93, 280]]], [190, 280], [270, 310, null, [[215, 280], [245, 310]]], [330, 310], [410, 340, null, [[355, 310], [385, 340]]], [470, 340]] }
+          { leg: 'L', name: [111, 19], pts: [[144, 40, null, [[null, 40]]], [204, 40], [264, 40], [349, 70, null, [[289, 40], [319, 70]]], [409, 70], [494, 100, null, [[434, 70], [464, 100]]], [554, 100]] },
+          { leg: 'M', name: [111, 129], pts: [[144, 150], [204, 150], [264, 150]], s2: [304, 150, 0, 'L'],
+            A: [[424, 180, null, [[361, null], [402, 180]]], [484, 180], [569, 210, null, [[509, 180], [539, 210]]]], B: [[null, 215], [null, 272]] },
+          { leg: 'R', name: [111, 259], pts: [[144, 280, null, [[null, 280]]], [204, 280], [284, 310, null, [[229, 280], [259, 310]]], [344, 310], [424, 340, null, [[369, 310], [399, 340]]], [484, 340]] }
         ] },
-      phone: { h: 515, start: [30, 20], s3: [30, 50, 90],
+      phone: { h: 527, start: [30, 20], s3: [30, 50, 90],
         lines: [
-          { leg: 'R', name: [36, 100], pts: [[24, 124], [24, 170], [24, 216], [24, 262], [24, 308], [24, 354], [24, 400]] },
-          { leg: 'M', name: [149, 122], pts: [[137, 140, null, [[30, 86], [117, 86], [137, 106]]], [137, 186], [137, 232]], s2: [137, 266, 90, 'L'],
-            A: [[250, 406, null, [[160, 301], [229, 301], [229, 385]]], [250, 450], [250, 494]], B: [[131, 330], [131, 380]] },
-          { leg: 'L', name: [262, 142], pts: [[250, 160, null, [[36, 72], [230, 72], [250, 92]]], [250, 202], [250, 244], [250, 286], [250, 328], [250, 370]] }
+          { leg: 'R', name: [32, 112], pts: [[null, 136], [null, 182], [null, 228], [null, 274], [null, 320], [null, 366], [null, 412]] },
+          { leg: 'M', name: [149, 134], pts: [[137, 152, null, [[null, 98], [117, null], [137, 118]]], [137, 198], [137, 244]], s2: [137, 278, 90, 'L'],
+            A: [[250, 418, null, [[164, 325], [229, 325], [229, 397]]], [250, 462], [250, 506]], B: [[null, 342], [null, 392]] },
+          { leg: 'L', name: [262, 154], pts: [[250, 172, null, [[null, 84], [230, null], [250, 104]]], [250, 214], [250, 256], [250, 298], [250, 340], [250, 382]] }
         ] } },
     permit: { route: 'fan',
       wide: { start: [30, 202], s3: [72, 202, 0],
         lines: [
-          { leg: 'L', name: [216, 36], pts: [[143, 145], [197, 91, 'l'], [280, 60, null, [[228, 60]]], [340, 60], [400, 60], [460, 60], [520, 60]] },
-          { leg: 'M', name: [150, 186], pts: [[160, 202], [218, 202], [276, 202]], s2: [316, 202, 0, 'R'],
-            A: [[372, 209], [432, 209], [492, 209]], B: [[404, 162, 'a', [[337, 162]]], [470, 162, 'a']] },
-          { leg: 'R', name: [216, 372], pts: [[143, 259], [197, 313, 'l'], [280, 344, 'a', [[228, 344]]], [340, 344, 'a'], [400, 344, 'a'], [460, 344, 'a']] }
+          { leg: 'L', name: [224, 36], pts: [[151, 145], [205, 91, 'l'], [288, 60, null, [[236, 60]]], [348, 60], [408, 60], [468, 60], [528, 60]] },
+          { leg: 'M', name: [150, 186], pts: [[172, 202], [230, 202], [288, 202]], s2: [328, 202, 0, 'R'],
+            A: [[396, null], [452, null], [508, null]], B: [[424, 162, 'a', [[null, 162]]], [490, 162, 'a']] },
+          { leg: 'R', name: [224, 372], pts: [[151, 259], [205, 313, 'l'], [288, 344, 'a', [[236, 344]]], [348, 344, 'a'], [408, 344, 'a'], [468, 344, 'a']] }
         ] },
-      phone: { h: 500, start: [137, 20], s3: [137, 50, 90],
+      phone: { h: 524, start: [137, 20], s3: [137, 50, 90],
         lines: [
-          { leg: 'R', name: [12, 92], pts: [[86, 117, null, [[131, 72]]], [24, 200, null, [[24, 179]]], [24, 246], [24, 292], [24, 338], [24, 384], [24, 430]] },
-          { leg: 'M', name: [149, 176], pts: [[137, 196], [137, 242], [137, 288]], s2: [137, 320, 90, 'R'],
-            A: [[131, 372], [131, 418], [131, 464]], B: [[250, 430, null, [[160, 355], [227, 355], [227, 407]]], [250, 476]] },
-          { leg: 'L', name: [330, 92, 'end'], pts: [[188, 117, null, [[143, 72]]], [250, 200, null, [[250, 179]]], [250, 246], [250, 292], [250, 338], [250, 384]] }
+          { leg: 'R', name: [12, 104], pts: [[86, 129, null, [[null, 88]]], [24, 212, null, [[24, 191]]], [24, 258], [24, 304], [24, 350], [24, 396], [24, 442]] },
+          { leg: 'M', name: [149, 188], pts: [[137, 208], [137, 254], [137, 300]], s2: [137, 332, 90, 'R'],
+            A: [[null, 396], [null, 442], [null, 488]], B: [[250, 454, null, [[164, 379], [227, 379], [227, 431]]], [250, 500]] },
+          { leg: 'L', name: [330, 104, 'end'], pts: [[188, 129, null, [[null, 88]]], [250, 212, null, [[250, 191]]], [250, 258], [250, 304], [250, 350], [250, 396]] }
         ] } },
     construction: { route: 'street',
       wide: { start: [28, 26], s3: [70, 26, 0],
         lines: [
-          { leg: 'L', name: [202, 72], pts: [[230, 90, null, [[190, 19], [190, 90]]], [286, 90], [342, 90], [398, 90], [454, 90], [510, 90], [566, 90]] },
-          { leg: 'M', name: [162, 182], pts: [[190, 200, null, [[150, 26], [150, 200]]], [250, 200], [310, 200]], s2: [350, 200, 0, 'L'],
-            A: [[400, 193], [460, 193], [520, 193]], B: [[371, 262], [371, 318]] },
-          { leg: 'R', name: [122, 336], pts: [[150, 360, null, [[110, 33], [110, 360]]], [210, 360], [270, 360], [330, 360], [390, 360], [450, 360]] }
+          { leg: 'L', name: [202, 72], pts: [[230, 90, null, [[190, null], [190, 90]]], [286, 90], [342, 90], [398, 90], [454, 90], [510, 90], [566, 90]] },
+          { leg: 'M', name: [162, 182], pts: [[190, 200, null, [[150, null], [150, 200]]], [250, 200], [310, 200]], s2: [350, 200, 0, 'L'],
+            A: [[412, null], [468, null], [524, null]], B: [[null, 262], [null, 318]] },
+          { leg: 'R', name: [122, 336], pts: [[150, 360, null, [[110, null], [110, 360]]], [210, 360], [270, 360], [330, 360], [390, 360], [450, 360]] }
         ] },
-      phone: { h: 480, start: [24, 20], s3: [24, 50, 90],
+      phone: { h: 492, start: [24, 20], s3: [24, 50, 90],
         lines: [
-          { leg: 'R', name: [30, 106], pts: [[18, 124], [18, 170], [18, 216], [18, 262], [18, 308], [18, 354], [18, 400]] },
-          { leg: 'M', name: [149, 105], pts: [[137, 124, null, [[24, 88], [137, 88]]], [137, 172], [137, 220]], s2: [137, 256, 90, 'R'],
-            A: [[131, 310], [131, 360], [131, 410]], B: [[250, 388, null, [[160, 291], [229, 291], [229, 367]]], [250, 436]] },
-          { leg: 'L', name: [262, 92], pts: [[250, 110, null, [[30, 74], [250, 74]]], [250, 154], [250, 198], [250, 242], [250, 286], [250, 330]] }
+          { leg: 'R', name: [30, 118], pts: [[null, 136], [null, 182], [null, 228], [null, 274], [null, 320], [null, 366], [null, 412]] },
+          { leg: 'M', name: [149, 117], pts: [[137, 136, null, [[null, 100], [137, null]]], [137, 184], [137, 232]], s2: [137, 268, 90, 'R'],
+            A: [[null, 330], [null, 380], [null, 430]], B: [[250, 400, null, [[164, 315], [229, 315], [229, 379]]], [250, 448]] },
+          { leg: 'L', name: [262, 104], pts: [[250, 122, null, [[null, 86], [250, null]]], [250, 166], [250, 210], [250, 254], [250, 298], [250, 342]] }
         ] } },
     activation: { route: 'u-turn',
       wide: { start: [30, 190], s3: [72, 190, 0],
         lines: [
-          { leg: 'L', name: [101, 86], pts: [[130, 104, null, [[93, 104]]], [190, 104], [250, 104], [310, 104], [310, 30, null, [[340, 104], [370, 74], [370, 60], [340, 30]]], [250, 30], [190, 30]] },
-          { leg: 'M', name: [101, 172], pts: [[130, 190], [190, 190], [250, 190]], s2: [292, 190, 0, 'R'],
-            A: [[350, 197], [420, 197], [490, 197]], B: [[380, 150, null, [[313, 150]]], [450, 150]] },
-          { leg: 'R', name: [101, 258], pts: [[130, 276, null, [[93, 276]]], [190, 276], [250, 276], [310, 276], [310, 350, null, [[340, 276], [370, 306], [370, 320], [340, 350]]], [250, 350], [190, 350]] }
+          { leg: 'L', name: [111, 86], pts: [[144, 104, null, [[null, 104]]], [204, 104], [264, 104], [324, 104], [324, 30, null, [[354, 104], [384, 74], [384, 60], [354, 30]]], [264, 30], [204, 30]] },
+          { leg: 'M', name: [111, 172], pts: [[144, 190], [204, 190], [264, 190]], s2: [304, 190, 0, 'R'],
+            A: [[368, null], [434, null], [500, null]], B: [[396, 150, null, [[null, 150]]], [462, 150]] },
+          { leg: 'R', name: [111, 258], pts: [[144, 276, null, [[null, 276]]], [204, 276], [264, 276], [324, 276], [324, 350, null, [[354, 276], [384, 306], [384, 320], [354, 350]]], [264, 350], [204, 350]] }
         ] },
-      phone: { h: 490, start: [165, 20], s3: [165, 50, 90],
+      phone: { h: 502, start: [165, 20], s3: [165, 50, 90],
         lines: [
-          { leg: 'R', name: [36, 92], pts: [[24, 110, null, [[159, 76], [24, 76]]], [24, 156], [24, 202], [24, 248], [24, 294], [70, 440, 'b', [[24, 420], [44, 440]], 46], [124, 440, 'b', null, 46]] },
-          { leg: 'M', name: [177, 92], pts: [[165, 110, 'r', null, 50], [165, 156, 'r', null, 50], [165, 202, 'r', null, 50]], s2: [165, 234, 90, 'R'],
-            A: [[159, 286, 'r', null, 50], [159, 332, 'r', null, 50], [159, 378, 'r', null, 50]], B: [[250, 290, 'r', [[171, 262], [222, 262]], 44], [250, 340, 'r', null, 44]] },
-          { leg: 'L', name: [306, 66, 'end'], pts: [[318, 128, 'l', [[171, 76], [318, 76]], 60], [318, 174, 'l', null, 60], [318, 220, 'l', null, 60], [290, 440, 'b', [[318, 420], [298, 440]], 46], [236, 440, 'b', null, 46], [182, 440, 'b', null, 46]] }
+          { leg: 'R', name: [36, 104], pts: [[24, 122, null, [[null, 88], [24, null]]], [24, 168], [24, 214], [24, 260], [24, 306], [70, 452, 'b', [[24, 432], [44, 452]], 46], [124, 452, 'b', null, 46]] },
+          { leg: 'M', name: [177, 104], pts: [[165, 122, 'r', null, 50], [165, 168, 'r', null, 50], [165, 214, 'r', null, 50]], s2: [165, 246, 90, 'R'],
+            A: [[null, 306, 'r', null, 50], [null, 352, 'r', null, 50], [null, 398, 'r', null, 50]], B: [[250, 310, 'r', [[null, 286], [226, null]], 44], [250, 360, 'r', null, 44]] },
+          { leg: 'L', name: [306, 78, 'end'], pts: [[318, 140, 'l', [[null, 88], [318, null]], 60], [318, 186, 'l', null, 60], [318, 232, 'l', null, 60], [290, 452, 'b', [[318, 432], [298, 452]], 46], [236, 452, 'b', null, 46], [182, 452, 'b', null, 46]] }
         ] } }
   };
   // The splitter symbol: a circle the incoming line arrives at; two legs run from its sides (tangent, in the direction of
   // travel) past it by about one diameter; a 3-way splitter has a shorter middle leg from its far side. The lines leave from
   // the legs' ends. r: radius; out: the outer legs' reach from the centre; mid: the middle leg's.
-  const SPLIT = { wide: { r: 7, out: 21, mid: 17 }, phone: { r: 6, out: 18, mid: 14 } };
+  const SPLIT = { wide: { r: 11, out: 33, mid: 27 }, phone: { r: 10, out: 30, mid: 25 } };
   const r3 = function (v) { const q = Math.round(v * 1000) / 1000; return q === 0 ? 0 : q; };
   function splitter(id, x, y, dir, ways, kind) {
     const g = SPLIT[kind], a = dir * Math.PI / 180, d = [Math.cos(a), Math.sin(a)], nv = [d[1], -d[0]]; // nv: left of travel
@@ -377,7 +377,10 @@
     return best ? best.lines : [s];
   }
   const HALF = { circle: 11, square: 10, octagon: 13, tri: 13, end: 11 };
-  const START = { wide: [22, 15], phone: [18, 12] }; // the start rectangle's half width and half height (44 x 30; 36 x 24)
+  const START = { wide: [22, 15], phone: [18, 12] };
+  // The least gap between two labels on desktop, in CSS pixels as rendered (checkDrawing; on a phone labels may not touch).
+  // Placement keeps LABEL_SAFE map units more, since its text widths are estimates.
+  const LABEL_GAP_PX = 4, LABEL_SAFE = 1.5; // the start rectangle's half width and half height (44 x 30; 36 x 24)
   // Lines [{ text, kind: 'name'|'lv'|'cost'|'bold' }] placed on one side of a shape (half width hw, half height hh) at text
   // scale k; returns { anchor, x, side, lines (with baselines), box }.
   function placeLabel(x, y, hw, hh, side, items, k) {
@@ -444,10 +447,12 @@
     // the label touches nothing.
     const segs = segmentsOf(out), shapes = shapesOf(out), placed = out.names.map(function (nm) { return nm.box; });
     const frame = wide ? null : [0, 0, 342, R.h];
+    // On desktop the scale is about NAME_PX / (10 k) pixels per unit, so the label gap in units is about LABEL_GAP_PX x 10 k / NAME_PX.
+    const lg = wide ? LABEL_GAP_PX * 10 * k / NAME_PX + LABEL_SAFE : 1;
     const free = function (b) {
       const g = grow(b, 1);
       if (frame && (b[0] < frame[0] || b[1] < frame[1] || b[2] > frame[2] || b[3] > frame[3])) return false;
-      return !shapes.some(function (s) { return boxHit(g, s.box); }) && !placed.some(function (o) { return boxHit(g, o); }) &&
+      return !shapes.some(function (s) { return boxHit(g, s.box); }) && !placed.some(function (o) { return boxHit(grow(b, lg), o); }) &&
         !segs.some(function (s) { return segHitsBox(s.a, s.b, grow(g, 1)); });
     };
     const sn = out.nodes[start.id];
@@ -537,9 +542,10 @@
     const L = layout(stage, kind), n = BY_ID[triId];
     if (!n || n.kind !== 'tri' || n.stage !== stage) return null;
     const nd = L.nodes[triId], k = L.k, lw = textWidth('CAPS +3', 'band', k), x = nd.x, y = nd.y;
-    const segs = segmentsOf(L), boxes = shapesOf(L).map(function (s) { return s.box; });
-    Object.keys(L.nodes).forEach(function (id) { boxes.push(L.nodes[id].label.box); });
-    L.names.forEach(function (nm) { boxes.push(nm.box); });
+    const lg = kind === 'wide' ? LABEL_GAP_PX / L.scale + LABEL_SAFE : 2;
+    const segs = segmentsOf(L), boxes = shapesOf(L).map(function (s) { return s.box; }), labels = [];
+    Object.keys(L.nodes).forEach(function (id) { labels.push(L.nodes[id].label.box); });
+    L.names.forEach(function (nm) { labels.push(nm.box); });
     const spots = [];
     // Each spot keeps the label's near edge D away from the centre, outside the selected ring (r 23 on desktop).
     [25, 31, 38, 46].forEach(function (D) {
@@ -552,7 +558,7 @@
     for (let i = 0; i < spots.length && !pick; i++) {
       const b = boxAt(spots[i]), g = grow(b, 2);
       if (b[0] < L.x0 || b[1] < L.y0 || b[2] > L.x0 + L.w || b[3] > L.y0 + L.h) continue;
-      if (boxes.some(function (o) { return boxHit(g, o); })) continue;
+      if (boxes.some(function (o) { return boxHit(g, o); }) || labels.some(function (o) { return boxHit(grow(b, lg), o); })) continue;
       if (segs.some(function (sg) { return segHitsBox(sg.a, sg.b, grow(g, 1)); })) continue;
       pick = spots[i];
     }
@@ -616,18 +622,21 @@
       if (!inside(sh.box)) bad.push('shape outside the map: ' + sh.id);
       d.segs.forEach(function (s) { if (s.ends.indexOf(sh.id) < 0 && segHitsBox(s.a, s.b, grow(sh.box, -1))) bad.push('line through a shape: ' + name(s) + ' through ' + sh.id); });
     });
+    const gap = (d.gap || 1) / 2; // labels keep at least d.gap apart
     d.labels.forEach(function (lb, k) {
       if (!inside(lb.box)) bad.push('label outside the map: ' + lb.id);
-      d.labels.forEach(function (o, m) { if (m > k && boxHit(grow(lb.box, 0.5), grow(o.box, 0.5))) bad.push('labels touch: ' + lb.id + ' and ' + o.id); });
+      d.labels.forEach(function (o, m) { if (m > k && boxHit(grow(lb.box, gap), grow(o.box, gap))) bad.push('labels too close: ' + lb.id + ' and ' + o.id); });
       d.shapes.forEach(function (sh) { if (boxHit(grow(lb.box, 0.5), grow(sh.box, 0.5))) bad.push('label touches a shape: ' + lb.id + ' and ' + sh.id); });
       d.segs.forEach(function (s) { if (segHitsBox(s.a, s.b, grow(lb.box, 1))) bad.push('label touches a line: ' + lb.id + ' and ' + name(s)); });
     });
     return bad;
   }
-  // The drawing with the estimated label boxes (the browser test measures the real ones). Splitters are shapes too.
+  // The drawing with the estimated label boxes (the browser test measures the real ones). Splitters are shapes too. gap: the
+  // least gap between two labels, in map units.
   function drawingOf(stage, kind) {
     const L = layout(stage, kind);
-    const d = { x0: L.x0, y0: L.y0, w: L.w, h: L.h, segs: segmentsOf(L), shapes: shapesOf(L), labels: [], junctions: L.junctions.slice() };
+    const d = { x0: L.x0, y0: L.y0, w: L.w, h: L.h, segs: segmentsOf(L), shapes: shapesOf(L), labels: [], junctions: L.junctions.slice(),
+      gap: kind === 'wide' ? LABEL_GAP_PX / L.scale : 1 }; // map units: LABEL_GAP_PX as rendered on desktop
     Object.keys(L.nodes).forEach(function (id) {
       const nd = L.nodes[id];
       d.labels.push({ id: id, box: nd.label.box });

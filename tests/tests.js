@@ -1997,9 +1997,16 @@
     eq(TT.caps('ce', 'wide', 'ce-load-study-templates'), null, 'only a triangle has CAPS +3');
     // The splitter symbol follows its line: legs from the circle's sides in the direction of travel, past it by a diameter.
     const sp = function (dir, ways) { const g = TT.splitter('t', 0, 0, dir, ways, 'wide'); return Object.keys(g.legs).map(function (key) { return key + ':' + g.legs[key].map(function (p) { return p.join(','); }).join('>'); }).join(' '); };
-    eq(sp(0, 3), 'L:0,-7>21,-7 R:0,7>21,7 M:7,0>17,0', 'travelling right: legs along the top and bottom, the middle leg from the far side');
-    eq(sp(90, 2), 'L:7,0>7,21 R:-7,0>-7,21', 'travelling down: the legs turn with it');
-    eq(sp(45, 2), 'L:4.95,-4.95>19.799,9.899 R:-4.95,4.95>9.899,19.799', 'and at 45 degrees');
+    eq(sp(0, 3), 'L:0,-11>33,-11 R:0,11>33,11 M:11,0>27,0', 'travelling right: legs along the top and bottom, the middle leg from the far side');
+    eq(sp(90, 2), 'L:11,0>11,33 R:-11,0>-11,33', 'travelling down: the legs turn with it');
+    eq(sp(45, 2), 'L:7.778,-7.778>31.113,15.556 R:-7.778,7.778>15.556,31.113', 'and at 45 degrees');
+    // About the size of a circle upgrade (radius 11), the legs reaching about one circle diameter past the circle.
+    ['wide', 'phone'].forEach(function (k) {
+      const g = TT.splitter('t', 0, 0, 0, 3, k);
+      assert(g.r >= 10 && g.r <= 11 && g.legs.L[1][0] - g.r >= 2 * g.r, k + ': splitter radius ' + g.r + ', legs ' + (g.legs.L[1][0] - g.r) + ' past the circle');
+    });
+    // Desktop labels keep at least 4px apart as rendered (the drawing's gap is in map units).
+    TT.STAGES.forEach(function (st) { const L = TT.layout(st, 'wide'); eq(Math.abs(TT.drawingOf(st, 'wide').gap * L.scale - 4) < 1e-9, true, st + ': a 4px label gap'); });
     const wide = TT.layout('design', 'wide'), bp = wide.edges['design-passing-protection'];
     eq(bp.length === 2 && bp[0][0] === bp[1][0] && bp[1][1] > bp[0][1], true, 'staircase: branch B drops straight down from the 2-way splitter');
     const fan = TT.layout('permit', 'wide');
@@ -2012,7 +2019,7 @@
     ['construction-backup-crew', 'construction-standby-crew'].forEach(function (id) {
       eq(cp.nodes[id].x === close[0].x && cp.nodes[id].y > close[close.length - 1].y, true, id + ' sits under the Closeout column');
     });
-    const ap = TT.layout('activation', 'phone'), row = Object.keys(ap.nodes).filter(function (id) { return ap.nodes[id].y === 440; }).map(function (id) { return ap.nodes[id]; }).sort(function (a, b) { return a.x - b.x; });
+    const ap = TT.layout('activation', 'phone'), row = Object.keys(ap.nodes).filter(function (id) { return ap.nodes[id].y === 452; }).map(function (id) { return ap.nodes[id]; }).sort(function (a, b) { return a.x - b.x; });
     eq(row.length, 5, 'Activation phone: five unlocks along the bottom');
     row.forEach(function (nd, i) { eq(nd.label.side, 'b', 'names under their shapes'); if (i) assert(nd.x - row[i - 1].x >= 50, 'spaced at least 50 apart'); });
     eq(TT.wrapName('Over-the-Counter', 62).join('|'), 'Over-the-|Counter', 'a long name wraps to two lines');
@@ -2021,7 +2028,11 @@
     const fake = { w: 100, h: 100, junctions: [], shapes: [{ id: 'S', box: [40, 40, 60, 60] }], labels: [{ id: 'L', box: [70, 70, 90, 80] }, { id: 'M', box: [85, 75, 99, 85] }, { id: 'N', box: [90, 90, 120, 99] }],
       segs: [{ a: [0, 10], b: [100, 10], ends: [], owner: 'h', i: 1 }, { a: [20, 0], b: [20, 30], ends: [], owner: 'v', i: 1 }, { a: [0, 50], b: [100, 50], ends: [], owner: 'x', i: 1 }, { a: [0, 0], b: [10, 30], ends: [], owner: 'skew', i: 1 }] };
     const bad = TT.checkDrawing(fake).join('\n');
-    eq(/lines cross: h/.test(bad) && /line through a shape: x/.test(bad) && /labels touch: L and M/.test(bad) && /label outside the map: N/.test(bad) && /not straight or 45 degrees: skew/.test(bad), true, bad);
+    eq(/lines cross: h/.test(bad) && /line through a shape: x/.test(bad) && /labels too close: L and M/.test(bad) && /label outside the map: N/.test(bad) && /not straight or 45 degrees: skew/.test(bad), true, bad);
+    // Two labels 3 apart: fine without a gap, too close with a 4 gap.
+    const pair = { w: 100, h: 100, junctions: [], shapes: [], segs: [], labels: [{ id: 'P', box: [10, 10, 30, 20] }, { id: 'Q', box: [33, 10, 50, 20] }] };
+    eq(TT.checkDrawing(pair).join(''), '', 'labels 3 apart do not touch');
+    eq(TT.checkDrawing(Object.assign({ gap: 4 }, pair)).join(''), 'labels too close: P and Q', 'but are too close for a 4 gap');
   });
 
   test('tree: unlock order (start first, each unlock needs the one before it, both branches need the triangle before the split) and costs', function () {
