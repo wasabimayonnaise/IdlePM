@@ -35,7 +35,7 @@ node tests/browser/run.js --flow=screenshots --browser=brave --screenshots=after
 
 - **Touch screens (coarse pointer):** `env.touchGame()` gives a game on a touch screen; the phone fit flows and `phone-touch-switch` use it. In Brave it is a normal page (touch emulation makes the main pointer coarse). Headless Firefox cannot switch its pointer at run time, so in Firefox the flow gets its own Firefox instance launched with the prefs `ui.primaryPointerCapabilities` and `ui.allPointerCapabilities` = 1 (coarse, no hover; `Browser.launch(extraPrefs)` in `bidi.js`), closed when the flow ends.
 
-The unit tests stay where they were: `node tests/tests.js` (127/127) or `tests.html` (125/125; the release and phone-condition checks read files and run in Node only). The `unit-tests` flow also opens `tests.html` in each browser.
+The unit tests stay where they were: `node tests/tests.js` (128/128) or `tests.html` (126/126; the release and phone-condition checks read files and run in Node only). The `unit-tests` flow also opens `tests.html` in each browser.
 
 ## Flows
 
@@ -44,7 +44,7 @@ The unit tests stay where they were: `node tests/tests.js` (127/127) or `tests.h
 | `unit-tests` | `tests.html` passes in the browser. |
 | `load` | No console errors on load. The board shows Capacity Engineering, Design, Permitting, Construction, Activation and Cleared this week, in order. The opening pick offers 3 perks. The local fonts load, and every SVG icon (the symbols the fonts lack: ◆ ★ ▶ ❚❚ ● ○ ◎ ✓ ✗) draws. |
 | `new-run` | New Run (from the opening pick) with a typed seed. Pick a starting perk (select the card, then Take); the clock waits. Start January Week 1; the clock and the HUD advance. |
-| `follow-up` | A mouse click on an active Job credits one click of work (0.04 workdays) to that Job only and counts one mouse Follow Up. A time bubble appears. Nothing else starts: same week, speed and phase, no popup. Also checks Space on a focused Job (keyboard). |
+| `follow-up` | A mouse click on an active Job credits one click of work (0.04 workdays) to that Job only and counts one mouse Follow Up. A time bubble appears. Nothing else starts: same week, speed and phase, no popup. Also checks Space on a focused Job (keyboard), and that holding Enter or Space (12 auto-repeats) counts one Follow Up (Brave only: `holdKey` in `cdp.js`; headless Firefox gives the page no focus, so it is a hand check there). |
 | `pause-speed` | Pause stops the clock (the button then says Play and the clock says PAUSED) and Play restarts it. Each speed button carries its speed as aria-label and tooltip, sets its speed, shows as pressed alone, and runs the clock at about that rate. |
 | `week-report` | The week closes by itself and the report with the draft opens. Reroll replaces the offers and spends the token. Minimize, then Open week report, shows the same offers. Taking a card (select, then Take) doesn't start the week; Start begins Week 2. |
 | `issue` | With `issueChance=1`, an issue offers Safe and Risky and freezes the board. Safe is chosen at one issue and Risky at a later one (select the card, then the primary confirms); each is recorded and shown in the IssueToast. The toast is coloured and labelled by outcome (`data-outcome`: safe / success / failed; badge "SAFE", "RISKY · SUCCESS ✓" or "RISKY · FAILED ✗"). |

@@ -321,12 +321,22 @@ flows['follow-up'] = async function (env) {
   env.check(after.s.simMs - before.s.simMs < 2000, 'the clock did not jump (' + (after.s.simMs - before.s.simMs) + ' ms)');
   env.check(bubble.length > before.bubbles && /min/.test(bubble.join(' ')), 'a time-credited bubble appeared: ' + bubble.join(', '));
   // Keyboard Follow Up: Space on the focused Job.
-  if (!env.browser.hasFocus) { env.hand('keyboard Follow Up (Space/Enter on a focused Job): headless Firefox gives the page no focus'); return; }
+  if (!env.browser.hasFocus) { env.hand('keyboard Follow Up (Space/Enter on a focused Job, and a held Enter/Space counting once): headless Firefox gives the page no focus'); return; }
   const k0 = await g.run(() => window.idlePMState.stats.input.keyboard);
   await g.run((i) => document.querySelectorAll('[data-test="job-follow"]')[i].focus(), pick.index);
   await g.page.key('Space');
   await sleep(150);
   env.check(await g.run(() => window.idlePMState.stats.input.keyboard) === k0 + 1, 'Space on a focused Job counts one keyboard Follow Up');
+  // Held keys (release 11.3): a key held down with 12 auto-repeats is still one Follow Up, for Enter and for Space.
+  if (!g.page.holdKey) { env.hand('held Enter / Space on a Job counts one Follow Up (this driver cannot send auto-repeat keys)'); return; }
+  for (const name of ['Enter', 'Space']) {
+    const before = await g.run(() => window.idlePMState.stats.input.keyboard);
+    await g.run((i) => document.querySelectorAll('[data-test="job-follow"]')[i].focus(), pick.index);
+    await g.page.holdKey(name, 12);
+    await sleep(150);
+    const after = await g.run(() => window.idlePMState.stats.input.keyboard);
+    env.check(after === before + 1, 'holding ' + name + ' on a focused Job counts one keyboard Follow Up (' + before + ' -> ' + after + ')');
+  }
 };
 
 flows['pause-speed'] = async function (env) {

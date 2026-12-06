@@ -787,6 +787,11 @@
     if (svg !== lastSheet) { $('sheet').innerHTML = svg; lastSheet = svg; }
   }
 
+  // A held Enter or Space on a Job tile is one Follow Up. The keyboard's auto-repeat sends more keydowns, and a button
+  // clicks again on each repeated Enter, so repeats are cancelled here. Mouse clicks and taps send no keydowns.
+  $('board').addEventListener('keydown', function (ev) {
+    if (ev.repeat && (ev.key === 'Enter' || ev.key === ' ') && ev.target.closest && ev.target.closest('[data-follow-up]')) ev.preventDefault();
+  });
   $('board').addEventListener('click', function (ev) {
     const follow = ev.target.closest('[data-follow-up]');
     if (follow && $('overlay').hidden) {

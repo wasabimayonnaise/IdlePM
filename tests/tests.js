@@ -381,6 +381,28 @@
     eq(seen.slice(0, 3).join('>'), 'design>permit>construction', 'Permitting not skipped');
   });
 
+  test('milestone credit pays once per Job per milestone, even when Permitting rework sends the Job back through Design', function () {
+    let s = null;
+    for (let rs = 1; rs < 200 && !s; rs++) {
+      const g = issueGame(['permit-drawings'], [jd({ id: 'P', housings: 2, passings: 100, permit: true, work: { permit: 2 } }), jd({ id: 'Q', work: { design: 3 } })], null, 0.2, rs);
+      g.equipped = [{ familyId: 'design-milestoneCredit', rarity: 'S' }];
+      for (let t = T0; t <= T0 + W(g) && !g.issue; t += D(g) / 20) E.syncClock(g, t);
+      assert(g.issue, 'issue raised');
+      if (E.resolveIssue(clone(g), 1, T0).outcome.success === false) s = g;
+    }
+    assert(s, 'a risk seed with a failed Risky roll');
+    const p = E.jobById(s, 'P');
+    eq(p.milestoneCredits.length, 1, 'Design Approval Bonus recorded the first time Design finished');
+    eq(E.resolveIssue(s, 1, T0).outcome.success, false);
+    eq(p.stage, 'design', 'sent back to Design');
+    let t = T0;
+    while (s.phase === 'running') { t += D(s) / 20; E.syncClock(s, t); }
+    eq(p.stage, 'cleared', 'P cleared this week');
+    eq(p.milestoneCredits.filter(function (m) { return m.stage === 'design'; }).length, 1, 'Design bonus recorded once');
+    const line = E.endWeek(s).settlement.lines.find(function (l) { return l.jobId === 'P'; });
+    eq(line.credit, 125, '100 passings + one +25 Design Approval Bonus');
+  });
+
   test('construction issue Risky success diverts a crew from another eligible Construction Job', function () {
     const s = riskyIssue(['cons-crew-no-show'], [jd({ id: 'A', work: { construction: 3 } }), jd({ id: 'B', work: { construction: 3 } })], null, 0.3, true);
     const iss = s.issue;

@@ -1,32 +1,55 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
+<title>PerkCard preview</title>
 <link rel="stylesheet" href="../../tokens.css">
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
 <style>
+/* One perk-hand card per rarity: C / B / A / S / [FC], from the rarity tokens (see the Color section of design-system.md). */
 body{margin:0;background:var(--bg-000);color:var(--ink);font-family:var(--font-display)}
-.lb{font:400 10px/1.2 var(--font-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--ink-dim)}
-.t{display:flex;flex-direction:column;gap:5px;width:200px;box-sizing:border-box;padding:9px 10px 11px;border:0;border-radius:var(--radius-lg);background:var(--bg-300);color:var(--ink);text-align:left;font:inherit;cursor:pointer;box-shadow:var(--press),0 0 0 1px var(--line-200)}
-.t:focus-visible{outline:2px solid var(--brand-light);outline-offset:2px}
-.top{display:flex;justify-content:space-between;align-items:baseline}
-.id{font:700 10px/1 var(--font-mono);color:var(--brand-light)}
-.num{font:700 20px/1 var(--font-mono)}
-.nm{font:500 12px/1.2 var(--font-display);color:var(--ink-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.bar{display:block;height:6px;border-radius:var(--radius-pill);background:var(--bg-500);overflow:hidden}
-.bar>span{display:block;height:100%;background:var(--brand)}
-.st{display:flex;gap:4px;align-items:center;font:400 9px/1 var(--font-mono);color:var(--ink-muted);letter-spacing:.06em}
-.pip{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--brand)}
-.b{font:700 14px/1 var(--font-display);color:var(--ink);background:var(--bg-400);border:0;border-radius:var(--radius-md);box-shadow:var(--press);height:44px;min-width:44px;padding:0 14px;cursor:pointer}
-.b:focus-visible{outline:2px solid var(--brand-light);outline-offset:2px}
-.b.p{background:var(--brand);color:var(--on-brand);box-shadow:var(--press),var(--glow-brand)}
-.b.g{background:transparent;color:var(--ink-dim);box-shadow:none;border:2px dashed var(--line-100)}
+.wrap{padding:28px 24px 20px;display:flex;flex-direction:column;gap:18px}
+.h{font:400 10px/1.2 var(--font-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--ink-dim)}
+.row{display:flex;gap:18px;align-items:flex-end}
+.cell{display:flex;flex-direction:column;align-items:center;gap:12px;width:96px}
+.cap{font:400 10px/1.2 var(--font-mono);color:var(--ink-dim);text-align:center}
+.card{--ring:var(--rarity-common);--rt:var(--rarity-common-text);--rw:2px;--rg:0 0 0 transparent;
+  width:74px;height:100px;box-sizing:border-box;border:0;border-radius:11px;padding:8px;cursor:help;
+  display:flex;flex-direction:column;justify-content:space-between;text-align:left;
+  background:var(--bg-300);color:var(--ink);font:700 12px/1.15 var(--font-display);
+  box-shadow:var(--press),0 0 0 var(--rw) var(--ring),var(--rg)}
+.card:focus-visible{outline:2px solid var(--brand-light);outline-offset:4px}
+.card .lb{font:400 9px/1 var(--font-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--rt)}
+/* Rarity: ring, label color, glow and ground. */
+.r-C{--ring:var(--rarity-common);--rt:var(--rarity-common-text)}
+.r-B{--ring:var(--rarity-uncommon);--rt:var(--rarity-uncommon-text)}
+.r-A{--ring:var(--rarity-rare);--rt:var(--rarity-rare-text);--rw:2.5px;--rg:var(--rarity-rare-glow)}
+.r-S{--ring:var(--rarity-superior);--rt:var(--rarity-superior-text);--rg:var(--rarity-superior-glow);background:var(--gold-deep);color:var(--gold)}
+.r-F{--ring:var(--rarity-scoring);--rt:var(--rarity-scoring-text);background:var(--warn-deep)}
+/* Smaller cards: week-only perks (crystal ring) and [FC] month-end scoring cards (scoring ring). */
+.card.small{width:62px;height:84px;font-size:11px}
+.card.week{--ring:var(--crystal);--rt:var(--crystal-light)}
+.empty{width:74px;height:100px;box-sizing:border-box;border:2px dashed var(--line-100);border-radius:11px}
+.fan .cell:nth-child(1) .card{transform:rotate(-5deg)}
+.fan .cell:nth-child(2) .card{transform:rotate(-2deg) translateY(-6px)}
+.fan .cell:nth-child(3) .card{transform:rotate(1deg) translateY(-8px)}
+.fan .cell:nth-child(4) .card{transform:rotate(3deg) translateY(-6px)}
 </style>
 </head><body>
-<div style="padding:24px;display:flex;gap:10px;align-items:flex-end">
-<button style="width:74px;height:100px;box-sizing:border-box;border:0;border-radius:11px;background:var(--bg-300);color:var(--ink);box-shadow:var(--press),0 0 0 2px var(--line-300);display:flex;flex-direction:column;justify-content:space-between;padding:8px;font:700 12px/1.1 var(--font-display);text-align:left;transform:rotate(-5deg)"><span class="lb" style="font-size:9px">Common</span>Critical Path</button>
-<button style="width:74px;height:100px;box-sizing:border-box;border:0;border-radius:11px;background:var(--gold-deep);color:var(--gold);box-shadow:var(--press),0 0 0 2px var(--gold),var(--glow-gold);display:flex;flex-direction:column;justify-content:space-between;padding:8px;font:700 12px/1.1 var(--font-display);text-align:left;transform:rotate(3deg) translateY(-6px)"><span class="lb" style="font-size:9px;color:var(--gold-light)">Legend</span>Golden Ticket</button>
-<span style="width:74px;height:100px;box-sizing:border-box;border:2px dashed var(--line-100);border-radius:11px"></span>
-<button style="width:62px;height:84px;box-sizing:border-box;border:0;border-radius:11px;background:var(--bg-300);color:var(--ink);box-shadow:var(--press),0 0 0 2px var(--crystal);display:flex;flex-direction:column;justify-content:space-between;padding:8px;font:700 12px/1.1 var(--font-display);text-align:left"><span class="lb" style="font-size:9px;color:var(--crystal-light)">Week</span>Overtime</button>
-<button style="width:62px;height:84px;box-sizing:border-box;border:0;border-radius:11px;background:var(--bg-300);color:var(--ink);box-shadow:var(--press),0 0 0 2px var(--warn);display:flex;flex-direction:column;justify-content:space-between;padding:8px;font:700 12px/1.1 var(--font-display);text-align:left"><span class="lb" style="font-size:9px">[FC]</span>Clean Books</button>
+<div class="wrap">
+  <div class="h">Perk hand · one card per rarity tier</div>
+  <div class="row">
+    <div class="row fan">
+      <div class="cell"><button class="card r-C"><span class="lb">Common</span>Load Study Fast Track</button><span class="cap">C · Common<br>grey, no glow</span></div>
+      <div class="cell"><button class="card r-B"><span class="lb">Uncommon</span>Redline Shield</button><span class="cap">B · Uncommon<br>blue</span></div>
+      <div class="cell"><button class="card r-A"><span class="lb">Rare</span>Crew Check-In</button><span class="cap">A · Rare<br>violet 2.5px, glow</span></div>
+      <div class="cell"><button class="card r-S"><span class="lb">Superior</span>Splice Crew Surge</button><span class="cap">S · Superior<br>gold ground, glow</span></div>
+    </div>
+    <div class="cell"><button class="card small r-F"><span class="lb">[FC]</span>Strong Finish</button><span class="cap">[FC] · Scoring<br>no tier</span></div>
+  </div>
+  <div class="h" style="margin-top:6px">Also in the hand</div>
+  <div class="row">
+    <div class="cell"><span class="empty"></span><span class="cap">Empty slot<br>dashed line-100</span></div>
+    <div class="cell"><button class="card small week r-B"><span class="lb">Next week</span>CE Overtime</button><span class="cap">Week-only perk<br>crystal ring, any tier</span></div>
+  </div>
 </div>
 <script>/* static preview */</script>
 </body></html>
