@@ -94,6 +94,17 @@
     // After a won year: next goal = last goal x goalGrowth + overshootShare x (raw passings - last goal), rounded to
     // roundTo. The twelve monthly base goals scale by the same factor and keep their shape.
     years: { goalGrowth: 1.3, overshootShare: 0.5, roundTo: 10 },
+    // Tech tree (src/tree.js holds the maps and effects). Placeholders for Balance. Costs in bonus passings: the start node
+    // startCost; an upgrade's level 1 costs baseCost x posGrowth^(its position along the line, 0-based) and each further
+    // level levelGrowth x the one before; a triangle triangleMult x and an end endMult x the level-1 cost at its position;
+    // every price x ownedGrowth^(levels already bought anywhere in the tree); all rounded to roundTo. Tuned with
+    // tests/tree-costs.js (10 seeds, 'good' autoplay, cheapest-first buying) to about one unlock per quarter close. Level
+    // caps: baseCaps by shape, +capPerTriangle for each owned triangle around the upgrade.
+    // Buying opens at each quarter close: after closeWeeks (the week report and draft are done), and at the last one from
+    // the result of a won year. Quarterly budget: each quarter close (the month close of a closeWeeks week) pays
+    // quarterBudget x that quarter's raw passings into the bonus bank, rounded, whether or not any goal was met.
+    tree: { startCost: 1000, baseCost: 900, posGrowth: 1.5, levelGrowth: 1.6, triangleMult: 4, endMult: 10, ownedGrowth: 1.1, roundTo: 10,
+      capPerTriangle: 3, baseCaps: { circle: 3, square: 4, octagon: 5 }, closeWeeks: [12, 24, 36, 48], riskyCap: 0.8, quarterBudget: 0.03 },
     maxPermanentPerks: 6,
     timeSpeeds: [1, 1.5, 3, 5],
     cardsPerDraft: 3,

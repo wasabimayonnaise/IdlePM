@@ -36,7 +36,7 @@ async function runFlow(browser, name) {
   let touchBrowser = null;
   const result = { browser: browser.name, flow: name, status: 'pass', checks: 0, hand: [], notes: [], error: null };
   const env = {
-    browser, shotPrefix, scrollChecked: seen.scroll, fitSeen: seen.fit,
+    browser, shotPrefix, shots: !!args.screenshots, scrollChecked: seen.scroll, fitSeen: seen.fit,
     check(cond, msg) { if (!cond) throw new Error(msg); result.checks++; },
     hand(msg) { result.hand.push(msg); },
     note(msg) { result.notes.push(msg); },

@@ -202,6 +202,7 @@ class Game {
       else if (s.screen === 'replace') await this.choose('replace-pick', 0, 'replace-confirm');
       else if (s.screen === 'week-ready') await this.click('report-start'); // the chosen speed carries over to the next week
       else if (s.screen === 'recap') await this.click('recap-continue');
+      else if (s.screen === 'tree') await this.click('tree-back'); // the tech tree at a quarter close
       else if (!s.screen && s.phase === 'ready') await this.click('main-action');
       await sleep(100);
     }
@@ -491,6 +492,14 @@ flows['year-end'] = async function (env) {
       stats: !!document.querySelector('[data-test="recap-year-stats"]') }; });
   env.check(ny.button === 'Start Year 2' && ny.shown === ny.goal.toLocaleString('en-US') && ny.stats, 'the won-year recap offers Start Year 2 with its goal ' + ny.shown + ' (Year stats still there)');
   env.check(/Perks reset/.test(ny.text) && /opening draft follows/.test(ny.text), 'the Start Year 2 box says perks reset and an opening draft follows');
+  // Q4 close: Start Year 2 opens the tech tree first (once), over the year result.
+  env.check(!!(await g.run(() => document.querySelector('[data-test="recap-tree"]'))), 'the won year\'s result has a Tech tree button');
+  await g.click('recap-next-year');
+  await g.waitScreen('tree');
+  const q4 = await g.run(pageTree);
+  env.check(/Year-end close · Q4 · Year 1/.test(q4.label) && q4.back === 'Back to year result' && !q4.buyDisabled, 'Start Year 2 first opens the tree at the Q4 close: "' + q4.label + '", "' + q4.back + '", buying open');
+  await g.click('tree-back');
+  await g.waitScreen('recap');
   await g.click('recap-next-year');
   await g.waitScreen('opening'); // fits its frame without scrolling
   const op = await g.run(() => ({ title: document.getElementById('dlg-title').textContent, perks: window.idlePMState.equipped.length, tokens: window.idlePMState.tokens,
@@ -2318,6 +2327,357 @@ flows['phone-shots'] = async function (env) {
 };
 flows['phone-shots'].timeout = 400000;
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit'];
+// ---------- tech tree (Build 13) ----------
+// A Year 1 save at the Q1 close (week 12 settled, its draft taken, week 13 ready), made in Node by the autoplay "good"
+// player (seed 3), with the bonus bank set to `bank`. Written next to the browser's downloads and loaded through the real
+// Import backup input, as a player would.
+function treeBackupFile(dir, bank, atRecap) {
+  const E = require(path.join(ROOT, 'src/engine.js')), SV = require(path.join(ROOT, 'src/save.js')), H = require(path.join(ROOT, 'src/history.js'));
+  const AP = require(path.join(ROOT, 'tests/autoplay.js'));
+  const cfg = JSON.parse(JSON.stringify(require(path.join(ROOT, 'src/config.js')))); cfg.autoWeekReport = !atRecap; // atRecap: stop at March's recap
+  const s = AP.playMonth(E, cfg, { seed: 3, strategy: 'good', months: 3 }).state;
+  if (!atRecap && s.phase === 'recap') E.continueToNextMonth(s);
+  if (!atRecap && s.phase === 'draft') E.pickCard(s, 0);
+  if (bank !== null) s.bonusBank = bank;
+  const iso = new Date().toISOString();
+  const run = { id: 'tree-flow-' + Date.now(), build: SV.BUILD, seed: 3, seedSource: 'chosen', custom: false, customOptions: [], startedAt: iso };
+  const file = path.join(dir, 'tree-backup-' + Date.now() + '.json');
+  fs.writeFileSync(file, SV.stringify(SV.makeSave(s, run, { reportMinimized: !atRecap }, iso, [H.entry(s, run, null, iso)])));
+  return file;
+}
+// Import a backup file into a fresh game page (the start screen's New Run is not needed: Menu works from the opening).
+async function importTreeBackup(env, g, query, bank, atRecap) {
+  await g.goto(query || 'seed=9');
+  await g.waitScreen('opening');
+  if (g.touch) { await g.tap('opening-pick', 0, 'dialog'); await g.tap('opening-take'); } else await g.choose('opening-pick', 0, 'opening-take');
+  await g.waitNoScreen();
+  const file = treeBackupFile(path.dirname(g.page.ctx.downloadDir || require('os').tmpdir()), bank, atRecap);
+  const touch = !!g.touch;
+  await (touch ? g.tap('menu-button') : g.click('menu-button'));
+  await g.waitScreen('menu');
+  await (touch ? g.tap('run-panel-toggle') : g.click('run-panel-toggle'));
+  await g.page.setFiles('[data-test="import-file"]', file);
+  await g.waitScreen('confirm-import');
+  await (touch ? g.tap('confirm-replace') : g.click('confirm-replace'));
+  return file;
+}
+// The open tree, read through its hooks.
+function pageTree() {
+  const d = document.querySelector('[data-test="dialog"]');
+  const q = (h) => { const e = d.querySelector('[data-test="' + h + '"]'); return e ? e.textContent.trim() : null; };
+  const buy = d.querySelector('[data-test="tree-buy"]');
+  const sel = d.querySelector('[data-test="tree-node"][aria-current="true"]');
+  const label = d.querySelector('.pf-label');
+  const tab = d.querySelector('[role="tab"][aria-selected="true"]');
+  return { screen: d.getAttribute('data-test-screen'), label: label ? label.textContent : '', bank: q('tree-bank'), buy: buy ? buy.textContent.trim() : null, buyDisabled: buy ? buy.disabled : null,
+    sel: sel ? sel.getAttribute('data-tree-node') : null, nodes: Array.from(d.querySelectorAll('[data-test="tree-node"]'), (e) => e.getAttribute('data-tree-node')),
+    tab: tab ? tab.getAttribute('data-arg') : null, counts: Array.from(d.querySelectorAll('[data-test="tree-count"]'), (e) => e.textContent.trim()),
+    name: q('tree-detail-name'), effect: q('tree-detail-effect'), deferred: q('tree-detail-deferred'), caps: q('tree-detail-caps'), capsLabel: q('tree-caps'),
+    glow: Array.from(d.querySelectorAll('[data-test="tree-glow"]'), (e) => e.getAttribute('data-glow')),
+    back: (d.querySelector('[data-test="tree-back"]') || {}).innerText, active: document.activeElement ? (document.activeElement.getAttribute('data-tree-node') || document.activeElement.getAttribute('data-test')) : null,
+    text: d.textContent + ' ' + Array.from(d.querySelectorAll('[aria-label]'), (e) => e.getAttribute('aria-label')).join(' ') };
+}
+const TREE_FORBIDDEN = /\b(taps?|amplifiers?|splitters?|terminators?|fiber nodes?|spans?|plant maps?)\b/i;
+async function treeKey(g, key) { await g.page.key(key); await sleep(120); }
+
+flows['tree'] = async function (env) {
+  const g = await env.game();
+  await importTreeBackup(env, g, 'seed=9', 20000);
+  // Q1 close: the import lands on week 13, ready, so the tree opens on its own.
+  await g.waitScreen('tree');
+  let t = await g.run(pageTree);
+  env.check(/Quarter close · Q1 · Year 1/.test(t.label) && t.bank === '20,000', 'the tree opens on its own at the Q1 close: "' + t.label + '", bank ' + t.bank);
+  env.check(t.counts.length === 5 && t.counts.every((c) => c === '0 / 22') && t.tab === 'ce' && t.nodes.length === 22, 'five milestone tabs at 0 / 22, the CE map with 22 unlocks: ' + t.counts.join(', '));
+  const order = await g.run(() => window.IdlePM.tree.nodes('ce').map((n) => n.id));
+  env.check(JSON.stringify(t.nodes) === JSON.stringify(order), 'every unlock is in the map in line order (start, line 1, line 2 with branch A then B, line 3)');
+  env.check(!TREE_FORBIDDEN.test(t.text), 'the tree never says tap, amplifier, splitter, terminator, fiber node, span or plant map' + (TREE_FORBIDDEN.test(t.text) ? ': found "' + t.text.match(TREE_FORBIDDEN)[0] + '"' : ''));
+  const sc = await g.run(pageScroll);
+  env.check(!sc.over.length, 'the tree fits its 880 x 620 frame without scrolling at 1440 x 900' + (sc.over.length ? ': ' + sc.over.join('; ') : ''));
+  env.check(t.sel === 'ce-start' && /^Buy Capacity Desk · 1,000$/.test(t.buy) && !t.buyDisabled, 'the start node is selected first; the primary reads "' + t.buy + '"');
+  // Buy the start node with the primary button.
+  await g.click('tree-buy');
+  t = await g.run(pageTree);
+  const lv = await g.run(() => Object.assign({}, window.idlePMState.tree.levels));
+  env.check(lv['ce-start'] === 1 && t.bank === '19,000' && t.counts[0] === '1 / 22', 'buying spends bonus passings: bank ' + t.bank + ', CE ' + t.counts[0]);
+  // Click upgrades on the map: Templates twice, Follow-Ups once.
+  for (const [id, n] of [['ce-load-study-templates', 2], ['ce-desk-follow-ups', 1]]) {
+    await g.run((id) => document.querySelector('[data-tree-node="' + id + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true })), id);
+    await sleep(100);
+    for (let i = 0; i < n; i++) await g.click('tree-buy');
+  }
+  t = await g.run(pageTree);
+  env.check(t.sel === 'ce-desk-follow-ups' && /1\/4|1 \/ 4/.test(await g.text('tree-details')), 'a clicked upgrade is selected and bought level by level (Follow-Ups at 1 / 4)');
+  // Keyboard: focus the triangle (Tab moves through the map in line order) and select it with Enter.
+  await g.run(() => document.querySelector('[data-tree-node="ce-desk-follow-ups"]').focus());
+  await treeKey(g, 'Tab');
+  t = await g.run(pageTree);
+  env.check(t.active === 'ce-second-analyst', 'Tab moves to the next unlock in line order: ' + t.active);
+  await treeKey(g, 'Enter');
+  t = await g.run(pageTree);
+  const span = treeModule().node('ce-second-analyst').span;
+  env.check(t.sel === 'ce-second-analyst' && t.capsLabel === 'CAPS +3' && t.glow.join(',') === span.join(','),
+    'a selected triangle makes exactly the upgrades it raises glow (' + t.glow.join(', ') + ') and shows CAPS +3 beside it');
+  env.check(/Desk Follow-Ups\s*1\/4 → 1\/7/.test(t.caps) && /Load Study Templates\s*2\/3 → 2\/6/.test(t.caps), 'its details list old → new level caps: ' + t.caps.replace(/\s+/g, ' '));
+  env.check(t.active === 'ce-second-analyst', 'focus stays on the selected unlock after Enter');
+  await g.click('tree-buy');
+  const cap = await g.run(() => window.IdlePM.tree.cap(window.idlePMState, 'ce-desk-follow-ups'));
+  env.check(cap === 7, 'owning the triangle raises Follow-Ups\' level cap to 7 (got ' + cap + ')');
+  // Deferred items: an ability triangle and a deferred end.
+  await g.run(() => document.querySelector('[data-tree-node="ce-utilization-dashboard"]').dispatchEvent(new MouseEvent('click', { bubbles: true })));
+  await sleep(100);
+  t = await g.run(pageTree);
+  env.check(t.deferred === 'Ability: coming in the next update.', 'an ability triangle says "' + t.deferred + '"');
+  await g.run(() => document.querySelector('[data-tree-node="ce-capacity-lead"]').dispatchEvent(new MouseEvent('click', { bubbles: true })));
+  await sleep(100);
+  t = await g.run(pageTree);
+  env.check(t.deferred === 'Coming in the next update.' && t.buyDisabled && t.buy === 'Coming in the next update', 'a deferred end says "Coming in the next update" and cannot be bought');
+  // Tabs: arrow keys move between milestones.
+  await g.run(() => document.querySelector('[data-test="tree-tab-ce"]').focus());
+  await treeKey(g, 'ArrowRight');
+  t = await g.run(pageTree);
+  env.check(t.tab === 'design' && t.nodes[0] === 'design-start' && t.active === 'tree-tab-design', 'ArrowRight moves to the Design tab (focus on it)');
+  // Abilities: 0 / 3 and a short note.
+  await g.click('tree-abilities');
+  await g.waitScreen('tree-abilities');
+  env.check(/Coming in the next update/.test(await g.text('abilities-note')), 'Abilities opens a "Coming in the next update" note');
+  await g.click('abilities-back');
+  await g.waitScreen('tree');
+  // Back to board: the board, not the week report; Start Week is there.
+  env.check((await g.run(pageTree)).back === 'Back to board', 'the footer\'s left button reads Back to board');
+  await g.click('tree-back');
+  await g.waitNoScreen();
+  const hud = await g.run(() => ({ open: document.querySelector('[data-test="tree-button"]').classList.contains('tt-open'), phase: window.idlePMState.phase, bank: document.querySelector('[data-test="bonus-bank"]').textContent }));
+  env.check(hud.open && hud.phase === 'ready', 'back on the board, week 13 ready; the Tech tree button is lit while buying is open');
+  // A reload at the same close does not open the tree again.
+  await g.page.reload();
+  await g.waitScreen('start');
+  await g.click('start-continue');
+  await sleep(600);
+  env.check(!(await g.status()).screen, 'after a reload at the same close the tree stays closed');
+  // The button opens it again (buying still open), then start the week: view-only, the week paused while it is open.
+  await g.click('tree-button');
+  await g.waitScreen('tree');
+  t = await g.run(pageTree);
+  env.check(/Quarter close · Q1/.test(t.label) && t.bank === (await g.text('bonus-bank')), 'the Tech tree button opens the tree at the close (buying still open): "' + t.label + '"');
+  await g.click('tree-back');
+  await g.waitNoScreen();
+  await g.click('main-action'); // the minimized week report, then Start
+  await g.waitScreen('week-ready');
+  await g.click('report-start');
+  await g.waitFor(() => window.idlePMState.phase === 'running', [], 5000, 'week 13 running');
+  await g.click('tree-button');
+  await g.waitScreen('tree');
+  t = await g.run(pageTree);
+  const run = await g.run(() => ({ paused: window.idlePMState.paused }));
+  env.check(t.buyDisabled && t.buy === 'Opens at Q2 close (week 24)' && /View only · Year 1/.test(t.label), 'between closes the tree is view-only: "' + t.buy + '"');
+  await g.run(() => document.querySelector('[data-tree-node="ce-queue-sweep"]').dispatchEvent(new MouseEvent('click', { bubbles: true })));
+  await sleep(100);
+  t = await g.run(pageTree);
+  env.check(t.sel === 'ce-queue-sweep' && t.name === 'Queue Sweep', 'the details still work view-only');
+  await treeKey(g, 'Escape');
+  await g.waitNoScreen();
+  const after = await g.run(() => ({ paused: window.idlePMState.paused, phase: window.idlePMState.phase }));
+  env.check(after.phase === 'running' && !after.paused, 'Escape closes it and the week runs on (it was stopped while open: ' + run.paused + ')');
+  // The Bonus counter opens the tree too.
+  await g.click('bonus-counter');
+  await g.waitScreen('tree');
+  env.check((await g.status()).screen === 'tree', 'the Bonus counter opens the tech tree');
+  await treeKey(g, 'Escape');
+  await g.waitNoScreen();
+};
+flows['tree'].timeout = 180000;
+
+// The phone tree: the Bonus counter opens it; columns down, details below; the footer's Board / Abilities row and the
+// full-width primary.
+flows['phone-tree'] = async function (env) {
+  const g = await env.touchGame();
+  g.touch = true;
+  await g.page.mobileViewport(390, 844);
+  await importTreeBackup(env, g, 'seed=9', 20000);
+  await g.waitScreen('tree');
+  let t = await g.run(pageTree);
+  env.check(/Q1 close · Year 1/.test(t.label) && t.counts.every((c) => c === '0/22') && t.nodes.length === 22, 'the phone tree opens at the Q1 close: "' + t.label + '", counts ' + t.counts.join(' '));
+  const lay = await g.run(() => {
+    const d = document.querySelector('[data-test="dialog"]'), R = (e) => e.getBoundingClientRect();
+    const map = R(d.querySelector('[data-test="tree-map"]')), det = R(d.querySelector('[data-test="tree-details"]')), dr = R(d);
+    const buy = R(d.querySelector('[data-test="tree-buy"]')), back = R(d.querySelector('[data-test="tree-back"]')), ab = R(d.querySelector('[data-test="tree-abilities"]'));
+    return { below: det.top >= map.bottom - 1, mapIn: map.left >= dr.left && map.right <= dr.right, full: buy.width > dr.width - 40, row: Math.abs(back.top - ab.top) < 2 && back.bottom <= buy.top,
+      backText: d.querySelector('[data-test="tree-back"]').innerText.trim(), abil: getComputedStyle(d.querySelector('.tt-abil')).display };
+  });
+  env.check(lay.below && lay.mapIn, 'the details sit below the map, the map inside the frame');
+  env.check(lay.full && lay.row && lay.backText === 'Board' && lay.abil === 'none', 'footer: "Board" and Abilities in a row over the full-width primary; no Abilities count in the header');
+  await g.tap('tree-buy');
+  await g.tap('tree-tab-permit');
+  t = await g.run(pageTree);
+  env.check(t.tab === 'permit' && t.counts[0] === '1/22' && t.nodes[0] === 'permit-start', 'buying on the phone works and a tap switches milestones (CAP ' + t.counts[0] + ')');
+  env.check(!TREE_FORBIDDEN.test(t.text), 'no design-only words on the phone tree');
+  await g.tap('tree-back');
+  await g.waitNoScreen();
+  await g.tap('bonus-counter');
+  await g.waitScreen('tree');
+  env.check((await g.status()).screen === 'tree', 'on the phone the Bonus counter opens the tree');
+};
+flows['phone-tree'].timeout = 120000;
+
+// Screenshots (opt-in: --flow=tree-shots --screenshots=13.0 --browser=brave): desktop CE with a triangle selected,
+// desktop view-only, phone CE, phone Permitting, and the board with the Tech tree button.
+flows['tree-shots'] = async function (env) {
+  const dir = path.join(ROOT, 'screenshots');
+  fs.mkdirSync(dir, { recursive: true });
+  const saved = [];
+  const shot = async (g, what) => { await sleep(500); await g.page.screenshot(path.join(dir, env.shotPrefix + '-' + what + '.png')); saved.push(env.shotPrefix + '-' + what + '.png'); };
+  const pick = (g, id) => g.run((id) => document.querySelector('[data-tree-node="' + id + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true })), id);
+  const buy = async (g, list) => { for (const [id, n] of list) { await pick(g, id); await sleep(80); for (let i = 0; i < n; i++) await g.click('tree-buy'); } };
+  const g = await env.game();
+  await importTreeBackup(env, g, 'seed=9', 20000);
+  await g.waitScreen('tree');
+  await buy(g, [['ce-start', 1], ['ce-load-study-templates', 2], ['ce-desk-follow-ups', 1], ['ce-survey-margin', 1]]);
+  await pick(g, 'ce-second-analyst');
+  await shot(g, 'desktop-tree-ce');
+  await g.click('tree-tab-permit');
+  await buy(g, [['permit-start', 1]]);
+  await g.click('tree-tab-activation');
+  await buy(g, [['activation-start', 1]]);
+  await g.click('tree-tab-ce');
+  await g.click('tree-back');
+  await g.waitNoScreen();
+  await shot(g, 'board-tree-button');
+  await g.click('main-action');
+  await g.waitScreen('week-ready');
+  await g.click('report-start');
+  await g.waitFor(() => window.idlePMState.phase === 'running', [], 5000, 'week running');
+  await g.click('tree-button');
+  await g.waitScreen('tree');
+  await pick(g, 'ce-single-drop-path');
+  await shot(g, 'desktop-tree-view-only');
+  const p = await env.touchGame();
+  p.touch = true;
+  await p.page.mobileViewport(390, 844);
+  await importTreeBackup(env, p, 'seed=9', 20000);
+  await p.waitScreen('tree');
+  await buy(p, [['ce-start', 1], ['ce-load-study-templates', 2], ['ce-desk-follow-ups', 1], ['ce-survey-margin', 1]]);
+  await pick(p, 'ce-second-analyst');
+  await shot(p, 'phone-tree-ce');
+  await p.tap('tree-tab-permit');
+  await buy(p, [['permit-start', 1], ['permit-form-library', 1], ['permit-pre-check', 1], ['permit-final-review', 1]]);
+  await pick(p, 'permit-final-review');
+  await shot(p, 'phone-tree-permit');
+  env.note('saved ' + saved.length + ': ' + saved.join(', '));
+};
+flows['tree-shots'].timeout = 240000;
+
+// Every milestone's map, desktop and phone, measured in the browser (real text and shape boxes, src/tree.js checkDrawing):
+// only straight and 45 degree lines, no crossings, no label touching a label, shape or line, everything inside the map;
+// with each triangle selected, its CAPS +3 label touches nothing either. Something is owned on every tab. With
+// --screenshots=PREFIX it saves PREFIX-desktop-tree-<stage>.png and PREFIX-phone-tree-<stage>.png (390 x 1200, so the whole
+// map shows; at 390 x 844 the popup body scrolls).
+function pageTreeBoxes() {
+  const map = document.querySelector('[data-test="dialog"] [data-test="tree-map"]');
+  const box = (e) => { const b = e.getBBox(); return [b.x, b.y, b.x + b.width, b.y + b.height]; };
+  const vb = map.viewBox.baseVal, wrap = map.parentElement.getBoundingClientRect(), r = map.getBoundingClientRect();
+  // Rendered text sizes in CSS pixels: the font size in map units times the map's scale.
+  const px = (sel) => Math.min.apply(null, Array.from(map.querySelectorAll(sel), (e) => parseFloat(getComputedStyle(e).fontSize) * map.getScreenCTM().a));
+  const splits = Array.from(map.querySelectorAll('[data-test="tree-splitter"]'));
+  return { route: map.getAttribute('data-route'), x0: vb.x, y0: vb.y, w: vb.width, h: vb.height,
+    size: { map: [r.width, r.height], wrap: [wrap.width, wrap.height], name: px('text.tt-name'), lv: px('text.tt-lv'), line: px('text.tt-line') },
+    splitters: splits.map((e) => ({ ways: +e.getAttribute('data-ways'), focusable: e.hasAttribute('tabindex') || !!e.querySelector('[tabindex]'), hidden: e.getAttribute('aria-hidden') === 'true' })),
+    glow: Array.from(map.querySelectorAll('[data-test="tree-glow"]'), (e) => e.getAttribute('data-glow')),
+    shapes: Array.from(map.querySelectorAll('.tt-shape'), (e) => ({ id: e.getAttribute('data-shape'), box: box(e) })),
+    labels: Array.from(map.querySelectorAll('.tt-lab'), (e) => ({ id: e.getAttribute('data-lab'), box: box(e) }))
+      .concat(Array.from(map.querySelectorAll('text.tt-line'), (e) => ({ id: e.textContent + ' (line name)', box: box(e) }))),
+    band: Array.from(map.querySelectorAll('text.tt-caps'), (e) => ({ id: 'CAPS +3', box: box(e) })) };
+}
+const treeModule = () => require(path.join(ROOT, 'src/tree.js'));
+const TREE_BUYS = (st) => [[st + '-start', 1]].concat(treeModule().nodes(st).filter((n) => n.kind === 'upgrade' && n.pos === 0).map((n) => [n.id, 1]))
+  .concat([[treeModule().nodes(st).find((n) => n.line === 0 && n.pos === 1).id, 1]]);
+flows['tree-maps'] = async function (env) {
+  const T = treeModule();
+  const dir = path.join(ROOT, 'screenshots');
+  if (env.shots) fs.mkdirSync(dir, { recursive: true });
+  const saved = [];
+  const pick = (g, id) => g.run((id) => document.querySelector('[data-tree-node="' + id + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true })), id);
+  const routes = { ce: 'trunk', design: 'staircase', permit: 'fan', construction: 'street', activation: 'u-turn' };
+  for (const kind of ['wide', 'phone']) {
+    const g = kind === 'wide' ? await env.game() : await env.touchGame();
+    if (kind === 'phone') { g.touch = true; await g.page.mobileViewport(390, 844); }
+    await importTreeBackup(env, g, 'seed=9', 5000000); // a large bank: the flow buys a few unlocks on every tab
+    await g.waitScreen('tree');
+    for (const st of T.STAGES) {
+      await (g.touch ? g.tap('tree-tab-' + st) : g.click('tree-tab-' + st));
+      for (const [id, n] of TREE_BUYS(st)) { await pick(g, id); for (let i = 0; i < n; i++) await g.click('tree-buy'); }
+      const problems = [];
+      const check = (m, sel) => {
+        const d = T.drawingOf(st, kind);
+        d.shapes = m.shapes.concat(d.shapes.filter((x) => /^split/.test(x.id))); d.labels = m.labels.concat(m.band);
+        T.checkDrawing(d).forEach((p) => problems.push((sel ? '[' + sel + ' selected] ' : '') + p));
+      };
+      const m = await g.run(pageTreeBoxes);
+      env.check(m.route === routes[st] && m.shapes.length === 22 && m.labels.length === 25, kind + ' ' + st + ': the "' + m.route + '" route, 22 unlocks with their labels and 3 line names');
+      env.check(m.splitters.map((x) => x.ways).join(',') === '3,2' && m.splitters.every((x) => x.hidden && !x.focusable),
+        kind + ' ' + st + ': a 3-way splitter after the start node and a 2-way one at line 2\'s split, drawn only (not focusable)');
+      const sz = m.size;
+      if (kind === 'wide') {
+        env.check(sz.name >= 10.99 && sz.lv >= 8.99 && sz.line >= 8.99, kind + ' ' + st + ': names show at ' + sz.name.toFixed(2) + 'px, levels ' + sz.lv.toFixed(2) + 'px, line names ' + sz.line.toFixed(2) + 'px');
+        env.check(sz.map[0] <= sz.wrap[0] + 0.5 && sz.map[1] <= sz.wrap[1] + 0.5 && (sz.map[0] >= sz.wrap[0] - 2 || sz.map[1] >= sz.wrap[1] - 2),
+          kind + ' ' + st + ': the map fills its area (' + sz.map.map(Math.round).join(' x ') + ' in ' + sz.wrap.map(Math.round).join(' x ') + ')');
+      }
+      check(m, '');
+      for (const tri of T.nodes(st).filter((n) => n.kind === 'tri')) {
+        await pick(g, tri.id);
+        const mb = await g.run(pageTreeBoxes);
+        if (mb.band.length !== 1) problems.push('no CAPS +3 label with ' + tri.id + ' selected');
+        if (mb.glow.join(',') !== tri.span.join(',')) problems.push(tri.id + ' selected: the glow is on ' + mb.glow.join(', ') + ', not on ' + tri.span.join(', '));
+        check(mb, tri.id);
+      }
+      env.check(!problems.length, kind + ' ' + st + ': the map follows the drawing rules' + (problems.length ? ': ' + [...new Set(problems)].slice(0, 12).join('; ') : ''));
+      const owned = await g.run(() => document.querySelectorAll('[data-test="dialog"] [data-look="owned"]').length);
+      env.check(owned >= 3, kind + ' ' + st + ': something is owned (' + owned + ' unlocks)');
+      if (env.shots) {
+        await pick(g, T.nodes(st).find((n) => n.kind === 'tri' && n.line === 0).id);
+        await sleep(400);
+        const f = env.shotPrefix + '-' + (kind === 'wide' ? 'desktop' : 'phone') + '-tree-' + st + '.png';
+        // On a phone the map is taller than the popup body (it scrolls): the shot uses a taller screen of the same width.
+        if (kind === 'phone') { await g.page.mobileViewport(390, 1200); await sleep(400); }
+        await g.page.screenshot(path.join(dir, f));
+        if (kind === 'phone') { await g.page.mobileViewport(390, 844); await sleep(200); }
+        saved.push(f);
+        // Two more on desktop: Activation with Light Meter selected, Permitting with Plan Checker Liaison selected.
+        const extra = { activation: ['activation-light-meter', 'light-meter'], permit: ['permit-plan-checker-liaison', 'liaison'] }[st];
+        if (kind === 'wide' && extra) {
+          await pick(g, extra[0]); await sleep(400);
+          const f2 = env.shotPrefix + '-desktop-tree-' + st + '-' + extra[1] + '.png';
+          await g.page.screenshot(path.join(dir, f2));
+          saved.push(f2);
+        }
+      }
+    }
+  }
+  if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
+};
+flows['tree-maps'].timeout = 300000;
+
+// The quarterly budget: a backup at the Q1 close's March recap; the month banner shows "Quarterly budget +X" (3% of the
+// quarter's raw passings) beside the month-end payout. With --screenshots=PREFIX it saves PREFIX-recap-quarterly-budget.png.
+flows['quarter-budget'] = async function (env) {
+  const g = await env.game();
+  await importTreeBackup(env, g, 'seed=9', null, true);
+  await g.waitScreen('recap');
+  const r = await g.run(() => {
+    const s = window.idlePMState, d = document.querySelector('[data-test="dialog"]'), b = d.querySelector('[data-test="quarter-budget"]');
+    return { budget: s.recap.quarter, text: b ? b.textContent : null, tip: b ? b.getAttribute('data-tip') : null, bank: s.bonusBank, payout: s.recap.payout };
+  });
+  const want = r.budget ? 'Quarterly budget +' + r.budget.budget.toLocaleString('en-US') : '(none)';
+  env.check(!!r.budget && r.budget.quarter === 1 && r.budget.budget === Math.round(r.budget.rawPassings * 0.03) && r.budget.budget > 0,
+    'the Q1 close pays 3% of the quarter\'s ' + (r.budget ? r.budget.rawPassings : '?') + ' raw passings: ' + (r.budget ? r.budget.budget : '?'));
+  env.check(r.text && r.text.indexOf(want) === 0 && /whether or not the goals were met/.test(r.tip), 'the March recap shows "' + (r.text || '').replace(/\..*/, '') + '" with its tooltip');
+  if (env.shots) {
+    const dir = path.join(ROOT, 'screenshots'); fs.mkdirSync(dir, { recursive: true });
+    const f = env.shotPrefix + '-recap-quarterly-budget.png';
+    await g.page.screenshot(path.join(dir, f));
+    env.note('saved ' + f);
+  }
+};
+
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'quarter-budget'];
 
 module.exports = { flows, DEFAULT_ORDER, Game };
