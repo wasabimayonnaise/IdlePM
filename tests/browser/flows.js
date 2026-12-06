@@ -305,7 +305,9 @@ flows['follow-up'] = async function (env) {
     }
     return null;
   }, [], 15000, 'an active Job to follow up');
-  const per = await g.run(() => window.idlePMState.config.followUp.workDaysPerClick);
+  // A click is worth the 1x value times the speed (clicks count in game time); the bubble shows it in work minutes.
+  const per = await g.run(() => window.idlePMState.config.followUp.workDaysPerClickAt1x * window.idlePMState.timeSpeed);
+  const perLabel = await g.run((w) => window.IdlePM.feedback.creditLabel(w), per);
   const before = { p: await g.run(pageProgress), s: await g.status(), mouse: await g.run(() => window.idlePMState.stats.input.mouse),
     bubbles: await g.run(() => document.querySelector('[data-test="fx-layer"]').children.length) };
   await g.click('job-follow', pick.index);
@@ -319,7 +321,7 @@ flows['follow-up'] = async function (env) {
   env.check(after.s.phase === 'running' && !after.s.paused && !after.s.screen && after.s.week === before.s.week && after.s.speed === before.s.speed,
     'nothing else started: still running, no popup, same week and speed');
   env.check(after.s.simMs - before.s.simMs < 2000, 'the clock did not jump (' + (after.s.simMs - before.s.simMs) + ' ms)');
-  env.check(bubble.length > before.bubbles && /min/.test(bubble.join(' ')), 'a time-credited bubble appeared: ' + bubble.join(', '));
+  env.check(bubble.length > before.bubbles && bubble.indexOf(perLabel) >= 0, 'a time-credited bubble appeared with the click\'s value at ' + after.s.speed + 'x (' + perLabel + '): ' + bubble.join(', '));
   // Keyboard Follow Up: Space on the focused Job.
   if (!env.browser.hasFocus) { env.hand('keyboard Follow Up (Space/Enter on a focused Job, and a held Enter/Space counting once): headless Firefox gives the page no focus'); return; }
   const k0 = await g.run(() => window.idlePMState.stats.input.keyboard);
@@ -460,7 +462,7 @@ flows['year-end'] = async function (env) {
   await g.speed(5);
   await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="recap"]'), [], { timeout: 200000, label: 'the year-end recap' });
   const r = await g.run(() => ({ done: window.idlePMState.runComplete, months: window.idlePMState.monthResults.length, title: document.getElementById('dlg-title').textContent }));
-  env.check(r.done && r.months === 12 && /Fiscal year closed/.test(r.title), 'December closed the year: ' + r.title + ', ' + r.months + ' months');
+  env.check(r.done && r.months === 12 && /Year 1 closed/.test(r.title), 'December closed the year: ' + r.title + ', ' + r.months + ' months');
   env.check(await g.count('draft-pick', 'dialog') === 0, 'no final draft after December');
   await g.waitScreen('recap'); // fits its frame without scrolling
   await g.click('recap-breakdown');
@@ -474,6 +476,31 @@ flows['year-end'] = async function (env) {
   await g.click('dialog-close');
   await g.waitScreen('recap');
   env.check(true, 'closing the stats returns to the year recap');
+  // Start Year 2. If this play missed the year (a missed year ends the Project: no Start Year 2, New Run instead), the
+  // year's raw passings are raised past the goal so the won-year recap can be checked too.
+  const lost = await g.run(() => ({ won: window.IdlePM.engine.fiscalYearView(window.idlePMState).won, next: !!document.querySelector('[data-test="recap-next-year"]'),
+    ended: !!document.querySelector('[data-test="project-ended"]'), newRun: !!document.querySelector('[data-test="recap-newrun"]') }));
+  env.check(lost.won ? lost.next && !lost.ended : !lost.next && lost.ended && lost.newRun, (lost.won ? 'won: Start Year 2 offered' : 'missed: the Project ends, New Run offered, no Start Year 2'));
+  if (!lost.won) {
+    await g.run(() => { const s = window.idlePMState; s.runTotals.rawPassings = window.IdlePM.engine.fiscalYearView(s).target + 6000; });
+    await g.click('recap-breakdown'); await g.click('report-back'); // redraw the recap
+  }
+  const ny = await g.run(() => { const s = window.idlePMState, y = window.IdlePM.engine.fiscalYearView(s);
+    const q = (h) => { const e = document.querySelector('[data-test="' + h + '"]'); return e ? e.textContent.trim() : null; };
+    return { goal: y.nextGoal, bank: s.bonusBank, shown: q('next-year-goal'), button: q('recap-next-year'), stats: !!document.querySelector('[data-test="recap-year-stats"]') }; });
+  env.check(ny.button === 'Start Year 2' && ny.shown === ny.goal.toLocaleString('en-US') && ny.stats, 'the won-year recap offers Start Year 2 with its goal ' + ny.shown + ' (Year stats still there)');
+  await g.click('recap-next-year');
+  await sleep(600);
+  const y2 = await g.run(() => { const s = window.idlePMState, E = window.IdlePM.engine;
+    const q = (h) => { const e = document.querySelector('[data-test="' + h + '"]'); return e ? e.textContent.trim() : null; };
+    const hist = JSON.parse(localStorage.getItem('idlepm:history') || '{"entries":[]}').entries;
+    return { year: s.year, week: s.week, phase: s.phase, bank: s.bonusBank, goal: E.fiscalYearView(s).target, label: q('score-year'), yearGoal: q('year-goal'), counter: q('bonus-bank'),
+      months: s.monthResults.length, hist: hist.map((e) => e.status + ':' + e.year), screen: (document.querySelector('[data-test="dialog"]:not([hidden])') || { getAttribute() { return null; } }).getAttribute('data-test-screen') }; });
+  env.note('after Start Year 2 the screen is ' + y2.screen);
+  env.check(y2.year === 2 && y2.week === 1 && y2.phase === 'ready' && y2.months === 0 && y2.goal === ny.goal, 'Year 2 starts at week 1 with the new goal ' + y2.goal + ' (' + y2.phase + ')');
+  env.check(y2.bank === ny.bank && y2.counter === ny.bank.toLocaleString('en-US'), 'the bonus bank carries over and shows in the Bonus counter: ' + y2.counter);
+  env.check(/^Year 2 · January$/.test(y2.label) && y2.yearGoal === ny.goal.toLocaleString('en-US'), 'the score panel names Year 2 and its goal: ' + y2.label + ', ' + y2.yearGoal);
+  env.check(y2.hist.indexOf('finished:1') >= 0 && y2.hist.indexOf('in progress:2') >= 0, 'history keeps Year 1 as finished and adds Year 2 in progress: ' + y2.hist.join(', '));
 };
 flows['year-end'].timeout = 240000;
 
@@ -1009,7 +1036,7 @@ flows['sheet'] = async function (env) {
   await sleep(400);
   const again = await g.run(sheetSnapshot);
   const differ = Object.keys(first.frames).filter((k) => again.frames[k] && again.frames[k].html !== first.frames[k].html);
-  env.check(differ.length === 0 && again.sheet === first.sheet, 'after a reload every frame and sheet line is identical' + (differ.length ? ' (changed: ' + differ.join(', ') + ')' : again.sheet === first.sheet ? '' : ' (sheet linework changed)'));
+  env.check(differ.length === 0 && again.sheet === first.sheet, 'after a reload every frame and sheet line is identical' + (differ.length ? ' (changed: ' + differ.join(', ') + ')' : again.sheet === first.sheet ? '' : ' (sheet linework changed at ' + firstDiff(first.sheet.split('<'), again.sheet.split('<')) + ')'));
 };
 
 // ---------- popups: one frame, select-then-confirm, Escape, the month banner ----------
@@ -1023,12 +1050,12 @@ function pageChoices() {
     top: cards.map((c) => Math.round(c.getBoundingClientRect().top)), tab: cards.map((c) => getComputedStyle(c.querySelector('[data-test="selected-tab"]')).display !== 'none'),
     names: cards.map((c) => c.getAttribute('data-action')), primary: p ? { hook: p.getAttribute('data-test'), text: p.textContent.trim(), disabled: p.disabled } : null };
 }
-// Records what the score panel and the week report's raw number show, per settlement: every value goal credit passes
-// through, and the raw / bonus chip pulses (the count-up). Installed once per page.
+// Records what the score panel and the week report's raw number show, per settlement: every value the raw passings total
+// passes through, and the raw / bonus chip pulses (the count-up). Installed once per page.
 function pageRecordCount() {
   const rec = window.__countRec = { credit: [], raw: [], pulse: { 'score-raw': 0, 'score-bonus': 0 } };
   const n = () => window.idlePMState.settlements.length;
-  const c = document.querySelector('[data-test="score-credit"]');
+  const c = document.querySelector('[data-test="score-raw"]');
   new MutationObserver(() => rec.credit.push({ n: n(), t: c.textContent, counting: c.hasAttribute('data-counting') })).observe(c, { childList: true, characterData: true, subtree: true });
   new MutationObserver(() => { const r = document.querySelector('[data-test="dialog"] [data-test="report-raw"]'); if (!r) return;
     const last = rec.raw[rec.raw.length - 1]; if (!last || last.t !== r.textContent || last.n !== n()) rec.raw.push({ n: n(), t: r.textContent }); })
@@ -1137,24 +1164,25 @@ flows['popups'] = async function (env) {
   // Week report and draft: Escape minimizes, reopening starts with nothing selected; Upgrade and Replace in the same frame.
   await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], { label: 'a week report with its draft' });
   await frame('draft');
-  // Score count-up: goal credit counted from its old value to the new one (the raw chip, then the bonus chip, pulsed), and
+  // Score count-up: raw passings counted from the old value to the new one (the raw total, then the bonus chip, pulsed), and
   // the report's raw passings counted up from 0. Display only: the final values are the engine's.
   // While the report is open the board keeps its old values; minimizing it plays the count-up on the visible board.
   await sleep(1200);
-  const held = await g.run(() => ({ credit: document.querySelector('[data-test="score-credit"]').textContent, n: window.__countRec.credit.filter((e) => e.n === 1).length }));
-  env.check(held.credit === '0' && held.n === 0, 'while the report is open the score panel still shows the old goal credit (' + held.credit + ')');
+  const held = await g.run(() => ({ credit: document.querySelector('[data-test="score-raw"]').textContent, n: window.__countRec.credit.filter((e) => e.n === 1).length }));
+  env.check(held.credit === '0' && held.n === 0, 'while the report is open the score panel still shows the old raw passings (' + held.credit + ')');
   await g.click('report-minimize');
   await g.waitNoScreen();
   await sleep(1400);
   const cnt = await g.run(() => { const r = window.__countRec, s = window.idlePMState, last = s.settlements[0];
     const num = (t) => Number(String(t).replace(/[^0-9]/g, ''));
     const credit = r.credit.filter((e) => e.n === 1).map((e) => num(e.t)), raw = r.raw.filter((e) => e.n === 1).map((e) => num(e.t));
-    return { credit, raw, pulse: r.pulse, finalCredit: s.totals.goalCredit, finalRaw: last.rawPassings,
-      shown: num(document.querySelector('[data-test="score-credit"]').textContent), shownRaw: raw[raw.length - 1] }; });
+    return { credit, raw, pulse: r.pulse, finalCredit: s.totals.rawPassings, finalRaw: last.rawPassings, bonus: s.totals.bonusPassings,
+      shown: num(document.querySelector('[data-test="score-raw"]').textContent), shownRaw: raw[raw.length - 1] }; });
   const rising = (a) => a.every((x, i) => i === 0 || x >= a[i - 1]);
   env.check(cnt.credit.length >= 4 && rising(cnt.credit) && cnt.credit[cnt.credit.length - 1] === cnt.finalCredit && cnt.shown === cnt.finalCredit,
-    'after Minimize the score panel counts goal credit up to ' + cnt.finalCredit + ' through ' + cnt.credit.length + ' values (' + cnt.credit.slice(0, 4).join(', ') + ' ...)');
-  env.check(cnt.pulse['score-raw'] >= 1 && cnt.pulse['score-bonus'] >= 1, 'the raw and bonus chips pulse once as their part is added (' + JSON.stringify(cnt.pulse) + ')');
+    'after Minimize the score panel counts raw passings up to ' + cnt.finalCredit + ' through ' + cnt.credit.length + ' values (' + cnt.credit.slice(0, 4).join(', ') + ' ...)');
+  env.check(cnt.pulse['score-raw'] >= 1 && (cnt.bonus > 0 ? cnt.pulse['score-bonus'] >= 1 : cnt.pulse['score-bonus'] === 0),
+    'the raw total pulses as it counts, the bonus chip only when bonus passings were paid (bonus ' + cnt.bonus + ', ' + JSON.stringify(cnt.pulse) + ')');
   env.check(cnt.raw.length >= 4 && cnt.raw[0] < cnt.finalRaw && rising(cnt.raw) && cnt.shownRaw === cnt.finalRaw,
     'the report\'s raw passings count up to ' + cnt.finalRaw + ' (' + cnt.raw.slice(0, 3).join(', ') + ' ...)');
   await g.click('main-action');
@@ -1280,7 +1308,7 @@ flows['popups'] = async function (env) {
   await g.waitScreen('week-ready');
   await frame('week-ready');
   const br = await g.run(() => { const s = window.idlePMState, E = window.IdlePM.engine, m = E.monthView(s);
-    const need = Math.max(0, m.target - s.totals.goalCredit), left = Math.max(1, m.weeksInMonth - m.weekOfMonth + 1);
+    const need = Math.max(0, m.target - s.totals.rawPassings), left = Math.max(1, m.weeksInMonth - m.weekOfMonth + 1);
     const q = (h) => { const e = document.querySelector('[data-test="' + h + '"]'); return e ? e.textContent : null; };
     return { added: (document.querySelector('[data-test="briefing-added"]') || {}).getAttribute && document.querySelector('[data-test="briefing-added"]').getAttribute('data-perk'), label: q('briefing-added-label'),
       goal: q('briefing-goal'), per: Math.ceil(need / left), neck: q('briefing-neck'), slots: q('briefing-slots'), next: q('briefing-next'),
@@ -2030,7 +2058,7 @@ flows['popup-shots'] = async function (env) {
   await g.click('report-minimize');
   await g.waitNoScreen();
   await sleep(380);
-  const counting = await g.run(() => document.querySelector('[data-test="score-credit"]').hasAttribute('data-counting'));
+  const counting = await g.run(() => document.querySelector('[data-test="score-raw"]').hasAttribute('data-counting'));
   await g.page.screenshot(path.join(dir, env.shotPrefix + '-' + env.browser.name + '-desktop-board-countup.png'));
   saved.push('desktop-board-countup' + (counting ? '' : ' (count-up already over)'));
   await sleep(900);

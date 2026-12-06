@@ -83,6 +83,10 @@
   //   conditional ones); slots and kickoff are one-week effects; reworkShield is valued as minor.
   // - milestoneCredit pays per multi-housing Job that recently cleared; Strong Finish pays only if recent weeks
   //   cleared 3+ Jobs; Same Hub pays ~one average Job per week if a same-hub pair cleared recently.
+  //   Since Build 12 these cards pay bonus passings, which never count towards a goal. The policy still values them as
+  //   it valued their Build 11 goal credit (sign-offs at a quarter of today's value, the Fiscal Close shares as the old
+  //   multipliers), so its decisions, and the balance fixtures built on them, stay exactly as before. Revisit when the
+  //   bonus bank can be spent.
   // - Permanent values cover the remaining weeks (capped at 8). When perks are full, a permanent card must beat
   //   the weakest equipped perk's value; otherwise the best next-week card is taken.
   function boardStats(E, s) {
@@ -113,8 +117,8 @@
     const weeks = perm ? Math.max(1, b.weeksLeft) : 1;
     if (f.category === 'fiscal') {
       const eff = f.effects[0];
-      if (eff.type === 'weeklyBonus') return b.jobsPerWeek >= eff.minJobs ? (eff.mult - 1) * b.raw * weeks : 0;
-      if (eff.type === 'pairBonus') return b.pairSeen ? (eff.mult - 1) * 2 * b.avgJob * weeks : 0;
+      if (eff.type === 'weeklyBonus') return b.jobsPerWeek >= eff.minJobs ? eff.share * b.raw * weeks : 0;
+      if (eff.type === 'pairBonus') return b.pairSeen ? eff.share * 2 * b.avgJob * weeks : 0;
       return 0;
     }
     const v = f.tiers[card.rarity];
@@ -127,7 +131,7 @@
       case 'slots': return v / Math.max(1, E.stageSlots(s, f.stage)) * 0.5 * b.raw * w;
       case 'kickoff': return v / 100 * 0.4 * b.raw * w;
       case 'reworkShield': return v / 100 * 0.05 * b.raw * weeks;
-      case 'milestoneCredit': return v * b.jobsPerWeek * b.multiShare * weeks;
+      case 'milestoneCredit': return v / 4 * b.jobsPerWeek * b.multiShare * weeks;
       default: return 0;
     }
   }

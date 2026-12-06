@@ -1,6 +1,6 @@
 // Idle PM - local game history: one compact entry per game, newest first, at most MAX_ENTRIES. No DOM, no storage.
 // Stored under idlepm:history as { format: 'idlepm-history', version: 1, entries: [...] } and included in backups.
-// Entry: { id, seed, seedSource, build, custom, customOptions, status: 'in progress'|'finished'|'abandoned',
+// Entry: { id, seed, seedSource, build, custom, customOptions, year and project (Build 12 on: the Project's first run id), status: 'in progress'|'finished'|'abandoned',
 //          started, lastPlayed (ISO), finished (ISO, set once when it first became finished),
 //          progress: { week, month, weekOfMonth, phase, label }, stats: stats.snapshot() }
 // Damaged stored history is never thrown away: its raw text is kept under idlepm:history-damaged (see load()).
@@ -27,13 +27,14 @@
     return [state.phase !== 'opening', started, state.settlements.length, state.monthResults.length, !!state.runComplete].join('|');
   }
   function phaseLabel(state) {
-    const m = E.monthView(state);
-    return state.runComplete ? 'Year complete' : state.phase === 'opening' ? 'Opening pick' : m.name + ' Week ' + m.weekOfMonth + ' (' + state.phase + ')';
+    const m = E.monthView(state), y = state.year || 1;
+    const l = state.runComplete ? 'Year complete' : state.phase === 'opening' ? 'Opening pick' : m.name + ' Week ' + m.weekOfMonth + ' (' + state.phase + ')';
+    return y > 1 ? 'Year ' + y + ': ' + l : l;
   }
   function entry(state, run, status, nowIso) {
     const m = E.monthView(state);
     return { id: run.id, seed: run.seed, seedSource: run.seedSource, build: run.build || 'unknown', custom: !!run.custom,
-      customOptions: (run.customOptions || []).slice(), status: status || statusOf(state), started: run.startedAt, lastPlayed: nowIso,
+      customOptions: (run.customOptions || []).slice(), status: status || statusOf(state), started: run.startedAt, lastPlayed: nowIso, year: state.year || 1, project: run.projectId || run.id,
       progress: { week: state.week, month: m.name, weekOfMonth: m.weekOfMonth, phase: state.phase, label: phaseLabel(state) },
       stats: ST.snapshot(state, E) };
   }
@@ -94,7 +95,8 @@
     const x = a.finished || a.lastPlayed, y = b.finished || b.lastPlayed;
     return x < y ? -1 : x > y ? 1 : startOrder(a, b);
   };
-  function yearCredit(st) { return st.delivery.credit.reduce(function (n, x) { return n + (x || 0); }, 0); }
+  // Bonus passings earned in the year (Build 12 on); older games have no bonus and are skipped for that record.
+  function yearBonus(st) { return typeof st.delivery.yearBonus === 'number' ? st.delivery.yearBonus : null; }
   function best(list, value, lower) {
     let top = null;
     list.slice().sort(startOrder).forEach(function (e) {
@@ -111,7 +113,7 @@
     const finished = pool.filter(function (e) { return e.status === 'finished'; });
     const defs = [
       { key: 'yearRaw', label: 'Most raw passings in a year', list: finished, value: pick(function (st) { return { value: positive(st.delivery.yearRaw) }; }) },
-      { key: 'yearCredit', label: 'Most goal credit in a year', list: finished, value: pick(function (st) { return { value: positive(yearCredit(st)) }; }) },
+      { key: 'yearBonus', label: 'Most bonus passings in a year', list: finished, value: pick(function (st) { return { value: positive(yearBonus(st)) }; }) },
       { key: 'monthsMet', label: 'Most months met in a year', list: finished, value: pick(function (st) { return { value: positive(st.delivery.monthsMet) }; }) },
       { key: 'biggestJob', label: 'Biggest Job delivered', list: pool, value: pick(function (st) { return { value: st.jobs.biggest ? st.jobs.biggest.passings : null, detail: st.jobs.biggest && st.jobs.biggest.id }; }) },
       { key: 'fastestJob', label: 'Fastest Job (arrival to activation)', list: pool, lower: true, value: pick(function (st) { const f = st.jobs.cycleDays.fastest; return { value: f ? f.days : null, detail: f && f.id }; }) },

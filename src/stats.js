@@ -65,14 +65,16 @@
 
   // ---------- ui hooks (input) ----------
   // recent: a transient list of recent click times (not saved) used for the peak within any 1 real second.
-  function onFollowUp(state, source, workDays, realMs, recent) {
+  // count: how many Follow Ups this call credited (Crew Check-In applies several at once at higher speeds); default 1.
+  function onFollowUp(state, source, workDays, realMs, recent, count) {
     const inp = state.stats && state.stats.input;
     if (!live(inp) || SOURCES.indexOf(source) < 0) return;
-    inp[source]++;
+    const n = count > 0 ? count : 1;
+    inp[source] += n;
     inp.workMinutes += workDays * MINUTES_PER_WORKDAY;
-    if (state.week >= 1 && state.week <= inp.perWeek.length) inp.perWeek[state.week - 1]++;
+    if (state.week >= 1 && state.week <= inp.perWeek.length) inp.perWeek[state.week - 1] += n;
     if (recent) {
-      recent.push(realMs);
+      for (let k = 0; k < n; k++) recent.push(realMs);
       while (recent.length && recent[0] <= realMs - 1000) recent.shift();
       if (recent.length > inp.peakPerSecond) inp.peakPerSecond = recent.length;
     }
@@ -88,26 +90,28 @@
 
     // Delivery: closed months from their results, the open month from its running totals, later months null.
     const idx = E.monthView(state).index;
-    const raw = [], credit = [], base = cfg.months.map(function (m) { return m.target; });
+    // bonus: bonus passings earned in each month (cards and the month-end payout); snapshots made before Build 12 have
+    // `credit` (goal credit) instead, which the stats screen still reads.
+    const raw = [], bonus = [], base = cfg.months.map(function (m) { return m.target; });
     cfg.months.forEach(function (m, i) {
       const r = state.monthResults[i];
-      if (r) { raw.push(r.rawPassings); credit.push(r.goalCredit); }
-      else if (i === idx) { raw.push(state.totals.rawPassings); credit.push(state.totals.goalCredit); }
-      else { raw.push(null); credit.push(null); }
+      if (r) { raw.push(r.rawPassings); bonus.push(r.bonusPassings || 0); }
+      else if (i === idx) { raw.push(state.totals.rawPassings); bonus.push(state.totals.bonusPassings); }
+      else { raw.push(null); bonus.push(null); }
     });
-    let milestone = 0, scoring = 0;
+    const bySource = { signOff: 0, fiscal: 0, payout: 0 };
     state.settlements.forEach(function (s) {
-      const m = s.lines.reduce(function (sum, l) {
-        const j = E.jobById(state, l.jobId);
-        return sum + (j ? j.milestoneCredits.reduce(function (a, c) { return a + c.credit; }, 0) : 0);
-      }, 0);
-      milestone += m; scoring += s.goalCredit - s.rawPassings - m;
+      const b = E.bonusBySource(s);
+      bySource.signOff += b.signOff; bySource.fiscal += b.fiscal;
     });
+    state.monthResults.forEach(function (r) { bySource.payout += r.payout || 0; });
     const year = E.fiscalYearView(state);
 
     // Jobs, from the Job list (every Job ever received stays in it).
     const jobs = state.jobs;
-    const starterN = Math.min(jobs.length, cfg.starter.jobs ? cfg.starter.jobs.length : cfg.starter.count);
+    // Starting Jobs: the starter batch in Year 1; in later years, the unfinished Jobs carried in from the year before.
+    const starterN = (state.year || 1) > 1 ? jobs.filter(function (j) { return j.arrivedWeek < 1; }).length
+      : Math.min(jobs.length, cfg.starter.jobs ? cfg.starter.jobs.length : cfg.starter.count);
     const reserve = jobs.filter(function (j) { return j.reserveIntake; }).length;
     const done = jobs.filter(function (j) { return j.stage === 'cleared'; });
     const activated = jobs.reduce(function (n, j) {
@@ -170,11 +174,11 @@
 
     return {
       // met: each closed month's own result, as month close recorded it (the same flags "Months met" counts); null while open.
-      delivery: { raw: raw, credit: credit, base: base, met: cfg.months.map(function (m, i) { return state.monthResults[i] ? !!state.monthResults[i].met : null; }),
+      delivery: { raw: raw, bonus: bonus, base: base, met: cfg.months.map(function (m, i) { return state.monthResults[i] ? !!state.monthResults[i].met : null; }),
         monthsClosed: state.monthResults.length,
         monthsMet: state.monthResults.filter(function (r) { return r.met; }).length,
         yearRaw: year.raw, yearTarget: year.target, yearBalance: year.raw - year.target, yearFinal: !!state.runComplete,
-        scoringCardBonus: scoring, milestoneBonus: milestone },
+        year: year.year, yearBonus: state.runTotals.bonusPassings, bank: state.bonusBank, bonusBySource: bySource },
       jobs: { received: { regular: jobs.length - reserve - starterN, reserve: reserve, starter: starterN }, completed: done.length,
         unfinished: jobs.length - done.length, housingsActivated: activated,
         avgHousings: jobs.length ? r2(jobs.reduce(function (n, j) { return n + j.housings; }, 0) / jobs.length) : null,
@@ -185,7 +189,7 @@
       issues: { count: log.length, safe: log.length - risky.length, risky: risky.length,
         riskyBetter: risky.filter(function (x) { return x.outcome.success; }).length, riskyWorse: risky.filter(function (x) { return !x.outcome.success; }).length },
       perks: { log: Array.isArray(stats.perks) ? stats.perks.slice() : NOT_TRACKED, tokensEarned: earned,
-        tokensSpent: cfg.rerolls.startTokens + earned - state.tokens, oneShotsUsed: oneShots,
+        tokensSpent: (typeof state.yearStartTokens === 'number' ? state.yearStartTokens : cfg.rerolls.startTokens) + earned - state.tokens, oneShotsUsed: oneShots,
         loadout: state.equipped.map(function (c) { return { f: c.familyId, r: c.rarity }; }) },
       time: { visibleSec: visibleSec, runSecBySpeed: runSecBySpeed, pauses: pauses }
     };

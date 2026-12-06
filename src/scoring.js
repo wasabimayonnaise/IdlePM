@@ -1,6 +1,7 @@
 // Idle PM - weekly settlement scoring. Pure functions, no DOM.
-// Order: job-level effects (milestone credit, then same-hub pair) -> weekly multipliers -> round once.
-// Stacking: each card applies once; multipliers from different cards multiply together.
+// Raw passings are the cleared Jobs' passings, nothing else. Bonus passings are paid on top and never change raw:
+// sign-off cards (per Job, recorded when the Job finished that milestone), then the Fiscal Close cards (a same-hub pair,
+// then the whole week). Each card applies once and each payout is rounded once.
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -14,15 +15,16 @@
     return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   }
 
-  // clearedJobs: [{id, name, hub, passings, clearedAtMs, milestoneCredits?: [{label, credit}]}]
-  // cards: [{id, name, effects: [{type: 'pairBonus', mult} | {type: 'weeklyBonus', minJobs, mult}]}]
+  // clearedJobs: [{id, name, hub, passings, clearedAtMs, signOffs?: [{label, bonus}]}]
+  // cards: [{id, name, effects: [{type: 'pairBonus', share} | {type: 'weeklyBonus', minJobs, share}]}]
+  // Line bonuses: { kind: 'signOff'|'pair', label, amount }. Weekly bonuses: { cardId, label, applied, amount, reason }.
   function scoreWeek(clearedJobs, cards) {
     const ordered = clearedJobs.slice().sort(clearOrder);
     const lines = ordered.map(function (j) {
-      const line = { jobId: j.id, name: j.name, hub: j.hub, raw: j.passings, credit: j.passings, bonuses: [] };
-      (j.milestoneCredits || []).forEach(function (m) {
-        line.credit += m.credit;
-        line.bonuses.push({ label: m.label + ' +' + m.credit, applied: true });
+      const line = { jobId: j.id, name: j.name, hub: j.hub, raw: j.passings, bonus: 0, bonuses: [] };
+      (j.signOffs || []).forEach(function (m) {
+        line.bonus += m.bonus;
+        line.bonuses.push({ kind: 'signOff', label: m.label + ' +' + m.bonus, amount: m.bonus });
       });
       return line;
     });
@@ -36,43 +38,51 @@
           if (paired.has(i)) continue;
           for (let k = i + 1; k < lines.length; k++) {
             if (paired.has(k) || lines[k].hub !== lines[i].hub) continue;
-            [i, k].forEach(function (idx) {
-              lines[idx].credit *= eff.mult;
-              lines[idx].bonuses.push({ cardId: card.id, label: card.name + ' x' + eff.mult, applied: true });
+            // The pair's bonus is rounded once on its combined passings, then split: the first Job gets its own share
+            // rounded, the second the rest, so the two lines add up to the pair's bonus exactly.
+            const total = Math.round((lines[i].raw + lines[k].raw) * eff.share);
+            const first = Math.min(total, Math.round(lines[i].raw * eff.share));
+            [[i, first], [k, total - first]].forEach(function (p) {
+              lines[p[0]].bonus += p[1];
+              lines[p[0]].bonuses.push({ kind: 'pair', cardId: card.id, label: card.name + ' +' + p[1], amount: p[1] });
             });
             paired.add(i); paired.add(k);
             return;
           }
         }
-        notApplied.push({ cardId: card.id, label: card.name + ' x' + eff.mult, reason: 'no same-hub pair cleared' });
+        notApplied.push({ cardId: card.id, label: card.name, reason: 'no same-hub pair cleared' });
       });
     });
 
     const rawPassings = lines.reduce(function (s, l) { return s + l.raw; }, 0);
-    const jobLevelCredit = lines.reduce(function (s, l) { return s + l.credit; }, 0);
-    let weeklyCredit = jobLevelCredit;
     const weeklyBonuses = [];
     cards.forEach(function (card) {
       card.effects.forEach(function (eff) {
         if (eff.type !== 'weeklyBonus') return;
         const applied = lines.length >= eff.minJobs;
-        if (applied) weeklyCredit *= eff.mult;
-        weeklyBonuses.push({ cardId: card.id, label: card.name + ' x' + eff.mult, applied: applied,
+        const amount = applied ? Math.round(rawPassings * eff.share) : 0;
+        weeklyBonuses.push({ cardId: card.id, label: card.name + (applied ? ' +' + amount : ''), applied: applied, amount: amount,
           reason: applied ? lines.length + ' Jobs cleared' : 'needs ' + eff.minJobs + '+ Jobs, had ' + lines.length });
       });
     });
 
-    const goalCredit = Math.round(weeklyCredit);
-    return {
-      lines: lines,
-      rawPassings: rawPassings,
-      jobLevelCredit: jobLevelCredit,
-      weeklyBonuses: weeklyBonuses,
-      notApplied: notApplied,
-      bonusCredit: goalCredit - rawPassings,
-      goalCredit: goalCredit
-    };
+    const lineBonus = lines.reduce(function (s, l) { return s + l.bonus; }, 0);
+    const bonusPassings = lineBonus + weeklyBonuses.reduce(function (s, b) { return s + b.amount; }, 0);
+    return { lines: lines, rawPassings: rawPassings, weeklyBonuses: weeklyBonuses, notApplied: notApplied, bonusPassings: bonusPassings };
   }
 
-  return { scoreWeek: scoreWeek, clearOrder: clearOrder };
+  // Bonus passings in a settlement by source: sign-off cards, Fiscal Close cards (pair and weekly).
+  function bonusBySource(settlement) {
+    let signOff = 0, fiscal = 0;
+    (settlement.lines || []).forEach(function (l) {
+      (l.bonuses || []).forEach(function (b) {
+        if (typeof b.amount !== 'number') return;
+        if (b.kind === 'signOff') signOff += b.amount; else if (b.kind === 'pair') fiscal += b.amount;
+      });
+    });
+    (settlement.weeklyBonuses || []).forEach(function (b) { if (typeof b.amount === 'number') fiscal += b.amount; });
+    return { signOff: signOff, fiscal: fiscal };
+  }
+
+  return { scoreWeek: scoreWeek, clearOrder: clearOrder, bonusBySource: bonusBySource };
 });

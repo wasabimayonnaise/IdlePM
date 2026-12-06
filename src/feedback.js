@@ -7,7 +7,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  // A simulated workday is 10 work hours, so 0.04 workdays = 24 work minutes (see config followUp).
+  // A simulated workday is 10 work hours: a click at 1x (0.004 workdays) is 2.4 work minutes, at 5x 12 (see config followUp).
   const MINUTES_PER_WORKDAY = 600;
   const MAX_BUBBLES = 12;
   const MINUS = '−'; // real minus sign, not a hyphen
@@ -16,8 +16,11 @@
   // Returns null when nothing was credited (no bubble).
   function creditLabel(workDays) {
     if (!(workDays > 0)) return null;
+    // Under 10 minutes one decimal (2.4, 3.6, 7.2 at 1x, 1.5x, 3x), from 10 up whole minutes (12 at 5x).
     const minutes = workDays * MINUTES_PER_WORKDAY;
-    return minutes < 1 ? MINUS + '<1 min' : MINUS + Math.round(minutes) + ' min';
+    if (minutes < 0.05) return MINUS + '<0.1 min';
+    if (minutes < 9.95) return MINUS + String(Math.round(minutes * 10) / 10) + ' min';
+    return MINUS + Math.round(minutes) + ' min';
   }
 
   // Adds an item to a list of live bubbles and returns the oldest ones that must be removed
