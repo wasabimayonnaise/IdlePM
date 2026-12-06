@@ -15,16 +15,18 @@
     return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   }
 
-  // clearedJobs: [{id, name, hub, passings, clearedAtMs, signOffs?: [{label, bonus}]}]
+  // clearedJobs: [{id, name, hub, passings, clearedAtMs, extraRaw?, signOffs?: [{label, bonus, tree?}]}]
   // cards: [{id, name, effects: [{type: 'pairBonus', share} | {type: 'weeklyBonus', minJobs, share}]}]
   // Line bonuses: { kind: 'signOff'|'pair', label, amount }. Weekly bonuses: { cardId, label, applied, amount, reason }.
   function scoreWeek(clearedJobs, cards) {
     const ordered = clearedJobs.slice().sort(clearOrder);
     const lines = ordered.map(function (j) {
       const line = { jobId: j.id, name: j.name, hub: j.hub, raw: j.passings, bonus: 0, bonuses: [] };
+      // Tech tree raw-passings upgrades: extra raw passings fixed when the Job cleared (treeRaw shows how many).
+      if (j.extraRaw) { line.raw += j.extraRaw; line.treeRaw = j.extraRaw; }
       (j.signOffs || []).forEach(function (m) {
         line.bonus += m.bonus;
-        line.bonuses.push({ kind: 'signOff', label: m.label + ' +' + m.bonus, amount: m.bonus });
+        line.bonuses.push({ kind: m.tree ? 'tree' : 'signOff', label: m.label + ' +' + m.bonus, amount: m.bonus });
       });
       return line;
     });
@@ -71,17 +73,18 @@
     return { lines: lines, rawPassings: rawPassings, weeklyBonuses: weeklyBonuses, notApplied: notApplied, bonusPassings: bonusPassings };
   }
 
-  // Bonus passings in a settlement by source: sign-off cards, Fiscal Close cards (pair and weekly).
+  // Bonus passings in a settlement by source: sign-off cards, Fiscal Close cards (pair and weekly), the tech tree (sign-off
+  // pay lines and its weekly lines, marked tree: true).
   function bonusBySource(settlement) {
-    let signOff = 0, fiscal = 0;
+    let signOff = 0, fiscal = 0, tree = 0;
     (settlement.lines || []).forEach(function (l) {
       (l.bonuses || []).forEach(function (b) {
         if (typeof b.amount !== 'number') return;
-        if (b.kind === 'signOff') signOff += b.amount; else if (b.kind === 'pair') fiscal += b.amount;
+        if (b.kind === 'signOff') signOff += b.amount; else if (b.kind === 'pair') fiscal += b.amount; else if (b.kind === 'tree') tree += b.amount;
       });
     });
-    (settlement.weeklyBonuses || []).forEach(function (b) { if (typeof b.amount === 'number') fiscal += b.amount; });
-    return { signOff: signOff, fiscal: fiscal };
+    (settlement.weeklyBonuses || []).forEach(function (b) { if (typeof b.amount === 'number') { if (b.tree) tree += b.amount; else fiscal += b.amount; } });
+    return { signOff: signOff, fiscal: fiscal, tree: tree };
   }
 
   return { scoreWeek: scoreWeek, clearOrder: clearOrder, bonusBySource: bonusBySource };

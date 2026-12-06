@@ -81,7 +81,8 @@ References (plain HTML, open directly in a browser):
 ## Unchanged from desktop
 
 - **Rarity:** C Common grey, B Uncommon blue, A Rare violet with glow, S Superior gold with glow, FC scoring orange. Same tokens, same rings.
-- **Placeholder economy items stay hidden:** golden, escalation and rework Jobs, Surplus, Crystals, the Tech tree.
+- **Placeholder economy items stay hidden:** golden, escalation and rework Jobs, Surplus, Crystals.
+- **Tech tree (Build 13):** no Tech tree button in the top row (no room); the Bonus counter in the score panel opens the tree. The tree popup: header with the Bonus bank only, five badge tabs with "x/22", the map running down from the start node (three columns, branch A down and branch B beside it, short names to the right of each shape), the details below the map (the popup body scrolls), and the footer's Board / Abilities row over the full-width primary.
 - **Testing panels stay in the Menu popup.** Opening Menu or Stats pauses the week; closing it carries on.
 
 ## Where the mockups differ from the game

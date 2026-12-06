@@ -5,11 +5,13 @@
 //     run:   { id, build, seed, seedSource: 'random'|'chosen'|'url', custom, customOptions[], startedAt, projectId? }, (run identity, for later history;
 //            projectId, from Year 2 on: the first year's run id; each year of a Project is its own run id, '<projectId>-y<N>';
 //            build = the game build the run started in, kept when continued; 'unknown' for saves made before it existed)
-//     ui:    { reportMinimized, recapHidden, view: null|'upgrade'|'replace', replaceOffer, upgradeSel }, (which report view was open)
+//     ui:    { reportMinimized, recapHidden, view: null|'upgrade'|'replace', replaceOffer, upgradeSel, treeSeen }, (which report view was
+//            open; treeSeen: the last quarter close whose tech tree already opened on its own, e.g. 'y1q1')
 //     state: the engine state as plain JSON (non-finite numbers tagged, wall-clock time dropped), including state.stats,
 //     history: (backup files only) the game history section, see history.js }
 // Version 2 (Build 10) added state.stats. Version-1 saves are migrated with every counted stat marked "not tracked".
 // Version 3 (Build 12) replaced goal credit with bonus passings (state.bonusBank) and added years (state.year).
+// Version 4 (Build 13) added the tech tree (state.tree, rules in state.config.tree).
 // The gameplay snapshot never holds timers, pointer, focus, hover or Crew Check-In state.
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
@@ -17,15 +19,16 @@
   const engine = isNode ? require('./engine.js') : root.IdlePM.engine;
   const stats = isNode ? require('./stats.js') : root.IdlePM.stats;
   const history = isNode ? require('./history.js') : root.IdlePM.history;
-  const api = factory(engine, stats, history, config);
+  const tree = isNode ? require('./tree.js') : root.IdlePM.tree;
+  const api = factory(engine, stats, history, config, tree);
   if (isNode) module.exports = api;
   else { root.IdlePM = root.IdlePM || {}; root.IdlePM.save = api; }
-})(typeof self !== 'undefined' ? self : this, function (E, ST, H, CFG) {
+})(typeof self !== 'undefined' ? self : this, function (E, ST, H, CFG, TR) {
   'use strict';
 
   const FORMAT = 'idlepm-save';
-  const VERSION = 3;
-  const BUILD = '12';                  // game build; also recorded in each run's metadata when it starts
+  const VERSION = 4;
+  const BUILD = '13';                  // game build; also recorded in each run's metadata when it starts
   const KEYS = { run: 'idlepm:run', history: 'idlepm:history', historyDamaged: 'idlepm:history-damaged', lock: 'idlepm:lock', ping: 'idlepm:ping', probe: 'idlepm:probe' };
   const CHECKPOINT_MS = 5000;          // autosave interval while a week is running
   const MAX_IMPORT_CHARS = 20 * 1024 * 1024;
@@ -47,7 +50,14 @@
     // Settled weeks and closed months keep their raw passings and lose their goal credit; a closed month's MET is
     // recomputed on raw passings (the Build 12 rule). Sign-offs that Jobs still in progress already earned are kept at
     // their Build 12 value (x4: 5/10/15/25 became 20/40/60/100) and pay bonus passings when those Jobs clear.
-    2: function (e) { e.version = 3; migrateToBonus(e.state); return e; }
+    2: function (e) { e.version = 3; migrateToBonus(e.state); return e; },
+    // v3 (Build 12) -> v4 (Build 13): the tech tree starts empty and the bonus bank is kept to spend in it.
+    3: function (e) {
+      e.version = 4;
+      e.state.config.tree = JSON.parse(JSON.stringify(CFG.tree));
+      e.state.tree = TR.create();
+      return e;
+    }
   };
   const SIGN_OFF_V3 = { 5: 20, 10: 40, 15: 60, 25: 100 };
   function migrateToBonus(s) {
@@ -177,7 +187,7 @@
     return { reportMinimized: !!ui.reportMinimized, recapHidden: !!ui.recapHidden,
       view: ui.view === 'upgrade' || ui.view === 'replace' ? ui.view : null,
       replaceOffer: Number.isInteger(ui.replaceOffer) ? ui.replaceOffer : null,
-      upgradeSel: typeof ui.upgradeSel === 'string' ? ui.upgradeSel : null };
+      upgradeSel: typeof ui.upgradeSel === 'string' ? ui.upgradeSel : null, treeSeen: typeof ui.treeSeen === 'string' ? ui.treeSeen : null };
   }
   // historyEntries: only for backup files (Export); the autosave keeps history under its own key.
   function makeSave(state, run, ui, savedAt, historyEntries) {
@@ -243,6 +253,13 @@
     check(Array.isArray(s.pastYears), 'the past years are missing');
     check(isObj(c.followUp) && typeof c.followUp.workDaysPerClickAt1x === 'number' && isObj(c.years), 'the rules (config) are incomplete');
     check(s.jobs.every(function (j) { return Array.isArray(j.signOffs); }), 'a Job has no sign-off list');
+    check(isObj(c.tree) && isObj(c.tree.baseCaps) && Array.isArray(c.tree.closeWeeks), 'the tech tree rules (config) are missing');
+    check(isObj(s.tree) && isObj(s.tree.levels) && isObj(s.tree.flags) && isObj(s.tree.week) && isObj(s.tree.hubCount) && isObj(s.tree.streak) &&
+      Array.isArray(s.tree.pending), 'the tech tree is missing');
+    check(Object.keys(s.tree.levels).every(function (id) {
+      const n = TR.node(id);
+      return n && isInt(s.tree.levels[id], 0) && (n.kind === 'upgrade' || s.tree.levels[id] <= 1);
+    }), 'the tech tree has an unknown unlock');
     check(s.issue === null || (isObj(s.issue) && Array.isArray(s.issue.options) && s.issue.options.length === 2 && s.phase === 'running'), 'the pending issue is invalid');
     check(s.phase !== 'draft' || (isObj(s.draft) && cards(s.draft.offered)), 'the draft offers are missing');
     check(s.phase !== 'opening' || (isObj(s.opening) && cards(s.opening.offered)), 'the opening offers are missing');

@@ -81,8 +81,8 @@
     }).join('');
   }
   // Top-left: the clock ring (seconds left in the week) with the month and week. Top-center: the score panel.
-  // Top-right: the Bonus counter (the bonus passings bank), then Stats and Menu. Crystals and the Tech tree belong to the
-  // planned economy and are not shown yet.
+  // Top-right: the Bonus counter (the bonus passings bank), then Tech tree, Stats and Menu. On a phone the Tech tree button
+  // does not fit the top row: the Bonus counter (in the score panel) opens the tree there. Crystals are not shown yet.
   // Panels sit on the drafted sheet as square frames (SH.frame, hashed from the panel's name, so the strokes never move).
   // Note balloons (.pin) are filled in by renderNotes().
   const balloonPin = function (kind) { return '<span class="pin balloon n-' + kind + '" id="b-' + kind + '" data-test="note-balloon" data-note="' + kind + '" aria-hidden="true" hidden></span>'; };
@@ -105,7 +105,8 @@
     '<button type="button" class="notes-toggle" id="notes-toggle" data-test="notes-toggle" aria-expanded="false" aria-controls="notes-list" aria-label="Show all general notes">' +
     '<svg viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5l5 5 5-5"/></svg></button></section><div class="hud-buttons">' +
     '<div class="counter bonus-counter" id="h-bank-box" data-test="bonus-counter" tabindex="0" aria-describedby="perk-tip" data-tip-title="Bonus passings" data-tip="">' +
-    '<span class="label">Bonus</span><b id="h-bank" data-test="bonus-bank"></b></div><button id="h-stats" class="ghost" data-test="stats-button">Stats</button>' +
+    '<span class="label">Bonus</span><b id="h-bank" data-test="bonus-bank"></b></div><button id="h-tree" class="ghost" data-test="tree-button" aria-haspopup="dialog">Tech tree</button>' +
+    '<button id="h-stats" class="ghost" data-test="stats-button">Stats</button>' +
     '<button id="h-menu" class="ghost" data-test="menu-button" aria-haspopup="dialog">Menu</button></div><div id="h-msg" role="status"></div></div>';
   // Bottom-right dock: Pause, the four speed steps and the phase button. On a phone: Pause, one speed button that cycles
   // through the speeds, the Perks button (opens the perk hand) and the phase button.
@@ -159,6 +160,10 @@
     render();
   });
   $('h-stats').addEventListener('click', function () { if (state && !passive) openInfo({ mode: 'stats', tab: 'overview', source: 'current' }); });
+  $('h-tree').addEventListener('click', function () { treeAction('tree'); });
+  // The Bonus counter opens the tech tree too (on a phone it is the way in): a click, or Enter / Space when focused.
+  $('h-bank-box').addEventListener('click', function () { treeAction('tree'); });
+  $('h-bank-box').addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); if (!ev.repeat) treeAction('tree'); } });
   function hasReport() { return !!state && (state.phase === 'draft' || (state.phase === 'ready' && state.settlements.length > 0)); }
   $('h-pause').addEventListener('click', function () {
     if (!state) return;
@@ -279,9 +284,15 @@
       if (grew && !reducedMotion()) pulse($('h-bank-box'));
     }
     bankShown = { state: state, value: state.bonusBank };
-    const bankTip = 'Banked: ' + bank + '. Earned from sign-off and Fiscal Close cards and from month-end payouts (raw passings over the month\'s base goal, 1:1).|' +
-      'The bank carries over to the next year. Bonus passings never count towards a goal.';
+    const bankTip = 'Banked: ' + bank + '. Earned from sign-off and Fiscal Close cards, the tech tree and month-end payouts (raw passings over the month\'s base goal, 1:1).|' +
+      'Spend it in the tech tree at each quarter close (click to open the tree). The bank carries over to the next year. Bonus passings never count towards a goal.';
     if ($('h-bank-box').dataset.tip !== bankTip) $('h-bank-box').dataset.tip = bankTip;
+    // The Tech tree button is lit while buying is open (a quarter close); otherwise the tree opens view-only.
+    const tw = E.treeWindow(state), treeBtn = $('h-tree');
+    if (treeBtn.classList.contains('tt-open') !== tw.open) {
+      treeBtn.classList.toggle('tt-open', tw.open);
+      treeBtn.setAttribute('aria-label', tw.open ? 'Tech tree: open to buy at this quarter close' : 'Tech tree (view only until the next quarter close)');
+    }
     if ($('h-msg').textContent !== message) $('h-msg').textContent = message;
     const pause = $('h-pause');
     const pauseKey = state.paused ? 'resume' : 'pause';
@@ -1636,7 +1647,8 @@
           monthBanner(r, index, true) + next +
           '<p class="meta">' + seedLine() + '</p>',
         secondary: [secBtn('data-test="recap-view-board" data-hide-recap="1" data-esc', 'View board'), secBtn('data-test="recap-newrun" data-sv="newrun"', 'New Run')],
-        tools: [secBtn('data-test="recap-export" data-sv="export"', 'Export backup')].concat(year.won ? [secBtn('data-test="recap-year-stats" data-sv="year-stats"', 'Year stats')] : []),
+        tools: [secBtn('data-test="recap-export" data-sv="export"', 'Export backup')].concat(year.won ? [secBtn('data-test="recap-year-stats" data-sv="year-stats"', 'Year stats'),
+          secBtn('data-test="recap-tree" data-sv="tree"', 'Tech tree')] : []),
         primary: year.won ? primaryBtn('data-test="recap-next-year" data-next-year="1"', 'Start Year ' + (year.year + 1))
           : primaryBtn('data-test="recap-year-stats" data-sv="year-stats"', 'View year stats') }), tabs,
         { breakdown: '<div class="view-panel" data-test="breakdown-view" tabindex="0"><h3>Months</h3>' + monthsTable() + weekStats + pushed + '</div>' });
@@ -1714,7 +1726,12 @@
       message = r.ok ? 'Draft skipped; build unchanged.' : r.reason;
     } else if (d.back) { replaceOffer = null; upgradeView = false; upgradeSel = null; }
     else if (d.hideRecap) recapHidden = true;
-    else if (d.nextYear) startNextYear(Date.now());
+    else if (d.nextYear) {
+      // Q4 close: the won year's result opens the tech tree once before the next year starts.
+      const w = E.treeWindow(state);
+      if (w.open && treeSeen !== treeCloseKey(w)) { treeSeen = treeCloseKey(w); openTree('close'); return; }
+      startNextYear(Date.now());
+    }
     render();
   });
   // Card text is fitted for the frame's width; fit it again when the window changes size.
@@ -1983,6 +2000,7 @@
       const model = boardModel();
       computeNotes(model);
       renderHud(); renderNotes(); renderPerks(); renderNotice(); renderBoard(model); renderSheet(model);
+      maybeOpenTree();
     }
     renderOverlay();
     if (!state) return;
@@ -2091,7 +2109,7 @@
   let history = [], historyDirty = false, lastHistoryKey = null;
   function uiView() {
     return { reportMinimized: reportMinimized, recapHidden: recapHidden, view: replaceOffer !== null ? 'replace' : upgradeView ? 'upgrade' : null,
-      replaceOffer: replaceOffer, upgradeSel: upgradeSel };
+      replaceOffer: replaceOffer, upgradeSel: upgradeSel, treeSeen: treeSeen };
   }
   function transitionKey() {
     const running = state.phase === 'running' && !state.paused && !state.issue;
@@ -2099,7 +2117,7 @@
     // stages also renumber, which the checkpoint covers, so the order is left out then to avoid a save per stage change.
     return JSON.stringify([state.phase, state.week, state.paused, state.issue ? state.issue.id : null, state.draft, state.opening ? 1 : 0, state.tokens,
       state.equipped, state.activeWeekCards, state.nextWeekCards, state.settlements.length, state.monthResults.length, state.issueLog.length,
-      state.timeSpeed, running ? '' : state.jobs.map(function (j) { return j.seq; }).join(), state.config.stages.map(function (st) { return st.slots + '/' + st.speed; }).join(),
+      state.timeSpeed, state.bonusBank, state.tree ? JSON.stringify(state.tree.levels) : '', running ? '' : state.jobs.map(function (j) { return j.seq; }).join(), state.config.stages.map(function (st) { return st.slots + '/' + st.speed; }).join(),
       run.customOptions.length, uiView()]);
   }
   function autosave(now) {
@@ -2433,6 +2451,8 @@
           '<p class="meta">Taking control loads the latest save in this tab and stops the other one.</p>',
         primary: primaryBtn('data-test="take-control" data-sv="take-control" data-autofocus', 'Take control here') };
     }
+    if (sc.mode === 'tree') return treePopup(sc);
+    if (sc.mode === 'tree-abilities') return treeAbilitiesPopup();
     if (sc.mode === 'stats') return statsPopup(sc, back);
     if (sc.mode === 'history') return historyPopup(sc, back);
     if (sc.mode === 'menu') return menuPopup(sc);
@@ -2455,6 +2475,7 @@
   }
   function screenAction(a, btn) {
     const arg = btn && btn.dataset.arg;
+    if (a.indexOf('tree') === 0 && treeAction(a, btn)) return;
     if (a === 'stats-tab') { setScreen(Object.assign({}, screen, { tab: arg })); return; }
     if (a === 'history-view') { setScreen(Object.assign({}, screen, { view: arg })); return; }
     if (a === 'history-filter') { setScreen(Object.assign({}, screen, { filter: arg })); return; }
@@ -2496,6 +2517,267 @@
     const source = p.seed === null ? 'random' : url.seed !== undefined && p.seed === url.seed ? 'url' : 'chosen';
     if (wouldDiscard()) setScreen({ mode: 'confirm-new', seed: p.seed, source: source, back: screen });
     else beginNewRun(p.seed, source);
+  });
+  // ---------- tech tree screen (design/tech-tree.md section 2) ----------
+  // A screen popup like Stats: opened by the Tech tree button (and on a phone the Bonus counter), on its own at each quarter
+  // close (Q1-Q3 once the next week is ready; Q4 from the won year's result, before Start Year), view-only between closes.
+  // The map is one SVG: every unlock is a focusable button in line order; Enter or a click selects it, the primary buys it.
+  // Words shown: upgrade, level, level cap, the line and unlock names (never the design names of the pieces).
+  const TR = PM.tree;
+  const TT_RGB = { '#5AB8FF': '90,184,255', '#FFB547': '255,181,71', '#B79BFF': '183,155,255', '#9B7BFF': '155,123,255' };
+  const TT_TAB = { ce: 'Capacity Eng.', design: 'Design', permit: 'Permitting', construction: 'Construction', activation: 'Activation' };
+  let treeSeen = null, treeTab = 'ce';
+  // Map geometry. Desktop (560 x 404): the start node on the left feeds a trunk, three lines run right. Phone (342 x 392):
+  // the start node on top feeds a bus, three columns run down; line 2 splits into branch A (down) and branch B (beside it).
+  const TT_GEO = {
+    wide: { w: 560, h: 404, start: [30, 205], r: 16,
+      at: function (n) {
+        if (n.branch === 'B') return [[335, 400][n.pos - 3], 240];
+        const xs = [[115, 180, 245, 310, 375, 441, 505], [115, 180, 245, 335, 431, 500], [115, 180, 246, 310, 376, 445]][n.line];
+        return [xs[n.pos], [70, 180, 340][n.line]];
+      } },
+    phone: { w: 342, h: 392, start: [171, 20], r: 13,
+      at: function (n) {
+        if (n.branch === 'A') return [128, [228, 281, 328][n.pos - 3]];
+        if (n.branch === 'B') return [168, [228, 262][n.pos - 3]];
+        const ys = [[90, 136, 183, 228, 274, 322, 362], [90, 136, 183], [90, 136, 183, 228, 276, 318]][n.line];
+        return [[30, 143, 256][n.line], ys[n.pos]];
+      } }
+  };
+  const ttHalf = { circle: 11, square: 10, octagon: 13, tri: 12, end: 11 };
+  function ttColor(n) { return n.kind === 'start' ? TR.TRUNK_COLOR : TR.LINE_COLORS[n.line]; }
+  function ttRgba(c, a) { return 'rgba(' + TT_RGB[c] + ',' + a + ')'; }
+  // How an unlock looks: owned (bought, or an upgrade with a level), buyable (its step can be bought, bank aside), locked,
+  // deferred (an end that comes in the next update).
+  function ttLook(n) {
+    const st = TR.status(state, n.id);
+    if (st === 'deferred') return 'locked';
+    if (n.kind === 'upgrade' && TR.level(state, n.id) > 0) return 'owned';
+    return st;
+  }
+  function ttShape(n, x, y, look, phone) {
+    const c = ttColor(n), lv = TR.level(state, n.id), cap = TR.cap(state, n.id);
+    const fill = look === 'owned' ? ttRgba(c, n.kind === 'upgrade' ? (0.2 + 0.45 * lv / cap).toFixed(2) : 0.5) : look === 'buyable' ? '#211C33' : '#1B1729';
+    const stroke = look === 'locked' ? ttRgba(c, 0.45) : c;
+    const attrs = ' fill="' + fill + '" stroke="' + stroke + '" stroke-width="' + (look === 'owned' ? 2.5 : look === 'buyable' ? 2 : 1.5) + '"' +
+      (look === 'locked' ? ' stroke-dasharray="3 2"' : '') + (look === 'buyable' ? ' style="filter:drop-shadow(0 0 5px ' + ttRgba(c, 0.6) + ')"' : '');
+    switch (n.shape) {
+      case 'circle': return '<circle cx="' + x + '" cy="' + y + '" r="11"' + attrs + '/>';
+      case 'square': return '<rect x="' + (x - 10) + '" y="' + (y - 10) + '" width="20" height="20" rx="2"' + attrs + '/>';
+      case 'octagon': return '<path d="M' + (x - 5.4) + ' ' + (y - 13) + ' L' + (x + 5.4) + ' ' + (y - 13) + ' L' + (x + 13) + ' ' + (y - 5.4) + ' L' + (x + 13) + ' ' + (y + 5.4) +
+        ' L' + (x + 5.4) + ' ' + (y + 13) + ' L' + (x - 5.4) + ' ' + (y + 13) + ' L' + (x - 13) + ' ' + (y + 5.4) + ' L' + (x - 13) + ' ' + (y - 5.4) + ' Z" stroke-linejoin="miter"' + attrs + '/>';
+      case 'tri': return '<path d="' + (phone ? 'M' + (x - 12) + ' ' + (y - 11) + ' L' + (x + 12) + ' ' + (y - 11) + ' L' + x + ' ' + (y + 13) + ' Z'
+        : 'M' + (x - 11) + ' ' + (y - 12) + ' L' + (x + 13) + ' ' + y + ' L' + (x - 11) + ' ' + (y + 12) + ' Z') + '" stroke-linejoin="round"' + attrs + '/>';
+      case 'end': {
+        const col = look === 'owned' ? c : ttRgba(c, 0.5);
+        return '<path d="' + (phone ? 'M' + x + ' ' + (y - 11) + ' V' + (y - 2) + ' M' + (x - 13) + ' ' + y + ' H' + (x + 13) : 'M' + (x - 11) + ' ' + y + ' H' + (x - 2) + ' M' + x + ' ' + (y - 13) + ' V' + (y + 13)) +
+          '" fill="none" stroke="' + col + '" stroke-width="3"/><rect x="' + (x - 14) + '" y="' + (y - 14) + '" width="28" height="28" fill="transparent"/>';
+      }
+      default: { // start node
+        const r = phone ? 13 : 16;
+        return look === 'owned' ? '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="#9B7BFF" stroke="#C9B6FF" stroke-width="2" style="filter:drop-shadow(0 0 8px rgba(155,123,255,.7))"/><circle cx="' + x + '" cy="' + y + '" r="' + (phone ? 4 : 5) + '" fill="#120F1C"/>'
+          : '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="#211C33" stroke="#9B7BFF" stroke-width="2" style="filter:drop-shadow(0 0 6px rgba(155,123,255,.6))"/>';
+      }
+    }
+  }
+  // An SVG text, squeezed (never wrapped) when wider than max.
+  function ttText(x, y, text, cls, anchor, max, fill) {
+    const est = text.length * (/tt-lv/.test(cls) ? 5.4 : 5.6);
+    return '<text x="' + x + '" y="' + y + '" class="' + cls + '" text-anchor="' + (anchor || 'middle') + '"' + (fill ? ' fill="' + fill + '"' : '') +
+      (max && est > max ? ' textLength="' + max + '" lengthAdjust="spacingAndGlyphs"' : '') + '>' + esc(text) + '</text>';
+  }
+  function ttMap(stage, sel, phone) {
+    const G = phone ? TT_GEO.phone : TT_GEO.wide;
+    const nodes = TR.nodes(stage);
+    const pos = {};
+    nodes.forEach(function (n) { pos[n.id] = n.kind === 'start' ? G.start : G.at(n); });
+    const start = nodes[0], startOwned = TR.owned(state, start.id);
+    let edges = '', band = '', marks = '', labels = '';
+    // The trunk (desktop) or bus (phone) from the start node, in the start node's violet.
+    const trunk = 'fill="none" stroke="#9B7BFF" stroke-width="2.5"' + (startOwned ? '' : ' stroke-opacity=".45" stroke-dasharray="4 4"');
+    edges += phone ? '<path d="M171 33 V44 M30 44 H256" ' + trunk + '/>' : '<path d="M46 205 H70 M70 70 V340" ' + trunk + '/>';
+    // Each unlock's incoming line: solid when owned, solid and lighter when buyable, dashed when locked.
+    nodes.forEach(function (n) {
+      if (n.kind === 'start') return;
+      const p = pos[n.id], prev = TR.node(n.needs), pp = pos[prev.id], c = ttColor(n), look = ttLook(n);
+      const h = ttHalf[n.shape], ph = prev.kind === 'start' ? 0 : ttHalf[prev.shape];
+      let d;
+      if (phone) {
+        if (prev.kind === 'start') d = 'M' + p[0] + ' 44 V' + (p[1] - h);
+        else if (n.branch && prev.branch === null) d = 'M' + pp[0] + ' ' + (pp[1] + ph) + ' V205 H' + p[0] + ' V' + (p[1] - h);
+        else d = 'M' + p[0] + ' ' + (pp[1] + ph) + ' V' + (p[1] - h);
+      } else {
+        if (prev.kind === 'start') d = 'M70 ' + p[1] + ' H' + (p[0] - h);
+        else if (n.branch === 'B' && prev.branch === null) d = 'M' + (pp[0] + ph) + ' ' + pp[1] + ' H285 V' + p[1] + ' H' + (p[0] - h);
+        else d = 'M' + (pp[0] + ph) + ' ' + p[1] + ' H' + (p[0] - h);
+      }
+      edges += '<path d="' + d + '" fill="none" stroke="' + (look === 'locked' ? ttRgba(c, 0.35) : c) + '" stroke-width="' + (look === 'owned' ? 2.5 : look === 'buyable' ? 2 : 1.5) + '"' +
+        (look === 'buyable' ? ' stroke-opacity=".75"' : '') + (look === 'locked' ? ' stroke-dasharray="4 4"' : '') + '/>';
+    });
+    // The split point on line 2.
+    const split = nodes.find(function (n) { return n.branch === 'A'; });
+    const splitLook = ttLook(split) === 'locked' ? 0.5 : 1;
+    edges += phone ? '<circle cx="143" cy="205" r="3.5" fill="' + ttRgba(TR.LINE_COLORS[1], splitLook) + '"/>' : '<circle cx="285" cy="180" r="4" fill="' + ttRgba(TR.LINE_COLORS[1], splitLook) + '"/>';
+    // Line names in their colours.
+    TR.lineNames(stage).forEach(function (name, li) {
+      labels += phone ? ttText(li ? [30, 143, 256][li] : 12, 57, name.toUpperCase(), 'tt-line', li ? 'middle' : 'start', li ? 104 : 96, TR.LINE_COLORS[li])
+        : ttText(84, [70, 180, 340][li] - 32, name.toUpperCase(), 'tt-line', 'start', 150, TR.LINE_COLORS[li]);
+    });
+    // A selected triangle: a dashed band around the upgrades it raises, "CAPS +3".
+    const s = TR.node(sel);
+    if (s && s.kind === 'tri' && s.span.length) {
+      const pts = s.span.map(function (id) { return pos[id]; });
+      const xs = pts.map(function (p) { return p[0]; }), ys = pts.map(function (p) { return p[1]; });
+      const box = phone ? [Math.min.apply(null, xs) - 18, Math.min.apply(null, ys) - 20, Math.max.apply(null, xs) + 84, Math.max.apply(null, ys) + 22]
+        : [Math.min.apply(null, xs) - 21, Math.min.apply(null, ys) - 20, Math.max.apply(null, xs) + 21, Math.max.apply(null, ys) + 42];
+      const c = ttColor(s);
+      band = '<rect x="' + box[0] + '" y="' + box[1] + '" width="' + (box[2] - box[0]) + '" height="' + (box[3] - box[1]) + '" rx="10" fill="' + ttRgba(c, 0.07) + '" stroke="' + c +
+        '" stroke-opacity=".5" stroke-dasharray="4 3" data-test="tree-band"/>' + (phone ? ttText(box[2] - 6, box[3] - 6, 'CAPS +3', 'tt-band', 'end', 0, c) : ttText(box[2] - 4, box[1] - 5, 'CAPS +3', 'tt-band', 'end', 0, c));
+    }
+    // The unlocks, in line order (the Tab order): start, line 1, line 2 (branch A, then branch B), line 3.
+    nodes.forEach(function (n) {
+      const p = pos[n.id], x = p[0], y = p[1], look = ttLook(n), c = ttColor(n), on = n.id === sel;
+      const lv = TR.level(state, n.id), cap = TR.cap(state, n.id);
+      const nameFill = on ? '#F2EEFF' : look === 'locked' ? '#8A7FB5' : '#D6CEF5';
+      const lvFill = look === 'owned' ? c : look === 'locked' ? '#8A7FB5' : '#D6CEF5';
+      const lineName = n.kind === 'start' ? 'Start' : TR.lineNames(stage)[n.line];
+      const stateWord = TR.status(state, n.id) === 'deferred' ? 'coming in the next update' : n.kind === 'upgrade' ? 'level ' + lv + ' of ' + cap + (TR.status(state, n.id) === 'locked' ? ', locked' : '')
+        : TR.owned(state, n.id) ? 'unlocked' : look === 'locked' ? 'locked' : 'can be unlocked';
+      let lab = '';
+      const nm = n.kind === 'start' ? n.name : n.short;
+      if (n.kind === 'start') {
+        lab = phone ? ttText(x + 19, y - 2, nm, 'tt-name b', 'start', 0, '#F2EEFF') + ttText(x + 19, y + 9, startOwned ? 'OWNED' : fmt(TR.cost(state, n.id)), 'tt-lv', 'start', 0, '#B79BFF')
+          : ttText(x, y + 31, nm.split(' ')[0], 'tt-name b', 'middle', 0, '#F2EEFF') + ttText(x, y + 43, nm.split(' ').slice(1).join(' '), 'tt-name b', 'middle', 0, '#F2EEFF');
+      } else if (phone && n.branch === 'A' && n.kind !== 'end') {
+        lab = ttText(x, y + (n.kind === 'tri' ? 25 : 26), nm, 'tt-name sm' + (on ? ' b' : ''), 'middle', 46, nameFill) +
+          (n.kind === 'upgrade' ? ttText(x, y + 36, lv + '/' + cap, 'tt-lv', 'middle', 0, lvFill) : '');
+      } else if (phone) {
+        const lx = x + (n.kind === 'tri' ? 26 : n.kind === 'end' ? 18 : 16), ly = y + (n.kind === 'upgrade' ? -1 : 4);
+        const max = n.branch === 'B' ? 56 : n.line === 0 && n.kind !== 'end' ? 70 : n.line === 2 ? 66 : 76;
+        lab = ttText(lx, ly, nm, 'tt-name' + (on ? ' b' : ''), 'start', max, nameFill) + (n.kind === 'upgrade' ? ttText(lx, ly + 11, lv + '/' + cap, 'tt-lv', 'start', 0, lvFill) : '');
+      } else {
+        const ly = y + (n.kind === 'end' ? 30 : 26);
+        lab = ttText(x, ly, nm, 'tt-name' + (on ? ' b' : ''), 'middle', 62, nameFill) + (n.kind === 'upgrade' ? ttText(x, ly + 11, lv + '/' + cap, 'tt-lv', 'middle', 0, lvFill) : '');
+      }
+      const ring = on ? '<circle cx="' + x + '" cy="' + y + '" r="23" fill="none" stroke="#F2EEFF" stroke-opacity=".35"/><circle cx="' + x + '" cy="' + y + '" r="19" fill="none" stroke="#F2EEFF" stroke-width="1.5" data-test="tree-selected"/>' : '';
+      marks += '<g class="tt-node" role="button" tabindex="0" data-tree-node="' + n.id + '" data-test="tree-node" data-kind="' + n.kind + '" data-look="' + look + '"' + (on ? ' aria-current="true"' : '') +
+        ' aria-label="' + esc(n.name + ', ' + lineName + ', ' + stateWord) + '">' +
+        '<circle class="tt-hit" cx="' + x + '" cy="' + y + '" r="20" fill="transparent"/><circle class="tt-focus" cx="' + x + '" cy="' + y + '" r="21" fill="none"/>' +
+        ring + ttShape(n, x, y, look, phone) + lab + '</g>';
+    });
+    return '<svg class="tt-map" data-test="tree-map" role="group" aria-label="' + esc(TR.STAGE_NAMES[stage] + ' upgrades: three lines from ' + start.name) + '" viewBox="0 0 ' + G.w + ' ' + G.h + '">' +
+      band + edges + labels + marks + '</svg>';
+  }
+  // The details of the selected unlock: line and name, effect, the caps a triangle raises, needs, cost and the bank after.
+  function ttDetails(n, w) {
+    const stage = n.stage, c = ttColor(n), lv = TR.level(state, n.id), cap = TR.cap(state, n.id);
+    const status = TR.status(state, n.id), price = TR.cost(state, n.id);
+    const lineName = n.kind === 'start' ? 'Start · ' + TR.STAGE_NAMES[stage] : TR.lineNames(stage)[n.line] + (n.branch ? ' · branch ' + n.branch : '');
+    const row = function (k, v, cls) { return '<span class="tt-row"><span class="k">' + k + '</span><b' + (cls ? ' class="' + cls + '"' : '') + '>' + v + '</b></span>'; };
+    let html = '<span class="label tt-dline" style="color:' + c + '">' + esc(lineName) + '</span><h3 class="tt-dname" data-test="tree-detail-name">' + esc(n.name) + '</h3>' +
+      '<p class="tt-effect" data-test="tree-detail-effect">' + esc(TR.effectText(n)) + '</p>';
+    const note = TR.deferredNote(n);
+    if (note) html += '<p class="tt-note" data-test="tree-detail-deferred">' + esc(note) + '</p>';
+    if (n.kind === 'upgrade') html += '<div class="tt-sec">' + row('Level', lv + ' / ' + cap) + (TR.trianglesAround(n.id).length ? row('Raised by', TR.trianglesAround(n.id).map(function (t) { return esc(t.name) + (TR.owned(state, t.id) ? ' \u2713' : ''); }).join(', ')) : '') + '</div>';
+    if (n.kind === 'tri') {
+      const own = TR.owned(state, n.id), add = state.config.tree.capPerTriangle;
+      html += '<div class="tt-sec" data-test="tree-detail-caps"><span class="label">' + (own ? 'Level caps raised +' + add : 'Raises level caps +' + add) + '</span>' +
+        n.span.map(function (id) {
+          const u = TR.node(id), l = TR.level(state, id), k = TR.cap(state, id);
+          return row(esc(u.name), own ? l + '/' + k : l + '/' + k + ' → ' + l + '/' + (k + add));
+        }).join('') + '</div>';
+    }
+    const needs = n.needs ? TR.node(n.needs) : null;
+    const met = !needs || TR.owned(state, needs.id);
+    const bank = state.bonusBank;
+    html += '<div class="tt-sec">' + row('Needs', needs ? esc(needs.name) + (met ? ' ✓' : '') : '—', met ? 'tt-ok' : 'tt-dim');
+    if (status === 'deferred') html += row('Cost', 'Coming in the next update', 'tt-dim');
+    else if (price === null) html += row('Cost', n.kind === 'upgrade' ? 'At its level cap' : 'Unlocked', 'tt-dim');
+    else html += row('Cost', fmt(price) + ' bonus', 'gold') + row('Bank after', bank >= price ? fmt(Math.floor(bank - price)) : 'Short by ' + fmt(Math.ceil(price - bank)), bank >= price ? '' : 'tt-short');
+    html += '</div>';
+    return '<div class="tt-details" data-test="tree-details" aria-live="polite">' + SH.frame('tree-details') + html + '</div>';
+  }
+  function ttDefaultSel(stage) {
+    const list = TR.nodes(stage);
+    return (list.find(function (n) { return TR.canBuy(state, n.id).ok; }) || list.find(function (n) { return TR.status(state, n.id) === 'buyable'; }) || list[0]).id;
+  }
+  function treePopup(sc) {
+    const phone = isPhone(), w = E.treeWindow(state);
+    const stage = sc.tab, sel = sc.sel && TR.node(sc.sel) && TR.node(sc.sel).stage === stage ? sc.sel : ttDefaultSel(stage);
+    const n = TR.node(sel);
+    const label = w.open ? (phone ? 'Q' + w.quarter + ' close · Year ' + state.year : (w.yearEnd ? 'Year-end close' : 'Quarter close') + ' · Q' + w.quarter + ' · Year ' + state.year)
+      : 'View only · Year ' + state.year;
+    const tabs = '<div role="tablist" class="tt-tabs" aria-label="Milestones">' + TR.STAGES.map(function (st) {
+      const on = st === stage, cnt = TR.count(state, st);
+      return '<button role="tab" class="tt-tab" id="tt-tab-' + st + '" data-test="tree-tab-' + st + '" aria-selected="' + on + '" aria-controls="tt-panel" tabindex="' + (on ? 0 : -1) + '" data-sv="tree-tab" data-arg="' + st + '"' +
+        (on && sc.focus !== 'node' ? ' data-autofocus' : '') + '><span class="tt-badge' + (cnt.owned ? ' some' : '') + '">' + TR.BADGES[st] + '</span><span class="tt-tabtext"><span class="tt-tabname">' + TT_TAB[st] +
+        '</span><span class="tt-cnt" data-test="tree-count">' + cnt.owned + (phone ? '/' : ' / ') + cnt.total + '</span></span></button>';
+    }).join('') + '</div>';
+    let map = ttMap(stage, sel, phone);
+    if (sc.focus === 'node') map = map.replace('data-tree-node="' + sel + '"', 'data-tree-node="' + sel + '" data-autofocus');
+    const body = tabs + '<div class="tt-main" id="tt-panel" role="tabpanel" aria-labelledby="tt-tab-' + stage + '">' + '<div class="tt-mapwrap">' + map + '</div>' + ttDetails(n, w) + '</div>';
+    const chk = TR.canBuy(state, sel), price = TR.cost(state, sel);
+    let primary;
+    if (!w.open) primary = primaryBtn('data-test="tree-buy" disabled', w.week ? 'Opens at Q' + w.quarter + ' close (week ' + w.week + ')' : w.missed ? 'Closed: the year was missed' : 'Opens at the next quarter close');
+    else if (TR.status(state, sel) === 'deferred') primary = primaryBtn('data-test="tree-buy" disabled', 'Coming in the next update');
+    else if (price === null) primary = primaryBtn('data-test="tree-buy" disabled', n.kind === 'upgrade' ? esc(n.name) + ' is at its level cap' : esc(n.name) + ' is unlocked');
+    else primary = primaryBtn('data-test="tree-buy" data-sv="tree-buy" data-arg="' + sel + '"' + (chk.ok ? '' : ' disabled'), (chk.ok ? 'Buy ' : !TR.needsMet(state, sel) ? 'Locked: ' : 'Not enough bonus: ') + esc(n.name) + ' · ' + fmt(price));
+    const backText = state.phase === 'recap' && !recapHidden ? ['Back to year result', 'Year result'] : ['Back to board', 'Board'];
+    return { id: 'tree', label: label, title: 'Tech tree', fill: true,
+      counter: '<div class="tt-counters"><div class="tt-abil"><span class="label">Abilities</span><b data-test="tree-abilities-count">0 / 3</b></div>' +
+        '<div class="tt-bank"><span class="label">Bonus bank</span><b data-test="tree-bank">' + fmt(Math.floor(state.bonusBank)) + '</b></div></div>',
+      body: body,
+      secondary: [secBtn('data-test="tree-back" data-sv="close" data-esc', '<span class="wide-only">' + backText[0] + '</span><span class="phone-only">' + backText[1] + '</span>'),
+        secBtn('data-test="tree-abilities" data-sv="tree-abilities"', 'Abilities · 0' + (phone ? '/' : ' / ') + '3')],
+      primary: primary };
+  }
+  function treeAbilitiesPopup() {
+    return { id: 'tree-abilities', label: 'Tech tree', title: 'Abilities · 0 / 3',
+      body: '<p data-test="abilities-note"><b>Coming in the next update.</b></p><p>Some unlocks in the tech tree come with an ability: an action you choose when to use, ' +
+        'ready again after a few weeks. You will be able to equip three of them. Until then, those unlocks can still be bought for what they already do.</p>',
+      primary: primaryBtn('data-test="abilities-back" data-sv="back" data-esc data-autofocus', 'Back to the tech tree') };
+  }
+  function openTree(from) {
+    if (!state || passive) return;
+    openInfo({ mode: 'tree', tab: treeTab, sel: null, focus: 'tab', from: from });
+  }
+  function treeCloseKey(w) { return 'y' + state.year + 'q' + w.quarter; }
+  // At a quarter close (Q1-Q3) the tree opens on its own once, over the board, when the next week is ready.
+  function maybeOpenTree() {
+    if (!state || passive || screen || state.issue) return;
+    const w = E.treeWindow(state);
+    if (!w.open || w.yearEnd || treeSeen === treeCloseKey(w)) return;
+    treeSeen = treeCloseKey(w);
+    reportMinimized = true; // "Back to board" goes to the board, where Start Week is
+    openTree('close');
+  }
+  function treeAction(a, btn) {
+    const arg = btn && btn.dataset.arg;
+    if (a === 'tree') { const w = E.treeWindow(state); if (w.open) treeSeen = treeCloseKey(w); openTree('button'); return true; }
+    if (!screen || screen.mode !== 'tree') return false;
+    if (a === 'tree-tab') { treeTab = arg; setScreen(Object.assign({}, screen, { tab: arg, sel: null, focus: 'tab' })); return true; }
+    if (a === 'tree-sel') { setScreen(Object.assign({}, screen, { sel: arg, focus: 'node' })); return true; }
+    if (a === 'tree-abilities') { setScreen({ mode: 'tree-abilities', back: screen }); return true; }
+    if (a === 'tree-buy') {
+      const r = E.buyUnlock(state, arg);
+      const n = TR.node(arg);
+      message = r.ok ? 'Bought ' + n.name + (n.kind === 'upgrade' ? ' (level ' + r.level + ')' : '') + ' for ' + fmt(r.cost) + ' bonus passings.' : r.reason;
+      setScreen(Object.assign({}, screen, { sel: arg, focus: 'buy' }));
+      const b = $('dialog').querySelector('[data-test="tree-buy"]');
+      if (b && b.disabled) { const node = $('dialog').querySelector('[data-tree-node="' + arg + '"]'); if (node) node.focus(); }
+      return true;
+    }
+    return false;
+  }
+  $('dialog').addEventListener('click', function (ev) {
+    const n = ev.target.closest && ev.target.closest('[data-tree-node]');
+    if (n && screen && screen.mode === 'tree') treeAction('tree-sel', { dataset: { arg: n.dataset.treeNode } });
+  });
+  $('dialog').addEventListener('keydown', function (ev) {
+    const n = ev.target.closest && ev.target.closest('[data-tree-node]');
+    if (!n || (ev.key !== 'Enter' && ev.key !== ' ')) return;
+    ev.preventDefault();
+    if (!ev.repeat) treeAction('tree-sel', { dataset: { arg: n.dataset.treeNode } });
   });
   // ---------- stats and history screens ----------
   // Opening an info screen (stats, history) from the game stops a running week the way Pause does, without counting a
@@ -2634,6 +2916,7 @@
     replaceOffer = ui.view === 'replace' ? ui.replaceOffer : null;
     upgradeView = ui.view === 'upgrade'; upgradeSel = ui.view === 'upgrade' ? ui.upgradeSel : null;
     reportMinimized = !!ui.reportMinimized; recapHidden = !!ui.recapHidden;
+    treeSeen = ui.treeSeen || null;
     lastNoticeId = state.lastIssueResult ? state.lastIssueResult.id : null; $('notice').hidden = true;
     lastBoard = ''; $('board').innerHTML = ''; lastOverlayKey = ''; lastPerks = '';
     forgetPointer();

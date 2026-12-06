@@ -3,7 +3,7 @@
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
   const PM = isNode
-    ? { config: require('../src/config.js'), scoring: require('../src/scoring.js'), engine: require('../src/engine.js'), feedback: require('../src/feedback.js'), sheet: require('../src/sheet.js'), hover: require('../src/hover.js'), save: require('../src/save.js'), stats: require('../src/stats.js'), history: require('../src/history.js'), statsui: require('../src/statsui.js') }
+    ? { config: require('../src/config.js'), scoring: require('../src/scoring.js'), engine: require('../src/engine.js'), feedback: require('../src/feedback.js'), sheet: require('../src/sheet.js'), hover: require('../src/hover.js'), save: require('../src/save.js'), stats: require('../src/stats.js'), tree: require('../src/tree.js'), history: require('../src/history.js'), statsui: require('../src/statsui.js') }
     : root.IdlePM;
   const AP = isNode ? require('./autoplay.js') : root.IdlePMAutoplay;
   const suite = factory(PM, AP);
@@ -1868,6 +1868,309 @@
 
   // The release (index.html): set in one place, BUILD.N, and every file the game loads carries it (?v=), so browsers fetch
   // fresh files after each release. Node only (it reads index.html and the src folder).
+  // ---------- tech tree (Build 13) ----------
+  const TT = PM.tree;
+  // A game at a quarter close (week 13 ready) with a bank to spend. levels: unlocks to own already ({ id: level }).
+  function treeGame(jobs, levels, bank, opts) {
+    const c = testCfg(jobs || [jd({ id: 'J' })], opts);
+    if (opts && opts.cfg) opts.cfg(c);
+    const s = E.createGame(c);
+    s.week = 13; s.phase = 'ready'; s.simMs = 0;
+    s.bonusBank = bank === undefined ? 1e6 : bank;
+    Object.keys(levels || {}).forEach(function (id) { s.tree.levels[id] = levels[id]; });
+    return s;
+  }
+  // Own a node and everything before it (each upgrade on the way at level 1).
+  function ownPath(s, id) {
+    const path = [];
+    for (let n = TT.node(id); n; n = n.needs ? TT.node(n.needs) : null) path.unshift(n.id);
+    path.forEach(function (p) { if (!s.tree.levels[p]) s.tree.levels[p] = 1; });
+  }
+
+  test('tree: five milestone maps of 22 unlocks in the same shape pattern; line names; splits never re-join', function () {
+    eq(TT.nodes().length, 110, '5 x 22 unlocks');
+    TT.STAGES.forEach(function (st) {
+      const list = TT.nodes(st);
+      eq(list.length, 22, st + ': 22 unlocks (start + 7 + 8 + 6)');
+      const shapes = function (li, br) { return list.filter(function (n) { return n.line === li && (br === undefined || n.branch === br); }).map(function (n) { return n.shape; }).join(); };
+      eq(shapes(0), 'circle,square,tri,octagon,circle,tri,end', st + ' line 1');
+      eq(shapes(1, null), 'square,circle,tri', st + ' line 2 before the split');
+      eq(shapes(1, 'A'), 'octagon,tri,end', st + ' branch A'); eq(shapes(1, 'B'), 'square,end', st + ' branch B');
+      eq(shapes(2), 'octagon,circle,tri,square,tri,end', st + ' line 3');
+      eq(list.filter(function (n) { return n.kind === 'end'; }).length, 4, st + ': four ends (branch B has its own)');
+      const pre = list.find(function (n) { return n.line === 1 && n.kind === 'tri' && !n.branch; });
+      eq(list.filter(function (n) { return n.needs === pre.id; }).map(function (n) { return n.branch; }).sort().join(), 'A,B', st + ': both branches need the triangle before the split');
+      assert(!list.some(function (n) { return n.branch === 'B' && TT.node(n.needs).branch === 'A'; }), st + ': nothing in branch B comes from branch A');
+    });
+    eq(TT.lineNames('ce').join(), 'Throughput,Forecasting,Delivery'); eq(TT.lineNames('permit').join(), 'Filing,Plan Check,City Hall');
+    eq(TT.lineNames('activation').join(), 'Cut Night,Light Levels,Turn-Up');
+    eq(['ce-post-mortem', 'design-contingency-route', 'permit-paperless-filing', 'construction-standby-crew', 'activation-standing-window'].every(function (id) {
+      const n = TT.node(id); return n && n.kind === 'end' && n.branch === 'B' && !n.deferred; }), true, 'the five new branch-B ends, all in this build');
+    eq(TT.LINE_COLORS.join(), '#5AB8FF,#FFB547,#B79BFF'); eq(TT.TRUNK_COLOR, '#9B7BFF');
+    // The words the game shows: never the design names of the pieces.
+    const words = /\b(taps?|amplifiers?|splitters?|terminators?|fiber nodes?|spans?|plant maps?)\b/i;
+    TT.nodes().forEach(function (n) { assert(!words.test(TT.effectText(n) + ' ' + n.name + ' ' + n.short + ' ' + TT.deferredNote(n)), n.id + ': ' + TT.effectText(n)); });
+  });
+
+  test('tree: level caps by shape (circle 3, square 4, octagon 5), +3 for each owned triangle around an upgrade, across a split into both branches', function () {
+    const s = treeGame();
+    eq(TT.cap(s, 'ce-load-study-templates'), 3, 'circle'); eq(TT.cap(s, 'ce-desk-follow-ups'), 4, 'square'); eq(TT.cap(s, 'ce-single-drop-path'), 5, 'octagon');
+    eq(TT.node('ce-second-analyst').span.join(), 'ce-load-study-templates,ce-desk-follow-ups,ce-single-drop-path,ce-queue-sweep', 'a triangle raises the upgrades back to the start and on to the next triangle');
+    s.tree.levels['ce-second-analyst'] = 1;
+    eq(TT.cap(s, 'ce-desk-follow-ups'), 7, 'square + one triangle'); eq(TT.cap(s, 'ce-single-drop-path'), 8, 'octagon + one triangle');
+    s.tree.levels['ce-desk-autopilot'] = 1;
+    eq(TT.cap(s, 'ce-single-drop-path'), 11, 'an octagon between two owned triangles: 5 + 3 + 3');
+    eq(TT.cap(s, 'ce-load-study-templates'), 6, 'the second triangle does not reach back past the first');
+    // Across the split: the triangle before it raises the upgrades in both branches; branch A's triangle only its own.
+    eq(TT.node('ce-utilization-dashboard').span.join(), 'ce-survey-margin,ce-data-hygiene,ce-calculated-risk,ce-lessons-learned');
+    s.tree.levels['ce-utilization-dashboard'] = 1;
+    eq(TT.cap(s, 'ce-calculated-risk'), 8, 'branch A octagon 5 + 3'); eq(TT.cap(s, 'ce-lessons-learned'), 7, 'branch B square 4 + 3'); eq(TT.cap(s, 'ce-survey-margin'), 7);
+    s.tree.levels['ce-war-room'] = 1;
+    eq(TT.cap(s, 'ce-calculated-risk'), 11, 'branch A octagon between two triangles'); eq(TT.cap(s, 'ce-lessons-learned'), 7, 'branch A\'s triangle does not reach branch B');
+    eq(TT.cap(s, 'ce-survey-margin'), 7, 'nor back before the split');
+    // Line 3: a square between two triangles, the example in design/tech-tree.md (4 + 3 + 3 = 10).
+    s.tree.levels['ce-hub-batching'] = 1; s.tree.levels['ce-node-split-program'] = 1;
+    eq(TT.cap(s, 'ce-headroom'), 10);
+    eq(TT.cap(s, 'ce-second-analyst'), 1, 'triangles and ends are bought once');
+  });
+
+  test('tree: unlock order (start first, each unlock needs the one before it, both branches need the triangle before the split) and costs', function () {
+    const s = treeGame();
+    eq(TT.canBuy(s, 'ce-load-study-templates').ok, false, 'nothing before the start node');
+    eq(/Needs Capacity Desk/.test(TT.canBuy(s, 'ce-load-study-templates').reason), true);
+    eq(TT.cost(s, 'ce-start'), 100, 'start 100');
+    eq(E.buyUnlock(s, 'ce-start').ok, true);
+    eq(TT.cost(s, 'ce-load-study-templates'), 150, 'level 1 at position 0: 150');
+    eq(TT.cost(s, 'ce-load-study-templates', 1), 240, 'level 2: x1.6');
+    eq(TT.cost(s, 'ce-load-study-templates', 2), 380, 'level 3: x1.6 again, rounded to 10 (384)');
+    eq(TT.cost(s, 'ce-desk-follow-ups'), 230, 'position 1: 150 x 1.5 = 225, rounded to 10');
+    eq(TT.cost(s, 'ce-second-analyst'), 1350, 'a triangle: 4 x the level-1 cost at its position (4 x 337.5)');
+    eq(TT.cost(s, 'ce-risk-register'), 11390, 'an end: 10 x the level-1 cost at its position (10 x 1,139.06)');
+    eq(TT.cost(s, 'ce-post-mortem'), 7590, 'branch B\'s end sits at position 4');
+    eq(TT.canBuy(s, 'ce-desk-follow-ups').ok, false, 'Follow-Ups needs Templates');
+    ownPath(s, 'ce-data-hygiene');
+    eq(TT.canBuy(s, 'ce-calculated-risk').ok, false, 'branch A needs the triangle before the split');
+    eq(TT.canBuy(s, 'ce-lessons-learned').ok, false, 'so does branch B');
+    s.tree.levels['ce-utilization-dashboard'] = 1;
+    eq(TT.canBuy(s, 'ce-calculated-risk').ok && TT.canBuy(s, 'ce-lessons-learned').ok, true, 'both branches open with it');
+    eq(TT.canBuy(s, 'ce-post-mortem').ok, false, 'branch B\'s end needs branch B\'s upgrade');
+    ownPath(s, 'ce-war-room');
+    eq(TT.canBuy(s, 'ce-post-mortem').ok, false, 'branch A does not open branch B\'s end');
+    eq(TT.status(s, 'ce-capacity-lead'), 'deferred'); eq(TT.canBuy(s, 'ce-capacity-lead').reason, 'Coming in the next update.', 'a deferred end cannot be bought');
+    eq(TT.canBuy(s, 'ce-utilization-dashboard').ok, false, 'already unlocked');
+    const d = treeGame(); ownPath(d, 'design-hotkeys');
+    eq(TT.canBuy(d, 'design-second-drafter').ok && TT.node('design-right-of-way-desk').deferred === 'ability' && TT.canBuy(treeGame(null, { 'design-start': 1, 'design-walkout-notes': 1, 'design-easement-check': 1 }), 'design-right-of-way-desk').ok, true,
+      'a triangle whose ability is deferred can still be bought (for its level-cap raise)');
+    eq(TT.count(s, 'ce').owned, Object.keys(s.tree.levels).filter(function (k) { return k.indexOf('ce-') === 0 && s.tree.levels[k] > 0; }).length);
+  });
+
+  test('tree: buying spends bonus passings, one level at a time up to the cap, only at a quarter close', function () {
+    const s = treeGame(null, null, 1000);
+    eq(E.treeWindow(s).open, true, 'week 13 ready: the Q1 close'); eq(E.treeWindow(s).quarter, 1); eq(E.treeWindow(s).week, 12);
+    let r = E.buyUnlock(s, 'ce-start');
+    eq(r.ok, true); eq(r.cost, 100); eq(s.bonusBank, 900); eq(TT.level(s, 'ce-start'), 1);
+    r = E.buyUnlock(s, 'ce-load-study-templates'); eq(r.level, 1); eq(s.bonusBank, 750);
+    r = E.buyUnlock(s, 'ce-load-study-templates'); eq(r.level, 2); eq(s.bonusBank, 510);
+    r = E.buyUnlock(s, 'ce-load-study-templates'); eq(r.level, 3); eq(s.bonusBank, 130);
+    r = E.buyUnlock(s, 'ce-load-study-templates'); eq(r.ok, false); eq(/level cap/.test(r.reason), true, 'at its cap (3/3)');
+    r = E.buyUnlock(s, 'ce-desk-follow-ups'); eq(r.ok, false); eq(/Needs 230 bonus passings; the bank has 130/.test(r.reason), true, r.reason); eq(s.bonusBank, 130, 'a refused buy spends nothing');
+    // Outside a close: view-only.
+    s.bonusBank = 1e6;
+    eq(E.startWeek(s, T0).ok, true);
+    const w = E.treeWindow(s);
+    eq(w.open, false); eq(w.quarter, 2); eq(w.week, 24, 'next close: Q2, after week 24');
+    r = E.buyUnlock(s, 'ce-desk-follow-ups'); eq(r.ok, false); eq(r.reason, 'The tech tree opens at Q2 close (week 24).');
+    const q = treeGame(); q.week = 12; eq(E.treeWindow(q).open, false, 'week 12 not played yet'); q.week = 14; eq(E.treeWindow(q).open, false, 'week 14: past the close');
+    q.week = 37; eq(E.treeWindow(q).quarter, 3); q.week = 25; q.phase = 'draft'; eq(E.treeWindow(q).open, false, 'not during the draft');
+  });
+
+  test('tree: an empty tree changes nothing; the engine reads each owned effect (Capacity Engineering sample: speed, slot, clicks, issue work, issue chance, Risky odds)', function () {
+    const s = treeGame([jd({ id: 'A' })]);
+    const job = E.jobById(s, 'A');
+    eq(E.speedBonus(s, job, 'ce'), 0); eq(E.stageSlots(s, 'ce'), PM.config.stages[0].slots);
+    s.tree.levels['ce-start'] = 1;
+    eq(E.speedBonus(s, job, 'ce'), 5, 'start node: +5%');
+    s.tree.levels['ce-load-study-templates'] = 2;
+    eq(E.speedBonus(s, job, 'ce'), 13, '+4% per level');
+    s.tree.levels['ce-single-drop-path'] = 1;
+    eq(E.speedBonus(s, job, 'ce'), 19, 'single-housing Jobs +6%');
+    eq(E.speedBonus(s, job, 'design'), 0, 'only in its milestone');
+    s.tree.levels['ce-second-analyst'] = 1;
+    eq(E.stageSlots(s, 'ce'), PM.config.stages[0].slots + 1, 'Second Analyst: +1 slot');
+    s.tree.levels['ce-desk-follow-ups'] = 2;
+    eq(E.startWeek(s, T0).ok, true);
+    near(E.followUpView(s, 'A').workDays, 0.004 * 1.2, 'clicks +10% per level', 1e-12);
+    const tpl = PM.config.issues.templates.find(function (t) { return t.id === 'ce-survey-gap'; });
+    const base = E.buildIssue(treeGame([jd({ id: 'A' })]), tpl, E.jobById(treeGame([jd({ id: 'A' })]), 'A'));
+    s.tree.levels['ce-survey-margin'] = 2;
+    s.tree.levels['ce-calculated-risk'] = 3;
+    const iss = E.buildIssue(s, tpl, job);
+    const risky = iss.options.find(function (o) { return o.kind === 'risky'; }), riskyBase = base.options.find(function (o) { return o.kind === 'risky'; });
+    near(risky.chance, Math.min(Math.max(riskyBase.chance, 0.8), riskyBase.chance + 0.09), 'Calculated Risk: +3% per level', 1e-9);
+    const days = function (o) { return o.consequences.join(' '); };
+    assert(days(iss.options[0]) !== days(base.options[0]) || !/day/.test(days(base.options[0])), 'Survey Margin: the added work is 16% smaller: ' + days(iss.options[0]) + ' vs ' + days(base.options[0]));
+    // Issue chance: Data Hygiene skips some issues, drawing from the issue stream only when owned.
+    const run = function (lv) {
+      let n = 0;
+      for (let seed = 1; seed <= 60; seed++) {
+        const g = treeGame([jd({ id: 'B', work: { ce: 50 } })], { 'ce-start': 1, 'ce-load-study-templates': 1, 'ce-survey-margin': 1, 'ce-data-hygiene': lv }, 0, { cfg: function (c) { c.seed = seed; c.issues.chance = 1; } });
+        g.rng.issues = seed * 7919;
+        E.startWeek(g, T0); E.syncClock(g, T0 + W(g));
+        if (g.issue) n++;
+      }
+      return n;
+    };
+    const none = run(0), many = run(3);
+    assert(many < none, 'Data Hygiene level 3: fewer CE issues (' + many + ' of 60 vs ' + none + ')');
+  });
+
+  test('tree: Design, Permitting, Construction and Activation samples (Risky losses, saved progress, crew no-show, missed window, sign-off pay, raw passings, Cutover Batch)', function () {
+    // Design: Passing Protection shrinks a Risky loss's passings cost; Contingency Route removes it.
+    const dTpl = PM.config.issues.templates.find(function (t) { return t.id === 'design-row-conflict'; });
+    const fail = function (s) { const o = E.buildIssue(s, dTpl, E.jobById(s, 'D')).options.find(function (x) { return x.kind === 'risky'; }); return o.failure.effects.filter(function (e) { return e.type === 'passingsPct'; }); };
+    const dj = [jd({ id: 'D' })];
+    const basePct = fail(treeGame(dj))[0].pct;
+    assert(basePct < 0, 'the Risky loss costs passings (' + basePct + '%)');
+    const prot = treeGame(dj); ownPath(prot, 'design-passing-protection'); prot.tree.levels['design-passing-protection'] = 4;
+    near(fail(prot)[0].pct, basePct * 0.88, 'Passing Protection level 4: 12% less', 1e-9);
+    const cont = treeGame(dj); ownPath(cont, 'design-contingency-route');
+    eq(fail(cont).length, 0, 'Contingency Route: Design Risky losses never cost passings');
+    // Permitting: Paperless Filing keeps all Permitting progress when a Job is sent back for more drawings.
+    const pTpl = PM.config.issues.templates.find(function (t) { return t.id === 'permit-drawings'; });
+    const sendBack = function (s) {
+      const j = E.jobById(s, 'P');
+      s.phase = 'running'; s.week = 14;
+      ['ce', 'design'].forEach(function () { j.cur.progress = j.cur.work; });
+      j.stage = 'permit'; j.cur = { work: 2, progress: 1.5, active: true }; j.work.permit = 2;
+      const o = E.buildIssue(s, pTpl, j).options.find(function (x) { return x.kind === 'risky'; });
+      o.failure.effects.forEach(function () {});
+      s.issue = E.buildIssue(s, pTpl, j); s.issue.options.forEach(function (x) { if (x.kind === 'risky') x.chance = 0; });
+      E.resolveIssue(s, s.issue.options.findIndex(function (x) { return x.kind === 'risky'; }), T0);
+      return j;
+    };
+    const plainP = sendBack(treeGame([jd({ id: 'P', permit: true })]));
+    eq(plainP.stage, 'design', 'a lost Risky sends the Job back to Design'); eq(plainP.permitKept, undefined, 'and keeps no Permitting progress');
+    const paper = treeGame([jd({ id: 'P', permit: true })]); ownPath(paper, 'permit-paperless-filing');
+    const pj = sendBack(paper);
+    near(pj.permitKept, 1.5, 'Paperless Filing: all 1.5 days of Permitting progress kept', 1e-9);
+    // Construction: Backup Crew shortens "Crew no-show"; Standby Crew makes it cost nothing.
+    const cTpl = PM.config.issues.templates.find(function (t) { return t.id === 'cons-crew-no-show'; });
+    const effs = function (s) { return E.buildIssue(s, cTpl, E.jobById(s, 'C')).options.map(function (o) { return o.kind === 'risky' ? o.failure.effects.concat(o.success.effects) : o.effects; }); };
+    const cj = [jd({ id: 'C', housings: 2 })];
+    const sumDays = function (list) { return list.reduce(function (a, l) { return a + l.reduce(function (b, e) { return b + (e.days || 0); }, 0); }, 0); };
+    const cBase = sumDays(effs(treeGame(cj)));
+    const backup = treeGame(cj); ownPath(backup, 'construction-backup-crew'); backup.tree.levels['construction-backup-crew'] = 2;
+    near(sumDays(effs(backup)), Math.round(cBase * 0.8 * 100) / 100, 'Backup Crew level 2: delays 20% shorter', 0.05);
+    const standby = treeGame(cj); ownPath(standby, 'construction-standby-crew');
+    eq(effs(standby).every(function (l) { return l.length === 0; }), true, 'Standby Crew: "Crew no-show" never costs anything');
+    // Activation: Standing Window keeps the slot when a maintenance window is missed.
+    const aTpl = PM.config.issues.templates.find(function (t) { return t.id === 'act-window-missed'; });
+    const slots = function (s) { return E.buildIssue(s, aTpl, E.jobById(s, 'A')).options.some(function (o) { return (o.effects || o.failure.effects.concat(o.success.effects)).some(function (e) { return e.type === 'tempSlots'; }); }); };
+    eq(slots(treeGame([jd({ id: 'A' })])), true, 'the missed window costs a slot');
+    const sw = treeGame([jd({ id: 'A' })]); ownPath(sw, 'activation-standing-window');
+    eq(slots(sw), false, 'Standing Window: never costs a slot');
+    // Sign-off pay (Construction's Build Pay), raw passings (Activation's Subscriber Count) and Cutover Batch, paid at settlement.
+    const pay = treeGame([jd({ id: 'X', housings: 2, passings: 200 }), jd({ id: 'Y', housings: 1, passings: 100 })]);
+    ownPath(pay, 'construction-build-pay'); pay.tree.levels['construction-build-pay'] = 2;
+    pay.tree.levels['activation-subscriber-count'] = 3; // effects read owned levels; the order is the shop's rule
+    eq(E.startWeek(pay, T0).ok, true); E.syncClock(pay, T0 + W(pay)); if (pay.phase === 'friday') E.endWeek(pay);
+    const st = pay.settlements[pay.settlements.length - 1];
+    const lx = st.lines.find(function (l) { return l.jobId === 'X'; }), ly = st.lines.find(function (l) { return l.jobId === 'Y'; });
+    eq(lx.raw, 206, 'Subscriber Count level 3: +3% raw passings (200 -> 206)'); eq(ly.raw, 103);
+    eq(lx.bonuses.filter(function (b) { return b.kind === 'tree'; }).map(function (b) { return b.amount; }).join(), '30', 'Build Pay level 2: 30 bonus passings for a 2-housing Job');
+    eq(ly.bonuses.length, 0, 'a single-housing Job earns no sign-off pay');
+    eq(E.bonusBySource(st).tree, 30);
+    const cut = treeGame([jd({ id: 'X', passings: 200 }), jd({ id: 'Y', passings: 100 })]); ownPath(cut, 'activation-cutover-batch');
+    eq(E.startWeek(cut, T0).ok, true); E.syncClock(cut, T0 + W(cut)); if (cut.phase === 'friday') E.endWeek(cut);
+    const cst = cut.settlements[cut.settlements.length - 1];
+    const cb = cst.weeklyBonuses.find(function (b) { return b.tree; });
+    eq(cb && cb.amount, 15, 'Cutover Batch: two Jobs cleared on the same workday pay 5% of their passings (10 + 5)');
+    eq(E.bonusBySource(cst).tree, 15); eq(cst.bonusPassings, 15);
+  });
+
+  test('tree: Lessons Learned and Post-Mortem wait for the next Job / issue after a Capacity Engineering Risky loss; Risk Register pays Risky wins at the settlement', function () {
+    const s = treeGame([jd({ id: 'A', work: { ce: 50 } }), jd({ id: 'B', work: { ce: 50 } })], null, 0, { slots: { ce: 1 } });
+    ownPath(s, 'ce-post-mortem'); s.tree.levels['ce-lessons-learned'] = 2; ownPath(s, 'ce-risk-register');
+    eq(E.startWeek(s, T0).ok, true);
+    const tpl = PM.config.issues.templates.find(function (t) { return t.id === 'ce-survey-gap'; });
+    const roll = function (win) {
+      s.issue = E.buildIssue(s, tpl, E.jobById(s, 'A'));
+      const i = s.issue.options.findIndex(function (o) { return o.kind === 'risky'; });
+      s.issue.options[i].chance = win ? 1 : 0;
+      return E.resolveIssue(s, i, T0);
+    };
+    roll(false);
+    eq(s.tree.flags['lessons:ce'], 20, 'Lessons Learned level 2 waits: +20%'); eq(s.tree.flags['postMortem:ce'], true, 'Post-Mortem waits');
+    const b = E.jobById(s, 'B'); b.cur.active = false; b.started = {};
+    E.jobById(s, 'A').stage = 'design'; E.jobById(s, 'A').cur = { work: 1, progress: 0, active: false };
+    E.syncClock(s, T0 + 1);
+    eq(b.treeBoost && b.treeBoost.ce, 20, 'the next Job to start CE gets it'); eq(s.tree.flags['lessons:ce'], undefined, 'once');
+    eq(E.speedBonus(s, b, 'ce') >= 20, true);
+    s.issue = null;
+    const s2 = clone(s); delete s2.tree.flags['postMortem:ce'];
+    const full = E.buildIssue(s2, tpl, E.jobById(s2, 'B'));
+    s.issuePlan = { atMs: s.simMs }; s.config.issues.chance = 1;
+    const half = E.buildIssue(s, tpl, b);
+    eq(half.postMortem, true); eq(half.treeNotes[0], 'Post-Mortem: this issue costs half.');
+    const d0 = full.options[0].effects.concat(full.options[1].failure ? full.options[1].failure.effects : []).map(function (e) { return e.days || 0; });
+    const d1 = half.options[0].effects.concat(half.options[1].failure ? half.options[1].failure.effects : []).map(function (e) { return e.days || 0; });
+    d0.forEach(function (d, i) { near(d1[i], Math.round(d * 0.5 * 100) / 100, 'cost ' + i + ' halved', 1e-9); });
+    roll(true); roll(true);
+    const pending = s.tree.pending.map(function (p) { return p.amount; }).join();
+    eq(pending, '150,150', 'Risk Register: each Risky win pays 150, waiting for the settlement');
+  });
+
+  test('tree: the tree and the bonus bank carry over to Year 2; a missed year ends the Project and a New Run starts with an empty tree', function () {
+    const c = testCfg([jd({ id: 'LONG', housings: 2, passings: 500, work: { ce: 1000 } })]); c.weeksPerMonth = 1;
+    c.months = c.months.map(function (m) { return { name: m.name, target: 1000 }; });
+    c.tree.closeWeeks = [3, 6, 9, 12];
+    const s = E.createGame(c); s.tokens = 2;
+    playShortYear(s, [1100, 1000, 1000], 10);
+    eq(E.treeWindow(s).open, false, 'week 3 settled, its draft not taken yet');
+    eq(E.continueToNextMonth(s).ok, true, 'continue'); eq(E.pickCard(s, 0).ok, true, 'draft pick');
+    eq(E.treeWindow(s).open, true, 'week 4 ready: Q1 close'); s.bonusBank += 5000;
+    eq(E.buyUnlock(s, 'design-start').ok, true, 'buy the start node'); eq(E.buyUnlock(s, 'design-cad-templates').ok, true, 'buy an upgrade');
+    const bank = s.bonusBank;
+    playShortYear(s, [1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1500], 0);
+    eq(E.fiscalYearView(s).won, true, 'Year 1 won');
+    const w = E.treeWindow(s);
+    eq(w.open && w.yearEnd && w.quarter === 4 && w.week === 12, true, 'the won year\'s result is the Q4 close');
+    const yb = E.buyUnlock(s, 'design-cad-templates');
+    eq(yb.ok, true, 'buying at the year-end close: ' + yb.reason);
+    const levels = JSON.stringify(s.tree.levels), after = s.bonusBank;
+    assert(after > bank - 1000, 'month payouts added to the bank');
+    eq(E.startNextYear(s).ok, true, 'Start Year 2');
+    eq(JSON.stringify(s.tree.levels), levels, 'every unlock and level carries over'); eq(s.bonusBank, after, 'so does the bank');
+    eq(E.speedBonus(s, E.jobById(s, 'LONG'), 'design'), 13, 'and keeps working in Year 2 (5 + 2 x 4)');
+    eq(E.treeWindow(s).open, false, 'Year 2 week 1: closed until its Q1 close');
+    // A missed year: no Year 2, and a New Run starts from nothing.
+    const m = E.createGame(c); m.tree.levels['ce-start'] = 1; m.bonusBank = 999;
+    playShortYear(m, [100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100], 0);
+    eq(E.fiscalYearView(m).won, false);
+    eq(E.treeWindow(m).open, false, 'a missed year has no Q4 close'); eq(E.treeWindow(m).missed, true);
+    eq(E.startNextYear(m).ok, false, 'a missed year ends the Project (tree and bank with it)');
+    const fresh = E.newRun(c, { seed: 5 });
+    eq(JSON.stringify(fresh.tree.levels), '{}', 'New Run: an empty tree'); eq(fresh.bonusBank, 0, 'and an empty bank');
+  });
+
+  test('save: a Build 12 (v3) save migrates to Build 13 (v4) with an empty tech tree and the bonus bank kept; tree levels are validated', function () {
+    const s = treeGame(null, { 'ce-start': 1 }, 4321);
+    const e = JSON.parse(saveText(s));
+    e.version = 3; e.build = '12'; e.run.build = '12'; delete e.state.tree; delete e.state.config.tree; delete e.ui.treeSeen;
+    const p = PM.save.parseSave(JSON.stringify(e));
+    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.fromVersion, 3); eq(p.envelope.version, 4); eq(p.envelope.run.build, '12', 'the run keeps its build');
+    eq(JSON.stringify(p.envelope.state.tree), JSON.stringify(TT.create()), 'an empty tree'); eq(p.envelope.state.bonusBank, 4321, 'the bank is kept');
+    eq(JSON.stringify(p.envelope.state.config.tree), JSON.stringify(PM.config.tree), 'the tree rules from Build 13');
+    const L = PM.save.loadEnvelope(p.envelope, 0);
+    eq(E.treeWindow(L.state).open, true); eq(E.buyUnlock(L.state, 'ce-start').ok, true, 'the migrated game can buy');
+    const bad = JSON.parse(saveText(s)); bad.state.tree.levels['ce-nope'] = 1;
+    eq(PM.save.parseSave(JSON.stringify(bad)).ok, false, 'an unknown unlock is rejected');
+    const two = JSON.parse(saveText(s)); two.state.tree.levels['ce-start'] = 2;
+    eq(PM.save.parseSave(JSON.stringify(two)).ok, false, 'a start node, triangle or end above level 1 is rejected');
+    const ui = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, RUN_META, { treeSeen: 'y1q1' }, SAVE_AT)));
+    eq(ui.envelope.ui.treeSeen, 'y1q1', 'the last close whose tree opened on its own is saved');
+  });
+
   if (typeof module === 'object' && module.exports) test('release: index.html loads styles.css and every src script with ?v=RELEASE; RELEASE is BUILD.N for the current build', function () {
     const fs = require('fs'), path = require('path'), root = path.join(__dirname, '..');
     const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
@@ -1926,6 +2229,7 @@
       if (B11.fiscal[f.id]) { f.effects = clone(B11.fiscal[f.id].effects); f.text = B11.fiscal[f.id].text; }
     });
     st.config.followUp = { workDaysPerClick: 0.04 }; delete st.config.years;
+    delete st.config.tree; delete st.tree; delete e.ui.treeSeen; // Build 13 additions
     ['year', 'bonusBank', 'pastYears', 'yearStartTokens'].forEach(function (k) { delete st[k]; });
     const credit = function (x) { return x.rawPassings + Math.round(x.bonusPassings / 4); }; // stand-in Build 11 bonus credit
     st.settlements = st.settlements.map(function (x) {
@@ -1952,18 +2256,18 @@
     if (build === undefined) delete e.run.build; else e.run.build = build;
     return e;
   }
-  test('save: run metadata records the build the run started in (Build 12), kept when continued (a Build 10 run stays Build 10); older saves without it load as "unknown"', function () {
+  test('save: run metadata records the build the run started in (Build 13), kept when continued (a Build 10 run stays Build 10); older saves without it load as "unknown"', function () {
     const s = E.newRun(uiCfg(), { seed: 21, weekSeconds: 60 });
     E.pickOpening(s, 0);
-    eq(PM.save.BUILD, '12', 'current build'); eq(PM.save.VERSION, 3, 'format version');
+    eq(PM.save.BUILD, '13', 'current build'); eq(PM.save.VERSION, 4, 'format version');
     const meta = Object.assign({}, RUN_META, { build: PM.save.BUILD });
     const p = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, meta, null, SAVE_AT)));
-    eq(p.ok, true, p.reason); eq(p.envelope.version, 3); eq(p.envelope.run.build, '12');
+    eq(p.ok, true, p.reason); eq(p.envelope.version, 4); eq(p.envelope.run.build, '13');
     const L = PM.save.loadEnvelope(p.envelope, 0);
-    eq(L.run.build, '12', 'continued run keeps it');
-    eq(PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L.state, L.run, null, SAVE_AT))).envelope.run.build, '12', 'and saves it again unchanged');
+    eq(L.run.build, '13', 'continued run keeps it');
+    eq(PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L.state, L.run, null, SAVE_AT))).envelope.run.build, '13', 'and saves it again unchanged');
     const old = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, Object.assign({}, RUN_META, { build: '10' }), null, SAVE_AT)));
-    eq(PM.save.loadEnvelope(old.envelope, 0).run.build, '10', 'a run started in Build 10 keeps Build 10 when continued in Build 12');
+    eq(PM.save.loadEnvelope(old.envelope, 0).run.build, '10', 'a run started in Build 10 keeps Build 10 when continued in Build 13');
     const q = PM.save.parseSave(JSON.stringify(asV1(s)));
     eq(q.ok, true, q.reason); eq(q.migrated, true); eq(q.envelope.run.build, 'unknown', 'a save from before the field');
     eq(PM.save.summarize(q.envelope).build, 'unknown');
@@ -1975,7 +2279,7 @@
     const NT = PM.stats.NOT_TRACKED;
     const s = savePlayYear(6, { weeks: 6 }).state;
     const p = PM.save.parseSave(JSON.stringify(asV1(s, '9')));
-    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.fromVersion, 1); eq(p.envelope.version, 3, 'v1 -> v2 -> v3');
+    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.fromVersion, 1); eq(p.envelope.version, 4, 'v1 -> v2 -> v3 -> v4');
     eq(p.envelope.run.build, '9', 'a migrated run keeps its original build');
     const L = PM.save.loadEnvelope(p.envelope, 0);
     ['sim', 'perks', 'input'].forEach(function (k) { eq(L.state.stats[k], NT, k + ' not tracked (not zero)'); });
@@ -1992,10 +2296,10 @@
     const again = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L.state, L.run, null, SAVE_AT)));
     eq(again.ok, true, again.reason); eq(again.migrated, false); eq(again.envelope.state.stats.perks, NT);
     // A later version plugs another step into the same table; a missing step is reported, never guessed.
-    const v4 = Object.assign({}, PM.save.MIGRATIONS, { 3: function (e) { e.version = 4; e.history2 = { tracked: false }; return e; } });
-    const p4 = PM.save.parseSave(JSON.stringify(asV1(s, '9')), { version: 4, migrations: v4 });
-    eq(p4.ok, true, p4.reason); eq(p4.envelope.version, 4); eq(p4.envelope.history2.tracked, false);
-    eq(PM.save.parseSave(JSON.stringify(asV1(s, '9')), { version: 5, migrations: v4 }).ok, false, 'missing step');
+    const v5 = Object.assign({}, PM.save.MIGRATIONS, { 4: function (e) { e.version = 5; e.history2 = { tracked: false }; return e; } });
+    const p5 = PM.save.parseSave(JSON.stringify(asV1(s, '9')), { version: 5, migrations: v5 });
+    eq(p5.ok, true, p5.reason); eq(p5.envelope.version, 5); eq(p5.envelope.history2.tracked, false);
+    eq(PM.save.parseSave(JSON.stringify(asV1(s, '9')), { version: 6, migrations: v5 }).ok, false, 'missing step');
   });
 
   test('save: a Build 11 (v2) save migrates to Build 12 (v3): progress kept, goal credit dropped, bank 0, Year 1, MET on raw, rules updated', function () {
@@ -2007,7 +2311,7 @@
     jan.goalCredit = jan.rawPassings >= jan.target ? jan.target - 1 : jan.target + 500; jan.met = jan.goalCredit >= jan.target; // MET disagrees with raw
     assert(/goalCredit/.test(JSON.stringify(e)), 'fixture has goal credit');
     const p = PM.save.parseSave(JSON.stringify(e));
-    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.fromVersion, 2); eq(p.envelope.version, 3); eq(p.envelope.run.build, '11', 'the run keeps its build');
+    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.fromVersion, 2); eq(p.envelope.version, 4); eq(p.envelope.run.build, '11', 'the run keeps its build');
     const st = p.envelope.state;
     assert(!/goalCredit|milestoneCredits|jobLevelCredit|bonusCredit/.test(JSON.stringify(st)), 'no goal credit left anywhere');
     eq(st.year, 1); eq(st.bonusBank, 0); eq(st.pastYears.length, 0);
@@ -2142,8 +2446,8 @@
     eq(play(control().state), 'ab2a3dd6:219634', 'scripted year, seed 4');
     eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), '7eb473fe:226573', 'autoplay mixed-plus, seed 7');
     eq(play(AP.playRun(E, PM.config, { seed: 3, strategy: 'passive' }).state), '3e2a61d4:235315', 'autoplay passive, seed 3');
-    // And the whole state (stats left out) as Build 12 records it, so any later change to it shows up here.
-    eq(outcome(control().state), '34bf3270:647148', 'scripted year, seed 4 (Build 12 state)');
+    // And the whole state (stats left out) as Build 13 records it (an empty tech tree added), so any later change shows up here.
+    eq(outcome(control().state), '80ecb9f2:647470', 'scripted year, seed 4 (Build 13 state)');
   });
 
   test('stats: counters are identical between an uninterrupted year and the same year with reloads at every checkpoint type', function () {
