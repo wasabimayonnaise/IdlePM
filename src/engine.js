@@ -941,8 +941,11 @@
       // Month-end payout: raw passings over the base goal, 1:1 into the bonus bank (they still count towards the year).
       const payout = Math.max(0, state.totals.rawPassings - target);
       addBonus(state, 0, payout);
+      // Quarterly budget at a quarter close: a share of the quarter's raw passings, met or not.
+      const quarter = quarterBudget(state);
+      if (quarter) addBonus(state, 0, quarter.budget);
       state.phase = 'recap';
-      state.recap = buildRecap(state, { status: status, tokensAfter: state.tokens, maxTokens: state.config.rerolls.maxTokens }, payout);
+      state.recap = buildRecap(state, { status: status, tokensAfter: state.tokens, maxTokens: state.config.rerolls.maxTokens }, payout, quarter);
       state.monthResults.push(state.recap);
       state.runComplete = state.week >= totalWeeks(state);
     } else {
@@ -986,6 +989,16 @@
       }
     }
     return out;
+  }
+
+  // At a quarter close (the last week of a closeWeeks month): { quarter, rawPassings (the quarter's settled weeks), share,
+  // budget }; null in any other week, or when the rules have no quarterly budget (a save from before it).
+  function quarterBudget(state) {
+    const t = state.config.tree, i = t ? t.closeWeeks.indexOf(state.week) : -1;
+    if (i < 0 || !t.quarterBudget) return null;
+    const from = i ? t.closeWeeks[i - 1] : 0;
+    const raw = state.settlements.reduce(function (a, s) { return s.week > from && s.week <= state.week ? a + s.rawPassings : a; }, 0);
+    return { quarter: i + 1, rawPassings: raw, share: t.quarterBudget, budget: Math.round(raw * t.quarterBudget) };
   }
 
   function addBonus(state, raw, bonus) {
@@ -1205,7 +1218,7 @@
   // The one rule for "met": month close records it, and the stats screen marks met months with it.
   function monthMet(rawPassings, target) { return rawPassings >= target; }
 
-  function buildRecap(state, tokenAward, payout) {
+  function buildRecap(state, tokenAward, payout, quarter) {
     const m = monthView(state);
     const pushes = state.jobs.filter(function (j) { return j.stage !== 'cleared'; }).map(function (j) { return pushDetail(state, j); })
       .sort(function (a, b) { return a.stagesLeft - b.stagesLeft || (a.jobId < b.jobId ? -1 : 1); });
@@ -1217,6 +1230,7 @@
       month: m.name, monthIndex: m.index, target: m.target,
       carryIn: m.carryIn, catchUpTarget: m.catchUpTarget, carryOut: m.remainingRaw,
       rawPassings: state.totals.rawPassings, bonusPassings: state.totals.bonusPassings, payout: payout || 0, bankAfter: state.bonusBank,
+      quarter: quarter || null,
       met: monthMet(state.totals.rawPassings, m.target), pushes: pushes, pushGroups: pushGroups, tokenAward: tokenAward || null,
       weeks: state.settlements.filter(function (s) { return Math.floor((s.week - 1) / state.config.weeksPerMonth) === m.index; })
         .map(function (s) { return { week: s.week, rawPassings: s.rawPassings, bonusPassings: s.bonusPassings }; })

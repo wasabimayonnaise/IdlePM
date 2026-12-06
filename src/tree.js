@@ -250,222 +250,316 @@
 
   // ---------- route drawings ----------
   // Each milestone has its own route shape (same unlocks, rules and colours; only the drawing differs), for the desktop map
-  // ('wide', 560 x 404) and the phone map ('phone', 342 wide, three columns top to bottom). Per line:
-  //   head: where the line leaves the trunk (or the start node); name: [x, y, anchor] of the line name (its baseline);
-  //   pts: one point per unlock in line order, [x, y, side, via, max]: side of its label ('b' below, 'a' above, 'r' right,
-  //   'l' left; default 'b' wide, 'r' phone), via: bend points between the previous unlock (or head or split) and this one,
-  //   max: the label width before the name wraps to two lines. Line 2 also has split (the fork point after its triangle), and
-  //   A and B (the branch points). trunk: polylines in the start node's violet. Only straight and 45 degree segments.
+  // ('wide': the drawing is cropped to its own extent and scaled to fill the map area) and the phone map ('phone', 342 wide,
+  // three columns top to bottom). Per map:
+  //   start: [x, y, side] of the start node (a rectangle); s3: [x, y, dir] of the 3-way splitter that feeds the three lines
+  //   (dir = the direction of travel in degrees: 0 right, 90 down, 180 left, 270 up; 45 steps also work); feed: bend points
+  //   from the start node to the splitter.
+  // Per line: leg: the splitter leg it leaves from ('L' or 'R', left or right of the direction of travel, or 'M' the middle);
+  //   name: [x, y, anchor] of the line name (its baseline); pts: one point per unlock in line order, [x, y, side, via, max]:
+  //   side of its label ('b' below, 'a' above, 'r' right, 'l' left; left out, the first free side is used, wide b a r l,
+  //   phone r l b a), via: bend points between the previous point and this one, max: the label width before the name wraps
+  //   (left out, the widest wrap that fits). A null x or y repeats the previous point's. Line 2 also has s2: [x, y, dir, legA]
+  //   (its 2-way splitter after the triangle; branch A leaves from legA, branch B from the other leg), stub (bend points from
+  //   the triangle to it), and A and B (the branch points). Only straight and 45 degree segments.
   const ROUTES = {
     ce: { route: 'trunk',
-      wide: { start: [30, 205], trunk: [[[46, 205], [70, 205]], [[70, 70], [70, 340]]],
+      wide: { start: [30, 190], s3: [72, 190, 0],
         lines: [
-          { head: [70, 70], name: [84, 38], pts: [[115, 70], [180, 70], [245, 70], [310, 70], [375, 70], [441, 70], [505, 70]] },
-          { head: [70, 180], name: [84, 148], pts: [[115, 180], [180, 180], [245, 180]], split: [285, 180],
-            A: [[335, 180], [431, 180], [500, 180]], B: [[335, 240, 'b', [[285, 240]]], [400, 240]] },
-          { head: [70, 340], name: [84, 308], pts: [[115, 340], [180, 340], [246, 340], [310, 340], [376, 340], [445, 340]] }
+          { leg: 'L', name: [101, 40], pts: [[132, 60, null, [[93, 60]]], [196, 60], [260, 60], [324, 60], [388, 60], [452, 60], [516, 60]] },
+          { leg: 'M', name: [101, 170], pts: [[132, 190], [196, 190], [260, 190]], s2: [300, 190, 0, 'L'],
+            A: [[356, 183], [420, 183], [484, 183]], B: [[362, 252, null, [[321, 252]]], [430, 252]] },
+          { leg: 'R', name: [101, 300], pts: [[132, 320, null, [[93, 320]]], [196, 320], [260, 320], [324, 320], [388, 320], [452, 320]] }
         ] },
-      phone: { h: 470, start: [171, 18], trunk: [[[171, 31], [171, 44]], [[24, 44], [250, 44]]],
+      phone: { h: 470, start: [137, 20], s3: [137, 50, 90],
         lines: [
-          { head: [24, 44], name: [36, 62], pts: [[24, 90], [24, 136], [24, 182], [24, 228], [24, 274], [24, 320], [24, 366]] },
-          { head: [137, 44], name: [149, 62], pts: [[137, 90], [137, 150], [137, 210]], split: [137, 250],
-            A: [[137, 300], [137, 352], [137, 404]], B: [[250, 372, 'r', [[160, 273], [227, 273], [227, 349]]], [250, 420]] },
-          { head: [250, 44], name: [262, 62], pts: [[250, 90], [250, 136], [250, 182], [250, 228], [250, 274], [250, 320]] }
+          { leg: 'R', name: [36, 92], pts: [[24, 110, null, [[131, 76], [24, 76]]], [24, 156], [24, 202], [24, 248], [24, 294], [24, 340], [24, 386]] },
+          { leg: 'M', name: [149, 92], pts: [[137, 112], [137, 162], [137, 212]], s2: [137, 248, 90, 'R'],
+            A: [[131, 310], [131, 360], [131, 410]], B: [[250, 380, null, [[160, 283], [227, 283], [227, 357]]], [250, 430]] },
+          { leg: 'L', name: [262, 92], pts: [[250, 110, null, [[143, 76], [250, 76]]], [250, 154], [250, 198], [250, 242], [250, 286], [250, 330]] }
         ] } },
     design: { route: 'staircase',
-      wide: { start: [30, 150], trunk: [[[46, 150], [62, 150]], [[62, 40], [62, 280]]],
+      wide: { start: [30, 150], s3: [72, 150, 0],
         lines: [
-          { head: [62, 40], name: [76, 24], pts: [[100, 40], [160, 40], [220, 40], [305, 70, 'b', [[245, 40], [275, 70]]], [365, 70], [450, 100, 'b', [[390, 70], [420, 100]]], [510, 100]] },
-          { head: [62, 150], name: [76, 134], pts: [[100, 150], [160, 150], [220, 150]], split: [255, 150],
-            A: [[330, 180, 'b', [[275, 150], [305, 180]]], [390, 180], [475, 210, 'b', [[415, 180], [445, 210]]]], B: [[255, 205, 'l'], [255, 262, 'l']] },
-          { head: [62, 280], name: [76, 262], pts: [[100, 280], [160, 280], [240, 310, 'b', [[185, 280], [215, 310]]], [300, 310], [380, 340, 'b', [[325, 310], [355, 340]]], [440, 340]] }
+          { leg: 'L', name: [101, 22], pts: [[130, 40, null, [[93, 40]]], [190, 40], [250, 40], [335, 70, null, [[275, 40], [305, 70]]], [395, 70], [480, 100, null, [[420, 70], [450, 100]]], [540, 100]] },
+          { leg: 'M', name: [101, 132], pts: [[130, 150], [190, 150], [250, 150]], s2: [290, 150, 0, 'L'],
+            A: [[390, 180, null, [[335, 143], [372, 180]]], [450, 180], [535, 210, null, [[475, 180], [505, 210]]]], B: [[311, 215], [311, 272]] },
+          { leg: 'R', name: [101, 262], pts: [[130, 280, null, [[93, 280]]], [190, 280], [270, 310, null, [[215, 280], [245, 310]]], [330, 310], [410, 340, null, [[355, 310], [385, 340]]], [470, 340]] }
         ] },
-      phone: { h: 490, start: [24, 20], trunk: [[[24, 33], [24, 45], [117, 45], [137, 65], [230, 65], [250, 85]]],
+      phone: { h: 515, start: [30, 20], s3: [30, 50, 90],
         lines: [
-          { head: [24, 45], name: [36, 62], pts: [[24, 90], [24, 136], [24, 182], [24, 228], [24, 274], [24, 320], [24, 366]] },
-          { head: [137, 65], name: [149, 82], pts: [[137, 110], [137, 156], [137, 202]], split: [137, 236],
-            A: [[250, 386, 'r', [[160, 259], [227, 259], [227, 363]]], [250, 430], [250, 474]], B: [[137, 290], [137, 345]] },
-          { head: [250, 85], name: [262, 102], pts: [[250, 128], [250, 172], [250, 216], [250, 260], [250, 304], [250, 348]] }
+          { leg: 'R', name: [36, 100], pts: [[24, 124], [24, 170], [24, 216], [24, 262], [24, 308], [24, 354], [24, 400]] },
+          { leg: 'M', name: [149, 122], pts: [[137, 140, null, [[30, 86], [117, 86], [137, 106]]], [137, 186], [137, 232]], s2: [137, 266, 90, 'L'],
+            A: [[250, 406, null, [[160, 301], [229, 301], [229, 385]]], [250, 450], [250, 494]], B: [[131, 330], [131, 380]] },
+          { leg: 'L', name: [262, 142], pts: [[250, 160, null, [[36, 72], [230, 72], [250, 92]]], [250, 202], [250, 244], [250, 286], [250, 328], [250, 370]] }
         ] } },
     permit: { route: 'fan',
-      wide: { start: [30, 202], trunk: [[[46, 202], [66, 202]]],
+      wide: { start: [30, 202], s3: [72, 202, 0],
         lines: [
-          { head: [66, 202], name: [214, 36], pts: [[125, 143, 'l'], [179, 89, 'l'], [245, 60, 'b', [[208, 60]]], [305, 60], [365, 60], [425, 60], [485, 60]] },
-          { head: [66, 202], name: [124, 186], pts: [[130, 202], [185, 202], [240, 202]], split: [272, 202],
-            A: [[320, 202], [382, 202], [445, 202]], B: [[360, 152, 'a', [[322, 152]]], [425, 152, 'a']] },
-          { head: [66, 202], name: [214, 326], pts: [[125, 261, 'l'], [179, 315, 'l'], [245, 344, 'b', [[208, 344]]], [305, 344], [365, 344], [425, 344]] }
+          { leg: 'L', name: [216, 36], pts: [[143, 145], [197, 91, 'l'], [280, 60, null, [[228, 60]]], [340, 60], [400, 60], [460, 60], [520, 60]] },
+          { leg: 'M', name: [150, 186], pts: [[160, 202], [218, 202], [276, 202]], s2: [316, 202, 0, 'R'],
+            A: [[372, 209], [432, 209], [492, 209]], B: [[404, 162, 'a', [[337, 162]]], [470, 162, 'a']] },
+          { leg: 'R', name: [216, 372], pts: [[143, 259], [197, 313, 'l'], [280, 344, 'a', [[228, 344]]], [340, 344, 'a'], [400, 344, 'a'], [460, 344, 'a']] }
         ] },
-      phone: { h: 500, start: [137, 22], trunk: [[[137, 35], [137, 48]]],
+      phone: { h: 500, start: [137, 20], s3: [137, 50, 90],
         lines: [
-          { head: [137, 48], name: [12, 60], pts: [[80, 105, 'l'], [24, 190, 'r', [[24, 161]]], [24, 236], [24, 282], [24, 328], [24, 374], [24, 420]] },
-          { head: [137, 48], name: [149, 172], pts: [[137, 190], [137, 236], [137, 282]], split: [137, 315],
-            A: [[137, 355], [137, 401], [137, 447]], B: [[250, 420, 'r', [[160, 338], [227, 338], [227, 397]]], [250, 466]] },
-          { head: [137, 48], name: [330, 60, 'end'], pts: [[194, 105, 'r'], [250, 190, 'r', [[250, 161]]], [250, 236], [250, 282], [250, 328], [250, 374]] }
+          { leg: 'R', name: [12, 92], pts: [[86, 117, null, [[131, 72]]], [24, 200, null, [[24, 179]]], [24, 246], [24, 292], [24, 338], [24, 384], [24, 430]] },
+          { leg: 'M', name: [149, 176], pts: [[137, 196], [137, 242], [137, 288]], s2: [137, 320, 90, 'R'],
+            A: [[131, 372], [131, 418], [131, 464]], B: [[250, 430, null, [[160, 355], [227, 355], [227, 407]]], [250, 476]] },
+          { leg: 'L', name: [330, 92, 'end'], pts: [[188, 117, null, [[143, 72]]], [250, 200, null, [[250, 179]]], [250, 246], [250, 292], [250, 338], [250, 384]] }
         ] } },
     construction: { route: 'street',
-      wide: { start: [28, 26], trunk: [[[44, 26], [168, 26]]],
+      wide: { start: [28, 26], s3: [70, 26, 0],
         lines: [
-          { head: [168, 26], name: [180, 72], pts: [[200, 90, 'b', [[168, 90]]], [256, 90, 'a'], [312, 90], [368, 90, 'a'], [424, 90], [480, 90, 'a'], [536, 90]] },
-          { head: [112, 26], name: [124, 182], pts: [[150, 200, 'b', [[112, 200]]], [210, 200], [270, 200]], split: [305, 200],
-            A: [[345, 200], [405, 200], [465, 200]], B: [[305, 262, 'l'], [305, 312, 'l']] },
-          { head: [56, 26], name: [68, 326], pts: [[100, 344, 'b', [[56, 344]]], [160, 344], [220, 344], [280, 344], [340, 344], [400, 344]] }
+          { leg: 'L', name: [202, 72], pts: [[230, 90, null, [[190, 19], [190, 90]]], [286, 90], [342, 90], [398, 90], [454, 90], [510, 90], [566, 90]] },
+          { leg: 'M', name: [162, 182], pts: [[190, 200, null, [[150, 26], [150, 200]]], [250, 200], [310, 200]], s2: [350, 200, 0, 'L'],
+            A: [[400, 193], [460, 193], [520, 193]], B: [[371, 262], [371, 318]] },
+          { leg: 'R', name: [122, 336], pts: [[150, 360, null, [[110, 33], [110, 360]]], [210, 360], [270, 360], [330, 360], [390, 360], [450, 360]] }
         ] },
-      phone: { h: 480, start: [24, 20], trunk: [[[24, 33], [24, 44], [250, 44]]],
+      phone: { h: 480, start: [24, 20], s3: [24, 50, 90],
         lines: [
-          { head: [24, 44], name: [36, 62], pts: [[24, 90], [24, 138], [24, 186], [24, 234], [24, 282], [24, 330], [24, 378]] },
-          { head: [137, 44], name: [149, 62], pts: [[137, 90], [137, 140], [137, 190]], split: [137, 230],
-            A: [[137, 280], [137, 330], [137, 380]], B: [[114, 410, 'l', [[114, 253]]], [114, 456, 'l']] },
-          { head: [250, 44], name: [262, 62], pts: [[250, 90], [250, 136], [250, 182], [250, 228], [250, 274], [250, 320]] }
+          { leg: 'R', name: [30, 106], pts: [[18, 124], [18, 170], [18, 216], [18, 262], [18, 308], [18, 354], [18, 400]] },
+          { leg: 'M', name: [149, 105], pts: [[137, 124, null, [[24, 88], [137, 88]]], [137, 172], [137, 220]], s2: [137, 256, 90, 'R'],
+            A: [[131, 310], [131, 360], [131, 410]], B: [[250, 388, null, [[160, 291], [229, 291], [229, 367]]], [250, 436]] },
+          { leg: 'L', name: [262, 92], pts: [[250, 110, null, [[30, 74], [250, 74]]], [250, 154], [250, 198], [250, 242], [250, 286], [250, 330]] }
         ] } },
     activation: { route: 'u-turn',
-      wide: { start: [30, 190], trunk: [[[46, 190], [60, 190]], [[60, 104], [60, 276]]],
+      wide: { start: [30, 190], s3: [72, 190, 0],
         lines: [
-          { head: [60, 104], name: [74, 88], pts: [[100, 104], [160, 104], [220, 104], [280, 104], [280, 30, 'b', [[310, 104], [340, 74], [340, 60], [310, 30]]], [220, 30], [160, 30]] },
-          { head: [60, 190], name: [74, 174], pts: [[100, 190], [160, 190], [220, 190]], split: [262, 190],
-            A: [[320, 190], [390, 190], [460, 190]], B: [[345, 150, 'a', [[302, 150]]], [420, 150, 'a']] },
-          { head: [60, 276], name: [74, 258], pts: [[100, 276], [160, 276], [220, 276], [220, 356, 'b', [[245, 276], [275, 306], [275, 326], [245, 356]]], [160, 356], [100, 356]] }
+          { leg: 'L', name: [101, 86], pts: [[130, 104, null, [[93, 104]]], [190, 104], [250, 104], [310, 104], [310, 30, null, [[340, 104], [370, 74], [370, 60], [340, 30]]], [250, 30], [190, 30]] },
+          { leg: 'M', name: [101, 172], pts: [[130, 190], [190, 190], [250, 190]], s2: [292, 190, 0, 'R'],
+            A: [[350, 197], [420, 197], [490, 197]], B: [[380, 150, null, [[313, 150]]], [450, 150]] },
+          { leg: 'R', name: [101, 258], pts: [[130, 276, null, [[93, 276]]], [190, 276], [250, 276], [310, 276], [310, 350, null, [[340, 276], [370, 306], [370, 320], [340, 350]]], [250, 350], [190, 350]] }
         ] },
-      phone: { h: 470, start: [165, 22], trunk: [[[165, 35], [165, 44]], [[24, 44], [318, 44]]],
+      phone: { h: 490, start: [165, 20], s3: [165, 50, 90],
         lines: [
-          { head: [24, 44], name: [36, 62], pts: [[24, 90], [24, 136], [24, 182], [24, 228], [24, 274], [64, 440, 'a', [[24, 420], [44, 440]], 46], [108, 440, 'a', null, 46]] },
-          { head: [165, 44], name: [177, 62], pts: [[165, 90, 'r', null, 50], [165, 136, 'r', null, 50], [165, 182, 'r', null, 50]], split: [165, 215],
-            A: [[165, 250, 'r', null, 50], [165, 296, 'r', null, 50], [165, 342, 'r', null, 50]], B: [[250, 262, 'r', [[222, 215], [250, 243]], 44], [250, 312, 'r', null, 44]] },
-          { head: [318, 44], name: [306, 76, 'end'], pts: [[318, 108, 'l', null, 60], [318, 154, 'l', null, 60], [318, 200, 'l', null, 60], [276, 440, 'a', [[318, 420], [298, 440]], 46], [228, 440, 'a', null, 46], [180, 440, 'a', null, 46]] }
+          { leg: 'R', name: [36, 92], pts: [[24, 110, null, [[159, 76], [24, 76]]], [24, 156], [24, 202], [24, 248], [24, 294], [70, 440, 'b', [[24, 420], [44, 440]], 46], [124, 440, 'b', null, 46]] },
+          { leg: 'M', name: [177, 92], pts: [[165, 110, 'r', null, 50], [165, 156, 'r', null, 50], [165, 202, 'r', null, 50]], s2: [165, 234, 90, 'R'],
+            A: [[159, 286, 'r', null, 50], [159, 332, 'r', null, 50], [159, 378, 'r', null, 50]], B: [[250, 290, 'r', [[171, 262], [222, 262]], 44], [250, 340, 'r', null, 44]] },
+          { leg: 'L', name: [306, 66, 'end'], pts: [[318, 128, 'l', [[171, 76], [318, 76]], 60], [318, 174, 'l', null, 60], [318, 220, 'l', null, 60], [290, 440, 'b', [[318, 420], [298, 440]], 46], [236, 440, 'b', null, 46], [182, 440, 'b', null, 46]] }
         ] } }
   };
-  // Label metrics, measured in the game's fonts: Space Grotesk at 10px, per character (other characters count 6.2);
-  // Space Mono at 9px is 5.5 a character (6.5 with the line names' letter spacing). A text box reaches 10 above its baseline
-  // and 3 below; label lines are 11 apart.
+  // The splitter symbol: a circle the incoming line arrives at; two legs run from its sides (tangent, in the direction of
+  // travel) past it by about one diameter; a 3-way splitter has a shorter middle leg from its far side. The lines leave from
+  // the legs' ends. r: radius; out: the outer legs' reach from the centre; mid: the middle leg's.
+  const SPLIT = { wide: { r: 7, out: 21, mid: 17 }, phone: { r: 6, out: 18, mid: 14 } };
+  const r3 = function (v) { const q = Math.round(v * 1000) / 1000; return q === 0 ? 0 : q; };
+  function splitter(id, x, y, dir, ways, kind) {
+    const g = SPLIT[kind], a = dir * Math.PI / 180, d = [Math.cos(a), Math.sin(a)], nv = [d[1], -d[0]]; // nv: left of travel
+    const P = function (side, along) { return [r3(x + nv[0] * side + d[0] * along), r3(y + nv[1] * side + d[1] * along)]; };
+    const legs = { L: [P(g.r, 0), P(g.r, g.out)], R: [P(-g.r, 0), P(-g.r, g.out)] };
+    if (ways === 3) legs.M = [P(0, g.r), P(0, g.mid)];
+    return { id: id, x: x, y: y, r: g.r, dir: dir, ways: ways, legs: legs };
+  }
+  // Label metrics, measured in the game's fonts at text scale 1: Space Grotesk at 10px, per character (other characters count
+  // 6.2); Space Mono at 9px is 5.5 a character (6.5 with the line names' letter spacing). A text box reaches 10 above its
+  // baseline and 3 below; label lines are 11 apart. Everything scales with the map's text scale k.
   const CW = { ' ': 2.6, '-': 4.6, '.': 2.5, ',': 2.5, '/': 3.7, '&': 6, '+': 6.2, '1': 4.2, f: 4.4, i: 2.5, j: 2.5, l: 2.5, r: 3.8, s: 5.3, t: 4.6,
     k: 5.4, v: 5.4, z: 5.2, a: 5.8, m: 8.6, w: 8, I: 2.5, M: 8.7, W: 8.8, E: 5.6, F: 5.4, L: 5.5, T: 5.9, Z: 5.8 };
-  function textWidth(s, kind) {
-    if (kind === 'lv' || kind === 'cost' || kind === 'band') return s.length * 5.5;
-    if (kind === 'line') return s.length * 6.5 - 1;
+  function textWidth(s, kind, k) {
+    k = k || 1;
+    if (kind === 'lv' || kind === 'cost' || kind === 'band') return s.length * 5.5 * k;
+    if (kind === 'line') return (s.length * 6.5 - 1) * k;
     let w = 0;
     for (let i = 0; i < s.length; i++) w += CW[s[i]] || 6.2;
-    return kind === 'bold' ? w * 1.07 : w;
+    return (kind === 'bold' ? w * 1.07 : w) * k;
   }
   // A name wider than max wraps to two lines at the space or hyphen that keeps the longer line shortest.
-  function wrapName(s, max) {
-    if (textWidth(s) <= max) return [s];
+  function wrapName(s, max, k) {
+    if (textWidth(s, 'name', k) <= max) return [s];
     let best = null;
     for (let i = 1; i < s.length - 1; i++) {
       if (s[i] !== ' ' && s[i] !== '-') continue;
       const a = s[i] === ' ' ? s.slice(0, i) : s.slice(0, i + 1), b = s.slice(i + 1);
-      const w = Math.max(textWidth(a), textWidth(b));
+      const w = Math.max(textWidth(a, 'name', k), textWidth(b, 'name', k));
       if (!best || w < best.w) best = { w: w, lines: [a, b] };
     }
     return best ? best.lines : [s];
   }
   const HALF = { circle: 11, square: 10, octagon: 13, tri: 13, end: 11 };
-  // Lines [{ text, kind: 'name'|'lv'|'cost' }] placed on one side of a shape; returns { anchor, x, lines (with baselines), box }.
-  function placeLabel(x, y, half, side, items) {
-    const n = items.length, gap = 11;
+  const START = { wide: [22, 15], phone: [18, 12] }; // the start rectangle's half width and half height (44 x 30; 36 x 24)
+  // Lines [{ text, kind: 'name'|'lv'|'cost'|'bold' }] placed on one side of a shape (half width hw, half height hh) at text
+  // scale k; returns { anchor, x, side, lines (with baselines), box }.
+  function placeLabel(x, y, hw, hh, side, items, k) {
+    const n = items.length, gap = 11 * k;
     let b0, lx, anchor;
-    if (side === 'b') { b0 = y + half + 12; lx = x; anchor = 'middle'; }
-    else if (side === 'a') { b0 = y - half - 5 - (n - 1) * gap; lx = x; anchor = 'middle'; }
-    else { b0 = y - (n - 1) * gap / 2 + 3.5; lx = side === 'r' ? x + half + 7 : x - half - 7; anchor = side === 'r' ? 'start' : 'end'; }
-    const w = Math.max.apply(null, items.map(function (it) { return textWidth(it.text, it.kind); }));
+    if (side === 'b') { b0 = y + hh + 2 + 10 * k; lx = x; anchor = 'middle'; }
+    else if (side === 'a') { b0 = y - hh - 2 - 3 * k - (n - 1) * gap; lx = x; anchor = 'middle'; }
+    else { b0 = y - (n - 1) * gap / 2 + 3.5 * k; lx = side === 'r' ? x + hw + 7 : x - hw - 7; anchor = side === 'r' ? 'start' : 'end'; }
+    const w = Math.max.apply(null, items.map(function (it) { return textWidth(it.text, it.kind, k); }));
     const x0 = anchor === 'middle' ? lx - w / 2 : anchor === 'start' ? lx : lx - w;
     return { anchor: anchor, x: lx, side: side,
       lines: items.map(function (it, i) { return { text: it.text, kind: it.kind, y: b0 + i * gap }; }),
-      box: [x0, b0 - 10, x0 + w, b0 + (n - 1) * gap + 3] };
+      box: [x0, b0 - 10 * k, x0 + w, b0 + (n - 1) * gap + 3 * k] };
   }
+  // The desktop map area in CSS pixels: each desktop drawing is cropped to its extent (plus PAD) and scaled to fill it, with
+  // its text scale k chosen so that names show at NAME_PX or more.
+  const WIDE_AREA = { w: 578, h: 406 }, NAME_PX = 11, PAD = 12;
   const LAYOUTS = {};
-  // The finished drawing of one milestone's map: nodes (centre, half size, direction, label), edges (the polyline into each
-  // unlock, centre to centre), the stub from line 2's triangle to the split, trunk, line names and the junction points.
-  function layout(stage, kind) {
-    const key = stage + ':' + kind;
-    if (LAYOUTS[key]) return LAYOUTS[key];
+  const res = function (p, prev) { return [p[0] === null || p[0] === undefined ? prev[0] : p[0], p[1] === null || p[1] === undefined ? prev[1] : p[1]]; };
+  // One drawing at text scale k: nodes (centre, half sizes, direction, label), edges (the polyline into each unlock, centre
+  // to centre), the feed (start node to the 3-way splitter), the stub (line 2's triangle to its 2-way splitter), the
+  // splitters, line names and the junction points (leg ends).
+  function build(stage, kind, k) {
     const R = ROUTES[stage][kind], wide = kind === 'wide', list = BY_STAGE[stage], start = list[0];
-    const out = { stage: stage, kind: kind, route: ROUTES[stage].route, w: R.w || (wide ? 560 : 342), h: R.h || (wide ? 404 : 392),
-      nodes: {}, edges: {}, stub: null, split: null, trunk: R.trunk || [], names: [], junctions: [] };
-    const sh = wide ? 16 : 13, sx = R.start[0], sy = R.start[1];
-    const startItems = wide ? wrapName(start.name, 48).map(function (t) { return { text: t, kind: 'bold' }; })
-      : [{ text: start.name, kind: 'bold' }, { text: '10,000', kind: 'cost' }];
-    out.nodes[start.id] = { x: sx, y: sy, half: sh, dir: 0, label: placeLabel(sx, sy, sh, R.start[2] || (wide ? 'b' : 'r'), startItems) };
-    out.junctions.push([sx, sy]);
-    out.trunk.forEach(function (pl) { out.junctions.push(pl[0], pl[pl.length - 1]); });
+    const out = { stage: stage, kind: kind, route: ROUTES[stage].route, k: k, nodes: {}, edges: {}, feed: null, stub: null, splitters: [], names: [], junctions: [] };
+    const sz = START[kind];
+    out.nodes[start.id] = { x: R.start[0], y: R.start[1], half: sz[0], hw: sz[0], hh: sz[1], dir: 0 };
+    const s3 = splitter('split3', R.s3[0], R.s3[1], R.s3[2] || 0, 3, kind);
+    out.splitters.push(s3);
+    out.feed = [[R.start[0], R.start[1]]].concat(R.feed || [], [[s3.x, s3.y]]);
+    const specs = {};
     const put = function (n, p, from) {
-      if (!p) throw new Error('tree: the ' + key + ' drawing has no point for ' + n.id);
-      const pts = [from].concat(p[3] || [], [[p[0], p[1]]]);
-      const a = pts[pts.length - 2], b = pts[pts.length - 1];
-      const half = HALF[n.shape];
-      const items = wrapName(n.short, p[4] || (wide ? 62 : 72)).map(function (t) { return { text: t, kind: 'name' }; });
-      if (n.kind === 'upgrade') items.push({ text: '10/10', kind: 'lv' });
+      if (!p) throw new Error('tree: the ' + stage + ':' + kind + ' drawing has no point for ' + n.id);
+      const pts = [from];
+      (p[3] || []).forEach(function (v) { pts.push(res(v, pts[pts.length - 1])); });
+      const at = res(p, pts[pts.length - 1]);
+      pts.push(at);
+      const a = pts[pts.length - 2], b = pts[pts.length - 1], half = HALF[n.shape];
       out.edges[n.id] = pts;
-      out.nodes[n.id] = { x: p[0], y: p[1], half: half, dir: Math.round(Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI),
-        label: placeLabel(p[0], p[1], half, p[2] || (wide ? 'b' : 'r'), items) };
-      return [p[0], p[1]];
+      out.nodes[n.id] = { x: at[0], y: at[1], half: half, hw: half, hh: half, dir: Math.round(Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI) };
+      specs[n.id] = { side: p[2], max: p[4] };
+      return at;
     };
     R.lines.forEach(function (L, li) {
       const ns = list.filter(function (n) { return n.line === li; });
-      out.junctions.push(L.head);
-      let from = L.head;
+      let from = s3.legs[L.leg][1];
+      out.junctions.push(from);
       ns.filter(function (n) { return !n.branch; }).forEach(function (n, i) { from = put(n, L.pts[i], from); });
-      if (L.split) {
-        out.split = L.split; out.stub = [from, L.split]; out.junctions.push(L.split);
-        ['A', 'B'].forEach(function (br) {
-          let f = L.split;
-          ns.filter(function (n) { return n.branch === br; }).forEach(function (n, i) { f = put(n, L[br][i], f); });
+      if (L.s2) {
+        const s2 = splitter('split2', L.s2[0], L.s2[1], L.s2[2] || 0, 2, kind), legA = L.s2[3] || 'L';
+        out.splitters.push(s2);
+        out.stub = [from].concat(L.stub || [], [[s2.x, s2.y]]);
+        [['A', legA], ['B', legA === 'L' ? 'R' : 'L']].forEach(function (b) {
+          let f = s2.legs[b[1]][1];
+          out.junctions.push(f);
+          ns.filter(function (n) { return n.branch === b[0]; }).forEach(function (n, i) { f = put(n, L[b[0]][i], f); });
         });
       }
-      const nm = LINE_NAMES_OF(stage)[li].toUpperCase(), nw = textWidth(nm, 'line'), anchor = L.name[2] || 'start';
+      const nm = LINE_NAMES_OF(stage)[li].toUpperCase(), nw = textWidth(nm, 'line', k), anchor = L.name[2] || 'start';
       const x0 = anchor === 'start' ? L.name[0] : anchor === 'end' ? L.name[0] - nw : L.name[0] - nw / 2;
-      out.names.push({ text: nm, line: li, x: L.name[0], y: L.name[1], anchor: anchor, box: [x0, L.name[1] - 10, x0 + nw, L.name[1] + 3] });
+      out.names.push({ text: nm, line: li, x: L.name[0], y: L.name[1], anchor: anchor, box: [x0, L.name[1] - 10 * k, x0 + nw, L.name[1] + 3 * k] });
     });
+    // Labels, in line order once every line and shape is known: a fixed side, or the first side (and the widest wrap) where
+    // the label touches nothing.
+    const segs = segmentsOf(out), shapes = shapesOf(out), placed = out.names.map(function (nm) { return nm.box; });
+    const frame = wide ? null : [0, 0, 342, R.h];
+    const free = function (b) {
+      const g = grow(b, 1);
+      if (frame && (b[0] < frame[0] || b[1] < frame[1] || b[2] > frame[2] || b[3] > frame[3])) return false;
+      return !shapes.some(function (s) { return boxHit(g, s.box); }) && !placed.some(function (o) { return boxHit(g, o); }) &&
+        !segs.some(function (s) { return segHitsBox(s.a, s.b, grow(g, 1)); });
+    };
+    const sn = out.nodes[start.id];
+    const startItems = wide ? wrapName(start.name, 48 * k, k).map(function (t) { return { text: t, kind: 'bold' }; })
+      : [{ text: start.name, kind: 'bold' }, { text: '10,000', kind: 'cost' }];
+    sn.label = placeLabel(sn.x, sn.y, sn.hw, sn.hh, R.start[2] || (wide ? 'b' : 'r'), startItems, k);
+    placed.push(sn.label.box);
+    list.slice(1).forEach(function (n) {
+      const nd = out.nodes[n.id], sp = specs[n.id];
+      const sides = sp.side ? [sp.side] : wide ? ['b', 'a', 'r', 'l'] : ['r', 'l', 'b', 'a'];
+      const maxes = sp.max ? [sp.max] : wide ? [62, 50, 40] : [72, 56, 44];
+      let first = null, pick = null;
+      for (let i = 0; i < sides.length && !pick; i++) {
+        for (let j = 0; j < maxes.length && !pick; j++) {
+          const items = wrapName(n.short, maxes[j] * k, k).map(function (t) { return { text: t, kind: 'name' }; });
+          if (n.kind === 'upgrade') items.push({ text: '10/10', kind: 'lv' });
+          const lb = placeLabel(nd.x, nd.y, nd.hw, nd.hh, sides[i], items, k);
+          if (!first) first = lb;
+          if (free(lb.box)) pick = lb;
+        }
+      }
+      nd.label = pick || first;
+      placed.push(nd.label.box);
+    });
+    return out;
+  }
+  // The finished drawing of one milestone's map (cached). Desktop: its viewBox (vb) is cropped to the drawing and scale is
+  // the CSS pixels per unit that fill WIDE_AREA; k grows until names show at NAME_PX. Phone: 342 x h at scale 1.
+  function layout(stage, kind) {
+    const key = stage + ':' + kind;
+    if (LAYOUTS[key]) return LAYOUTS[key];
+    let out;
+    if (kind === 'wide') {
+      let k = 1;
+      for (let i = 0; i < 30; i++) {
+        out = build(stage, kind, k);
+        const bb = extentOf(out), w = bb[2] - bb[0] + 2 * PAD, h = bb[3] - bb[1] + 2 * PAD;
+        const s = Math.min(WIDE_AREA.w / w, WIDE_AREA.h / h);
+        out.vb = [r3(bb[0] - PAD), r3(bb[1] - PAD), r3(w), r3(h)]; out.scale = s;
+        const need = NAME_PX / 10 / s;
+        if (need <= k + 1e-9) break;
+        k = Math.ceil(need * 200 - 1e-9) / 200;
+      }
+    } else {
+      out = build(stage, kind, 1);
+      out.vb = [0, 0, 342, ROUTES[stage][kind].h]; out.scale = 1;
+    }
+    out.x0 = out.vb[0]; out.y0 = out.vb[1]; out.w = out.vb[2]; out.h = out.vb[3];
+    out.px = [Math.round(out.w * out.scale), Math.round(out.h * out.scale)];
     LAYOUTS[key] = out;
     return out;
   }
   function LINE_NAMES_OF(stage) { return MAPS[stage].lines.map(function (l) { return l.name; }); }
-  // Every segment of a drawing, with the unlocks at its ends (a segment may touch their shapes).
+  // Every segment of a drawing, with the shapes at its ends (a segment may touch those): the feed, the splitter legs, each
+  // unlock's incoming line, the stub.
   function segmentsOf(L) {
     const segs = [];
     const add = function (pts, ends, owner) { for (let i = 1; i < pts.length; i++) segs.push({ a: pts[i - 1], b: pts[i], ends: ends, owner: owner, i: i }); };
     const startId = BY_STAGE[L.stage][0].id;
-    L.trunk.forEach(function (pl, k) { add(pl, [startId], 'trunk' + k); });
+    add(L.feed, [startId, 'split3'], 'feed');
+    L.splitters.forEach(function (sp) { Object.keys(sp.legs).forEach(function (key) { add(sp.legs[key], [sp.id], sp.id + '-' + key); }); });
     Object.keys(L.edges).forEach(function (id) {
       const n = BY_ID[id], pts = L.edges[id];
       const from = n.needs && L.nodes[n.needs] && L.nodes[n.needs].x === pts[0][0] && L.nodes[n.needs].y === pts[0][1] ? n.needs : null;
       add(pts, from ? [from, id] : [id], id);
     });
-    if (L.stub) add(L.stub, [BY_STAGE[L.stage].filter(function (n) { return n.branch === 'A'; })[0].needs], 'stub');
+    if (L.stub) add(L.stub, [BY_STAGE[L.stage].filter(function (n) { return n.branch === 'A'; })[0].needs, 'split2'], 'stub');
     return segs;
   }
-  function shapeBox(nd) { return [nd.x - nd.half, nd.y - nd.half, nd.x + nd.half, nd.y + nd.half]; }
-  // The band around the upgrades a triangle raises, and a free spot for its "CAPS +3" label.
-  function band(stage, kind, triId) {
-    const L = layout(stage, kind), n = BY_ID[triId];
-    if (!n || n.kind !== 'tri' || !n.span.length) return null;
-    let box = null;
-    n.span.forEach(function (id) {
-      const nd = L.nodes[id];
-      [shapeBox(nd), nd.label.box].forEach(function (b) {
-        box = box ? [Math.min(box[0], b[0]), Math.min(box[1], b[1]), Math.max(box[2], b[2]), Math.max(box[3], b[3])] : b.slice();
-      });
-    });
-    box = [box[0] - 6, box[1] - 6, box[2] + 6, box[3] + 6].map(Math.round);
-    const lw = textWidth('CAPS +3', 'band');
-    // Candidate spots: above the band's top edge, then below its bottom edge, then just inside either, each sliding from
-    // the right end to the left; then beside the band.
-    const spots = [];
-    [box[1] - 5, box[3] + 12, box[1] + 13, box[3] - 5].forEach(function (y) {
-      for (let x = box[2] - 4; x - lw >= box[0] + 4; x -= 8) spots.push([x, y, 'end']);
-    });
-    for (let y = box[1] + 13; y <= box[3] - 5; y += 8) { spots.push([box[2] + 5, y, 'start']); spots.push([box[0] - 5, y, 'end']); }
-    const segs = segmentsOf(L), boxes = [];
-    Object.keys(L.nodes).forEach(function (id) { boxes.push(shapeBox(L.nodes[id]), L.nodes[id].label.box); });
-    L.names.forEach(function (nm) { boxes.push(nm.box); });
-    let pick = spots[0];
-    for (let i = 0; i < spots.length; i++) {
-      const s = spots[i], x0 = s[2] === 'end' ? s[0] - lw : s[0], b = [x0 - 3, s[1] - 12, x0 + lw + 3, s[1] + 5];
-      if (b[0] < 0 || b[1] < 0 || b[2] > L.w || b[3] > L.h) continue;
-      if (boxes.some(function (o) { return boxHit(b, o); })) continue;
-      if (segs.some(function (sg) { return segHitsBox(sg.a, sg.b, b); })) continue;
-      pick = s; break;
-    }
-    return { box: box, label: { x: pick[0], y: pick[1], anchor: pick[2] } };
+  function shapeBox(nd) { return [nd.x - nd.hw, nd.y - nd.hh, nd.x + nd.hw, nd.y + nd.hh]; }
+  function shapesOf(L) {
+    return Object.keys(L.nodes).map(function (id) { return { id: id, box: shapeBox(L.nodes[id]) }; })
+      .concat(L.splitters.map(function (sp) { return { id: sp.id, box: [sp.x - sp.r, sp.y - sp.r, sp.x + sp.r, sp.y + sp.r] }; }));
   }
+  // The drawing's extent: shapes, labels, line names and lines.
+  function extentOf(L) {
+    let bb = [Infinity, Infinity, -Infinity, -Infinity];
+    const take = function (b) { bb = [Math.min(bb[0], b[0]), Math.min(bb[1], b[1]), Math.max(bb[2], b[2]), Math.max(bb[3], b[3])]; };
+    shapesOf(L).forEach(function (s) { take(s.box); });
+    Object.keys(L.nodes).forEach(function (id) { take(L.nodes[id].label.box); });
+    L.names.forEach(function (nm) { take(nm.box); });
+    segmentsOf(L).forEach(function (s) { take([s.a[0], s.a[1], s.a[0], s.a[1]]); take([s.b[0], s.b[1], s.b[0], s.b[1]]); });
+    return bb;
+  }
+  // A selected triangle: the upgrades it raises (they glow) and a free spot beside it for "CAPS +3".
+  function caps(stage, kind, triId) {
+    const L = layout(stage, kind), n = BY_ID[triId];
+    if (!n || n.kind !== 'tri' || n.stage !== stage) return null;
+    const nd = L.nodes[triId], k = L.k, lw = textWidth('CAPS +3', 'band', k), x = nd.x, y = nd.y;
+    const segs = segmentsOf(L), boxes = shapesOf(L).map(function (s) { return s.box; });
+    Object.keys(L.nodes).forEach(function (id) { boxes.push(L.nodes[id].label.box); });
+    L.names.forEach(function (nm) { boxes.push(nm.box); });
+    const spots = [];
+    // Each spot keeps the label's near edge D away from the centre, outside the selected ring (r 23 on desktop).
+    [25, 31, 38, 46].forEach(function (D) {
+      const c = D * 0.72;
+      spots.push([x + D, y + 3.5 * k, 'start'], [x - D, y + 3.5 * k, 'end'], [x, y - D - 3 * k, 'middle'], [x, y + D + 10 * k, 'middle'],
+        [x + c, y - c - 3 * k, 'start'], [x - c, y - c - 3 * k, 'end'], [x + c, y + c + 10 * k, 'start'], [x - c, y + c + 10 * k, 'end']);
+    });
+    const boxAt = function (s) { const x0 = s[2] === 'end' ? s[0] - lw : s[2] === 'middle' ? s[0] - lw / 2 : s[0]; return [x0, s[1] - 10 * k, x0 + lw, s[1] + 3 * k]; };
+    let pick = null;
+    for (let i = 0; i < spots.length && !pick; i++) {
+      const b = boxAt(spots[i]), g = grow(b, 2);
+      if (b[0] < L.x0 || b[1] < L.y0 || b[2] > L.x0 + L.w || b[3] > L.y0 + L.h) continue;
+      if (boxes.some(function (o) { return boxHit(g, o); })) continue;
+      if (segs.some(function (sg) { return segHitsBox(sg.a, sg.b, grow(g, 1)); })) continue;
+      pick = spots[i];
+    }
+    pick = pick || spots[0];
+    return { ids: n.span.slice(), label: { x: r3(pick[0]), y: r3(pick[1]), anchor: pick[2], box: boxAt(pick) } };
+  }
+  function grow(b, g) { return [b[0] - g, b[1] - g, b[2] + g, b[3] + g]; }
   function boxHit(a, b) { return a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]; }
   // Does the segment a-b pass through the box (Liang-Barsky clipping)?
   function segHitsBox(a, b, box) {
@@ -481,9 +575,9 @@
   }
 
   // The drawing rules, for the tests: only straight and 45 degree segments; no line crosses, overlaps or touches another
-  // except at a junction (the trunk, the split) or an unlock's centre; no line runs through a shape other than its own
+  // except at a junction (a splitter leg's end) or an unlock's centre; no line runs through a shape other than its own
   // ends; no label touches another label, a shape or a line; everything inside the map.
-  // d = { w, h, segs: [{ a, b, ends, owner, i }], shapes: [{ id, box }], labels: [{ id, box }], junctions: [[x, y]] }.
+  // d = { x0, y0, w, h, segs: [{ a, b, ends, owner, i }], shapes: [{ id, box }], labels: [{ id, box }], junctions: [[x, y]] }.
   function checkDrawing(d) {
     const bad = [], eps = 0.01;
     const near = function (p, q) { return Math.abs(p[0] - q[0]) < 0.5 && Math.abs(p[1] - q[1]) < 0.5; };
@@ -516,8 +610,8 @@
         else if (!isJoint(p)) bad.push('lines touch: ' + name(s) + ' and ' + name(t));
       }
     }
-    const inside = function (b) { return b[0] >= 0 && b[1] >= 0 && b[2] <= d.w && b[3] <= d.h; };
-    const grow = function (b, g) { return [b[0] - g, b[1] - g, b[2] + g, b[3] + g]; };
+    const x0 = d.x0 || 0, y0 = d.y0 || 0;
+    const inside = function (b) { return b[0] >= x0 && b[1] >= y0 && b[2] <= x0 + d.w && b[3] <= y0 + d.h; };
     d.shapes.forEach(function (sh) {
       if (!inside(sh.box)) bad.push('shape outside the map: ' + sh.id);
       d.segs.forEach(function (s) { if (s.ends.indexOf(sh.id) < 0 && segHitsBox(s.a, s.b, grow(sh.box, -1))) bad.push('line through a shape: ' + name(s) + ' through ' + sh.id); });
@@ -530,13 +624,12 @@
     });
     return bad;
   }
-  // The drawing with the estimated label boxes (the browser test measures the real ones).
+  // The drawing with the estimated label boxes (the browser test measures the real ones). Splitters are shapes too.
   function drawingOf(stage, kind) {
     const L = layout(stage, kind);
-    const d = { w: L.w, h: L.h, segs: segmentsOf(L), shapes: [], labels: [], junctions: L.junctions.slice() };
+    const d = { x0: L.x0, y0: L.y0, w: L.w, h: L.h, segs: segmentsOf(L), shapes: shapesOf(L), labels: [], junctions: L.junctions.slice() };
     Object.keys(L.nodes).forEach(function (id) {
       const nd = L.nodes[id];
-      d.shapes.push({ id: id, box: shapeBox(nd) });
       d.labels.push({ id: id, box: nd.label.box });
       d.junctions.push([nd.x, nd.y]);
     });
@@ -696,7 +789,7 @@
     create: create, level: level, owned: owned, cap: cap, cost: cost, status: status, canBuy: canBuy, buy: buy, count: count,
     trianglesAround: trianglesAround, needsMet: needsMet, bought: bought,
     value: value, ownedOf: ownedOf, any: any, effectText: effectText, detailsText: detailsText, deferredNote: deferredNote,
-    ROUTES: ROUTES, layout: layout, band: band, segmentsOf: segmentsOf, checkDrawing: checkDrawing, drawingOf: drawingOf,
-    textWidth: textWidth, wrapName: wrapName, routeOf: function (stage) { return ROUTES[stage].route; }
+    ROUTES: ROUTES, layout: layout, caps: caps, splitter: splitter, segmentsOf: segmentsOf, shapesOf: shapesOf, checkDrawing: checkDrawing, drawingOf: drawingOf,
+    textWidth: textWidth, wrapName: wrapName, routeOf: function (stage) { return ROUTES[stage].route; }, WIDE_AREA: WIDE_AREA, NAME_PX: NAME_PX
   };
 });

@@ -17,7 +17,8 @@ Agreed in design chat, Dec 5, 2026. This is the reference for the economy build 
 ### Bonus sources
 
 1. **Month-end payout:** raw passings over that month's base goal, 1:1. For example, beat the month by 800 and get 800 bonus. Those raw passings still count towards the year.
-2. **Drops during play:** cards, tree unlocks and Risky wins (see the milestone sections), plus golden, escalation and rework Jobs when those are designed.
+2. **Quarterly budget** (Build 13.0): every quarter close (weeks 12, 24, 36, 48) pays **3% of that quarter's raw passings**, whether or not any goal was met. The recap's month banner shows "Quarterly budget +X". `config.tree.quarterBudget` *(Balance)*. The Fiscal Close card Quarter Close (section 11) pays its 5% on top.
+3. **Drops during play:** cards, tree unlocks and Risky wins (see the milestone sections), plus golden, escalation and rework Jobs when those are designed.
 
 ### Spending: quarter close
 
@@ -141,23 +142,23 @@ The game never shows the words tap, amplifier, splitter, terminator, fiber node,
   - They click the oldest active Job in that milestone, about 1 a second at 1×, scaling with game speed.
   - No hover is needed, so they work the same on phone and desktop.
 
-### Costs (`src/config.js` `tree`, tuned in Build 13.0) *(Balance)*
+### Costs (`src/config.js` `tree`, tuned in Build 13.0 with the quarterly budget) *(Balance)*
 
 The price of the next step, in bonus passings, with *n* = the levels already bought anywhere in the tree (every upgrade level, start node, triangle and end counts once):
 
-- Start node: **800 × 1.1^n**.
-- Upgrade, level *L* + 1 (at position *p* along its line, 0-based): **700 × 1.5^p × 1.6^L × 1.1^n**.
-- Triangle: **4 ×** and end: **10 ×** the level-1 price at its position (**700 × 1.5^p × 1.1^n**).
+- Start node: **1,000 × 1.1^n**.
+- Upgrade, level *L* + 1 (at position *p* along its line, 0-based): **900 × 1.5^p × 1.6^L × 1.1^n**.
+- Triangle: **4 ×** and end: **10 ×** the level-1 price at its position (**900 × 1.5^p × 1.1^n**).
 - Every price is rounded to 10. Branch positions continue after the split (branch A's octagon and branch B's square are both at position 3).
 - The 1.1^n term means each purchase makes the next a little dearer, so a player does not sweep up every cheap first step at once; deeper unlocks still cost far more (a line's first triangle is about 9× its first upgrade).
-- Tuned with `tests/tree-costs.js` (10 seeds, the `good` autoplay player buying the cheapest affordable unlock at each quarter close, preferring lines it has started) towards about one unlock per close and two at the first two. See `design/tech-tree.md` "Costs" for the result and its limit: closes with no new bonus income.
+- Tuned with `tests/tree-costs.js` (10 seeds, the `good` autoplay player buying the cheapest affordable unlock at each quarter close, preferring lines it has started) towards about one unlock per close and two at the first two. See `design/tech-tree.md` "Costs" for the result.
 
 ### When it opens, and what is kept
 
 - **At each quarter close** (after weeks 12, 24, 36, 48), after the week report and draft (the next week is ready, not started). At week 48 it opens from the year result of a **passed** year, before Start Year 2.
 - **Between closes**, the Tech tree button opens it **view-only**: the primary button is disabled and reads "Opens at Q<n> close (week <w>)"; the details still work.
 - **Kept:** the tree is the Project's. It carries over between years with the bonus bank. A missed year ends the Project, and a New Run starts with an empty tree and bank.
-- **Route shapes:** each milestone's map has its own drawing (the same unlocks and rules): Capacity Engineering a trunk, Design a staircase, Permitting a fan, Construction a street, Activation a U-turn. See `design/tech-tree.md`.
+- **Route shapes:** each milestone's map has its own drawing (the same unlocks and rules): Capacity Engineering a trunk, Design a staircase, Permitting a fan, Construction a street, Activation a U-turn. The start node is a rectangle feeding a 3-way splitter; line 2 splits at a 2-way splitter (drawn only, not unlocks). A selected triangle makes the upgrades it raises glow. See `design/tech-tree.md`.
 - **Build 13 defers** the abilities, the auto-clickers and the draft, token and perk ends (listed under each milestone below). They are on the map: a triangle whose extra is deferred can still be bought for its level-cap raise and says "Ability: coming in the next update."; a deferred end says "Coming in the next update" and can't be bought yet. The Abilities button shows 0 / 3 and opens a short "Coming in the next update" note.
 
 ---
@@ -659,7 +660,7 @@ Scoring cards that turn good weeks and months into bonus passings. They never ch
 | Over Goal | Month close pays an extra 25% of the amount the month beat its goal by |
 | Big Job Energy | Jobs with 4+ housings pay bonus worth 15% of their passings |
 | Hub Hat Trick | 3 Jobs from the same hub clearing in one week pay bonus worth 30% of their passings |
-| Quarter Close | Each quarter close pays bonus worth 5% of the quarter's raw passings |
+| Quarter Close | Each quarter close pays bonus worth 5% of the quarter's raw passings (on top of the 3% quarterly budget every close pays) |
 | Clearing Streak | Each week in a row with a clear pays bonus worth 2% of that week's passings, stacking to 20% |
 | Comeback Story | A month that was behind after Week 3 but beats its goal pays bonus worth 20% of its raw passings |
 | Audit Proof | All bonus payouts from other cards +25% |

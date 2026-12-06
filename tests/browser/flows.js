@@ -2331,27 +2331,27 @@ flows['phone-shots'].timeout = 400000;
 // A Year 1 save at the Q1 close (week 12 settled, its draft taken, week 13 ready), made in Node by the autoplay "good"
 // player (seed 3), with the bonus bank set to `bank`. Written next to the browser's downloads and loaded through the real
 // Import backup input, as a player would.
-function treeBackupFile(dir, bank) {
+function treeBackupFile(dir, bank, atRecap) {
   const E = require(path.join(ROOT, 'src/engine.js')), SV = require(path.join(ROOT, 'src/save.js')), H = require(path.join(ROOT, 'src/history.js'));
   const AP = require(path.join(ROOT, 'tests/autoplay.js'));
-  const cfg = JSON.parse(JSON.stringify(require(path.join(ROOT, 'src/config.js')))); cfg.autoWeekReport = true;
+  const cfg = JSON.parse(JSON.stringify(require(path.join(ROOT, 'src/config.js')))); cfg.autoWeekReport = !atRecap; // atRecap: stop at March's recap
   const s = AP.playMonth(E, cfg, { seed: 3, strategy: 'good', months: 3 }).state;
-  if (s.phase === 'recap') E.continueToNextMonth(s);
-  if (s.phase === 'draft') E.pickCard(s, 0);
-  s.bonusBank = bank;
+  if (!atRecap && s.phase === 'recap') E.continueToNextMonth(s);
+  if (!atRecap && s.phase === 'draft') E.pickCard(s, 0);
+  if (bank !== null) s.bonusBank = bank;
   const iso = new Date().toISOString();
   const run = { id: 'tree-flow-' + Date.now(), build: SV.BUILD, seed: 3, seedSource: 'chosen', custom: false, customOptions: [], startedAt: iso };
   const file = path.join(dir, 'tree-backup-' + Date.now() + '.json');
-  fs.writeFileSync(file, SV.stringify(SV.makeSave(s, run, { reportMinimized: true }, iso, [H.entry(s, run, null, iso)])));
+  fs.writeFileSync(file, SV.stringify(SV.makeSave(s, run, { reportMinimized: !atRecap }, iso, [H.entry(s, run, null, iso)])));
   return file;
 }
 // Import a backup file into a fresh game page (the start screen's New Run is not needed: Menu works from the opening).
-async function importTreeBackup(env, g, query, bank) {
+async function importTreeBackup(env, g, query, bank, atRecap) {
   await g.goto(query || 'seed=9');
   await g.waitScreen('opening');
   if (g.touch) { await g.tap('opening-pick', 0, 'dialog'); await g.tap('opening-take'); } else await g.choose('opening-pick', 0, 'opening-take');
   await g.waitNoScreen();
-  const file = treeBackupFile(path.dirname(g.page.ctx.downloadDir || require('os').tmpdir()), bank);
+  const file = treeBackupFile(path.dirname(g.page.ctx.downloadDir || require('os').tmpdir()), bank, atRecap);
   const touch = !!g.touch;
   await (touch ? g.tap('menu-button') : g.click('menu-button'));
   await g.waitScreen('menu');
@@ -2372,7 +2372,8 @@ function pageTree() {
   return { screen: d.getAttribute('data-test-screen'), label: label ? label.textContent : '', bank: q('tree-bank'), buy: buy ? buy.textContent.trim() : null, buyDisabled: buy ? buy.disabled : null,
     sel: sel ? sel.getAttribute('data-tree-node') : null, nodes: Array.from(d.querySelectorAll('[data-test="tree-node"]'), (e) => e.getAttribute('data-tree-node')),
     tab: tab ? tab.getAttribute('data-arg') : null, counts: Array.from(d.querySelectorAll('[data-test="tree-count"]'), (e) => e.textContent.trim()),
-    name: q('tree-detail-name'), effect: q('tree-detail-effect'), deferred: q('tree-detail-deferred'), caps: q('tree-detail-caps'), band: !!d.querySelector('[data-test="tree-band"]'),
+    name: q('tree-detail-name'), effect: q('tree-detail-effect'), deferred: q('tree-detail-deferred'), caps: q('tree-detail-caps'), capsLabel: q('tree-caps'),
+    glow: Array.from(d.querySelectorAll('[data-test="tree-glow"]'), (e) => e.getAttribute('data-glow')),
     back: (d.querySelector('[data-test="tree-back"]') || {}).innerText, active: document.activeElement ? (document.activeElement.getAttribute('data-tree-node') || document.activeElement.getAttribute('data-test')) : null,
     text: d.textContent + ' ' + Array.from(d.querySelectorAll('[aria-label]'), (e) => e.getAttribute('aria-label')).join(' ') };
 }
@@ -2392,12 +2393,12 @@ flows['tree'] = async function (env) {
   env.check(!TREE_FORBIDDEN.test(t.text), 'the tree never says tap, amplifier, splitter, terminator, fiber node, span or plant map' + (TREE_FORBIDDEN.test(t.text) ? ': found "' + t.text.match(TREE_FORBIDDEN)[0] + '"' : ''));
   const sc = await g.run(pageScroll);
   env.check(!sc.over.length, 'the tree fits its 880 x 620 frame without scrolling at 1440 x 900' + (sc.over.length ? ': ' + sc.over.join('; ') : ''));
-  env.check(t.sel === 'ce-start' && /^Buy Capacity Desk · 800$/.test(t.buy) && !t.buyDisabled, 'the start node is selected first; the primary reads "' + t.buy + '"');
+  env.check(t.sel === 'ce-start' && /^Buy Capacity Desk · 1,000$/.test(t.buy) && !t.buyDisabled, 'the start node is selected first; the primary reads "' + t.buy + '"');
   // Buy the start node with the primary button.
   await g.click('tree-buy');
   t = await g.run(pageTree);
   const lv = await g.run(() => Object.assign({}, window.idlePMState.tree.levels));
-  env.check(lv['ce-start'] === 1 && t.bank === '19,200' && t.counts[0] === '1 / 22', 'buying spends bonus passings: bank ' + t.bank + ', CE ' + t.counts[0]);
+  env.check(lv['ce-start'] === 1 && t.bank === '19,000' && t.counts[0] === '1 / 22', 'buying spends bonus passings: bank ' + t.bank + ', CE ' + t.counts[0]);
   // Click upgrades on the map: Templates twice, Follow-Ups once.
   for (const [id, n] of [['ce-load-study-templates', 2], ['ce-desk-follow-ups', 1]]) {
     await g.run((id) => document.querySelector('[data-tree-node="' + id + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true })), id);
@@ -2413,7 +2414,9 @@ flows['tree'] = async function (env) {
   env.check(t.active === 'ce-second-analyst', 'Tab moves to the next unlock in line order: ' + t.active);
   await treeKey(g, 'Enter');
   t = await g.run(pageTree);
-  env.check(t.sel === 'ce-second-analyst' && t.band, 'a selected triangle draws the CAPS +3 band around the upgrades it raises');
+  const span = treeModule().node('ce-second-analyst').span;
+  env.check(t.sel === 'ce-second-analyst' && t.capsLabel === 'CAPS +3' && t.glow.join(',') === span.join(','),
+    'a selected triangle makes exactly the upgrades it raises glow (' + t.glow.join(', ') + ') and shows CAPS +3 beside it');
   env.check(/Desk Follow-Ups\s*1\/4 → 1\/7/.test(t.caps) && /Load Study Templates\s*2\/3 → 2\/6/.test(t.caps), 'its details list old → new level caps: ' + t.caps.replace(/\s+/g, ' '));
   env.check(t.active === 'ce-second-analyst', 'focus stays on the selected unlock after Enter');
   await g.click('tree-buy');
@@ -2571,12 +2574,18 @@ flows['tree-shots'].timeout = 240000;
 function pageTreeBoxes() {
   const map = document.querySelector('[data-test="dialog"] [data-test="tree-map"]');
   const box = (e) => { const b = e.getBBox(); return [b.x, b.y, b.x + b.width, b.y + b.height]; };
-  const vb = map.viewBox.baseVal;
-  return { route: map.getAttribute('data-route'), w: vb.width, h: vb.height,
+  const vb = map.viewBox.baseVal, wrap = map.parentElement.getBoundingClientRect(), r = map.getBoundingClientRect();
+  // Rendered text sizes in CSS pixels: the font size in map units times the map's scale.
+  const px = (sel) => Math.min.apply(null, Array.from(map.querySelectorAll(sel), (e) => parseFloat(getComputedStyle(e).fontSize) * map.getScreenCTM().a));
+  const splits = Array.from(map.querySelectorAll('[data-test="tree-splitter"]'));
+  return { route: map.getAttribute('data-route'), x0: vb.x, y0: vb.y, w: vb.width, h: vb.height,
+    size: { map: [r.width, r.height], wrap: [wrap.width, wrap.height], name: px('text.tt-name'), lv: px('text.tt-lv'), line: px('text.tt-line') },
+    splitters: splits.map((e) => ({ ways: +e.getAttribute('data-ways'), focusable: e.hasAttribute('tabindex') || !!e.querySelector('[tabindex]'), hidden: e.getAttribute('aria-hidden') === 'true' })),
+    glow: Array.from(map.querySelectorAll('[data-test="tree-glow"]'), (e) => e.getAttribute('data-glow')),
     shapes: Array.from(map.querySelectorAll('.tt-shape'), (e) => ({ id: e.getAttribute('data-shape'), box: box(e) })),
     labels: Array.from(map.querySelectorAll('.tt-lab'), (e) => ({ id: e.getAttribute('data-lab'), box: box(e) }))
       .concat(Array.from(map.querySelectorAll('text.tt-line'), (e) => ({ id: e.textContent + ' (line name)', box: box(e) }))),
-    band: Array.from(map.querySelectorAll('text.tt-band'), (e) => ({ id: 'CAPS +3', box: box(e) })) };
+    band: Array.from(map.querySelectorAll('text.tt-caps'), (e) => ({ id: 'CAPS +3', box: box(e) })) };
 }
 const treeModule = () => require(path.join(ROOT, 'src/tree.js'));
 const TREE_BUYS = (st) => [[st + '-start', 1]].concat(treeModule().nodes(st).filter((n) => n.kind === 'upgrade' && n.pos === 0).map((n) => [n.id, 1]))
@@ -2599,16 +2608,25 @@ flows['tree-maps'] = async function (env) {
       const problems = [];
       const check = (m, sel) => {
         const d = T.drawingOf(st, kind);
-        d.shapes = m.shapes; d.labels = m.labels.concat(m.band);
+        d.shapes = m.shapes.concat(d.shapes.filter((x) => /^split/.test(x.id))); d.labels = m.labels.concat(m.band);
         T.checkDrawing(d).forEach((p) => problems.push((sel ? '[' + sel + ' selected] ' : '') + p));
       };
       const m = await g.run(pageTreeBoxes);
       env.check(m.route === routes[st] && m.shapes.length === 22 && m.labels.length === 25, kind + ' ' + st + ': the "' + m.route + '" route, 22 unlocks with their labels and 3 line names');
+      env.check(m.splitters.map((x) => x.ways).join(',') === '3,2' && m.splitters.every((x) => x.hidden && !x.focusable),
+        kind + ' ' + st + ': a 3-way splitter after the start node and a 2-way one at line 2\'s split, drawn only (not focusable)');
+      const sz = m.size;
+      if (kind === 'wide') {
+        env.check(sz.name >= 10.99 && sz.lv >= 8.99 && sz.line >= 8.99, kind + ' ' + st + ': names show at ' + sz.name.toFixed(2) + 'px, levels ' + sz.lv.toFixed(2) + 'px, line names ' + sz.line.toFixed(2) + 'px');
+        env.check(sz.map[0] <= sz.wrap[0] + 0.5 && sz.map[1] <= sz.wrap[1] + 0.5 && (sz.map[0] >= sz.wrap[0] - 2 || sz.map[1] >= sz.wrap[1] - 2),
+          kind + ' ' + st + ': the map fills its area (' + sz.map.map(Math.round).join(' x ') + ' in ' + sz.wrap.map(Math.round).join(' x ') + ')');
+      }
       check(m, '');
       for (const tri of T.nodes(st).filter((n) => n.kind === 'tri')) {
         await pick(g, tri.id);
         const mb = await g.run(pageTreeBoxes);
         if (mb.band.length !== 1) problems.push('no CAPS +3 label with ' + tri.id + ' selected');
+        if (mb.glow.join(',') !== tri.span.join(',')) problems.push(tri.id + ' selected: the glow is on ' + mb.glow.join(', ') + ', not on ' + tri.span.join(', '));
         check(mb, tri.id);
       }
       env.check(!problems.length, kind + ' ' + st + ': the map follows the drawing rules' + (problems.length ? ': ' + [...new Set(problems)].slice(0, 12).join('; ') : ''));
@@ -2623,6 +2641,14 @@ flows['tree-maps'] = async function (env) {
         await g.page.screenshot(path.join(dir, f));
         if (kind === 'phone') { await g.page.mobileViewport(390, 844); await sleep(200); }
         saved.push(f);
+        // Two more on desktop: Activation with Light Meter selected, Permitting with Plan Checker Liaison selected.
+        const extra = { activation: ['activation-light-meter', 'light-meter'], permit: ['permit-plan-checker-liaison', 'liaison'] }[st];
+        if (kind === 'wide' && extra) {
+          await pick(g, extra[0]); await sleep(400);
+          const f2 = env.shotPrefix + '-desktop-tree-' + st + '-' + extra[1] + '.png';
+          await g.page.screenshot(path.join(dir, f2));
+          saved.push(f2);
+        }
       }
     }
   }
@@ -2630,6 +2656,28 @@ flows['tree-maps'] = async function (env) {
 };
 flows['tree-maps'].timeout = 300000;
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps'];
+// The quarterly budget: a backup at the Q1 close's March recap; the month banner shows "Quarterly budget +X" (3% of the
+// quarter's raw passings) beside the month-end payout. With --screenshots=PREFIX it saves PREFIX-recap-quarterly-budget.png.
+flows['quarter-budget'] = async function (env) {
+  const g = await env.game();
+  await importTreeBackup(env, g, 'seed=9', null, true);
+  await g.waitScreen('recap');
+  const r = await g.run(() => {
+    const s = window.idlePMState, d = document.querySelector('[data-test="dialog"]'), b = d.querySelector('[data-test="quarter-budget"]');
+    return { budget: s.recap.quarter, text: b ? b.textContent : null, tip: b ? b.getAttribute('data-tip') : null, bank: s.bonusBank, payout: s.recap.payout };
+  });
+  const want = r.budget ? 'Quarterly budget +' + r.budget.budget.toLocaleString('en-US') : '(none)';
+  env.check(!!r.budget && r.budget.quarter === 1 && r.budget.budget === Math.round(r.budget.rawPassings * 0.03) && r.budget.budget > 0,
+    'the Q1 close pays 3% of the quarter\'s ' + (r.budget ? r.budget.rawPassings : '?') + ' raw passings: ' + (r.budget ? r.budget.budget : '?'));
+  env.check(r.text && r.text.indexOf(want) === 0 && /whether or not the goals were met/.test(r.tip), 'the March recap shows "' + (r.text || '').replace(/\..*/, '') + '" with its tooltip');
+  if (env.shots) {
+    const dir = path.join(ROOT, 'screenshots'); fs.mkdirSync(dir, { recursive: true });
+    const f = env.shotPrefix + '-recap-quarterly-budget.png';
+    await g.page.screenshot(path.join(dir, f));
+    env.note('saved ' + f);
+  }
+};
+
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'quarter-budget'];
 
 module.exports = { flows, DEFAULT_ORDER, Game };

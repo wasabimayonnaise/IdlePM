@@ -870,6 +870,29 @@
     for (let w = 1; w <= 48; w++) assert(s.jobs.some(function (j) { return j.arrivedWeek === w && j.arrivedAbs > 0; }) || w === 1, 'intake in week ' + w);
   });
 
+  test('quarterly budget: every quarter close pays 3% of the quarter\'s raw passings, met or not', function () {
+    const s = scriptedYear().s;
+    eq(PM.config.tree.quarterBudget, 0.03);
+    const closes = s.monthResults.filter(function (r) { return r.quarter; });
+    eq(closes.map(function (r) { return r.month + ' Q' + r.quarter.quarter; }).join(', '), 'March Q1, June Q2, September Q3, December Q4');
+    closes.forEach(function (r, q) {
+      const raw = s.settlements.filter(function (x) { return x.week > q * 12 && x.week <= (q + 1) * 12; }).reduce(function (a, x) { return a + x.rawPassings; }, 0);
+      eq(r.quarter.rawPassings, raw, 'Q' + (q + 1) + ': the raw passings of its 12 weeks');
+      eq(r.quarter.budget, Math.round(raw * 0.03), 'Q' + (q + 1) + ': 3% of them, rounded');
+      assert(r.quarter.budget > 0);
+    });
+    assert(closes.some(function (r) { return !r.met; }) || s.monthResults.some(function (r) { return !r.met; }), 'the scripted year has a missed month');
+    // A missed quarter-close month still pays it; rules without a budget (a save from before it) pay none.
+    const t = E.createGame(Object.assign({}, PM.config, { tree: Object.assign({}, PM.config.tree, { quarterBudget: 0 }) }), 4);
+    eq(t.config.tree.quarterBudget, 0);
+    const y = AP.playRun(E, t.config, { seed: 4, strategy: 'passive' }).state;
+    eq(y.monthResults.filter(function (r) { return r.quarter; }).length, 0, 'no quarterly budget when the rules have none');
+    const p = AP.playRun(E, PM.config, { seed: 4, strategy: 'passive' }).state;
+    const missedClose = p.monthResults.find(function (r) { return r.quarter && !r.met; });
+    assert(missedClose && missedClose.quarter.budget > 0, 'a missed month at a quarter close (June, seed 4 passive) still pays its budget');
+    eq(p.bonusBank - y.bonusBank, p.monthResults.reduce(function (a, r) { return a + (r.quarter ? r.quarter.budget : 0); }, 0), 'the budgets are the only bonus difference');
+  });
+
   test('full year: a missed month continues; each month records its own deliveries and base goal', function () {
     const s = scriptedYear().s;
     const missed = s.monthResults.findIndex(function (r, i) { return !r.met && i < 11; });
@@ -878,7 +901,8 @@
     s.monthResults.forEach(function (r, i) {
       const weeks = s.settlements.filter(function (x) { return Math.floor((x.week - 1) / 4) === i; });
       eq(weeks.length, 4);
-      eq(r.bonusPassings, weeks.reduce(function (a, x) { return a + x.bonusPassings; }, 0) + r.payout, r.month + ' bonus is its own weeks plus its payout');
+      eq(r.bonusPassings, weeks.reduce(function (a, x) { return a + x.bonusPassings; }, 0) + r.payout + (r.quarter ? r.quarter.budget : 0), r.month + ' bonus is its own weeks plus its payout (and the quarterly budget)');
+      eq(!!r.quarter, (i + 1) % 3 === 0, r.month + ': a quarterly budget only at a quarter close');
       eq(r.payout, Math.max(0, r.rawPassings - r.target), r.month + ' payout is raw over the base goal'); eq(r.met, r.rawPassings >= r.target, r.month + ' met on raw');
       eq(r.rawPassings, weeks.reduce(function (a, x) { return a + x.rawPassings; }, 0), r.month + ' raw is its own weeks only');
     });
@@ -1941,26 +1965,56 @@
       ['wide', 'phone'].forEach(function (k) {
         const L = TT.layout(st, k);
         eq(Object.keys(L.nodes).length, 22, st + ' ' + k + ': a point for every unlock');
-        if (k === 'wide') eq(L.w + 'x' + L.h, '560x404', 'the desktop map keeps its area');
-        else eq(L.w, 342, 'the phone map keeps its width');
+        if (k === 'wide') {
+          // Desktop: cropped to the drawing and scaled to fill the map area (578 x 406), names at 11px or more, levels at 9 or more.
+          eq(L.px[0] <= TT.WIDE_AREA.w && L.px[1] <= TT.WIDE_AREA.h && (L.px[0] >= TT.WIDE_AREA.w - 1 || L.px[1] >= TT.WIDE_AREA.h - 1), true, st + ': fills the map area (' + L.px.join(' x ') + ')');
+          assert(10 * L.k * L.scale >= 11 - 1e-9 && 9 * L.k * L.scale >= 9, st + ': names show at ' + (10 * L.k * L.scale).toFixed(2) + 'px');
+        } else eq(L.w, 342, 'the phone map keeps its width');
         // Estimated text boxes here; the browser flow tree-maps measures the real ones in both browsers.
         eq(TT.checkDrawing(TT.drawingOf(st, k)).join('; '), '', st + ' ' + k + ': straight and 45 degree lines only, no crossings, nothing touching a label, all inside');
+        // The start node is a rectangle; a 3-way splitter right after it feeds the three lines; a 2-way splitter at line 2's split.
+        const sn = L.nodes[st + '-start'];
+        eq(2 * sn.hw + 'x' + 2 * sn.hh, k === 'wide' ? '44x30' : '36x24', st + ' ' + k + ': the start rectangle');
+        eq(L.splitters.map(function (sp) { return sp.ways; }).join(','), '3,2', st + ' ' + k + ': a 3-way and a 2-way splitter');
+        const s3 = L.splitters[0], s2 = L.splitters[1];
+        eq(L.feed[0].join(',') + ' > ' + L.feed[L.feed.length - 1].join(','), sn.x + ',' + sn.y + ' > ' + s3.x + ',' + s3.y, st + ' ' + k + ': the feed runs from the start node to the 3-way splitter');
+        const legEnds = function (sp) { return Object.keys(sp.legs).map(function (key) { return sp.legs[key][1].join(','); }).sort().join(' '); };
+        const firsts = TT.nodes(st).filter(function (n) { return n.pos === 0 && !n.branch && n.kind !== 'start'; }).map(function (n) { return L.edges[n.id][0].join(','); }).sort().join(' ');
+        eq(firsts, legEnds(s3), st + ' ' + k + ': the three lines leave from the 3-way splitter\'s three leg ends');
+        const heads = TT.nodes(st).filter(function (n) { return n.branch && !TT.node(n.needs).branch; }).map(function (n) { return L.edges[n.id][0].join(','); }).sort().join(' ');
+        eq(heads, legEnds(s2), st + ' ' + k + ': branches A and B leave from the 2-way splitter\'s leg ends');
+        eq(L.stub[L.stub.length - 1].join(','), s2.x + ',' + s2.y, st + ' ' + k + ': line 2 arrives at the 2-way splitter');
         TT.nodes(st).filter(function (n) { return n.kind === 'tri'; }).forEach(function (n) {
-          const b = TT.band(st, k, n.id), d = TT.drawingOf(st, k), lw = TT.textWidth('CAPS +3', 'band');
-          const x0 = b.label.anchor === 'end' ? b.label.x - lw : b.label.x;
-          d.labels.push({ id: 'CAPS +3', box: [x0, b.label.y - 10, x0 + lw, b.label.y + 3] });
-          eq(TT.checkDrawing(d).join('; '), '', st + ' ' + k + ': the CAPS +3 label of ' + n.id + ' touches nothing');
+          const c = TT.caps(st, k, n.id), d = TT.drawingOf(st, k);
+          eq(c.ids.join(','), n.span.join(','), n.id + ': the glow is on exactly the upgrades it raises');
+          d.labels.push({ id: 'CAPS +3', box: c.label.box });
+          eq(TT.checkDrawing(d).join('; '), '', st + ' ' + k + ': the CAPS +3 label beside ' + n.id + ' touches nothing');
+          const nd = L.nodes[n.id], lb = c.label.box, dx = Math.max(lb[0] - nd.x, nd.x - lb[2], 0), dy = Math.max(lb[1] - nd.y, nd.y - lb[3], 0);
+          assert(Math.sqrt(dx * dx + dy * dy) < 60, n.id + ': CAPS +3 sits beside its triangle');
         });
       });
     });
-    const wide = TT.layout('design', 'wide');
-    eq(wide.edges['design-passing-protection'][0].join(',') === wide.split.join(',') && wide.edges['design-passing-protection'].length === 2 &&
-      wide.nodes['design-passing-protection'].x === wide.split[0], true, 'staircase: branch B drops straight down from the split');
+    eq(TT.caps('ce', 'wide', 'ce-load-study-templates'), null, 'only a triangle has CAPS +3');
+    // The splitter symbol follows its line: legs from the circle's sides in the direction of travel, past it by a diameter.
+    const sp = function (dir, ways) { const g = TT.splitter('t', 0, 0, dir, ways, 'wide'); return Object.keys(g.legs).map(function (key) { return key + ':' + g.legs[key].map(function (p) { return p.join(','); }).join('>'); }).join(' '); };
+    eq(sp(0, 3), 'L:0,-7>21,-7 R:0,7>21,7 M:7,0>17,0', 'travelling right: legs along the top and bottom, the middle leg from the far side');
+    eq(sp(90, 2), 'L:7,0>7,21 R:-7,0>-7,21', 'travelling down: the legs turn with it');
+    eq(sp(45, 2), 'L:4.95,-4.95>19.799,9.899 R:-4.95,4.95>9.899,19.799', 'and at 45 degrees');
+    const wide = TT.layout('design', 'wide'), bp = wide.edges['design-passing-protection'];
+    eq(bp.length === 2 && bp[0][0] === bp[1][0] && bp[1][1] > bp[0][1], true, 'staircase: branch B drops straight down from the 2-way splitter');
     const fan = TT.layout('permit', 'wide');
-    eq(fan.nodes['permit-saved-progress'].y < fan.split[1], true, 'fan: branch B rises above its line');
+    eq(fan.nodes['permit-saved-progress'].y < fan.splitters[1].y, true, 'fan: branch B rises above its line');
     const u = TT.layout('activation', 'wide');
-    eq(u.nodes['activation-activation-lead'].x < u.nodes['activation-quick-cut-path'].x && u.nodes['activation-fiscal-close-champion'].x < u.nodes['activation-cutover-batch'].x, true,
+    eq(u.nodes['activation-activation-lead'].x < u.nodes['activation-quick-cut-path'].x && u.nodes['activation-fiscal-close-champion'].x < u.nodes['activation-subscriber-count'].x && u.nodes['activation-fiscal-close-champion'].y > u.nodes['activation-subscriber-count'].y, true,
       'U-turn: lines 1 and 3 bend back towards the start');
+    // Phone fixes: Construction's branch B runs right, under the Closeout column; Activation's bottom row is spaced out.
+    const cp = TT.layout('construction', 'phone'), close = TT.nodes('construction').filter(function (n) { return n.line === 2; }).map(function (n) { return cp.nodes[n.id]; });
+    ['construction-backup-crew', 'construction-standby-crew'].forEach(function (id) {
+      eq(cp.nodes[id].x === close[0].x && cp.nodes[id].y > close[close.length - 1].y, true, id + ' sits under the Closeout column');
+    });
+    const ap = TT.layout('activation', 'phone'), row = Object.keys(ap.nodes).filter(function (id) { return ap.nodes[id].y === 440; }).map(function (id) { return ap.nodes[id]; }).sort(function (a, b) { return a.x - b.x; });
+    eq(row.length, 5, 'Activation phone: five unlocks along the bottom');
+    row.forEach(function (nd, i) { eq(nd.label.side, 'b', 'names under their shapes'); if (i) assert(nd.x - row[i - 1].x >= 50, 'spaced at least 50 apart'); });
     eq(TT.wrapName('Over-the-Counter', 62).join('|'), 'Over-the-|Counter', 'a long name wraps to two lines');
     eq(TT.wrapName('Hotkeys', 62).join('|'), 'Hotkeys');
     // The checker itself catches each fault.
@@ -1974,21 +2028,21 @@
     const s = treeGame();
     eq(TT.canBuy(s, 'ce-load-study-templates').ok, false, 'nothing before the start node');
     eq(/Needs Capacity Desk/.test(TT.canBuy(s, 'ce-load-study-templates').reason), true);
-    eq(TT.cost(s, 'ce-start'), 800, 'start 800');
-    eq(TT.cost(s, 'design-start'), 800, 'every start node 800 while nothing is bought');
+    eq(TT.cost(s, 'ce-start'), 1000, 'start 1,000');
+    eq(TT.cost(s, 'design-start'), 1000, 'every start node 1,000 while nothing is bought');
     eq(E.buyUnlock(s, 'ce-start').ok, true);
     eq(TT.bought(s), 1);
     // One level bought: every price x 1.1 (ownedGrowth).
-    eq(TT.cost(s, 'design-start'), 880, 'a second start node: 800 x 1.1');
-    eq(TT.cost(s, 'ce-load-study-templates'), 770, 'level 1 at position 0: 700 x 1.1');
-    eq(TT.cost(s, 'ce-load-study-templates', 1), 1230, 'level 2: x1.6 (1,232, rounded to 10)');
-    eq(TT.cost(s, 'ce-load-study-templates', 2), 1970, 'level 3: x1.6 again (1,971.2)');
-    eq(TT.cost(s, 'ce-desk-follow-ups'), 1160, 'position 1: 700 x 1.5 x 1.1 = 1,155, rounded to 10');
-    eq(TT.cost(s, 'ce-second-analyst'), 6930, 'a triangle: 4 x the level-1 cost at its position (4 x 700 x 2.25 x 1.1)');
-    eq(TT.cost(s, 'ce-risk-register'), 58470, 'an end: 10 x the level-1 cost at its position (10 x 700 x 1.5^5 x 1.1)');
-    eq(TT.cost(s, 'ce-post-mortem'), 38980, 'branch B\'s end sits at position 4');
+    eq(TT.cost(s, 'design-start'), 1100, 'a second start node: 1,000 x 1.1');
+    eq(TT.cost(s, 'ce-load-study-templates'), 990, 'level 1 at position 0: 900 x 1.1');
+    eq(TT.cost(s, 'ce-load-study-templates', 1), 1580, 'level 2: x1.6 (1,584, rounded to 10)');
+    eq(TT.cost(s, 'ce-load-study-templates', 2), 2530, 'level 3: x1.6 again (2,534.4)');
+    eq(TT.cost(s, 'ce-desk-follow-ups'), 1490, 'position 1: 900 x 1.5 x 1.1 = 1,485, rounded to 10');
+    eq(TT.cost(s, 'ce-second-analyst'), 8910, 'a triangle: 4 x the level-1 cost at its position (4 x 900 x 2.25 x 1.1)');
+    eq(TT.cost(s, 'ce-risk-register'), 75180, 'an end: 10 x the level-1 cost at its position (10 x 900 x 1.5^5 x 1.1)');
+    eq(TT.cost(s, 'ce-post-mortem'), 50120, 'branch B\'s end sits at position 4');
     const later = treeGame(null, { 'ce-start': 1, 'design-start': 1, 'permit-start': 1, 'construction-start': 1, 'activation-start': 1 });
-    eq(TT.cost(later, 'ce-load-study-templates'), 1130, 'five levels bought: 700 x 1.1^5 = 1,127.4');
+    eq(TT.cost(later, 'ce-load-study-templates'), 1450, 'five levels bought: 900 x 1.1^5 = 1,449.5');
     eq(TT.cost(later, 'ce-second-analyst') > 5 * TT.cost(later, 'ce-load-study-templates'), true, 'deeper unlocks cost clearly more');
     eq(TT.canBuy(s, 'ce-desk-follow-ups').ok, false, 'Follow-Ups needs Templates');
     ownPath(s, 'ce-data-hygiene');
@@ -2008,15 +2062,15 @@
   });
 
   test('tree: buying spends bonus passings, one level at a time up to the cap, only at a quarter close', function () {
-    const s = treeGame(null, null, 6000);
+    const s = treeGame(null, null, 8000);
     eq(E.treeWindow(s).open, true, 'week 13 ready: the Q1 close'); eq(E.treeWindow(s).quarter, 1); eq(E.treeWindow(s).week, 12);
     let r = E.buyUnlock(s, 'ce-start');
-    eq(r.ok, true); eq(r.cost, 800); eq(s.bonusBank, 5200); eq(TT.level(s, 'ce-start'), 1);
-    r = E.buyUnlock(s, 'ce-load-study-templates'); eq(r.level, 1); eq(r.cost, 770); eq(s.bonusBank, 4430);
-    r = E.buyUnlock(s, 'ce-load-study-templates'); eq(r.level, 2); eq(r.cost, 1360, '700 x 1.6 x 1.1^2'); eq(s.bonusBank, 3070);
-    r = E.buyUnlock(s, 'ce-load-study-templates'); eq(r.level, 3); eq(s.bonusBank, 680);
+    eq(r.ok, true); eq(r.cost, 1000); eq(s.bonusBank, 7000); eq(TT.level(s, 'ce-start'), 1);
+    r = E.buyUnlock(s, 'ce-load-study-templates'); eq(r.level, 1); eq(r.cost, 990); eq(s.bonusBank, 6010);
+    r = E.buyUnlock(s, 'ce-load-study-templates'); eq(r.level, 2); eq(r.cost, 1740, '900 x 1.6 x 1.1^2'); eq(s.bonusBank, 4270);
+    r = E.buyUnlock(s, 'ce-load-study-templates'); eq(r.level, 3); eq(s.bonusBank, 1200);
     r = E.buyUnlock(s, 'ce-load-study-templates'); eq(r.ok, false); eq(/level cap/.test(r.reason), true, 'at its cap (3/3)');
-    r = E.buyUnlock(s, 'ce-desk-follow-ups'); eq(r.ok, false); eq(/Needs 1,540 bonus passings; the bank has 680/.test(r.reason), true, r.reason); eq(s.bonusBank, 680, 'a refused buy spends nothing');
+    r = E.buyUnlock(s, 'ce-desk-follow-ups'); eq(r.ok, false); eq(/Needs 1,980 bonus passings; the bank has 1,200/.test(r.reason), true, r.reason); eq(s.bonusBank, 1200, 'a refused buy spends nothing');
     // Outside a close: view-only.
     s.bonusBank = 1e6;
     eq(E.startWeek(s, T0).ok, true);
@@ -2181,7 +2235,7 @@
     const yb = E.buyUnlock(s, 'design-cad-templates');
     eq(yb.ok, true, 'buying at the year-end close: ' + yb.reason);
     const levels = JSON.stringify(s.tree.levels), after = s.bonusBank;
-    assert(after > bank - 1000, 'month payouts added to the bank');
+    assert(after + yb.cost > bank, 'month payouts added to the bank (the buy aside)');
     eq(E.startNextYear(s).ok, true, 'Start Year 2');
     eq(JSON.stringify(s.tree.levels), levels, 'every unlock and level carries over'); eq(s.bonusBank, after, 'so does the bank');
     eq(E.speedBonus(s, E.jobById(s, 'LONG'), 'design'), 13, 'and keeps working in Year 2 (5 + 2 x 4)');
@@ -2490,7 +2544,7 @@
     eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), '7eb473fe:226573', 'autoplay mixed-plus, seed 7');
     eq(play(AP.playRun(E, PM.config, { seed: 3, strategy: 'passive' }).state), '3e2a61d4:235315', 'autoplay passive, seed 3');
     // And the whole state (stats left out) as Build 13 records it (an empty tech tree added), so any later change shows up here.
-    eq(outcome(control().state), 'b3bf5a86:647488', 'scripted year, seed 4 (Build 13 state)');
+    eq(outcome(control().state), '748d64e1:647985', 'scripted year, seed 4 (Build 13 state)');
   });
 
   test('stats: counters are identical between an uninterrupted year and the same year with reloads at every checkpoint type', function () {
