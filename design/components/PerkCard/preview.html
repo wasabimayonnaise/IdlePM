@@ -4,7 +4,8 @@
 <link rel="stylesheet" href="../../tokens.css">
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
 <style>
-/* One perk-hand card per rarity: C / B / A / S / [FC], from the rarity tokens (see the Color section of design-system.md). */
+/* One board perk-hand card per rarity: C / B / A / S / [FC], from the rarity tokens (see the Color section of design-system.md).
+   All on bg-300 except S, which has the gold gradient. Popup and phone cards use other grounds (see the PerkCard README). */
 body{margin:0;background:var(--bg-000);color:var(--ink);font-family:var(--font-display)}
 .wrap{padding:28px 24px 20px;display:flex;flex-direction:column;gap:18px}
 .h{font:400 10px/1.2 var(--font-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--ink-dim)}
@@ -22,9 +23,9 @@ body{margin:0;background:var(--bg-000);color:var(--ink);font-family:var(--font-d
 .r-C{--ring:var(--rarity-common);--rt:var(--rarity-common-text)}
 .r-B{--ring:var(--rarity-uncommon);--rt:var(--rarity-uncommon-text)}
 .r-A{--ring:var(--rarity-rare);--rt:var(--rarity-rare-text);--rw:2.5px;--rg:var(--rarity-rare-glow)}
-.r-S{--ring:var(--rarity-superior);--rt:var(--rarity-superior-text);--rg:var(--rarity-superior-glow);background:var(--gold-deep);color:var(--gold)}
-.r-F{--ring:var(--rarity-scoring);--rt:var(--rarity-scoring-text);background:var(--warn-deep)}
-/* Smaller cards: week-only perks (crystal ring) and [FC] month-end scoring cards (scoring ring). */
+.r-S{--ring:var(--rarity-superior);--rt:var(--rarity-superior-text);--rg:var(--rarity-superior-glow);background:linear-gradient(160deg,var(--gold-shine),var(--gold-deep));color:var(--gold)}
+.r-F{--ring:var(--rarity-scoring);--rt:var(--rarity-scoring-text)}
+/* Smaller cards: week-only perks only (crystal ring). An equipped [FC] card is a permanent perk: full size, in the fan. */
 .card.small{width:62px;height:84px;font-size:11px}
 .card.week{--ring:var(--crystal);--rt:var(--crystal-light)}
 .empty{width:74px;height:100px;box-sizing:border-box;border:2px dashed var(--line-100);border-radius:11px}
@@ -32,6 +33,7 @@ body{margin:0;background:var(--bg-000);color:var(--ink);font-family:var(--font-d
 .fan .cell:nth-child(2) .card{transform:rotate(-2deg) translateY(-6px)}
 .fan .cell:nth-child(3) .card{transform:rotate(1deg) translateY(-8px)}
 .fan .cell:nth-child(4) .card{transform:rotate(3deg) translateY(-6px)}
+.fan .cell:nth-child(5) .card{transform:rotate(5deg) translateY(-2px)}
 </style>
 </head><body>
 <div class="wrap">
@@ -41,9 +43,9 @@ body{margin:0;background:var(--bg-000);color:var(--ink);font-family:var(--font-d
       <div class="cell"><button class="card r-C"><span class="lb">Common</span>Load Study Fast Track</button><span class="cap">C · Common<br>grey, no glow</span></div>
       <div class="cell"><button class="card r-B"><span class="lb">Uncommon</span>Redline Shield</button><span class="cap">B · Uncommon<br>blue</span></div>
       <div class="cell"><button class="card r-A"><span class="lb">Rare</span>Crew Check-In</button><span class="cap">A · Rare<br>violet 2.5px, glow</span></div>
-      <div class="cell"><button class="card r-S"><span class="lb">Superior</span>Splice Crew Surge</button><span class="cap">S · Superior<br>gold ground, glow</span></div>
+      <div class="cell"><button class="card r-S"><span class="lb">Superior</span>Splice Crew Surge</button><span class="cap">S · Superior<br>gold gradient, glow</span></div>
+      <div class="cell"><button class="card r-F"><span class="lb">[FC]</span>Strong Finish</button><span class="cap">[FC] · Scoring<br>no tier, bg-300</span></div>
     </div>
-    <div class="cell"><button class="card small r-F"><span class="lb">[FC]</span>Strong Finish</button><span class="cap">[FC] · Scoring<br>no tier</span></div>
   </div>
   <div class="h" style="margin-top:6px">Also in the hand</div>
   <div class="row">
