@@ -2,27 +2,30 @@
 //
 // Envelope (one JSON object, stored under KEYS.run and used as the backup file format):
 //   { format: 'idlepm-save', version, savedAt (ISO), build,
-//     run:   { id, build, seed, seedSource: 'random'|'chosen'|'url', custom, customOptions[], startedAt }, (run identity, for later history;
+//     run:   { id, build, seed, seedSource: 'random'|'chosen'|'url', custom, customOptions[], startedAt, projectId? }, (run identity, for later history;
+//            projectId, from Year 2 on: the first year's run id; each year of a Project is its own run id, '<projectId>-y<N>';
 //            build = the game build the run started in, kept when continued; 'unknown' for saves made before it existed)
 //     ui:    { reportMinimized, recapHidden, view: null|'upgrade'|'replace', replaceOffer, upgradeSel }, (which report view was open)
 //     state: the engine state as plain JSON (non-finite numbers tagged, wall-clock time dropped), including state.stats,
 //     history: (backup files only) the game history section, see history.js }
 // Version 2 (Build 10) added state.stats. Version-1 saves are migrated with every counted stat marked "not tracked".
+// Version 3 (Build 12) replaced goal credit with bonus passings (state.bonusBank) and added years (state.year).
 // The gameplay snapshot never holds timers, pointer, focus, hover or Crew Check-In state.
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
+  const config = isNode ? require('./config.js') : root.IdlePM.config;
   const engine = isNode ? require('./engine.js') : root.IdlePM.engine;
   const stats = isNode ? require('./stats.js') : root.IdlePM.stats;
   const history = isNode ? require('./history.js') : root.IdlePM.history;
-  const api = factory(engine, stats, history);
+  const api = factory(engine, stats, history, config);
   if (isNode) module.exports = api;
   else { root.IdlePM = root.IdlePM || {}; root.IdlePM.save = api; }
-})(typeof self !== 'undefined' ? self : this, function (E, ST, H) {
+})(typeof self !== 'undefined' ? self : this, function (E, ST, H, CFG) {
   'use strict';
 
   const FORMAT = 'idlepm-save';
-  const VERSION = 2;
-  const BUILD = '11';                  // game build; also recorded in each run's metadata when it starts
+  const VERSION = 3;
+  const BUILD = '12';                  // game build; also recorded in each run's metadata when it starts
   const KEYS = { run: 'idlepm:run', history: 'idlepm:history', historyDamaged: 'idlepm:history-damaged', lock: 'idlepm:lock', ping: 'idlepm:ping', probe: 'idlepm:probe' };
   const CHECKPOINT_MS = 5000;          // autosave interval while a week is running
   const MAX_IMPORT_CHARS = 20 * 1024 * 1024;
@@ -37,8 +40,52 @@
     // v1 (Build 9) -> v2 (Build 10): stats did not exist, so every counted group is "not tracked" for the whole run.
     // Stats that the saved game already records exactly (deliveries, Jobs, issues, tokens, one-shots, loadout) are
     // computed from it by stats.snapshot(), so they are complete for a migrated run too. run.build is kept as it was.
-    1: function (e) { e.version = 2; e.state.stats = ST.notTracked(); return e; }
+    1: function (e) { e.version = 2; e.state.stats = ST.notTracked(); return e; },
+    // v2 (Builds 10-11) -> v3 (Build 12): goal credit is gone. All progress is kept (Jobs, perks, tokens, the weeks and
+    // months played); the bonus bank starts at 0 and the run is Year 1. The rules stored in the save are brought up to
+    // Build 12: the sign-off and Fiscal Close cards (now bonus passings), the click value and the year growth.
+    // Settled weeks and closed months keep their raw passings and lose their goal credit; a closed month's MET is
+    // recomputed on raw passings (the Build 12 rule). Sign-offs that Jobs still in progress already earned are kept at
+    // their Build 12 value (x4: 5/10/15/25 became 20/40/60/100) and pay bonus passings when those Jobs clear.
+    2: function (e) { e.version = 3; migrateToBonus(e.state); return e; }
   };
+  const SIGN_OFF_V3 = { 5: 20, 10: 40, 15: 60, 25: 100 };
+  function migrateToBonus(s) {
+    const c = s.config;
+    const now = function (id) { return CFG.cardFamilies.find(function (f) { return f.id === id; }); };
+    c.cardFamilies = c.cardFamilies.map(function (f) {
+      const cur = now(f.id);
+      return cur && (f.mechanic === 'milestoneCredit' || f.category === 'fiscal') ? JSON.parse(JSON.stringify(cur)) : f;
+    });
+    c.followUp = JSON.parse(JSON.stringify(CFG.followUp));
+    c.years = JSON.parse(JSON.stringify(CFG.years));
+    s.year = 1; s.bonusBank = 0; s.pastYears = [];
+    s.yearStartTokens = c.rerolls.startTokens;
+    s.totals = { rawPassings: s.totals.rawPassings, bonusPassings: 0 };
+    s.runTotals = { rawPassings: s.runTotals.rawPassings, bonusPassings: 0 };
+    s.settlements = s.settlements.map(function (st) {
+      return { week: st.week, cardsInEffect: st.cardsInEffect, rawPassings: st.rawPassings, bonusPassings: 0, migrated: true,
+        lines: st.lines.map(function (l) { return { jobId: l.jobId, name: l.name, hub: l.hub, raw: l.raw, bonus: 0, bonuses: [] }; }),
+        weeklyBonuses: [], notApplied: [] };
+    });
+    // The open recap is the same object as the latest month result; both get the same change so they still match.
+    const month = function (r) {
+      const out = {};
+      Object.keys(r).forEach(function (k) { if (k !== 'goalCredit') out[k] = r[k]; });
+      out.met = r.rawPassings >= r.target;
+      out.bonusPassings = 0; out.payout = 0; out.bankAfter = 0; out.migrated = true;
+      out.weeks = (r.weeks || []).map(function (w) { return { week: w.week, rawPassings: w.rawPassings, bonusPassings: 0 }; });
+      return out;
+    };
+    s.monthResults = s.monthResults.map(month);
+    if (s.recap) s.recap = month(s.recap);
+    s.jobs.forEach(function (j) {
+      j.signOffs = (j.milestoneCredits || []).map(function (m) {
+        return { label: m.label, bonus: SIGN_OFF_V3[m.credit] !== undefined ? SIGN_OFF_V3[m.credit] : m.credit * 4, stage: m.stage };
+      });
+      delete j.milestoneCredits;
+    });
+  }
 
   // ---------- seeds ----------
   function parseSeed(text) {
@@ -190,7 +237,12 @@
     const cards = function (list) { return Array.isArray(list) && list.every(function (x) { return isObj(x) && famIds.indexOf(x.familyId) >= 0; }); };
     check(cards(s.equipped) && cards(s.activeWeekCards) && cards(s.nextWeekCards), 'a perk list refers to an unknown card');
     ['settlements', 'monthResults', 'issueLog', 'tempMods'].forEach(function (k) { check(Array.isArray(s[k]), k + ' is missing'); });
-    check(isObj(s.totals) && isObj(s.runTotals), 'the totals are missing');
+    check(isObj(s.totals) && isObj(s.runTotals) && typeof s.totals.bonusPassings === 'number' && typeof s.runTotals.bonusPassings === 'number', 'the totals are missing');
+    check(isInt(s.year, 1), 'the year number is invalid');
+    check(typeof s.bonusBank === 'number' && isFinite(s.bonusBank) && s.bonusBank >= 0, 'the bonus bank is invalid');
+    check(Array.isArray(s.pastYears), 'the past years are missing');
+    check(isObj(c.followUp) && typeof c.followUp.workDaysPerClickAt1x === 'number' && isObj(c.years), 'the rules (config) are incomplete');
+    check(s.jobs.every(function (j) { return Array.isArray(j.signOffs); }), 'a Job has no sign-off list');
     check(s.issue === null || (isObj(s.issue) && Array.isArray(s.issue.options) && s.issue.options.length === 2 && s.phase === 'running'), 'the pending issue is invalid');
     check(s.phase !== 'draft' || (isObj(s.draft) && cards(s.draft.offered)), 'the draft offers are missing');
     check(s.phase !== 'opening' || (isObj(s.opening) && cards(s.opening.offered)), 'the opening offers are missing');
@@ -256,13 +308,18 @@
     if (state.phase === 'running') return wk + ' in progress, ' + E.clockView(state).day + (state.issue ? ', waiting on an issue' : '');
     if (state.phase === 'friday') return wk + ', Friday close';
     if (state.phase === 'draft') return wk + ' report, draft open';
-    if (state.phase === 'recap') return state.runComplete ? 'Year complete (' + m.name + ' closed)' : m.name + ' closed';
+    if (state.phase === 'recap') return state.runComplete ? 'Year ' + (state.year || 1) + ' complete (' + m.name + ' closed)' : m.name + ' closed';
     return state.phase;
+  }
+  // The phase label with the year in front once the Project is past Year 1.
+  function yearPhaseLabel(state) {
+    const l = phaseLabel(state);
+    return (state.year || 1) > 1 && state.phase !== 'recap' ? 'Year ' + state.year + ': ' + l : l;
   }
   function summarize(env) {
     const s = decodeState(env.state, 0);
     const m = E.monthView(s);
-    return { month: m.name, weekOfMonth: m.weekOfMonth, week: s.week, phase: s.phase, label: phaseLabel(s), seed: env.run.seed,
+    return { month: m.name, weekOfMonth: m.weekOfMonth, week: s.week, phase: s.phase, label: yearPhaseLabel(s), year: s.year || 1, bonusBank: s.bonusBank || 0, seed: env.run.seed,
       seedSource: env.run.seedSource, custom: env.run.custom, customOptions: env.run.customOptions.slice(), savedAt: env.savedAt,
       runComplete: !!s.runComplete, rawPassings: s.runTotals.rawPassings, build: env.run.build || 'unknown' };
   }

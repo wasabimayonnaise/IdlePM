@@ -305,7 +305,9 @@ flows['follow-up'] = async function (env) {
     }
     return null;
   }, [], 15000, 'an active Job to follow up');
-  const per = await g.run(() => window.idlePMState.config.followUp.workDaysPerClick);
+  // A click is worth the 1x value times the speed (clicks count in game time); the bubble shows it in work minutes.
+  const per = await g.run(() => window.idlePMState.config.followUp.workDaysPerClickAt1x * window.idlePMState.timeSpeed);
+  const perLabel = await g.run((w) => window.IdlePM.feedback.creditLabel(w), per);
   const before = { p: await g.run(pageProgress), s: await g.status(), mouse: await g.run(() => window.idlePMState.stats.input.mouse),
     bubbles: await g.run(() => document.querySelector('[data-test="fx-layer"]').children.length) };
   await g.click('job-follow', pick.index);
@@ -319,7 +321,7 @@ flows['follow-up'] = async function (env) {
   env.check(after.s.phase === 'running' && !after.s.paused && !after.s.screen && after.s.week === before.s.week && after.s.speed === before.s.speed,
     'nothing else started: still running, no popup, same week and speed');
   env.check(after.s.simMs - before.s.simMs < 2000, 'the clock did not jump (' + (after.s.simMs - before.s.simMs) + ' ms)');
-  env.check(bubble.length > before.bubbles && /min/.test(bubble.join(' ')), 'a time-credited bubble appeared: ' + bubble.join(', '));
+  env.check(bubble.length > before.bubbles && bubble.indexOf(perLabel) >= 0, 'a time-credited bubble appeared with the click\'s value at ' + after.s.speed + 'x (' + perLabel + '): ' + bubble.join(', '));
   // Keyboard Follow Up: Space on the focused Job.
   if (!env.browser.hasFocus) { env.hand('keyboard Follow Up (Space/Enter on a focused Job, and a held Enter/Space counting once): headless Firefox gives the page no focus'); return; }
   const k0 = await g.run(() => window.idlePMState.stats.input.keyboard);
@@ -460,7 +462,7 @@ flows['year-end'] = async function (env) {
   await g.speed(5);
   await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="recap"]'), [], { timeout: 200000, label: 'the year-end recap' });
   const r = await g.run(() => ({ done: window.idlePMState.runComplete, months: window.idlePMState.monthResults.length, title: document.getElementById('dlg-title').textContent }));
-  env.check(r.done && r.months === 12 && /Fiscal year closed/.test(r.title), 'December closed the year: ' + r.title + ', ' + r.months + ' months');
+  env.check(r.done && r.months === 12 && /Year 1 closed/.test(r.title), 'December closed the year: ' + r.title + ', ' + r.months + ' months');
   env.check(await g.count('draft-pick', 'dialog') === 0, 'no final draft after December');
   await g.waitScreen('recap'); // fits its frame without scrolling
   await g.click('recap-breakdown');
@@ -474,6 +476,39 @@ flows['year-end'] = async function (env) {
   await g.click('dialog-close');
   await g.waitScreen('recap');
   env.check(true, 'closing the stats returns to the year recap');
+  // Start Year 2. If this play missed the year (a missed year ends the Project: no Start Year 2, New Run instead), the
+  // year's raw passings are raised past the goal so the won-year recap can be checked too.
+  const lost = await g.run(() => ({ won: window.IdlePM.engine.fiscalYearView(window.idlePMState).won, next: !!document.querySelector('[data-test="recap-next-year"]'),
+    ended: !!document.querySelector('[data-test="project-ended"]'), newRun: !!document.querySelector('[data-test="recap-newrun"]') }));
+  env.check(lost.won ? lost.next && !lost.ended : !lost.next && lost.ended && lost.newRun, (lost.won ? 'won: Start Year 2 offered' : 'missed: the Project ends, New Run offered, no Start Year 2'));
+  if (!lost.won) {
+    await g.run(() => { const s = window.idlePMState; s.runTotals.rawPassings = window.IdlePM.engine.fiscalYearView(s).target + 6000; });
+    await g.click('recap-breakdown'); await g.click('report-back'); // redraw the recap
+  }
+  const ny = await g.run(() => { const s = window.idlePMState, y = window.IdlePM.engine.fiscalYearView(s);
+    const q = (h) => { const e = document.querySelector('[data-test="' + h + '"]'); return e ? e.textContent.trim() : null; };
+    return { goal: y.nextGoal, bank: s.bonusBank, tokens: s.tokens, perks: s.equipped.length, shown: q('next-year-goal'), button: q('recap-next-year'), text: q('next-year'),
+      stats: !!document.querySelector('[data-test="recap-year-stats"]') }; });
+  env.check(ny.button === 'Start Year 2' && ny.shown === ny.goal.toLocaleString('en-US') && ny.stats, 'the won-year recap offers Start Year 2 with its goal ' + ny.shown + ' (Year stats still there)');
+  env.check(/Perks reset/.test(ny.text) && /opening draft follows/.test(ny.text), 'the Start Year 2 box says perks reset and an opening draft follows');
+  await g.click('recap-next-year');
+  await g.waitScreen('opening'); // fits its frame without scrolling
+  const op = await g.run(() => ({ title: document.getElementById('dlg-title').textContent, perks: window.idlePMState.equipped.length, tokens: window.idlePMState.tokens,
+    offers: document.querySelectorAll('[data-test="dialog"] [data-test="opening-pick"]').length, newSeed: !!document.querySelector('[data-test="opening-newrun"]') }));
+  env.check(op.perks === 0 && op.offers === 3 && /Year 2: pick your starting perk/.test(op.title) && op.tokens === ny.tokens && !op.newSeed,
+    'Year 2 opens with the opening draft: perks reset (' + ny.perks + ' -> ' + op.perks + '), 3 offers, tokens kept (' + op.tokens + '), no "different seed" button: ' + op.title);
+  await g.choose('opening-pick', 0, 'opening-take');
+  await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready after the Year 2 opening pick');
+  const y2 = await g.run(() => { const s = window.idlePMState, E = window.IdlePM.engine;
+    const q = (h) => { const e = document.querySelector('[data-test="' + h + '"]'); return e ? e.textContent.trim() : null; };
+    const hist = JSON.parse(localStorage.getItem('idlepm:history') || '{"entries":[]}').entries;
+    return { year: s.year, week: s.week, phase: s.phase, bank: s.bonusBank, goal: E.fiscalYearView(s).target, label: q('score-year'), yearGoal: q('year-goal'), counter: q('bonus-bank'),
+      months: s.monthResults.length, perks: s.equipped.length, hist: hist.map((e) => e.status + ':' + e.year), screen: (document.querySelector('[data-test="dialog"]:not([hidden])') || { getAttribute() { return null; } }).getAttribute('data-test-screen') }; });
+  env.note('after Start Year 2 the screen is ' + y2.screen);
+  env.check(y2.year === 2 && y2.week === 1 && y2.phase === 'ready' && y2.months === 0 && y2.goal === ny.goal && y2.perks === 1, 'Year 2 starts at week 1 with the new goal ' + y2.goal + ' and the one opening perk (' + y2.phase + ')');
+  env.check(y2.bank === ny.bank && y2.counter === ny.bank.toLocaleString('en-US'), 'the bonus bank carries over and shows in the Bonus counter: ' + y2.counter);
+  env.check(/^Year 2 · January$/.test(y2.label) && y2.yearGoal === ny.goal.toLocaleString('en-US'), 'the score panel names Year 2 and its goal: ' + y2.label + ', ' + y2.yearGoal);
+  env.check(y2.hist.indexOf('finished:1') >= 0 && y2.hist.indexOf('in progress:2') >= 0, 'history keeps Year 1 as finished and adds Year 2 in progress: ' + y2.hist.join(', '));
 };
 flows['year-end'].timeout = 240000;
 
@@ -1009,7 +1044,7 @@ flows['sheet'] = async function (env) {
   await sleep(400);
   const again = await g.run(sheetSnapshot);
   const differ = Object.keys(first.frames).filter((k) => again.frames[k] && again.frames[k].html !== first.frames[k].html);
-  env.check(differ.length === 0 && again.sheet === first.sheet, 'after a reload every frame and sheet line is identical' + (differ.length ? ' (changed: ' + differ.join(', ') + ')' : again.sheet === first.sheet ? '' : ' (sheet linework changed)'));
+  env.check(differ.length === 0 && again.sheet === first.sheet, 'after a reload every frame and sheet line is identical' + (differ.length ? ' (changed: ' + differ.join(', ') + ')' : again.sheet === first.sheet ? '' : ' (sheet linework changed at ' + firstDiff(first.sheet.split('<'), again.sheet.split('<')) + ')'));
 };
 
 // ---------- popups: one frame, select-then-confirm, Escape, the month banner ----------
@@ -1023,12 +1058,12 @@ function pageChoices() {
     top: cards.map((c) => Math.round(c.getBoundingClientRect().top)), tab: cards.map((c) => getComputedStyle(c.querySelector('[data-test="selected-tab"]')).display !== 'none'),
     names: cards.map((c) => c.getAttribute('data-action')), primary: p ? { hook: p.getAttribute('data-test'), text: p.textContent.trim(), disabled: p.disabled } : null };
 }
-// Records what the score panel and the week report's raw number show, per settlement: every value goal credit passes
-// through, and the raw / bonus chip pulses (the count-up). Installed once per page.
+// Records what the score panel and the week report's raw number show, per settlement: every value the raw passings total
+// passes through, and the raw / bonus chip pulses (the count-up). Installed once per page.
 function pageRecordCount() {
   const rec = window.__countRec = { credit: [], raw: [], pulse: { 'score-raw': 0, 'score-bonus': 0 } };
   const n = () => window.idlePMState.settlements.length;
-  const c = document.querySelector('[data-test="score-credit"]');
+  const c = document.querySelector('[data-test="score-raw"]');
   new MutationObserver(() => rec.credit.push({ n: n(), t: c.textContent, counting: c.hasAttribute('data-counting') })).observe(c, { childList: true, characterData: true, subtree: true });
   new MutationObserver(() => { const r = document.querySelector('[data-test="dialog"] [data-test="report-raw"]'); if (!r) return;
     const last = rec.raw[rec.raw.length - 1]; if (!last || last.t !== r.textContent || last.n !== n()) rec.raw.push({ n: n(), t: r.textContent }); })
@@ -1137,24 +1172,25 @@ flows['popups'] = async function (env) {
   // Week report and draft: Escape minimizes, reopening starts with nothing selected; Upgrade and Replace in the same frame.
   await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], { label: 'a week report with its draft' });
   await frame('draft');
-  // Score count-up: goal credit counted from its old value to the new one (the raw chip, then the bonus chip, pulsed), and
+  // Score count-up: raw passings counted from the old value to the new one (the raw total, then the bonus chip, pulsed), and
   // the report's raw passings counted up from 0. Display only: the final values are the engine's.
   // While the report is open the board keeps its old values; minimizing it plays the count-up on the visible board.
   await sleep(1200);
-  const held = await g.run(() => ({ credit: document.querySelector('[data-test="score-credit"]').textContent, n: window.__countRec.credit.filter((e) => e.n === 1).length }));
-  env.check(held.credit === '0' && held.n === 0, 'while the report is open the score panel still shows the old goal credit (' + held.credit + ')');
+  const held = await g.run(() => ({ credit: document.querySelector('[data-test="score-raw"]').textContent, n: window.__countRec.credit.filter((e) => e.n === 1).length }));
+  env.check(held.credit === '0' && held.n === 0, 'while the report is open the score panel still shows the old raw passings (' + held.credit + ')');
   await g.click('report-minimize');
   await g.waitNoScreen();
   await sleep(1400);
   const cnt = await g.run(() => { const r = window.__countRec, s = window.idlePMState, last = s.settlements[0];
     const num = (t) => Number(String(t).replace(/[^0-9]/g, ''));
     const credit = r.credit.filter((e) => e.n === 1).map((e) => num(e.t)), raw = r.raw.filter((e) => e.n === 1).map((e) => num(e.t));
-    return { credit, raw, pulse: r.pulse, finalCredit: s.totals.goalCredit, finalRaw: last.rawPassings,
-      shown: num(document.querySelector('[data-test="score-credit"]').textContent), shownRaw: raw[raw.length - 1] }; });
+    return { credit, raw, pulse: r.pulse, finalCredit: s.totals.rawPassings, finalRaw: last.rawPassings, bonus: s.totals.bonusPassings,
+      shown: num(document.querySelector('[data-test="score-raw"]').textContent), shownRaw: raw[raw.length - 1] }; });
   const rising = (a) => a.every((x, i) => i === 0 || x >= a[i - 1]);
   env.check(cnt.credit.length >= 4 && rising(cnt.credit) && cnt.credit[cnt.credit.length - 1] === cnt.finalCredit && cnt.shown === cnt.finalCredit,
-    'after Minimize the score panel counts goal credit up to ' + cnt.finalCredit + ' through ' + cnt.credit.length + ' values (' + cnt.credit.slice(0, 4).join(', ') + ' ...)');
-  env.check(cnt.pulse['score-raw'] >= 1 && cnt.pulse['score-bonus'] >= 1, 'the raw and bonus chips pulse once as their part is added (' + JSON.stringify(cnt.pulse) + ')');
+    'after Minimize the score panel counts raw passings up to ' + cnt.finalCredit + ' through ' + cnt.credit.length + ' values (' + cnt.credit.slice(0, 4).join(', ') + ' ...)');
+  env.check(cnt.pulse['score-raw'] >= 1 && (cnt.bonus > 0 ? cnt.pulse['score-bonus'] >= 1 : cnt.pulse['score-bonus'] === 0),
+    'the raw total pulses as it counts, the bonus chip only when bonus passings were paid (bonus ' + cnt.bonus + ', ' + JSON.stringify(cnt.pulse) + ')');
   env.check(cnt.raw.length >= 4 && cnt.raw[0] < cnt.finalRaw && rising(cnt.raw) && cnt.shownRaw === cnt.finalRaw,
     'the report\'s raw passings count up to ' + cnt.finalRaw + ' (' + cnt.raw.slice(0, 3).join(', ') + ' ...)');
   await g.click('main-action');
@@ -1280,7 +1316,7 @@ flows['popups'] = async function (env) {
   await g.waitScreen('week-ready');
   await frame('week-ready');
   const br = await g.run(() => { const s = window.idlePMState, E = window.IdlePM.engine, m = E.monthView(s);
-    const need = Math.max(0, m.target - s.totals.goalCredit), left = Math.max(1, m.weeksInMonth - m.weekOfMonth + 1);
+    const need = Math.max(0, m.target - s.totals.rawPassings), left = Math.max(1, m.weeksInMonth - m.weekOfMonth + 1);
     const q = (h) => { const e = document.querySelector('[data-test="' + h + '"]'); return e ? e.textContent : null; };
     return { added: (document.querySelector('[data-test="briefing-added"]') || {}).getAttribute && document.querySelector('[data-test="briefing-added"]').getAttribute('data-perk'), label: q('briefing-added-label'),
       goal: q('briefing-goal'), per: Math.ceil(need / left), neck: q('briefing-neck'), slots: q('briefing-slots'), next: q('briefing-next'),
@@ -1931,6 +1967,56 @@ function pageLayout() {
     escaping: m.escaping
   };
 }
+// The phone top row at portrait touch widths (320 to 612), with a 999,999 bonus bank and a five-figure month: the clock
+// block's three lines (month; week; day and status) stay inside the block and clear of Stats, in every status the clock can
+// show (not started, running, PAUSED, Friday close, paused at the close; the ISSUE tag is shorter than PAUSED and takes the
+// same wordings, and a made-up issue would break the issue popup, so it is not set here). The Bonus counter sits in the score
+// panel's number row beside the raw total and the month's bonus, none overlapping; the title block's cells and the main
+// button keep their text inside. Wordings may shorten on the narrowest screens (the full one is then the title).
+flows['phone-title-fit'] = async function (env) {
+  const CASES = [['not started', 'ready', false, null, 0], ['running', 'running', false, null, 0.5], ['PAUSED', 'running', true, null, 0.62],
+    ['Fri close', 'friday', false, null, 1], ['Fri close, paused', 'friday', true, null, 1]];
+  for (const size of [[320, 700], [360, 800], [390, 844], [412, 915], [612, 1300]]) {
+    const g = await mobileGame(env, size, 'seed=4&issueChance=0');
+    await g.waitScreen('opening');
+    await g.tap('opening-pick', 0, 'dialog');
+    await g.tap('opening-take');
+    await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+    await g.run(() => { const s = window.idlePMState; s.bonusBank = 999999; s.totals.rawPassings = 12345; s.totals.bonusPassings = 1234; });
+    const shown = [];
+    for (const c of CASES) {
+      await g.run((phase, paused, issue, frac) => {
+        const s = window.idlePMState; Object.assign(s, { phase, paused, issue, week: 33 + (frac >= 1 ? 3 : Math.floor(frac * 3)), simMs: frac * s.config.weekSeconds * 1000 });
+      }, c[1], c[2], c[3], c[4]);
+      await sleep(450);
+      const m = await g.run(() => {
+        const R = (e) => e.getBoundingClientRect(), fits = (e) => e.scrollWidth <= e.clientWidth + 0.5;
+        const box = document.querySelector('.clock-hud'), b = R(box), inner = b.right - parseFloat(getComputedStyle(box).paddingRight);
+        const stats = R(document.querySelector('[data-test="stats-button"]'));
+        const lines = ['h-month', 'h-weekline', 'h-day'].map((id) => { const e = document.getElementById(id), rg = document.createRange(); rg.selectNodeContents(e);
+          return { text: e.textContent, right: R(rg).right, fits: fits(e) }; });
+        const sc = R(document.querySelector('#h-score')), bank = document.querySelector('[data-test="bonus-counter"]');
+        const row = ['#h-raw', '#h-bonus', '#h-bank-box'].map((q) => R(document.querySelector(q)));
+        const tb = [...document.querySelectorAll('#titleblock .tb')].filter((cell) => { const r = R(cell);
+          return [...cell.querySelectorAll('.tb-k, .tb-v')].some((x) => { const q = R(x); return q.width && (q.left < r.left - 0.5 || q.right > r.right + 0.5); }); }).map((cell) => cell.textContent);
+        const act = document.getElementById('h-action');
+        return { lines, inner, boxRight: b.right, statsLeft: stats.left, height: b.height, inRow: bank.parentNode.classList.contains('score-row'),
+          rowOk: row.every((r) => r.left >= sc.left + 4 && r.right <= sc.right - 4) && row[0].right <= row[1].left && row[1].right <= row[2].left,
+          bank: document.querySelector('[data-test="bonus-bank"]').textContent, bankFits: fits(document.querySelector('[data-test="bonus-bank"]')),
+          tb, act: act.textContent, actFits: fits(act) };
+      });
+      const at = size.join('x') + ' ' + c[0];
+      const out = m.lines.filter((l) => !l.fits || l.right > m.inner + 0.5 || l.right > m.statsLeft - 0.5);
+      env.check(!out.length && m.boxRight <= m.statsLeft && m.height <= 54.5, at + ': the clock lines stay in their block, clear of Stats: ' + m.lines.map((l) => '"' + l.text + '" to ' + Math.round(l.right)).join(', ') + ' (block ends ' + Math.round(m.inner) + ', Stats at ' + Math.round(m.statsLeft) + ')');
+      env.check(m.inRow && m.rowOk && m.bank === '999,999' && m.bankFits, at + ': the Bonus counter (' + m.bank + ') sits in the score row beside the raw total and the month bonus, nothing overlapping');
+      env.check(!m.tb.length && m.actFits, at + ': the title block cells and the main button ("' + m.act + '") keep their text inside' + (m.tb.length ? ', overflowing: ' + m.tb.join(' / ') : ''));
+      shown.push(m.lines.map((l) => l.text).join(' / '));
+    }
+    env.note(size[0] + 'px: ' + shown.join(' | '));
+  }
+};
+flows['phone-title-fit'].timeout = 240000;
+
 flows['phone-touch-switch'] = async function (env) {
   const today = async (g, at) => {
     const l = await g.run(pageLayout);
@@ -2030,7 +2116,7 @@ flows['popup-shots'] = async function (env) {
   await g.click('report-minimize');
   await g.waitNoScreen();
   await sleep(380);
-  const counting = await g.run(() => document.querySelector('[data-test="score-credit"]').hasAttribute('data-counting'));
+  const counting = await g.run(() => document.querySelector('[data-test="score-raw"]').hasAttribute('data-counting'));
   await g.page.screenshot(path.join(dir, env.shotPrefix + '-' + env.browser.name + '-desktop-board-countup.png'));
   saved.push('desktop-board-countup' + (counting ? '' : ' (count-up already over)'));
   await sleep(900);
@@ -2232,6 +2318,6 @@ flows['phone-shots'] = async function (env) {
 };
 flows['phone-shots'].timeout = 400000;
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch'];
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit'];
 
 module.exports = { flows, DEFAULT_ORDER, Game };

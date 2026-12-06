@@ -225,7 +225,7 @@
     runWeek(s, T0);
     eq(E.jobView(s, s.jobs[0]).done, 1, 'one housing activated');
     const r = E.endWeek(s).settlement;
-    eq(r.rawPassings, 0); eq(r.goalCredit, 0);
+    eq(r.rawPassings, 0); eq(r.bonusPassings, 0);
   });
 
   test('multi-housing Job with active and queued housings is one card with both counts', function () {
@@ -381,7 +381,7 @@
     eq(seen.slice(0, 3).join('>'), 'design>permit>construction', 'Permitting not skipped');
   });
 
-  test('milestone credit pays once per Job per milestone, even when Permitting rework sends the Job back through Design', function () {
+  test('sign-off bonus pays once per Job per milestone, even when Permitting rework sends the Job back through Design', function () {
     let s = null;
     for (let rs = 1; rs < 200 && !s; rs++) {
       const g = issueGame(['permit-drawings'], [jd({ id: 'P', housings: 2, passings: 100, permit: true, work: { permit: 2 } }), jd({ id: 'Q', work: { design: 3 } })], null, 0.2, rs);
@@ -392,15 +392,15 @@
     }
     assert(s, 'a risk seed with a failed Risky roll');
     const p = E.jobById(s, 'P');
-    eq(p.milestoneCredits.length, 1, 'Design Approval Bonus recorded the first time Design finished');
+    eq(p.signOffs.length, 1, 'Design Approval Bonus recorded the first time Design finished');
     eq(E.resolveIssue(s, 1, T0).outcome.success, false);
     eq(p.stage, 'design', 'sent back to Design');
     let t = T0;
     while (s.phase === 'running') { t += D(s) / 20; E.syncClock(s, t); }
     eq(p.stage, 'cleared', 'P cleared this week');
-    eq(p.milestoneCredits.filter(function (m) { return m.stage === 'design'; }).length, 1, 'Design bonus recorded once');
+    eq(p.signOffs.filter(function (m) { return m.stage === 'design'; }).length, 1, 'Design bonus recorded once');
     const line = E.endWeek(s).settlement.lines.find(function (l) { return l.jobId === 'P'; });
-    eq(line.credit, 125, '100 passings + one +25 Design Approval Bonus');
+    eq(line.raw, 100, 'raw passings unchanged'); eq(line.bonus, 100, 'one +100 (S) Design Approval Bonus in bonus passings');
   });
 
   test('construction issue Risky success diverts a crew from another eligible Construction Job', function () {
@@ -439,28 +439,32 @@
   test('a drafted card cannot change an already-settled score (no retroactive bonuses)', function () {
     const s = E.createGame(threeJobCfg());
     runWeek(s, T0);
-    eq(E.endWeek(s).settlement.goalCredit, 300);
+    eq(E.endWeek(s).settlement.bonusPassings, 0);
     s.draft.offered = [{ familyId: 'strong-finish', rarity: null }, { familyId: 'same-hub-same-night', rarity: null }, { familyId: 'ce-speed', rarity: 'S' }];
     eq(E.pickCard(s, 0).ok, true);
-    eq(s.settlements[0].goalCredit, 300); eq(s.totals.goalCredit, 300);
+    eq(s.settlements[0].bonusPassings, 0); eq(s.totals.bonusPassings, 0); eq(s.bonusBank, 0); eq(s.totals.rawPassings, 300);
     assert(Object.isFrozen(s.settlements[0]), 'settlement frozen');
     eq(E.endWeek(s).ok, false);
   });
 
-  test('scoring fixture: three 100-passing Jobs, one same-hub pair, both bonuses -> 300 raw / 480 credit', function () {
+  test('scoring fixture: three 100-passing Jobs, one same-hub pair, both Fiscal Close cards -> 300 raw + 160 bonus passings', function () {
     const cards = ['same-hub-same-night', 'strong-finish'].map(function (id) { return PM.config.cardFamilies.find(function (c) { return c.id === id; }); });
-    eq(cards[0].effects[0].mult, 1.5); eq(cards[1].effects[0].mult, 1.2); eq(cards[1].effects[0].minJobs, 3);
+    eq(cards[0].effects[0].share, 0.5); eq(cards[1].effects[0].share, 0.2); eq(cards[1].effects[0].minJobs, 3);
     const jobs = [
       { id: 'Job-A', name: 'A', hub: 'Hub One', passings: 100, clearedAtMs: 10 },
       { id: 'Job-B', name: 'B', hub: 'Hub Two', passings: 100, clearedAtMs: 10 },
       { id: 'Job-C', name: 'C', hub: 'Hub One', passings: 100, clearedAtMs: 20 }
     ];
     const r = S.scoreWeek(jobs, cards);
-    eq(r.rawPassings, 300); eq(r.jobLevelCredit, 400); eq(r.goalCredit, 480); eq(r.bonusCredit, 180);
-    eq(S.scoreWeek(jobs, [cards[0]]).goalCredit, 400, 'pair only');
-    eq(S.scoreWeek(jobs, [cards[1]]).goalCredit, 360, 'strong finish only');
+    eq(r.rawPassings, 300, 'raw passings never change'); eq(r.bonusPassings, 160, '50% of the pair (100) + 20% of the week (60)');
+    eq(r.lines.map(function (l) { return l.raw; }).join(), '100,100,100', 'each line keeps its raw passings');
+    eq(r.lines.map(function (l) { return l.bonus; }).join(), '50,0,50', 'pair Jobs A and C share the pair bonus');
+    eq(r.weeklyBonuses[0].amount, 60);
+    eq(S.scoreWeek(jobs, [cards[0]]).bonusPassings, 100, 'Same Hub, Same Night only: 50% of 200');
+    eq(S.scoreWeek(jobs, [cards[1]]).bonusPassings, 60, 'Strong Finish only: 20% of 300');
     const two = S.scoreWeek(jobs.slice(0, 2), [cards[1]]);
-    eq(two.goalCredit, 200); eq(two.weeklyBonuses[0].applied, false, 'shows not applied');
+    eq(two.bonusPassings, 0); eq(two.rawPassings, 200); eq(two.weeklyBonuses[0].applied, false, 'shows not applied');
+    eq(S.scoreWeek(jobs, []).bonusPassings, 0, 'no cards, no bonus');
   });
 
   test('scoring: pair tie-breaker is stable and rounding happens once', function () {
@@ -472,8 +476,10 @@
     ];
     const r = S.scoreWeek(jobs, [pair]);
     eq(r.lines.filter(function (l) { return l.bonuses.length; }).map(function (l) { return l.jobId; }).join(), 'Job-2,Job-1');
-    eq(r.goalCredit, Math.round(21 * 1.5 + 11 * 1.5 + 33));
-    eq(S.scoreWeek(jobs.slice().reverse(), [pair]).goalCredit, r.goalCredit);
+    eq(r.bonusPassings, Math.round((21 + 11) * 0.5), 'pair bonus rounded once on the pair total (16, not 11 + 6)');
+    eq(r.lines.map(function (l) { return l.bonus; }).join(), '11,5,0', 'split: first Job its own rounded share, second the rest');
+    eq(r.rawPassings, 65);
+    eq(S.scoreWeek(jobs.slice().reverse(), [pair]).bonusPassings, r.bonusPassings);
   });
 
   test('both scoring bonuses stack end-to-end through settlement', function () {
@@ -481,8 +487,8 @@
     s.equipped = [{ familyId: 'same-hub-same-night', rarity: null }, { familyId: 'strong-finish', rarity: null }];
     runWeek(s, T0);
     const r = E.endWeek(s).settlement;
-    eq(r.rawPassings, 300); eq(r.goalCredit, 480);
-    eq(s.totals.rawPassings, 300); eq(s.totals.goalCredit, 480);
+    eq(r.rawPassings, 300); eq(r.bonusPassings, 160);
+    eq(s.totals.rawPassings, 300, 'raw passings unchanged by bonus'); eq(s.totals.bonusPassings, 160); eq(s.bonusBank, 160, 'paid into the bank at settlement');
   });
 
   // ---------- stage cards ----------
@@ -520,19 +526,19 @@
     eq(E.jobById(s, 'C').aged.ce, true, 'C waited 1+ day');
   });
 
-  test('stage cards: milestone credit pays at settlement only if the Job clears, never retroactively', function () {
+  test('stage cards: sign-off bonus pays bonus passings at settlement only if the Job clears, never retroactively', function () {
     const s = E.createGame(testCfg([jd({ id: 'M', housings: 2, passings: 100 }), jd({ id: 'N', passings: 50 })]));
     s.equipped = [{ familyId: 'construction-milestoneCredit', rarity: 'S' }];
     runWeek(s, T0);
     const r = E.endWeek(s).settlement;
-    eq(r.rawPassings, 150); eq(r.goalCredit, 175, '+25 for the multi-housing Job only');
+    eq(r.rawPassings, 150); eq(r.bonusPassings, 100, '+100 (S) for the multi-housing Job only'); eq(s.bonusBank, 100);
     assert(r.lines.find(function (l) { return l.jobId === 'M'; }).bonuses[0].label.indexOf('Build Complete Bonus') === 0, 'bonus shown');
     const late = E.createGame(testCfg([jd({ id: 'L', housings: 2 })]));
     E.startWeek(late, T0); E.syncClock(late, T0 + 0.35 * D(late));
     eq(late.jobs[0].stage, 'activation');
     late.equipped = [{ familyId: 'construction-milestoneCredit', rarity: 'S' }];
     E.syncClock(late, T0 + W(late));
-    eq(E.endWeek(late).settlement.goalCredit, 100, 'no credit for a milestone completed before the perk');
+    eq(E.endWeek(late).settlement.bonusPassings, 0, 'no bonus for a milestone completed before the perk');
   });
 
   // ---------- draft ----------
@@ -590,23 +596,24 @@
     eq(E.startWeek(s, t).ok, false, 'February needs Continue and a pick first');
   });
 
-  test('balance seed 18: good queue play + throughput perks meets the January target with no scoring multiplier; passive play misses', function () {
+  test('balance seed 18: good queue play + throughput perks meets the January target with no bonus cards; passive play misses', function () {
     const good = AP.playMonth(E, legacy, { seed: 18, strategy: 'good' }).state;
     good.equipped.concat(good.settlements.reduce(function (a, s) { return a.concat(s.cardsInEffect); }, [])).forEach(function (c) {
       const f = E.family(good, c.familyId);
       assert(f.category === 'stage' && f.mechanic !== 'milestoneCredit', 'no scoring card used: ' + c.familyId);
     });
-    eq(good.recap.goalCredit, good.recap.rawPassings, 'goal credit is raw passings only');
-    eq(good.recap.met, true, 'good play meets target (' + good.recap.goalCredit + ' vs ' + good.recap.target + ')');
+    eq(good.recap.bonusPassings, good.recap.payout, 'no card bonus: the only bonus is the month-end payout');
+    eq(good.recap.met, true, 'good play meets target (' + good.recap.rawPassings + ' vs ' + good.recap.target + ')');
     const passive = AP.playMonth(E, legacy, { seed: 18, strategy: 'passive' }).state;
-    eq(passive.recap.met, false, 'passive play misses (' + passive.recap.goalCredit + ')');
+    eq(passive.recap.met, false, 'passive play misses (' + passive.recap.rawPassings + ')');
   });
 
   test('default January is playable end to end and totals reconcile', function () {
     const s = AP.playMonth(E, PM.config, { strategy: 'passive' }).state;
     eq(s.phase, 'recap');
     eq(s.recap.rawPassings, s.settlements.reduce(function (a, x) { return a + x.rawPassings; }, 0));
-    eq(s.recap.goalCredit, s.settlements.reduce(function (a, x) { return a + x.goalCredit; }, 0));
+    eq(s.recap.bonusPassings, s.settlements.reduce(function (a, x) { return a + x.bonusPassings; }, 0) + s.recap.payout);
+    eq(s.bonusBank, s.recap.bonusPassings); eq(s.recap.bankAfter, s.bonusBank);
     const settledIds = s.settlements.reduce(function (a, x) { return a.concat(x.lines.map(function (l) { return l.jobId; })); }, []);
     eq(new Set(settledIds).size, settledIds.length, 'no Job settled twice');
   });
@@ -693,7 +700,7 @@
     const g = playJanuarySeed4(); const s = g.s;
     eq(s.monthResults.length, 1);
     const jan = s.monthResults[0];
-    eq(jan.month, 'January'); eq(jan.target, legacy.months[0].target); eq(jan.met, false, 'January missed (' + jan.goalCredit + ')');
+    eq(jan.month, 'January'); eq(jan.target, legacy.months[0].target); eq(jan.met, false, 'January missed (' + jan.rawPassings + ')'); eq(jan.payout, 0, 'no payout on a miss');
     assert(Object.isFrozen(jan), 'January result frozen');
     const janJson = JSON.stringify(jan);
     eq(E.continueToNextMonth(s).ok, true);
@@ -708,7 +715,7 @@
     eq(m.target, legacy.months[1].target, 'base goal stays fixed');
     eq(m.catchUpTarget, m.target + jan.carryOut, 'raw catch-up includes prior gap');
     assert(m.target > jan.target, 'February target is higher');
-    eq(s.totals.rawPassings, 0); eq(s.totals.goalCredit, 0);
+    eq(s.totals.rawPassings, 0); eq(s.totals.bonusPassings, 0);
     let t = g.t;
     for (let w = 1; w <= 4; w++) {
       t = playWeekScripted(s, t);
@@ -722,8 +729,8 @@
     const feb = s.monthResults[1];
     eq(feb.month, 'February');
     const febSettled = s.settlements.filter(function (x) { return x.week >= 5; });
-    eq(feb.goalCredit, febSettled.reduce(function (a, x) { return a + x.goalCredit; }, 0), 'February counts only February weeks');
-    eq(s.runTotals.goalCredit, jan.goalCredit + feb.goalCredit); eq(s.runTotals.rawPassings, jan.rawPassings + feb.rawPassings);
+    eq(feb.bonusPassings, febSettled.reduce(function (a, x) { return a + x.bonusPassings; }, 0) + feb.payout, 'February counts only February weeks');
+    eq(s.runTotals.bonusPassings, jan.bonusPassings + feb.bonusPassings); eq(s.runTotals.rawPassings, jan.rawPassings + feb.rawPassings);
     const ids = s.settlements.reduce(function (a, x) { return a.concat(x.lines.map(function (l) { return l.jobId; })); }, []);
     eq(new Set(ids).size, ids.length, 'no Job settled twice across months');
   });
@@ -853,7 +860,8 @@
     eq(E.endWeek(s).ok, false, 'December cannot settle twice');
     eq(E.startWeek(s, y.t).ok, false);
     eq(E.dealOpeningDraft(s).ok, false, 'no repeat opening draft');
-    eq(s.runTotals.goalCredit, s.monthResults.reduce(function (a, r) { return a + r.goalCredit; }, 0));
+    eq(s.runTotals.bonusPassings, s.monthResults.reduce(function (a, r) { return a + r.bonusPassings; }, 0));
+    eq(s.bonusBank, s.runTotals.bonusPassings, 'Year 1: the bank holds exactly the year\'s bonus');
     eq(s.runTotals.rawPassings, s.monthResults.reduce(function (a, r) { return a + r.rawPassings; }, 0));
     const ids = s.settlements.reduce(function (a, x) { return a.concat(x.lines.map(function (l) { return l.jobId; })); }, []);
     eq(new Set(ids).size, ids.length, 'no Job scored twice in the year');
@@ -870,7 +878,8 @@
     s.monthResults.forEach(function (r, i) {
       const weeks = s.settlements.filter(function (x) { return Math.floor((x.week - 1) / 4) === i; });
       eq(weeks.length, 4);
-      eq(r.goalCredit, weeks.reduce(function (a, x) { return a + x.goalCredit; }, 0), r.month + ' credit is its own weeks only');
+      eq(r.bonusPassings, weeks.reduce(function (a, x) { return a + x.bonusPassings; }, 0) + r.payout, r.month + ' bonus is its own weeks plus its payout');
+      eq(r.payout, Math.max(0, r.rawPassings - r.target), r.month + ' payout is raw over the base goal'); eq(r.met, r.rawPassings >= r.target, r.month + ' met on raw');
       eq(r.rawPassings, weeks.reduce(function (a, x) { return a + x.rawPassings; }, 0), r.month + ' raw is its own weeks only');
     });
   });
@@ -1029,11 +1038,11 @@
     s.equipped = [{ familyId: 'construction-milestoneCredit', rarity: 'A' }];
     runWeek(s, T0);
     const settled = E.endWeek(s).settlement;
-    eq(settled.goalCredit, 115, 'week 1 paid at A (+15)');
+    eq(settled.bonusPassings, 60, 'week 1 paid at A (+60)'); eq(settled.rawPassings, 100);
     const snap = JSON.stringify(s.settlements);
     s.tokens = 2;
     eq(E.upgradePerk(s, 'construction-milestoneCredit').ok, true);
-    eq(JSON.stringify(s.settlements), snap, 'settled weeks unchanged'); eq(s.totals.goalCredit, 115);
+    eq(JSON.stringify(s.settlements), snap, 'settled weeks unchanged'); eq(s.totals.bonusPassings, 60); eq(s.bonusBank, 60);
     const b = E.createGame(testCfg([jd({ id: 'B', work: { ce: 1.5 } })]));
     b.equipped = [{ familyId: 'ce-speed', rarity: 'A' }];
     runWeek(b, T0); E.endWeek(b);
@@ -1098,15 +1107,17 @@
     return s;
   }
 
-  test('tokens: awarded only when RAW passings strictly exceed the target; bonus credit never earns one', function () {
+  test('tokens and MET: on RAW passings (token strictly over, MET at or over the base goal); bonus passings never count', function () {
     const credit = monthGame([100, 100, 100], 400, ['same-hub-same-night', 'strong-finish']);
-    eq(credit.recap.goalCredit, 480); eq(credit.recap.rawPassings, 300);
-    eq(credit.recap.met, true, 'met on goal credit');
+    eq(credit.recap.rawPassings, 300); eq(credit.recap.bonusPassings, 160, 'card bonus paid'); eq(credit.recap.payout, 0);
+    eq(credit.recap.met, false, 'raw 300 < 400: MISSED although raw + bonus is 460');
     eq(credit.recap.tokenAward.status, 'notEarned', 'raw 300 < 400: no token'); eq(credit.tokens, 0);
     const exact = monthGame([100, 100, 100], 300);
-    eq(exact.recap.met, true); eq(exact.recap.tokenAward.status, 'notEarned', 'matching the target is not enough'); eq(exact.tokens, 0);
+    eq(exact.recap.met, true, 'raw equal to the base goal is MET'); eq(exact.recap.tokenAward.status, 'notEarned', 'matching the target is not enough'); eq(exact.tokens, 0);
+    eq(exact.recap.payout, 0, 'nothing over the goal, no payout');
     const beat = monthGame([100, 100, 100], 299);
-    eq(beat.recap.tokenAward.status, 'earned'); eq(beat.tokens, 1);
+    eq(beat.recap.tokenAward.status, 'earned'); eq(beat.tokens, 1); eq(beat.recap.met, true);
+    eq(E.monthMet(4200, 4200), true); eq(E.monthMet(4199, 4200), false);
   });
 
   test('tokens: bank caps at three and a month never awards twice', function () {
@@ -1152,7 +1163,7 @@
     E.continueToNextMonth(s);
     eq(s.draft.rollover, true);
     eq(E.skipDraft(s).ok, true);
-    eq(E.monthView(s).name, 'February'); eq(s.totals.goalCredit, 0); eq(s.phase, 'ready');
+    eq(E.monthView(s).name, 'February'); eq(s.totals.bonusPassings, 0); eq(s.totals.rawPassings, 0); eq(s.phase, 'ready');
     eq(JSON.stringify(s.monthResults[0]), jan, 'January unchanged');
   });
 
@@ -1267,34 +1278,35 @@
     E.syncClock(s,T0+W(s)+1.5*D(s)); eq(j.stage,'permit');
     eq(JSON.stringify([j.housingDetails,j.permits,j.passings,j.exposure,j.work.construction]),before);
   });
-  test('raw deficit rolls forward only once, bonus credit does not pay it, and overdelivery builds surplus', function () {
+  test('raw deficit rolls forward only once, bonus passings do not pay it, overdelivery is paid out 1:1 into the bank', function () {
     const c=testCfg([]); c.weeksPerMonth=1; c.months=c.months.slice(0,4).map(m=>({name:m.name,target:1000}));
     const s=E.createGame(c);
-    function close(raw, credit) {
+    function close(raw, bonus) {
       E.startWeek(s,T0); E.syncClock(s,T0+W(s));
-      s.totals.rawPassings=raw; s.totals.goalCredit=credit; s.runTotals.rawPassings+=raw; s.runTotals.goalCredit+=credit;
+      s.totals.rawPassings=raw; s.totals.bonusPassings=bonus; s.runTotals.rawPassings+=raw; s.runTotals.bonusPassings+=bonus; s.bonusBank+=bonus;
       eq(E.endWeek(s).ok,true); return s.recap;
     }
     function next() { eq(E.continueToNextMonth(s).ok,true); pickAny(s); }
-    const jan=close(700,1100); eq(jan.met,true); eq(jan.carryOut,300); eq(s.tokens,0); next();
+    const jan=close(700,400); eq(jan.met,false,'700 raw + 400 bonus misses a 1000 goal'); eq(jan.carryOut,300); eq(jan.payout,0); eq(s.tokens,0); eq(s.bonusBank,400); next();
     eq(E.monthView(s).catchUpTarget,1300);
-    eq(close(1100,1100).carryOut,200); next();
-    eq(E.monthView(s).catchUpTarget,1200); eq(close(1400,1400).carryOut,0); next();
+    const feb=close(1100,0); eq(feb.carryOut,200); eq(feb.met,true); eq(feb.payout,100,'100 over the 1000 base goal');
+    eq(feb.bonusPassings,100); eq(feb.bankAfter,500); eq(s.bonusBank,500); eq(feb.rawPassings,1100,'raw unchanged by the payout'); next();
+    eq(E.monthView(s).catchUpTarget,1200); const mar=close(1400,0); eq(mar.carryOut,0); eq(mar.payout,400); eq(s.bonusBank,900); next();
     eq(E.monthView(s).catchUpTarget,800); eq(E.fiscalYearView(s).won,false);
     close(800,800); eq(E.fiscalYearView(s).won,true); eq(E.fiscalYearView(s).target,4000); eq(jan.carryOut,300);
   });
   test('annual result uses only raw passings, never credits or months met', function () {
     const s=E.createGame(testCfg([])); s.runComplete=true;
-    const year=E.fiscalYearView(s); s.runTotals.goalCredit=year.target+1000; s.runTotals.rawPassings=year.target-1;
+    const year=E.fiscalYearView(s); s.runTotals.bonusPassings=year.target+1000; s.bonusBank=year.target+1000; s.runTotals.rawPassings=year.target-1;
     eq(E.fiscalYearView(s).won,false); eq(E.fiscalYearView(s).remaining,1);
     s.runTotals.rawPassings++; eq(E.fiscalYearView(s).won,true);
   });
   test('Follow Up credits one task, accepts rapid repeat clicks without advancing the clock', function () {
     const s=E.createGame(testCfg([jd({id:'J',work:{ce:4}}),jd({id:'K',work:{ce:3}})]));
     eq(E.followUp(s,'K',T0).ok,false);
-    E.startWeek(s,T0); const rng=JSON.stringify(s.rng);
-    for(let i=0;i<12;i++){ const r=E.followUp(s,'J',T0); eq(r.ok,true); eq(r.jobId,'J'); near(r.workDays,0.04); }
-    near(s.jobs[0].cur.progress,0.48); eq(s.jobs[1].cur.progress,0); eq(s.simMs,0);
+    E.startWeek(s,T0); const rng=JSON.stringify(s.rng); s.timeSpeed=5;
+    for(let i=0;i<12;i++){ const r=E.followUp(s,'J',T0); eq(r.ok,true); eq(r.jobId,'J'); near(r.workDays,0.02); }
+    near(s.jobs[0].cur.progress,0.24); s.timeSpeed=1; eq(s.jobs[1].cur.progress,0); eq(s.simMs,0);
     eq(E.followUp(s,'missing',T0).ok,false); eq(JSON.stringify(s.rng),rng);
     eq(E.followUp(s,'K',T0+D(s)).ok,true);
     E.pause(s,T0+D(s)); eq(E.followUp(s,'K',T0+2*D(s)).ok,false);
@@ -1306,9 +1318,9 @@
     eq(E.followUpView(s,'X').available,false); eq(s.simMs,W(s)/2);
   });
   test('Follow Up finishes only one housing at a time; whole-Job gates and scoring still apply', function () {
-    const c=testCfg([jd({id:'J',housings:2,passings:180,work:{construction:[0.02,0.03],activation:[0.02,0.03]}})],{slots:{construction:1,activation:1}});
+    const c=testCfg([jd({id:'J',housings:2,passings:180,work:{construction:[0.02,0.015],activation:[0.02,0.015]}})],{slots:{construction:1,activation:1}});
     const s=E.createGame(c), j=s.jobs[0]; E.startWeek(s,T0);
-    const t=T0+(0.1/c.stages[0].speed+0.1/c.stages[1].speed+0.001)*D(s); E.syncClock(s,t); eq(j.stage,'construction');
+    const t=T0+(0.1/c.stages[0].speed+0.1/c.stages[1].speed+0.001)*D(s); E.syncClock(s,t); eq(j.stage,'construction'); s.timeSpeed=5;
     eq(E.followUp(s,'J',t).ok,true); eq(j.stage,'construction'); eq(E.stageJobs(s,'activation').length,0);
     eq(E.followUp(s,'J',t).ok,true); eq(j.stage,'activation');
     eq(E.followUp(s,'J',t).ok,true); eq(j.stage,'activation'); eq(s.totals.rawPassings,0);
@@ -1334,21 +1346,192 @@
     eq(E.followUp(s,'J',T0+D(s),'ce').ok,false);
     eq(E.followUp(s,'J',T0+D(s),'design').ok,true);
   });
+  // ---------- Build 12: bonus passings, clicks in game time, years ----------
+  test('bonus passings: sign-off cards pay 20/40/60/100 (C/B/A/S) per multi-housing Job, Fiscal Close cards 50% of the pair and 20% of the week; raw never changes', function () {
+    [['C', 20], ['B', 40], ['A', 60], ['S', 100]].forEach(function (x) {
+      const s = E.createGame(testCfg([jd({ id: 'M', housings: 2, passings: 150 }), jd({ id: 'N', passings: 50 })]));
+      s.equipped = [{ familyId: 'design-milestoneCredit', rarity: x[0] }, { familyId: 'construction-milestoneCredit', rarity: x[0] }];
+      runWeek(s, T0);
+      const r = E.endWeek(s).settlement;
+      eq(r.rawPassings, 200, x[0] + ': raw passings are the Jobs\' passings only');
+      eq(r.bonusPassings, 2 * x[1], x[0] + ': two sign-offs for the multi-housing Job, none for the single one');
+      eq(s.bonusBank, 2 * x[1]); eq(s.totals.rawPassings, 200); eq(s.totals.bonusPassings, 2 * x[1]);
+      assert(E.describeCard(s, { familyId: 'design-milestoneCredit', rarity: x[0] }).effect.indexOf('+' + x[1] + ' bonus passings') === 0, x[0] + ' card text');
+    });
+    ['same-hub-same-night', 'strong-finish'].concat(['ce', 'design', 'permit', 'construction', 'activation'].map(function (st) { return st + '-milestoneCredit'; })).forEach(function (id) {
+      const f = PM.config.cardFamilies.find(function (c) { return c.id === id; });
+      assert(/bonus passings/i.test(f.text) && !/credit/i.test(f.text), id + ': text says bonus passings, never goal credit: ' + f.text);
+    });
+    const fiscal = E.createGame(threeJobCfg());
+    fiscal.equipped = [{ familyId: 'same-hub-same-night', rarity: null }, { familyId: 'strong-finish', rarity: null }];
+    runWeek(fiscal, T0);
+    const r = E.endWeek(fiscal).settlement;
+    eq(r.rawPassings, 300); eq(r.bonusPassings, 100 + 60, 'pair 50% of 200 + week 20% of 300');
+    eq(fiscal.bonusBank, 160);
+  });
+
+  test('clicks in game time: a click is worth 0.004 workdays x speed, so steady clicking credits the same work per game week at 1x and 5x; Crew Check-In too', function () {
+    eq(PM.config.followUp.workDaysPerClickAt1x, 0.004);
+    const perWeek = function (speed, perSecond, auto) {
+      const s = E.createGame(testCfg([jd({ id: 'J', work: { ce: 1000 } })]));
+      E.startWeek(s, T0); eq(E.setTimeSpeed(s, speed, T0).ok, true);
+      const real = W(s) / speed, gap = 1000 / (perSecond * (auto ? speed : 1));
+      let work = 0, n = 0;
+      for (let t = gap / 2; t < real; t += gap) { const r = E.followUp(s, 'J', T0 + t, 'ce', auto ? 1 : undefined); eq(r.ok, true); work += r.workDays; n++; }
+      eq(s.phase, 'running', 'still inside the week');
+      return { work: work, n: n };
+    };
+    const one = perWeek(1, 5), five = perWeek(5, 5);
+    eq(one.n, 300); eq(five.n, 60, 'the same pace (5 per real second) gives a fifth of the clicks in a 5x week');
+    near(one.work, 1.2, '300 clicks x 0.004 at 1x'); near(five.work, 1.2, '60 clicks x 0.02 at 5x: the same work per game week');
+    near(perWeek(1.5, 5).work, 1.2); near(perWeek(3, 5).work, 1.2);
+    // Crew Check-In: the autoclick rate per real second scales with the speed, each autoclick worth the 1x value.
+    const crew1 = perWeek(1, 2.5, true), crew5 = perWeek(5, 2.5, true);
+    eq(crew1.n, 150); eq(crew5.n, 150, 'the same number of autoclicks per game week'); near(crew1.work, 0.6); near(crew5.work, 0.6);
+    const s = E.createGame(testCfg([jd({ id: 'J', work: { ce: 1000 } })])); E.startWeek(s, T0);
+    [1, 1.5, 3, 5].forEach(function (sp) { s.timeSpeed = sp; near(E.followUpView(s, 'J').workDays, 0.004 * sp, 'manual click at ' + sp + 'x'); near(E.followUp(s, 'J', T0, 'ce', 3).workDays, 0.012, 'three autoclicks at ' + sp + 'x'); });
+    near(0.004 * 5, 0.04 / 2, 'a click at 5x is half of Build 11\'s 0.04');
+    // Stats count each autoclick applied in one batch.
+    const win = []; PM.stats.onFollowUp(s, 'crew', 0.012, 0, win, 3);
+    eq(PM.stats.snapshot(s, E).clicks.crew, 3); eq(win.length, 3);
+  });
+
+  test('years: next goal = goal x 1.3 + 0.5 x overshoot, rounded to 10 (53,900 beaten by 6,000 -> 73,070); months scale by the same factor and keep their shape', function () {
+    eq(PM.config.years.goalGrowth, 1.3); eq(PM.config.years.overshootShare, 0.5);
+    const s = E.newRun(PM.config, { seed: 1 }); s.runComplete = true; s.phase = 'recap';
+    const base = s.config.months.map(function (m) { return m.target; });
+    eq(base.reduce(function (a, b) { return a + b; }, 0), 53900);
+    s.runTotals.rawPassings = 59900;
+    eq(E.nextYearGoal(s), 73070, '53,900 x 1.3 + 0.5 x 6,000');
+    eq(E.fiscalYearView(s).nextGoal, 73070);
+    s.runTotals.rawPassings = 53900; eq(E.nextYearGoal(s), 70070, 'beaten by 0: x 1.3 only');
+    s.runTotals.rawPassings = 53911; eq(E.nextYearGoal(s), 70080, '70,075.5 rounds to 70,080');
+    const t = E.scaledMonthTargets(s, 73070);
+    eq(t.reduce(function (a, b) { return a + b; }, 0), 73070, 'months add up to the year goal exactly');
+    t.forEach(function (v, i) {
+      eq(v % 10, 0, 'rounded to 10');
+      assert(Math.abs(v - base[i] * 73070 / 53900) <= 15, s.config.months[i].name + ' scaled by the same factor: ' + v);
+    });
+    const order = function (a) { return a.map(function (v, i) { return i; }).sort(function (x, y) { return a[y] - a[x] || x - y; }).join(); };
+    eq(order(t), order(base), 'same shape: months keep their order by size');
+  });
+
+  // A short year (12 months of one week, goal 1,000 each) closed with chosen raw and card bonus per month.
+  function shortYear(raws, cardBonus) {
+    const c = testCfg([jd({ id: 'LONG', housings: 2, passings: 500, work: { ce: 1000 } })]); c.weeksPerMonth = 1;
+    c.months = c.months.map(function (m) { return { name: m.name, target: 1000 }; });
+    const s = E.createGame(c); s.tokens = 2;
+    s.equipped = [{ familyId: 'ce-speed', rarity: 'B' }];
+    return playShortYear(s, raws, cardBonus);
+  }
+  function playShortYear(s, raws, cardBonus) {
+    raws.forEach(function (raw, i) {
+      eq(E.startWeek(s, T0).ok, true); E.syncClock(s, T0 + W(s));
+      s.totals.rawPassings = raw; s.runTotals.rawPassings += raw;
+      s.totals.bonusPassings = cardBonus; s.runTotals.bonusPassings += cardBonus; s.bonusBank += cardBonus;
+      eq(E.endWeek(s).ok, true);
+      if (i < raws.length - 1) { eq(E.continueToNextMonth(s).ok, true); eq(E.skipDraft(s).ok || E.pickCard(s, 0, s.equipped.length ? s.equipped[0].familyId : undefined).ok, true); }
+    });
+    return s;
+  }
+
+  test('years: after a won year Start Year 2 keeps the bonus bank, tokens and unfinished Jobs (perks reset); goals grow; a missed year ends the Project', function () {
+    const raws = [1100, 1000, 1300, 900, 1000, 1000, 1200, 1000, 1000, 1000, 1000, 1500];
+    const s = shortYear(raws, 10);
+    eq(s.runComplete, true); eq(s.phase, 'recap');
+    const year = E.fiscalYearView(s);
+    eq(year.year, 1); eq(year.target, 12000); eq(year.raw, 13000); eq(year.won, true);
+    const payouts = raws.reduce(function (a, r) { return a + Math.max(0, r - 1000); }, 0);
+    eq(payouts, 1100, 'payouts: only the raw over each month\'s goal (the 900 month pays nothing and takes nothing)');
+    eq(s.bonusBank, 120 + 1100, 'card bonus + month-end payouts'); eq(s.runTotals.bonusPassings, 1220);
+    eq(year.nextGoal, 16100, '12,000 x 1.3 + 0.5 x 1,000');
+    const long = E.jobById(s, 'LONG'), work = long.cur.progress, arrived = long.arrivedAbs;
+    const tokens = s.tokens, rng = JSON.stringify(s.rng);
+    eq(E.startNextYear(clone(s)).ok, true);
+    const r = E.startNextYear(s);
+    eq(r.ok, true); eq(r.year, 2); eq(r.goal, 16100);
+    eq(s.year, 2); eq(s.week, 1); eq(s.phase, 'opening', 'an opening draft first'); eq(s.runComplete, false); eq(s.recap, null);
+    eq(s.bonusBank, 1220, 'the bank carries over'); eq(s.runTotals.rawPassings, 0); eq(s.runTotals.bonusPassings, 0); eq(s.totals.rawPassings, 0);
+    eq(s.monthResults.length, 0); eq(s.settlements.length, 0);
+    eq(s.equipped.length, 0, 'perks reset'); eq(s.tokens, tokens, 'tokens kept');
+    Object.keys(s.rng).forEach(function (k) { if (k !== 'arrivals' && k !== 'opening') eq(s.rng[k], JSON.parse(rng)[k], k + ' stream continues untouched'); });
+    assert(s.rng.arrivals !== JSON.parse(rng).arrivals && s.schedule[1], 'the arrivals stream continues into the new year\'s schedule');
+    eq(s.config.months.reduce(function (a, m) { return a + m.target; }, 0), 16100, 'months add up to the new goal');
+    eq(E.monthView(s).target, s.config.months[0].target); eq(E.fiscalYearView(s).target, 16100); eq(E.fiscalYearView(s).year, 2);
+    eq(s.pastYears.length, 1); eq(s.pastYears[0].year, 1); eq(s.pastYears[0].goal, 12000); eq(s.pastYears[0].raw, 13000); eq(s.pastYears[0].bonus, 1220);
+    const kept = E.jobById(s, 'LONG');
+    eq(kept.cur.progress, work, 'unfinished Job keeps its work'); eq(kept.arrivedAbs, arrived - 12 * W(s), 'its arrival moves back one year');
+    eq(s.yearStartTokens, tokens);
+    eq(E.startNextYear(s).ok, false, 'only once, at the end of a year');
+    // Year 2 plays like Year 1: the opening pick, then the first month closes against its scaled goal, payout and all.
+    eq(E.startWeek(s, T0).ok, false, 'no week before the opening pick'); eq(E.pickOpening(s, 0).ok, true); eq(s.phase, 'ready');
+    eq(E.startWeek(s, T0).ok, true); E.syncClock(s, T0 + W(s));
+    s.totals.rawPassings = 1500; s.runTotals.rawPassings = 1500; eq(E.endWeek(s).ok, true);
+    eq(s.recap.target, s.config.months[0].target); eq(s.recap.payout, 1500 - s.config.months[0].target); eq(s.recap.met, true);
+    eq(s.bonusBank, 1220 + s.recap.payout, 'the bank keeps growing in Year 2');
+    // The save keeps the year, the bank and the grown goals.
+    const L = PM.save.loadEnvelope(PM.save.parseSave(saveText(s)).envelope, 0).state;
+    eq(L.year, 2); eq(L.bonusBank, s.bonusBank); eq(JSON.stringify(L.config.months), JSON.stringify(s.config.months)); eq(JSON.stringify(L.pastYears), JSON.stringify(s.pastYears));
+    // A missed year ends the Project; a New Run is Year 1 again with the base goals and an empty bank.
+    const lost = shortYear([1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 990], 50);
+    eq(E.fiscalYearView(lost).won, false); eq(E.fiscalYearView(lost).nextGoal, null);
+    const no = E.startNextYear(lost); eq(no.ok, false); assert(/ends the Project/.test(no.reason), no.reason); eq(lost.year, 1);
+    eq(E.startNextYear(shortYear([1000], 0)).ok, false, 'not before the year is over');
+    const fresh = E.newRun(PM.config, { seed: 5 });
+    eq(fresh.year, 1); eq(fresh.bonusBank, 0); eq(fresh.pastYears.length, 0);
+    eq(JSON.stringify(fresh.config.months), JSON.stringify(PM.config.months), 'base goals');
+  });
+
+  test('years: perks reset at the start of every year (equipped cards and one-shots) and an opening draft follows, as before Year 1', function () {
+    const won = [1100, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000];
+    const s = shortYear(won, 0);
+    s.equipped = [{ familyId: 'ce-speed', rarity: 'B' }, { familyId: 'design-milestoneCredit', rarity: 'S' }, { familyId: 'same-hub-same-night', rarity: null }];
+    s.nextWeekCards = [{ familyId: 'ce-kickoff', rarity: 'A' }]; s.tokens = 3;
+    const opening = s.rng.opening, bank = s.bonusBank;
+    eq(E.startNextYear(s).ok, true);
+    eq(s.equipped.length, 0, 'every equipped card cleared'); eq(s.nextWeekCards.length, 0, 'one-shots due next week cleared'); eq(s.activeWeekCards.length, 0);
+    eq(s.tokens, 3, 'tokens carry over'); eq(s.bonusBank, bank, 'the bank carries over'); eq(s.jobs.some(function (j) { return j.id === 'LONG'; }), true, 'unfinished Jobs carry over');
+    eq(s.phase, 'opening'); eq(s.openingDealt, true); assert(s.rng.opening !== opening, 'dealt from the opening stream, which continues');
+    const offers = s.opening.offered, fams = offers.map(function (c) { return E.family(s, c.familyId); });
+    eq(offers.length, s.config.openingDraft.count, 'same number of offers as Year 1');
+    fams.forEach(function (f, i) {
+      assert(f.category === 'stage' && f.duration === 'permanent' && s.config.openingDraft.mechanics.indexOf(f.mechanic) >= 0, 'opening-draft family: ' + f.id);
+      assert(s.config.openingDraft.rarities.indexOf(offers[i].rarity) >= 0, 'opening rarity: ' + offers[i].rarity);
+    });
+    eq(new Set(fams.map(function (f) { return f.stage; })).size, fams.length, 'three different milestones');
+    eq(E.dealOpeningDraft(s).ok, false, 'dealt once a year'); eq(E.startWeek(s, T0).ok, false, 'the clock waits for the pick');
+    eq(E.perk(s, 'speed', 'ce'), 0, 'old perks no longer apply');
+    eq(E.pickOpening(s, 1).ok, true); eq(s.equipped.length, 1); eq(s.equipped[0].familyId, offers[1].familyId); eq(s.phase, 'ready');
+    // The same again into Year 3.
+    playShortYear(s, s.config.months.map(function (m) { return m.target + 100; }), 0);
+    eq(E.fiscalYearView(s).won, true);
+    s.equipped.push({ familyId: 'activation-speed', rarity: 'C' });
+    eq(E.startNextYear(s).ok, true); eq(s.year, 3); eq(s.equipped.length, 0); eq(s.phase, 'opening'); eq(s.opening.offered.length, s.config.openingDraft.count);
+    // A save made at the Year 3 opening draft reloads at that draft.
+    const L = PM.save.loadEnvelope(PM.save.parseSave(saveText(s)).envelope, 0).state;
+    eq(L.phase, 'opening'); eq(L.year, 3); eq(JSON.stringify(L.opening), JSON.stringify(s.opening)); eq(L.equipped.length, 0);
+  });
+
   // ---------- presentation helpers (src/feedback.js): Follow Up bubbles and perk tooltips ----------
-  test('Follow Up bubble label shows credited work as minus whole minutes: full 24, partial, under 1, none', function () {
+  test('Follow Up bubble label shows credited work as minus minutes: one decimal under 10, whole from 10, none', function () {
     const F = PM.feedback, M = '−';
-    eq(F.creditLabel(0.04), M + '24 min', 'full click');
+    eq(F.creditLabel(0.04), M + '24 min', 'whole minutes from 10');
+    eq(F.creditLabel(0.02), M + '12 min', 'a click at 5x');
     eq(F.creditLabel(0.015), M + '9 min', 'partial');
     eq(F.creditLabel(0.0399), M + '24 min', 'rounds to whole minutes');
-    eq(F.creditLabel(0.001), M + '<1 min', 'under one minute');
+    eq(F.creditLabel(0.004), M + '2.4 min', 'a click at 1x');
+    eq(F.creditLabel(0.001), M + '0.6 min', 'under one minute');
+    eq(F.creditLabel(0.00005), M + '<0.1 min', 'tiny');
     eq(F.creditLabel(0), null, 'nothing credited'); eq(F.creditLabel(undefined), null); eq(F.creditLabel(-0.04), null);
     assert(F.creditLabel(0.04).charCodeAt(0) === 0x2212, 'real minus sign, not a hyphen');
     // Real engine credits: a task with less than 24 minutes left credits only what is left.
     const s = E.createGame(testCfg([jd({ id: 'P', work: { ce: 0.015, design: 4 } }), jd({ id: 'Q', work: { ce: 0.001, design: 4 } }), jd({ id: 'R', work: { ce: 4 } })]));
     E.startWeek(s, T0);
-    eq(F.creditLabel(E.followUp(s, 'R', T0).workDays), M + '24 min', 'engine full credit');
+    [[1, '2.4'], [1.5, '3.6'], [3, '7.2'], [5, '12']].forEach(function (x) { s.timeSpeed = x[0]; eq(F.creditLabel(E.followUpView(s, 'R').workDays), M + x[1] + ' min', 'click at ' + x[0] + 'x'); });
+    s.timeSpeed = 5;
+    eq(F.creditLabel(E.followUp(s, 'R', T0).workDays), M + '12 min', 'engine full credit at 5x');
     eq(F.creditLabel(E.followUp(s, 'P', T0).workDays), M + '9 min', 'engine partial credit');
-    eq(F.creditLabel(E.followUp(s, 'Q', T0).workDays), M + '<1 min', 'engine tiny credit');
+    eq(F.creditLabel(E.followUp(s, 'Q', T0).workDays), M + '0.6 min', 'engine tiny credit');
     const refused = E.followUp(s, 'missing', T0);
     eq(refused.ok, false); eq(F.creditLabel(refused.workDays), null, 'refused click: no bubble');
   });
@@ -1446,14 +1629,15 @@
     return PM.save.loadEnvelope(p.envelope, t).state;
   }
   function digest(s) {
-    return [s.phase, s.week, s.simMs, s.tokens, JSON.stringify(s.rng), s.totals.rawPassings, s.totals.goalCredit, s.runTotals.rawPassings,
-      s.runTotals.goalCredit, s.settlements.length, s.monthResults.length, s.jobs.length, s.nextId, s.arrivalCursor, s.reserveCount,
+    return [s.phase, s.week, s.simMs, s.tokens, JSON.stringify(s.rng), s.totals.rawPassings, s.totals.bonusPassings, s.runTotals.rawPassings,
+      s.runTotals.bonusPassings, s.bonusBank, s.year, s.settlements.length, s.monthResults.length, s.jobs.length, s.nextId, s.arrivalCursor, s.reserveCount,
       JSON.stringify(s.issuePlan), s.issue ? JSON.stringify(s.issue.options) : '-', s.draft ? JSON.stringify(s.draft) : '-',
       JSON.stringify(s.equipped), JSON.stringify(s.nextWeekCards), s.issueLog.length].join('|');
   }
   function savePlayYear(seed, opts) {
     opts = opts || {};
-    let s = E.newRun(uiCfg(opts.cfg), { seed: seed, weekSeconds: 60 });
+    // The scripted years click with Build 11's click value (0.04 workdays at every speed), so they replay the Build 9-11 games exactly.
+    let s = E.newRun(uiCfg(function (c) { c.followUp.workDaysPerClickAt1x = 0.04; if (opts.cfg) opts.cfg(c); }), { seed: seed, weekSeconds: 60 });
     let t = T0;
     const marks = [];
     const clickWin = []; // input stats are recorded the way ui.js records them
@@ -1492,7 +1676,8 @@
         if (step % 3 === 0) {
           const j = E.stageJobs(s, 'construction').find(function (x) { return E.activeCount(x) > 0; });
           if (j) for (let k = 0; k < 4; k++) {
-            const fr = E.followUp(s, j.id, t, 'construction');
+            // One click at the 1x value at every speed (autoClicks 1): with the 0.04 fixture value below, Build 11's click.
+            const fr = E.followUp(s, j.id, t, 'construction', 1);
             if (fr.ok && PM.stats) PM.stats.onFollowUp(s, PM.stats.SOURCES[(w + k) % 3], fr.workDays, t + k * 150, clickWin);
           }
         }
@@ -1616,7 +1801,7 @@
       eq(b.phase, 'friday'); eq(b.settlements.length, 3, 'not settled by loading');
       eq(E.endWeek(b).ok, true); eq(E.endWeek(b).ok, false, 'second settle refused');
       E.endWeek(s);
-      eq(b.settlements.length, 4); eq(b.tokens, s.tokens, 'token award once'); eq(b.runTotals.goalCredit, s.runTotals.goalCredit, 'no extra bonus');
+      eq(b.settlements.length, 4); eq(b.tokens, s.tokens, 'token award once'); eq(b.runTotals.bonusPassings, s.runTotals.bonusPassings, 'no extra bonus'); eq(b.bonusBank, s.bonusBank, 'no extra payout');
       eq(encoded(b), encoded(s));
     }
   });
@@ -1668,7 +1853,7 @@
       if (label !== 'month-close' && label !== 'december') return null;
       const b = reload(s, t);
       eq(b.settlements.length, s.settlements.length); eq(b.monthResults.length, s.monthResults.length);
-      eq(b.tokens, s.tokens, 'tokens'); eq(b.runTotals.goalCredit, s.runTotals.goalCredit); eq(b.totals.rawPassings, s.totals.rawPassings);
+      eq(b.tokens, s.tokens, 'tokens'); eq(b.runTotals.bonusPassings, s.runTotals.bonusPassings); eq(b.bonusBank, s.bonusBank); eq(b.totals.rawPassings, s.totals.rawPassings);
       eq(E.endWeek(b).ok, false, 'already settled');
       if (label === 'december') {
         eq(b.runComplete, true); eq(b.phase, 'recap'); eq(E.continueToNextMonth(b).ok, false, 'no draft after December');
@@ -1725,25 +1910,60 @@
       assert(!/matchMedia\([^)]*(width|pointer|orientation)/.test(s), f + ' asks viewport.js for the phone layout, not its own media query');
     });
   });
+  // A version-2 save as Builds 10-11 wrote it, made from a Build 12 game: goal credit instead of bonus passings (goal
+  // credit = raw + the Build 11 card bonuses, recomputed here at the Build 11 values), Build 11 card texts and values, the
+  // Build 11 click value, no year or bonus bank; months MET on goal credit. Sign-offs become Build 11 milestone credits.
+  const B11 = {
+    milestone: { tiers: { C: 5, B: 10, A: 15, S: 25 }, text: '+{v} goal credit for each multi-housing Job that completes {stage}. Paid at settlement only if the Job clears.' },
+    fiscal: { 'same-hub-same-night': { effects: [{ type: 'pairBonus', mult: 1.5 }], text: 'x1.5 combined goal credit for the first pair of same-hub Jobs settled in a week.' },
+      'strong-finish': { effects: [{ type: 'weeklyBonus', minJobs: 3, mult: 1.2 }], text: 'x1.2 weekly goal credit.' } }
+  };
+  function asV2(s, build) {
+    const e = JSON.parse(saveText(s)), st = e.state;
+    e.version = 2; e.build = '11'; e.run.build = build || '11';
+    st.config.cardFamilies.forEach(function (f) {
+      if (f.mechanic === 'milestoneCredit') { f.tiers = clone(B11.milestone.tiers); f.text = B11.milestone.text; }
+      if (B11.fiscal[f.id]) { f.effects = clone(B11.fiscal[f.id].effects); f.text = B11.fiscal[f.id].text; }
+    });
+    st.config.followUp = { workDaysPerClick: 0.04 }; delete st.config.years;
+    ['year', 'bonusBank', 'pastYears', 'yearStartTokens'].forEach(function (k) { delete st[k]; });
+    const credit = function (x) { return x.rawPassings + Math.round(x.bonusPassings / 4); }; // stand-in Build 11 bonus credit
+    st.settlements = st.settlements.map(function (x) {
+      return { week: x.week, cardsInEffect: x.cardsInEffect, rawPassings: x.rawPassings, jobLevelCredit: credit(x), bonusCredit: credit(x) - x.rawPassings, goalCredit: credit(x),
+        lines: x.lines.map(function (l) { return { jobId: l.jobId, name: l.name, hub: l.hub, raw: l.raw, credit: l.raw + Math.round(l.bonus / 4), bonuses: l.bonuses.map(function (b) { return { label: b.label }; }) }; }),
+        weeklyBonuses: x.weeklyBonuses.map(function (b) { return { cardId: b.cardId, label: b.label, applied: b.applied, reason: b.reason }; }), notApplied: x.notApplied };
+    });
+    const month = function (r) {
+      const o = clone(r); delete o.bonusPassings; delete o.payout; delete o.bankAfter;
+      o.goalCredit = r.rawPassings + Math.round((r.bonusPassings - r.payout) / 4); o.met = o.goalCredit >= r.target;
+      o.weeks = r.weeks.map(function (w) { return { week: w.week, rawPassings: w.rawPassings, goalCredit: w.rawPassings + Math.round(w.bonusPassings / 4) }; });
+      return o;
+    };
+    st.monthResults = st.monthResults.map(month);
+    if (st.recap) st.recap = month(st.recap);
+    ['totals', 'runTotals'].forEach(function (k) { st[k] = { rawPassings: st[k].rawPassings, goalCredit: st[k].rawPassings + Math.round(st[k].bonusPassings / 4) }; });
+    st.jobs.forEach(function (j) { j.milestoneCredits = j.signOffs.map(function (m) { return { label: m.label, credit: m.bonus / 4, stage: m.stage }; }); delete j.signOffs; });
+    return e;
+  }
   // A version-1 save exactly as Build 9 wrote it: no state.stats; run.build only from late Build 9 on.
   function asV1(s, build) {
-    const e = JSON.parse(saveText(s));
+    const e = asV2(s);
     e.version = 1; e.build = '9'; delete e.state.stats;
     if (build === undefined) delete e.run.build; else e.run.build = build;
     return e;
   }
-  test('save: run metadata records the build the run started in (Build 11), kept when continued (a Build 10 run stays Build 10); older saves without it load as "unknown"', function () {
+  test('save: run metadata records the build the run started in (Build 12), kept when continued (a Build 10 run stays Build 10); older saves without it load as "unknown"', function () {
     const s = E.newRun(uiCfg(), { seed: 21, weekSeconds: 60 });
     E.pickOpening(s, 0);
-    eq(PM.save.BUILD, '11', 'current build'); eq(PM.save.VERSION, 2, 'format version');
+    eq(PM.save.BUILD, '12', 'current build'); eq(PM.save.VERSION, 3, 'format version');
     const meta = Object.assign({}, RUN_META, { build: PM.save.BUILD });
     const p = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, meta, null, SAVE_AT)));
-    eq(p.ok, true, p.reason); eq(p.envelope.version, 2); eq(p.envelope.run.build, '11');
+    eq(p.ok, true, p.reason); eq(p.envelope.version, 3); eq(p.envelope.run.build, '12');
     const L = PM.save.loadEnvelope(p.envelope, 0);
-    eq(L.run.build, '11', 'continued run keeps it');
-    eq(PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L.state, L.run, null, SAVE_AT))).envelope.run.build, '11', 'and saves it again unchanged');
+    eq(L.run.build, '12', 'continued run keeps it');
+    eq(PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L.state, L.run, null, SAVE_AT))).envelope.run.build, '12', 'and saves it again unchanged');
     const old = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, Object.assign({}, RUN_META, { build: '10' }), null, SAVE_AT)));
-    eq(PM.save.loadEnvelope(old.envelope, 0).run.build, '10', 'a run started in Build 10 keeps Build 10 when continued in Build 11');
+    eq(PM.save.loadEnvelope(old.envelope, 0).run.build, '10', 'a run started in Build 10 keeps Build 10 when continued in Build 12');
     const q = PM.save.parseSave(JSON.stringify(asV1(s)));
     eq(q.ok, true, q.reason); eq(q.migrated, true); eq(q.envelope.run.build, 'unknown', 'a save from before the field');
     eq(PM.save.summarize(q.envelope).build, 'unknown');
@@ -1755,13 +1975,16 @@
     const NT = PM.stats.NOT_TRACKED;
     const s = savePlayYear(6, { weeks: 6 }).state;
     const p = PM.save.parseSave(JSON.stringify(asV1(s, '9')));
-    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.fromVersion, 1); eq(p.envelope.version, 2);
+    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.fromVersion, 1); eq(p.envelope.version, 3, 'v1 -> v2 -> v3');
     eq(p.envelope.run.build, '9', 'a migrated run keeps its original build');
     const L = PM.save.loadEnvelope(p.envelope, 0);
     ['sim', 'perks', 'input'].forEach(function (k) { eq(L.state.stats[k], NT, k + ' not tracked (not zero)'); });
     const snap = PM.stats.snapshot(L.state, E), full = PM.stats.snapshot(s, E);
     [snap.stages, snap.clicks, snap.perks.log, snap.time.runSecBySpeed, snap.time.visibleSec, snap.time.pauses].forEach(function (v, i) { eq(v, NT, 'not tracked #' + i); });
-    ['delivery', 'jobs', 'issues'].forEach(function (k) { eq(JSON.stringify(snap[k]), JSON.stringify(full[k]), k + ' rebuilt exactly from the saved game'); });
+    // Bonus passings did not exist before Build 12: the migrated game starts with none; everything else is rebuilt exactly.
+    const noBonus = function (d) { const o = clone(d); ['bonus', 'yearBonus', 'bank', 'bonusBySource'].forEach(function (k) { delete o[k]; }); return o; };
+    eq(JSON.stringify(noBonus(snap.delivery)), JSON.stringify(noBonus(full.delivery)), 'delivery rebuilt exactly from the saved game (bonus aside)');
+    ['jobs', 'issues'].forEach(function (k) { eq(JSON.stringify(snap[k]), JSON.stringify(full[k]), k + ' rebuilt exactly from the saved game'); });
     ['tokensEarned', 'tokensSpent', 'oneShotsUsed', 'loadout'].forEach(function (k) { eq(JSON.stringify(snap.perks[k]), JSON.stringify(full.perks[k]), k); });
     // Play continues normally; the untracked groups never start counting part-way (that would look like a full count).
     eq(E.startWeek(L.state, T0).ok, true); E.syncClock(L.state, T0 + 20000);
@@ -1769,10 +1992,75 @@
     const again = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L.state, L.run, null, SAVE_AT)));
     eq(again.ok, true, again.reason); eq(again.migrated, false); eq(again.envelope.state.stats.perks, NT);
     // A later version plugs another step into the same table; a missing step is reported, never guessed.
-    const v3 = Object.assign({}, PM.save.MIGRATIONS, { 2: function (e) { e.version = 3; e.history2 = { tracked: false }; return e; } });
-    const p3 = PM.save.parseSave(JSON.stringify(asV1(s, '9')), { version: 3, migrations: v3 });
-    eq(p3.ok, true, p3.reason); eq(p3.envelope.version, 3); eq(p3.envelope.history2.tracked, false);
-    eq(PM.save.parseSave(JSON.stringify(asV1(s, '9')), { version: 4, migrations: v3 }).ok, false, 'missing step');
+    const v4 = Object.assign({}, PM.save.MIGRATIONS, { 3: function (e) { e.version = 4; e.history2 = { tracked: false }; return e; } });
+    const p4 = PM.save.parseSave(JSON.stringify(asV1(s, '9')), { version: 4, migrations: v4 });
+    eq(p4.ok, true, p4.reason); eq(p4.envelope.version, 4); eq(p4.envelope.history2.tracked, false);
+    eq(PM.save.parseSave(JSON.stringify(asV1(s, '9')), { version: 5, migrations: v4 }).ok, false, 'missing step');
+  });
+
+  test('save: a Build 11 (v2) save migrates to Build 12 (v3): progress kept, goal credit dropped, bank 0, Year 1, MET on raw, rules updated', function () {
+    const s = savePlayYear(6, { weeks: 6 }).state;
+    const e = asV2(s);
+    const live = e.state.jobs.find(function (j) { return j.stage !== 'cleared'; });
+    live.milestoneCredits = [{ label: 'Build Complete Bonus', credit: 25, stage: 'construction' }, { label: 'Design Approval Bonus', credit: 10, stage: 'design' }];
+    const jan = e.state.monthResults[0];
+    jan.goalCredit = jan.rawPassings >= jan.target ? jan.target - 1 : jan.target + 500; jan.met = jan.goalCredit >= jan.target; // MET disagrees with raw
+    assert(/goalCredit/.test(JSON.stringify(e)), 'fixture has goal credit');
+    const p = PM.save.parseSave(JSON.stringify(e));
+    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.fromVersion, 2); eq(p.envelope.version, 3); eq(p.envelope.run.build, '11', 'the run keeps its build');
+    const st = p.envelope.state;
+    assert(!/goalCredit|milestoneCredits|jobLevelCredit|bonusCredit/.test(JSON.stringify(st)), 'no goal credit left anywhere');
+    eq(st.year, 1); eq(st.bonusBank, 0); eq(st.pastYears.length, 0);
+    eq(st.totals.rawPassings, s.totals.rawPassings, 'month raw kept'); eq(st.totals.bonusPassings, 0); eq(st.runTotals.rawPassings, s.runTotals.rawPassings, 'year raw kept');
+    eq(st.settlements.length, s.settlements.length); st.settlements.forEach(function (x, i) { eq(x.rawPassings, s.settlements[i].rawPassings); eq(x.bonusPassings, 0); eq(x.migrated, true); });
+    eq(st.monthResults[0].met, s.monthResults[0].rawPassings >= s.monthResults[0].target, 'MET recomputed on raw');
+    eq(st.monthResults[0].payout, 0, 'no retroactive payout'); eq(st.monthResults[0].rawPassings, s.monthResults[0].rawPassings);
+    eq(JSON.stringify(st.jobs.find(function (j) { return j.id === live.id; }).signOffs.map(function (m) { return m.bonus; })), '[100,40]', 'pending sign-offs at the Build 12 values (x4)');
+    ['same-hub-same-night', 'strong-finish', 'design-milestoneCredit'].forEach(function (id) {
+      eq(JSON.stringify(st.config.cardFamilies.find(function (f) { return f.id === id; })), JSON.stringify(PM.config.cardFamilies.find(function (f) { return f.id === id; })), id + ': Build 12 rule');
+    });
+    eq(JSON.stringify(st.config.followUp), JSON.stringify(PM.config.followUp)); eq(JSON.stringify(st.config.years), JSON.stringify(PM.config.years));
+    eq(JSON.stringify(st.config.months), JSON.stringify(s.config.months), 'base goals unchanged');
+    eq(JSON.stringify(st.equipped), JSON.stringify(s.equipped)); eq(st.tokens, s.tokens); eq(JSON.stringify(st.rng), JSON.stringify(s.rng)); eq(st.week, s.week);
+    // It plays on: the rest of the month settles and closes with a payout into the bank.
+    const L = PM.save.loadEnvelope(p.envelope, 0);
+    eq(L.state.jobs.find(function (j) { return j.id === live.id; }).signOffs.length, 2);
+    let t = T0, guard = 0;
+    const closed = L.state.monthResults.length;
+    while (L.state.monthResults.length === closed && guard++ < 20) {
+      if (L.state.phase === 'draft') { eq(E.skipDraft(L.state).ok || E.pickCard(L.state, 0, L.state.equipped[0] && L.state.equipped[0].familyId).ok, true); continue; }
+      if (L.state.phase === 'ready') E.startWeek(L.state, t);
+      if (L.state.phase === 'running' && L.state.paused) E.resume(L.state, t);
+      while (L.state.phase === 'running') { t += 3000; E.syncClock(L.state, t); if (L.state.issue) E.resolveIssue(L.state, 0, t); }
+      if (L.state.phase === 'friday') E.endWeek(L.state);
+    }
+    const r = L.state.monthResults[closed];
+    assert(r, 'February closed'); eq(r.bankAfter, L.state.bonusBank);
+    eq(r.payout, Math.max(0, r.rawPassings - r.target)); eq(r.met, r.rawPassings >= r.target);
+    eq(L.state.bonusBank, L.state.runTotals.bonusPassings, 'bank built from Build 12 play only');
+    const again = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L.state, L.run, null, SAVE_AT)));
+    eq(again.ok, true, again.reason); eq(again.migrated, false);
+  });
+
+  test('save: Build 11 saves made at a month close and at the year-end recap migrate with the recap still linked to its month result', function () {
+    let saved = null;
+    savePlayYear(6, { weeks: 8, at: function (label, s) { if (!saved && label === 'month-close') saved = asV2(s); } });
+    assert(saved && saved.state.recap, 'a month-close checkpoint with its recap');
+    const check = function (e, what) {
+      eq(e.state.recap.goalCredit, e.state.monthResults[e.state.monthResults.length - 1].goalCredit, what + ': fixture');
+      const p = PM.save.parseSave(JSON.stringify(e));
+      eq(p.ok, true, p.reason);
+      const L = PM.save.loadEnvelope(p.envelope, 0).state;
+      assert(L.recap === L.monthResults[L.monthResults.length - 1], what + ': the recap is the month result object again');
+      eq(L.recap.met, L.recap.rawPassings >= L.recap.target); eq(L.recap.payout, 0); eq(L.bonusBank, 0); eq(L.year, 1);
+      return L;
+    };
+    const m = check(saved, 'month close');
+    eq(m.phase, 'draft'); eq(E.pickCard(m, 0, m.equipped[0] && m.equipped[0].familyId).ok || E.skipDraft(m).ok, true, 'and the game goes on');
+    const y = check(asV2(control().state), 'year end');
+    eq(y.phase, 'recap'); eq(y.runComplete, true); eq(y.monthResults.length, 12);
+    const won = E.fiscalYearView(y).won;
+    eq(E.startNextYear(y).ok, won, 'a migrated won year can start Year 2');
   });
 
   test('save: storage that is missing or throws never breaks the game; writes report the failure', function () {
@@ -1838,12 +2126,24 @@
   const outcome = function (s) { const e = PM.save.encodeState(s); delete e.stats; return fnv(JSON.stringify(e)); };
   const iso = function (t) { return new Date(t).toISOString(); };
 
-  test('stats: counting changes no outcome: the same seeds and decisions give exactly the Build 9 results', function () {
-    // Fingerprints of the whole game state with stats left out (arrivals, Jobs, issues and outcomes, drafts, settlements,
-    // month results, totals, RNG streams), recorded with the Build 9 engine (commit 99cd6b5) before stats existed.
-    eq(outcome(control().state), 'b1e55a6e:649592', 'scripted year, seed 4');
-    eq(outcome(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), '1be66488:638861', 'autoplay mixed-plus, seed 7');
-    eq(outcome(AP.playRun(E, PM.config, { seed: 3, strategy: 'passive' }).state), '0fe0d08a:682493', 'autoplay passive, seed 3');
+  const play = function (s) {
+    return fnv(JSON.stringify([s.phase, s.week, s.simMs, s.tokens, s.rng, s.schedule, s.nextId, s.arrivalCursor, s.reserveCount, s.equipped, s.nextWeekCards, s.issueLog,
+      s.jobs.map(function (j) { return [j.id, j.stage, j.passings, j.housings, j.hub, j.arrivedWeek, j.arrivedAbs, j.cur, j.h, j.seq, j.extra]; }),
+      s.settlements.map(function (x) { return [x.week, x.rawPassings, x.lines.map(function (l) { return [l.jobId, l.raw]; })]; }),
+      s.monthResults.map(function (r) { return [r.month, r.target, r.rawPassings, r.carryOut, r.catchUpTarget, r.pushes.length, r.tokenAward]; }),
+      s.totals.rawPassings, s.runTotals.rawPassings]));
+  };
+  test('stats and bonus passings change no outcome: the same seeds and decisions give exactly the Build 9-11 games', function () {
+    // Build 12 changed the state's shape (goal credit gone, bonus bank and year added, card texts), so the Build 9
+    // whole-state fingerprints (commit 99cd6b5) cannot match any more. These fingerprint the game itself: arrivals,
+    // Jobs and their work, issues, drafts and perks, settled raw passings per Job, month results without goal credit or
+    // MET, tokens and every RNG stream. They were recorded with the Build 11 engine (release 11.3, commit 99c0bbe); the
+    // scripted year clicks with Build 11's click value (see savePlayYear), so the same play gives the same game.
+    eq(play(control().state), 'ab2a3dd6:219634', 'scripted year, seed 4');
+    eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), '7eb473fe:226573', 'autoplay mixed-plus, seed 7');
+    eq(play(AP.playRun(E, PM.config, { seed: 3, strategy: 'passive' }).state), '3e2a61d4:235315', 'autoplay passive, seed 3');
+    // And the whole state (stats left out) as Build 12 records it, so any later change to it shows up here.
+    eq(outcome(control().state), '34bf3270:647148', 'scripted year, seed 4 (Build 12 state)');
   });
 
   test('stats: counters are identical between an uninterrupted year and the same year with reloads at every checkpoint type', function () {
@@ -1866,7 +2166,7 @@
 
   test('stats: Follow Ups by source, work credited, clicks per week, peak within one real second, pauses, visible time; no RNG use', function () {
     const s = E.createGame(testCfg([jd({ id: 'Job-A', work: { ce: 5 } })]), { weekSeconds: 60 });
-    E.startWeek(s, T0); E.syncClock(s, T0 + 1000);
+    E.startWeek(s, T0); E.syncClock(s, T0 + 1000); s.timeSpeed = 5;
     const ST = PM.stats, win = [], rng = JSON.stringify(s.rng);
     let work = 0;
     const click = function (src, at) { const r = E.followUp(s, 'Job-A', T0 + 1000, 'ce'); eq(r.ok, true, 'click'); ST.onFollowUp(s, src, r.workDays, at, win); work += r.workDays; };
@@ -1877,7 +2177,7 @@
     const c = ST.snapshot(s, E).clicks;
     eq(c.mouse, 3); eq(c.keyboard, 1); eq(c.crew, 2); eq(c.total, 6, 'unknown sources are ignored');
     eq(c.peakPerSecond, 4); eq(c.perWeek[0], 6); eq(c.perWeek.length, 48); eq(c.busiestWeek.week, 1);
-    near(c.workMinutes, Math.round(work * 600 * 10) / 10, 'minutes credited', 1e-9); near(work, 0.24, 'six full clicks', 1e-9);
+    near(c.workMinutes, Math.round(work * 600 * 10) / 10, 'minutes credited', 1e-9); near(work, 0.12, 'six full clicks at 5x', 1e-9);
     const t = ST.snapshot(s, E).time;
     eq(t.pauses, 2); eq(t.visibleSec, 3);
     eq(JSON.stringify(s.rng), rng, 'stats never touch the random streams');
@@ -2058,7 +2358,8 @@
     return { id: id, seed: o.seed || 1, seedSource: 'random', build: '10', custom: !!o.custom, customOptions: o.custom ? ['week=5'] : [], status: o.status || 'finished',
       started: o.started || iso(T0), lastPlayed: o.played || o.started || iso(T0), finished: o.status === 'finished' || !o.status ? (o.finished || o.played || o.started || iso(T0)) : undefined,
       progress: { week: 48, month: 'December', weekOfMonth: 4, phase: 'recap', label: 'Year complete' },
-      stats: { delivery: { yearRaw: o.raw === undefined ? 50000 : o.raw, yearTarget: 53900, credit: [o.credit === undefined ? 50000 : o.credit], monthsMet: o.met === undefined ? 5 : o.met },
+      stats: { delivery: { yearRaw: o.raw === undefined ? 50000 : o.raw, yearTarget: 53900, credit: [o.credit === undefined ? 50000 : o.credit], monthsMet: o.met === undefined ? 5 : o.met,
+        yearBonus: o.bonus },
         jobs: { biggest: o.big === undefined ? { id: 'Job-1', passings: 900 } : o.big, cycleDays: { fastest: o.fast === undefined ? { id: 'Job-2', days: 3 } : o.fast } },
         clicks: o.clicks === NT ? NT : { total: o.clicks === undefined ? 100 : o.clicks, peakPerSecond: o.peak === undefined ? 5 : o.peak },
         issues: { riskyBetter: o.risky === undefined ? 2 : o.risky } } };
@@ -2067,13 +2368,15 @@
   test('records: each record picks the right game; custom games never count; year totals from Finished games only', function () {
     const d = function (n) { return iso(T0 + n * 86400000); };
     const list = [
-      recEntry('a', { started: d(1), raw: 54000, credit: 60000, met: 7, big: { id: 'Job-A', passings: 1200 }, fast: { id: 'Job-F', days: 2.5 }, clicks: 300, peak: 9, risky: 3 }),
-      recEntry('b', { started: d(2), raw: 58000, credit: 59000, met: 9 }),
-      recEntry('c', { started: d(3), status: 'abandoned', raw: 99999, credit: 99999, met: 12, big: { id: 'Job-C', passings: 2000 }, fast: { id: 'Job-G', days: 1.2 }, clicks: 900, peak: 12, risky: 6 }),
-      recEntry('x', { started: d(4), custom: true, raw: 70000, credit: 80000, met: 12, big: { id: 'Job-X', passings: 5000 }, fast: { id: 'Job-Y', days: 0.5 }, clicks: 5000, peak: 40, risky: 20 })
+      recEntry('a', { started: d(1), raw: 54000, bonus: 6000, met: 7, big: { id: 'Job-A', passings: 1200 }, fast: { id: 'Job-F', days: 2.5 }, clicks: 300, peak: 9, risky: 3 }),
+      recEntry('b', { started: d(2), raw: 58000, bonus: 4100, met: 9 }),
+      recEntry('old', { started: d(0), raw: 50000, credit: 90000, met: 4 }), // before Build 12: goal credit, no bonus passings
+      recEntry('c', { started: d(3), status: 'abandoned', raw: 99999, bonus: 99999, met: 12, big: { id: 'Job-C', passings: 2000 }, fast: { id: 'Job-G', days: 1.2 }, clicks: 900, peak: 12, risky: 6 }),
+      recEntry('x', { started: d(4), custom: true, raw: 70000, bonus: 80000, met: 12, big: { id: 'Job-X', passings: 5000 }, fast: { id: 'Job-Y', days: 0.5 }, clicks: 5000, peak: 40, risky: 20 })
     ];
     eq(recOf(list, 'yearRaw').entry.id, 'b'); eq(recOf(list, 'yearRaw').value, 58000, 'abandoned 99,999 and custom 70,000 ignored');
-    eq(recOf(list, 'yearCredit').entry.id, 'a'); eq(recOf(list, 'monthsMet').entry.id, 'b');
+    eq(recOf(list, 'yearBonus').entry.id, 'a', 'most bonus passings; the old game\'s goal credit is not bonus'); eq(recOf(list, 'yearBonus').value, 6000);
+    eq(recOf(list, 'monthsMet').entry.id, 'b');
     eq(recOf(list, 'biggestJob').entry.id, 'c', 'single-moment records may come from any non-custom game'); eq(recOf(list, 'biggestJob').detail, 'Job-C');
     eq(recOf(list, 'fastestJob').entry.id, 'c'); eq(recOf(list, 'fastestJob').value, 1.2, 'fastest is the lowest');
     eq(recOf(list, 'mostClicks').entry.id, 'c'); eq(recOf(list, 'peakSecond').value, 12); eq(recOf(list, 'riskyPaidOff').value, 6);
@@ -2139,7 +2442,7 @@
     });
     const ov = U.tabHtml('overview', snap, meta, C);
     eq(count(ov, 'ch-bar'), 12); eq(count(ov, 'ch-goal'), 12); eq(count(ov, 'pt-raw'), 12); eq(count(ov, 'pt-plan'), 12);
-    assert(/role="group" aria-label="Raw passings and goal credit by month/.test(ov) && /role="img" aria-label="Cumulative raw passings/.test(ov) && /<title>/.test(ov), 'charts have a text summary');
+    assert(/role="group" aria-label="Raw passings and bonus passings by month/.test(ov) && /role="img" aria-label="Cumulative raw passings/.test(ov) && /<title>/.test(ov), 'charts have a text summary');
     eq(count(U.tabHtml('bottlenecks', snap, meta, C), 'ch-hbar'), 5); eq(count(U.tabHtml('clicking', snap, meta, C), 'ch-week'), 48);
     const part = PM.stats.snapshot(savePlayYear(6, { weeks: 6 }).state, E);
     eq(count(U.monthlyChart(part, C), 'ch-bar'), 2, 'only months with data get a bar'); eq(count(U.monthlyChart(part, C), 'ch-goal'), 12, 'every month shows its goal');
@@ -2151,7 +2454,7 @@
   });
 
   // Years for the chart tests: the scripted year, the save/reload control year, a partial year (one month closed, one open)
-  // and autoplay years, several of which have months met on goal credit but not on raw passings.
+  // and autoplay years.
   let chartFix = null;
   function chartFixtures() {
     const ap = function (seed, strategy) { return AP.playRun(E, clone(PM.config), { seed: seed, strategy: strategy }).state; };
@@ -2161,22 +2464,21 @@
   }
   const chartCount = function (html, cls) { return (html.match(new RegExp('class="' + cls + '[ "]', 'g')) || []).length; };
 
-  test('stats screen: the monthly chart has a raw and a goal-credit bar per month, and its ✓ marks are exactly the months counted in Months met (including months met on goal credit only)', function () {
+  test('stats screen: the monthly chart has a raw and a bonus bar per month, and its ✓ marks are exactly the months counted in Months met (met on raw); games from before Build 12 keep their goal-credit bars and marks', function () {
     const U = PM.statsui, C = PM.config;
-    let creditOnly = 0;
     chartFixtures().forEach(function (f) {
       const snap = PM.stats.snapshot(f.s, E), d = snap.delivery, html = U.monthlyChart(snap, C);
       const ticks = (html.match(/class="ch-met" data-month="\d+"/g) || []).map(function (x) { return Number(x.match(/\d+/)[0]); });
       eq(ticks.length, d.monthsMet, f.name + ': number of ✓ equals Months met');
       eq(ticks.join(), f.s.monthResults.map(function (r, i) { return r.met ? i : -1; }).filter(function (i) { return i >= 0; }).join(), f.name + ': ✓ on exactly the months month close recorded as met');
       const played = d.raw.filter(function (v) { return v !== null; }).length;
-      eq(chartCount(html, 'ch-bar'), played, f.name + ': raw bars'); eq(chartCount(html, 'ch-credit'), played, f.name + ': goal-credit bars');
+      eq(chartCount(html, 'ch-bar'), played, f.name + ': raw bars'); eq(chartCount(html, 'ch-credit'), played, f.name + ': bonus bars');
       eq(chartCount(html, 'ch-month'), played, f.name + ': one focusable month with a tooltip per played month'); eq(chartCount(html, 'ch-goal'), 12, f.name + ': base goal marks');
       f.s.monthResults.forEach(function (r, i) {
-        if (r.met && r.rawPassings < r.target) { creditOnly++; assert(ticks.indexOf(i) >= 0, f.name + ' ' + r.month + ': met on goal credit with raw below the goal still gets ✓'); }
+        eq(r.met, r.rawPassings >= r.target, f.name + ' ' + r.month + ': met on raw passings');
         if (!r.met) assert(ticks.indexOf(i) < 0, f.name + ' ' + r.month + ': a missed month gets no ✓');
-        assert(html.indexOf('data-tip="Raw passings: ' + U.num(r.rawPassings) + '|Goal credit: ' + U.num(r.goalCredit) + '|Base goal: ' + U.num(r.target) +
-          '|Month ' + (r.met ? 'met' : 'not met') + '"') >= 0, f.name + ' ' + r.month + ': tooltip has the exact raw, goal credit and base goal');
+        assert(html.indexOf('data-tip="Raw passings: ' + U.num(r.rawPassings) + '|Bonus passings: ' + U.num(r.bonusPassings) + '|Base goal: ' + U.num(r.target) +
+          '|Month ' + (r.met ? 'met' : 'not met') + '"') >= 0, f.name + ' ' + r.month + ': tooltip has the exact raw, bonus and base goal');
       });
       if (d.monthsClosed < 12 && d.raw[d.monthsClosed] !== null) {
         assert(ticks.indexOf(d.monthsClosed) < 0, f.name + ': the month in progress is never marked');
@@ -2187,8 +2489,16 @@
       eq(U.monthlyChart(old, C), html, f.name + ': same chart without the stored flags');
       assert(html.indexOf(d.monthsMet + ' of ' + d.monthsClosed + ' closed months met') >= 0, f.name + ': the screen-reader summary counts met months');
     });
-    assert(creditOnly >= 4, 'fixtures include months met on goal credit but not on raw passings: ' + creditOnly);
-    eq(E.monthMet(4200, 4200), true, 'equal goal credit meets the goal'); eq(E.monthMet(4199, 4200), false);
+    // A game stored in the history before Build 12: goal credit instead of bonus, no per-month flags. Its second bar is
+    // goal credit and its ✓ marks follow the rule of that time (goal credit reached the base goal).
+    const snap = PM.stats.snapshot(chartFixtures()[0].s, E), old = clone(snap);
+    old.delivery.credit = old.delivery.raw.map(function (v, i) { return v === null ? null : i % 2 ? v + 2000 : v - 2000; });
+    delete old.delivery.bonus; delete old.delivery.met;
+    const html = U.monthlyChart(old, C);
+    const ticks = (html.match(/class="ch-met" data-month="\d+"/g) || []).map(function (x) { return Number(x.match(/\d+/)[0]); });
+    eq(ticks.join(), old.delivery.credit.map(function (v, i) { return v >= old.delivery.base[i] ? i : -1; }).filter(function (i) { return i >= 0; }).join(), 'old game: ✓ from goal credit');
+    assert(/Goal credit \(before Build 12\)/.test(html) && /Goal credit \(before Build 12\): /.test(html), 'old game: the second bar is labelled goal credit');
+    eq(E.monthMet(4200, 4200), true, 'raw equal to the base goal meets it'); eq(E.monthMet(4199, 4200), false);
   });
 
   test('stats screen: chart axes use nice ticks (1, 2, 2.5 or 5 x a power of ten) ending on a tick at or above the largest value', function () {
@@ -2212,7 +2522,7 @@
     chartFixtures().forEach(function (f) {
       const snap = PM.stats.snapshot(f.s, E), d = snap.delivery;
       const m = U.monthlyChart(snap, C);
-      okAxis(ticksOf(m), Math.max.apply(null, d.base.concat(d.raw, d.credit).filter(function (v) { return v !== null; })), f.name + ' monthly');
+      okAxis(ticksOf(m), Math.max.apply(null, d.base.concat(d.raw, d.bonus).filter(function (v) { return v !== null; })), f.name + ' monthly');
       eq(Number(m.match(/data-axis-max="([\d.]+)"/)[1]), ticksOf(m)[ticksOf(m).length - 1], f.name + ': the top gridline is the axis maximum');
       okAxis(ticksOf(U.cumulativeChart(snap, C)), Math.max(sum(d.base), sum(d.raw)), f.name + ' cumulative');
       if (snap.clicks !== NT) okAxis(ticksOf(U.clickStrip(snap, C)), Math.max(1, Math.max.apply(null, snap.clicks.perWeek)), f.name + ' Follow Ups per week');
@@ -2354,7 +2664,7 @@
     const n = SH.notes({ tokens: { n: 3, max: 3 }, neck: { name: 'Design', queued: 4 }, issue: { jobId: 'Job-1', title: 'Late survey' } });
     eq(n.map(function (x) { return x.kind + x.n; }).join(), 'issue1,neck2,tokens3');
     eq(n[1].text, 'DESIGN AT CAPACITY, 4 QUEUED. BOTTLENECK.');
-    eq(SH.notes({ goal: { month: 'March', credit: 4510, target: 4500 } })[0].text, 'MARCH GOAL MET: 4,510 / 4,500.');
+    eq(SH.notes({ goal: { month: 'March', raw: 4510, target: 4500 } })[0].text, 'MARCH GOAL MET: 4,510 / 4,500 RAW.');
   });
 
   function run() {

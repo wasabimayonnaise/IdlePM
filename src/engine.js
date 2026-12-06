@@ -216,7 +216,7 @@
       scoped: !!def.scoped, scopeRevealed: !def.scoped, permits: null,
       designSeed: def.designSeed, permitSeed: def.permitSeed, workScale: def.workScale,
       housingDetails: def.housingDetails ? clone(def.housingDetails) : null, complexity: def.complexity || null, exposure: def.exposure || 1, reserveIntake: !!def.reserveIntake,
-      stage: null, seq: 0, enteredAbs: 0, cur: null, h: null, started: {}, aged: {}, milestoneCredits: [], notes: [],
+      stage: null, seq: 0, enteredAbs: 0, cur: null, h: null, started: {}, aged: {}, signOffs: [], notes: [],
       arrivedWeek: state.week, arrivedAbs: absNow(state), clearedWeek: null, clearedAtMs: null, settledWeek: null
     };
     state.jobs.push(job);
@@ -290,8 +290,12 @@
       activeWeekCards: [],
       nextWeekCards: [],
       settlements: [],
-      totals: { rawPassings: 0, goalCredit: 0 }, // current month only
-      runTotals: { rawPassings: 0, goalCredit: 0 },
+      totals: { rawPassings: 0, bonusPassings: 0 }, // current month only (bonus includes the month-end payout)
+      runTotals: { rawPassings: 0, bonusPassings: 0 }, // current year
+      bonusBank: 0, // bonus passings banked; carries over to the next year, never counts towards a goal
+      year: 1,
+      pastYears: [], // [{ year, goal, raw, bonus, monthsMet }] for the years already played in this Project
+      yearStartTokens: cfg.rerolls.startTokens,
       monthResults: [],
       runComplete: false,
       openingDealt: false,
@@ -371,11 +375,12 @@
 
   function completeStage(state, job) {
     const stageId = job.stage;
+    // Sign-off cards: bonus passings, recorded now and paid when the whole Job clears. At most once per Job per milestone:
+    // a Job sent back (e.g. Permitting rework into Design) does not earn it again.
     const mc = perk(state, 'milestoneCredit', stageId);
-    // At most once per Job per milestone: a Job sent back (e.g. Permitting rework into Design) does not earn it again.
-    const paid = job.milestoneCredits.some(function (m) { return m.stage === stageId; });
+    const paid = job.signOffs.some(function (m) { return m.stage === stageId; });
     if (mc && job.housings >= 2 && !paid) {
-      job.milestoneCredits.push({ label: family(state, stageId + '-milestoneCredit').name, credit: mc, stage: stageId });
+      job.signOffs.push({ label: family(state, stageId + '-milestoneCredit').name, bonus: mc, stage: stageId });
     }
     if (stageId === 'design') {
       revealDesign(state, job);
@@ -594,9 +599,13 @@
     if (!cfg || !job || !stageById(state, job.stage)) return { available: false, autoHz: 0, reason: 'Follow Up unavailable.' };
     const reason = !canRun(state) ? 'Available while the week is running.' :
       !activeCount(job) ? 'This Job is waiting for a slot.' : '';
-    return { stage: job.stage, autoHz: perk(state, 'hoverFollowUp', job.stage), workDays: cfg.workDaysPerClick, available: !reason, reason };
+    return { stage: job.stage, autoHz: perk(state, 'hoverFollowUp', job.stage), workDays: clickWorkDays(state), available: !reason, reason };
   }
-  function followUp(state, jobId, nowMs, expectedStage) {
+  // Clicks count in game time: a manual click (per real second) is worth the 1x value times the speed, so a steady clicking
+  // pace credits the same work per game week at every speed (see config followUp).
+  function clickWorkDays(state) { return state.config.followUp.workDaysPerClickAt1x * state.timeSpeed; }
+  // autoClicks: Crew Check-In autoclicks to apply at once (their rate already scales with the speed), each worth the 1x value.
+  function followUp(state, jobId, nowMs, expectedStage, autoClicks) {
     const before = followUpView(state, jobId);
     if (!before.available) return { ok: false, reason: before.reason };
     syncClock(state, nowMs);
@@ -606,7 +615,8 @@
     const target = activeUnits(state).filter(u => u.job.id === jobId)
       .sort((a,b) => (a.unit.work-a.unit.progress)-(b.unit.work-b.unit.progress))[0];
     if (!target) return { ok: false, reason: 'No active work to follow up on.' };
-    const work = Math.min(v.workDays, target.unit.work - target.unit.progress);
+    const want = autoClicks > 0 ? state.config.followUp.workDaysPerClickAt1x * autoClicks : v.workDays;
+    const work = Math.min(want, target.unit.work - target.unit.progress);
     target.unit.progress += work;
     // Apply the usual milestone gate; unused boost never spills to another housing or stage.
     completeUnits(state, [target]);
@@ -753,20 +763,20 @@
 
     const settlement = deepFreeze(Object.assign({ week: state.week, cardsInEffect: clone(activeCards(state)) }, clone(result)));
     state.settlements.push(settlement);
-    state.totals.rawPassings += settlement.rawPassings;
-    state.totals.goalCredit += settlement.goalCredit;
-    state.runTotals.rawPassings += settlement.rawPassings;
-    state.runTotals.goalCredit += settlement.goalCredit;
+    addBonus(state, settlement.rawPassings, settlement.bonusPassings);
 
     if (weekOfMonth(state) >= state.config.weeksPerMonth) {
-      // Reroll token: monthly RAW passings must strictly exceed the target; bonus credit never counts.
+      // Reroll token: monthly RAW passings must strictly exceed the target; bonus passings never count.
       const target = monthView(state).target;
       let status = 'notEarned';
       if (state.totals.rawPassings > target) {
         if (state.tokens < state.config.rerolls.maxTokens) { state.tokens += 1; status = 'earned'; } else status = 'bankFull';
       }
+      // Month-end payout: raw passings over the base goal, 1:1 into the bonus bank (they still count towards the year).
+      const payout = Math.max(0, state.totals.rawPassings - target);
+      addBonus(state, 0, payout);
       state.phase = 'recap';
-      state.recap = buildRecap(state, { status: status, tokensAfter: state.tokens, maxTokens: state.config.rerolls.maxTokens });
+      state.recap = buildRecap(state, { status: status, tokensAfter: state.tokens, maxTokens: state.config.rerolls.maxTokens }, payout);
       state.monthResults.push(state.recap);
       state.runComplete = state.week >= totalWeeks(state);
     } else {
@@ -774,6 +784,12 @@
       state.draft = { offered: dealCards(state, state.config.cardsPerDraft), rollover: false, rerolled: false };
     }
     return { ok: true, settlement: settlement };
+  }
+
+  function addBonus(state, raw, bonus) {
+    state.totals.rawPassings += raw; state.runTotals.rawPassings += raw;
+    state.totals.bonusPassings += bonus; state.runTotals.bonusPassings += bonus;
+    state.bonusBank += bonus;
   }
 
   // From a month-close recap to the draft for the next month's Week 1.
@@ -792,7 +808,7 @@
   }
 
   function dealOpeningDraft(state) {
-    if (state.openingDealt || state.week !== 1 || state.phase !== 'ready' || state.simMs !== 0) return { ok: false, reason: 'The opening draft is only dealt once, before January Week 1.' };
+    if (state.openingDealt || state.week !== 1 || state.phase !== 'ready' || state.simMs !== 0) return { ok: false, reason: 'The opening draft is only dealt once a year, before January Week 1.' };
     const od = state.config.openingDraft;
     const pool = state.config.cardFamilies.filter(function (f) {
       return f.category === 'stage' && f.duration === 'permanent' && od.mechanics.indexOf(f.mechanic) >= 0;
@@ -924,7 +940,7 @@
   // Every draft outcome (take, replace, upgrade, skip) ends here exactly once; the next week waits for Start.
   function resolveDraft(state) {
     if (state.draft.rollover) {
-      state.totals = { rawPassings: 0, goalCredit: 0 };
+      state.totals = { rawPassings: 0, bonusPassings: 0 };
       state.recap = null;
     }
     state.draft = null;
@@ -983,11 +999,11 @@
     };
   }
 
-  // A month is met when its goal credit reaches the fixed base goal (raw passings and the catch-up target do not decide it).
+  // A month is met when its raw passings reach the fixed base goal (bonus passings and the catch-up target do not decide it).
   // The one rule for "met": month close records it, and the stats screen marks met months with it.
-  function monthMet(goalCredit, target) { return goalCredit >= target; }
+  function monthMet(rawPassings, target) { return rawPassings >= target; }
 
-  function buildRecap(state, tokenAward) {
+  function buildRecap(state, tokenAward, payout) {
     const m = monthView(state);
     const pushes = state.jobs.filter(function (j) { return j.stage !== 'cleared'; }).map(function (j) { return pushDetail(state, j); })
       .sort(function (a, b) { return a.stagesLeft - b.stagesLeft || (a.jobId < b.jobId ? -1 : 1); });
@@ -998,10 +1014,10 @@
     return deepFreeze({
       month: m.name, monthIndex: m.index, target: m.target,
       carryIn: m.carryIn, catchUpTarget: m.catchUpTarget, carryOut: m.remainingRaw,
-      rawPassings: state.totals.rawPassings, goalCredit: state.totals.goalCredit,
-      met: monthMet(state.totals.goalCredit, m.target), pushes: pushes, pushGroups: pushGroups, tokenAward: tokenAward || null,
+      rawPassings: state.totals.rawPassings, bonusPassings: state.totals.bonusPassings, payout: payout || 0, bankAfter: state.bonusBank,
+      met: monthMet(state.totals.rawPassings, m.target), pushes: pushes, pushGroups: pushGroups, tokenAward: tokenAward || null,
       weeks: state.settlements.filter(function (s) { return Math.floor((s.week - 1) / state.config.weeksPerMonth) === m.index; })
-        .map(function (s) { return { week: s.week, rawPassings: s.rawPassings, goalCredit: s.goalCredit }; })
+        .map(function (s) { return { week: s.week, rawPassings: s.rawPassings, bonusPassings: s.bonusPassings }; })
     });
   }
 
@@ -1011,7 +1027,56 @@
   function fiscalYearView(state) {
     const target = state.config.months.reduce((sum, m) => sum + m.target, 0);
     const raw = state.runTotals.rawPassings;
-    return { target, raw, remaining: Math.max(0, target - raw), won: !!state.runComplete && raw >= target };
+    const won = !!state.runComplete && raw >= target;
+    return { year: state.year || 1, target, raw, remaining: Math.max(0, target - raw), won, nextGoal: won ? nextYearGoal(state) : null };
+  }
+
+  // ---------- years ----------
+  // Next year's goal after a won year: goal x goalGrowth + overshootShare x (raw - goal), rounded to roundTo.
+  function nextYearGoal(state) {
+    const y = state.config.years, months = state.config.months;
+    const goal = months.reduce((sum, m) => sum + m.target, 0), raw = state.runTotals.rawPassings;
+    const step = y.roundTo || 1;
+    return Math.round((goal * y.goalGrowth + y.overshootShare * Math.max(0, raw - goal)) / step) * step;
+  }
+  // The twelve monthly goals scaled to a new year goal, keeping their shape: each scaled and rounded to roundTo, then the
+  // largest month takes the rounding difference so they add up to the year goal exactly.
+  function scaledMonthTargets(state, goal) {
+    const months = state.config.months, step = state.config.years.roundTo || 1;
+    const old = months.reduce((sum, m) => sum + m.target, 0);
+    const t = months.map(m => Math.round(m.target * goal / old / step) * step);
+    let big = 0;
+    t.forEach((v, i) => { if (v > t[big]) big = i; });
+    t[big] += goal - t.reduce((a, b) => a + b, 0);
+    return t;
+  }
+  // Start the next year of the Project after a won year. Kept: unfinished Jobs (with their work done and queue order),
+  // tokens, the bonus bank and every random stream. Reset: the perks (all equipped cards and one-shots), the months, weeks,
+  // settlements, issue log and stats. The year then begins with an opening draft, as before January Week 1 of Year 1.
+  function startNextYear(state) {
+    if (state.phase !== 'recap' || !state.runComplete) return { ok: false, reason: 'The year is not over yet.' };
+    const y = fiscalYearView(state);
+    if (!y.won) return { ok: false, reason: 'A missed year ends the Project. Start a New Run to play Year 1 again.' };
+    const goal = y.nextGoal;
+    state.pastYears.push({ year: state.year, goal: y.target, raw: y.raw, bonus: state.runTotals.bonusPassings,
+      monthsMet: state.monthResults.filter(r => r.met).length });
+    scaledMonthTargets(state, goal).forEach((v, i) => { state.config.months[i].target = v; });
+    // Settled Jobs leave the board; unfinished ones keep going, their times moved back one year so durations stay right.
+    const weeks = totalWeeks(state), shift = weeks * weekMs(state);
+    state.jobs = state.jobs.filter(j => j.stage !== 'cleared');
+    state.jobs.forEach(j => { j.arrivedAbs -= shift; j.enteredAbs -= shift; j.arrivedWeek -= weeks; });
+    Object.assign(state, {
+      year: state.year + 1, week: 1, phase: 'ready', paused: false, issue: null, issuePlan: null, simMs: 0, runComplete: false,
+      recap: null, draft: null, settlements: [], monthResults: [], issueLog: [], lastIssueResult: null, tempMods: [],
+      totals: { rawPassings: 0, bonusPassings: 0 }, runTotals: { rawPassings: 0, bonusPassings: 0 }, activeWeekCards: [],
+      arrivalCursor: 0, reserveCount: 0, reserveCheckMs: Infinity, yearStartTokens: state.tokens,
+      equipped: [], nextWeekCards: [], opening: null, openingDealt: false
+    });
+    state.schedule = buildSchedule(state);
+    state.stats = stats.create(state.config);
+    fillSlots(state);
+    dealOpeningDraft(state); // from the opening stream, which continues from Year 1
+    return { ok: true, year: state.year, goal: goal };
   }
   function monthView(state) {
     const index = Math.min(state.config.months.length - 1, Math.floor((state.week - 1) / state.config.weeksPerMonth));
@@ -1034,7 +1099,9 @@
     pause: pause, resume: resume, canReorder: canReorder, reorder: reorder,
     buildIssue: buildIssue, resolveIssue: resolveIssue, endWeek: endWeek, continueToNextMonth: continueToNextMonth, pickCard: pickCard, dealCards: dealCards,
     rerollDraft: rerollDraft, upgradeOptions: upgradeOptions, upgradePerk: upgradePerk, skipDraft: skipDraft, nextRarity: nextRarity,
-    followUp: followUp, followUpView: followUpView,
+    followUp: followUp, followUpView: followUpView, clickWorkDays: clickWorkDays,
+    bonusBySource: scoring.bonusBySource,
+    nextYearGoal: nextYearGoal, scaledMonthTargets: scaledMonthTargets, startNextYear: startNextYear,
     stageJobs: stageJobs, queueOrder: queueOrder, activeCount: activeCount, queuedCount: queuedCount,
     stageSlots: stageSlots, speedBonus: speedBonus, perk: perk, family: family, describeCard: describeCard,
     jobById: jobById, jobView: jobView, whereIs: whereIs, pushDetail: pushDetail, clockView: clockView, monthView: monthView, fiscalYearView: fiscalYearView, monthMet: monthMet,

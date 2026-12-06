@@ -28,7 +28,12 @@ Agreed in design chat, Dec 5, 2026. This is the reference for the economy build 
 ### Carry-over
 
 - Within a Project, the tech tree and any unspent bonus carry over between years.
+- Perks (equipped cards) reset at the start of each year, followed by an opening draft.
 - A missed year ends the Project, and the tree and bonus bank are lost with it. Crystals and the Career layer are designed later.
+
+### Future prestige ideas
+
+- Keep one or more hand cards from year to year: a candidate permanent unlock for the Crystals/Career layer.
 
 ### Goal growth
 

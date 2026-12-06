@@ -19,8 +19,8 @@
       trigger: 'Consecutive same-hub start in {stage}.' },
     reworkShield: { duration: 'permanent', tiers: { C: 25, B: 40, A: 60, S: 80 },
       text: 'Issue-added {stage} work is reduced by {v}%.', trigger: 'An issue adds {stage} work.' },
-    milestoneCredit: { duration: 'permanent', tiers: { C: 5, B: 10, A: 15, S: 25 },
-      text: '+{v} goal credit for each multi-housing Job that completes {stage}. Paid at settlement only if the Job clears.',
+    milestoneCredit: { duration: 'permanent', tiers: { C: 20, B: 40, A: 60, S: 100 },
+      text: '+{v} bonus passings once per multi-housing Job that completes {stage}. Paid when the whole Job clears.',
       trigger: 'A Job with 2+ housings completes {stage}.' },
     smallLane: { duration: 'permanent', tiers: { C: 15, B: 30, A: 50, S: 75 },
       text: 'Single-housing Jobs work {v}% faster in {stage}.', trigger: 'Job has exactly 1 housing.' },
@@ -57,19 +57,19 @@
     mechanic: 'hoverFollowUp', name: 'Crew Check-In', duration: 'permanent', tiers: { C: 1, B: 1.25, A: 2, S: 2.5 },
     text: '{v} automatic Follow Ups per second in {stage}.', trigger: 'Hover over an active Construction Job to follow up on that Job.' });
 
-  // Fiscal Close scoring cards: fixed values, no rarity.
+  // Fiscal Close scoring cards: fixed values, no rarity. They pay bonus passings and never change raw passings.
   cardFamilies.push(
     { id: 'same-hub-same-night', category: 'fiscal', name: 'Same Hub, Same Night', duration: 'permanent',
-      effects: [{ type: 'pairBonus', mult: 1.5 }],
-      text: 'x1.5 combined goal credit for the first pair of same-hub Jobs settled in a week.',
+      effects: [{ type: 'pairBonus', share: 0.5 }],
+      text: 'Bonus passings worth 50% of the passings of the first pair of same-hub Jobs to clear in a week.',
       trigger: 'Two cleared Jobs share a hub (pair chosen by clear time, then Job ID).' },
     { id: 'strong-finish', category: 'fiscal', name: 'Strong Finish', duration: 'permanent',
-      effects: [{ type: 'weeklyBonus', minJobs: 3, mult: 1.2 }],
-      text: 'x1.2 weekly goal credit.', trigger: '3+ whole Jobs clear in the week.' }
+      effects: [{ type: 'weeklyBonus', minJobs: 3, share: 0.2 }],
+      text: 'Bonus passings worth 20% of the week\'s raw passings.', trigger: '3+ whole Jobs clear in the week.' }
   );
 
   return {
-    // Provisional seasonal base targets. Annual raw target is their sum.
+    // Year 1's seasonal base goals. The annual raw goal is their sum. Later years scale them (see `years`).
     months: [
       { name: 'January', target: 3100 },
       { name: 'February', target: 3800 },
@@ -86,7 +86,14 @@
     ],
     weeksPerMonth: 4,
     weekSeconds: 60,
-    followUp: { workDaysPerClick: 0.04 },
+    // Follow Up clicks count in game time. A click credits workDaysPerClickAt1x x the current speed, so clicking at a
+    // steady pace (per real second) credits the same work per game week at every speed. 0.004 workdays (2.4 work
+    // minutes) at 1x is 0.02 at 5x: half of Build 11's 0.04 at 5x. Crew Check-In autoclicks run in game time too: their
+    // rate (per real second) is multiplied by the speed and each is worth the 1x value.
+    followUp: { workDaysPerClickAt1x: 0.004 },
+    // After a won year: next goal = last goal x goalGrowth + overshootShare x (raw passings - last goal), rounded to
+    // roundTo. The twelve monthly base goals scale by the same factor and keep their shape.
+    years: { goalGrowth: 1.3, overshootShare: 0.5, roundTo: 10 },
     maxPermanentPerks: 6,
     timeSpeeds: [1, 1.5, 3, 5],
     cardsPerDraft: 3,

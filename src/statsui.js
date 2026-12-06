@@ -102,23 +102,30 @@
   }
 
   // Which months were met, for the check marks: each closed month's own recorded result (the flags "Months met" counts).
-  // A snapshot saved before the flags were added asks the engine's own rule (E.monthMet) with that month's numbers.
+  // A snapshot saved before the flags were added compares that month's goal credit with its goal (the rule then).
   // Months not closed yet are null (never marked).
   function monthsMetFlags(d) {
     return d.base.map(function (b, i) {
       if (i >= d.monthsClosed) return null;
       if (Array.isArray(d.met) && typeof d.met[i] === 'boolean') return d.met[i];
-      return typeof d.credit[i] === 'number' ? E.monthMet(d.credit[i], b) : null;
+      const v = d.credit ? d.credit[i] : d.raw[i];
+      return typeof v === 'number' ? v >= b : null;
     });
+  }
+  // The second bar of the monthly chart: bonus passings (Build 12 on) or goal credit (games played before Build 12).
+  function secondSeries(d) {
+    return Array.isArray(d.bonus) ? { values: d.bonus, name: 'Bonus passings', short: 'bonus passings', metBy: 'raw passings' }
+      : { values: d.credit || d.raw.map(function () { return null; }), name: 'Goal credit (before Build 12)', short: 'goal credit (before Build 12)', metBy: 'goal credit, the rule before Build 12' };
   }
 
   // ---------- charts (inline SVG; values and axes labelled, shapes, fills and dashes rather than colour alone) ----------
-  // Monthly chart: two bars per month, raw passings (solid) and goal credit (hatched), with the month's base goal as a dashed
+  // Monthly chart: two bars per month, raw passings (solid) and bonus passings (hatched; goal credit for games played before
+  // Build 12), with the month's base goal as a dashed
   // mark across both. The raw number sits above the raw bar; a check under the month name marks a met month.
   // Keyboard: the chart is one Tab stop (roving tabindex: one month has tabindex 0, the rest -1); Left/Right, Home and End
   // move between months (ui.js). Every month shows a tooltip (data-tip, shown by ui.js) on hover and focus.
   function monthlyChart(snap, config) {
-    const d = snap.delivery, raw = d.raw, credit = d.credit, base = d.base, met = monthsMetFlags(d);
+    const d = snap.delivery, raw = d.raw, two = secondSeries(d), credit = two.values, base = d.base, met = monthsMetFlags(d);
     const full = config.months.map(function (m) { return m.name; }), names = full.map(function (n) { return n.slice(0, 3); });
     const W = CHART_W, H = 236, L = 46, R = 8, T = 22, B = 40, pw = W - L - R, ph = H - T - B, slot = pw / names.length, bw = slot * 0.28, gap = 2;
     const shown = base.concat(raw.filter(function (x) { return x !== null; }), credit.filter(function (x) { return x !== null; }));
@@ -126,12 +133,12 @@
     const y = function (v) { return T + ph - Math.max(0, v) / max * ph; };
     const metCount = met.filter(function (x) { return x === true; }).length;
     const say = function (i) {
-      return full[i] + ': ' + num(raw[i]) + ' raw passings, ' + num(credit[i]) + ' goal credit, base goal ' + num(base[i]) +
+      return full[i] + ': ' + num(raw[i]) + ' raw passings, ' + num(credit[i]) + ' ' + two.short + ', base goal ' + num(base[i]) +
         (met[i] === true ? ', met' : met[i] === false ? ', not met' : ', in progress');
     };
     const played = raw.map(function (v, i) { return v === null ? null : say(i); }).filter(Boolean);
     const first = raw.findIndex(function (v) { return v !== null; });
-    let s = svgOpen('ch-monthly', W, H, 'Raw passings and goal credit by month against each month\'s base goal. ' +
+    let s = svgOpen('ch-monthly', W, H, 'Raw passings and ' + two.short + ' by month against each month\'s base goal. ' +
       (played.length ? metCount + ' of ' + d.monthsClosed + ' closed months met. ' + played.join('; ') + '. ' +
         'The chart is one Tab stop: once it has focus, the Left and Right arrow keys move between months (Home and End go to the first and last), and Tab moves on.'
         : 'No month played yet.'), max, 'group', nt.ticks);
@@ -142,7 +149,7 @@
     names.forEach(function (n, i) {
       const x0 = L + i * slot + (slot - 2 * bw - gap) / 2, x1 = x0 + bw + gap, cx = L + (i + 0.5) * slot;
       if (raw[i] !== null) {
-        const tip = ['Raw passings: ' + num(raw[i]), 'Goal credit: ' + num(credit[i]), 'Base goal: ' + num(base[i]),
+        const tip = ['Raw passings: ' + num(raw[i]), two.name + ': ' + num(credit[i]), 'Base goal: ' + num(base[i]),
           met[i] === true ? 'Month met' : met[i] === false ? 'Month not met' : 'Month in progress'].join('|');
         s += '<g class="ch-month" data-month="' + i + '" tabindex="' + (i === first ? 0 : -1) + '" role="img" aria-label="' + esc(say(i)) + '" data-tip-title="' + esc(full[i]) + '" data-tip="' + esc(tip) + '">' +
           '<rect class="ch-hit" x="' + (L + i * slot).toFixed(1) + '" y="' + T + '" width="' + slot.toFixed(1) + '" height="' + (ph + 30) + '"/>' +
@@ -163,8 +170,8 @@
       if (met[i] === true) s += '<text class="ch-met" data-month="' + i + '" x="' + cx.toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle">✓</text>';
     });
     // Labels last, so they sit on top of the goal marks and gridlines.
-    return '<p class="ch-legend"><span class="key-bar"></span>Raw passings (number above the solid bar) <span class="key-credit"></span>Goal credit ' +
-      '<span class="key-goal"></span>Base goal <b class="key-met">✓</b> Month met (goal credit reached the base goal, as in Months met). ' +
+    return '<p class="ch-legend"><span class="key-bar"></span>Raw passings (number above the solid bar) <span class="key-credit"></span>' + two.name + ' ' +
+      '<span class="key-goal"></span>Base goal <b class="key-met">✓</b> Month met (' + two.metBy + ' reached the base goal, as in Months met). ' +
       'Hover over a month, or Tab to the chart and use the arrow keys, for exact values.</p>' + s + labels + '</svg>';
   }
   // Cumulative raw passings (solid line, round points) against the cumulative yearly plan (dashed line, square points).
@@ -239,7 +246,7 @@
   // meta: { status, seed, seedSource, build, custom, customOptions, progressLabel }
   function overview(snap, meta, config) {
     const d = snap.delivery;
-    const credit = d.credit.reduce(function (n, x) { return n + (x || 0); }, 0);
+    const two = secondSeries(d), second = two.values.reduce(function (n, x) { return n + (x || 0); }, 0);
     const result = d.yearFinal ? (d.yearRaw >= d.yearTarget ? '<b class="result met">ANNUAL GOAL MET</b>' : '<b class="result missed">MISSED by ' + num(d.yearTarget - d.yearRaw) + '</b>')
       : '<span class="meta">' + num(Math.max(0, d.yearTarget - d.yearRaw)) + ' still to go</span>';
     const closed = d.raw.map(function (v, i) { return i < d.monthsClosed ? { i: i, v: v, r: v / d.base[i] } : null; }).filter(Boolean);
@@ -249,13 +256,14 @@
       ['Status', esc(statusLabel(meta.status)) + (meta.progressLabel ? ' <span class="meta">&middot; ' + esc(meta.progressLabel) + '</span>' : '')],
       ['Seed', esc(String(meta.seed)) + ' <span class="meta">(' + esc(meta.seedSource === 'chosen' ? 'chosen' : meta.seedSource === 'url' ? 'from the address bar' : 'random') + ')</span>'],
       ['Build', esc(meta.build || 'unknown')],
+      ['Year', num(d.year || 1)],
       ['Settings', meta.custom ? '<b>Custom settings</b>: ' + esc(meta.customOptions.join(', ')) : 'Standard'],
       ['Raw passings', num(d.yearRaw) + ' of ' + num(d.yearTarget) + ' ' + result],
-      ['Goal credit', num(credit)],
+      Array.isArray(d.bonus) ? ['Bonus passings earned', num(second) + (typeof d.bank === 'number' ? ' <span class="meta">(bank now ' + num(d.bank) + ')</span>' : '')] : ['Goal credit', num(second)],
       ['Months met', num(d.monthsMet) + ' of ' + num(d.monthsClosed) + ' closed'],
       [d.yearFinal ? 'Year-end balance' : 'Balance against the full year', signed(d.yearBalance) + (d.yearFinal ? '' : ' <span class="meta">(year not finished)</span>')],
       ['Best month', mtxt(bestM)], ['Worst month', mtxt(worstM)]
-    ]) + '<h3>Raw passings and goal credit by month</h3>' + monthlyChart(snap, config) + '<h3>Year to date against the plan</h3>' + cumulativeChart(snap, config);
+    ]) + '<h3>Raw passings and ' + two.short + ' by month</h3>' + monthlyChart(snap, config) + '<h3>Year to date against the plan</h3>' + cumulativeChart(snap, config);
   }
   function jobs(snap, meta, config) {
     const j = snap.jobs, r = j.received, c = j.cycleDays;
@@ -315,7 +323,10 @@
       ['Issues', num(i.count)], ['Safe choices', num(i.safe)], ['Risky choices', num(i.risky) + ' <span class="meta">(' + num(i.riskyBetter) + ' paid off, ' + num(i.riskyWorse) + ' went worse)</span>'],
       ['Tokens earned / spent', num(p.tokensEarned) + ' earned, ' + num(p.tokensSpent) + ' spent'],
       ['One-shot cards used', num(p.oneShotsUsed)],
-      ['Scoring-card bonus credit', signed(snap.delivery.scoringCardBonus) + (snap.delivery.milestoneBonus ? ' <span class="meta">(plus ' + num(snap.delivery.milestoneBonus) + ' milestone credit from perks)</span>' : '')],
+      snap.delivery.bonusBySource
+        ? ['Bonus passings by source', num(snap.delivery.bonusBySource.signOff) + ' from sign-off cards, ' + num(snap.delivery.bonusBySource.fiscal) + ' from Fiscal Close cards, ' +
+          num(snap.delivery.bonusBySource.payout) + ' from month-end payouts']
+        : ['Scoring-card bonus credit', signed(snap.delivery.scoringCardBonus) + (snap.delivery.milestoneBonus ? ' <span class="meta">(plus ' + num(snap.delivery.milestoneBonus) + ' milestone credit from perks)</span>' : '')],
       ['Final loadout', p.loadout.length ? p.loadout.map(function (c) { return esc(cardName(config, c.f, c.r)); }).join('<br>') : none]
     ]) + '<h3>Perk timeline</h3>' + (p.log === NT ? '<p>' + ntHtml + '</p>' : p.log.length ? '<ol class="timeline">' + p.log.map(function (x) { return perkLine(config, x); }).join('') + '</ol>' : '<p>' + none + '</p>');
   }

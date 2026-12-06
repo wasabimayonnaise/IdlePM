@@ -42,6 +42,7 @@
 
   const $ = function (id) { return document.getElementById(id); };
   let message = '';
+  let lastClockFit = ''; // the phone clock block's last fitted wording and width (fitClockLines)
   let replaceOffer = null;
   let upgradeView = false;
   let upgradeSel = null;
@@ -80,7 +81,8 @@
     }).join('');
   }
   // Top-left: the clock ring (seconds left in the week) with the month and week. Top-center: the score panel.
-  // Top-right: Stats and Menu. Surplus, Crystals and the Tech tree belong to the planned economy and are not shown yet.
+  // Top-right: the Bonus counter (the bonus passings bank), then Stats and Menu. Crystals and the Tech tree belong to the
+  // planned economy and are not shown yet.
   // Panels sit on the drafted sheet as square frames (SH.frame, hashed from the panel's name, so the strokes never move).
   // Note balloons (.pin) are filled in by renderNotes().
   const balloonPin = function (kind) { return '<span class="pin balloon n-' + kind + '" id="b-' + kind + '" data-test="note-balloon" data-note="' + kind + '" aria-hidden="true" hidden></span>'; };
@@ -90,16 +92,20 @@
     '<div class="ring-center" id="h-time"></div></div>' +
     '<div><div id="h-week" data-test="hud-week"><span class="month" id="h-month"></span><span class="sr-only"> - </span><span class="hud-data" id="h-weekline"></span></div>' +
     '<div id="h-day" data-test="hud-clock"></div></div></div>' +
-    '<div class="score framed" id="h-score">' + SH.frame('score') + balloonPin('goal') + '<div class="score-head"><span class="label" id="h-target-label"></span><span class="label">Goal <span id="h-target"></span></span></div>' +
-    '<div class="score-row"><div class="score-chip raw"><b id="h-raw" data-test="score-raw"></b><span class="label">Raw</span></div><span class="score-op" aria-hidden="true">+</span>' +
-    '<div class="score-chip bonus"><b id="h-bonus" data-test="score-bonus"></b><span class="label">Bonus</span></div><span class="score-op" aria-hidden="true">=</span>' +
-    '<div class="score-chip total"><b id="h-credit" data-test="score-credit"></b><span class="label">Goal credit</span></div></div>' +
+    // Score panel: this month's raw passings (the gold total) against the month's base goal, and the bonus passings earned
+    // this month beside it (they never count towards a goal). The head names the year and its goal.
+    '<div class="score framed" id="h-score">' + SH.frame('score') + balloonPin('goal') + '<div class="score-head"><span class="label" id="h-target-label" data-test="score-year"></span>' +
+    '<span class="label">Goal <span id="h-target"></span><span class="yr-goal"> · Year <span id="h-year-goal" data-test="year-goal"></span></span></span></div>' +
+    '<div class="score-row"><div class="score-chip total"><b id="h-raw" data-test="score-raw"></b><span class="label">Raw passings</span></div>' +
+    '<div class="score-chip bonus"><b id="h-bonus" data-test="score-bonus"></b><span class="label">Bonus this month</span></div></div>' +
     '<div class="goalbar" id="h-goalbar" data-test="goal-bar" tabindex="0" role="progressbar" aria-valuemin="0" aria-describedby="perk-tip"><span id="h-bar"></span></div></div>' +
     '<div class="hud-right"><section class="notes framed" id="notes" data-test="general-notes" aria-labelledby="notes-title" hidden>' + SH.frame('notes') +
     '<h2 class="label" id="notes-title"><span class="wide-only">General </span>notes</h2><ol id="notes-list"></ol>' +
     // Phone: the notes are one line (the first note and the other balloons); this button expands them.
     '<button type="button" class="notes-toggle" id="notes-toggle" data-test="notes-toggle" aria-expanded="false" aria-controls="notes-list" aria-label="Show all general notes">' +
-    '<svg viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5l5 5 5-5"/></svg></button></section><div class="hud-buttons"><button id="h-stats" class="ghost" data-test="stats-button">Stats</button>' +
+    '<svg viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5l5 5 5-5"/></svg></button></section><div class="hud-buttons">' +
+    '<div class="counter bonus-counter" id="h-bank-box" data-test="bonus-counter" tabindex="0" aria-describedby="perk-tip" data-tip-title="Bonus passings" data-tip="">' +
+    '<span class="label">Bonus</span><b id="h-bank" data-test="bonus-bank"></b></div><button id="h-stats" class="ghost" data-test="stats-button">Stats</button>' +
     '<button id="h-menu" class="ghost" data-test="menu-button" aria-haspopup="dialog">Menu</button></div><div id="h-msg" role="status"></div></div>';
   // Bottom-right dock: Pause, the four speed steps and the phase button. On a phone: Pause, one speed button that cycles
   // through the speeds, the Perks button (opens the perk hand) and the phase button.
@@ -108,6 +114,7 @@
     '<button id="h-speed-cycle" data-test="phone-speed"></button>' +
     '<button id="h-perks" data-test="perks-button" aria-controls="perks" aria-expanded="false"></button>' +
     '<button id="h-action" data-test="main-action"></button>';
+  placeBankBox(); // the phone keeps the Bonus counter in the score panel
   // Title block: Project, Sheet (month · week), Scale (speed) and Build with the revision triangle. aria-hidden: it repeats
   // what the HUD, the dock and the Menu already say.
   $('titleblock').innerHTML = SH.frame('titleblock', { pencil: true }) +
@@ -163,23 +170,23 @@
   });
 
   let lastPauseKey = '';
-  // Score count-up: a settled week's goal credit counts from its old value to the new one over about a second, on the
+  // Score count-up: a settled week's raw passings count from the old value to the new one over about a second, on the
   // visible board: it waits while the week report is open and plays when the report closes (Minimize or Start), once per
-  // settlement. The raw chip pulses as its part is added (first half), then the bonus chip (second half). Display only:
-  // the engine's numbers are already final. With reduced motion, on load, or when the month has rolled over by the time
-  // the report closes, the current values show at once.
+  // settlement. The raw total pulses as it starts, and the bonus chip pulses when its new value shows (second half).
+  // Display only: the engine's numbers are already final. With reduced motion, on load, or when the month has rolled over
+  // by the time the report closes, the current values show at once.
   let scoreShown = null, scoreAnim = null, scorePending = null;
-  const bonusText = function (b) { return b < 0 ? '−' + fmt(-b) : fmt(b); };
+  let bankShown = null; // the bank value last drawn, so the Bonus counter pulses only when it grows in the same game
+  const bonusText = function (b) { return '+' + fmt(b); };
   function scoreWrite(v) {
     if ($('h-raw').textContent !== fmt(v.raw)) $('h-raw').textContent = fmt(v.raw);
     if ($('h-bonus').textContent !== bonusText(v.bonus)) $('h-bonus').textContent = bonusText(v.bonus);
-    if ($('h-credit').textContent !== fmt(v.credit)) $('h-credit').textContent = fmt(v.credit);
   }
-  function scoreCount(raw, bonus, credit) {
+  function scoreCount(raw, bonus) {
     const n = state.settlements.length, month = E.monthView(state).index;
     const prev = scoreShown;
-    scoreShown = { state: state, n: n, month: month, raw: raw, bonus: bonus, credit: credit };
-    if (prev && prev.state === state && n > prev.n && credit > prev.credit && raw >= prev.raw && month === prev.month && !reducedMotion())
+    scoreShown = { state: state, n: n, month: month, raw: raw, bonus: bonus };
+    if (prev && prev.state === state && n > prev.n && raw > prev.raw && bonus >= prev.bonus && month === prev.month && !reducedMotion())
       scorePending = { from: scorePending ? scorePending.from : prev, n: n };
     if (scorePending && (scorePending.from.state !== state || scorePending.from.month !== month)) scorePending = null;
     if (scoreAnim) return;
@@ -189,7 +196,7 @@
       scorePending = null;
       if (month === p.from.month && n === p.n) {
         scoreAnim = { from: p.from, to: scoreShown, t0: performance.now(), phase: 0 };
-        $('h-credit').dataset.counting = '1';
+        $('h-raw').dataset.counting = '1';
         requestAnimationFrame(scoreStep);
         return;
       }
@@ -201,16 +208,14 @@
   function scoreStep(now) {
     const a = scoreAnim;
     if (!a) return;
-    if (a.to.state !== state) { scoreAnim = null; delete $('h-credit').dataset.counting; return; }
+    if (a.to.state !== state) { scoreAnim = null; delete $('h-raw').dataset.counting; return; }
     const k = Math.min(1, Math.max(0, (now - a.t0) / SCORE_MS));
-    if (a.phase === 0) { a.phase = 1; $('h-raw').textContent = fmt(a.to.raw); pulse($('h-raw')); }
-    if (a.phase === 1 && k >= 0.5) { a.phase = 2; $('h-bonus').textContent = bonusText(a.to.bonus); pulse($('h-bonus')); }
-    const mid = a.from.credit + (a.to.raw - a.from.raw);
-    const v = k < 0.5 ? a.from.credit + (mid - a.from.credit) * (k / 0.5) : mid + (a.to.credit - mid) * ((k - 0.5) / 0.5);
-    $('h-credit').textContent = fmt(Math.round(v));
+    if (a.phase === 0) { a.phase = 1; pulse($('h-raw')); }
+    if (a.phase === 1 && k >= 0.5) { a.phase = 2; $('h-bonus').textContent = bonusText(a.to.bonus); if (a.to.bonus !== a.from.bonus) pulse($('h-bonus')); }
+    $('h-raw').textContent = fmt(Math.round(a.from.raw + (a.to.raw - a.from.raw) * k));
     if (k < 1) { requestAnimationFrame(scoreStep); return; }
     scoreAnim = null;
-    delete $('h-credit').dataset.counting;
+    delete $('h-raw').dataset.counting;
     scoreWrite(scoreShown);
   }
   function renderHud() {
@@ -232,11 +237,15 @@
     const c = E.clockView(state);
     const m = E.monthView(state);
     const notStarted = state.phase === 'ready' || state.phase === 'opening';
-    $('h-month').textContent = m.name;
-    const weekline = (isPhone() ? 'Wk ' : 'Week ') + m.weekOfMonth + ' of ' + m.weeksInMonth;
-    if ($('h-weekline').textContent !== weekline) $('h-weekline').textContent = weekline;
     const day = notStarted ? 'Mon 08:00 · not started' : String(c.day).replace(/^([A-Za-z]{3})[A-Za-z]*/, '$1');
-    $('h-day').innerHTML = esc(day) + (state.paused ? ' <span class="paused-tag">PAUSED</span>' : state.issue ? ' <span class="paused-tag">ISSUE</span>' : '');
+    const tag = state.paused ? 'PAUSED' : state.issue ? 'ISSUE' : '';
+    if (!isPhone()) {
+      $('h-month').textContent = m.name; $('h-month').removeAttribute('title');
+      const weekline = 'Week ' + m.weekOfMonth + ' of ' + m.weeksInMonth;
+      if ($('h-weekline').textContent !== weekline) $('h-weekline').textContent = weekline;
+      $('h-day').innerHTML = esc(day) + (tag ? ' <span class="paused-tag">' + tag + '</span>' : ''); $('h-day').removeAttribute('title');
+      lastClockFit = '';
+    } else fitClockLines(m, day, tag, notStarted);
     // Ring: the share of the week still to run; seconds left (real time at this speed) in the middle, ❚❚ while paused.
     const ring = $('h-ring');
     ring.classList.toggle('paused', !!state.paused);
@@ -245,21 +254,34 @@
     const secs = Math.ceil(c.remainingMs / (1000 * state.timeSpeed)) + 's';
     const center = state.paused ? icon('pause') + '<span class="sr-only">Paused, ' + secs + ' left</span>' : esc(secs);
     if ($('h-time').innerHTML !== center) $('h-time').innerHTML = center;
-    // Score panel: this month's raw passings + bonus credit = goal credit, against the month's base goal.
-    // Bonus is goal credit minus raw passings (milestone-perk credit and scoring-card multipliers), as in each settlement.
-    const raw = state.totals.rawPassings, credit = state.totals.goalCredit, bonus = credit - raw;
-    $('h-target-label').textContent = m.name + ' goal credit';
+    // Score panel: this month's raw passings against the month's base goal, the bonus passings earned this month, and the
+    // year with its goal. Bonus passings go to the bank (the Bonus counter) and never count towards a goal.
+    const raw = state.totals.rawPassings, bonus = state.totals.bonusPassings, year = E.fiscalYearView(state);
+    const yearLabel = 'Year ' + year.year + ' · ' + m.name;
+    if ($('h-target-label').textContent !== yearLabel) $('h-target-label').textContent = yearLabel;
     $('h-target').textContent = fmt(m.target);
-    scoreCount(raw, bonus, credit);
-    const pct = m.target > 0 ? Math.min(100, 100 * credit / m.target) : 0;
+    $('h-year-goal').textContent = fmt(year.target);
+    scoreCount(raw, bonus);
+    const pct = m.target > 0 ? Math.min(100, 100 * raw / m.target) : 0;
     $('h-bar').style.width = pct.toFixed(1) + '%';
     const bar = $('h-goalbar');
     bar.setAttribute('aria-valuemax', String(m.target));
-    bar.setAttribute('aria-valuenow', String(credit));
-    bar.setAttribute('aria-label', m.name + ' goal credit ' + fmt(credit) + ' of ' + fmt(m.target) + ' base goal');
-    bar.dataset.tipTitle = m.name + ': ' + fmt(credit) + ' / ' + fmt(m.target) + ' goal credit (' + Math.floor(pct) + '%)';
-    bar.dataset.tip = 'Raw passings ' + fmt(raw) + ' + bonus credit ' + (bonus < 0 ? '−' + fmt(-bonus) : fmt(bonus)) + ' = goal credit ' + fmt(credit) + '.|' +
-      rawPlan(m, false).replace(/<[^>]+>/g, '') + '|A month is met on goal credit; tokens and the annual goal count raw passings only.';
+    bar.setAttribute('aria-valuenow', String(raw));
+    bar.setAttribute('aria-label', m.name + ' raw passings ' + fmt(raw) + ' of ' + fmt(m.target) + ' base goal');
+    bar.dataset.tipTitle = m.name + ': ' + fmt(raw) + ' / ' + fmt(m.target) + ' raw passings (' + Math.floor(pct) + '%)';
+    bar.dataset.tip = 'Year ' + year.year + ' goal: ' + fmt(year.target) + ' raw passings; ' + fmt(year.raw) + ' so far.|' +
+      rawPlan(m, false).replace(/<[^>]+>/g, '') + '|A month is met when its raw passings reach the base goal. Raw passings over it are paid into the bonus bank at month close. ' +
+      'Bonus passings this month: ' + fmt(bonus) + ' (they never count towards a goal).';
+    const bank = fmt(state.bonusBank);
+    if ($('h-bank').textContent !== bank) {
+      const grew = bankShown && bankShown.state === state && state.bonusBank > bankShown.value;
+      $('h-bank').textContent = bank;
+      if (grew && !reducedMotion()) pulse($('h-bank-box'));
+    }
+    bankShown = { state: state, value: state.bonusBank };
+    const bankTip = 'Banked: ' + bank + '. Earned from sign-off and Fiscal Close cards and from month-end payouts (raw passings over the month\'s base goal, 1:1).|' +
+      'The bank carries over to the next year. Bonus passings never count towards a goal.';
+    if ($('h-bank-box').dataset.tip !== bankTip) $('h-bank-box').dataset.tip = bankTip;
     if ($('h-msg').textContent !== message) $('h-msg').textContent = message;
     const pause = $('h-pause');
     const pauseKey = state.paused ? 'resume' : 'pause';
@@ -271,7 +293,16 @@
     const btn = $('h-action');
     const labels = { opening: 'Pick a starting perk', ready: 'Start ' + m.name + ' Week ' + m.weekOfMonth, running: 'Week running…', friday: 'Closing week',
       draft: 'Draft open', recap: state.runComplete ? 'Show year recap' : 'Show ' + m.name + ' recap' };
-    btn.textContent = hasReport() ? 'Open week report' : labels[state.phase];
+    const label = hasReport() ? 'Open week report' : labels[state.phase];
+    if (!isPhone()) { if (btn.textContent !== label) btn.textContent = label; btn.removeAttribute('title'); btn.dataset.fit = ''; }
+    else {
+      // Phone: the main button is a third of the dock; on the narrowest screens the month is shortened, then the words.
+      const mon = m.name.slice(0, 3), short = { ready: ['Start ' + mon + ' Week ' + m.weekOfMonth, 'Start ' + mon + ' Wk ' + m.weekOfMonth, 'Start week'],
+        recap: state.runComplete ? ['Year recap'] : ['Show ' + mon + ' recap', 'Recap'], opening: ['Pick a perk'], running: ['Running…'], friday: ['Closing'], draft: ['Draft'] };
+      const opts = [label].concat(hasReport() ? ['Week report'] : short[state.phase] || []);
+      const key = opts.join('|') + '|' + window.innerWidth;
+      if (btn.dataset.fit !== key) { btn.dataset.fit = key; fitWording(btn, opts.map(esc), label); }
+    }
     btn.disabled = !(hasReport() || state.phase === 'ready' || (state.phase === 'recap' && recapHidden));
     btn.classList.toggle('cue', hasReport() && reportMinimized);
     // Title block: Sheet = month · week of month, Scale = the current speed. It sits left of the dock and steps aside
@@ -305,7 +336,7 @@
       issue: issueJob ? { jobId: issueJob, title: state.issue.title } : null,
       neck: model.neck ? { name: model.neck.st.name, queued: model.neck.order.length } : null,
       report: state.phase === 'draft' && last ? { label: state.config.months[Math.floor((last.week - 1) / state.config.weeksPerMonth)].name + ' week ' + ((last.week - 1) % state.config.weeksPerMonth + 1) } : null,
-      goal: m.target > 0 && E.monthMet(state.totals.goalCredit, m.target) ? { month: m.name, credit: state.totals.goalCredit, target: m.target } : null,
+      goal: m.target > 0 && E.monthMet(state.totals.rawPassings, m.target) ? { month: m.name, raw: state.totals.rawPassings, target: m.target } : null,
       tokens: state.tokens >= state.config.rerolls.maxTokens ? { n: state.tokens, max: state.config.rerolls.maxTokens } : null
     });
   }
@@ -1048,7 +1079,7 @@
   }
 
   function resultBadge(r) {
-    return '<b class="result ' + (r.met ? 'met">MET' : 'missed">MISSED by ' + fmt(r.target - r.goalCredit)) + '</b>';
+    return '<b class="result ' + (r.met ? 'met">MET' : 'missed">MISSED by ' + fmt(r.target - r.rawPassings)) + '</b>';
   }
 
   // PopupFrame: the same size and place for every popup (popup-w x popup-h, centred over the dimmed board; on a phone the
@@ -1255,6 +1286,7 @@
   }
   document.addEventListener('scroll', function (e) { if (e.target.classList && e.target.classList.contains('cd-body')) detailEnd(e.target); }, true);
   window.addEventListener('resize', function () { fitDetail(document.querySelector('#dialog .choice-detail')); });
+  window.addEventListener('resize', function () { if (state && isPhone()) renderHud(); }); // refit the phone clock lines
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { fitDetail(document.querySelector('#dialog .choice-detail')); });
   function selectChoice(card, focus) {
     choiceSel = card.dataset.choice;
@@ -1305,32 +1337,35 @@
   }
 
   // ---------- week report parts ----------
-  // The week's four numbers on one slim strip (raw passings, bonus credit, goal credit, month to date / goal).
+  // The week's four numbers on one slim strip (raw passings, bonus passings, month raw to date / goal, the bonus bank).
   function weekStrip(s, count) {
     const i = Math.floor((s.week - 1) / state.config.weeksPerMonth);
     const m = state.config.months[i];
     const closed = state.monthResults[i];
-    const credit = closed ? closed.goalCredit : state.totals.goalCredit;
+    const raw = closed ? closed.rawPassings : state.totals.rawPassings;
     const cell = function (label, value) { return '<span><span class="label">' + label + '</span>' + value + '</span>'; };
     return '<div class="strip" data-test="report-strip">' +
       cell('Raw (wk ' + ((s.week - 1) % state.config.weeksPerMonth + 1) + ')', '<b class="gold"' + (count ? ' data-test="report-raw" data-count="' + s.rawPassings + '"' : '') + '>' + fmt(s.rawPassings) + '</b>') +
-      cell('Bonus', '<b>' + (s.bonusCredit >= 0 ? '+' : '') + fmt(s.bonusCredit) + '</b>') + cell('Goal credit (wk)', '<b>' + fmt(s.goalCredit) + '</b>') +
-      cell(esc(m.name) + ' to date', '<b>' + fmt(credit) + '</b><small>/ ' + fmt(m.target) + '</small>') + '</div>';
+      cell('Bonus (wk)', '<b data-test="report-bonus">+' + fmt(s.bonusPassings) + '</b>') +
+      cell(esc(m.name) + ' raw', '<b>' + fmt(raw) + '</b><small>/ ' + fmt(m.target) + '</small>') +
+      cell('Bonus bank', '<b>' + fmt(closed ? closed.bankAfter : state.bonusBank) + '</b>') + '</div>';
   }
   function settlementHtml(s) {
     let html = '<h3>Settlement: ' + s.lines.length + ' Job' + (s.lines.length === 1 ? '' : 's') + ' cleared</h3>';
     if (!s.lines.length) html += '<p>No Jobs cleared this week.</p>';
     else {
-      html += '<table><tr><th>Job</th><th>Hub</th><th class="num">Raw passings</th><th>Job-level bonuses applied</th><th class="num">Credit</th></tr>';
+      html += '<table><tr><th>Job</th><th>Hub</th><th class="num">Raw passings</th><th>Bonus cards paid</th><th class="num">Bonus</th></tr>';
       s.lines.forEach(function (l) {
         html += '<tr><td>' + esc(l.jobId) + ' ' + esc(l.name) + '</td><td>' + esc(l.hub) + '</td><td class="num">' + fmt(l.raw) + '</td><td>' +
-          (l.bonuses.map(function (b) { return esc(b.label); }).join(', ') || '-') + '</td><td class="num">' + fmt(l.credit) + '</td></tr>';
+          (l.bonuses.map(function (b) { return esc(b.label); }).join(', ') || '-') + '</td><td class="num">+' + fmt(l.bonus) + '</td></tr>';
       });
-      html += '<tr><td colspan="2"><b>Job-level subtotal</b></td><td class="num">' + fmt(s.rawPassings) + '</td><td></td><td class="num">' + fmt(s.jobLevelCredit) + '</td></tr></table>';
+      const jobBonus = s.lines.reduce(function (n, l) { return n + l.bonus; }, 0);
+      html += '<tr><td colspan="2"><b>Subtotal</b></td><td class="num">' + fmt(s.rawPassings) + '</td><td></td><td class="num">+' + fmt(jobBonus) + '</td></tr></table>';
     }
-    s.weeklyBonuses.forEach(function (b) { html += '<p>Weekly: ' + esc(b.label) + ' - ' + (b.applied ? 'APPLIED' : 'not applied') + ' (' + esc(b.reason) + ')</p>'; });
-    s.notApplied.forEach(function (b) { html += '<p>Job-level: ' + esc(b.label) + ' - not applied (' + esc(b.reason) + ')</p>'; });
-    return html + '<p>Week goal credit, rounded once: <b>' + fmt(s.goalCredit) + '</b>.</p>';
+    s.weeklyBonuses.forEach(function (b) { html += '<p>Weekly: ' + esc(b.label) + ' - ' + (b.applied ? 'PAID' : 'not paid') + ' (' + esc(b.reason) + ')</p>'; });
+    s.notApplied.forEach(function (b) { html += '<p>' + esc(b.label) + ' - not paid (' + esc(b.reason) + ')</p>'; });
+    if (s.migrated) html += '<p class="meta">Settled before Build 12, before bonus passings existed: this week shows raw passings only.</p>';
+    return html + '<p>Raw passings this week: <b>' + fmt(s.rawPassings) + '</b>. Bonus passings paid into the bank: <b>+' + fmt(s.bonusPassings) + '</b> (they never change raw passings).</p>';
   }
   // Unfinished Jobs at a month close, grouped by milestone (one small table per group).
   function pushGroupsHtml(r) {
@@ -1346,12 +1381,12 @@
   }
 
   function monthsTable() {
-    return '<table><tr><th>Month</th><th class="num">Base goal</th><th class="num">Raw passings</th><th class="num">Goal credit</th><th>Result</th><th class="num">Pushed Jobs</th><th class="num">Raw target with carry</th><th class="num">Raw shortfall</th></tr>' +
+    return '<table><tr><th>Month</th><th class="num">Base goal</th><th class="num">Raw passings</th><th class="num">Bonus passings</th><th>Result</th><th class="num">Pushed Jobs</th><th class="num">Raw target with carry</th><th class="num">Raw shortfall</th></tr>' +
       state.monthResults.map(function (r) {
         return '<tr><td>' + esc(r.month) + '</td><td class="num">' + fmt(r.target) + '</td><td class="num">' + fmt(r.rawPassings) + '</td><td class="num">' +
-          fmt(r.goalCredit) + '</td><td>' + resultBadge(r) + '</td><td class="num">' + r.pushes.length + '</td><td class="num">' + fmt(r.catchUpTarget) + '</td><td class="num">' + fmt(r.carryOut) + '</td></tr>';
+          fmt(r.bonusPassings || 0) + '</td><td>' + resultBadge(r) + '</td><td class="num">' + r.pushes.length + '</td><td class="num">' + fmt(r.catchUpTarget) + '</td><td class="num">' + fmt(r.carryOut) + '</td></tr>';
       }).join('') + '<tr><td><b>Year to date</b></td><td></td><td class="num"><b>' + fmt(state.runTotals.rawPassings) + '</b></td><td class="num"><b>' +
-      fmt(state.runTotals.goalCredit) + '</b></td><td></td><td></td><td></td><td></td></tr></table>';
+      fmt(state.runTotals.bonusPassings) + '</b></td><td></td><td></td><td></td><td></td></tr></table>';
   }
 
   // The perks in play as small cards with empty slots, and the one-shots (the report's Equipped tab).
@@ -1380,24 +1415,33 @@
   }
   function tokenText(r) {
     const a = r.tokenAward;
-    return a.status === 'earned' ? 'Token earned: raw passings ' + fmt(r.rawPassings) + ' beat the ' + fmt(r.target) + ' target. Bank: ' + a.tokensAfter + ' / ' + a.maxTokens + '.'
+    return a.status === 'earned' ? 'Token earned: raw passings ' + fmt(r.rawPassings) + ' beat the ' + fmt(r.target) + ' target. Token bank: ' + a.tokensAfter + ' / ' + a.maxTokens + '.'
       : a.status === 'bankFull' ? 'Raw passings beat the target, but the token bank was already full (' + a.maxTokens + ' / ' + a.maxTokens + ').'
-        : 'No token: raw passings ' + fmt(r.rawPassings) + ' did not exceed the ' + fmt(r.target) + ' target (bonus credit does not count). Bank: ' + a.tokensAfter + ' / ' + a.maxTokens + '.';
+        : 'No token: raw passings ' + fmt(r.rawPassings) + ' did not exceed the ' + fmt(r.target) + ' target (bonus passings do not count). Token bank: ' + a.tokensAfter + ' / ' + a.maxTokens + '.';
   }
-  // Month close, at the top of the Week 4 report: gold when the month is met (on goal credit), warn when missed, with the
-  // goal credit against the goal, raw passings, pushed Jobs and the token result (full sentence in its tooltip).
+  // Month close, at the top of the Week 4 report: gold when the month is met (raw passings reached the base goal), warn when
+  // missed, with raw passings against the goal, the month-end payout into the bonus bank, pushed Jobs and the token result
+  // (full sentences in their tooltips).
   function monthBanner(r, index, withPlan) {
     const next = state.config.months[index + 1];
     const n = r.pushes.length;
     const pushed = n + ' Job' + (n === 1 ? '' : 's') + (next ? ' pushed to ' + next.name : ' unfinished at year end');
     const a = r.tokenAward;
-    const tok = !a ? '' : a.status === 'earned' ? '+1 token' : a.status === 'bankFull' ? 'Bank full · no token' : 'No token';
+    const tok = !a ? '' : a.status === 'earned' ? '+1 token' : a.status === 'bankFull' ? 'Token bank full · no token' : 'No token'; // "token bank": never read as the bonus bank
     return '<div class="month-banner ' + (r.met ? 'met' : 'missed') + '" data-test="month-banner" data-met="' + r.met + '">' +
       '<div class="mb-row"><span class="mb-badge" data-test="month-result">' + esc(r.month.toUpperCase()) + ' CLOSED · ' + (r.met ? 'MET ' + icon('check') : 'MISSED ' + icon('cross')) + '</span>' +
-      '<span class="mb-text">Goal credit ' + fmt(r.goalCredit) + ' of ' + fmt(r.target) + ' · raw ' + fmt(r.rawPassings) + ' · ' + pushed + '</span>' +
+      '<span class="mb-text">Raw ' + fmt(r.rawPassings) + ' of ' + fmt(r.target) + ' · ' + pushed + '</span>' +
+      '<span class="mb-payout label" data-test="month-payout" tabindex="0" aria-describedby="perk-tip" data-tip-title="Month-end payout" data-tip="' + esc(payoutText(r)) + '">' +
+        (r.payout ? '+' + fmt(r.payout) + ' bonus' : 'No payout') + '<span class="sr-only">. ' + esc(payoutText(r)) + '</span></span>' +
       (a ? '<span class="mb-token label" data-test="token-line" tabindex="0" aria-describedby="perk-tip" data-tip-title="Tokens" data-tip="' + esc(tokenText(r)) + '">' + tok +
         '<span class="sr-only">. ' + esc(tokenText(r)) + '</span></span>' : '') + '</div>' +
       (withPlan ? '<div class="mb-plan">' + rawPlan(r, true) + '</div>' : '') + '</div>';
+  }
+  function payoutText(r) {
+    if (r.migrated) return 'Closed before Build 12: no month-end payout.';
+    return (r.payout ? 'Raw passings ' + fmt(r.rawPassings) + ' beat the ' + fmt(r.target) + ' base goal by ' + fmt(r.payout) + ', paid 1:1 into the bonus bank.'
+      : 'No payout: raw passings ' + fmt(r.rawPassings) + ' did not beat the ' + fmt(r.target) + ' base goal.') +
+      ' Bonus passings this month: ' + fmt(r.bonusPassings) + '. Bank after the close: ' + fmt(r.bankAfter) + '.';
   }
   // Header title and the top of a week report body (month banner on Week 4, then the strip).
   function reportTop(last) {
@@ -1449,7 +1493,7 @@
   function briefingHtml() {
     const m = E.monthView(state);
     const model = boardModel();
-    const credit = state.totals.goalCredit;
+    const credit = state.totals.rawPassings;
     const need = Math.max(0, m.target - credit);
     const weeksLeft = Math.max(1, m.weeksInMonth - m.weekOfMonth + 1);
     const perWeek = Math.ceil(need / weeksLeft);
@@ -1468,8 +1512,8 @@
     return '<div class="briefing" data-test="briefing">' + left +
       '<div class="brief-panel"><h3>Before ' + esc(m.name) + ' Week ' + m.weekOfMonth + '</h3>' +
       '<div class="brief-goal" data-test="briefing-goal"><div class="brief-big">' + (need ? '<b>' + fmt(perWeek) + '</b><span> raw per week</span>' : '<b class="met">Base goal made</b>') + '</div>' +
-      '<span class="meta">' + (need ? fmt(need) + ' goal credit still needed over ' + weeksLeft + ' week' + (weeksLeft === 1 ? '' : 's') + ' (bonus credit counts too)' : esc(m.name) + ' already has ' + fmt(credit) + ' of its ' + fmt(m.target) + ' base goal') + '</span>' +
-      '<div class="brief-bar" role="img" aria-label="' + esc(m.name + ' goal credit ' + fmt(credit) + ' of ' + fmt(m.target)) + '"><span style="width:' + pct.toFixed(1) + '%"></span></div>' +
+      '<span class="meta">' + (need ? fmt(need) + ' raw passings still needed over ' + weeksLeft + ' week' + (weeksLeft === 1 ? '' : 's') : esc(m.name) + ' already has ' + fmt(credit) + ' raw of its ' + fmt(m.target) + ' base goal') + '</span>' +
+      '<div class="brief-bar" role="img" aria-label="' + esc(m.name + ' raw passings ' + fmt(credit) + ' of ' + fmt(m.target)) + '"><span style="width:' + pct.toFixed(1) + '%"></span></div>' +
       '<span class="label">' + esc(m.name) + ' to date ' + fmt(credit) + ' / ' + fmt(m.target) + '</span></div>' +
       (out && out.note ? row('briefing-pick', out.label + ' this week', esc(E.describeCard(state, out.card).name) + ' · ' + esc(out.note)) : '') +
       row('briefing-neck', 'Bottleneck', model.neck ? '<b>' + esc(model.neck.st.name) + '</b> · ' + model.neck.order.length + ' queued' : 'No bottleneck') +
@@ -1492,11 +1536,14 @@
         primary: confirmBtn('issue-confirm', 'Select Safe or Risky') };
     }
     if (mode === 'opening') {
-      return { id: 'opening', label: 'Starting perk · once per run', title: 'Pick your starting perk', counter: counter('Perks', state.equipped.length + ' / ' + maxPerks),
-        body: '<p class="pf-intro">Choose one permanent perk before January Week 1. It equips immediately; the clock does not start until you press Start January Week 1.</p>' +
+      const later = (state.year || 1) > 1;
+      return { id: 'opening', label: 'Starting perk · once per year', title: later ? 'Year ' + state.year + ': pick your starting perk' : 'Pick your starting perk', counter: counter('Perks', state.equipped.length + ' / ' + maxPerks),
+        body: '<p class="pf-intro">' + (later ? 'Your perks were reset for Year ' + state.year + '; your tokens, bonus bank and unfinished Jobs carried over. ' : '') +
+          'Choose one permanent perk before January Week 1. It equips immediately; the clock does not start until you press Start January Week 1.</p>' +
           choicesHtml('Starting perks', state.opening.offered.map(function (c, i) { return perkCard(c, { value: i, hook: 'opening-pick', action: 'Take ' + E.describeCard(state, c).name, slot: 'permanent' }); }).join('')) +
           '<p class="meta pf-foot">' + seedLine() + '</p>',
-        secondary: [secBtn('data-test="opening-newrun" data-sv="newrun"', 'Start with a different seed')],
+        // A new seed would replace the whole Project, so it is only offered before Year 1 (New Run in the Menu still is).
+        secondary: later ? [] : [secBtn('data-test="opening-newrun" data-sv="newrun"', 'Start with a different seed')],
         primary: confirmBtn('opening-take', 'Select a perk') };
     }
     if (mode === 'draft' || mode === 'week-ready') {
@@ -1569,19 +1616,29 @@
       }
       const year = E.fiscalYearView(state);
       const met = state.monthResults.filter(function (x) { return x.met; }).length;
-      const spec = { id: 'recap', label: 'Year result', title: 'Fiscal year closed', counter: counter('Months met', met + ' / ' + state.monthResults.length) };
+      const spec = { id: 'recap', label: 'Year result', title: 'Year ' + year.year + ' closed', counter: counter('Months met', met + ' / ' + state.monthResults.length) };
       const cell = function (label, value) { return '<span><span class="label">' + label + '</span>' + value + '</span>'; };
+      const g = state.config.years, over = Math.max(0, year.raw - year.target);
+      // A won year offers the next one (goal growth from config.years); a missed year ends the Project.
+      const next = year.won
+        ? '<div class="next-year" data-test="next-year"><h3>Year ' + (year.year + 1) + '</h3>' +
+          '<p>Goal: <b class="gold" data-test="next-year-goal">' + fmt(year.nextGoal) + '</b> raw passings <span class="meta">(' + fmt(year.target) + ' × ' + g.goalGrowth +
+          ' + ' + (g.overshootShare * 100) + '% of the ' + fmt(over) + ' you beat it by, rounded to ' + g.roundTo + ')</span></p>' +
+          '<p>The twelve monthly goals grow by the same factor. Your bonus bank (<b>' + fmt(state.bonusBank) + '</b>), tokens and unfinished Jobs carry over. ' +
+          '<b>Perks reset:</b> every equipped card is cleared, and an opening draft follows, as before Year 1.</p></div>'
+        : '<p data-test="project-ended"><b>A missed year ends the Project.</b> A New Run starts again at Year 1 with the base goals and an empty bonus bank.</p>';
       return tabbed(Object.assign(spec, {
         body: '<div class="month-banner year ' + (year.won ? 'met' : 'missed') + '" data-test="year-result"><div class="mb-row"><span class="mb-badge">' +
           (year.won ? 'ANNUAL GOAL MET ' + icon('check') : 'ANNUAL GOAL MISSED ' + icon('cross')) + '</span><span class="mb-text">' + fmt(year.raw) + ' / ' + fmt(year.target) + ' raw passings' +
           (year.remaining ? ' · short by ' + fmt(year.remaining) : '') + '</span></div></div>' +
           '<div class="strip" data-test="report-strip">' + cell('Months met', '<b>' + met + '</b><small>of ' + state.monthResults.length + '</small>') + cell('Annual raw', '<b class="gold">' + fmt(state.runTotals.rawPassings) + '</b>') +
-          cell('Annual goal credit', '<b>' + fmt(state.runTotals.goalCredit) + '</b>') + cell('Unfinished Jobs', '<b>' + r.pushes.length + '</b>') + '</div>' +
-          monthBanner(r, index, true) +
-          '<p class="meta">' + seedLine() + '</p><p>The year is over. Start a <b>New Run</b> to play another year. The <b>Breakdown</b> tab shows every month, the last week and the unfinished Jobs.</p>',
+          cell('Bonus this year', '<b>' + fmt(state.runTotals.bonusPassings) + '</b>') + cell('Bonus bank', '<b>' + fmt(state.bonusBank) + '</b>') + '</div>' +
+          monthBanner(r, index, true) + next +
+          '<p class="meta">' + seedLine() + '</p>',
         secondary: [secBtn('data-test="recap-view-board" data-hide-recap="1" data-esc', 'View board'), secBtn('data-test="recap-newrun" data-sv="newrun"', 'New Run')],
-        tools: [secBtn('data-test="recap-export" data-sv="export"', 'Export backup')],
-        primary: primaryBtn('data-test="recap-year-stats" data-sv="year-stats"', 'View year stats') }), tabs,
+        tools: [secBtn('data-test="recap-export" data-sv="export"', 'Export backup')].concat(year.won ? [secBtn('data-test="recap-year-stats" data-sv="year-stats"', 'Year stats')] : []),
+        primary: year.won ? primaryBtn('data-test="recap-next-year" data-next-year="1"', 'Start Year ' + (year.year + 1))
+          : primaryBtn('data-test="recap-year-stats" data-sv="year-stats"', 'View year stats') }), tabs,
         { breakdown: '<div class="view-panel" data-test="breakdown-view" tabindex="0"><h3>Months</h3>' + monthsTable() + weekStats + pushed + '</div>' });
     }
     return null;
@@ -1657,6 +1714,7 @@
       message = r.ok ? 'Draft skipped; build unchanged.' : r.reason;
     } else if (d.back) { replaceOffer = null; upgradeView = false; upgradeSel = null; }
     else if (d.hideRecap) recapHidden = true;
+    else if (d.nextYear) startNextYear(Date.now());
     render();
   });
   // Card text is fitted for the frame's width; fit it again when the window changes size.
@@ -1913,7 +1971,8 @@
   // an open popup and the perk sheet are kept: on the wider board the hand shows on the board, and a sheet that was open
   // opens again when the phone layout returns (turned sideways and back).
   const onLayoutChange = function () {
-    lastBoard = ''; lastPerks = ''; lastOverlayKey = ''; lastTabs = '';
+    lastBoard = ''; lastPerks = ''; lastOverlayKey = ''; lastTabs = ''; lastClockFit = '';
+    placeBankBox();
     if (state) render();
   };
   if (phoneMQ.addEventListener) phoneMQ.addEventListener('change', onLayoutChange); else phoneMQ.addListener(onLayoutChange); // older Safari
@@ -1967,6 +2026,7 @@
     if (underCard && underCard.dataset.job === jobId) return;
     pickup.arm(now, jobId, at[0], at[1]);
   }
+  const AUTO_MAX_PER_TICK = 8; // no catch-up: at most this many autoclicks at once (2.5/s x 5x = 12.5/s is 2-3 per 200 ms tick)
   function autoFollowUp(now) {
     if (hoverButton) pickup.cancel(); // normal hover handling has taken over
     if (pickup.isPending()) {
@@ -1982,12 +2042,15 @@
     if (atPointer !== hoverButton || hoverButton.getAttribute('aria-disabled') === 'true') { lostTarget(now, id); return; }
     const v = E.followUpView(state, id);
     if (!v.available || !v.autoHz || v.stage !== stage) { lostTarget(now, id); return; }
-    const gap = 1000 / v.autoHz;
+    // Game time: the rate per real second is the perk's rate times the speed, each autoclick worth the 1x click value.
+    // At high speeds several fall due between two ticks (every 200 ms); they are applied together, with one bubble.
+    const gap = 1000 / (v.autoHz * state.timeSpeed);
     if (!nextAutoAt) { nextAutoAt = now + gap; autoActive = true; return; }
     if (now >= nextAutoAt) {
-      const r = E.followUp(state, id, now, stage);
-      if (r.ok) { ST.onFollowUp(state, 'crew', r.workDays, now, clickWindow); bubbleAtCard(hoverButton, FB.creditLabel(r.workDays)); }
-      nextAutoAt = Math.max(nextAutoAt + gap, now + 50);
+      const due = Math.min(AUTO_MAX_PER_TICK, 1 + Math.floor((now - nextAutoAt) / gap));
+      const r = E.followUp(state, id, now, stage, due);
+      if (r.ok) { ST.onFollowUp(state, 'crew', r.workDays, now, clickWindow, due); bubbleAtCard(hoverButton, FB.creditLabel(r.workDays)); }
+      nextAutoAt = Math.max(nextAutoAt + due * gap, now + 50);
       render(); // update the board first so lostTarget sees what is under the pointer now
       if (E.followUpView(state, id).stage !== stage) lostTarget(now, id);
     }
@@ -2089,6 +2152,21 @@
     history = hp.entries;
     if (!hp.ok) showSaveNotice('history-damaged', 'Part of the saved game history could not be read (' + hp.reason + '). The readable games are kept, and the damaged data has been set aside so you can export it.');
   }
+  // Start the next year of a won Project. The finished year keeps its own history entry (Finished, with that year's stats);
+  // the new year is a new entry under the same Project (run.projectId), so each year shows in the history and records.
+  function startNextYear(now) {
+    const iso = new Date(now).toISOString();
+    const done = H.entry(state, run, 'finished', iso);
+    const r = E.startNextYear(state);
+    if (!r.ok) { message = r.reason; return; }
+    history = H.upsert(history, done);
+    const project = run.projectId || run.id;
+    run = Object.assign({}, run, { projectId: project, id: project + '-y' + state.year, startedAt: iso });
+    historyDirty = true; lastHistoryKey = null;
+    recapHidden = false; reportMinimized = false; reportView = 'cards';
+    message = 'Year ' + state.year + ' starts: goal ' + fmt(r.goal) + ' raw passings.';
+    updateHistory(now, true);
+  }
   // The run being replaced by New Run or an import: Abandoned if it was played (Finished stays Finished); a run still at
   // the opening pick was never played, so its entry is removed. The run in this tab, else the saved run on the start screen.
   function retireCurrent(nextId, now) {
@@ -2141,6 +2219,45 @@
     if (ev.target.closest('[data-notice-damaged]')) { const t = store.readDamagedHistory(); if (t) download('idle-pm-damaged-history.json', t); }
     if (ev.target.closest('[data-notice-dismiss]')) hideSaveNotice();
   });
+
+  // Phone: the clock block's three lines (month; week; day and status) each stay inside the block, beside Stats and Menu.
+  // Each line has wordings from longest to shortest and shows the first that fits its box at the phone type sizes; an
+  // ellipsis (CSS) is only the last resort. Shortened lines keep the full wording as their title. Measured only when the
+  // wording or the screen width changes.
+  function fitClockLines(m, day, tag, notStarted) {
+    const hm = 'Wk ' + m.weekOfMonth;
+    const time = /\d\d:\d\d$/.test(day) ? day.replace(/^[A-Za-z]{3} /, '') : 'Close'; // "Wed 13:00" -> "13:00"; "Fri close" -> "Close"
+    const lines = [
+      ['h-month', [m.name, m.name.slice(0, 3)]],
+      ['h-weekline', [hm + ' of ' + m.weeksInMonth, hm + '/' + m.weeksInMonth]],
+      ['h-day', notStarted ? [[day, tag], ['Not started', tag], ['Mon 08:00', tag], ['', tag]]
+        : [[day, tag], [time, tag], tag ? ['', tag] : [time, '']]]
+    ];
+    const key = JSON.stringify(lines) + '|' + window.innerWidth;
+    if (key === lastClockFit) return;
+    lastClockFit = key;
+    const html = function (o) { return Array.isArray(o) ? esc(o[0]) + (o[1] ? (o[0] ? ' ' : '') + '<span class="paused-tag">' + o[1] + '</span>' : '') : esc(o); };
+    lines.forEach(function (ln) { fitWording($(ln[0]), ln[1].map(html), Array.isArray(ln[1][0]) ? ln[1][0].filter(Boolean).join(' ') : ln[1][0]); });
+  }
+  // Show the first of the wordings (HTML, longest first) that fits el without overflowing it; the last one otherwise (its
+  // CSS ellipsis then applies). A shortened wording keeps the full one as the title.
+  function fitWording(el, htmls, full) {
+    let pick = htmls.length - 1;
+    for (let i = 0; i < htmls.length; i++) {
+      el.innerHTML = htmls[i];
+      if (el.scrollWidth <= el.clientWidth + 0.5) { pick = i; break; }
+    }
+    el.innerHTML = htmls[pick];
+    if (pick) el.title = full; else el.removeAttribute('title');
+  }
+  // The Bonus counter sits above Stats and Menu on desktop; on a phone it moves to the end of the score panel's number row,
+  // so the top row keeps its width for the clock block (design/phone.md: clock, Stats, Menu).
+  function placeBankBox() {
+    const box = $('h-bank-box'), phone = isPhone();
+    const home = phone ? document.querySelector('#h-score .score-row') : document.querySelector('#hud .hud-buttons');
+    if (!box || !home || box.parentNode === home) return;
+    if (phone) home.appendChild(box); else home.insertBefore(box, home.firstChild);
+  }
 
   // ---------- run panel ----------
   function seedSourceText(src) { return src === 'chosen' ? 'chosen in New Run' : src === 'url' ? 'from the address bar' : 'random'; }
@@ -2251,7 +2368,7 @@
   }
   function summaryHtml(sum) {
     return '<div class="save-box"><p><b>' + esc(sum.label) + '</b></p><p>Seed <b>' + sum.seed + '</b> (' + esc(seedSourceText(sum.seedSource)) + ') &middot; ' +
-      fmt(sum.rawPassings) + ' raw passings so far &middot; saved ' + esc(new Date(sum.savedAt).toLocaleString()) + ' &middot; started in Build ' + esc(sum.build) + '</p>' +
+      fmt(sum.rawPassings) + ' raw passings so far &middot; bonus bank ' + fmt(sum.bonusBank) + ' &middot; saved ' + esc(new Date(sum.savedAt).toLocaleString()) + ' &middot; started in Build ' + esc(sum.build) + '</p>' +
       (sum.custom ? '<p class="meta">Custom settings: ' + esc(sum.customOptions.join(', ')) + '</p>' : '') + '</div>';
   }
   // Start, New Run, confirmations, the other-tab notice, stats, history and the Menu: frame specs for popupHtml().

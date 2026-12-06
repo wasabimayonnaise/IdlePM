@@ -49,20 +49,20 @@
       return out;
     }
     // Strategies never read targets, so one playthrough can be scored against any target list.
-    const metAt = (r, targets) => r.state.monthResults.map((m, i) => m.goalCredit >= targets[i]);
+    const metAt = (r, targets) => r.state.monthResults.map((m, i) => m.rawPassings >= targets[i]); // Build 12: met on raw
     const lateRaw = r => LATE.reduce((a, i) => a + r.state.monthResults[i].rawPassings, 0);
-    const lateCredit = r => LATE.reduce((a, i) => a + r.state.monthResults[i].goalCredit, 0);
+    const lateCredit = r => LATE.reduce((a, i) => a + r.state.monthResults[i].bonusPassings, 0);
     const lateJobs = r => r.state.settlements.filter(x => x.week > 32).reduce((a, x) => a + x.lines.length, 0);
     const annual = (r, k) => r.state.monthResults.reduce((a, m) => a + m[k], 0);
     function summaryRow(label, rs, targets) {
       const met = rs.map(r => metAt(r, targets));
       return '<tr><td class="l">' + label + '</td><td>' + median(met.map(m => m.filter(Boolean).length)) + '</td><td>' + met.filter(m => m[10] || m[11]).length + '/' + N +
         '</td>' + LATE.map(i => '<td>' + met.filter(m => m[i]).length + '</td>').join('') + '<td>' + met.filter(m => m[0]).length + ' / ' + met.filter(m => m[1]).length +
-        '</td><td>' + median(rs.map(r => annual(r, 'rawPassings'))) + '</td><td>' + median(rs.map(r => annual(r, 'goalCredit'))) + '</td><td>' + median(rs.map(lateRaw)) +
+        '</td><td>' + median(rs.map(r => annual(r, 'rawPassings'))) + '</td><td>' + median(rs.map(r => annual(r, 'bonusPassings'))) + '</td><td>' + median(rs.map(lateRaw)) +
         '</td><td>' + median(rs.map(lateCredit)) + '</td></tr>';
     }
     const summaryHead = '<tr><th class="l">strategy / config</th><th>median months met</th><th>cleared Nov or Dec</th><th>Sep</th><th>Oct</th><th>Nov</th><th>Dec</th><th>Jan / Feb clears</th>' +
-      '<th>median annual raw</th><th>median annual credit</th><th>median Sep-Dec raw</th><th>median Sep-Dec credit</th></tr>';
+      '<th>median annual raw</th><th>median annual bonus</th><th>median Sep-Dec raw</th><th>median Sep-Dec bonus</th></tr>';
     let html = '';
 
     if (mode === 'scope') {
@@ -85,7 +85,7 @@
       html += '<table><tr><th class="l">strategy</th><th>targets (Jan / Feb)</th><th>January clears</th><th>February clears</th><th>at least one opening month</th><th>missed both</th></tr>';
       ['good', 'passive'].forEach(st => pairs.forEach(([tj, tf]) => {
         let j = 0, f = 0, any = 0, none = 0;
-        res[st].forEach(([jan, feb]) => { const a = jan.goalCredit >= tj, b = feb.goalCredit >= tf; j += a; f += b; any += a || b; none += !a && !b; });
+        res[st].forEach(([jan, feb]) => { const a = jan.rawPassings >= tj, b = feb.rawPassings >= tf; j += a; f += b; any += a || b; none += !a && !b; });
         html += '<tr><td class="l">' + st + '</td><td>' + tj + ' / ' + tf + '</td><td>' + j + '</td><td>' + f + '</td><td>' + any + '</td><td>' + none + '</td></tr>';
       }));
       html += '</table>';
@@ -93,11 +93,11 @@
       const strategies = (P.get('strategies') || 'good,passive').split(',');
       const cfg = makeConfig(baseOver);
       const res = {}; strategies.forEach(st => { res[st] = runs(st, {}); });
-      html += '<table><tr><th class="l">month</th><th>target</th>' + strategies.map(st => '<th>' + st + ' clears</th><th>' + st + ' median raw / credit</th>').join('') + '</tr>';
+      html += '<table><tr><th class="l">month</th><th>target</th>' + strategies.map(st => '<th>' + st + ' clears</th><th>' + st + ' median raw / bonus</th>').join('') + '</tr>';
       cfg.months.forEach((m, i) => {
         html += '<tr><td class="l">' + m.name + '</td><td>' + m.target + '</td>' + strategies.map(st => {
           const ms = res[st].map(r => r.state.monthResults[i]);
-          return '<td>' + ms.filter(x => x.met).length + '/' + N + '</td><td>' + median(ms.map(x => x.rawPassings)) + ' / ' + median(ms.map(x => x.goalCredit)) + '</td>';
+          return '<td>' + ms.filter(x => x.met).length + '/' + N + '</td><td>' + median(ms.map(x => x.rawPassings)) + ' / ' + median(ms.map(x => x.bonusPassings)) + '</td>';
         }).join('') + '</tr>';
       });
       html += '</table><table>' + summaryHead + strategies.map(st => summaryRow(st, res[st], cfg.months.map(m => m.target))).join('') + '</table>';
@@ -107,21 +107,21 @@
       const res = {}; names.forEach(st => { res[st] = runs(st, {}); });
       html += '<h2>Summary (same seeds, same targets)</h2><table>' + summaryHead + names.map(st => summaryRow(st, res[st], targets)).join('') + '</table>';
       html += '<h2>Queue management on vs off (same card + issue rules, per seed)</h2><table><tr><th class="l">card policy</th><th>seeds where queue-on clears more annual raw</th><th>median annual raw diff (on - off)</th>' +
-        '<th>median annual credit diff</th><th>seeds where queue-on meets more months</th><th>seeds where queue-on meets fewer months</th><th>median months met (on / off)</th></tr>';
+        '<th>median annual bonus diff</th><th>seeds where queue-on meets more months</th><th>seeds where queue-on meets fewer months</th><th>median months met (on / off)</th></tr>';
       [['throughput', 'throughput-queue', 'throughput-noqueue'], ['mixed', 'mixed-queue', 'mixed-noqueue']].forEach(([lbl, on, off]) => {
         const d = res[on].map((r, i) => annual(r, 'rawPassings') - annual(res[off][i], 'rawPassings'));
-        const dc = res[on].map((r, i) => annual(r, 'goalCredit') - annual(res[off][i], 'goalCredit'));
+        const dc = res[on].map((r, i) => annual(r, 'bonusPassings') - annual(res[off][i], 'bonusPassings'));
         const mm = res[on].map((r, i) => metAt(r, targets).filter(Boolean).length - metAt(res[off][i], targets).filter(Boolean).length);
         html += '<tr><td class="l">' + lbl + '</td><td>' + d.filter(x => x > 0).length + '/' + N + '</td><td>' + median(d) + '</td><td>' + median(dc) + '</td><td>' + mm.filter(x => x > 0).length +
           '</td><td>' + mm.filter(x => x < 0).length + '</td><td>' + median(res[on].map(r => metAt(r, targets).filter(Boolean).length)) + ' / ' + median(res[off].map(r => metAt(r, targets).filter(Boolean).length)) + '</td></tr>';
       });
       html += '</table><h2>Mixed vs throughput (both with queue sorting)</h2><table><tr><th class="l">metric</th><th>mixed better</th><th>throughput better</th><th>median diff (mixed - throughput)</th></tr>';
-      [['annual raw', r => annual(r, 'rawPassings')], ['annual goal credit', r => annual(r, 'goalCredit')], ['months met', r => metAt(r, targets).filter(Boolean).length], ['Sep-Dec raw', lateRaw]].forEach(([lbl, f]) => {
+      [['annual raw', r => annual(r, 'rawPassings')], ['annual bonus passings', r => annual(r, 'bonusPassings')], ['months met', r => metAt(r, targets).filter(Boolean).length], ['Sep-Dec raw', lateRaw]].forEach(([lbl, f]) => {
         const d = res['mixed-queue'].map((r, i) => f(r) - f(res['throughput-queue'][i]));
         html += '<tr><td class="l">' + lbl + '</td><td>' + d.filter(x => x > 0).length + '</td><td>' + d.filter(x => x < 0).length + '</td><td>' + median(d) + '</td></tr>';
       });
       const fiscalShare = res['mixed-queue'].map(r => r.state.equipped.filter(c => E.family(r.state, c.familyId).category === 'fiscal' || E.family(r.state, c.familyId).mechanic === 'milestoneCredit').length);
-      html += '</table><p>Mixed-queue runs ending with at least one scoring perk (Fiscal Close or milestone credit) equipped: ' + fiscalShare.filter(x => x > 0).length + '/' + N + '.</p>';
+      html += '</table><p>Mixed-queue runs ending with at least one scoring perk (Fiscal Close or sign-off) equipped: ' + fiscalShare.filter(x => x > 0).length + '/' + N + '.</p>';
     } else if (mode === 'diag') {
       const strategy = P.get('strategy') || 'good';
       const baseSlots = makeConfig(baseOver).stages.find(s => s.id === 'construction').slots;
