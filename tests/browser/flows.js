@@ -79,12 +79,12 @@ function pageSelectedTab() {
   return out;
 }
 // Popups that must fit their frame with no scrolling at 1440 x 900 and at 390 x 844 (only Stats, Game history and the Menu may scroll).
-const NO_SCROLL = ['opening', 'draft', 'week-ready', 'upgrade', 'replace', 'issue', 'recap', 'start', 'newrun', 'confirm-new', 'confirm-import', 'confirm-clear', 'passive'];
+const NO_SCROLL = ['opening', 'draft', 'week-ready', 'upgrade', 'replace', 'issue', 'issue-result', 'recap', 'start', 'newrun', 'confirm-new', 'confirm-import', 'confirm-clear', 'passive'];
 // Text that had to step down one size (sm) or clamp (clamp) to fit a fixed card, by card name.
 function pageFit() {
   return Array.from(document.querySelectorAll('[data-test="dialog"] [data-fit]'), function (e) {
-    const c = e.closest('.pcard, .ocard, .scard');
-    return (c.querySelector('.pc-name, .otitle, .sc-name').textContent) + (c.classList.contains('scard') ? ' (small)' : '') + (c.classList.contains('ocard') ? ' (' + c.getAttribute('data-test') + ')' : ' [' + (c.getAttribute('data-perk') || '') + ' ' + (c.getAttribute('data-rarity') || 'FC') + ']') + ': ' + e.dataset.fit;
+    const c = e.closest('.pcard, .ocard, .mcard');
+    return (c.querySelector('.pc-name, .otitle, .perk-name').textContent) + (c.classList.contains('mcard') ? ' (mini)' : '') + (c.classList.contains('ocard') ? ' (' + c.getAttribute('data-test') + ')' : ' [' + (c.getAttribute('data-perk') || '') + ' ' + (c.getAttribute('data-rarity') || 'FC') + ']') + ': ' + e.dataset.fit;
   });
 }
 // The full game state minus fields that keep changing while a page is merely open.
@@ -140,6 +140,14 @@ class Game {
   async choose(card, index, confirm) {
     await this.click(card, index || 0, 'dialog');
     await this.click(confirm);
+    if (confirm === 'issue-confirm') await this.skipResult();
+  }
+  // Release 13.1: a confirmed issue shows its result (the stamp on the chosen card) until it closes by itself; flows that only
+  // play on skip it with a click (or a tap), as a player may. The flow issue-stamp checks the wait itself.
+  async skipResult(tap) {
+    await this.waitScreen('issue-result');
+    await (tap ? this.tap('issue-result-continue') : this.click('issue-result-continue'));
+    await this.waitFor(() => document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') !== 'issue-result', [], 3000, 'the issue result closed');
   }
   waitNoScreen(timeout) { return this.waitFor(() => !document.querySelector('[data-test="dialog"]').hasAttribute('data-test-screen'), [], timeout, 'no popup'); }
   count(hook, within) { return this.run((h, w) => { const r = w ? document.querySelector('[data-test="' + w + '"]') : document; return r ? r.querySelectorAll('[data-test="' + h + '"]').length : 0; }, hook, within || null); }
@@ -197,6 +205,7 @@ class Game {
       if (s.screen) await this.noScroll(); // every popup met in play fits its frame
       if (await this.run(done, ...(args || []))) return;
       if (s.screen === 'issue' && !opts.stopAtIssue) await this.choose('issue-safe', 0, 'issue-confirm');
+      else if (s.screen === 'issue-result') await this.click('issue-result-continue');
       else if (s.screen === 'opening') await this.choose('opening-pick', 0, 'opening-take');
       else if (s.screen === 'draft') await this.choose('draft-pick', 0, 'draft-take');
       else if (s.screen === 'replace') await this.choose('replace-pick', 0, 'replace-confirm');
@@ -1098,11 +1107,34 @@ function pageRarityContrast() {
   const pairs = [['common', ['bg-200', 'bg-300']], ['uncommon', ['bg-200', 'bg-300']], ['rare', ['bg-200', 'bg-300']], ['superior', ['gold-deep', 'gold-shine']], ['scoring', ['warn-deep', 'bg-300']]];
   const tokens = [];
   pairs.forEach((p) => p[1].forEach((g) => tokens.push({ what: p[0] + ' on ' + g, r: Math.round(ratio(v('rarity-' + p[0] + '-text'), v(g)) * 100) / 100 })));
-  const shown = Array.from(document.querySelectorAll('[data-test="dialog"] .pcard, [data-test="dialog"] .scard'), (c) => {
+  const shown = Array.from(document.querySelectorAll('[data-test="dialog"] .pcard, [data-test="dialog"] .mcard:not(.empty)'), (c) => {
     const l = c.querySelector('.ix-l');
-    return { what: (c.getAttribute('data-rarity') || 'FC') + ' ' + c.className.split(' ')[0], r: Math.round(ratio(rgb(getComputedStyle(l).color), rgb(getComputedStyle(c).backgroundColor)) * 100) / 100 };
+    return { what: (c.getAttribute('data-rarity') || 'FC') + ' ' + (c.classList.contains('mcard') ? 'mini' : 'pcard'), r: Math.round(ratio(rgb(getComputedStyle(l).color), rgb(getComputedStyle(c).backgroundColor)) * 100) / 100 };
   });
   return { tokens, shown };
+}
+// Perk cards (since 13.1): one proportion everywhere, 13:17, at two sizes. Every perk card shown (full .pcard, mini .mcard,
+// empty mini slots too) in the popup, the board's hand and the phone's perk sheet, measured untransformed (offset sizes).
+// Grids of minis stack from the top: the first row starts at the grid's top (no space inside the grid above the cards).
+function pageCardShapes() {
+  const vis = (e) => !!e.offsetParent && getComputedStyle(e).visibility !== 'hidden';
+  const cards = Array.from(document.querySelectorAll('[data-test="dialog"] .pcard, [data-test="dialog"] .mcard, [data-test="perks"] .mcard')).filter(vis);
+  const out = cards.map((c) => ({ kind: c.classList.contains('mcard') ? 'mini' : 'full', w: c.offsetWidth, h: c.offsetHeight, where: c.closest('[data-test="dialog"]') ? 'popup' : 'hand',
+    small: c.classList.contains('small') }));
+  const grids = Array.from(document.querySelectorAll('[data-test="dialog"] .choices.grid, [data-test="dialog"] .loadout-grid, [data-test="perks"] .ps-grid')).filter(vis).map((g) => {
+    const first = Array.from(g.children).filter(vis)[0];
+    return first ? Math.round(first.offsetTop - g.offsetTop - parseFloat(getComputedStyle(g).paddingTop) - (g.offsetParent === first.offsetParent ? 0 : 0)) : 0;
+  });
+  const bad = out.filter((c) => Math.abs(c.h / c.w - 17 / 13) > 0.03).map((c) => c.kind + ' ' + c.w + 'x' + c.h);
+  const minis = Array.from(new Set(out.filter((c) => c.kind === 'mini').map((c) => c.w + 'x' + c.h)));
+  return { n: out.length, full: out.filter((c) => c.kind === 'full').length, mini: out.filter((c) => c.kind === 'mini').length, bad: bad, minis: minis, gridGaps: grids };
+}
+async function checkCardShapes(env, g, where, want) {
+  const r = await g.run(pageCardShapes);
+  env.check(r.n > 0 && r.bad.length === 0 && r.minis.length <= 1 && (!want || !r.minis.length || r.minis[0] === want) && r.gridGaps.every((x) => Math.abs(x) <= 1),
+    where + ': every perk card is 13:17 (' + r.full + ' full, ' + r.mini + ' mini' + (r.minis.length ? ' at ' + r.minis.join(', ') : '') + ')' + (r.bad.length ? '; off: ' + r.bad.join(', ') : '') +
+    (r.gridGaps.some((x) => Math.abs(x) > 1) ? '; a grid does not start at its top: ' + r.gridGaps.join(', ') : ''));
+  return r;
 }
 flows['popups'] = async function (env) {
   // The selected card's Selected tab shows in full (nothing clips or covers it) and no card spills its own content.
@@ -1166,6 +1198,7 @@ flows['popups'] = async function (env) {
   await g.page.doubleClick(sp.x, sp.y);
   await g.waitFor(() => !window.idlePMState.issue, [], 3000, 'issue resolved by double click');
   env.check(await g.run((k) => window.idlePMState.issueLog.length === k + 1 && window.idlePMState.lastIssueResult.outcome.kind === 'safe', n), 'a double click on Safe takes it at once');
+  await g.skipResult();
   // The result toast: one line, clear of the station badges and the route line, full text in its tooltip.
   const toast = await g.run(() => {
     const t = document.querySelector('[data-test="issue-result"]'), r = t.getBoundingClientRect();
@@ -1251,6 +1284,9 @@ flows['popups'] = async function (env) {
   // The header views: Equipped and Settlement swap the body inside the same frame; Back (and Escape) returns to the cards.
   await g.click('draft-pick', 1, 'dialog');
   await selectedTab('draft (longest texts)');
+  await checkCardShapes(env, g, 'draft and the board\'s perk hand', '78x102');
+  const grd = await g.run(pageGrainOnly);
+  env.check(grd.withGrain.join() === 'body,#dialog' && grd.seeThrough.length === 0, 'draft: the grain stops at the cards, the stat strip, the details box and the buttons (nothing on the popup is see-through' + (grd.seeThrough.length ? ': ' + grd.seeThrough.join(', ') : '') + ')');
   const tabs0 = await g.run(() => Array.from(document.querySelectorAll('[data-test="report-tabs"] [role="tab"]'), (t) => t.getAttribute('data-test') + (t.getAttribute('aria-selected') === 'true' ? '*' : '')));
   env.check(tabs0.join() === 'report-tab-report*,report-equipped,report-settlement', 'the report has a tab row: Report (active), Equipped, Settlement (' + tabs0.join(', ') + ')');
   await g.click('report-equipped');
@@ -1260,6 +1296,7 @@ flows['popups'] = async function (env) {
     primary: document.querySelector('[data-test-primary]').getAttribute('data-test'), ptext: document.querySelector('[data-test-primary]').textContent, pdis: document.querySelector('[data-test-primary]').disabled }));
   env.check(eq.view && eq.cards === 6 && !eq.choices && eq.selected === 'true' && eq.back === 'Back to report' && eq.primary === 'draft-take' && !eq.pdis && /^Take /.test(eq.ptext),
     'the Equipped tab shows the six perks in place of the cards; the bar\'s left side is Back to report and the primary still takes the selection (' + JSON.stringify(eq) + ')');
+  await checkCardShapes(env, g, 'the Equipped tab (minis from the top)', '78x102');
   await g.click('report-equipped');
   env.check(await g.run(() => !!document.querySelector('[data-test="equipped-view"]')), 'clicking the active tab does nothing');
   env.check((await frame('draft equipped')).size === f0.size && (await g.run(pageScroll)).over.length === 0, 'the Equipped view keeps the frame and does not scroll');
@@ -1279,7 +1316,8 @@ flows['popups'] = async function (env) {
     const s = window.idlePMState, E = window.IdlePM.engine, cur = s.equipped.find((x) => x.familyId === sel.getAttribute('data-choice'));
     return { shown: shown.length, perk: shown[0] && shown[0].getAttribute('data-perk'), rarity: shown[0] && shown[0].getAttribute('data-rarity'), want: E.nextRarity(cur.rarity), fam: cur.familyId }; });
   env.check(up0.n === 6 && up0.preview === 0 && up1.shown === 1 && up1.perk === up1.fam && up1.rarity === up1.want,
-    'Upgrade: six small cards; selecting one shows it one tier up as a full card (' + up1.fam + ' ' + up1.rarity + ')');
+    'Upgrade: six mini cards; selecting one shows it one tier up as a full card (' + up1.fam + ' ' + up1.rarity + ')');
+  await checkCardShapes(env, g, 'Upgrade', '78x102');
   await key('Escape');
   await g.waitScreen('draft');
   if (permIndex >= 0) {
@@ -1303,16 +1341,16 @@ flows['popups'] = async function (env) {
     env.check(rp.taking === rp.want && rp.stamps.join() === 'false,false,true,false,false,false' && c.opacity[0] <= 0.55 && !rp.intro,
       'Replace: the incoming perk as the Taking card; only the selected perk is stamped REPLACED, the others dim; no intro sentence');
     const sc = await g.run(() => { const s = window.idlePMState, E = window.IdlePM.engine;
-      const cards = Array.from(document.querySelectorAll('[data-test="replace-pick"]'));
-      return { h: cards.map((c) => Math.round(c.getBoundingClientRect().height)), art: cards.every((c) => !!c.querySelector('.sc-art svg')),
-        full: cards.every((c) => c.querySelector('.sc-eff').textContent === E.describeCard(s, s.equipped.find((x) => x.familyId === c.getAttribute('data-choice'))).effect),
-        clamped: cards.filter((c) => c.querySelector('.sc-eff').dataset.fit === 'clamp').length, cut: cards.filter((c) => { const e = c.querySelector('.sc-eff'); return e.scrollHeight > e.clientHeight + 1; }).length,
+      const cards = Array.from(document.querySelectorAll('[data-test="replace-pick"]')), sel = cards.find((c) => c.getAttribute('aria-checked') === 'true');
+      const box = document.querySelector('[data-test="choice-detail"]');
+      return { mini: cards.every((c) => c.classList.contains('mcard') && !!c.querySelector('.ix-l') && !!c.querySelector('.rar-label') && !!c.querySelector('.perk-name')),
+        detail: !!box && !!box.offsetParent && box.textContent.indexOf(E.describeCard(s, s.equipped.find((x) => x.familyId === sel.getAttribute('data-choice'))).effect) >= 0,
         rings: cards.filter((c) => c.getAttribute('aria-checked') !== 'true').map((c) => c.getAttribute('data-rarity') + ' ' + getComputedStyle(c).boxShadow) }; });
+    env.check(sc.mini && sc.detail, 'Replace: the equipped perks are mini cards (tier, rarity, name), and the selected one\'s full effect is in the details box under the grid');
+    await checkCardShapes(env, g, 'Replace', '78x102');
     const ring = (r) => sc.rings.filter((x) => x.startsWith(r + ' '));
-    env.check(Math.min.apply(null, sc.h) >= 180 && sc.art && sc.full && sc.clamped === 0 && sc.cut === 0,
-      'Replace: the small cards fill the height (' + sc.h.join('/') + ' px), with the stage drawing strip and the full effect, nothing cut off');
     env.check(ring('A').every((x) => /rgb\(155, 123, 255\)/.test(x) && /18px/.test(x)) && ring('A').length > 0 && ring('C').length > 0 && ring('C').every((x) => /rgb\(110, 106, 126\)/.test(x) && !/18px|24px/.test(x)) &&
-      ring('B').every((x) => /rgb\(90, 184, 255\)/.test(x)), 'small cards take the rarity rings: A violet with its glow, C neutral grey without, B blue (' + sc.rings.map((x) => x.slice(0, 1)).join(' ') + ')');
+      ring('B').every((x) => /rgb\(90, 184, 255\)/.test(x)), 'mini cards take the rarity rings: A violet with its glow, C neutral grey without, B blue (' + sc.rings.map((x) => x.slice(0, 1)).join(' ') + ')');
     const con = await g.run(pageRarityContrast);
     const low = con.tokens.concat(con.shown).filter((x) => x.r < 4.5);
     env.check(low.length === 0, 'every rarity corner letter is at least 4.5:1 on its card ground (lowest ' + Math.min.apply(null, con.tokens.concat(con.shown).map((x) => x.r)) + ')');
@@ -1336,6 +1374,7 @@ flows['popups'] = async function (env) {
   env.check((br.per === 0 ? /Base goal made/.test(br.goal) : br.goal.indexOf(br.per.toLocaleString('en-US') + ' raw per week') >= 0) && /Bottleneck/i.test(br.neck) && /Open slots/i.test(br.slots) &&
     (br.nextCards ? !/None$/.test(br.next) : /None$/.test(br.next)), 'the briefing shows raw per week (' + br.per + '), the bottleneck, open slots and next-week-only perks: ' + [br.neck, br.slots, br.next].join(' | '));
   env.check(br.hand === br.eq && br.hint && (await g.run(pageScroll)).over.length === 0, 'the equipped perks are a row of hand cards with rarity rings, the hint sits by Minimize, and nothing scrolls');
+  await checkCardShapes(env, g, 'week ready (the Added card, the Equipped minis)', '78x102');
   await key('Escape');
   await g.waitNoScreen();
   await g.click('main-action');
@@ -1567,6 +1606,7 @@ flows['phone-board'] = async function (env) {
   const detail = await g.text('perk-detail');
   env.check(detail.indexOf(name) >= 0 && /Trigger/.test(detail) && /Lasts/.test(detail), 'tapping a card shows its details (' + detail.slice(0, 90) + ')');
   env.check(await g.run(() => document.querySelector('[data-test="perk-card"]').getAttribute('aria-pressed')) === 'true', 'the tapped card shows as selected');
+  await checkCardShapes(env, g, 'phone perk hand (minis from the top)', '70x92');
   await sleep(700);
   const s1 = await g.status();
   env.check(s1.phase === 'running' && !s1.paused && !s1.screen && s1.simMs > s0.simMs, 'with the hand open the week keeps running (' + s0.simMs + ' -> ' + s1.simMs + ' ms)');
@@ -1702,6 +1742,7 @@ flows['phone-popups'] = async function (env) {
   await g.tap('issue-safe', 0, 'dialog');
   await g.tap('issue-confirm');
   await g.waitFor(() => !window.idlePMState.issue, [], 3000, 'issue resolved');
+  await g.skipResult(true);
   // The draft: short labels on a phone, three cards in one row, no scrolling; then Upgrade and Replace.
   await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], { label: 'the week report' });
   const labels = await g.run(() => ({ skip: (document.querySelector('[data-test="draft-skip"]') || {}).textContent || null, reroll: document.querySelector('[data-test="draft-reroll"]').textContent,
@@ -1728,6 +1769,9 @@ flows['phone-popups'] = async function (env) {
   await g.waitScreen('upgrade');
   await g.tap('upgrade-select', 1, 'dialog');
   env.check(/After/.test(await g.text('choice-detail')), 'Upgrade: the details box shows the perk now and after the upgrade');
+  const ups = await checkCardShapes(env, g, 'phone Upgrade (two rows of three minis)', '70x92');
+  env.check(await g.run(() => { const c = Array.from(document.querySelectorAll('[data-test="upgrade-select"]')); return new Set(c.map((x) => x.offsetTop)).size === 2 && c.filter((x) => x.offsetTop === c[0].offsetTop).length === 3; }),
+    'phone Upgrade: the six minis sit in two rows of three (' + ups.mini + ' minis)');
   await g.noScroll();
   await g.tap('dialog-back');
   await g.waitScreen('draft');
@@ -1740,6 +1784,9 @@ flows['phone-popups'] = async function (env) {
   await g.noScroll();
   await g.tap('replace-confirm');
   await g.waitScreen('week-ready');
+  await checkCardShapes(env, g, 'phone week ready', '70x92');
+  env.check(await g.run(() => { const c = Array.from(document.querySelectorAll('[data-test="briefing-hand"] .mcard')); return c.length === 6 && new Set(c.map((x) => x.offsetTop)).size === 2; }),
+    'phone week ready: the six equipped minis in two rows of three');
   await g.tap('report-start');
   await g.waitNoScreen();
   env.check((await g.status()).phase === 'running', 'the next week starts from the phone briefing');
@@ -1838,6 +1885,8 @@ flows['phone-fit-popups'] = async function (env) {
     await g.tap('issue-risky', 0, 'dialog'); await fitCheck(env, g, size, 'issue, Risky selected');
     await g.tap('issue-safe', 0, 'dialog'); await g.tap('issue-confirm');
     await g.waitFor(() => !window.idlePMState.issue, [], 3000, 'issue resolved');
+    await g.waitScreen('issue-result'); await fitCheck(env, g, size, 'issue result popup');
+    await g.skipResult(true);
     await fitCheck(env, g, size, 'issue result');
     await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], { label: 'the week report' });
     for (let i = 0; i < 3; i++) { await g.tap('draft-pick', i, 'dialog'); await fitCheck(env, g, size, 'draft, card ' + (i + 1)); }
@@ -1940,6 +1989,7 @@ flows['phone-details'] = async function (env) {
     await sweep(g, size, 'issue', options, pageLoadIssue, (o) => o.id + ' ' + o.kind);
     await g.tap('issue-safe', 0, 'dialog'); await g.tap('issue-confirm');
     await g.waitFor(() => !window.idlePMState.issue, [], 3000, 'issue resolved');
+    await g.skipResult(true);
     await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], { label: 'the week report' });
     await g.run(pageFullHand);
     await g.tap('report-minimize'); await g.waitNoScreen();
@@ -2489,6 +2539,23 @@ flows['tree'].timeout = 180000;
 
 // The phone tree: the Bonus counter opens it; columns down, details below; the footer's Board / Abilities row and the
 // full-width primary.
+// The tree's details panel on a phone (since 13.1 pinned above the footer; only the map scrolls): the panel's last text
+// against the top of the action bar. clipped counts text inside the panel cut off by the body or by its own box.
+function pageTreeDetailsFit() {
+  const d = document.querySelector('[data-test="dialog"]'), det = d.querySelector('[data-test="tree-details"]');
+  const body = det.closest('.pf-body'), bar = d.querySelector('[data-test="action-bar"]');
+  const before = { scroll: body.scrollHeight - body.clientHeight, top: body.scrollTop };
+  const mw = d.querySelector('.tt-mapwrap');
+  const R = (e) => e.getBoundingClientRect(), barTop = R(bar).top, bodyR = R(body);
+  const texts = Array.from(det.querySelectorAll('*')).filter((e) => e.children.length === 0 && e.textContent.trim() && e.offsetParent);
+  // Clipped: a text that ends below the body, or that overflows a box that hides it (Firefox gives a mono label a glyph box
+  // a little taller than its 12px line, which shows in full and is not clipped).
+  let clipped = 0, endBottom = 0; const what = [];
+  texts.forEach((e) => { const r = R(e); endBottom = Math.max(endBottom, r.bottom); if (r.bottom > bodyR.bottom + 0.5 || (e.scrollHeight > e.clientHeight + 1 && getComputedStyle(e).overflowY !== 'visible')) { clipped++; what.push(e.tagName + '.' + e.className + ' "' + e.textContent.slice(0, 20) + '" ' + e.scrollHeight + '/' + e.clientHeight + ' ' + getComputedStyle(e).display); } });
+  const out = { bodyScrolls: before.scroll, endBottom: Math.round(endBottom * 10) / 10, barTop: Math.round(barTop * 10) / 10, bodyBottom: Math.round(bodyR.bottom), clipped: clipped, what: what,
+    overflow: getComputedStyle(body).overflowY, detH: Math.round(R(det).height), detScroll: det.scrollHeight - det.clientHeight, mapScrolls: mw.scrollHeight - mw.clientHeight };
+  return out;
+}
 flows['phone-tree'] = async function (env) {
   const g = await env.touchGame();
   g.touch = true;
@@ -2501,11 +2568,37 @@ flows['phone-tree'] = async function (env) {
     const d = document.querySelector('[data-test="dialog"]'), R = (e) => e.getBoundingClientRect();
     const map = R(d.querySelector('[data-test="tree-map"]')), det = R(d.querySelector('[data-test="tree-details"]')), dr = R(d);
     const buy = R(d.querySelector('[data-test="tree-buy"]')), back = R(d.querySelector('[data-test="tree-back"]')), ab = R(d.querySelector('[data-test="tree-abilities"]'));
-    return { below: det.top >= map.bottom - 1, mapIn: map.left >= dr.left && map.right <= dr.right, full: buy.width > dr.width - 40, row: Math.abs(back.top - ab.top) < 2 && back.bottom <= buy.top,
+    const area = R(d.querySelector('.tt-mapwrap')); // the map scrolls in this area (since 13.1)
+    return { below: det.top >= area.bottom - 1, mapIn: map.left >= dr.left && map.right <= dr.right, full: buy.width > dr.width - 40, row: Math.abs(back.top - ab.top) < 2 && back.bottom <= buy.top,
       backText: d.querySelector('[data-test="tree-back"]').innerText.trim(), abil: getComputedStyle(d.querySelector('.tt-abil')).display };
   });
-  env.check(lay.below && lay.mapIn, 'the details sit below the map, the map inside the frame');
+  env.check(lay.below && lay.mapIn, 'the details sit below the map\'s scroll area, the map inside the frame');
   env.check(lay.full && lay.row && lay.backText === 'Board' && lay.abil === 'none', 'footer: "Board" and Abilities in a row over the full-width primary; no Abilities count in the header');
+  // The details panel can be read in full: with the body scrolled to its end, its last line ends above the action bar.
+  await g.run((src) => { window.__treeFit = new Function('return (' + src + ')()'); }, pageTreeDetailsFit.toString());
+  const det = await g.run(pageTreeDetailsFit);
+  env.note('tree details on the phone: ' + JSON.stringify(det));
+  env.check(det.bodyScrolls === 0 && det.endBottom <= det.barTop + 0.5 && det.clipped === 0 && det.detScroll === 0 && det.mapScrolls > 0,
+    'the tree details panel shows in full above the footer without scrolling; the map scrolls in its own area (' + JSON.stringify(det) + ')');
+  // Every node's details fit too: select each, on every tab, and check again.
+  const worst = await g.run(async () => {
+    const out = [];
+    const tabs = Array.from(document.querySelectorAll('[data-test^="tree-tab-"]'), (t) => t.getAttribute('data-test'));
+    for (const tab of tabs) {
+      document.querySelector('[data-test="' + tab + '"]').click(); await new Promise((r) => setTimeout(r, 30));
+      if (document.querySelector('[data-test="' + tab + '"]').getAttribute('aria-selected') !== 'true') { out.push(tab + ' did not open'); continue; }
+      const ids = Array.from(document.querySelectorAll('[data-test="tree-node"]'), (n) => n.getAttribute('data-tree-node'));
+      for (const id of ids) {
+        document.querySelector('[data-tree-node="' + id + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 0));
+        const f = window.__treeFit();
+        if (f.bodyScrolls || f.clipped || f.detScroll || f.endBottom > f.barTop + 0.5) out.push(id + ' ' + JSON.stringify(f));
+      }
+    }
+    return out;
+  });
+  env.check(worst.length === 0, 'every unlock\'s details show in full on the phone (' + (worst.slice(0, 3).join('; ') || 'all 110, 5 tabs') + ')');
+  await g.tap('tree-tab-ce');
   await g.tap('tree-buy');
   await g.tap('tree-tab-permit');
   t = await g.run(pageTree);
@@ -2678,6 +2771,237 @@ flows['quarter-budget'] = async function (env) {
   }
 };
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'quarter-budget'];
+// ---------- release 13.1: the look (milestone colours, textures) and the issue result stamp ----------
+const MS_COLORS = { ce: '90, 184, 255', design: '184, 232, 106', permit: '255, 143, 192', construction: '255, 181, 71', activation: '57, 242, 195' };
+// The stamp popup as it shows: which word, where, how it moves, what dims, what is announced, and whether time stands still.
+function pageStamp() {
+  const d = document.querySelector('[data-test="dialog"]'), st = d.querySelector('[data-test="issue-stamp"]');
+  const chosen = d.querySelector('[data-result="chosen"]'), other = d.querySelector('[data-result="other"]');
+  const ink = st && getComputedStyle(st.firstElementChild);
+  const live = d.querySelector('[data-test="issue-result-live"]');
+  const sr = st && st.getBoundingClientRect(), cr = chosen && chosen.getBoundingClientRect();
+  // The outcome box under the cards (desktop since the 13.1 follow-up, phone since 13.1): what happened in bold, and on
+  // Risky what did not happen, dimmed under it.
+  const box = d.querySelector('[data-test="choice-detail"]'), row = d.querySelector('[data-test="choices"]');
+  const bb = box && box.offsetParent ? box.getBoundingClientRect() : null, nm = box && box.querySelector('.pd-name'), offs = box ? Array.from(box.querySelectorAll('.pd-eff.off')) : [];
+  const bar = d.querySelector('[data-test="action-bar"]');
+  const outcome = { shown: !!bb, below: !!(bb && row && bb.top >= row.getBoundingClientRect().bottom - 0.5 && bb.bottom <= bar.getBoundingClientRect().top + 0.5),
+    name: nm ? nm.textContent : '', bold: nm ? +getComputedStyle(nm).fontWeight >= 700 : false, offs: offs.length, offOpacity: offs.length ? +getComputedStyle(offs[0]).opacity : null };
+  const seen = !!(sr && sr.width > 40 && getComputedStyle(st).display !== 'none' && getComputedStyle(st).opacity === '1' &&
+    sr.left + sr.width / 2 > cr.left && sr.left + sr.width / 2 < cr.right && sr.top + sr.height / 2 > cr.top && sr.top + sr.height / 2 < cr.bottom);
+  return { seen: seen, size: sr ? Math.round(sr.width) + 'x' + Math.round(sr.height) : '', screen: d.getAttribute('data-test-screen'), word: st ? st.textContent : null, kind: st && st.getAttribute('data-stamp'), motion: st && st.getAttribute('data-motion'),
+    anim: st && getComputedStyle(st).animationName, inChosen: !!(chosen && st && chosen.contains(st)), chosen: chosen && chosen.getAttribute('data-test'),
+    otherOpacity: other ? +getComputedStyle(other).opacity : null, off: d.querySelectorAll('[data-test="issue-row-off"]').length,
+    live: live ? live.textContent : null, liveRole: live && live.getAttribute('aria-live'), mask: ink ? (ink.maskImage || ink.webkitMaskImage || '') : '',
+    font: ink ? ink.fontFamily + ' ' + ink.fontWeight + ' ' + ink.fontSize : '', outcome: outcome, paused: window.idlePMState.paused, simMs: window.idlePMState.simMs,
+    phase: window.idlePMState.phase, issues: window.idlePMState.issueLog.length };
+}
+// A fresh run at Week 1 on a phone (taps only).
+async function phoneWeek1(env, query) {
+  const g = await phoneGame(env, query);
+  g.touch = true;
+  await g.waitScreen('opening');
+  await g.tap('opening-pick', 0, 'dialog'); await g.tap('opening-take');
+  await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await g.tap('main-action');
+  await g.waitFor(() => window.idlePMState.phase === 'running', [], 5000, 'week running');
+  return g;
+}
+// The result of an issue: confirming Safe or Risky keeps the popup open with a stamp on the chosen card (FILED, APPROVED,
+// DENIED), the other card faded, the outcome that did not happen dimmed, the board paused; it closes by itself
+// (config.ui.resultHoldMs after the stamp lands), a click skips it, a held key skips nothing, reduced motion fades it in.
+// Fixtures: the Risky odds are set to 100% or 0% through window.idlePMState so each stamp shows; for the screenshots the popup
+// is held open through window.IdlePM.feedback.shouldHoldResult (the hook Build 14 will use) and closed with a click.
+flows['issue-stamp'] = async function (env) {
+  const dir = path.join(ROOT, 'screenshots');
+  if (env.shots) fs.mkdirSync(dir, { recursive: true });
+  const saved = [];
+  env.note('fixtures: Risky odds set to 100% / 0% through window.idlePMState; the screenshots hold the popup open through IdlePM.feedback.shouldHoldResult');
+  const hold = (g, on) => g.run((v) => { const F = window.IdlePM.feedback; if (!F.__realHold) F.__realHold = F.shouldHoldResult; F.shouldHoldResult = v ? () => true : F.__realHold; }, on);
+  const holdMs = require(path.join(ROOT, 'src/config.js')).ui.resultHoldMs;
+  for (const kind of ['wide', 'phone']) {
+    const phone = kind === 'phone';
+    const g = phone ? await phoneWeek1(env, 'seed=4&week=6&issueChance=1') : await env.game();
+    if (!phone) await g.startWeek1('seed=4&week=6&issueChance=1');
+    await (phone ? g.phoneSpeed(3) : g.speed(3));
+    const press = (hook, i, w) => phone ? g.tap(hook, i, w) : g.click(hook, i, w);
+    const atIssue = () => !!document.querySelector('[data-test="dialog"][data-test-screen="issue"]');
+    // [the card, Risky odds (null: Safe), the stamp, how it is closed]
+    const rounds = [['issue-safe', null, 'filed', 'click'], ['issue-risky', 1, 'approved', 'click card'], ['issue-risky', 0, 'denied', 'reduced motion']];
+    for (const [card, odds, want, how] of rounds) {
+      await g.playUntil(atIssue, [], { stopAtIssue: true, timeout: 60000, label: 'an issue (' + want + ')' });
+      if (odds !== null) await g.run((p) => { window.idlePMState.issue.options.find((o) => o.kind === 'risky').chance = p; }, odds);
+      if (how === 'reduced motion') await g.run(pageReducedMotion, true);
+      await hold(g, true);
+      await press(card, 0, 'dialog'); await press('issue-confirm');
+      await g.waitScreen('issue-result');
+      await sleep(450);
+      const a = await g.run(pageStamp);
+      await sleep(300);
+      const b = await g.run(pageStamp);
+      const word = { filed: 'FILED', approved: 'APPROVED', denied: 'DENIED' }[want];
+      env.check(a.word === word && a.kind === want && a.inChosen && a.chosen === card && a.seen, kind + ': the ' + word + ' stamp shows across the middle of the chosen card (' + JSON.stringify({ word: a.word, chosen: a.chosen, size: a.size, seen: a.seen }) + ')');
+      env.check(a.otherOpacity !== null && a.otherOpacity <= 0.4 && a.off === (odds === null ? 0 : 1), kind + ' ' + want + ': the other card fades (' + a.otherOpacity + ') and the outcome that did not happen dims (' + a.off + ' row)');
+      const ob = a.outcome;
+      env.check(ob.shown && ob.below && ob.bold && ob.name.length > 0 && ob.offs === (odds === null ? 0 : 1) && (odds === null || ob.offOpacity <= 0.5),
+        kind + ' ' + want + ': the outcome box under the cards: "' + ob.name + '" in bold' + (odds === null ? '' : ', the other outcome dimmed under it (' + ob.offOpacity + ')'));
+      env.check(new RegExp('^' + word.charAt(0) + word.slice(1).toLowerCase() + ': ').test(a.live) && a.liveRole === 'polite', kind + ' ' + want + ': announced once, politely: "' + a.live + '"');
+      env.check(/data:image\/png;base64,iVBOR/.test(a.mask) && /Space Mono/.test(a.font) && /700/.test(a.font), kind + ' ' + want + ': inked (an inline PNG mask, ' + a.mask.length + ' chars), ' + a.font);
+      env.check(a.paused && b.simMs === a.simMs, kind + ' ' + want + ': the board stays paused while the result shows');
+      if (how === 'reduced motion') {
+        env.check(a.motion === 'fade' && a.anim === 'stamp-fade', kind + ': with reduced motion the stamp fades in (' + a.motion + ', ' + a.anim + ')');
+        await g.run(pageReducedMotion, false);
+      } else env.check(a.motion === 'slam' && a.anim === 'stamp-slam', kind + ' ' + want + ': the stamp slams in (' + a.anim + ')');
+      if (env.shots) { const f = env.shotPrefix + '-' + (phone ? 'phone' : 'desktop') + '-issue-' + want + '.png'; await g.page.screenshot(path.join(dir, f)); saved.push(f); }
+      await hold(g, false);
+      // Any click or tap skips the wait: on the chosen card itself, or on the Continue button.
+      const t0 = Date.now();
+      await press(how === 'click card' ? card : 'issue-result-continue', 0, how === 'click card' ? 'dialog' : null);
+      await g.waitFor(() => document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') !== 'issue-result', [], 3000, 'the result closed');
+      const c = await g.run(pageStamp);
+      env.check(Date.now() - t0 < 900 && !c.paused && c.phase === 'running', kind + ' ' + want + ': a ' + (phone ? 'tap' : 'click') + ' closes it at once and the week runs on (' + (Date.now() - t0) + 'ms)');
+    }
+    // It closes by itself about resultHoldMs after the stamp lands. In Brave, Enter held down confirms once and skips nothing.
+    await g.playUntil(atIssue, [], { stopAtIssue: true, timeout: 60000, label: 'an issue (closes by itself)' });
+    const n0 = await g.run(() => window.idlePMState.issueLog.length);
+    await press('issue-safe', 0, 'dialog');
+    const keys = !phone && typeof g.page.holdKey === 'function';
+    const t0 = Date.now();
+    if (keys) await g.page.holdKey('Enter', 8); else await press('issue-confirm');
+    await g.waitFor(() => document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') === 'issue-result', [], 3000, 'the result');
+    if (keys) env.check((await g.run(pageStamp)).screen === 'issue-result', kind + ': a held Enter confirms once and does not skip the result');
+    await g.waitFor(() => document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') !== 'issue-result', [], 5000, 'the result closing by itself');
+    const dt = Date.now() - t0, e = await g.run(pageStamp);
+    env.check(dt >= holdMs && dt < holdMs + 1500 && e.issues === n0 + 1 && !e.paused, kind + ': the result closes by itself after ' + dt + 'ms (hold ' + holdMs + 'ms) and the week runs on');
+    if (!keys && !phone) env.hand('a held Enter or Space on the issue result skips at most that one result (headless Firefox gives the page no focus; checked in Brave)');
+  }
+  if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
+};
+flows['issue-stamp'].timeout = 240000;
+
+// The look: milestone colours on the desktop column headers, the phone stage tabs and the tech tree tabs; the vellum grain
+// under the board sheet and the popups; the section hatch on locked tree unlocks. With --screenshots=PREFIX it saves
+// PREFIX-desktop-board.png, PREFIX-phone-board.png, PREFIX-desktop-tree-tabs.png, PREFIX-phone-tree-tabs.png and
+// PREFIX-desktop-tree-locked.png (a locked unlock selected) and PREFIX-phone-tree-details.png (Capacity Desk selected).
+function pageLook() {
+  const css = (el, p) => el ? getComputedStyle(el)[p] : '';
+  const heads = Array.from(document.querySelectorAll('[data-test="board"] > [data-stage]')).filter((c) => c.getAttribute('data-stage') !== 'cleared').map((c) => {
+    const b = c.querySelector('[data-test="station-badge"]'), h = c.querySelector('.col-head h2');
+    return { stage: c.getAttribute('data-stage'), ring: css(b, 'borderTopColor'), code: css(b, 'color'), line: css(h, 'boxShadow'), neck: c.classList.contains('bottleneck'), shown: !!c.offsetParent };
+  });
+  const tabs = Array.from(document.querySelectorAll('[data-test="stage-tab"]')).filter((t) => t.getAttribute('data-stage') !== 'cleared').map((t) => {
+    const b = t.querySelector('.badge');
+    return { stage: t.getAttribute('data-stage'), on: t.getAttribute('aria-selected') === 'true', ring: css(b, 'borderTopColor'), code: css(b, 'color'), fill: css(b, 'backgroundColor'), neck: t.classList.contains('neck'), shown: !!t.offsetParent };
+  });
+  const tree = Array.from(document.querySelectorAll('[data-test^="tree-tab-"]')).map((t) => {
+    const b = t.querySelector('.tt-badge');
+    return { stage: t.getAttribute('data-test').slice(9), on: t.getAttribute('aria-selected') === 'true', code: css(b, 'color'), fill: css(b, 'backgroundColor'), ring: css(b, 'borderTopColor') };
+  });
+  const locked = Array.from(document.querySelectorAll('[data-test="tree-node"][data-look="locked"]'));
+  return { heads, tabs, tree, body: css(document.body, 'backgroundImage'), dialog: css(document.querySelector('[data-test="dialog"]'), 'backgroundImage'),
+    locked: locked.length, hatched: locked.filter((n) => { const sh = n.querySelector('.tt-shape'); return sh.getAttribute('data-texture') === 'hatch' && /url\(.*#tt-hatch/.test(sh.firstElementChild.getAttribute('fill') || ''); }).length,
+    unhatched: document.querySelectorAll('[data-test="tree-node"]:not([data-look="locked"]) [data-texture]').length, pattern: !!document.querySelector('[data-test="tree-map"] pattern#tt-hatch') };
+}
+// The grain (since the 13.1 follow-up) is on two surfaces only: the board sheet (body) and the popup background (#dialog).
+// Every panel, card, strip and button of some size that is shown on them has a solid fill (no fill at all is fine: it shows
+// the surface it sits on, like the popup's text), so the grain never shows through a part-opaque fill.
+function pageGrainOnly() {
+  const withGrain = [], seeThrough = {};
+  document.querySelectorAll('body, body *').forEach((e) => {
+    const cs = getComputedStyle(e);
+    if (/grain\.png/.test(cs.backgroundImage)) withGrain.push(e === document.body ? 'body' : e.id ? '#' + e.id : e.tagName);
+    if (e === document.body || !e.offsetParent) return;
+    const r = e.getBoundingClientRect(); if (r.width < 30 || r.height < 14) return;
+    const m = cs.backgroundColor.match(/rgba\(([^)]+)\)/), a = m ? +m[1].split(',')[3] : 1;
+    if (a > 0 && a < 1) { const k = (typeof e.className === 'string' && e.className ? e.className.split(' ')[0] : e.tagName) + ' ' + cs.backgroundColor; seeThrough[k] = 1; }
+  });
+  return { withGrain: withGrain, seeThrough: Object.keys(seeThrough) };
+}
+// The bottleneck (since the 13.1 follow-up), desktop column or phone stage tab: the badge keeps its milestone colour, a
+// white ring sits outside it with a gap, glowing white and pulsing every 2 s; the label under it is BOTTLENECK in white; the
+// column's frame is white. The reduced-motion rule stops the pulse and keeps a glow: a page opened from file:// may not read
+// its own style sheet's rules, so neckStill reads styles.css from disk instead.
+function pageNeck(phone) {
+  const host = phone ? document.querySelector('[data-test="stage-tab"].neck') : document.querySelector('[data-test="board"] > .col.bottleneck');
+  if (!host) return null;
+  const b = host.querySelector('.badge'), a = getComputedStyle(b, '::after'), bs = getComputedStyle(b), lab = host.querySelector('[data-test="neck-label"]');
+  const col = document.querySelector('[data-test="board"] > .col.bottleneck'), fr = col && col.querySelector(phone ? '.col-frame > .fr' : '.trough > .fr');
+  const labels = phone ? Array.from(document.querySelectorAll('[data-test="stage-tab"] .stab-n')).map((e) => e.getBoundingClientRect()) : [];
+  const lr = lab && lab.getBoundingClientRect(), overlap = labels.filter((r) => lr && r !== lr && r.left < lr.right - 0.5 && r.right > lr.left + 0.5 && Math.abs(r.top - lr.top) < 4).length - 1;
+  const ms = getComputedStyle(host).getPropertyValue('--ms').trim();
+  const hexRgb = (h) => { h = h.replace('#', ''); return 'rgb(' + [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)).join(', ') + ')'; };
+  return { stage: host.getAttribute('data-stage'), ring: bs.borderTopColor, want: hexRgb(ms), shadow: bs.boxShadow, after: a.content !== 'none' && a.content !== 'normal', afterColor: a.borderTopColor, afterW: a.borderTopWidth,
+    gap: -parseFloat(a.top) - parseFloat(bs.borderTopWidth) - parseFloat(a.borderTopWidth), glow: /rgba\(255, 255, 255/.test(a.boxShadow), anim: a.animationName, dur: a.animationDuration,
+    label: lab ? lab.textContent : '', labelColor: lab ? getComputedStyle(lab).color : '', frame: fr ? getComputedStyle(fr).getPropertyValue('--lc').trim() : '',
+    labelOverlap: Math.max(0, overlap), labelInside: !lr || (lr.left >= 0 && lr.right <= innerWidth) };
+}
+function neckStill() {
+  const css = fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8'), at = css.indexOf('@media (prefers-reduced-motion: reduce) {');
+  if (at < 0) return false;
+  let depth = 0, end = at;
+  for (let i = css.indexOf('{', at); i < css.length; i++) { if (css[i] === '{') depth++; else if (css[i] === '}' && --depth === 0) { end = i; break; } }
+  return /\.badge\.neck-ring::after\s*\{[^}]*animation:\s*none;[^}]*box-shadow:[^}]*rgba\(255,\s*255,\s*255/.test(css.slice(at, end));
+}
+flows['look'] = async function (env) {
+  const dir = path.join(ROOT, 'screenshots');
+  if (env.shots) fs.mkdirSync(dir, { recursive: true });
+  const saved = [];
+  const shot = async (g, name) => { if (!env.shots) return; const f = env.shotPrefix + '-' + name + '.png'; await g.page.screenshot(path.join(dir, f)); saved.push(f); };
+  const rgb = (st) => 'rgb(' + MS_COLORS[st] + ')';
+  for (const kind of ['wide', 'phone']) {
+    const phone = kind === 'phone';
+    const g = phone ? await env.touchGame() : await env.game();
+    if (phone) { g.touch = true; await g.page.mobileViewport(390, 844); }
+    await importTreeBackup(env, g, 'seed=9', null);
+    await g.waitScreen('tree');
+    let m = await g.run(pageLook);
+    env.check(m.tree.length === 5 && m.tree.every((t) => t.code === (t.on ? 'rgb(18, 15, 28)' : rgb(t.stage)) && (!t.on || t.fill === rgb(t.stage))),
+      kind + ': tree tabs in their milestone colours, the current one filled (' + m.tree.map((t) => t.stage + ' ' + t.code + (t.on ? ' on ' + t.fill : '')).join('; ') + ')');
+    env.check(/grain\.png/.test(m.dialog), kind + ': the popup body has the vellum grain (' + m.dialog.slice(0, 60) + ')');
+    let gr = await g.run(pageGrainOnly);
+    env.check(gr.withGrain.join() === 'body,#dialog' && gr.seeThrough.length === 0, kind + ', tree popup: grain on the sheet and the popup background only, and nothing on them is see-through (' + gr.withGrain.join(', ') + (gr.seeThrough.length ? '; see-through: ' + gr.seeThrough.join(', ') : '') + ')');
+    env.check(m.pattern && m.locked > 0 && m.hatched === m.locked && m.unhatched === 0, kind + ': every locked tree unlock is hatched and nothing else (' + m.hatched + ' of ' + m.locked + ')');
+    await shot(g, (phone ? 'phone' : 'desktop') + '-tree-tabs');
+    if (phone && env.shots) {
+      // The details panel with a two-line description (Capacity Desk, if the map has it): shown in full above the bar.
+      const i = await g.run(() => { const n = Array.from(document.querySelectorAll('[data-test="tree-node"]')); const k = n.findIndex((e) => /Capacity Desk/.test(e.getAttribute('aria-label') || e.textContent)); return k < 0 ? 0 : k; });
+      await g.tap('tree-node', i);
+      await sleep(300);
+      await shot(g, 'phone-tree-details');
+    }
+    if (!phone) {
+      // A locked unlock selected: its hatch shows beside the details panel.
+      const id = await g.run(() => document.querySelector('[data-test="tree-node"][data-look="locked"]:not([data-kind="end"])').getAttribute('data-tree-node'));
+      await g.run((i) => document.querySelector('[data-tree-node="' + i + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true })), id);
+      await sleep(300);
+      await shot(g, 'desktop-tree-locked');
+    }
+    await (phone ? g.tap('tree-back') : g.click('tree-back'));
+    await g.waitNoScreen();
+    await sleep(300);
+    m = await g.run(pageLook);
+    env.check(/grain\.png/.test(m.body), kind + ': the board sheet has the vellum grain');
+    const nk = await g.run(pageNeck, phone);
+    env.check(!!nk && nk.ring === nk.want && !/255, 213, 74/.test(nk.shadow) && nk.after && nk.afterColor === 'rgb(255, 255, 255)' && parseFloat(nk.afterW) >= 3 && Math.abs(nk.gap - 3) < 0.6 && nk.glow,
+      kind + ': the bottleneck badge keeps its milestone colour, with a thicker white ring 3px outside it and a white glow (' + JSON.stringify(nk) + ')');
+    env.check(!!nk && nk.anim === 'neck-glow' && nk.dur === '2s' && neckStill(), kind + ': the bottleneck glow pulses every 2 s, and stays as a still glow under reduced motion (' + (nk && [nk.anim, nk.dur, neckStill() ? 'still glow' : 'no still glow'].join(', ')) + ')');
+    env.check(!!nk && nk.label === 'BOTTLENECK' && nk.labelColor === 'rgb(255, 255, 255)' && /255, ?255, ?255/.test(nk.frame) && nk.labelOverlap === 0 && nk.labelInside,
+      kind + ': BOTTLENECK in white under the badge (no overlap with the next label), and the column frame is white (' + nk.label + ', ' + nk.frame + ')');
+    gr = await g.run(pageGrainOnly);
+    env.check(gr.withGrain.join() === 'body,#dialog' && gr.seeThrough.length === 0, kind + ', board: nothing on the sheet is see-through (' + (gr.seeThrough.join(', ') || 'none') + ')');
+    if (!phone) {
+      env.check(m.heads.length === 5 && m.heads.every((h) => h.code === rgb(h.stage) && h.ring === rgb(h.stage) && h.line.indexOf(rgb(h.stage)) >= 0 && /-3px/.test(h.line)),
+        'desktop: each column header has its code in the milestone colour and a 3px underline in it (' + m.heads.map((h) => h.stage + ' ' + h.code).join('; ') + ')');
+      await shot(g, 'desktop-board');
+    } else {
+      env.check(m.tabs.length === 5 && m.tabs.every((t) => t.on ? t.fill === rgb(t.stage) && t.code === 'rgb(18, 15, 28)' : t.code === rgb(t.stage) && t.ring === rgb(t.stage)),
+        'phone: stage tabs in their milestone colours, the current one filled with dark text (' + m.tabs.map((t) => t.stage + (t.on ? ' on ' + t.fill : ' ' + t.code)).join('; ') + ')');
+      await shot(g, 'phone-board');
+    }
+  }
+  if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
+};
+
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'quarter-budget', 'issue-stamp', 'look'];
 
 module.exports = { flows, DEFAULT_ORDER, Game };

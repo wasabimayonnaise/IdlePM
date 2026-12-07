@@ -21,6 +21,7 @@ This folder is the visual direction for Idle PM's restyle. It was designed in cl
 | `boards/phone-board.html` | The approved phone board (390 × 844): one stage column, stage tabs on the route line, dock, one-line title block. Plain HTML, fonts from Google Fonts. |
 | `boards/phone-perks.html` | The approved phone perk hand: a bottom sheet over the dimmed board, six slots in a 3 × 2 grid, the selected card's details below. |
 | `boards/phone-draft.html` | The approved phone popup: the week report with its draft at full width, tabs, three cards in one row, a details box, a two-row action bar. |
+| `boards/R7-Colours.dc.html`, `boards/R7-Texture.dc.html`, `boards/R7-Result-Ability.dc.html` | Release 13.1 references (design chat, Dec 6, 2026): the milestone colours, the three textures, and the issue result with its stamp. Markup references only: they load a `support.js` from the design tool that is not included, so read them rather than open them. See "Milestone colours", "Textures" and "Result stamp" in `design-system.md`. |
 
 **Since Build 12** the score panel shows the month's raw passings as the gold total and this month's bonus passings as a small outlined chip, and the mockups' Surplus counter is the Bonus counter (the bonus passings bank). The `boards/` mockups still draw the older panel (blue raw chip + pink bonus chip = total); where they differ, `components/ScorePanel` and `components/Counter` win.
 

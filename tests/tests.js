@@ -2295,6 +2295,46 @@
     assert(!/<script[^>]*\ssrc=/i.test(plain) && !/<link[^>]*\shref=/i.test(plain), 'every script and stylesheet goes through the versioned loader');
     assert(/styles\.css\?v=' \+ window\.IDLEPM_RELEASE/.test(html) && /\.js\?v=' \+ window\.IDLEPM_RELEASE/.test(html), 'the stylesheet and the scripts carry ?v=RELEASE');
   });
+  // ---------- release 13.1: the issue result stamp and the look (presentation only) ----------
+  test('issue result: the stamp word and the one announcement for a Safe choice, a Risky win and a Risky loss', function () {
+    const F = PM.feedback;
+    const rec = function (kind, success, cons) { return { outcome: { kind: kind, success: success, label: 'x', consequences: cons } }; };
+    const safe = F.issueStamp(rec('safe', true, ['+1 day(s) of Design work.']));
+    eq(safe.kind + ' ' + safe.word, 'filed FILED');
+    eq(safe.say, 'Filed: +1 day(s) of Design work.');
+    const win = F.issueStamp(rec('risky', true, []));
+    eq(win.kind + ' ' + win.word + ' / ' + win.say, 'approved APPROVED / Approved: no delay.');
+    const loss = F.issueStamp(rec('risky', false, ['+1.5 day(s) of Construction work.', 'Passings 250 -> 213 (-15%).']));
+    eq(loss.kind + ' ' + loss.word, 'denied DENIED');
+    eq(loss.say, 'Denied: +1.5 day(s) of Construction work. Passings 250 -> 213 (-15%).');
+    eq(F.shouldHoldResult(rec('risky', true, [])), false, 'nothing holds the result open yet (Build 14 abilities will)');
+  });
+  test('config.ui: the result timings are presentation only, so never part of a run, a save or the state hash', function () {
+    const ui = PM.config.ui;
+    eq(ui.resultHoldMs, 1200); eq(ui.stampMs, 250); eq(ui.stampFadeMs, 150);
+    assert(Object.keys(PM.config).indexOf('ui') < 0 && JSON.stringify(PM.config).indexOf('resultHoldMs') < 0, 'not enumerable, so not copied');
+    const s = E.newRun(PM.config, { seed: 4 });
+    assert(!('ui' in s.config), 'a new run carries no ui block');
+    assert(Object.isFrozen(ui), 'read-only');
+  });
+  if (typeof module === 'object' && module.exports) test('look tokens: the milestone colours and the stamp colours agree in tokens.json, tokens.css and styles.css; the inline ink mask is assets/ink.png', function () {
+    const fs = require('fs'), path = require('path'), root = path.join(__dirname, '..');
+    const want = { 'ms-cap': '#5AB8FF', 'ms-des': '#B8E86A', 'ms-per': '#FF8FC0', 'ms-con': '#FFB547', 'ms-act': '#39F2C3', deny: '#FF6B7A', filed: '#C9B6FF' };
+    const json = JSON.parse(fs.readFileSync(path.join(root, 'design/tokens.json'), 'utf8')).color.tokens;
+    const tcss = fs.readFileSync(path.join(root, 'design/tokens.css'), 'utf8'), css = fs.readFileSync(path.join(root, 'styles.css'), 'utf8');
+    Object.keys(want).forEach(function (k) {
+      const t = json.filter(function (x) { return x.name === k; });
+      eq(t.length === 1 && t[0].value.toUpperCase(), want[k], k + ' in tokens.json');
+      [['tokens.css', tcss], ['styles.css', css]].forEach(function (f) {
+        const m = new RegExp('--' + k + ':\\s*(#[0-9A-Fa-f]{6})').exec(f[1]);
+        eq(m && m[1].toUpperCase(), want[k], k + ' in ' + f[0]);
+      });
+    });
+    const ink = /--ink-mask: url\("data:image\/png;base64,([A-Za-z0-9+/=]+)"\)/.exec(css);
+    assert(ink, 'styles.css carries the ink mask inline');
+    eq(ink[1], fs.readFileSync(path.join(root, 'assets/ink.png')).toString('base64'), 'the inline mask is assets/ink.png (run node assets/make-textures.js)');
+    assert(fs.existsSync(path.join(root, 'assets/grain.png')), 'the grain tile is committed');
+  });
   // The phone condition (design/phone.md) is defined once for the code (PHONE_RULES in src/viewport.js) and once for the
   // layout (the media query of styles.css's phone block); both must be the same text, so the two can never disagree.
   // Node only (it reads the files).

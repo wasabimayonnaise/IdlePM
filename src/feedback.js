@@ -91,6 +91,20 @@
     return null;
   }
 
+  // The stamp on an issue's result (release 13.1), from the resolved issue (state.lastIssueResult): Risky win APPROVED,
+  // Risky loss DENIED, Safe FILED; `say` is the one-line screen reader announcement ("Approved: no delay.").
+  function issueStamp(record) {
+    const o = record.outcome;
+    const kind = o.kind === 'safe' ? 'filed' : o.success ? 'approved' : 'denied';
+    const word = { approved: 'APPROVED', denied: 'DENIED', filed: 'FILED' }[kind];
+    let what = (o.consequences || []).join(' ') || 'No delay.';
+    if (/^[A-Z][a-z]/.test(what)) what = what.charAt(0).toLowerCase() + what.slice(1); // "No delay." reads "no delay."
+    return { kind: kind, word: word, say: word.charAt(0) + word.slice(1).toLowerCase() + ': ' + what };
+  }
+  // Holds the result popup open (Build 14: an ability that acts on this result). Nothing does yet, so it always closes by itself.
+  function shouldHoldResult(record) { return false; }
+
   return { MINUTES_PER_WORKDAY: MINUTES_PER_WORKDAY, MAX_BUBBLES: MAX_BUBBLES, creditLabel: creditLabel, pushCapped: pushCapped,
-    weekLabel: weekLabel, perkTooltip: perkTooltip, ICON_NAMES: Object.keys(ICONS), icon: icon, tileStatus: tileStatus };
+    weekLabel: weekLabel, perkTooltip: perkTooltip, ICON_NAMES: Object.keys(ICONS), icon: icon, tileStatus: tileStatus,
+    issueStamp: issueStamp, shouldHoldResult: shouldHoldResult };
 });

@@ -68,7 +68,7 @@
       text: 'Bonus passings worth 20% of the week\'s raw passings.', trigger: '3+ whole Jobs clear in the week.' }
   );
 
-  return {
+  const rules = {
     // Year 1's seasonal base goals. The annual raw goal is their sum. Later years scale them (see `years`).
     months: [
       { name: 'January', target: 3100 },
@@ -269,4 +269,13 @@
 
     cardFamilies: cardFamilies
   };
+
+  // Presentation timing (release 13.1), not a game rule: non-enumerable, so it never enters a run's copy of the rules (newRun
+  // copies the config as JSON), its saves or the whole-state test. The UI reads it from IdlePM.config.ui.
+  Object.defineProperty(rules, 'ui', { enumerable: false, value: Object.freeze({
+    resultHoldMs: 1200, // the issue result: the popup closes by itself this long after the stamp lands
+    stampMs: 250,       // the stamp's slam (scale 1.4 to 1 with a small rotate settle)
+    stampFadeMs: 150    // with reduced motion: a plain fade-in instead of the slam
+  }) });
+  return rules;
 });

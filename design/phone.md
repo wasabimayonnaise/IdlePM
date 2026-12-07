@@ -20,7 +20,7 @@ References (plain HTML, open directly in a browser):
 
 **The badges.**
 - The open stage: a filled violet badge with a small pointer under it.
-- The bottleneck: a gold ring plus the numbered callout balloon (the number matches its General note). Both can apply to the same badge at once.
+- The bottleneck (since the 13.1 follow-up): its milestone colour with a white outer ring that glows, BOTTLENECK under it, plus the numbered callout balloon (the number matches its General note). Both can apply to the same badge at once.
 - Under each stage badge: the slots in use, for example "2/3" ("4/4 full" when full).
 - Under Cleared: the Jobs cleared this week.
 
@@ -104,7 +104,7 @@ Approved by the user after the step 2 review (2026-12-04), as built.
 - **Popups up to 760px** use the phone popup frame too (cards in one row with the details box, the two-row action bar), with the full button labels above 600px. Below about 750px three full-size cards no longer fit the 880px frame: before phase 3 the draft there had its third card cut off and its tools under the primary.
 - **Title block:** last field labelled "Build" with the real build number (see above).
 - **Short popup labels** on phone widths only (see above).
-- **Replace and Upgrade:** the six equipped perks are small cards in a **3 × 2 grid**, not one row (six in a row would be about 53px wide each); the selected card's full text is in the details box.
+- **Replace and Upgrade:** the six equipped perks are mini cards (70 × 92, 13:17; design-system.md, "Perk cards") in a **3 × 2 grid**, not one row (six in a row would be about 53px wide each); the selected card's full text is in the details box.
 - **Grips stay** on queued tiles: a grip drags at once (and keeps keyboard reordering); hold-then-drag works on the rest of a queued tile.
 - **Long-press details** stay up until the next touch anywhere.
 

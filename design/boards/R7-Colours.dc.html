@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Idle PM · Milestone colours (proposal)</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&amp;family=Space+Mono:wght@400;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.lb{font:400 10px/1.2 'Space Mono',monospace;letter-spacing:.1em;text-transform:uppercase}
+.sw{flex:1;display:flex;flex-direction:column;gap:8px}
+.chip{height:64px;border-radius:12px;display:flex;align-items:flex-end;justify-content:space-between;padding:8px 10px;box-sizing:border-box;font:700 13px/1 'Space Mono',monospace;color:#120F1C}
+.swn{font:700 14px/1.1 'Space Grotesk',sans-serif}
+.swd{font:400 12px/1.35 'Space Grotesk',sans-serif;color:#D6CEF5}
+.tk{display:flex;align-items:center;gap:8px;font:400 12px/1.2 'Space Grotesk',sans-serif;color:#D6CEF5}
+.dot{width:16px;height:16px;border-radius:4px;flex:none}
+.ab{position:relative;overflow:hidden;width:150px;height:50px;box-sizing:border-box;border:0;border-radius:12px;background:#2C2545;box-shadow:inset 0 -4px 0 rgba(0,0,0,.35);display:flex;align-items:center;gap:7px;padding:0 9px;text-align:left;color:#F2EEFF;font:inherit;cursor:pointer}
+.abt{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.abn{font:700 12px/1.05 'Space Grotesk',sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.abs{font:400 9px/1.15 'Space Mono',monospace;letter-spacing:.04em}
+.ind{flex:none;width:18px;height:18px;border-radius:50%;box-sizing:border-box}
+.hd{flex:1;display:flex;align-items:center;gap:8px;height:36px;padding:0 10px;background:#1B1729;border-bottom:3px solid}
+</style>
+</helmet>
+<svg aria-hidden="true" width="0" height="0" style="position:absolute"><defs><filter id="grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="4" result="n"/><feColorMatrix in="n" type="matrix" values="0 0 0 0 .95  0 0 0 0 .93  0 0 0 0 1  0 0 0 .55 0"/></filter><filter id="ink"><feTurbulence type="fractalNoise" baseFrequency="1.4" numOctaves="2" seed="9" result="n"/><feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -2.4 2.1" result="m"/><feComposite in="SourceGraphic" in2="m" operator="in"/></filter></defs></svg>
+<div style="width:1120px;height:620px;position:relative;overflow:hidden;background:#0C0A14;color:#F2EEFF;font-family:'Space Grotesk',sans-serif">
+<svg aria-hidden="true" width="1120" height="620" style="position:absolute;left:0;top:0"><defs>
+<pattern id="g8" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M8 0 H0 V8" fill="none" stroke="#9B7BFF" stroke-opacity=".03"/></pattern>
+<pattern id="g40" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0 H0 V40" fill="none" stroke="#9B7BFF" stroke-opacity=".07"/></pattern></defs>
+<rect width="1120" height="620" fill="url(#g8)"/><rect width="1120" height="620" fill="url(#g40)"/></svg>
+<div style="position:relative;padding:30px 40px;display:flex;flex-direction:column;gap:20px">
+<div><span class="lb" style="color:#A89CCF">Agreed · applied to Round 7</span><h2 style="margin:6px 0 0;font:700 26px/1 'Space Grotesk',sans-serif">A colour for each milestone</h2></div>
+<div style="display:flex;gap:14px">
+<div class="sw"><div class="chip" style="background:#5AB8FF"><span>CAP</span><span>#5AB8FF</span></div><span class="swn">Survey blue</span><span class="swd">Capacity data and maps. Same blue as tree line 1.</span></div>
+<div class="sw"><div class="chip" style="background:#B8E86A"><span>DES</span><span>#B8E86A</span></div><span class="swn">Redline lime</span><span class="swd">Markup on drawings. Yellower than the win green.</span></div>
+<div class="sw"><div class="chip" style="background:#FF8FC0"><span>PER</span><span>#FF8FC0</span></div><span class="swn">Permit pink</span><span class="swd">Carbon-copy forms. The only pink in the game.</span></div>
+<div class="sw"><div class="chip" style="background:#FFB547"><span>CON</span><span>#FFB547</span></div><span class="swn">Hi-vis amber</span><span class="swd">Safety vests. Same amber as tree line 2.</span></div>
+<div class="sw"><div class="chip" style="background:#39F2C3"><span>ACT</span><span>#39F2C3</span></div><span class="swn">Fiber teal</span><span class="swd">Light on the glass. Already the game's accent teal.</span></div>
+</div>
+<div style="display:flex;align-items:center;gap:10px"><span class="lb" style="color:#A89CCF">Already taken, so milestones avoid them</span><span style="flex:1;border-top:1px solid #3A3260"></span></div>
+<div style="display:flex;gap:26px;flex-wrap:wrap">
+<span class="tk"><span class="dot" style="background:#9B7BFF"></span>Brand violet · buttons, UI</span>
+<span class="tk"><span class="dot" style="background:#FF8A5C"></span>Orange · issues, Risky</span>
+<span class="tk"><span class="dot" style="background:#5BE38A"></span>Green · wins, APPROVED</span>
+<span class="tk"><span class="dot" style="background:#FF6B7A"></span>Red · losses, DENIED</span>
+<span class="tk"><span class="dot" style="background:#FFD54A"></span>Gold · bonus passings</span>
+</div>
+<div style="display:flex;align-items:center;gap:10px"><span class="lb" style="color:#A89CCF">How it would look</span><span style="flex:1;border-top:1px solid #3A3260"></span></div>
+<div style="display:flex;gap:10px">
+<div class="hd" style="border-color:#5AB8FF"><span style="font:700 11px/1 'Space Mono',monospace;color:#5AB8FF">CAP</span><span style="font:700 13px/1 'Space Grotesk',sans-serif">Capacity Eng.</span></div>
+<div class="hd" style="border-color:#B8E86A"><span style="font:700 11px/1 'Space Mono',monospace;color:#B8E86A">DES</span><span style="font:700 13px/1 'Space Grotesk',sans-serif">Design</span></div>
+<div class="hd" style="border-color:#FF8FC0"><span style="font:700 11px/1 'Space Mono',monospace;color:#FF8FC0">PER</span><span style="font:700 13px/1 'Space Grotesk',sans-serif">Permitting</span></div>
+<div class="hd" style="border-color:#FFB547"><span style="font:700 11px/1 'Space Mono',monospace;color:#FFB547">CON</span><span style="font:700 13px/1 'Space Grotesk',sans-serif">Construction</span></div>
+<div class="hd" style="border-color:#39F2C3"><span style="font:700 11px/1 'Space Mono',monospace;color:#39F2C3">ACT</span><span style="font:700 13px/1 'Space Grotesk',sans-serif">Activation</span></div>
+</div>
+<div style="display:flex;gap:12px;align-items:center">
+<button class="ab" aria-label="Forecast, ready" style="box-shadow:inset 0 -4px 0 rgba(0,0,0,.35),0 0 0 2px #5AB8FF,0 0 14px rgba(90,184,255,.45)"><span class="abt"><span class="abn">Forecast</span><span class="abs" style="color:#5AB8FF">CAP · READY</span></span><span class="ind" style="background:#5AB8FF"></span></button>
+<button class="ab" aria-label="Second Look, waiting for a Design loss" aria-disabled="true" style="background:#211C33;box-shadow:inset 0 0 0 1.5px #B8E86A;cursor:default"><span class="abt"><span class="abn" style="color:#D6CEF5">Second Look</span><span class="abs" style="color:#B8E86A">DES · ON A LOSS</span></span><span class="ind" style="border:2px solid #B8E86A"></span></button>
+<button class="ab" aria-label="Pre-Submittal Meeting, armed" style="box-shadow:inset 0 -4px 0 rgba(0,0,0,.35),0 0 0 2px #FF8FC0"><span class="abt"><span class="abn">Pre-Submittal</span><span class="abs" style="color:#FF8FC0">PER · ARMED</span></span><span class="ind" style="background:#FF8FC0;box-shadow:0 0 0 4px rgba(255,143,192,.25)"></span></button>
+<button class="ab" aria-label="Night Shift, running" style="box-shadow:inset 0 -4px 0 rgba(0,0,0,.35),0 0 0 2px #FFB547"><span class="abt"><span class="abn">Night Shift</span><span class="abs" style="color:#FFB547">CON · 1.4d</span></span><span class="ind" style="border:2px solid #FFB547"></span><span style="position:absolute;left:0;bottom:0;height:4px;width:70%;background:#FFB547"></span></button>
+<button class="ab" aria-label="Launch Party, cooling, 3 weeks" aria-disabled="true" style="background:repeating-linear-gradient(135deg,rgba(138,127,181,.22) 0 1px,transparent 1px 7px),#1B1729;box-shadow:inset 0 0 0 1px #3A3260;cursor:default"><span class="abt"><span class="abn" style="color:#A89CCF">Launch Party</span><span class="abs" style="color:#A89CCF">ACT · 3w</span></span><span class="ind" style="background:conic-gradient(#39F2C3 0 50%,#2C2545 50% 100%);box-shadow:0 0 0 1.5px #5A4C93"></span></button>
+</div>
+<span class="lb" style="color:#A89CCF">With these, Running and Armed use the milestone's colour; the draining bar and the pulsing dot tell them apart.</span>
+</div>
+<svg aria-hidden="true" width="100%" height="100%" style="position:absolute;left:0;top:0;opacity:.08;pointer-events:none"><rect width="100%" height="100%" filter="url(#grain)"/></svg>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1120,"height":620}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
