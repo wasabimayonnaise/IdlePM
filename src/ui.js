@@ -51,10 +51,10 @@
   let reportMinimized = false;
   let lastBoard = '';
   let lastOverlayKey = '';
-  // The issue result (release 13.1): once Safe or Risky is confirmed (the roll and its effects happen as before), the issue
-  // popup shows the outcome, with a stamp on the chosen card, while the board stays paused; it closes by itself
-  // PM.config.ui.resultHoldMs after the stamp lands, or at once on any click, tap, Enter, Space or Escape.
-  // { id, record (state.lastIssueResult), token (the pause, statsui openPause), timer, ready (input may skip it now) }
+  // The issue result (release 13.1; Build 14.0: no automatic close): once Safe or Risky is confirmed (the roll and its effects
+  // happen as before), the issue popup shows the outcome, with a stamp on the chosen card, while the board stays paused,
+  // until the player presses Continue (it has focus, so Enter, Space or Escape close it too).
+  // { id, record (state.lastIssueResult), token (the pause, statsui openPause), ready (input may close it now) }
   let issueHold = null;
   // Phone layout (design/phone.md): the board shows one stage column at a time, picked with the stage tabs or a sideways
   // swipe; the perk hand opens as a bottom sheet; popups use the phone frame. When it applies (600px or less, or an upright
@@ -303,7 +303,7 @@
       treeBtn.classList.toggle('tt-open', tw.open);
       treeBtn.setAttribute('aria-label', tw.open ? 'Tech tree: open to buy at this quarter close' : 'Tech tree (view only until the next quarter close)');
     }
-    if ($('h-msg').textContent !== message) $('h-msg').textContent = message;
+    if ($('h-msg').textContent !== message) { $('h-msg').textContent = message; if (message) stripAt.msg = Date.now(); }
     const fcNone = forecastNone();
     if ($('h-fc').hidden === fcNone) $('h-fc').hidden = !fcNone;
     const pause = $('h-pause');
@@ -333,11 +333,40 @@
     const sheetText = m.name.slice(0, 3).toUpperCase() + '·' + m.weekOfMonth, scaleText = state.timeSpeed + '×';
     if ($('tb-sheet').textContent !== sheetText) $('tb-sheet').textContent = sheetText;
     if ($('tb-scale').textContent !== scaleText) $('tb-scale').textContent = scaleText;
-    const dockW = $('dock').offsetWidth + 'px';
+  }
+
+  // Dock fit (Build 14.0): on a desktop the fixed dock must never cover the fixed perk hand at any width. Steps, tried in
+  // order until the dock's left edge clears the hand's right edge: as designed; one speed button that cycles ('speeds');
+  // ability buttons without their second line ('abil'). If none fits, the dock sits above the hand (data-stack), where the
+  // same steps are tried again against the window's left margin. Measured again only when the window, the hand's width or
+  // the dock's contents change. The title block sits between hand and dock, or steps aside (always when stacked).
+  const DOCK_GAP = 16;
+  let dockFitKey = '';
+  function handBox() {
+    let right = 0, top = Infinity;
+    $('perks').querySelectorAll('.chip, .hand-info').forEach(function (e) { const r = e.getBoundingClientRect(); if (r.width) { right = Math.max(right, r.right); top = Math.min(top, r.top); } });
+    return { right: right, top: top };
+  }
+  function fitDock() {
+    const dock = $('dock'), tb = $('titleblock');
+    const fixed = !isPhone() && getComputedStyle($('perks')).position === 'fixed';
+    const hand = fixed ? handBox() : { right: 0, top: 0 };
+    const key = [fixed, window.innerWidth, window.innerHeight, Math.round(hand.right), Math.round(hand.top), $('h-action').textContent, $('h-abil').hidden, $('h-abil').childElementCount].join('|');
+    if (key !== dockFitKey) {
+      dockFitKey = key;
+      const fits = ['', 'speeds', 'abil'], steps = fixed ? fits.map(function (f) { return [f, false]; }).concat(fits.map(function (f) { return [f, true]; })) : [['', false]];
+      for (let i = 0; i < steps.length; i++) {
+        const fit = steps[i][0], stack = steps[i][1];
+        if (fit) dock.dataset.fit = fit; else delete dock.dataset.fit;
+        dock.toggleAttribute('data-stack', stack);
+        if (stack) dock.style.setProperty('--dock-lift', Math.ceil(window.innerHeight - hand.top + 10) + 'px'); else dock.style.removeProperty('--dock-lift');
+        if (!fixed || i === steps.length - 1 || dock.getBoundingClientRect().left >= (stack ? 24 : hand.right + DOCK_GAP)) break;
+      }
+    }
+    const dockW = dock.offsetWidth + 'px';
     if ($('app').style.getPropertyValue('--dock-w') !== dockW) $('app').style.setProperty('--dock-w', dockW);
-    const tb = $('titleblock');
     if (getComputedStyle(tb).position === 'fixed') {
-      const cramped = $('perks').getBoundingClientRect().right + 12 > $('dock').getBoundingClientRect().left - 16 - tb.offsetWidth;
+      const cramped = dock.hasAttribute('data-stack') || hand.right + 12 > dock.getBoundingClientRect().left - 16 - tb.offsetWidth;
       if (cramped !== tb.hasAttribute('data-cramped')) tb.toggleAttribute('data-cramped', cramped);
     }
   }
@@ -1395,13 +1424,13 @@
     let html = '<h3>Settlement: ' + s.lines.length + ' Job' + (s.lines.length === 1 ? '' : 's') + ' cleared</h3>';
     if (!s.lines.length) html += '<p>No Jobs cleared this week.</p>';
     else {
-      html += '<table><tr><th>Job</th><th>Hub</th><th class="num">Raw passings</th><th>Bonus cards paid</th><th class="num">Bonus</th></tr>';
+      html += '<div class="tbl"><table><tr><th>Job</th><th>Hub</th><th class="num" title="Raw passings">Raw</th><th title="Bonus cards paid">Bonus cards</th><th class="num" title="Bonus passings">Bonus</th></tr>';
       s.lines.forEach(function (l) {
-        html += '<tr><td>' + esc(l.jobId) + ' ' + esc(l.name) + '</td><td>' + esc(l.hub) + '</td><td class="num">' + fmt(l.raw) + '</td><td>' +
+        html += '<tr><td><span class="nw">' + esc(l.jobId) + '</span> ' + esc(l.name) + '</td><td>' + esc(l.hub) + '</td><td class="num">' + fmt(l.raw) + '</td><td>' +
           (l.bonuses.map(function (b) { return esc(b.label); }).join(', ') || '-') + '</td><td class="num">+' + fmt(l.bonus) + '</td></tr>';
       });
       const jobBonus = s.lines.reduce(function (n, l) { return n + l.bonus; }, 0);
-      html += '<tr><td colspan="2"><b>Subtotal</b></td><td class="num">' + fmt(s.rawPassings) + '</td><td></td><td class="num">+' + fmt(jobBonus) + '</td></tr></table>';
+      html += '<tr><td colspan="2"><b>Subtotal</b></td><td class="num">' + fmt(s.rawPassings) + '</td><td></td><td class="num">+' + fmt(jobBonus) + '</td></tr></table></div>';
     }
     s.weeklyBonuses.forEach(function (b) { html += '<p>Weekly: ' + esc(b.label) + ' - ' + (b.applied ? 'PAID' : 'not paid') + ' (' + esc(b.reason) + ')</p>'; });
     s.notApplied.forEach(function (b) { html += '<p>' + esc(b.label) + ' - not paid (' + esc(b.reason) + ')</p>'; });
@@ -1413,21 +1442,24 @@
     if (!r.pushGroups.length) return '<p>No unfinished Jobs.</p>';
     return '<p class="meta">Grouped by current milestone. A large group is a clue, not proof of a bottleneck.</p>' + r.pushGroups.map(function (g) {
       return '<p><b>' + esc(g.stageName) + ': ' + g.count + ' Job(s), ' + fmt(g.passings) + ' unscored passings</b></p>' +
-        '<table><tr><th>Job</th><th class="num">Passings</th><th>Stage / housing progress</th><th class="num">Stages left</th><th>Readiness</th></tr>' +
+        '<div class="tbl"><table><tr><th>Job</th><th class="num">Passings</th><th title="Stage / housing progress">Progress</th><th class="num" title="Stages left">Left</th><th>Readiness</th></tr>' +
         g.jobs.map(function (p) {
-          return '<tr><td>' + esc(p.jobId) + ' ' + esc(p.name) + '</td><td class="num">' + fmt(p.passings) + '</td><td>' + esc(p.progress) + '</td><td class="num">' +
+          return '<tr><td><span class="nw">' + esc(p.jobId) + '</span> ' + esc(p.name) + '</td><td class="num">' + fmt(p.passings) + '</td><td>' + esc(p.progress) + '</td><td class="num">' +
             p.stagesLeft + '</td><td>' + esc(p.readiness) + '</td></tr>';
-        }).join('') + '</table>';
+        }).join('') + '</table></div>';
     }).join('');
   }
 
+  // The year's months (Build 14.0: short headings and three-letter months, so a phone never breaks a word; the full
+  // meaning is in each heading's title; a table still too wide scrolls sideways inside its box, .tbl).
   function monthsTable() {
-    return '<table><tr><th>Month</th><th class="num">Base goal</th><th class="num">Raw passings</th><th class="num">Bonus passings</th><th>Result</th><th class="num">Pushed Jobs</th><th class="num">Raw target with carry</th><th class="num">Raw shortfall</th></tr>' +
+    return '<div class="tbl"><table data-test="months-table"><tr><th>Month</th><th class="num" title="Base goal">Goal</th><th class="num" title="Raw passings">Raw</th><th class="num" title="Bonus passings">Bonus</th><th>Result</th>' +
+      '<th class="num" title="Pushed Jobs">Pushed</th><th class="num" title="Raw target with carry">Target</th><th class="num" title="Raw shortfall">Short</th></tr>' +
       state.monthResults.map(function (r) {
-        return '<tr><td>' + esc(r.month) + '</td><td class="num">' + fmt(r.target) + '</td><td class="num">' + fmt(r.rawPassings) + '</td><td class="num">' +
+        return '<tr><td title="' + esc(r.month) + '">' + esc(r.month.slice(0, 3)) + '</td><td class="num">' + fmt(r.target) + '</td><td class="num">' + fmt(r.rawPassings) + '</td><td class="num">' +
           fmt(r.bonusPassings || 0) + '</td><td>' + resultBadge(r) + '</td><td class="num">' + r.pushes.length + '</td><td class="num">' + fmt(r.catchUpTarget) + '</td><td class="num">' + fmt(r.carryOut) + '</td></tr>';
       }).join('') + '<tr><td><b>Year to date</b></td><td></td><td class="num"><b>' + fmt(state.runTotals.rawPassings) + '</b></td><td class="num"><b>' +
-      fmt(state.runTotals.bonusPassings) + '</b></td><td></td><td></td><td></td><td></td></tr></table>';
+      fmt(state.runTotals.bonusPassings) + '</b></td><td></td><td></td><td></td><td></td></tr></table></div>';
   }
 
   // The perks in play as mini cards with empty slots (stacked from the top; any space left is below them), and the
@@ -1770,6 +1802,9 @@
     if (!state || screen) return;
     if (d.accept !== undefined) { acceptHeld(); return; }
     if (d.useAbility !== undefined) { useHeld(); return; }
+    // The issue result waits for Continue. A pointer's click (detail > 0) on it is always a new one (the click that confirmed
+    // was on a card or Confirm); a click made by a key counts only from the next task on (ready), as the key handler does.
+    if (d.resultClose !== undefined) { if (issueHold && !issueHold.pending && (issueHold.ready || ev.detail > 0)) endResult(); return; }
     if (d.choice !== undefined) { selectChoice(t, true); return; }
     // The report's header views (Equipped, Settlement, Breakdown) and Back: the body swaps inside the same frame.
     if (d.view !== undefined) { setReportView(d.view); return; }
@@ -1837,30 +1872,30 @@
   });
 
   // ---------- the issue result (release 13.1) ----------
-  // The board stays paused while the result shows (the same pause as an info popup: no game time passes); a held key or the
-  // click that confirmed cannot skip it (input counts from the next task on, and key repeats never do).
+  // The board stays paused while the result shows (the same pause as an info popup: no game time passes) until Continue; a
+  // held key or the click that confirmed cannot close it (input counts from the next task on, and key repeats never do).
   // rec: the result to show (default: the last one); a held one (rec.pending) waits for Accept or the ability and keeps the
   // issue open, so the board is already stopped. abCard: the issue's ability card as it was shown (Build 14), or null.
   function startResult(rec, abCard) {
     rec = rec || state.lastIssueResult;
-    const ui = PM.config.ui, pending = !!rec.pending;
+    const pending = !!rec.pending;
     issueHold = { id: rec.id + ':' + state.issueLog.length + (pending ? ':held' : ''), record: rec, abCard: abCard || null, pending: pending,
-      token: pending ? null : SU.openPause(E, state, Date.now()), timer: null, ready: false };
+      token: pending ? null : SU.openPause(E, state, Date.now()), ready: false };
     const hold = issueHold;
     setTimeout(function () { hold.ready = true; }, 0);
-    if (!pending && !FB.shouldHoldResult(rec)) hold.timer = setTimeout(function () { if (issueHold === hold) endResult(); }, (reducedMotion() ? ui.stampFadeMs : ui.stampMs) + ui.resultHoldMs);
   }
   function endResult() {
     const hold = issueHold;
     if (!hold) return;
-    clearTimeout(hold.timer);
     issueHold = null;
     if (state && !passive && hold.token) SU.closeResume(E, state, Date.now(), hold.token);
     render();
   }
-  // Shown: focus on the frame (not the button, so the key that confirmed cannot press it), then the announcement, once.
+  // Shown: focus on Continue (a held result: on the frame), then the announcement, once. The key that confirmed cannot press
+  // Continue: the handler below takes every Enter, Space and Escape while the result shows and ignores repeats and the first task.
   function resultShown(dlg) {
-    dlg.focus();
+    const cont = issueHold.pending ? null : dlg.querySelector('[data-result-close]');
+    (cont || dlg).focus();
     const offer = issueHold.pending ? E.lossOffer(state) : null;
     const live = dlg.querySelector('[data-test="issue-result-live"]'), say = FB.issueStamp(issueHold.record).say + (offer ? ' ' + offer.name + ' is ready: ' + offer.offer + '.' : '');
     setTimeout(function () { if (live.isConnected) live.textContent = say; }, 60);
@@ -1873,7 +1908,6 @@
     if (ev.repeat || !issueHold.ready) return;
     endResult();
   }, true);
-  $('overlay').addEventListener('click', function () { if (issueHold && issueHold.ready && !issueHold.pending) endResult(); });
 
   // ---------- abilities (Build 14; design/abilities.md) ----------
   // The dock's three ability buttons (desktop: a group left of Pause; phone: a row above the dock), keys 1-3, what firing
@@ -1884,7 +1918,8 @@
   let abFlash = {}, abRecent = null, abLogShown = 0, abLogAt = 0, lastAbil = '';
   const anyAbility = function () { return !!state && AB.LIST.some(function (a) { return E.abilityOwned(state, a.id); }); };
   // A short label of a running effect, for the column chip and the phone tab ("×2 · 1.4d", "+15% · 2 LEFT").
-  const AB_CHIP = { 'night-shift': '×2', 'spare-crew': '+2 SLOTS', 'launch-party': '+10% RAW', 'node-split': '+15%', 'blanket-permit': '50%' };
+  const AB_CHIP = { 'night-shift': '×' + AB.get('night-shift').mult, 'spare-crew': '+' + AB.get('spare-crew').slots + ' SLOTS', 'launch-party': '+' + AB.get('launch-party').pct + '% RAW',
+    'node-split': '+' + AB.get('node-split').pct + '%', 'blanket-permit': Math.round(AB.get('blanket-permit').share * 100) + '%' };
   function runningChips(stageId) {
     const now = E.gameWeeks(state);
     return E.abilityEffects(state).filter(function (fx) { return fx.stage === stageId && E.abilityRunning(state, fx.id); }).map(function (fx) {
@@ -1904,7 +1939,11 @@
     const f = Math.min(1, simMs / E.weekMs(state)), d = f * E.DAYS, i = Math.min(E.DAYS - 1, Math.floor(d));
     return ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'][i] + ' ' + String(8 + Math.floor((d - i) * 10)).padStart(2, '0') + ':00';
   }
-  function logLine(e) { return 'Wk ' + e.week + ' ' + logTime(e.simMs) + ' · ' + e.text; }
+  // A log entry's time in the header's terms: "Apr · Wk 1 · Mon 08:00" (month, week of the month, day and time).
+  function logLine(e) {
+    const per = state.config.weeksPerMonth, mi = Math.floor((e.week - 1) / per), mon = state.config.months[Math.min(mi, state.config.months.length - 1)];
+    return (mon ? mon.name.slice(0, 3) + ' · ' : '') + 'Wk ' + ((e.week - 1) % per + 1) + ' · ' + logTime(e.simMs) + ' · ' + e.text;
+  }
   function runWords(v) { return /d$/.test(v.run.text) ? v.run.text.slice(0, -1) + ' workdays left' : v.run.left + (v.run.left === 1 ? ' Job' : ' Jobs') + ' left'; }
   // The dock button for one slot (design/abilities.md section 3: seven states).
   function abilityButton(v, phone) {
@@ -1916,9 +1955,9 @@
     }
     const flash = abFlash[v.slot] && abFlash[v.slot] > Date.now() && !reducedMotion();
     const status = flash ? 'fired' : v.status;
-    const sub = flash ? 'FIRED' : status === 'ready' ? 'READY' : status === 'running' ? v.run.text : status === 'armed' ? 'ARMED' : status === 'cooling' ? AB.weeksText(v.weeksLeft) : v.reason;
+    const sub = flash ? 'FIRED' : status === 'ready' ? 'READY' : status === 'running' ? v.run.text : status === 'armed' ? v.reason : status === 'cooling' ? AB.weeksText(v.weeksLeft) : v.reason;
     const words = status === 'ready' ? 'ready' : status === 'fired' ? 'fired' : status === 'running' ? 'running, ' + runWords(v)
-      : status === 'armed' ? 'armed, waits for the next Permitting issue' : status === 'cooling' ? 'cooling down, ' + AB.weeksLong(v.weeksLeft) + ' left' : v.why;
+      : status === 'armed' ? 'armed, ' + v.why.replace(/^Armed: it /, '').replace(/\.$/, '') : status === 'cooling' ? 'cooling down, ' + AB.weeksLong(v.weeksLeft) + ' left' : v.why;
     let ind = '<span class="abtn-i" aria-hidden="true"></span>';
     if (status === 'cooling') ind = '<span class="abtn-pie" aria-hidden="true" style="--fill:' + Math.round((1 - v.cool) * 100) + '%"></span>';
     const bar = status === 'running' ? '<span class="abtn-bar" aria-hidden="true" style="width:' + Math.max(0, Math.min(100, 100 * v.run.left / v.run.total)).toFixed(1) + '%"></span>' : '';
@@ -1984,16 +2023,27 @@
   function stampColumn(a, r) {
     document.querySelectorAll('.abstamp').forEach(function (el) { el.remove(); });
     const phone = isPhone();
-    const host = phone ? (phoneStage === a.stage ? $('col-' + a.stage) : $('stage-tabs')) : $('col-' + a.stage);
+    // Phone, another stage open: a small stamp (the name only) over the badge row, centred on the milestone's badge.
+    const badge = phone && phoneStage !== a.stage ? document.querySelector('#sttab-' + a.stage + ' .badge') : null;
+    const host = badge || $('col-' + a.stage);
     if (!host) return;
     const box = host.getBoundingClientRect(), el = document.createElement('div');
-    el.className = 'abstamp ms-' + a.stage + (reducedMotion() ? ' flat' : '');
+    el.className = 'abstamp ms-' + a.stage + (badge ? ' mini' : '') + (reducedMotion() ? ' flat' : '');
     el.dataset.test = 'ability-stamp'; el.dataset.ability = a.id; el.setAttribute('aria-hidden', 'true');
-    el.innerHTML = '<span class="abstamp-ink"><span class="abstamp-w">' + esc(a.name.toUpperCase()) + '</span><span class="abstamp-s">' + esc(a.sub || '') + '</span></span>';
-    const w = Math.min(box.width - 16, phone ? 300 : 260);
-    el.style.left = Math.round(box.left + (box.width - w) / 2) + 'px'; el.style.width = Math.round(w) + 'px';
-    el.style.top = Math.round(phone && host.id === 'stage-tabs' ? box.top : box.top + Math.min(140, box.height / 3)) + 'px';
-    document.body.append(el);
+    el.innerHTML = '<span class="abstamp-ink"><span class="abstamp-w">' + esc(a.name.toUpperCase()) + '</span>' + (badge ? '' : '<span class="abstamp-s">' + esc(a.sub || '') + '</span>') + '</span>';
+    if (badge) {
+      el.style.left = '0px'; el.style.top = '0px'; el.style.visibility = 'hidden';
+      document.body.append(el);
+      const w = el.offsetWidth, h = el.offsetHeight, cx = box.left + box.width / 2;
+      el.style.left = Math.round(Math.max(4, Math.min(window.innerWidth - w - 4, cx - w / 2))) + 'px';
+      el.style.top = Math.round(box.top + box.height / 2 - h / 2) + 'px';
+      el.style.visibility = '';
+    } else {
+      const w = Math.min(box.width - 16, phone ? 300 : 260);
+      el.style.left = Math.round(box.left + (box.width - w) / 2) + 'px'; el.style.width = Math.round(w) + 'px';
+      el.style.top = Math.round(box.top + Math.min(140, box.height / 3)) + 'px';
+      document.body.append(el);
+    }
     setTimeout(function () { el.classList.add('out'); }, AB_STAMP_MS - 300);
     setTimeout(function () { el.remove(); }, AB_STAMP_MS);
   }
@@ -2094,8 +2144,10 @@
 
   // ---------- the ability picker (tech tree footer → Abilities; design/abilities.md section 7) ----------
   // Three slots across the top, then every ability by milestone (desktop: a 5 x 3 grid; phone: milestone tabs and that
-  // milestone's three cards). Select a card, then the primary equips it into the first empty slot; activating a filled
-  // slot empties it. Changes only at a quarter close, like buying: between closes the picker is view-only.
+  // milestone's three cards). Select a card, then the primary equips it into the first empty slot. Each filled slot has its
+  // own Unequip button (the slot itself does nothing when activated); with all three full, selecting an unequipped ability
+  // turns those buttons into Swap in (one step: out, then in). Changes only at a quarter close, like buying: between closes
+  // the picker is view-only (the buttons show, disabled).
   const LOCK_SVG = '<svg class="abp-lk" viewBox="0 0 10 12" aria-hidden="true"><rect x="1" y="5" width="8" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M3 5V3.5a2 2 0 0 1 4 0V5" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>';
   const KIND_CHIP = { instant: 'INSTANT', armed: 'ARMED', issue: 'ISSUE', loss: 'AFTER A LOSS' };
   function equippedCount() { return state.abilities.slots.filter(Boolean).length; }
@@ -2104,22 +2156,28 @@
     const slots = state.abilities.slots, free = slots.indexOf(null);
     const bought = AB.LIST.filter(function (a) { return E.abilityOwned(state, a.id); }).length;
     const sel = sc.sel && E.abilityOwned(state, sc.sel) ? sc.sel : null, selA = sel ? AB.get(sel) : null;
+    const swap = can.ok && selA && E.slotOf(state, sel) < 0 && free < 0; // all three full: the slots offer Swap in
     const label = can.ok ? (phone ? 'Q' + w.quarter + ' close · Year ' + state.year : (w.yearEnd ? 'Year-end close' : 'Quarter close') + ' · Q' + w.quarter + ' · Year ' + state.year)
       : 'View only · Year ' + state.year;
     const slotHtml = [0, 1, 2].map(function (i) {
       const v = E.abilitySlotView(state, i);
       if (v.empty) {
         const goes = selA && E.slotOf(state, sel) < 0 && i === free;
-        return '<button type="button" class="abp-slot empty' + (goes ? ' ms-' + selA.stage + ' goes' : '') + '" data-test="picker-slot" data-slot="' + i + '" data-sv="ab-slot" data-arg="' + i + '" aria-label="' +
+        return '<div class="abp-slot empty' + (goes ? ' ms-' + selA.stage + ' goes' : '') + '" role="group" data-test="picker-slot" data-slot="' + i + '" aria-label="' +
           esc('Slot ' + (i + 1) + ', empty.' + (goes ? ' ' + selA.name + ' will go here.' : '')) + '"><span class="sno">' + (i + 1) + '</span><span class="abp-st"><span class="abp-sn">Empty</span><span class="label">' +
-          (goes ? esc(selA.name) + ' goes here' : phone ? 'pick below' : 'select an ability below') + '</span></span></button>';
+          (goes ? esc(selA.name) + ' goes here' : phone ? 'pick below' : 'select an ability below') + '</span></span></div>';
       }
       const cooling = v.weeksLeft > 1e-9;
       const words = v.status === 'running' ? 'running' : v.status === 'armed' ? 'armed' : cooling ? 'cooling' + (phone ? '' : ' · keeps counting') : 'ready';
-      return '<button type="button" class="abp-slot ms-' + v.stage + '" data-test="picker-slot" data-slot="' + i + '" data-ability="' + v.id + '" data-sv="ab-slot" data-arg="' + i + '" aria-label="' +
-        esc('Slot ' + (i + 1) + ', ' + v.name + ', ' + (cooling ? 'cooling down, ' + AB.weeksLong(v.weeksLeft) + ' left' : words) + '.' + (can.ok ? ' Activate to empty it.' : '')) + '"' + (can.ok ? '' : ' aria-disabled="true"') + '>' +
-        '<span class="sno">' + (i + 1) + '</span><span class="abp-st"><span class="abp-sn">' + esc(v.name) + '</span><span class="label">' + STATION[v.stage] + ' · ' + words + '</span></span>' +
-        (cooling ? '<span class="abtn-pie big" aria-hidden="true" style="--fill:' + Math.round((1 - v.cool) * 100) + '%"></span><b class="abp-w">' + AB.weeksText(v.weeksLeft) + '</b>' : '<span class="abtn-i big" aria-hidden="true"></span>') + '</button>';
+      // Beside the name, as on the dock: a filled dot when ready (or armed), a hollow one while running, the pie while cooling.
+      const ind = cooling ? '<span class="abtn-pie" aria-hidden="true" style="--fill:' + Math.round((1 - v.cool) * 100) + '%"></span><b class="abp-w">' + AB.weeksText(v.weeksLeft) + '</b>'
+        : '<span class="abtn-i' + (words === 'ready' || words === 'armed' ? ' on' : '') + '" aria-hidden="true"></span>';
+      const off = can.ok ? '' : ' disabled title="' + esc(can.reason) + '"';
+      const act = swap ? '<button type="button" class="ghost abp-act abp-swap" data-test="picker-swap" data-slot="' + i + '" data-sv="ab-swap" data-arg="' + i + '" aria-label="' + esc('Swap ' + selA.name + ' in for ' + v.name + ', slot ' + (i + 1)) + '">Swap in</button>'
+        : '<button type="button" class="ghost abp-act" data-test="picker-unequip" data-slot="' + i + '" data-sv="ab-unequip" data-arg="' + i + '" aria-label="' + esc('Unequip ' + v.name + ' from slot ' + (i + 1)) + '"' + off + '>Unequip</button>';
+      return '<div class="abp-slot ms-' + v.stage + (swap ? ' swapping' : '') + '" role="group" data-test="picker-slot" data-slot="' + i + '" data-ability="' + v.id + '" aria-label="' +
+        esc('Slot ' + (i + 1) + ', ' + v.name + ', ' + (cooling ? 'cooling down, ' + AB.weeksLong(v.weeksLeft) + ' left' : words) + '.') + '">' +
+        '<span class="sno">' + (i + 1) + '</span><span class="abp-st"><span class="abp-nm"><span class="abp-sn">' + esc(v.name) + '</span>' + ind + '</span><span class="label">' + STATION[v.stage] + ' · ' + words + '</span></span>' + act + '</div>';
     }).join('');
     const card = function (a) {
       const owned = E.abilityOwned(state, a.id), slot = E.slotOf(state, a.id), on = sel === a.id;
@@ -2151,15 +2209,14 @@
     if (!can.ok) primary = primaryBtn('data-test="picker-equip" disabled', esc(can.reason));
     else if (!sel) primary = primaryBtn('data-test="picker-equip" disabled', bought ? 'Select an ability' : 'Buy an ability in the tree');
     else if (E.slotOf(state, sel) >= 0) primary = primaryBtn('data-test="picker-equip" disabled', esc(selA.name) + ' is in slot ' + (E.slotOf(state, sel) + 1));
-    else if (free < 0) primary = primaryBtn('data-test="picker-equip" disabled', 'Empty a slot first');
+    else if (swap) primary = primaryBtn('data-test="picker-equip" disabled', 'Pick a slot to swap into');
     else primary = primaryBtn('data-test="picker-equip" data-sv="ab-equip" data-arg="' + sel + '"', 'Equip ' + esc(selA.name) + ' · slot ' + (free + 1));
     return { id: 'abilities', label: label, title: 'Abilities', fill: true,
       counter: '<div class="tt-counters"><div class="tt-abil"><span class="label">Bought</span><b data-test="picker-bought">' + bought + ' / ' + AB.LIST.length + '</b></div>' +
         '<div class="tt-abil eq"><span class="label">Equipped</span><b data-test="picker-equipped">' + equippedCount() + ' / ' + AB.SLOTS + '</b></div></div>',
       body: '<div class="abp" data-test="ability-picker"><div class="abp-slots" role="group" aria-label="Equipped abilities">' + slotHtml + '</div>' + legend + grid +
         '<p class="sr-only" role="status" data-test="picker-live">' + esc(sc.say || '') + '</p></div>',
-      secondary: [secBtn('data-test="abilities-back" data-sv="back" data-esc', '<span class="wide-only">Back to tree</span><span class="phone-only">Back</span>'),
-        can.ok && !phone ? '<span class="abp-hint label">Select a slot to empty it</span>' : ''],
+      secondary: [secBtn('data-test="abilities-back" data-sv="back" data-esc', '<span class="wide-only">Back to tree</span><span class="phone-only">Back</span>')],
       primary: primary };
   }
   function abilityAction(a, btn) {
@@ -2167,18 +2224,28 @@
     const arg = btn && btn.dataset.arg;
     if (a === 'ab-pick') { setScreen(Object.assign({}, screen, { sel: screen.sel === arg ? null : arg, say: '' })); focusPicker('[data-ability="' + arg + '"][data-sv="ab-pick"]'); return true; }
     if (a === 'ab-tab') { setScreen(Object.assign({}, screen, { tab: arg, say: '' })); focusPicker('[data-sv="ab-tab"][data-arg="' + arg + '"]'); return true; }
-    if (a === 'ab-slot') {
+    if (a === 'ab-unequip') {
       const i = Number(arg), id = state.abilities.slots[i];
       if (!id) return true;
       const r = E.unequipAbility(state, i);
       setScreen(Object.assign({}, screen, { say: r.ok ? AB.get(id).name + ' taken out of slot ' + (i + 1) + '.' : r.reason }));
-      focusPicker('[data-sv="ab-slot"][data-arg="' + i + '"]');
+      focusPicker('[data-ability="' + id + '"][data-sv="ab-pick"]'); // its card (on a phone, when its milestone's tab is open)
+      return true;
+    }
+    if (a === 'ab-swap') {
+      // One step: the slot's ability out, the selected one in (both at this quarter close).
+      const i = Number(arg), out = state.abilities.slots[i], sel = screen.sel;
+      if (!out || !sel) return true;
+      let r = E.unequipAbility(state, i);
+      if (r.ok) { r = E.equipAbility(state, sel, i); if (!r.ok) E.equipAbility(state, out, i); }
+      setScreen(Object.assign({}, screen, { sel: r.ok ? null : sel, say: r.ok ? AB.get(sel).name + ' swapped in for ' + AB.get(out).name + ' in slot ' + (i + 1) + '.' : r.reason }));
+      focusPicker('[data-sv="ab-unequip"][data-arg="' + i + '"]');
       return true;
     }
     if (a === 'ab-equip') {
       const slot = state.abilities.slots.indexOf(null), r = E.equipAbility(state, arg, slot);
       setScreen(Object.assign({}, screen, { sel: r.ok ? null : arg, say: r.ok ? AB.get(arg).name + ' equipped in slot ' + (slot + 1) + '.' : r.reason }));
-      focusPicker('[data-sv="ab-slot"][data-arg="' + slot + '"]');
+      focusPicker('[data-sv="ab-unequip"][data-arg="' + slot + '"]');
       return true;
     }
     return false;
@@ -2206,8 +2273,20 @@
       '<b>' + esc(r.jobId) + '</b> ' + esc(o.label) + '</span><span class="sr-only">' + esc(r.jobId + ' ' + r.title + '. ' + full.replace('|', ' ')) + '</span>' +
       '<button class="ghost" data-test="issue-result-dismiss" data-dismiss="1" aria-label="Dismiss the issue result">OK</button>';
     $('notice').hidden = false;
+    stripAt.notice = Date.now();
   }
-  $('notice').addEventListener('click', function (ev) { if (ev.target.closest('[data-dismiss]')) $('notice').hidden = true; });
+  // Phone (Build 14.0): the strip above the stage badges shows one thing: the latest of the issue result toast and the HUD
+  // message, or else the general notes, or nothing. It is one fixed-height row, so the badges and the column never move.
+  const stripAt = { notice: 0, msg: 0 };
+  function renderStrip() {
+    let pick = '';
+    if (isPhone()) {
+      const notice = !$('notice').hidden, msg = !!$('h-msg').textContent;
+      pick = notice && msg ? (stripAt.msg > stripAt.notice ? 'msg' : 'notice') : notice ? 'notice' : msg ? 'msg' : !$('notes').hidden ? 'notes' : 'none';
+    }
+    if (($('app').dataset.strip || '') !== pick) { if (pick) $('app').dataset.strip = pick; else delete $('app').dataset.strip; }
+  }
+  $('notice').addEventListener('click', function (ev) { if (ev.target.closest('[data-dismiss]')) { $('notice').hidden = true; renderStrip(); } });
 
   document.addEventListener('keydown', function (ev) {
     if ($('overlay').hidden) return;
@@ -2251,12 +2330,12 @@
 
   // ---------- stage settings (a Menu tab; edits change base values) ----------
   function settingsHtml() {
-    let html = '<table class="st-table"><tr><th>Department</th><th>Base slots</th><th>Base speed</th></tr>';
+    let html = '<div class="tbl"><table class="st-table"><tr><th>Department</th><th>Base slots</th><th>Base speed</th></tr>';
     state.config.stages.forEach(function (s, i) {
       html += '<tr><td>' + esc(s.name) + '</td><td><input type="number" min="0" step="1" data-i="' + i + '" data-k="slots" aria-label="' + esc(s.name) + ' base slots" value="' + s.slots + '"></td>' +
         '<td><input type="number" min="0" step="0.1" data-i="' + i + '" data-k="speed" aria-label="' + esc(s.name) + ' base speed" value="' + s.speed + '"></td></tr>';
     });
-    return html + '</table><p>Run seed <b>' + run.seed + '</b> (' + seedSourceText(run.seedSource) + '). Week length ' + state.config.weekSeconds + 's (<code>?week=SECONDS</code>). Stream seeds: arrivals ' + state.seeds.arrivals +
+    return html + '</table></div><p>Run seed <b>' + run.seed + '</b> (' + seedSourceText(run.seedSource) + '). Week length ' + state.config.weekSeconds + 's (<code>?week=SECONDS</code>). Stream seeds: arrivals ' + state.seeds.arrivals +
       ', issues ' + state.seeds.issues + ', draft ' + state.seeds.draft + ', opening ' + state.seeds.opening + ' (<code>?seed=N</code> or <code>?arrivalsSeed=</code>, <code>?issuesSeed=</code>, <code>?draftSeed=</code>, <code>?openingSeed=</code>). ' +
       'Issue chance ' + state.config.issues.chance + ' (<code>?issueChance=1</code>). Defaults live in <code>src/config.js</code>.</p>';
   }
@@ -2418,7 +2497,7 @@
       const model = boardModel();
       computeNotes(model);
       if (state.issue && state.issue.pending && !issueHold && !passive) startResult(pendingRecord(), null); // a held result after a reload
-      renderHud(); renderAbilities(); renderNotes(); renderPerks(); renderNotice(); renderBoard(model); renderSheet(model);
+      renderHud(); renderAbilities(); renderNotes(); renderPerks(); fitDock(); renderNotice(); renderStrip(); renderBoard(model); renderSheet(model);
       maybeOpenTree();
     }
     renderOverlay();
@@ -2537,7 +2616,7 @@
     return JSON.stringify([state.phase, state.week, state.paused, state.issue ? state.issue.id : null, state.draft, state.opening ? 1 : 0, state.tokens,
       state.equipped, state.activeWeekCards, state.nextWeekCards, state.settlements.length, state.monthResults.length, state.issueLog.length,
       state.timeSpeed, state.bonusBank, state.tree ? JSON.stringify(state.tree.levels) : '',
-      state.abilities ? [state.abilities.slots, state.abilities.fired ? state.abilities.fired.seq : 0, Object.keys(state.abilities.armed), state.abilities.log.length] : '', state.issue && state.issue.pending ? 1 : 0, running ? '' : state.jobs.map(function (j) { return j.seq; }).join(), state.config.stages.map(function (st) { return st.slots + '/' + st.speed; }).join(),
+      state.abilities ? [state.abilities.slots, state.abilities.fired ? state.abilities.fired.seq : 0, JSON.stringify(state.abilities.armed), state.abilities.log.length] : '', state.issue && state.issue.pending ? 1 : 0, running ? '' : state.jobs.map(function (j) { return j.seq; }).join(), state.config.stages.map(function (st) { return st.slots + '/' + st.speed; }).join(),
       run.customOptions.length, uiView()]);
   }
   function autosave(now) {
@@ -3246,10 +3325,10 @@
       const recs = H.records(history);
       body = '<p class="meta">From games without custom settings. Year totals count Finished games only; ties go to the earlier game; games where a value was not tracked are skipped for that record. ' +
           'Wins in a row ends at a missed year or an Abandoned game, so abandoning a losing year does not protect a streak.</p>' +
-        '<table class="st-table records"><tbody>' + recs.map(function (r) {
+        '<div class="tbl"><table class="st-table records"><tbody>' + recs.map(function (r) {
           return '<tr data-record="' + r.key + '"><th scope="row">' + esc(r.label) + '</th><td>' + SU.recordValue(r) + '</td><td>' + (r.entry ? 'Seed ' + esc(String(r.entry.seed)) + ' &middot; ' + esc(SU.statusLabel(r.entry.status)) +
             ' <button class="mini" data-sv="entry-stats" data-arg="' + esc(r.entry.id) + '">Stats</button><button class="mini" data-sv="play-seed" data-arg="' + esc(String(r.entry.seed)) + '">Play this seed</button>' : '') + '</td></tr>';
-        }).join('') + '</tbody></table>';
+        }).join('') + '</tbody></table></div>';
     } else {
       const f = sc.filter || 'all';
       const shown = history.filter(function (e) { return f === 'all' || e.status === f; });
@@ -3334,7 +3413,7 @@
     tipHover = tipFocus = tipShown = tipDismissed = null;
     if (saveNoticeKind === 'import' || saveNoticeKind === 'history') hideSaveNotice();
     clickWindow = []; lastTickAt = Date.now(); lastHistoryKey = null; infoPause = null;
-    if (issueHold) { clearTimeout(issueHold.timer); issueHold = null; }
+    if (issueHold) issueHold = null;
     // A save can only stop on an unsettled Friday if the page closed mid-settlement: settle it once now.
     if (state.phase === 'friday' && state.config.autoWeekReport) {
       E.endWeek(state);

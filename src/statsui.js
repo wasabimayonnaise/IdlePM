@@ -48,7 +48,7 @@
   }
   function statusLabel(s) { return s === 'finished' ? 'Finished' : s === 'abandoned' ? 'Abandoned' : 'In progress'; }
   function rows(list) {
-    return '<table class="st-table"><tbody>' + list.filter(Boolean).map(function (r) { return '<tr><th scope="row">' + esc(r[0]) + '</th><td>' + r[1] + '</td></tr>'; }).join('') + '</tbody></table>';
+    return '<div class="tbl"><table class="st-table"><tbody>' + list.filter(Boolean).map(function (r) { return '<tr><th scope="row">' + esc(r[0]) + '</th><td>' + r[1] + '</td></tr>'; }).join('') + '</tbody></table></div>';
   }
   // Nice axis ticks: the smallest step of 1, 2, 2.5 or 5 x a power of ten that covers the value in at most five steps.
   // The axis maximum is the first tick at or above the value. integer: steps are whole numbers (counts).
