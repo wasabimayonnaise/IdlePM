@@ -2315,7 +2315,18 @@
     const loss = F.issueStamp(rec('risky', false, ['+1.5 day(s) of Construction work.', 'Passings 250 -> 213 (-15%).']));
     eq(loss.kind + ' ' + loss.word, 'denied DENIED');
     eq(loss.say, 'Denied: +1.5 day(s) of Construction work. Passings 250 -> 213 (-15%).');
-    eq(F.shouldHoldResult(rec('risky', true, [])), false, 'nothing holds the result open yet (Build 14 abilities will)');
+    eq(F.shouldHoldResult(rec('risky', true, [])), false, 'a result closes by itself');
+    // Build 14: a held loss waits; an ability that settled the issue stamps its name; Second Look's new roll says so.
+    const held = rec('risky', false, ['+1 day(s) of Design work.']); held.pending = true;
+    eq(F.shouldHoldResult(held), true, 'a loss an ability covers holds the popup open');
+    const ab = function (ability, kind, success, cons, stage) { const r = rec(kind, success, cons); r.outcome.ability = ability; r.stage = stage; return F.issueStamp(r); };
+    const esc = ab('escalate', 'ability', true, ['+0.25 day(s) of Capacity Engineering work.'], 'ce');
+    eq(esc.kind + ' ' + esc.word + ' ' + esc.ms, 'ability ESCALATE ce'); eq(esc.say, 'Escalated: +0.25 day(s) of Capacity Engineering work.');
+    const rb = ab('rollback', 'risky', false, ['Rollback: the added work was undone.'], 'activation');
+    eq(rb.word + ' / ' + rb.say, 'ROLLBACK / Rolled back: the added work was undone.');
+    eq(ab('emergency-locate', 'ability', null, ['This issue costs nothing.'], 'construction').say, 'Emergency Locate: this issue costs nothing.');
+    const sl = ab('second-look', 'risky', true, [], 'design');
+    eq(sl.kind + ' ' + sl.word + ' / ' + sl.say, 'approved APPROVED / Second Look, approved: no delay.');
   });
   test('config.ui: the result timings are presentation only, so never part of a run, a save or the state hash', function () {
     const ui = PM.config.ui;
@@ -3482,6 +3493,17 @@
     eq(E.forecastView(s), null, 'gone when the week ends');
   });
 
+  test('autoplay with abilities: Instants fire when ready, held losses are answered (or accepted without), and runs stay deterministic', function () {
+    const cfg = clone(PM.config);
+    const setup = function (s) { ['night-shift', 'second-look', 'emergency-locate'].forEach(function (id, i) { s.tree.levels[E.abilities.get(id).node] = 1; s.abilities.slots[i] = id; }); };
+    const on = AP.playMonth(E, cfg, { seed: 5, strategy: 'good', months: 3, abilities: true, setup: setup, tree: 'progress' });
+    assert(on.state.abilities.log.some(function (e) { return e.id === 'night-shift'; }), 'Night Shift fired');
+    assert(!on.state.issue, 'no issue left open');
+    const again = AP.playMonth(E, cfg, { seed: 5, strategy: 'good', months: 3, abilities: true, setup: setup, tree: 'progress' });
+    eq(JSON.stringify([again.state.abilities, again.state.issueLog.length, again.state.runTotals]), JSON.stringify([on.state.abilities, on.state.issueLog.length, on.state.runTotals]), 'the same run twice');
+    const off = AP.playMonth(E, cfg, { seed: 5, strategy: 'good', months: 3, abilities: false, setup: setup, tree: 'progress' });
+    eq(off.state.abilities.log.length, 0, 'without opts.abilities nothing fires (a held loss is accepted)');
+  });
   test('save: a Build 13 (v4) save migrates to Build 14 (v5): owned abilities fill the slots in purchase order, autos work, no issue work; a held result saves and loads', function () {
     const s = abGame([jd({ id: 'A', housings: 2 })], []);
     [AB.get('night-shift').node, AB.get('forecast').node, 'construction-check-in-radio'].forEach(function (id) { ownPath(s, id); });

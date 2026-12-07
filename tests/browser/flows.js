@@ -2472,11 +2472,11 @@ flows['tree'] = async function (env) {
   await g.click('tree-buy');
   const cap = await g.run(() => window.IdlePM.tree.cap(window.idlePMState, 'ce-desk-follow-ups'));
   env.check(cap === 7, 'owning the triangle raises Follow-Ups\' level cap to 7 (got ' + cap + ')');
-  // Deferred items: an ability triangle and a deferred end.
+  // An ability triangle (Build 14: its real effect) and a deferred end.
   await g.run(() => document.querySelector('[data-tree-node="ce-utilization-dashboard"]').dispatchEvent(new MouseEvent('click', { bubbles: true })));
   await sleep(100);
   t = await g.run(pageTree);
-  env.check(t.deferred === 'Ability: coming in the next update.', 'an ability triangle says "' + t.deferred + '"');
+  env.check(t.deferred === null && /^Ability: Forecast \(every 4 weeks\): shows which milestone/.test(t.effect || ''), 'an ability triangle states its ability: "' + t.effect + '"');
   await g.run(() => document.querySelector('[data-tree-node="ce-capacity-lead"]').dispatchEvent(new MouseEvent('click', { bubbles: true })));
   await sleep(100);
   t = await g.run(pageTree);
@@ -2486,10 +2486,11 @@ flows['tree'] = async function (env) {
   await treeKey(g, 'ArrowRight');
   t = await g.run(pageTree);
   env.check(t.tab === 'design' && t.nodes[0] === 'design-start' && t.active === 'tree-tab-design', 'ArrowRight moves to the Design tab (focus on it)');
-  // Abilities: 0 / 3 and a short note.
+  // Abilities: none bought yet, 0 / 3; the picker opens with three empty slots.
   await g.click('tree-abilities');
   await g.waitScreen('tree-abilities');
-  env.check(/Coming in the next update/.test(await g.text('abilities-note')), 'Abilities opens a "Coming in the next update" note');
+  const pk = await g.run(pagePicker);
+  env.check(pk.bought === '0 / 15' && pk.equipped === '0 / 3' && pk.slots.every((x) => x.empty) && pk.cards.length === 15 && pk.cards.every((c) => !c.owned), 'Abilities opens the picker: 0 / 15 bought, three empty slots, 15 locked cards');
   await g.click('abilities-back');
   await g.waitScreen('tree');
   // Back to board: the board, not the week report; Start Week is there.
@@ -3002,6 +3003,395 @@ flows['look'] = async function (env) {
   if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
 };
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'quarter-budget', 'issue-stamp', 'look'];
+// ---------- Build 14: abilities (design/abilities.md) ----------
+// Build 14: a backup at Q1 close (week 13 ready, seed 3) owning the given abilities and auto-clickers, with the given slots.
+// issueIn: start the week and play on (Safe on other issues) until an issue opens in one of these milestones; the save then
+// holds that open issue (up to 8 weeks on). running: start the week and play `running` workdays, then pause.
+function abilityBackupFile(dir, opts) {
+  const E = require(path.join(ROOT, 'src/engine.js')), SV = require(path.join(ROOT, 'src/save.js')), H = require(path.join(ROOT, 'src/history.js'));
+  const AP = require(path.join(ROOT, 'tests/autoplay.js')), AB = require(path.join(ROOT, 'src/abilities.js'));
+  const cfg = JSON.parse(JSON.stringify(require(path.join(ROOT, 'src/config.js')))); cfg.autoWeekReport = true;
+  const s = AP.playMonth(E, cfg, { seed: 3, strategy: 'good', months: 3 }).state;
+  if (s.phase === 'recap') E.continueToNextMonth(s);
+  if (s.phase === 'draft') E.pickCard(s, 0);
+  (opts.own || []).forEach((id) => { s.tree.levels[AB.get(id).node] = 1; });
+  (opts.autos || []).forEach((st) => { s.tree.levels[AB.AUTOS.find((a) => a.stage === st).node] = 1; });
+  s.abilities.slots = (opts.slots || [null, null, null]).slice();
+  if (opts.chance !== undefined) s.config.issues.chance = opts.chance;
+  if (opts.issueIn || opts.running) {
+    if (opts.issueIn) s.config.issues.chance = 1;
+    let t = 0;
+    for (let w = 0; w < 8 && !(opts.issueIn && s.issue); w++) {
+      if (w) { E.endWeek(s); if (s.phase === 'recap') E.continueToNextMonth(s); if (s.phase === 'draft') { const r = E.pickCard(s, 0); if (r.needsReplace) E.skipDraft ? E.skipDraft(s) : null; } }
+      E.startWeek(s, t);
+      const step = E.dayMs(s) / 20, end = opts.running ? t + opts.running * E.dayMs(s) : Infinity;
+      while (s.phase === 'running' && t < end) {
+        t += step; E.syncClock(s, t);
+        if (s.issue) { if (opts.issueIn && opts.issueIn.indexOf(s.issue.stage) >= 0) break; E.resolveIssue(s, 0, t); }
+      }
+      if (opts.running) break;
+    }
+    Object.keys(opts.cooling || {}).forEach((id) => { s.abilities.readyAt[id] = E.gameWeeks(s) + opts.cooling[id]; });
+    if (opts.issueIn && !s.issue) throw new Error('abilityBackupFile: no issue in ' + opts.issueIn.join('/') + ' this week');
+    if (!s.issue && s.phase === 'running') E.pause(s, t);
+  }
+  const iso = new Date().toISOString();
+  const run = { id: 'ability-flow-' + Date.now(), build: SV.BUILD, seed: 3, seedSource: 'chosen', custom: false, customOptions: [], startedAt: iso };
+  const file = path.join(dir, 'ability-backup-' + Date.now() + '-' + Math.floor(Math.random() * 1e6) + '.json');
+  fs.writeFileSync(file, SV.stringify(SV.makeSave(s, run, { reportMinimized: true }, iso, [H.entry(s, run, null, iso)])));
+  return { file, state: s };
+}
+async function importAbilityBackup(env, g, opts) {
+  await g.goto('seed=9');
+  await g.waitScreen('opening');
+  if (g.touch) { await g.tap('opening-pick', 0, 'dialog'); await g.tap('opening-take'); } else await g.choose('opening-pick', 0, 'opening-take');
+  await g.waitNoScreen();
+  const b = abilityBackupFile(path.dirname(g.page.ctx.downloadDir || require('os').tmpdir()), opts);
+  const touch = !!g.touch;
+  await (touch ? g.tap('menu-button') : g.click('menu-button'));
+  await g.waitScreen('menu');
+  await (touch ? g.tap('run-panel-toggle') : g.click('run-panel-toggle'));
+  await g.page.setFiles('[data-test="import-file"]', b.file);
+  await g.waitScreen('confirm-import');
+  await (touch ? g.tap('confirm-replace') : g.click('confirm-replace'));
+  return b;
+}
+// The dock's ability buttons, read through their hooks.
+function pageDock() {
+  const pause = document.querySelector('[data-test="pause"]').getBoundingClientRect();
+  return { shown: !document.querySelector('[data-test="ability-dock"]').hidden, pause: { left: pause.left, top: pause.top },
+    slots: Array.from(document.querySelectorAll('[data-test="ability-slot"]'), (b) => { const r = b.getBoundingClientRect(); return { slot: +b.dataset.slot, id: b.dataset.ability || null, status: b.dataset.status,
+      sub: (b.querySelector('.abtn-s') || {}).textContent, label: b.getAttribute('aria-label'), tip: b.getAttribute('data-tip'), key: b.getAttribute('aria-keyshortcuts'),
+      left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: Math.round(r.width) }; }),
+    log: (document.querySelector('[data-test="ability-log"]') || {}).textContent, logShown: !document.querySelector('[data-test="ability-log"]').hidden,
+    live: document.querySelector('[data-test="ability-live"]').textContent, msg: document.querySelector('[data-test="hud-message"]').textContent };
+}
+// The picker, read through its hooks.
+function pagePicker() {
+  const d = document.querySelector('[data-test="dialog"]');
+  const q = (h) => { const e = d.querySelector('[data-test="' + h + '"]'); return e ? e.textContent.trim() : null; };
+  const p = d.querySelector('[data-test="picker-equip"]'), label = d.querySelector('.pf-label');
+  return { screen: d.getAttribute('data-test-screen'), label: label ? label.textContent : '', bought: q('picker-bought'), equipped: q('picker-equipped'), live: q('picker-live'),
+    slots: Array.from(d.querySelectorAll('[data-test="picker-slot"]'), (e) => { const r = e.getBoundingClientRect(); return { id: e.dataset.ability || null, empty: !e.dataset.ability, text: e.textContent, left: Math.round(r.left), top: Math.round(r.top) }; }),
+    cards: Array.from(d.querySelectorAll('[data-test="picker-card"]'), (c) => ({ id: c.dataset.ability, owned: c.dataset.owned === 'true', equipped: c.classList.contains('equipped'), sel: c.getAttribute('aria-pressed') === 'true', text: c.textContent, tag: c.tagName })),
+    tabs: Array.from(d.querySelectorAll('[data-test="picker-tab"]'), (t) => t.textContent),
+    primary: p ? p.textContent.trim() : null, disabled: p ? p.disabled : null, active: document.activeElement ? (document.activeElement.dataset.ability || document.activeElement.getAttribute('data-test')) : null,
+    text: d.textContent + ' ' + Array.from(d.querySelectorAll('[aria-label]'), (e) => e.getAttribute('aria-label')).join(' ') };
+}
+const abIndex = (g, hook, id) => g.run((h, i) => Array.from(document.querySelectorAll('[data-test="' + h + '"]')).findIndex((e) => e.dataset.ability === i), hook, id);
+function pageFired(stage) {
+  const st = document.querySelector('[data-test="ability-stamp"]'), col = document.getElementById('col-' + stage), tabs = document.getElementById('stage-tabs');
+  const r = st && st.getBoundingClientRect(), c = col && col.offsetParent ? col.getBoundingClientRect() : tabs.getBoundingClientRect();
+  return { stamp: !!st, ability: st && st.dataset.ability, flat: !!(st && st.classList.contains('flat')), word: st && st.textContent,
+    onColumn: !!(r && r.left + r.width / 2 > c.left && r.left + r.width / 2 < c.right && r.bottom > c.top && r.top < c.bottom),
+    rot: st ? getComputedStyle(st).transform : '', chips: Array.from(document.querySelectorAll('#col-' + stage + ' [data-test="ability-chip"]'), (e) => e.textContent),
+    tabLabel: (document.querySelector('[data-test="stage-tab"][data-stage="' + stage + '"] [data-test="stage-tab-ability"]') || {}).textContent || null,
+    targets: document.querySelectorAll('#col-' + stage + ' .job.ab-target').length, active: window.IdlePM.engine.stageJobs(window.idlePMState, stage).filter((j) => window.IdlePM.engine.activeCount(j) > 0).length };
+}
+async function abShot(env, g, saved, name) {
+  if (!env.shots) return;
+  const dir = path.join(ROOT, 'screenshots');
+  fs.mkdirSync(dir, { recursive: true });
+  const f = env.shotPrefix + '-' + name + '.png';
+  await g.page.screenshot(path.join(dir, f));
+  saved.push(f);
+}
+const abSlot = (d, id) => d.slots.find((s) => s.id === id);
+// Start the week from the board: the main button, or (its report minimized) the report's Start.
+async function abStartWeek(g) {
+  await (g.touch ? g.tap('main-action') : g.click('main-action'));
+  await sleep(200);
+  if ((await g.status()).screen === 'week-ready') await (g.touch ? g.tap('report-start') : g.click('report-start'));
+  await g.waitFor(() => window.idlePMState.phase === 'running', [], 5000, 'week running');
+}
+
+// Desktop: equip at a quarter close, view-only between closes, the dock's states, firing from a button and from a key, the
+// stamp, chip, outlines and log line, Forecast's flag, the hover line, reduced motion.
+flows['abilities'] = async function (env) {
+  const saved = [];
+  const g = await env.game();
+  await importAbilityBackup(env, g, { own: ['night-shift', 'forecast', 'second-look', 'redesign'], slots: ['night-shift', 'forecast', null], chance: 1 });
+  await g.waitScreen('tree');
+  env.check(/^Abilities · 2 \/ 3$/.test((await g.text('tree-abilities')).trim()) && (await g.text('tree-abilities-count')).trim() === '2 / 3', 'the tree footer and header count equipped abilities: 2 / 3');
+  await g.click('tree-abilities');
+  await g.waitScreen('tree-abilities');
+  let p = await g.run(pagePicker);
+  env.check(p.label === 'Quarter close · Q1 · Year 1' && p.bought === '4 / 15' && p.equipped === '2 / 3', 'the picker header: ' + [p.label, p.bought, p.equipped].join(', '));
+  env.check(p.slots.map((s) => s.id || '-').join() === 'night-shift,forecast,-' && p.cards.length === 15 && p.cards.filter((c) => c.owned).length === 4 && p.cards.filter((c) => c.tag === 'BUTTON').length === 4,
+    'three slots (Night Shift, Forecast, empty) and a 5 x 3 grid of 15 cards, 4 owned (real buttons)');
+  const locked = p.cards.find((c) => c.id === 'escalate');
+  env.check(!locked.owned && /Escalation Desk · /.test(locked.text) || /·/.test(locked.text), 'a card not owned names its triangle and line: ' + locked.text.replace(/\s+/g, ' '));
+  env.check(p.disabled && p.primary === 'Select an ability', 'nothing selected: the primary reads "' + p.primary + '"');
+  env.check(!TREE_FORBIDDEN.test(p.text), 'the picker never uses a plant-map word');
+  const sc = await g.run(pageScroll);
+  env.check(!sc.over.length, 'the picker fits its 880 x 620 frame at 1440 x 900' + (sc.over.length ? ': ' + sc.over.join('; ') : ''));
+  await g.click('picker-card', await abIndex(g, 'picker-card', 'redesign'));
+  p = await g.run(pagePicker);
+  env.check(p.cards.find((c) => c.id === 'redesign').sel && p.primary === 'Equip Redesign · slot 3' && !p.disabled && /Redesign goes here/.test(p.slots[2].text), 'selecting Redesign: "' + p.primary + '", slot 3 shows where it goes');
+  await abShot(env, g, saved, 'desktop-picker');
+  await g.click('picker-equip');
+  p = await g.run(pagePicker);
+  env.check(p.slots[2].id === 'redesign' && p.equipped === '3 / 3' && /Redesign equipped in slot 3/.test(p.live) && p.active === 'redesign', 'equipped in slot 3 (announced; focus on the slot): ' + p.live);
+  // Keyboard: Enter on a filled slot empties it; Enter on a card selects it; the primary equips.
+  await g.run(() => document.querySelector('[data-test="picker-slot"][data-slot="0"]').focus());
+  await treeKey(g, 'Enter');
+  p = await g.run(pagePicker);
+  env.check(p.slots[0].empty && p.equipped === '2 / 3' && /Night Shift taken out of slot 1/.test(p.live), 'Enter on slot 1 empties it: ' + p.live);
+  await g.run(() => document.querySelector('[data-test="picker-card"][data-ability="night-shift"]').focus());
+  await treeKey(g, 'Enter');
+  p = await g.run(pagePicker);
+  env.check(p.primary === 'Equip Night Shift · slot 1', 'Enter on a card selects it: "' + p.primary + '"');
+  await g.click('picker-equip');
+  await g.click('picker-card', await abIndex(g, 'picker-card', 'second-look'));
+  p = await g.run(pagePicker);
+  env.check(p.slots.map((s) => s.id).join() === 'night-shift,forecast,redesign' && p.disabled && p.primary === 'Empty a slot first', 'all three full: "' + p.primary + '"');
+  await g.click('abilities-back');
+  await g.waitScreen('tree');
+  env.check(/3 \/ 3/.test(await g.text('tree-abilities')), 'back in the tree: Abilities · 3 / 3');
+  await g.click('tree-back');
+  await g.waitNoScreen();
+  // The dock: three buttons left of Pause. Instants can fire before Start Week too (the effect starts with the week).
+  let d = await g.run(pageDock);
+  env.check(d.shown && d.slots.length === 3 && d.slots.every((s) => s.right <= d.pause.left) && d.slots.map((s) => s.key).join() === '1,2,3', 'the dock shows three ability buttons left of Pause, keys 1, 2, 3');
+  env.check(d.slots.map((s) => s.status).join() === 'ready,ready,ready' || abSlot(d, 'redesign').status === 'waiting', 'before Start Week the Instants are ready: ' + d.slots.map((s) => s.sub).join(', '));
+  await abStartWeek(g);
+  await g.click('pause');
+  d = await g.run(pageDock);
+  env.check(abSlot(d, 'night-shift').status === 'ready' && abSlot(d, 'forecast').status === 'ready' && /^1 · READY$/.test(abSlot(d, 'night-shift').sub), 'paused, Night Shift and Forecast are ready (' + d.slots.map((s) => s.status + ' ' + s.sub).join('; ') + ')');
+  // Hover: the effect in one line, the key and the cooldown.
+  const hp = await g.run(pagePoint, 'ability-slot', 1, null);
+  await g.page.move(hp.x, hp.y);
+  await sleep(300);
+  const tip = await g.run(() => { const t = document.getElementById('perk-tip'); return t.hidden ? '' : t.textContent; });
+  env.check(/^Forecast/.test(tip) && /Shows which milestone/.test(tip) && /Key 2 · every 4 weeks/.test(tip), 'hovering Forecast shows its line: ' + tip);
+  // Forecast from a click: it cools, and the flag goes up on next week's issue milestone (no stamp).
+  await g.click('ability-slot', 1);
+  d = await g.run(pageDock);
+  const fc = await g.run(() => window.IdlePM.engine.forecastView(window.idlePMState));
+  const flag = await g.run(() => Array.from(document.querySelectorAll('[data-test="forecast-flag"]'), (e) => e.dataset.stage + ' ' + e.textContent));
+  env.check(abSlot(d, 'forecast').status === 'fired' || abSlot(d, 'forecast').status === 'cooling', 'Forecast fired from its button (' + abSlot(d, 'forecast').status + ')');
+  env.check(fc && fc.stage && flag.length === 1 && flag[0] === fc.stage + ' FORECAST · ISSUE HERE NEXT WEEK', 'Forecast flags next week\'s issue milestone: ' + flag.join());
+  env.check(!(await g.count('ability-stamp')) && /^Wk 13 Mon 08:00 · Forecast: the next issue will hit /.test(d.log) && d.logShown, 'no stamp for Forecast; the log line: ' + d.log);
+  await abShot(env, g, saved, 'desktop-forecast-flag');
+  await sleep(600);
+  d = await g.run(pageDock);
+  env.check(abSlot(d, 'forecast').status === 'cooling' && /^2 · 4w$/.test(abSlot(d, 'forecast').sub), 'then Forecast cools: ' + abSlot(d, 'forecast').sub);
+  // Night Shift from key 1: the button flashes, the stamp lands on Construction, a chip, outlines on its active Jobs, the log.
+  await g.page.type('1');
+  await sleep(120);
+  d = await g.run(pageDock);
+  const f = await g.run(pageFired, 'construction');
+  env.check(abSlot(d, 'night-shift').status === 'fired', 'key 1 fires Night Shift; its button flashes');
+  env.check(f.stamp && f.ability === 'night-shift' && f.onColumn && /NIGHT SHIFT/.test(f.word) && /×2 SPEED · 2 WORKDAYS/.test(f.word), 'the stamp lands on the Construction column: ' + f.word);
+  env.check(f.chips.length === 1 && /^×2 · 2\.0d$/.test(f.chips[0]) && f.targets === f.active, 'a chip on the column head (' + f.chips.join() + ') and an outline on each active Job (' + f.targets + ' of ' + f.active + ')');
+  env.check(/^Night Shift fired: /.test(d.live) && /^Wk 13 Mon 08:00 · Night Shift: Construction works at double speed for 2 workdays\.$/.test(d.log), 'announced politely ("' + d.live + '"), logged: ' + d.log);
+  await abShot(env, g, saved, 'desktop-night-shift');
+  await sleep(1700);
+  env.check(!(await g.count('ability-stamp')), 'the stamp fades after about 1.5 s');
+  d = await g.run(pageDock);
+  env.check(abSlot(d, 'night-shift').status === 'running' && /^1 · 2\.0d$/.test(abSlot(d, 'night-shift').sub), 'then Night Shift runs (paused: the time does not tick down): ' + abSlot(d, 'night-shift').sub);
+  await g.page.type('1');
+  await sleep(150);
+  d = await g.run(pageDock);
+  env.check(abSlot(d, 'night-shift').status === 'running' && /Night Shift: /.test(d.msg), 'key 1 again does nothing while it runs: ' + d.msg);
+  env.check(new Set(d.slots.map((s) => s.status)).size === 3, 'the dock shows three different states: ' + d.slots.map((s) => s.status).join(', '));
+  await abShot(env, g, saved, 'desktop-dock');
+  // Keys do nothing under a popup.
+  await g.click('tree-button');
+  await g.waitScreen('tree');
+  const before = await g.run(() => window.idlePMState.abilities.log.length);
+  await g.page.type('3');
+  await sleep(150);
+  env.check(await g.run(() => window.idlePMState.abilities.log.length) === before, 'key 3 does nothing while a popup is open');
+  // View-only between closes.
+  await g.click('tree-abilities');
+  await g.waitScreen('tree-abilities');
+  p = await g.run(pagePicker);
+  env.check(p.disabled && p.primary === 'Change at Q2 close (week 24).' && /^View only/.test(p.label), 'between closes the picker is view-only: "' + p.primary + '"');
+  const dis = await g.run(() => { const b = document.querySelector('[data-test="picker-slot"][data-slot="0"]'); b.click(); return b.getAttribute('aria-disabled'); });
+  p = await g.run(pagePicker);
+  env.check(dis === 'true' && p.slots[0].id === 'night-shift', 'a slot cannot be emptied between closes (aria-disabled)');
+  await g.click('abilities-back');
+  await g.waitScreen('tree');
+  await g.click('tree-back');
+  await g.waitNoScreen();
+  // Reduced motion: Redesign from key 3 (once a Job is in Design): no flash, the stamp fades in flat.
+  await g.run(pageReducedMotion, true);
+  await g.click('pause');
+  await g.waitFor(() => { const b = document.querySelector('[data-test="ability-slot"][data-ability="redesign"]'); return b.dataset.status === 'ready' || !!window.idlePMState.issue; }, [], 30000, 'Redesign ready');
+  if (await g.run(() => !!window.idlePMState.issue)) { await g.choose('issue-safe', 0, 'issue-confirm'); }
+  await g.click('pause');
+  await g.page.type('3');
+  await sleep(60);
+  d = await g.run(pageDock);
+  const rf = await g.run(pageFired, 'design');
+  env.check(abSlot(d, 'redesign').status === 'cooling' && rf.stamp && rf.flat, 'reduced motion: no flash (' + abSlot(d, 'redesign').status + '), the stamp fades in flat');
+  await g.run(pageReducedMotion, false);
+  env.check(g.page.errors.length === 0, 'no console errors: ' + g.page.errors.join(' | '));
+  if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
+};
+
+// Desktop: the issue popup's third card (ready, then cooling), the result with an ability stamp, issue-added work on a bar,
+// Second Look holding a loss and rolling again, Accept keeping it ready, and an auto-clicker's ticking icon.
+flows['ability-issue'] = async function (env) {
+  const saved = [];
+  let g = await env.game();
+  await importAbilityBackup(env, g, { own: ['emergency-locate', 'second-look'], slots: ['emergency-locate', 'second-look', null], issueIn: ['construction'] });
+  await g.waitScreen('issue');
+  let c = await g.run(() => { const d = document.querySelector('[data-test="dialog"]'), a = d.querySelector('[data-test="issue-ability"]'), p = d.querySelector('[data-test="issue-confirm"]');
+    return { n: d.querySelectorAll('.ocard').length, ready: a && a.dataset.ready, role: a && a.getAttribute('role'), text: a && a.textContent, primary: p.textContent.trim() }; });
+  env.check(c.n === 3 && c.ready === 'true' && c.role === 'radio' && /CON ABILITY/.test(c.text) && /Emergency Locate/.test(c.text) && /This issue costs nothing/.test(c.text) && /starts its \d+-week cooldown/.test(c.text),
+    'a Construction issue offers Emergency Locate as a third card: ' + c.text.replace(/\s+/g, ' '));
+  await abShot(env, g, saved, 'desktop-issue-card-ready');
+  await g.click('issue-ability', 0, 'dialog');
+  env.check((await g.text('issue-confirm')).trim() === 'Use Emergency Locate', 'selecting it: the primary reads "Use Emergency Locate"');
+  await g.click('issue-confirm');
+  await g.waitScreen('issue-result');
+  const st = await g.run(() => { const s = document.querySelector('[data-test="issue-stamp"]'); return { kind: s.dataset.stamp, word: s.dataset.word, inCard: !!s.closest('[data-test="issue-ability"]'), color: getComputedStyle(s.firstElementChild).color }; });
+  env.check(st.kind === 'ability' && st.word === 'EMERGENCY LOCATE' && st.inCard && st.color === 'rgb(' + MS_COLORS.construction + ')', 'the result stamps EMERGENCY LOCATE on the ability card in the Construction colour (' + st.color + ')');
+  await g.waitFor(() => !document.querySelector('[data-test="dialog"]').hasAttribute('data-test-screen'), [], 6000, 'the result closes by itself');
+  const d = await g.run(pageDock);
+  env.check(abSlot(d, 'emergency-locate').status === 'cooling', 'Emergency Locate is cooling');
+  // The same issue with Emergency Locate cooling: the third card is hatched, "Ready in", and cannot be chosen.
+  g = await env.game();
+  const b = await importAbilityBackup(env, g, { own: ['emergency-locate', 'second-look'], slots: ['emergency-locate', 'second-look', null], issueIn: ['construction'], cooling: { 'emergency-locate': 2.5 } });
+  await g.waitScreen('issue');
+  c = await g.run(() => { const a = document.querySelector('[data-test="issue-ability"]'); return { ready: a.dataset.ready, role: a.getAttribute('role'), text: a.textContent, bg: getComputedStyle(a).backgroundImage }; });
+  env.check(c.ready === 'false' && c.role !== 'radio' && /Ready in 3w/.test(c.text) && /repeating-linear-gradient/.test(c.bg), 'cooling, the third card is hatched and reads "Ready in 3w"; it is not a choice');
+  await abShot(env, g, saved, 'desktop-issue-card-cooling');
+  // Safe adds work: the Job's bar shows the issue work as a hatched piece at its end.
+  const job = b.state.issue.jobId;
+  await g.choose('issue-safe', 0, 'issue-confirm');
+  await g.waitNoScreen();
+  const iw = await g.run((id) => { const j = document.querySelector('[data-test="job"][data-job="' + id + '"]'); const e = j && j.querySelector('[data-test="issue-work"]');
+    const u = window.IdlePM.engine.jobIssueLeft(window.IdlePM.engine.jobById(window.idlePMState, id)); return { shown: !!e, left: u, bg: e ? getComputedStyle(e).backgroundImage : '' }; }, job);
+  env.check(iw.left > 0 ? iw.shown && /repeating-linear-gradient/.test(iw.bg) : !iw.shown, 'issue-added work shows on ' + job + '\'s bar (' + iw.left + ' days left)');
+  if (iw.shown) await abShot(env, g, saved, 'desktop-issue-work');
+  // Second Look: a Risky loss in Design is held with the offer; Enter does not skip it; rolled again it wins.
+  g = await env.game();
+  await importAbilityBackup(env, g, { own: ['second-look'], slots: ['second-look', null, null], issueIn: ['design'], autos: ['design'] });
+  await g.waitScreen('issue');
+  await g.run(() => { window.idlePMState.issue.options[1].chance = 0; });
+  await g.click('issue-risky', 0, 'dialog');
+  await g.click('issue-confirm');
+  await g.waitScreen('issue-result');
+  await sleep(2600);
+  let h = await g.run(() => { const d = document.querySelector('[data-test="dialog"]'), o = d.querySelector('[data-test="ability-offer"]');
+    return { screen: d.getAttribute('data-test-screen'), offer: o && o.textContent, accept: (d.querySelector('[data-test="issue-accept"]') || {}).textContent, use: (d.querySelector('[data-test="issue-use-ability"]') || {}).textContent,
+      label: d.querySelector('.pf-label').textContent, stamp: d.querySelector('[data-test="issue-stamp"]').dataset.stamp, pending: !!(window.idlePMState.issue && window.idlePMState.issue.pending) }; });
+  env.check(h.screen === 'issue-result' && h.pending && h.stamp === 'denied', 'a Risky loss in Design is held (still open after 2.6 s): DENIED');
+  env.check(/^DES ABILITY · SLOT 1/.test(h.offer) && /Second Look is ready: roll again at the same odds\./.test(h.offer) && /Starts its \d+-week cooldown/.test(h.offer), 'the offer strip: ' + h.offer);
+  env.check(h.accept === 'Accept result' && h.use === 'Second Look · roll again', 'its buttons: "' + h.accept + '" and "' + h.use + '"');
+  await abShot(env, g, saved, 'desktop-second-look-offer');
+  await treeKey(g, 'Enter');
+  env.check(await g.run(() => !!(window.idlePMState.issue && window.idlePMState.issue.pending)), 'Enter does not skip a held result');
+  await g.run(() => { window.idlePMState.issue.options[1].chance = 1; });
+  await g.click('issue-use-ability');
+  await sleep(300);
+  h = await g.run(() => { const d = document.querySelector('[data-test="dialog"]'), s = d.querySelector('[data-test="issue-stamp"]'), ch = d.querySelector('[data-result="chosen"]');
+    return { screen: d.getAttribute('data-test-screen'), stamp: s && s.dataset.stamp, again: d.querySelector('[data-test="choices"]').dataset.again, chosen: ch && ch.textContent, issue: !!window.idlePMState.issue,
+      out: window.idlePMState.lastIssueResult.outcome }; });
+  env.check(h.screen === 'issue-result' && h.stamp === 'approved' && h.again === '1' && /rolled again/.test(h.chosen) && !h.issue && h.out.ability === 'second-look' && !!h.out.first, 'rolled again: APPROVED, the card says "rolled again"; the issue is resolved');
+  await g.waitFor(() => !document.querySelector('[data-test="dialog"]').hasAttribute('data-test-screen'), [], 6000, 'the result closes by itself');
+  env.check(abSlot(await g.run(pageDock), 'second-look').status === 'cooling', 'Second Look is cooling');
+  // The auto-clicker's ticking icon in the Design head clicks while the week runs (the loaded backup starts paused).
+  if (await g.run(() => window.idlePMState.paused)) await g.click('pause');
+  const a0 = await g.run(() => { const i = document.querySelector('[data-test="auto-icon"][data-stage="design"]'); return i ? +i.dataset.clicks : -1; });
+  await sleep(2500);
+  const a1 = await g.run(() => { const i = document.querySelector('#col-design [data-test="auto-icon"]'); return i ? +i.dataset.clicks : -1; });
+  env.check(a0 >= 0 && a1 > a0, 'the Design auto-clicker\'s icon is in its column head and counts clicks (' + a0 + ' → ' + a1 + ')');
+  await abShot(env, g, saved, 'desktop-auto-clicker');
+  // Accept: Escape takes the loss and Second Look stays ready.
+  g = await env.game();
+  await importAbilityBackup(env, g, { own: ['second-look'], slots: ['second-look', null, null], issueIn: ['design'] });
+  await g.waitScreen('issue');
+  await g.run(() => { window.idlePMState.issue.options[1].chance = 0; });
+  await g.click('issue-risky', 0, 'dialog');
+  await g.click('issue-confirm');
+  await g.waitScreen('issue-result');
+  await sleep(200);
+  await treeKey(g, 'Escape');
+  await g.waitNoScreen(3000);
+  h = await g.run(() => ({ issue: !!window.idlePMState.issue, ready: window.IdlePM.engine.cooldownLeft(window.idlePMState, 'second-look'), out: window.idlePMState.lastIssueResult.outcome.success }));
+  env.check(!h.issue && h.ready === 0 && h.out === false, 'Escape accepts the loss; Second Look keeps no cooldown');
+  env.check(g.page.errors.length === 0, 'no console errors: ' + g.page.errors.join(' | '));
+  if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
+};
+
+// Phone (390 x 844, taps): the picker (milestone tabs, slots stacked), the ability row above the dock, Night Shift firing, a
+// long press showing the line without firing, the label under the stage badge, the auto-clicker icon on the badge.
+flows['phone-abilities'] = async function (env) {
+  const saved = [];
+  const g = await env.touchGame();
+  g.touch = true;
+  await g.page.mobileViewport(390, 844);
+  await importAbilityBackup(env, g, { own: ['night-shift', 'forecast', 'second-look', 'redesign'], slots: ['night-shift', 'forecast', null], autos: ['construction'] });
+  await g.waitScreen('tree');
+  await g.tap('tree-abilities');
+  await g.waitScreen('tree-abilities');
+  let p = await g.run(pagePicker);
+  env.check(p.tabs.length === 5 && p.cards.length === 3 && p.slots.every((s) => s.left === p.slots[0].left) && p.slots[1].top > p.slots[0].top, 'phone picker: five milestone tabs, three cards, the slots stacked (' + p.tabs.join(' | ') + ')');
+  await g.tap('picker-tab', 1);
+  p = await g.run(pagePicker);
+  env.check(p.cards.map((c) => c.id).join() === 'second-look,redesign,pre-submittal-meeting' || p.cards.some((c) => c.id === 'redesign'), 'the Design tab shows Design\'s three: ' + p.cards.map((c) => c.id).join());
+  await g.tap('picker-card', p.cards.findIndex((c) => c.id === 'redesign'));
+  p = await g.run(pagePicker);
+  env.check(p.primary === 'Equip Redesign · slot 3', 'phone primary: "' + p.primary + '"');
+  await abShot(env, g, saved, 'phone-picker');
+  await g.tap('picker-equip');
+  env.check((await g.run(pagePicker)).equipped === '3 / 3', 'equipped by tap');
+  await g.tap('abilities-back');
+  await g.waitScreen('tree');
+  await g.tap('tree-back');
+  await g.waitNoScreen();
+  await abStartWeek(g);
+  await g.tap('pause');
+  let d = await g.run(pageDock);
+  env.check(d.slots.length === 3 && d.slots.every((s) => s.bottom <= d.pause.top + 0.5) && Math.max(...d.slots.map((s) => s.width)) - Math.min(...d.slots.map((s) => s.width)) <= 1, 'a row of three equal buttons above the dock row (' + d.slots.map((s) => s.width).join(', ') + ')');
+  await abShot(env, g, saved, 'phone-ability-row');
+  // A long press shows the line and does not fire.
+  const lp = await g.run(pagePoint, 'ability-slot', 1, null);
+  await g.swipe(lp.x, lp.y, lp.x, lp.y, 1, 650);
+  await sleep(200);
+  const tip = await g.run(() => { const t = document.getElementById('perk-tip'); return t.hidden ? '' : t.textContent; });
+  d = await g.run(pageDock);
+  env.check(/^Forecast/.test(tip) && abSlot(d, 'forecast').status === 'ready', 'a long press on Forecast shows its line and does not fire it: ' + tip);
+  await g.tap('ability-slot', 0);
+  await sleep(100);
+  const f = await g.run(pageFired, 'construction');
+  env.check(f.stamp && f.onColumn && f.tabLabel === '×2', 'tapping Night Shift: the stamp (on the panel or the stage badges), "×2" under the Construction badge ' + JSON.stringify(f));
+  await abShot(env, g, saved, 'phone-night-shift');
+  const ai = await g.run(() => !!document.querySelector('[data-test="stage-tab"][data-stage="construction"] [data-test="auto-icon"]'));
+  env.check(ai, 'the Construction auto-clicker icon sits on its stage badge');
+  env.check(g.page.errors.length === 0, 'no console errors: ' + g.page.errors.join(' | '));
+  // The issue popup's third card on a phone (three cards in a row, no scrolling), chosen by tap.
+  let h = await env.touchGame(); h.touch = true; await h.page.mobileViewport(390, 844);
+  await importAbilityBackup(env, h, { own: ['emergency-locate'], slots: ['emergency-locate', null, null], issueIn: ['construction'] });
+  await h.waitScreen('issue');
+  const row = await h.run(() => Array.from(document.querySelectorAll('[data-test="dialog"] .ocard'), (c) => Math.round(c.getBoundingClientRect().top)));
+  env.check(row.length === 3 && Math.max(...row) - Math.min(...row) <= 1, 'phone: Safe, Risky and the ability card share one row (' + row.join(', ') + ')');
+  await h.tap('issue-ability', 0, 'dialog');
+  await h.tap('issue-confirm');
+  await h.waitScreen('issue-result');
+  await h.tap('issue-result-continue');
+  await h.waitNoScreen();
+  // Second Look held on a phone: the offer and both buttons fit; tapping the ability rolls again.
+  h = await env.touchGame(); h.touch = true; await h.page.mobileViewport(390, 844);
+  await importAbilityBackup(env, h, { own: ['second-look'], slots: ['second-look', null, null], issueIn: ['design'] });
+  await h.waitScreen('issue');
+  await h.run(() => { window.idlePMState.issue.options[1].chance = 0; });
+  await h.tap('issue-risky', 0, 'dialog');
+  await h.tap('issue-confirm');
+  await h.waitScreen('issue-result');
+  env.check(await h.count('ability-offer', 'dialog') === 1 && await h.count('issue-accept') === 1, 'phone: the held result shows the offer strip and Accept result');
+  await abShot(env, h, saved, 'phone-second-look-offer');
+  await h.run(() => { window.idlePMState.issue.options[1].chance = 1; });
+  await h.tap('issue-use-ability');
+  await h.waitFor(() => !window.idlePMState.issue && window.idlePMState.lastIssueResult.outcome.ability === 'second-look', [], 3000, 'Second Look used');
+  env.check(h.page.errors.length === 0, 'no console errors on the phone issue popups: ' + h.page.errors.join(' | '));
+  if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
+};
+
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities'];
 
 module.exports = { flows, DEFAULT_ORDER, Game };

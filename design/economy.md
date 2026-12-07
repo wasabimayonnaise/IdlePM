@@ -159,7 +159,7 @@ The price of the next step, in bonus passings, with *n* = the levels already bou
 - **Between closes**, the Tech tree button opens it **view-only**: the primary button is disabled and reads "Opens at Q<n> close (week <w>)"; the details still work.
 - **Kept:** the tree is the Project's. It carries over between years with the bonus bank. A missed year ends the Project, and a New Run starts with an empty tree and bank.
 - **Route shapes:** each milestone's map has its own drawing (the same unlocks and rules): Capacity Engineering a trunk, Design a staircase, Permitting a fan, Construction a street, Activation a U-turn. The start node is a rectangle feeding a 3-way splitter; line 2 splits at a 2-way splitter (drawn only, not unlocks). A selected triangle makes the upgrades it raises glow. See `design/tech-tree.md`.
-- **Build 13 defers** the abilities, the auto-clickers and the draft, token and perk ends (listed under each milestone below). They are on the map: a triangle whose extra is deferred can still be bought for its level-cap raise and says "Ability: coming in the next update."; a deferred end says "Coming in the next update" and can't be bought yet. The Abilities button shows 0 / 3 and opens a short "Coming in the next update" note.
+- **Build 13 deferred** the abilities, the auto-clickers and the draft, token and perk ends. **Build 14.0** adds the 15 abilities (three slots, equipped in the picker behind the tree's Abilities button at a quarter close, fired from the dock or as a third card on an issue or offered on a lost roll; `design/abilities.md`) and the 5 auto-clickers, so every triangle states its real effect. **Still owed for 14.1:** the ten draft, token and perk ends (Capacity Lead, Long-Range Plan, Design Lead, Design Standards, Permit Lead, Friends at City Hall, Construction Manager, Ribbon Cutting, Activation Lead, Fiscal Close Champion): shown on the map, they say "Coming in the next update" and can't be bought yet.
 
 ---
 
@@ -259,7 +259,7 @@ The price of the next step, in bonus passings, with *n* = the levels already bou
 | ▷ Node Split Program | **Ability: Node Split** (every 6 weeks): the next 3 Jobs to finish CE get +15% passings |
 | ◎ Long-Range Plan | Token bank holds 5 instead of 3, plus 1 free token at each quarter close |
 
-**Build 13:** every unlock above is on the map and in the game, except these, coming in the next update: the abilities of Utilization Dashboard, War Room, Node Split Program and the auto-clicker Desk Autopilot (those triangles can already be bought for their level-cap raise), and the ends Capacity Lead and Long-Range Plan (shown, not buyable yet). Level caps: ○ 3, □ 4, ◇ 5 before any triangle.
+**Build 14.0:** every unlock above is in the game, including the abilities of Utilization Dashboard, War Room, Node Split Program (`design/abilities.md`) and the auto-clicker Desk Autopilot, except the ends Capacity Lead and Long-Range Plan, which come in 14.1 (shown, not buyable yet). Level caps: ○ 3, □ 4, ◇ 5 before any triangle.
 
 ### Year perks (20)
 
@@ -344,7 +344,7 @@ The price of the next step, in bonus passings, with *n* = the levels already bou
 | ▷ Value Engineering | **Ability: Redesign** (every 6 weeks): the Job in Design with the most housings gets +20% passings |
 | ◎ Design Standards | A 7th perk slot |
 
-**Build 13:** every unlock above is on the map and in the game, except these, coming in the next update: the abilities of Right-of-Way Desk, Peer Review, Value Engineering and the auto-clicker Batch Plot (those triangles can already be bought for their level-cap raise), and the ends Design Lead and Design Standards (shown, not buyable yet). Level caps: ○ 3, □ 4, ◇ 5 before any triangle.
+**Build 14.0:** every unlock above is in the game, including the abilities of Right-of-Way Desk, Peer Review, Value Engineering (`design/abilities.md`) and the auto-clicker Batch Plot, except the ends Design Lead and Design Standards, which come in 14.1 (shown, not buyable yet). Level caps: ○ 3, □ 4, ◇ 5 before any triangle.
 
 ### Year perks (20)
 
@@ -429,7 +429,7 @@ The price of the next step, in bonus passings, with *n* = the levels already bou
 | ▷ Master Agreement | **Ability: Blanket Permit** (every 6 weeks): the 3 Jobs at the front of the Permitting queue start 50% done |
 | ◎ Friends at City Hall | +1 extra token at any month close that beat its goal by 10% or more |
 
-**Build 13:** every unlock above is on the map and in the game, except these, coming in the next update: the abilities of Plan Checker Liaison, Revision Desk, Master Agreement and the auto-clicker Status Bot (those triangles can already be bought for their level-cap raise), and the ends Permit Lead and Friends at City Hall (shown, not buyable yet). Level caps: ○ 3, □ 4, ◇ 5 before any triangle.
+**Build 14.0:** every unlock above is in the game, including the abilities of Plan Checker Liaison, Revision Desk, Master Agreement (`design/abilities.md`) and the auto-clicker Status Bot, except the ends Permit Lead and Friends at City Hall, which come in 14.1 (shown, not buyable yet). Level caps: ○ 3, □ 4, ◇ 5 before any triangle.
 
 ### Year perks (20)
 
@@ -516,7 +516,7 @@ Construction works per housing, so many effects act on single housings.
 | ▷ Night Shift | **Ability: Night Shift** (every 6 weeks): Construction works at double speed for 2 workdays |
 | ◎ Ribbon Cutting | Week cards last two weeks |
 
-**Build 13:** every unlock above is on the map and in the game, except these, coming in the next update: the abilities of Spare Crew, Utility Coordinator, Night Shift and the auto-clicker Check-In Radio (those triangles can already be bought for their level-cap raise), and the ends Construction Manager and Ribbon Cutting (shown, not buyable yet). Level caps: ○ 3, □ 4, ◇ 5 before any triangle.
+**Build 14.0:** every unlock above is in the game, including the abilities of Spare Crew, Utility Coordinator, Night Shift (`design/abilities.md`) and the auto-clicker Check-In Radio, except the ends Construction Manager and Ribbon Cutting, which come in 14.1 (shown, not buyable yet). Level caps: ○ 3, □ 4, ◇ 5 before any triangle.
 
 ### Year perks (20)
 
@@ -603,7 +603,7 @@ Activation is where Jobs clear and are scored, so raw-passing effects here pay o
 | ▷ Launch Party | **Ability: Launch Party** (every 6 weeks): Jobs clearing in the next 2 workdays deliver +10% raw passings |
 | ◎ Fiscal Close Champion | Every month-close draft includes one Fiscal Close card |
 
-**Build 13:** every unlock above is on the map and in the game, except these, coming in the next update: the abilities of Light Meter, NOC Liaison, Launch Party and the auto-clicker Auto-Provisioning (those triangles can already be bought for their level-cap raise), and the ends Activation Lead and Fiscal Close Champion (shown, not buyable yet). Level caps: ○ 3, □ 4, ◇ 5 before any triangle.
+**Build 14.0:** every unlock above is in the game, including the abilities of Light Meter, NOC Liaison, Launch Party (`design/abilities.md`) and the auto-clicker Auto-Provisioning, except the ends Activation Lead and Fiscal Close Champion, which come in 14.1 (shown, not buyable yet). Level caps: ○ 3, □ 4, ◇ 5 before any triangle.
 
 ### Year perks (20)
 
@@ -685,7 +685,9 @@ Scoring cards that turn good weeks and months into bonus passings. They never ch
    - Engine: the five maps as data, level caps by shape and triangles, spans across the split, unlock order, costs, buying with bonus passings, every passive effect.
    - Quarter-close screen and view-only tree; save migration from Build 12 (empty tree, bank kept).
    - Deferred to the next update: abilities and the 3-ability limit, auto-clickers, and the draft, token and perk ends.
-4. **Cards:** the 165-card pool and the new draft rules.
-5. **Issues:** new Risky odds and rewards, Crew no-show fix, permit-stamp animation.
+4. **Build 14.0, abilities:** the 15 abilities, the 3-slot picker, dock buttons and keys 1-3, the ability card on an issue and the offer on a lost roll, per-Job tracking of issue-added work, the 5 auto-clickers, and each week's issue planned a week ahead (so Forecast is exact); save migration from Build 13 (`design/abilities.md`).
+5. **Build 14.1:** the ten draft, token and perk ends.
+6. **Cards:** the 165-card pool and the new draft rules.
+7. **Issues:** new Risky odds and rewards, Crew no-show fix, permit-stamp animation.
 
 Then roadmap step 5, Balance, tunes everything marked *(Balance)*.

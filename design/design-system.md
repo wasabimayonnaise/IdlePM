@@ -177,7 +177,18 @@ Confirming Safe or Risky no longer closes the issue at once: the same popup show
 - **Closing:** it closes by itself 1.2s after the stamp lands (`config.ui.resultHoldMs`; `config.ui` holds presentation timings only and never enters a run or a save). Any click or tap, Enter, Space or Escape closes it at once. The key or click that confirmed does not count, and a held key (key repeat) never does, so holding a key skips at most one result. The primary reads **Continue**.
 - **Paused:** the board stays paused until it closes.
 - **Screen readers:** a polite live region in the popup announces the result once ("Approved: no delay.", "Denied: +1.5 day(s) of Construction work."). The toast is no longer a live region.
-- **Later:** Build 14 abilities may keep the result open; `feedback.shouldHoldResult` is the hook, and it returns false for now.
+- **Build 14:** an Issue ability chosen as the third card stamps its name (**EMERGENCY LOCATE**, 28px) in its milestone colour; a loss an After-a-loss ability covers is held (`feedback.shouldHoldResult`, true for a record with `pending`): see Abilities below.
+
+## Abilities (Build 14, `abilities.md`)
+
+- **Colour:** each ability takes its milestone's colour token (`--ms` from the `.ms-<stage>` class); nothing new is added to the palette. Issue-added work is `warn`, hatched.
+- **Dock buttons** (150 × 46 on desktop, a third of the row on a phone): the name (Space Grotesk 13px bold) over a Space Mono 9px status line ("1 · READY", "2 · 4W", "1 · 2.0D", "NEEDS A CE ISSUE"), with an indicator at the right. Ready: a 2px ring in `--ms` with its glow, the dot filled. Just fired (0.5 s): a white ring and white glow. Running: the ring and a 3px bar along the bottom that drains. Armed: the ring and a pulsing dot. Waiting: `bg-500`, a 1px inset outline in `--ms` at 55%, a hollow dot. Cooling: the same with the section hatch (white at 6%, 45°, 9px) and a conic pie filling in `--ms`. Empty: dashed `line-300`, "Empty slot". Desktop: left of Pause, after a 1px `line-200` divider.
+- **Firing:** a stamp on the milestone's column (the issue stamp's ink and border, 3px, Space Mono 20px name over a 10px subline, turned −7°, landing in 220ms, fading at 1.2 s, gone at 1.5 s; flat fade with reduced motion); a 2px outline in `--ms` on the Jobs it affects while it lasts; a chip on the column head (`--ms` fill, dark Space Mono 9px: "×2 · 1.4d", "+15% · 2 LEFT"); a log line above the dock for 10 s.
+- **Forecast:** a hatched `warn` flag "FORECAST · ISSUE HERE NEXT WEEK" on the column head; "No issue forecast" by the week title.
+- **Auto-clickers:** a 14px timer glyph in `--ms` on the column head, scaling 1.3 → 1 on each click (still with reduced motion).
+- **Issue card:** the third card is 252px wide (Safe and Risky shrink to match), its badge "<CODE> ABILITY" on `--ms`, a full bar in `--ms`, "100%" and the effect, and the footer "starts its N-week cooldown". Cooling: hatched, 70% opacity, "Ready in Nw", not a choice. Result cards are 232px tall on desktop so the outcome box and the offer fit 880 × 620.
+- **Offer strip** (a held result): under the outcome box, a 4px `--ms` rule at the left, "<CODE> ABILITY · SLOT n" and the cooldown on one line, "<Name> is ready: <offer>." under it. Footer: Accept result (secondary) and "<Name> · <action>" (primary).
+- **Picker:** the tree popup's frame; three slot buttons (filled: number, name, code and state, a 2px `--ms` ring, a pie and weeks when cooling; empty: dashed); a legend of the four grey kind chips; a 5 × 3 grid, one column per milestone under its code and a 2px underline, 104px cards (owned: name, kind chip, "every Nw", the effect clamped to 3 lines; equipped: `--ms` tint and a slot badge; selected: raised 3px, `--ms` ring and a white outer ring; not owned: the lock hatch, the triangle and line).
 
 ## Job tile states
 
