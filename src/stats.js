@@ -186,7 +186,9 @@
         permitShare: known.length ? r3(permits / known.length) : null, permitKnown: known.length, scope: scope },
       stages: stages,
       clicks: clicks,
-      issues: { count: log.length, safe: log.length - risky.length, risky: risky.length,
+      // ability: an Issue ability chosen as the third card (Build 14); Second Look, Rollback and Fast Resubmit stay Risky.
+      issues: { count: log.length, safe: log.filter(function (x) { return x.outcome.kind === 'safe'; }).length, risky: risky.length,
+        ability: log.filter(function (x) { return x.outcome.kind === 'ability'; }).length,
         riskyBetter: risky.filter(function (x) { return x.outcome.success; }).length, riskyWorse: risky.filter(function (x) { return !x.outcome.success; }).length },
       perks: { log: Array.isArray(stats.perks) ? stats.perks.slice() : NOT_TRACKED, tokensEarned: earned,
         tokensSpent: (typeof state.yearStartTokens === 'number' ? state.yearStartTokens : cfg.rerolls.startTokens) + earned - state.tokens, oneShotsUsed: oneShots,
