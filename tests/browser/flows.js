@@ -159,7 +159,11 @@ class Game {
     await this.page.click(p.x, p.y);
     await sleep(60);
   }
-  async speed(v) { await this.click('speed-' + v + 'x'); }
+  // The one speed button (14.0 finish, every layout): click it until the speed is v.
+  async speed(v) {
+    for (let i = 0; i < 5 && (await this.status()).speed !== v; i++) await this.click('speed-cycle');
+    if ((await this.status()).speed !== v) throw new Error('speed-cycle did not reach ' + v + 'x');
+  }
   // Touch (phone flows): a tap or a double tap on a hooked element, and a finger pressed at a point.
   async tap(hook, index, within) {
     const p = await this.run(pagePoint, hook, index || 0, within || null);
@@ -183,8 +187,8 @@ class Game {
   }
   // Phone: the one speed button cycles; tap it until the speed is v.
   async phoneSpeed(v) {
-    for (let i = 0; i < 5 && (await this.status()).speed !== v; i++) await this.tap('phone-speed');
-    if ((await this.status()).speed !== v) throw new Error('phone-speed did not reach ' + v + 'x');
+    for (let i = 0; i < 5 && (await this.status()).speed !== v; i++) await this.tap('speed-cycle');
+    if ((await this.status()).speed !== v) throw new Error('speed-cycle did not reach ' + v + 'x');
   }
   // New game at the opening pick: take the first perk and start Week 1.
   async startWeek1(query) {
@@ -364,13 +368,25 @@ flows['pause-speed'] = async function (env) {
   await sleep(600);
   const s2 = await g.status();
   env.check(!s2.paused && s2.simMs > s.simMs && (await g.text('pause')).trim() === 'Pause', 'Play runs the clock again and the button says Pause');
-  const tips = await g.run(() => Array.from(document.querySelectorAll('[data-test^="speed-"]'), (b) => b.getAttribute('aria-label') + '|' + b.getAttribute('data-tip-title')));
-  env.check(tips.join() === ['1× speed|1× speed', '1.5× speed|1.5× speed', '3× speed|3× speed', '5× speed|5× speed'].join(), 'speed buttons carry their speed as label and tooltip: ' + tips.join(', '));
+  // 14.0 finish: two controls, Play/Pause and one speed button that cycles 1x -> 1.5x -> 3x -> 5x -> 1x and shows its speed.
+  env.check(await g.count('speed-1x') === 0 && await g.count('speed-cycle') === 1, 'one speed button (no row of four)');
+  const seen = [];
+  for (const v of [1.5, 3, 5, 1]) {
+    await g.click('speed-cycle');
+    const b = await g.run(() => { const e = document.querySelector('[data-test="speed-cycle"]'); return { text: e.textContent.trim(), label: e.getAttribute('aria-label'), tip: e.getAttribute('data-tip-title') }; });
+    seen.push((await g.status()).speed);
+    env.check((await g.status()).speed === v && b.text === v + '×' && b.tip === 'Speed ' + v + '×' && b.label.indexOf('Speed ' + v + '×') === 0, 'a click moves to ' + v + 'x and the button shows it (' + JSON.stringify(b) + ')');
+  }
+  env.check(seen.join() === '1.5,3,5,1', 'the cycle: 1x -> 1.5x -> 3x -> 5x -> 1x (' + seen.join(' -> ') + ')');
+  if (env.browser.name !== 'firefox') {
+    await g.run(() => document.querySelector('[data-test="speed-cycle"]').focus());
+    await g.page.key('Enter');
+    await sleep(100);
+    env.check((await g.status()).speed === 1.5, 'Enter on the focused speed button cycles too');
+  } else env.hand('Enter or Space on the focused speed button cycles the speed (headless Firefox gives the page no focus; checked in Brave)');
   for (const v of [1, 1.5, 3, 5]) {
     await g.speed(v);
-    const pressed = await g.run(() => Array.from(document.querySelectorAll('[data-test^="speed-"]'), (b) => b.getAttribute('data-test') + '=' + b.getAttribute('aria-pressed')));
-    env.check((await g.status()).speed === v, 'speed button ' + v + 'x sets speed ' + v);
-    env.check(pressed.filter((p) => p.endsWith('=true')).join() === 'speed-' + v + 'x=true', 'only ' + v + 'x shows as pressed: ' + pressed.join(' '));
+    env.check((await g.status()).speed === v, 'the speed button sets speed ' + v);
     const a = await g.run(() => [window.idlePMState.simMs, Date.now()]);
     await sleep(1000);
     const b = await g.run(() => [window.idlePMState.simMs, Date.now()]);
@@ -734,15 +750,11 @@ flows['board-ui'] = async function (env) {
   await sleep(900);
   env.check(/passings/.test(await g.run(tip)), 'leaving and coming back shows it again after the delay');
   await g.page.move(5, 5);
-  // Dock: icons centred in their buttons, all four speed icons the same size.
+  // Dock: Play/Pause (a text button) and the speed button, its icon centred over its speed.
   env.check(/^(Pause|Play)$/.test((await g.text('pause')).trim()), 'the pause button is a text button');
-  const dock = await g.run(() => Array.from(document.querySelectorAll('[data-test^="speed-"]'), (b) => {
-    const r = b.getBoundingClientRect(), i = b.querySelector('svg').getBoundingClientRect();
-    return { h: b.getAttribute('data-test'), dx: Math.abs((i.left + i.width / 2) - (r.left + r.width / 2)), dy: Math.abs((i.top + i.height / 2) - (r.top + r.height / 2)), w: i.width, ih: i.height };
-  }));
-  env.check(dock.every((d) => d.dx <= 0.75 && d.dy <= 0.75), 'speed icons are centred: ' + dock.map((d) => d.h + ' ' + d.dx.toFixed(1) + '/' + d.dy.toFixed(1)).join(', '));
-  const sp = dock.filter((d) => d.h.indexOf('speed-') === 0);
-  env.check(sp.length === 4 && sp.every((d) => d.w === sp[0].w && d.ih === sp[0].ih), 'all speed icons are the same size: ' + sp.map((d) => d.w + 'x' + d.ih).join(' '));
+  const sc = await g.run(() => { const b = document.querySelector('[data-test="speed-cycle"]'), r = b.getBoundingClientRect(), i = b.querySelector('svg').getBoundingClientRect();
+    return { dx: Math.abs((i.left + i.width / 2) - (r.left + r.width / 2)), text: b.textContent.trim() }; });
+  env.check(sc.dx <= 0.75 && /^[\d.]+×$/.test(sc.text), 'the speed button: its icon centred, its speed under it (' + sc.text + ', ' + sc.dx.toFixed(1) + ')');
   // No text selection on the playfield, even after a triple click.
   for (const hk of ['stage-design', 'hud-week', 'dock']) {
     const p = await g.run((h) => { const el = document.querySelector('[data-test="' + h + '"] h2, [data-test="' + h + '"]'); const r = el.getBoundingClientRect(); return { x: Math.round(r.left + 12), y: Math.round(r.top + Math.min(r.height / 2, 60)) }; }, hk);
@@ -1571,7 +1583,7 @@ flows['phone-board'] = async function (env) {
     const vis = (h) => { const e = document.querySelector('[data-test="' + h + '"]'); return !!(e && e.offsetParent); };
     const tb = Array.from(document.querySelectorAll('[data-test="title-block"] .tb'), (e) => e.getBoundingClientRect().top);
     const labels = Array.from(document.querySelectorAll('[data-test="title-block"] .tb-k'), (e) => e.textContent.trim());
-    return { tabs: document.querySelectorAll('[data-test="stage-tab"]').length, cycle: vis('phone-speed'), perks: vis('perks-button'), fourSpeeds: vis('speed-1x'),
+    return { tabs: document.querySelectorAll('[data-test="stage-tab"]').length, cycle: vis('speed-cycle'), perks: vis('perks-button'), fourSpeeds: vis('speed-1x'),
       sheet: vis('perk-sheet'), tbOneLine: tb.length === 4 && tb.every((y) => Math.abs(y - tb[0]) < 2), build: labels[labels.length - 1],
       pageW: document.documentElement.scrollWidth, pageH: document.documentElement.scrollHeight, vw: innerWidth, vh: innerHeight };
   });
@@ -1605,9 +1617,9 @@ flows['phone-board'] = async function (env) {
   await sleep(400); // a tap right after a swipe can be taken as stopping a fling
   // The one speed button cycles 1x, 1.5x, 3x, 5x, back to 1x.
   const speeds = [];
-  for (let i = 0; i < 4; i++) { await g.tap('phone-speed'); speeds.push((await g.status()).speed); }
+  for (let i = 0; i < 4; i++) { await g.tap('speed-cycle'); speeds.push((await g.status()).speed); }
   env.check(speeds.join() === '1.5,3,5,1', 'the speed button cycles 1.5x, 3x, 5x, 1x: ' + speeds.join());
-  env.check(/1×/.test(await g.text('phone-speed')), 'the speed button shows its speed: ' + await g.text('phone-speed'));
+  env.check(/1×/.test(await g.text('speed-cycle')), 'the speed button shows its speed: ' + await g.text('speed-cycle'));
   // The perk hand opens as a bottom sheet, shows a card's details, closes, and the week keeps running.
   const s0 = await g.status();
   await g.tap('perks-button');
@@ -3340,7 +3352,7 @@ flows['ability-issue'] = async function (env) {
     return { screen: d.getAttribute('data-test-screen'), offer: o && o.textContent, accept: (d.querySelector('[data-test="issue-accept"]') || {}).textContent, use: (d.querySelector('[data-test="issue-use-ability"]') || {}).textContent,
       label: d.querySelector('.pf-label').textContent, stamp: d.querySelector('[data-test="issue-stamp"]').dataset.stamp, pending: !!(window.idlePMState.issue && window.idlePMState.issue.pending) }; });
   env.check(h.screen === 'issue-result' && h.pending && h.stamp === 'denied', 'a Risky loss in Design is held (still open after 2.6 s): DENIED');
-  env.check(/^DES ABILITY · SLOT 1/.test(h.offer) && /Second Look is ready: roll again with 15 points better odds\./.test(h.offer) && /Starts its \d+-week cooldown/.test(h.offer), 'the offer strip: ' + h.offer);
+  env.check(/^DES ABILITY · SLOT 1/.test(h.offer) && /Second Look is ready: roll again at \+15% odds\./.test(h.offer) && /Starts its \d+-week cooldown/.test(h.offer), 'the offer strip: ' + h.offer);
   env.check(h.accept === 'Accept result' && h.use === 'Second Look · roll again', 'its buttons: "' + h.accept + '" and "' + h.use + '"');
   await abShot(env, g, saved, 'desktop-second-look-offer');
   await treeKey(g, 'Enter');
@@ -3467,16 +3479,40 @@ const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-spee
 // The dock never covers the perk hand (desktop, any width), every column lines up (with and without auto-clickers), the
 // phone's message strip never moves the stage badges, and no table breaks a word (phone).
 function pageDockHand() {
-  const d = document.getElementById('dock'), dr = d.getBoundingClientRect();
+  const d = document.getElementById('dock'), dr = d.getBoundingClientRect(), perks = document.getElementById('perks');
   const parts = Array.from(document.querySelectorAll('#perks .chip, #perks .hand-info')).map((e) => e.getBoundingClientRect()).filter((x) => x.width);
   const hit = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
   const tb = document.getElementById('titleblock'), tr = tb.getBoundingClientRect(), tbShown = getComputedStyle(tb).visibility !== 'hidden';
   const sub = Array.from(document.querySelectorAll('#h-abil .abtn-s')).map((e) => getComputedStyle(e).display);
-  return { w: window.innerWidth, fit: d.dataset.fit || '', stack: d.hasAttribute('data-stack'), hits: parts.filter((x) => hit(x, dr)).length, parts: parts.length,
-    inside: dr.left >= 0 && dr.right <= window.innerWidth, tbHits: tbShown ? parts.filter((x) => hit(x, tr)).length + (hit(tr, dr) ? 1 : 0) : 0,
-    speeds: getComputedStyle(document.getElementById('h-speeds')).display !== 'none', cycle: getComputedStyle(document.getElementById('h-speed-cycle')).display !== 'none',
-    subShown: sub.filter((x) => x !== 'none').length, abil: sub.length, dock: [Math.round(dr.left), Math.round(dr.top), Math.round(dr.right), Math.round(dr.bottom)],
-    hand: parts.length ? Math.round(Math.max(...parts.map((x) => x.right))) : 0 };
+  const keys = Array.from(document.querySelectorAll('#h-abil .abtn-k')).filter((e) => getComputedStyle(e).display !== 'none').map((e) => e.textContent);
+  const hand = { left: Math.min(...parts.map((x) => x.left)), right: Math.max(...parts.map((x) => x.right)), top: Math.min(...parts.map((x) => x.top)), bottom: Math.max(...parts.map((x) => x.bottom)) };
+  const trough = Array.from(document.querySelectorAll('.trough')).map((t) => t.getBoundingClientRect().bottom);
+  const vis = (h) => { const e = document.querySelector('[data-test="' + h + '"]'); return !!(e && e.offsetParent && getComputedStyle(e).display !== 'none'); };
+  const act = document.getElementById('h-action');
+  return { w: window.innerWidth, fit: d.dataset.fit || '', fan: perks.hasAttribute('data-fan') ? parseFloat(perks.style.getPropertyValue('--fan')) : 0,
+    hits: parts.filter((x) => hit(x, dr)).length, parts: parts.length, clear: Math.round(dr.left - hand.right),
+    inside: dr.left >= 0 && dr.right <= window.innerWidth && dr.bottom <= window.innerHeight, tbHits: tbShown ? parts.filter((x) => hit(x, tr)).length + (hit(tr, dr) ? 1 : 0) : 0,
+    oneRow: dr.bottom > hand.top && dr.top < hand.bottom && Math.abs(dr.bottom - (window.innerHeight - 18)) <= 1,
+    troughGap: Math.round(Math.min(perks.getBoundingClientRect().top, dr.top) - Math.max(...trough)), troughSpread: Math.round(Math.max(...trough) - Math.min(...trough)),
+    cycle: vis('speed-cycle'), four: !!document.querySelector('[data-test="speed-1x"]'), pause: vis('pause'),
+    subShown: sub.filter((x) => x !== 'none').length, abil: sub.length, keys: keys.join(''), action: act.textContent, actionTitle: act.title,
+    widths: { dock: Math.round(dr.width), hand: Math.round(hand.right - hand.left), handL: Math.round(hand.left), abil: Math.round(document.getElementById('h-abil').getBoundingClientRect().width),
+      abtn: Array.from(document.querySelectorAll('#h-abil .abtn'), (e) => Math.round(e.getBoundingClientRect().width)).join('/'), action: Math.round(act.getBoundingClientRect().width),
+      info: Math.round(document.querySelector('#perks .hand-info').getBoundingClientRect().width), hands: Array.from(document.querySelectorAll('#perks .hand'), (e) => Math.round(e.getBoundingClientRect().width)).join('/') } };
+}
+// The top bar: the clock, the score panel, the general notes and the buttons never overlap, and the score panel's head line
+// (the month and "Goal … · Year …") is not cut off.
+function pageTopBar() {
+  const r = (e) => e && e.offsetParent !== null && getComputedStyle(e).display !== 'none' ? e.getBoundingClientRect() : null;
+  const boxes = { clock: r(document.querySelector('.clock-hud')), score: r(document.getElementById('h-score')), notes: r(document.getElementById('notes')), buttons: r(document.querySelector('.hud-buttons')) };
+  const names = Object.keys(boxes).filter((k) => boxes[k]), hits = [];
+  for (let i = 0; i < names.length; i++) for (let j = i + 1; j < names.length; j++) {
+    const a = boxes[names[i]], b = boxes[names[j]];
+    if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) hits.push(names[i] + '/' + names[j]);
+  }
+  const head = document.querySelector('.score-head'), yr = document.querySelector('.score-head .yr-goal').getBoundingClientRect(), sc = boxes.score;
+  return { hits, notes: !!boxes.notes, headFits: head.scrollWidth <= head.clientWidth + 1 && yr.right <= sc.right - 8, inside: names.every((k) => boxes[k].left >= 0 && boxes[k].right <= window.innerWidth),
+    score: Math.round(sc.width), head: head.textContent.replace(/\s+/g, ' ').trim() };
 }
 function pageColumns() {
   const cols = Array.from(document.querySelectorAll('[data-test="board"] > [data-stage]')).filter((c) => c.offsetParent);
@@ -3529,8 +3565,10 @@ function yearEndBackupFile(dir) {
 }
 flows['board-layout'] = async function (env) {
   const saved = [];
-  // Desktop: a full hand (six perks and a one-shot) with three abilities and a Construction auto-clicker; then a short hand
-  // (three perks, no auto-clicker), where the dock's first steps (one speed button, one-line ability buttons) are enough.
+  // Desktop (14.0 finish): a full hand (six perks and a one-shot) with three abilities and a Construction auto-clicker, then a
+  // short hand (three perks, no auto-clicker). At every width the hand and the dock share the bottom row and never overlap,
+  // the troughs keep their full height (down to 30px above that row), and the row gives way in order: compact ability
+  // buttons, then the fanned hand, then the short phase label. The top bar fits too.
   for (const hand of ['full', 'short']) {
     const g = await env.game();
     await g.page.viewport(1440, 900);
@@ -3541,22 +3579,39 @@ flows['board-layout'] = async function (env) {
     await g.click('tree-back');
     await g.waitNoScreen();
     const seen = [];
-    for (const w of [1440, 1366, 1280, 1180]) {
+    for (const w of [1440, 1366, 1280, 1180, 1110]) {
       await g.page.viewport(w, 900);
       await sleep(600);
       const d = await g.run(pageDockHand);
-      seen.push(w + ':' + (d.fit || 'as designed') + (d.stack ? '+stack' : ''));
-      env.check(d.parts > 0 && d.hits === 0 && d.inside && d.tbHits === 0, hand + ' hand at ' + w + 'px: the dock (and the title block) cover none of the hand (' + JSON.stringify(d) + ')');
-      env.check(d.fit ? (!d.speeds && d.cycle) : (d.speeds && !d.cycle), hand + ' hand at ' + w + 'px: ' + (d.fit ? 'one speed button that cycles' : 'the four speed buttons'));
-      env.check(d.fit === 'abil' ? d.subShown === 0 : d.subShown === d.abil, hand + ' hand at ' + w + 'px: the ability buttons ' + (d.fit === 'abil' ? 'drop' : 'keep') + ' their second line');
+      const at = hand + ' hand at ' + w + 'px: ';
+      seen.push(w + ':' + (d.fit || 'as designed') + (d.fan ? ' fan ' + d.fan : ''));
+      env.check(d.parts > 0 && d.hits === 0 && d.clear >= 8 && d.inside && d.tbHits === 0, at + 'the dock (and the title block) cover none of the hand (' + d.clear + 'px apart)' + (d.hits || d.clear < 8 ? ' ' + JSON.stringify(d) : ''));
+      env.check(d.oneRow, at + 'the hand and the dock share the bottom row (the dock at the window\'s foot)');
+      env.check(d.troughGap >= 28 && d.troughGap <= 34 && d.troughSpread <= 1, at + 'the troughs keep their full height, ending ' + d.troughGap + 'px above the bottom row');
+      env.check(d.cycle && d.pause && !d.four, at + 'Play/Pause and one speed button');
+      const fits = d.fit.split(' ').filter(Boolean);
+      env.check((!d.fan || fits.includes('abil')) && (!fits.includes('short') || (d.fan && fits.includes('abil'))) && (!fits.includes('tight') || fits.includes('short')) && (w < 1180 || !fits.includes('tight')), at + 'it gives way in order (compact abilities, fan, short label): ' + (d.fit || 'nothing') + (d.fan ? ', fan ' + d.fan + 'px' : '') + ' ' + JSON.stringify(d.widths));
+      env.check(fits.includes('abil') ? d.subShown === 0 && d.keys === '123' : d.subShown === d.abil && d.keys === '', at + 'the ability buttons ' + (fits.includes('abil') ? 'show name, dot and key number only (' + d.keys + ')' : 'keep their state line'));
+      env.check(fits.includes('short') ? d.action.length < d.actionTitle.length && d.actionTitle.length > 0 : !d.actionTitle, at + 'the phase button reads "' + d.action + '"' + (d.actionTitle ? ' (full: "' + d.actionTitle + '")' : ''));
       const c = await g.run(pageColumns);
       env.check(c.n === 6 && c.headTop <= 1 && c.workTop <= 1 && c.workBottom <= 1 && (full ? c.autos === 1 : c.autos === 0),
-        hand + ' hand at ' + w + 'px: all six columns start and end on the same lines, ' + (full ? 'with' : 'without') + ' an auto-clicker (' + c.rows + ')');
-      if (full && (w === 1280 || w === 1440)) await abShot(env, g, saved, 'desktop-board-' + w);
-      if (full && w === 1440) await abShot(env, g, saved, 'desktop-cleared-aligned');
+        at + 'all six columns start and end on the same lines, ' + (full ? 'with' : 'without') + ' an auto-clicker (' + c.rows + ')');
+      const t = await g.run(pageTopBar);
+      env.check(t.hits.length === 0 && t.headFits && t.inside && (t.notes || !full), at + 'the top bar fits: nothing overlaps' + (t.notes ? ' (General Notes shown)' : '') + ', the score head is whole (' + t.head + ', ' + t.score + 'px)' + (t.hits.length ? ': ' + t.hits.join(', ') : ''));
+      if (d.fan) {
+        // A fanned card lifts when hovered, so it can be read.
+        const pt = await g.run(() => { const c = document.querySelectorAll('#perks .hand .chip')[2], r = c.getBoundingClientRect(); return { x: r.left + 10, y: r.top + r.height - 20, top: r.top }; });
+        await g.page.move(pt.x, pt.y);
+        await sleep(250);
+        const lifted = await g.run(() => document.querySelectorAll('#perks .hand .chip')[2].getBoundingClientRect().top);
+        env.check(lifted < pt.top - 8, at + 'a fanned card lifts when hovered (' + Math.round(pt.top) + ' -> ' + Math.round(lifted) + ')');
+        await g.page.move(4, 4);
+        await sleep(250);
+      }
+      if (full && (w === 1180 || w === 1280 || w === 1440)) await abShot(env, g, saved, 'desktop-board-' + w);
     }
     env.note(hand + ' hand: ' + seen.join(', '));
-    if (!full) env.check(seen.some((x) => /speeds|abil/.test(x) && !/stack/.test(x)), 'a short hand: the dock fits beside it after its first steps (' + seen.join(', ') + ')');
+    if (!full) env.check(!/short/.test(seen[0]), 'three perks: no short label at 1440 (' + seen.join(', ') + ')');
   }
   // Phone: the result toast and the notes share one strip; the stage badges never move.
   const p = await phoneWeek1(env, 'seed=4&week=6&issueChance=1');
@@ -3593,9 +3648,38 @@ flows['board-layout'] = async function (env) {
   let t = await y.run(pageTables);
   env.check(t.tables >= 2 && t.unwrapped === 0 && t.split.length === 0, 'phone year result breakdown: ' + t.tables + ' tables, each in a sideways-scrolling box, no word split (' + t.split.join(', ') + ')');
   env.check(t.months.length === 12 && t.months.every((m) => /^[A-Z][a-z]{2}$/.test(m)), 'three-letter months: ' + t.months.join(' '));
+  // 14.0 finish: the Result column reads MET or the shortfall as a negative number, and every month row is one line.
+  const mr = await y.run(() => { const t = document.querySelector('#dialog [data-test="months-table"]'), rows = Array.from(t.rows).slice(1, 13);
+    const col = Array.from(t.rows[0].cells).findIndex((c) => c.textContent.trim() === 'Result'), total = t.rows[13];
+    return { col, results: rows.map((r) => r.cells[col].textContent.trim()), heights: rows.concat(total ? [total] : []).map((r) => Math.round(r.getBoundingClientRect().height)),
+      missed: rows.map((r) => r.cells[col].querySelector('.missed')).filter(Boolean).map((b) => ({ color: getComputedStyle(b).color, title: b.title })) }; });
+  env.check(mr.col >= 0 && mr.results.every((x) => /^MET$/.test(x) || /^−[\d,]+Missed by [\d,]+$/.test(x)) && mr.results.some((x) => x !== 'MET'),
+    'the Result column: MET or the shortfall as "−1,418" (words for screen readers): ' + mr.results.map((x) => x.replace(/Missed by.*/, '')).join(' '));
+  env.check(mr.missed.every((m) => /^Missed by [\d,]+$/.test(m.title)) && Math.max(...mr.heights) - Math.min(...mr.heights) <= 1,
+    'every month row and the Year to date row on one line (' + Array.from(new Set(mr.heights)).join('/') + 'px), the shortfall titled "Missed by …"');
   await abShot(env, y, saved, 'phone-year-breakdown');
+  // 14.0 finish: every ability's picker text fits its card, on a desktop and on a phone (all 15 owned).
+  const all = require(path.join(ROOT, 'src/abilities.js')).LIST.map((a) => a.id);
+  const fitCards = () => Array.from(document.querySelectorAll('[data-test="picker-card"][data-owned="true"] .abp-e')).filter((e) => e.offsetParent)
+    .map((e) => ({ id: e.closest('[data-ability]').dataset.ability, cut: e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1 || e.closest('.abp-card').scrollHeight > e.closest('.abp-card').clientHeight + 1 }));
+  const gd = await env.game();
+  await gd.page.viewport(1440, 900);
+  await importAbilityBackup(env, gd, { own: all, slots: ['night-shift', 'second-look', 'redesign'] });
+  await gd.waitScreen('tree');
+  await gd.click('tree-abilities');
+  await gd.waitScreen('tree-abilities');
+  const dc = await gd.run(fitCards);
+  env.check(dc.length === 15 && dc.every((c) => !c.cut), 'desktop picker: all 15 ability texts fit their cards' + (dc.some((c) => c.cut) ? ': cut ' + dc.filter((c) => c.cut).map((c) => c.id).join(', ') : ''));
+  const gp = await env.touchGame(); gp.touch = true; await gp.page.mobileViewport(390, 844);
+  await importAbilityBackup(env, gp, { own: all, slots: ['night-shift', 'second-look', 'redesign'] });
+  await gp.waitScreen('tree');
+  await gp.tap('tree-abilities');
+  await gp.waitScreen('tree-abilities');
+  const pc = [];
+  for (let i = 0; i < 5; i++) { await gp.tap('picker-tab', i); pc.push(...await gp.run(fitCards)); }
+  env.check(pc.length === 15 && pc.every((c) => !c.cut), 'phone picker: all 15 ability texts fit their cards (five tabs)' + (pc.some((c) => c.cut) ? ': cut ' + pc.filter((c) => c.cut).map((c) => c.id).join(', ') : ''));
   if (env.shots) env.note('screenshots: ' + saved.join(', '));
 };
-flows['board-layout'].timeout = 240000;
+flows['board-layout'].timeout = 300000;
 
 module.exports = { flows, DEFAULT_ORDER, Game };

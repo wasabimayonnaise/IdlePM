@@ -333,7 +333,7 @@ The price of the next step, in bonus passings, with *n* = the levels already bou
 | ○ Easement Check | Design issues 4% less likely per level |
 | ▷ Right-of-Way Desk | **Ability: Reroute** (every 4 weeks): the open Design issue's Safe cost is cut by 75% |
 | ◇ Calculated Risk | Design Risky win chance +3% per level |
-| ▷ Peer Review | **Ability: Second Look** (every 4 weeks): a failed Design Risky roll is rolled again with 15 points better odds (up to 95%) |
+| ▷ Peer Review | **Ability: Second Look** (every 4 weeks): a failed Design Risky roll is rolled again at +15% odds (15 percentage points, up to 95%) |
 | ◎ Design Review Board | Design Risky wins pay bonus. Three wins in a row pay double. |
 | □ Passing Protection | Design Risky losses that cost passings cost 3% less per level |
 | ◎ Contingency Route | **New in Build 13 (branch B's own end).** Design Risky losses never cost passings |
@@ -418,7 +418,7 @@ The price of the next step, in bonus passings, with *n* = the levels already bou
 | ○ Complete Packets | Permitting issues 4% less likely per level |
 | ▷ Plan Checker Liaison | **Ability: Pre-Submittal Meeting** (every 5 weeks): the next 2 Permitting issues are skipped |
 | ◇ Calculated Risk | Permitting Risky win chance +3% per level |
-| ▷ Revision Desk | **Ability: Fast Resubmit** (every 5 weeks): a Job sent back to Design skips the trip and resumes Permitting where it left off |
+| ▷ Revision Desk | **Ability: Fast Resubmit** (every 5 weeks): a Job sent back to Design stays in Permitting, progress kept |
 | ◎ Resubmittal Record | Permitting Risky wins pay bonus. Losses pay a quarter as much. |
 | □ Saved Progress | A Job sent back for more drawings keeps 10% of its Permitting progress per level |
 | ◎ Paperless Filing | **New in Build 13 (branch B's own end).** Jobs sent back for more drawings keep all their Permitting progress |

@@ -72,10 +72,10 @@ Kinds: **Instant** (fire from the dock), **Armed** (fire from the dock, waits fo
 | Escalate | CE | War Room | 6w (was 8w) | Issue | The open CE issue's Risky roll is an automatic win |
 | Node Split | CE | Node Split Program | 5w (was 6w) | Instant | The next 5 Jobs to finish CE get +25% passings (was 3, +15%) |
 | Reroute | Design | Right-of-Way Desk | 4w (was 6w) | Issue | The open Design issue's Safe cost is cut by 75% (was halved) |
-| Second Look | Design | Peer Review | 4w (was 6w) | After a loss | A failed Design Risky roll is rolled again with 15 percentage points better odds, up to 95% (was the same odds) |
+| Second Look | Design | Peer Review | 4w (was 6w) | After a loss | A failed Design Risky roll is rolled again at +15% odds (15 percentage points, up to 95%; was the same odds) |
 | Redesign | Design | Value Engineering | 5w (was 6w) | Instant | The 2 Jobs in Design with the most housings get +30% passings (was 1 Job, +20%) |
 | Pre-Submittal Meeting | Permitting | Plan Checker Liaison | 5w (was 6w) | Armed | The next 2 Permitting issues are skipped (was 1) |
-| Fast Resubmit | Permitting | Revision Desk | 5w (was 8w) | After a loss | A Job sent back to Design skips the trip and resumes Permitting where it left off |
+| Fast Resubmit | Permitting | Revision Desk | 5w (was 8w) | After a loss | A Job sent back to Design stays in Permitting, progress kept |
 | Blanket Permit | Permitting | Master Agreement | 5w (was 6w) | Instant | The 4 Jobs at the front of the Permitting queue start 75% done (was 3, 50%) |
 | Spare Crew | Construction | Spare Crew | 4w (was 6w) | Instant | +3 Construction slots for the rest of the week (was +2) |
 | Emergency Locate | Construction | Utility Coordinator | 6w (was 8w) | Issue | The open Construction issue costs nothing |
@@ -109,7 +109,7 @@ Kinds: **Instant** (fire from the dock), **Armed** (fire from the dock, waits fo
 ### After-a-loss abilities (on the result)
 
 - When a result is a loss that an equipped, **ready** After-a-loss ability covers, the result popup **holds open** (13.1's hold hook) and shows the offer strip under the cards (`R7-Result-Ability`): "<MILESTONE> ABILITY · SLOT n", the ability name, one line on what it does, and "Starts its N-week cooldown".
-  - Second Look: a Design Risky loss. Footer: "Accept result" and primary "Second Look · roll again". Rolling again uses the odds plus 15 points (up to 95%); the stamp lifts, the card rolls again, and the new stamp lands. The new result stands (no second offer).
+  - Second Look: a Design Risky loss. Footer: "Accept result" and primary "Second Look · roll again". Rolling again uses the odds plus 15 percentage points (up to 95%; "at +15% odds"); the stamp lifts, the card rolls again, and the new stamp lands. The new result stands (no second offer).
   - Rollback: an Activation Risky loss. Primary "Rollback · undo the added work". The stamp changes to ROLLBACK in the Activation colour and the added work is removed.
   - Fast Resubmit: a Permitting result that sends a Job back to Design. Primary "Fast Resubmit · skip the trip". The Job stays in Permitting with its progress kept.
 - "Accept result" (or closing) keeps the ability ready for the next time.
@@ -236,9 +236,11 @@ Player-facing text follows the existing rules in `design/` (no plant-map words).
 - **Issue result:** stays up until Continue (no automatic close; `config.ui.resultHoldMs` removed). Continue has focus, so
   Enter, Space or Escape close it; a held Enter that confirmed does not (repeats and the first task are ignored); a click on
   a card or outside does nothing. The board stays paused until then. The held result (an After-a-loss offer) is unchanged.
-- **Dock:** never covers the perk hand on a desktop. ui.js `fitDock` tries, in order, as designed, one speed button that
-  cycles (as on the phone), ability buttons without their second line; if none fits, the dock sits above the hand (as
-  designed again if the window is wide enough there). With a full hand and three abilities that is the case even at 1440.
+- **Dock:** never covers the perk hand on a desktop, and (14.0 finish) never lifts above it either: hand and dock share
+  the bottom row, with Play/Pause and one speed button; when tight, compact ability buttons (name, dot, key number; the
+  state in the hover text), then a fanned hand, then a short phase label (see design-system.md).
+- **Picker text (14.0 finish):** Second Look "A failed Design Risky roll is rolled again at +15% odds", Fast Resubmit "A Job
+  sent back to Design stays in Permitting, progress kept", so every card's text fits (desktop and phone).
 - **Log times** match the header: "Apr · Wk 1 · Mon 08:00".
 - **Phone stamp** with another stage open: a small stamp (the name only) inside the badge row, centred on the badge.
 - **Board columns** are rows of one grid (subgrid): every head and trough start and end on the same lines; each head keeps
