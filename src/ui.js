@@ -51,10 +51,10 @@
   let reportMinimized = false;
   let lastBoard = '';
   let lastOverlayKey = '';
-  // The issue result (release 13.1): once Safe or Risky is confirmed (the roll and its effects happen as before), the issue
-  // popup shows the outcome, with a stamp on the chosen card, while the board stays paused; it closes by itself
-  // PM.config.ui.resultHoldMs after the stamp lands, or at once on any click, tap, Enter, Space or Escape.
-  // { id, record (state.lastIssueResult), token (the pause, statsui openPause), timer, ready (input may skip it now) }
+  // The issue result (release 13.1; Build 14.0: no automatic close): once Safe or Risky is confirmed (the roll and its effects
+  // happen as before), the issue popup shows the outcome, with a stamp on the chosen card, while the board stays paused,
+  // until the player presses Continue (it has focus, so Enter, Space or Escape close it too).
+  // { id, record (state.lastIssueResult), token (the pause, statsui openPause), ready (input may close it now) }
   let issueHold = null;
   // Phone layout (design/phone.md): the board shows one stage column at a time, picked with the stage tabs or a sideways
   // swipe; the perk hand opens as a bottom sheet; popups use the phone frame. When it applies (600px or less, or an upright
@@ -79,12 +79,6 @@
     const x0 = (23 - 5 * (i + 1)) / 2;
     return '<svg viewBox="0 0 23 16" aria-hidden="true">' + Array.from({length: i + 1}, (_, j) => '<path d="M' + (x0 + 5 * j) + ' 3v10l5-5z"/>').join('') + '</svg>';
   }
-  function speedButtons() {
-    return PM.config.timeSpeeds.map(function (v, i) {
-      return '<button data-test="speed-' + v + 'x" data-speed="' + v + '" aria-label="' + v + '× speed" aria-describedby="perk-tip" data-tip-title="' + v + '× speed" data-tip="">' +
-        speedIcon(i) + '</button>';
-    }).join('');
-  }
   // Top-left: the clock ring (seconds left in the week) with the month and week. Top-center: the score panel.
   // Top-right: the Bonus counter (the bonus passings bank), then Tech tree, Stats and Menu. On a phone the Tech tree button
   // does not fit the top row: the Bonus counter (in the score panel) opens the tree there. Crystals are not shown yet.
@@ -96,7 +90,7 @@
     '<circle class="fill" id="h-ring-fill" cx="32" cy="32" r="27" fill="none" stroke-width="8" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0"/></svg>' +
     '<div class="ring-center" id="h-time"></div></div>' +
     '<div><div id="h-week" data-test="hud-week"><span class="month" id="h-month"></span><span class="sr-only"> - </span><span class="hud-data" id="h-weekline"></span></div>' +
-    '<div id="h-day" data-test="hud-clock"></div></div></div>' +
+    '<div id="h-day" data-test="hud-clock"></div><span id="h-fc" class="ab-noflag" data-test="forecast-none" hidden>No issue forecast</span></div></div>' +
     // Score panel: this month's raw passings (the gold total) against the month's base goal, and the bonus passings earned
     // this month beside it (they never count towards a goal). The head names the year and its goal.
     '<div class="score framed" id="h-score">' + SH.frame('score') + balloonPin('goal') + '<div class="score-head"><span class="label" id="h-target-label" data-test="score-year"></span>' +
@@ -112,12 +106,17 @@
     '<div class="counter bonus-counter" id="h-bank-box" data-test="bonus-counter" tabindex="0" aria-describedby="perk-tip" data-tip-title="Bonus passings" data-tip="">' +
     '<span class="label">Bonus</span><b id="h-bank" data-test="bonus-bank"></b></div><button id="h-tree" class="ghost" data-test="tree-button" aria-haspopup="dialog">Tech tree</button>' +
     '<button id="h-stats" class="ghost" data-test="stats-button">Stats</button>' +
-    '<button id="h-menu" class="ghost" data-test="menu-button" aria-haspopup="dialog">Menu</button></div><div id="h-msg" role="status"></div></div>';
-  // Bottom-right dock: Pause, the four speed steps and the phase button. On a phone: Pause, one speed button that cycles
-  // through the speeds, the Perks button (opens the perk hand) and the phase button.
-  $('dock').innerHTML = SH.frame('dock') + balloonPin('report') + '<button id="h-pause" data-test="pause"></button>' +
-    '<div id="h-speeds" role="group" aria-label="Simulation speed">' + speedButtons() + '</div>' +
-    '<button id="h-speed-cycle" data-test="phone-speed"></button>' +
+    '<button id="h-menu" class="ghost" data-test="menu-button" aria-haspopup="dialog">Menu</button></div><div id="h-msg" data-test="hud-message" role="status"></div></div>';
+  // Bottom-right dock (since the 14.0 finish, on every layout): one Play/Pause toggle, one speed button that cycles through
+  // the speeds (1× → 1.5× → 3× → 5× → 1×, showing the current one) and the phase button. On a phone also the Perks button
+  // (opens the perk hand).
+  // Build 14: the ability buttons (left of Pause on a desktop, a row above the dock on a phone), the ability log line and
+  // its announcement.
+  $('dock').innerHTML = SH.frame('dock') + balloonPin('report') + '<div id="ab-log" class="ab-log" data-test="ability-log" hidden></div>' +
+    '<p id="ab-live" class="sr-only" role="status" data-test="ability-live"></p>' +
+    '<div id="h-abil" class="abil" role="group" aria-label="Abilities (keys 1, 2 and 3)" data-test="ability-dock" hidden></div><span class="abil-div" aria-hidden="true"></span>' +
+    '<button id="h-pause" data-test="pause"></button>' +
+    '<button id="h-speed-cycle" data-test="speed-cycle" aria-describedby="perk-tip" data-tip-title="" data-tip=""></button>' +
     '<button id="h-perks" data-test="perks-button" aria-controls="perks" aria-expanded="false"></button>' +
     '<button id="h-action" data-test="main-action"></button>';
   placeBankBox(); // the phone keeps the Bonus counter in the score panel
@@ -142,11 +141,7 @@
     else if (state.phase === 'ready') E.startWeek(state, Date.now());
     render();
   });
-  $('h-speeds').addEventListener('click', function (ev) {
-    const btn = ev.target.closest('[data-speed]');
-    if (btn && state) { E.setTimeSpeed(state, Number(btn.dataset.speed), Date.now()); render(); }
-  });
-  // Phone: one speed button; each tap moves to the next speed (1× → 1.5× → 3× → 5× → 1×).
+  // One speed button; each click or tap moves to the next speed (1× → 1.5× → 3× → 5× → 1×).
   $('h-speed-cycle').addEventListener('click', function () {
     if (!state) return;
     const list = state.config.timeSpeeds;
@@ -229,17 +224,14 @@
     scoreWrite(scoreShown);
   }
   function renderHud() {
-    $('h-speeds').querySelectorAll('[data-speed]').forEach(function (b) {
-      b.setAttribute('aria-pressed', Number(b.dataset.speed) === state.timeSpeed);
-      const tip = 'A week lasts ' + fmt(state.config.weekSeconds / Number(b.dataset.speed)) + ' real seconds at this speed.';
-      if (b.dataset.tip !== tip) b.dataset.tip = tip;
-      b.disabled = !!state.issue || !['ready','running'].includes(state.phase);
-    });
     const cyc = $('h-speed-cycle'), si = state.config.timeSpeeds.indexOf(state.timeSpeed);
     const cycHtml = speedIcon(Math.max(0, si)) + '<span class="cyc-l">' + state.timeSpeed + '×</span>';
     if (cyc.innerHTML !== cycHtml) {
+      const next = state.config.timeSpeeds[(si + 1) % state.config.timeSpeeds.length];
       cyc.innerHTML = cycHtml;
-      cyc.setAttribute('aria-label', 'Speed ' + state.timeSpeed + '×. Tap for ' + state.config.timeSpeeds[(si + 1) % state.config.timeSpeeds.length] + '×');
+      cyc.setAttribute('aria-label', 'Speed ' + state.timeSpeed + '×. Next: ' + next + '×');
+      cyc.dataset.tipTitle = 'Speed ' + state.timeSpeed + '×';
+      cyc.dataset.tip = 'A week lasts ' + fmt(state.config.weekSeconds / state.timeSpeed) + ' real seconds at this speed.|Click for ' + next + '× (1× → 1.5× → 3× → 5× → 1×).';
     }
     cyc.disabled = !!state.issue || !['ready','running'].includes(state.phase);
     const perksHtml = 'Perks<span class="pk-n">' + state.equipped.length + '/' + state.config.maxPermanentPerks + '</span>';
@@ -298,7 +290,9 @@
       treeBtn.classList.toggle('tt-open', tw.open);
       treeBtn.setAttribute('aria-label', tw.open ? 'Tech tree: open to buy at this quarter close' : 'Tech tree (view only until the next quarter close)');
     }
-    if ($('h-msg').textContent !== message) $('h-msg').textContent = message;
+    if ($('h-msg').textContent !== message) { $('h-msg').textContent = message; if (message) stripAt.msg = Date.now(); }
+    const fcNone = forecastNone();
+    if ($('h-fc').hidden === fcNone) $('h-fc').hidden = !fcNone;
     const pause = $('h-pause');
     const pauseKey = state.paused ? 'resume' : 'pause';
     if (pauseKey !== lastPauseKey) {
@@ -310,7 +304,16 @@
     const labels = { opening: 'Pick a starting perk', ready: 'Start ' + m.name + ' Week ' + m.weekOfMonth, running: 'Week running…', friday: 'Closing week',
       draft: 'Draft open', recap: state.runComplete ? 'Show year recap' : 'Show ' + m.name + ' recap' };
     const label = hasReport() ? 'Open week report' : labels[state.phase];
-    if (!isPhone()) { if (btn.textContent !== label) btn.textContent = label; btn.removeAttribute('title'); btn.dataset.fit = ''; }
+    if (!isPhone()) {
+      // Desktop: the full label, or (when the bottom row is tight, fitDock's last step) a short one with the full one as its title.
+      const shortL = hasReport() ? 'Week report' : { opening: 'Pick a perk', ready: 'Start week', running: 'Running…', friday: 'Closing', draft: 'Draft',
+        recap: state.runComplete ? 'Year recap' : 'Recap' }[state.phase];
+      btn.dataset.long = label; btn.dataset.short = shortL || label;
+      const show = dockShort ? shortL : label;
+      if (btn.textContent !== show) btn.textContent = show;
+      if (dockShort) btn.title = label; else btn.removeAttribute('title');
+      btn.dataset.fit = '';
+    }
     else {
       // Phone: the main button is a third of the dock; on the narrowest screens the month is shortened, then the words.
       const mon = m.name.slice(0, 3), short = { ready: ['Start ' + mon + ' Week ' + m.weekOfMonth, 'Start ' + mon + ' Wk ' + m.weekOfMonth, 'Start week'],
@@ -326,11 +329,66 @@
     const sheetText = m.name.slice(0, 3).toUpperCase() + '·' + m.weekOfMonth, scaleText = state.timeSpeed + '×';
     if ($('tb-sheet').textContent !== sheetText) $('tb-sheet').textContent = sheetText;
     if ($('tb-scale').textContent !== scaleText) $('tb-scale').textContent = scaleText;
-    const dockW = $('dock').offsetWidth + 'px';
+  }
+
+  // Bottom row fit (14.0 finish): on a desktop the perk hand (left) and the dock (right) share one row and never overlap.
+  // When the row is tight they give way in this order, only as far as needed: the ability buttons drop their state line
+  // (name, dot and key number; the state moves into the hover text: dock data-fit~="abil"); the perk cards overlap more,
+  // like a fanned hand (#perks data-fan, --fan = the overlap; a hovered or focused card lifts); the phase button takes a short
+  // label (data-fit~="short"); on the narrowest windows the ability buttons narrow and the fan tightens ("tight"). Measured again only when the window, the hand or the dock's contents change. The title block
+  // sits between them when there is room, else it steps aside.
+  const DOCK_GAP = 12, FAN_MAX = 56;
+  let dockFitKey = '', dockShort = false;
+  function handBox() {
+    let right = 0, top = Infinity;
+    $('perks').querySelectorAll('.chip, .hand-info').forEach(function (e) { const r = e.getBoundingClientRect(); if (r.width) { right = Math.max(right, r.right); top = Math.min(top, r.top); } });
+    return { right: right, top: top };
+  }
+  function fitDock() {
+    const dock = $('dock'), tb = $('titleblock'), perks = $('perks'), btn = $('h-action');
+    const fixed = !isPhone() && getComputedStyle(perks).position === 'fixed';
+    const chips = perks.querySelectorAll('.hand .chip');
+    const key = [fixed, window.innerWidth, window.innerHeight, chips.length, perks.querySelectorAll('.hand').length, btn.dataset.long || '', $('h-abil').hidden,
+      Array.prototype.map.call($('h-abil').querySelectorAll('.abtn-n'), function (e) { return e.textContent; }).join()].join('|');
+    if (key !== dockFitKey) {
+      dockFitKey = key;
+      const fits = [];
+      const setFit = function () { if (fits.length) dock.dataset.fit = fits.join(' '); else delete dock.dataset.fit; };
+      dockShort = false; setFit(); perks.removeAttribute('data-fan'); perks.style.removeProperty('--fan');
+      if (btn.dataset.long && btn.textContent !== btn.dataset.long) { btn.textContent = btn.dataset.long; btn.removeAttribute('title'); }
+      if (fixed) {
+        const over = function () { return handBox().right + DOCK_GAP - dock.getBoundingClientRect().left; };
+        if (over() > 0) { fits.push('abil'); setFit(); }
+        // The fan: the overlap each card needs so the hand's right edge clears the dock, up to FAN_MAX.
+        const gaps = Math.max(1, chips.length - 1);
+        let fanMax = FAN_MAX;
+        const fan = function () {
+          perks.removeAttribute('data-fan'); perks.style.removeProperty('--fan');
+          const o = over();
+          if (o <= 0) return true;
+          perks.setAttribute('data-fan', '');
+          let f = Math.ceil(o / gaps);
+          for (let i = 0; i < 4; i++) { // the cards' rotation makes the gain per pixel a little uneven: step up until it clears
+            perks.style.setProperty('--fan', Math.min(fanMax, f) + 'px');
+            const left = over();
+            if (left <= 0 || f >= fanMax) return left <= 0;
+            f += Math.ceil(left / gaps);
+          }
+          return over() <= 0;
+        };
+        if (!fan()) {
+          fits.push('short'); setFit(); dockShort = true;
+          if (btn.dataset.short) { btn.textContent = btn.dataset.short; btn.title = btn.dataset.long; }
+          // Last, only on the narrowest desktop windows: narrower ability buttons (long names end in "…"; the hover text has
+          // them whole) and a tighter fan.
+          if (!fan()) { fits.push('tight'); setFit(); fanMax = FAN_MAX + 8; fan(); }
+        }
+      }
+    }
+    const dockW = dock.offsetWidth + 'px';
     if ($('app').style.getPropertyValue('--dock-w') !== dockW) $('app').style.setProperty('--dock-w', dockW);
-    const tb = $('titleblock');
     if (getComputedStyle(tb).position === 'fixed') {
-      const cramped = $('perks').getBoundingClientRect().right + 12 > $('dock').getBoundingClientRect().left - 16 - tb.offsetWidth;
+      const cramped = handBox().right + 12 > dock.getBoundingClientRect().left - 16 - tb.offsetWidth;
       if (cramped !== tb.hasAttribute('data-cramped')) tb.toggleAttribute('data-cramped', cramped);
     }
   }
@@ -549,9 +607,12 @@
     const movable = !!waiting && canMove;
     const segs = v.units.map(function (u) {
       const pct = u.done ? 100 : Math.min(100, 100 * u.progress / u.work);
-      return '<span class="seg' + (u.done ? ' done' : u.active ? '' : ' idle') + '"><i style="width:' + pct.toFixed(1) + '%"></i></span>';
+      // Build 14: the issue-added work still to do, an orange hatched piece at the end of the unit's bar.
+      const iss = !u.done && u.issue > 1e-6 ? '<b class="iss" data-test="issue-work" style="width:' + Math.min(100, 100 * u.issue / u.work).toFixed(1) + '%"></b>' : '';
+      return '<span class="seg' + (u.done ? ' done' : u.active ? '' : ' idle') + '"><i style="width:' + pct.toFixed(1) + '%"></i>' + iss + '</span>';
     }).join('');
-    return '<div class="job' + (movable ? ' has-grip" data-queue-item="' + esc(job.id) : '') + '" data-test="job" data-job="' + esc(job.id) + '"><button type="button" class="job-follow tile' + (movable ? ' has-grip' : '') + '" data-test="job-follow" data-follow-up="' + esc(job.id) +
+    const tgt = state.abilities && abilityTargetOf(job, stageId);
+    return '<div class="job' + (tgt ? ' ab-target' : '') + (movable ? ' has-grip" data-queue-item="' + esc(job.id) : '') + '" data-test="job" data-job="' + esc(job.id) + '"><button type="button" class="job-follow tile' + (movable ? ' has-grip' : '') + '" data-test="job-follow" data-follow-up="' + esc(job.id) +
       '" data-follow-stage="' + esc(stageId) + '" aria-label="Follow Up on ' + esc(job.id + ', ' + fmt(job.passings) + (est ? ' estimated' : '') + ' passings, ' + job.name + ', ' + job.hub) +
       (st ? ', ' + esc(st.text) : '') + '" aria-describedby="perk-tip"' + (fu.available ? '' : ' aria-disabled="true"') +
       ' data-tip-title="' + esc(job.id + ' · ' + job.name) + '" data-tip="' + jobTip(job, v, fu, stageId) + '">' +
@@ -570,7 +631,7 @@
   // name · hub. While the queue can be reordered it gets the grip at its left edge (the tile keeps its height).
   function queueTile(job, stageId, pos, canMove, len) {
     const est = job.scoped && !job.scopeRevealed;
-    return '<div class="qtile' + (canMove ? ' has-grip' : '') + '" data-test="queue-job" data-job="' + esc(job.id) + '"' + (canMove ? ' data-queue-item="' + esc(job.id) + '"' : '') +
+    return '<div class="qtile' + (canMove ? ' has-grip' : '') + (job.blanket && stageId === 'permit' ? ' ab-target' : '') + '" data-test="queue-job" data-job="' + esc(job.id) + '"' + (canMove ? ' data-queue-item="' + esc(job.id) + '"' : '') +
       ' data-tip-title="' + esc('Queue #' + pos + ': ' + job.id + ' · ' + job.name) +
       '" data-tip="' + esc(fmt(job.passings) + (est ? ' estimated passings' : ' passings') + ' · ' + job.housings + (job.housings === 1 ? ' housing' : ' housings') + ' · ' + job.hub +
       (est ? '|Scope pending' : job.complexity ? '|' + job.complexity : '')) + '">' + (canMove ? grip(job, pos, len) : '') +
@@ -641,7 +702,8 @@
         '<span class="badge' + (c === neck ? ' neck-ring' : '') + '" data-test="station-badge" aria-hidden="true">' + SH.compass(st.id) + STATION[st.id] + (c === neck ? balloon('neck', true) : '') + '</span><h2>' + esc(st.name) + '</h2>' +
         '<div class="slots label"><span aria-hidden="true">' + pips(c.used, c.slots) + '</span>' + (c === neck ? ' <b class="neck-label" data-test="neck-label">BOTTLENECK</b>' : c.free === 0 ? ' FULL' : '') + ' · ' + (unit === 'housing' ? 'housing · ' : '') +
         '×' + fmt(st.speed) + (speedPct ? ' +' + speedPct + '%' : '') +
-        '<span class="sr-only">: ' + c.used + ' of ' + c.slots + ' ' + unit + ' slots in use' + (c === neck ? ', bottleneck' : '') + '</span></div></div>';
+        '<span class="sr-only">: ' + c.used + ' of ' + c.slots + ' ' + unit + ' slots in use' + (c === neck ? ', bottleneck' : '') + '</span></div>' +
+        (state.abilities ? '<div class="ab-head">' + abilityHead(st.id) + '</div>' : '') + '</div>';
       // Phone: the column's frame is drawn on a layer over the trough (col-frame), so it stays put while the trough scrolls;
       // slot-dim is the drafted dimension along the active slots (placed by phoneLayout).
       html += '<span class="col-frame" aria-hidden="true">' + SH.frame('col-' + st.id) + '</span><div class="trough stage-work">' + SH.frame('trough-' + st.id) +
@@ -747,15 +809,18 @@
     const neckN = noteNumber('neck');
     const items = model.cols.map(function (c) {
       return { id: c.st.id, label: STATION[c.st.id], name: c.st.name, count: c.used + '/' + c.slots + (c.free === 0 ? ' full' : ''),
-        say: c.used + ' of ' + c.slots + ' slots in use', neck: c === model.neck };
+        say: c.used + ' of ' + c.slots + ' slots in use', neck: c === model.neck, ab: abilityTab(c.st.id) };
     });
     items.push({ id: 'cleared', label: icon('target'), name: 'Cleared this week', count: clearedCount + (clearedCount === 1 ? ' Job' : ' Jobs'), say: clearedCount + ' cleared', neck: false });
     const html = items.map(function (t) {
       const on = t.id === phoneStage;
       return '<button type="button" role="tab" class="stab' + (t.id === 'cleared' ? '' : ' ms-' + t.id) + (on ? ' on' : '') + (t.neck ? ' neck' : '') + (t.id === 'cleared' ? ' cleared' : '') + '" id="sttab-' + t.id + '" data-test="stage-tab" data-stage="' + t.id +
-        '" aria-selected="' + on + '" aria-controls="col-' + t.id + '" tabindex="' + (on ? 0 : -1) + '" aria-label="' + esc(t.name + ', ' + t.say + (t.neck ? ', bottleneck' : '')) + '">' +
-        '<span class="badge' + (t.neck ? ' neck-ring' : '') + '" aria-hidden="true">' + SH.compass('tab-' + t.id) + t.label + (t.neck && neckN ? '<span class="pin balloon n-neck">' + neckN + '</span>' : '') + '</span>' +
-        '<span class="stab-n label' + (t.neck ? ' neck-label" data-test="neck-label' : '') + '" aria-hidden="true">' + (t.neck ? 'BOTTLENECK' : t.count) + '</span></button>';
+        '" aria-selected="' + on + '" aria-controls="col-' + t.id + '" tabindex="' + (on ? 0 : -1) + '" aria-label="' + esc(t.name + ', ' + t.say + (t.neck ? ', bottleneck' : '') +
+          (t.ab && t.ab.flag ? ', forecast: issue here ' + (t.ab.label === 'this wk' ? 'this week' : 'next week') : '') + (t.ab && t.ab.run ? ', ability running' : '') + (t.ab && t.ab.auto ? ', auto-clicking' : '')) + '">' +
+        '<span class="badge' + (t.neck ? ' neck-ring' : '') + '" aria-hidden="true">' + SH.compass('tab-' + t.id) + t.label + (t.neck && neckN ? '<span class="pin balloon n-neck">' + neckN + '</span>' : '') +
+          (t.ab && t.ab.flag ? '<span class="ab-bang" data-test="forecast-flag-phone">!</span>' : '') + (t.ab && t.ab.auto ? autoIcon(t.id) : '') + '</span>' +
+        '<span class="stab-n label' + (t.neck ? ' neck-label" data-test="neck-label' : t.ab && t.ab.label ? (t.ab.flag && !t.ab.run ? ' ab-fc' : ' ab-run ms-' + t.id) + '" data-test="stage-tab-ability' : '') + '" aria-hidden="true">' +
+          (t.neck ? 'BOTTLENECK' : t.ab && t.ab.label ? esc(t.ab.label) : t.count) + '</span></button>';
     }).join('');
     if (html !== lastTabs) {
       const had = $('stage-tabs').contains(document.activeElement) ? document.activeElement.dataset.stage : null;
@@ -1108,7 +1173,10 @@
   }
 
   function resultBadge(r) {
-    return '<b class="result ' + (r.met ? 'met">MET' : 'missed">MISSED by ' + fmt(r.target - r.rawPassings)) + '</b>';
+    // One line per row (14.0 finish): MET, or the shortfall as a negative number (the words for screen readers and the tooltip).
+    if (r.met) return '<b class="result met">MET</b>';
+    const by = fmt(r.target - r.rawPassings);
+    return '<b class="result missed" title="Missed by ' + by + '"><span aria-hidden="true">−' + by + '</span><span class="sr-only">Missed by ' + by + '</span></b>';
   }
 
   // PopupFrame: the same size and place for every popup (popup-w x popup-h, centred over the dimmed board; on a phone the
@@ -1185,7 +1253,7 @@
     };
     if (res) {
       return '<div class="ocard o-' + o.kind + (res.chosen ? ' res-chosen' : ' res-other') + '" data-test="issue-' + o.kind + '" data-result="' + (res.chosen ? 'chosen' : 'other') + '">' +
-        '<span class="ohead"><span class="obadge">' + (risky ? 'RISKY' : 'SAFE') + '</span><span class="label">' + (res.chosen ? (risky ? 'rolled' : 'chosen') : 'not chosen') + '</span></span>' +
+        '<span class="ohead"><span class="obadge">' + (risky ? 'RISKY' : 'SAFE') + '</span><span class="label">' + (res.chosen ? (risky ? (res.again ? 'rolled again' : 'rolled') : 'chosen') : 'not chosen') + '</span></span>' +
         '<span class="otitle">' + esc(o.label) + '</span>' +
         '<span class="odds" aria-hidden="true">' + (risky ? '<span class="ok' + (won === false ? ' off' : '') + '" style="flex:' + pct + '"></span><span class="bad' + (won === true ? ' off' : '') + '" style="flex:' + (100 - pct) + '"></span>' : '<span class="safe"></span>') + '</span>' +
         '<span class="orows">' + (risky ? row(pct, 'ok', o.success.label, o.success.consequences) + row(100 - pct, 'bad', o.failure.label, o.failure.consequences)
@@ -1207,7 +1275,7 @@
   // slams in (scale 1.4 to 1 with a small rotate settle) or, with reduced motion, fades in; data-motion says which.
   function stampHtml(st) {
     const ui = PM.config.ui;
-    return '<span class="istamp ist-' + st.kind + '" data-test="issue-stamp" data-stamp="' + st.kind + '" data-motion="' + (reducedMotion() ? 'fade' : 'slam') + '"' +
+    return '<span class="istamp ist-' + st.kind + (st.ms ? ' ms-' + st.ms : '') + '" data-test="issue-stamp" data-stamp="' + st.kind + '" data-word="' + esc(st.word) + '" data-motion="' + (reducedMotion() ? 'fade' : 'slam') + '"' +
       ' style="--stamp-ms:' + ui.stampMs + 'ms;--stamp-fade-ms:' + ui.stampFadeMs + 'ms" aria-hidden="true"><span class="istamp-ink">' + st.word + '</span></span>';
   }
   // On a phone the cards are compact; the selected card's full text shows in the details box under them (choice-detail,
@@ -1329,9 +1397,10 @@
       message = r.ok ? 'Upgraded to ' + r.to + '-tier; effective from next week.' : r.reason;
       upgradeView = false; upgradeSel = null;
     } else if (mode === 'issue') {
+      const abCard = E.issueAbility(state);
       const r = E.resolveIssue(state, Number(v), Date.now());
       message = r.ok ? '' : r.reason;
-      if (r.ok) startResult();
+      if (r.ok) startResult(r.pending ? pendingRecord() : null, abCard);
     } else return;
     render();
   }
@@ -1380,13 +1449,13 @@
     let html = '<h3>Settlement: ' + s.lines.length + ' Job' + (s.lines.length === 1 ? '' : 's') + ' cleared</h3>';
     if (!s.lines.length) html += '<p>No Jobs cleared this week.</p>';
     else {
-      html += '<table><tr><th>Job</th><th>Hub</th><th class="num">Raw passings</th><th>Bonus cards paid</th><th class="num">Bonus</th></tr>';
+      html += '<div class="tbl"><table><tr><th>Job</th><th>Hub</th><th class="num" title="Raw passings">Raw</th><th title="Bonus cards paid">Bonus cards</th><th class="num" title="Bonus passings">Bonus</th></tr>';
       s.lines.forEach(function (l) {
-        html += '<tr><td>' + esc(l.jobId) + ' ' + esc(l.name) + '</td><td>' + esc(l.hub) + '</td><td class="num">' + fmt(l.raw) + '</td><td>' +
+        html += '<tr><td><span class="nw">' + esc(l.jobId) + '</span> ' + esc(l.name) + '</td><td>' + esc(l.hub) + '</td><td class="num">' + fmt(l.raw) + '</td><td>' +
           (l.bonuses.map(function (b) { return esc(b.label); }).join(', ') || '-') + '</td><td class="num">+' + fmt(l.bonus) + '</td></tr>';
       });
       const jobBonus = s.lines.reduce(function (n, l) { return n + l.bonus; }, 0);
-      html += '<tr><td colspan="2"><b>Subtotal</b></td><td class="num">' + fmt(s.rawPassings) + '</td><td></td><td class="num">+' + fmt(jobBonus) + '</td></tr></table>';
+      html += '<tr><td colspan="2"><b>Subtotal</b></td><td class="num">' + fmt(s.rawPassings) + '</td><td></td><td class="num">+' + fmt(jobBonus) + '</td></tr></table></div>';
     }
     s.weeklyBonuses.forEach(function (b) { html += '<p>Weekly: ' + esc(b.label) + ' - ' + (b.applied ? 'PAID' : 'not paid') + ' (' + esc(b.reason) + ')</p>'; });
     s.notApplied.forEach(function (b) { html += '<p>' + esc(b.label) + ' - not paid (' + esc(b.reason) + ')</p>'; });
@@ -1398,21 +1467,24 @@
     if (!r.pushGroups.length) return '<p>No unfinished Jobs.</p>';
     return '<p class="meta">Grouped by current milestone. A large group is a clue, not proof of a bottleneck.</p>' + r.pushGroups.map(function (g) {
       return '<p><b>' + esc(g.stageName) + ': ' + g.count + ' Job(s), ' + fmt(g.passings) + ' unscored passings</b></p>' +
-        '<table><tr><th>Job</th><th class="num">Passings</th><th>Stage / housing progress</th><th class="num">Stages left</th><th>Readiness</th></tr>' +
+        '<div class="tbl"><table><tr><th>Job</th><th class="num">Passings</th><th title="Stage / housing progress">Progress</th><th class="num" title="Stages left">Left</th><th>Readiness</th></tr>' +
         g.jobs.map(function (p) {
-          return '<tr><td>' + esc(p.jobId) + ' ' + esc(p.name) + '</td><td class="num">' + fmt(p.passings) + '</td><td>' + esc(p.progress) + '</td><td class="num">' +
+          return '<tr><td><span class="nw">' + esc(p.jobId) + '</span> ' + esc(p.name) + '</td><td class="num">' + fmt(p.passings) + '</td><td>' + esc(p.progress) + '</td><td class="num">' +
             p.stagesLeft + '</td><td>' + esc(p.readiness) + '</td></tr>';
-        }).join('') + '</table>';
+        }).join('') + '</table></div>';
     }).join('');
   }
 
+  // The year's months (Build 14.0: short headings and three-letter months, so a phone never breaks a word; the full
+  // meaning is in each heading's title; a table still too wide scrolls sideways inside its box, .tbl).
   function monthsTable() {
-    return '<table><tr><th>Month</th><th class="num">Base goal</th><th class="num">Raw passings</th><th class="num">Bonus passings</th><th>Result</th><th class="num">Pushed Jobs</th><th class="num">Raw target with carry</th><th class="num">Raw shortfall</th></tr>' +
+    return '<div class="tbl"><table data-test="months-table"><tr><th>Month</th><th class="num" title="Base goal">Goal</th><th class="num" title="Raw passings">Raw</th><th class="num" title="Bonus passings">Bonus</th><th>Result</th>' +
+      '<th class="num" title="Pushed Jobs">Pushed</th><th class="num" title="Raw target with carry">Target</th><th class="num" title="Raw shortfall">Short</th></tr>' +
       state.monthResults.map(function (r) {
-        return '<tr><td>' + esc(r.month) + '</td><td class="num">' + fmt(r.target) + '</td><td class="num">' + fmt(r.rawPassings) + '</td><td class="num">' +
+        return '<tr><td title="' + esc(r.month) + '">' + esc(r.month.slice(0, 3)) + '</td><td class="num">' + fmt(r.target) + '</td><td class="num">' + fmt(r.rawPassings) + '</td><td class="num">' +
           fmt(r.bonusPassings || 0) + '</td><td>' + resultBadge(r) + '</td><td class="num">' + r.pushes.length + '</td><td class="num">' + fmt(r.catchUpTarget) + '</td><td class="num">' + fmt(r.carryOut) + '</td></tr>';
-      }).join('') + '<tr><td><b>Year to date</b></td><td></td><td class="num"><b>' + fmt(state.runTotals.rawPassings) + '</b></td><td class="num"><b>' +
-      fmt(state.runTotals.bonusPassings) + '</b></td><td></td><td></td><td></td><td></td></tr></table>';
+      }).join('') + '<tr><td><b class="nw">Year to date</b></td><td></td><td class="num"><b>' + fmt(state.runTotals.rawPassings) + '</b></td><td class="num"><b>' +
+      fmt(state.runTotals.bonusPassings) + '</b></td><td></td><td></td><td></td><td></td></tr></table></div>';
   }
 
   // The perks in play as mini cards with empty slots (stacked from the top; any space left is below them), and the
@@ -1457,7 +1529,7 @@
     const tok = !a ? '' : a.status === 'earned' ? '+1 token' : a.status === 'bankFull' ? 'Token bank full · no token' : 'No token'; // "token bank": never read as the bonus bank
     return '<div class="month-banner ' + (r.met ? 'met' : 'missed') + '" data-test="month-banner" data-met="' + r.met + '">' +
       '<div class="mb-row"><span class="mb-badge" data-test="month-result">' + esc(r.month.toUpperCase()) + ' CLOSED · ' + (r.met ? 'MET ' + icon('check') : 'MISSED ' + icon('cross')) + '</span>' +
-      '<span class="mb-text">Raw ' + fmt(r.rawPassings) + ' of ' + fmt(r.target) + ' · ' + pushed + '</span>' +
+      '<span class="mb-text" title="' + esc('Raw ' + fmt(r.rawPassings) + ' of ' + fmt(r.target) + ' · ' + pushed) + '">Raw ' + fmt(r.rawPassings) + ' of ' + fmt(r.target) + ' · ' + pushed + '</span>' +
       '<span class="mb-payout label" data-test="month-payout" tabindex="0" aria-describedby="perk-tip" data-tip-title="Month-end payout" data-tip="' + esc(payoutText(r)) + '">' +
         (r.payout ? '+' + fmt(r.payout) + ' bonus' : 'No payout') + '<span class="sr-only">. ' + esc(payoutText(r)) + '</span></span>' +
       // The recap (withPlan) says "Quarterly budget +X"; the Week 4 report and its draft have less room: "Budget +X".
@@ -1566,24 +1638,31 @@
         ' passings · ' + esc(stageName(iss.stage)) + (iss.housing !== null && iss.housing >= 0 ? ' · housing ' + (iss.housing + 1) + ' of ' + job.housings : '') + ' · ' + esc(E.clockView(state).day) + '</span></div>';
     };
     if (mode === 'issue') {
-      const iss = state.issue;
+      const iss = state.issue, abv = E.issueAbility(state); // abv: the milestone's Issue ability as a third card (Build 14)
       const job = E.jobById(state, iss.jobId);
       return { id: 'issue', label: 'Issue · board paused', title: esc(iss.title), counter: '<span class="issue-badge">ISSUE</span>',
-        body: issJob(iss, job) + '<p class="iss-text">' + esc(iss.text) + ' The whole board is paused until you choose.</p>' + choicesHtml('Issue choices', iss.options.map(function (o, i) { return issueCard(o, i); }).join(''), 'issue-choices'),
-        primary: confirmBtn('issue-confirm', 'Select Safe or Risky') };
+        body: issJob(iss, job) + '<p class="iss-text">' + esc(iss.text) + ' The whole board is paused until you choose.</p>' +
+          choicesHtml('Issue choices', iss.options.map(function (o, i) { return issueCard(o, i); }).join('') + (abv ? abilityIssueCard(abv) : ''), 'issue-choices' + (abv ? ' three' : '')),
+        primary: confirmBtn('issue-confirm', abv && abv.ready ? 'Select a card' : 'Select Safe or Risky') };
     }
     if (mode === 'issue-result') {
-      // The same frame as the issue (its strokes are hashed from 'issue'); the cards stay where they were.
+      // The same frame as the issue (its strokes are hashed from 'issue'); the cards stay where they were. A held result
+      // (Build 14) adds the offer strip under the cards, Accept result and the ability as the primary.
       const rec = issueHold.record, job = E.jobById(state, rec.jobId), st = FB.issueStamp(rec), o = rec.outcome;
-      const chosen = rec.options[rec.choice];
+      const chosen = rec.options[rec.choice], again = issueHold.again, abv = issueHold.abCard;
+      const offer = issueHold.pending ? E.lossOffer(state) : null;
       const detail = '<div class="choice-detail has-sel iss-result-detail" data-test="choice-detail"><div class="cd-body"><b class="pd-name">' + esc(o.label) + '</b>' +
-        '<span class="pd-eff">' + esc(o.consequences.join(' ')) + '</span>' + (chosen.kind === 'risky' ? '<span class="pd-eff off">' + esc(o.success ? chosen.failure.label + ': ' + chosen.failure.consequences.join(' ')
-          : chosen.success.label + ': ' + chosen.success.consequences.join(' ')) + '</span>' : '') + '</div></div>';
-      return { id: 'issue', label: 'Issue · result · board paused', title: esc(rec.title), counter: '<span class="issue-badge">ISSUE</span>',
+        '<span class="pd-eff">' + esc(o.consequences.join(' ')) + '</span>' + (chosen && chosen.kind === 'risky' && !o.ability && !offer ? '<span class="pd-eff off">' + esc(o.success ? chosen.failure.label + ': ' + chosen.failure.consequences.join(' ')
+          : chosen.success.label + ': ' + chosen.success.consequences.join(' ')) + '</span>' : '') +
+        (again ? '<span class="pd-eff off">First roll: ' + esc(again.label) + '</span>' : '') + '</div></div>';
+      return { id: 'issue', label: offer ? 'Issue · result · waiting for you' : 'Issue · result · board paused', title: esc(rec.title), counter: '<span class="issue-badge">ISSUE</span>',
         body: issJob(rec, job) + '<p class="iss-text">' + esc(rec.text) + '</p>' +
-          '<div class="choices issue-choices iss-result" data-test="choices" data-result="' + st.kind + '">' + rec.options.map(function (op, i) { return issueCard(op, i, { chosen: i === rec.choice, outcome: o, stamp: st }); }).join('') + '</div>' +
-          detail + '<p class="sr-only" role="status" aria-live="polite" data-test="issue-result-live"></p>',
-        primary: primaryBtn('data-test="issue-result-continue" data-result-close="1"', 'Continue') };
+          '<div class="choices issue-choices iss-result' + (abv ? ' three' : '') + '" data-test="choices" data-result="' + st.kind + '"' + (again ? ' data-again="1"' : '') + '>' +
+          rec.options.map(function (op, i) { return issueCard(op, i, { chosen: i === rec.choice, outcome: o, stamp: st, again: !!again }); }).join('') +
+          (abv ? abilityIssueCard(abv, { chosen: rec.choice === 2, stamp: st }) : '') + '</div>' +
+          detail + (offer ? offerHtml(offer) : '') + '<p class="sr-only" role="status" aria-live="polite" data-test="issue-result-live"></p>',
+        secondary: offer ? [secBtn('data-test="issue-accept" data-accept="1"', 'Accept result')] : undefined,
+        primary: offer ? primaryBtn('data-test="issue-use-ability" data-use-ability="1"', esc(offer.name + ' · ' + offer.button)) : primaryBtn('data-test="issue-result-continue" data-result-close="1"', 'Continue') };
     }
     if (mode === 'opening') {
       const later = (state.year || 1) > 1;
@@ -1746,6 +1825,11 @@
     if (d.sv !== undefined) { screenAction(d.sv, t); return; }
     if (d.run !== undefined) { runAction(d.run); return; }
     if (!state || screen) return;
+    if (d.accept !== undefined) { acceptHeld(); return; }
+    if (d.useAbility !== undefined) { useHeld(); return; }
+    // The issue result waits for Continue. A pointer's click (detail > 0) on it is always a new one (the click that confirmed
+    // was on a card or Confirm); a click made by a key counts only from the next task on (ready), as the key handler does.
+    if (d.resultClose !== undefined) { if (issueHold && !issueHold.pending && (issueHold.ready || ev.detail > 0)) endResult(); return; }
     if (d.choice !== undefined) { selectChoice(t, true); return; }
     // The report's header views (Equipped, Settlement, Breakdown) and Back: the body swaps inside the same frame.
     if (d.view !== undefined) { setReportView(d.view); return; }
@@ -1813,36 +1897,390 @@
   });
 
   // ---------- the issue result (release 13.1) ----------
-  // The board stays paused while the result shows (the same pause as an info popup: no game time passes); a held key or the
-  // click that confirmed cannot skip it (input counts from the next task on, and key repeats never do).
-  function startResult() {
-    const rec = state.lastIssueResult, ui = PM.config.ui;
-    issueHold = { id: rec.id + ':' + state.issueLog.length, record: rec, token: SU.openPause(E, state, Date.now()), timer: null, ready: false };
+  // The board stays paused while the result shows (the same pause as an info popup: no game time passes) until Continue; a
+  // held key or the click that confirmed cannot close it (input counts from the next task on, and key repeats never do).
+  // rec: the result to show (default: the last one); a held one (rec.pending) waits for Accept or the ability and keeps the
+  // issue open, so the board is already stopped. abCard: the issue's ability card as it was shown (Build 14), or null.
+  function startResult(rec, abCard) {
+    rec = rec || state.lastIssueResult;
+    const pending = !!rec.pending;
+    issueHold = { id: rec.id + ':' + state.issueLog.length + (pending ? ':held' : ''), record: rec, abCard: abCard || null, pending: pending,
+      token: pending ? null : SU.openPause(E, state, Date.now()), ready: false };
     const hold = issueHold;
     setTimeout(function () { hold.ready = true; }, 0);
-    if (!FB.shouldHoldResult(rec)) hold.timer = setTimeout(function () { if (issueHold === hold) endResult(); }, (reducedMotion() ? ui.stampFadeMs : ui.stampMs) + ui.resultHoldMs);
   }
   function endResult() {
     const hold = issueHold;
     if (!hold) return;
-    clearTimeout(hold.timer);
     issueHold = null;
-    if (state && !passive) SU.closeResume(E, state, Date.now(), hold.token);
+    if (state && !passive && hold.token) SU.closeResume(E, state, Date.now(), hold.token);
     render();
   }
-  // Shown: focus on the frame (not the button, so the key that confirmed cannot press it), then the announcement, once.
+  // Shown: focus on Continue (a held result: on the frame), then the announcement, once. The key that confirmed cannot press
+  // Continue: the handler below takes every Enter, Space and Escape while the result shows and ignores repeats and the first task.
   function resultShown(dlg) {
-    dlg.focus();
-    const live = dlg.querySelector('[data-test="issue-result-live"]'), say = FB.issueStamp(issueHold.record).say;
+    const cont = issueHold.pending ? null : dlg.querySelector('[data-result-close]');
+    (cont || dlg).focus();
+    const offer = issueHold.pending ? E.lossOffer(state) : null;
+    const live = dlg.querySelector('[data-test="issue-result-live"]'), say = FB.issueStamp(issueHold.record).say + (offer ? ' ' + offer.name + ' is ready: ' + offer.offer + '.' : '');
     setTimeout(function () { if (live.isConnected) live.textContent = say; }, 60);
   }
   document.addEventListener('keydown', function (ev) {
     if (!issueHold || ['Enter', ' ', 'Escape'].indexOf(ev.key) < 0) return;
+    // A held result: Escape accepts it (the ability stays ready); Enter and Space work its buttons as usual.
+    if (issueHold.pending) { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); if (!ev.repeat && issueHold.ready) acceptHeld(); } return; }
     ev.preventDefault(); ev.stopPropagation();
     if (ev.repeat || !issueHold.ready) return;
     endResult();
   }, true);
-  $('overlay').addEventListener('click', function () { if (issueHold && issueHold.ready) endResult(); });
+
+  // ---------- abilities (Build 14; design/abilities.md) ----------
+  // The dock's three ability buttons (desktop: a group left of Pause; phone: a row above the dock), keys 1-3, what firing
+  // shows (a stamp on the milestone's column, outlines on its targets, a chip on the column head, a log line, the button's
+  // flash), Forecast's flag, the auto-clickers' ticking icons, and the picker in the tech tree.
+  const AB = PM.abilities;
+  const AB_FLASH_MS = 500, AB_STAMP_MS = 1500, AB_LOG_MS = 10000;
+  let abFlash = {}, abRecent = null, abLogShown = 0, abLogAt = 0, lastAbil = '';
+  const anyAbility = function () { return !!state && AB.LIST.some(function (a) { return E.abilityOwned(state, a.id); }); };
+  // A short label of a running effect, for the column chip and the phone tab ("×2 · 1.4d", "+15% · 2 LEFT").
+  const AB_CHIP = { 'night-shift': '×' + AB.get('night-shift').mult, 'spare-crew': '+' + AB.get('spare-crew').slots + ' SLOTS', 'launch-party': '+' + AB.get('launch-party').pct + '% RAW',
+    'node-split': '+' + AB.get('node-split').pct + '%', 'blanket-permit': Math.round(AB.get('blanket-permit').share * 100) + '%' };
+  function runningChips(stageId) {
+    const now = E.gameWeeks(state);
+    return E.abilityEffects(state).filter(function (fx) { return fx.stage === stageId && E.abilityRunning(state, fx.id); }).map(function (fx) {
+      return { id: fx.id, name: AB.get(fx.id).name, text: fx.until !== undefined ? ((fx.until - now) * E.DAYS).toFixed(1) + 'd' : fx.count + ' LEFT' };
+    });
+  }
+  // Jobs outlined in the milestone's colour: the targets of a lasting effect (every active Job of its milestone; Blanket
+  // Permit's marked Jobs) and, for a moment, the Job an instant ability just changed.
+  function abilityTargetOf(job, stageId) {
+    if (abRecent && Date.now() < abRecent.until && abRecent.ids.indexOf(job.id) >= 0) return abRecent.stage;
+    if (job.blanket && stageId === 'permit') return 'permit';
+    const wide = { 'night-shift': 'construction', 'spare-crew': 'construction', 'launch-party': 'activation', 'node-split': 'ce' };
+    return E.abilityEffects(state).some(function (fx) { return wide[fx.id] === stageId && E.abilityRunning(state, fx.id) && E.activeCount(job) > 0; }) ? stageId : null;
+  }
+  // Day and time of a log entry ("Tue 09:00").
+  function logTime(simMs) {
+    const f = Math.min(1, simMs / E.weekMs(state)), d = f * E.DAYS, i = Math.min(E.DAYS - 1, Math.floor(d));
+    return ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'][i] + ' ' + String(8 + Math.floor((d - i) * 10)).padStart(2, '0') + ':00';
+  }
+  // A log entry's time in the header's terms: "Apr · Wk 1 · Mon 08:00" (month, week of the month, day and time).
+  function logLine(e) {
+    const per = state.config.weeksPerMonth, mi = Math.floor((e.week - 1) / per), mon = state.config.months[Math.min(mi, state.config.months.length - 1)];
+    return (mon ? mon.name.slice(0, 3) + ' · ' : '') + 'Wk ' + ((e.week - 1) % per + 1) + ' · ' + logTime(e.simMs) + ' · ' + e.text;
+  }
+  function runWords(v) { return /d$/.test(v.run.text) ? v.run.text.slice(0, -1) + ' workdays left' : v.run.left + (v.run.left === 1 ? ' Job' : ' Jobs') + ' left'; }
+  // The dock button for one slot (design/abilities.md section 3: seven states).
+  function abilityButton(v, phone) {
+    const key = v.slot + 1;
+    if (v.empty) {
+      return '<button type="button" class="abtn st-empty" data-test="ability-slot" data-slot="' + v.slot + '" data-status="empty" aria-disabled="true" aria-describedby="perk-tip"' +
+        ' aria-label="Ability slot ' + key + ', empty. Equip an ability at a quarter close." data-tip-title="Empty slot" data-tip="Equip an ability at a quarter close (the Abilities button in the tech tree).">' +
+        '<span class="abtn-t"><span class="abtn-n">Empty slot</span><span class="abtn-s">' + (phone ? '' : key + ' · ') + 'EQUIP AT Q CLOSE</span></span>' +
+        (phone ? '' : '<span class="abtn-k" aria-hidden="true">' + key + '</span>') + '</button>';
+    }
+    const flash = abFlash[v.slot] && abFlash[v.slot] > Date.now() && !reducedMotion();
+    const status = flash ? 'fired' : v.status;
+    const sub = flash ? 'FIRED' : status === 'ready' ? 'READY' : status === 'running' ? v.run.text : status === 'armed' ? v.reason : status === 'cooling' ? AB.weeksText(v.weeksLeft) : v.reason;
+    const words = status === 'ready' ? 'ready' : status === 'fired' ? 'fired' : status === 'running' ? 'running, ' + runWords(v)
+      : status === 'armed' ? 'armed, ' + v.why.replace(/^Armed: it /, '').replace(/\.$/, '') : status === 'cooling' ? 'cooling down, ' + AB.weeksLong(v.weeksLeft) + ' left' : v.why;
+    let ind = '<span class="abtn-i" aria-hidden="true"></span>';
+    if (status === 'cooling') ind = '<span class="abtn-pie" aria-hidden="true" style="--fill:' + Math.round((1 - v.cool) * 100) + '%"></span>';
+    const bar = status === 'running' ? '<span class="abtn-bar" aria-hidden="true" style="width:' + Math.max(0, Math.min(100, 100 * v.run.left / v.run.total)).toFixed(1) + '%"></span>' : '';
+    const usable = status === 'ready';
+    // The hover text always names the state (the compact dock buttons show no state line).
+    const stateLine = status === 'ready' ? 'Ready.' : status === 'fired' ? 'Fired.' : status === 'running' ? 'Running: ' + runWords(v) + '.'
+      : status === 'cooling' ? 'Cooling down: ' + AB.weeksLong(v.weeksLeft) + ' left.' : v.why;
+    const tip = v.text + '.|' + stateLine + '|Key ' + key + ' · every ' + v.every + ' weeks · ' + AB.KIND_NAMES[v.kind];
+    return '<button type="button" class="abtn ms-' + v.stage + ' st-' + status + '" data-test="ability-slot" data-slot="' + v.slot + '" data-ability="' + v.id + '" data-status="' + status + '"' +
+      (usable ? '' : ' aria-disabled="true"') + ' aria-keyshortcuts="' + key + '" aria-describedby="perk-tip" aria-label="' + esc(v.name + ', ' + words + ', key ' + key) + '" data-tip-title="' + esc(v.name) + '" data-tip="' + esc(tip) + '">' +
+      '<span class="abtn-t"><span class="abtn-n">' + esc(v.name) + '</span><span class="abtn-s">' + (phone ? '' : key + ' · ') + esc(sub) + '</span></span>' + ind +
+      (phone ? '' : '<span class="abtn-k" aria-hidden="true">' + key + '</span>') + bar + '</button>';
+  }
+  function renderAbilities() {
+    const box = $('h-abil'), show = anyAbility();
+    if (box.hidden === show) box.hidden = !show;
+    $('dock').classList.toggle('has-abil', show);
+    if (!show) { lastAbil = ''; return; }
+    const phone = isPhone();
+    const html = [0, 1, 2].map(function (i) { return abilityButton(E.abilitySlotView(state, i), phone); }).join('');
+    if (html !== lastAbil) {
+      // Keep the focused button across updates (its label changes every tick while it cools or runs).
+      const focused = document.activeElement && document.activeElement.closest && document.activeElement.closest('#h-abil [data-slot]');
+      const fi = focused ? focused.dataset.slot : null;
+      const t = document.createElement('template'); t.innerHTML = html;
+      Array.from(t.content.children).forEach(function (b, i) {
+        const old = box.children[i];
+        if (!old) { box.append(b); return; }
+        Array.from(old.attributes).forEach(function (a) { if (!b.hasAttribute(a.name)) old.removeAttribute(a.name); });
+        Array.from(b.attributes).forEach(function (a) { if (old.getAttribute(a.name) !== a.value) old.setAttribute(a.name, a.value); });
+        if (old.innerHTML !== b.innerHTML) old.innerHTML = b.innerHTML;
+      });
+      lastAbil = html;
+      if (fi !== null && document.activeElement !== box.children[fi]) box.children[fi].focus();
+    }
+    // The log: the newest ability line for a while (fired here, or an event such as an avoided issue).
+    const log = state.abilities.log, logEl = $('ab-log');
+    if (log.length && log.length !== abLogShown) {
+      const e = log[log.length - 1];
+      if (abLogShown && log.length > abLogShown) { abLogAt = Date.now(); logEl.textContent = logLine(e); if (!abRecent || abRecent.say !== e.text) announce(e.text); }
+      abLogShown = log.length;
+    }
+    const on = abLogAt && Date.now() - abLogAt < AB_LOG_MS;
+    if (logEl.hidden === !!on) logEl.hidden = !on;
+  }
+  function announce(text) { const l = $('ab-live'); l.textContent = ''; setTimeout(function () { l.textContent = text; }, 30); }
+  // Fire slot i (a button or key 1-3). It works while paused; a popup over the board stops it.
+  function fireSlot(i) {
+    if (!state || passive || screen || !$('overlay').hidden || issueHold) return;
+    const v = E.abilitySlotView(state, i);
+    if (v.empty) { message = 'Ability slot ' + (i + 1) + ' is empty. Equip an ability at a quarter close.'; render(); return; }
+    const r = E.fireAbility(state, v.id, Date.now());
+    if (!r.ok) { message = v.name + ': ' + r.reason; render(); return; }
+    message = '';
+    const a = AB.get(v.id);
+    abFlash[i] = Date.now() + AB_FLASH_MS;
+    setTimeout(function () { if (state) render(); }, AB_FLASH_MS + 20);
+    abRecent = { ids: r.targets, stage: a.stage, until: Date.now() + AB_STAMP_MS, say: (state.abilities.log[state.abilities.log.length - 1] || {}).text };
+    setTimeout(function () { if (state) render(); }, AB_STAMP_MS + 20);
+    abLogShown = state.abilities.log.length; abLogAt = Date.now();
+    $('ab-log').textContent = logLine(state.abilities.log[state.abilities.log.length - 1]);
+    announce(a.name + ' fired: ' + r.text);
+    if (v.id !== 'forecast') stampColumn(a, r);
+    render();
+  }
+  // The stamp on the milestone's column (phone: on the open stage panel, or over the stage tabs), fading after 1.5 s.
+  function stampColumn(a, r) {
+    document.querySelectorAll('.abstamp').forEach(function (el) { el.remove(); });
+    const phone = isPhone();
+    // Phone, another stage open: a small stamp (the name only) over the badge row, centred on the milestone's badge.
+    const badge = phone && phoneStage !== a.stage ? document.querySelector('#sttab-' + a.stage + ' .badge') : null;
+    const host = badge || $('col-' + a.stage);
+    if (!host) return;
+    const box = host.getBoundingClientRect(), el = document.createElement('div');
+    el.className = 'abstamp ms-' + a.stage + (badge ? ' mini' : '') + (reducedMotion() ? ' flat' : '');
+    el.dataset.test = 'ability-stamp'; el.dataset.ability = a.id; el.setAttribute('aria-hidden', 'true');
+    el.innerHTML = '<span class="abstamp-ink"><span class="abstamp-w">' + esc(a.name.toUpperCase()) + '</span>' + (badge ? '' : '<span class="abstamp-s">' + esc(a.sub || '') + '</span>') + '</span>';
+    if (badge) {
+      el.style.left = '0px'; el.style.top = '0px'; el.style.visibility = 'hidden';
+      document.body.append(el);
+      const w = el.offsetWidth, h = el.offsetHeight, cx = box.left + box.width / 2;
+      el.style.left = Math.round(Math.max(4, Math.min(window.innerWidth - w - 4, cx - w / 2))) + 'px';
+      el.style.top = Math.round(box.top + box.height / 2 - h / 2) + 'px';
+      el.style.visibility = '';
+    } else {
+      const w = Math.min(box.width - 16, phone ? 300 : 260);
+      el.style.left = Math.round(box.left + (box.width - w) / 2) + 'px'; el.style.width = Math.round(w) + 'px';
+      el.style.top = Math.round(box.top + Math.min(140, box.height / 3)) + 'px';
+      document.body.append(el);
+    }
+    setTimeout(function () { el.classList.add('out'); }, AB_STAMP_MS - 300);
+    setTimeout(function () { el.remove(); }, AB_STAMP_MS);
+  }
+  $('h-abil').addEventListener('click', function (ev) {
+    const b = ev.target.closest('[data-slot]');
+    if (b) fireSlot(Number(b.dataset.slot));
+  });
+  // A long press on a phone shows the button's line (the same tooltip as a hover).
+  let abPressTimer = 0, suppressAbClick = 0;
+  $('h-abil').addEventListener('pointerdown', function (ev) {
+    const b = ev.target.closest('[data-slot]');
+    suppressAbClick = 0; // only the click that ends a long press is swallowed (some browsers send none)
+    if (!b || ev.pointerType === 'mouse') return;
+    clearTimeout(abPressTimer);
+    abPressTimer = setTimeout(function () { tipPress = b; tipDismissed = null; syncTip(); suppressAbClick = Date.now() + 600; }, 450);
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (t) { $('h-abil').addEventListener(t, function () { clearTimeout(abPressTimer); }); });
+  $('h-abil').addEventListener('click', function (ev) { if (Date.now() < suppressAbClick) { suppressAbClick = 0; ev.stopImmediatePropagation(); } }, true);
+  $('h-abil').addEventListener('contextmenu', function (ev) { if (lastPointerType !== 'mouse') ev.preventDefault(); });
+  // Keys 1, 2 and 3 fire the slots (no other shortcut uses them). Not while typing, not with a modifier, not on key repeat,
+  // and not while a popup or the perk sheet covers the board.
+  document.addEventListener('keydown', function (ev) {
+    if (['1', '2', '3'].indexOf(ev.key) < 0 || ev.ctrlKey || ev.altKey || ev.metaKey || ev.repeat) return;
+    const t = ev.target;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    if (!state || screen || !$('overlay').hidden || perkSheet || !anyAbility()) return;
+    ev.preventDefault();
+    fireSlot(Number(ev.key) - 1);
+  });
+
+  // The column head's ability marks (desktop): running chips, Forecast's flag, the auto-clicker's ticking icon.
+  function abilityHead(stageId) {
+    if (!state.abilities) return '';
+    let html = '';
+    runningChips(stageId).forEach(function (v) {
+      html += '<span class="ab-chip ms-' + stageId + '" data-test="ability-chip" data-ability="' + v.id + '" title="' + esc(v.name + ' running') + '">' + esc(AB_CHIP[v.id] + ' · ' + v.text) + '</span>';
+    });
+    const f = E.forecastView(state);
+    if (f && f.stage === stageId) html += '<span class="ab-flag" data-test="forecast-flag" data-stage="' + stageId + '">FORECAST · ISSUE HERE ' + (f.current ? 'THIS WEEK' : 'NEXT WEEK') + '</span>';
+    if (E.autoStages(state).indexOf(stageId) >= 0) html += autoIcon(stageId);
+    return html;
+  }
+  function autoIcon(stageId) {
+    const n = state.abilities.auto.count[stageId] || 0, a = AB.AUTOS.find(function (x) { return x.stage === stageId; });
+    return '<span class="ab-auto ms-' + stageId + (n % 2 ? ' t1' : ' t0') + '" data-test="auto-icon" data-stage="' + stageId + '" data-clicks="' + n + '" role="img" aria-label="' + esc(a.name + ': auto-clicking') + '" title="' + esc(a.name + ': clicks the oldest active Job about once a second') + '">' +
+      '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="9" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 9V5.6M6.4 1.8h3.2" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg></span>';
+  }
+  // Phone: under a stage badge, a running ability's short label instead of the slot count; Forecast's "!" and "next wk".
+  function abilityTab(stageId) {
+    if (!state.abilities) return null;
+    const chips = runningChips(stageId), f = E.forecastView(state);
+    return { label: chips.length ? AB_CHIP[chips[0].id] : f && f.stage === stageId ? (f.current ? 'this wk' : 'next wk') : null,
+      flag: !!(f && f.stage === stageId), auto: E.autoStages(state).indexOf(stageId) >= 0, run: chips.length > 0 };
+  }
+  // "No issue forecast" by the week title.
+  function forecastNone() { const f = state && E.forecastView(state); return !!(f && !f.stage); }
+
+  // ---------- the issue popup's ability card and a held result ----------
+  function abilityIssueCard(v, res) {
+    const a = AB.get(v.id), code = STATION[v.stage];
+    const rows = '<span class="orows"><span class="orow"><span class="opct ab">100%</span><span class="otext">' + esc(v.consequences.join(' ')) + '</span></span></span>';
+    const head = '<span class="ohead"><span class="obadge ab">' + code + ' ABILITY</span><span class="label">' + (res ? (res.chosen ? 'used' : 'not chosen') : 'slot ' + (v.slot + 1) + (v.ready ? ' · ready' : ' · cooling')) + '</span></span>' +
+      '<span class="otitle">' + esc(v.name) + '</span><span class="odds" aria-hidden="true"><span class="abl"></span></span>';
+    const foot = '<span class="ofoot label">' + (v.ready || res ? (a.card ? esc(a.card) + ' · ' : '') + 'starts its ' + v.every + '-week cooldown' : 'Ready in ' + esc(v.readyIn)) + '</span>';
+    if (res) return '<div class="ocard o-ability ms-' + v.stage + (res.chosen ? ' res-chosen' : ' res-other') + '" data-test="issue-ability" data-result="' + (res.chosen ? 'chosen' : 'other') + '">' + head + rows + foot + (res.chosen ? stampHtml(res.stamp) : '') + '</div>';
+    if (!v.ready) {
+      return '<div class="ocard o-ability cooling ms-' + v.stage + '" data-test="issue-ability" data-ready="false" aria-disabled="true" tabindex="0" role="group" aria-label="' + esc(v.name + ', cooling down, ready in ' + AB.weeksLong(v.weeksLeft)) + '">' + head + rows + foot + '</div>';
+    }
+    return '<button type="button" class="ocard o-ability ms-' + v.stage + '" role="radio" aria-checked="false" tabindex="-1" data-test="issue-ability" data-ready="true" data-choice="2" data-action="Use ' + esc(v.name) +
+      '" data-full-title="' + esc(v.name) + '" data-full="' + esc('100%: ' + v.consequences.join(' ') + '|Starts its ' + v.every + '-week cooldown.') + '">' + head + rows + foot +
+      '<span class="selt" data-test="selected-tab" aria-hidden="true">Selected</span></button>';
+  }
+  // A held result (a loss a ready After-a-loss ability covers) as a record the result popup can show.
+  function pendingRecord() {
+    const iss = state.issue;
+    return Object.assign({}, iss, { choice: iss.pending.choice, choiceLabel: iss.options[iss.pending.choice].label, outcome: iss.pending.outcome, pending: true });
+  }
+  function offerHtml(o) {
+    return '<div class="ab-offer ms-' + o.stage + '" data-test="ability-offer" data-ability="' + o.id + '"><span class="label ab-offer-k">' + STATION[o.stage] + ' ABILITY · SLOT ' + (o.slot + 1) + '</span>' +
+      '<span class="ab-offer-t"><b>' + esc(o.name) + ' is ready:</b> ' + esc(o.offer) + '.</span><span class="label">Starts its ' + o.every + '-week cooldown</span></div>';
+  }
+  function acceptHeld() {
+    if (!issueHold || !issueHold.pending) return;
+    const r = E.acceptResult(state, Date.now());
+    message = r.ok ? '' : r.reason;
+    endResult();
+  }
+  function useHeld() {
+    const prev = issueHold;
+    if (!prev || !prev.pending) return;
+    const r = E.useLossAbility(state, Date.now());
+    if (!r.ok) { message = r.reason; render(); return; }
+    issueHold = null;
+    startResult(state.lastIssueResult, prev.abCard);
+    issueHold.again = prev.record.outcome;
+    render();
+  }
+
+  // ---------- the ability picker (tech tree footer → Abilities; design/abilities.md section 7) ----------
+  // Three slots across the top, then every ability by milestone (desktop: a 5 x 3 grid; phone: milestone tabs and that
+  // milestone's three cards). Select a card, then the primary equips it into the first empty slot. Each filled slot has its
+  // own Unequip button (the slot itself does nothing when activated); with all three full, selecting an unequipped ability
+  // turns those buttons into Swap in (one step: out, then in). Changes only at a quarter close, like buying: between closes
+  // the picker is view-only (the buttons show, disabled).
+  const LOCK_SVG = '<svg class="abp-lk" viewBox="0 0 10 12" aria-hidden="true"><rect x="1" y="5" width="8" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M3 5V3.5a2 2 0 0 1 4 0V5" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>';
+  const KIND_CHIP = { instant: 'INSTANT', armed: 'ARMED', issue: 'ISSUE', loss: 'AFTER A LOSS' };
+  function equippedCount() { return state.abilities.slots.filter(Boolean).length; }
+  function abilityPicker(sc) {
+    const phone = isPhone(), w = E.treeWindow(state), can = E.canEquip(state);
+    const slots = state.abilities.slots, free = slots.indexOf(null);
+    const bought = AB.LIST.filter(function (a) { return E.abilityOwned(state, a.id); }).length;
+    const sel = sc.sel && E.abilityOwned(state, sc.sel) ? sc.sel : null, selA = sel ? AB.get(sel) : null;
+    const swap = can.ok && selA && E.slotOf(state, sel) < 0 && free < 0; // all three full: the slots offer Swap in
+    const label = can.ok ? (phone ? 'Q' + w.quarter + ' close · Year ' + state.year : (w.yearEnd ? 'Year-end close' : 'Quarter close') + ' · Q' + w.quarter + ' · Year ' + state.year)
+      : 'View only · Year ' + state.year;
+    const slotHtml = [0, 1, 2].map(function (i) {
+      const v = E.abilitySlotView(state, i);
+      if (v.empty) {
+        const goes = selA && E.slotOf(state, sel) < 0 && i === free;
+        return '<div class="abp-slot empty' + (goes ? ' ms-' + selA.stage + ' goes' : '') + '" role="group" data-test="picker-slot" data-slot="' + i + '" aria-label="' +
+          esc('Slot ' + (i + 1) + ', empty.' + (goes ? ' ' + selA.name + ' will go here.' : '')) + '"><span class="sno">' + (i + 1) + '</span><span class="abp-st"><span class="abp-sn">Empty</span><span class="label">' +
+          (goes ? esc(selA.name) + ' goes here' : phone ? 'pick below' : 'select an ability below') + '</span></span></div>';
+      }
+      const cooling = v.weeksLeft > 1e-9;
+      const words = v.status === 'running' ? 'running' : v.status === 'armed' ? 'armed' : cooling ? 'cooling' + (phone ? '' : ' · keeps counting') : 'ready';
+      // Beside the name, as on the dock: a filled dot when ready (or armed), a hollow one while running, the pie while cooling.
+      const ind = cooling ? '<span class="abtn-pie" aria-hidden="true" style="--fill:' + Math.round((1 - v.cool) * 100) + '%"></span><b class="abp-w">' + AB.weeksText(v.weeksLeft) + '</b>'
+        : '<span class="abtn-i' + (words === 'ready' || words === 'armed' ? ' on' : '') + '" aria-hidden="true"></span>';
+      const off = can.ok ? '' : ' disabled title="' + esc(can.reason) + '"';
+      const act = swap ? '<button type="button" class="ghost abp-act abp-swap" data-test="picker-swap" data-slot="' + i + '" data-sv="ab-swap" data-arg="' + i + '" aria-label="' + esc('Swap ' + selA.name + ' in for ' + v.name + ', slot ' + (i + 1)) + '">Swap in</button>'
+        : '<button type="button" class="ghost abp-act" data-test="picker-unequip" data-slot="' + i + '" data-sv="ab-unequip" data-arg="' + i + '" aria-label="' + esc('Unequip ' + v.name + ' from slot ' + (i + 1)) + '"' + off + '>Unequip</button>';
+      return '<div class="abp-slot ms-' + v.stage + (swap ? ' swapping' : '') + '" role="group" data-test="picker-slot" data-slot="' + i + '" data-ability="' + v.id + '" aria-label="' +
+        esc('Slot ' + (i + 1) + ', ' + v.name + ', ' + (cooling ? 'cooling down, ' + AB.weeksLong(v.weeksLeft) + ' left' : words) + '.') + '">' +
+        '<span class="sno">' + (i + 1) + '</span><span class="abp-st"><span class="abp-nm"><span class="abp-sn">' + esc(v.name) + '</span>' + ind + '</span><span class="label">' + STATION[v.stage] + ' · ' + words + '</span></span>' + act + '</div>';
+    }).join('');
+    const card = function (a) {
+      const owned = E.abilityOwned(state, a.id), slot = E.slotOf(state, a.id), on = sel === a.id;
+      const chip = '<span class="abp-kind">' + KIND_CHIP[a.kind] + '</span>';
+      if (!owned) {
+        return '<div class="abp-card locked ms-' + a.stage + '" data-test="picker-card" data-ability="' + a.id + '" data-owned="false"><span class="abp-n">' + esc(a.name) + '</span><span class="abp-m">' + chip + '<span class="abp-cd">every ' + a.every + 'w</span></span>' +
+          '<span class="abp-lock">' + LOCK_SVG + '<span>' + esc(a.triangle) + ' · ' + esc(a.line) + '</span></span></div>';
+      }
+      return '<button type="button" class="abp-card ms-' + a.stage + (slot >= 0 ? ' equipped' : '') + (on ? ' sel' : '') + '" data-test="picker-card" data-ability="' + a.id + '" data-owned="true" data-sv="ab-pick" data-arg="' + a.id + '" aria-pressed="' + on + '"' +
+        ' aria-label="' + esc(a.name + ', ' + AB.KIND_NAMES[a.kind] + ', every ' + a.every + ' weeks: ' + a.text + '.' + (slot >= 0 ? ' In slot ' + (slot + 1) + '.' : '')) + '">' +
+        (slot >= 0 ? '<span class="abp-sno" aria-hidden="true">' + (slot + 1) + '</span>' : '') + '<span class="abp-n">' + esc(a.name) + '</span><span class="abp-m">' + chip + '<span class="abp-cd">every ' + a.every + 'w</span></span>' +
+        '<span class="abp-e">' + esc(a.text) + '</span></button>';
+    };
+    let grid;
+    if (phone) {
+      const tab = sc.tab || (selA ? selA.stage : 'ce');
+      grid = '<div role="tablist" class="abp-tabs" aria-label="Milestones">' + TR.STAGES.map(function (st) {
+        const n = AB.byStage(st).filter(function (a) { return E.abilityOwned(state, a.id); }).length;
+        return '<button type="button" role="tab" class="abp-tab ms-' + st + '" data-test="picker-tab" data-sv="ab-tab" data-arg="' + st + '" aria-selected="' + (st === tab) + '" tabindex="' + (st === tab ? 0 : -1) + '">' +
+          '<span class="tt-badge' + (n ? ' some' : '') + '">' + TR.BADGES[st] + '</span><span class="abp-cnt">' + n + '/3 bought</span></button>';
+      }).join('') + '</div><div class="abp-rows" role="tabpanel">' + AB.byStage(tab).map(card).join('') + '</div>';
+    } else {
+      grid = '<div class="abp-grid">' + TR.STAGES.map(function (st) {
+        return '<div class="abp-col ms-' + st + '"><div class="abp-ch"><span class="abp-code">' + TR.BADGES[st] + '</span><span class="label">' + TT_TAB[st] + '</span></div>' + AB.byStage(st).map(card).join('') + '</div>';
+      }).join('') + '</div>';
+    }
+    const legend = phone ? '' : '<div class="abp-legend"><span class="label">All abilities</span><span class="abp-rule"></span>' + ['instant', 'armed', 'issue', 'loss'].map(function (k) { return '<span class="abp-kind">' + KIND_CHIP[k] + '</span>'; }).join('') + '</div>';
+    let primary;
+    if (!can.ok) primary = primaryBtn('data-test="picker-equip" disabled', esc(can.reason));
+    else if (!sel) primary = primaryBtn('data-test="picker-equip" disabled', bought ? 'Select an ability' : 'Buy an ability in the tree');
+    else if (E.slotOf(state, sel) >= 0) primary = primaryBtn('data-test="picker-equip" disabled', esc(selA.name) + ' is in slot ' + (E.slotOf(state, sel) + 1));
+    else if (swap) primary = primaryBtn('data-test="picker-equip" disabled', 'Pick a slot to swap into');
+    else primary = primaryBtn('data-test="picker-equip" data-sv="ab-equip" data-arg="' + sel + '"', 'Equip ' + esc(selA.name) + ' · slot ' + (free + 1));
+    return { id: 'abilities', label: label, title: 'Abilities', fill: true,
+      counter: '<div class="tt-counters"><div class="tt-abil"><span class="label">Bought</span><b data-test="picker-bought">' + bought + ' / ' + AB.LIST.length + '</b></div>' +
+        '<div class="tt-abil eq"><span class="label">Equipped</span><b data-test="picker-equipped">' + equippedCount() + ' / ' + AB.SLOTS + '</b></div></div>',
+      body: '<div class="abp" data-test="ability-picker"><div class="abp-slots" role="group" aria-label="Equipped abilities">' + slotHtml + '</div>' + legend + grid +
+        '<p class="sr-only" role="status" data-test="picker-live">' + esc(sc.say || '') + '</p></div>',
+      secondary: [secBtn('data-test="abilities-back" data-sv="back" data-esc', '<span class="wide-only">Back to tree</span><span class="phone-only">Back</span>')],
+      primary: primary };
+  }
+  function abilityAction(a, btn) {
+    if (!screen || screen.mode !== 'tree-abilities') return false;
+    const arg = btn && btn.dataset.arg;
+    if (a === 'ab-pick') { setScreen(Object.assign({}, screen, { sel: screen.sel === arg ? null : arg, say: '' })); focusPicker('[data-ability="' + arg + '"][data-sv="ab-pick"]'); return true; }
+    if (a === 'ab-tab') { setScreen(Object.assign({}, screen, { tab: arg, say: '' })); focusPicker('[data-sv="ab-tab"][data-arg="' + arg + '"]'); return true; }
+    if (a === 'ab-unequip') {
+      const i = Number(arg), id = state.abilities.slots[i];
+      if (!id) return true;
+      const r = E.unequipAbility(state, i);
+      setScreen(Object.assign({}, screen, { say: r.ok ? AB.get(id).name + ' taken out of slot ' + (i + 1) + '.' : r.reason }));
+      focusPicker('[data-ability="' + id + '"][data-sv="ab-pick"]'); // its card (on a phone, when its milestone's tab is open)
+      return true;
+    }
+    if (a === 'ab-swap') {
+      // One step: the slot's ability out, the selected one in (both at this quarter close).
+      const i = Number(arg), out = state.abilities.slots[i], sel = screen.sel;
+      if (!out || !sel) return true;
+      let r = E.unequipAbility(state, i);
+      if (r.ok) { r = E.equipAbility(state, sel, i); if (!r.ok) E.equipAbility(state, out, i); }
+      setScreen(Object.assign({}, screen, { sel: r.ok ? null : sel, say: r.ok ? AB.get(sel).name + ' swapped in for ' + AB.get(out).name + ' in slot ' + (i + 1) + '.' : r.reason }));
+      focusPicker('[data-sv="ab-unequip"][data-arg="' + i + '"]');
+      return true;
+    }
+    if (a === 'ab-equip') {
+      const slot = state.abilities.slots.indexOf(null), r = E.equipAbility(state, arg, slot);
+      setScreen(Object.assign({}, screen, { sel: r.ok ? null : arg, say: r.ok ? AB.get(arg).name + ' equipped in slot ' + (slot + 1) + '.' : r.reason }));
+      focusPicker('[data-sv="ab-unequip"][data-arg="' + slot + '"]');
+      return true;
+    }
+    return false;
+  }
+  function focusPicker(sel) { const el = $('dialog').querySelector(sel); if (el) el.focus(); }
 
   // Non-blocking result of the last issue choice (IssueToast): one line, the outcome badge and a short result; the full
   // outcome is in its tooltip (hover and focus) and read out by screen readers. Coloured by outcome: success (green),
@@ -1852,19 +2290,33 @@
     if (!r || r.id === lastNoticeId) return;
     lastNoticeId = r.id;
     const o = r.outcome;
-    const head = o.kind === 'safe' ? 'Safe choice' : 'Risky choice: ' + (o.success ? 'SUCCESS' : 'FAILURE') + ' (' + Math.round(r.options[r.choice].chance * 100) + '% success odds)';
-    const outcome = o.kind === 'safe' ? 'safe' : o.success ? 'success' : 'failed';
-    const badge = outcome === 'safe' ? 'SAFE' : outcome === 'success' ? 'RISKY · SUCCESS ' + icon('check') : 'RISKY · FAILED ' + icon('cross');
+    // Build 14: an Issue ability chosen as the third card (choice 2) is shown by its name.
+    const abName = r.choice === 2 && o.ability ? AB.get(o.ability).name : null;
+    const head = abName ? abName + ' used' : o.kind === 'safe' ? 'Safe choice' : 'Risky choice: ' + (o.success ? 'SUCCESS' : 'FAILURE') + ' (' + Math.round(r.options[r.choice].chance * 100) + '% success odds)';
+    const outcome = abName ? 'ability' : o.kind === 'safe' ? 'safe' : o.success ? 'success' : 'failed';
+    const badge = outcome === 'ability' ? esc(abName.toUpperCase()) + ' ' + icon('check') : outcome === 'safe' ? 'SAFE' : outcome === 'success' ? 'RISKY · SUCCESS ' + icon('check') : 'RISKY · FAILED ' + icon('cross');
     const full = head + '.|' + o.label + ': ' + o.consequences.join(' ');
-    $('notice').className = 'toast-' + outcome;
+    $('notice').className = 'toast-' + (outcome === 'ability' ? 'success' : outcome);
     $('notice').dataset.outcome = outcome;
     $('notice').innerHTML = '<span class="toast-badge" data-test="issue-result-badge">' + badge + '</span>' +
       '<span class="toast-text" tabindex="0" aria-describedby="perk-tip" data-test="issue-result-text" data-tip-title="' + esc(r.jobId + ' ' + r.title) + '" data-tip="' + esc(full) + '">' +
       '<b>' + esc(r.jobId) + '</b> ' + esc(o.label) + '</span><span class="sr-only">' + esc(r.jobId + ' ' + r.title + '. ' + full.replace('|', ' ')) + '</span>' +
       '<button class="ghost" data-test="issue-result-dismiss" data-dismiss="1" aria-label="Dismiss the issue result">OK</button>';
     $('notice').hidden = false;
+    stripAt.notice = Date.now();
   }
-  $('notice').addEventListener('click', function (ev) { if (ev.target.closest('[data-dismiss]')) $('notice').hidden = true; });
+  // Phone (Build 14.0): the strip above the stage badges shows one thing: the latest of the issue result toast and the HUD
+  // message, or else the general notes, or nothing. It is one fixed-height row, so the badges and the column never move.
+  const stripAt = { notice: 0, msg: 0 };
+  function renderStrip() {
+    let pick = '';
+    if (isPhone()) {
+      const notice = !$('notice').hidden, msg = !!$('h-msg').textContent;
+      pick = notice && msg ? (stripAt.msg > stripAt.notice ? 'msg' : 'notice') : notice ? 'notice' : msg ? 'msg' : !$('notes').hidden ? 'notes' : 'none';
+    }
+    if (($('app').dataset.strip || '') !== pick) { if (pick) $('app').dataset.strip = pick; else delete $('app').dataset.strip; }
+  }
+  $('notice').addEventListener('click', function (ev) { if (ev.target.closest('[data-dismiss]')) { $('notice').hidden = true; renderStrip(); } });
 
   document.addEventListener('keydown', function (ev) {
     if ($('overlay').hidden) return;
@@ -1908,12 +2360,12 @@
 
   // ---------- stage settings (a Menu tab; edits change base values) ----------
   function settingsHtml() {
-    let html = '<table class="st-table"><tr><th>Department</th><th>Base slots</th><th>Base speed</th></tr>';
+    let html = '<div class="tbl"><table class="st-table"><tr><th>Department</th><th>Base slots</th><th>Base speed</th></tr>';
     state.config.stages.forEach(function (s, i) {
       html += '<tr><td>' + esc(s.name) + '</td><td><input type="number" min="0" step="1" data-i="' + i + '" data-k="slots" aria-label="' + esc(s.name) + ' base slots" value="' + s.slots + '"></td>' +
         '<td><input type="number" min="0" step="0.1" data-i="' + i + '" data-k="speed" aria-label="' + esc(s.name) + ' base speed" value="' + s.speed + '"></td></tr>';
     });
-    return html + '</table><p>Run seed <b>' + run.seed + '</b> (' + seedSourceText(run.seedSource) + '). Week length ' + state.config.weekSeconds + 's (<code>?week=SECONDS</code>). Stream seeds: arrivals ' + state.seeds.arrivals +
+    return html + '</table></div><p>Run seed <b>' + run.seed + '</b> (' + seedSourceText(run.seedSource) + '). Week length ' + state.config.weekSeconds + 's (<code>?week=SECONDS</code>). Stream seeds: arrivals ' + state.seeds.arrivals +
       ', issues ' + state.seeds.issues + ', draft ' + state.seeds.draft + ', opening ' + state.seeds.opening + ' (<code>?seed=N</code> or <code>?arrivalsSeed=</code>, <code>?issuesSeed=</code>, <code>?draftSeed=</code>, <code>?openingSeed=</code>). ' +
       'Issue chance ' + state.config.issues.chance + ' (<code>?issueChance=1</code>). Defaults live in <code>src/config.js</code>.</p>';
   }
@@ -2032,7 +2484,7 @@
   // Focus from a mouse press on a tile is not keyboard focus: no tooltip then.
   document.addEventListener('focusin', function (ev) {
     const c = perkChip(ev.target);
-    tipFocus = isTile(c) && (c === tipBlocked || !c.matches(':focus-visible')) ? null : c;
+    tipFocus = (isTile(c) || (c && c.closest('#h-abil'))) && (c === tipBlocked || !c.matches(':focus-visible')) ? null : c; // ability buttons too: no line after a tap
     if (tipFocus) tipDismissed = null;
     syncTip();
   });
@@ -2074,7 +2526,8 @@
     if (state) {
       const model = boardModel();
       computeNotes(model);
-      renderHud(); renderNotes(); renderPerks(); renderNotice(); renderBoard(model); renderSheet(model);
+      if (state.issue && state.issue.pending && !issueHold && !passive) startResult(pendingRecord(), null); // a held result after a reload
+      renderHud(); renderAbilities(); renderNotes(); renderPerks(); fitDock(); renderNotice(); renderStrip(); renderBoard(model); renderSheet(model);
       maybeOpenTree();
     }
     renderOverlay();
@@ -2192,7 +2645,8 @@
     // stages also renumber, which the checkpoint covers, so the order is left out then to avoid a save per stage change.
     return JSON.stringify([state.phase, state.week, state.paused, state.issue ? state.issue.id : null, state.draft, state.opening ? 1 : 0, state.tokens,
       state.equipped, state.activeWeekCards, state.nextWeekCards, state.settlements.length, state.monthResults.length, state.issueLog.length,
-      state.timeSpeed, state.bonusBank, state.tree ? JSON.stringify(state.tree.levels) : '', running ? '' : state.jobs.map(function (j) { return j.seq; }).join(), state.config.stages.map(function (st) { return st.slots + '/' + st.speed; }).join(),
+      state.timeSpeed, state.bonusBank, state.tree ? JSON.stringify(state.tree.levels) : '',
+      state.abilities ? [state.abilities.slots, state.abilities.fired ? state.abilities.fired.seq : 0, JSON.stringify(state.abilities.armed), state.abilities.log.length] : '', state.issue && state.issue.pending ? 1 : 0, running ? '' : state.jobs.map(function (j) { return j.seq; }).join(), state.config.stages.map(function (st) { return st.slots + '/' + st.speed; }).join(),
       run.customOptions.length, uiView()]);
   }
   function autosave(now) {
@@ -2527,7 +2981,7 @@
         primary: primaryBtn('data-test="take-control" data-sv="take-control" data-autofocus', 'Take control here') };
     }
     if (sc.mode === 'tree') return treePopup(sc);
-    if (sc.mode === 'tree-abilities') return treeAbilitiesPopup();
+    if (sc.mode === 'tree-abilities') return abilityPicker(sc);
     if (sc.mode === 'stats') return statsPopup(sc, back);
     if (sc.mode === 'history') return historyPopup(sc, back);
     if (sc.mode === 'menu') return menuPopup(sc);
@@ -2551,6 +3005,7 @@
   function screenAction(a, btn) {
     const arg = btn && btn.dataset.arg;
     if (a.indexOf('tree') === 0 && treeAction(a, btn)) return;
+    if (a.indexOf('ab-') === 0 && abilityAction(a, btn)) return;
     if (a === 'stats-tab') { setScreen(Object.assign({}, screen, { tab: arg })); return; }
     if (a === 'history-view') { setScreen(Object.assign({}, screen, { view: arg })); return; }
     if (a === 'history-filter') { setScreen(Object.assign({}, screen, { filter: arg })); return; }
@@ -2792,18 +3247,12 @@
     else primary = primaryBtn('data-test="tree-buy" data-sv="tree-buy" data-arg="' + sel + '"' + (chk.ok ? '' : ' disabled'), (chk.ok ? 'Buy ' : !TR.needsMet(state, sel) ? 'Locked: ' : 'Not enough bonus: ') + esc(n.name) + ' · ' + fmt(price));
     const backText = state.phase === 'recap' && !recapHidden ? ['Back to year result', 'Year result'] : ['Back to board', 'Board'];
     return { id: 'tree', label: label, title: 'Tech tree', fill: true,
-      counter: '<div class="tt-counters"><div class="tt-abil"><span class="label">Abilities</span><b data-test="tree-abilities-count">0 / 3</b></div>' +
+      counter: '<div class="tt-counters"><div class="tt-abil"><span class="label">Abilities</span><b data-test="tree-abilities-count">' + equippedCount() + ' / ' + AB.SLOTS + '</b></div>' +
         '<div class="tt-bank"><span class="label">Bonus bank</span><b data-test="tree-bank">' + fmt(Math.floor(state.bonusBank)) + '</b></div></div>',
       body: body,
       secondary: [secBtn('data-test="tree-back" data-sv="close" data-esc', '<span class="wide-only">' + backText[0] + '</span><span class="phone-only">' + backText[1] + '</span>'),
-        secBtn('data-test="tree-abilities" data-sv="tree-abilities"', 'Abilities · 0' + (phone ? '/' : ' / ') + '3')],
+        secBtn('data-test="tree-abilities" data-sv="tree-abilities"', 'Abilities · ' + equippedCount() + (phone ? '/' : ' / ') + AB.SLOTS)],
       primary: primary };
-  }
-  function treeAbilitiesPopup() {
-    return { id: 'tree-abilities', label: 'Tech tree', title: 'Abilities · 0 / 3',
-      body: '<p data-test="abilities-note"><b>Coming in the next update.</b></p><p>Some unlocks in the tech tree come with an ability: an action you choose when to use, ' +
-        'ready again after a few weeks. You will be able to equip three of them. Until then, those unlocks can still be bought for what they already do.</p>',
-      primary: primaryBtn('data-test="abilities-back" data-sv="back" data-esc data-autofocus', 'Back to the tech tree') };
   }
   function openTree(from) {
     if (!state || passive) return;
@@ -2829,7 +3278,9 @@
     if (a === 'tree-buy') {
       const r = E.buyUnlock(state, arg);
       const n = TR.node(arg);
-      message = r.ok ? 'Bought ' + n.name + (n.kind === 'upgrade' ? ' (level ' + r.level + ')' : '') + ' for ' + fmt(r.cost) + ' bonus passings.' : r.reason;
+      const ab = AB.LIST.find(function (x) { return x.node === arg; });
+      message = r.ok ? 'Bought ' + n.name + (n.kind === 'upgrade' ? ' (level ' + r.level + ')' : '') + ' for ' + fmt(r.cost) + ' bonus passings.' +
+        (ab ? (r.equipped !== undefined ? ' ' + ab.name + ' is in ability slot ' + (r.equipped + 1) + ' (key ' + (r.equipped + 1) + ').' : ' All three ability slots are full: equip ' + ab.name + ' from Abilities.') : '') : r.reason;
       setScreen(Object.assign({}, screen, { sel: arg, focus: 'buy' }));
       const b = $('dialog').querySelector('[data-test="tree-buy"]');
       if (b && b.disabled) { const node = $('dialog').querySelector('[data-tree-node="' + arg + '"]'); if (node) node.focus(); }
@@ -2904,10 +3355,10 @@
       const recs = H.records(history);
       body = '<p class="meta">From games without custom settings. Year totals count Finished games only; ties go to the earlier game; games where a value was not tracked are skipped for that record. ' +
           'Wins in a row ends at a missed year or an Abandoned game, so abandoning a losing year does not protect a streak.</p>' +
-        '<table class="st-table records"><tbody>' + recs.map(function (r) {
+        '<div class="tbl"><table class="st-table records"><tbody>' + recs.map(function (r) {
           return '<tr data-record="' + r.key + '"><th scope="row">' + esc(r.label) + '</th><td>' + SU.recordValue(r) + '</td><td>' + (r.entry ? 'Seed ' + esc(String(r.entry.seed)) + ' &middot; ' + esc(SU.statusLabel(r.entry.status)) +
             ' <button class="mini" data-sv="entry-stats" data-arg="' + esc(r.entry.id) + '">Stats</button><button class="mini" data-sv="play-seed" data-arg="' + esc(String(r.entry.seed)) + '">Play this seed</button>' : '') + '</td></tr>';
-        }).join('') + '</tbody></table>';
+        }).join('') + '</tbody></table></div>';
     } else {
       const f = sc.filter || 'all';
       const shown = history.filter(function (e) { return f === 'all' || e.status === f; });
@@ -2992,7 +3443,7 @@
     tipHover = tipFocus = tipShown = tipDismissed = null;
     if (saveNoticeKind === 'import' || saveNoticeKind === 'history') hideSaveNotice();
     clickWindow = []; lastTickAt = Date.now(); lastHistoryKey = null; infoPause = null;
-    if (issueHold) { clearTimeout(issueHold.timer); issueHold = null; }
+    if (issueHold) issueHold = null;
     // A save can only stop on an unsettled Friday if the page closed mid-settlement: settle it once now.
     if (state.phase === 'friday' && state.config.autoWeekReport) {
       E.endWeek(state);

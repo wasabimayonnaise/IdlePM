@@ -58,7 +58,7 @@ html { touch-action: manipulation; } /* a double tap never zooms the page (pinch
 /* Phone-only pieces (design/phone.md; shown in the phone block at the end): hidden on wider screens. */
 /* A queued tile that can be dragged (paused): the browser must not take a held finger for a scroll (ui.js scrolls instead). */
 .qtile[data-queue-item] { touch-action: none; }
-.stage-tabs, .notes-toggle, #h-speed-cycle, #h-perks, .q-hint, .slot-dim, .col-frame, .choice-detail, .phone-only { display: none; }
+.stage-tabs, .notes-toggle, #h-perks, .q-hint, .slot-dim, .col-frame, .choice-detail, .phone-only { display: none; }
 /* Vellum grain (release 13.1, lighter since its follow-up): a static 256px tile (assets/grain.png, made by assets/make-textures.js;
    at most 5% opaque, in uneven patches) on two surfaces only: the board's sheet (body) and the popup background (#dialog).
    A background layer, so it is never over text; everything that sits on those two surfaces has a solid fill, so the grain
@@ -121,7 +121,10 @@ button:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
 
 #app { position: relative; min-height: 100vh; padding-bottom: var(--dock-clear); overflow-x: clip; } /* frame overshoots never widen the page */
 /* Rapid clicking never selects text on the playfield; popups and the Menu stay selectable. */
-#hud, #board, #perks, #dock { user-select: none; -webkit-user-select: none; }
+/* Build 14.0: no game text is selectable, and a long press shows no callout (iOS), so fast tapping never highlights
+   anything; fields the player types in stay selectable. */
+html, body, body * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; } /* on every element: Firefox does not inherit it */
+input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
 
 /* ---------- HUD ---------- */
 #hud { display: grid; grid-template-columns: 1fr minmax(0, 500px) 1fr; gap: var(--space-4); align-items: start; padding: 16px 24px 0; }
@@ -161,10 +164,10 @@ button:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
 .goalbar { display: block; height: 10px; border-radius: 8px; background: var(--bg-400); margin-top: 8px; overflow: hidden; cursor: help; }
 .goalbar span { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--brand-deep), var(--gold)); border-radius: 8px; transition: width .3s; }
 
-.hud-right { position: relative; justify-self: end; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.hud-right { position: relative; justify-self: end; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; padding-left: 234px; } /* the notes' room (14.0 finish): the score panel gives way instead of the notes covering it */
 /* General notes: live notes from the game state, each numbered; the same balloon sits beside what it refers to. It hangs to
    the left of Stats / Menu and never changes the HUD's height, so the board never moves when notes come and go. */
-.notes { position: absolute; right: calc(100% + 14px); top: 0; width: 220px; background: var(--bg-100); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; z-index: 2; }
+.notes { position: absolute; left: 0; top: 0; width: 220px; background: var(--bg-100); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; z-index: 2; }
 .notes[hidden] { display: none; }
 .notes h2 { margin: 0; color: var(--ink-muted); }
 .notes ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -172,7 +175,7 @@ button:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
 /* Tech tree, Stats and Menu in one row under the Bonus counter (Build 13): tighter than other buttons, so the group stays
    narrow enough for the general notes to hang between it and the score panel at 1440. */
 .hud-buttons { display: grid; grid-template-columns: auto auto auto; gap: 6px; }
-.hud-buttons button { min-height: var(--touch-min); padding: 0 10px; font-size: 13px; }
+.hud-buttons button { min-height: var(--touch-min); padding: 0 10px; font-size: 13px; white-space: nowrap; }
 /* Counter (design/components/Counter, the "Surplus" counter): the bonus passings bank, a gold number on bg-100. Its
    tooltip says where bonus passings come from. It pulses when the bank grows. On desktop it is a slim full-width row above
    Stats and Menu, so the top-right group keeps its width (the general notes hang to its left) and the HUD its height. */
@@ -184,7 +187,7 @@ button:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
 /* The one-line message hangs under the top-right group without adding to the HUD's height (the board never moves). */
 /* The one-line status message hangs under the top-right group, inside that group's own column (left and right pinned to
    it), so it never reaches under the general notes panel to its left and never adds to the HUD's height. Long messages wrap. */
-#h-msg { position: absolute; top: 100%; left: 0; right: 0; margin-top: 8px; text-align: right; font: 400 11px/15px var(--font-mono); color: var(--gold-light); overflow-wrap: anywhere; }
+#h-msg { position: absolute; top: 100%; left: 234px; right: 0; margin-top: 8px; text-align: right; font: 400 11px/15px var(--font-mono); color: var(--gold-light); overflow-wrap: anywhere; }
 
 /* ---------- toasts ---------- */
 /* IssueToast: the last issue's result on one line under the clock (badge, Job and short result, OK); the full text is in its
@@ -209,6 +212,12 @@ button:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
 /* ---------- board ---------- */
 #board { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; padding: 0 24px; margin-top: 48px; } /* 16px up: the troughs keep their height above the 30px strip of paper (centre lines, dimension) at the bottom */
 .col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+/* Build 14.0: every column is two rows of the board (head, work), so all heads take the tallest head's height and every
+   trough (and the Cleared bin) starts and ends on the same lines, whatever a head holds (chips, a wrapped line, the
+   auto-clicker icon). The phone shows one column at a time and keeps its own layout. */
+@supports (grid-template-rows: subgrid) {
+  .col { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: subgrid; grid-row: span 2; row-gap: 10px; }
+}
 .col-head { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
 /* The route line: a dark rail with round dots. Each gap gets one segment running from its badge's centre to the next badge's
    centre (every gap is the same length, so the dots are spaced the same everywhere: 'space' spreads them evenly), centred on
@@ -336,7 +345,7 @@ button:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
 .cblock { width: 20px; height: 26px; border-radius: var(--radius-sm); background: var(--brand); cursor: help; }
 
 /* ---------- perk hand (bottom-left) ---------- */
-#perks { position: fixed; left: 24px; bottom: 16px; z-index: 4; display: flex; align-items: flex-end; gap: 14px; max-width: calc(100% - 520px); }
+#perks { position: fixed; left: 24px; bottom: 16px; z-index: 4; display: flex; align-items: flex-end; gap: 14px; }
 .hand { display: flex; gap: 6px; align-items: flex-end; }
 .chip { --ring: var(--rarity-common); --rt: var(--rarity-common-text); --rw: 2px; --rg: 0 0 0 transparent;
   position: relative; display: flex; flex-direction: column; justify-content: space-between; width: 74px; height: 100px; padding: 8px; border-radius: 11px;
@@ -387,10 +396,11 @@ button:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
 .tb-v svg { width: 14px; height: 12px; flex: none; }
 /* Dock icons sit exactly in the middle of their buttons; all four speed icons share one 23 x 16 box. */
 .dock button { min-height: 46px; min-width: 46px; color: var(--ink); background: var(--bg-400); display: inline-flex; align-items: center; justify-content: center; }
-#h-speeds { display: flex; gap: 4px; }
-#h-speeds button { padding: 0 10px; }
-#h-speeds button svg { width: 23px; height: 16px; fill: currentColor; display: block; flex: none; }
-#h-speeds button[aria-pressed="true"] { background: var(--brand); color: var(--on-brand); box-shadow: var(--press), var(--glow-brand); }
+/* The speed button (14.0 finish, every layout): one button that cycles 1× → 1.5× → 3× → 5× → 1×, its icon over the speed. */
+#h-speed-cycle { display: inline-flex; flex-direction: column; gap: 3px; min-width: 52px; padding: 0 8px; background: var(--brand); color: var(--on-brand); box-shadow: var(--press), var(--glow-brand); }
+#h-speed-cycle svg { width: 23px; height: 12px; fill: currentColor; display: block; flex: none; }
+#h-speed-cycle:disabled { background: var(--bg-400); color: var(--ink-dim); box-shadow: none; }
+.cyc-l { font: 700 10px/1 var(--font-mono); }
 #h-pause { min-width: 72px; }
 #h-action { min-width: 190px; color: var(--on-brand); background: var(--brand); box-shadow: var(--press), var(--glow-brand); }
 #h-action:disabled { opacity: 1; color: var(--ink-dim); background: transparent; box-shadow: none; border: 2px dashed var(--line-100); }
@@ -479,6 +489,9 @@ html:has(#overlay:not([hidden])) { overflow: hidden; }
 .mb-badge { flex: none; display: inline-flex; align-items: center; gap: 4px; font: 700 11px/1 var(--font-mono); letter-spacing: .08em; color: var(--on-brand); background: var(--gold); border-radius: var(--radius-sm); padding: 5px 8px; }
 .missed .mb-badge { background: var(--warn); }
 .mb-text { flex: 1; min-width: 0; font-size: 13px; line-height: 1.3; color: var(--gold-light); }
+/* On desktop the month line stays on one line (a payout, a full token bank and pushed Jobs together made it wrap and push the
+   draft past its frame): 12px in a month report's banner, the ellipsis only as a last resort, the full line in its title. */
+.report-panel .mb-text { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .missed .mb-text { color: var(--ink); }
 .mb-token { flex: none; color: var(--gold-light); cursor: help; }
 .missed .mb-token { color: var(--ink-muted); }
@@ -702,6 +715,11 @@ button.mcard { cursor: pointer; text-align: left; }
 .row-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 #menu-panel p { margin: 6px 0; }
 table { border-collapse: collapse; font-size: 12px; }
+/* Every table sits in a box that scrolls sideways when it is too wide (Build 14.0): words never break inside a cell, and
+   column headings stay on one line. */
+.nw { white-space: nowrap; } /* a Job id stays on one line (it would break at its hyphen) */
+.tbl { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
+th:not([scope="row"]) { white-space: nowrap; }
 th, td { border-bottom: 1px solid var(--line-100); padding: 4px 8px; text-align: left; vertical-align: top; }
 th { color: var(--ink-dim); font-weight: 600; }
 td.num, th.num { text-align: right; font-family: var(--font-mono); }
@@ -791,7 +809,7 @@ details summary { cursor: pointer; }
 @media (max-width: 1100px) {
   #hud { grid-template-columns: 1fr; padding: 12px 12px 0; }
   .clock-hud, .hud-right { justify-self: stretch; }
-  .hud-right { align-items: stretch; }
+  .hud-right { align-items: stretch; padding-left: 0; }
   #h-msg { position: static; margin-top: 6px; text-align: left; max-width: none; }
   #notice { position: static; margin: 12px 12px 0; max-width: none; }
   #board { grid-template-columns: repeat(6, minmax(200px, 1fr)); overflow-x: auto; padding: 0 12px 8px; margin-top: 16px; }
@@ -799,10 +817,171 @@ details summary { cursor: pointer; }
   #app { padding-bottom: 16px; }
   #perks, .dock, .titleblock { position: static; max-width: none; margin: 16px 12px 0; flex-wrap: wrap; }
   .titleblock[data-cramped] { visibility: visible; }
-  .notes { position: relative; right: auto; width: auto; align-self: stretch; }
+  .notes { position: relative; left: auto; right: auto; width: auto; align-self: stretch; }
   .hand { flex-wrap: wrap; row-gap: 12px; }
   .dock { justify-content: flex-start; }
 }
+/* ---------- abilities (Build 14, design/abilities.md) ---------- */
+/* The dock group: three ability buttons left of Pause, then a divider. Each takes its milestone's colour (--ms). */
+.abil { display: flex; gap: 6px; }
+.abil[hidden], .abil[hidden] + .abil-div { display: none; }
+.abil-div { width: 1px; align-self: stretch; margin: 4px 2px; background: var(--line-200); }
+#h-abil .abtn { position: relative; justify-content: space-between; gap: 8px; width: 150px; padding: 0 9px 0 11px; overflow: hidden; text-align: left;
+  background: var(--bg-300); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ms) 45%, transparent); }
+.abtn-t { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.abtn-n { font: 700 13px/1.1 var(--font-display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.abtn-s { font: 700 9px/1 var(--font-mono); letter-spacing: .06em; color: var(--ink-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.abtn-i { flex: none; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--ms); }
+.abtn-i.big { width: 14px; height: 14px; }
+.abtn-pie { flex: none; width: 16px; height: 16px; border-radius: 50%; background: conic-gradient(var(--ms) var(--fill), var(--bg-500) 0); box-shadow: 0 0 0 1px var(--ms); }
+.abtn-pie.big { width: 22px; height: 22px; }
+.abtn-bar { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--ms); }
+#h-abil .abtn.st-ready { background: color-mix(in srgb, var(--ms) 22%, var(--bg-300)); box-shadow: inset 0 0 0 2px var(--ms), 0 0 14px color-mix(in srgb, var(--ms) 35%, transparent); }
+#h-abil .abtn.st-ready .abtn-s { color: var(--ms); }
+#h-abil .abtn.st-ready .abtn-i { background: var(--ms); }
+#h-abil .abtn.st-fired { box-shadow: inset 0 0 0 2px #fff, 0 0 18px rgba(255,255,255,.55); }
+#h-abil .abtn.st-fired .abtn-s { color: #fff; }
+#h-abil .abtn.st-fired .abtn-i { background: #fff; border-color: #fff; }
+#h-abil .abtn.st-running, #h-abil .abtn.st-armed { box-shadow: inset 0 0 0 2px var(--ms); }
+#h-abil .abtn.st-running .abtn-s, #h-abil .abtn.st-armed .abtn-s { color: var(--ms); }
+#h-abil .abtn.st-armed .abtn-i { background: var(--ms); animation: ab-pulse 1.2s ease-in-out infinite; }
+@keyframes ab-pulse { 50% { opacity: .3; } }
+/* Waiting: dim, an inset outline, a hollow dot. Cooling: dim with the section hatch, the pie filling in. */
+#h-abil .abtn.st-cooling, #h-abil .abtn.st-waiting, #h-abil .abtn.st-closed { color: var(--ink-muted); background-color: var(--bg-500); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ms) 55%, transparent); }
+#h-abil .abtn.st-cooling { background-image: repeating-linear-gradient(45deg, rgba(255,255,255,.06) 0 1px, transparent 1px 9px); }
+#h-abil .abtn.st-empty { --ms: var(--line-300); border: 1px dashed var(--line-300); background: transparent; box-shadow: none; color: var(--ink-dim); }
+#h-abil .abtn[aria-disabled="true"] { cursor: default; }
+/* The ability log line, above the dock for 10 s after a line is added. */
+.ab-log { position: absolute; right: 10px; bottom: calc(100% + 8px); max-width: 520px; padding: 5px 10px; font: 400 12px/1.35 var(--font-mono); color: var(--ink-muted);
+  background: var(--bg-000); box-shadow: 0 0 0 1px var(--line-200); border-radius: var(--radius-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ab-log[hidden] { display: none; }
+@media (max-width: 1100px) { #dock.has-abil { position: relative; right: auto; bottom: auto; } } /* the dock is in the page flow there: the log line sits above it */
+/* Bottom row fit (14.0 finish; ui.js fitDock): the perk hand and the dock share one row and never overlap. When it is tight:
+   the ability buttons show only name, dot and key number (the state is in the hover text), then the perk cards overlap more
+   (#perks[data-fan], --fan; a hovered or focused card lifts), then the phase button takes a short label. */
+.abtn-k { display: none; flex: none; min-width: 16px; padding: 2px 4px; font: 700 10px/1 var(--font-mono); text-align: center; color: var(--ink-dim); box-shadow: inset 0 0 0 1px var(--line-300); border-radius: 3px; }
+#dock[data-fit~="abil"] #h-abil .abtn { width: auto; gap: 6px; }
+#dock[data-fit~="abil"] .abtn-s { display: none; }
+#dock[data-fit~="abil"] .abtn-k { display: inline-block; }
+#dock[data-fit~="abil"] #h-abil .abtn { padding: 0 8px 0 10px; }
+#dock[data-fit~="short"] #h-action { min-width: 0; padding: 0 16px; }
+#dock[data-fit~="short"] #h-pause { min-width: 62px; }
+#dock[data-fit~="tight"] #h-abil .abtn { max-width: 112px; }
+#dock[data-fit~="tight"] { gap: 6px; padding: 8px; }
+#perks[data-fan] { gap: 4px; }
+#perks[data-fan] .hand .chip + .chip, #perks[data-fan] .hand.small-cards { margin-left: calc(-1 * var(--fan, 0px)); }
+#perks[data-fan] .hand.small-cards { order: 1; } /* the one-shots tuck in after the perks too; Perks, Tokens and Stacking rules move after them */
+#perks[data-fan] .hand-info { order: 2; }
+#perks[data-fan] .hand .chip:hover, #perks[data-fan] .hand .chip:focus-visible { z-index: 3; transform: translateY(-18px) rotate(0deg); }
+/* The stamp on the column when an ability fires (-7 degrees, 1.5 s, ink texture like the issue stamp). */
+.abstamp { position: fixed; z-index: 30; display: flex; justify-content: center; pointer-events: none; transform: rotate(-7deg); animation: ab-stamp-in .22s cubic-bezier(.3, .7, .4, 1) both; transition: opacity .3s; }
+.abstamp.flat { animation: stamp-fade .15s linear both; }
+.abstamp.out { opacity: 0; }
+.abstamp-ink { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 12px; border: 3px solid var(--ms); border-radius: 8px; background: rgba(18,15,28,.9); color: var(--ms);
+  box-shadow: 0 0 24px color-mix(in srgb, var(--ms) 40%, transparent); -webkit-mask: var(--ink-mask) 0 0 / 64px 64px repeat; mask: var(--ink-mask) 0 0 / 64px 64px repeat; }
+.abstamp-w { font: 700 20px/1 var(--font-mono); letter-spacing: .1em; white-space: nowrap; }
+.abstamp-s { font: 700 10px/1 var(--font-mono); letter-spacing: .06em; white-space: nowrap; }
+/* Phone, another stage open: the small stamp over the badge row (the name only, centred on the milestone's badge). */
+.abstamp.mini .abstamp-ink { padding: 3px 6px; border-width: 2px; border-radius: 5px; }
+.abstamp.mini .abstamp-w { font-size: 11px; letter-spacing: .06em; }
+@keyframes ab-stamp-in { from { opacity: 0; transform: rotate(-12deg) scale(1.3); } to { opacity: 1; transform: rotate(-7deg) scale(1); } }
+/* Board marks: target outlines, the column head's chips, Forecast's flag, the auto-clicker's ticking icon. */
+.job.ab-target, .qtile.ab-target { box-shadow: 0 0 0 2px var(--ms-tgt, var(--brand-light)); }
+.col.ms-ce, .col.ms-design, .col.ms-permit, .col.ms-construction, .col.ms-activation { --ms-tgt: var(--ms); }
+.ab-head { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; min-height: 18px; } /* the auto-clicker icon's room, kept when it has none */
+#board:not(:has(.ab-head:not(:empty))) .ab-head { display: none; } /* no column shows anything there: no room kept (the troughs keep their height) */
+.ab-chip { font: 700 9px/1 var(--font-mono); letter-spacing: .05em; padding: 4px 6px; border-radius: var(--radius-sm); color: var(--bg-000); background: var(--ms); }
+.ab-flag { font: 700 9px/1 var(--font-mono); letter-spacing: .05em; padding: 4px 6px; border-radius: var(--radius-sm); color: var(--warn); box-shadow: inset 0 0 0 1px var(--warn);
+  background: repeating-linear-gradient(45deg, rgba(255,138,92,.16) 0 4px, transparent 4px 8px); }
+.ab-noflag { display: block; margin-top: 2px; font: 700 9px/1 var(--font-mono); letter-spacing: .05em; color: var(--ink-dim); }
+.ab-noflag[hidden] { display: none; }
+.ab-auto { display: inline-flex; width: 18px; height: 18px; align-items: center; justify-content: center; color: var(--ms); }
+.ab-auto svg { width: 14px; height: 14px; }
+.ab-auto.t1 svg { animation: ab-tick .4s ease-out; }
+.ab-auto.t0 svg { animation: ab-tock .4s ease-out; }
+@keyframes ab-tick { from { transform: scale(1.3); } to { transform: none; } }
+@keyframes ab-tock { from { transform: scale(1.3); } to { transform: none; } }
+.ab-bang { position: absolute; right: -6px; top: -6px; width: 14px; height: 14px; border-radius: 50%; font: 700 10px/14px var(--font-mono); text-align: center; color: var(--bg-000); background: var(--warn); }
+/* The issue work still to do: an orange hatched piece at the end of the unit's bar. */
+.seg { position: relative; }
+.seg .iss { position: absolute; right: 0; top: 0; bottom: 0; background: repeating-linear-gradient(45deg, var(--warn) 0 2px, rgba(255,138,92,.35) 2px 4px); }
+/* The result popup at 1440 x 900 holds two consequence lines on the outcome and the offer strip (a held result). */
+.choices.iss-result { padding: 6px 0 8px; }
+.choices.iss-result > .ocard { height: 232px; }
+.choice-detail.iss-result-detail { padding: 9px 16px; gap: 2px; }
+.iss-result-detail .pd-eff { font-size: 13px; line-height: 1.35; }
+/* The issue popup's third card (an Issue ability) and the held result's offer strip. */
+.choices.three { gap: 16px; }
+.choices.three > .ocard { width: 252px; padding: 16px 16px; }
+.choices.three .otitle { font-size: 17px; }
+.choices.three .opct { min-width: 50px; font-size: 19px; }
+.ocard.o-ability { --ring: var(--ms); background: color-mix(in srgb, var(--ms) 10%, var(--bg-200)); }
+.ocard.o-ability .obadge { color: var(--bg-000); }
+.ocard.o-ability .odds .abl { flex: 1; background: var(--ms); }
+.opct.ab { color: var(--ms); }
+.ocard.o-ability .ofoot { margin-top: auto; color: var(--ms); }
+.ocard.o-ability.cooling { cursor: default; background: repeating-linear-gradient(45deg, var(--bg-300) 0 6px, var(--bg-200) 6px 12px); opacity: .7; }
+.ocard.o-ability.cooling .odds .abl { background: var(--line-300); }
+.ocard.o-ability.cooling .ofoot { color: var(--ink-dim); }
+.istamp.ist-ability { --sc: var(--ms); }
+.istamp.ist-ability .istamp-ink { font-size: 28px; }
+.ab-offer { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; row-gap: 2px; width: 746px; max-width: 100%; align-self: center; margin-top: 8px; padding: 7px 16px;
+  border-left: 4px solid var(--ms); background: color-mix(in srgb, var(--ms) 8%, var(--bg-000)); }
+.ab-offer-k { color: var(--ms); }
+.ab-offer-t { flex-basis: 100%; order: 2; font-size: 14px; line-height: 1.35; }
+.ab-offer > .label:last-child { margin-left: auto; }
+/* The picker. */
+.abp { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.abp-slots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.abp-slot { display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 6px 12px; text-align: left; color: var(--ink); background: var(--bg-300);
+  border-radius: var(--radius-md); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ms) 70%, transparent); }
+.abp-slot.empty { background: transparent; box-shadow: none; border: 1px dashed var(--line-300); }
+.abp-slot.empty:not(.goes) { --ms: var(--line-300); }
+.abp-slot.empty.goes { border-color: var(--ms); border-style: solid; }
+.abp-slot .sno { flex: none; width: 24px; height: 24px; border-radius: 50%; font: 700 12px/24px var(--font-mono); text-align: center; background: var(--bg-500); }
+.abp-st { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+.abp-sn { font: 700 14px/1.2 var(--font-display); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.abp-nm { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.abp-slot .abtn-i { flex: none; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--ms); }
+.abp-slot .abtn-i.on { background: var(--ms); } /* ready (or armed): filled, as on the dock */
+.abp-slot .abtn-pie { flex: none; }
+.abp-act { flex: none; min-height: 32px; padding: 0 12px; font-size: 12px; }
+.abp-act.abp-swap { color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--brand-light); }
+.abp-slot.swapping { box-shadow: inset 0 0 0 1px var(--brand-light); }
+.abp-w { font: 700 12px/1 var(--font-mono); color: var(--ms); }
+.abp-legend { display: flex; align-items: center; gap: 8px; }
+.abp-rule { flex: 1; height: 1px; background: var(--line-100); }
+.abp-kind { font: 700 8.5px/1 var(--font-mono); letter-spacing: .06em; padding: 3px 5px; border-radius: var(--radius-sm); color: var(--ink-muted); box-shadow: inset 0 0 0 1px var(--line-200); }
+.abp-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px 10px; min-height: 0; overflow: auto; }
+.abp-col { display: flex; flex-direction: column; gap: 7px; }
+.abp-ch { display: flex; align-items: center; gap: 6px; padding-bottom: 4px; border-bottom: 2px solid var(--ms); }
+.abp-code { font: 700 11px/1 var(--font-mono); color: var(--ms); }
+.abp-card { position: relative; display: flex; flex-direction: column; gap: 4px; height: 104px; padding: 8px 10px; overflow: hidden; text-align: left; color: var(--ink); background: var(--bg-300);
+  border-radius: var(--radius-md); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ms) 40%, transparent); }
+button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
+.abp-card.equipped { background: color-mix(in srgb, var(--ms) 14%, var(--bg-300)); }
+.abp-card.sel { transform: translateY(-3px); box-shadow: inset 0 0 0 2px var(--ms), 0 0 0 2px var(--ink), 0 0 18px color-mix(in srgb, var(--ms) 40%, transparent); }
+.abp-card.locked { color: var(--ink-dim); background: repeating-linear-gradient(45deg, var(--bg-200) 0 6px, var(--bg-100) 6px 12px); box-shadow: inset 0 0 0 1px var(--line-100); }
+.abp-sno { position: absolute; right: 7px; top: 7px; width: 18px; height: 18px; border-radius: 50%; font: 700 10px/18px var(--font-mono); text-align: center; color: var(--bg-000); background: var(--ms); }
+.abp-n { font: 700 13px/1.2 var(--font-display); padding-right: 20px; }
+.abp-m { display: flex; gap: 6px; align-items: center; }
+.abp-cd { font: 700 9px/1 var(--font-mono); color: var(--ink-dim); }
+.abp-e { font-size: 11px; line-height: 1.3; color: var(--ink-muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.abp-lock { display: flex; gap: 5px; align-items: center; margin-top: auto; font-size: 11px; line-height: 1.3; }
+.abp-lk { flex: none; width: 10px; height: 12px; }
+.abp-tabs { display: flex; gap: 6px; }
+.abp-tab { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 0; color: var(--ink); background: var(--bg-300); border-radius: var(--radius-md); }
+.abp-tab[aria-selected="true"] { box-shadow: inset 0 0 0 2px var(--ms); }
+/* The milestone tabs' badges: ring and code in the milestone's colour, the open tab filled (as the board's stage tabs). */
+.abp-tab[class*="ms-"] .tt-badge { border-color: var(--ms); color: var(--ms); }
+.abp-tab[class*="ms-"][aria-selected="true"] .tt-badge { background: var(--ms); color: var(--on-brand); box-shadow: 0 0 10px color-mix(in srgb, var(--ms) 45%, transparent); }
+.abp-cnt { font: 700 8.5px/1 var(--font-mono); color: var(--ink-dim); white-space: nowrap; }
+.abp-rows { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow: auto; }
+@media (prefers-reduced-motion: reduce) {
+  .abstamp { animation: stamp-fade .15s linear both; }
+  .ab-auto svg, #h-abil .abtn.st-armed .abtn-i { animation: none !important; }
+}
+
 /* ---------- phone (design/phone.md, design/boards/phone-*.html) ----------
    Applies at 600px or less (every phone in portrait at normal settings), and on an upright touch screen up to 760px (a
    phone whose zoom or display-size setting lays pages out wider, a small tablet held upright). A mouse at any width and a
@@ -815,8 +994,8 @@ details summary { cursor: pointer; }
 @media (max-width: 600px), (pointer: coarse) and (orientation: portrait) and (max-width: 760px) {
   html { overflow: hidden; }
   #app { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px;
-    grid-template-rows: auto auto auto auto auto auto auto minmax(0, 1fr) auto auto;
-    grid-template-areas: "clock btns" "score score" "notice notice" "save save" "notes notes" "msg msg" "tabs tabs" "board board" "dock dock" "tb tb";
+    grid-template-rows: auto auto 38px auto auto minmax(0, 1fr) auto auto;
+    grid-template-areas: "clock btns" "score score" "strip strip" "save save" "tabs tabs" "board board" "dock dock" "tb tb";
     height: 100vh; height: 100dvh; min-height: 0; padding: 14px 14px 12px; overflow: hidden; overflow: clip; } /* clip: the frames' overshooting strokes never make it scroll */
   #hud, .hud-right { display: contents; }
   .wide-only { display: none; }
@@ -852,12 +1031,17 @@ details summary { cursor: pointer; }
   .bonus-counter .label { font-size: 9px; line-height: 1; }
   .bonus-counter b { font-size: 15px; line-height: 17px; }
   .goalbar { height: 6px; margin-top: 7px; }
-  #notice { grid-area: notice; position: static; margin: 8px 0 0; max-width: none; }
+  /* Build 14.0: one fixed strip above the stage badges (38px row: 8px gap, a 30px line) shows the latest message (the issue
+     result toast or the HUD message) or else the general notes; it stays empty when there is nothing. ui.js renderStrip
+     picks one (#app data-strip); the others are not shown. Nothing below it moves; the opened notes lie over the board. */
+  #notice, .notes, #h-msg { grid-area: strip; align-self: start; margin: 8px 0 0; }
+  #app:not([data-strip="notice"]) #notice, #app:not([data-strip="notes"]) .notes, #app:not([data-strip="msg"]) #h-msg { display: none; }
+  #notice { position: static; max-width: none; }
   #save-notice { grid-area: save; margin: 8px 0 0; }
-  #h-msg { grid-area: msg; position: static; margin-top: 0; max-width: none; text-align: left; font-size: 12px; line-height: 16px; }
-  #h-msg:not(:empty) { margin-top: 6px; }
+  #h-msg { position: static; height: 30px; max-width: none; padding: 0 10px; text-align: left; font-size: 12px; line-height: 30px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    background: var(--bg-100); box-shadow: inset 0 0 0 1px var(--line-200); border-radius: var(--radius-sm); }
   /* General notes as one line: the first note and the other notes' balloons; a tap shows them all. */
-  .notes { grid-area: notes; position: relative; right: auto; top: auto; width: auto; z-index: auto; margin-top: 8px; padding: 0 34px 0 10px; min-height: 30px;
+  .notes { position: relative; right: auto; top: auto; width: auto; z-index: 5; padding: 0 34px 0 10px; min-height: 30px;
     flex-direction: row; align-items: center; gap: 8px; }
   .notes h2 { flex: none; font-size: 9px; }
   .notes ol { flex: 1; min-width: 0; flex-direction: row; align-items: center; gap: 6px; }
@@ -928,7 +1112,6 @@ details summary { cursor: pointer; }
   .qtile { -webkit-touch-callout: none; }
   /* The dock: Pause, one speed button (it cycles), Perks with the equipped count, the phase button. */
   #dock { grid-area: dock; position: static; margin: 8px 0 0; padding: 7px; gap: 6px; max-width: none; flex-wrap: nowrap; }
-  #h-speeds { display: none; }
   #h-speed-cycle, #h-perks { display: inline-flex; }
   .dock button { min-height: 46px; padding: 0 12px; }
   #h-pause { min-width: 0; }
@@ -959,6 +1142,31 @@ details summary { cursor: pointer; }
   .ps-chip { min-height: 30px; padding: 0 10px; font-size: 12px; color: var(--ink); background: var(--bg-400); box-shadow: 0 0 0 1px var(--ring); border-radius: var(--radius-pill); }
   .ps-chip[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--brand-light); }
   .ps-foot .pf-primary { flex: none; min-height: 46px; padding: 0 22px; box-shadow: var(--press), var(--glow-brand); }
+  /* Build 14: the ability row above the dock (three equal buttons), its log line, and the stage tabs' ability marks. */
+  #dock.has-abil { flex-wrap: wrap; }
+  .abil { order: -1; flex: 1 0 100%; }
+  .abil-div { display: none; }
+  #h-abil .abtn { flex: 1 1 0; width: auto; min-width: 0; min-height: 44px; padding: 0 7px 0 9px; gap: 4px; }
+  .abtn-n { font-size: 12px; }
+  .ab-log { left: 0; right: 0; max-width: none; font-size: 11px; }
+  .ab-head, .ab-noflag { display: none !important; } /* the phone shows Forecast on the stage badges; its clock block has no room */
+  .stab-n.ab-run { color: var(--ms); }
+  .stab-n.ab-fc { color: var(--warn); }
+  .stab .ab-auto { position: absolute; left: -7px; top: -7px; width: 14px; height: 14px; }
+  .stab .ab-auto svg { width: 12px; height: 12px; }
+  .choices.three > .ocard { width: auto; }
+  .choices.iss-result { padding: 12px 0 14px; }
+  .choices.iss-result > .ocard { height: 156px; }
+  .choice-detail.iss-result-detail { padding: 12px 16px; }
+  .ocard.o-ability .ofoot { font-size: 8px; }
+  .ab-offer { margin-top: 6px; padding: 8px 10px; }
+  .ab-offer-t { font-size: 12.5px; }
+  .abp { gap: 10px; }
+  .abp-slots { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .abp-slot { min-height: 46px; padding: 5px 10px; }
+  .abp-card { height: auto; min-height: 0; }
+  .abp-card .abp-e { -webkit-line-clamp: unset; }
+  .abp-card .abp-e { font-size: 12.5px; }
 
 }
 /* The narrowest phones (under 360px, e.g. 320): the title block's four cells need about 340px, so the Project cell drops its
@@ -1006,7 +1214,7 @@ details summary { cursor: pointer; }
   .pf-head { height: auto; min-height: 60px; padding: 10px 14px; gap: 10px; }
   .pf-titles { gap: 3px; }
   .pf-label { font-size: 9px; white-space: normal; } /* a long label wraps instead of running past the screen */
-  #dialog th, #dialog td { padding: 4px 5px; overflow-wrap: anywhere; } /* five columns fit a 320px screen */
+  #dialog th, #dialog td { padding: 4px 5px; } /* words stay whole (Build 14.0); a table too wide scrolls in its .tbl box */
   #dialog h2 { font-size: 20px; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .pf-counter { max-width: 34%; }
   .pf-counter b { font-size: 15px; }
@@ -1034,7 +1242,7 @@ details summary { cursor: pointer; }
   .strip b { font-size: 15px; }
   .month-banner { padding: 7px 10px; }
   .mb-row { flex-wrap: wrap; row-gap: 4px; }
-  .mb-text { flex-basis: 100%; order: 3; font-size: 12px; }
+  .mb-text, .report-panel .mb-text { flex-basis: 100%; order: 3; font-size: 12px; white-space: normal; }
   .pf-intro, .iss-text { font-size: 13px; line-height: 1.4; }
   /* Choice cards shrink so every choice fits in one row; the selected card's full text is in the details box under them,
      with a drafted arrow from the card. */
@@ -1148,6 +1356,31 @@ details summary { cursor: pointer; }
   .pf-bar { padding: 8px 14px 10px; gap: 6px; }
   .pf-bar button { height: 36px; }
   .pf-bar .pf-primary { height: 44px; }
+}
+/* Tall phones (Build 14.0; 820px or more of height, the phone layout): the popups use the room. The week report's six
+   equipped minis fill the row, three across (up to 132px wide each); the draft and opening cards grow taller and show their
+   effect text; the Upgrade perks fill the row like the week report's; the issue cards and their text grow, with the
+   outcome box right under them. Shorter phones keep the layout above (it fits 375 x 667 without scrolling). */
+@media (max-width: 760px) and (min-height: 820px) { /* as the short-phone block: only phone-layout rules are named in it */
+  .brief-hand .hand, .loadout-grid, [data-test-screen="upgrade"] .choices.grid { grid-template-columns: repeat(3, minmax(0, 132px)); grid-auto-rows: auto; justify-content: center; }
+  /* Week ready also holds the added card and the briefing: the minis grow with the height (88px wide at 844px, up to 132px)
+     and spread across the row. */
+  .brief-hand .hand { grid-template-columns: repeat(3, minmax(0, min(132px, calc(88px + (100dvh - 844px) * .36)))); justify-content: space-between; }
+  .brief-hand .hand > .mcard, .loadout-grid > .mcard, [data-test-screen="upgrade"] .choices.grid > .mcard { width: auto; height: auto; aspect-ratio: 13 / 17; padding: 9px 10px 10px; }
+  .brief-hand .hand > .mcard .perk-name, .loadout-grid > .mcard .perk-name, [data-test-screen="upgrade"] .choices.grid > .mcard .perk-name { font-size: 13.5px; }
+  .brief-hand .hand > .mcard .ix-l, .loadout-grid > .mcard .ix-l, [data-test-screen="upgrade"] .choices.grid > .mcard .ix-l { font-size: 17px; }
+  .brief-hand .hand > .mcard .rar-label, .loadout-grid > .mcard .rar-label, [data-test-screen="upgrade"] .choices.grid > .mcard .rar-label { font-size: 9px; }
+  .choices:not(.grid) > .pcard { aspect-ratio: auto; min-height: 250px; }
+  .choices:not(.grid) > .pcard .pc-win .art { height: 40px; }
+  .choices:not(.grid) > .pcard .pc-eff { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; order: 4; max-height: none; margin-top: 6px; font-size: 11.5px; line-height: 1.3; }
+  .choices.issue-choices { padding-bottom: 4px; }
+  .choices.issue-choices > .ocard, .choices.iss-result > .ocard { height: 204px; padding: 14px 12px; gap: 10px; }
+  .choices.issue-choices .otitle { font-size: 16.5px; -webkit-line-clamp: 4; }
+  .choices.issue-choices .opct { font-size: 21px; }
+  .choices.issue-choices .obadge { font-size: 11px; }
+  .choices.issue-choices + .choice-detail { margin-top: 0; }
+  .choice-detail .pd-name { font-size: 17px; }
+  .choice-detail .pd-eff, .iss-result-detail .pd-eff { font-size: 14px; line-height: 1.4; }
 }
 @media (max-width: 760px) and (prefers-reduced-motion: reduce) {
   .col.on[data-slide], .psheet { animation: none; }

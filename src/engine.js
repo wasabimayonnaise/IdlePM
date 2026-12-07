@@ -4,10 +4,11 @@
   const scoring = isNode ? require('./scoring.js') : root.IdlePM.scoring;
   const stats = isNode ? require('./stats.js') : root.IdlePM.stats;
   const tree = isNode ? require('./tree.js') : root.IdlePM.tree;
-  const api = factory(scoring, stats, tree);
+  const abilities = isNode ? require('./abilities.js') : root.IdlePM.abilities;
+  const api = factory(scoring, stats, tree, abilities);
   if (isNode) module.exports = api;
   else { root.IdlePM = root.IdlePM || {}; root.IdlePM.engine = api; }
-})(typeof self !== 'undefined' ? self : this, function (scoring, stats, T) {
+})(typeof self !== 'undefined' ? self : this, function (scoring, stats, T, AB) {
   'use strict';
 
   const DAYS = 5;
@@ -47,6 +48,13 @@
   function weekMs(state) { return state.config.weekSeconds * 1000; }
   function dayMs(state) { return weekMs(state) / DAYS; }
   function absNow(state) { return (state.week - 1) * weekMs(state) + state.simMs; }
+  // Game time in weeks across the whole Project, never reset by a new year: ability cooldowns and lasting effects use it.
+  // Between weeks (ready) it sits at the start of the coming week; at Friday close and in the reports, at the week's end.
+  function gameWeeks(state) { return ((state.year || 1) - 1) * totalWeeks(state) + state.week - 1 + state.simMs / weekMs(state); }
+  // Issue-added work still to do on one unit (the Job, or one housing): the issue part is the last part of the work.
+  function issueLeft(unit) { return Math.max(0, Math.min(unit.issue || 0, unit.work - unit.progress)); }
+  // A work cut (tree, same-hub perk) shrinks the issue-added part by the same factor.
+  function cutWork(unit, f) { unit.work *= f; if (unit.issue) unit.issue *= f; }
 
   function nextStageId(state, job, id) {
     const stages = state.config.stages;
@@ -92,6 +100,7 @@
     let slots = stageById(state, stageId).slots + perk(state, 'slots', stageId) + T.value(state, stageId, 'slot');
     const now = absNow(state);
     state.tempMods.forEach(function (m) { if (m.stage === stageId && m.untilAbs > now + EPS) slots += m.add; });
+    slots += abilitySlots(state, stageId);
     return Math.max(0, Math.floor(slots));
   }
 
@@ -117,7 +126,7 @@
     return pct;
   }
   function rate(state, job, stageId, unit) {
-    return stageById(state, stageId).speed * (1 + speedBonus(state, job, stageId, unit) / 100) * DAYS / weekMs(state);
+    return stageById(state, stageId).speed * (1 + speedBonus(state, job, stageId, unit) / 100) * abilityRate(state, stageId) * DAYS / weekMs(state);
   }
 
   function weighted(state, stream, list, weight) {
@@ -298,6 +307,7 @@
       arrivalCursor: 0,
       reserveCount: 0, reserveCheckMs: Infinity,
       issuePlan: null,
+      nextIssuePlan: null, // the issue plan of the coming week, decided a week ahead (see planIssue)
       issueLog: [],
       tempMods: [],
       lastHub: {},
@@ -318,7 +328,8 @@
       draft: null,
       recap: null,
       stats: stats.create(cfg), // counters only; see stats.js. Never read by the rules.
-      tree: T.create() // the tech tree: kept for the whole Project (see tree.js)
+      tree: T.create(), // the tech tree: kept for the whole Project (see tree.js)
+      abilities: newAbilities() // Build 14: slots, cooldowns and running effects (kept for the whole Project)
     };
     const starterDefs = cfg.starter.jobs ? cfg.starter.jobs.map(clone)
       : Array.from({ length: cfg.starter.count }, function () { return genJob(state, cfg.starter); });
@@ -350,12 +361,12 @@
       }
     }
     if (st.level === 'job') {
-      job.cur = { work: (opts.work !== undefined ? opts.work : job.work[stageId]) + extra, progress: 0, active: false };
+      job.cur = { work: (opts.work !== undefined ? opts.work : job.work[stageId]) + extra, progress: 0, active: false, issue: (opts.issue || 0) + extra };
       job.h = null;
       if (job.permitKept && stageId === 'permit') { job.cur.progress = Math.min(job.permitKept, job.cur.work * 0.95); delete job.permitKept; }
     } else {
       job.cur = null;
-      job.h = job.work[stageId].map(function (w) { return { work: w + extra, progress: 0, active: false, done: false }; });
+      job.h = job.work[stageId].map(function (w) { return { work: w + extra, progress: 0, active: false, done: false, issue: extra }; });
     }
   }
 
@@ -378,8 +389,8 @@
     const streak = perk(state, 'hubStreak', stageId);
     if (streak && state.lastHub[stageId] === job.hub) {
       const f = 1 - streak / 100;
-      if (job.cur) job.cur.work *= f;
-      else job.h.forEach(function (h) { if (!h.done) h.work *= f; });
+      if (job.cur) cutWork(job.cur, f);
+      else job.h.forEach(function (h) { if (!h.done) cutWork(h, f); });
       job.notes.push(stageById(state, stageId).name + ': same-hub streak -' + streak + '% work');
     }
     treeOnStart(state, job, stageId, state.lastHub[stageId] === job.hub);
@@ -410,8 +421,8 @@
     }
     if (cut) {
       const f = 1 - Math.min(cut, 60) / 100;
-      if (job.cur) job.cur.work *= f;
-      else job.h.forEach(function (h) { if (!h.done) h.work *= f; });
+      if (job.cur) cutWork(job.cur, f);
+      else job.h.forEach(function (h) { if (!h.done) cutWork(h, f); });
       job.notes.push(stageById(state, stageId).name + ': tech tree ' + notes.join(', ') + ' work');
     }
     const boost = t.flags['lessons:' + stageId];
@@ -428,7 +439,7 @@
       let free = stageSlots(state, st.id) - stageJobs(state, st.id).reduce(function (s, j) { return s + activeCount(j); }, 0);
       queueOrder(state, st.id).forEach(function (job) {
         if (free <= 0) return;
-        if (job.cur) { job.cur.active = true; free--; onFirstStart(state, job, st.id); return; }
+        if (job.cur) { job.cur.active = true; free--; onFirstStart(state, job, st.id); blanketStart(state, job, st.id); return; }
         job.h.forEach(function (h) {
           if (free > 0 && !h.active && !h.done) { h.active = true; free--; onFirstStart(state, job, st.id); }
         });
@@ -453,6 +464,7 @@
     }
     const rp = T.value(state, stageId, 'rawPct');
     if (rp && !(job.treeRaw && job.treeRaw[stageId])) { job.treeRaw = Object.assign({}, job.treeRaw); job.treeRaw[stageId] = rp; }
+    if (stageId === 'ce') nodeSplitOn(state, job);
     if (stageId === 'design') {
       revealDesign(state, job);
       // Review at the Permitting gate, before deciding whether there is work to queue.
@@ -462,8 +474,11 @@
     if (next === null) {
       job.stage = 'cleared'; job.cur = null;
       job.clearedWeek = state.week;
-      if (job.treeRaw) {
-        const pct = Object.keys(job.treeRaw).reduce(function (a, k) { return a + job.treeRaw[k]; }, 0);
+      // Ability Launch Party: Jobs clearing while it runs deliver more raw passings (added like the tree's).
+      const party = abilityRunning(state, 'launch-party');
+      if (party) { job.launchParty = AB.get('launch-party').pct; party.targets.push(job.id); job.notes.push('Launch Party +' + job.launchParty + '% raw passings'); }
+      if (job.treeRaw || job.launchParty) {
+        const pct = Object.keys(job.treeRaw || {}).reduce(function (a, k) { return a + job.treeRaw[k]; }, 0) + (job.launchParty || 0);
         job.extraRaw = Math.round(job.passings * pct / 100);
       }
       // Rounded so float drift between tick sizes can't reorder the scoring tie-breaker.
@@ -627,25 +642,69 @@
     };
   }
 
+  // The issue plan of one week, decided a week ahead (at the start of the week before; Build 14) so that Forecast can show
+  // it truthfully: whether the week has an issue, when, and in which milestone. Always the same draws from the issues
+  // stream (roll, time, milestone), whether or not Forecast is owned, so a seed still decides everything. The milestone
+  // is weighted like the issue itself: each of its templates times the exposure of its active Jobs (on the board when the
+  // plan is made), or by template count alone on an empty board. The tech tree's line 2 second upgrade makes the chosen
+  // milestone's issue less likely: one more draw, only when owned. { year, week, atMs (null: no issue), stage }
+  function planIssue(state, year, week) {
+    const iss = state.config.issues;
+    const roll = rand(state, 'issues'), at = rand(state, 'issues'), which = rand(state, 'issues');
+    const ids = state.config.stages.map(function (st) { return st.id; });
+    const count = function (id) { return iss.templates.filter(function (t) { return t.stage === id; }).length; };
+    let w = ids.map(function (id) { return count(id) * stageJobs(state, id).reduce(function (a, j) { return a + (activeCount(j) > 0 ? j.exposure : 0); }, 0); });
+    if (!(w.reduce(function (a, b) { return a + b; }, 0) > 0)) w = ids.map(count);
+    let r = which * w.reduce(function (a, b) { return a + b; }, 0), stage = null;
+    for (let i = 0; i < ids.length && stage === null; i++) { r -= w[i]; if (r < 0 && w[i] > 0) stage = ids[i]; }
+    if (stage === null) stage = ids.filter(function (id, i) { return w[i] > 0; }).pop();
+    let atMs = roll < iss.chance ? (iss.earliest + at * (iss.latest - iss.earliest)) * weekMs(state) : null;
+    const less = atMs === null ? 0 : T.value(state, stage, 'issueChance');
+    if (less > 0 && rand(state, 'issues') < less / 100) atMs = null;
+    return { year: year, week: week, atMs: atMs, stage: atMs === null ? null : stage };
+  }
+  // The coming week's plan (the one Forecast shows): planned already, or planned now when nothing is (a save from before
+  // Build 14, or January Week 1 of Year 1).
+  function comingPlan(state) {
+    const coming = state.phase === 'ready' ? { year: state.year, week: state.week }
+      : state.week >= totalWeeks(state) ? { year: state.year + 1, week: 1 } : { year: state.year, week: state.week + 1 };
+    const p = state.nextIssuePlan;
+    if (!p || p.year !== coming.year || p.week !== coming.week) state.nextIssuePlan = planIssue(state, coming.year, coming.week);
+    return state.nextIssuePlan;
+  }
+
   function checkIssue(state) {
     const plan = state.issuePlan;
     if (!plan || state.issue || state.simMs < plan.atMs - EPS) return false;
     const candidates = [];
     state.config.issues.templates.forEach(function (tpl) {
+      if (plan.stage && tpl.stage !== plan.stage) return;
       stageJobs(state, tpl.stage).forEach(function (job) { if (activeCount(job) > 0) candidates.push({ tpl: tpl, job: job }); });
     });
     if (!candidates.length) {
       const next = state.simMs + state.config.issues.retryDays * dayMs(state);
-      state.issuePlan = next <= state.config.issues.lastRetry * weekMs(state) ? { atMs: next } : null;
+      state.issuePlan = next <= state.config.issues.lastRetry * weekMs(state) ? { atMs: next, stage: plan.stage || null } : null;
       return false;
     }
     const c = weighted(state, 'issues', candidates, x => x.job.exposure);
-    // Tech tree: the line 2 second upgrade makes the milestone's issues less likely (one more draw, only when owned).
-    const less = T.value(state, c.tpl.stage, 'issueChance');
+    // Tech tree: the line 2 second upgrade makes the milestone's issues less likely. A planned issue drew this already
+    // (planIssue); a plan without a milestone (a test, or a save from before Build 14) draws it here.
+    const less = plan.stage ? 0 : T.value(state, c.tpl.stage, 'issueChance');
     if (less > 0 && rand(state, 'issues') < less / 100) { state.issuePlan = null; return false; }
+    state.issuePlan = null;
+    // Ability Pre-Submittal Meeting, armed: the next Permitting issues (its count) do not happen; its cooldown starts when the
+    // last skip is used up.
+    if (c.tpl.stage === 'permit' && armedLeft(state, 'pre-submittal-meeting')) {
+      const left = armedLeft(state, 'pre-submittal-meeting') - 1;
+      if (left > 0) state.abilities.armed['pre-submittal-meeting'] = left;
+      else { delete state.abilities.armed['pre-submittal-meeting']; startCooldown(state, 'pre-submittal-meeting'); }
+      abilityLog(state, 'pre-submittal-meeting', 'Pre-Submittal Meeting: the Permitting issue on ' + c.job.id + ' was avoided' +
+        (left > 0 ? ' (' + left + ' more to skip).' : '.'));
+      state.abilities.avoided = { jobId: c.job.id, title: c.tpl.title, at: gameWeeks(state) };
+      return false;
+    }
     state.issue = buildIssue(state, c.tpl, c.job);
     if (state.issue.postMortem) delete state.tree.flags['postMortem:' + c.tpl.stage];
-    state.issuePlan = null;
     return true;
   }
 
@@ -665,39 +724,42 @@
     switch (eff.type) {
       case 'addWork': {
         const d = eff.days * shield(issue.stage);
-        if (job.cur) job.cur.work += d;
-        else if (eff.scope === 'allHousings') job.h.forEach(function (h) { if (!h.done) h.work += d; });
-        else (job.h[issue.housing] && !job.h[issue.housing].done ? job.h[issue.housing] : job.h.find(function (h) { return !h.done; })).work += d;
+        const add = function (u) { u.work += d; u.issue = (u.issue || 0) + d; };
+        if (job.cur) add(job.cur);
+        else if (eff.scope === 'allHousings') job.h.forEach(function (h) { if (!h.done) add(h); });
+        else add(job.h[issue.housing] && !job.h[issue.housing].done ? job.h[issue.housing] : job.h.find(function (h) { return !h.done; }));
         break;
       }
       case 'addLaterWork': job.extra[eff.stage] = (job.extra[eff.stage] || 0) + eff.days * shield(eff.stage); break;
       case 'tempSlots': state.tempMods.push({ stage: eff.stage, add: eff.add, untilAbs: absNow(state) + eff.days * dayMs(state) }); break;
-      case 'passingsPct': {
-        const revised = passingChange(state, job, eff.pct);
-        job.passings = revised.total;
-        if (revised.each) job.housingDetails.forEach((h, i) => { h.passings = revised.each[i]; });
-        break;
-      }
+      case 'passingsPct': setPassings(state, job, eff.pct); break;
       case 'reworkTo': {
         // Tech tree Saved Progress / Paperless Filing: part or all of the Permitting progress is kept for the restart.
         const kept = eff.keep && job.cur ? job.cur.progress * eff.keep : 0;
         job.work.permit = round2(job.work.permit * eff.permitFactor);
         if (kept > 0) job.permitKept = kept;
-        enterStage(state, job, eff.stage, { work: eff.days * shield(eff.stage), front: true });
+        const rework = eff.days * shield(eff.stage);
+        enterStage(state, job, eff.stage, { work: rework, issue: rework, front: true });
         break;
       }
       case 'divert': {
         const other = jobById(state, issue.divertJobId);
         const h = other.h.find(function (x) { return x.active; });
         h.work += eff.days;
+        h.issue = (h.issue || 0) + eff.days;
         break;
       }
     }
   }
 
+  // choiceIndex 0 (Safe), 1 (Risky) or 2 (the milestone's Issue ability, when it is equipped and ready: Build 14).
+  // A loss that a ready, equipped After-a-loss ability covers is held: the roll is made, nothing is applied yet, and the
+  // issue stays open with issue.pending (the board stays stopped) until acceptResult or useLossAbility.
   function resolveIssue(state, choiceIndex, nowMs) {
     const issue = state.issue;
     if (!issue) return { ok: false, reason: 'No issue is waiting for a decision.' };
+    if (issue.pending) return { ok: false, reason: 'The result is waiting: accept it or use the ability.' };
+    if (choiceIndex === 2) return resolveWithAbility(state, nowMs);
     const opt = issue.options[choiceIndex];
     if (!opt) return { ok: false, reason: 'Choose one of the two options.' };
     let branch;
@@ -708,13 +770,26 @@
       const success = roll < opt.chance;
       branch = success ? opt.success : opt.failure;
       outcome = { kind: 'risky', success: success, roll: roll, label: branch.label, consequences: branch.consequences };
-      treeOnRisky(state, issue.stage, success);
     } else {
       branch = opt;
       outcome = { kind: 'safe', success: null, label: opt.label, consequences: opt.consequences };
     }
-    branch.effects.forEach(function (e) { applyEffect(state, issue, e); });
-    const record = Object.assign(clone(issue), { choice: choiceIndex, choiceLabel: opt.label, outcome: outcome });
+    const offer = lossCover(state, issue, opt, outcome, branch);
+    if (offer) {
+      issue.pending = { choice: choiceIndex, outcome: outcome, ability: offer.id, slot: offer.slot };
+      state.lastRealMs = nowMs;
+      return { ok: true, outcome: outcome, pending: true, offer: offer.id };
+    }
+    return finishIssue(state, choiceIndex, opt.label, branch.effects, outcome, nowMs);
+  }
+  // Applies the chosen effects, records the result and lets the board run again.
+  function finishIssue(state, choiceIndex, choiceLabel, effects, outcome, nowMs) {
+    const issue = state.issue;
+    if (outcome.kind === 'risky' || outcome.ability === 'escalate') treeOnRisky(state, issue.stage, !!outcome.success);
+    effects.forEach(function (e) { applyEffect(state, issue, e); });
+    const base = clone(issue);
+    delete base.pending;
+    const record = Object.assign(base, { choice: choiceIndex, choiceLabel: choiceLabel, outcome: outcome });
     state.issueLog.push(record);
     state.lastIssueResult = record;
     state.issue = null;
@@ -722,7 +797,14 @@
     fillSlots(state);
     return { ok: true, outcome: outcome };
   }
-
+  // A held result: keep it as rolled. The ability stays ready for the next time.
+  function acceptResult(state, nowMs) {
+    const issue = state.issue;
+    if (!issue || !issue.pending) return { ok: false, reason: 'No result is waiting.' };
+    const p = issue.pending, opt = issue.options[p.choice];
+    const branch = opt.kind === 'risky' ? (p.outcome.success ? opt.success : opt.failure) : opt;
+    return finishIssue(state, p.choice, opt.label, branch.effects, p.outcome, nowMs);
+  }
   // Tech tree after a Risky roll: Lessons Learned and Post-Mortem wait for the next Job / issue after a loss; the line 2
   // branch A ends pay bonus passings at the week's settlement (Design Review Board: double from the 3rd win in a row;
   // Resubmittal Record: losses pay a quarter).
@@ -799,6 +881,10 @@
       next = Math.min(next, Math.max(state.reserveCheckMs, state.simMs));
       if (state.issuePlan) next = Math.min(next, Math.max(state.issuePlan.atMs, state.simMs));
       state.tempMods.forEach(function (m) { const t = m.untilAbs - weekStartAbs; if (t > state.simMs) next = Math.min(next, t); });
+      // Abilities: the end of a lasting effect (Night Shift's speed changes there), and the auto-clickers' next click.
+      const wk0 = gameWeeks(state) - state.simMs / total;
+      abilityEffects(state).forEach(function (fx) { if (fx.until !== undefined) { const t = (fx.until - wk0) * total; if (t > state.simMs + EPS) next = Math.min(next, t); } });
+      if (autoStages(state).length) next = Math.min(next, Math.max(autoState(state).next, state.simMs));
       const kick = KICKOFF_DAYS * dayMs(state);
       if (state.simMs < kick - EPS) next = Math.min(next, kick);
 
@@ -809,6 +895,8 @@
       completeUnits(state, units);
       const now = absNow(state);
       state.tempMods = state.tempMods.filter(function (m) { return m.untilAbs > now + EPS; });
+      endAbilityEffects(state);
+      runAutos(state);
       processArrivals(state);
       if (checkIssue(state)) break;
       fillSlots(state);
@@ -855,7 +943,6 @@
 
   function startWeek(state, nowMs) {
     if (state.phase !== 'ready') return { ok: false, reason: 'Week is not ready to start.' };
-    const iss = state.config.issues;
     state.activeWeekCards = state.nextWeekCards;
     state.nextWeekCards = [];
     state.tempMods = [];
@@ -868,12 +955,15 @@
     if (state.tree) state.tree.week = { designStarts: 0 };
     const reserve = state.config.intakeReserve;
     state.reserveCheckMs = reserve && reserve.enabled ? Math.max(0.01,reserve.intervalDays) * dayMs(state) : Infinity;
-    // Always draw both numbers so the issue stream stays aligned week to week.
-    const roll = rand(state, 'issues');
-    const at = rand(state, 'issues');
-    state.issuePlan = roll < iss.chance ? { atMs: (iss.earliest + at * (iss.latest - iss.earliest)) * weekMs(state) } : null;
+    // This week's issue was planned a week ago (planIssue); the first week of a run, or a save from before Build 14,
+    // plans it now. Then the next week's plan is made, so it is always one week ahead.
+    const p = state.nextIssuePlan;
+    const plan = p && p.year === state.year && p.week === state.week ? p : planIssue(state, state.year, state.week);
+    state.issuePlan = plan.atMs === null ? null : { atMs: plan.atMs, stage: plan.stage };
+    if (state.abilities) autoState(state).next = AUTO_MS;
     processArrivals(state);
     fillSlots(state);
+    state.nextIssuePlan = state.week >= totalWeeks(state) ? planIssue(state, state.year + 1, 1) : planIssue(state, state.year, state.week + 1);
     return { ok: true };
   }
 
@@ -1170,10 +1260,11 @@
   // ---------- read-only views ----------
   function jobView(state, job) {
     const v = { housings: job.housings, active: activeCount(job), queued: queuedCount(job), done: 0, units: [] };
-    if (job.cur) v.units.push({ progress: job.cur.progress, work: job.cur.work, active: job.cur.active, done: false });
+    // issue: the issue-added work still to do on the unit (the last part of its work; Build 14).
+    if (job.cur) v.units.push({ progress: job.cur.progress, work: job.cur.work, active: job.cur.active, done: false, issue: issueLeft(job.cur) });
     if (job.h) {
       v.done = job.h.filter(function (h) { return h.done; }).length;
-      job.h.forEach(function (h) { v.units.push({ progress: h.progress, work: h.work, active: h.active, done: h.done }); });
+      job.h.forEach(function (h) { v.units.push({ progress: h.progress, work: h.work, active: h.active, done: h.done, issue: h.done ? 0 : issueLeft(h) }); });
     }
     return v;
   }
@@ -1314,7 +1405,341 @@
   function buyUnlock(state, id) {
     const w = treeWindow(state);
     if (!w.open) return { ok: false, reason: w.week ? 'The tech tree opens at Q' + w.quarter + ' close (week ' + w.week + ').' : 'The tech tree is closed.' };
-    return T.buy(state, id);
+    const r = T.buy(state, id);
+    // Build 14: an ability's triangle puts the ability into the first empty slot (it stays unequipped when all are full).
+    const a = r.ok ? AB.LIST.find(function (x) { return x.node === id; }) : null;
+    if (a && state.abilities) {
+      const slot = state.abilities.slots.indexOf(null);
+      if (slot >= 0) { equipAbility(state, a.id, slot); r.equipped = slot; }
+    }
+    return r;
+  }
+
+  // ---------- abilities and auto-clickers (Build 14; design/abilities.md, data in abilities.js) ----------
+  // state.abilities: { slots: [id|null x3], readyAt: { id: game week it is ready again }, armed: { id: true },
+  //   effects: [{ id, stage, from, until? (game weeks) | count, total, targets: [Job ids] }], forecast: { year, week, stage },
+  //   log: [{ id, year, week, simMs, text }], fired: { id, at, seq } (the last one fired, for the dock's flash),
+  //   auto: { next (simMs of the next click), count: { stage: clicks }, work: { stage: work days } },
+  //   window: { key, slots } (the slots as a quarter close found them), avoided: { jobId, title, at } (Pre-Submittal) }
+  // Cooldowns and lasting effects count game time (gameWeeks), so they run on through quarter closes and into the next
+  // year, and stop whenever the board stops.
+  const AUTO_MS = 1000; // auto-clickers: one click per second of game time at 1x
+  function newAbilities() {
+    return { slots: [null, null, null], readyAt: {}, armed: {}, effects: [], forecast: null, log: [], fired: null,
+      auto: { next: AUTO_MS, count: {}, work: {} }, window: null, avoided: null };
+  }
+  function autoState(state) { return state.abilities.auto; }
+  function abilityEffects(state) { return state.abilities ? state.abilities.effects : []; }
+  const effectLive = function (fx, now) { return fx.until === undefined ? fx.count > 0 : fx.until > now + EPS; };
+  // The running effect of an ability, or null.
+  function abilityRunning(state, id) {
+    if (!state.abilities) return null;
+    const now = gameWeeks(state);
+    return state.abilities.effects.find(function (fx) { return fx.id === id && effectLive(fx, now); }) || null;
+  }
+  function endAbilityEffects(state) {
+    if (!state.abilities) return;
+    const now = gameWeeks(state);
+    state.abilities.effects = state.abilities.effects.filter(function (fx) { return effectLive(fx, now); });
+  }
+  function abilitySlots(state, stageId) { return stageId === 'construction' && abilityRunning(state, 'spare-crew') ? AB.get('spare-crew').slots : 0; }
+  function abilityRate(state, stageId) { return stageId === 'construction' && abilityRunning(state, 'night-shift') ? AB.get('night-shift').mult : 1; }
+  function abilityOwned(state, id) { const a = AB.get(id); return !!a && T.owned(state, a.node); }
+  function slotOf(state, id) { return state.abilities ? state.abilities.slots.indexOf(id) : -1; }
+  function startCooldown(state, id) { state.abilities.readyAt[id] = gameWeeks(state) + AB.get(id).every; }
+  function cooldownLeft(state, id) {
+    const r = state.abilities && state.abilities.readyAt[id];
+    return r === undefined ? 0 : Math.max(0, r - gameWeeks(state));
+  }
+  function abilityLog(state, id, text) {
+    const log = state.abilities.log;
+    log.push({ id: id, year: state.year, week: state.week, simMs: state.simMs, text: text });
+    if (log.length > 40) log.splice(0, log.length - 40);
+  }
+  function setPassings(state, job, pct) {
+    const revised = passingChange(state, job, pct);
+    job.passings = revised.total;
+    if (revised.each) job.housingDetails.forEach(function (h, i) { h.passings = revised.each[i]; });
+  }
+  const oldest = function (a, b) { return a.arrivedAbs - b.arrivedAbs || (a.id < b.id ? -1 : 1); };
+  // Redesign: the Jobs in Design with the most housings (ties to the oldest), up to its count.
+  function redesignTargets(state) { return stageJobs(state, 'design').slice().sort(function (a, b) { return b.housings - a.housings || oldest(a, b); }).slice(0, AB.get('redesign').count); }
+  function jobIssueLeft(job) {
+    const units = job.cur ? [job.cur] : (job.h || []).filter(function (h) { return !h.done; });
+    return units.reduce(function (a, u) { return a + issueLeft(u); }, 0);
+  }
+  // Re-Splice: every Activation Job with issue-added work left (oldest first).
+  function respliceTargets(state) {
+    return stageJobs(state, 'activation').filter(function (j) { return jobIssueLeft(j) > WORK_TOL; }).sort(oldest);
+  }
+  // Blanket Permit: up to 4 Jobs at the front of the Permitting queue (not marked already).
+  function blanketQueue(state) {
+    return queueOrder(state, 'permit').filter(function (j) { return j.cur && !j.cur.active && !j.blanket; }).slice(0, AB.get('blanket-permit').count);
+  }
+  function blanketStart(state, job, stageId) {
+    if (stageId !== 'permit' || !job.blanket) return;
+    delete job.blanket;
+    job.cur.progress = Math.max(job.cur.progress, job.cur.work * AB.get('blanket-permit').share);
+    const fx = state.abilities && state.abilities.effects.find(function (x) { return x.id === 'blanket-permit' && x.count > 0; });
+    if (fx) fx.count -= 1;
+    job.notes.push('Blanket Permit: started Permitting ' + pctOf(AB.get('blanket-permit').share) + '% done');
+  }
+  function nodeSplitOn(state, job) {
+    const fx = abilityRunning(state, 'node-split');
+    if (!fx) return;
+    const a = AB.get('node-split');
+    setPassings(state, job, a.pct);
+    fx.count -= 1;
+    fx.targets.push(job.id);
+    job.notes.push('Node Split +' + a.pct + '% passings');
+  }
+  const pctOf = function (share) { return Math.round(share * 100); };
+  // Pre-Submittal Meeting: the Permitting issues it still skips while armed (a save from before the count holds true: one).
+  function armedLeft(state, id) { const v = state.abilities && state.abilities.armed[id]; return v === true ? 1 : v > 0 ? v : 0; }
+  const STAGE_WORD = { ce: 'Capacity Engineering', design: 'Design', permit: 'Permitting', construction: 'Construction', activation: 'Activation' };
+  // Whether an ability can fire from the dock now: { ok } or { ok: false, code, reason (short, for the button), why }.
+  // code: locked, unequipped, armed, cooling, waiting (ready, but not usable from the dock), running, closed.
+  function abilityCheck(state, id) {
+    const a = AB.get(id);
+    if (!a || !abilityOwned(state, id)) return { ok: false, code: 'locked', reason: 'NOT BOUGHT', why: a ? 'Buy ' + a.triangle + ' in the tech tree first.' : 'Unknown ability.' };
+    if (slotOf(state, id) < 0) return { ok: false, code: 'unequipped', reason: 'NOT EQUIPPED', why: 'Equip it at a quarter close.' };
+    if (armedLeft(state, id)) {
+      const n = armedLeft(state, id);
+      return { ok: false, code: 'armed', reason: 'ARMED · ' + n + ' LEFT', left: n,
+        why: 'Armed: it skips the next ' + (n === 1 ? 'Permitting issue' : n + ' Permitting issues') + ', then starts its cooldown.' };
+    }
+    if (abilityRunning(state, id)) return { ok: false, code: 'running', reason: 'RUNNING', why: 'Still running; then it cools down.' };
+    const left = cooldownLeft(state, id);
+    if (left > EPS) return { ok: false, code: 'cooling', reason: AB.weeksText(left), why: 'Cooling down: ready in ' + AB.weeksLong(left) + '.' };
+    if (a.kind === 'issue') return { ok: false, code: 'waiting', reason: AB.needsIssue(a), why: 'Use it from a ' + STAGE_WORD[a.stage] + ' issue: it shows there as a third choice.' };
+    if (a.kind === 'loss') {
+      return { ok: false, code: 'waiting', reason: 'ON A LOSS', why: id === 'fast-resubmit' ? 'Offered on a Permitting result that sends a Job back to Design.'
+        : 'Offered on the result of a lost ' + STAGE_WORD[a.stage] + ' Risky roll.' };
+    }
+    if (['ready', 'running'].indexOf(state.phase) < 0 || state.issue) return { ok: false, code: 'closed', reason: 'WEEK CLOSED', why: 'Abilities fire before a week starts or while it runs.' };
+    if (id === 'redesign' && !redesignTargets(state).length) return { ok: false, code: 'waiting', reason: 'NO JOB IN DESIGN', why: 'No Job is in Design.' };
+    if (id === 'blanket-permit' && !blanketQueue(state).length) return { ok: false, code: 'waiting', reason: 'QUEUE IS EMPTY', why: 'No Job is waiting in the Permitting queue.' };
+    if (id === 're-splice' && !respliceTargets(state).length) return { ok: false, code: 'waiting', reason: 'NO ISSUE WORK', why: 'No Activation Job has work an issue added.' };
+    return { ok: true };
+  }
+  // Fires an Instant or Armed ability (from the dock or its key; also while paused). { ok, id, targets, text } or { ok: false, reason }
+  function fireAbility(state, id, nowMs) {
+    if (state.phase === 'running' && nowMs !== undefined) syncClock(state, nowMs);
+    const c = abilityCheck(state, id);
+    if (!c.ok) return { ok: false, reason: c.why, code: c.code };
+    const a = AB.get(id), ab = state.abilities, now = gameWeeks(state);
+    let targets = [], text = a.text + '.', fx = null;
+    switch (id) {
+      case 'forecast': {
+        const p = comingPlan(state);
+        ab.forecast = { year: p.year, week: p.week, stage: p.stage };
+        text = p.stage ? 'the next issue will hit ' + STAGE_WORD[p.stage] + '.' : 'no issue is coming next week.';
+        break;
+      }
+      case 'node-split': fx = { count: a.count, total: a.count }; break;
+      case 'redesign': {
+        const parts = redesignTargets(state).map(function (j) {
+          const before = j.passings;
+          setPassings(state, j, a.pct);
+          j.notes.push('Redesign +' + a.pct + '% passings');
+          targets.push(j.id);
+          return j.id + ' (' + j.housings + ' housing' + (j.housings === 1 ? '' : 's') + ') ' + before + ' to ' + j.passings;
+        });
+        text = '+' + a.pct + '% passings: ' + parts.join(', ') + '.';
+        break;
+      }
+      case 'pre-submittal-meeting': ab.armed[id] = a.count; text = 'the next ' + a.count + ' Permitting issues will be skipped.'; break;
+      case 'blanket-permit': {
+        const list = blanketQueue(state);
+        list.forEach(function (j) { j.blanket = true; });
+        targets = list.map(function (j) { return j.id; });
+        fx = { count: list.length, total: list.length };
+        text = targets.join(', ') + ' will start Permitting ' + pctOf(a.share) + '% done.';
+        break;
+      }
+      case 'spare-crew': fx = { until: Math.floor(now + EPS) + 1 }; break;
+      case 'night-shift': case 'launch-party': fx = { until: now + a.days / DAYS }; break;
+      case 're-splice': {
+        let removed = 0;
+        const done = [];
+        respliceTargets(state).forEach(function (j) {
+          const units = j.cur ? [j.cur] : j.h.filter(function (h) { return !h.done; });
+          units.forEach(function (u) { const r = issueLeft(u); u.work -= r; u.issue = 0; removed += r; });
+          units.filter(function (u) { return u.active; }).forEach(function (u) { done.push({ job: j, unit: u }); });
+          targets.push(j.id);
+        });
+        completeUnits(state, done);
+        text = round2(removed) + ' day' + (round2(removed) === 1 ? '' : 's') + ' of issue work removed from ' + targets.join(', ') + '.';
+        break;
+      }
+    }
+    if (fx) {
+      Object.assign(fx, { id: id, stage: a.stage, from: now, targets: targets.slice() });
+      ab.effects = ab.effects.filter(function (x) { return x.id !== id; }).concat([fx]);
+    }
+    if (a.kind !== 'armed') startCooldown(state, id);
+    abilityLog(state, id, a.name + ': ' + text);
+    ab.fired = { id: id, at: now, seq: (ab.fired ? ab.fired.seq : 0) + 1, targets: targets };
+    fillSlots(state);
+    return { ok: true, id: id, targets: targets, text: text };
+  }
+
+  // ---------- equipping (at a quarter close, like the tree) ----------
+  function canEquip(state) {
+    const w = treeWindow(state);
+    if (w.open) return { ok: true };
+    return { ok: false, reason: w.week ? 'Change at Q' + w.quarter + ' close (week ' + w.week + ').' : 'Abilities change at a quarter close.' };
+  }
+  function noteWindow(state) {
+    const ab = state.abilities, w = treeWindow(state), key = state.year + ':' + w.week;
+    if (!ab.window || ab.window.key !== key) ab.window = { key: key, slots: ab.slots.slice() };
+  }
+  function equipAbility(state, id, slot) {
+    const c = canEquip(state);
+    if (!c.ok) return c;
+    const a = AB.get(id), ab = state.abilities;
+    if (!a || !abilityOwned(state, id)) return { ok: false, reason: a ? 'Buy ' + a.triangle + ' first.' : 'Unknown ability.' };
+    if (!(slot >= 0 && slot < AB.SLOTS)) return { ok: false, reason: 'Choose slot 1, 2 or 3.' };
+    if (slotOf(state, id) >= 0) return { ok: false, reason: a.name + ' is already in slot ' + (slotOf(state, id) + 1) + '.' };
+    if (ab.slots[slot] !== null) return { ok: false, reason: 'Slot ' + (slot + 1) + ' is full: empty it first.' };
+    noteWindow(state);
+    ab.slots[slot] = id;
+    // Equipped fresh, it starts ready, even if it was cooling when it was taken out. Put back at the same quarter close it
+    // came out at, it keeps its cooldown (so emptying and refilling a slot is not a free reset).
+    if (ab.window.slots.indexOf(id) < 0) delete ab.readyAt[id];
+    return { ok: true, slot: slot };
+  }
+  function unequipAbility(state, slot) {
+    const c = canEquip(state);
+    if (!c.ok) return c;
+    const ab = state.abilities, id = ab.slots[slot];
+    if (!id) return { ok: false, reason: 'Slot ' + (slot + 1) + ' is empty.' };
+    noteWindow(state);
+    ab.slots[slot] = null;
+    delete ab.armed[id];
+    return { ok: true, id: id };
+  }
+
+  // ---------- issue abilities (the third card) ----------
+  // The open issue's ability card: the equipped Issue ability of its milestone, ready or cooling; null when none.
+  function issueAbility(state) {
+    const issue = state.issue;
+    if (!issue || issue.pending || !state.abilities) return null;
+    const a = AB.LIST.find(function (x) { return x.kind === 'issue' && x.stage === issue.stage && slotOf(state, x.id) >= 0; });
+    if (!a) return null;
+    const left = cooldownLeft(state, a.id), safe = issue.options[0], risky = issue.options[1];
+    const v = { id: a.id, name: a.name, stage: a.stage, slot: slotOf(state, a.id), every: a.every, card: a.card, ready: left <= EPS,
+      weeksLeft: left, readyIn: AB.weeksText(left) };
+    if (a.id === 'escalate') Object.assign(v, { label: risky.success.label, effects: clone(risky.success.effects), consequences: risky.success.consequences.slice() });
+    else if (a.id === 'reroute') {
+      const share = a.share, eff = clone(safe.effects);
+      eff.forEach(function (e) { if (typeof e.days === 'number') e.days = round2(e.days * share); if (e.type === 'passingsPct') e.pct = Math.round(e.pct * share * 100) / 100; });
+      Object.assign(v, { label: safe.label, effects: eff, consequences: eff.length ? eff.map(function (e) { return describeEffect(state, issue, e); }) : ['No delay.'] });
+    } else Object.assign(v, { label: a.card, effects: [], consequences: [a.card + '.'] });
+    return v;
+  }
+  function resolveWithAbility(state, nowMs) {
+    const v = issueAbility(state);
+    if (!v) return { ok: false, reason: 'No ability fits this issue.' };
+    if (!v.ready) return { ok: false, reason: v.name + ' is cooling down: ready in ' + AB.weeksLong(v.weeksLeft) + '.' };
+    const issue = state.issue;
+    startCooldown(state, v.id);
+    abilityLog(state, v.id, v.name + ': ' + issue.title + ' on ' + issue.jobId + '. ' + v.consequences.join(' '));
+    const outcome = { kind: 'ability', ability: v.id, success: v.id === 'escalate' ? true : null, label: v.label, consequences: v.consequences };
+    return finishIssue(state, 2, v.name, v.effects, outcome, nowMs);
+  }
+
+  // ---------- after-a-loss abilities (on the result) ----------
+  const isWork = function (e) { return e.type === 'addWork' || e.type === 'addLaterWork' || e.type === 'divert'; };
+  // The ready, equipped After-a-loss ability that covers this result, or null: Second Look a lost Design Risky roll,
+  // Rollback a lost Activation Risky roll that adds work, Fast Resubmit a Permitting result that sends the Job to Design.
+  function lossCover(state, issue, opt, outcome, branch) {
+    if (!state.abilities) return null;
+    const effects = branch.effects || [], lost = outcome.kind === 'risky' && !outcome.success;
+    let id = null;
+    if (issue.stage === 'design' && lost) id = 'second-look';
+    else if (issue.stage === 'activation' && lost && effects.some(isWork)) id = 'rollback';
+    else if (issue.stage === 'permit' && effects.some(function (e) { return e.type === 'reworkTo'; })) id = 'fast-resubmit';
+    const slot = id ? slotOf(state, id) : -1;
+    if (slot < 0 || cooldownLeft(state, id) > EPS) return null;
+    return { id: id, slot: slot };
+  }
+  // The held result's offer for the popup: { id, name, stage, slot, every, offer, button } or null.
+  function lossOffer(state) {
+    const p = state.issue && state.issue.pending;
+    if (!p) return null;
+    const a = AB.get(p.ability);
+    return { id: a.id, name: a.name, stage: a.stage, slot: p.slot, every: a.every, offer: a.offer, button: a.button };
+  }
+  function useLossAbility(state, nowMs) {
+    const issue = state.issue;
+    if (!issue || !issue.pending) return { ok: false, reason: 'No result is waiting.' };
+    const p = issue.pending, opt = issue.options[p.choice], a = AB.get(p.ability);
+    if (slotOf(state, a.id) < 0 || cooldownLeft(state, a.id) > EPS) return { ok: false, reason: a.name + ' is not ready.' };
+    startCooldown(state, a.id);
+    if (a.id === 'second-look') {
+      // Rolled again with better odds (capped); the new result stands (no second offer).
+      const chance = Math.max(opt.chance, Math.min(a.maxChance, opt.chance + a.boost));
+      const roll = rand(state, 'risk'), success = roll < chance, branch = success ? opt.success : opt.failure;
+      const outcome = { kind: 'risky', success: success, roll: roll, chance: chance, label: branch.label, consequences: branch.consequences, ability: a.id,
+        first: { roll: p.outcome.roll, label: p.outcome.label, consequences: p.outcome.consequences } };
+      abilityLog(state, a.id, 'Second Look: ' + issue.title + ' on ' + issue.jobId + ' was rolled again and ' + (success ? 'won' : 'lost again') + '.');
+      return finishIssue(state, p.choice, opt.label, branch.effects, outcome, nowMs);
+    }
+    const branch = opt.kind === 'risky' ? (p.outcome.success ? opt.success : opt.failure) : opt;
+    const keep = branch.effects.filter(function (e) { return a.id === 'rollback' ? !isWork(e) : e.type !== 'reworkTo'; });
+    const note = a.id === 'rollback' ? 'Rollback: the added work was undone.' : 'Fast Resubmit: ' + issue.jobId + ' stays in Permitting and keeps its progress.';
+    const outcome = Object.assign({}, p.outcome, { ability: a.id, consequences: [note].concat(keep.map(function (e) { return describeEffect(state, issue, e); })) });
+    abilityLog(state, a.id, note.replace(/^[^:]+: /, a.name + ': ') + ' (' + issue.title + ')');
+    return finishIssue(state, p.choice, opt.label, keep, outcome, nowMs);
+  }
+
+  // ---------- views ----------
+  // One dock slot: { slot, empty } or { slot, id, name, stage, kind, every, text, status, reason, why, weeksLeft, cool (0..1
+  // of the cooldown still to go), run: { left, total, text } }. status: ready, running, armed, waiting, cooling, closed.
+  function abilitySlotView(state, slot) {
+    const id = state.abilities ? state.abilities.slots[slot] : null;
+    if (!id) return { slot: slot, empty: true, status: 'empty' };
+    const a = AB.get(id), c = abilityCheck(state, id), left = cooldownLeft(state, id), run = abilityRunning(state, id), now = gameWeeks(state);
+    const v = { slot: slot, id: id, name: a.name, stage: a.stage, kind: a.kind, every: a.every, text: a.text, reason: c.reason || 'READY', why: c.why || '',
+      weeksLeft: left, cool: left > EPS ? Math.min(1, left / a.every) : 0 };
+    v.status = run ? 'running' : c.ok ? 'ready' : c.code === 'cooling' || c.code === 'armed' || c.code === 'closed' ? c.code : 'waiting';
+    if (run) {
+      v.run = run.until !== undefined ? { left: run.until - now, total: run.until - run.from, text: round1((run.until - now) * DAYS) + 'd' }
+        : { left: run.count, total: run.total, text: run.count + ' LEFT' };
+      v.run.targets = run.targets.slice();
+    }
+    return v;
+  }
+  function round1(n) { return (Math.round(n * 10) / 10).toFixed(1); }
+  // Forecast's flag while it shows (until the forecast week ends): { year, week, stage (null: no issue), current }.
+  function forecastView(state) {
+    const f = state.abilities && state.abilities.forecast;
+    if (!f || gameWeeks(state) >= (f.year - 1) * totalWeeks(state) + f.week - EPS) return null;
+    return { year: f.year, week: f.week, stage: f.stage, current: f.year === state.year && f.week === state.week && state.phase !== 'ready' };
+  }
+  // Auto-clickers owned (their milestones).
+  function autoStages(state) { return state.abilities ? AB.AUTOS.filter(function (x) { return T.owned(state, x.node); }).map(function (x) { return x.stage; }) : []; }
+  // Each owned auto-clicker clicks the oldest active Job in its milestone once per second of game time: the same work as a
+  // player's click at 1x with every click bonus (the line 1 click upgrade), on the unit nearest done.
+  function runAutos(state) {
+    if (!state.abilities) return;
+    const au = autoState(state);
+    if (state.simMs < au.next - EPS) return;
+    while (au.next <= state.simMs + EPS) au.next += AUTO_MS;
+    const done = [];
+    autoStages(state).forEach(function (stage) {
+      const job = stageJobs(state, stage).find(function (j) { return activeCount(j) > 0; });
+      if (!job) return;
+      const unit = (job.cur ? [job.cur] : job.h.filter(function (h) { return h.active; }))
+        .sort(function (a, b) { return (a.work - a.progress) - (b.work - b.progress); })[0];
+      const w = Math.max(0, Math.min(state.config.followUp.workDaysPerClickAt1x * clickMult(state, stage), unit.work - unit.progress));
+      unit.progress += w;
+      au.count[stage] = (au.count[stage] || 0) + 1;
+      au.work[stage] = (au.work[stage] || 0) + w;
+      done.push({ job: job, unit: unit });
+    });
+    if (done.length) { completeUnits(state, done); fillSlots(state); }
   }
 
   function monthView(state) {
@@ -1344,6 +1769,12 @@
     stageJobs: stageJobs, queueOrder: queueOrder, activeCount: activeCount, queuedCount: queuedCount,
     stageSlots: stageSlots, speedBonus: speedBonus, perk: perk, family: family, describeCard: describeCard,
     jobById: jobById, jobView: jobView, whereIs: whereIs, pushDetail: pushDetail, clockView: clockView, monthView: monthView, fiscalYearView: fiscalYearView, monthMet: monthMet,
-    totalWeeks: totalWeeks, dayMs: dayMs, weekMs: weekMs, treeWindow: treeWindow, buyUnlock: buyUnlock, tree: T
+    totalWeeks: totalWeeks, dayMs: dayMs, weekMs: weekMs, treeWindow: treeWindow, buyUnlock: buyUnlock, tree: T,
+    // Build 14: abilities, auto-clickers, issue planning and issue-added work
+    abilities: AB, newAbilities: newAbilities, gameWeeks: gameWeeks, planIssue: planIssue, comingPlan: comingPlan, issueLeft: issueLeft, jobIssueLeft: jobIssueLeft,
+    abilityCheck: abilityCheck, fireAbility: fireAbility, abilitySlotView: abilitySlotView, abilityRunning: abilityRunning, abilityOwned: abilityOwned,
+    cooldownLeft: cooldownLeft, slotOf: slotOf, canEquip: canEquip, equipAbility: equipAbility, unequipAbility: unequipAbility,
+    issueAbility: issueAbility, lossOffer: lossOffer, acceptResult: acceptResult, useLossAbility: useLossAbility, forecastView: forecastView,
+    autoStages: autoStages, abilityEffects: abilityEffects, redesignTargets: redesignTargets, respliceTargets: respliceTargets
   };
 });

@@ -229,9 +229,32 @@
   // 'progress': at each quarter close, while the bank allows, buy the cheapest unlock that can be bought, counting an
   // unlock that continues a line already started (its line owns something) at 0.7 of its cost, so the player keeps
   // building lines rather than opening every milestone. Returns the unlocks bought, in order.
-  function buyTree(E, s) {
+  // 'abilities' (Build 14): until three abilities are owned, save up for the ability triangle whose unowned chain (the
+  // unlocks it needs, upgrades to their cap) costs least, buying that chain from its root; then as 'progress'.
+  function abilityTarget(E, s) {
+    const T = E.tree;
+    let best = null;
+    T.nodes().forEach(function (n) {
+      if (n.effect.type !== 'ability' || T.owned(s, n.id)) return;
+      const chain = [];
+      for (let m = n; m && !T.owned(s, m.id); m = m.needs ? T.node(m.needs) : null) chain.unshift(m);
+      const total = chain.reduce(function (a, m) { return a + (T.cost(s, m.id) || 0) * (m.kind === 'upgrade' ? Math.max(1, T.cap(s, m.id) - T.level(s, m.id)) : 1); }, 0);
+      if (!best || total < best.total) best = { chain: chain, total: total };
+    });
+    return best;
+  }
+  function buyTree(E, s, mode) {
     const T = E.tree, bought = [];
     if (!E.treeWindow(s).open) return bought;
+    while (mode === 'abilities' && T.nodes().filter(function (n) { return n.effect.type === 'ability' && T.owned(s, n.id); }).length < 3) {
+      const t = abilityTarget(E, s);
+      if (!t) break;
+      const id = t.chain[0].id;
+      if (!T.canBuy(s, id).ok) return bought; // save up for it
+      const r = E.buyUnlock(s, id);
+      if (!r.ok) return bought;
+      bought.push({ id: id, cost: r.cost, level: r.level });
+    }
     for (;;) {
       let best = null;
       T.nodes().forEach(function (n) {
@@ -251,15 +274,26 @@
 
   // opts.strategy: a PRESETS name (or opts.policy); opts.months: months to play (default 1);
   // opts.diagnostics: true to sample utilization/queues every 0.1 day of sim time (returned as result.diagnostics).
-  // opts.tree: 'progress' to buy from the tech tree at each quarter close (buyTree); result.closes lists each close:
+  // opts.tree: 'progress' (or 'abilities') to buy from the tech tree at each quarter close (buyTree); result.closes lists each close:
   //   { year, quarter, bankBefore, bankAfter, bought }. opts.years (playYears): years to play while each is won.
+  // opts.abilities (Build 14): use the abilities the tree equips (Instants as soon as they can fire, Issue abilities when
+  // ready, After-a-loss abilities on every held loss); without it held losses are accepted.
   function playWeeks(E, s, pol, opts, weeks, ctx) {
     const diag = ctx.diag;
+    // Build 14: an equipped Issue ability that is ready is taken (opts.abilities); a held result (a Risky loss an After-a-loss
+    // ability covers) is answered with the ability (opts.abilities) or accepted.
     const resolve = function (w) {
-      const o = s.issue.options;
-      const choice = pol.issues === 'cheap' ? (issueCost(o[1]) < issueCost(o[0]) ? 1 : 0) : 0;
-      ctx.log.push('W' + w + ' ' + s.issue.templateId + ' ' + s.issue.jobId + ' -> ' + o[choice].label);
-      E.resolveIssue(s, choice, ctx.t);
+      const o = s.issue.options, ab = opts.abilities && E.issueAbility ? E.issueAbility(s) : null;
+      const choice = ab && ab.ready ? 2 : pol.issues === 'cheap' ? (issueCost(o[1]) < issueCost(o[0]) ? 1 : 0) : 0;
+      ctx.log.push('W' + w + ' ' + s.issue.templateId + ' ' + s.issue.jobId + ' -> ' + (choice === 2 ? ab.name : o[choice].label));
+      const r = E.resolveIssue(s, choice, ctx.t);
+      if (r.pending) { if (opts.abilities) E.useLossAbility(s, ctx.t); else E.acceptResult(s, ctx.t); }
+      if (s.issue) throw new Error('autoplay: the issue on ' + s.issue.jobId + ' is still open');
+    };
+    // Build 14 (opts.abilities): fire every equipped Instant or Armed ability as soon as it can fire.
+    const fire = function () {
+      if (!opts.abilities || !s.abilities) return;
+      s.abilities.slots.forEach(function (id) { if (id && E.abilityCheck(s, id).ok) E.fireAbility(s, id); });
     };
     for (let w = 1; w <= weeks; w++) {
       if (pol.queue) manageQueues(E, s);
@@ -268,6 +302,7 @@
       while (s.phase === 'running') {
         if (pol.queue) { E.pause(s, ctx.t); manageQueues(E, s); E.resume(s, ctx.t); }
         if (!diag) {
+          fire();
           ctx.t += step;
           E.syncClock(s, ctx.t);
           if (s.issue) resolve(w);
@@ -284,19 +319,20 @@
       E.endWeek(s);
       if (s.phase === 'recap' && w < weeks) E.continueToNextMonth(s);
       if (s.phase === 'draft') DRAFTS[pol.cards](E, s);
-      if (opts.tree) treeClose(E, s, ctx);
+      if (opts.tree) treeClose(E, s, ctx, opts.tree);
     }
   }
-  function treeClose(E, s, ctx) {
+  function treeClose(E, s, ctx, mode) {
     const win = E.treeWindow(s);
     if (!win.open) return;
-    const before = s.bonusBank, bought = buyTree(E, s);
+    const before = s.bonusBank, bought = buyTree(E, s, mode);
     ctx.closes.push({ year: s.year, quarter: win.quarter, bankBefore: Math.round(before), bankAfter: Math.round(s.bonusBank), bought: bought });
   }
   function playMonth(E, config, opts) {
     const pol = opts.policy || PRESETS[opts.strategy || 'passive'];
     const s = E.newRun(config, { seed: opts.seed, seeds: opts.seeds, weekSeconds: 60 });
     openingPick(E, s, pol.opening);
+    if (opts.setup) opts.setup(s);
     const ctx = { t: 0, log: [], closes: [], diag: opts.diagnostics ? makeDiagnostics(s) : null };
     playWeeks(E, s, pol, opts, (opts.months || 1) * s.config.weeksPerMonth, ctx);
     return { state: s, log: ctx.log, diagnostics: ctx.diag, closes: ctx.closes };
@@ -306,6 +342,7 @@
   function playYears(E, config, opts) {
     const pol = opts.policy || PRESETS[opts.strategy || 'passive'];
     const s = E.newRun(config, { seed: opts.seed, seeds: opts.seeds, weekSeconds: 60 });
+    if (opts.setup) opts.setup(s); // a test's own starting state (e.g. abilities owned from the start)
     const ctx = { t: 0, log: [], closes: [], diag: null }, years = [];
     for (let y = 1; y <= (opts.years || 1); y++) {
       openingPick(E, s, pol.opening);

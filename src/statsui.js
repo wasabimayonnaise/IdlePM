@@ -48,7 +48,7 @@
   }
   function statusLabel(s) { return s === 'finished' ? 'Finished' : s === 'abandoned' ? 'Abandoned' : 'In progress'; }
   function rows(list) {
-    return '<table class="st-table"><tbody>' + list.map(function (r) { return '<tr><th scope="row">' + esc(r[0]) + '</th><td>' + r[1] + '</td></tr>'; }).join('') + '</tbody></table>';
+    return '<div class="tbl"><table class="st-table"><tbody>' + list.filter(Boolean).map(function (r) { return '<tr><th scope="row">' + esc(r[0]) + '</th><td>' + r[1] + '</td></tr>'; }).join('') + '</tbody></table></div>';
   }
   // Nice axis ticks: the smallest step of 1, 2, 2.5 or 5 x a power of ten that covers the value in at most five steps.
   // The axis maximum is the first tick at or above the value. integer: steps are whole numbers (counts).
@@ -320,7 +320,7 @@
   function issuesPerks(snap, meta, config) {
     const i = snap.issues, p = snap.perks;
     return rows([
-      ['Issues', num(i.count)], ['Safe choices', num(i.safe)], ['Risky choices', num(i.risky) + ' <span class="meta">(' + num(i.riskyBetter) + ' paid off, ' + num(i.riskyWorse) + ' went worse)</span>'],
+      ['Issues', num(i.count)], ['Safe choices', num(i.safe)], i.ability ? ['Abilities used on issues', num(i.ability)] : null, ['Risky choices', num(i.risky) + ' <span class="meta">(' + num(i.riskyBetter) + ' paid off, ' + num(i.riskyWorse) + ' went worse)</span>'],
       ['Tokens earned / spent', num(p.tokensEarned) + ' earned, ' + num(p.tokensSpent) + ' spent'],
       ['One-shot cards used', num(p.oneShotsUsed)],
       snap.delivery.bonusBySource

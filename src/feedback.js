@@ -93,18 +93,25 @@
 
   // The stamp on an issue's result (release 13.1), from the resolved issue (state.lastIssueResult): Risky win APPROVED,
   // Risky loss DENIED, Safe FILED; `say` is the one-line screen reader announcement ("Approved: no delay.").
+  // Build 14: an ability that settled the issue stamps its own name in its milestone's colour (Escalate, Reroute, Emergency
+  // Locate on the third card; Rollback and Fast Resubmit on a held loss). Second Look stamps the new roll as usual.
+  // ms: the milestone whose colour the ability stamp takes.
+  const ABILITY_WORDS = { escalate: 'ESCALATE', reroute: 'REROUTE', 'emergency-locate': 'EMERGENCY LOCATE', rollback: 'ROLLBACK', 'fast-resubmit': 'FAST RESUBMIT' };
+  const ABILITY_SAY = { escalate: 'Escalated', reroute: 'Rerouted', 'emergency-locate': 'Emergency Locate', rollback: 'Rolled back', 'fast-resubmit': 'Fast Resubmit' };
   function issueStamp(record) {
     const o = record.outcome;
-    const kind = o.kind === 'safe' ? 'filed' : o.success ? 'approved' : 'denied';
-    const word = { approved: 'APPROVED', denied: 'DENIED', filed: 'FILED' }[kind];
     let what = (o.consequences || []).join(' ') || 'No delay.';
     if (/^[A-Z][a-z]/.test(what)) what = what.charAt(0).toLowerCase() + what.slice(1); // "No delay." reads "no delay."
-    return { kind: kind, word: word, say: word.charAt(0) + word.slice(1).toLowerCase() + ': ' + what };
+    if (o.ability && ABILITY_WORDS[o.ability]) {
+      const said = what.replace(/^(rollback|fast resubmit): /, '');
+      return { kind: 'ability', ability: o.ability, ms: record.stage, word: ABILITY_WORDS[o.ability], say: ABILITY_SAY[o.ability] + ': ' + said };
+    }
+    const kind = o.kind === 'safe' ? 'filed' : o.success ? 'approved' : 'denied';
+    const word = { approved: 'APPROVED', denied: 'DENIED', filed: 'FILED' }[kind];
+    const again = o.ability === 'second-look' ? 'Second Look, ' + (o.success ? 'approved' : 'denied again') : null;
+    return { kind: kind, word: word, say: again ? again + ': ' + what : word.charAt(0) + word.slice(1).toLowerCase() + ': ' + what };
   }
-  // Holds the result popup open (Build 14: an ability that acts on this result). Nothing does yet, so it always closes by itself.
-  function shouldHoldResult(record) { return false; }
-
   return { MINUTES_PER_WORKDAY: MINUTES_PER_WORKDAY, MAX_BUBBLES: MAX_BUBBLES, creditLabel: creditLabel, pushCapped: pushCapped,
     weekLabel: weekLabel, perkTooltip: perkTooltip, ICON_NAMES: Object.keys(ICONS), icon: icon, tileStatus: tileStatus,
-    issueStamp: issueStamp, shouldHoldResult: shouldHoldResult };
+    issueStamp: issueStamp };
 });
