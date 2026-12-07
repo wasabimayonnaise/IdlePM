@@ -752,6 +752,9 @@ flows['board-ui'] = async function (env) {
   await g.page.tripleClick(tp.x, tp.y);
   env.check(await g.run(() => String(window.getSelection())) === '', 'triple clicks on a column, the HUD, the dock and a tile select no text');
   env.check(await g.run(() => ['hud', 'board', 'perks', 'dock'].every((h) => { const cs = getComputedStyle(document.querySelector('[data-test="' + h + '"]')); return (cs.userSelect || cs.webkitUserSelect) === 'none'; })), 'user-select is none on the HUD, board, perks and dock');
+  env.check(await g.run(() => { const us = (e) => { const c = getComputedStyle(e); return c.userSelect || c.webkitUserSelect; }; const i = document.createElement('input'); document.body.append(i);
+    const ok = us(document.body) === 'none' && us(document.getElementById('dialog')) === 'none' && us(i) === 'text'; i.remove(); return ok; }),
+    'Build 14.0: no game text is selectable anywhere (popups included); a typing field stays selectable');
   // Troughs reach down to just above the perk hand and dock.
   const fill = await g.run(() => { const t = document.querySelector('.trough').getBoundingClientRect(); const h = document.querySelector('[data-test="perks"]').getBoundingClientRect(); const d = document.querySelector('[data-test="dock"]').getBoundingClientRect();
     return { bottom: Math.round(t.bottom), limit: Math.round(Math.min(h.top, d.top)) }; });
@@ -1128,6 +1131,15 @@ function pageCardShapes() {
   const bad = out.filter((c) => Math.abs(c.h / c.w - 17 / 13) > 0.03).map((c) => c.kind + ' ' + c.w + 'x' + c.h);
   const minis = Array.from(new Set(out.filter((c) => c.kind === 'mini').map((c) => c.w + 'x' + c.h)));
   return { n: out.length, full: out.filter((c) => c.kind === 'full').length, mini: out.filter((c) => c.kind === 'mini').length, bad: bad, minis: minis, gridGaps: grids };
+}
+// Tall phones (Build 14.0 follow-up, 820px or more of height): the popups' grids of minis fill the row, three across, so
+// their size follows the width (still 13:17); shorter phones keep the 70 x 92 mini.
+async function phoneMini(g) { return (await g.run(() => matchMedia('(max-width: 760px) and (min-height: 820px)').matches)) ? null : '70x92'; }
+// The row of three minis spans most of its box's width (tall phones).
+function pageMiniRow(sel) {
+  const c = Array.from(document.querySelectorAll(sel)).filter((x) => x.offsetParent), box = c.length ? c[0].parentElement.getBoundingClientRect() : null;
+  const row = c.filter((x) => x.offsetTop === c[0].offsetTop).map((x) => x.getBoundingClientRect());
+  return { n: row.length, w: row.length ? Math.round(row[0].width) : 0, span: row.length ? Math.round(Math.max(...row.map((r) => r.right)) - Math.min(...row.map((r) => r.left))) : 0, box: box ? Math.round(box.width) : 0 };
 }
 async function checkCardShapes(env, g, where, want) {
   const r = await g.run(pageCardShapes);
@@ -1769,7 +1781,7 @@ flows['phone-popups'] = async function (env) {
   await g.waitScreen('upgrade');
   await g.tap('upgrade-select', 1, 'dialog');
   env.check(/After/.test(await g.text('choice-detail')), 'Upgrade: the details box shows the perk now and after the upgrade');
-  const ups = await checkCardShapes(env, g, 'phone Upgrade (two rows of three minis)', '70x92');
+  const ups = await checkCardShapes(env, g, 'phone Upgrade (two rows of three minis)', await phoneMini(g));
   env.check(await g.run(() => { const c = Array.from(document.querySelectorAll('[data-test="upgrade-select"]')); return new Set(c.map((x) => x.offsetTop)).size === 2 && c.filter((x) => x.offsetTop === c[0].offsetTop).length === 3; }),
     'phone Upgrade: the six minis sit in two rows of three (' + ups.mini + ' minis)');
   await g.noScroll();
@@ -1784,7 +1796,11 @@ flows['phone-popups'] = async function (env) {
   await g.noScroll();
   await g.tap('replace-confirm');
   await g.waitScreen('week-ready');
-  await checkCardShapes(env, g, 'phone week ready', '70x92');
+  await checkCardShapes(env, g, 'phone week ready', await phoneMini(g));
+  if (!(await phoneMini(g))) {
+    const mr = await g.run(pageMiniRow, '[data-test="briefing-hand"] .mcard');
+    env.check(mr.n === 3 && mr.w > 70 && mr.span >= mr.box * 0.95, 'tall phone week ready: the three minis of a row fill its width (' + JSON.stringify(mr) + ')');
+  }
   env.check(await g.run(() => { const c = Array.from(document.querySelectorAll('[data-test="briefing-hand"] .mcard')); return c.length === 6 && new Set(c.map((x) => x.offsetTop)).size === 2; }),
     'phone week ready: the six equipped minis in two rows of three');
   await g.tap('report-start');
@@ -2165,6 +2181,7 @@ flows['popup-shots'] = async function (env) {
   await g.click('issue-risky', 0, 'dialog');
   await shot(g, 'issue');
   await g.click('issue-confirm');
+  await g.skipResult();
   await g.waitNoScreen();
   await g.click('pause');
   await g.run(() => window.scrollTo(0, 0));
@@ -2476,7 +2493,7 @@ flows['tree'] = async function (env) {
   await g.run(() => document.querySelector('[data-tree-node="ce-utilization-dashboard"]').dispatchEvent(new MouseEvent('click', { bubbles: true })));
   await sleep(100);
   t = await g.run(pageTree);
-  env.check(t.deferred === null && /^Ability: Forecast \(every 4 weeks\): shows which milestone/.test(t.effect || ''), 'an ability triangle states its ability: "' + t.effect + '"');
+  env.check(t.deferred === null && /^Ability: Forecast \(every 2 weeks\): shows which milestone/.test(t.effect || ''), 'an ability triangle states its ability: "' + t.effect + '"');
   await g.run(() => document.querySelector('[data-tree-node="ce-capacity-lead"]').dispatchEvent(new MouseEvent('click', { bubbles: true })));
   await sleep(100);
   t = await g.run(pageTree);
@@ -2795,7 +2812,7 @@ function pageStamp() {
     otherOpacity: other ? +getComputedStyle(other).opacity : null, off: d.querySelectorAll('[data-test="issue-row-off"]').length,
     live: live ? live.textContent : null, liveRole: live && live.getAttribute('aria-live'), mask: ink ? (ink.maskImage || ink.webkitMaskImage || '') : '',
     font: ink ? ink.fontFamily + ' ' + ink.fontWeight + ' ' + ink.fontSize : '', outcome: outcome, paused: window.idlePMState.paused, simMs: window.idlePMState.simMs,
-    phase: window.idlePMState.phase, issues: window.idlePMState.issueLog.length };
+    phase: window.idlePMState.phase, issues: window.idlePMState.issueLog.length, focus: document.activeElement && document.activeElement.getAttribute('data-test') };
 }
 // A fresh run at Week 1 on a phone (taps only).
 async function phoneWeek1(env, query) {
@@ -2809,17 +2826,22 @@ async function phoneWeek1(env, query) {
   return g;
 }
 // The result of an issue: confirming Safe or Risky keeps the popup open with a stamp on the chosen card (FILED, APPROVED,
-// DENIED), the other card faded, the outcome that did not happen dimmed, the board paused; it closes by itself
-// (config.ui.resultHoldMs after the stamp lands), a click skips it, a held key skips nothing, reduced motion fades it in.
-// Fixtures: the Risky odds are set to 100% or 0% through window.idlePMState so each stamp shows; for the screenshots the popup
-// is held open through window.IdlePM.feedback.shouldHoldResult (the hook Build 14 will use) and closed with a click.
+// DENIED), the other card faded, the outcome that did not happen dimmed, the board paused. Build 14.0: it stays up until
+// Continue (no automatic close): Continue has focus, so Enter, Space or Escape close it; a click on a card or a held key
+// that confirmed does not; reduced motion fades the stamp in.
+// Fixtures: the Risky odds are set to 100% or 0% through window.idlePMState so each stamp shows.
+const STAY_MS = 2600; // longer than the 13.1 automatic close (1.2 s after the stamp)
+async function resultKey(g, key) {
+  // A key on the focused element (Continue): a real key in Brave, a dispatched one in headless Firefox (no window focus).
+  if (g.env.browser.name !== 'firefox') return g.page.key(key);
+  await g.run((k) => { const t = document.activeElement || document.body; t.dispatchEvent(new KeyboardEvent('keydown', { key: k === 'Space' ? ' ' : k, bubbles: true, cancelable: true })); }, key);
+}
 flows['issue-stamp'] = async function (env) {
   const dir = path.join(ROOT, 'screenshots');
   if (env.shots) fs.mkdirSync(dir, { recursive: true });
   const saved = [];
-  env.note('fixtures: Risky odds set to 100% / 0% through window.idlePMState; the screenshots hold the popup open through IdlePM.feedback.shouldHoldResult');
-  const hold = (g, on) => g.run((v) => { const F = window.IdlePM.feedback; if (!F.__realHold) F.__realHold = F.shouldHoldResult; F.shouldHoldResult = v ? () => true : F.__realHold; }, on);
-  const holdMs = require(path.join(ROOT, 'src/config.js')).ui.resultHoldMs;
+  env.note('fixtures: Risky odds set to 100% / 0% through window.idlePMState');
+  const closed = (g) => g.waitFor(() => document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') !== 'issue-result', [], 3000, 'the result closed');
   for (const kind of ['wide', 'phone']) {
     const phone = kind === 'phone';
     const g = phone ? await phoneWeek1(env, 'seed=4&week=6&issueChance=1') : await env.game();
@@ -2828,18 +2850,16 @@ flows['issue-stamp'] = async function (env) {
     const press = (hook, i, w) => phone ? g.tap(hook, i, w) : g.click(hook, i, w);
     const atIssue = () => !!document.querySelector('[data-test="dialog"][data-test-screen="issue"]');
     // [the card, Risky odds (null: Safe), the stamp, how it is closed]
-    const rounds = [['issue-safe', null, 'filed', 'click'], ['issue-risky', 1, 'approved', 'click card'], ['issue-risky', 0, 'denied', 'reduced motion']];
+    const rounds = [['issue-safe', null, 'filed', 'continue'], ['issue-risky', 1, 'approved', 'Escape'], ['issue-risky', 0, 'denied', 'Enter']];
     for (const [card, odds, want, how] of rounds) {
       await g.playUntil(atIssue, [], { stopAtIssue: true, timeout: 60000, label: 'an issue (' + want + ')' });
       if (odds !== null) await g.run((p) => { window.idlePMState.issue.options.find((o) => o.kind === 'risky').chance = p; }, odds);
-      if (how === 'reduced motion') await g.run(pageReducedMotion, true);
-      await hold(g, true);
+      const motion = how === 'Enter'; // the third round runs with reduced motion
+      if (motion) await g.run(pageReducedMotion, true);
       await press(card, 0, 'dialog'); await press('issue-confirm');
       await g.waitScreen('issue-result');
       await sleep(450);
       const a = await g.run(pageStamp);
-      await sleep(300);
-      const b = await g.run(pageStamp);
       const word = { filed: 'FILED', approved: 'APPROVED', denied: 'DENIED' }[want];
       env.check(a.word === word && a.kind === want && a.inChosen && a.chosen === card && a.seen, kind + ': the ' + word + ' stamp shows across the middle of the chosen card (' + JSON.stringify({ word: a.word, chosen: a.chosen, size: a.size, seen: a.seen }) + ')');
       env.check(a.otherOpacity !== null && a.otherOpacity <= 0.4 && a.off === (odds === null ? 0 : 1), kind + ' ' + want + ': the other card fades (' + a.otherOpacity + ') and the outcome that did not happen dims (' + a.off + ' row)');
@@ -2848,33 +2868,38 @@ flows['issue-stamp'] = async function (env) {
         kind + ' ' + want + ': the outcome box under the cards: "' + ob.name + '" in bold' + (odds === null ? '' : ', the other outcome dimmed under it (' + ob.offOpacity + ')'));
       env.check(new RegExp('^' + word.charAt(0) + word.slice(1).toLowerCase() + ': ').test(a.live) && a.liveRole === 'polite', kind + ' ' + want + ': announced once, politely: "' + a.live + '"');
       env.check(/data:image\/png;base64,iVBOR/.test(a.mask) && /Space Mono/.test(a.font) && /700/.test(a.font), kind + ' ' + want + ': inked (an inline PNG mask, ' + a.mask.length + ' chars), ' + a.font);
-      env.check(a.paused && b.simMs === a.simMs, kind + ' ' + want + ': the board stays paused while the result shows');
-      if (how === 'reduced motion') {
+      env.check(a.focus === 'issue-result-continue', kind + ' ' + want + ': Continue has focus (' + a.focus + ')');
+      if (motion) {
         env.check(a.motion === 'fade' && a.anim === 'stamp-fade', kind + ': with reduced motion the stamp fades in (' + a.motion + ', ' + a.anim + ')');
         await g.run(pageReducedMotion, false);
       } else env.check(a.motion === 'slam' && a.anim === 'stamp-slam', kind + ' ' + want + ': the stamp slams in (' + a.anim + ')');
       if (env.shots) { const f = env.shotPrefix + '-' + (phone ? 'phone' : 'desktop') + '-issue-' + want + '.png'; await g.page.screenshot(path.join(dir, f)); saved.push(f); }
-      await hold(g, false);
-      // Any click or tap skips the wait: on the chosen card itself, or on the Continue button.
+      // A click or tap on a card does not close it; nor does waiting.
+      await press(card, 0, 'dialog');
+      await sleep(STAY_MS);
+      const b = await g.run(pageStamp);
+      env.check(b.screen === 'issue-result' && b.paused && b.simMs === a.simMs, kind + ' ' + want + ': it stays up (a ' + (phone ? 'tap' : 'click') + ' on the card, then ' + STAY_MS + 'ms) and the board stays paused');
+      if (!phone) await g.page.move(4, 4); // off the card: a card's tooltip would take the first Escape
+      await sleep(150);
       const t0 = Date.now();
-      await press(how === 'click card' ? card : 'issue-result-continue', 0, how === 'click card' ? 'dialog' : null);
-      await g.waitFor(() => document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') !== 'issue-result', [], 3000, 'the result closed');
+      if (how === 'continue') await press('issue-result-continue'); else await resultKey(g, how);
+      await closed(g);
       const c = await g.run(pageStamp);
-      env.check(Date.now() - t0 < 900 && !c.paused && c.phase === 'running', kind + ' ' + want + ': a ' + (phone ? 'tap' : 'click') + ' closes it at once and the week runs on (' + (Date.now() - t0) + 'ms)');
+      env.check(Date.now() - t0 < 900 && !c.paused && c.phase === 'running', kind + ' ' + want + ': ' + (how === 'continue' ? (phone ? 'a tap' : 'a click') + ' on Continue' : how) + ' closes it and the week runs on (' + (Date.now() - t0) + 'ms)');
     }
-    // It closes by itself about resultHoldMs after the stamp lands. In Brave, Enter held down confirms once and skips nothing.
-    await g.playUntil(atIssue, [], { stopAtIssue: true, timeout: 60000, label: 'an issue (closes by itself)' });
-    const n0 = await g.run(() => window.idlePMState.issueLog.length);
-    await press('issue-safe', 0, 'dialog');
-    const keys = !phone && typeof g.page.holdKey === 'function';
-    const t0 = Date.now();
-    if (keys) await g.page.holdKey('Enter', 8); else await press('issue-confirm');
-    await g.waitFor(() => document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') === 'issue-result', [], 3000, 'the result');
-    if (keys) env.check((await g.run(pageStamp)).screen === 'issue-result', kind + ': a held Enter confirms once and does not skip the result');
-    await g.waitFor(() => document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') !== 'issue-result', [], 5000, 'the result closing by itself');
-    const dt = Date.now() - t0, e = await g.run(pageStamp);
-    env.check(dt >= holdMs && dt < holdMs + 1500 && e.issues === n0 + 1 && !e.paused, kind + ': the result closes by itself after ' + dt + 'ms (hold ' + holdMs + 'ms) and the week runs on');
-    if (!keys && !phone) env.hand('a held Enter or Space on the issue result skips at most that one result (headless Firefox gives the page no focus; checked in Brave)');
+    // In Brave, Enter held down on Confirm confirms once and does not close the result; Space then closes it.
+    if (!phone && g.env.browser.name !== 'firefox') {
+      await g.playUntil(atIssue, [], { stopAtIssue: true, timeout: 60000, label: 'an issue (held Enter)' });
+      await press('issue-safe', 0, 'dialog');
+      await g.run(() => document.querySelector('[data-test="issue-confirm"]').focus());
+      await g.page.holdKey('Enter', 8);
+      await g.waitScreen('issue-result');
+      await sleep(400);
+      env.check((await g.run(pageStamp)).screen === 'issue-result', kind + ': a held Enter confirms once and does not close the result');
+      await g.page.key('Space');
+      await closed(g);
+      env.check(!(await g.run(pageStamp)).paused, kind + ': Space on Continue closes it');
+    } else if (!phone) env.hand('a held Enter on Confirm does not also close the issue result (headless Firefox gives the page no focus; checked in Brave)');
   }
   if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
 };
@@ -3017,6 +3042,7 @@ function abilityBackupFile(dir, opts) {
   (opts.own || []).forEach((id) => { s.tree.levels[AB.get(id).node] = 1; });
   (opts.autos || []).forEach((st) => { s.tree.levels[AB.AUTOS.find((a) => a.stage === st).node] = 1; });
   s.abilities.slots = (opts.slots || [null, null, null]).slice();
+  if (opts.perks !== undefined) { s.equipped = s.equipped.slice(0, opts.perks); s.nextWeekCards = []; } // a smaller perk hand (layout checks)
   if (opts.chance !== undefined) s.config.issues.chance = opts.chance;
   if (opts.issueIn || opts.running) {
     if (opts.issueIn) s.config.issues.chance = 1;
@@ -3072,10 +3098,12 @@ function pagePicker() {
   const q = (h) => { const e = d.querySelector('[data-test="' + h + '"]'); return e ? e.textContent.trim() : null; };
   const p = d.querySelector('[data-test="picker-equip"]'), label = d.querySelector('.pf-label');
   return { screen: d.getAttribute('data-test-screen'), label: label ? label.textContent : '', bought: q('picker-bought'), equipped: q('picker-equipped'), live: q('picker-live'),
-    slots: Array.from(d.querySelectorAll('[data-test="picker-slot"]'), (e) => { const r = e.getBoundingClientRect(); return { id: e.dataset.ability || null, empty: !e.dataset.ability, text: e.textContent, left: Math.round(r.left), top: Math.round(r.top) }; }),
+    slots: Array.from(d.querySelectorAll('[data-test="picker-slot"]'), (e) => { const r = e.getBoundingClientRect(), un = e.querySelector('[data-test="picker-unequip"]'), sw = e.querySelector('[data-test="picker-swap"]'), dot = e.querySelector('.abtn-i');
+      return { id: e.dataset.ability || null, empty: !e.dataset.ability, text: e.textContent, unequip: un ? un.textContent : null, unequipDisabled: un ? un.disabled : null, swap: sw ? sw.textContent : null,
+        dot: dot ? (getComputedStyle(dot).backgroundColor === 'rgba(0, 0, 0, 0)' ? 'hollow' : 'filled') : e.querySelector('.abtn-pie') ? 'pie' : null, left: Math.round(r.left), top: Math.round(r.top) }; }),
     cards: Array.from(d.querySelectorAll('[data-test="picker-card"]'), (c) => ({ id: c.dataset.ability, owned: c.dataset.owned === 'true', equipped: c.classList.contains('equipped'), sel: c.getAttribute('aria-pressed') === 'true', text: c.textContent, tag: c.tagName })),
     tabs: Array.from(d.querySelectorAll('[data-test="picker-tab"]'), (t) => t.textContent),
-    primary: p ? p.textContent.trim() : null, disabled: p ? p.disabled : null, active: document.activeElement ? (document.activeElement.dataset.ability || document.activeElement.getAttribute('data-test')) : null,
+    primary: p ? p.textContent.trim() : null, disabled: p ? p.disabled : null, active: document.activeElement ? (document.activeElement.dataset.test === 'picker-unequip' ? 'unequip-' + document.activeElement.dataset.slot : document.activeElement.dataset.ability || document.activeElement.getAttribute('data-test')) : null,
     text: d.textContent + ' ' + Array.from(d.querySelectorAll('[aria-label]'), (e) => e.getAttribute('aria-label')).join(' ') };
 }
 const abIndex = (g, hook, id) => g.run((h, i) => Array.from(document.querySelectorAll('[data-test="' + h + '"]')).findIndex((e) => e.dataset.ability === i), hook, id);
@@ -3084,6 +3112,12 @@ function pageFired(stage) {
   const r = st && st.getBoundingClientRect(), c = col && col.offsetParent ? col.getBoundingClientRect() : tabs.getBoundingClientRect();
   return { stamp: !!st, ability: st && st.dataset.ability, flat: !!(st && st.classList.contains('flat')), word: st && st.textContent,
     onColumn: !!(r && r.left + r.width / 2 > c.left && r.left + r.width / 2 < c.right && r.bottom > c.top && r.top < c.bottom),
+    // Phone, another stage open (Build 14.0): a small stamp inside the badge row, centred on the milestone's badge.
+    mini: !!(st && st.classList.contains('mini')),
+    onBadge: (() => { const b = document.querySelector('#sttab-' + stage + ' .badge'); if (!b || !r) return false; const br = b.getBoundingClientRect();
+      return Math.abs((r.left + r.right) / 2 - (br.left + br.right) / 2) <= 2 && Math.abs((r.top + r.bottom) / 2 - (br.top + br.bottom) / 2) <= 2; })(),
+    inRow: !!(r && r.top >= tabs.getBoundingClientRect().top - 1 && r.bottom <= tabs.getBoundingClientRect().bottom + 1),
+    stampBox: r ? [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)] : null,
     rot: st ? getComputedStyle(st).transform : '', chips: Array.from(document.querySelectorAll('#col-' + stage + ' [data-test="ability-chip"]'), (e) => e.textContent),
     tabLabel: (document.querySelector('[data-test="stage-tab"][data-stage="' + stage + '"] [data-test="stage-tab-ability"]') || {}).textContent || null,
     targets: document.querySelectorAll('#col-' + stage + ' .job.ab-target').length, active: window.IdlePM.engine.stageJobs(window.idlePMState, stage).filter((j) => window.IdlePM.engine.activeCount(j) > 0).length };
@@ -3131,20 +3165,43 @@ flows['abilities'] = async function (env) {
   await abShot(env, g, saved, 'desktop-picker');
   await g.click('picker-equip');
   p = await g.run(pagePicker);
-  env.check(p.slots[2].id === 'redesign' && p.equipped === '3 / 3' && /Redesign equipped in slot 3/.test(p.live) && p.active === 'redesign', 'equipped in slot 3 (announced; focus on the slot): ' + p.live);
-  // Keyboard: Enter on a filled slot empties it; Enter on a card selects it; the primary equips.
-  await g.run(() => document.querySelector('[data-test="picker-slot"][data-slot="0"]').focus());
+  env.check(p.slots[2].id === 'redesign' && p.equipped === '3 / 3' && /Redesign equipped in slot 3/.test(p.live) && p.active === 'unequip-2', 'equipped in slot 3 (announced; focus on the slot\'s Unequip): ' + p.live + ' (focus: ' + p.active + ')');
+  // Build 14.0: each filled slot has its own Unequip button; the slot itself does nothing; ready shows a filled dot.
+  env.check(p.slots.filter((s) => !s.empty).every((s) => s.unequip === 'Unequip' && !s.unequipDisabled) && p.slots.filter((s) => !s.empty).every((s) => s.dot === 'filled'),
+    'each filled slot: an Unequip button on its right, a filled dot beside the name when ready (' + p.slots.map((s) => (s.id || '-') + ':' + s.unequip + ':' + s.dot).join(', ') + ')');
+  env.check(!/select a slot to empty it/i.test(p.text), 'no "select a slot to empty it" hint');
+  await g.run(() => document.querySelector('[data-test="picker-slot"][data-slot="0"] .abp-st').click());
+  p = await g.run(pagePicker);
+  env.check(p.slots[0].id === 'night-shift', 'clicking the slot itself does not empty it');
+  // Keyboard: Enter on Unequip empties the slot (focus goes to its card); Enter on a card selects it; the primary equips.
+  await g.run(() => document.querySelector('[data-test="picker-unequip"][data-slot="0"]').focus());
   await treeKey(g, 'Enter');
   p = await g.run(pagePicker);
-  env.check(p.slots[0].empty && p.equipped === '2 / 3' && /Night Shift taken out of slot 1/.test(p.live), 'Enter on slot 1 empties it: ' + p.live);
+  env.check(p.slots[0].empty && p.equipped === '2 / 3' && /Night Shift taken out of slot 1/.test(p.live) && p.active === 'night-shift', 'Enter on Unequip empties slot 1: ' + p.live + ' (focus: ' + p.active + ')');
   await g.run(() => document.querySelector('[data-test="picker-card"][data-ability="night-shift"]').focus());
   await treeKey(g, 'Enter');
   p = await g.run(pagePicker);
   env.check(p.primary === 'Equip Night Shift · slot 1', 'Enter on a card selects it: "' + p.primary + '"');
   await g.click('picker-equip');
+  // All three full: selecting an unequipped ability turns each slot's button into Swap in; one click swaps.
   await g.click('picker-card', await abIndex(g, 'picker-card', 'second-look'));
   p = await g.run(pagePicker);
-  env.check(p.slots.map((s) => s.id).join() === 'night-shift,forecast,redesign' && p.disabled && p.primary === 'Empty a slot first', 'all three full: "' + p.primary + '"');
+  env.check(p.slots.map((s) => s.id).join() === 'night-shift,forecast,redesign' && p.disabled && p.primary === 'Pick a slot to swap into' && p.slots.every((s) => s.swap === 'Swap in'),
+    'all three full: every slot offers Swap in, the primary reads "' + p.primary + '"');
+  const swapFit = await g.run(pageScroll);
+  env.check(!swapFit.over.length, 'the picker with Swap in fits its frame' + (swapFit.over.length ? ': ' + swapFit.over.join('; ') : ''));
+  const swapBox = await g.run(() => Array.from(document.querySelectorAll('[data-test="picker-swap"]'), (b) => { const r = b.getBoundingClientRect(), s = b.closest('[data-test="picker-slot"]').getBoundingClientRect(), n = b.closest('[data-test="picker-slot"]').querySelector('.abp-sn');
+    return r.left >= s.left && r.right <= s.right && r.top >= s.top && r.bottom <= s.bottom && r.width < s.width / 2 && (!n || n.getBoundingClientRect().right <= r.left) && (!n || n.scrollWidth > 0); }));
+  env.check(swapBox.length === 3 && swapBox.every(Boolean), 'each Swap in button sits on its slot\'s right, inside it and clear of the name');
+  await abShot(env, g, saved, 'desktop-picker-swap');
+  await g.click('picker-swap', 1);
+  p = await g.run(pagePicker);
+  env.check(p.slots.map((s) => s.id).join() === 'night-shift,second-look,redesign' && /Second Look swapped in for Forecast in slot 2/.test(p.live) && !p.slots.some((s) => s.swap),
+    'Swap in on slot 2: Second Look in, Forecast out, in one step (' + p.live + ')');
+  await g.click('picker-card', await abIndex(g, 'picker-card', 'forecast'));
+  await g.click('picker-swap', 1);
+  p = await g.run(pagePicker);
+  env.check(p.slots.map((s) => s.id).join() === 'night-shift,forecast,redesign', 'and back: Forecast swapped in for Second Look');
   await g.click('abilities-back');
   await g.waitScreen('tree');
   env.check(/3 \/ 3/.test(await g.text('tree-abilities')), 'back in the tree: Abilities · 3 / 3');
@@ -3163,7 +3220,7 @@ flows['abilities'] = async function (env) {
   await g.page.move(hp.x, hp.y);
   await sleep(300);
   const tip = await g.run(() => { const t = document.getElementById('perk-tip'); return t.hidden ? '' : t.textContent; });
-  env.check(/^Forecast/.test(tip) && /Shows which milestone/.test(tip) && /Key 2 · every 4 weeks/.test(tip), 'hovering Forecast shows its line: ' + tip);
+  env.check(/^Forecast/.test(tip) && /Shows which milestone/.test(tip) && /Key 2 · every 2 weeks/.test(tip), 'hovering Forecast shows its line: ' + tip);
   // Forecast from a click: it cools, and the flag goes up on next week's issue milestone (no stamp).
   await g.click('ability-slot', 1);
   d = await g.run(pageDock);
@@ -3171,25 +3228,25 @@ flows['abilities'] = async function (env) {
   const flag = await g.run(() => Array.from(document.querySelectorAll('[data-test="forecast-flag"]'), (e) => e.dataset.stage + ' ' + e.textContent));
   env.check(abSlot(d, 'forecast').status === 'fired' || abSlot(d, 'forecast').status === 'cooling', 'Forecast fired from its button (' + abSlot(d, 'forecast').status + ')');
   env.check(fc && fc.stage && flag.length === 1 && flag[0] === fc.stage + ' FORECAST · ISSUE HERE NEXT WEEK', 'Forecast flags next week\'s issue milestone: ' + flag.join());
-  env.check(!(await g.count('ability-stamp')) && /^Wk 13 Mon 08:00 · Forecast: the next issue will hit /.test(d.log) && d.logShown, 'no stamp for Forecast; the log line: ' + d.log);
+  env.check(!(await g.count('ability-stamp')) && /^Apr · Wk 1 · Mon 08:00 · Forecast: the next issue will hit /.test(d.log) && d.logShown, 'no stamp for Forecast; the log line: ' + d.log);
   await abShot(env, g, saved, 'desktop-forecast-flag');
   await sleep(600);
   d = await g.run(pageDock);
-  env.check(abSlot(d, 'forecast').status === 'cooling' && /^2 · 4w$/.test(abSlot(d, 'forecast').sub), 'then Forecast cools: ' + abSlot(d, 'forecast').sub);
+  env.check(abSlot(d, 'forecast').status === 'cooling' && /^2 · 2w$/.test(abSlot(d, 'forecast').sub), 'then Forecast cools: ' + abSlot(d, 'forecast').sub);
   // Night Shift from key 1: the button flashes, the stamp lands on Construction, a chip, outlines on its active Jobs, the log.
   await g.page.type('1');
   await sleep(120);
   d = await g.run(pageDock);
   const f = await g.run(pageFired, 'construction');
   env.check(abSlot(d, 'night-shift').status === 'fired', 'key 1 fires Night Shift; its button flashes');
-  env.check(f.stamp && f.ability === 'night-shift' && f.onColumn && /NIGHT SHIFT/.test(f.word) && /×2 SPEED · 2 WORKDAYS/.test(f.word), 'the stamp lands on the Construction column: ' + f.word);
-  env.check(f.chips.length === 1 && /^×2 · 2\.0d$/.test(f.chips[0]) && f.targets === f.active, 'a chip on the column head (' + f.chips.join() + ') and an outline on each active Job (' + f.targets + ' of ' + f.active + ')');
-  env.check(/^Night Shift fired: /.test(d.live) && /^Wk 13 Mon 08:00 · Night Shift: Construction works at double speed for 2 workdays\.$/.test(d.log), 'announced politely ("' + d.live + '"), logged: ' + d.log);
+  env.check(f.stamp && f.ability === 'night-shift' && f.onColumn && /NIGHT SHIFT/.test(f.word) && /×2 SPEED · 3 WORKDAYS/.test(f.word), 'the stamp lands on the Construction column: ' + f.word);
+  env.check(f.chips.length === 1 && /^×2 · 3\.0d$/.test(f.chips[0]) && f.targets === f.active, 'a chip on the column head (' + f.chips.join() + ') and an outline on each active Job (' + f.targets + ' of ' + f.active + ')');
+  env.check(/^Night Shift fired: /.test(d.live) && /^Apr · Wk 1 · Mon 08:00 · Night Shift: Construction works at double speed for 3 workdays\.$/.test(d.log), 'announced politely ("' + d.live + '"), logged: ' + d.log);
   await abShot(env, g, saved, 'desktop-night-shift');
   await sleep(1700);
   env.check(!(await g.count('ability-stamp')), 'the stamp fades after about 1.5 s');
   d = await g.run(pageDock);
-  env.check(abSlot(d, 'night-shift').status === 'running' && /^1 · 2\.0d$/.test(abSlot(d, 'night-shift').sub), 'then Night Shift runs (paused: the time does not tick down): ' + abSlot(d, 'night-shift').sub);
+  env.check(abSlot(d, 'night-shift').status === 'running' && /^1 · 3\.0d$/.test(abSlot(d, 'night-shift').sub), 'then Night Shift runs (paused: the time does not tick down): ' + abSlot(d, 'night-shift').sub);
   await g.page.type('1');
   await sleep(150);
   d = await g.run(pageDock);
@@ -3208,9 +3265,9 @@ flows['abilities'] = async function (env) {
   await g.waitScreen('tree-abilities');
   p = await g.run(pagePicker);
   env.check(p.disabled && p.primary === 'Change at Q2 close (week 24).' && /^View only/.test(p.label), 'between closes the picker is view-only: "' + p.primary + '"');
-  const dis = await g.run(() => { const b = document.querySelector('[data-test="picker-slot"][data-slot="0"]'); b.click(); return b.getAttribute('aria-disabled'); });
+  const dis = await g.run(() => { const b = document.querySelector('[data-test="picker-unequip"][data-slot="0"]'); b.click(); return b.disabled; });
   p = await g.run(pagePicker);
-  env.check(dis === 'true' && p.slots[0].id === 'night-shift', 'a slot cannot be emptied between closes (aria-disabled)');
+  env.check(dis === true && p.slots[0].id === 'night-shift' && p.slots.filter((s) => !s.empty).every((s) => s.unequip === 'Unequip' && s.unequipDisabled), 'between closes the Unequip buttons show, disabled; a slot cannot be emptied');
   await g.click('abilities-back');
   await g.waitScreen('tree');
   await g.click('tree-back');
@@ -3249,7 +3306,10 @@ flows['ability-issue'] = async function (env) {
   await g.waitScreen('issue-result');
   const st = await g.run(() => { const s = document.querySelector('[data-test="issue-stamp"]'); return { kind: s.dataset.stamp, word: s.dataset.word, inCard: !!s.closest('[data-test="issue-ability"]'), color: getComputedStyle(s.firstElementChild).color }; });
   env.check(st.kind === 'ability' && st.word === 'EMERGENCY LOCATE' && st.inCard && st.color === 'rgb(' + MS_COLORS.construction + ')', 'the result stamps EMERGENCY LOCATE on the ability card in the Construction colour (' + st.color + ')');
-  await g.waitFor(() => !document.querySelector('[data-test="dialog"]').hasAttribute('data-test-screen'), [], 6000, 'the result closes by itself');
+  await sleep(1500);
+  env.check((await g.status()).screen === 'issue-result', 'the result stays up until Continue (1.5 s later)');
+  await g.click('issue-result-continue');
+  await g.waitFor(() => !document.querySelector('[data-test="dialog"]').hasAttribute('data-test-screen'), [], 3000, 'the result closes on Continue');
   const d = await g.run(pageDock);
   env.check(abSlot(d, 'emergency-locate').status === 'cooling', 'Emergency Locate is cooling');
   // The same issue with Emergency Locate cooling: the third card is hatched, "Ready in", and cannot be chosen.
@@ -3280,7 +3340,7 @@ flows['ability-issue'] = async function (env) {
     return { screen: d.getAttribute('data-test-screen'), offer: o && o.textContent, accept: (d.querySelector('[data-test="issue-accept"]') || {}).textContent, use: (d.querySelector('[data-test="issue-use-ability"]') || {}).textContent,
       label: d.querySelector('.pf-label').textContent, stamp: d.querySelector('[data-test="issue-stamp"]').dataset.stamp, pending: !!(window.idlePMState.issue && window.idlePMState.issue.pending) }; });
   env.check(h.screen === 'issue-result' && h.pending && h.stamp === 'denied', 'a Risky loss in Design is held (still open after 2.6 s): DENIED');
-  env.check(/^DES ABILITY · SLOT 1/.test(h.offer) && /Second Look is ready: roll again at the same odds\./.test(h.offer) && /Starts its \d+-week cooldown/.test(h.offer), 'the offer strip: ' + h.offer);
+  env.check(/^DES ABILITY · SLOT 1/.test(h.offer) && /Second Look is ready: roll again with 15 points better odds\./.test(h.offer) && /Starts its \d+-week cooldown/.test(h.offer), 'the offer strip: ' + h.offer);
   env.check(h.accept === 'Accept result' && h.use === 'Second Look · roll again', 'its buttons: "' + h.accept + '" and "' + h.use + '"');
   await abShot(env, g, saved, 'desktop-second-look-offer');
   await treeKey(g, 'Enter');
@@ -3292,7 +3352,10 @@ flows['ability-issue'] = async function (env) {
     return { screen: d.getAttribute('data-test-screen'), stamp: s && s.dataset.stamp, again: d.querySelector('[data-test="choices"]').dataset.again, chosen: ch && ch.textContent, issue: !!window.idlePMState.issue,
       out: window.idlePMState.lastIssueResult.outcome }; });
   env.check(h.screen === 'issue-result' && h.stamp === 'approved' && h.again === '1' && /rolled again/.test(h.chosen) && !h.issue && h.out.ability === 'second-look' && !!h.out.first, 'rolled again: APPROVED, the card says "rolled again"; the issue is resolved');
-  await g.waitFor(() => !document.querySelector('[data-test="dialog"]').hasAttribute('data-test-screen'), [], 6000, 'the result closes by itself');
+  await sleep(1500);
+  env.check((await g.status()).screen === 'issue-result', 'the result stays up until Continue (1.5 s later)');
+  await g.click('issue-result-continue');
+  await g.waitFor(() => !document.querySelector('[data-test="dialog"]').hasAttribute('data-test-screen'), [], 3000, 'the result closes on Continue');
   env.check(abSlot(await g.run(pageDock), 'second-look').status === 'cooling', 'Second Look is cooling');
   // The auto-clicker's ticking icon in the Design head clicks while the week runs (the loaded backup starts paused).
   if (await g.run(() => window.idlePMState.paused)) await g.click('pause');
@@ -3331,6 +3394,12 @@ flows['phone-abilities'] = async function (env) {
   await g.waitScreen('tree-abilities');
   let p = await g.run(pagePicker);
   env.check(p.tabs.length === 5 && p.cards.length === 3 && p.slots.every((s) => s.left === p.slots[0].left) && p.slots[1].top > p.slots[0].top, 'phone picker: five milestone tabs, three cards, the slots stacked (' + p.tabs.join(' | ') + ')');
+  const tabRings = await g.run(() => Array.from(document.querySelectorAll('[data-test="picker-tab"]'), (t) => { const b = t.querySelector('.tt-badge'), ms = getComputedStyle(t).getPropertyValue('--ms').trim();
+    const rgb = (h) => { h = h.replace('#', ''); return 'rgb(' + [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)).join(', ') + ')'; };
+    return { ring: getComputedStyle(b).borderTopColor, code: getComputedStyle(b).color, want: rgb(ms), on: t.getAttribute('aria-selected') === 'true', fill: getComputedStyle(b).backgroundColor }; }));
+  env.check(tabRings.every((t) => t.ring === t.want && (t.on ? t.fill === t.want : t.code === t.want)) && new Set(tabRings.map((t) => t.want)).size === 5,
+    'phone picker tabs: each ring (and code, or the open tab\'s fill) in its milestone\'s colour: ' + tabRings.map((t) => t.ring).join(' | '));
+  env.check(p.slots.filter((s) => !s.empty).every((s) => s.unequip === 'Unequip'), 'phone: each filled slot has its Unequip button');
   await g.tap('picker-tab', 1);
   p = await g.run(pagePicker);
   env.check(p.cards.map((c) => c.id).join() === 'second-look,redesign,pre-submittal-meeting' || p.cards.some((c) => c.id === 'redesign'), 'the Design tab shows Design\'s three: ' + p.cards.map((c) => c.id).join());
@@ -3359,7 +3428,7 @@ flows['phone-abilities'] = async function (env) {
   await g.tap('ability-slot', 0);
   await sleep(100);
   const f = await g.run(pageFired, 'construction');
-  env.check(f.stamp && f.onColumn && f.tabLabel === '×2', 'tapping Night Shift: the stamp (on the panel or the stage badges), "×2" under the Construction badge ' + JSON.stringify(f));
+  env.check(f.stamp && f.mini && f.onBadge && f.inRow && f.tabLabel === '×2', 'tapping Night Shift with another stage open: a small stamp inside the badge row, centred on the Construction badge, "×2" under it ' + JSON.stringify(f));
   await abShot(env, g, saved, 'phone-night-shift');
   const ai = await g.run(() => !!document.querySelector('[data-test="stage-tab"][data-stage="construction"] [data-test="auto-icon"]'));
   env.check(ai, 'the Construction auto-clicker icon sits on its stage badge');
@@ -3392,6 +3461,141 @@ flows['phone-abilities'] = async function (env) {
   if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
 };
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities'];
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'board-layout'];
+
+// ---------- Build 14.0 follow-up: board layout ----------
+// The dock never covers the perk hand (desktop, any width), every column lines up (with and without auto-clickers), the
+// phone's message strip never moves the stage badges, and no table breaks a word (phone).
+function pageDockHand() {
+  const d = document.getElementById('dock'), dr = d.getBoundingClientRect();
+  const parts = Array.from(document.querySelectorAll('#perks .chip, #perks .hand-info')).map((e) => e.getBoundingClientRect()).filter((x) => x.width);
+  const hit = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  const tb = document.getElementById('titleblock'), tr = tb.getBoundingClientRect(), tbShown = getComputedStyle(tb).visibility !== 'hidden';
+  const sub = Array.from(document.querySelectorAll('#h-abil .abtn-s')).map((e) => getComputedStyle(e).display);
+  return { w: window.innerWidth, fit: d.dataset.fit || '', stack: d.hasAttribute('data-stack'), hits: parts.filter((x) => hit(x, dr)).length, parts: parts.length,
+    inside: dr.left >= 0 && dr.right <= window.innerWidth, tbHits: tbShown ? parts.filter((x) => hit(x, tr)).length + (hit(tr, dr) ? 1 : 0) : 0,
+    speeds: getComputedStyle(document.getElementById('h-speeds')).display !== 'none', cycle: getComputedStyle(document.getElementById('h-speed-cycle')).display !== 'none',
+    subShown: sub.filter((x) => x !== 'none').length, abil: sub.length, dock: [Math.round(dr.left), Math.round(dr.top), Math.round(dr.right), Math.round(dr.bottom)],
+    hand: parts.length ? Math.round(Math.max(...parts.map((x) => x.right))) : 0 };
+}
+function pageColumns() {
+  const cols = Array.from(document.querySelectorAll('[data-test="board"] > [data-stage]')).filter((c) => c.offsetParent);
+  const box = (e) => { const r = e.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom) }; };
+  const rows = cols.map((c) => ({ stage: c.dataset.stage, head: box(c.querySelector('.col-head')), work: box(c.querySelector('.trough, .bin')), auto: !!c.querySelector('[data-test="auto-icon"]') }));
+  const spread = (f) => Math.max(...rows.map(f)) - Math.min(...rows.map(f));
+  return { n: rows.length, autos: rows.filter((r) => r.auto).length, headTop: spread((r) => r.head.top), workTop: spread((r) => r.work.top), workBottom: spread((r) => r.work.bottom),
+    rows: rows.map((r) => r.stage + ' ' + r.work.top + '-' + r.work.bottom).join(', ') };
+}
+function pageStrip() {
+  const tabs = document.getElementById('stage-tabs').getBoundingClientRect(), col = document.querySelector('[data-test="board"] > .col.on');
+  const shown = ['notice', 'notes', 'h-msg'].filter((id) => { const e = document.getElementById(id); return e && !e.hidden && getComputedStyle(e).display !== 'none'; });
+  const heights = shown.map((id) => Math.round(document.getElementById(id).getBoundingClientRect().height));
+  return { strip: document.getElementById('app').dataset.strip || '', shown, heights, tabsTop: Math.round(tabs.top), colTop: col ? Math.round(col.getBoundingClientRect().top) : null };
+}
+// Every visible table in the popup: inside a box that scrolls sideways, and no word split across two lines.
+function pageTables() {
+  const out = { tables: 0, unwrapped: 0, split: [], months: [] };
+  document.querySelectorAll('#dialog table').forEach((t) => {
+    if (!t.offsetParent) return;
+    out.tables++;
+    const w = t.parentElement;
+    if (!w.classList.contains('tbl') || getComputedStyle(w).overflowX !== 'auto') out.unwrapped++;
+    const walk = document.createTreeWalker(t, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      const re = /\S+/g;
+      for (let m = re.exec(n.data); m; m = re.exec(n.data)) {
+        const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length);
+        const lines = new Set(Array.from(r.getClientRects()).filter((x) => x.width > 0).map((x) => Math.round(x.top)));
+        if (lines.size > 1) out.split.push(m[0]);
+      }
+    }
+  });
+  const mt = document.querySelector('#dialog [data-test="months-table"]');
+  if (mt && mt.offsetParent) out.months = Array.from(mt.rows).slice(1, -1).map((r) => r.cells[0].textContent);
+  return out;
+}
+// A save at the end of Year 1 (December's recap, the year closed): seed 3, the good player.
+function yearEndBackupFile(dir) {
+  const E = require(path.join(ROOT, 'src/engine.js')), SV = require(path.join(ROOT, 'src/save.js'));
+  const AP = require(path.join(ROOT, 'tests/autoplay.js'));
+  const cfg = JSON.parse(JSON.stringify(require(path.join(ROOT, 'src/config.js'))));
+  const s = AP.playMonth(E, cfg, { seed: 3, strategy: 'good', months: 12 }).state;
+  if (s.phase !== 'recap' || !s.runComplete) throw new Error('yearEndBackupFile: not at the year end (' + s.phase + ')');
+  const iso = new Date().toISOString();
+  const run = { id: 'year-end-flow-' + Date.now(), build: SV.BUILD, seed: 3, seedSource: 'chosen', custom: false, customOptions: [], startedAt: iso };
+  const file = path.join(dir, 'year-end-backup-' + Date.now() + '.json');
+  fs.writeFileSync(file, SV.stringify(SV.makeSave(s, run, {}, iso)));
+  return file;
+}
+flows['board-layout'] = async function (env) {
+  const saved = [];
+  // Desktop: a full hand (six perks and a one-shot) with three abilities and a Construction auto-clicker; then a short hand
+  // (three perks, no auto-clicker), where the dock's first steps (one speed button, one-line ability buttons) are enough.
+  for (const hand of ['full', 'short']) {
+    const g = await env.game();
+    await g.page.viewport(1440, 900);
+    const full = hand === 'full';
+    await importAbilityBackup(env, g, full ? { own: ['night-shift', 'emergency-locate', 'second-look'], slots: ['night-shift', 'emergency-locate', 'second-look'], autos: ['construction'] }
+      : { own: ['night-shift', 'emergency-locate', 'second-look'], slots: ['night-shift', 'emergency-locate', 'second-look'], perks: 3 });
+    await g.waitScreen('tree');
+    await g.click('tree-back');
+    await g.waitNoScreen();
+    const seen = [];
+    for (const w of [1440, 1366, 1280, 1180]) {
+      await g.page.viewport(w, 900);
+      await sleep(600);
+      const d = await g.run(pageDockHand);
+      seen.push(w + ':' + (d.fit || 'as designed') + (d.stack ? '+stack' : ''));
+      env.check(d.parts > 0 && d.hits === 0 && d.inside && d.tbHits === 0, hand + ' hand at ' + w + 'px: the dock (and the title block) cover none of the hand (' + JSON.stringify(d) + ')');
+      env.check(d.fit ? (!d.speeds && d.cycle) : (d.speeds && !d.cycle), hand + ' hand at ' + w + 'px: ' + (d.fit ? 'one speed button that cycles' : 'the four speed buttons'));
+      env.check(d.fit === 'abil' ? d.subShown === 0 : d.subShown === d.abil, hand + ' hand at ' + w + 'px: the ability buttons ' + (d.fit === 'abil' ? 'drop' : 'keep') + ' their second line');
+      const c = await g.run(pageColumns);
+      env.check(c.n === 6 && c.headTop <= 1 && c.workTop <= 1 && c.workBottom <= 1 && (full ? c.autos === 1 : c.autos === 0),
+        hand + ' hand at ' + w + 'px: all six columns start and end on the same lines, ' + (full ? 'with' : 'without') + ' an auto-clicker (' + c.rows + ')');
+      if (full && (w === 1280 || w === 1440)) await abShot(env, g, saved, 'desktop-board-' + w);
+      if (full && w === 1440) await abShot(env, g, saved, 'desktop-cleared-aligned');
+    }
+    env.note(hand + ' hand: ' + seen.join(', '));
+    if (!full) env.check(seen.some((x) => /speeds|abil/.test(x) && !/stack/.test(x)), 'a short hand: the dock fits beside it after its first steps (' + seen.join(', ') + ')');
+  }
+  // Phone: the result toast and the notes share one strip; the stage badges never move.
+  const p = await phoneWeek1(env, 'seed=4&week=6&issueChance=1');
+  await sleep(300);
+  const s0 = await p.run(pageStrip);
+  await p.waitFor(() => !!document.querySelector('[data-test="dialog"][data-test-screen="issue"]'), [], 30000, 'an issue');
+  await p.tap('issue-risky', 0, 'dialog'); await p.tap('issue-confirm');
+  await p.waitScreen('issue-result');
+  await p.tap('issue-result-continue');
+  await p.waitNoScreen();
+  await p.tap('pause');
+  await sleep(300);
+  const s1 = await p.run(pageStrip);
+  env.check(s1.strip === 'notice' && s1.shown.join() === 'notice' && s1.tabsTop === s0.tabsTop && s1.colTop === s0.colTop,
+    'phone: the result message shows in the strip (only it), and the stage badges and column stay put (' + JSON.stringify([s0, s1]) + ')');
+  await abShot(env, p, saved, 'phone-board-message');
+  await p.tap('issue-result-dismiss');
+  await sleep(300);
+  const s2 = await p.run(pageStrip);
+  env.check(s2.strip !== 'notice' && s2.shown.length <= 1 && s2.tabsTop === s0.tabsTop && s2.colTop === s0.colTop, 'phone: dismissed, the strip shows ' + (s2.strip || 'nothing') + ' and nothing below it moves');
+  await abShot(env, p, saved, 'phone-board-no-message');
+  // Phone tables: the year's results (recap breakdown, Menu) and the stats; three-letter months, no word split.
+  const y = await env.touchGame(); y.touch = true; await y.page.mobileViewport(390, 844);
+  await y.goto('seed=9');
+  await y.waitScreen('opening');
+  await y.tap('opening-pick', 0, 'dialog'); await y.tap('opening-take');
+  await y.waitNoScreen();
+  await y.tap('menu-button'); await y.waitScreen('menu'); await y.tap('run-panel-toggle');
+  await y.page.setFiles('[data-test="import-file"]', yearEndBackupFile(path.dirname(y.page.ctx.downloadDir || require('os').tmpdir())));
+  await y.waitScreen('confirm-import'); await y.tap('confirm-replace');
+  await y.waitScreen('recap');
+  await y.tap('recap-breakdown');
+  await sleep(300);
+  let t = await y.run(pageTables);
+  env.check(t.tables >= 2 && t.unwrapped === 0 && t.split.length === 0, 'phone year result breakdown: ' + t.tables + ' tables, each in a sideways-scrolling box, no word split (' + t.split.join(', ') + ')');
+  env.check(t.months.length === 12 && t.months.every((m) => /^[A-Z][a-z]{2}$/.test(m)), 'three-letter months: ' + t.months.join(' '));
+  await abShot(env, y, saved, 'phone-year-breakdown');
+  if (env.shots) env.note('screenshots: ' + saved.join(', '));
+};
+flows['board-layout'].timeout = 240000;
 
 module.exports = { flows, DEFAULT_ORDER, Game };

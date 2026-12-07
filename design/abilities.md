@@ -64,40 +64,43 @@ This is a new build: bump `SV.BUILD`, add a save migration from Build 13, releas
 
 Kinds: **Instant** (fire from the dock), **Armed** (fire from the dock, waits for an event), **Issue** (used from the issue popup), **After a loss** (used from the issue result). Kind tags in the picker are the plain grey chips from the mockups.
 
+**(Balance) First pass, 14.0 follow-up:** the cooldowns and effects below are the reworked ones (the original 14.0 numbers are in brackets). A first pass only: they are to be tuned again with the tree's prices and Year 2 (HANDOFF, Balance).
+
 | Ability | Milestone | Triangle | Cooldown | Kind | Effect |
 |---|---|---|---|---|---|
-| Forecast | CE | Utilization Dashboard | 4w | Instant | Shows which milestone(s) next week's issue(s) will hit, if any |
-| Escalate | CE | War Room | 8w | Issue | The open CE issue's Risky roll is an automatic win |
-| Node Split | CE | Node Split Program | 6w | Instant | The next 3 Jobs to finish CE get +15% passings |
-| Reroute | Design | Right-of-Way Desk | 6w | Issue | The open Design issue's Safe cost is halved |
-| Second Look | Design | Peer Review | 6w | After a loss | A failed Design Risky roll is rolled again |
-| Redesign | Design | Value Engineering | 6w | Instant | The Job in Design with the most housings gets +20% passings |
-| Pre-Submittal Meeting | Permitting | Plan Checker Liaison | 6w | Armed | The next Permitting issue is skipped |
-| Fast Resubmit | Permitting | Revision Desk | 8w | After a loss | A Job sent back to Design skips the trip and resumes Permitting where it left off |
-| Blanket Permit | Permitting | Master Agreement | 6w | Instant | The 3 Jobs at the front of the Permitting queue start 50% done |
-| Spare Crew | Construction | Spare Crew | 6w | Instant | +2 Construction slots for the rest of the week |
-| Emergency Locate | Construction | Utility Coordinator | 8w | Issue | The open Construction issue costs nothing |
-| Night Shift | Construction | Night Shift | 6w | Instant | Construction works at double speed for 2 workdays |
-| Re-Splice | Activation | Light Meter | 6w | Instant | Removes all issue-added work from one Activation Job |
-| Rollback | Activation | NOC Liaison | 8w | After a loss | Undoes the added work from a failed Activation Risky roll |
-| Launch Party | Activation | Launch Party | 6w | Instant | Jobs clearing in the next 2 workdays deliver +10% raw passings |
+| Forecast | CE | Utilization Dashboard | 2w (was 4w) | Instant | Shows which milestone(s) next week's issue(s) will hit, if any |
+| Escalate | CE | War Room | 6w (was 8w) | Issue | The open CE issue's Risky roll is an automatic win |
+| Node Split | CE | Node Split Program | 5w (was 6w) | Instant | The next 5 Jobs to finish CE get +25% passings (was 3, +15%) |
+| Reroute | Design | Right-of-Way Desk | 4w (was 6w) | Issue | The open Design issue's Safe cost is cut by 75% (was halved) |
+| Second Look | Design | Peer Review | 4w (was 6w) | After a loss | A failed Design Risky roll is rolled again with 15 percentage points better odds, up to 95% (was the same odds) |
+| Redesign | Design | Value Engineering | 5w (was 6w) | Instant | The 2 Jobs in Design with the most housings get +30% passings (was 1 Job, +20%) |
+| Pre-Submittal Meeting | Permitting | Plan Checker Liaison | 5w (was 6w) | Armed | The next 2 Permitting issues are skipped (was 1) |
+| Fast Resubmit | Permitting | Revision Desk | 5w (was 8w) | After a loss | A Job sent back to Design skips the trip and resumes Permitting where it left off |
+| Blanket Permit | Permitting | Master Agreement | 5w (was 6w) | Instant | The 4 Jobs at the front of the Permitting queue start 75% done (was 3, 50%) |
+| Spare Crew | Construction | Spare Crew | 4w (was 6w) | Instant | +3 Construction slots for the rest of the week (was +2) |
+| Emergency Locate | Construction | Utility Coordinator | 6w (was 8w) | Issue | The open Construction issue costs nothing |
+| Night Shift | Construction | Night Shift | 5w (was 6w) | Instant | Construction works at double speed for 3 workdays (was 2) |
+| Re-Splice | Activation | Light Meter | 5w (was 6w) | Instant | Removes all issue-added work from every Activation Job (was one Job) |
+| Rollback | Activation | NOC Liaison | 5w (was 8w) | After a loss | Undoes the added work from a failed Activation Risky roll |
+| Launch Party | Activation | Launch Party | 5w (was 6w) | Instant | Jobs clearing in the next 3 workdays deliver +25% raw passings (was 2 workdays, +10%) |
 
 ### Details and targets
 
 - **Forecast:** to show next week's issues truthfully, the game must decide each week's issue plan (which milestones get an issue, and when) one week ahead, always, whether or not Forecast is owned. Forecast only reveals it. Keep runs deterministic from the seed (a new build may change what a given seed produces; that's fine). The flag: an orange "FORECAST · ISSUE HERE NEXT WEEK" tag on each affected column header (phone: an orange "!" on the stage badge and "next wk" under it), or "No issue forecast" by the week title. It stays until next week ends.
-- **Node Split:** a count, not a duration. The running bar shows Jobs left (3, 2, 1).
-- **Redesign:** ties go to the oldest Job. With no Job in Design: Waiting, "NO JOB IN DESIGN".
-- **Pre-Submittal Meeting:** the next Permitting issue doesn't happen. Log it ("Pre-Submittal Meeting: the Permitting issue on Job-… was avoided"). Its cooldown starts then.
-- **Blanket Permit:** marks up to 3 queued Jobs; each starts Permitting 50% done when it reaches a slot. With an empty queue: Waiting, "QUEUE IS EMPTY".
-- **Spare Crew:** running until the end of the current week.
-- **Night Shift, Launch Party:** running for 2 workdays of game time.
-- **Re-Splice:** targets the Activation Job with the most issue-added work remaining (section 5); ties to the oldest. With none: Waiting, "NO ISSUE WORK".
+- **Node Split:** a count, not a duration. The running bar shows Jobs left (5, 4, … 1).
+- **Redesign:** the 2 Jobs with the most housings; ties go to the oldest Job. With no Job in Design: Waiting, "NO JOB IN DESIGN".
+- **Pre-Submittal Meeting:** the next 2 Permitting issues don't happen. Log each ("Pre-Submittal Meeting: the Permitting issue on Job-… was avoided (1 more to skip)", then "… was avoided"). Its cooldown starts when the second is used up. While armed the dock button shows the skips left ("ARMED · 2 LEFT", then "ARMED · 1 LEFT").
+- **Blanket Permit:** marks up to 4 queued Jobs; each starts Permitting 75% done when it reaches a slot. With an empty queue: Waiting, "QUEUE IS EMPTY".
+- **Spare Crew:** +3 slots, running until the end of the current week.
+- **Night Shift, Launch Party:** running for 3 workdays of game time.
+- **Second Look:** the new roll uses the option's odds plus 15 percentage points, capped at 95% (never lower than the option's own odds).
+- **Re-Splice:** every Activation Job with issue-added work remaining (section 5) loses all of it. With none: Waiting, "NO ISSUE WORK".
 
 ### Issue abilities (third card)
 
 - When an issue opens in a milestone, and an equipped Issue ability for that milestone is **ready**, the popup shows a third card beside Safe and Risky (`R7-Issue-Ability`): a "<MILESTONE> ABILITY" tag in the milestone colour, the ability name, a 100% bar, the outcome, and "Starts its N-week cooldown".
   - Escalate: "Risky is an automatic win" and the Risky win outcome.
-  - Reroute: the Safe outcome at half cost.
+  - Reroute: the Safe outcome at a quarter of its cost.
   - Emergency Locate: "This issue costs nothing".
 - If that ability is **cooling**, the third card shows greyed with the 13.1 hatch and "Ready in Nw", and can't be picked.
 - Choosing it resolves the issue that way. The result stamp is the **ability's name** in its milestone colour (inked, same size as APPROVED), and the outcome box shows what happened.
@@ -106,11 +109,11 @@ Kinds: **Instant** (fire from the dock), **Armed** (fire from the dock, waits fo
 ### After-a-loss abilities (on the result)
 
 - When a result is a loss that an equipped, **ready** After-a-loss ability covers, the result popup **holds open** (13.1's hold hook) and shows the offer strip under the cards (`R7-Result-Ability`): "<MILESTONE> ABILITY · SLOT n", the ability name, one line on what it does, and "Starts its N-week cooldown".
-  - Second Look: a Design Risky loss. Footer: "Accept result" and primary "Second Look · roll again". Rolling again uses the same odds; the stamp lifts, the card rolls again, and the new stamp lands. The new result stands (no second offer).
+  - Second Look: a Design Risky loss. Footer: "Accept result" and primary "Second Look · roll again". Rolling again uses the odds plus 15 points (up to 95%); the stamp lifts, the card rolls again, and the new stamp lands. The new result stands (no second offer).
   - Rollback: an Activation Risky loss. Primary "Rollback · undo the added work". The stamp changes to ROLLBACK in the Activation colour and the added work is removed.
   - Fast Resubmit: a Permitting result that sends a Job back to Design. Primary "Fast Resubmit · skip the trip". The Job stays in Permitting with its progress kept.
 - "Accept result" (or closing) keeps the ability ready for the next time.
-- When no such ability is ready, the result closes by itself as in 13.1.
+- When no such ability is ready, the result shows with Continue (14.0 follow-up: it no longer closes by itself; see section 14).
 
 ## 5. Issue-added work (new tracking)
 
@@ -140,17 +143,18 @@ Forecast is the exception: no stamp; it places its flags (section 4).
 Desktop (`R7-Picker`), inside the tree popup's 880 frame:
 
 - Header: "Quarter close · Q<n> · Year <y>", title "Abilities", "Bought x / 15", "Equipped x / 3".
-- Three slot buttons across the top. Filled: slot number, name, milestone code and state (ready, or cooling with the pie and weeks), outlined in the milestone colour. Empty: dashed.
+- Three slots across the top. Filled: slot number, name with its state beside it (a filled dot when ready, as on the dock; the pie and weeks when cooling), milestone code and state words, outlined in the milestone colour, and its own **Unequip** button on the right. Empty: dashed. (14.0 follow-up: the slot itself no longer empties when activated.)
+- With all three full, selecting an unequipped ability turns each slot's button into **Swap in**; the primary reads "Pick a slot to swap into" until one is pressed, which swaps in one step.
 - "All abilities" with the four grey kind chips as a legend, then a 5 × 3 grid: one column per milestone (code in its colour, 3px underline), three cards each.
   - Owned: name, kind chip, cooldown ("every 6w"), the one-line effect.
   - Equipped: outlined in the milestone colour, slot number badge.
   - Selected: milestone ring plus a white outer ring, raised slightly.
   - Not owned: the 13.1 lock hatch, greyed, the triangle's name and line ("War Room · Forecasting").
-- Footer: "Back to tree" left; hint text; primary "Equip <name> · slot <n>" right (disabled between closes, as in section 1).
+- Footer: "Back to tree" left; primary "Equip <name> · slot <n>" right (disabled between closes, as in section 1; the Unequip buttons show, disabled).
 
-Phone (`R7-Picker-Phone`): slots stacked; milestone badges as tabs with "x/3 bought"; the chosen milestone's three cards as full-width rows; footer "Back" plus the primary.
+Phone (`R7-Picker-Phone`): slots stacked (each with Unequip); milestone badges as tabs with "x/3 bought", each ring and code in its milestone's colour (the open tab filled, as the board's stage tabs); the chosen milestone's three cards as full-width rows; footer "Back" plus the primary.
 
-Keyboard: all of it reachable with Tab, Enter and Space; slots and cards are real buttons.
+Keyboard: all of it reachable with Tab, Enter and Space; Unequip, Swap in and the cards are real buttons.
 
 ## 8. Auto-clickers
 
@@ -223,3 +227,19 @@ Player-facing text follows the existing rules in `design/` (no plant-map words).
 - **Autoplay** (`tests/autoplay.js`): `opts.abilities` fires Instants as soon as they can fire, takes a ready Issue ability
   and answers every held loss with its ability; without it held losses are accepted. `tree: 'abilities'` saves up for the
   cheapest ability chain. `node tests/ability-play.js` prints Year 1 and Year 2 with and without abilities.
+
+## 14. 14.0 follow-up (after the first hand test)
+
+- **(Balance) Ability power, first pass:** section 4's table (cooldowns and effects; the old values in brackets). Pre-Submittal
+  Meeting keeps a count of skips while armed (`abilities.armed[id]` = skips left; a save with `true` from before counts one).
+  Tree, picker, dock and hover text read the new numbers from `src/tree.js` and `src/abilities.js`.
+- **Issue result:** stays up until Continue (no automatic close; `config.ui.resultHoldMs` removed). Continue has focus, so
+  Enter, Space or Escape close it; a held Enter that confirmed does not (repeats and the first task are ignored); a click on
+  a card or outside does nothing. The board stays paused until then. The held result (an After-a-loss offer) is unchanged.
+- **Dock:** never covers the perk hand on a desktop. ui.js `fitDock` tries, in order, as designed, one speed button that
+  cycles (as on the phone), ability buttons without their second line; if none fits, the dock sits above the hand (as
+  designed again if the window is wide enough there). With a full hand and three abilities that is the case even at 1440.
+- **Log times** match the header: "Apr · Wk 1 · Mon 08:00".
+- **Phone stamp** with another stage open: a small stamp (the name only) inside the badge row, centred on the badge.
+- **Board columns** are rows of one grid (subgrid): every head and trough start and end on the same lines; each head keeps
+  the auto-clicker icon's room whether or not it has one.
