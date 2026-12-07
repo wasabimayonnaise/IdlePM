@@ -2375,7 +2375,7 @@
   // Focus from a mouse press on a tile is not keyboard focus: no tooltip then.
   document.addEventListener('focusin', function (ev) {
     const c = perkChip(ev.target);
-    tipFocus = isTile(c) && (c === tipBlocked || !c.matches(':focus-visible')) ? null : c;
+    tipFocus = (isTile(c) || (c && c.closest('#h-abil'))) && (c === tipBlocked || !c.matches(':focus-visible')) ? null : c; // ability buttons too: no line after a tap
     if (tipFocus) tipDismissed = null;
     syncTip();
   });

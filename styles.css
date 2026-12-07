@@ -811,7 +811,7 @@ details summary { cursor: pointer; }
 .abil { display: flex; gap: 6px; }
 .abil[hidden], .abil[hidden] + .abil-div { display: none; }
 .abil-div { width: 1px; align-self: stretch; margin: 4px 2px; background: var(--line-200); }
-.dock button.abtn { --ms: var(--line-300); position: relative; justify-content: space-between; gap: 8px; width: 150px; padding: 0 9px 0 11px; overflow: hidden; text-align: left;
+#h-abil .abtn { position: relative; justify-content: space-between; gap: 8px; width: 150px; padding: 0 9px 0 11px; overflow: hidden; text-align: left;
   background: var(--bg-300); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ms) 45%, transparent); }
 .abtn-t { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .abtn-n { font: 700 13px/1.1 var(--font-display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -821,21 +821,21 @@ details summary { cursor: pointer; }
 .abtn-pie { flex: none; width: 16px; height: 16px; border-radius: 50%; background: conic-gradient(var(--ms) var(--fill), var(--bg-500) 0); box-shadow: 0 0 0 1px var(--ms); }
 .abtn-pie.big { width: 22px; height: 22px; }
 .abtn-bar { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--ms); }
-.abtn.st-ready { background: color-mix(in srgb, var(--ms) 22%, var(--bg-300)); box-shadow: inset 0 0 0 2px var(--ms), 0 0 14px color-mix(in srgb, var(--ms) 35%, transparent); }
-.abtn.st-ready .abtn-s { color: var(--ms); }
-.abtn.st-ready .abtn-i { background: var(--ms); }
-.abtn.st-fired { box-shadow: inset 0 0 0 2px #fff, 0 0 18px rgba(255,255,255,.55); }
-.abtn.st-fired .abtn-s { color: #fff; }
-.abtn.st-fired .abtn-i { background: #fff; border-color: #fff; }
-.abtn.st-running, .abtn.st-armed { box-shadow: inset 0 0 0 2px var(--ms); }
-.abtn.st-running .abtn-s, .abtn.st-armed .abtn-s { color: var(--ms); }
-.abtn.st-armed .abtn-i { background: var(--ms); animation: ab-pulse 1.2s ease-in-out infinite; }
+#h-abil .abtn.st-ready { background: color-mix(in srgb, var(--ms) 22%, var(--bg-300)); box-shadow: inset 0 0 0 2px var(--ms), 0 0 14px color-mix(in srgb, var(--ms) 35%, transparent); }
+#h-abil .abtn.st-ready .abtn-s { color: var(--ms); }
+#h-abil .abtn.st-ready .abtn-i { background: var(--ms); }
+#h-abil .abtn.st-fired { box-shadow: inset 0 0 0 2px #fff, 0 0 18px rgba(255,255,255,.55); }
+#h-abil .abtn.st-fired .abtn-s { color: #fff; }
+#h-abil .abtn.st-fired .abtn-i { background: #fff; border-color: #fff; }
+#h-abil .abtn.st-running, #h-abil .abtn.st-armed { box-shadow: inset 0 0 0 2px var(--ms); }
+#h-abil .abtn.st-running .abtn-s, #h-abil .abtn.st-armed .abtn-s { color: var(--ms); }
+#h-abil .abtn.st-armed .abtn-i { background: var(--ms); animation: ab-pulse 1.2s ease-in-out infinite; }
 @keyframes ab-pulse { 50% { opacity: .3; } }
 /* Waiting: dim, an inset outline, a hollow dot. Cooling: dim with the section hatch, the pie filling in. */
-.abtn.st-cooling, .abtn.st-waiting, .abtn.st-closed { color: var(--ink-muted); background-color: var(--bg-500); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ms) 55%, transparent); }
-.abtn.st-cooling { background-image: repeating-linear-gradient(45deg, rgba(255,255,255,.06) 0 1px, transparent 1px 9px); }
-.abtn.st-empty { border: 1px dashed var(--line-300); background: transparent; box-shadow: none; color: var(--ink-dim); }
-.abtn[aria-disabled="true"] { cursor: default; }
+#h-abil .abtn.st-cooling, #h-abil .abtn.st-waiting, #h-abil .abtn.st-closed { color: var(--ink-muted); background-color: var(--bg-500); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ms) 55%, transparent); }
+#h-abil .abtn.st-cooling { background-image: repeating-linear-gradient(45deg, rgba(255,255,255,.06) 0 1px, transparent 1px 9px); }
+#h-abil .abtn.st-empty { --ms: var(--line-300); border: 1px dashed var(--line-300); background: transparent; box-shadow: none; color: var(--ink-dim); }
+#h-abil .abtn[aria-disabled="true"] { cursor: default; }
 /* The ability log line, above the dock for 10 s after a line is added. */
 .ab-log { position: absolute; right: 10px; bottom: calc(100% + 8px); max-width: 520px; padding: 5px 10px; font: 400 12px/1.35 var(--font-mono); color: var(--ink-muted);
   background: var(--bg-000); box-shadow: 0 0 0 1px var(--line-200); border-radius: var(--radius-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -898,9 +898,10 @@ details summary { cursor: pointer; }
 /* The picker. */
 .abp { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
 .abp-slots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.abp-slot { --ms: var(--line-300); display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 6px 12px; text-align: left; color: var(--ink); background: var(--bg-300);
+.abp-slot { display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 6px 12px; text-align: left; color: var(--ink); background: var(--bg-300);
   border-radius: var(--radius-md); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ms) 70%, transparent); }
 .abp-slot.empty { background: transparent; box-shadow: none; border: 1px dashed var(--line-300); }
+.abp-slot.empty:not(.goes) { --ms: var(--line-300); }
 .abp-slot.empty.goes { border-color: var(--ms); border-style: solid; }
 .abp-slot .sno { flex: none; width: 24px; height: 24px; border-radius: 50%; font: 700 12px/24px var(--font-mono); text-align: center; background: var(--bg-500); }
 .abp-st { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
@@ -934,7 +935,7 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
 .abp-rows { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow: auto; }
 @media (prefers-reduced-motion: reduce) {
   .abstamp { animation: stamp-fade .15s linear both; }
-  .ab-auto svg, .abtn.st-armed .abtn-i { animation: none !important; }
+  .ab-auto svg, #h-abil .abtn.st-armed .abtn-i { animation: none !important; }
 }
 
 /* ---------- phone (design/phone.md, design/boards/phone-*.html) ----------
@@ -1097,7 +1098,7 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   #dock.has-abil { flex-wrap: wrap; }
   .abil { order: -1; flex: 1 0 100%; }
   .abil-div { display: none; }
-  .dock button.abtn { flex: 1 1 0; width: auto; min-width: 0; min-height: 44px; padding: 0 7px 0 9px; gap: 4px; }
+  #h-abil .abtn { flex: 1 1 0; width: auto; min-width: 0; min-height: 44px; padding: 0 7px 0 9px; gap: 4px; }
   .abtn-n { font-size: 12px; }
   .ab-log { left: 0; right: 0; max-width: none; font-size: 11px; }
   .ab-head, .ab-noflag { display: none !important; } /* the phone shows Forecast on the stage badges; its clock block has no room */

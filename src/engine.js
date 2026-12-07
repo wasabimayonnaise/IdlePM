@@ -1499,6 +1499,7 @@
     if (!a || !abilityOwned(state, id)) return { ok: false, code: 'locked', reason: 'NOT BOUGHT', why: a ? 'Buy ' + a.triangle + ' in the tech tree first.' : 'Unknown ability.' };
     if (slotOf(state, id) < 0) return { ok: false, code: 'unequipped', reason: 'NOT EQUIPPED', why: 'Equip it at a quarter close.' };
     if (state.abilities.armed[id]) return { ok: false, code: 'armed', reason: 'ARMED', why: 'Armed: it skips the next Permitting issue, then starts its cooldown.' };
+    if (abilityRunning(state, id)) return { ok: false, code: 'running', reason: 'RUNNING', why: 'Still running; then it cools down.' };
     const left = cooldownLeft(state, id);
     if (left > EPS) return { ok: false, code: 'cooling', reason: AB.weeksText(left), why: 'Cooling down: ready in ' + AB.weeksLong(left) + '.' };
     if (a.kind === 'issue') return { ok: false, code: 'waiting', reason: AB.needsIssue(a), why: 'Use it from a ' + STAGE_WORD[a.stage] + ' issue: it shows there as a third choice.' };
@@ -1506,7 +1507,6 @@
       return { ok: false, code: 'waiting', reason: 'ON A LOSS', why: id === 'fast-resubmit' ? 'Offered on a Permitting result that sends a Job back to Design.'
         : 'Offered on the result of a lost ' + STAGE_WORD[a.stage] + ' Risky roll.' };
     }
-    if (abilityRunning(state, id)) return { ok: false, code: 'running', reason: 'RUNNING', why: 'Still running.' };
     if (['ready', 'running'].indexOf(state.phase) < 0 || state.issue) return { ok: false, code: 'closed', reason: 'WEEK CLOSED', why: 'Abilities fire before a week starts or while it runs.' };
     if (id === 'redesign' && !redesignTarget(state)) return { ok: false, code: 'waiting', reason: 'NO JOB IN DESIGN', why: 'No Job is in Design.' };
     if (id === 'blanket-permit' && !blanketQueue(state).length) return { ok: false, code: 'waiting', reason: 'QUEUE IS EMPTY', why: 'No Job is waiting in the Permitting queue.' };
