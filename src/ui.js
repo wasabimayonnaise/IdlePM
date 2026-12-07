@@ -2118,8 +2118,14 @@
   }
   function autoIcon(stageId) {
     const n = state.abilities.auto.count[stageId] || 0, a = AB.AUTOS.find(function (x) { return x.stage === stageId; });
-    return '<span class="ab-auto ms-' + stageId + (n % 2 ? ' t1' : ' t0') + '" data-test="auto-icon" data-stage="' + stageId + '" data-clicks="' + n + '" role="img" aria-label="' + esc(a.name + ': auto-clicking') + '" title="' + esc(a.name + ': clicks the oldest active Job about once a second') + '">' +
+    return '<span class="ab-auto ms-' + stageId + (n % 2 ? ' t1' : ' t0') + '" data-test="auto-icon" data-stage="' + stageId + '" data-clicks="' + n + '" role="img" aria-label="' + esc(a.name + ': auto-clicking') + '" title="' + esc(autoTitle(stageId, a)) + '">' +
       '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="9" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 9V5.6M6.4 1.8h3.2" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg></span>';
+  }
+  // Build 15 line D: the rate, the weight and which Jobs it clicks, in words.
+  function autoTitle(stageId, a) {
+    const r = E.autoRate(state, stageId), wgt = E.autoWeight(state, stageId);
+    const who = TR.ownedOf(state, stageId, 'autoAll') ? 'every active Job' : TR.ownedOf(state, stageId, 'autoSecond') ? 'the two oldest active Jobs' : 'the oldest active Job';
+    return a.name + ': clicks ' + who + ' ' + (+r.toFixed(2)) + ' times a second' + (wgt > 1 ? ', each click worth ' + (+(wgt * 100).toFixed(0)) + '%' : '');
   }
   // Phone: under a stage badge, a running ability's short label instead of the slot count; Forecast's "!" and "next wk".
   function abilityTab(stageId) {
@@ -2754,6 +2760,7 @@
   function showSaveNotice(kind, text) {
     saveNoticeKind = kind;
     const n = $('save-notice');
+    n.dataset.kind = kind;
     // Storage problems always offer a backup (the run starts right after the page-load notice); other notices do not.
     n.innerHTML = '<span>' + esc(text) + '</span>' + (kind === 'unavailable' || kind === 'failed' ? '<button class="mini" data-notice-export>Export backup</button>' : '') +
       (kind === 'history-damaged' ? '<button class="mini" data-notice-damaged>Export damaged history</button>' : '') +
@@ -3048,57 +3055,58 @@
     if (wouldDiscard()) setScreen({ mode: 'confirm-new', seed: p.seed, source: source, back: screen });
     else beginNewRun(p.seed, source);
   });
-  // ---------- tech tree screen (design/tech-tree.md section 2) ----------
+  // ---------- tech tree screen (design/tech-tree.md section 2; Build 15: design/tree-v2.md) ----------
   // A screen popup like Stats: opened by the Tech tree button (and on a phone the Bonus counter), on its own at each quarter
   // close (Q1-Q3 once the next week is ready; Q4 from the won year's result, before Start Year), view-only between closes.
   // The map is one SVG: every unlock is a focusable button in line order; Enter or a click selects it, the primary buys it.
   // Words shown: upgrade, level, level cap, the line and unlock names (never the design names of the pieces).
   const TR = PM.tree;
-  const TT_RGB = { '#5AB8FF': '90,184,255', '#FFB547': '255,181,71', '#B79BFF': '183,155,255', '#9B7BFF': '155,123,255' };
+  const TT_RGB = { '#5AB8FF': '90,184,255', '#FFB547': '255,181,71', '#B79BFF': '183,155,255', '#D6CEF5': '214,206,245', '#9B7BFF': '155,123,255' };
   const TT_TAB = { ce: 'Capacity Eng.', design: 'Design', permit: 'Permitting', construction: 'Construction', activation: 'Activation' };
   let treeSeen = null, treeTab = 'ce';
-  // The map geometry (each milestone's route shape, desktop 'wide' and 'phone') is data in src/tree.js: TR.layout().
+  // The map geometry (each milestone's layout, desktop 'wide' and 'phone') is data in src/tree.js: TR.layout().
   function ttColor(n) { return n.kind === 'start' ? TR.TRUNK_COLOR : TR.LINE_COLORS[n.line]; }
   function ttRgba(c, a) { return 'rgba(' + TT_RGB[c] + ',' + a + ')'; }
   // Section hatching (release 13.1): faint violet-grey 1px lines every 7 units at 45 degrees over the locked fill, the SVG
   // form of repeating-linear-gradient(135deg, rgba(138,127,181,.22) 0 1px, transparent 1px 7px).
   const TT_HATCH = '<defs><pattern id="tt-hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">' +
     '<rect width="7" height="7" fill="#1B1729"/><path d="M0.5 0 V7" stroke="rgba(138,127,181,.22)" stroke-width="1"/></pattern></defs>';
-  // How an unlock looks: owned (bought, or an upgrade with a level), buyable (its step can be bought, bank aside), locked,
-  // deferred (an end that comes in the next update).
+  // How an unlock looks: owned (anything with a level bought), buyable (its next step can be bought, bank aside), locked
+  // (needs the one before it), or locked when it comes in the next update.
   function ttLook(n) {
     const st = TR.status(state, n.id);
     if (st === 'deferred') return 'locked';
-    if (n.kind === 'upgrade' && TR.level(state, n.id) > 0) return 'owned';
+    if (TR.level(state, n.id) > 0) return 'owned';
     return st;
   }
+  // Build 15 states: bought = solid outline and fill (more fill as an upgrade's levels fill); not bought = a dotted outline
+  // on the dark fill; locked = the dotted outline faded over the section hatch.
   function ttShape(n, x, y, look, phone, dir, nd) {
     const c = ttColor(n), lv = TR.level(state, n.id), cap = TR.cap(state, n.id);
-    // Locked (not reachable yet, or coming in the next update): the 45 degree section hatch over the dark fill (TT_HATCH).
-    const fill = look === 'owned' ? ttRgba(c, n.kind === 'upgrade' ? (0.2 + 0.45 * lv / cap).toFixed(2) : 0.5) : look === 'buyable' ? '#211C33' : 'url(#tt-hatch)';
-    const stroke = look === 'locked' ? ttRgba(c, 0.45) : c;
-    const attrs = ' fill="' + fill + '" stroke="' + stroke + '" stroke-width="' + (look === 'owned' ? 2.5 : look === 'buyable' ? 2 : 1.5) + '"' +
-      (look === 'locked' ? ' stroke-dasharray="3 2"' : '') + (look === 'buyable' ? ' style="filter:drop-shadow(0 0 5px ' + ttRgba(c, 0.6) + ')"' : '');
+    const fill = look === 'owned' ? ttRgba(c, n.kind === 'upgrade' ? (0.2 + 0.35 * lv / cap).toFixed(2) : 0.45) : look === 'buyable' ? '#17132A' : 'url(#tt-hatch)';
+    const attrs = ' fill="' + fill + '" stroke="' + c + '" stroke-width="' + (n.kind === 'end' ? 2.5 : 2) + '"' +
+      (look === 'owned' ? '' : ' stroke-dasharray="2.5 2.5"') + (look === 'locked' ? ' stroke-opacity=".5"' : '');
     switch (n.shape) {
       case 'circle': return '<circle cx="' + x + '" cy="' + y + '" r="11"' + attrs + '/>';
       case 'square': return '<rect x="' + (x - 10) + '" y="' + (y - 10) + '" width="20" height="20" rx="2"' + attrs + '/>';
-      case 'octagon': return '<path d="M' + (x - 5.4) + ' ' + (y - 13) + ' L' + (x + 5.4) + ' ' + (y - 13) + ' L' + (x + 13) + ' ' + (y - 5.4) + ' L' + (x + 13) + ' ' + (y + 5.4) +
-        ' L' + (x + 5.4) + ' ' + (y + 13) + ' L' + (x - 5.4) + ' ' + (y + 13) + ' L' + (x - 13) + ' ' + (y + 5.4) + ' L' + (x - 13) + ' ' + (y - 5.4) + ' Z" stroke-linejoin="miter"' + attrs + '/>';
+      case 'hex': return '<polygon points="' + [0, 60, 120, 180, 240, 300].map(function (a) {
+        return (+(x + 13 * Math.cos(a * Math.PI / 180)).toFixed(2)) + ',' + (+(y + 13 * Math.sin(a * Math.PI / 180)).toFixed(2)); }).join(' ') + '" stroke-linejoin="miter"' + attrs + '/>';
       case 'tri': return '<path d="M' + (x - 11) + ' ' + (y - 12) + ' L' + (x + 13) + ' ' + y + ' L' + (x - 11) + ' ' + (y + 12) + ' Z" stroke-linejoin="round"' +
         (dir ? ' transform="rotate(' + dir + ' ' + x + ' ' + y + ')"' : '') + attrs + '/>';
-      case 'end': { // a bullseye: a circle with a dot, filled once owned
-        const dot = look === 'owned' ? '#120F1C' : look === 'locked' ? ttRgba(c, 0.45) : c;
-        return '<circle cx="' + x + '" cy="' + y + '" r="11"' + (look === 'owned' ? attrs.replace(/fill="[^"]*"/, 'fill="' + ttRgba(c, 0.65) + '"') : attrs) + '/>' +
-          '<circle cx="' + x + '" cy="' + y + '" r="3.5" fill="' + dot + '"/>';
-      }
-      default: { // start node: a rectangle in brand violet (44 x 30 on desktop, 36 x 24 on a phone)
-        const box = 'x="' + (x - nd.hw) + '" y="' + (y - nd.hh) + '" width="' + 2 * nd.hw + '" height="' + 2 * nd.hh + '" rx="4"';
-        return look === 'owned' ? '<rect ' + box + ' fill="#9B7BFF" stroke="#C9B6FF" stroke-width="2" style="filter:drop-shadow(0 0 8px rgba(155,123,255,.7))"/><circle cx="' + x + '" cy="' + y + '" r="' + (phone ? 4 : 5) + '" fill="#120F1C"/>'
-          : '<rect ' + box + ' fill="#211C33" stroke="#9B7BFF" stroke-width="2" style="filter:drop-shadow(0 0 6px rgba(155,123,255,.6))"/>';
+      case 'end': // a bullseye: a ring with a dot, filled once bought
+        return '<circle cx="' + x + '" cy="' + y + '" r="12"' + attrs + '/><circle cx="' + x + '" cy="' + y + '" r="4" fill="' + (look === 'owned' ? '#120F1C' : ttRgba(c, 0.45)) + '"/>';
+      default: { // the start node: a brand-violet rectangle with its four ports lettered in the corners (A, C on top; B, D below)
+        const box = 'x="' + (x - nd.hw) + '" y="' + (y - nd.hh) + '" width="' + 2 * nd.hw + '" height="' + 2 * nd.hh + '" rx="6"';
+        const ports = phone ? '' : ['A', 'B', 'C', 'D'].map(function (p, i) {
+          const px = x + (i < 2 ? -nd.hw + 6 : nd.hw - 14), py = y + (i % 2 ? nd.hh - 6 : -nd.hh + 14);
+          return '<text x="' + px + '" y="' + py + '" class="tt-port">' + p + '</text>';
+        }).join('');
+        return (look === 'owned' ? '<rect ' + box + ' fill="rgba(155,123,255,.55)" stroke="#C9B6FF" stroke-width="2.5" style="filter:drop-shadow(0 0 8px rgba(155,123,255,.6))"/>'
+          : '<rect ' + box + ' fill="#211C33" stroke="#9B7BFF" stroke-width="2" stroke-dasharray="2.5 2.5"/>') + ports;
       }
     }
   }
-  // An SVG text (long names are already wrapped to two lines by the layout).
+  // An SVG text (long names are already wrapped by the layout).
   function ttText(x, y, text, cls, anchor, max, fill) {
     return '<text x="' + (+(+x).toFixed(2)) + '" y="' + (+(+y).toFixed(2)) + '" class="' + cls + '" text-anchor="' + (anchor || 'middle') + '"' + (fill ? ' fill="' + fill + '"' : '') + '>' + esc(text) + '</text>';
   }
@@ -3116,95 +3124,119 @@
     cut(p[p.length - 1], p[p.length - 2], s1);
     return 'M' + p.map(function (q) { return (+q[0].toFixed(2)) + ' ' + (+q[1].toFixed(2)); }).join(' L');
   }
-  // A splitter: drawn only (not an unlock, not focusable), in the colour and look of the line that feeds it.
-  function ttSplitter(sp, c, look) {
-    const fill = look === 'owned' ? ttRgba(c, 0.35) : '#1B1729';
+  // A splitter: drawn only (not an unlock, not focusable), in the colour, dashes and look of the line that feeds it.
+  function ttSplitter(sp, c, look, dash) {
+    const fill = look === 'owned' ? ttRgba(c, 0.35) : '#17132A';
     return '<g class="tt-split" data-test="tree-splitter" data-ways="' + sp.ways + '" data-look="' + look + '" aria-hidden="true">' +
-      Object.keys(sp.legs).map(function (k) { return '<path d="' + ttPath(sp.legs[k]) + '"' + ttEdgeAttrs(c, look) + ' stroke-linecap="round" data-seg="' + sp.id + '-' + k + '"/>'; }).join('') +
+      Object.keys(sp.legs).map(function (k) { return '<path d="' + ttPath(sp.legs[k]) + '"' + ttEdgeAttrs(c, look, dash) + ' stroke-linecap="round" data-seg="' + sp.id + '-' + k + '"/>'; }).join('') +
       '<circle cx="' + sp.x + '" cy="' + sp.y + '" r="' + sp.r + '" fill="' + fill + '"' + ttEdgeAttrs(c, look).replace(' fill="none"', '') + '/></g>';
   }
-  function ttEdgeAttrs(c, look) {
-    return ' fill="none" stroke="' + (look === 'locked' ? ttRgba(c, 0.35) : c) + '" stroke-width="' + (look === 'owned' ? 2.5 : look === 'buyable' ? 2 : 1.5) + '"' +
-      (look === 'buyable' ? ' stroke-opacity=".75"' : '') + (look === 'locked' ? ' stroke-dasharray="4 4"' : '') + ' stroke-linejoin="round"';
+  // Lines are never solid: each has its own dashes (A long, B dash-dot, C short, D dot-dash); bought stretches are brighter
+  // and thicker, the next stretch to buy lighter, locked ones faint.
+  function ttEdgeAttrs(c, look, dash) {
+    return ' fill="none" stroke="' + c + '" stroke-width="' + (look === 'owned' ? 2.5 : look === 'buyable' ? 2 : 1.6) + '" stroke-opacity="' + (look === 'owned' ? 1 : look === 'buyable' ? 0.75 : 0.35) + '"' +
+      (dash ? ' stroke-dasharray="' + dash + '"' : '') + ' stroke-linejoin="round"';
+  }
+  // Drafting details (faint, never over labels): centre lines and a ring on the node, construction overshoots, a dimension
+  // line with its arrows and upgrade count, and on desktop the sheet reference numbers down the right edge.
+  function ttDecor(L) {
+    let out = '<g class="tt-decor" data-test="tree-decor" aria-hidden="true">';
+    L.decor.rings.forEach(function (r) { out += '<circle cx="' + r.x + '" cy="' + r.y + '" r="' + r.r + '" class="tt-cl" stroke-dasharray="3 3"/>'; });
+    L.decor.segs.forEach(function (sg) { out += '<path d="M' + sg.a.join(' ') + ' L' + sg.b.join(' ') + '" class="tt-cl' + (sg.owner === 'decor:dim' ? ' dim' : '') + '"/>'; });
+    L.decor.texts.forEach(function (t) {
+      out += '<text x="' + t.x + '" y="' + t.y + '" class="' + t.cls + '" text-anchor="' + t.anchor + '"' + (t.rot ? ' transform="rotate(' + t.rot + ' ' + t.x + ' ' + t.y + ')"' : '') +
+        ' data-decor="' + esc(t.id) + '"' + (t.id === 'dimension' ? ' data-test="tree-dimension"' : '') + '>' + esc(t.text) + '</text>';
+      (t.arrows || []).forEach(function (a) { out += '<path d="M0 0 L5 -2 L5 2 Z" class="tt-arrow" transform="translate(' + a[0] + ' ' + a[1] + ') rotate(' + (a[2] + 180) + ')"/>'; });
+    });
+    return out + '</g>';
   }
   function ttMap(stage, sel, phone) {
     const L = TR.layout(stage, phone ? 'phone' : 'wide');
     const nodes = TR.nodes(stage);
-    const start = nodes[0], startOwned = TR.owned(state, start.id);
+    const start = nodes[0];
     let edges = '', glow = '', marks = '', labels = '';
     const at = function (id, p) { const nd = L.nodes[id]; return nd && nd.x === p[0] && nd.y === p[1] ? nd : null; };
-    // The feed from the start node to the 3-way splitter, in its violet, and the splitter in the same look.
-    const feedLook = startOwned ? 'owned' : 'locked';
-    edges += '<path d="' + ttPath(L.feed, L.nodes[start.id], L.splitters[0]) + '"' + ttEdgeAttrs(TR.TRUNK_COLOR, feedLook) + ' data-seg="feed"/>' + ttSplitter(L.splitters[0], TR.TRUNK_COLOR, feedLook);
-    // Each unlock's incoming line: solid when owned, solid and lighter when buyable, dashed when locked.
+    // Each unlock's incoming line (from a port of the node, or from the unlock before it), in its line's dashes.
     nodes.forEach(function (n) {
       if (n.kind === 'start') return;
       const pts = L.edges[n.id];
-      edges += '<path d="' + ttPath(pts, at(n.needs, pts[0]), L.nodes[n.id]) + '"' + ttEdgeAttrs(ttColor(n), ttLook(n)) + ' data-seg="' + n.id + '"/>';
+      edges += '<path d="' + ttPath(pts, at(n.needs, pts[0]), L.nodes[n.id]) + '"' + ttEdgeAttrs(ttColor(n), ttLook(n), TR.LINE_DASH[n.line]) + ' data-seg="' + n.id + '"/>';
     });
-    // Line 2's fork: from its triangle to the 2-way splitter, as bright as the brighter branch; the splitter looks the same.
-    const heads = nodes.filter(function (n) { return n.branch && n.needs === nodes.find(function (m) { return m.branch === 'A'; }).needs; });
+    // Line B's split: from its triangle to the 2-way splitter, as bright as the brighter branch; the splitter looks the same.
+    const headA = nodes.find(function (m) { return m.branch === 'A'; });
+    const heads = nodes.filter(function (n) { return n.branch && n.needs === headA.needs; });
     const looks = heads.map(ttLook), stubLook = looks.indexOf('owned') >= 0 ? 'owned' : looks.indexOf('buyable') >= 0 ? 'buyable' : 'locked';
-    if (L.stub) edges += '<path d="' + ttPath(L.stub, at(heads[0].needs, L.stub[0]), L.splitters[1]) + '"' + ttEdgeAttrs(TR.LINE_COLORS[1], stubLook) + ' data-seg="stub"/>' +
-      ttSplitter(L.splitters[1], TR.LINE_COLORS[1], stubLook);
-    // Line names in their colours.
+    if (L.stub) edges += '<path d="' + ttPath(L.stub, at(headA.needs, L.stub[0]), L.splitters[0]) + '"' + ttEdgeAttrs(TR.LINE_COLORS[1], stubLook, TR.LINE_DASH[1]) + ' data-seg="stub"/>' +
+      ttSplitter(L.splitters[0], TR.LINE_COLORS[1], stubLook, TR.LINE_DASH[1]);
+    // Line names in their colours, near where each leg leaves the node.
     L.names.forEach(function (nm) { labels += ttText(nm.x, nm.y, nm.text, 'tt-line', nm.anchor, 0, TR.LINE_COLORS[nm.line]); });
-    // A selected triangle: a soft glow behind each upgrade it raises, and "CAPS +3" beside it. Nothing else is highlighted.
+    // A selected triangle: a soft glow behind exactly the upgrades it raises, and "CAPS +3" on a short leader beside it.
+    // The selected node: the glow on the first upgrades of every line (the ones its levels raise).
     const cp = TR.caps(stage, L.kind, sel);
     if (cp) {
-      const c = ttColor(TR.node(sel));
       cp.ids.forEach(function (id) {
-        const nd = L.nodes[id];
-        glow += '<circle class="tt-glow" data-test="tree-glow" data-glow="' + id + '" cx="' + nd.x + '" cy="' + nd.y + '" r="' + (nd.half + 9) + '" fill="' + ttRgba(c, 0.5) + '"/>';
+        const nd = L.nodes[id], c = ttColor(TR.node(id));
+        glow += '<circle class="tt-glow" data-test="tree-glow" data-glow="' + id + '" cx="' + nd.x + '" cy="' + nd.y + '" r="' + (nd.half + 9) + '" fill="' + ttRgba(c, 0.45) + '"/>';
       });
-      labels += '<text x="' + cp.label.x + '" y="' + cp.label.y + '" class="tt-caps" data-test="tree-caps" text-anchor="' + cp.label.anchor + '" fill="' + c + '">CAPS +3</text>';
+      if (cp.label) {
+        const c = ttColor(TR.node(sel));
+        labels += '<path d="M' + cp.leader.map(function (q) { return q.join(' '); }).join(' L') + '" class="tt-leader" stroke="' + c + '" data-test="tree-caps-leader"/>' +
+          '<text x="' + cp.label.x + '" y="' + cp.label.y + '" class="tt-caps" data-test="tree-caps" text-anchor="' + cp.label.anchor + '" fill="' + c + '">CAPS +3</text>';
+      }
     }
-    // The unlocks, in line order (the Tab order): start, line 1, line 2 (branch A, then branch B), line 3.
+    // The unlocks, in line order (the Tab order): the node, line A, line B (branch A, then branch B), line C, line D.
     nodes.forEach(function (n) {
       const nd = L.nodes[n.id], x = nd.x, y = nd.y, look = ttLook(n), c = ttColor(n), on = n.id === sel;
-      const lv = TR.level(state, n.id), cap = TR.cap(state, n.id);
-      const nameFill = n.kind === 'start' || on ? '#F2EEFF' : look === 'locked' ? '#8A7FB5' : '#D6CEF5';
-      const lvFill = look === 'owned' ? c : look === 'locked' ? '#8A7FB5' : '#D6CEF5';
-      const lineName = n.kind === 'start' ? 'Start' : TR.lineNames(stage)[n.line];
-      const stateWord = TR.status(state, n.id) === 'deferred' ? 'coming in the next update' : n.kind === 'upgrade' ? 'level ' + lv + ' of ' + cap + (TR.status(state, n.id) === 'locked' ? ', locked' : '')
-        : TR.owned(state, n.id) ? 'unlocked' : look === 'locked' ? 'locked' : 'can be unlocked';
+      const lv = TR.level(state, n.id), cap = TR.cap(state, n.id), deferred = TR.status(state, n.id) === 'deferred';
+      const nameFill = n.kind === 'start' || on ? '#F2EEFF' : look === 'locked' ? '#A89CCF' : '#F2EEFF';
+      const lvFill = n.kind === 'start' ? '#C9B6FF' : look === 'locked' ? '#8A7FB5' : c;
+      const lineName = n.kind === 'start' ? 'Start' : TR.PORTS[n.line] + ' · ' + TR.lineNames(stage)[n.line];
+      const stateWord = deferred ? 'coming in the next update' : n.kind === 'tri' ? (TR.owned(state, n.id) ? 'unlocked' : look === 'locked' ? 'locked' : 'can be unlocked')
+        : 'level ' + lv + ' of ' + cap + (look === 'locked' ? ', locked' : '');
       const lab = '<g class="tt-lab" data-lab="' + n.id + '">' + nd.label.lines.map(function (ln) {
-        if (ln.kind === 'lv') return ttText(nd.label.x, ln.y, lv + '/' + cap, 'tt-lv', nd.label.anchor, 0, lvFill);
-        if (ln.kind === 'cost') return ttText(nd.label.x, ln.y, startOwned ? 'OWNED' : fmt(TR.cost(state, n.id)), 'tt-lv', nd.label.anchor, 0, '#B79BFF');
+        if (ln.kind === 'lv') return ttText(nd.label.x, ln.y, TR.levelText(n, lv, cap), 'tt-lv', nd.label.anchor, 0, lvFill);
         return ttText(nd.label.x, ln.y, ln.text, 'tt-name' + (on || n.kind === 'start' ? ' b' : ''), nd.label.anchor, 0, nameFill);
       }).join('') + '</g>';
-      // The selected ring (one tighter ring on a phone, where labels sit beside the shapes); the start node's is a rectangle.
-      const rr = function (g, extra) { return '<rect x="' + (x - nd.hw - g) + '" y="' + (y - nd.hh - g) + '" width="' + (2 * (nd.hw + g)) + '" height="' + (2 * (nd.hh + g)) + '" rx="' + (4 + g) + '" fill="none" stroke="#F2EEFF"' + extra + '/>'; };
-      const ring = !on ? '' : n.kind === 'start' ? (phone ? rr(4, ' stroke-width="1.5" data-test="tree-selected"') : rr(8, ' stroke-opacity=".35"') + rr(4, ' stroke-width="1.5" data-test="tree-selected"'))
-        : phone ? '<circle cx="' + x + '" cy="' + y + '" r="17" fill="none" stroke="#F2EEFF" stroke-width="1.5" data-test="tree-selected"/>'
-          : '<circle cx="' + x + '" cy="' + y + '" r="23" fill="none" stroke="#F2EEFF" stroke-opacity=".35"/><circle cx="' + x + '" cy="' + y + '" r="19" fill="none" stroke="#F2EEFF" stroke-width="1.5" data-test="tree-selected"/>';
+      // The selected ring (one tighter ring on a phone, where labels sit beside the shapes); the node's is a rectangle.
+      const rr = function (g, extra) { return '<rect x="' + (x - nd.hw - g) + '" y="' + (y - nd.hh - g) + '" width="' + (2 * (nd.hw + g)) + '" height="' + (2 * (nd.hh + g)) + '" rx="' + (6 + g) + '" fill="none" stroke="#F2EEFF"' + extra + '/>'; };
+      const ring = !on ? '' : n.kind === 'start' ? rr(phone ? 4 : 5, ' stroke-width="1.5" stroke-dasharray="2 3" data-test="tree-selected"')
+        : '<circle cx="' + x + '" cy="' + y + '" r="' + (phone ? 17 : 19) + '" fill="none" stroke="#F2EEFF" stroke-width="1.5" stroke-dasharray="2 3" data-test="tree-selected"/>';
       const hit = n.kind === 'start' ? '<rect class="tt-hit" x="' + (x - nd.hw - 4) + '" y="' + (y - nd.hh - 4) + '" width="' + (2 * nd.hw + 8) + '" height="' + (2 * nd.hh + 8) + '" fill="transparent"/>' +
-        '<rect class="tt-focus" x="' + (x - nd.hw - 5) + '" y="' + (y - nd.hh - 5) + '" width="' + (2 * nd.hw + 10) + '" height="' + (2 * nd.hh + 10) + '" rx="8" fill="none"/>'
-        : '<circle class="tt-hit" cx="' + x + '" cy="' + y + '" r="20" fill="transparent"/><circle class="tt-focus" cx="' + x + '" cy="' + y + '" r="21" fill="none"/>';
+        '<rect class="tt-focus" x="' + (x - nd.hw - 7) + '" y="' + (y - nd.hh - 7) + '" width="' + (2 * nd.hw + 14) + '" height="' + (2 * nd.hh + 14) + '" rx="10" fill="none"/>'
+        : '<circle class="tt-hit" cx="' + x + '" cy="' + y + '" r="20" fill="transparent"/><circle class="tt-focus" cx="' + x + '" cy="' + y + '" r="22" fill="none"/>';
       marks += '<g class="tt-node" role="button" tabindex="0" data-tree-node="' + n.id + '" data-test="tree-node" data-kind="' + n.kind + '" data-look="' + look + '"' + (on ? ' aria-current="true"' : '') +
         ' aria-label="' + esc(n.name + ', ' + lineName + ', ' + stateWord) + '">' + hit +
         ring + '<g class="tt-shape" data-shape="' + n.id + '"' + (look === 'locked' ? ' data-texture="hatch"' : '') + '>' + ttShape(n, x, y, look, phone, nd.dir, nd) + '</g>' + lab + '</g>';
     });
-    // Desktop: the drawing is cropped to its extent and drawn at L.px (filling the map area); its text scale k keeps names
-    // at 11px or more. Phone: the map fills the width.
-    return '<svg class="tt-map" data-test="tree-map" data-route="' + L.route + '" role="group" aria-label="' + esc(TR.STAGE_NAMES[stage] + ' upgrades: three lines from ' + start.name) + '" viewBox="' + L.vb.join(' ') + '"' +
+    // Desktop: the drawing is centred on the node, cropped to its extent and drawn at L.px (the map area); its text scale k
+    // keeps names at 11px or more. Phone: the map fills the width and scrolls.
+    return '<svg class="tt-map" data-test="tree-map" data-route="' + L.route + '" role="group" aria-label="' + esc(TR.STAGE_NAMES[stage] + ' upgrades: four lines from ' + start.name) + '" viewBox="' + L.vb.join(' ') + '"' +
       (phone ? '' : ' width="' + L.px[0] + '" height="' + L.px[1] + '"') + ' style="--tt-k:' + L.k + '">' + TT_HATCH +
-      glow + edges + labels + marks + '</svg>';
+      ttDecor(L) + glow + edges + labels + marks + '</svg>';
   }
-  // The details of the selected unlock: line and name, effect, the caps a triangle raises, needs, cost and the bank after.
+  // The details of the selected unlock: line and name, what it does (and what each further level adds), its level, what it
+  // raises or what raises it, needs, cost and the bank after. Under it, the sheet's title block.
   function ttDetails(n, w) {
     const stage = n.stage, c = ttColor(n), lv = TR.level(state, n.id), cap = TR.cap(state, n.id);
     const status = TR.status(state, n.id), price = TR.cost(state, n.id);
-    const lineName = n.kind === 'start' ? 'Start · ' + TR.STAGE_NAMES[stage] : TR.lineNames(stage)[n.line] + (n.branch ? ' · branch ' + n.branch : '');
-    const row = function (k, v, cls) { return '<span class="tt-row"><span class="k">' + k + '</span><b' + (cls ? ' class="' + cls + '"' : '') + '>' + v + '</b></span>'; };
+    const lineName = n.kind === 'start' ? 'Start · ' + TR.STAGE_NAMES[stage] : TR.PORTS[n.line] + ' · ' + TR.lineNames(stage)[n.line] + (n.branch ? ' · branch ' + (n.branch === 'A' ? 1 : 2) : ''); // branches 1 and 2 (A to D name the lines)
+    const row = function (k, v, cls, hook) { return '<span class="tt-row"' + (hook ? ' data-test="' + hook + '"' : '') + '><span class="k">' + k + '</span><b' + (cls ? ' class="' + cls + '"' : '') + '>' + v + '</b></span>'; };
+    const parts = TR.detailsText(n).filter(function (t) { return !/^Raises the level cap/.test(t); });
     let html = '<span class="label tt-dline" style="color:' + c + '">' + esc(lineName) + '</span><h3 class="tt-dname" data-test="tree-detail-name">' + esc(n.name) + '</h3>' +
-      '<p class="tt-effect" data-test="tree-detail-effect">' + esc(TR.effectText(n)) + '</p>';
+      '<p class="tt-effect" data-test="tree-detail-effect">' + esc(parts[0] || '') + '</p>' +
+      (parts[1] ? '<p class="tt-more" data-test="tree-detail-more">' + esc(parts[1]) + '</p>' : '');
     const note = TR.deferredNote(n);
     if (note) html += '<p class="tt-note" data-test="tree-detail-deferred">' + esc(note) + '</p>';
-    if (n.kind === 'upgrade') html += '<div class="tt-sec">' + row('Level', lv + ' / ' + cap) + (TR.trianglesAround(n.id).length ? row('Raised by', TR.trianglesAround(n.id).map(function (t) { return esc(t.name) + (TR.owned(state, t.id) ? ' \u2713' : ''); }).join(', ')) : '') + '</div>';
+    if (n.kind !== 'tri') {
+      const by = TR.raisedBy(n.id)[0];
+      html += '<div class="tt-sec">' + row('Level', lv + ' / ' + cap + (n.kind === 'end' ? ' · end' : ''), '', 'tree-detail-level') +
+        (n.kind === 'start' ? row('Raises', 'the first upgrades on every line', '', 'tree-detail-raises') : '') +
+        (by ? row('Raised by', esc(by.kind === 'start' ? by.name + ' (its levels)' : by.name) + (by.kind === 'tri' && TR.owned(state, by.id) ? ' ✓' : '')) : '') + '</div>';
+    }
     if (n.kind === 'tri') {
       const own = TR.owned(state, n.id), add = state.config.tree.capPerTriangle;
-      html += '<div class="tt-sec" data-test="tree-detail-caps"><span class="label">' + (own ? 'Level caps raised +' + add : 'Raises level caps +' + add) + '</span>' +
+      html += '<div class="tt-sec" data-test="tree-detail-caps">' + row('Raises', esc(n.span.map(function (id) { return TR.node(id).name; }).join(', ')), '', 'tree-detail-raises') +
+        '<span class="label">' + (own ? 'Level caps raised +' + add : 'Raises level caps +' + add) + '</span>' +
         n.span.map(function (id) {
           const u = TR.node(id), l = TR.level(state, id), k = TR.cap(state, id);
           return row(esc(u.name), own ? l + '/' + k : l + '/' + k + ' → ' + l + '/' + (k + add));
@@ -3215,10 +3247,13 @@
     const bank = state.bonusBank;
     html += '<div class="tt-sec">' + row('Needs', needs ? esc(needs.name) + (met ? ' ✓' : '') : '—', met ? 'tt-ok' : 'tt-dim');
     if (status === 'deferred') html += row('Cost', 'Coming in the next update', 'tt-dim');
-    else if (price === null) html += row('Cost', n.kind === 'upgrade' ? 'At its level cap' : 'Unlocked', 'tt-dim');
+    else if (price === null) html += row('Cost', n.kind === 'tri' ? 'Unlocked' : 'At its level cap', 'tt-dim');
     else html += row('Cost', fmt(price) + ' bonus', 'gold') + row('Bank after', bank >= price ? fmt(Math.floor(bank - price)) : 'Short by ' + fmt(Math.ceil(price - bank)), bank >= price ? '' : 'tt-short');
     html += '</div>';
-    return '<div class="tt-details" data-test="tree-details" aria-live="polite">' + SH.frame('tree-details') + html + '</div>';
+    const cnt = TR.count(state, stage);
+    const title = '<div class="tt-title" data-test="tree-titleblock" aria-hidden="true"><span class="tt-tb-sheet">SHEET ' + TR.SHEETS[stage] + '</span><span class="tt-tb-name">' +
+      esc(TR.STAGE_NAMES[stage].toUpperCase()) + '</span><span class="tt-tb-meta">UNLOCKS ' + cnt.owned + '/' + cnt.total + ' · REV ' + esc(String(window.IDLEPM_RELEASE || SV.BUILD)) + '</span></div>';
+    return '<div class="tt-side"><div class="tt-details" data-test="tree-details" aria-live="polite">' + SH.frame('tree-details') + html + '</div>' + title + '</div>';
   }
   function ttDefaultSel(stage) {
     const list = TR.nodes(stage);
@@ -3243,8 +3278,9 @@
     let primary;
     if (!w.open) primary = primaryBtn('data-test="tree-buy" disabled', w.week ? 'Opens at Q' + w.quarter + ' close (week ' + w.week + ')' : w.missed ? 'Closed: the year was missed' : 'Opens at the next quarter close');
     else if (TR.status(state, sel) === 'deferred') primary = primaryBtn('data-test="tree-buy" disabled', 'Coming in the next update');
-    else if (price === null) primary = primaryBtn('data-test="tree-buy" disabled', n.kind === 'upgrade' ? esc(n.name) + ' is at its level cap' : esc(n.name) + ' is unlocked');
-    else primary = primaryBtn('data-test="tree-buy" data-sv="tree-buy" data-arg="' + sel + '"' + (chk.ok ? '' : ' disabled'), (chk.ok ? 'Buy ' : !TR.needsMet(state, sel) ? 'Locked: ' : 'Not enough bonus: ') + esc(n.name) + ' · ' + fmt(price));
+    else if (price === null) primary = primaryBtn('data-test="tree-buy" disabled', n.kind === 'tri' ? esc(n.name) + ' is unlocked' : esc(n.name) + ' is at its level cap');
+    else primary = primaryBtn('data-test="tree-buy" data-sv="tree-buy" data-arg="' + sel + '"' + (chk.ok ? '' : ' disabled'), (chk.ok ? 'Buy ' : !TR.needsMet(state, sel) ? 'Locked: ' : 'Not enough bonus: ') + esc(n.name) +
+      (n.kind !== 'tri' && TR.level(state, sel) > 0 ? ' level ' + (TR.level(state, sel) + 1) : '') + ' · ' + fmt(price));
     const backText = state.phase === 'recap' && !recapHidden ? ['Back to year result', 'Year result'] : ['Back to board', 'Board'];
     return { id: 'tree', label: label, title: 'Tech tree', fill: true,
       counter: '<div class="tt-counters"><div class="tt-abil"><span class="label">Abilities</span><b data-test="tree-abilities-count">' + equippedCount() + ' / ' + AB.SLOTS + '</b></div>' +
@@ -3279,7 +3315,7 @@
       const r = E.buyUnlock(state, arg);
       const n = TR.node(arg);
       const ab = AB.LIST.find(function (x) { return x.node === arg; });
-      message = r.ok ? 'Bought ' + n.name + (n.kind === 'upgrade' ? ' (level ' + r.level + ')' : '') + ' for ' + fmt(r.cost) + ' bonus passings.' +
+      message = r.ok ? 'Bought ' + n.name + (n.kind !== 'tri' ? ' (level ' + r.level + ')' : '') + ' for ' + fmt(r.cost) + ' bonus passings.' +
         (ab ? (r.equipped !== undefined ? ' ' + ab.name + ' is in ability slot ' + (r.equipped + 1) + ' (key ' + (r.equipped + 1) + ').' : ' All three ability slots are full: equip ' + ab.name + ' from Abilities.') : '') : r.reason;
       setScreen(Object.assign({}, screen, { sel: arg, focus: 'buy' }));
       const b = $('dialog').querySelector('[data-test="tree-buy"]');
@@ -3441,13 +3477,18 @@
     forgetPointer();
     bubbles.slice().forEach(removeBubble);
     tipHover = tipFocus = tipShown = tipDismissed = null;
-    if (saveNoticeKind === 'import' || saveNoticeKind === 'history') hideSaveNotice();
+    if (saveNoticeKind === 'import' || saveNoticeKind === 'history' || saveNoticeKind === 'redrawn') hideSaveNotice();
     clickWindow = []; lastTickAt = Date.now(); lastHistoryKey = null; infoPause = null;
     if (issueHold) issueHold = null;
     // A save can only stop on an unsettled Friday if the page closed mid-settlement: settle it once now.
     if (state.phase === 'friday' && state.config.autoWeekReport) {
       E.endWeek(state);
       if (state.phase === 'recap' && !state.runComplete) E.continueToNextMonth(state);
+    }
+    // Build 15 (save.js migration 5 -> 6): the tree was redrawn; say so once, then drop the flag so the save never repeats it.
+    if (state.tree && state.tree.redrawn) {
+      delete state.tree.redrawn;
+      showSaveNotice('redrawn', 'The tech tree was redrawn. Your upgrades carried over; any levels above a new cap were refunded.');
     }
     store.claim();
     lastSaveKey = null;
