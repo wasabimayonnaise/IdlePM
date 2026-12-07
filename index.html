@@ -9,7 +9,7 @@
     // The release: every file the game loads is fetched as name?v=RELEASE, so after a release no browser keeps using a cached
     // older file. This is the one place it is set. Bump it on every release: BUILD.N, where BUILD is SV.BUILD in src/save.js
     // and N counts the releases of that build (README, "Releasing"; a unit test checks it starts with the build).
-    window.IDLEPM_RELEASE = '13.0';
+    window.IDLEPM_RELEASE = '13.1';
     window.IDLEPM_FILES = ['config', 'scoring', 'stats', 'tree', 'engine', 'feedback', 'sheet', 'hover', 'history', 'statsui', 'save', 'viewport', 'ui'];
     document.write('<link rel="stylesheet" href="styles.css?v=' + window.IDLEPM_RELEASE + '">');
   </script>
@@ -19,7 +19,8 @@
     <!-- The drafted sheet: border, registration marks, construction and centre lines, dimensions (drawn by ui.js from src/sheet.js). -->
     <svg id="sheet" data-test="sheet" aria-hidden="true" focusable="false"></svg>
     <header id="hud" data-test="hud"></header>
-    <div id="notice" data-test="issue-result" role="status" aria-live="polite" hidden></div>
+    <!-- The last issue's result (IssueToast). Not a live region since 13.1: the issue popup's result announces it, once. -->
+    <div id="notice" data-test="issue-result" hidden></div>
     <div id="save-notice" data-test="save-notice" role="status" aria-live="polite" hidden></div>
     <div id="queue-status" class="sr-only" data-test="queue-status" role="status" aria-live="polite"></div>
     <p id="queue-help" class="sr-only">Drag to a new place in the queue, or press the Up and Down arrows to move one place and Home to move to the top. Only while paused or between weeks.</p>

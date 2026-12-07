@@ -21,7 +21,7 @@ One dark theme. Surfaces climb from `bg-000` (ground) through `bg-100` (panels, 
 
 Reward and alert colors each have a `-deep` ground and a `-light` text partner. Use them as a set, for example a golden tile is `gold-deep` ground, `gold` ring and glow, `gold` number and `gold-light` small text.
 
-Issue results are colored by outcome: `success` / `success-deep` only for Risky rolls that succeed, `warn` / `warn-deep` for rolls that fail, and `brand` for Safe choices. `success` is never used for anything else.
+Issue results are colored by outcome: `success` / `success-deep` only for Risky rolls that succeed, `warn` / `warn-deep` for rolls that fail, and `brand` for Safe choices. `success` is never used for anything else. The result stamp (since 13.1) is `success`, `deny` and `filed` (see **Result stamp**).
 
 Status text on tiles: `alert-text` for blockers (No permit, Permits not reviewed), `scope-text` for Scope pending, `crystal-light` for Crew Check-In.
 
@@ -40,6 +40,23 @@ Score panel (since Build 12): the month's raw passings are the big `gold` total 
 "Popup and phone cards" are the full and small cards in popups and the cards in the phone's perk sheet. The board's perk hand also appears inside the week report.
 
 Every corner letter is at least 4.5:1 on its card ground (lowest 6.4:1). The browser tests check it.
+
+### Milestone colours (since 13.1)
+
+Each milestone has a colour, used only where the milestone is named (`boards/R7-Colours.dc.html`):
+
+| Token | Milestone | Hex |
+| --- | --- | --- |
+| `ms-cap` | Capacity Engineering | #5AB8FF |
+| `ms-des` | Design | #B8E86A |
+| `ms-per` | Permitting | #FF8FC0 |
+| `ms-con` | Construction | #FFB547 |
+| `ms-act` | Activation | #39F2C3 |
+
+- **Desktop column headers:** the station badge's ring and code in the colour, and a 3px underline in it under the column name. A bottleneck badge stays gold.
+- **Phone stage tabs:** the ring and code in the colour; the current tab fills with it, with `on-brand` text, and its pointer takes the colour. A bottleneck tab stays gold.
+- **Tech tree tabs:** the same as the phone tabs. A tab's ring is at half strength until something on that map is owned.
+- **Never** on the tree's line colours (blue, amber, light violet by line position) or on any colour that already means something: `brand` (interface), orange (issues, Risky), `success` (wins), `gold` (bonus). In code each column, stage tab and tree tab carries `ms-<stage>`, which sets `--ms`.
 
 ## Type
 
@@ -95,6 +112,16 @@ The full spec is `phone.md`; it applies at 600px wide and below. The same parts,
 
 Tap targets are at least `touch-min`. Touch: tap = Follow Up or select; long-press a tile = its details; hold a queued tile (paused) = drag; swipe sideways on the column = next or previous stage; a double tap never takes a card or zooms.
 
+## Textures (since 13.1)
+
+Three textures, each with one job (`boards/R7-Texture.dc.html`). Never on text, buttons or small controls, and never drawn live: each is a small static image or a plain pattern, so older phones do not slow down.
+
+- **Vellum grain:** a faint paper speckle on the board sheet (under its grid) and on every popup body. A 128 × 128 tile (`assets/grain.png`, at most 8% opaque), drawn as a background layer, so it never takes a click and never sits on top of text. Off for `prefers-reduced-transparency`.
+- **Section hatching (45°):** straight drafted lines, `rgba(138,127,181,.22)` 1px every 7px, rising to the right. It fills the tech tree unlocks that cannot be bought yet (their needs are not met) and the deferred "Coming in the next update" ends; nothing else. The tree is SVG, so the hatch is an SVG pattern (`#tt-hatch`) rather than a CSS gradient; the shapes carry `data-texture="hatch"`. (The spec's orange hatch for issue-added work on a Job's progress bar is not drawn: the game does not track issue-added work apart from the rest of a Job's work.)
+- **Inked stamps:** a speckled ink fill, dense with small gaps, with straight edges. A 64 × 64 mask tile (`assets/ink.png`, alpha = −2.4 × noise + 2.1, as in the mockup's ink filter). A mask image is fetched with CORS, which a page opened from `file://` cannot pass, so `styles.css` carries the tile inline (`--ink-mask`, a `data:` URL). Only the issue result stamp uses it.
+
+`node assets/make-textures.js` makes both tiles (seeded, so the same files every time) and rewrites the `--ink-mask` line.
+
 ## Popups
 
 - **One frame.** Every popup uses the same frame, size and position: `popup-w` × `popup-h`, centered over the dimmed board. It is drawn like the board panels: a drafted-sheet frame (straight strokes, uneven crossed corners, pencil underdrawing, the same for each popup every time). Only the body changes, and it scrolls inside the frame if it's too tall. The Menu (Year results, Run and backup, Stage settings), Stats, Game history, the start screen, New Run and every confirmation use it too. See `boards/popup-report-draft.html` and `boards/popup-issue.html`.
@@ -110,11 +137,25 @@ Tap targets are at least `touch-min`. Touch: tap = Follow Up or select; long-pre
 - **Week ready** is a briefing for the next week: on the left the perk this week's draft added as a full card tagged ADDED (or a dashed empty card, "No perk taken", after Skip draft); on the right the raw passings still needed per remaining week toward the month's base goal with a month-to-date bar, the bottleneck stage and its queue (or "No bottleneck"), open slots per stage, and the next-week-only perks (or "None"); below, the equipped perks as a row of hand cards. The hint "Reorder your queues before starting" sits beside Minimize. Every value comes from the game state.
 - **Replace a perk:** the incoming perk as one full card labelled "Taking" on the left; the six equipped perks as small cards in a 3 × 2 grid on the right. The selected perk is struck through and stamped **REPLACED**, like a revision on a drawing; the primary reads "Replace <perk>".
 - **Upgrade:** the same small-card grid; once one is selected, the left shows it one tier up as a full card, with its current effect underneath.
-- **Escape** triggers Minimize, Back, Cancel or Close where the popup has one. Never during an issue.
+- **Escape** triggers Minimize, Back, Cancel or Close where the popup has one. Never during an issue (on the issue's result it closes it, like any key).
 - **Month close** stays in the Week 4 report, as a one-line banner at the top of the body, above the strip: gold "JANUARY CLOSED · MET ✓" or `warn` "· MISSED ✗", with raw passings vs the goal, pushed Jobs, the month-end payout into the bonus bank ("+1,184 bonus"), at a quarter close the quarterly budget in gold ("Quarterly budget +394") and the token result ("+1 token", "Token bank full · no token", "No token").
+- **Issue result** (since 13.1): see **Result stamp** below. After it closes, the toast keeps a record.
 - **Issue result toast:** one line (badge and a short result, full text in its tooltip), under the clock and clear of the route line and station badges.
 - **Nothing outside the frame:** never put buttons above the cards or alone at the bottom of the screen.
 - **Phone** (≤ 600px, and popups up to 760px; `phone.md`): the frame is the full width minus 24px and the full height minus 24px. Choice cards shrink to fit one row (Replace and Upgrade: a 3 × 2 grid) and show the corner index, drawing, stage and name; the selected card's full text is in a details box under them, with a drafted arrow from the card. The action bar has two rows: secondary and tools, then the primary at full width. Choice popups do not scroll at 390 × 844 either.
+
+
+## Result stamp (since 13.1)
+
+Confirming Safe or Risky no longer closes the issue at once: the same popup shows the result (`boards/R7-Result-Ability.dc.html`). The roll and its effects are exactly as before.
+
+- **Cards:** the chosen card stays raised with a ring and glow in the result's colour; the other fades to 35%. On a chosen Risky card the outcome that did not happen (its row, and its part of the odds bar) dims to 40%. On a phone the details box shows what happened, with the other outcome dimmed under it.
+- **The stamp** lands across the middle of the chosen card, turned −9°: **APPROVED** in `success` on a Risky win, **DENIED** in `deny` on a Risky loss, **FILED** in `filed` on Safe. Space Mono bold, 40px (18px on a phone), letter-spacing .14em, a 4px border in the same colour (3px on a phone), radius 10px, a dark translucent fill so the word reads over the card's text, and the ink texture.
+- **Motion:** it slams in over 250ms (scale 1.4 to 1, with a small rotate settle). With reduced motion it fades in over 150ms instead.
+- **Closing:** it closes by itself 1.2s after the stamp lands (`config.ui.resultHoldMs`; `config.ui` holds presentation timings only and never enters a run or a save). Any click or tap, Enter, Space or Escape closes it at once. The key or click that confirmed does not count, and a held key (key repeat) never does, so holding a key skips at most one result. The primary reads **Continue**.
+- **Paused:** the board stays paused until it closes.
+- **Screen readers:** a polite live region in the popup announces the result once ("Approved: no delay.", "Denied: +1.5 day(s) of Construction work."). The toast is no longer a live region.
+- **Later:** Build 14 abilities may keep the result open; `feedback.shouldHoldResult` is the hook, and it returns false for now.
 
 ## Job tile states
 

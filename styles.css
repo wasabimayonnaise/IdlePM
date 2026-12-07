@@ -19,6 +19,9 @@
   --warn: #FF8A5C; --warn-deep: #2E1A22; --success: #5BE38A; --success-deep: #11291C; --alert-text: #FF9AAE; --scope-text: #FFC98A;
   --chip-raw: #5AB8FF; --chip-bonus: #FF6A8A;
   --tree-amber: #FFB547; /* tech tree line 2 (line 1 uses the blue #5AB8FF, line 3 brand-light, the start node brand) */
+  /* Milestone colours (release 13.1): column header codes and underlines, phone stage tabs, tech tree tabs. Never the tree's
+     line colours, and never a colour that already means something (brand, warn, success, gold). deny: the DENIED stamp. */
+  --ms-cap: #5AB8FF; --ms-des: #B8E86A; --ms-per: #FF8FC0; --ms-con: #FFB547; --ms-act: #39F2C3; --deny: #FF6B7A; --filed: #C9B6FF;
   /* Rarity (design/tokens.json): ring, then corner letter / label text. Distinct in hue and lightness; used on draft cards,
      corner indexes, the perk hand, Upgrade / Replace and tooltips. */
   --rarity-common: #6E6A7E; --rarity-common-text: #B8B5C6;
@@ -56,10 +59,14 @@ html { touch-action: manipulation; } /* a double tap never zooms the page (pinch
 /* A queued tile that can be dragged (paused): the browser must not take a held finger for a scroll (ui.js scrolls instead). */
 .qtile[data-queue-item] { touch-action: none; }
 .stage-tabs, .notes-toggle, #h-speed-cycle, #h-perks, .q-hint, .slot-dim, .col-frame, .choice-detail, .phone-only { display: none; }
+/* Vellum grain (release 13.1): a static 128px tile (assets/grain.png, made by assets/make-textures.js; at most 8% opaque) under
+   the board sheet and every popup body. A background layer, so it is never over text, buttons or controls. */
+:root { --grain: url("assets/grain.png"); }
+@media (prefers-reduced-transparency: reduce) { :root { --grain: none; } }
 body { font: 400 14px/20px var(--font-display); color: var(--ink); background-color: var(--bg-000);
-  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px),
+  background-image: var(--grain), linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px),
     linear-gradient(var(--grid-fine) 1px, transparent 1px), linear-gradient(90deg, var(--grid-fine) 1px, transparent 1px);
-  background-size: 40px 40px, 40px 40px, 8px 8px, 8px 8px; background-attachment: fixed; }
+  background-size: 128px 128px, 40px 40px, 40px 40px, 8px 8px, 8px 8px; background-attachment: fixed; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .label { font: 400 10px/12px var(--font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-dim); }
 .ic { width: 1em; height: 1em; vertical-align: -0.125em; flex: none; }
@@ -215,6 +222,10 @@ button:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
 .slots > span[aria-hidden] { display: inline-flex; gap: 3px; }
 .pip { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--brand); }
 .pip.free { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ink-dim); }
+.ms-ce { --ms: var(--ms-cap); } .ms-design { --ms: var(--ms-des); } .ms-permit { --ms: var(--ms-per); } .ms-construction { --ms: var(--ms-con); } .ms-activation { --ms: var(--ms-act); }
+/* Milestone colours (release 13.1): the station badge's ring and code in the milestone's colour, its name underlined 3px. */
+.col[class*="ms-"] .badge { border-color: var(--ms); color: var(--ms); }
+.col[class*="ms-"] h2 { display: inline-block; align-self: center; padding-bottom: 3px; box-shadow: inset 0 -3px 0 var(--ms); }
 .col.bottleneck .badge { border-color: var(--gold); box-shadow: var(--glow-gold); }
 .col.bottleneck .slots { color: var(--gold); }
 .col.bottleneck .trough > .fr { --lc: color-mix(in srgb, var(--gold) 65%, transparent); } /* the bottleneck's frame is inked in gold */
@@ -403,7 +414,7 @@ html:has(#overlay:not([hidden])) { overflow: hidden; }
 /* The frame: the same size and place whatever it shows (popup-w x popup-h, centred). Square corners, drawn as four strokes
    (SH.frame, hashed from the popup's name) with section lines (SH.rule) under the header and over the action bar. */
 #dialog { position: relative; flex: none; width: min(var(--popup-w), calc(100vw - 24px)); height: min(var(--popup-h), calc(100vh - 24px));
-  display: flex; flex-direction: column; background: var(--bg-500); color: var(--ink); box-shadow: var(--frame); }
+  display: flex; flex-direction: column; background: var(--grain) 0 0 / 128px 128px, var(--bg-500); color: var(--ink); box-shadow: var(--frame); }
 #dialog:focus { outline: none; }
 .rule { position: absolute; left: var(--o1); right: var(--o2); height: 1px; background: var(--ink-line); opacity: var(--op); pointer-events: none; }
 .pf-head { position: relative; flex: none; height: var(--popup-header-h); padding: 0 26px; display: flex; align-items: center; gap: 14px; }
@@ -607,6 +618,41 @@ div.scard { cursor: help; }
 .iss-id { font: 700 12px/1 var(--font-mono); color: var(--brand-light); }
 .iss-name { font: 500 13px/1.2 var(--font-display); }
 .iss-text { font-size: 14px; line-height: 1.45; color: var(--ink-muted); max-width: 720px; }
+/* The issue result (release 13.1): the chosen card stays raised with a ring in the result's colour; the other fades; on the
+   chosen card the outcome that did not happen dims; the stamp lands across the middle. */
+/* The ink tile (assets/ink.png) inline: a mask image loads with CORS, which a page opened from file:// cannot pass.
+   node assets/make-textures.js rewrites this line. */
+:root {
+  --ink-mask: url("data:image/png;base64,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");
+}
+.iss-result { --rs: var(--filed); }
+.iss-result[data-result="approved"] { --rs: var(--success); }
+.iss-result[data-result="denied"] { --rs: var(--deny); }
+.choices.iss-result > .ocard { cursor: default; transition: none; }
+.choices.iss-result > .res-chosen, .choices.iss-result > .res-chosen:hover { transform: translateY(-10px);
+  box-shadow: inset 0 -5px 0 rgba(0,0,0,.35), 0 0 0 2px var(--rs), 0 0 30px color-mix(in srgb, var(--rs) 35%, transparent); }
+.choices.iss-result > .res-other, .choices.iss-result > .res-other:hover { transform: none; opacity: .35; filter: saturate(.4); }
+.iss-result .orow.off, .iss-result .odds .off, .iss-result-detail .off { opacity: .4; }
+/* The stamp: Space Mono bold with wide letter spacing, a 4px border in the same colour, a dark translucent fill so the word
+   reads over the card's text, and the ink texture: a static mask tile (assets/ink.png) so the fill breaks up while the
+   edges stay straight. The glow sits on the outer box, outside the mask. */
+.istamp { --sc: var(--filed); position: absolute; left: 50%; top: 48%; z-index: 2; transform: translate(-50%, -50%) rotate(-9deg); border-radius: 10px;
+  box-shadow: 0 0 30px color-mix(in srgb, var(--sc) 40%, transparent); pointer-events: none; }
+.istamp.ist-approved { --sc: var(--success); }
+.istamp.ist-denied { --sc: var(--deny); }
+.istamp-ink { display: block; border: 4px solid var(--sc); border-radius: 10px; padding: 10px 4px 10px 18px; padding-right: calc(18px - .14em); background: rgba(18,15,28,.9);
+  font: 700 40px/1 var(--font-mono); letter-spacing: .14em; color: var(--sc); white-space: nowrap;
+  -webkit-mask: var(--ink-mask) 0 0 / 64px 64px repeat; mask: var(--ink-mask) 0 0 / 64px 64px repeat; }
+/* Slam: about 250ms, scale 1.4 to 1 with a small rotate settle. Reduced motion (ui.js sets data-motion from the system
+   setting): a plain fade-in, no scale. */
+.istamp[data-motion="slam"] { animation: stamp-slam var(--stamp-ms, 250ms) cubic-bezier(.3, .7, .4, 1) both; }
+.istamp[data-motion="fade"] { animation: stamp-fade var(--stamp-fade-ms, 150ms) linear both; }
+@keyframes stamp-slam {
+  0% { opacity: 0; transform: translate(-50%, -50%) rotate(-15deg) scale(1.4); }
+  55% { opacity: 1; transform: translate(-50%, -50%) rotate(-7deg) scale(.96); }
+  100% { opacity: 1; transform: translate(-50%, -50%) rotate(-9deg) scale(1); }
+}
+@keyframes stamp-fade { from { opacity: 0; } to { opacity: 1; } }
 
 /* ---------- report, start, stats, history and Menu contents ---------- */
 .report-loadout { background: var(--bg-100); border-radius: var(--radius-md); padding: 6px 10px; display: flex; flex-direction: column; gap: 4px; }
@@ -660,6 +706,10 @@ details summary { cursor: pointer; }
 .tt-badge { flex: none; width: 28px; height: 28px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--line-300); background: var(--bg-100);
   display: flex; align-items: center; justify-content: center; font: 700 8px/1 var(--font-display); color: var(--ink-muted); }
 .tt-badge.some { border-color: var(--brand); }
+/* Milestone colours: the ring and code in the milestone's colour (dimmer until something on the tab is owned); the current
+   tab fills with it, dark text on it, and its underline takes it too. */
+.tt-tab[class*="ms-"] .tt-badge { border-color: color-mix(in srgb, var(--ms) 50%, transparent); color: var(--ms); }
+.tt-tab[class*="ms-"] .tt-badge.some { border-color: var(--ms); }
 .tt-tabtext { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .tt-tabname { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tt-cnt { font: 400 10px/1 var(--font-mono); color: var(--ink-faint); }
@@ -668,6 +718,8 @@ details summary { cursor: pointer; }
 .tt-tab[aria-selected="true"] .tt-cnt { color: var(--brand-light); }
 .tt-tab[aria-selected="true"] .tt-badge { border-color: var(--brand); background: var(--brand); color: var(--on-brand); box-shadow: 0 0 14px rgba(155,123,255,.55); }
 .tt-tab[aria-selected="true"]::after { content: ''; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 3px; border-radius: 3px; background: var(--brand); box-shadow: 0 0 10px rgba(155,123,255,.7); }
+.tt-tab[class*="ms-"][aria-selected="true"] .tt-badge { border-color: var(--ms); background: var(--ms); color: var(--on-brand); box-shadow: 0 0 14px color-mix(in srgb, var(--ms) 55%, transparent); }
+.tt-tab[class*="ms-"][aria-selected="true"]::after { background: var(--ms); box-shadow: 0 0 10px color-mix(in srgb, var(--ms) 70%, transparent); }
 .tt-main { flex: 1; min-height: 0; display: flex; gap: 16px; padding: 12px 20px 12px 14px; }
 .tt-mapwrap { flex: 1; min-width: 0; display: flex; align-items: flex-start; justify-content: center; }
 .tt-map { display: block; max-width: 100%; height: auto; overflow: visible; }
@@ -805,6 +857,9 @@ details summary { cursor: pointer; }
   .stab .badge > .pin { right: -9px; top: -7px; }
   .stab.on .badge { background: var(--brand); color: var(--on-brand); }
   .stab.on::after { content: ""; position: absolute; left: 50%; bottom: -10px; margin-left: -5px; border: 5px solid transparent; border-top: 6px solid var(--brand); border-bottom: 0; }
+  .stab[class*="ms-"] .badge { border-color: var(--ms); color: var(--ms); }
+  .stab[class*="ms-"].on .badge { background: var(--ms); color: var(--on-brand); }
+  .stab[class*="ms-"].on::after { border-top-color: var(--ms); }
   .stab.neck .badge { border-color: var(--gold); box-shadow: var(--glow-gold); }
   .stab.cleared .badge { border-color: var(--gold); color: var(--gold); font-size: 16px; }
   .stab.cleared.on .badge { background: var(--gold); color: var(--on-brand); }
@@ -820,6 +875,7 @@ details summary { cursor: pointer; }
   .col-head { flex-direction: row; justify-content: space-between; align-items: baseline; gap: 10px; text-align: left; }
   .col-head > .badge, .col:not(:last-child) .col-head::before { display: none; }
   .col h2 { font-size: 16px; line-height: 18px; white-space: nowrap; }
+  .col[class*="ms-"] h2 { padding-bottom: 0; box-shadow: none; } /* the phone's stage tabs carry the milestone colour */
   .col-head > .slots, .col-head > .label { justify-content: flex-end; text-align: right; }
   .col-frame { display: block; grid-row: 2; grid-column: 1; position: relative; z-index: 1; pointer-events: none; }
   .col.bottleneck .col-frame > .fr { --lc: color-mix(in srgb, var(--gold) 65%, transparent); }
@@ -989,6 +1045,9 @@ details summary { cursor: pointer; }
   .selt { bottom: -11px; font-size: 9px; padding: 4px 7px; }
   .ocard { height: 156px; padding: 12px 10px; gap: 8px; }
   .ocard[aria-checked="true"] { transform: translateY(-8px); }
+  .choices.iss-result > .res-chosen, .choices.iss-result > .res-chosen:hover { transform: translateY(-8px); }
+  .istamp, .istamp-ink { border-radius: 7px; }
+  .istamp-ink { border-width: 3px; padding: 6px calc(9px - .14em) 6px 9px; font-size: 18px; }
   .ohead .label { display: none; }
   .otitle { font-size: 14px; line-height: 1.2; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
   .orows { gap: 6px; }

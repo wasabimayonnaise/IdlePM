@@ -51,6 +51,11 @@
   let reportMinimized = false;
   let lastBoard = '';
   let lastOverlayKey = '';
+  // The issue result (release 13.1): once Safe or Risky is confirmed (the roll and its effects happen as before), the issue
+  // popup shows the outcome, with a stamp on the chosen card, while the board stays paused; it closes by itself
+  // PM.config.ui.resultHoldMs after the stamp lands, or at once on any click, tap, Enter, Space or Escape.
+  // { id, record (state.lastIssueResult), token (the pause, statsui openPause), timer, ready (input may skip it now) }
+  let issueHold = null;
   // Phone layout (design/phone.md): the board shows one stage column at a time, picked with the stage tabs or a sideways
   // swipe; the perk hand opens as a bottom sheet; popups use the phone frame. When it applies (600px or less, or an upright
   // touch screen up to 760px) is defined once in viewport.js (PHONE_QUERY), which styles.css's phone block matches; this
@@ -621,7 +626,7 @@
       const st = c.st;
       const speedPct = E.perk(state, 'speed', st.id);
       const unit = st.level === 'job' ? 'Job' : 'housing';
-      html += '<section class="col' + (c === neck ? ' bottleneck' : '') + (st.id === phoneStage ? ' on' : '') + '" id="col-' + st.id + '" data-test="stage-' + st.id + '" data-stage="' + st.id + '"><div class="col-head">' +
+      html += '<section class="col ms-' + st.id + (c === neck ? ' bottleneck' : '') + (st.id === phoneStage ? ' on' : '') + '" id="col-' + st.id + '" data-test="stage-' + st.id + '" data-stage="' + st.id + '"><div class="col-head">' +
         '<span class="badge" data-test="station-badge" aria-hidden="true">' + SH.compass(st.id) + STATION[st.id] + (c === neck ? balloon('neck', true) : '') + '</span><h2>' + esc(st.name) + '</h2>' +
         '<div class="slots label"><span aria-hidden="true">' + pips(c.used, c.slots) + '</span>' + (c.free === 0 ? ' FULL' : '') + ' · ' + (unit === 'housing' ? 'housing · ' : '') +
         '×' + fmt(st.speed) + (speedPct ? ' +' + speedPct + '%' : '') +
@@ -735,7 +740,7 @@
     items.push({ id: 'cleared', label: icon('target'), name: 'Cleared this week', count: clearedCount + (clearedCount === 1 ? ' Job' : ' Jobs'), say: clearedCount + ' cleared', neck: false });
     const html = items.map(function (t) {
       const on = t.id === phoneStage;
-      return '<button type="button" role="tab" class="stab' + (on ? ' on' : '') + (t.neck ? ' neck' : '') + (t.id === 'cleared' ? ' cleared' : '') + '" id="sttab-' + t.id + '" data-test="stage-tab" data-stage="' + t.id +
+      return '<button type="button" role="tab" class="stab' + (t.id === 'cleared' ? '' : ' ms-' + t.id) + (on ? ' on' : '') + (t.neck ? ' neck' : '') + (t.id === 'cleared' ? ' cleared' : '') + '" id="sttab-' + t.id + '" data-test="stage-tab" data-stage="' + t.id +
         '" aria-selected="' + on + '" aria-controls="col-' + t.id + '" tabindex="' + (on ? 0 : -1) + '" aria-label="' + esc(t.name + ', ' + t.say + (t.neck ? ', bottleneck' : '')) + '">' +
         '<span class="badge" aria-hidden="true">' + SH.compass('tab-' + t.id) + t.label + (t.neck && neckN ? '<span class="pin balloon n-neck">' + neckN + '</span>' : '') + '</span>' +
         '<span class="stab-n label" aria-hidden="true">' + t.count + '</span></button>';
@@ -1080,6 +1085,7 @@
   function overlayMode() {
     if (screen) return screen.mode;
     if (!state) return null;
+    if (issueHold) return 'issue-result';
     if (state.issue) return 'issue';
     if (state.phase === 'opening') return 'opening';
     if (hasReport() && reportMinimized) return null;
@@ -1171,12 +1177,25 @@
   // A Safe or Risky choice: badge, title, an odds bar (Safe one solid bar; Risky split by its real odds), and each outcome as
   // a big percentage beside what happens. Everything comes from the issue's own options. Outcome text that does not fit
   // steps down one size, then clamps, with the full text in the card's tooltip (fitCards).
-  function issueCard(o, i) {
+  // res (the result view, release 13.1): { chosen, outcome, stamp }. The cards are no longer choices; on the chosen card the
+  // outcome that did not happen dims and the stamp lands across it.
+  function issueCard(o, i, res) {
     const risky = o.kind === 'risky';
     const pct = risky ? Math.round(o.chance * 100) : 100;
+    const won = res && res.chosen && risky ? res.outcome.success : null;
     const row = function (p, cls, label, cons) {
-      return '<span class="orow"><span class="opct ' + cls + '">' + p + '%</span><span class="otext">' + (label ? '<b>' + esc(label) + ':</b> ' : '') + esc(cons.join(' ')) + '</span></span>';
+      const off = won !== null && (cls === 'ok') !== won; // the outcome that did not happen
+      return '<span class="orow' + (off ? ' off' : '') + '"' + (off ? ' data-test="issue-row-off"' : '') + '><span class="opct ' + cls + '">' + p + '%</span><span class="otext">' + (label ? '<b>' + esc(label) + ':</b> ' : '') + esc(cons.join(' ')) + '</span></span>';
     };
+    if (res) {
+      return '<div class="ocard o-' + o.kind + (res.chosen ? ' res-chosen' : ' res-other') + '" data-test="issue-' + o.kind + '" data-result="' + (res.chosen ? 'chosen' : 'other') + '">' +
+        '<span class="ohead"><span class="obadge">' + (risky ? 'RISKY' : 'SAFE') + '</span><span class="label">' + (res.chosen ? (risky ? 'rolled' : 'chosen') : 'not chosen') + '</span></span>' +
+        '<span class="otitle">' + esc(o.label) + '</span>' +
+        '<span class="odds" aria-hidden="true">' + (risky ? '<span class="ok' + (won === false ? ' off' : '') + '" style="flex:' + pct + '"></span><span class="bad' + (won === true ? ' off' : '') + '" style="flex:' + (100 - pct) + '"></span>' : '<span class="safe"></span>') + '</span>' +
+        '<span class="orows">' + (risky ? row(pct, 'ok', o.success.label, o.success.consequences) + row(100 - pct, 'bad', o.failure.label, o.failure.consequences)
+          : row(100, 'safe', '', o.consequences)) + '</span>' +
+        (res.chosen ? stampHtml(res.stamp) : '') + '</div>';
+    }
     const full = risky ? [pct + '% ' + o.success.label + ': ' + o.success.consequences.join(' '), (100 - pct) + '% ' + o.failure.label + ': ' + o.failure.consequences.join(' ')]
       : ['100%: ' + o.consequences.join(' ')];
     return '<button type="button" class="ocard o-' + o.kind + '" role="radio" aria-checked="false" tabindex="-1" data-test="issue-' + o.kind + '" data-choice="' + i +
@@ -1187,6 +1206,13 @@
       '<span class="orows">' + (risky ? row(pct, 'ok', o.success.label, o.success.consequences) + row(100 - pct, 'bad', o.failure.label, o.failure.consequences)
         : row(100, 'safe', '', o.consequences)) + '</span>' +
       '<span class="selt" data-test="selected-tab" aria-hidden="true">Selected</span></button>';
+  }
+  // The inked stamp (design-system.md, "Result stamp"): APPROVED, DENIED or FILED across the middle of the chosen card. It
+  // slams in (scale 1.4 to 1 with a small rotate settle) or, with reduced motion, fades in; data-motion says which.
+  function stampHtml(st) {
+    const ui = PM.config.ui;
+    return '<span class="istamp ist-' + st.kind + '" data-test="issue-stamp" data-stamp="' + st.kind + '" data-motion="' + (reducedMotion() ? 'fade' : 'slam') + '"' +
+      ' style="--stamp-ms:' + ui.stampMs + 'ms;--stamp-fade-ms:' + ui.stampFadeMs + 'ms" aria-hidden="true"><span class="istamp-ink">' + st.word + '</span></span>';
   }
   // On a phone the cards are compact; the selected card's full text shows in the details box under them (choice-detail,
   // filled by applyChoice; hidden on wider screens, where the cards carry their text).
@@ -1316,8 +1342,11 @@
       const r = E.upgradePerk(state, v);
       message = r.ok ? 'Upgraded to ' + r.to + '-tier; effective from next week.' : r.reason;
       upgradeView = false; upgradeSel = null;
-    } else if (mode === 'issue') { const r = E.resolveIssue(state, Number(v), Date.now()); message = r.ok ? '' : r.reason; }
-    else return;
+    } else if (mode === 'issue') {
+      const r = E.resolveIssue(state, Number(v), Date.now());
+      message = r.ok ? '' : r.reason;
+      if (r.ok) startResult();
+    } else return;
     render();
   }
 
@@ -1545,14 +1574,29 @@
   function gamePopup(mode) {
     const last = state.settlements[state.settlements.length - 1];
     const maxPerks = state.config.maxPermanentPerks;
+    const issJob = function (iss, job) {
+      return '<div class="iss-job"><b class="iss-id">' + esc(job.id) + '</b><span class="iss-name">' + esc(job.name) + ' · ' + esc(job.hub) + '</span><span class="label">' + fmt(job.passings) +
+        ' passings · ' + esc(stageName(iss.stage)) + (iss.housing !== null && iss.housing >= 0 ? ' · housing ' + (iss.housing + 1) + ' of ' + job.housings : '') + ' · ' + esc(E.clockView(state).day) + '</span></div>';
+    };
     if (mode === 'issue') {
       const iss = state.issue;
       const job = E.jobById(state, iss.jobId);
       return { id: 'issue', label: 'Issue · board paused', title: esc(iss.title), counter: '<span class="issue-badge">ISSUE</span>',
-        body: '<div class="iss-job"><b class="iss-id">' + esc(job.id) + '</b><span class="iss-name">' + esc(job.name) + ' · ' + esc(job.hub) + '</span><span class="label">' + fmt(job.passings) +
-          ' passings · ' + esc(stageName(iss.stage)) + (iss.housing !== null && iss.housing >= 0 ? ' · housing ' + (iss.housing + 1) + ' of ' + job.housings : '') + ' · ' + esc(E.clockView(state).day) + '</span></div>' +
-          '<p class="iss-text">' + esc(iss.text) + ' The whole board is paused until you choose.</p>' + choicesHtml('Issue choices', iss.options.map(issueCard).join(''), 'issue-choices'),
+        body: issJob(iss, job) + '<p class="iss-text">' + esc(iss.text) + ' The whole board is paused until you choose.</p>' + choicesHtml('Issue choices', iss.options.map(function (o, i) { return issueCard(o, i); }).join(''), 'issue-choices'),
         primary: confirmBtn('issue-confirm', 'Select Safe or Risky') };
+    }
+    if (mode === 'issue-result') {
+      // The same frame as the issue (its strokes are hashed from 'issue'); the cards stay where they were.
+      const rec = issueHold.record, job = E.jobById(state, rec.jobId), st = FB.issueStamp(rec), o = rec.outcome;
+      const chosen = rec.options[rec.choice];
+      const detail = '<div class="choice-detail has-sel iss-result-detail" data-test="choice-detail"><div class="cd-body"><b class="pd-name">' + esc(o.label) + '</b>' +
+        '<span class="pd-eff">' + esc(o.consequences.join(' ')) + '</span>' + (chosen.kind === 'risky' ? '<span class="pd-eff off">' + esc(o.success ? chosen.failure.label + ': ' + chosen.failure.consequences.join(' ')
+          : chosen.success.label + ': ' + chosen.success.consequences.join(' ')) + '</span>' : '') + '</div></div>';
+      return { id: 'issue', label: 'Issue · result · board paused', title: esc(rec.title), counter: '<span class="issue-badge">ISSUE</span>',
+        body: issJob(rec, job) + '<p class="iss-text">' + esc(rec.text) + '</p>' +
+          '<div class="choices issue-choices iss-result" data-test="choices" data-result="' + st.kind + '">' + rec.options.map(function (op, i) { return issueCard(op, i, { chosen: i === rec.choice, outcome: o, stamp: st }); }).join('') + '</div>' +
+          detail + '<p class="sr-only" role="status" aria-live="polite" data-test="issue-result-live"></p>',
+        primary: primaryBtn('data-test="issue-result-continue" data-result-close="1"', 'Continue') };
     }
     if (mode === 'opening') {
       const later = (state.year || 1) > 1;
@@ -1666,7 +1710,7 @@
 
   function renderOverlay() {
     const mode = overlayMode();
-    const key = screen ? 'screen|' + screenRev + '|' + isPhone() : !state ? 'none' : [mode, isPhone(), state.phase, state.week, replaceOffer, upgradeView, reportView, state.issue ? state.issue.id : '', state.tokens,
+    const key = screen ? 'screen|' + screenRev + '|' + isPhone() : !state ? 'none' : [mode, isPhone(), state.phase, state.week, replaceOffer, upgradeView, reportView, state.issue ? state.issue.id : '', issueHold ? issueHold.id : '', state.tokens,
       state.draft ? state.draft.offered.map(function (c) { return c.familyId + c.rarity; }).join() : ''].join('|');
     if (key === lastOverlayKey) return;
     lastOverlayKey = key;
@@ -1695,7 +1739,8 @@
     }
     dlg.innerHTML = popupHtml(gamePopup(mode));
     overlay.hidden = false;
-    fitCards(dlg);
+    fitCards(dlg); // the issue's result keeps the cards' text fitted as it was on the choice
+    if (mode === 'issue-result') { resultShown(dlg); return; }
     applyChoice();
     countReport(dlg);
     // A choice popup opens with focus on the frame, not on a card (a focus ring there would look like a selection); the
@@ -1777,6 +1822,38 @@
     }
   });
 
+  // ---------- the issue result (release 13.1) ----------
+  // The board stays paused while the result shows (the same pause as an info popup: no game time passes); a held key or the
+  // click that confirmed cannot skip it (input counts from the next task on, and key repeats never do).
+  function startResult() {
+    const rec = state.lastIssueResult, ui = PM.config.ui;
+    issueHold = { id: rec.id + ':' + state.issueLog.length, record: rec, token: SU.openPause(E, state, Date.now()), timer: null, ready: false };
+    const hold = issueHold;
+    setTimeout(function () { hold.ready = true; }, 0);
+    if (!FB.shouldHoldResult(rec)) hold.timer = setTimeout(function () { if (issueHold === hold) endResult(); }, (reducedMotion() ? ui.stampFadeMs : ui.stampMs) + ui.resultHoldMs);
+  }
+  function endResult() {
+    const hold = issueHold;
+    if (!hold) return;
+    clearTimeout(hold.timer);
+    issueHold = null;
+    if (state && !passive) SU.closeResume(E, state, Date.now(), hold.token);
+    render();
+  }
+  // Shown: focus on the frame (not the button, so the key that confirmed cannot press it), then the announcement, once.
+  function resultShown(dlg) {
+    dlg.focus();
+    const live = dlg.querySelector('[data-test="issue-result-live"]'), say = FB.issueStamp(issueHold.record).say;
+    setTimeout(function () { if (live.isConnected) live.textContent = say; }, 60);
+  }
+  document.addEventListener('keydown', function (ev) {
+    if (!issueHold || ['Enter', ' ', 'Escape'].indexOf(ev.key) < 0) return;
+    ev.preventDefault(); ev.stopPropagation();
+    if (ev.repeat || !issueHold.ready) return;
+    endResult();
+  }, true);
+  $('overlay').addEventListener('click', function () { if (issueHold && issueHold.ready) endResult(); });
+
   // Non-blocking result of the last issue choice (IssueToast): one line, the outcome badge and a short result; the full
   // outcome is in its tooltip (hover and focus) and read out by screen readers. Coloured by outcome: success (green),
   // failure (warn), Safe (brand). It sits in the band between the HUD and the board, clear of the route line and badges.
@@ -1803,7 +1880,7 @@
     if ($('overlay').hidden) return;
     // Escape = the popup's Minimize / Back / Cancel / Close (the button marked data-esc), where there is one; never during an issue.
     if (ev.key === 'Escape') {
-      if (overlayMode() === 'issue') return;
+      if (overlayMode() === 'issue' || overlayMode() === 'issue-result') return;
       const b = $('dialog').querySelector('[data-esc]');
       if (b && !b.disabled) { ev.preventDefault(); b.click(); }
       return;
@@ -2538,6 +2615,10 @@
   // The map geometry (each milestone's route shape, desktop 'wide' and 'phone') is data in src/tree.js: TR.layout().
   function ttColor(n) { return n.kind === 'start' ? TR.TRUNK_COLOR : TR.LINE_COLORS[n.line]; }
   function ttRgba(c, a) { return 'rgba(' + TT_RGB[c] + ',' + a + ')'; }
+  // Section hatching (release 13.1): faint violet-grey 1px lines every 7 units at 45 degrees over the locked fill, the SVG
+  // form of repeating-linear-gradient(135deg, rgba(138,127,181,.22) 0 1px, transparent 1px 7px).
+  const TT_HATCH = '<defs><pattern id="tt-hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">' +
+    '<rect width="7" height="7" fill="#1B1729"/><path d="M0.5 0 V7" stroke="rgba(138,127,181,.22)" stroke-width="1"/></pattern></defs>';
   // How an unlock looks: owned (bought, or an upgrade with a level), buyable (its step can be bought, bank aside), locked,
   // deferred (an end that comes in the next update).
   function ttLook(n) {
@@ -2548,7 +2629,8 @@
   }
   function ttShape(n, x, y, look, phone, dir, nd) {
     const c = ttColor(n), lv = TR.level(state, n.id), cap = TR.cap(state, n.id);
-    const fill = look === 'owned' ? ttRgba(c, n.kind === 'upgrade' ? (0.2 + 0.45 * lv / cap).toFixed(2) : 0.5) : look === 'buyable' ? '#211C33' : '#1B1729';
+    // Locked (not reachable yet, or coming in the next update): the 45 degree section hatch over the dark fill (TT_HATCH).
+    const fill = look === 'owned' ? ttRgba(c, n.kind === 'upgrade' ? (0.2 + 0.45 * lv / cap).toFixed(2) : 0.5) : look === 'buyable' ? '#211C33' : 'url(#tt-hatch)';
     const stroke = look === 'locked' ? ttRgba(c, 0.45) : c;
     const attrs = ' fill="' + fill + '" stroke="' + stroke + '" stroke-width="' + (look === 'owned' ? 2.5 : look === 'buyable' ? 2 : 1.5) + '"' +
       (look === 'locked' ? ' stroke-dasharray="3 2"' : '') + (look === 'buyable' ? ' style="filter:drop-shadow(0 0 5px ' + ttRgba(c, 0.6) + ')"' : '');
@@ -2656,12 +2738,12 @@
         : '<circle class="tt-hit" cx="' + x + '" cy="' + y + '" r="20" fill="transparent"/><circle class="tt-focus" cx="' + x + '" cy="' + y + '" r="21" fill="none"/>';
       marks += '<g class="tt-node" role="button" tabindex="0" data-tree-node="' + n.id + '" data-test="tree-node" data-kind="' + n.kind + '" data-look="' + look + '"' + (on ? ' aria-current="true"' : '') +
         ' aria-label="' + esc(n.name + ', ' + lineName + ', ' + stateWord) + '">' + hit +
-        ring + '<g class="tt-shape" data-shape="' + n.id + '">' + ttShape(n, x, y, look, phone, nd.dir, nd) + '</g>' + lab + '</g>';
+        ring + '<g class="tt-shape" data-shape="' + n.id + '"' + (look === 'locked' ? ' data-texture="hatch"' : '') + '>' + ttShape(n, x, y, look, phone, nd.dir, nd) + '</g>' + lab + '</g>';
     });
     // Desktop: the drawing is cropped to its extent and drawn at L.px (filling the map area); its text scale k keeps names
     // at 11px or more. Phone: the map fills the width.
     return '<svg class="tt-map" data-test="tree-map" data-route="' + L.route + '" role="group" aria-label="' + esc(TR.STAGE_NAMES[stage] + ' upgrades: three lines from ' + start.name) + '" viewBox="' + L.vb.join(' ') + '"' +
-      (phone ? '' : ' width="' + L.px[0] + '" height="' + L.px[1] + '"') + ' style="--tt-k:' + L.k + '">' +
+      (phone ? '' : ' width="' + L.px[0] + '" height="' + L.px[1] + '"') + ' style="--tt-k:' + L.k + '">' + TT_HATCH +
       glow + edges + labels + marks + '</svg>';
   }
   // The details of the selected unlock: line and name, effect, the caps a triangle raises, needs, cost and the bank after.
@@ -2705,7 +2787,7 @@
       : 'View only · Year ' + state.year;
     const tabs = '<div role="tablist" class="tt-tabs" aria-label="Milestones">' + TR.STAGES.map(function (st) {
       const on = st === stage, cnt = TR.count(state, st);
-      return '<button role="tab" class="tt-tab" id="tt-tab-' + st + '" data-test="tree-tab-' + st + '" aria-selected="' + on + '" aria-controls="tt-panel" tabindex="' + (on ? 0 : -1) + '" data-sv="tree-tab" data-arg="' + st + '"' +
+      return '<button role="tab" class="tt-tab ms-' + st + '" id="tt-tab-' + st + '" data-test="tree-tab-' + st + '" aria-selected="' + on + '" aria-controls="tt-panel" tabindex="' + (on ? 0 : -1) + '" data-sv="tree-tab" data-arg="' + st + '"' +
         (on && sc.focus !== 'node' ? ' data-autofocus' : '') + '><span class="tt-badge' + (cnt.owned ? ' some' : '') + '">' + TR.BADGES[st] + '</span><span class="tt-tabtext"><span class="tt-tabname">' + TT_TAB[st] +
         '</span><span class="tt-cnt" data-test="tree-count">' + cnt.owned + (phone ? '/' : ' / ') + cnt.total + '</span></span></button>';
     }).join('') + '</div>';
@@ -2920,6 +3002,7 @@
     tipHover = tipFocus = tipShown = tipDismissed = null;
     if (saveNoticeKind === 'import' || saveNoticeKind === 'history') hideSaveNotice();
     clickWindow = []; lastTickAt = Date.now(); lastHistoryKey = null; infoPause = null;
+    if (issueHold) { clearTimeout(issueHold.timer); issueHold = null; }
     // A save can only stop on an unsettled Friday if the page closed mid-settlement: settle it once now.
     if (state.phase === 'friday' && state.config.autoWeekReport) {
       E.endWeek(state);

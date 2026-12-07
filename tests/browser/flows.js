@@ -140,6 +140,14 @@ class Game {
   async choose(card, index, confirm) {
     await this.click(card, index || 0, 'dialog');
     await this.click(confirm);
+    if (confirm === 'issue-confirm') await this.skipResult();
+  }
+  // Release 13.1: a confirmed issue shows its result (the stamp on the chosen card) until it closes by itself; flows that only
+  // play on skip it with a click (or a tap), as a player may. The flow issue-stamp checks the wait itself.
+  async skipResult(tap) {
+    await this.waitScreen('issue-result');
+    await (tap ? this.tap('issue-result-continue') : this.click('issue-result-continue'));
+    await this.waitFor(() => document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') !== 'issue-result', [], 3000, 'the issue result closed');
   }
   waitNoScreen(timeout) { return this.waitFor(() => !document.querySelector('[data-test="dialog"]').hasAttribute('data-test-screen'), [], timeout, 'no popup'); }
   count(hook, within) { return this.run((h, w) => { const r = w ? document.querySelector('[data-test="' + w + '"]') : document; return r ? r.querySelectorAll('[data-test="' + h + '"]').length : 0; }, hook, within || null); }
@@ -197,6 +205,7 @@ class Game {
       if (s.screen) await this.noScroll(); // every popup met in play fits its frame
       if (await this.run(done, ...(args || []))) return;
       if (s.screen === 'issue' && !opts.stopAtIssue) await this.choose('issue-safe', 0, 'issue-confirm');
+      else if (s.screen === 'issue-result') await this.click('issue-result-continue');
       else if (s.screen === 'opening') await this.choose('opening-pick', 0, 'opening-take');
       else if (s.screen === 'draft') await this.choose('draft-pick', 0, 'draft-take');
       else if (s.screen === 'replace') await this.choose('replace-pick', 0, 'replace-confirm');
@@ -1166,6 +1175,7 @@ flows['popups'] = async function (env) {
   await g.page.doubleClick(sp.x, sp.y);
   await g.waitFor(() => !window.idlePMState.issue, [], 3000, 'issue resolved by double click');
   env.check(await g.run((k) => window.idlePMState.issueLog.length === k + 1 && window.idlePMState.lastIssueResult.outcome.kind === 'safe', n), 'a double click on Safe takes it at once');
+  await g.skipResult();
   // The result toast: one line, clear of the station badges and the route line, full text in its tooltip.
   const toast = await g.run(() => {
     const t = document.querySelector('[data-test="issue-result"]'), r = t.getBoundingClientRect();
@@ -1702,6 +1712,7 @@ flows['phone-popups'] = async function (env) {
   await g.tap('issue-safe', 0, 'dialog');
   await g.tap('issue-confirm');
   await g.waitFor(() => !window.idlePMState.issue, [], 3000, 'issue resolved');
+  await g.skipResult(true);
   // The draft: short labels on a phone, three cards in one row, no scrolling; then Upgrade and Replace.
   await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], { label: 'the week report' });
   const labels = await g.run(() => ({ skip: (document.querySelector('[data-test="draft-skip"]') || {}).textContent || null, reroll: document.querySelector('[data-test="draft-reroll"]').textContent,
@@ -1838,6 +1849,8 @@ flows['phone-fit-popups'] = async function (env) {
     await g.tap('issue-risky', 0, 'dialog'); await fitCheck(env, g, size, 'issue, Risky selected');
     await g.tap('issue-safe', 0, 'dialog'); await g.tap('issue-confirm');
     await g.waitFor(() => !window.idlePMState.issue, [], 3000, 'issue resolved');
+    await g.waitScreen('issue-result'); await fitCheck(env, g, size, 'issue result popup');
+    await g.skipResult(true);
     await fitCheck(env, g, size, 'issue result');
     await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], { label: 'the week report' });
     for (let i = 0; i < 3; i++) { await g.tap('draft-pick', i, 'dialog'); await fitCheck(env, g, size, 'draft, card ' + (i + 1)); }
@@ -1940,6 +1953,7 @@ flows['phone-details'] = async function (env) {
     await sweep(g, size, 'issue', options, pageLoadIssue, (o) => o.id + ' ' + o.kind);
     await g.tap('issue-safe', 0, 'dialog'); await g.tap('issue-confirm');
     await g.waitFor(() => !window.idlePMState.issue, [], 3000, 'issue resolved');
+    await g.skipResult(true);
     await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], { label: 'the week report' });
     await g.run(pageFullHand);
     await g.tap('report-minimize'); await g.waitNoScreen();
@@ -2678,6 +2692,170 @@ flows['quarter-budget'] = async function (env) {
   }
 };
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'quarter-budget'];
+// ---------- release 13.1: the look (milestone colours, textures) and the issue result stamp ----------
+const MS_COLORS = { ce: '90, 184, 255', design: '184, 232, 106', permit: '255, 143, 192', construction: '255, 181, 71', activation: '57, 242, 195' };
+// The stamp popup as it shows: which word, where, how it moves, what dims, what is announced, and whether time stands still.
+function pageStamp() {
+  const d = document.querySelector('[data-test="dialog"]'), st = d.querySelector('[data-test="issue-stamp"]');
+  const chosen = d.querySelector('[data-result="chosen"]'), other = d.querySelector('[data-result="other"]');
+  const ink = st && getComputedStyle(st.firstElementChild);
+  const live = d.querySelector('[data-test="issue-result-live"]');
+  const sr = st && st.getBoundingClientRect(), cr = chosen && chosen.getBoundingClientRect();
+  const seen = !!(sr && sr.width > 40 && getComputedStyle(st).display !== 'none' && getComputedStyle(st).opacity === '1' &&
+    sr.left + sr.width / 2 > cr.left && sr.left + sr.width / 2 < cr.right && sr.top + sr.height / 2 > cr.top && sr.top + sr.height / 2 < cr.bottom);
+  return { seen: seen, size: sr ? Math.round(sr.width) + 'x' + Math.round(sr.height) : '', screen: d.getAttribute('data-test-screen'), word: st ? st.textContent : null, kind: st && st.getAttribute('data-stamp'), motion: st && st.getAttribute('data-motion'),
+    anim: st && getComputedStyle(st).animationName, inChosen: !!(chosen && st && chosen.contains(st)), chosen: chosen && chosen.getAttribute('data-test'),
+    otherOpacity: other ? +getComputedStyle(other).opacity : null, off: d.querySelectorAll('[data-test="issue-row-off"]').length,
+    live: live ? live.textContent : null, liveRole: live && live.getAttribute('aria-live'), mask: ink ? (ink.maskImage || ink.webkitMaskImage || '') : '',
+    font: ink ? ink.fontFamily + ' ' + ink.fontWeight + ' ' + ink.fontSize : '', paused: window.idlePMState.paused, simMs: window.idlePMState.simMs,
+    phase: window.idlePMState.phase, issues: window.idlePMState.issueLog.length };
+}
+// A fresh run at Week 1 on a phone (taps only).
+async function phoneWeek1(env, query) {
+  const g = await phoneGame(env, query);
+  g.touch = true;
+  await g.waitScreen('opening');
+  await g.tap('opening-pick', 0, 'dialog'); await g.tap('opening-take');
+  await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await g.tap('main-action');
+  await g.waitFor(() => window.idlePMState.phase === 'running', [], 5000, 'week running');
+  return g;
+}
+// The result of an issue: confirming Safe or Risky keeps the popup open with a stamp on the chosen card (FILED, APPROVED,
+// DENIED), the other card faded, the outcome that did not happen dimmed, the board paused; it closes by itself
+// (config.ui.resultHoldMs after the stamp lands), a click skips it, a held key skips nothing, reduced motion fades it in.
+// Fixtures: the Risky odds are set to 100% or 0% through window.idlePMState so each stamp shows; for the screenshots the popup
+// is held open through window.IdlePM.feedback.shouldHoldResult (the hook Build 14 will use) and closed with a click.
+flows['issue-stamp'] = async function (env) {
+  const dir = path.join(ROOT, 'screenshots');
+  if (env.shots) fs.mkdirSync(dir, { recursive: true });
+  const saved = [];
+  env.note('fixtures: Risky odds set to 100% / 0% through window.idlePMState; the screenshots hold the popup open through IdlePM.feedback.shouldHoldResult');
+  const hold = (g, on) => g.run((v) => { const F = window.IdlePM.feedback; if (!F.__realHold) F.__realHold = F.shouldHoldResult; F.shouldHoldResult = v ? () => true : F.__realHold; }, on);
+  const holdMs = require(path.join(ROOT, 'src/config.js')).ui.resultHoldMs;
+  for (const kind of ['wide', 'phone']) {
+    const phone = kind === 'phone';
+    const g = phone ? await phoneWeek1(env, 'seed=4&week=6&issueChance=1') : await env.game();
+    if (!phone) await g.startWeek1('seed=4&week=6&issueChance=1');
+    await (phone ? g.phoneSpeed(3) : g.speed(3));
+    const press = (hook, i, w) => phone ? g.tap(hook, i, w) : g.click(hook, i, w);
+    const atIssue = () => !!document.querySelector('[data-test="dialog"][data-test-screen="issue"]');
+    // [the card, Risky odds (null: Safe), the stamp, how it is closed]
+    const rounds = [['issue-safe', null, 'filed', 'click'], ['issue-risky', 1, 'approved', 'click card'], ['issue-risky', 0, 'denied', 'reduced motion']];
+    for (const [card, odds, want, how] of rounds) {
+      await g.playUntil(atIssue, [], { stopAtIssue: true, timeout: 60000, label: 'an issue (' + want + ')' });
+      if (odds !== null) await g.run((p) => { window.idlePMState.issue.options.find((o) => o.kind === 'risky').chance = p; }, odds);
+      if (how === 'reduced motion') await g.run(pageReducedMotion, true);
+      await hold(g, true);
+      await press(card, 0, 'dialog'); await press('issue-confirm');
+      await g.waitScreen('issue-result');
+      await sleep(450);
+      const a = await g.run(pageStamp);
+      await sleep(300);
+      const b = await g.run(pageStamp);
+      const word = { filed: 'FILED', approved: 'APPROVED', denied: 'DENIED' }[want];
+      env.check(a.word === word && a.kind === want && a.inChosen && a.chosen === card && a.seen, kind + ': the ' + word + ' stamp shows across the middle of the chosen card (' + JSON.stringify({ word: a.word, chosen: a.chosen, size: a.size, seen: a.seen }) + ')');
+      env.check(a.otherOpacity !== null && a.otherOpacity <= 0.4 && a.off === (odds === null ? 0 : 1), kind + ' ' + want + ': the other card fades (' + a.otherOpacity + ') and the outcome that did not happen dims (' + a.off + ' row)');
+      env.check(new RegExp('^' + word.charAt(0) + word.slice(1).toLowerCase() + ': ').test(a.live) && a.liveRole === 'polite', kind + ' ' + want + ': announced once, politely: "' + a.live + '"');
+      env.check(/data:image\/png;base64,iVBOR/.test(a.mask) && /Space Mono/.test(a.font) && /700/.test(a.font), kind + ' ' + want + ': inked (an inline PNG mask, ' + a.mask.length + ' chars), ' + a.font);
+      env.check(a.paused && b.simMs === a.simMs, kind + ' ' + want + ': the board stays paused while the result shows');
+      if (how === 'reduced motion') {
+        env.check(a.motion === 'fade' && a.anim === 'stamp-fade', kind + ': with reduced motion the stamp fades in (' + a.motion + ', ' + a.anim + ')');
+        await g.run(pageReducedMotion, false);
+      } else env.check(a.motion === 'slam' && a.anim === 'stamp-slam', kind + ' ' + want + ': the stamp slams in (' + a.anim + ')');
+      if (env.shots) { const f = env.shotPrefix + '-' + (phone ? 'phone' : 'desktop') + '-issue-' + want + '.png'; await g.page.screenshot(path.join(dir, f)); saved.push(f); }
+      await hold(g, false);
+      // Any click or tap skips the wait: on the chosen card itself, or on the Continue button.
+      const t0 = Date.now();
+      await press(how === 'click card' ? card : 'issue-result-continue', 0, how === 'click card' ? 'dialog' : null);
+      await g.waitFor(() => document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') !== 'issue-result', [], 3000, 'the result closed');
+      const c = await g.run(pageStamp);
+      env.check(Date.now() - t0 < 900 && !c.paused && c.phase === 'running', kind + ' ' + want + ': a ' + (phone ? 'tap' : 'click') + ' closes it at once and the week runs on (' + (Date.now() - t0) + 'ms)');
+    }
+    // It closes by itself about resultHoldMs after the stamp lands. In Brave, Enter held down confirms once and skips nothing.
+    await g.playUntil(atIssue, [], { stopAtIssue: true, timeout: 60000, label: 'an issue (closes by itself)' });
+    const n0 = await g.run(() => window.idlePMState.issueLog.length);
+    await press('issue-safe', 0, 'dialog');
+    const keys = !phone && typeof g.page.holdKey === 'function';
+    const t0 = Date.now();
+    if (keys) await g.page.holdKey('Enter', 8); else await press('issue-confirm');
+    await g.waitFor(() => document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') === 'issue-result', [], 3000, 'the result');
+    if (keys) env.check((await g.run(pageStamp)).screen === 'issue-result', kind + ': a held Enter confirms once and does not skip the result');
+    await g.waitFor(() => document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') !== 'issue-result', [], 5000, 'the result closing by itself');
+    const dt = Date.now() - t0, e = await g.run(pageStamp);
+    env.check(dt >= holdMs && dt < holdMs + 1500 && e.issues === n0 + 1 && !e.paused, kind + ': the result closes by itself after ' + dt + 'ms (hold ' + holdMs + 'ms) and the week runs on');
+    if (!keys && !phone) env.hand('a held Enter or Space on the issue result skips at most that one result (headless Firefox gives the page no focus; checked in Brave)');
+  }
+  if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
+};
+flows['issue-stamp'].timeout = 240000;
+
+// The look: milestone colours on the desktop column headers, the phone stage tabs and the tech tree tabs; the vellum grain
+// under the board sheet and the popups; the section hatch on locked tree unlocks. With --screenshots=PREFIX it saves
+// PREFIX-desktop-board.png, PREFIX-phone-board.png, PREFIX-desktop-tree-tabs.png, PREFIX-phone-tree-tabs.png and
+// PREFIX-desktop-tree-locked.png (a locked unlock selected).
+function pageLook() {
+  const css = (el, p) => el ? getComputedStyle(el)[p] : '';
+  const heads = Array.from(document.querySelectorAll('[data-test="board"] > [data-stage]')).filter((c) => c.getAttribute('data-stage') !== 'cleared').map((c) => {
+    const b = c.querySelector('[data-test="station-badge"]'), h = c.querySelector('.col-head h2');
+    return { stage: c.getAttribute('data-stage'), ring: css(b, 'borderTopColor'), code: css(b, 'color'), line: css(h, 'boxShadow'), neck: c.classList.contains('bottleneck'), shown: !!c.offsetParent };
+  });
+  const tabs = Array.from(document.querySelectorAll('[data-test="stage-tab"]')).filter((t) => t.getAttribute('data-stage') !== 'cleared').map((t) => {
+    const b = t.querySelector('.badge');
+    return { stage: t.getAttribute('data-stage'), on: t.getAttribute('aria-selected') === 'true', ring: css(b, 'borderTopColor'), code: css(b, 'color'), fill: css(b, 'backgroundColor'), neck: t.classList.contains('neck'), shown: !!t.offsetParent };
+  });
+  const tree = Array.from(document.querySelectorAll('[data-test^="tree-tab-"]')).map((t) => {
+    const b = t.querySelector('.tt-badge');
+    return { stage: t.getAttribute('data-test').slice(9), on: t.getAttribute('aria-selected') === 'true', code: css(b, 'color'), fill: css(b, 'backgroundColor'), ring: css(b, 'borderTopColor') };
+  });
+  const locked = Array.from(document.querySelectorAll('[data-test="tree-node"][data-look="locked"]'));
+  return { heads, tabs, tree, body: css(document.body, 'backgroundImage'), dialog: css(document.querySelector('[data-test="dialog"]'), 'backgroundImage'),
+    locked: locked.length, hatched: locked.filter((n) => { const sh = n.querySelector('.tt-shape'); return sh.getAttribute('data-texture') === 'hatch' && /url\(.*#tt-hatch/.test(sh.firstElementChild.getAttribute('fill') || ''); }).length,
+    unhatched: document.querySelectorAll('[data-test="tree-node"]:not([data-look="locked"]) [data-texture]').length, pattern: !!document.querySelector('[data-test="tree-map"] pattern#tt-hatch') };
+}
+flows['look'] = async function (env) {
+  const dir = path.join(ROOT, 'screenshots');
+  if (env.shots) fs.mkdirSync(dir, { recursive: true });
+  const saved = [];
+  const shot = async (g, name) => { if (!env.shots) return; const f = env.shotPrefix + '-' + name + '.png'; await g.page.screenshot(path.join(dir, f)); saved.push(f); };
+  const rgb = (st) => 'rgb(' + MS_COLORS[st] + ')';
+  for (const kind of ['wide', 'phone']) {
+    const phone = kind === 'phone';
+    const g = phone ? await env.touchGame() : await env.game();
+    if (phone) { g.touch = true; await g.page.mobileViewport(390, 844); }
+    await importTreeBackup(env, g, 'seed=9', null);
+    await g.waitScreen('tree');
+    let m = await g.run(pageLook);
+    env.check(m.tree.length === 5 && m.tree.every((t) => t.code === (t.on ? 'rgb(18, 15, 28)' : rgb(t.stage)) && (!t.on || t.fill === rgb(t.stage))),
+      kind + ': tree tabs in their milestone colours, the current one filled (' + m.tree.map((t) => t.stage + ' ' + t.code + (t.on ? ' on ' + t.fill : '')).join('; ') + ')');
+    env.check(/grain\.png/.test(m.dialog), kind + ': the popup body has the vellum grain (' + m.dialog.slice(0, 60) + ')');
+    env.check(m.pattern && m.locked > 0 && m.hatched === m.locked && m.unhatched === 0, kind + ': every locked tree unlock is hatched and nothing else (' + m.hatched + ' of ' + m.locked + ')');
+    await shot(g, (phone ? 'phone' : 'desktop') + '-tree-tabs');
+    if (!phone) {
+      // A locked unlock selected: its hatch shows beside the details panel.
+      const id = await g.run(() => document.querySelector('[data-test="tree-node"][data-look="locked"]:not([data-kind="end"])').getAttribute('data-tree-node'));
+      await g.run((i) => document.querySelector('[data-tree-node="' + i + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true })), id);
+      await sleep(300);
+      await shot(g, 'desktop-tree-locked');
+    }
+    await (phone ? g.tap('tree-back') : g.click('tree-back'));
+    await g.waitNoScreen();
+    await sleep(300);
+    m = await g.run(pageLook);
+    env.check(/grain\.png/.test(m.body), kind + ': the board sheet has the vellum grain');
+    if (!phone) {
+      env.check(m.heads.length === 5 && m.heads.every((h) => h.code === rgb(h.stage) && (h.neck || h.ring === rgb(h.stage)) && h.line.indexOf(rgb(h.stage)) >= 0 && /-3px/.test(h.line)),
+        'desktop: each column header has its code in the milestone colour and a 3px underline in it (' + m.heads.map((h) => h.stage + ' ' + h.code).join('; ') + ')');
+      await shot(g, 'desktop-board');
+    } else {
+      env.check(m.tabs.length === 5 && m.tabs.every((t) => t.on ? t.fill === rgb(t.stage) && t.code === 'rgb(18, 15, 28)' : t.code === rgb(t.stage) && (t.neck || t.ring === rgb(t.stage))),
+        'phone: stage tabs in their milestone colours, the current one filled with dark text (' + m.tabs.map((t) => t.stage + (t.on ? ' on ' + t.fill : ' ' + t.code)).join('; ') + ')');
+      await shot(g, 'phone-board');
+    }
+  }
+  if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
+};
+
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'quarter-budget', 'issue-stamp', 'look'];
 
 module.exports = { flows, DEFAULT_ORDER, Game };
