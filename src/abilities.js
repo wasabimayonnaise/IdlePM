@@ -20,7 +20,7 @@
     'Escalate': { kind: 'issue', card: 'Risky is an automatic win' },
     'Node Split': { kind: 'instant', count: 5, pct: 25, sub: '+25% PASSINGS · NEXT 5 JOBS' },
     'Reroute': { kind: 'issue', card: 'Safe cost cut by 75%', share: 0.25 },
-    'Second Look': { kind: 'loss', offer: 'roll again with 15 points better odds', button: 'roll again', boost: 0.15, maxChance: 0.95 },
+    'Second Look': { kind: 'loss', offer: 'roll again at +15% odds', button: 'roll again', boost: 0.15, maxChance: 0.95 },
     'Redesign': { kind: 'instant', count: 2, pct: 30, sub: '+30% PASSINGS · 2 JOBS' },
     'Pre-Submittal Meeting': { kind: 'armed', count: 2, sub: 'NEXT 2 PERMITTING ISSUES SKIPPED' },
     'Fast Resubmit': { kind: 'loss', offer: 'the Job skips the trip to Design and keeps its Permitting progress', button: 'skip the trip' },

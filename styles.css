@@ -58,7 +58,7 @@ html { touch-action: manipulation; } /* a double tap never zooms the page (pinch
 /* Phone-only pieces (design/phone.md; shown in the phone block at the end): hidden on wider screens. */
 /* A queued tile that can be dragged (paused): the browser must not take a held finger for a scroll (ui.js scrolls instead). */
 .qtile[data-queue-item] { touch-action: none; }
-.stage-tabs, .notes-toggle, #h-speed-cycle, #h-perks, .q-hint, .slot-dim, .col-frame, .choice-detail, .phone-only { display: none; }
+.stage-tabs, .notes-toggle, #h-perks, .q-hint, .slot-dim, .col-frame, .choice-detail, .phone-only { display: none; }
 /* Vellum grain (release 13.1, lighter since its follow-up): a static 256px tile (assets/grain.png, made by assets/make-textures.js;
    at most 5% opaque, in uneven patches) on two surfaces only: the board's sheet (body) and the popup background (#dialog).
    A background layer, so it is never over text; everything that sits on those two surfaces has a solid fill, so the grain
@@ -164,10 +164,10 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .goalbar { display: block; height: 10px; border-radius: 8px; background: var(--bg-400); margin-top: 8px; overflow: hidden; cursor: help; }
 .goalbar span { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--brand-deep), var(--gold)); border-radius: 8px; transition: width .3s; }
 
-.hud-right { position: relative; justify-self: end; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.hud-right { position: relative; justify-self: end; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; padding-left: 234px; } /* the notes' room (14.0 finish): the score panel gives way instead of the notes covering it */
 /* General notes: live notes from the game state, each numbered; the same balloon sits beside what it refers to. It hangs to
    the left of Stats / Menu and never changes the HUD's height, so the board never moves when notes come and go. */
-.notes { position: absolute; right: calc(100% + 14px); top: 0; width: 220px; background: var(--bg-100); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; z-index: 2; }
+.notes { position: absolute; left: 0; top: 0; width: 220px; background: var(--bg-100); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; z-index: 2; }
 .notes[hidden] { display: none; }
 .notes h2 { margin: 0; color: var(--ink-muted); }
 .notes ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -175,7 +175,7 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 /* Tech tree, Stats and Menu in one row under the Bonus counter (Build 13): tighter than other buttons, so the group stays
    narrow enough for the general notes to hang between it and the score panel at 1440. */
 .hud-buttons { display: grid; grid-template-columns: auto auto auto; gap: 6px; }
-.hud-buttons button { min-height: var(--touch-min); padding: 0 10px; font-size: 13px; }
+.hud-buttons button { min-height: var(--touch-min); padding: 0 10px; font-size: 13px; white-space: nowrap; }
 /* Counter (design/components/Counter, the "Surplus" counter): the bonus passings bank, a gold number on bg-100. Its
    tooltip says where bonus passings come from. It pulses when the bank grows. On desktop it is a slim full-width row above
    Stats and Menu, so the top-right group keeps its width (the general notes hang to its left) and the HUD its height. */
@@ -187,7 +187,7 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 /* The one-line message hangs under the top-right group without adding to the HUD's height (the board never moves). */
 /* The one-line status message hangs under the top-right group, inside that group's own column (left and right pinned to
    it), so it never reaches under the general notes panel to its left and never adds to the HUD's height. Long messages wrap. */
-#h-msg { position: absolute; top: 100%; left: 0; right: 0; margin-top: 8px; text-align: right; font: 400 11px/15px var(--font-mono); color: var(--gold-light); overflow-wrap: anywhere; }
+#h-msg { position: absolute; top: 100%; left: 234px; right: 0; margin-top: 8px; text-align: right; font: 400 11px/15px var(--font-mono); color: var(--gold-light); overflow-wrap: anywhere; }
 
 /* ---------- toasts ---------- */
 /* IssueToast: the last issue's result on one line under the clock (badge, Job and short result, OK); the full text is in its
@@ -396,10 +396,11 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .tb-v svg { width: 14px; height: 12px; flex: none; }
 /* Dock icons sit exactly in the middle of their buttons; all four speed icons share one 23 x 16 box. */
 .dock button { min-height: 46px; min-width: 46px; color: var(--ink); background: var(--bg-400); display: inline-flex; align-items: center; justify-content: center; }
-#h-speeds { display: flex; gap: 4px; }
-#h-speeds button { padding: 0 10px; }
-#h-speeds button svg { width: 23px; height: 16px; fill: currentColor; display: block; flex: none; }
-#h-speeds button[aria-pressed="true"] { background: var(--brand); color: var(--on-brand); box-shadow: var(--press), var(--glow-brand); }
+/* The speed button (14.0 finish, every layout): one button that cycles 1× → 1.5× → 3× → 5× → 1×, its icon over the speed. */
+#h-speed-cycle { display: inline-flex; flex-direction: column; gap: 3px; min-width: 52px; padding: 0 8px; background: var(--brand); color: var(--on-brand); box-shadow: var(--press), var(--glow-brand); }
+#h-speed-cycle svg { width: 23px; height: 12px; fill: currentColor; display: block; flex: none; }
+#h-speed-cycle:disabled { background: var(--bg-400); color: var(--ink-dim); box-shadow: none; }
+.cyc-l { font: 700 10px/1 var(--font-mono); }
 #h-pause { min-width: 72px; }
 #h-action { min-width: 190px; color: var(--on-brand); background: var(--brand); box-shadow: var(--press), var(--glow-brand); }
 #h-action:disabled { opacity: 1; color: var(--ink-dim); background: transparent; box-shadow: none; border: 2px dashed var(--line-100); }
@@ -808,7 +809,7 @@ details summary { cursor: pointer; }
 @media (max-width: 1100px) {
   #hud { grid-template-columns: 1fr; padding: 12px 12px 0; }
   .clock-hud, .hud-right { justify-self: stretch; }
-  .hud-right { align-items: stretch; }
+  .hud-right { align-items: stretch; padding-left: 0; }
   #h-msg { position: static; margin-top: 6px; text-align: left; max-width: none; }
   #notice { position: static; margin: 12px 12px 0; max-width: none; }
   #board { grid-template-columns: repeat(6, minmax(200px, 1fr)); overflow-x: auto; padding: 0 12px 8px; margin-top: 16px; }
@@ -816,7 +817,7 @@ details summary { cursor: pointer; }
   #app { padding-bottom: 16px; }
   #perks, .dock, .titleblock { position: static; max-width: none; margin: 16px 12px 0; flex-wrap: wrap; }
   .titleblock[data-cramped] { visibility: visible; }
-  .notes { position: relative; right: auto; width: auto; align-self: stretch; }
+  .notes { position: relative; left: auto; right: auto; width: auto; align-self: stretch; }
   .hand { flex-wrap: wrap; row-gap: 12px; }
   .dock { justify-content: flex-start; }
 }
@@ -855,18 +856,23 @@ details summary { cursor: pointer; }
   background: var(--bg-000); box-shadow: 0 0 0 1px var(--line-200); border-radius: var(--radius-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ab-log[hidden] { display: none; }
 @media (max-width: 1100px) { #dock.has-abil { position: relative; right: auto; bottom: auto; } } /* the dock is in the page flow there: the log line sits above it */
-/* Dock fit (Build 14.0): the dock never covers the perk hand. When the room runs short (ui.js fitDock measures and sets
-   data-fit), first the four speed buttons become one that cycles (as on the phone), then the ability buttons drop their
-   second line (name and dot; the hover text keeps the details). If even that does not fit, the dock sits above the hand
-   (data-stack), as designed again when the window is wide enough for it there. */
-#dock[data-fit] #h-speeds { display: none; }
-#dock[data-fit] #h-speed-cycle { display: inline-flex; flex-direction: column; gap: 3px; min-width: 52px; padding: 0 8px; background: var(--brand); color: var(--on-brand); box-shadow: var(--press), var(--glow-brand); }
-#dock[data-fit] #h-speed-cycle svg { width: 23px; height: 12px; fill: currentColor; }
-#dock[data-fit] #h-speed-cycle:disabled { background: var(--bg-400); color: var(--ink-dim); box-shadow: none; }
-#dock[data-fit] .cyc-l { font: 700 10px/1 var(--font-mono); }
-#dock[data-fit="abil"] #h-abil .abtn { width: auto; max-width: 140px; }
-#dock[data-fit="abil"] .abtn-s { display: none; }
-#dock[data-stack] { bottom: var(--dock-lift, 140px); }
+/* Bottom row fit (14.0 finish; ui.js fitDock): the perk hand and the dock share one row and never overlap. When it is tight:
+   the ability buttons show only name, dot and key number (the state is in the hover text), then the perk cards overlap more
+   (#perks[data-fan], --fan; a hovered or focused card lifts), then the phase button takes a short label. */
+.abtn-k { display: none; flex: none; min-width: 16px; padding: 2px 4px; font: 700 10px/1 var(--font-mono); text-align: center; color: var(--ink-dim); box-shadow: inset 0 0 0 1px var(--line-300); border-radius: 3px; }
+#dock[data-fit~="abil"] #h-abil .abtn { width: auto; gap: 6px; }
+#dock[data-fit~="abil"] .abtn-s { display: none; }
+#dock[data-fit~="abil"] .abtn-k { display: inline-block; }
+#dock[data-fit~="abil"] #h-abil .abtn { padding: 0 8px 0 10px; }
+#dock[data-fit~="short"] #h-action { min-width: 0; padding: 0 16px; }
+#dock[data-fit~="short"] #h-pause { min-width: 62px; }
+#dock[data-fit~="tight"] #h-abil .abtn { max-width: 112px; }
+#dock[data-fit~="tight"] { gap: 6px; padding: 8px; }
+#perks[data-fan] { gap: 4px; }
+#perks[data-fan] .hand .chip + .chip, #perks[data-fan] .hand.small-cards { margin-left: calc(-1 * var(--fan, 0px)); }
+#perks[data-fan] .hand.small-cards { order: 1; } /* the one-shots tuck in after the perks too; Perks, Tokens and Stacking rules move after them */
+#perks[data-fan] .hand-info { order: 2; }
+#perks[data-fan] .hand .chip:hover, #perks[data-fan] .hand .chip:focus-visible { z-index: 3; transform: translateY(-18px) rotate(0deg); }
 /* The stamp on the column when an ability fires (-7 degrees, 1.5 s, ink texture like the issue stamp). */
 .abstamp { position: fixed; z-index: 30; display: flex; justify-content: center; pointer-events: none; transform: rotate(-7deg); animation: ab-stamp-in .22s cubic-bezier(.3, .7, .4, 1) both; transition: opacity .3s; }
 .abstamp.flat { animation: stamp-fade .15s linear both; }
@@ -1106,7 +1112,6 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   .qtile { -webkit-touch-callout: none; }
   /* The dock: Pause, one speed button (it cycles), Perks with the equipped count, the phase button. */
   #dock { grid-area: dock; position: static; margin: 8px 0 0; padding: 7px; gap: 6px; max-width: none; flex-wrap: nowrap; }
-  #h-speeds { display: none; }
   #h-speed-cycle, #h-perks { display: inline-flex; }
   .dock button { min-height: 46px; padding: 0 12px; }
   #h-pause { min-width: 0; }

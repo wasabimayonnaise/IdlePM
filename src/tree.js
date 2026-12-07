@@ -92,7 +92,7 @@
           U('Right-of-Way Desk', 'Right-of-Way', ability('Reroute', 4, 'the open Design issue\'s Safe cost is cut by 75%'))],
           A: [
             U('Calculated Risk', 'Calc. Risk', { type: 'risky', per: 3 }),
-            U('Peer Review', 'Peer Review', ability('Second Look', 4, 'a failed Design Risky roll is rolled again with 15 points better odds (up to 95%)')),
+            U('Peer Review', 'Peer Review', ability('Second Look', 4, 'a failed Design Risky roll is rolled again at +15% odds')),
             U('Design Review Board', 'Review Board', { type: 'riskyWin', amount: RISKY_WIN, streak: 3 })],
           B: [
             U('Passing Protection', 'Protection', { type: 'passProtect', per: 3 }),
@@ -123,7 +123,7 @@
           U('Plan Checker Liaison', 'Liaison', ability('Pre-Submittal Meeting', 5, 'the next 2 Permitting issues are skipped'))],
           A: [
             U('Calculated Risk', 'Calc. Risk', { type: 'risky', per: 3 }),
-            U('Revision Desk', 'Revision Desk', ability('Fast Resubmit', 5, 'a Job sent back to Design skips the trip and resumes Permitting where it left off')),
+            U('Revision Desk', 'Revision Desk', ability('Fast Resubmit', 5, 'a Job sent back to Design stays in Permitting, progress kept')),
             U('Resubmittal Record', 'Resubmittal', { type: 'riskyWin', amount: RISKY_WIN, lossShare: 0.25 })],
           B: [
             U('Saved Progress', 'Saved Progress', { type: 'savedProgress', per: 10 }),

@@ -79,12 +79,6 @@
     const x0 = (23 - 5 * (i + 1)) / 2;
     return '<svg viewBox="0 0 23 16" aria-hidden="true">' + Array.from({length: i + 1}, (_, j) => '<path d="M' + (x0 + 5 * j) + ' 3v10l5-5z"/>').join('') + '</svg>';
   }
-  function speedButtons() {
-    return PM.config.timeSpeeds.map(function (v, i) {
-      return '<button data-test="speed-' + v + 'x" data-speed="' + v + '" aria-label="' + v + '× speed" aria-describedby="perk-tip" data-tip-title="' + v + '× speed" data-tip="">' +
-        speedIcon(i) + '</button>';
-    }).join('');
-  }
   // Top-left: the clock ring (seconds left in the week) with the month and week. Top-center: the score panel.
   // Top-right: the Bonus counter (the bonus passings bank), then Tech tree, Stats and Menu. On a phone the Tech tree button
   // does not fit the top row: the Bonus counter (in the score panel) opens the tree there. Crystals are not shown yet.
@@ -113,16 +107,16 @@
     '<span class="label">Bonus</span><b id="h-bank" data-test="bonus-bank"></b></div><button id="h-tree" class="ghost" data-test="tree-button" aria-haspopup="dialog">Tech tree</button>' +
     '<button id="h-stats" class="ghost" data-test="stats-button">Stats</button>' +
     '<button id="h-menu" class="ghost" data-test="menu-button" aria-haspopup="dialog">Menu</button></div><div id="h-msg" data-test="hud-message" role="status"></div></div>';
-  // Bottom-right dock: Pause, the four speed steps and the phase button. On a phone: Pause, one speed button that cycles
-  // through the speeds, the Perks button (opens the perk hand) and the phase button.
+  // Bottom-right dock (since the 14.0 finish, on every layout): one Play/Pause toggle, one speed button that cycles through
+  // the speeds (1× → 1.5× → 3× → 5× → 1×, showing the current one) and the phase button. On a phone also the Perks button
+  // (opens the perk hand).
   // Build 14: the ability buttons (left of Pause on a desktop, a row above the dock on a phone), the ability log line and
   // its announcement.
   $('dock').innerHTML = SH.frame('dock') + balloonPin('report') + '<div id="ab-log" class="ab-log" data-test="ability-log" hidden></div>' +
     '<p id="ab-live" class="sr-only" role="status" data-test="ability-live"></p>' +
     '<div id="h-abil" class="abil" role="group" aria-label="Abilities (keys 1, 2 and 3)" data-test="ability-dock" hidden></div><span class="abil-div" aria-hidden="true"></span>' +
     '<button id="h-pause" data-test="pause"></button>' +
-    '<div id="h-speeds" role="group" aria-label="Simulation speed">' + speedButtons() + '</div>' +
-    '<button id="h-speed-cycle" data-test="phone-speed"></button>' +
+    '<button id="h-speed-cycle" data-test="speed-cycle" aria-describedby="perk-tip" data-tip-title="" data-tip=""></button>' +
     '<button id="h-perks" data-test="perks-button" aria-controls="perks" aria-expanded="false"></button>' +
     '<button id="h-action" data-test="main-action"></button>';
   placeBankBox(); // the phone keeps the Bonus counter in the score panel
@@ -147,11 +141,7 @@
     else if (state.phase === 'ready') E.startWeek(state, Date.now());
     render();
   });
-  $('h-speeds').addEventListener('click', function (ev) {
-    const btn = ev.target.closest('[data-speed]');
-    if (btn && state) { E.setTimeSpeed(state, Number(btn.dataset.speed), Date.now()); render(); }
-  });
-  // Phone: one speed button; each tap moves to the next speed (1× → 1.5× → 3× → 5× → 1×).
+  // One speed button; each click or tap moves to the next speed (1× → 1.5× → 3× → 5× → 1×).
   $('h-speed-cycle').addEventListener('click', function () {
     if (!state) return;
     const list = state.config.timeSpeeds;
@@ -234,17 +224,14 @@
     scoreWrite(scoreShown);
   }
   function renderHud() {
-    $('h-speeds').querySelectorAll('[data-speed]').forEach(function (b) {
-      b.setAttribute('aria-pressed', Number(b.dataset.speed) === state.timeSpeed);
-      const tip = 'A week lasts ' + fmt(state.config.weekSeconds / Number(b.dataset.speed)) + ' real seconds at this speed.';
-      if (b.dataset.tip !== tip) b.dataset.tip = tip;
-      b.disabled = !!state.issue || !['ready','running'].includes(state.phase);
-    });
     const cyc = $('h-speed-cycle'), si = state.config.timeSpeeds.indexOf(state.timeSpeed);
     const cycHtml = speedIcon(Math.max(0, si)) + '<span class="cyc-l">' + state.timeSpeed + '×</span>';
     if (cyc.innerHTML !== cycHtml) {
+      const next = state.config.timeSpeeds[(si + 1) % state.config.timeSpeeds.length];
       cyc.innerHTML = cycHtml;
-      cyc.setAttribute('aria-label', 'Speed ' + state.timeSpeed + '×. Tap for ' + state.config.timeSpeeds[(si + 1) % state.config.timeSpeeds.length] + '×');
+      cyc.setAttribute('aria-label', 'Speed ' + state.timeSpeed + '×. Next: ' + next + '×');
+      cyc.dataset.tipTitle = 'Speed ' + state.timeSpeed + '×';
+      cyc.dataset.tip = 'A week lasts ' + fmt(state.config.weekSeconds / state.timeSpeed) + ' real seconds at this speed.|Click for ' + next + '× (1× → 1.5× → 3× → 5× → 1×).';
     }
     cyc.disabled = !!state.issue || !['ready','running'].includes(state.phase);
     const perksHtml = 'Perks<span class="pk-n">' + state.equipped.length + '/' + state.config.maxPermanentPerks + '</span>';
@@ -317,7 +304,16 @@
     const labels = { opening: 'Pick a starting perk', ready: 'Start ' + m.name + ' Week ' + m.weekOfMonth, running: 'Week running…', friday: 'Closing week',
       draft: 'Draft open', recap: state.runComplete ? 'Show year recap' : 'Show ' + m.name + ' recap' };
     const label = hasReport() ? 'Open week report' : labels[state.phase];
-    if (!isPhone()) { if (btn.textContent !== label) btn.textContent = label; btn.removeAttribute('title'); btn.dataset.fit = ''; }
+    if (!isPhone()) {
+      // Desktop: the full label, or (when the bottom row is tight, fitDock's last step) a short one with the full one as its title.
+      const shortL = hasReport() ? 'Week report' : { opening: 'Pick a perk', ready: 'Start week', running: 'Running…', friday: 'Closing', draft: 'Draft',
+        recap: state.runComplete ? 'Year recap' : 'Recap' }[state.phase];
+      btn.dataset.long = label; btn.dataset.short = shortL || label;
+      const show = dockShort ? shortL : label;
+      if (btn.textContent !== show) btn.textContent = show;
+      if (dockShort) btn.title = label; else btn.removeAttribute('title');
+      btn.dataset.fit = '';
+    }
     else {
       // Phone: the main button is a third of the dock; on the narrowest screens the month is shortened, then the words.
       const mon = m.name.slice(0, 3), short = { ready: ['Start ' + mon + ' Week ' + m.weekOfMonth, 'Start ' + mon + ' Wk ' + m.weekOfMonth, 'Start week'],
@@ -335,38 +331,64 @@
     if ($('tb-scale').textContent !== scaleText) $('tb-scale').textContent = scaleText;
   }
 
-  // Dock fit (Build 14.0): on a desktop the fixed dock must never cover the fixed perk hand at any width. Steps, tried in
-  // order until the dock's left edge clears the hand's right edge: as designed; one speed button that cycles ('speeds');
-  // ability buttons without their second line ('abil'). If none fits, the dock sits above the hand (data-stack), where the
-  // same steps are tried again against the window's left margin. Measured again only when the window, the hand's width or
-  // the dock's contents change. The title block sits between hand and dock, or steps aside (always when stacked).
-  const DOCK_GAP = 16;
-  let dockFitKey = '';
+  // Bottom row fit (14.0 finish): on a desktop the perk hand (left) and the dock (right) share one row and never overlap.
+  // When the row is tight they give way in this order, only as far as needed: the ability buttons drop their state line
+  // (name, dot and key number; the state moves into the hover text: dock data-fit~="abil"); the perk cards overlap more,
+  // like a fanned hand (#perks data-fan, --fan = the overlap; a hovered or focused card lifts); the phase button takes a short
+  // label (data-fit~="short"); on the narrowest windows the ability buttons narrow and the fan tightens ("tight"). Measured again only when the window, the hand or the dock's contents change. The title block
+  // sits between them when there is room, else it steps aside.
+  const DOCK_GAP = 12, FAN_MAX = 56;
+  let dockFitKey = '', dockShort = false;
   function handBox() {
     let right = 0, top = Infinity;
     $('perks').querySelectorAll('.chip, .hand-info').forEach(function (e) { const r = e.getBoundingClientRect(); if (r.width) { right = Math.max(right, r.right); top = Math.min(top, r.top); } });
     return { right: right, top: top };
   }
   function fitDock() {
-    const dock = $('dock'), tb = $('titleblock');
-    const fixed = !isPhone() && getComputedStyle($('perks')).position === 'fixed';
-    const hand = fixed ? handBox() : { right: 0, top: 0 };
-    const key = [fixed, window.innerWidth, window.innerHeight, Math.round(hand.right), Math.round(hand.top), $('h-action').textContent, $('h-abil').hidden, $('h-abil').childElementCount].join('|');
+    const dock = $('dock'), tb = $('titleblock'), perks = $('perks'), btn = $('h-action');
+    const fixed = !isPhone() && getComputedStyle(perks).position === 'fixed';
+    const chips = perks.querySelectorAll('.hand .chip');
+    const key = [fixed, window.innerWidth, window.innerHeight, chips.length, perks.querySelectorAll('.hand').length, btn.dataset.long || '', $('h-abil').hidden,
+      Array.prototype.map.call($('h-abil').querySelectorAll('.abtn-n'), function (e) { return e.textContent; }).join()].join('|');
     if (key !== dockFitKey) {
       dockFitKey = key;
-      const fits = ['', 'speeds', 'abil'], steps = fixed ? fits.map(function (f) { return [f, false]; }).concat(fits.map(function (f) { return [f, true]; })) : [['', false]];
-      for (let i = 0; i < steps.length; i++) {
-        const fit = steps[i][0], stack = steps[i][1];
-        if (fit) dock.dataset.fit = fit; else delete dock.dataset.fit;
-        dock.toggleAttribute('data-stack', stack);
-        if (stack) dock.style.setProperty('--dock-lift', Math.ceil(window.innerHeight - hand.top + 10) + 'px'); else dock.style.removeProperty('--dock-lift');
-        if (!fixed || i === steps.length - 1 || dock.getBoundingClientRect().left >= (stack ? 24 : hand.right + DOCK_GAP)) break;
+      const fits = [];
+      const setFit = function () { if (fits.length) dock.dataset.fit = fits.join(' '); else delete dock.dataset.fit; };
+      dockShort = false; setFit(); perks.removeAttribute('data-fan'); perks.style.removeProperty('--fan');
+      if (btn.dataset.long && btn.textContent !== btn.dataset.long) { btn.textContent = btn.dataset.long; btn.removeAttribute('title'); }
+      if (fixed) {
+        const over = function () { return handBox().right + DOCK_GAP - dock.getBoundingClientRect().left; };
+        if (over() > 0) { fits.push('abil'); setFit(); }
+        // The fan: the overlap each card needs so the hand's right edge clears the dock, up to FAN_MAX.
+        const gaps = Math.max(1, chips.length - 1);
+        let fanMax = FAN_MAX;
+        const fan = function () {
+          perks.removeAttribute('data-fan'); perks.style.removeProperty('--fan');
+          const o = over();
+          if (o <= 0) return true;
+          perks.setAttribute('data-fan', '');
+          let f = Math.ceil(o / gaps);
+          for (let i = 0; i < 4; i++) { // the cards' rotation makes the gain per pixel a little uneven: step up until it clears
+            perks.style.setProperty('--fan', Math.min(fanMax, f) + 'px');
+            const left = over();
+            if (left <= 0 || f >= fanMax) return left <= 0;
+            f += Math.ceil(left / gaps);
+          }
+          return over() <= 0;
+        };
+        if (!fan()) {
+          fits.push('short'); setFit(); dockShort = true;
+          if (btn.dataset.short) { btn.textContent = btn.dataset.short; btn.title = btn.dataset.long; }
+          // Last, only on the narrowest desktop windows: narrower ability buttons (long names end in "…"; the hover text has
+          // them whole) and a tighter fan.
+          if (!fan()) { fits.push('tight'); setFit(); fanMax = FAN_MAX + 8; fan(); }
+        }
       }
     }
     const dockW = dock.offsetWidth + 'px';
     if ($('app').style.getPropertyValue('--dock-w') !== dockW) $('app').style.setProperty('--dock-w', dockW);
     if (getComputedStyle(tb).position === 'fixed') {
-      const cramped = dock.hasAttribute('data-stack') || hand.right + 12 > dock.getBoundingClientRect().left - 16 - tb.offsetWidth;
+      const cramped = handBox().right + 12 > dock.getBoundingClientRect().left - 16 - tb.offsetWidth;
       if (cramped !== tb.hasAttribute('data-cramped')) tb.toggleAttribute('data-cramped', cramped);
     }
   }
@@ -1151,7 +1173,10 @@
   }
 
   function resultBadge(r) {
-    return '<b class="result ' + (r.met ? 'met">MET' : 'missed">MISSED by ' + fmt(r.target - r.rawPassings)) + '</b>';
+    // One line per row (14.0 finish): MET, or the shortfall as a negative number (the words for screen readers and the tooltip).
+    if (r.met) return '<b class="result met">MET</b>';
+    const by = fmt(r.target - r.rawPassings);
+    return '<b class="result missed" title="Missed by ' + by + '"><span aria-hidden="true">−' + by + '</span><span class="sr-only">Missed by ' + by + '</span></b>';
   }
 
   // PopupFrame: the same size and place for every popup (popup-w x popup-h, centred over the dimmed board; on a phone the
@@ -1458,7 +1483,7 @@
       state.monthResults.map(function (r) {
         return '<tr><td title="' + esc(r.month) + '">' + esc(r.month.slice(0, 3)) + '</td><td class="num">' + fmt(r.target) + '</td><td class="num">' + fmt(r.rawPassings) + '</td><td class="num">' +
           fmt(r.bonusPassings || 0) + '</td><td>' + resultBadge(r) + '</td><td class="num">' + r.pushes.length + '</td><td class="num">' + fmt(r.catchUpTarget) + '</td><td class="num">' + fmt(r.carryOut) + '</td></tr>';
-      }).join('') + '<tr><td><b>Year to date</b></td><td></td><td class="num"><b>' + fmt(state.runTotals.rawPassings) + '</b></td><td class="num"><b>' +
+      }).join('') + '<tr><td><b class="nw">Year to date</b></td><td></td><td class="num"><b>' + fmt(state.runTotals.rawPassings) + '</b></td><td class="num"><b>' +
       fmt(state.runTotals.bonusPassings) + '</b></td><td></td><td></td><td></td><td></td></tr></table></div>';
   }
 
@@ -1951,7 +1976,8 @@
     if (v.empty) {
       return '<button type="button" class="abtn st-empty" data-test="ability-slot" data-slot="' + v.slot + '" data-status="empty" aria-disabled="true" aria-describedby="perk-tip"' +
         ' aria-label="Ability slot ' + key + ', empty. Equip an ability at a quarter close." data-tip-title="Empty slot" data-tip="Equip an ability at a quarter close (the Abilities button in the tech tree).">' +
-        '<span class="abtn-t"><span class="abtn-n">Empty slot</span><span class="abtn-s">' + (phone ? '' : key + ' · ') + 'EQUIP AT Q CLOSE</span></span></button>';
+        '<span class="abtn-t"><span class="abtn-n">Empty slot</span><span class="abtn-s">' + (phone ? '' : key + ' · ') + 'EQUIP AT Q CLOSE</span></span>' +
+        (phone ? '' : '<span class="abtn-k" aria-hidden="true">' + key + '</span>') + '</button>';
     }
     const flash = abFlash[v.slot] && abFlash[v.slot] > Date.now() && !reducedMotion();
     const status = flash ? 'fired' : v.status;
@@ -1962,10 +1988,14 @@
     if (status === 'cooling') ind = '<span class="abtn-pie" aria-hidden="true" style="--fill:' + Math.round((1 - v.cool) * 100) + '%"></span>';
     const bar = status === 'running' ? '<span class="abtn-bar" aria-hidden="true" style="width:' + Math.max(0, Math.min(100, 100 * v.run.left / v.run.total)).toFixed(1) + '%"></span>' : '';
     const usable = status === 'ready';
-    const tip = v.text + '.' + (usable ? '' : '|' + (status === 'running' ? 'Running: ' + runWords(v) + '.' : v.why)) + '|Key ' + key + ' · every ' + v.every + ' weeks · ' + AB.KIND_NAMES[v.kind];
+    // The hover text always names the state (the compact dock buttons show no state line).
+    const stateLine = status === 'ready' ? 'Ready.' : status === 'fired' ? 'Fired.' : status === 'running' ? 'Running: ' + runWords(v) + '.'
+      : status === 'cooling' ? 'Cooling down: ' + AB.weeksLong(v.weeksLeft) + ' left.' : v.why;
+    const tip = v.text + '.|' + stateLine + '|Key ' + key + ' · every ' + v.every + ' weeks · ' + AB.KIND_NAMES[v.kind];
     return '<button type="button" class="abtn ms-' + v.stage + ' st-' + status + '" data-test="ability-slot" data-slot="' + v.slot + '" data-ability="' + v.id + '" data-status="' + status + '"' +
       (usable ? '' : ' aria-disabled="true"') + ' aria-keyshortcuts="' + key + '" aria-describedby="perk-tip" aria-label="' + esc(v.name + ', ' + words + ', key ' + key) + '" data-tip-title="' + esc(v.name) + '" data-tip="' + esc(tip) + '">' +
-      '<span class="abtn-t"><span class="abtn-n">' + esc(v.name) + '</span><span class="abtn-s">' + (phone ? '' : key + ' · ') + esc(sub) + '</span></span>' + ind + bar + '</button>';
+      '<span class="abtn-t"><span class="abtn-n">' + esc(v.name) + '</span><span class="abtn-s">' + (phone ? '' : key + ' · ') + esc(sub) + '</span></span>' + ind +
+      (phone ? '' : '<span class="abtn-k" aria-hidden="true">' + key + '</span>') + bar + '</button>';
   }
   function renderAbilities() {
     const box = $('h-abil'), show = anyAbility();
