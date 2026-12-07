@@ -2,7 +2,8 @@
 // project root: node assets/make-textures.js. No packages: PNG files are written with Node's zlib. The noise is seeded, so
 // the same files come out every time, and it wraps at the tile's edges, so the tiles repeat without seams.
 //
-//   assets/grain.png  Vellum grain: light speckles, at most about 8% opaque (the board sheet and every popup body).
+//   assets/grain.png  Vellum grain, 256 x 256: light speckles, at most 5% opaque, denser in some patches than others so it
+//                     does not read as an even film (only the board sheet and the popup background; since the 13.1 follow-up).
 //   assets/ink.png    Ink mask for stamps, 64 x 64: mostly solid with small gaps (alpha = -2.4 x noise + 2.1, as in the
 //                     mockup's "ink" filter), used as a CSS mask so the stamp's fill breaks up while its edges stay straight.
 //                     A CSS mask image is fetched with CORS, which a page opened from file:// cannot pass, so styles.css
@@ -10,7 +11,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), zlib = require('zlib');
 
-let SIZE = 128;
+let SIZE = 256;
 
 // A small seeded generator (mulberry32).
 function rng(seed) {
@@ -79,9 +80,12 @@ function write(name, alphaOf, rgb) {
   return file;
 }
 
-// Vellum grain: fine speckle (1 and 2 pixel features) in the ink colour, alpha up to 8%.
+// Vellum grain: fine speckle (1 and 2 pixel features) in the ink colour, alpha up to 5%, scaled by a slow density field
+// (64 and 32 pixel cells) between a quarter and the full strength, so the paper has thicker and thinner patches.
+SIZE = 256;
 const grain = fractal([[1, 0.6], [2, 0.3], [4, 0.1]], 4, 0.18);
-write('grain.png', function (k) { return 0.08 * clamp01((grain[k] - 0.3) / 0.6); }, [242, 238, 255]);
+const density = fractal([[64, 0.6], [32, 0.4]], 7, 0.22);
+write('grain.png', function (k) { return 0.05 * clamp01((grain[k] - 0.3) / 0.6) * (0.25 + 0.75 * clamp01((density[k] - 0.2) / 0.6)); }, [242, 238, 255]);
 
 // Ink: the alpha of the stamp, -2.4 x noise + 2.1 (so most of it is solid ink and the highest noise leaves small gaps),
 // in 9 steps so the inline copy stays small.
@@ -95,4 +99,4 @@ const line = /^(\s*--ink-mask: url\(")data:image\/png;base64,[A-Za-z0-9+/=]*("\)
 if (!line.test(css)) throw new Error('styles.css has no --ink-mask line to update');
 fs.writeFileSync(cssFile, css.replace(line, function (m, a, b) { return a + 'data:image/png;base64,' + fs.readFileSync(inkFile).toString('base64') + b; }));
 
-console.log('wrote assets/grain.png (128 x 128), assets/ink.png (64 x 64) and the --ink-mask line in styles.css');
+console.log('wrote assets/grain.png (256 x 256), assets/ink.png (64 x 64) and the --ink-mask line in styles.css');

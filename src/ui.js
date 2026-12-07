@@ -379,12 +379,41 @@
   }
   // Perk hand (bottom-left): permanent perks as fanned cards with dashed empty slots, the token pips, then smaller
   // cards for one-shots (this week, next week). Each card keeps the perk tooltip (hover or focus).
-  function handCard(card, slot, small) {
-    const d = E.describeCard(state, card);
-    const label = small ? (slot === 'next' ? 'Next week' : 'This week') : d.rarity ? d.rarityName : '[FC]';
-    return '<span class="chip r-' + (d.rarity || 'F') + (small ? ' small' : '') + '" tabindex="0" role="img" aria-label="' + esc(label + ' perk: ' + d.name) +
-      '" aria-describedby="perk-tip" data-perk="' + esc(card.familyId) + '" data-rarity="' + esc(card.rarity || '') + '" data-slot="' + slot + '">' +
-      '<span class="rar-label" aria-hidden="true">' + esc(label) + '</span><span class="perk-name" aria-hidden="true">' + esc(d.name) + '</span></span>';
+  function handCard(card, slot, small) { return miniCard(card, { as: 'hand', slot: slot, small: small }); }
+  // The mini perk card (since 13.1): the full card's proportion (13:17) at one small size, with only the tier letter, the
+  // rarity and the name. One design for every list of equipped perks: the board's perk hand, the phone's perk sheet, the
+  // week report's Equipped strip and Equipped tab, and the Upgrade and Replace grids (design-system.md, "Perk cards"). The
+  // tooltip, or in a choice the details box, has the rest. A one-shot in the hand says This week or Next week instead of
+  // its rarity and keeps the crystal ring.
+  // o: { as: 'hand' | 'static' | 'sheet' | 'radio', slot, small, hook, key, on (sheet), value, action, stamp (radio) }
+  function miniCard(card, o) {
+    const d = E.describeCard(state, card), letter = d.rarity || 'FC', slot = o.slot || 'permanent';
+    const label = o.small ? (slot === 'next' ? 'Next week' : 'This week') : d.rarity ? d.rarityName : 'Scoring';
+    const cls = 'chip mcard r-' + (d.rarity || 'F') + (o.small ? ' small' : '');
+    const name = esc(label + ' perk: ' + d.name);
+    const inner = '<span class="mc-top" aria-hidden="true"><span class="ix-l">' + letter + '</span><span class="rar-label">' + esc(label) + '</span></span>' +
+      '<span class="perk-name" aria-hidden="true">' + esc(d.name) + '</span>';
+    if (o.as === 'hand') return '<span class="' + cls + '" tabindex="0" role="img" aria-label="' + name + '"' + perkTipAttrs(card, slot) + '>' + inner + '</span>';
+    if (o.as === 'static') return '<div class="' + cls + '" tabindex="0" role="group" aria-label="' + name + '"' + (o.hook ? ' data-test="' + o.hook + '"' : '') + perkTipAttrs(card, slot) + '>' + inner + '</div>';
+    if (o.as === 'sheet') return '<button type="button" class="' + cls + '" data-test="perk-card" data-perk-key="' + esc(o.key) + '" aria-pressed="' + !!o.on + '" aria-label="' + name + '">' + inner +
+      '<span class="selt" aria-hidden="true">Selected</span></button>';
+    return '<button type="button" class="' + cls + '" role="radio" aria-checked="false" tabindex="-1" data-test="' + o.hook + '" data-choice="' + esc(o.value) + '" data-action="' + esc(o.action) +
+      '" aria-label="' + name + '"' + perkTipAttrs(card, slot) + '>' + inner +
+      (o.stamp ? '<span class="strike" aria-hidden="true"></span><span class="stamp" data-test="replaced-stamp" aria-hidden="true">REPLACED</span>' : '') +
+      '<span class="selt" data-test="selected-tab" aria-hidden="true">Selected</span></button>';
+  }
+  // An empty perk slot at the mini size, dashed (hidden-line convention).
+  function miniHole(text) { return '<span class="chip mcard empty" aria-hidden="true">' + (text || '') + '</span>'; }
+  // A name too long for its mini card (a word too wide, or cut off at the bottom): one size down, then two, and only then
+  // may it break inside a word (phase 3 checklist: "Same-Municipality Bundle" was cut off).
+  function fitMinis(root) {
+    root.querySelectorAll('.mcard:not(.empty)').forEach(function (c) {
+      const n = c.querySelector('.perk-name');
+      if (!n) return;
+      n.classList.remove('sm', 'xs');
+      const over = function () { return n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1 || c.scrollHeight > c.clientHeight + 1; };
+      if (over()) { n.classList.add('sm'); if (over()) { n.classList.remove('sm'); n.classList.add('xs'); } }
+    });
   }
   function pips(used, total, cls) {
     let html = '';
@@ -395,13 +424,8 @@
   // Phone: the perk hand is a bottom sheet over the dimmed board (the week keeps running). The six slots as small playing
   // cards in a 3 x 2 grid (empty slots dashed), this week's one-shots, and a details box for the tapped card.
   function sheetCard(card, slot) {
-    const d = E.describeCard(state, card), f = E.family(state, card.familyId);
-    const key = slot + ':' + card.familyId, on = perkSel === key, letter = d.rarity || 'FC';
-    return '<button type="button" class="hcard r-' + (d.rarity || 'F') + '" data-test="perk-card" data-perk-key="' + esc(key) + '" aria-pressed="' + on + '" aria-label="' +
-      esc(d.rarityName + ' perk: ' + d.name) + '"><span class="ix"><span class="ix-l">' + letter + '</span></span><span class="hc-rar label">' + esc(d.rarityName) + '</span>' +
-      '<span class="hc-win">' + SH.art(f.category === 'fiscal' ? 'fiscal' : f.stage, true) + '</span><span class="hc-stage label">' + esc(d.stage) + '</span>' +
-      '<span class="hc-name">' + esc(d.name) + '</span><span class="ix ix2" aria-hidden="true"><span class="ix-l">' + letter + '</span></span>' +
-      '<span class="selt" aria-hidden="true">Selected</span></button>';
+    const key = slot + ':' + card.familyId;
+    return miniCard(card, { as: 'sheet', slot: slot, key: key, on: perkSel === key });
   }
   function perkDetailHtml(key) {
     const i = key.indexOf(':'), slot = key.slice(0, i), fid = key.slice(i + 1);
@@ -414,7 +438,7 @@
   function perkSheetHtml() {
     const max = state.config.maxPermanentPerks, maxTokens = state.config.rerolls.maxTokens;
     let grid = '';
-    for (let i = 0; i < max; i++) grid += state.equipped[i] ? sheetCard(state.equipped[i], 'permanent') : '<span class="hcard empty" aria-hidden="true">open</span>';
+    for (let i = 0; i < max; i++) grid += state.equipped[i] ? sheetCard(state.equipped[i], 'permanent') : miniHole('open');
     const one = state.activeWeekCards.map(function (c) { return ['active', c]; }).concat(state.nextWeekCards.map(function (c) { return ['next', c]; }));
     if (perkSel && !perkDetailHtml(perkSel)) perkSel = null;
     const detail = perkSel ? perkDetailHtml(perkSel) : '<span class="pd-hint">Tap a card for its details.</span><span class="pd-eff">Stacking rules: speed % bonuses on a stage add together. ' +
@@ -439,13 +463,6 @@
     const close = $('perks').querySelector('[data-perks-close]');
     if (perkSheet && close) close.focus(); else if (!perkSheet && document.activeElement && $('perks').contains(document.activeElement)) $('h-perks').focus();
   }
-  // Long names wrap to two lines, then step down one font size (never cut off).
-  function fitSheetNames() {
-    $('perks').querySelectorAll('.hc-name').forEach(function (el) {
-      el.classList.remove('sm');
-      if (el.scrollHeight > 2.5 * parseFloat(getComputedStyle(el).lineHeight)) el.classList.add('sm');
-    });
-  }
   function renderPerks() {
     const sheet = isPhone();
     const bar = $('perks');
@@ -457,13 +474,13 @@
       const had = bar.contains(document.activeElement) ? document.activeElement.getAttribute('data-perk-key') || (document.activeElement.hasAttribute('data-perks-close') ? 'close' : null) : null;
       bar.innerHTML = html;
       lastPerks = html;
-      fitSheetNames();
+      fitMinis(bar);
       if (had) { const again = had === 'close' ? bar.querySelector('[data-perks-close]') : bar.querySelector('[data-perk-key="' + had + '"]'); if (again) again.focus(); }
       return;
     }
     const max = state.config.maxPermanentPerks;
     let html = '<div class="hand">';
-    for (let i = 0; i < max; i++) html += state.equipped[i] ? handCard(state.equipped[i], 'permanent', false) : '<span class="chip empty" aria-hidden="true"></span>';
+    for (let i = 0; i < max; i++) html += state.equipped[i] ? handCard(state.equipped[i], 'permanent', false) : miniHole();
     const maxTokens = state.config.rerolls.maxTokens;
     html += '</div><div class="hand-info"><span class="label">Perks ' + state.equipped.length + '/' + max + '</span>' +
       '<span class="label tokens" role="img" aria-label="Tokens ' + state.tokens + ' of ' + maxTokens + '">Tokens ' + pips(state.tokens, maxTokens) + balloon('tokens') + '</span>' +
@@ -477,13 +494,7 @@
     const had = bar.contains(document.activeElement) && document.activeElement.dataset.perk ? document.activeElement : null;
     bar.innerHTML = html;
     lastPerks = html;
-    // A name that does not fit its card (a word too wide, or cut off at the bottom) steps down one size, then another, and
-    // only then may break inside a word (phase 3 checklist: "Same-Municipality Bundle" was cut off).
-    bar.querySelectorAll('.hand .chip').forEach(function (c) {
-      const n = c.querySelector('.perk-name');
-      const over = function () { return n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1 || c.scrollHeight > c.clientHeight + 1; };
-      if (n && over()) { n.classList.add('sm'); if (over()) { n.classList.remove('sm'); n.classList.add('xs'); } }
-    });
+    fitMinis(bar);
     if (had) {
       const again = bar.querySelector('.chip[data-slot="' + had.dataset.slot + '"][data-perk="' + had.dataset.perk + '"]');
       if (again) again.focus();
@@ -627,8 +638,8 @@
       const speedPct = E.perk(state, 'speed', st.id);
       const unit = st.level === 'job' ? 'Job' : 'housing';
       html += '<section class="col ms-' + st.id + (c === neck ? ' bottleneck' : '') + (st.id === phoneStage ? ' on' : '') + '" id="col-' + st.id + '" data-test="stage-' + st.id + '" data-stage="' + st.id + '"><div class="col-head">' +
-        '<span class="badge" data-test="station-badge" aria-hidden="true">' + SH.compass(st.id) + STATION[st.id] + (c === neck ? balloon('neck', true) : '') + '</span><h2>' + esc(st.name) + '</h2>' +
-        '<div class="slots label"><span aria-hidden="true">' + pips(c.used, c.slots) + '</span>' + (c.free === 0 ? ' FULL' : '') + ' · ' + (unit === 'housing' ? 'housing · ' : '') +
+        '<span class="badge' + (c === neck ? ' neck-ring' : '') + '" data-test="station-badge" aria-hidden="true">' + SH.compass(st.id) + STATION[st.id] + (c === neck ? balloon('neck', true) : '') + '</span><h2>' + esc(st.name) + '</h2>' +
+        '<div class="slots label"><span aria-hidden="true">' + pips(c.used, c.slots) + '</span>' + (c === neck ? ' <b class="neck-label" data-test="neck-label">BOTTLENECK</b>' : c.free === 0 ? ' FULL' : '') + ' · ' + (unit === 'housing' ? 'housing · ' : '') +
         '×' + fmt(st.speed) + (speedPct ? ' +' + speedPct + '%' : '') +
         '<span class="sr-only">: ' + c.used + ' of ' + c.slots + ' ' + unit + ' slots in use' + (c === neck ? ', bottleneck' : '') + '</span></div></div>';
       // Phone: the column's frame is drawn on a layer over the trough (col-frame), so it stays put while the trough scrolls;
@@ -728,7 +739,8 @@
     if (isPhone()) phoneLayout();
   }
   // Phone: the station badges as stage tabs on the route line. The open stage is a filled badge with a pointer under it;
-  // the bottleneck gets the gold ring and its numbered note balloon. Under each badge: slots in use ("2/3", "4/4 full"),
+  // the bottleneck gets a white outer ring and its numbered note balloon. Under each badge: slots in use ("2/3", "4/4 full";
+  // BOTTLENECK under the bottleneck, whose slot count stays in its spoken label),
   // and under Cleared the Jobs cleared this week. Rendered on desktop too, where it is not shown.
   let lastTabs = '';
   function renderTabs(model, clearedCount) {
@@ -742,8 +754,8 @@
       const on = t.id === phoneStage;
       return '<button type="button" role="tab" class="stab' + (t.id === 'cleared' ? '' : ' ms-' + t.id) + (on ? ' on' : '') + (t.neck ? ' neck' : '') + (t.id === 'cleared' ? ' cleared' : '') + '" id="sttab-' + t.id + '" data-test="stage-tab" data-stage="' + t.id +
         '" aria-selected="' + on + '" aria-controls="col-' + t.id + '" tabindex="' + (on ? 0 : -1) + '" aria-label="' + esc(t.name + ', ' + t.say + (t.neck ? ', bottleneck' : '')) + '">' +
-        '<span class="badge" aria-hidden="true">' + SH.compass('tab-' + t.id) + t.label + (t.neck && neckN ? '<span class="pin balloon n-neck">' + neckN + '</span>' : '') + '</span>' +
-        '<span class="stab-n label" aria-hidden="true">' + t.count + '</span></button>';
+        '<span class="badge' + (t.neck ? ' neck-ring' : '') + '" aria-hidden="true">' + SH.compass('tab-' + t.id) + t.label + (t.neck && neckN ? '<span class="pin balloon n-neck">' + neckN + '</span>' : '') + '</span>' +
+        '<span class="stab-n label' + (t.neck ? ' neck-label" data-test="neck-label' : '') + '" aria-hidden="true">' + (t.neck ? 'BOTTLENECK' : t.count) + '</span></button>';
     }).join('');
     if (html !== lastTabs) {
       const had = $('stage-tabs').contains(document.activeElement) ? document.activeElement.dataset.stage : null;
@@ -1135,7 +1147,8 @@
   const perkTipAttrs = function (card, slot) {
     return ' aria-describedby="perk-tip" data-perk="' + esc(card.familyId) + '" data-rarity="' + esc(card.rarity || '') + '" data-slot="' + (slot || 'permanent') + '"';
   };
-  // A perk as a playing card, one fixed size: corner index (rarity letter, repeated upside down bottom-right), ring by
+  // A perk as a full playing card (13:17, the one perk card proportion; lists use miniCard, the same shape smaller; design/
+  // design-system.md, "Perk cards"): corner index (rarity letter, repeated upside down bottom-right), ring by
   // rarity, the stage on top, a small technical drawing of the stage on graph paper, name, effect (at most 4 lines: it
   // steps down one size, then clamps; see fitCards) and Lasts. Trigger and the full effect are in the card's tooltip.
   // o: { value, hook, action, effect, slot, static (a card to look at, not to choose) }
@@ -1155,23 +1168,6 @@
     if (o.static) return '<div class="' + cls + '" tabindex="0" role="group" aria-label="' + esc(d.rarityName + ' perk: ' + d.name) + '" data-test="' + o.hook + '"' + perkTipAttrs(card, slot) + '>' + inner + '</div>';
     return '<button type="button" class="' + cls + '" role="radio" aria-checked="false" tabindex="-1" data-test="' + o.hook + '" data-choice="' + esc(o.value) +
       '" data-action="' + esc(o.action) + '" data-rarity-letter="' + letter + '"' + perkTipAttrs(card, slot) + '>' + inner +
-      '<span class="selt" data-test="selected-tab" aria-hidden="true">Selected</span></button>';
-  }
-  // A small perk card (Replace, Upgrade, Equipped): corner letter, stage, name, a thin strip of the stage's line drawing
-  // and the full effect (it steps down one size if needed and clamps only as a last resort; see fitCards). Small cards
-  // share the height they are given (two rows fill the space). The tooltip has the full text and the Trigger.
-  // o: { value, hook, action, static, stamp (Replace: struck through and stamped REPLACED when selected) }
-  function smallCard(card, o) {
-    const d = E.describeCard(state, card);
-    const f = E.family(state, card.familyId);
-    const inner = '<span class="sc-top"><span class="ix-l">' + (d.rarity || 'FC') + '</span><span class="label">' + esc(d.stage) + '</span></span>' +
-      '<span class="sc-name">' + esc(d.name) + '</span><span class="sc-art">' + SH.art(f.category === 'fiscal' ? 'fiscal' : f.stage, true) + '</span>' +
-      '<span class="sc-eff">' + esc(d.effect) + '</span>';
-    const cls = 'scard r-' + (d.rarity || 'F');
-    if (o.static) return '<div class="' + cls + '" tabindex="0" role="group" aria-label="' + esc(d.rarityName + ' perk: ' + d.name) + '" data-test="' + o.hook + '"' + perkTipAttrs(card, o.slot) + '>' + inner + '</div>';
-    return '<button type="button" class="' + cls + '" role="radio" aria-checked="false" tabindex="-1" data-test="' + o.hook + '" data-choice="' + esc(o.value) +
-      '" data-action="' + esc(o.action) + '"' + perkTipAttrs(card, 'permanent') + '>' + inner +
-      (o.stamp ? '<span class="strike" aria-hidden="true"></span><span class="stamp" data-test="replaced-stamp" aria-hidden="true">REPLACED</span>' : '') +
       '<span class="selt" data-test="selected-tab" aria-hidden="true">Selected</span></button>';
   }
   // A Safe or Risky choice: badge, title, an odds bar (Safe one solid bar; Risky split by its real odds), and each outcome as
@@ -1241,17 +1237,7 @@
   // (eff-sm); still too long: clamp (eff-clamp). data-fit records which, for the tests. Perk cards always carry the full
   // text in their tooltip; an issue card gets one (data-tip) only when its text was clamped.
   function fitCards(root) {
-    // Small cards: the effect takes the card's leftover height. Too long: one size down; still too long: clamp to the
-    // lines that fit (the tooltip has the full text).
-    root.querySelectorAll('.sc-eff').forEach(function (el) {
-      el.classList.remove('eff-sm', 'eff-clamp');
-      el.removeAttribute('data-fit'); el.style.removeProperty('-webkit-line-clamp');
-      if (el.scrollHeight <= el.clientHeight + 1) return;
-      el.classList.add('eff-sm'); el.dataset.fit = 'sm';
-      if (el.scrollHeight <= el.clientHeight + 1) return;
-      el.classList.add('eff-clamp'); el.dataset.fit = 'clamp';
-      el.style.setProperty('-webkit-line-clamp', String(Math.max(1, Math.floor(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)))));
-    });
+    fitMinis(root);
     root.querySelectorAll('.pc-eff').forEach(function (el) {
       el.classList.remove('eff-sm', 'eff-clamp');
       el.removeAttribute('data-fit');
@@ -1429,11 +1415,12 @@
       fmt(state.runTotals.bonusPassings) + '</b></td><td></td><td></td><td></td><td></td></tr></table>';
   }
 
-  // The perks in play as small cards with empty slots, and the one-shots (the report's Equipped tab).
+  // The perks in play as mini cards with empty slots (stacked from the top; any space left is below them), and the
+  // one-shots (the report's Equipped tab).
   function equippedView(ready, last) {
     const max = state.config.maxPermanentPerks;
     let grid = '';
-    for (let i = 0; i < max; i++) grid += state.equipped[i] ? smallCard(state.equipped[i], { hook: 'equipped-card', static: true, slot: 'permanent' }) : '<span class="card-hole" aria-hidden="true">Empty slot</span>';
+    for (let i = 0; i < max; i++) grid += state.equipped[i] ? miniCard(state.equipped[i], { as: 'static', hook: 'equipped-card', slot: 'permanent' }) : miniHole('Empty');
     const row = (cards, slot, week) => cards.length ? cards.map(c => chip(c, '', slot, week)).join(' ') : 'None';
     return '<div class="view-panel equipped-panel" data-test="equipped-view"><div class="loadout-grid">' + grid + '</div>' +
       '<div class="report-loadout"><div><b>' + (ready ? 'Next week only' : 'One-shots used this week') + ':</b> ' + row(ready ? state.nextWeekCards : state.activeWeekCards, ready ? 'next' : 'active') + '</div>' +
@@ -1556,7 +1543,7 @@
     const next = state.nextWeekCards;
     const row = function (hook, label, value) { return '<div class="brief-row" data-test="' + hook + '"><span class="label">' + label + '</span><span class="brief-val">' + value + '</span></div>'; };
     let hand = '';
-    for (let i = 0; i < state.config.maxPermanentPerks; i++) hand += state.equipped[i] ? handCard(state.equipped[i], 'permanent', false) : '<span class="chip empty" aria-hidden="true"></span>';
+    for (let i = 0; i < state.config.maxPermanentPerks; i++) hand += state.equipped[i] ? handCard(state.equipped[i], 'permanent', false) : miniHole();
     return '<div class="briefing" data-test="briefing">' + left +
       '<div class="brief-panel"><h3>Before ' + esc(m.name) + ' Week ' + m.weekOfMonth + '</h3>' +
       '<div class="brief-goal" data-test="briefing-goal"><div class="brief-big">' + (need ? '<b>' + fmt(perWeek) + '</b><span> raw per week</span>' : '<b class="met">Base goal made</b>') + '</div>' +
@@ -1640,7 +1627,7 @@
       const cost = state.config.rerolls.upgradeCost;
       const opts = E.upgradeOptions(state);
       const cards = opts.map(function (c) {
-        return smallCard(c, { value: c.familyId, hook: 'upgrade-select', action: 'Upgrade ' + E.describeCard(state, c).name + ' · ' + cost + ' tokens' });
+        return miniCard(c, { as: 'radio', value: c.familyId, hook: 'upgrade-select', action: 'Upgrade ' + E.describeCard(state, c).name + ' · ' + cost + ' tokens' });
       }).join('');
       const previews = opts.map(function (c) {
         const cur = E.describeCard(state, c);
@@ -1656,7 +1643,7 @@
     }
     if (mode === 'replace') {
       const incoming = state.draft.offered[replaceOffer];
-      const cards = state.equipped.map(function (c) { return smallCard(c, { value: c.familyId, hook: 'replace-pick', action: 'Replace ' + E.describeCard(state, c).name, stamp: true }); }).join('');
+      const cards = state.equipped.map(function (c) { return miniCard(c, { as: 'radio', value: c.familyId, hook: 'replace-pick', action: 'Replace ' + E.describeCard(state, c).name, stamp: true }); }).join('');
       return { id: 'replace', label: 'Week report · replace a perk', title: 'Permanent perks are full (' + maxPerks + ')', counter: counter('Perks', state.equipped.length + ' / ' + maxPerks),
         fill: true, body: '<div class="swap"><div class="swap-left"><span class="label">Taking</span>' + perkCard(incoming, { hook: 'taking-card', static: true, slot: 'permanent' }) + '</div>' +
           '<div class="swap-right"><span class="label">Equipped ' + state.equipped.length + ' / ' + maxPerks + '</span>' + choicesHtml('Equipped perks', cards, 'grid replace-grid') + '</div></div>',
@@ -1723,7 +1710,10 @@
     if (!mode) { overlay.hidden = true; dlg.innerHTML = ''; choiceKey = ''; choiceSel = null; reportView = 'cards'; return; }
     if (screen) {
       choiceKey = ''; choiceSel = null;
+      // The phone tree's map scrolls in its own area: a new selection on the same tab keeps its place.
+      const mw = dlg.querySelector('.tt-mapwrap'), mwKey = mw && screen.mode === 'tree' ? dlg.querySelector('#tt-panel').getAttribute('aria-labelledby') : null, mwTop = mw ? mw.scrollTop : 0;
       dlg.innerHTML = popupHtml(screenPopup(screen));
+      if (mwKey) { const m2 = dlg.querySelector('.tt-mapwrap'), p2 = dlg.querySelector('#tt-panel'); if (m2 && p2 && p2.getAttribute('aria-labelledby') === mwKey) m2.scrollTop = mwTop; }
       renderRunStatus();
       overlay.hidden = false;
       (dlg.querySelector('[data-autofocus]') || dlg.querySelector('[data-test-primary]:not(:disabled)') || dlg.querySelector('button:not(:disabled)') || dlg).focus();

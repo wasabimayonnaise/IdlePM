@@ -37,7 +37,7 @@ Score panel (since Build 12): the month's raw passings are the big `gold` total 
 | S Superior | `rarity-superior` #FFD54A | `rarity-superior-text` #FFE28A | `rarity-superior-glow` | gold gradient: `linear-gradient(160deg, gold-shine, gold-deep)`, name in `gold` | `gold-deep` |
 | [FC] Scoring | `rarity-scoring` #FF8A5C | `rarity-scoring-text` | none | `bg-300` (full size, like any permanent perk) | `warn-deep` |
 
-"Popup and phone cards" are the full and small cards in popups and the cards in the phone's perk sheet. The board's perk hand also appears inside the week report.
+"Popup and phone cards" are the full and mini cards in popups and the minis in the phone's perk sheet. The board's perk hand also appears inside the week report.
 
 Every corner letter is at least 4.5:1 on its card ground (lowest 6.4:1). The browser tests check it.
 
@@ -53,8 +53,8 @@ Each milestone has a colour, used only where the milestone is named (`boards/R7-
 | `ms-con` | Construction | #FFB547 |
 | `ms-act` | Activation | #39F2C3 |
 
-- **Desktop column headers:** the station badge's ring and code in the colour, and a 3px underline in it under the column name. A bottleneck badge stays gold.
-- **Phone stage tabs:** the ring and code in the colour; the current tab fills with it, with `on-brand` text, and its pointer takes the colour. A bottleneck tab stays gold.
+- **Desktop column headers:** the station badge's ring and code in the colour, and a 3px underline in it under the column name. A bottleneck badge keeps its colour too (see **Bottleneck** below).
+- **Phone stage tabs:** the ring and code in the colour; the current tab fills with it, with `on-brand` text, and its pointer takes the colour. A bottleneck tab keeps its colour too.
 - **Tech tree tabs:** the same as the phone tabs. A tab's ring is at half strength until something on that map is owned.
 - **Never** on the tree's line colours (blue, amber, light violet by line position) or on any colour that already means something: `brand` (interface), orange (issues, Risky), `success` (wins), `gold` (bonus). In code each column, stage tab and tree tab carries `ms-<stage>`, which sets `--ms`.
 
@@ -105,7 +105,7 @@ The full spec is `phone.md`; it applies at 600px wide and below. The same parts,
 1. Top row: the clock ring, month, week and day, then Stats and Menu. Each clock line stays inside its block and shortens on the narrowest screens (see `phone.md`). (Crystals stay hidden until their economy exists.)
 2. The score panel, smaller: the raw total, this month's bonus chip, then the Bonus counter at the end of the number row.
 3. The General notes as one line (tap for all).
-4. Station badges on the route line, used as tabs. The open stage is filled `brand` with a pointer under it; the bottleneck has the gold ring and its balloon. Under each badge, the slots in use.
+4. Station badges on the route line, used as tabs. The open stage is filled `brand` with a pointer under it; the bottleneck has the white outer ring and its balloon, with BOTTLENECK under it. Under each other badge, the slots in use.
 5. One stage column filling the rest of the screen, its tiles full width; the column scrolls by itself, and a drafted dimension along its active slots gives the real slot count.
 6. The bottom dock: Pause, a single speed button that cycles, a Perks button (opens the hand as a bottom sheet) and the primary phase button.
 7. A one-line title block: Project · Sheet · Scale · Build.
@@ -116,7 +116,7 @@ Tap targets are at least `touch-min`. Touch: tap = Follow Up or select; long-pre
 
 Three textures, each with one job (`boards/R7-Texture.dc.html`). Never on text, buttons or small controls, and never drawn live: each is a small static image or a plain pattern, so older phones do not slow down.
 
-- **Vellum grain:** a faint paper speckle on the board sheet (under its grid) and on every popup body. A 128 × 128 tile (`assets/grain.png`, at most 8% opaque), drawn as a background layer, so it never takes a click and never sits on top of text. Off for `prefers-reduced-transparency`.
+- **Vellum grain:** a faint paper speckle on exactly two surfaces: the board's sheet (under its grid) and the popup background. Nothing that sits on them carries it: cards, panels and boxes inside popups, the week report's stat strip, buttons, the stage troughs and the board's panels all have solid fills, so the grain stops at their edges (the browser tests check that nothing on either surface is see-through). A 256 × 256 tile (`assets/grain.png`, at most 5% opaque), with a slow density field so some patches are thicker than others rather than an even film. Drawn as a background layer, so it never takes a click and never sits on top of text. Off for `prefers-reduced-transparency`. (13.1 had it at 8% and even; lowered in the 13.1 follow-up.)
 - **Section hatching (45°):** straight drafted lines, `rgba(138,127,181,.22)` 1px every 7px, rising to the right. It fills the tech tree unlocks that cannot be bought yet (their needs are not met) and the deferred "Coming in the next update" ends; nothing else. The tree is SVG, so the hatch is an SVG pattern (`#tt-hatch`) rather than a CSS gradient; the shapes carry `data-texture="hatch"`. (The spec's orange hatch for issue-added work on a Job's progress bar is not drawn: the game does not track issue-added work apart from the rest of a Job's work.)
 - **Inked stamps:** a speckled ink fill, dense with small gaps, with straight edges. A 64 × 64 mask tile (`assets/ink.png`, alpha = −2.4 × noise + 2.1, as in the mockup's ink filter). A mask image is fetched with CORS, which a page opened from `file://` cannot pass, so `styles.css` carries the tile inline (`--ink-mask`, a `data:` URL). Only the issue result stamp uses it.
 
@@ -127,29 +127,51 @@ Three textures, each with one job (`boards/R7-Texture.dc.html`). Never on text, 
 - **One frame.** Every popup uses the same frame, size and position: `popup-w` × `popup-h`, centered over the dimmed board. It is drawn like the board panels: a drafted-sheet frame (straight strokes, uneven crossed corners, pencil underdrawing, the same for each popup every time). Only the body changes, and it scrolls inside the frame if it's too tall. The Menu (Year results, Run and backup, Stage settings), Stats, Game history, the start screen, New Run and every confirmation use it too. See `boards/popup-report-draft.html` and `boards/popup-issue.html`.
 - **Fixed header:** `popup-header-h` tall. A small `label` line on top (for example "Week report · draft"), the title in `popup-title`, and an optional counter on the right (Tokens 2/3).
 - **Fixed action bar:** `action-bar-h` tall, along the bottom, the same in every popup. Secondary actions sit on the left (Minimize, Skip draft, Back, Cancel). Tools follow after a divider (Reroll · 1 token, Upgrade perk · 2 tokens). The one primary action sits on the right in `brand` with `glow-brand`, named for what it does ("Take Critical Path II", "Continue to April").
-- **Choice cards** are playing cards in a row, the same for the starting perk, the draft, Upgrade and Replace.
-  - **Perk cards:** one fixed size (208 × 272), never taller. A corner index (rarity letter C, B, A or S, or FC for scoring) top-left, repeated upside down bottom-right; the ring and letter use the rarity tokens (see Color). Then the stage name, a small technical drawing on graph paper (one per stage, inline SVG in the ink line color), the name (at most 2 lines), the effect (at most 4 lines) and Lasts. An effect longer than 4 lines first steps down one font size, and only then clamps. The card's tooltip always holds the full effect and the Trigger.
-  - **Small cards** (Replace, Upgrade, the Equipped tab): two rows of three that share the height under the label (about 200px each at 1440 × 900). Corner letter, stage, name, a thin strip of the stage's line drawing and the full effect; it steps down one font size if needed, and clamps (tooltip) only as a last resort. The ring and glow follow the rarity tokens like every card.
+- **Choice cards** are playing cards in a row, the same for the starting perk, the draft, Upgrade and Replace. Perk cards come in one proportion at two sizes (see **Perk cards** below).
+  - **Full perk cards:** 208 wide at 13:17 (208 × 272), never taller. A corner index (rarity letter C, B, A or S, or FC for scoring) top-left, repeated upside down bottom-right; the ring and letter use the rarity tokens (see Color). Then the stage name, a small technical drawing on graph paper (one per stage, inline SVG in the ink line color), the name (at most 2 lines), the effect (at most 4 lines) and Lasts. An effect longer than 4 lines first steps down one font size, and only then clamps. The card's tooltip always holds the full effect and the Trigger.
+  - **Mini perk cards** (Replace, Upgrade, the Equipped tab, the week-ready Equipped list, the perk hand): corner letter, rarity and name only. The selected one's full text is in the details box under the grid.
   - **Issue cards:** one fixed height. A SAFE or RISKY badge, the title, an odds bar (Safe one solid bar; Risky split success `success` / failure `warn` by its real odds), and each outcome as a big percentage beside what happens. Outcome text follows the perk rule: step down one size, then clamp with the full text in the card's tooltip.
 - **Select, then confirm.** Nothing is selected when a popup opens and the primary is disabled. A click, Enter or Space selects a card: it lifts 10px with a "Selected" tab, and the others dim (about 50% opacity, desaturated). The arrow keys move the selection. The primary names the action ("Take Crew Productivity", "Choose Risky · roll"). A double click, or Enter on the selected card, takes it at once.
 - **No scrolling in a choice popup.** At 1440 × 900 the starting perk, the draft, Upgrade, Replace, the issue, week ready, year closed, the start screen, New Run and every confirmation fit the frame. Only Stats, Game history, the Menu's long panels, and a report's Settlement and Breakdown tabs (long lists in their own panel) may scroll; the popup itself never does.
 - **The week report** shows one slim strip (about 40px) with the week's numbers on one line: raw passings (week), bonus (week), month raw / goal, and the bonus bank. A tab row at the top of the body, **Report · Equipped n/6 · Settlement**, swaps the body in the same frame; **Back to report** (left of the action bar, or Escape) returns. Settlement holds the cleared Jobs, the bonuses, the raw plan and, at a month close, the pushed Jobs. The year result has **Report · Breakdown** the same way.
-- **Week ready** is a briefing for the next week: on the left the perk this week's draft added as a full card tagged ADDED (or a dashed empty card, "No perk taken", after Skip draft); on the right the raw passings still needed per remaining week toward the month's base goal with a month-to-date bar, the bottleneck stage and its queue (or "No bottleneck"), open slots per stage, and the next-week-only perks (or "None"); below, the equipped perks as a row of hand cards. The hint "Reorder your queues before starting" sits beside Minimize. Every value comes from the game state.
-- **Replace a perk:** the incoming perk as one full card labelled "Taking" on the left; the six equipped perks as small cards in a 3 × 2 grid on the right. The selected perk is struck through and stamped **REPLACED**, like a revision on a drawing; the primary reads "Replace <perk>".
-- **Upgrade:** the same small-card grid; once one is selected, the left shows it one tier up as a full card, with its current effect underneath.
+- **Week ready** is a briefing for the next week: on the left the perk this week's draft added as a full card tagged ADDED (or a dashed empty card, "No perk taken", after Skip draft); on the right the raw passings still needed per remaining week toward the month's base goal with a month-to-date bar, the bottleneck stage and its queue (or "No bottleneck"), open slots per stage, and the next-week-only perks (or "None"); below, the equipped perks as a row of mini cards (on a short phone this row is left out: the Equipped tab above shows them). The hint "Reorder your queues before starting" sits beside Minimize. Every value comes from the game state.
+- **Replace a perk:** the incoming perk as one full card labelled "Taking" on the left; the six equipped perks as mini cards in a 3 × 2 grid on the right, with the details box under them. The selected perk is struck through and stamped **REPLACED**, like a revision on a drawing; the primary reads "Replace <perk>".
+- **Upgrade:** the same mini-card grid; once one is selected, the left shows it one tier up as a full card, with its current effect underneath.
 - **Escape** triggers Minimize, Back, Cancel or Close where the popup has one. Never during an issue (on the issue's result it closes it, like any key).
 - **Month close** stays in the Week 4 report, as a one-line banner at the top of the body, above the strip: gold "JANUARY CLOSED · MET ✓" or `warn` "· MISSED ✗", with raw passings vs the goal, pushed Jobs, the month-end payout into the bonus bank ("+1,184 bonus"), at a quarter close the quarterly budget in gold ("Quarterly budget +394") and the token result ("+1 token", "Token bank full · no token", "No token").
 - **Issue result** (since 13.1): see **Result stamp** below. After it closes, the toast keeps a record.
 - **Issue result toast:** one line (badge and a short result, full text in its tooltip), under the clock and clear of the route line and station badges.
 - **Nothing outside the frame:** never put buttons above the cards or alone at the bottom of the screen.
-- **Phone** (≤ 600px, and popups up to 760px; `phone.md`): the frame is the full width minus 24px and the full height minus 24px. Choice cards shrink to fit one row (Replace and Upgrade: a 3 × 2 grid) and show the corner index, drawing, stage and name; the selected card's full text is in a details box under them, with a drafted arrow from the card. The action bar has two rows: secondary and tools, then the primary at full width. Choice popups do not scroll at 390 × 844 either.
+- **Phone** (≤ 600px, and popups up to 760px; `phone.md`): the frame is the full width minus 24px and the full height minus 24px. Full cards shrink to fit one row (Replace and Upgrade: minis in a 3 × 2 grid) and show the corner index, drawing, stage and name; the selected card's full text is in a details box under them, with a drafted arrow from the card. The action bar has two rows: secondary and tools, then the primary at full width. Choice popups do not scroll at 390 × 844 either.
 
+
+## Perk cards (since the 13.1 follow-up)
+
+One proportion everywhere: **13:17**, the full card in the week report (the ADDED or UPGRADED card). Two sizes only.
+
+- **Full** (the draft, the starting perk, Replace's Taking card, Upgrade's preview, the week report's featured card): 208 wide on desktop. Corner index (and its mirror), stage, drawing, name, effect and Lasts. On a phone it shrinks with the screen (110 wide, with a smaller drawing; 80 to 96 on short phones such as an iPhone SE, where the drawing and the mirror index drop out).
+- **Mini** (lists: the Equipped tab, the week-ready Equipped row, Replace, Upgrade, the board's perk hand, the phone's perk sheet): the same card scaled down with less on it: the rarity letter, the rarity (or "Scoring", or This week / Next week for a one-shot) and the name. 78 × 102 on desktop, 70 × 92 on a phone, 62 × 81 on a short phone. The name steps down two font sizes before it would overflow. An empty slot is a dashed mini.
+- **Grids stack from the top.** A grid of minis is only as tall as its rows; the room left over in the popup goes below the cards (to the details box or empty paper), never inside them.
+- **On a phone** the six equipped minis sit in two rows of three (Replace, Upgrade, the Equipped tab, week ready, the perk sheet).
+- The browser tests measure every perk card shown in the popups and hands and check the 13:17 proportion, the one mini size per screen, and that grids start at their top.
+
+## Bottleneck (since the 13.1 follow-up)
+
+The bottleneck stage (the full stage with the longest queue) keeps its milestone colour. On top of it:
+
+- a second ring outside the badge: 3px of white, 3px out from the badge's own ring (on desktop the badge ring is 5px; on a phone tab 3px), with a soft white glow; the pencil compass circle is hidden there so the two don't cross;
+- the glow pulses slowly (2 s); with reduced motion it is a still glow;
+- the label under the badge reads **BOTTLENECK** in white (desktop: in place of FULL, between the slot pips and the speed; phone: in place of "2/2 full", 8px so it stays within its tab); screen readers still hear the slots in use and "bottleneck";
+- its column's frame, the queue deck's count and its note balloon are white (desktop and phone).
+
+Gold is not used for the bottleneck any more: the gold cleared bullseye, bonuses and golden Jobs keep it.
 
 ## Result stamp (since 13.1)
 
 Confirming Safe or Risky no longer closes the issue at once: the same popup shows the result (`boards/R7-Result-Ability.dc.html`). The roll and its effects are exactly as before.
 
-- **Cards:** the chosen card stays raised with a ring and glow in the result's colour; the other fades to 35%. On a chosen Risky card the outcome that did not happen (its row, and its part of the odds bar) dims to 40%. On a phone the details box shows what happened, with the other outcome dimmed under it.
+- **Cards:** the chosen card stays raised with a ring and glow in the result's colour; the other fades to 35%. On a chosen Risky card the outcome that did not happen (its row, and its part of the odds bar) dims to 40%.
+- **Outcome box** (desktop since the 13.1 follow-up; the phone had it from 13.1): under the cards, the outcome that happened in bold with its text, and on Risky the one that did not happen dimmed under it. On desktop it is as wide as the two cards (746px).
 - **The stamp** lands across the middle of the chosen card, turned −9°: **APPROVED** in `success` on a Risky win, **DENIED** in `deny` on a Risky loss, **FILED** in `filed` on Safe. Space Mono bold, 40px (18px on a phone), letter-spacing .14em, a 4px border in the same colour (3px on a phone), radius 10px, a dark translucent fill so the word reads over the card's text, and the ink texture.
 - **Motion:** it slams in over 250ms (scale 1.4 to 1, with a small rotate settle). With reduced motion it fades in over 150ms instead.
 - **Closing:** it closes by itself 1.2s after the stamp lands (`config.ui.resultHoldMs`; `config.ui` holds presentation timings only and never enters a run or a save). Any click or tap, Enter, Space or Escape closes it at once. The key or click that confirmed does not count, and a held key (key repeat) never does, so holding a key skips at most one result. The primary reads **Continue**.
