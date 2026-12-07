@@ -12,6 +12,8 @@
 // Version 2 (Build 10) added state.stats. Version-1 saves are migrated with every counted stat marked "not tracked".
 // Version 3 (Build 12) replaced goal credit with bonus passings (state.bonusBank) and added years (state.year).
 // Version 4 (Build 13) added the tech tree (state.tree, rules in state.config.tree).
+// Version 5 (Build 14) added abilities and auto-clickers (state.abilities), the issue plan a week ahead
+// (state.nextIssuePlan) and issue-added work on each unit of work (unit.issue).
 // The gameplay snapshot never holds timers, pointer, focus, hover or Crew Check-In state.
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
@@ -27,8 +29,8 @@
   'use strict';
 
   const FORMAT = 'idlepm-save';
-  const VERSION = 4;
-  const BUILD = '13';                  // game build; also recorded in each run's metadata when it starts
+  const VERSION = 5;
+  const BUILD = '14';                  // game build; also recorded in each run's metadata when it starts
   const KEYS = { run: 'idlepm:run', history: 'idlepm:history', historyDamaged: 'idlepm:history-damaged', lock: 'idlepm:lock', ping: 'idlepm:ping', probe: 'idlepm:probe' };
   const CHECKPOINT_MS = 5000;          // autosave interval while a week is running
   const MAX_IMPORT_CHARS = 20 * 1024 * 1024;
@@ -56,6 +58,25 @@
       e.version = 4;
       e.state.config.tree = JSON.parse(JSON.stringify(CFG.tree));
       e.state.tree = TR.create();
+      return e;
+    },
+    // v4 (Build 13) -> v5 (Build 14): abilities. Nothing is running or cooling and no Job has issue-added work. Abilities
+    // whose triangles are bought are owned and fill the slots in the order they were bought (the tree keeps its levels in
+    // purchase order); auto-clickers already bought start working. The coming week's issue is planned when it starts.
+    4: function (e) {
+      e.version = 5;
+      const s = e.state, ab = E.newAbilities();
+      Object.keys((s.tree && s.tree.levels) || {}).forEach(function (id) {
+        const a = E.abilities.LIST.find(function (x) { return x.node === id; });
+        const slot = ab.slots.indexOf(null);
+        if (a && s.tree.levels[id] > 0 && slot >= 0) ab.slots[slot] = a.id;
+      });
+      s.abilities = ab;
+      s.nextIssuePlan = null;
+      s.jobs.forEach(function (j) {
+        if (j.cur) j.cur.issue = 0;
+        if (Array.isArray(j.h)) j.h.forEach(function (h) { h.issue = 0; });
+      });
       return e;
     }
   };
@@ -260,7 +281,15 @@
       const n = TR.node(id);
       return n && isInt(s.tree.levels[id], 0) && (n.kind === 'upgrade' || s.tree.levels[id] <= 1);
     }), 'the tech tree has an unknown unlock');
-    check(s.issue === null || (isObj(s.issue) && Array.isArray(s.issue.options) && s.issue.options.length === 2 && s.phase === 'running'), 'the pending issue is invalid');
+    check(s.issue === null || (isObj(s.issue) && Array.isArray(s.issue.options) && s.issue.options.length === 2 && s.phase === 'running' &&
+      (s.issue.pending === undefined || (isObj(s.issue.pending) && isInt(s.issue.pending.choice, 0, 1) && isObj(s.issue.pending.outcome) &&
+        !!E.abilities.get(s.issue.pending.ability)))), 'the pending issue is invalid');
+    const ab = s.abilities, known = function (id) { return !!E.abilities.get(id); };
+    check(isObj(ab) && Array.isArray(ab.slots) && ab.slots.length === E.abilities.SLOTS && ab.slots.every(function (id) { return id === null || known(id); }) &&
+      ab.slots.filter(Boolean).length === new Set(ab.slots.filter(Boolean)).size && isObj(ab.readyAt) && Object.keys(ab.readyAt).every(known) &&
+      isObj(ab.armed) && Object.keys(ab.armed).every(known) && Array.isArray(ab.effects) && ab.effects.every(function (fx) { return isObj(fx) && known(fx.id) && Array.isArray(fx.targets); }) &&
+      Array.isArray(ab.log) && isObj(ab.auto) && typeof ab.auto.next === 'number' && isObj(ab.auto.count), 'the abilities are invalid');
+    check(s.nextIssuePlan === null || s.nextIssuePlan === undefined || (isObj(s.nextIssuePlan) && isInt(s.nextIssuePlan.week, 1) && isInt(s.nextIssuePlan.year, 1)), 'the issue plan is invalid');
     check(s.phase !== 'draft' || (isObj(s.draft) && cards(s.draft.offered)), 'the draft offers are missing');
     check(s.phase !== 'opening' || (isObj(s.opening) && cards(s.opening.offered)), 'the opening offers are missing');
     check(s.phase !== 'recap' || isObj(s.recap), 'the month recap is missing');

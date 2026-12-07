@@ -36,7 +36,8 @@
   //   speed, click, slot, housings {min|max}, aged, closeout, issueWork, issueChance, risky, signOff, rawPct, sameHub,
   //   lessons, postMortem, riskyWin {amount, lossShare, streak, cleanMonth, perfectMonth}, passProtect, noLossPassings,
   //   templateCut {template, field}, templateFree {template, field}, hubBatch, typical, standingPermit, mobilized, cutover.
-  // deferred: 'ability' | 'auto' | 'end' (shown, no effect yet; a deferred end cannot be bought).
+  // deferred: 'end' (shown, no effect yet; a deferred end cannot be bought). Build 14 brought the abilities and auto-clickers
+  // (src/abilities.js); the ten draft, token and perk ends stay deferred until 14.1.
   const U = function (name, short, effect, extra) { return Object.assign({ name: name, short: short, effect: effect }, extra || {}); };
   const ability = function (name, every, text) { return { type: 'ability', ability: name, every: every, text: text }; };
   const auto = { type: 'auto' };
@@ -52,15 +53,15 @@
           U('Second Analyst', '2nd Analyst', { type: 'slot', add: 1 }),
           U('Single-Drop Path', 'Single-Drop', { type: 'housings', max: 1, per: 6 }),
           U('Queue Sweep', 'Queue Sweep', { type: 'aged', per: 8 }),
-          U('Desk Autopilot', 'Autopilot', auto, { deferred: 'auto' }),
+          U('Desk Autopilot', 'Autopilot', auto),
           U('Capacity Lead', 'Cap. Lead', { type: 'none', text: 'Drafts offer 4 cards instead of 3.' }, { deferred: 'end' })] },
         { name: 'Forecasting', nodes: [
           U('Survey Margin', 'Survey', { type: 'issueWork', per: 8 }),
           U('Data Hygiene', 'Data Hygiene', { type: 'issueChance', per: 4 }),
-          U('Utilization Dashboard', 'Dashboard', ability('Forecast', 4, 'shows which milestone next week\'s issue will hit, if any'), { deferred: 'ability' })],
+          U('Utilization Dashboard', 'Dashboard', ability('Forecast', 4, 'shows which milestone next week\'s issue will hit, if any'))],
           A: [
             U('Calculated Risk', 'Calc. Risk', { type: 'risky', per: 3 }),
-            U('War Room', 'War Room', ability('Escalate', 8, 'the open Capacity Engineering issue\'s Risky roll is an automatic win'), { deferred: 'ability' }),
+            U('War Room', 'War Room', ability('Escalate', 8, 'the open Capacity Engineering issue\'s Risky roll is an automatic win')),
             U('Risk Register', 'Risk Register', { type: 'riskyWin', amount: RISKY_WIN })],
           B: [
             U('Lessons Learned', 'Lessons', { type: 'lessons', per: 10 }),
@@ -70,7 +71,7 @@
           U('Sign-off Pay', 'Sign-off Pay', { type: 'signOff', per: 15 }),
           U('Hub Batching', 'Hub Batch', { type: 'hubBatch', pct: 10 }),
           U('Headroom', 'Headroom', { type: 'rawPct', per: 1 }),
-          U('Node Split Program', 'Node Split', ability('Node Split', 6, 'the next 3 Jobs to finish Capacity Engineering get +15% passings'), { deferred: 'ability' }),
+          U('Node Split Program', 'Node Split', ability('Node Split', 6, 'the next 3 Jobs to finish Capacity Engineering get +15% passings')),
           U('Long-Range Plan', 'Long-Range', { type: 'none', text: 'Token bank holds 5 instead of 3, plus 1 free token at each quarter close.' }, { deferred: 'end' })] }
       ]
     },
@@ -83,15 +84,15 @@
           U('Second Drafter', '2nd Drafter', { type: 'slot', add: 1 }),
           U('Simple Route Path', 'Simple Route', { type: 'housings', max: 1, per: 6 }),
           U('Block Library', 'Block Library', { type: 'housings', min: 2, per: 5 }),
-          U('Batch Plot', 'Batch Plot', auto, { deferred: 'auto' }),
+          U('Batch Plot', 'Batch Plot', auto),
           U('Design Lead', 'Design Lead', { type: 'none', text: 'One free reroll at each month close (no token used).' }, { deferred: 'end' })] },
         { name: 'Walkout', nodes: [
           U('Walkout Notes', 'Walkout Notes', { type: 'issueWork', per: 8 }),
           U('Easement Check', 'Easement', { type: 'issueChance', per: 4 }),
-          U('Right-of-Way Desk', 'Right-of-Way', ability('Reroute', 6, 'the open Design issue\'s Safe cost is halved'), { deferred: 'ability' })],
+          U('Right-of-Way Desk', 'Right-of-Way', ability('Reroute', 6, 'the open Design issue\'s Safe cost is halved'))],
           A: [
             U('Calculated Risk', 'Calc. Risk', { type: 'risky', per: 3 }),
-            U('Peer Review', 'Peer Review', ability('Second Look', 6, 'a failed Design Risky roll is rolled again'), { deferred: 'ability' }),
+            U('Peer Review', 'Peer Review', ability('Second Look', 6, 'a failed Design Risky roll is rolled again')),
             U('Design Review Board', 'Review Board', { type: 'riskyWin', amount: RISKY_WIN, streak: 3 })],
           B: [
             U('Passing Protection', 'Protection', { type: 'passProtect', per: 3 }),
@@ -101,7 +102,7 @@
           U('Approval Pay', 'Approval Pay', { type: 'signOff', per: 15 }),
           U('Typical Section', 'Typical Section', { type: 'typical', per: 2, max: 10 }),
           U('Efficient Route', 'Efficient Route', { type: 'rawPct', per: 1 }),
-          U('Value Engineering', 'Value Eng.', ability('Redesign', 6, 'the Job in Design with the most housings gets +20% passings'), { deferred: 'ability' }),
+          U('Value Engineering', 'Value Eng.', ability('Redesign', 6, 'the Job in Design with the most housings gets +20% passings')),
           U('Design Standards', 'Standards', { type: 'none', text: 'A 7th perk slot.' }, { deferred: 'end' })] }
       ]
     },
@@ -114,15 +115,15 @@
           U('Second Permit Tech', '2nd Permit Tech', { type: 'slot', add: 1 }),
           U('Over-the-Counter Path', 'Over-the-Counter', { type: 'housings', max: 1, per: 6 }),
           U('Bundled Submittal', 'Bundled', { type: 'sameHub', per: 4 }),
-          U('Status Bot', 'Status Bot', auto, { deferred: 'auto' }),
+          U('Status Bot', 'Status Bot', auto),
           U('Permit Lead', 'Permit Lead', { type: 'none', text: 'Upgrade tokens raise a card two tiers instead of one.' }, { deferred: 'end' })] },
         { name: 'Plan Check', nodes: [
           U('Pre-Check', 'Pre-Check', { type: 'issueWork', per: 8 }),
           U('Complete Packets', 'Packets', { type: 'issueChance', per: 4 }),
-          U('Plan Checker Liaison', 'Liaison', ability('Pre-Submittal Meeting', 6, 'the next Permitting issue is skipped'), { deferred: 'ability' })],
+          U('Plan Checker Liaison', 'Liaison', ability('Pre-Submittal Meeting', 6, 'the next Permitting issue is skipped'))],
           A: [
             U('Calculated Risk', 'Calc. Risk', { type: 'risky', per: 3 }),
-            U('Revision Desk', 'Revision Desk', ability('Fast Resubmit', 8, 'a Job sent back to Design skips the trip and resumes Permitting where it left off'), { deferred: 'ability' }),
+            U('Revision Desk', 'Revision Desk', ability('Fast Resubmit', 8, 'a Job sent back to Design skips the trip and resumes Permitting where it left off')),
             U('Resubmittal Record', 'Resubmittal', { type: 'riskyWin', amount: RISKY_WIN, lossShare: 0.25 })],
           B: [
             U('Saved Progress', 'Saved Progress', { type: 'savedProgress', per: 10 }),
@@ -132,7 +133,7 @@
           U('Issued Pay', 'Issued Pay', { type: 'signOff', per: 15 }),
           U('Standing Permit', 'Standing Permit', { type: 'standingPermit', every: 3, pct: 25 }),
           U('Wider Scope', 'Wider Scope', { type: 'rawPct', per: 1 }),
-          U('Master Agreement', 'Master Agmt.', ability('Blanket Permit', 6, 'the 3 Jobs at the front of the Permitting queue start 50% done'), { deferred: 'ability' }),
+          U('Master Agreement', 'Master Agmt.', ability('Blanket Permit', 6, 'the 3 Jobs at the front of the Permitting queue start 50% done')),
           U('Friends at City Hall', 'Friends', { type: 'none', text: '+1 extra token at any month close that beat its goal by 10% or more.' }, { deferred: 'end' })] }
       ]
     },
@@ -145,15 +146,15 @@
           U('Second Crew Truck', '2nd Crew Truck', { type: 'slot', add: 1 }),
           U('Single-Drop Crew', 'Single-Drop', { type: 'housings', max: 1, per: 6 }),
           U('Crew Coordination', 'Coordination', { type: 'housings', min: 3, per: 5 }),
-          U('Check-In Radio', 'Check-In Radio', auto, { deferred: 'auto' }),
+          U('Check-In Radio', 'Check-In Radio', auto),
           U('Construction Manager', 'Const. Manager', { type: 'none', text: 'Once a month, keep one draft card in reserve to take in a later draft.' }, { deferred: 'end' })] },
         { name: 'Locates', nodes: [
           U('Pothole First', 'Pothole First', { type: 'issueWork', per: 8 }),
           U('Locate Tickets', 'Locate Tickets', { type: 'issueChance', per: 4 }),
-          U('Spare Crew', 'Spare Crew', ability('Spare Crew', 6, '+2 Construction slots for the rest of the week'), { deferred: 'ability' })],
+          U('Spare Crew', 'Spare Crew', ability('Spare Crew', 6, '+2 Construction slots for the rest of the week'))],
           A: [
             U('Calculated Risk', 'Calc. Risk', { type: 'risky', per: 3 }),
-            U('Utility Coordinator', 'Utility Coord.', ability('Emergency Locate', 8, 'the open Construction issue costs nothing'), { deferred: 'ability' }),
+            U('Utility Coordinator', 'Utility Coord.', ability('Emergency Locate', 8, 'the open Construction issue costs nothing')),
             U('Zero Incident Record', 'Zero Incident', { type: 'riskyWin', amount: RISKY_WIN, cleanMonth: 600 })],
           B: [
             U('Backup Crew', 'Backup Crew', { type: 'templateCut', template: 'cons-crew-no-show', per: 10 }),
@@ -163,7 +164,7 @@
           U('Build Pay', 'Build Pay', { type: 'signOff', per: 15 }),
           U('Mobilized Crew', 'Mobilized', { type: 'mobilized', pct: 10 }),
           U('Extra Drops', 'Extra Drops', { type: 'rawPct', per: 1 }),
-          U('Night Shift', 'Night Shift', ability('Night Shift', 6, 'Construction works at double speed for 2 workdays'), { deferred: 'ability' }),
+          U('Night Shift', 'Night Shift', ability('Night Shift', 6, 'Construction works at double speed for 2 workdays')),
           U('Ribbon Cutting', 'Ribbon Cutting', { type: 'none', text: 'Week cards last two weeks.' }, { deferred: 'end' })] }
       ]
     },
@@ -176,15 +177,15 @@
           U('Second Splice Crew', '2nd Splice Crew', { type: 'slot', add: 1 }),
           U('Quick Cut Path', 'Quick Cut', { type: 'housings', max: 1, per: 6 }),
           U('Same-Hub Cut', 'Same-Hub Cut', { type: 'sameHub', per: 4 }),
-          U('Auto-Provisioning', 'Auto-Prov.', auto, { deferred: 'auto' }),
+          U('Auto-Provisioning', 'Auto-Prov.', auto),
           U('Activation Lead', 'Act. Lead', { type: 'none', text: 'S-tier odds in drafts doubled (3% to 6%).' }, { deferred: 'end' })] },
         { name: 'Light Levels', nodes: [
           U('Clean Connectors', 'Connectors', { type: 'issueWork', per: 8 }),
           U('Pre-Sweep', 'Pre-Sweep', { type: 'issueChance', per: 4 }),
-          U('Light Meter', 'Light Meter', ability('Re-Splice', 6, 'removes all issue-added work from one Activation Job'), { deferred: 'ability' })],
+          U('Light Meter', 'Light Meter', ability('Re-Splice', 6, 'removes all issue-added work from one Activation Job'))],
           A: [
             U('Calculated Risk', 'Calc. Risk', { type: 'risky', per: 3 }),
-            U('NOC Liaison', 'NOC Liaison', ability('Rollback', 8, 'undoes the added work from the last failed Activation Risky roll'), { deferred: 'ability' }),
+            U('NOC Liaison', 'NOC Liaison', ability('Rollback', 8, 'undoes the added work from the last failed Activation Risky roll')),
             U('Five Nines', 'Five Nines', { type: 'riskyWin', amount: RISKY_WIN, perfectMonth: true })],
           B: [
             U('Window Buffer', 'Window Buffer', { type: 'templateCut', template: 'act-window-missed', per: 15, field: 'slots' }),
@@ -194,7 +195,7 @@
           U('Turn-Up Pay', 'Turn-Up Pay', { type: 'signOff', per: 15 }),
           U('Cutover Batch', 'Cutover Batch', { type: 'cutover', pct: 5 }),
           U('Subscriber Count', 'Subscribers', { type: 'rawPct', per: 1 }),
-          U('Launch Party', 'Launch Party', ability('Launch Party', 6, 'Jobs clearing in the next 2 workdays deliver +10% raw passings'), { deferred: 'ability' }),
+          U('Launch Party', 'Launch Party', ability('Launch Party', 6, 'Jobs clearing in the next 2 workdays deliver +10% raw passings')),
           U('Fiscal Close Champion', 'FC Champion', { type: 'none', text: 'Every month-close draft includes one Fiscal Close card.' }, { deferred: 'end' })] }
       ]
     }
@@ -772,7 +773,7 @@
       case 'mobilized': return 'When a housing finishes, the same Job\'s other housings build ' + e.pct + '% faster.';
       case 'cutover': return 'When 2+ Jobs clear on the same workday, each pays bonus passings worth ' + e.pct + '% of its passings.';
       case 'ability': return 'Ability: ' + e.ability + ' (every ' + e.every + ' weeks): ' + e.text + '.';
-      case 'auto': return 'Auto Follow Up: clicks the oldest active ' + S + ' Job about once a second at 1×.';
+      case 'auto': return 'Auto-clicker: clicks the oldest active ' + S + ' Job about once a second at 1× (game time), each worth a full Follow Up with every click bonus.';
       default: return e.text || '';
     }
   }
@@ -788,7 +789,7 @@
   }
   function deferredNote(n) {
     if (!n.deferred) return '';
-    return n.kind === 'end' ? 'Coming in the next update.' : 'Ability: coming in the next update.';
+    return 'Coming in the next update.';
   }
 
   return {
