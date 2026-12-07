@@ -1,9 +1,9 @@
-// Build 14.0 hand-test save: a backup file for the game's Import backup.
-// Plays seed 3 to the Q1 close (week 13 ready, the tech tree's window open), buys every node on the way to all 15 ability
-// triangles and all 5 auto-clicker triangles through the engine's own buyUnlock (each line from its start, level 1 of every
-// upgrade before them), leaves the ten ends unbought, equips Night Shift, Emergency Locate and Second Look, and sets the
-// bonus bank to 50,000. Issues stay on at the normal chance. Not part of the test suite.
-// Usage: node tests/make-ability-save.js [output file]   (default ArtBoards/test-saves/14.0-abilities-test.json)
+// Abilities hand-test save (Build 14.0; Build 15.0 since the tree rework): a backup file for the game's Import backup.
+// Plays seed 3 to the Q1 close (week 13 ready, the tech tree's window open), buys every unlock on the way to all 15 ability
+// triangles and all 5 auto-clickers (line D's first circles since Build 15) through the engine's own buyUnlock (each line
+// from its node, level 1 of everything before them), leaves the ends unbought, equips Night Shift, Emergency Locate and
+// Second Look, and sets the bonus bank to 50,000. Issues stay on at the normal chance. Not part of the test suite.
+// Usage: node tests/make-ability-save.js [output file]   (default ArtBoards/test-saves/<release>-abilities-test.json)
 'use strict';
 const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..');
@@ -12,7 +12,7 @@ const T = require(path.join(ROOT, 'src/tree.js')), AB = require(path.join(ROOT, 
 const AP = require(path.join(ROOT, 'tests/autoplay.js'));
 
 const SEED = 3, BANK = 50000, EQUIP = ['night-shift', 'emergency-locate', 'second-look'];
-const out = process.argv[2] || path.join(ROOT, 'ArtBoards/test-saves/14.0-abilities-test.json');
+const out = process.argv[2] || path.join(ROOT, 'ArtBoards/test-saves/' + SV.BUILD + '.0-abilities-test.json');
 const fail = (m) => { console.error('make-ability-save: ' + m); process.exit(1); };
 
 // The game's own new-run config (ui.js createRun): the shipped config with the week report shown automatically.

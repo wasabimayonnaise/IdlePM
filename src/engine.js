@@ -602,16 +602,18 @@
   }
   // Tech tree changes to an issue's options, decided when the issue appears so its text shows them:
   // Calculated Risk raises the Risky chance (up to the Risky cap, never below the card's own); Post-Mortem halves every cost
-  // of the next issue after a Risky loss; Backup Crew / Window Buffer shorten one issue's delays and Standby Crew /
-  // Standing Window remove them; Passing Protection / Contingency Route shrink or remove a Risky loss's passings cost;
-  // Saved Progress / Paperless Filing keep Permitting progress when a Job is sent back for more drawings.
+  // of the next issue after a Risky loss (each further level: 10 points less, so 40%, 30%...); Backup Crew / Window Buffer
+  // shorten one issue's delays and Standby Crew / Standing Window remove them; Passing Protection / Contingency Route shrink
+  // or remove a Risky loss's passings cost (Contingency Route's further levels: the loss adds 15% less work each); Saved
+  // Progress / Paperless Filing keep Permitting progress when a Job is sent back for more drawings (Paperless Filing's
+  // further levels: that Design redo goes 15% faster each).
   function treeIssueAdjust(state, tpl, issue) {
     const stage = tpl.stage, notes = [];
     if (!state.tree || !T.any(state)) return { chance: function (c) { return c; }, effects: function (e) { return e; }, notes: notes };
     const up = T.value(state, stage, 'risky') / 100;
     const cap = state.config.tree.riskyCap;
-    const half = !!state.tree.flags['postMortem:' + stage];
-    if (half) { issue.postMortem = true; notes.push('Post-Mortem: this issue costs half.'); }
+    const pm = state.tree.flags['postMortem:' + stage], half = pm ? (typeof pm === 'number' ? pm : 0.5) : 0;
+    if (half) { issue.postMortem = true; notes.push('Post-Mortem: this issue costs ' + (half === 0.5 ? 'half' : Math.round(half * 100) + '%') + '.'); }
     const cut = T.nodes(stage).filter(function (n) { return n.effect.type === 'templateCut' && n.effect.template === tpl.id && T.owned(state, n.id); })[0];
     const free = T.nodes(stage).filter(function (n) { return n.effect.type === 'templateFree' && n.effect.template === tpl.id && T.owned(state, n.id); })[0];
     if (free) notes.push(free.name + ': ' + T.effectText(free));
@@ -620,6 +622,7 @@
     const noLoss = T.ownedOf(state, stage, 'noLossPassings');
     const keepAll = T.ownedOf(state, stage, 'keepAllProgress');
     const keep = keepAll ? 1 : Math.min(1, T.value(state, stage, 'savedProgress') / 100);
+    const lossWork = T.value(state, stage, 'riskyLossWork'), redo = T.value(state, stage, 'redoDesign');
     const days = function (e, f) { if (typeof e.days === 'number') e.days = round2(e.days * f); };
     return {
       notes: notes,
@@ -634,9 +637,10 @@
         if (branch === 'failure') {
           if (noLoss) out = out.filter(function (e) { return !(e.type === 'passingsPct' && e.pct < 0); });
           else if (protect) out.forEach(function (e) { if (e.type === 'passingsPct' && e.pct < 0) e.pct = Math.round(e.pct * Math.max(0, 1 - protect / 100) * 100) / 100; });
+          if (lossWork) out.forEach(function (e) { if (e.type === 'addWork' || e.type === 'addLaterWork') days(e, Math.max(0, 1 - lossWork / 100)); });
         }
-        if (keep) out.forEach(function (e) { if (e.type === 'reworkTo') e.keep = keep; });
-        if (half) out.forEach(function (e) { days(e, 0.5); if (e.type === 'passingsPct') e.pct = Math.round(e.pct * 50) / 100; });
+        if (keep) out.forEach(function (e) { if (e.type === 'reworkTo') { e.keep = keep; if (redo) e.fast = redo; } });
+        if (half) out.forEach(function (e) { days(e, half); if (e.type === 'passingsPct') e.pct = Math.round(e.pct * half * 100) / 100; });
         return out;
       }
     };
@@ -738,7 +742,8 @@
         const kept = eff.keep && job.cur ? job.cur.progress * eff.keep : 0;
         job.work.permit = round2(job.work.permit * eff.permitFactor);
         if (kept > 0) job.permitKept = kept;
-        const rework = eff.days * shield(eff.stage);
+        // Paperless Filing's further levels: the redo goes faster (its work shrinks by the same factor).
+        const rework = round2(eff.days * shield(eff.stage) / (1 + (eff.fast || 0) / 100));
         enterStage(state, job, eff.stage, { work: rework, issue: rework, front: true });
         break;
       }
@@ -807,22 +812,25 @@
   }
   // Tech tree after a Risky roll: Lessons Learned and Post-Mortem wait for the next Job / issue after a loss; the line 2
   // branch A ends pay bonus passings at the week's settlement (Design Review Board: double from the 3rd win in a row;
-  // Resubmittal Record: losses pay a quarter).
+  // Resubmittal Record: losses pay a quarter), +50% per further level of the end (payMult).
   function treeOnRisky(state, stage, success) {
     if (!state.tree || !T.any(state)) return;
     const t = state.tree;
     if (!success) {
       const l = T.value(state, stage, 'lessons');
       if (l) t.flags['lessons:' + stage] = l;
-      if (T.ownedOf(state, stage, 'postMortem')) t.flags['postMortem:' + stage] = true;
+      if (T.ownedOf(state, stage, 'postMortem')) t.flags['postMortem:' + stage] = Math.max(0.1, Math.round((0.5 - T.value(state, stage, 'postMortemCut') / 100) * 100) / 100);
     }
     const end = T.ownedOf(state, stage, 'riskyWin');
     if (!end) return;
     const e = end.effect;
     t.streak[stage] = success ? (t.streak[stage] || 0) + 1 : 0;
-    const amount = success ? e.amount * (e.streak && t.streak[stage] >= e.streak ? 2 : 1) : e.lossShare ? Math.round(e.amount * e.lossShare) : 0;
+    const amount = Math.round((success ? e.amount * (e.streak && t.streak[stage] >= e.streak ? 2 : 1) : e.lossShare ? Math.round(e.amount * e.lossShare) : 0) * payMult(state, stage));
     if (amount) t.pending.push({ label: end.name + (success ? '' : ' (loss)'), amount: amount });
   }
+
+  // A Risky-payout end's further levels: +50% each (Zero Incident Record: both of its payouts).
+  function payMult(state, stage) { return 1 + T.value(state, stage, 'riskyPayout') / 100; }
 
   // ---------- time ----------
   function canRun(state) { return state.phase === 'running' && !state.paused && !state.issue; }
@@ -1071,11 +1079,11 @@
       const m = Math.floor((state.week - 1) / state.config.weeksPerMonth);
       const month = state.issueLog.filter(function (r) { return Math.floor((r.week - 1) / state.config.weeksPerMonth) === m; });
       const zero = T.ownedOf(state, 'construction', 'riskyWin');
-      if (zero && zero.effect.cleanMonth && !month.some(function (r) { return r.stage === 'construction'; })) line(zero.name, zero.effect.cleanMonth, 'no Construction issue this month');
+      if (zero && zero.effect.cleanMonth && !month.some(function (r) { return r.stage === 'construction'; })) line(zero.name, Math.round(zero.effect.cleanMonth * payMult(state, 'construction')), 'no Construction issue this month');
       const nines = T.ownedOf(state, 'activation', 'riskyWin');
       if (nines && nines.effect.perfectMonth) {
         const rolls = month.filter(function (r) { return r.stage === 'activation' && r.outcome && r.outcome.kind === 'risky'; });
-        if (rolls.length && rolls.every(function (r) { return r.outcome.success; })) line(nines.name, nines.effect.amount * rolls.length, 'every Activation Risky roll won this month');
+        if (rolls.length && rolls.every(function (r) { return r.outcome.success; })) line(nines.name, Math.round(nines.effect.amount * rolls.length * payMult(state, 'activation')), 'every Activation Risky roll won this month');
       }
     }
     return out;
@@ -1419,14 +1427,15 @@
   // state.abilities: { slots: [id|null x3], readyAt: { id: game week it is ready again }, armed: { id: true },
   //   effects: [{ id, stage, from, until? (game weeks) | count, total, targets: [Job ids] }], forecast: { year, week, stage },
   //   log: [{ id, year, week, simMs, text }], fired: { id, at, seq } (the last one fired, for the dock's flash),
-  //   auto: { next (simMs of the next click), count: { stage: clicks }, work: { stage: work days } },
+  //   auto: { next (simMs of the next tick), acc: { stage: clicks owed, under 1 }, count: { stage: clicks },
+  //   work: { stage: work days } },
   //   window: { key, slots } (the slots as a quarter close found them), avoided: { jobId, title, at } (Pre-Submittal) }
   // Cooldowns and lasting effects count game time (gameWeeks), so they run on through quarter closes and into the next
   // year, and stop whenever the board stops.
-  const AUTO_MS = 1000; // auto-clickers: one click per second of game time at 1x
+  const AUTO_MS = 1000; // auto-clickers: one tick per second of game time at 1x (each adds its clicks per second)
   function newAbilities() {
     return { slots: [null, null, null], readyAt: {}, armed: {}, effects: [], forecast: null, log: [], fired: null,
-      auto: { next: AUTO_MS, count: {}, work: {} }, window: null, avoided: null };
+      auto: { next: AUTO_MS, acc: {}, count: {}, work: {} }, window: null, avoided: null };
   }
   function autoState(state) { return state.abilities.auto; }
   function abilityEffects(state) { return state.abilities ? state.abilities.effects : []; }
@@ -1718,26 +1727,42 @@
     if (!f || gameWeeks(state) >= (f.year - 1) * totalWeeks(state) + f.week - EPS) return null;
     return { year: f.year, week: f.week, stage: f.stage, current: f.year === state.year && f.week === state.week && state.phase !== 'ready' };
   }
-  // Auto-clickers owned (their milestones).
+  // Auto-clickers owned (their milestones): the line D circle opens one.
   function autoStages(state) { return state.abilities ? AB.AUTOS.filter(function (x) { return T.owned(state, x.node); }).map(function (x) { return x.stage; }) : []; }
-  // Each owned auto-clicker clicks the oldest active Job in its milestone once per second of game time: the same work as a
-  // player's click at 1x with every click bonus (the line 1 click upgrade), on the unit nearest done.
+  // Build 15 line D: clicks per second (circle 0.25 a level, hexagon 0.15 a level), each click's weight (square +15% a level,
+  // the end's further levels +20%), and which active Jobs each click lands on: the oldest; the oldest two once the triangle
+  // is owned; every active Job once the end is owned.
+  function autoRate(state, stage) { return T.value(state, stage, 'auto') + T.value(state, stage, 'autoRate'); }
+  function autoWeight(state, stage) { return 1 + T.value(state, stage, 'autoWeight') / 100; }
+  function autoTargets(state, stage) {
+    const jobs = stageJobs(state, stage).filter(function (j) { return activeCount(j) > 0; });
+    if (T.ownedOf(state, stage, 'autoAll')) return jobs;
+    return jobs.slice(0, T.ownedOf(state, stage, 'autoSecond') ? 2 : 1);
+  }
+  // Each tick (a second of game time) adds the rate to the milestone's clicks owed; every whole click lands on each target:
+  // a player's click at 1x with every click bonus (the line A click upgrade) times the weight, on the unit nearest done.
   function runAutos(state) {
     if (!state.abilities) return;
     const au = autoState(state);
     if (state.simMs < au.next - EPS) return;
-    while (au.next <= state.simMs + EPS) au.next += AUTO_MS;
+    let ticks = 0;
+    while (au.next <= state.simMs + EPS) { au.next += AUTO_MS; ticks++; }
+    au.acc = au.acc || {};
     const done = [];
     autoStages(state).forEach(function (stage) {
-      const job = stageJobs(state, stage).find(function (j) { return activeCount(j) > 0; });
-      if (!job) return;
-      const unit = (job.cur ? [job.cur] : job.h.filter(function (h) { return h.active; }))
-        .sort(function (a, b) { return (a.work - a.progress) - (b.work - b.progress); })[0];
-      const w = Math.max(0, Math.min(state.config.followUp.workDaysPerClickAt1x * clickMult(state, stage), unit.work - unit.progress));
-      unit.progress += w;
-      au.count[stage] = (au.count[stage] || 0) + 1;
-      au.work[stage] = (au.work[stage] || 0) + w;
-      done.push({ job: job, unit: unit });
+      const owed = (au.acc[stage] || 0) + autoRate(state, stage) * ticks, clicks = Math.floor(owed + 1e-9);
+      au.acc[stage] = Math.max(0, Math.round((owed - clicks) * 1e6) / 1e6);
+      if (!clicks) return;
+      const each = state.config.followUp.workDaysPerClickAt1x * clickMult(state, stage) * autoWeight(state, stage);
+      autoTargets(state, stage).forEach(function (job) {
+        const unit = (job.cur ? [job.cur] : job.h.filter(function (h) { return h.active; }))
+          .sort(function (a, b) { return (a.work - a.progress) - (b.work - b.progress); })[0];
+        const w = Math.max(0, Math.min(each * clicks, unit.work - unit.progress));
+        unit.progress += w;
+        au.count[stage] = (au.count[stage] || 0) + clicks;
+        au.work[stage] = (au.work[stage] || 0) + w;
+        done.push({ job: job, unit: unit });
+      });
     });
     if (done.length) { completeUnits(state, done); fillSlots(state); }
   }
@@ -1775,6 +1800,6 @@
     abilityCheck: abilityCheck, fireAbility: fireAbility, abilitySlotView: abilitySlotView, abilityRunning: abilityRunning, abilityOwned: abilityOwned,
     cooldownLeft: cooldownLeft, slotOf: slotOf, canEquip: canEquip, equipAbility: equipAbility, unequipAbility: unequipAbility,
     issueAbility: issueAbility, lossOffer: lossOffer, acceptResult: acceptResult, useLossAbility: useLossAbility, forecastView: forecastView,
-    autoStages: autoStages, abilityEffects: abilityEffects, redesignTargets: redesignTargets, respliceTargets: respliceTargets
+    autoStages: autoStages, autoRate: autoRate, autoWeight: autoWeight, autoTargets: autoTargets, payMult: payMult, abilityEffects: abilityEffects, redesignTargets: redesignTargets, respliceTargets: respliceTargets
   };
 });

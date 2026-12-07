@@ -1,6 +1,7 @@
-// Idle PM - the 15 abilities and 5 auto-clickers of Build 14 (design/abilities.md). Data and wording only: the rules that
+// Idle PM - the 15 abilities and 5 auto-clickers (Build 14; design/abilities.md). Data and wording only: the rules that
 // fire them live in engine.js. Each ability belongs to one tech-tree triangle (its name, cooldown and effect line come from
-// that triangle in tree.js, so the tree and the game never disagree); each auto-clicker is line 1's second triangle.
+// that triangle in tree.js, so the tree and the game never disagree); each auto-clicker is the first circle of line D
+// (Build 15, design/tree-v2.md), which the rest of line D speeds up, weights and spreads to more Jobs.
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
   const tree = isNode ? require('./tree.js') : root.IdlePM.tree;

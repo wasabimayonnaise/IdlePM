@@ -14,6 +14,8 @@
 // Version 4 (Build 13) added the tech tree (state.tree, rules in state.config.tree).
 // Version 5 (Build 14) added abilities and auto-clickers (state.abilities), the issue plan a week ahead
 // (state.nextIssuePlan) and issue-added work on each unit of work (unit.issue).
+// Version 6 (Build 15) redrew the tech tree: four lines from a levelled start node, levelled ends, caps by shape, the
+// auto-clickers on their own line D (state.abilities.auto.acc), and state.tree.redrawn for the one-time notice.
 // The gameplay snapshot never holds timers, pointer, focus, hover or Crew Check-In state.
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
@@ -29,8 +31,8 @@
   'use strict';
 
   const FORMAT = 'idlepm-save';
-  const VERSION = 5;
-  const BUILD = '14';                  // game build; also recorded in each run's metadata when it starts
+  const VERSION = 6;
+  const BUILD = '15';                  // game build; also recorded in each run's metadata when it starts
   const KEYS = { run: 'idlepm:run', history: 'idlepm:history', historyDamaged: 'idlepm:history-damaged', lock: 'idlepm:lock', ping: 'idlepm:ping', probe: 'idlepm:probe' };
   const CHECKPOINT_MS = 5000;          // autosave interval while a week is running
   const MAX_IMPORT_CHARS = 20 * 1024 * 1024;
@@ -78,8 +80,42 @@
         if (Array.isArray(j.h)) j.h.forEach(function (h) { h.issue = 0; });
       });
       return e;
+    },
+    // v5 (Build 14) -> v6 (Build 15): the tech tree is redrawn (design/tree-v2.md section 6). Every owned unlock keeps its
+    // id and ownership; a bought start node is level 1 and bought ends are level 1. Line A's second triangle was the
+    // auto-clicker: it is renamed (a new id, still owned), and the old id is now line D's first upgrade, which starts at
+    // level 2 when the old triangle was owned. The save's price rules are kept; the caps are Build 15's. Levels above a
+    // new cap are removed, highest first, and each is refunded to the bonus bank at its buy-back price (what it would cost
+    // to buy again under the save's rules); levels under a new, higher cap stay. Abilities, slots and cooldowns are kept.
+    5: function (e) {
+      e.version = 6;
+      const s = e.state, c = s.config.tree;
+      ['capPerTriangle', 'startLevels', 'startGrowth', 'capPerStartLevel'].forEach(function (k) { c[k] = CFG.tree[k]; });
+      c.baseCaps = JSON.parse(JSON.stringify(CFG.tree.baseCaps));
+      const old = (s.tree && s.tree.levels) || {}, levels = {};
+      Object.keys(old).forEach(function (id) {
+        if (!(old[id] > 0) || !TR.node(id)) return;
+        if (AMP_RENAMES_15[id]) { levels[AMP_RENAMES_15[id]] = 1; levels[id] = 2; }
+        else levels[id] = TR.node(id).kind === 'upgrade' ? old[id] : 1;
+      });
+      s.tree.levels = levels;
+      let refund = 0, removed = 0;
+      Object.keys(levels).forEach(function (id) {
+        while (levels[id] > TR.cap(s, id)) {
+          levels[id]--; removed++;
+          refund += TR.price(s, id, levels[id]);
+        }
+      });
+      s.bonusBank += refund;
+      // The one-time notice (ui.js startRun) only for a game that owned something in the old tree.
+      if (Object.keys(levels).length) s.tree.redrawn = { refund: refund, levels: removed };
+      if (s.abilities) s.abilities.auto.acc = {};
+      return e;
     }
   };
+  // Build 14's line A second triangles (the auto-clickers) and their Build 15 ids; the old ids are line D's first upgrades.
+  const AMP_RENAMES_15 = { 'ce-desk-autopilot': 'ce-capacity-planner', 'design-batch-plot': 'design-cad-station', 'permit-status-bot': 'permit-permit-clerk',
+    'construction-check-in-radio': 'construction-crew-dispatch', 'activation-auto-provisioning': 'activation-cutover-desk' };
   const SIGN_OFF_V3 = { 5: 20, 10: 40, 15: 60, 25: 100 };
   function migrateToBonus(s) {
     const c = s.config;
@@ -279,8 +315,9 @@
       Array.isArray(s.tree.pending), 'the tech tree is missing');
     check(Object.keys(s.tree.levels).every(function (id) {
       const n = TR.node(id);
-      return n && isInt(s.tree.levels[id], 0) && (n.kind === 'upgrade' || s.tree.levels[id] <= 1);
+      return n && isInt(s.tree.levels[id], 0) && (n.kind !== 'tri' || s.tree.levels[id] <= 1);
     }), 'the tech tree has an unknown unlock');
+    check(s.tree.redrawn === undefined || (isObj(s.tree.redrawn) && typeof s.tree.redrawn.refund === 'number'), 'the tech tree notice is invalid');
     check(s.issue === null || (isObj(s.issue) && Array.isArray(s.issue.options) && s.issue.options.length === 2 && s.phase === 'running' &&
       (s.issue.pending === undefined || (isObj(s.issue.pending) && isInt(s.issue.pending.choice, 0, 1) && isObj(s.issue.pending.outcome) &&
         !!E.abilities.get(s.issue.pending.ability)))), 'the pending issue is invalid');

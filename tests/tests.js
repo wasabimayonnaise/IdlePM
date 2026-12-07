@@ -1918,79 +1918,94 @@
     path.forEach(function (p) { if (!s.tree.levels[p]) s.tree.levels[p] = 1; });
   }
 
-  test('tree: five milestone maps of 22 unlocks in the same shape pattern; line names; splits never re-join', function () {
-    eq(TT.nodes().length, 110, '5 x 22 unlocks');
+  test('tree: five milestone maps of 27 unlocks: a node with four lines (A, B with its split, C, D) in the same shape pattern; line names; splits never re-join', function () {
+    eq(TT.nodes().length, 135, '5 x 27 unlocks');
     TT.STAGES.forEach(function (st) {
       const list = TT.nodes(st);
-      eq(list.length, 22, st + ': 22 unlocks (start + 7 + 8 + 6)');
+      eq(list.length, 27, st + ': 27 unlocks (node + 7 + 8 + 6 + 5)');
+      eq(list[0].kind + ':' + list[0].shape, 'start:start', st + ': the node comes first');
       const shapes = function (li, br) { return list.filter(function (n) { return n.line === li && (br === undefined || n.branch === br); }).map(function (n) { return n.shape; }).join(); };
-      eq(shapes(0), 'circle,square,tri,octagon,circle,tri,end', st + ' line 1');
-      eq(shapes(1, null), 'square,circle,tri', st + ' line 2 before the split');
-      eq(shapes(1, 'A'), 'octagon,tri,end', st + ' branch A'); eq(shapes(1, 'B'), 'square,end', st + ' branch B');
-      eq(shapes(2), 'octagon,circle,tri,square,tri,end', st + ' line 3');
-      eq(list.filter(function (n) { return n.kind === 'end'; }).length, 4, st + ': four ends (branch B has its own)');
+      eq(shapes(0), 'circle,square,tri,hex,circle,tri,end', st + ' line A');
+      eq(shapes(1, null), 'square,circle,tri', st + ' line B before the split');
+      eq(shapes(1, 'A'), 'hex,tri,end', st + ' branch 1'); eq(shapes(1, 'B'), 'square,end', st + ' branch 2');
+      eq(shapes(2), 'hex,circle,tri,square,tri,end', st + ' line C');
+      eq(shapes(3), 'circle,square,tri,hex,end', st + ' line D (the auto-clicker line)');
+      eq(list.filter(function (n) { return n.kind === 'end'; }).length, 5, st + ': five ends (branch 2 has its own)');
+      eq(list.filter(function (n) { return n.pos === 0 && n.kind !== 'start'; }).map(function (n) { return n.needs; }).join(), [st + '-start', st + '-start', st + '-start', st + '-start'].join(), st + ': each line starts at the node');
       const pre = list.find(function (n) { return n.line === 1 && n.kind === 'tri' && !n.branch; });
       eq(list.filter(function (n) { return n.needs === pre.id; }).map(function (n) { return n.branch; }).sort().join(), 'A,B', st + ': both branches need the triangle before the split');
-      assert(!list.some(function (n) { return n.branch === 'B' && TT.node(n.needs).branch === 'A'; }), st + ': nothing in branch B comes from branch A');
+      assert(!list.some(function (n) { return n.branch === 'B' && TT.node(n.needs).branch === 'A'; }), st + ': nothing in branch 2 comes from branch 1');
+      assert(!list.some(function (n) { return n.shape === 'octagon'; }), st + ': hexagons, no octagons');
     });
-    eq(TT.lineNames('ce').join(), 'Throughput,Forecasting,Delivery'); eq(TT.lineNames('permit').join(), 'Filing,Plan Check,City Hall');
-    eq(TT.lineNames('activation').join(), 'Cut Night,Light Levels,Turn-Up');
+    eq(TT.lineNames('ce').join(), 'Throughput,Forecasting,Delivery,Autopilot'); eq(TT.lineNames('permit').join(), 'Filing,Plan Check,City Hall,Bots');
+    eq(TT.lineNames('activation').join(), 'Cut Night,Light Levels,Turn-Up,Provisioning');
     eq(['ce-post-mortem', 'design-contingency-route', 'permit-paperless-filing', 'construction-standby-crew', 'activation-standing-window'].every(function (id) {
-      const n = TT.node(id); return n && n.kind === 'end' && n.branch === 'B' && !n.deferred; }), true, 'the five new branch-B ends, all in this build');
-    eq(TT.LINE_COLORS.join(), '#5AB8FF,#FFB547,#B79BFF'); eq(TT.TRUNK_COLOR, '#9B7BFF');
+      const n = TT.node(id); return n && n.kind === 'end' && n.branch === 'B' && !n.deferred; }), true, 'the five branch-2 ends');
+    eq(TT.LINE_COLORS.join(), '#5AB8FF,#FFB547,#B79BFF,#D6CEF5'); eq(TT.TRUNK_COLOR, '#9B7BFF');
+    eq(TT.LINE_DASH.join('|'), '9 5|12 4 2 4|5 4|2 4 8 4', 'each line its own dashes: A long, B dash-dot, C short, D dot-dash');
+    eq(TT.PORTS.join(), 'A,B,C,D'); eq(TT.SHEETS.ce + ' ' + TT.SHEETS.design + ' ' + TT.SHEETS.permit + ' ' + TT.SHEETS.construction + ' ' + TT.SHEETS.activation, 'CE-1 DES-2 PER-3 CON-4 ACT-5');
+    // The five renamed line-A triangles; the old ids are line D's first circles (the auto-clickers).
+    eq(['ce-capacity-planner', 'design-cad-station', 'permit-permit-clerk', 'construction-crew-dispatch', 'activation-cutover-desk'].map(function (id) { const n = TT.node(id); return n.kind + n.line + n.pos; }).join(), 'tri05,tri05,tri05,tri05,tri05');
+    eq(['ce-desk-autopilot', 'design-batch-plot', 'permit-status-bot', 'construction-check-in-radio', 'activation-auto-provisioning'].map(function (id) { const n = TT.node(id); return n.shape + n.line + n.pos + n.effect.type; }).join(), 'circle30auto,circle30auto,circle30auto,circle30auto,circle30auto');
     // The words the game shows: never the design names of the pieces.
-    const words = /\b(taps?|amplifiers?|splitters?|terminators?|fiber nodes?|spans?|plant maps?)\b/i;
-    TT.nodes().forEach(function (n) { assert(!words.test(TT.effectText(n) + ' ' + n.name + ' ' + n.short + ' ' + TT.deferredNote(n)), n.id + ': ' + TT.effectText(n)); });
+    const words = /\b(taps?|amplifiers?|splitters?|terminators?|fiber nodes?|spans?|plant maps?|octagons?|bullseyes?)\b/i;
+    TT.nodes().forEach(function (n) { assert(!words.test(TT.detailsText(n).join(' ') + ' ' + n.name + ' ' + n.short + ' ' + TT.deferredNote(n)), n.id + ': ' + TT.effectText(n)); });
   });
 
-  test('tree: level caps by shape (circle 3, square 4, octagon 5), +3 for each owned triangle around an upgrade, across a split into both branches', function () {
-    const s = treeGame();
-    eq(TT.cap(s, 'ce-load-study-templates'), 3, 'circle'); eq(TT.cap(s, 'ce-desk-follow-ups'), 4, 'square'); eq(TT.cap(s, 'ce-single-drop-path'), 5, 'octagon');
-    eq(TT.node('ce-second-analyst').span.join(), 'ce-load-study-templates,ce-desk-follow-ups,ce-single-drop-path,ce-queue-sweep', 'a triangle raises the upgrades back to the start and on to the next triangle');
+  test('tree: level caps by shape (circle 2, square 4, hexagon 8, end 2); a triangle raises only what comes after it (+3, through a split, up to the next triangle or the end); node levels raise the first upgrades', function () {
+    const s = treeGame(null, { 'ce-start': 1 });
+    eq(TT.cap(s, 'ce-load-study-templates'), 2, 'circle'); eq(TT.cap(s, 'ce-desk-follow-ups'), 4, 'square'); eq(TT.cap(s, 'ce-single-drop-path'), 8, 'hexagon');
+    eq(TT.cap(s, 'ce-capacity-lead'), 2, 'end'); eq(TT.cap(s, 'ce-second-analyst'), 1, 'a triangle is bought once'); eq(TT.cap(s, 'ce-start'), 3, 'the node has 3 levels');
+    // Spans: forward only, to the next triangle or the end; through the split into both branches.
+    eq(TT.node('ce-second-analyst').span.join(), 'ce-single-drop-path,ce-queue-sweep', 'line A\'s first triangle: up to the next one');
+    eq(TT.node('ce-capacity-planner').span.join(), 'ce-capacity-lead', 'the second: the end');
+    eq(TT.node('ce-utilization-dashboard').span.join(), 'ce-calculated-risk,ce-lessons-learned,ce-post-mortem', 'before the split: both branches (branch 1 up to its triangle)');
+    eq(TT.node('ce-war-room').span.join(), 'ce-risk-register'); eq(TT.node('ce-second-monitor').span.join(), 'ce-batch-queries,ce-lights-out-desk', 'line D');
     s.tree.levels['ce-second-analyst'] = 1;
-    eq(TT.cap(s, 'ce-desk-follow-ups'), 7, 'square + one triangle'); eq(TT.cap(s, 'ce-single-drop-path'), 8, 'octagon + one triangle');
-    s.tree.levels['ce-desk-autopilot'] = 1;
-    eq(TT.cap(s, 'ce-single-drop-path'), 11, 'an octagon between two owned triangles: 5 + 3 + 3');
-    eq(TT.cap(s, 'ce-load-study-templates'), 6, 'the second triangle does not reach back past the first');
-    // Across the split: the triangle before it raises the upgrades in both branches; branch A's triangle only its own.
-    eq(TT.node('ce-utilization-dashboard').span.join(), 'ce-survey-margin,ce-data-hygiene,ce-calculated-risk,ce-lessons-learned');
+    eq(TT.cap(s, 'ce-single-drop-path') + ',' + TT.cap(s, 'ce-queue-sweep'), '11,5', 'hexagon 8 + 3, circle 2 + 3');
+    eq(TT.cap(s, 'ce-desk-follow-ups') + ',' + TT.cap(s, 'ce-load-study-templates'), '4,2', 'nothing before the triangle is raised');
+    eq(TT.cap(s, 'ce-capacity-lead'), 2, 'nor past the next triangle');
+    s.tree.levels['ce-capacity-planner'] = 1; eq(TT.cap(s, 'ce-capacity-lead'), 5, 'an end raised by the triangle before it');
     s.tree.levels['ce-utilization-dashboard'] = 1;
-    eq(TT.cap(s, 'ce-calculated-risk'), 8, 'branch A octagon 5 + 3'); eq(TT.cap(s, 'ce-lessons-learned'), 7, 'branch B square 4 + 3'); eq(TT.cap(s, 'ce-survey-margin'), 7);
-    s.tree.levels['ce-war-room'] = 1;
-    eq(TT.cap(s, 'ce-calculated-risk'), 11, 'branch A octagon between two triangles'); eq(TT.cap(s, 'ce-lessons-learned'), 7, 'branch A\'s triangle does not reach branch B');
-    eq(TT.cap(s, 'ce-survey-margin'), 7, 'nor back before the split');
-    // Line 3: a square between two triangles, the example in design/tech-tree.md (4 + 3 + 3 = 10).
-    s.tree.levels['ce-hub-batching'] = 1; s.tree.levels['ce-node-split-program'] = 1;
-    eq(TT.cap(s, 'ce-headroom'), 10);
-    eq(TT.cap(s, 'ce-second-analyst'), 1, 'triangles and ends are bought once');
+    eq([TT.cap(s, 'ce-calculated-risk'), TT.cap(s, 'ce-lessons-learned'), TT.cap(s, 'ce-post-mortem'), TT.cap(s, 'ce-risk-register'), TT.cap(s, 'ce-survey-margin')].join(), '11,7,5,2,4', 'across the split, not past branch 1\'s triangle, not back');
+    s.tree.levels['ce-war-room'] = 1; eq(TT.cap(s, 'ce-risk-register') + ',' + TT.cap(s, 'ce-lessons-learned'), '5,7', 'branch 1\'s triangle reaches only its end');
+    eq(TT.raisedBy('ce-queue-sweep').map(function (n) { return n.id; }).join(), 'ce-second-analyst'); eq(TT.raisedBy('ce-desk-follow-ups').map(function (n) { return n.id; }).join(), 'ce-start');
+    // Node levels: each after the first gives +1 to the upgrades it feeds (before each line's first triangle), nothing else.
+    eq(TT.feeds('ce').join(), 'ce-load-study-templates,ce-desk-follow-ups,ce-survey-margin,ce-data-hygiene,ce-closeout-push,ce-sign-off-pay,ce-desk-autopilot,ce-macro-library');
+    s.tree.levels['ce-start'] = 3;
+    eq([TT.cap(s, 'ce-load-study-templates'), TT.cap(s, 'ce-desk-follow-ups'), TT.cap(s, 'ce-closeout-push'), TT.cap(s, 'ce-desk-autopilot')].join(), '4,6,10,4', 'node level 3: +2 to the eight first upgrades');
+    eq(TT.cap(s, 'ce-single-drop-path') + ',' + TT.cap(s, 'ce-headroom'), '11,4', 'not past a triangle');
+    eq(TT.cap(treeGame(), 'ce-load-study-templates'), 2, 'before the node is bought: the plain cap');
   });
 
-  test('tree: each milestone has its own route drawing (desktop and phone) and every drawing follows the rules', function () {
-    const routes = TT.STAGES.map(function (st) { return TT.routeOf(st); });
-    eq(routes.join(','), 'trunk,staircase,fan,street,u-turn', 'five route shapes');
+  test('tree: each milestone has its own layout (desktop and phone) centred on the node; every drawing follows the rules', function () {
+    eq(TT.STAGES.map(function (st) { return TT.routeOf(st); }).join(','), 'corners,staircase,fan,grid,uturn', 'five layouts: four corners, staircase, fan, street grid, U-turn');
+    const sig = {};
     TT.STAGES.forEach(function (st) {
       ['wide', 'phone'].forEach(function (k) {
-        const L = TT.layout(st, k);
-        eq(Object.keys(L.nodes).length, 22, st + ' ' + k + ': a point for every unlock');
+        const L = TT.layout(st, k), sn = L.nodes[st + '-start'];
+        eq(Object.keys(L.nodes).length, 27, st + ' ' + k + ': a point for every unlock');
         if (k === 'wide') {
-          // Desktop: cropped to the drawing and scaled to fill the map area (578 x 406), names at 11px or more, levels at 9 or more.
+          // Desktop: centred on the node, scaled to fill the map area, names at 11px or more, levels at 9 or more.
           eq(L.px[0] <= TT.WIDE_AREA.w && L.px[1] <= TT.WIDE_AREA.h && (L.px[0] >= TT.WIDE_AREA.w - 1 || L.px[1] >= TT.WIDE_AREA.h - 1), true, st + ': fills the map area (' + L.px.join(' x ') + ')');
-          assert(10 * L.k * L.scale >= 11 - 1e-9 && 9 * L.k * L.scale >= 9, st + ': names show at ' + (10 * L.k * L.scale).toFixed(2) + 'px');
+          assert(10 * L.k * L.scale >= 11 - 1e-9 && 9 * L.k * L.scale >= 9 - 1e-9, st + ': names show at ' + (10 * L.k * L.scale).toFixed(2) + 'px');
+          eq(Math.abs(L.vb[0] + L.vb[2] / 2 - sn.x) < 0.01 && Math.abs(L.vb[1] + L.vb[3] / 2 - sn.y) < 0.01, true, st + ': the node is at the centre of the map');
+          eq(Math.abs(TT.drawingOf(st, 'wide').gap * L.scale - 4) < 1e-9, true, st + ': a 4px label gap');
         } else eq(L.w, 342, 'the phone map keeps its width');
         // Estimated text boxes here; the browser flow tree-maps measures the real ones in both browsers.
         eq(TT.checkDrawing(TT.drawingOf(st, k)).join('; '), '', st + ' ' + k + ': straight and 45 degree lines only, no crossings, nothing touching a label, all inside');
-        // The start node is a rectangle; a 3-way splitter right after it feeds the three lines; a 2-way splitter at line 2's split.
-        const sn = L.nodes[st + '-start'];
-        eq(2 * sn.hw + 'x' + 2 * sn.hh, k === 'wide' ? '44x30' : '36x24', st + ' ' + k + ': the start rectangle');
-        eq(L.splitters.map(function (sp) { return sp.ways; }).join(','), '3,2', st + ' ' + k + ': a 3-way and a 2-way splitter');
-        const s3 = L.splitters[0], s2 = L.splitters[1];
-        eq(L.feed[0].join(',') + ' > ' + L.feed[L.feed.length - 1].join(','), sn.x + ',' + sn.y + ' > ' + s3.x + ',' + s3.y, st + ' ' + k + ': the feed runs from the start node to the 3-way splitter');
-        const legEnds = function (sp) { return Object.keys(sp.legs).map(function (key) { return sp.legs[key][1].join(','); }).sort().join(' '); };
-        const firsts = TT.nodes(st).filter(function (n) { return n.pos === 0 && !n.branch && n.kind !== 'start'; }).map(function (n) { return L.edges[n.id][0].join(','); }).sort().join(' ');
-        eq(firsts, legEnds(s3), st + ' ' + k + ': the three lines leave from the 3-way splitter\'s three leg ends');
-        const heads = TT.nodes(st).filter(function (n) { return n.branch && !TT.node(n.needs).branch; }).map(function (n) { return L.edges[n.id][0].join(','); }).sort().join(' ');
-        eq(heads, legEnds(s2), st + ' ' + k + ': branches A and B leave from the 2-way splitter\'s leg ends');
-        eq(L.stub[L.stub.length - 1].join(','), s2.x + ',' + s2.y, st + ' ' + k + ': line 2 arrives at the 2-way splitter');
+        eq(2 * sn.hw + 'x' + 2 * sn.hh, k === 'wide' ? '80x44' : '66x34', st + ' ' + k + ': the node rectangle');
+        // Ports: A and B on the left corners, C and D on the right; A and C leave from the top edge, B and D from the bottom.
+        eq(['A', 'B', 'C', 'D'].map(function (p) { return Math.sign(L.ports[p][0] - sn.x) + ',' + Math.sign(L.ports[p][1] - sn.y); }).join(' '), '-1,-1 -1,1 1,-1 1,1', st + ' ' + k + ': the four ports');
+        TT.nodes(st).filter(function (n) { return n.pos === 0 && n.kind !== 'start'; }).forEach(function (n) {
+          eq(L.edges[n.id][0].join(','), L.ports[TT.PORTS[n.line]].join(','), n.id + ' ' + k + ': its line leaves from port ' + TT.PORTS[n.line]);
+        });
+        eq(L.names.map(function (nm) { return nm.text.slice(0, 4); }).join(), 'A · ,B · ,C · ,D · ', st + ' ' + k + ': "A · NAME" line labels');
+        // One 2-way splitter at line B's split; the branches leave from its legs.
+        eq(L.splitters.map(function (sp) { return sp.ways; }).join(','), '2', st + ' ' + k + ': one 2-way splitter');
+        const s2 = L.splitters[0], legEnds = Object.keys(s2.legs).map(function (key) { return s2.legs[key][1].join(','); }).sort().join(' ');
+        eq(TT.nodes(st).filter(function (n) { return n.branch && !TT.node(n.needs).branch; }).map(function (n) { return L.edges[n.id][0].join(','); }).sort().join(' '), legEnds, st + ' ' + k + ': branches leave from the splitter\'s legs');
+        eq(L.stub[L.stub.length - 1].join(','), s2.x + ',' + s2.y, st + ' ' + k + ': line B arrives at the splitter');
         TT.nodes(st).filter(function (n) { return n.kind === 'tri'; }).forEach(function (n) {
           const c = TT.caps(st, k, n.id), d = TT.drawingOf(st, k);
           eq(c.ids.join(','), n.span.join(','), n.id + ': the glow is on exactly the upgrades it raises');
@@ -1998,37 +2013,26 @@
           eq(TT.checkDrawing(d).join('; '), '', st + ' ' + k + ': the CAPS +3 label beside ' + n.id + ' touches nothing');
           const nd = L.nodes[n.id], lb = c.label.box, dx = Math.max(lb[0] - nd.x, nd.x - lb[2], 0), dy = Math.max(lb[1] - nd.y, nd.y - lb[3], 0);
           assert(Math.sqrt(dx * dx + dy * dy) < 60, n.id + ': CAPS +3 sits beside its triangle');
+          eq(c.leader.length >= 2, true, n.id + ': on a short leader');
         });
+        const nc = TT.caps(st, k, st + '-start');
+        eq(nc.ids.join(',') + '|' + nc.label, TT.feeds(st).join(',') + '|null', st + ' ' + k + ': the node selected glows on the upgrades it feeds, no CAPS label');
+        // A signature of the layout (which side of the node each line's end lands on), to tell the maps apart.
+        if (k === 'wide') sig[st] = TT.nodes(st).filter(function (n) { return n.kind === 'end'; }).map(function (n) { const p = L.nodes[n.id]; return Math.round((p.x - sn.x) / 40) + ':' + Math.round((p.y - sn.y) / 40); }).join(' ');
       });
+      // Drafting details on desktop: centre lines and a ring on the node, overshoots, a dimension with its upgrade count, sheet numbers.
+      const D = TT.layout(st, 'wide').decor, owners = D.segs.map(function (sg) { return sg.owner; });
+      eq(['decor:centre', 'decor:over', 'decor:dim'].every(function (o) { return owners.indexOf(o) >= 0; }) && D.rings.length === 1, true, st + ': centre lines, overshoots, a dimension and a ring');
+      const dim = D.texts.find(function (t) { return t.id === 'dimension'; });
+      eq(/^\d UPGRADES?$/.test(dim.text), true, st + ': the dimension counts its run: ' + dim.text);
+      eq(D.texts.filter(function (t) { return t.cls === 'tt-ref'; }).map(function (t) { return t.text; }).join(), '1,2,3,4,5', st + ': sheet reference numbers 1-5');
     });
-    eq(TT.caps('ce', 'wide', 'ce-load-study-templates'), null, 'only a triangle has CAPS +3');
+    eq(Object.keys(sig).map(function (st) { return sig[st]; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).length, 5, 'the five maps put their ends in five different places: ' + JSON.stringify(sig));
+    eq(TT.caps('ce', 'wide', 'ce-load-study-templates'), null, 'only a triangle or the node has a glow');
     // The splitter symbol follows its line: legs from the circle's sides in the direction of travel, past it by a diameter.
     const sp = function (dir, ways) { const g = TT.splitter('t', 0, 0, dir, ways, 'wide'); return Object.keys(g.legs).map(function (key) { return key + ':' + g.legs[key].map(function (p) { return p.join(','); }).join('>'); }).join(' '); };
-    eq(sp(0, 3), 'L:0,-11>33,-11 R:0,11>33,11 M:11,0>27,0', 'travelling right: legs along the top and bottom, the middle leg from the far side');
     eq(sp(90, 2), 'L:11,0>11,33 R:-11,0>-11,33', 'travelling down: the legs turn with it');
     eq(sp(45, 2), 'L:7.778,-7.778>31.113,15.556 R:-7.778,7.778>15.556,31.113', 'and at 45 degrees');
-    // About the size of a circle upgrade (radius 11), the legs reaching about one circle diameter past the circle.
-    ['wide', 'phone'].forEach(function (k) {
-      const g = TT.splitter('t', 0, 0, 0, 3, k);
-      assert(g.r >= 10 && g.r <= 11 && g.legs.L[1][0] - g.r >= 2 * g.r, k + ': splitter radius ' + g.r + ', legs ' + (g.legs.L[1][0] - g.r) + ' past the circle');
-    });
-    // Desktop labels keep at least 4px apart as rendered (the drawing's gap is in map units).
-    TT.STAGES.forEach(function (st) { const L = TT.layout(st, 'wide'); eq(Math.abs(TT.drawingOf(st, 'wide').gap * L.scale - 4) < 1e-9, true, st + ': a 4px label gap'); });
-    const wide = TT.layout('design', 'wide'), bp = wide.edges['design-passing-protection'];
-    eq(bp.length === 2 && bp[0][0] === bp[1][0] && bp[1][1] > bp[0][1], true, 'staircase: branch B drops straight down from the 2-way splitter');
-    const fan = TT.layout('permit', 'wide');
-    eq(fan.nodes['permit-saved-progress'].y < fan.splitters[1].y, true, 'fan: branch B rises above its line');
-    const u = TT.layout('activation', 'wide');
-    eq(u.nodes['activation-activation-lead'].x < u.nodes['activation-quick-cut-path'].x && u.nodes['activation-fiscal-close-champion'].x < u.nodes['activation-subscriber-count'].x && u.nodes['activation-fiscal-close-champion'].y > u.nodes['activation-subscriber-count'].y, true,
-      'U-turn: lines 1 and 3 bend back towards the start');
-    // Phone fixes: Construction's branch B runs right, under the Closeout column; Activation's bottom row is spaced out.
-    const cp = TT.layout('construction', 'phone'), close = TT.nodes('construction').filter(function (n) { return n.line === 2; }).map(function (n) { return cp.nodes[n.id]; });
-    ['construction-backup-crew', 'construction-standby-crew'].forEach(function (id) {
-      eq(cp.nodes[id].x === close[0].x && cp.nodes[id].y > close[close.length - 1].y, true, id + ' sits under the Closeout column');
-    });
-    const ap = TT.layout('activation', 'phone'), row = Object.keys(ap.nodes).filter(function (id) { return ap.nodes[id].y === 452; }).map(function (id) { return ap.nodes[id]; }).sort(function (a, b) { return a.x - b.x; });
-    eq(row.length, 5, 'Activation phone: five unlocks along the bottom');
-    row.forEach(function (nd, i) { eq(nd.label.side, 'b', 'names under their shapes'); if (i) assert(nd.x - row[i - 1].x >= 50, 'spaced at least 50 apart'); });
     eq(TT.wrapName('Over-the-Counter', 62).join('|'), 'Over-the-|Counter', 'a long name wraps to two lines');
     eq(TT.wrapName('Hotkeys', 62).join('|'), 'Hotkeys');
     // The checker itself catches each fault.
@@ -2036,60 +2040,73 @@
       segs: [{ a: [0, 10], b: [100, 10], ends: [], owner: 'h', i: 1 }, { a: [20, 0], b: [20, 30], ends: [], owner: 'v', i: 1 }, { a: [0, 50], b: [100, 50], ends: [], owner: 'x', i: 1 }, { a: [0, 0], b: [10, 30], ends: [], owner: 'skew', i: 1 }] };
     const bad = TT.checkDrawing(fake).join('\n');
     eq(/lines cross: h/.test(bad) && /line through a shape: x/.test(bad) && /labels too close: L and M/.test(bad) && /label outside the map: N/.test(bad) && /not straight or 45 degrees: skew/.test(bad), true, bad);
-    // Two labels 3 apart: fine without a gap, too close with a 4 gap.
     const pair = { w: 100, h: 100, junctions: [], shapes: [], segs: [], labels: [{ id: 'P', box: [10, 10, 30, 20] }, { id: 'Q', box: [33, 10, 50, 20] }] };
     eq(TT.checkDrawing(pair).join(''), '', 'labels 3 apart do not touch');
     eq(TT.checkDrawing(Object.assign({ gap: 4 }, pair)).join(''), 'labels too close: P and Q', 'but are too close for a 4 gap');
   });
 
-  test('tree: unlock order (start first, each unlock needs the one before it, both branches need the triangle before the split) and costs', function () {
+  test('tree: unlock order (the node first, each unlock needs the one before it, both branches need the triangle before the split) and costs', function () {
     const s = treeGame();
-    eq(TT.canBuy(s, 'ce-load-study-templates').ok, false, 'nothing before the start node');
+    eq(TT.canBuy(s, 'ce-load-study-templates').ok, false, 'nothing before the node');
     eq(/Needs Capacity Desk/.test(TT.canBuy(s, 'ce-load-study-templates').reason), true);
-    eq(TT.cost(s, 'ce-start'), 1000, 'start 1,000');
-    eq(TT.cost(s, 'design-start'), 1000, 'every start node 1,000 while nothing is bought');
+    eq(TT.cost(s, 'ce-start'), 1000, 'node level 1: 1,000');
+    eq(TT.cost(s, 'design-start'), 1000, 'every node 1,000 while nothing is bought');
     eq(E.buyUnlock(s, 'ce-start').ok, true);
     eq(TT.bought(s), 1);
-    // One level bought: every price x 1.1 (ownedGrowth).
-    eq(TT.cost(s, 'design-start'), 1100, 'a second start node: 1,000 x 1.1');
+    eq(TT.cost(s, 'design-start'), 1100, 'a second node: 1,000 x 1.1 (one level owned)');
+    eq(TT.cost(s, 'ce-start'), 3300, 'node level 2: x3 (3,000 x 1.1)');
     eq(TT.cost(s, 'ce-load-study-templates'), 990, 'level 1 at position 0: 900 x 1.1');
     eq(TT.cost(s, 'ce-load-study-templates', 1), 1580, 'level 2: x1.6 (1,584, rounded to 10)');
-    eq(TT.cost(s, 'ce-load-study-templates', 2), 2530, 'level 3: x1.6 again (2,534.4)');
+    eq(TT.cost(s, 'ce-load-study-templates', 2), null, 'no level 3: a circle\'s cap is 2');
+    eq(TT.price(s, 'ce-load-study-templates', 2), 2530, 'its price past the cap still follows the formula (2,534.4)');
     eq(TT.cost(s, 'ce-desk-follow-ups'), 1490, 'position 1: 900 x 1.5 x 1.1 = 1,485, rounded to 10');
-    eq(TT.cost(s, 'ce-second-analyst'), 8910, 'a triangle: 4 x the level-1 cost at its position (4 x 900 x 2.25 x 1.1)');
-    eq(TT.cost(s, 'ce-risk-register'), 75180, 'an end: 10 x the level-1 cost at its position (10 x 900 x 1.5^5 x 1.1)');
-    eq(TT.cost(s, 'ce-post-mortem'), 50120, 'branch B\'s end sits at position 4');
+    eq(TT.cost(s, 'ce-second-analyst'), 8910, 'a triangle: 4 x the level-1 price at its position (4 x 900 x 2.25 x 1.1)');
+    eq(TT.cost(s, 'ce-capacity-lead'), 112770, 'an end: 10 x the level-1 price at its position (10 x 900 x 1.5^6 x 1.1)');
+    eq(TT.cost(s, 'ce-post-mortem'), 50120, 'branch positions continue after the split: branch 2\'s end at position 4');
+    eq(TT.cost(s, 'ce-desk-autopilot'), 990, 'line D starts at position 0 too');
+    eq(TT.price(s, 'ce-post-mortem', 1), 80190, 'an end\'s level 2: x1.6 like any upgrade');
     const later = treeGame(null, { 'ce-start': 1, 'design-start': 1, 'permit-start': 1, 'construction-start': 1, 'activation-start': 1 });
     eq(TT.cost(later, 'ce-load-study-templates'), 1450, 'five levels bought: 900 x 1.1^5 = 1,449.5');
-    eq(TT.cost(later, 'ce-second-analyst') > 5 * TT.cost(later, 'ce-load-study-templates'), true, 'deeper unlocks cost clearly more');
+    eq(TT.cost(treeGame(null, { 'ce-start': 3 }), 'ce-load-study-templates'), 1200, 'every level counts: node level 3 is three owned (900 x 1.331)');
+    eq(TT.cost(treeGame(null, { 'ce-start': 3 }), 'ce-start'), null, 'the node stops at level 3');
     eq(TT.canBuy(s, 'ce-desk-follow-ups').ok, false, 'Follow-Ups needs Templates');
     ownPath(s, 'ce-data-hygiene');
-    eq(TT.canBuy(s, 'ce-calculated-risk').ok, false, 'branch A needs the triangle before the split');
-    eq(TT.canBuy(s, 'ce-lessons-learned').ok, false, 'so does branch B');
+    eq(TT.canBuy(s, 'ce-calculated-risk').ok, false, 'branch 1 needs the triangle before the split');
+    eq(TT.canBuy(s, 'ce-lessons-learned').ok, false, 'so does branch 2');
     s.tree.levels['ce-utilization-dashboard'] = 1;
     eq(TT.canBuy(s, 'ce-calculated-risk').ok && TT.canBuy(s, 'ce-lessons-learned').ok, true, 'both branches open with it');
-    eq(TT.canBuy(s, 'ce-post-mortem').ok, false, 'branch B\'s end needs branch B\'s upgrade');
+    eq(TT.canBuy(s, 'ce-post-mortem').ok, false, 'branch 2\'s end needs branch 2\'s upgrade');
     ownPath(s, 'ce-war-room');
-    eq(TT.canBuy(s, 'ce-post-mortem').ok, false, 'branch A does not open branch B\'s end');
+    eq(TT.canBuy(s, 'ce-post-mortem').ok, false, 'branch 1 does not open branch 2\'s end');
+    eq(TT.canBuy(s, 'ce-desk-autopilot').ok, true, 'line D opens with the node');
     eq(TT.status(s, 'ce-capacity-lead'), 'deferred'); eq(TT.canBuy(s, 'ce-capacity-lead').reason, 'Coming in the next update.', 'a deferred end cannot be bought');
     eq(TT.canBuy(s, 'ce-utilization-dashboard').ok, false, 'already unlocked');
-    const d = treeGame(); ownPath(d, 'design-hotkeys');
-    eq(TT.canBuy(d, 'design-second-drafter').ok && !TT.node('design-right-of-way-desk').deferred && TT.canBuy(treeGame(null, { 'design-start': 1, 'design-walkout-notes': 1, 'design-easement-check': 1 }), 'design-right-of-way-desk').ok, true,
-      'an ability triangle (no longer deferred since Build 14) is bought like any triangle');
-    eq(TT.nodes().filter(function (n) { return n.deferred; }).map(function (n) { return n.kind; }).join(), 'end,end,end,end,end,end,end,end,end,end', 'only the ten ends stay deferred (14.1)');
+    eq(TT.nodes().filter(function (n) { return n.deferred; }).map(function (n) { return n.kind; }).join(), 'end,end,end,end,end,end,end,end,end,end', 'only the ten draft, token and perk ends stay deferred');
+    eq(TT.nodes().filter(function (n) { return n.kind === 'end' && !n.deferred; }).length, 15, 'the other 15 ends work, with levels');
     eq(TT.count(s, 'ce').owned, Object.keys(s.tree.levels).filter(function (k) { return k.indexOf('ce-') === 0 && s.tree.levels[k] > 0; }).length);
+    eq(TT.count(s, 'ce').total, 27, 'the tab reads x / 27');
   });
 
-  test('tree: buying spends bonus passings, one level at a time up to the cap, only at a quarter close', function () {
+  test('tree: buying spends bonus passings, one level at a time up to the cap (the node and ends too), only at a quarter close', function () {
     const s = treeGame(null, null, 8000);
     eq(E.treeWindow(s).open, true, 'week 13 ready: the Q1 close'); eq(E.treeWindow(s).quarter, 1); eq(E.treeWindow(s).week, 12);
     let r = E.buyUnlock(s, 'ce-start');
-    eq(r.ok, true); eq(r.cost, 1000); eq(s.bonusBank, 7000); eq(TT.level(s, 'ce-start'), 1);
+    eq(r.ok, true); eq(r.cost, 1000); eq(r.level, 1); eq(s.bonusBank, 7000); eq(TT.level(s, 'ce-start'), 1);
     r = E.buyUnlock(s, 'ce-load-study-templates'); eq(r.level, 1); eq(r.cost, 990); eq(s.bonusBank, 6010);
     r = E.buyUnlock(s, 'ce-load-study-templates'); eq(r.level, 2); eq(r.cost, 1740, '900 x 1.6 x 1.1^2'); eq(s.bonusBank, 4270);
-    r = E.buyUnlock(s, 'ce-load-study-templates'); eq(r.level, 3); eq(s.bonusBank, 1200);
-    r = E.buyUnlock(s, 'ce-load-study-templates'); eq(r.ok, false); eq(/level cap/.test(r.reason), true, 'at its cap (3/3)');
-    r = E.buyUnlock(s, 'ce-desk-follow-ups'); eq(r.ok, false); eq(/Needs 1,980 bonus passings; the bank has 1,200/.test(r.reason), true, r.reason); eq(s.bonusBank, 1200, 'a refused buy spends nothing');
+    r = E.buyUnlock(s, 'ce-load-study-templates'); eq(r.ok, false); eq(/level cap/.test(r.reason), true, 'at its cap (2/2)');
+    r = E.buyUnlock(s, 'ce-start'); eq(r.ok, true); eq(r.level, 2); eq(r.cost, 3990, 'node level 2: 3,000 x 1.1^3'); eq(s.bonusBank, 280);
+    eq(TT.cap(s, 'ce-load-study-templates'), 3, 'the node\'s level 2 raises Templates to 3');
+    r = E.buyUnlock(s, 'ce-desk-follow-ups'); eq(r.ok, false); eq(/Needs 1,980 bonus passings; the bank has 280/.test(r.reason), true, r.reason); eq(s.bonusBank, 280, 'a refused buy spends nothing');
+    // An end with levels: level 1, then level 2 at x1.6, then its cap.
+    const e = treeGame(null, null, 1e9); ownPath(e, 'ce-lessons-learned');
+    r = E.buyUnlock(e, 'ce-post-mortem'); eq(r.ok + ':' + r.level, 'true:1');
+    const p2 = TT.cost(e, 'ce-post-mortem');
+    r = E.buyUnlock(e, 'ce-post-mortem'); eq(r.ok + ':' + r.level + ':' + r.cost, 'true:2:' + p2);
+    eq(TT.cap(e, 'ce-post-mortem'), 5, 'an end\'s cap is 2, + 3 from the triangle before it (owned on the way to it)');
+    for (let i = 3; i <= 5; i++) eq(E.buyUnlock(e, 'ce-post-mortem').level, i);
+    eq(E.buyUnlock(e, 'ce-post-mortem').ok, false, 'then it is at its cap');
+    eq(E.buyUnlock(e, 'ce-utilization-dashboard').ok, false, 'a triangle is bought once');
     // Outside a close: view-only.
     s.bonusBank = 1e6;
     eq(E.startWeek(s, T0).ok, true);
@@ -2216,7 +2233,7 @@
       return E.resolveIssue(s, i, T0);
     };
     roll(false);
-    eq(s.tree.flags['lessons:ce'], 20, 'Lessons Learned level 2 waits: +20%'); eq(s.tree.flags['postMortem:ce'], true, 'Post-Mortem waits');
+    eq(s.tree.flags['lessons:ce'], 20, 'Lessons Learned level 2 waits: +20%'); eq(s.tree.flags['postMortem:ce'], 0.5, 'Post-Mortem waits (level 1: the issue costs half)');
     const b = E.jobById(s, 'B'); b.cur.active = false; b.started = {};
     E.jobById(s, 'A').stage = 'design'; E.jobById(s, 'A').cur = { work: 1, progress: 0, active: false };
     E.syncClock(s, T0 + 1);
@@ -2274,15 +2291,17 @@
     const e = JSON.parse(saveText(s));
     e.version = 3; e.build = '12'; e.run.build = '12'; delete e.state.tree; delete e.state.config.tree; delete e.ui.treeSeen;
     const p = PM.save.parseSave(JSON.stringify(e));
-    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.fromVersion, 3); eq(p.envelope.version, 5); eq(p.envelope.run.build, '12', 'the run keeps its build');
+    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.fromVersion, 3); eq(p.envelope.version, 6); eq(p.envelope.run.build, '12', 'the run keeps its build');
     eq(JSON.stringify(p.envelope.state.tree), JSON.stringify(TT.create()), 'an empty tree'); eq(p.envelope.state.bonusBank, 4321, 'the bank is kept');
     eq(JSON.stringify(p.envelope.state.config.tree), JSON.stringify(PM.config.tree), 'the tree rules from Build 13');
     const L = PM.save.loadEnvelope(p.envelope, 0);
     eq(E.treeWindow(L.state).open, true); eq(E.buyUnlock(L.state, 'ce-start').ok, true, 'the migrated game can buy');
     const bad = JSON.parse(saveText(s)); bad.state.tree.levels['ce-nope'] = 1;
     eq(PM.save.parseSave(JSON.stringify(bad)).ok, false, 'an unknown unlock is rejected');
-    const two = JSON.parse(saveText(s)); two.state.tree.levels['ce-start'] = 2;
-    eq(PM.save.parseSave(JSON.stringify(two)).ok, false, 'a start node, triangle or end above level 1 is rejected');
+    const two = JSON.parse(saveText(s)); two.state.tree.levels['ce-utilization-dashboard'] = 2;
+    eq(PM.save.parseSave(JSON.stringify(two)).ok, false, 'a triangle above level 1 is rejected');
+    const nodeLv = JSON.parse(saveText(s)); nodeLv.state.tree.levels['ce-start'] = 2;
+    eq(PM.save.parseSave(JSON.stringify(nodeLv)).ok, true, 'the node has levels (Build 15)');
     const ui = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, RUN_META, { treeSeen: 'y1q1' }, SAVE_AT)));
     eq(ui.envelope.ui.treeSeen, 'y1q1', 'the last close whose tree opened on its own is saved');
   });
@@ -2421,18 +2440,18 @@
     if (build === undefined) delete e.run.build; else e.run.build = build;
     return e;
   }
-  test('save: run metadata records the build the run started in (Build 14), kept when continued (a Build 10 run stays Build 10); older saves without it load as "unknown"', function () {
+  test('save: run metadata records the build the run started in (Build 15), kept when continued (a Build 10 run stays Build 10); older saves without it load as "unknown"', function () {
     const s = E.newRun(uiCfg(), { seed: 21, weekSeconds: 60 });
     E.pickOpening(s, 0);
-    eq(PM.save.BUILD, '14', 'current build'); eq(PM.save.VERSION, 5, 'format version');
+    eq(PM.save.BUILD, '15', 'current build'); eq(PM.save.VERSION, 6, 'format version');
     const meta = Object.assign({}, RUN_META, { build: PM.save.BUILD });
     const p = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, meta, null, SAVE_AT)));
-    eq(p.ok, true, p.reason); eq(p.envelope.version, 5); eq(p.envelope.run.build, '14');
+    eq(p.ok, true, p.reason); eq(p.envelope.version, 6); eq(p.envelope.run.build, '15');
     const L = PM.save.loadEnvelope(p.envelope, 0);
-    eq(L.run.build, '14', 'continued run keeps it');
-    eq(PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L.state, L.run, null, SAVE_AT))).envelope.run.build, '14', 'and saves it again unchanged');
+    eq(L.run.build, '15', 'continued run keeps it');
+    eq(PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L.state, L.run, null, SAVE_AT))).envelope.run.build, '15', 'and saves it again unchanged');
     const old = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, Object.assign({}, RUN_META, { build: '10' }), null, SAVE_AT)));
-    eq(PM.save.loadEnvelope(old.envelope, 0).run.build, '10', 'a run started in Build 10 keeps Build 10 when continued in Build 14');
+    eq(PM.save.loadEnvelope(old.envelope, 0).run.build, '10', 'a run started in Build 10 keeps Build 10 when continued in Build 15');
     const q = PM.save.parseSave(JSON.stringify(asV1(s)));
     eq(q.ok, true, q.reason); eq(q.migrated, true); eq(q.envelope.run.build, 'unknown', 'a save from before the field');
     eq(PM.save.summarize(q.envelope).build, 'unknown');
@@ -2444,7 +2463,7 @@
     const NT = PM.stats.NOT_TRACKED;
     const s = savePlayYear(6, { weeks: 6 }).state;
     const p = PM.save.parseSave(JSON.stringify(asV1(s, '9')));
-    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.fromVersion, 1); eq(p.envelope.version, 5, 'v1 -> v2 -> v3 -> v4 -> v5');
+    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.fromVersion, 1); eq(p.envelope.version, 6, 'v1 -> v2 -> v3 -> v4 -> v5 -> v6');
     eq(p.envelope.run.build, '9', 'a migrated run keeps its original build');
     const L = PM.save.loadEnvelope(p.envelope, 0);
     ['sim', 'perks', 'input'].forEach(function (k) { eq(L.state.stats[k], NT, k + ' not tracked (not zero)'); });
@@ -2461,10 +2480,10 @@
     const again = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L.state, L.run, null, SAVE_AT)));
     eq(again.ok, true, again.reason); eq(again.migrated, false); eq(again.envelope.state.stats.perks, NT);
     // A later version plugs another step into the same table; a missing step is reported, never guessed.
-    const v5 = Object.assign({}, PM.save.MIGRATIONS, { 4: function (e) { e.version = 5; e.history2 = { tracked: false }; return e; } });
-    const p5 = PM.save.parseSave(JSON.stringify(asV1(s, '9')), { version: 5, migrations: v5 });
-    eq(p5.ok, true, p5.reason); eq(p5.envelope.version, 5); eq(p5.envelope.history2.tracked, false);
-    eq(PM.save.parseSave(JSON.stringify(asV1(s, '9')), { version: 6, migrations: v5 }).ok, false, 'missing step');
+    const v6 = Object.assign({}, PM.save.MIGRATIONS, { 5: function (e) { e.version = 6; e.history2 = { tracked: false }; return e; } });
+    const p6 = PM.save.parseSave(JSON.stringify(asV1(s, '9')), { version: 6, migrations: v6 });
+    eq(p6.ok, true, p6.reason); eq(p6.envelope.version, 6); eq(p6.envelope.history2.tracked, false);
+    eq(PM.save.parseSave(JSON.stringify(asV1(s, '9')), { version: 7, migrations: v6 }).ok, false, 'missing step');
   });
 
   test('save: a Build 11 (v2) save migrates to Build 12 (v3): progress kept, goal credit dropped, bank 0, Year 1, MET on raw, rules updated', function () {
@@ -2476,7 +2495,7 @@
     jan.goalCredit = jan.rawPassings >= jan.target ? jan.target - 1 : jan.target + 500; jan.met = jan.goalCredit >= jan.target; // MET disagrees with raw
     assert(/goalCredit/.test(JSON.stringify(e)), 'fixture has goal credit');
     const p = PM.save.parseSave(JSON.stringify(e));
-    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.fromVersion, 2); eq(p.envelope.version, 5); eq(p.envelope.run.build, '11', 'the run keeps its build');
+    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.fromVersion, 2); eq(p.envelope.version, 6); eq(p.envelope.run.build, '11', 'the run keeps its build');
     const st = p.envelope.state;
     assert(!/goalCredit|milestoneCredits|jobLevelCredit|bonusCredit/.test(JSON.stringify(st)), 'no goal credit left anywhere');
     eq(st.year, 1); eq(st.bonusBank, 0); eq(st.pastYears.length, 0);
@@ -2602,7 +2621,7 @@
       s.monthResults.map(function (r) { return [r.month, r.target, r.rawPassings, r.carryOut, r.catchUpTarget, r.pushes.length, r.tokenAward]; }),
       s.totals.rawPassings, s.runTotals.rawPassings]));
   };
-  test('stats and bonus passings change no outcome: the same seeds and decisions give exactly the same games (recorded in Build 14)', function () {
+  test('stats and bonus passings change no outcome: the same seeds and decisions give exactly the same games (recorded in Build 14; state in Build 15)', function () {
     // These fingerprint the game itself: arrivals, Jobs and their work, issues, drafts and perks, settled raw passings per
     // Job, month results, tokens and every RNG stream. Recorded first with the Build 11 engine (release 11.3); re-recorded
     // in Build 14, which draws each week's issue plan a week ahead (roll, time and milestone; see engine planIssue) and
@@ -2611,9 +2630,10 @@
     eq(play(control().state), '03359b78:217715', 'scripted year, seed 4');
     eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), 'e152c938:225321', 'autoplay mixed-plus, seed 7');
     eq(play(AP.playRun(E, PM.config, { seed: 3, strategy: 'passive' }).state), '26fc1324:236750', 'autoplay passive, seed 3');
-    // And the whole state (stats left out) as Build 14 records it (abilities and the plan a week ahead added), so any
-    // later change shows up here.
-    eq(outcome(control().state), 'daab1867:647523', 'scripted year, seed 4 (Build 14 state)');
+    // And the whole state (stats left out) as Build 15 records it, so any later change shows up here. Re-recorded in Build 15:
+    // the games are the same (the three above unchanged); the state gains the new tree caps and node levels in its config
+    // and the auto-clickers' carried fractions (auto.acc), and nothing else (diffed against Build 14's state).
+    eq(outcome(control().state), '2a119895:647589', 'scripted year, seed 4 (Build 15 state)');
   });
 
   test('stats: counters are identical between an uninterrupted year and the same year with reloads at every checkpoint type', function () {
@@ -3162,7 +3182,7 @@
   const tplOf = function (s, id) { return s.config.issues.templates.find(function (t) { return t.id === id; }); };
   const lastLog = function (s) { const l = s.abilities.log; return l.length ? l[l.length - 1].text : ''; };
 
-  test('abilities: the 15 abilities and 5 auto-clickers come from their tree triangles; only the ten ends stay deferred; tree text names each one', function () {
+  test('abilities: the 15 abilities come from their tree triangles and the 5 auto-clickers from line D\'s first circles; only the ten ends stay deferred; tree text names each one', function () {
     eq(AB.LIST.length, 15); eq(AB.AUTOS.length, 5);
     eq(AB.LIST.map(function (a) { return a.name; }).join(), 'Forecast,Escalate,Node Split,Reroute,Second Look,Redesign,Pre-Submittal Meeting,Fast Resubmit,Blanket Permit,Spare Crew,Emergency Locate,Night Shift,Re-Splice,Rollback,Launch Party');
     eq(AB.LIST.map(function (a) { return a.every; }).join(), '2,6,5,4,4,5,5,5,5,4,6,5,5,5,5', 'the Balance first pass (design/abilities.md)');
@@ -3175,7 +3195,7 @@
       eq(a.text.toLowerCase(), n.effect.text.toLowerCase(), a.name + ': the dock and picker line is the tree\'s');
       eq(TT.deferredNote(n), '', a.name + ': no "coming" note');
     });
-    AB.AUTOS.forEach(function (x) { assert(/^Auto-clicker: clicks the oldest active /.test(TT.effectText(TT.node(x.node))), x.name); });
+    AB.AUTOS.forEach(function (x) { const n = TT.node(x.node); assert(/^Turns on the .* auto-clicker: 0\.25 clicks a second per level/.test(TT.effectText(n)) && n.line === 3 && n.pos === 0, x.name); });
     eq(AB.weeksText(3), '3w'); eq(AB.weeksText(2.1), '3w', 'rounded up'); eq(AB.weeksText(0.4), '<1w'); eq(AB.weeksText(0), '');
   });
 
@@ -3446,26 +3466,89 @@
     eq(Q.stage, 'activation'); eq(Q.h.map(function (h) { return h.issue; }).join(), '0.3,0.3', 'later work lands on each housing as issue work');
   });
 
-  test('auto-clickers: once bought, each clicks the oldest active Job in its milestone once a second of game time (any speed), worth a full click; nothing while paused', function () {
-    const mk = function (auto, speed) {
-      const s = abGame([jd({ id: 'K1', work: { construction: 50 } }), jd({ id: 'K2', work: { construction: 50 } })], []);
-      ownPath(s, TT.node('construction-check-in-radio').needs);
-      if (auto) s.tree.levels['construction-check-in-radio'] = 1;
-      place(s, 'K1', 'construction', 50); place(s, 'K2', 'construction', 50);
+  test('auto-clickers (line D): the circle clicks the oldest active Job 0.25 times a second per level of game time (fractions carry), any speed, worth a full click; the square weights clicks, the hexagon adds 0.15 a second, the triangle adds the second-oldest Job, the end every Job (+20% a further level); nothing while paused', function () {
+    const D = {}; TT.nodes('construction').filter(function (n) { return n.line === 3; }).forEach(function (n) { D[n.shape] = n.id; });
+    eq([D.circle, D.square, D.tri, D.hex, D.end].join(), 'construction-check-in-radio,construction-crew-app,construction-dispatch-board,construction-gps-tracking,construction-self-dispatch', 'line D: circle, square, triangle, hexagon, end');
+    const mk = function (levels, speed, jobs) {
+      const s = abGame((jobs || ['K1', 'K2']).map(function (id) { return jd({ id: id, work: { construction: 50 } }); }), []);
+      s.tree.levels['construction-start'] = 3;
+      Object.keys(levels).forEach(function (id) { ownPath(s, id); s.tree.levels[id] = levels[id]; });
+      (jobs || ['K1', 'K2']).forEach(function (id) { place(s, id, 'construction', 50); });
       E.startWeek(s, T0); if (speed) E.setTimeSpeed(s, speed, T0);
       return s;
     };
-    const on = mk(true), off = mk(false);
-    eq(E.autoStages(on).join(), 'construction'); eq(E.autoStages(off).join(), '');
-    E.syncClock(on, T0 + 10000); E.syncClock(off, T0 + 10000);
-    eq(on.abilities.auto.count.construction, 10, 'ten clicks in ten seconds at 1x');
-    const click = PM.config.followUp.workDaysPerClickAt1x * 1.1; // Foreman Calls level 1: +10%
-    near(E.jobById(on, 'K1').h[0].progress - E.jobById(off, 'K1').h[0].progress, 10 * click, 'each a full click with the click bonus on the oldest Job', 1e-9);
-    near(E.jobById(on, 'K2').h[0].progress, E.jobById(off, 'K2').h[0].progress, 'the other Job gets none', 1e-12);
-    const fast = mk(true, 5); E.syncClock(fast, T0 + 2000);
-    eq(fast.abilities.auto.count.construction, 10, 'at 5x: ten clicks in two real seconds (game time)');
-    E.pause(on, T0 + 10000); E.syncClock(on, T0 + 60000);
-    eq(on.abilities.auto.count.construction, 10, 'paused: no clicks');
+    const prog = function (s, id) { return E.jobById(s, id).h[0].progress; };
+    const click = PM.config.followUp.workDaysPerClickAt1x; // nothing on line A: no click bonus
+    const off = mk({}); E.syncClock(off, T0 + 10000);
+    eq(E.autoStages(off).join(), '', 'nothing without line D');
+    const one = mk({ 'construction-check-in-radio': 1 });
+    eq(E.autoStages(one).join() + ' ' + E.autoRate(one, 'construction'), 'construction 0.25', 'level 1: 0.25 clicks a second');
+    E.syncClock(one, T0 + 10000);
+    eq(one.abilities.auto.count.construction, 2, 'ten seconds at level 1: 2 whole clicks');
+    near(one.abilities.auto.acc.construction, 0.5, 'the half click carries', 1e-9);
+    E.syncClock(one, T0 + 12000); eq(one.abilities.auto.count.construction, 3, 'and lands two seconds later');
+    const two = mk({ 'construction-check-in-radio': 2 }); E.syncClock(two, T0 + 10000);
+    eq(two.abilities.auto.count.construction, 5, 'level 2: 0.5 a second, 5 clicks in ten seconds');
+    near(prog(two, 'K1') - prog(off, 'K1'), 5 * click, 'each a full click on the oldest Job', 1e-9);
+    near(prog(two, 'K2'), prog(off, 'K2'), 'the other Job gets none', 1e-12);
+    const fast = mk({ 'construction-check-in-radio': 2 }, 5); E.syncClock(fast, T0 + 2000);
+    eq(fast.abilities.auto.count.construction, 5, 'at 5x: the same clicks in two real seconds (game time)');
+    E.pause(two, T0 + 10000); E.syncClock(two, T0 + 60000);
+    eq(two.abilities.auto.count.construction, 5, 'paused: no clicks');
+    // The square: +15% a level on each click.
+    const sq = mk({ 'construction-check-in-radio': 2, [D.square]: 2 }); E.syncClock(sq, T0 + 10000);
+    near(E.autoWeight(sq, 'construction'), 1.3, 'square level 2: clicks worth 130%', 1e-12);
+    near(prog(sq, 'K1') - prog(off, 'K1'), 5 * click * 1.3, 'five clicks at 130%', 1e-9);
+    // The triangle: the second-oldest Job too.
+    const tri = mk({ 'construction-check-in-radio': 2, 'construction-dispatch-board': 1 }, 0, ['K1', 'K2', 'K3']); E.syncClock(tri, T0 + 10000);
+    eq(E.autoTargets(tri, 'construction').map(function (j) { return j.id; }).join(), 'K1,K2', 'the triangle: the two oldest');
+    const offT = mk({}, 0, ['K1', 'K2', 'K3']); E.syncClock(offT, T0 + 10000);
+    near(prog(tri, 'K3'), prog(offT, 'K3'), 'not the third', 1e-12);
+    near(prog(tri, 'K2') - prog(offT, 'K2'), 5 * click * 1.15, 'the second-oldest gets the same clicks (square level 1 on the way)', 1e-9);
+    // The hexagon: +0.15 a second a level.
+    const hx = mk({ 'construction-check-in-radio': 2, [D.hex]: 2 });
+    near(E.autoRate(hx, 'construction'), 0.8, 'circle level 2 + hexagon level 2: 0.5 + 0.3', 1e-12);
+    // The end: every active Job; each further level +20% on each click.
+    const end = mk({ 'construction-self-dispatch': 1, 'construction-check-in-radio': 2 }, 0, ['K1', 'K2', 'K3']); E.syncClock(end, T0 + 10000);
+    eq(E.autoTargets(end, 'construction').map(function (j) { return j.id; }).join(), 'K1,K2,K3', 'the end: every active Job');
+    const off3 = mk({}, 0, ['K1', 'K2', 'K3']); E.syncClock(off3, T0 + 10000);
+    eq(end.abilities.auto.count.construction, 18, 'the hexagon on the way: 0.65 a second, 6 clicks on each of 3 Jobs');
+    near(prog(end, 'K3') - prog(off3, 'K3'), 6 * click * 1.15, 'the newest gets its clicks too', 1e-9);
+    end.tree.levels['construction-self-dispatch'] = 2;
+    near(E.autoWeight(end, 'construction'), 1.35, 'end level 2: +20% more (square 15 + 20)', 1e-12);
+  });
+
+  test('tree: levelled ends: Risky payouts +50% a level, Post-Mortem 10 points less, Contingency Route 15% less work, Paperless Filing redoes Design 15% faster, Standby Crew and Standing Window 3% fewer issues', function () {
+    const s = treeGame();
+    ownPath(s, 'ce-risk-register'); ownPath(s, 'construction-zero-incident-record'); ownPath(s, 'activation-five-nines');
+    near(E.payMult(s, 'ce'), 1, 'level 1: the plain payout', 1e-12);
+    s.tree.levels['ce-risk-register'] = 2; near(E.payMult(s, 'ce'), 1.5, 'level 2: +50%', 1e-12);
+    eq(TT.cap(s, 'ce-risk-register'), 5, 'raised by the triangle before it: up to level 5'); s.tree.levels['ce-risk-register'] = 5; near(E.payMult(s, 'ce'), 3, 'level 5: +200%', 1e-12);
+    eq(TT.value(s, 'ce', 'postMortemCut') + ',' + TT.value(s, 'design', 'riskyLossWork') + ',' + TT.value(s, 'permit', 'redoDesign'), '0,0,0', 'nothing until owned');
+    const lv = function (id, l) { ownPath(s, id); s.tree.levels[id] = l; };
+    lv('ce-post-mortem', 3); eq(TT.value(s, 'ce', 'postMortemCut'), 20, 'Post-Mortem level 3: 20 points less (the issue costs 30%)');
+    lv('design-contingency-route', 2); eq(TT.value(s, 'design', 'riskyLossWork'), 15, 'Contingency Route level 2: 15% less work');
+    lv('permit-paperless-filing', 2); eq(TT.value(s, 'permit', 'redoDesign'), 15, 'Paperless Filing level 2: 15% faster');
+    lv('construction-standby-crew', 2); lv('activation-standing-window', 2);
+    eq(TT.value(s, 'construction', 'issueChance') - TT.value(treeGame(null, { 'construction-start': 1 }), 'construction', 'issueChance') >= 3, true, 'Standby Crew level 2: 3% less likely');
+    eq(TT.value(s, 'activation', 'issueChance') >= 3, true, 'Standing Window level 2: 3% less likely');
+    // In play: a Post-Mortem at level 3 costs 30%; a Risky win at Risk Register level 2 pays 225.
+    const g = treeGame([jd({ id: 'A', work: { ce: 50 } }), jd({ id: 'B', work: { ce: 50 } })], null, 0, { slots: { ce: 1 } });
+    ownPath(g, 'ce-post-mortem'); g.tree.levels['ce-post-mortem'] = 2; g.tree.levels['ce-utilization-dashboard'] = 1; ownPath(g, 'ce-risk-register'); g.tree.levels['ce-risk-register'] = 2;
+    eq(E.startWeek(g, T0).ok, true);
+    const tpl = PM.config.issues.templates.find(function (t) { return t.id === 'ce-survey-gap'; });
+    const roll = function (win) {
+      g.issue = E.buildIssue(g, tpl, E.jobById(g, 'A'));
+      const i = g.issue.options.findIndex(function (o) { return o.kind === 'risky'; });
+      g.issue.options[i].chance = win ? 1 : 0;
+      return E.resolveIssue(g, i, T0);
+    };
+    roll(false); eq(g.tree.flags['postMortem:ce'], 0.4, 'Post-Mortem level 2: the next issue costs 40%');
+    g.issue = null; g.issuePlan = { atMs: g.simMs }; g.config.issues.chance = 1;
+    const next = E.buildIssue(g, tpl, E.jobById(g, 'B'));
+    eq(next.treeNotes[0], 'Post-Mortem: this issue costs 40%.');
+    g.issue = null; roll(true);
+    eq(g.tree.pending.map(function (p) { return p.amount; }).join(), '225', 'Risk Register level 2: 150 x 1.5');
   });
 
   test('issue plan a week ahead: deterministic from the seed; Forecast\'s plan is what then happens; peeking changes nothing', function () {
@@ -3531,7 +3614,7 @@
     delete e.state.abilities; delete e.state.nextIssuePlan;
     e.state.jobs.forEach(function (j) { if (j.cur) delete j.cur.issue; if (j.h) j.h.forEach(function (h) { delete h.issue; }); });
     const p = PM.save.parseSave(JSON.stringify(e));
-    eq(p.ok, true, p.reason); eq(p.fromVersion, 4); eq(p.envelope.version, 5); eq(p.envelope.run.build, '13', 'the run keeps its build');
+    eq(p.ok, true, p.reason); eq(p.fromVersion, 4); eq(p.envelope.version, 6); eq(p.envelope.run.build, '13', 'the run keeps its build');
     const st = p.envelope.state;
     eq(st.abilities.slots.join(), 'night-shift,forecast,', 'in the order the triangles were bought');
     eq(JSON.stringify(st.abilities.readyAt) + JSON.stringify(st.abilities.effects), '{}[]', 'nothing cooling or running');
@@ -3547,6 +3630,51 @@
     const hp = PM.save.parseSave(saveText(h)); eq(hp.ok, true, hp.reason);
     const HL = PM.save.loadEnvelope(hp.envelope, 0).state;
     eq(HL.issue.pending.ability, 'second-look'); eq(E.acceptResult(HL, 0).ok, true); near(E.jobById(HL, 'D').cur.work, 6);
+  });
+
+  test('save: a Build 14 (v5) save migrates to Build 15 (v6): ids kept, the node and ends at level 1, levels over a new cap refunded at the buy-back price, the old auto-clicker triangle renamed and line D\'s circle at level 2, abilities unchanged, a one-time notice', function () {
+    const s = abGame([jd({ id: 'A', housings: 2 })], []);
+    s.bonusBank = 1000;
+    const e = JSON.parse(saveText(s));
+    e.version = 5; e.build = '14'; e.run.build = '14';
+    // Build 14's tree config and levels (circle 3, square 4, octagon 5; +3 for each owned triangle around an upgrade).
+    e.state.config.tree.baseCaps = { circle: 3, square: 4, octagon: 5 };
+    ['startLevels', 'startGrowth', 'capPerStartLevel'].forEach(function (k) { delete e.state.config.tree[k]; });
+    delete e.state.abilities.auto.acc;
+    e.state.tree.levels = { 'ce-start': 1, 'ce-load-study-templates': 6, 'ce-desk-follow-ups': 4, 'ce-second-analyst': 1, 'ce-single-drop-path': 5, 'ce-queue-sweep': 3,
+      'ce-desk-autopilot': 1, 'ce-survey-margin': 4, 'ce-data-hygiene': 3, 'ce-utilization-dashboard': 1, 'ce-calculated-risk': 5, 'ce-war-room': 1, 'ce-risk-register': 1,
+      'construction-start': 1, 'construction-foreman-calls': 2 };
+    e.state.abilities.slots = ['forecast', null, null];
+    const p = PM.save.parseSave(JSON.stringify(e));
+    eq(p.ok, true, p.reason); eq(p.fromVersion, 5); eq(p.envelope.version, 6); eq(p.envelope.run.build, '14', 'the run keeps its build');
+    const st = p.envelope.state, lv = st.tree.levels;
+    eq(JSON.stringify(st.config.tree.baseCaps), JSON.stringify(PM.config.tree.baseCaps), 'Build 15 caps'); eq(st.config.tree.capPerStartLevel, 1);
+    eq(lv['ce-start'] + ',' + lv['ce-risk-register'] + ',' + lv['ce-second-analyst'], '1,1,1', 'the node, an end and a triangle at level 1');
+    eq(lv['ce-capacity-planner'] + ',' + lv['ce-desk-autopilot'], '1,2', 'the old auto-clicker triangle is owned under its new name; line D\'s circle starts at level 2');
+    eq([lv['ce-load-study-templates'], lv['ce-data-hygiene'], lv['ce-desk-follow-ups'], lv['ce-single-drop-path'], lv['ce-queue-sweep'], lv['ce-calculated-risk'], lv['construction-foreman-calls']].join(),
+      '2,2,4,5,3,5,2', 'levels over a new cap come down to it (circles 6 and 3 to 2); the rest are kept');
+    eq(st.tree.redrawn.levels, 5, 'five levels removed');
+    // The refund: what the five removed levels cost to buy back from the migrated game, in order.
+    const b = clone(st); let back = 0;
+    [['ce-data-hygiene', 2], ['ce-load-study-templates', 2], ['ce-load-study-templates', 3], ['ce-load-study-templates', 4], ['ce-load-study-templates', 5]].forEach(function (x) {
+      back += TT.price(b, x[0], x[1]); b.tree.levels[x[0]] = x[1] + 1;
+    });
+    eq(st.tree.redrawn.refund, back, 'refunded at the buy-back price'); assert(back > 0);
+    near(st.bonusBank, 1000 + back, 'into the bonus bank', 1e-9);
+    const L = PM.save.loadEnvelope(p.envelope, 0);
+    eq(L.state.abilities.slots.join(), 'forecast,,', 'abilities unchanged');
+    eq(E.autoStages(L.state).join() + ' ' + E.autoRate(L.state, 'ce'), 'ce 0.5', 'the CE auto-clicker carries over at 0.5 clicks a second');
+    eq(Object.keys(TT.nodes('ce').reduce(function (o, n) { if (TT.level(L.state, n.id) > TT.cap(L.state, n.id)) o[n.id] = 1; return o; }, {})).join(), '', 'nothing over its cap');
+    // The notice is shown once (ui.js drops the flag); a save without it is valid, and one with a broken flag is not.
+    delete L.state.tree.redrawn;
+    eq(PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L.state, L.run, null, SAVE_AT))).ok, true);
+    const bad = JSON.parse(saveText(s)); bad.state.tree.redrawn = { refund: 'x' };
+    eq(PM.save.parseSave(JSON.stringify(bad)).ok, false, 'a broken notice flag is rejected');
+    const tri2 = JSON.parse(saveText(s)); tri2.state.tree.levels = { 'ce-start': 1, 'ce-load-study-templates': 1, 'ce-desk-follow-ups': 1, 'ce-second-analyst': 2 };
+    eq(PM.save.parseSave(JSON.stringify(tri2)).ok, false, 'a triangle above level 1 is rejected');
+    // An empty Build 14 tree: nothing to say.
+    const none = JSON.parse(saveText(s)); none.version = 5; none.build = '14'; none.state.tree.levels = {}; delete none.state.abilities.auto.acc;
+    eq(PM.save.parseSave(JSON.stringify(none)).envelope.state.tree.redrawn, undefined, 'no notice when the old tree was empty');
   });
 
   return { run: run };
