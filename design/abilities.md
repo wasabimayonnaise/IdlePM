@@ -160,13 +160,15 @@ Keyboard: all of it reachable with Tab, Enter and Space; Unequip, Swap in and th
 
 | Auto-clicker | Milestone | Triangle |
 |---|---|---|
-| Desk Autopilot | CE | (line 1's second triangle) |
+| Desk Autopilot | CE | line D's circle (Build 15; until then line 1's second triangle) |
 | Batch Plot | Design | same |
 | Status Bot | Permitting | same |
 | Check-In Radio | Construction | same |
 | Auto-Provisioning | Activation | same |
 
-- Always on once bought. Each clicks the **oldest active Job** in its milestone about **once a second at 1×**, in game time (so it scales with game speed and stops while paused). A click is worth exactly what a player click on that Job is worth, with every click bonus applied.
+**Build 15.0** moved the auto-clickers to their own line D (`design/tree-v2.md`, `design/economy.md` section 2, "Line D"): the circle clicks **0.25 times a second per level**; the square makes each click worth +15% a level; the triangle adds the second-oldest Job; the hexagon adds 0.15 clicks a second a level; the end clicks every active Job (+20% a further level). The Build 14 rules below hold otherwise.
+
+- Always on once bought. Each clicks the **oldest active Job** in its milestone (Build 14: about **once a second at 1×**), in game time (so it scales with game speed and stops while paused). A click is worth exactly what a player click on that Job is worth, with every click bonus applied.
 - No hover needed; works the same on phone and desktop.
 - It stacks with the Crew Check-In perk (both run).
 - A small ticking icon in the milestone's column header (desktop) or under its stage badge (phone) pulses with each click. No pulse under reduced motion.

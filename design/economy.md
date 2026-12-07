@@ -52,7 +52,7 @@ Agreed in design chat, Dec 5, 2026. This is the reference for the economy build 
 
 ## 2. Tech tree rules
 
-Each milestone has its own **plant map**, styled like an HFC plant map. Updated for Build 13 (design chat, Dec 6, 2026; the build spec is `design/tech-tree.md`).
+Each milestone has its own **plant map**, styled like an HFC plant map. Redrawn in Build 15.0 (design chat, Dec 7, 2026; the spec is `design/tree-v2.md`, the screen and maps are `design/tech-tree.md`).
 
 ### Pieces and shapes
 
@@ -60,15 +60,15 @@ The design names on the left are ours only; the game never shows them (see "Play
 
 | Piece (design name) | Shape in the diagrams | Rules |
 |---|---|---|
-| Fiber node | ● start node | The first unlock of a milestone. All five are open from the start and cheap. Bought once. |
-| Tap | ○ circle, □ square, ◇ octagon | An **upgrade** with levels. **The shape is the level cap** before any triangle: circle **3**, square **4**, octagon **5**. |
-| Amplifier | ▷ triangle | Bought once. Raises the level cap of every upgrade in its **span** by **+3** *(Balance)*. Some also give an ability or an auto-clicker. |
-| Splitter | ┬ | Not an unlock: the point where line 2 forks into branch A and branch B. |
-| Terminator | ◎ end (a bullseye) | The capstone at the end of a line or a branch. Bought once. |
+| Fiber node | ▭ start node, ports A, B (left corners) and C, D (right corners) | The first unlock of a milestone. All five are open from the start and cheap. **3 levels:** each level after the first adds **+1** to the level cap of every upgrade it feeds *(Balance)*. |
+| Tap | ○ circle, □ square, ⬡ hexagon | An **upgrade** with levels. **The shape is the level cap** before any triangle: circle **2**, square **4**, hexagon **8**. |
+| Amplifier | ▷ triangle | Bought once. Raises the level cap of every upgrade **after** it by **+3**, up to the next triangle or the end of its line, never before it *(Balance)*. Some also give an ability or a slot. |
+| Splitter | ┬ | Not an unlock: the point where line B forks into branch 1 and branch 2. |
+| Terminator | ◎ end (a bullseye) | The capstone of a line or a branch: an upgrade with **cap 2**, raised by the triangle before it. Level 1 is its effect; each further level adds its step (below). |
 
-- **Level caps add up:** a square between two bought triangles caps at 4 + 3 + 3 = 10. Buying a triangle also raises upgrades already bought around it.
-- **Span:** the upgrades on both sides of a triangle, back to the previous triangle (or the start node) and on to the next triangle or end on that line.
-- **Order:** an unlock needs the one before it on its line (level 1 for an upgrade).
+- **Node-fed:** the upgrades on each line before its first triangle (eight per map).
+- **Level caps add up:** a hexagon after an owned triangle caps at 8 + 3 = 11; Templates with the node at level 3 caps at 2 + 2 = 4.
+- **Order:** an unlock needs the one before it on its line (level 1 for an upgrade). Every line's first unlock needs the node at level 1.
 
 ### The shape pattern
 
@@ -76,90 +76,123 @@ The same pattern on every milestone's map:
 
 | Line | Pattern (▷ = triangle, ◎ = end) |
 |---|---|
-| Line 1 | ○ circle, □ square, ▷, ◇ octagon, ○ circle, ▷, ◎ |
-| Line 2 | □ square, ○ circle, ▷, then a split: **branch A** ◇ octagon, ▷, ◎ · **branch B** □ square, ◎ |
-| Line 3 | ◇ octagon, ○ circle, ▷, □ square, ▷, ◎ |
+| Line A | ○ circle, □ square, ▷, ⬡ hexagon, ○ circle, ▷, ◎ |
+| Line B | □ square, ○ circle, ▷, then a split: **branch 1** ⬡ hexagon, ▷, ◎ · **branch 2** □ square, ◎ |
+| Line C | ⬡ hexagon, ○ circle, ▷, □ square, ▷, ◎ |
+| Line D | ○ circle, □ square, ▷, ⬡ hexagon, ◎ (the auto-clicker line) |
+
+Line A's second triangle used to hold the auto-clicker. Since Build 15.0 it is a plain triangle with a new name (Capacity Planner, CAD Station, Permit Clerk, Crew Dispatch, Cutover Desk), and the auto-clicker is line D's circle, under its old name.
 
 ### Splits never re-join
 
-After the split on line 2, each branch is its own line with its own end.
+After the split on line B, each branch is its own line with its own end.
 
-- **Branch A** keeps the old order: an upgrade, a triangle, an end.
-- **Branch B:** its upgrade now runs to a **new end** (below).
 - **Unlock order:** both branches need the triangle just before the split.
-- **Span:** that triangle's span reaches into **both** branches, up to the next triangle or end on each (branch A's octagon and branch B's square). Branch A's own triangle raises only branch A.
+- **Raises:** that triangle raises **both** branches, up to the next triangle or end on each (branch 1's hexagon; branch 2's square and its end). Branch 1's own triangle raises only branch 1's end.
 
-New ends for branch B:
+### Line D: the auto-clicker *(Balance)*
 
-| Milestone | Branch B | New end | Effect |
-|---|---|---|---|
-| Capacity Engineering | Lessons Learned | **Post-Mortem** | After a CE Risky loss, the next CE issue costs half |
-| Design | Passing Protection | **Contingency Route** | Design Risky losses never cost passings |
-| Permitting | Saved Progress | **Paperless Filing** | Jobs sent back for more drawings keep all their Permitting progress |
-| Construction | Backup Crew | **Standby Crew** | "Crew no-show" never costs anything |
-| Activation | Window Buffer | **Standing Window** | "Maintenance window missed" never costs a slot |
+| Shape | Effect |
+|---|---|
+| ○ | Turns the milestone's auto-clicker on: **0.25 clicks a second per level** at 1× (game time). It clicks the oldest active Job in the milestone, each click worth a player's click (with that milestone's click upgrades). Fractions carry over, so 0.25 is a click every four seconds. |
+| □ | Auto-clicks worth **+15% per level** |
+| ▷ | +3 to the caps after it; the auto-clicker **also clicks the second-oldest** active Job |
+| ⬡ | **+0.15 clicks a second per level** |
+| ◎ | Level 1: clicks **every** active Job in the milestone; each further level: auto-clicks +20% |
+
+The ticking icon by the milestone's name shows it is running; its tooltip gives the rate, the weight and which Jobs it clicks. No hover is needed, so it works the same on a phone.
+
+### End levels *(Balance)*
+
+Level 1 is the end's effect. The ten draft, token and perk ends are still "Coming in the next update" (not buyable); their levels are recorded for the build that adds them.
+
+| Milestone | End | Each further level |
+|---|---|---|
+| Capacity Engineering | Capacity Lead *(next update)* | L2: 5 cards; after that +10% chance a draft card rolls one tier higher |
+| | Risk Register | Payout +50% |
+| | Post-Mortem | That issue costs 10 points less (40%, 30%…, never below 10%) |
+| | Long-Range Plan *(next update)* | Token bank +1 |
+| Design | Design Lead *(next update)* | +1 free reroll at each quarter close |
+| | Design Review Board | Payout +50% |
+| | Contingency Route | Design Risky losses add 15% less work |
+| | Design Standards *(next update)* | L2: an 8th slot; after that Design perks +5% |
+| Permitting | Permit Lead *(next update)* | 15% chance an upgrade uses no token |
+| | Resubmittal Record | Payout +50% |
+| | Paperless Filing | Those Jobs redo Design 15% faster |
+| | Friends at City Hall *(next update)* | The threshold drops 2 points (8%, 6%…) |
+| Construction | Construction Manager *(next update)* | L2: twice a month; after that 20% chance the reserved card rises a tier |
+| | Zero Incident Record | Both payouts +50% |
+| | Standby Crew | Construction issues 3% less likely |
+| | Ribbon Cutting *(next update)* | Week card effects +10% |
+| Activation | Activation Lead *(next update)* | S odds +1 point |
+| | Five Nines | Payout +50% |
+| | Standing Window | Activation issues 3% less likely |
+| | Fiscal Close Champion *(next update)* | Fiscal Close card payouts +10% |
+| Every milestone | Line D's end | Auto-clicks +20% |
+
+"Payout +50%" applies to all of that end's bonus payouts (Risky wins, and Zero Incident Record's clean month and Five Nines's perfect month).
 
 ### Size
 
-**22 unlocks per milestone, 110 in total:** the start node, 7 on line 1, 8 on line 2 (3 before the split, 3 in branch A, 2 in branch B) and 6 on line 3. The tab counts read "x / 22".
+**27 unlocks per milestone, 135 in total:** the node, 7 on line A, 8 on line B (3 before the split, 3 in branch 1, 2 in branch 2), 6 on line C and 5 on line D. The tab counts read "x / 27".
 
 ### Line colours and names
 
-| Part | Colour |
-|---|---|
-| Line 1 | blue `#5AB8FF` |
-| Line 2 | amber `#FFB547` (token `tree-amber`, design/tokens.json and tokens.css) |
-| Line 3 | light violet `#B79BFF` (`brand-light`) |
-| Start node and trunk | brand violet `#9B7BFF` (`brand`) |
+| Part | Colour | Dashes |
+|---|---|---|
+| Line A | blue `#5AB8FF` | long `9 5` |
+| Line B | amber `#FFB547` (token `tree-amber`) | dash-dot `12 4 2 4` |
+| Line C | light violet `#B79BFF` (`brand-light`) | short `5 4` |
+| Line D | silver `#D6CEF5` | dot-dash `2 4 8 4` |
+| Node | brand violet `#9B7BFF` (`brand`) | |
 
-Every milestone uses the same three colours by line position. Line names:
+Lines are never drawn solid. Every milestone uses the same colours and dashes by line. Line names, shown as "A · THROUGHPUT":
 
-| Milestone | Line 1 | Line 2 | Line 3 |
-|---|---|---|---|
-| Capacity Engineering | Throughput | Forecasting | Delivery |
-| Design | Drafting | Walkout | Delivery |
-| Permitting | Filing | Plan Check | City Hall |
-| Construction | Crews | Locates | Closeout |
-| Activation | Cut Night | Light Levels | Turn-Up |
+| Milestone | Line A | Line B | Line C | Line D |
+|---|---|---|---|---|
+| Capacity Engineering | Throughput | Forecasting | Delivery | Autopilot |
+| Design | Drafting | Walkout | Delivery | Plotting |
+| Permitting | Filing | Plan Check | City Hall | Bots |
+| Construction | Crews | Locates | Closeout | Dispatch |
+| Activation | Cut Night | Light Levels | Turn-Up | Provisioning |
 
 ### Player-facing words
 
-The game never shows the words tap, amplifier, splitter, terminator, fiber node, span or plant map. Those are our design names only.
+The game never shows the words tap, amplifier, splitter, terminator, fiber node, leg, span, end of line or plant map, nor the shape names. Those are our design names only. (Unlock names such as Node Split Program are fine.)
 
 - In the game, say **upgrade**, **level**, **level cap**, the line name and the unlock name.
-- For example: "Raises the level cap of the 4 upgrades around it by 3."
+- For example: "Raises the level cap of the 2 upgrades after it by 3." The details panel's row reads "Raises: Single-Drop Path, Queue Sweep"; for the node, "Raises: the first upgrades on every line".
 
-### Scope, abilities and auto-clickers
+### Scope and abilities
 
 - **Scope:**
   - Every unlock affects **only its own milestone**.
   - The exceptions are ends that change drafts, perk slots or tokens, because those aren't tied to a milestone.
-- **Abilities:**
+- **Abilities** (`design/abilities.md`):
   - Abilities have cooldowns in weeks.
   - **At most 3 can be ready at once:** the player picks which 3 to equip, at a quarter close.
-  - They appear as buttons on the dock. On phone, 3 fit with no tray.
-- **Auto-clickers** (one triangle per milestone, line 1's second):
-  - They click the oldest active Job in that milestone, about 1 a second at 1×, scaling with game speed.
-  - No hover is needed, so they work the same on phone and desktop.
+  - They appear as buttons on the dock. On a phone, 3 fit with no tray.
 
-### Costs (`src/config.js` `tree`, tuned in Build 13.0 with the quarterly budget) *(Balance)*
+### Costs (`src/config.js` `tree`) *(Balance)*
 
-The price of the next step, in bonus passings, with *n* = the levels already bought anywhere in the tree (every upgrade level, start node, triangle and end counts once):
+The price of the next step, in bonus passings, with *n* = the levels already owned anywhere in the tree (every upgrade, node and end level and every triangle counts once) and *p* = the position along the line from the node (0-based; branch positions continue after the split):
 
-- Start node: **1,000 × 1.1^n**.
-- Upgrade, level *L* + 1 (at position *p* along its line, 0-based): **900 × 1.5^p × 1.6^L × 1.1^n**.
-- Triangle: **4 ×** and end: **10 ×** the level-1 price at its position (**900 × 1.5^p × 1.1^n**).
-- Every price is rounded to 10. Branch positions continue after the split (branch A's octagon and branch B's square are both at position 3).
-- The 1.1^n term means each purchase makes the next a little dearer, so a player does not sweep up every cheap first step at once; deeper unlocks still cost far more (a line's first triangle is about 9× its first upgrade).
-- Tuned with `tests/tree-costs.js` (10 seeds, the `good` autoplay player buying the cheapest affordable unlock at each quarter close, preferring lines it has started) towards about one unlock per close and two at the first two. See `design/tech-tree.md` "Costs" for the result.
+- Node, level *L* + 1: **1,000 × 3^L × 1.1^n**.
+- Upgrade, level *L* + 1: **900 × 1.5^p × 1.6^L × 1.1^n**.
+- Triangle: **4 ×** the level-1 price at its position (**900 × 1.5^p × 1.1^n**).
+- End, level *L* + 1: **10 ×** the level-1 price at its position, then **× 1.6** per further level, like any upgrade.
+- Every price is rounded to 10.
+- The 1.1^n term means each purchase makes the next a little dearer, so a player does not sweep up every cheap first step at once. The runaway it causes in long games is in the Balance backlog.
+- Checked with `tests/tree-costs.js` (10 seeds, the `good` autoplay player buying the cheapest affordable unlock at each quarter close, preferring lines it has started) against about one unlock per close and two at the first two. See `design/tech-tree.md` "Costs".
 
 ### When it opens, and what is kept
 
 - **At each quarter close** (after weeks 12, 24, 36, 48), after the week report and draft (the next week is ready, not started). At week 48 it opens from the year result of a **passed** year, before Start Year 2.
 - **Between closes**, the Tech tree button opens it **view-only**: the primary button is disabled and reads "Opens at Q<n> close (week <w>)"; the details still work.
 - **Kept:** the tree is the Project's. It carries over between years with the bonus bank. A missed year ends the Project, and a New Run starts with an empty tree and bank.
-- **Route shapes:** each milestone's map has its own drawing (the same unlocks and rules): Capacity Engineering a trunk, Design a staircase, Permitting a fan, Construction a street, Activation a U-turn. The start node is a rectangle feeding a 3-way splitter; line 2 splits at a 2-way splitter (drawn only, not unlocks). A selected triangle makes the upgrades it raises glow. See `design/tech-tree.md`.
-- **Build 13 deferred** the abilities, the auto-clickers and the draft, token and perk ends. **Build 14.0** adds the 15 abilities (three slots, equipped in the picker behind the tree's Abilities button at a quarter close, fired from the dock or as a third card on an issue or offered on a lost roll; `design/abilities.md`) and the 5 auto-clickers, so every triangle states its real effect. **Still owed for 14.1:** the ten draft, token and perk ends (Capacity Lead, Long-Range Plan, Design Lead, Design Standards, Permit Lead, Friends at City Hall, Construction Manager, Ribbon Cutting, Activation Lead, Fiscal Close Champion): shown on the map, they say "Coming in the next update" and can't be bought yet.
+- **Layouts:** each milestone's map has its own drawing, centred on the node: Capacity Engineering four corners, Design a staircase, Permitting a fan, Construction a street grid, Activation a U-turn, each with its own phone layout. See `design/tech-tree.md`.
+- **Saves from Build 14** are redrawn on load: unlocks keep their ids, levels over a new cap are refunded to the bank at the price of buying them back (Build 14 saves don't record what each level cost), and an owned auto-clicker triangle becomes the renamed triangle plus line D's circle at level 2. See `design/tech-tree.md` section 3.
+- **Still owed:** the ten draft, token and perk ends (Capacity Lead, Long-Range Plan, Design Lead, Design Standards, Permit Lead, Friends at City Hall, Construction Manager, Ribbon Cutting, Activation Lead, Fiscal Close Champion): shown on the map, they say "Coming in the next update" and can't be bought yet.
 
 ---
 
@@ -224,42 +257,49 @@ The price of the next step, in bonus passings, with *n* = the levels already bou
 ### Plant map
 
 ```
-(●) Capacity Desk
+[▭] Capacity Desk  (3 levels; ports A B C D)
  │
- ├─ THROUGHPUT   ○ Load Study Templates ─ □ Desk Follow-Ups ─ ▷ Second Analyst ─ ◇ Single-Drop Path ─ ○ Queue Sweep ─ ▷ Desk Autopilot ─ ◎ Capacity Lead
+ ├─ THROUGHPUT   ○ Load Study Templates ─ □ Desk Follow-Ups ─ ▷ Second Analyst ─ ⬡ Single-Drop Path ─ ○ Queue Sweep ─ ▷ Capacity Planner ─ ◎ Capacity Lead
  │
- ├─ FORECASTING  □ Survey Margin ─ ○ Data Hygiene ─ ▷ Utilization Dashboard ─┬─ A ◇ Calculated Risk ─ ▷ War Room ─ ◎ Risk Register
- │                                                                           └─ B □ Lessons Learned ─ ◎ Post-Mortem
+ ├─ FORECASTING  □ Survey Margin ─ ○ Data Hygiene ─ ▷ Utilization Dashboard ─┬─ 1 ⬡ Calculated Risk ─ ▷ War Room ─ ◎ Risk Register
+ │                                                                           └─ 2 □ Lessons Learned ─ ◎ Post-Mortem
  │
- └─ DELIVERY     ◇ Closeout Push ─ ○ Sign-off Pay ─ ▷ Hub Batching ─ □ Headroom ─ ▷ Node Split Program ─ ◎ Long-Range Plan
+ ├─ DELIVERY     ⬡ Closeout Push ─ ○ Sign-off Pay ─ ▷ Hub Batching ─ □ Headroom ─ ▷ Node Split Program ─ ◎ Long-Range Plan
+ │
+ └─ AUTOPILOT    ○ Desk Autopilot ─ □ Macro Library ─ ▷ Second Monitor ─ ⬡ Batch Queries ─ ◎ Lights-Out Desk
 ```
 
 | Unlock | Effect |
 |---|---|
-| ● Capacity Desk | Opens the CE map. CE +5% speed. |
+| ▭ Capacity Desk | Opens the CE map. CE +5% speed. Levels 2 and 3: +1 to the level cap of the first upgrades on every line (1,000, then ×3 a level). |
 | ○ Load Study Templates | CE +4% speed per level |
 | □ Desk Follow-Ups | Clicks on CE Jobs +10% per level |
 | ▷ Second Analyst | +1 permanent CE slot |
-| ◇ Single-Drop Path | Single-housing Jobs +6% faster in CE per level |
+| ⬡ Single-Drop Path | Single-housing Jobs +6% faster in CE per level |
 | ○ Queue Sweep | Jobs that waited 1+ day in the CE queue +8% faster per level |
-| ▷ Desk Autopilot | Auto-clicks the oldest active CE Job, ~1/s at 1× |
+| ▷ Capacity Planner | **Renamed in Build 15.0** (it was Desk Autopilot, the auto-clicker, now line D's circle): +3 to the caps of the upgrades after it |
 | ◎ Capacity Lead | Drafts offer 4 cards instead of 3 |
 | □ Survey Margin | Issue-added CE work −8% per level |
 | ○ Data Hygiene | CE issues 4% less likely per level |
 | ▷ Utilization Dashboard | **Ability: Forecast** (every 2 weeks): shows which milestone next week's issue will hit, if any |
-| ◇ Calculated Risk | CE Risky win chance +3% per level |
+| ⬡ Calculated Risk | CE Risky win chance +3% per level |
 | ▷ War Room | **Ability: Escalate** (every 6 weeks): the open CE issue's Risky roll is an automatic win |
 | ◎ Risk Register | Every CE Risky win pays bonus passings |
 | □ Lessons Learned | After a CE Risky loss, the next CE Job is +10% faster per level |
-| ◎ Post-Mortem | **New in Build 13 (branch B's own end).** After a CE Risky loss, the next CE issue costs half |
-| ◇ Closeout Push | The last 20% of each Job's CE work goes +8% faster per level |
+| ◎ Post-Mortem | **New in Build 13 (branch 2's own end).** After a CE Risky loss, the next CE issue costs half |
+| ⬡ Closeout Push | The last 20% of each Job's CE work goes +8% faster per level |
 | ○ Sign-off Pay | Bonus passings per multi-housing Job finishing CE, once per Job, more per level |
 | ▷ Hub Batching | Same-hub Jobs in the CE queue line up back to back. The second needs 10% less CE work. |
 | □ Headroom | Jobs finishing CE deliver +1% raw passings per level |
 | ▷ Node Split Program | **Ability: Node Split** (every 5 weeks): the next 5 Jobs to finish CE get +25% passings |
 | ◎ Long-Range Plan | Token bank holds 5 instead of 3, plus 1 free token at each quarter close |
+| ○ Desk Autopilot | **Line D.** Turns on the Capacity Engineering auto-clicker: 0.25 clicks a second per level at 1× (game time). It clicks the oldest active Capacity Engineering Job, each click worth a full Follow Up. **(Build 15.0; Build 14's auto-clicker triangle)** |
+| □ Macro Library | Capacity Engineering auto-clicks are worth 15% more per level. **(Build 15.0; new)** |
+| ▷ Second Monitor | The Capacity Engineering auto-clicker also clicks the second-oldest active Job. **(Build 15.0; new)** |
+| ⬡ Batch Queries | The Capacity Engineering auto-clicker clicks 0.15 more times a second per level. **(Build 15.0; new)** |
+| ◎ Lights-Out Desk | The Capacity Engineering auto-clicker clicks every active Capacity Engineering Job. Each further level: auto-clicks are worth 20% more. **(Build 15.0; new)** |
 
-**Build 14.0:** every unlock above is in the game, including the abilities of Utilization Dashboard, War Room, Node Split Program (`design/abilities.md`) and the auto-clicker Desk Autopilot, except the ends Capacity Lead and Long-Range Plan, which come in 14.1 (shown, not buyable yet). Level caps: ○ 3, □ 4, ◇ 5 before any triangle. **(Balance)** The 14.0 follow-up reworked these abilities' cooldowns and effects (first pass, shown above; the original numbers are in `design/abilities.md` section 4).
+**Build 15.0:** every unlock above is in the game, including the abilities of Utilization Dashboard, War Room, Node Split Program (`design/abilities.md`) and the auto-clicker line D, except the ends Capacity Lead and Long-Range Plan, which come in the next update (shown, not buyable yet). Ends have levels (section 2, "End levels"). Level caps: ○ 2, □ 4, ⬡ 8, ◎ 2 before any triangle; a triangle adds +3 to what comes after it; each node level after the first adds +1 to the first upgrades of every line. **(Balance)** The 14.0 follow-up reworked these abilities' cooldowns and effects (first pass, shown above; the original numbers are in `design/abilities.md` section 4).
 
 ### Year perks (20)
 
@@ -309,42 +349,49 @@ The price of the next step, in bonus passings, with *n* = the levels already bou
 ### Plant map
 
 ```
-(●) Drafting Table
+[▭] Drafting Table  (3 levels; ports A B C D)
  │
- ├─ DRAFTING  ○ CAD Templates ─ □ Hotkeys ─ ▷ Second Drafter ─ ◇ Simple Route Path ─ ○ Block Library ─ ▷ Batch Plot ─ ◎ Design Lead
+ ├─ DRAFTING  ○ CAD Templates ─ □ Hotkeys ─ ▷ Second Drafter ─ ⬡ Simple Route Path ─ ○ Block Library ─ ▷ CAD Station ─ ◎ Design Lead
  │
- ├─ WALKOUT   □ Walkout Notes ─ ○ Easement Check ─ ▷ Right-of-Way Desk ─┬─ A ◇ Calculated Risk ─ ▷ Peer Review ─ ◎ Design Review Board
- │                                                                      └─ B □ Passing Protection ─ ◎ Contingency Route
+ ├─ WALKOUT   □ Walkout Notes ─ ○ Easement Check ─ ▷ Right-of-Way Desk ─┬─ 1 ⬡ Calculated Risk ─ ▷ Peer Review ─ ◎ Design Review Board
+ │                                                                      └─ 2 □ Passing Protection ─ ◎ Contingency Route
  │
- └─ DELIVERY  ◇ Plot Review ─ ○ Approval Pay ─ ▷ Typical Section ─ □ Efficient Route ─ ▷ Value Engineering ─ ◎ Design Standards
+ ├─ DELIVERY  ⬡ Plot Review ─ ○ Approval Pay ─ ▷ Typical Section ─ □ Efficient Route ─ ▷ Value Engineering ─ ◎ Design Standards
+ │
+ └─ PLOTTING  ○ Batch Plot ─ □ Script Library ─ ▷ Second Plotter ─ ⬡ Plot Spooler ─ ◎ Overnight Plotting
 ```
 
 | Unlock | Effect |
 |---|---|
-| ● Drafting Table | Opens the Design map. Design +5% speed. |
+| ▭ Drafting Table | Opens the Design map. Design +5% speed. Levels 2 and 3: +1 to the level cap of the first upgrades on every line (1,000, then ×3 a level). |
 | ○ CAD Templates | Design +4% speed per level |
 | □ Hotkeys | Clicks on Design Jobs +10% per level |
 | ▷ Second Drafter | +1 permanent Design slot |
-| ◇ Simple Route Path | Single-housing Jobs +6% faster in Design per level |
+| ⬡ Simple Route Path | Single-housing Jobs +6% faster in Design per level |
 | ○ Block Library | Multi-housing Jobs +5% faster in Design per level |
-| ▷ Batch Plot | Auto-clicks the oldest active Design Job, ~1/s at 1× |
+| ▷ CAD Station | **Renamed in Build 15.0** (it was Batch Plot, the auto-clicker, now line D's circle): +3 to the caps of the upgrades after it |
 | ◎ Design Lead | One free reroll at each month close (no token used) |
 | □ Walkout Notes | Issue-added Design work −8% per level |
 | ○ Easement Check | Design issues 4% less likely per level |
 | ▷ Right-of-Way Desk | **Ability: Reroute** (every 4 weeks): the open Design issue's Safe cost is cut by 75% |
-| ◇ Calculated Risk | Design Risky win chance +3% per level |
+| ⬡ Calculated Risk | Design Risky win chance +3% per level |
 | ▷ Peer Review | **Ability: Second Look** (every 4 weeks): a failed Design Risky roll is rolled again at +15% odds (15 percentage points, up to 95%) |
 | ◎ Design Review Board | Design Risky wins pay bonus. Three wins in a row pay double. |
 | □ Passing Protection | Design Risky losses that cost passings cost 3% less per level |
-| ◎ Contingency Route | **New in Build 13 (branch B's own end).** Design Risky losses never cost passings |
-| ◇ Plot Review | The last 20% of each Job's Design work goes +8% faster per level |
+| ◎ Contingency Route | **New in Build 13 (branch 2's own end).** Design Risky losses never cost passings |
+| ⬡ Plot Review | The last 20% of each Job's Design work goes +8% faster per level |
 | ○ Approval Pay | Bonus per multi-housing Job finishing Design, once per Job |
 | ▷ Typical Section | Each Design Job after the first in a week needs 2% less work, up to 10% |
 | □ Efficient Route | Jobs finishing Design deliver +1% raw passings per level |
 | ▷ Value Engineering | **Ability: Redesign** (every 5 weeks): the 2 Jobs in Design with the most housings get +30% passings |
 | ◎ Design Standards | A 7th perk slot |
+| ○ Batch Plot | **Line D.** Turns on the Design auto-clicker: 0.25 clicks a second per level at 1× (game time). It clicks the oldest active Design Job, each click worth a full Follow Up. **(Build 15.0; Build 14's auto-clicker triangle)** |
+| □ Script Library | Design auto-clicks are worth 15% more per level. **(Build 15.0; new)** |
+| ▷ Second Plotter | The Design auto-clicker also clicks the second-oldest active Job. **(Build 15.0; new)** |
+| ⬡ Plot Spooler | The Design auto-clicker clicks 0.15 more times a second per level. **(Build 15.0; new)** |
+| ◎ Overnight Plotting | The Design auto-clicker clicks every active Design Job. Each further level: auto-clicks are worth 20% more. **(Build 15.0; new)** |
 
-**Build 14.0:** every unlock above is in the game, including the abilities of Right-of-Way Desk, Peer Review, Value Engineering (`design/abilities.md`) and the auto-clicker Batch Plot, except the ends Design Lead and Design Standards, which come in 14.1 (shown, not buyable yet). Level caps: ○ 3, □ 4, ◇ 5 before any triangle. **(Balance)** The 14.0 follow-up reworked these abilities' cooldowns and effects (first pass, shown above; the original numbers are in `design/abilities.md` section 4).
+**Build 15.0:** every unlock above is in the game, including the abilities of Right-of-Way Desk, Peer Review, Value Engineering (`design/abilities.md`) and the auto-clicker line D, except the ends Design Lead and Design Standards, which come in the next update (shown, not buyable yet). Ends have levels (section 2, "End levels"). Level caps: ○ 2, □ 4, ⬡ 8, ◎ 2 before any triangle; a triangle adds +3 to what comes after it; each node level after the first adds +1 to the first upgrades of every line. **(Balance)** The 14.0 follow-up reworked these abilities' cooldowns and effects (first pass, shown above; the original numbers are in `design/abilities.md` section 4).
 
 ### Year perks (20)
 
@@ -394,42 +441,49 @@ The price of the next step, in bonus passings, with *n* = the levels already bou
 ### Plant map
 
 ```
-(●) Permit Counter
+[▭] Permit Counter  (3 levels; ports A B C D)
  │
- ├─ FILING      ○ Form Library ─ □ Status Calls ─ ▷ Second Permit Tech ─ ◇ Over-the-Counter Path ─ ○ Bundled Submittal ─ ▷ Status Bot ─ ◎ Permit Lead
+ ├─ FILING      ○ Form Library ─ □ Status Calls ─ ▷ Second Permit Tech ─ ⬡ Over-the-Counter Path ─ ○ Bundled Submittal ─ ▷ Permit Clerk ─ ◎ Permit Lead
  │
- ├─ PLAN CHECK  □ Pre-Check ─ ○ Complete Packets ─ ▷ Plan Checker Liaison ─┬─ A ◇ Calculated Risk ─ ▷ Revision Desk ─ ◎ Resubmittal Record
- │                                                                         └─ B □ Saved Progress ─ ◎ Paperless Filing
+ ├─ PLAN CHECK  □ Pre-Check ─ ○ Complete Packets ─ ▷ Plan Checker Liaison ─┬─ 1 ⬡ Calculated Risk ─ ▷ Revision Desk ─ ◎ Resubmittal Record
+ │                                                                         └─ 2 □ Saved Progress ─ ◎ Paperless Filing
  │
- └─ CITY HALL   ◇ Final Review ─ ○ Issued Pay ─ ▷ Standing Permit ─ □ Wider Scope ─ ▷ Master Agreement ─ ◎ Friends at City Hall
+ ├─ CITY HALL   ⬡ Final Review ─ ○ Issued Pay ─ ▷ Standing Permit ─ □ Wider Scope ─ ▷ Master Agreement ─ ◎ Friends at City Hall
+ │
+ └─ BOTS        ○ Status Bot ─ □ Form Autofill ─ ▷ Second Bot ─ ⬡ Portal Sync ─ ◎ Auto-Filing
 ```
 
 | Unlock | Effect |
 |---|---|
-| ● Permit Counter | Opens the Permitting map. Permitting +5% speed. |
+| ▭ Permit Counter | Opens the Permitting map. Permitting +5% speed. Levels 2 and 3: +1 to the level cap of the first upgrades on every line (1,000, then ×3 a level). |
 | ○ Form Library | Permitting +4% speed per level |
 | □ Status Calls | Clicks on Permitting Jobs +10% per level |
 | ▷ Second Permit Tech | +1 permanent Permitting slot |
-| ◇ Over-the-Counter Path | Single-housing Jobs +6% faster in Permitting per level |
+| ⬡ Over-the-Counter Path | Single-housing Jobs +6% faster in Permitting per level |
 | ○ Bundled Submittal | A Job starting Permitting after a same-hub Job needs 4% less work per level |
-| ▷ Status Bot | Auto-clicks the oldest active Permitting Job, ~1/s at 1× |
+| ▷ Permit Clerk | **Renamed in Build 15.0** (it was Status Bot, the auto-clicker, now line D's circle): +3 to the caps of the upgrades after it |
 | ◎ Permit Lead | Upgrade tokens raise a card two tiers instead of one |
 | □ Pre-Check | Issue-added Permitting work −8% per level |
 | ○ Complete Packets | Permitting issues 4% less likely per level |
 | ▷ Plan Checker Liaison | **Ability: Pre-Submittal Meeting** (every 5 weeks): the next 2 Permitting issues are skipped |
-| ◇ Calculated Risk | Permitting Risky win chance +3% per level |
+| ⬡ Calculated Risk | Permitting Risky win chance +3% per level |
 | ▷ Revision Desk | **Ability: Fast Resubmit** (every 5 weeks): a Job sent back to Design stays in Permitting, progress kept |
 | ◎ Resubmittal Record | Permitting Risky wins pay bonus. Losses pay a quarter as much. |
 | □ Saved Progress | A Job sent back for more drawings keeps 10% of its Permitting progress per level |
-| ◎ Paperless Filing | **New in Build 13 (branch B's own end).** Jobs sent back for more drawings keep all their Permitting progress |
-| ◇ Final Review | The last 20% of each Job's Permitting work goes +8% faster per level |
+| ◎ Paperless Filing | **New in Build 13 (branch 2's own end).** Jobs sent back for more drawings keep all their Permitting progress |
+| ⬡ Final Review | The last 20% of each Job's Permitting work goes +8% faster per level |
 | ○ Issued Pay | Bonus per multi-housing Job finishing Permitting, once per Job |
 | ▷ Standing Permit | Every 3rd Job from the same hub needs 25% less Permitting work |
 | □ Wider Scope | Jobs finishing Permitting deliver +1% raw passings per level |
 | ▷ Master Agreement | **Ability: Blanket Permit** (every 5 weeks): the 4 Jobs at the front of the Permitting queue start 75% done |
 | ◎ Friends at City Hall | +1 extra token at any month close that beat its goal by 10% or more |
+| ○ Status Bot | **Line D.** Turns on the Permitting auto-clicker: 0.25 clicks a second per level at 1× (game time). It clicks the oldest active Permitting Job, each click worth a full Follow Up. **(Build 15.0; Build 14's auto-clicker triangle)** |
+| □ Form Autofill | Permitting auto-clicks are worth 15% more per level. **(Build 15.0; new)** |
+| ▷ Second Bot | The Permitting auto-clicker also clicks the second-oldest active Job. **(Build 15.0; new)** |
+| ⬡ Portal Sync | The Permitting auto-clicker clicks 0.15 more times a second per level. **(Build 15.0; new)** |
+| ◎ Auto-Filing | The Permitting auto-clicker clicks every active Permitting Job. Each further level: auto-clicks are worth 20% more. **(Build 15.0; new)** |
 
-**Build 14.0:** every unlock above is in the game, including the abilities of Plan Checker Liaison, Revision Desk, Master Agreement (`design/abilities.md`) and the auto-clicker Status Bot, except the ends Permit Lead and Friends at City Hall, which come in 14.1 (shown, not buyable yet). Level caps: ○ 3, □ 4, ◇ 5 before any triangle. **(Balance)** The 14.0 follow-up reworked these abilities' cooldowns and effects (first pass, shown above; the original numbers are in `design/abilities.md` section 4).
+**Build 15.0:** every unlock above is in the game, including the abilities of Plan Checker Liaison, Revision Desk, Master Agreement (`design/abilities.md`) and the auto-clicker line D, except the ends Permit Lead and Friends at City Hall, which come in the next update (shown, not buyable yet). Ends have levels (section 2, "End levels"). Level caps: ○ 2, □ 4, ⬡ 8, ◎ 2 before any triangle; a triangle adds +3 to what comes after it; each node level after the first adds +1 to the first upgrades of every line. **(Balance)** The 14.0 follow-up reworked these abilities' cooldowns and effects (first pass, shown above; the original numbers are in `design/abilities.md` section 4).
 
 ### Year perks (20)
 
@@ -481,42 +535,49 @@ Construction works per housing, so many effects act on single housings.
 ### Plant map
 
 ```
-(●) Laydown Yard
+[▭] Laydown Yard  (3 levels; ports A B C D)
  │
- ├─ CREWS     ○ Tool Trailer ─ □ Foreman Calls ─ ▷ Second Crew Truck ─ ◇ Single-Drop Crew ─ ○ Crew Coordination ─ ▷ Check-In Radio ─ ◎ Construction Manager
+ ├─ CREWS     ○ Tool Trailer ─ □ Foreman Calls ─ ▷ Second Crew Truck ─ ⬡ Single-Drop Crew ─ ○ Crew Coordination ─ ▷ Crew Dispatch ─ ◎ Construction Manager
  │
- ├─ LOCATES   □ Pothole First ─ ○ Locate Tickets ─ ▷ Spare Crew ─┬─ A ◇ Calculated Risk ─ ▷ Utility Coordinator ─ ◎ Zero Incident Record
- │                                                               └─ B □ Backup Crew ─ ◎ Standby Crew
+ ├─ LOCATES   □ Pothole First ─ ○ Locate Tickets ─ ▷ Spare Crew ─┬─ 1 ⬡ Calculated Risk ─ ▷ Utility Coordinator ─ ◎ Zero Incident Record
+ │                                                               └─ 2 □ Backup Crew ─ ◎ Standby Crew
  │
- └─ CLOSEOUT  ◇ Punch List ─ ○ Build Pay ─ ▷ Mobilized Crew ─ □ Extra Drops ─ ▷ Night Shift ─ ◎ Ribbon Cutting
+ ├─ CLOSEOUT  ⬡ Punch List ─ ○ Build Pay ─ ▷ Mobilized Crew ─ □ Extra Drops ─ ▷ Night Shift ─ ◎ Ribbon Cutting
+ │
+ └─ DISPATCH  ○ Check-In Radio ─ □ Crew App ─ ▷ Dispatch Board ─ ⬡ GPS Tracking ─ ◎ Self-Dispatch
 ```
 
 | Unlock | Effect |
 |---|---|
-| ● Laydown Yard | Opens the Construction map. Construction +5% speed. |
+| ▭ Laydown Yard | Opens the Construction map. Construction +5% speed. Levels 2 and 3: +1 to the level cap of the first upgrades on every line (1,000, then ×3 a level). |
 | ○ Tool Trailer | Construction +4% speed per level |
 | □ Foreman Calls | Clicks on Construction Jobs +10% per level |
 | ▷ Second Crew Truck | +1 permanent Construction slot |
-| ◇ Single-Drop Crew | Single-housing Jobs +6% faster in Construction per level |
+| ⬡ Single-Drop Crew | Single-housing Jobs +6% faster in Construction per level |
 | ○ Crew Coordination | Jobs with 3+ housings +5% faster in Construction per level |
-| ▷ Check-In Radio | Auto-clicks the oldest active Construction Job, ~1/s at 1× |
+| ▷ Crew Dispatch | **Renamed in Build 15.0** (it was Check-In Radio, the auto-clicker, now line D's circle): +3 to the caps of the upgrades after it |
 | ◎ Construction Manager | Once a month, keep one draft card in reserve to take in a later draft |
 | □ Pothole First | Issue-added Construction work −8% per level |
 | ○ Locate Tickets | Construction issues 4% less likely per level |
 | ▷ Spare Crew | **Ability: Spare Crew** (every 4 weeks): +3 Construction slots for the rest of the week |
-| ◇ Calculated Risk | Construction Risky win chance +3% per level |
+| ⬡ Calculated Risk | Construction Risky win chance +3% per level |
 | ▷ Utility Coordinator | **Ability: Emergency Locate** (every 6 weeks): the open Construction issue costs nothing |
 | ◎ Zero Incident Record | Construction Risky wins pay bonus. A month with no Construction issue pays a large bonus. |
 | □ Backup Crew | Crew no-show delays −10% per level |
-| ◎ Standby Crew | **New in Build 13 (branch B's own end).** "Crew no-show" never costs anything |
-| ◇ Punch List | The last 20% of each housing's work goes +8% faster per level |
+| ◎ Standby Crew | **New in Build 13 (branch 2's own end).** "Crew no-show" never costs anything |
+| ⬡ Punch List | The last 20% of each housing's work goes +8% faster per level |
 | ○ Build Pay | Bonus per multi-housing Job finishing Construction, once per Job |
 | ▷ Mobilized Crew | When a housing finishes, the same Job's next housing builds 10% faster |
 | □ Extra Drops | Jobs finishing Construction deliver +1% raw passings per level |
 | ▷ Night Shift | **Ability: Night Shift** (every 5 weeks): Construction works at double speed for 3 workdays |
 | ◎ Ribbon Cutting | Week cards last two weeks |
+| ○ Check-In Radio | **Line D.** Turns on the Construction auto-clicker: 0.25 clicks a second per level at 1× (game time). It clicks the oldest active Construction Job, each click worth a full Follow Up. **(Build 15.0; Build 14's auto-clicker triangle)** |
+| □ Crew App | Construction auto-clicks are worth 15% more per level. **(Build 15.0; new)** |
+| ▷ Dispatch Board | The Construction auto-clicker also clicks the second-oldest active Job. **(Build 15.0; new)** |
+| ⬡ GPS Tracking | The Construction auto-clicker clicks 0.15 more times a second per level. **(Build 15.0; new)** |
+| ◎ Self-Dispatch | The Construction auto-clicker clicks every active Construction Job. Each further level: auto-clicks are worth 20% more. **(Build 15.0; new)** |
 
-**Build 14.0:** every unlock above is in the game, including the abilities of Spare Crew, Utility Coordinator, Night Shift (`design/abilities.md`) and the auto-clicker Check-In Radio, except the ends Construction Manager and Ribbon Cutting, which come in 14.1 (shown, not buyable yet). Level caps: ○ 3, □ 4, ◇ 5 before any triangle. **(Balance)** The 14.0 follow-up reworked these abilities' cooldowns and effects (first pass, shown above; the original numbers are in `design/abilities.md` section 4).
+**Build 15.0:** every unlock above is in the game, including the abilities of Spare Crew, Utility Coordinator, Night Shift (`design/abilities.md`) and the auto-clicker line D, except the ends Construction Manager and Ribbon Cutting, which come in the next update (shown, not buyable yet). Ends have levels (section 2, "End levels"). Level caps: ○ 2, □ 4, ⬡ 8, ◎ 2 before any triangle; a triangle adds +3 to what comes after it; each node level after the first adds +1 to the first upgrades of every line. **(Balance)** The 14.0 follow-up reworked these abilities' cooldowns and effects (first pass, shown above; the original numbers are in `design/abilities.md` section 4).
 
 ### Year perks (20)
 
@@ -568,42 +629,49 @@ Activation is where Jobs clear and are scored, so raw-passing effects here pay o
 ### Plant map
 
 ```
-(●) Cut Window
+[▭] Cut Window  (3 levels; ports A B C D)
  │
- ├─ CUT NIGHT     ○ Splice Kits ─ □ Bridge Calls ─ ▷ Second Splice Crew ─ ◇ Quick Cut Path ─ ○ Same-Hub Cut ─ ▷ Auto-Provisioning ─ ◎ Activation Lead
+ ├─ CUT NIGHT     ○ Splice Kits ─ □ Bridge Calls ─ ▷ Second Splice Crew ─ ⬡ Quick Cut Path ─ ○ Same-Hub Cut ─ ▷ Cutover Desk ─ ◎ Activation Lead
  │
- ├─ LIGHT LEVELS  □ Clean Connectors ─ ○ Pre-Sweep ─ ▷ Light Meter ─┬─ A ◇ Calculated Risk ─ ▷ NOC Liaison ─ ◎ Five Nines
- │                                                                  └─ B □ Window Buffer ─ ◎ Standing Window
+ ├─ LIGHT LEVELS  □ Clean Connectors ─ ○ Pre-Sweep ─ ▷ Light Meter ─┬─ 1 ⬡ Calculated Risk ─ ▷ NOC Liaison ─ ◎ Five Nines
+ │                                                                  └─ 2 □ Window Buffer ─ ◎ Standing Window
  │
- └─ TURN-UP       ◇ Final Sweep ─ ○ Turn-Up Pay ─ ▷ Cutover Batch ─ □ Subscriber Count ─ ▷ Launch Party ─ ◎ Fiscal Close Champion
+ ├─ TURN-UP       ⬡ Final Sweep ─ ○ Turn-Up Pay ─ ▷ Cutover Batch ─ □ Subscriber Count ─ ▷ Launch Party ─ ◎ Fiscal Close Champion
+ │
+ └─ PROVISIONING  ○ Auto-Provisioning ─ □ Config Templates ─ ▷ Provisioning Server ─ ⬡ Bulk Turn-Up ─ ◎ Zero-Touch Turn-Up
 ```
 
 | Unlock | Effect |
 |---|---|
-| ● Cut Window | Opens the Activation map. Activation +5% speed. |
+| ▭ Cut Window | Opens the Activation map. Activation +5% speed. Levels 2 and 3: +1 to the level cap of the first upgrades on every line (1,000, then ×3 a level). |
 | ○ Splice Kits | Activation +4% speed per level |
 | □ Bridge Calls | Clicks on Activation Jobs +10% per level |
 | ▷ Second Splice Crew | +1 permanent Activation slot |
-| ◇ Quick Cut Path | Single-housing Jobs +6% faster in Activation per level |
+| ⬡ Quick Cut Path | Single-housing Jobs +6% faster in Activation per level |
 | ○ Same-Hub Cut | A Job starting Activation after a same-hub Job needs 4% less work per level |
-| ▷ Auto-Provisioning | Auto-clicks the oldest active Activation Job, ~1/s at 1× |
+| ▷ Cutover Desk | **Renamed in Build 15.0** (it was Auto-Provisioning, the auto-clicker, now line D's circle): +3 to the caps of the upgrades after it |
 | ◎ Activation Lead | S-tier odds in drafts doubled (3% → 6%) |
 | □ Clean Connectors | Issue-added Activation work −8% per level |
 | ○ Pre-Sweep | Activation issues 4% less likely per level |
 | ▷ Light Meter | **Ability: Re-Splice** (every 5 weeks): removes all issue-added work from every Activation Job |
-| ◇ Calculated Risk | Activation Risky win chance +3% per level |
+| ⬡ Calculated Risk | Activation Risky win chance +3% per level |
 | ▷ NOC Liaison | **Ability: Rollback** (every 5 weeks): undoes the added work from the last failed Activation Risky roll |
 | ◎ Five Nines | Activation Risky wins pay bonus. A month where every Activation Risky roll won pays double. |
 | □ Window Buffer | Slot losses from a missed maintenance window are 15% shorter per level |
-| ◎ Standing Window | **New in Build 13 (branch B's own end).** "Maintenance window missed" never costs a slot |
-| ◇ Final Sweep | The last 20% of each Job's Activation work goes +8% faster per level |
+| ◎ Standing Window | **New in Build 13 (branch 2's own end).** "Maintenance window missed" never costs a slot |
+| ⬡ Final Sweep | The last 20% of each Job's Activation work goes +8% faster per level |
 | ○ Turn-Up Pay | Bonus per multi-housing Job finishing Activation, once per Job |
 | ▷ Cutover Batch | When 2+ Jobs clear on the same workday, each pays bonus worth 5% of its passings |
 | □ Subscriber Count | Jobs clearing deliver +1% raw passings per level |
 | ▷ Launch Party | **Ability: Launch Party** (every 5 weeks): Jobs clearing in the next 3 workdays deliver +25% raw passings |
 | ◎ Fiscal Close Champion | Every month-close draft includes one Fiscal Close card |
+| ○ Auto-Provisioning | **Line D.** Turns on the Activation auto-clicker: 0.25 clicks a second per level at 1× (game time). It clicks the oldest active Activation Job, each click worth a full Follow Up. **(Build 15.0; Build 14's auto-clicker triangle)** |
+| □ Config Templates | Activation auto-clicks are worth 15% more per level. **(Build 15.0; new)** |
+| ▷ Provisioning Server | The Activation auto-clicker also clicks the second-oldest active Job. **(Build 15.0; new)** |
+| ⬡ Bulk Turn-Up | The Activation auto-clicker clicks 0.15 more times a second per level. **(Build 15.0; new)** |
+| ◎ Zero-Touch Turn-Up | The Activation auto-clicker clicks every active Activation Job. Each further level: auto-clicks are worth 20% more. **(Build 15.0; new)** |
 
-**Build 14.0:** every unlock above is in the game, including the abilities of Light Meter, NOC Liaison, Launch Party (`design/abilities.md`) and the auto-clicker Auto-Provisioning, except the ends Activation Lead and Fiscal Close Champion, which come in 14.1 (shown, not buyable yet). Level caps: ○ 3, □ 4, ◇ 5 before any triangle. **(Balance)** The 14.0 follow-up reworked these abilities' cooldowns and effects (first pass, shown above; the original numbers are in `design/abilities.md` section 4).
+**Build 15.0:** every unlock above is in the game, including the abilities of Light Meter, NOC Liaison, Launch Party (`design/abilities.md`) and the auto-clicker line D, except the ends Activation Lead and Fiscal Close Champion, which come in the next update (shown, not buyable yet). Ends have levels (section 2, "End levels"). Level caps: ○ 2, □ 4, ⬡ 8, ◎ 2 before any triangle; a triangle adds +3 to what comes after it; each node level after the first adds +1 to the first upgrades of every line. **(Balance)** The 14.0 follow-up reworked these abilities' cooldowns and effects (first pass, shown above; the original numbers are in `design/abilities.md` section 4).
 
 ### Year perks (20)
 
