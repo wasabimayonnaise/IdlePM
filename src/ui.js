@@ -96,7 +96,7 @@
     '<circle class="fill" id="h-ring-fill" cx="32" cy="32" r="27" fill="none" stroke-width="8" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0"/></svg>' +
     '<div class="ring-center" id="h-time"></div></div>' +
     '<div><div id="h-week" data-test="hud-week"><span class="month" id="h-month"></span><span class="sr-only"> - </span><span class="hud-data" id="h-weekline"></span></div>' +
-    '<div id="h-day" data-test="hud-clock"></div></div><span id="h-fc" class="ab-noflag" data-test="forecast-none" hidden>No issue forecast</span></div>' +
+    '<div id="h-day" data-test="hud-clock"></div><span id="h-fc" class="ab-noflag" data-test="forecast-none" hidden>No issue forecast</span></div></div>' +
     // Score panel: this month's raw passings (the gold total) against the month's base goal, and the bonus passings earned
     // this month beside it (they never count towards a goal). The head names the year and its goal.
     '<div class="score framed" id="h-score">' + SH.frame('score') + balloonPin('goal') + '<div class="score-head"><span class="label" id="h-target-label" data-test="score-year"></span>' +
@@ -1472,7 +1472,7 @@
     const tok = !a ? '' : a.status === 'earned' ? '+1 token' : a.status === 'bankFull' ? 'Token bank full · no token' : 'No token'; // "token bank": never read as the bonus bank
     return '<div class="month-banner ' + (r.met ? 'met' : 'missed') + '" data-test="month-banner" data-met="' + r.met + '">' +
       '<div class="mb-row"><span class="mb-badge" data-test="month-result">' + esc(r.month.toUpperCase()) + ' CLOSED · ' + (r.met ? 'MET ' + icon('check') : 'MISSED ' + icon('cross')) + '</span>' +
-      '<span class="mb-text">Raw ' + fmt(r.rawPassings) + ' of ' + fmt(r.target) + ' · ' + pushed + '</span>' +
+      '<span class="mb-text" title="' + esc('Raw ' + fmt(r.rawPassings) + ' of ' + fmt(r.target) + ' · ' + pushed) + '">Raw ' + fmt(r.rawPassings) + ' of ' + fmt(r.target) + ' · ' + pushed + '</span>' +
       '<span class="mb-payout label" data-test="month-payout" tabindex="0" aria-describedby="perk-tip" data-tip-title="Month-end payout" data-tip="' + esc(payoutText(r)) + '">' +
         (r.payout ? '+' + fmt(r.payout) + ' bonus' : 'No payout') + '<span class="sr-only">. ' + esc(payoutText(r)) + '</span></span>' +
       // The recap (withPlan) says "Quarterly budget +X"; the Week 4 report and its draft have less room: "Budget +X".
@@ -2096,7 +2096,7 @@
   // Three slots across the top, then every ability by milestone (desktop: a 5 x 3 grid; phone: milestone tabs and that
   // milestone's three cards). Select a card, then the primary equips it into the first empty slot; activating a filled
   // slot empties it. Changes only at a quarter close, like buying: between closes the picker is view-only.
-  const LOCK_SVG = '<svg class="pk-lk" viewBox="0 0 10 12" aria-hidden="true"><rect x="1" y="5" width="8" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M3 5V3.5a2 2 0 0 1 4 0V5" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>';
+  const LOCK_SVG = '<svg class="abp-lk" viewBox="0 0 10 12" aria-hidden="true"><rect x="1" y="5" width="8" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M3 5V3.5a2 2 0 0 1 4 0V5" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>';
   const KIND_CHIP = { instant: 'INSTANT', armed: 'ARMED', issue: 'ISSUE', loss: 'AFTER A LOSS' };
   function equippedCount() { return state.abilities.slots.filter(Boolean).length; }
   function abilityPicker(sc) {
@@ -2110,43 +2110,43 @@
       const v = E.abilitySlotView(state, i);
       if (v.empty) {
         const goes = selA && E.slotOf(state, sel) < 0 && i === free;
-        return '<button type="button" class="pk-slot empty' + (goes ? ' ms-' + selA.stage + ' goes' : '') + '" data-test="picker-slot" data-slot="' + i + '" data-sv="ab-slot" data-arg="' + i + '" aria-label="' +
-          esc('Slot ' + (i + 1) + ', empty.' + (goes ? ' ' + selA.name + ' will go here.' : '')) + '"><span class="sno">' + (i + 1) + '</span><span class="pk-st"><span class="pk-sn">Empty</span><span class="label">' +
+        return '<button type="button" class="abp-slot empty' + (goes ? ' ms-' + selA.stage + ' goes' : '') + '" data-test="picker-slot" data-slot="' + i + '" data-sv="ab-slot" data-arg="' + i + '" aria-label="' +
+          esc('Slot ' + (i + 1) + ', empty.' + (goes ? ' ' + selA.name + ' will go here.' : '')) + '"><span class="sno">' + (i + 1) + '</span><span class="abp-st"><span class="abp-sn">Empty</span><span class="label">' +
           (goes ? esc(selA.name) + ' goes here' : phone ? 'pick below' : 'select an ability below') + '</span></span></button>';
       }
       const cooling = v.weeksLeft > 1e-9;
       const words = v.status === 'running' ? 'running' : v.status === 'armed' ? 'armed' : cooling ? 'cooling' + (phone ? '' : ' · keeps counting') : 'ready';
-      return '<button type="button" class="pk-slot ms-' + v.stage + '" data-test="picker-slot" data-slot="' + i + '" data-ability="' + v.id + '" data-sv="ab-slot" data-arg="' + i + '" aria-label="' +
+      return '<button type="button" class="abp-slot ms-' + v.stage + '" data-test="picker-slot" data-slot="' + i + '" data-ability="' + v.id + '" data-sv="ab-slot" data-arg="' + i + '" aria-label="' +
         esc('Slot ' + (i + 1) + ', ' + v.name + ', ' + (cooling ? 'cooling down, ' + AB.weeksLong(v.weeksLeft) + ' left' : words) + '.' + (can.ok ? ' Activate to empty it.' : '')) + '"' + (can.ok ? '' : ' aria-disabled="true"') + '>' +
-        '<span class="sno">' + (i + 1) + '</span><span class="pk-st"><span class="pk-sn">' + esc(v.name) + '</span><span class="label">' + STATION[v.stage] + ' · ' + words + '</span></span>' +
-        (cooling ? '<span class="abtn-pie big" aria-hidden="true" style="--fill:' + Math.round((1 - v.cool) * 100) + '%"></span><b class="pk-w">' + AB.weeksText(v.weeksLeft) + '</b>' : '<span class="abtn-i big" aria-hidden="true"></span>') + '</button>';
+        '<span class="sno">' + (i + 1) + '</span><span class="abp-st"><span class="abp-sn">' + esc(v.name) + '</span><span class="label">' + STATION[v.stage] + ' · ' + words + '</span></span>' +
+        (cooling ? '<span class="abtn-pie big" aria-hidden="true" style="--fill:' + Math.round((1 - v.cool) * 100) + '%"></span><b class="abp-w">' + AB.weeksText(v.weeksLeft) + '</b>' : '<span class="abtn-i big" aria-hidden="true"></span>') + '</button>';
     }).join('');
     const card = function (a) {
       const owned = E.abilityOwned(state, a.id), slot = E.slotOf(state, a.id), on = sel === a.id;
-      const chip = '<span class="pk-kind">' + KIND_CHIP[a.kind] + '</span>';
+      const chip = '<span class="abp-kind">' + KIND_CHIP[a.kind] + '</span>';
       if (!owned) {
-        return '<div class="pk-card locked ms-' + a.stage + '" data-test="picker-card" data-ability="' + a.id + '" data-owned="false"><span class="pk-n">' + esc(a.name) + '</span><span class="pk-m">' + chip + '<span class="pk-cd">every ' + a.every + 'w</span></span>' +
-          '<span class="pk-lock">' + LOCK_SVG + '<span>' + esc(a.triangle) + ' · ' + esc(a.line) + '</span></span></div>';
+        return '<div class="abp-card locked ms-' + a.stage + '" data-test="picker-card" data-ability="' + a.id + '" data-owned="false"><span class="abp-n">' + esc(a.name) + '</span><span class="abp-m">' + chip + '<span class="abp-cd">every ' + a.every + 'w</span></span>' +
+          '<span class="abp-lock">' + LOCK_SVG + '<span>' + esc(a.triangle) + ' · ' + esc(a.line) + '</span></span></div>';
       }
-      return '<button type="button" class="pk-card ms-' + a.stage + (slot >= 0 ? ' equipped' : '') + (on ? ' sel' : '') + '" data-test="picker-card" data-ability="' + a.id + '" data-owned="true" data-sv="ab-pick" data-arg="' + a.id + '" aria-pressed="' + on + '"' +
+      return '<button type="button" class="abp-card ms-' + a.stage + (slot >= 0 ? ' equipped' : '') + (on ? ' sel' : '') + '" data-test="picker-card" data-ability="' + a.id + '" data-owned="true" data-sv="ab-pick" data-arg="' + a.id + '" aria-pressed="' + on + '"' +
         ' aria-label="' + esc(a.name + ', ' + AB.KIND_NAMES[a.kind] + ', every ' + a.every + ' weeks: ' + a.text + '.' + (slot >= 0 ? ' In slot ' + (slot + 1) + '.' : '')) + '">' +
-        (slot >= 0 ? '<span class="pk-sno" aria-hidden="true">' + (slot + 1) + '</span>' : '') + '<span class="pk-n">' + esc(a.name) + '</span><span class="pk-m">' + chip + '<span class="pk-cd">every ' + a.every + 'w</span></span>' +
-        '<span class="pk-e">' + esc(a.text) + '</span></button>';
+        (slot >= 0 ? '<span class="abp-sno" aria-hidden="true">' + (slot + 1) + '</span>' : '') + '<span class="abp-n">' + esc(a.name) + '</span><span class="abp-m">' + chip + '<span class="abp-cd">every ' + a.every + 'w</span></span>' +
+        '<span class="abp-e">' + esc(a.text) + '</span></button>';
     };
     let grid;
     if (phone) {
       const tab = sc.tab || (selA ? selA.stage : 'ce');
-      grid = '<div role="tablist" class="pk-tabs" aria-label="Milestones">' + TR.STAGES.map(function (st) {
+      grid = '<div role="tablist" class="abp-tabs" aria-label="Milestones">' + TR.STAGES.map(function (st) {
         const n = AB.byStage(st).filter(function (a) { return E.abilityOwned(state, a.id); }).length;
-        return '<button type="button" role="tab" class="pk-tab ms-' + st + '" data-test="picker-tab" data-sv="ab-tab" data-arg="' + st + '" aria-selected="' + (st === tab) + '" tabindex="' + (st === tab ? 0 : -1) + '">' +
-          '<span class="tt-badge' + (n ? ' some' : '') + '">' + TR.BADGES[st] + '</span><span class="pk-cnt">' + n + '/3 bought</span></button>';
-      }).join('') + '</div><div class="pk-rows" role="tabpanel">' + AB.byStage(tab).map(card).join('') + '</div>';
+        return '<button type="button" role="tab" class="abp-tab ms-' + st + '" data-test="picker-tab" data-sv="ab-tab" data-arg="' + st + '" aria-selected="' + (st === tab) + '" tabindex="' + (st === tab ? 0 : -1) + '">' +
+          '<span class="tt-badge' + (n ? ' some' : '') + '">' + TR.BADGES[st] + '</span><span class="abp-cnt">' + n + '/3 bought</span></button>';
+      }).join('') + '</div><div class="abp-rows" role="tabpanel">' + AB.byStage(tab).map(card).join('') + '</div>';
     } else {
-      grid = '<div class="pk-grid">' + TR.STAGES.map(function (st) {
-        return '<div class="pk-col ms-' + st + '"><div class="pk-ch"><span class="pk-code">' + TR.BADGES[st] + '</span><span class="label">' + TT_TAB[st] + '</span></div>' + AB.byStage(st).map(card).join('') + '</div>';
+      grid = '<div class="abp-grid">' + TR.STAGES.map(function (st) {
+        return '<div class="abp-col ms-' + st + '"><div class="abp-ch"><span class="abp-code">' + TR.BADGES[st] + '</span><span class="label">' + TT_TAB[st] + '</span></div>' + AB.byStage(st).map(card).join('') + '</div>';
       }).join('') + '</div>';
     }
-    const legend = phone ? '' : '<div class="pk-legend"><span class="label">All abilities</span><span class="pk-rule"></span>' + ['instant', 'armed', 'issue', 'loss'].map(function (k) { return '<span class="pk-kind">' + KIND_CHIP[k] + '</span>'; }).join('') + '</div>';
+    const legend = phone ? '' : '<div class="abp-legend"><span class="label">All abilities</span><span class="abp-rule"></span>' + ['instant', 'armed', 'issue', 'loss'].map(function (k) { return '<span class="abp-kind">' + KIND_CHIP[k] + '</span>'; }).join('') + '</div>';
     let primary;
     if (!can.ok) primary = primaryBtn('data-test="picker-equip" disabled', esc(can.reason));
     else if (!sel) primary = primaryBtn('data-test="picker-equip" disabled', bought ? 'Select an ability' : 'Buy an ability in the tree');
@@ -2156,10 +2156,10 @@
     return { id: 'abilities', label: label, title: 'Abilities', fill: true,
       counter: '<div class="tt-counters"><div class="tt-abil"><span class="label">Bought</span><b data-test="picker-bought">' + bought + ' / ' + AB.LIST.length + '</b></div>' +
         '<div class="tt-abil eq"><span class="label">Equipped</span><b data-test="picker-equipped">' + equippedCount() + ' / ' + AB.SLOTS + '</b></div></div>',
-      body: '<div class="pk" data-test="ability-picker"><div class="pk-slots" role="group" aria-label="Equipped abilities">' + slotHtml + '</div>' + legend + grid +
+      body: '<div class="abp" data-test="ability-picker"><div class="abp-slots" role="group" aria-label="Equipped abilities">' + slotHtml + '</div>' + legend + grid +
         '<p class="sr-only" role="status" data-test="picker-live">' + esc(sc.say || '') + '</p></div>',
       secondary: [secBtn('data-test="abilities-back" data-sv="back" data-esc', '<span class="wide-only">Back to tree</span><span class="phone-only">Back</span>'),
-        can.ok && !phone ? '<span class="pk-hint label">Select a slot to empty it</span>' : ''],
+        can.ok && !phone ? '<span class="abp-hint label">Select a slot to empty it</span>' : ''],
       primary: primary };
   }
   function abilityAction(a, btn) {
