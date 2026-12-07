@@ -692,11 +692,14 @@
     const less = plan.stage ? 0 : T.value(state, c.tpl.stage, 'issueChance');
     if (less > 0 && rand(state, 'issues') < less / 100) { state.issuePlan = null; return false; }
     state.issuePlan = null;
-    // Ability Pre-Submittal Meeting, armed: the next Permitting issue does not happen; its cooldown starts now.
-    if (c.tpl.stage === 'permit' && state.abilities && state.abilities.armed['pre-submittal-meeting']) {
-      delete state.abilities.armed['pre-submittal-meeting'];
-      startCooldown(state, 'pre-submittal-meeting');
-      abilityLog(state, 'pre-submittal-meeting', 'Pre-Submittal Meeting: the Permitting issue on ' + c.job.id + ' was avoided.');
+    // Ability Pre-Submittal Meeting, armed: the next Permitting issues (its count) do not happen; its cooldown starts when the
+    // last skip is used up.
+    if (c.tpl.stage === 'permit' && armedLeft(state, 'pre-submittal-meeting')) {
+      const left = armedLeft(state, 'pre-submittal-meeting') - 1;
+      if (left > 0) state.abilities.armed['pre-submittal-meeting'] = left;
+      else { delete state.abilities.armed['pre-submittal-meeting']; startCooldown(state, 'pre-submittal-meeting'); }
+      abilityLog(state, 'pre-submittal-meeting', 'Pre-Submittal Meeting: the Permitting issue on ' + c.job.id + ' was avoided' +
+        (left > 0 ? ' (' + left + ' more to skip).' : '.'));
       state.abilities.avoided = { jobId: c.job.id, title: c.tpl.title, at: gameWeeks(state) };
       return false;
     }
@@ -1459,18 +1462,17 @@
     if (revised.each) job.housingDetails.forEach(function (h, i) { h.passings = revised.each[i]; });
   }
   const oldest = function (a, b) { return a.arrivedAbs - b.arrivedAbs || (a.id < b.id ? -1 : 1); };
-  // Redesign: the Job in Design with the most housings (ties to the oldest).
-  function redesignTarget(state) { return stageJobs(state, 'design').slice().sort(function (a, b) { return b.housings - a.housings || oldest(a, b); })[0] || null; }
+  // Redesign: the Jobs in Design with the most housings (ties to the oldest), up to its count.
+  function redesignTargets(state) { return stageJobs(state, 'design').slice().sort(function (a, b) { return b.housings - a.housings || oldest(a, b); }).slice(0, AB.get('redesign').count); }
   function jobIssueLeft(job) {
     const units = job.cur ? [job.cur] : (job.h || []).filter(function (h) { return !h.done; });
     return units.reduce(function (a, u) { return a + issueLeft(u); }, 0);
   }
-  // Re-Splice: the Activation Job with the most issue-added work left (ties to the oldest).
-  function respliceTarget(state) {
-    return stageJobs(state, 'activation').filter(function (j) { return jobIssueLeft(j) > WORK_TOL; })
-      .sort(function (a, b) { return jobIssueLeft(b) - jobIssueLeft(a) || oldest(a, b); })[0] || null;
+  // Re-Splice: every Activation Job with issue-added work left (oldest first).
+  function respliceTargets(state) {
+    return stageJobs(state, 'activation').filter(function (j) { return jobIssueLeft(j) > WORK_TOL; }).sort(oldest);
   }
-  // Blanket Permit: up to 3 Jobs at the front of the Permitting queue (not marked already).
+  // Blanket Permit: up to 4 Jobs at the front of the Permitting queue (not marked already).
   function blanketQueue(state) {
     return queueOrder(state, 'permit').filter(function (j) { return j.cur && !j.cur.active && !j.blanket; }).slice(0, AB.get('blanket-permit').count);
   }
@@ -1480,7 +1482,7 @@
     job.cur.progress = Math.max(job.cur.progress, job.cur.work * AB.get('blanket-permit').share);
     const fx = state.abilities && state.abilities.effects.find(function (x) { return x.id === 'blanket-permit' && x.count > 0; });
     if (fx) fx.count -= 1;
-    job.notes.push('Blanket Permit: started Permitting 50% done');
+    job.notes.push('Blanket Permit: started Permitting ' + pctOf(AB.get('blanket-permit').share) + '% done');
   }
   function nodeSplitOn(state, job) {
     const fx = abilityRunning(state, 'node-split');
@@ -1491,6 +1493,9 @@
     fx.targets.push(job.id);
     job.notes.push('Node Split +' + a.pct + '% passings');
   }
+  const pctOf = function (share) { return Math.round(share * 100); };
+  // Pre-Submittal Meeting: the Permitting issues it still skips while armed (a save from before the count holds true: one).
+  function armedLeft(state, id) { const v = state.abilities && state.abilities.armed[id]; return v === true ? 1 : v > 0 ? v : 0; }
   const STAGE_WORD = { ce: 'Capacity Engineering', design: 'Design', permit: 'Permitting', construction: 'Construction', activation: 'Activation' };
   // Whether an ability can fire from the dock now: { ok } or { ok: false, code, reason (short, for the button), why }.
   // code: locked, unequipped, armed, cooling, waiting (ready, but not usable from the dock), running, closed.
@@ -1498,7 +1503,11 @@
     const a = AB.get(id);
     if (!a || !abilityOwned(state, id)) return { ok: false, code: 'locked', reason: 'NOT BOUGHT', why: a ? 'Buy ' + a.triangle + ' in the tech tree first.' : 'Unknown ability.' };
     if (slotOf(state, id) < 0) return { ok: false, code: 'unequipped', reason: 'NOT EQUIPPED', why: 'Equip it at a quarter close.' };
-    if (state.abilities.armed[id]) return { ok: false, code: 'armed', reason: 'ARMED', why: 'Armed: it skips the next Permitting issue, then starts its cooldown.' };
+    if (armedLeft(state, id)) {
+      const n = armedLeft(state, id);
+      return { ok: false, code: 'armed', reason: 'ARMED · ' + n + ' LEFT', left: n,
+        why: 'Armed: it skips the next ' + (n === 1 ? 'Permitting issue' : n + ' Permitting issues') + ', then starts its cooldown.' };
+    }
     if (abilityRunning(state, id)) return { ok: false, code: 'running', reason: 'RUNNING', why: 'Still running; then it cools down.' };
     const left = cooldownLeft(state, id);
     if (left > EPS) return { ok: false, code: 'cooling', reason: AB.weeksText(left), why: 'Cooling down: ready in ' + AB.weeksLong(left) + '.' };
@@ -1508,9 +1517,9 @@
         : 'Offered on the result of a lost ' + STAGE_WORD[a.stage] + ' Risky roll.' };
     }
     if (['ready', 'running'].indexOf(state.phase) < 0 || state.issue) return { ok: false, code: 'closed', reason: 'WEEK CLOSED', why: 'Abilities fire before a week starts or while it runs.' };
-    if (id === 'redesign' && !redesignTarget(state)) return { ok: false, code: 'waiting', reason: 'NO JOB IN DESIGN', why: 'No Job is in Design.' };
+    if (id === 'redesign' && !redesignTargets(state).length) return { ok: false, code: 'waiting', reason: 'NO JOB IN DESIGN', why: 'No Job is in Design.' };
     if (id === 'blanket-permit' && !blanketQueue(state).length) return { ok: false, code: 'waiting', reason: 'QUEUE IS EMPTY', why: 'No Job is waiting in the Permitting queue.' };
-    if (id === 're-splice' && !respliceTarget(state)) return { ok: false, code: 'waiting', reason: 'NO ISSUE WORK', why: 'No Activation Job has work an issue added.' };
+    if (id === 're-splice' && !respliceTargets(state).length) return { ok: false, code: 'waiting', reason: 'NO ISSUE WORK', why: 'No Activation Job has work an issue added.' };
     return { ok: true };
   }
   // Fires an Instant or Armed ability (from the dock or its key; also while paused). { ok, id, targets, text } or { ok: false, reason }
@@ -1529,32 +1538,38 @@
       }
       case 'node-split': fx = { count: a.count, total: a.count }; break;
       case 'redesign': {
-        const j = redesignTarget(state), before = j.passings;
-        setPassings(state, j, a.pct);
-        j.notes.push('Redesign +' + a.pct + '% passings');
-        targets = [j.id];
-        text = j.id + ' (' + j.housings + ' housing' + (j.housings === 1 ? '' : 's') + ') gets +' + a.pct + '% passings: ' + before + ' to ' + j.passings + '.';
+        const parts = redesignTargets(state).map(function (j) {
+          const before = j.passings;
+          setPassings(state, j, a.pct);
+          j.notes.push('Redesign +' + a.pct + '% passings');
+          targets.push(j.id);
+          return j.id + ' (' + j.housings + ' housing' + (j.housings === 1 ? '' : 's') + ') ' + before + ' to ' + j.passings;
+        });
+        text = '+' + a.pct + '% passings: ' + parts.join(', ') + '.';
         break;
       }
-      case 'pre-submittal-meeting': ab.armed[id] = true; text = 'the next Permitting issue will be skipped.'; break;
+      case 'pre-submittal-meeting': ab.armed[id] = a.count; text = 'the next ' + a.count + ' Permitting issues will be skipped.'; break;
       case 'blanket-permit': {
         const list = blanketQueue(state);
         list.forEach(function (j) { j.blanket = true; });
         targets = list.map(function (j) { return j.id; });
         fx = { count: list.length, total: list.length };
-        text = targets.join(', ') + ' will start Permitting 50% done.';
+        text = targets.join(', ') + ' will start Permitting ' + pctOf(a.share) + '% done.';
         break;
       }
       case 'spare-crew': fx = { until: Math.floor(now + EPS) + 1 }; break;
       case 'night-shift': case 'launch-party': fx = { until: now + a.days / DAYS }; break;
       case 're-splice': {
-        const j = respliceTarget(state);
-        const units = j.cur ? [j.cur] : j.h.filter(function (h) { return !h.done; });
         let removed = 0;
-        units.forEach(function (u) { const r = issueLeft(u); u.work -= r; u.issue = 0; removed += r; });
-        completeUnits(state, units.filter(function (u) { return u.active; }).map(function (u) { return { job: j, unit: u }; }));
-        targets = [j.id];
-        text = round2(removed) + ' day' + (round2(removed) === 1 ? '' : 's') + ' of issue work removed from ' + j.id + '.';
+        const done = [];
+        respliceTargets(state).forEach(function (j) {
+          const units = j.cur ? [j.cur] : j.h.filter(function (h) { return !h.done; });
+          units.forEach(function (u) { const r = issueLeft(u); u.work -= r; u.issue = 0; removed += r; });
+          units.filter(function (u) { return u.active; }).forEach(function (u) { done.push({ job: j, unit: u }); });
+          targets.push(j.id);
+        });
+        completeUnits(state, done);
+        text = round2(removed) + ' day' + (round2(removed) === 1 ? '' : 's') + ' of issue work removed from ' + targets.join(', ') + '.';
         break;
       }
     }
@@ -1663,9 +1678,10 @@
     if (slotOf(state, a.id) < 0 || cooldownLeft(state, a.id) > EPS) return { ok: false, reason: a.name + ' is not ready.' };
     startCooldown(state, a.id);
     if (a.id === 'second-look') {
-      // Rolled again at the same odds; the new result stands (no second offer).
-      const roll = rand(state, 'risk'), success = roll < opt.chance, branch = success ? opt.success : opt.failure;
-      const outcome = { kind: 'risky', success: success, roll: roll, label: branch.label, consequences: branch.consequences, ability: a.id,
+      // Rolled again with better odds (capped); the new result stands (no second offer).
+      const chance = Math.max(opt.chance, Math.min(a.maxChance, opt.chance + a.boost));
+      const roll = rand(state, 'risk'), success = roll < chance, branch = success ? opt.success : opt.failure;
+      const outcome = { kind: 'risky', success: success, roll: roll, chance: chance, label: branch.label, consequences: branch.consequences, ability: a.id,
         first: { roll: p.outcome.roll, label: p.outcome.label, consequences: p.outcome.consequences } };
       abilityLog(state, a.id, 'Second Look: ' + issue.title + ' on ' + issue.jobId + ' was rolled again and ' + (success ? 'won' : 'lost again') + '.');
       return finishIssue(state, p.choice, opt.label, branch.effects, outcome, nowMs);
@@ -1759,6 +1775,6 @@
     abilityCheck: abilityCheck, fireAbility: fireAbility, abilitySlotView: abilitySlotView, abilityRunning: abilityRunning, abilityOwned: abilityOwned,
     cooldownLeft: cooldownLeft, slotOf: slotOf, canEquip: canEquip, equipAbility: equipAbility, unequipAbility: unequipAbility,
     issueAbility: issueAbility, lossOffer: lossOffer, acceptResult: acceptResult, useLossAbility: useLossAbility, forecastView: forecastView,
-    autoStages: autoStages, abilityEffects: abilityEffects, redesignTarget: redesignTarget, respliceTarget: respliceTarget
+    autoStages: autoStages, abilityEffects: abilityEffects, redesignTargets: redesignTargets, respliceTargets: respliceTargets
   };
 });

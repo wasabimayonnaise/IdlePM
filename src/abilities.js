@@ -18,19 +18,19 @@
   const EXTRA = {
     'Forecast': { kind: 'instant' },
     'Escalate': { kind: 'issue', card: 'Risky is an automatic win' },
-    'Node Split': { kind: 'instant', count: 3, pct: 15, sub: '+15% PASSINGS · NEXT 3 JOBS' },
-    'Reroute': { kind: 'issue', card: 'Safe cost halved', share: 0.5 },
-    'Second Look': { kind: 'loss', offer: 'roll again at the same odds', button: 'roll again' },
-    'Redesign': { kind: 'instant', pct: 20, sub: '+20% PASSINGS' },
-    'Pre-Submittal Meeting': { kind: 'armed', sub: 'NEXT PERMITTING ISSUE SKIPPED' },
+    'Node Split': { kind: 'instant', count: 5, pct: 25, sub: '+25% PASSINGS · NEXT 5 JOBS' },
+    'Reroute': { kind: 'issue', card: 'Safe cost cut by 75%', share: 0.25 },
+    'Second Look': { kind: 'loss', offer: 'roll again with 15 points better odds', button: 'roll again', boost: 0.15, maxChance: 0.95 },
+    'Redesign': { kind: 'instant', count: 2, pct: 30, sub: '+30% PASSINGS · 2 JOBS' },
+    'Pre-Submittal Meeting': { kind: 'armed', count: 2, sub: 'NEXT 2 PERMITTING ISSUES SKIPPED' },
     'Fast Resubmit': { kind: 'loss', offer: 'the Job skips the trip to Design and keeps its Permitting progress', button: 'skip the trip' },
-    'Blanket Permit': { kind: 'instant', count: 3, share: 0.5, sub: 'NEXT 3 START 50% DONE' },
-    'Spare Crew': { kind: 'instant', slots: 2, sub: '+2 SLOTS · THIS WEEK' },
+    'Blanket Permit': { kind: 'instant', count: 4, share: 0.75, sub: 'NEXT 4 START 75% DONE' },
+    'Spare Crew': { kind: 'instant', slots: 3, sub: '+3 SLOTS · THIS WEEK' },
     'Emergency Locate': { kind: 'issue', card: 'This issue costs nothing' },
-    'Night Shift': { kind: 'instant', days: 2, mult: 2, sub: '×2 SPEED · 2 WORKDAYS' },
-    'Re-Splice': { kind: 'instant', sub: 'ISSUE WORK REMOVED' },
+    'Night Shift': { kind: 'instant', days: 3, mult: 2, sub: '×2 SPEED · 3 WORKDAYS' },
+    'Re-Splice': { kind: 'instant', sub: 'ISSUE WORK REMOVED · ALL JOBS' },
     'Rollback': { kind: 'loss', offer: 'undo the work this roll added', button: 'undo the added work' },
-    'Launch Party': { kind: 'instant', days: 2, pct: 10, sub: '+10% RAW · 2 WORKDAYS' }
+    'Launch Party': { kind: 'instant', days: 3, pct: 25, sub: '+25% RAW · 3 WORKDAYS' }
   };
   const KIND_NAMES = { instant: 'Instant', armed: 'Armed', issue: 'Issue', loss: 'After a loss' };
   const slug = function (s) { return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); };

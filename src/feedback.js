@@ -111,11 +111,7 @@
     const again = o.ability === 'second-look' ? 'Second Look, ' + (o.success ? 'approved' : 'denied again') : null;
     return { kind: kind, word: word, say: again ? again + ': ' + what : word.charAt(0) + word.slice(1).toLowerCase() + ': ' + what };
   }
-  // Holds the result popup open: a loss that a ready After-a-loss ability covers waits for Accept or the ability (Build 14;
-  // the engine marks such a result pending).
-  function shouldHoldResult(record) { return !!(record && record.pending); }
-
   return { MINUTES_PER_WORKDAY: MINUTES_PER_WORKDAY, MAX_BUBBLES: MAX_BUBBLES, creditLabel: creditLabel, pushCapped: pushCapped,
     weekLabel: weekLabel, perkTooltip: perkTooltip, ICON_NAMES: Object.keys(ICONS), icon: icon, tileStatus: tileStatus,
-    issueStamp: issueStamp, shouldHoldResult: shouldHoldResult };
+    issueStamp: issueStamp };
 });

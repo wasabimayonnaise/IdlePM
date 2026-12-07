@@ -271,9 +271,9 @@
   };
 
   // Presentation timing (release 13.1), not a game rule: non-enumerable, so it never enters a run's copy of the rules (newRun
-  // copies the config as JSON), its saves or the whole-state test. The UI reads it from IdlePM.config.ui.
+  // copies the config as JSON), its saves or the whole-state test. The UI reads it from IdlePM.config.ui. (Build 14.0: the
+  // issue result no longer closes by itself, so its hold time is gone; it waits for Continue.)
   Object.defineProperty(rules, 'ui', { enumerable: false, value: Object.freeze({
-    resultHoldMs: 1200, // the issue result: the popup closes by itself this long after the stamp lands
     stampMs: 250,       // the stamp's slam (scale 1.4 to 1 with a small rotate settle)
     stampFadeMs: 150    // with reduced motion: a plain fade-in instead of the slam
   }) });
