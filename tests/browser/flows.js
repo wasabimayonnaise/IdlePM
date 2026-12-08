@@ -36,6 +36,12 @@ function pagePoint(hook, index, within) {
   return { error: hook + ' is covered by ' + (at ? (at.getAttribute('data-test') || at.tagName + '.' + at.className) : 'nothing') };
 }
 // The popup frame's size (rounded to whole px) and the viewport.
+// The tech tree and Abilities picker frame on a desktop (styles.css, Build 15.0): as tall as the window allows up to 900px,
+// as wide as keeps its map area at 1.65 : 1 (214px of header, tabs and footer; 310px of side column and padding).
+function treeFrame(vw, vh) {
+  const h = Math.min(900, vh - 24), w = Math.min(vw - 24, (h - 214) * 1.65 + 310);
+  return Math.round(w) + 'x' + Math.round(h);
+}
 function pageFrame() {
   const r = document.querySelector('[data-test="dialog"]').getBoundingClientRect();
   return { size: Math.round(r.width) + 'x' + Math.round(r.height), x: Math.round(r.left), y: Math.round(r.top), vw: innerWidth, vh: innerHeight };
@@ -55,7 +61,8 @@ function pageScroll() {
   });
   return { over: over, vw: innerWidth, vh: innerHeight, screen: document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') };
 }
-// The two sizes where popups are checked: the desktop (frame 880 x 620) and the phone (frame = screen minus 12px a side).
+// The sizes where popups are checked: the desktop (frame 880 x 620; the tech tree 880 x 780) and the phones (frame = screen
+// minus 12px a side).
 const CHECKED = { '1440x900': '880x620', '390x844': '366x820', '360x800': '336x776', '375x667': '351x643', '430x932': '406x908', '612x1300': '588x1276', '744x1133': '720x1109' };
 // The selected choice card: is its Selected tab fully visible (points across it hit-test to the tab: nothing clips or covers it),
 // and does every card's own content stay inside the card (so only the tab hangs out)?
@@ -79,6 +86,47 @@ function pageSelectedTab() {
   return out;
 }
 // Popups that must fit their frame with no scrolling at 1440 x 900 and at 390 x 844 (only Stats, Game history and the Menu may scroll).
+// Build 15.0, the phone issue popup (before and after choosing): its cards are full-width rows in the order Safe, Risky,
+// ability; every text in a row and the stamp show in full inside the row (nothing clamped or cut); the body may scroll
+// up and down inside the popup, never sideways. The stamp's slam is finished first so it is measured at rest.
+function pageIssueRows() {
+  const d = document.querySelector('[data-test="dialog"]'), body = d.querySelector('[data-test="popup-body"]'), ch = d.querySelector('.choices');
+  d.querySelectorAll('.istamp').forEach((e) => e.getAnimations().forEach((a) => a.finish()));
+  const cards = Array.from(ch.children).filter((c) => c.classList.contains('ocard')), cr = ch.getBoundingClientRect(), problems = [];
+  const order = cards.map((c) => c.getAttribute('data-test').replace('issue-', ''));
+  if (order.join() !== ['safe', 'risky'].concat(cards.length === 3 ? ['ability'] : []).join()) problems.push('order ' + order.join());
+  let prev = -Infinity;
+  cards.forEach((c) => {
+    const r = c.getBoundingClientRect(), name = c.getAttribute('data-test');
+    if (Math.abs(r.left - cr.left) > 1 || Math.abs(r.right - cr.right) > 1 || r.width < cr.width - 2) problems.push(name + ' is not a full-width row');
+    if (r.top < prev - 0.5) problems.push(name + ' is not below the row before it');
+    prev = r.bottom;
+    // Every line of text inside its row (3px allowed for a glyph's overhang), and none under the stamp (its tilted box).
+    const stamp = c.querySelector('.istamp'), sr = stamp ? stamp.getBoundingClientRect() : null;
+    const w = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n; n = w.nextNode()) {
+      if (!n.textContent.trim() || n.parentElement.closest('.selt, .istamp')) continue;
+      const rg = document.createRange(); rg.selectNodeContents(n);
+      for (const q of rg.getClientRects()) {
+        if (!q.width) continue;
+        if (q.left < r.left - 3 || q.right > r.right + 3 || q.top < r.top - 3 || q.bottom > r.bottom + 3) { problems.push(name + ' text "' + n.textContent.trim().slice(0, 24) + '" is outside its row'); break; }
+        if (sr && q.left < sr.right && q.right > sr.left && q.top + 2 < sr.bottom && q.bottom - 2 > sr.top) { problems.push(name + ' text "' + n.textContent.trim().slice(0, 24) + '" is under the stamp'); break; }
+      }
+    }
+    c.querySelectorAll('.ohead, .otitle, .orow, .opct, .otext, .ofoot, .istamp, .istamp-ink').forEach((e) => {
+      if (!e.getClientRects().length) { if (!e.closest('.ohead .label')) problems.push(name + ' ' + e.className + ' is not shown'); return; }
+      const b = e.getBoundingClientRect();
+      if (b.left < r.left - 1 || b.right > r.right + 1 || b.top < r.top - 1 || b.bottom > r.bottom + 1) problems.push(name + ' ' + e.className + ' is outside its row');
+      const cs = getComputedStyle(e), clips = cs.overflowX !== 'visible' || cs.overflowY !== 'visible' || (cs.webkitLineClamp && cs.webkitLineClamp !== 'none');
+      if (clips && (e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1)) problems.push(name + ' ' + e.className + ' is cut (' + e.scrollWidth + 'x' + e.scrollHeight + ' in ' + e.clientWidth + 'x' + e.clientHeight + ')');
+      if (e.dataset.fit === 'clamp') problems.push(name + ' ' + e.className + ' is clamped');
+    });
+  });
+  if (body.scrollWidth > body.clientWidth + 1) problems.push('the body scrolls sideways');
+  const scrolls = body.scrollHeight > body.clientHeight + 1;
+  if (scrolls && !/(auto|scroll)/.test(getComputedStyle(body).overflowY)) problems.push('the body overflows without scrolling');
+  return { problems: problems, order: order.join(), scrolls: scrolls, text: ch.textContent, stamps: Array.from(d.querySelectorAll('.istamp-ink'), (e) => e.textContent) };
+}
 const NO_SCROLL = ['opening', 'draft', 'week-ready', 'upgrade', 'replace', 'issue', 'issue-result', 'recap', 'start', 'newrun', 'confirm-new', 'confirm-import', 'confirm-clear', 'passive'];
 // Text that had to step down one size (sm) or clamp (clamp) to fit a fixed card, by card name.
 function pageFit() {
@@ -117,10 +165,12 @@ class Game {
     }
     throw new Error('timed out waiting for ' + (label || fn.name) + (last !== undefined ? ' (last: ' + JSON.stringify(last).slice(0, 120) + ')' : ''));
   }
-  // Wait for a popup, then check its frame: at the 1440 x 900 desktop size every popup is exactly 880 x 620 (PopupFrame).
+  // Wait for a popup, then check its frame: at the 1440 x 900 desktop size every popup is exactly 880 x 620 (PopupFrame),
+  // except the tech tree and the Abilities picker, which share a larger frame since Build 15.0 (treeFrame).
   async waitScreen(screen, timeout) {
     await this.waitFor((s) => { const d = document.querySelector('[data-test="dialog"]'); return (d && d.getAttribute('data-test-screen')) === s; }, [screen], timeout, 'popup "' + screen + '"');
-    const f = await this.run(pageFrame), want = CHECKED[f.vw + 'x' + f.vh];
+    const f = await this.run(pageFrame), vp = f.vw + 'x' + f.vh, big = (screen === 'tree' || screen === 'tree-abilities') && f.vw > 760;
+    const want = big ? treeFrame(f.vw, f.vh) : CHECKED[vp];
     if (want && f.size !== want) throw new Error('popup "' + screen + '" frame is ' + f.size + ' at ' + f.vw + 'x' + f.vh + ', not ' + want);
     if (this.env.frames) this.env.frames.add(screen + ' ' + f.size + ' @' + f.vw + 'x' + f.vh);
     await this.noScroll();
@@ -131,6 +181,12 @@ class Game {
     const r = await this.run(pageScroll);
     const size = r && r.vw + 'x' + r.vh;
     if (!r || !CHECKED[size] || NO_SCROLL.indexOf(r.screen) < 0) return;
+    if (r.vw <= 760 && (r.screen === 'issue' || r.screen === 'issue-result')) {
+      const rows = await this.run(pageIssueRows);
+      if (rows.problems.length) throw new Error('phone popup "' + r.screen + '" at ' + size + ': ' + rows.problems.join('; '));
+      if (this.env.scrollChecked) this.env.scrollChecked.add(r.screen + ' rows @' + size + (rows.scrolls ? ' (body scrolls)' : ''));
+      return;
+    }
     if (r.over.length) throw new Error('popup "' + r.screen + '" scrolls at ' + size + ': ' + r.over.join('; '));
     if (this.env.scrollChecked) this.env.scrollChecked.add(r.screen + (size === '1440x900' ? '' : ' @' + size));
     const fit = await this.run(pageFit);
@@ -888,13 +944,29 @@ flows['autosave'] = async function (env) {
   env.check((await g.text('pause')).trim() === 'Play', 'the pause button offers Play');
 };
 
+// Stats lives in the Menu since Build 15.0 (the Tech tree button took its place in the top bar): open the Menu, then Stats,
+// which takes the Menu's place (Close goes back to the board).
+async function openStats(g, tap) {
+  const press = (h) => (tap ? g.tap(h) : g.click(h));
+  await press('menu-button');
+  await g.waitScreen('menu');
+  await press('menu-stats');
+}
 flows['stats'] = async function (env) {
   const g = await env.game();
   await g.startWeek1('seed=4&week=600');
   await sleep(800);
-  await g.click('stats-button');
+  // The desktop top bar since Build 15.0: Tech tree where Stats was, then Menu; Stats is in the Menu.
+  const bar = await g.run(() => Array.from(document.querySelectorAll('.hud-buttons button'), (b) => b.offsetParent ? b.getAttribute('data-test') : null).filter(Boolean).join());
+  env.check(/tree-button,menu-button$/.test(bar) && !/stats-button/.test(bar), 'the top bar ends with Tech tree and Menu; no Stats button (' + bar + ')');
+  if (env.shots) {
+    const dir = path.join(ROOT, 'screenshots'); fs.mkdirSync(dir, { recursive: true });
+    await g.page.screenshot(path.join(dir, env.shotPrefix + '-desktop-topbar.png'));
+    env.note('saved ' + env.shotPrefix + '-desktop-topbar.png');
+  }
+  await openStats(g);
   await g.waitScreen('stats');
-  env.check((await g.status()).paused, 'opening Stats so far pauses the running week');
+  env.check((await g.status()).paused, 'opening Stats so far (Menu, then Stats) pauses the running week');
   const tabs = await g.run(() => Array.from(document.querySelectorAll('[data-test^="stats-tab-"]'), (t) => t.getAttribute('data-test')));
   env.check(tabs.length >= 2, 'stats tabs: ' + tabs.join(', '));
   for (const t of tabs.slice(1).concat(tabs[0])) {
@@ -1437,7 +1509,7 @@ flows['popups'] = async function (env) {
   await g.waitNoScreen();
 
   // Stats, Menu, history, New Run and its confirmation: the same frame; Escape is Close / Back / Cancel.
-  await g.click('stats-button');
+  await openStats(g);
   await g.waitScreen('stats');
   await frame('stats');
   await key('Escape');
@@ -1495,7 +1567,7 @@ flows['screenshots'] = async function (env) {
     await g.click('report-start');
     await g.waitNoScreen();
     await sleep(1500);
-    await g.click('stats-button');
+    await openStats(g);
     await g.waitScreen('stats');
     await shot(g, 'stats');
     if (!mobile) {
@@ -1762,7 +1834,8 @@ flows['phone-popups'] = async function (env) {
   await g.doubleTap('issue-risky', 0, 'dialog');
   await sleep(200);
   env.check(!!(await g.status()).issue && await g.run(() => document.querySelector('[data-test="issue-risky"]').getAttribute('aria-checked')) === 'true', 'a double tap on Risky only selects it; the issue stays open');
-  env.check(/%/.test(await g.text('choice-detail')), 'the details box shows the selected option\'s outcomes');
+  const rows = await g.run(pageIssueRows);
+  env.check(!rows.problems.length && /%/.test(rows.text), 'the issue cards are full-width rows (' + rows.order + ') with their outcomes in full; the details box is not needed (' + (rows.problems.join('; ') || 'ok') + ')');
   await g.tap('issue-safe', 0, 'dialog');
   await g.tap('issue-confirm');
   await g.waitFor(() => !window.idlePMState.issue, [], 3000, 'issue resolved');
@@ -1883,7 +1956,7 @@ flows['phone-fit-board'] = async function (env) {
     await g.page.touchUp(); await sleep(200);
     await g.tap('menu-button'); await sleep(300); await fitCheck(env, g, size, 'Menu');
     await g.tap('menu-close'); await g.waitNoScreen();
-    await g.tap('stats-button'); await sleep(300);
+    await openStats(g, true); await sleep(300);
     const tabs = await g.run(() => document.querySelectorAll('#dialog [role="tab"]').length);
     await fitCheck(env, g, size, 'Stats');
     for (let i = 1; i < tabs; i++) { await g.run((n) => document.querySelectorAll('#dialog [role="tab"]')[n].click(), i); await fitCheck(env, g, size, 'Stats tab ' + (i + 1)); }
@@ -1985,17 +2058,26 @@ function pageLongestIssueOptions(n) {
   }));
   return all.sort((x, y) => y.len - x.len).slice(0, n);
 }
+// Since Build 15.0 the phone issue rows carry their own text: the option's title and outcome lines go into the row itself.
 function pageLoadIssue(o) {
   const card = document.querySelector('#dialog [data-test="issue-' + o.kind + '"]');
   card.dataset.fullTitle = o.title; card.dataset.full = o.full;
+  card.querySelector('.otitle').textContent = o.title;
+  const texts = card.querySelectorAll('.otext');
+  o.full.split('|').forEach((l, i) => { if (texts[i]) texts[i].textContent = l.replace(/^\d+%:? /, ''); });
 }
 flows['phone-details'] = async function (env) {
   const tapFirst = async (g) => { await g.run(() => { document.querySelector('[data-test="dialog"] .choices > [data-choice], [data-test="dialog"] .choices [data-choice]').click(); }); };
   const sweep = async (g, size, screen, items, load, label) => {
     for (const it of items) {
       await g.run(load, it.c || it);
-      if (screen === 'issue') await g.run((k) => document.querySelector('#dialog [data-test="issue-' + k + '"]').click(), it.kind);
-      else await tapFirst(g);
+      if (screen === 'issue') {
+        await g.run((k) => document.querySelector('#dialog [data-test="issue-' + k + '"]').click(), it.kind);
+        const r = await g.run(pageIssueRows), what = size.join('x') + ' issue, ' + label(it);
+        env.check(!r.problems.length && r.text.indexOf(it.title) >= 0, what + ': the row shows its whole text (' + (r.problems.join('; ') || (r.scrolls ? 'the body scrolls' : 'no scrolling')) + ')');
+        continue;
+      }
+      await tapFirst(g);
       const r = await g.run(pageDetailLines);
       const what = size.join('x') + ' ' + screen + ', ' + label(it);
       env.check(!r.cut.length && r.fit !== 'scroll' && r.boxBottom <= r.barTop, what + ': every line of the details box shows above the action bar (' + r.lines + ' lines, ' + r.fit + (r.cut.length ? '; cut: ' + r.cut.join(', ') : '') + ')');
@@ -2079,7 +2161,7 @@ flows['phone-title-fit'] = async function (env) {
       const m = await g.run(() => {
         const R = (e) => e.getBoundingClientRect(), fits = (e) => e.scrollWidth <= e.clientWidth + 0.5;
         const box = document.querySelector('.clock-hud'), b = R(box), inner = b.right - parseFloat(getComputedStyle(box).paddingRight);
-        const stats = R(document.querySelector('[data-test="stats-button"]'));
+        const stats = R(document.querySelector('[data-test="tree-button"]'));
         const lines = ['h-month', 'h-weekline', 'h-day'].map((id) => { const e = document.getElementById(id), rg = document.createRange(); rg.selectNodeContents(e);
           return { text: e.textContent, right: R(rg).right, fits: fits(e) }; });
         const sc = R(document.querySelector('#h-score')), bank = document.querySelector('[data-test="bonus-counter"]');
@@ -2094,7 +2176,7 @@ flows['phone-title-fit'] = async function (env) {
       });
       const at = size.join('x') + ' ' + c[0];
       const out = m.lines.filter((l) => !l.fits || l.right > m.inner + 0.5 || l.right > m.statsLeft - 0.5);
-      env.check(!out.length && m.boxRight <= m.statsLeft && m.height <= 54.5, at + ': the clock lines stay in their block, clear of Stats: ' + m.lines.map((l) => '"' + l.text + '" to ' + Math.round(l.right)).join(', ') + ' (block ends ' + Math.round(m.inner) + ', Stats at ' + Math.round(m.statsLeft) + ')');
+      env.check(!out.length && m.boxRight <= m.statsLeft && m.height <= 54.5, at + ': the clock lines stay in their block, clear of the Tech tree button: ' + m.lines.map((l) => '"' + l.text + '" to ' + Math.round(l.right)).join(', ') + ' (block ends ' + Math.round(m.inner) + ', Tech tree at ' + Math.round(m.statsLeft) + ')');
       env.check(m.inRow && m.rowOk && m.bank === '999,999' && m.bankFits, at + ': the Bonus counter (' + m.bank + ') sits in the score row beside the raw total and the month bonus, nothing overlapping');
       env.check(!m.tb.length && m.actFits, at + ': the title block cells and the main button ("' + m.act + '") keep their text inside' + (m.tb.length ? ', overflowing: ' + m.tb.join(' / ') : ''));
       shown.push(m.lines.map((l) => l.text).join(' / '));
@@ -2261,7 +2343,7 @@ flows['popup-shots'] = async function (env) {
   await shot(g, 'month-close-' + (met ? 'missed' : 'met') + '-fixture');
   await g.click('report-minimize');
   await g.waitNoScreen();
-  await g.click('stats-button');
+  await openStats(g);
   await g.waitScreen('stats');
   await shot(g, 'stats');
   await g.click('dialog-close');
@@ -2327,7 +2409,7 @@ flows['phone-shots'] = async function (env) {
   await g.tap('notes-toggle');
   await shot(g, 'notes-open');
   await g.tap('notes-toggle');
-  await g.tap('stats-button');
+  await openStats(g, true);
   await g.waitScreen('stats');
   await shot(g, 'stats');
   await g.tap('dialog-close');
@@ -2410,7 +2492,7 @@ flows['phone-shots'].timeout = 400000;
 // A Year 1 save at the Q1 close (week 12 settled, its draft taken, week 13 ready), made in Node by the autoplay "good"
 // player (seed 3), with the bonus bank set to `bank`. Written next to the browser's downloads and loaded through the real
 // Import backup input, as a player would.
-function treeBackupFile(dir, bank, atRecap) {
+function treeBackupFile(dir, bank, atRecap, build14) {
   const E = require(path.join(ROOT, 'src/engine.js')), SV = require(path.join(ROOT, 'src/save.js')), H = require(path.join(ROOT, 'src/history.js'));
   const AP = require(path.join(ROOT, 'tests/autoplay.js'));
   const cfg = JSON.parse(JSON.stringify(require(path.join(ROOT, 'src/config.js')))); cfg.autoWeekReport = !atRecap; // atRecap: stop at March's recap
@@ -2421,16 +2503,29 @@ function treeBackupFile(dir, bank, atRecap) {
   const iso = new Date().toISOString();
   const run = { id: 'tree-flow-' + Date.now(), build: SV.BUILD, seed: 3, seedSource: 'chosen', custom: false, customOptions: [], startedAt: iso };
   const file = path.join(dir, 'tree-backup-' + Date.now() + '.json');
-  fs.writeFileSync(file, SV.stringify(SV.makeSave(s, run, { reportMinimized: !atRecap }, iso, [H.entry(s, run, null, iso)])));
+  let text = SV.stringify(SV.makeSave(s, run, { reportMinimized: !atRecap }, iso, [H.entry(s, run, null, iso)]));
+  if (build14) text = asBuild14(text, build14);
+  fs.writeFileSync(file, text);
   return file;
 }
+// A Build 14 (save version 5) backup of the same game: Build 14's tree config (circle 3, square 4, octagon 5, no node
+// levels) and the given Build 14 levels, as Build 14 wrote them (the same envelope; tests/tests.js builds its v5 saves alike).
+function asBuild14(text, levels) {
+  const e = JSON.parse(text);
+  e.version = 5; e.build = '14'; e.run.build = '14';
+  e.state.config.tree.baseCaps = { circle: 3, square: 4, octagon: 5 };
+  ['startLevels', 'startGrowth', 'capPerStartLevel'].forEach((k) => { delete e.state.config.tree[k]; });
+  delete e.state.abilities.auto.acc;
+  e.state.tree.levels = levels;
+  return JSON.stringify(e);
+}
 // Import a backup file into a fresh game page (the start screen's New Run is not needed: Menu works from the opening).
-async function importTreeBackup(env, g, query, bank, atRecap) {
+async function importTreeBackup(env, g, query, bank, atRecap, build14) {
   await g.goto(query || 'seed=9');
   await g.waitScreen('opening');
   if (g.touch) { await g.tap('opening-pick', 0, 'dialog'); await g.tap('opening-take'); } else await g.choose('opening-pick', 0, 'opening-take');
   await g.waitNoScreen();
-  const file = treeBackupFile(path.dirname(g.page.ctx.downloadDir || require('os').tmpdir()), bank, atRecap);
+  const file = treeBackupFile(path.dirname(g.page.ctx.downloadDir || require('os').tmpdir()), bank, atRecap, build14);
   const touch = !!g.touch;
   await (touch ? g.tap('menu-button') : g.click('menu-button'));
   await g.waitScreen('menu');
@@ -2451,14 +2546,36 @@ function pageTree() {
   return { screen: d.getAttribute('data-test-screen'), label: label ? label.textContent : '', bank: q('tree-bank'), buy: buy ? buy.textContent.trim() : null, buyDisabled: buy ? buy.disabled : null,
     sel: sel ? sel.getAttribute('data-tree-node') : null, nodes: Array.from(d.querySelectorAll('[data-test="tree-node"]'), (e) => e.getAttribute('data-tree-node')),
     tab: tab ? tab.getAttribute('data-arg') : null, counts: Array.from(d.querySelectorAll('[data-test="tree-count"]'), (e) => e.textContent.trim()),
-    name: q('tree-detail-name'), effect: q('tree-detail-effect'), deferred: q('tree-detail-deferred'), caps: q('tree-detail-caps'), capsLabel: q('tree-caps'),
+    name: q('tree-detail-name'), effect: q('tree-detail-effect'), deferred: q('tree-detail-deferred'), caps: q('tree-detail-caps'), capsLabel: q('tree-caps'), raises: q('tree-detail-raises'),
+    level: q('tree-detail-level'), title: q('tree-titleblock'), leader: !!d.querySelector('[data-test="tree-caps-leader"]'),
     glow: Array.from(d.querySelectorAll('[data-test="tree-glow"]'), (e) => e.getAttribute('data-glow')),
     back: (d.querySelector('[data-test="tree-back"]') || {}).innerText, active: document.activeElement ? (document.activeElement.getAttribute('data-tree-node') || document.activeElement.getAttribute('data-test')) : null,
     text: d.textContent + ' ' + Array.from(d.querySelectorAll('[aria-label]'), (e) => e.getAttribute('aria-label')).join(' ') };
 }
-const TREE_FORBIDDEN = /\b(taps?|amplifiers?|splitters?|terminators?|fiber nodes?|spans?|plant maps?)\b/i;
+const TREE_FORBIDDEN = /\b(taps?|amplifiers?|splitters?|terminators?|fiber nodes?|spans?|plant maps?|octagons?|hexagons?|bullseyes?)\b/i;
 async function treeKey(g, key) { await g.page.key(key); await sleep(120); }
 
+// The affordable rings (Build 15.0): which unlocks on the open map carry a ring, which the rules say can be bought now
+// (needs met, below its cap, the bank covers the price; the quarter window aside), the milestone tabs with a dot and the
+// tabs that should have one, and the ring's animation.
+function pageAfford() {
+  const T = window.IdlePM.tree, s = window.idlePMState, map = document.querySelector('[data-test="dialog"] [data-test="tree-map"]');
+  const stage = T.node(map.querySelector('[data-tree-node]').getAttribute('data-tree-node')).stage;
+  const rings = Array.from(map.querySelectorAll('[data-test="tree-afford"]'));
+  return { stage: stage, rings: rings.map((e) => e.getAttribute('data-afford')).sort(),
+    want: T.nodes(stage).filter((n) => T.canBuy(s, n.id).ok).map((n) => n.id).sort(),
+    dots: T.STAGES.filter((st) => !!document.querySelector('[data-test="tree-tab-' + st + '"] [data-test="tree-dot"]')),
+    wantDots: T.STAGES.filter((st) => T.nodes(st).some((n) => T.canBuy(s, n.id).ok)),
+    glowOnRing: rings.some((e) => map.querySelector('[data-test="tree-glow"][data-glow="' + e.getAttribute('data-afford') + '"]')),
+    anim: rings.length ? getComputedStyle(rings[0]).animationName + ' ' + getComputedStyle(rings[0]).animationDuration : '', fill: rings.map((e) => e.getAttribute('fill')).join(',') };
+}
+async function checkAfford(env, g, when) {
+  const a = await g.run(pageAfford);
+  env.check(a.rings.join(',') === a.want.join(',') && a.rings.length > 0, when + ': a ring on exactly the ' + a.want.length + ' affordable unlocks of ' + a.stage + ' (' + a.rings.join(', ') + ')');
+  env.check(a.dots.join(',') === a.wantDots.join(','), when + ': a dot on the tabs with something affordable: ' + (a.dots.join(', ') || 'none'));
+  env.check(/^tt-breathe 2s$/.test(a.anim) && /^(none,?)+$/.test(a.fill), when + ': the ring is an outline (no fill) breathing over 2s: ' + a.anim);
+  return a;
+}
 flows['tree'] = async function (env) {
   const g = await env.game();
   await importTreeBackup(env, g, 'seed=9', 20000);
@@ -2466,18 +2583,24 @@ flows['tree'] = async function (env) {
   await g.waitScreen('tree');
   let t = await g.run(pageTree);
   env.check(/Quarter close · Q1 · Year 1/.test(t.label) && t.bank === '20,000', 'the tree opens on its own at the Q1 close: "' + t.label + '", bank ' + t.bank);
-  env.check(t.counts.length === 5 && t.counts.every((c) => c === '0 / 22') && t.tab === 'ce' && t.nodes.length === 22, 'five milestone tabs at 0 / 22, the CE map with 22 unlocks: ' + t.counts.join(', '));
+  env.check(t.counts.length === 5 && t.counts.every((c) => c === '0 / 27') && t.tab === 'ce' && t.nodes.length === 27, 'five milestone tabs at 0 / 27, the CE map with 27 unlocks: ' + t.counts.join(', '));
+  env.check(t.title === 'SHEET CE-1CAPACITY ENGINEERINGUNLOCKS 0/27 · REV 15.0', 'the title block under the details: "' + t.title + '"');
   const order = await g.run(() => window.IdlePM.tree.nodes('ce').map((n) => n.id));
-  env.check(JSON.stringify(t.nodes) === JSON.stringify(order), 'every unlock is in the map in line order (start, line 1, line 2 with branch A then B, line 3)');
+  env.check(JSON.stringify(t.nodes) === JSON.stringify(order), 'every unlock is in the map in line order (the node, line A, line B with branch 1 then 2, line C, line D)');
   env.check(!TREE_FORBIDDEN.test(t.text), 'the tree never says tap, amplifier, splitter, terminator, fiber node, span or plant map' + (TREE_FORBIDDEN.test(t.text) ? ': found "' + t.text.match(TREE_FORBIDDEN)[0] + '"' : ''));
   const sc = await g.run(pageScroll);
-  env.check(!sc.over.length, 'the tree fits its 880 x 620 frame without scrolling at 1440 x 900' + (sc.over.length ? ': ' + sc.over.join('; ') : ''));
-  env.check(t.sel === 'ce-start' && /^Buy Capacity Desk · 1,000$/.test(t.buy) && !t.buyDisabled, 'the start node is selected first; the primary reads "' + t.buy + '"');
+  env.check(!sc.over.length, 'the tree fits its ' + treeFrame(1440, 900).replace('x', ' x ') + ' frame without scrolling at 1440 x 900' + (sc.over.length ? ': ' + sc.over.join('; ') : ''));
+  env.check(t.sel === 'ce-start' && /^Buy Capacity Desk · 1,000$/.test(t.buy) && !t.buyDisabled, 'the node is selected first; the primary reads "' + t.buy + '"');
+  const feeds = await g.run(() => window.IdlePM.tree.feeds('ce'));
+  env.check(t.raises === 'Raisesthe first upgrades on every line' && t.glow.join(',') === feeds.join(',') && !t.capsLabel && t.level === 'Level0 / 3',
+    'the node selected: "Raises: the first upgrades on every line", the glow on the eight upgrades it feeds, level 0 / 3 (' + t.raises + ', ' + t.glow.length + ' glowing)');
   // Buy the start node with the primary button.
   await g.click('tree-buy');
   t = await g.run(pageTree);
   const lv = await g.run(() => Object.assign({}, window.idlePMState.tree.levels));
-  env.check(lv['ce-start'] === 1 && t.bank === '19,000' && t.counts[0] === '1 / 22', 'buying spends bonus passings: bank ' + t.bank + ', CE ' + t.counts[0]);
+  env.check(lv['ce-start'] === 1 && t.bank === '19,000' && t.counts[0] === '1 / 27', 'buying spends bonus passings: bank ' + t.bank + ', CE ' + t.counts[0]);
+  env.check(/^Buy Capacity Desk level 2 · 3,300$/.test(t.buy) && t.level === 'Level1 / 3', 'the node has levels: the primary now reads "' + t.buy + '"');
+  await checkAfford(env, g, 'at the Q1 close');
   // Click upgrades on the map: Templates twice, Follow-Ups once.
   for (const [id, n] of [['ce-load-study-templates', 2], ['ce-desk-follow-ups', 1]]) {
     await g.run((id) => document.querySelector('[data-tree-node="' + id + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true })), id);
@@ -2494,13 +2617,14 @@ flows['tree'] = async function (env) {
   await treeKey(g, 'Enter');
   t = await g.run(pageTree);
   const span = treeModule().node('ce-second-analyst').span;
-  env.check(t.sel === 'ce-second-analyst' && t.capsLabel === 'CAPS +3' && t.glow.join(',') === span.join(','),
-    'a selected triangle makes exactly the upgrades it raises glow (' + t.glow.join(', ') + ') and shows CAPS +3 beside it');
-  env.check(/Desk Follow-Ups\s*1\/4 → 1\/7/.test(t.caps) && /Load Study Templates\s*2\/3 → 2\/6/.test(t.caps), 'its details list old → new level caps: ' + t.caps.replace(/\s+/g, ' '));
+  env.check(t.sel === 'ce-second-analyst' && t.capsLabel === 'CAPS +3' && t.leader && t.glow.join(',') === span.join(','),
+    'a selected triangle makes exactly the upgrades after it glow (' + t.glow.join(', ') + ') and shows CAPS +3 on a leader beside it');
+  env.check(t.raises === 'RaisesSingle-Drop Path, Queue Sweep', 'its details have a Raises row: ' + t.raises);
+  env.check(/Single-Drop Path\s*0\/8 → 0\/11/.test(t.caps) && /Queue Sweep\s*0\/2 → 0\/5/.test(t.caps) && !/Follow-Ups/.test(t.caps), 'and list old → new level caps, nothing before it: ' + t.caps.replace(/\s+/g, ' '));
   env.check(t.active === 'ce-second-analyst', 'focus stays on the selected unlock after Enter');
   await g.click('tree-buy');
-  const cap = await g.run(() => window.IdlePM.tree.cap(window.idlePMState, 'ce-desk-follow-ups'));
-  env.check(cap === 7, 'owning the triangle raises Follow-Ups\' level cap to 7 (got ' + cap + ')');
+  const cap = await g.run(() => [window.IdlePM.tree.cap(window.idlePMState, 'ce-single-drop-path'), window.IdlePM.tree.cap(window.idlePMState, 'ce-desk-follow-ups')].join());
+  env.check(cap === '11,4', 'owning the triangle raises Single-Drop Path\'s cap to 11 and leaves Follow-Ups at 4 (got ' + cap + ')');
   // An ability triangle (Build 14: its real effect) and a deferred end.
   await g.run(() => document.querySelector('[data-tree-node="ce-utilization-dashboard"]').dispatchEvent(new MouseEvent('click', { bubbles: true })));
   await sleep(100);
@@ -2554,6 +2678,7 @@ flows['tree'] = async function (env) {
   await sleep(100);
   t = await g.run(pageTree);
   env.check(t.sel === 'ce-queue-sweep' && t.name === 'Queue Sweep', 'the details still work view-only');
+  await checkAfford(env, g, 'view-only between closes');
   await treeKey(g, 'Escape');
   await g.waitNoScreen();
   const after = await g.run(() => ({ paused: window.idlePMState.paused, phase: window.idlePMState.phase }));
@@ -2593,7 +2718,7 @@ flows['phone-tree'] = async function (env) {
   await importTreeBackup(env, g, 'seed=9', 20000);
   await g.waitScreen('tree');
   let t = await g.run(pageTree);
-  env.check(/Q1 close · Year 1/.test(t.label) && t.counts.every((c) => c === '0/22') && t.nodes.length === 22, 'the phone tree opens at the Q1 close: "' + t.label + '", counts ' + t.counts.join(' '));
+  env.check(/Q1 close · Year 1/.test(t.label) && t.counts.every((c) => c === '0/27') && t.nodes.length === 27, 'the phone tree opens at the Q1 close: "' + t.label + '", counts ' + t.counts.join(' '));
   const lay = await g.run(() => {
     const d = document.querySelector('[data-test="dialog"]'), R = (e) => e.getBoundingClientRect();
     const map = R(d.querySelector('[data-test="tree-map"]')), det = R(d.querySelector('[data-test="tree-details"]')), dr = R(d);
@@ -2627,23 +2752,50 @@ flows['phone-tree'] = async function (env) {
     }
     return out;
   });
-  env.check(worst.length === 0, 'every unlock\'s details show in full on the phone (' + (worst.slice(0, 3).join('; ') || 'all 110, 5 tabs') + ')');
+  env.check(worst.length === 0, 'every unlock\'s details show in full on the phone (' + (worst.slice(0, 3).join('; ') || 'all 135, 5 tabs') + ')');
   await g.tap('tree-tab-ce');
   await g.tap('tree-buy');
   await g.tap('tree-tab-permit');
   t = await g.run(pageTree);
-  env.check(t.tab === 'permit' && t.counts[0] === '1/22' && t.nodes[0] === 'permit-start', 'buying on the phone works and a tap switches milestones (CAP ' + t.counts[0] + ')');
+  env.check(t.tab === 'permit' && t.counts[0] === '1/27' && t.nodes[0] === 'permit-start', 'buying on the phone works and a tap switches milestones (CAP ' + t.counts[0] + ')');
   env.check(!TREE_FORBIDDEN.test(t.text), 'no design-only words on the phone tree');
   await g.tap('tree-back');
   await g.waitNoScreen();
   await g.tap('bonus-counter');
   await g.waitScreen('tree');
   env.check((await g.status()).screen === 'tree', 'on the phone the Bonus counter opens the tree');
+  // Build 15.0: the map area ends just above the details panel (no empty band between them), also on a tall screen where
+  // the map is shorter than the room there is.
+  for (const h of [844, 1400]) {
+    await g.page.mobileViewport(390, h); await sleep(300);
+    const gap = await g.run(() => {
+      const wrap = document.querySelector('[data-test="dialog"] [data-test="tree-map"]').parentElement.getBoundingClientRect();
+      const det = document.querySelector('[data-test="tree-details"]').getBoundingClientRect();
+      return { gap: det.top - wrap.bottom, wrap: wrap.height, map: document.querySelector('[data-test="dialog"] [data-test="tree-map"]').getBoundingClientRect().height };
+    });
+    env.check(gap.gap >= 0 && gap.gap <= 6.5 && gap.wrap <= gap.map + 0.5, '390 x ' + h + ': the map area ends just above the details panel (' + gap.gap.toFixed(1) + 'px; area ' + Math.round(gap.wrap) + ', map ' + Math.round(gap.map) + ')');
+  }
+  await g.page.mobileViewport(390, 844); await sleep(200);
+  await g.tap('tree-back');
+  await g.waitNoScreen();
+  // The top bar: Tech tree and Menu (Stats moved into the Menu in Build 15.0); Tech tree opens the tree on the phone too.
+  const bar = await g.run(() => ({ tree: !!document.querySelector('[data-test="tree-button"]') && document.querySelector('[data-test="tree-button"]').getBoundingClientRect().width > 0,
+    menu: document.querySelector('[data-test="menu-button"]').getBoundingClientRect().width > 0, stats: !!document.querySelector('[data-test="stats-button"]') }));
+  env.check(bar.tree && bar.menu && !bar.stats, 'the phone top bar shows Tech tree and Menu, and no Stats button');
+  await g.tap('tree-button');
+  await g.waitScreen('tree');
+  env.check((await g.status()).screen === 'tree', 'on the phone the Tech tree button opens the tree');
+  await g.tap('tree-back');
+  await g.waitNoScreen();
+  await openStats(g, true);
+  await g.waitScreen('stats');
+  env.check((await g.status()).screen === 'stats', 'Stats opens from the Menu on the phone');
 };
 flows['phone-tree'].timeout = 120000;
 
-// Screenshots (opt-in: --flow=tree-shots --screenshots=13.0 --browser=brave): desktop CE with a triangle selected,
-// desktop view-only, phone CE, phone Permitting, and the board with the Tech tree button.
+// Screenshots (opt-in: --flow=tree-shots --screenshots=15.0 --browser=brave): the desktop CE map with the node selected
+// after a few buys (its glow on the eight upgrades it feeds, the Raises row). The maps with a triangle selected come from
+// tree-maps, the migration notice from tree-migration.
 flows['tree-shots'] = async function (env) {
   const dir = path.join(ROOT, 'screenshots');
   fs.mkdirSync(dir, { recursive: true });
@@ -2652,42 +2804,59 @@ flows['tree-shots'] = async function (env) {
   const pick = (g, id) => g.run((id) => document.querySelector('[data-tree-node="' + id + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true })), id);
   const buy = async (g, list) => { for (const [id, n] of list) { await pick(g, id); await sleep(80); for (let i = 0; i < n; i++) await g.click('tree-buy'); } };
   const g = await env.game();
-  await importTreeBackup(env, g, 'seed=9', 20000);
+  await importTreeBackup(env, g, 'seed=9', 40000);
   await g.waitScreen('tree');
-  await buy(g, [['ce-start', 1], ['ce-load-study-templates', 2], ['ce-desk-follow-ups', 1], ['ce-survey-margin', 1]]);
-  await pick(g, 'ce-second-analyst');
-  await shot(g, 'desktop-tree-ce');
-  await g.click('tree-tab-permit');
-  await buy(g, [['permit-start', 1]]);
-  await g.click('tree-tab-activation');
-  await buy(g, [['activation-start', 1]]);
-  await g.click('tree-tab-ce');
-  await g.click('tree-back');
-  await g.waitNoScreen();
-  await shot(g, 'board-tree-button');
-  await g.click('main-action');
-  await g.waitScreen('week-ready');
-  await g.click('report-start');
-  await g.waitFor(() => window.idlePMState.phase === 'running', [], 5000, 'week running');
-  await g.click('tree-button');
-  await g.waitScreen('tree');
-  await pick(g, 'ce-single-drop-path');
-  await shot(g, 'desktop-tree-view-only');
-  const p = await env.touchGame();
-  p.touch = true;
-  await p.page.mobileViewport(390, 844);
-  await importTreeBackup(env, p, 'seed=9', 20000);
-  await p.waitScreen('tree');
-  await buy(p, [['ce-start', 1], ['ce-load-study-templates', 2], ['ce-desk-follow-ups', 1], ['ce-survey-margin', 1]]);
-  await pick(p, 'ce-second-analyst');
-  await shot(p, 'phone-tree-ce');
-  await p.tap('tree-tab-permit');
-  await buy(p, [['permit-start', 1], ['permit-form-library', 1], ['permit-pre-check', 1], ['permit-final-review', 1]]);
-  await pick(p, 'permit-final-review');
-  await shot(p, 'phone-tree-permit');
+  await buy(g, [['ce-start', 2], ['ce-load-study-templates', 2], ['ce-desk-follow-ups', 1], ['ce-survey-margin', 1], ['ce-desk-autopilot', 1]]);
+  await pick(g, 'ce-start');
+  const t = await g.run(pageTree);
+  env.check(t.glow.length === 8 && /Raises/.test(t.raises || ''), 'the node selected: eight upgrades glow, the Raises row shows');
+  await shot(g, 'desktop-tree-node');
   env.note('saved ' + saved.length + ': ' + saved.join(', '));
 };
 flows['tree-shots'].timeout = 240000;
+
+// Build 15 (design/tree-v2.md section 6): a Build 14 backup imported through Menu → Import backup. Its tree is redrawn:
+// levels over a new cap are refunded to the bank, the old auto-clicker triangle is owned under its new name and line D's
+// circle starts at level 2, and the board shows the one-time notice. After a reload the notice is gone. With
+// --screenshots=PREFIX it saves PREFIX-migration-notice.png.
+const B14_LEVELS = { 'ce-start': 1, 'ce-load-study-templates': 4, 'ce-desk-follow-ups': 3, 'ce-second-analyst': 1, 'ce-single-drop-path': 1, 'ce-queue-sweep': 1,
+  'ce-desk-autopilot': 1, 'ce-survey-margin': 4, 'ce-closeout-push': 4, 'ce-data-hygiene': 3, 'ce-sign-off-pay': 3 };
+flows['tree-migration'] = async function (env) {
+  const g = await env.game();
+  await importTreeBackup(env, g, 'seed=9', 5000, false, B14_LEVELS);
+  await g.waitScreen('tree'); // the Q1 close: the tree opens on its own, over the notice
+  const r = await g.run(() => {
+    const n = document.querySelector('[data-test="save-notice"]'), s = window.idlePMState, T = window.IdlePM.tree;
+    return { shown: !n.hidden, kind: n.dataset.kind, text: n.textContent, flag: s.tree.redrawn === undefined, bank: s.bonusBank,
+      lv: ['ce-load-study-templates', 'ce-data-hygiene', 'ce-sign-off-pay', 'ce-desk-follow-ups', 'ce-closeout-push', 'ce-capacity-planner', 'ce-desk-autopilot'].map((id) => T.level(s, id)).join(),
+      over: T.nodes().filter((x) => T.level(s, x.id) > T.cap(s, x.id)).length };
+  });
+  env.check(r.shown && r.kind === 'redrawn' && /^The tech tree was redrawn\. Your upgrades carried over; any levels above a new cap were refunded\./.test(r.text),
+    'a Build 14 backup shows the notice once: "' + r.text.replace(/Dismiss$/, '') + '"');
+  env.check(r.lv === '2,2,2,3,4,1,2' && r.over === 0, 'circles over their new cap of 2 come down; the rest are kept; the old auto-clicker triangle is owned as Capacity Planner and Desk Autopilot is at level 2 (' + r.lv + ')');
+  // The four removed levels at their plain prices (no ownedGrowth): Templates levels 3 and 4 (2,300 + 3,690), Data Hygiene
+  // and Sign-off Pay level 3 (3,460 each) = 12,910 on top of the 5,000 bank.
+  env.check(r.bank === 17910 && r.flag, 'the removed levels are refunded to the bank at their plain prices: 5,000 + 12,910 = ' + Math.round(r.bank) + '; the flag is gone from the game');
+  const counts = await g.run(pageTree);
+  env.check(counts.counts[0] === '12 / 27', 'the CE tab counts the migrated unlocks: ' + counts.counts[0]);
+  if (env.shots) {
+    await g.click('tree-back');
+    await g.waitNoScreen();
+    const dir = path.join(ROOT, 'screenshots'); fs.mkdirSync(dir, { recursive: true });
+    const f = env.shotPrefix + '-migration-notice.png';
+    await sleep(400);
+    await g.page.screenshot(path.join(dir, f));
+    env.note('saved ' + f);
+  }
+  // Saved without the flag: a reload says nothing.
+  await g.page.reload();
+  await g.waitScreen('start');
+  await g.click('start-continue');
+  await sleep(600);
+  const again = await g.run(() => { const n = document.querySelector('[data-test="save-notice"]'); return { shown: !n.hidden, kind: n.dataset.kind || '' }; });
+  env.check(!(again.shown && again.kind === 'redrawn'), 'after a reload the notice does not come back');
+};
+flows['tree-migration'].timeout = 120000;
 
 // Every milestone's map, desktop and phone, measured in the browser (real text and shape boxes, src/tree.js checkDrawing):
 // only straight and 45 degree lines, no crossings, no label touching a label, shape or line, everything inside the map;
@@ -2697,7 +2866,8 @@ flows['tree-shots'].timeout = 240000;
 function pageTreeBoxes() {
   const map = document.querySelector('[data-test="dialog"] [data-test="tree-map"]');
   const box = (e) => { const b = e.getBBox(); return [b.x, b.y, b.x + b.width, b.y + b.height]; };
-  const vb = map.viewBox.baseVal, wrap = map.parentElement.getBoundingClientRect(), r = map.getBoundingClientRect();
+  // The drawing's own size on screen (the SVG fills the map area; its viewBox is scaled to fit, centred).
+  const vb = map.viewBox.baseVal, wrap = map.parentElement.getBoundingClientRect(), ctm = map.getScreenCTM(), r = { width: vb.width * ctm.a, height: vb.height * ctm.d };
   // Rendered text sizes in CSS pixels: the font size in map units times the map's scale.
   const px = (sel) => Math.min.apply(null, Array.from(map.querySelectorAll(sel), (e) => parseFloat(getComputedStyle(e).fontSize) * map.getScreenCTM().a));
   const splits = Array.from(map.querySelectorAll('[data-test="tree-splitter"]'));
@@ -2708,7 +2878,16 @@ function pageTreeBoxes() {
     shapes: Array.from(map.querySelectorAll('.tt-shape'), (e) => ({ id: e.getAttribute('data-shape'), box: box(e) })),
     labels: Array.from(map.querySelectorAll('.tt-lab'), (e) => ({ id: e.getAttribute('data-lab'), box: box(e) }))
       .concat(Array.from(map.querySelectorAll('text.tt-line'), (e) => ({ id: e.textContent + ' (line name)', box: box(e) }))),
-    band: Array.from(map.querySelectorAll('text.tt-caps'), (e) => ({ id: 'CAPS +3', box: box(e) })) };
+    band: Array.from(map.querySelectorAll('text.tt-caps'), (e) => ({ id: 'CAPS +3', box: box(e) })),
+    leaders: map.querySelectorAll('[data-test="tree-caps-leader"]').length,
+    // The drafting texts (dimension, sheet numbers), measured on screen and mapped back to map units (the dimension may be
+    // rotated, which getBBox does not include).
+    decor: Array.from(map.querySelectorAll('.tt-decor text'), (e) => {
+      const inv = map.getScreenCTM().inverse(), r = e.getBoundingClientRect();
+      const a = new DOMPoint(r.left, r.top).matrixTransform(inv), b = new DOMPoint(r.right, r.bottom).matrixTransform(inv);
+      return { id: e.getAttribute('data-decor'), box: [a.x, a.y, b.x, b.y] };
+    }),
+    dash: Array.from(map.querySelectorAll('path[data-seg]'), (e) => e.getAttribute('stroke-dasharray') || '') };
 }
 const treeModule = () => require(path.join(ROOT, 'src/tree.js'));
 const TREE_BUYS = (st) => [[st + '-start', 1]].concat(treeModule().nodes(st).filter((n) => n.kind === 'upgrade' && n.pos === 0).map((n) => [n.id, 1]))
@@ -2719,7 +2898,7 @@ flows['tree-maps'] = async function (env) {
   if (env.shots) fs.mkdirSync(dir, { recursive: true });
   const saved = [];
   const pick = (g, id) => g.run((id) => document.querySelector('[data-tree-node="' + id + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true })), id);
-  const routes = { ce: 'trunk', design: 'staircase', permit: 'fan', construction: 'street', activation: 'u-turn' };
+  const routes = { ce: 'corners', design: 'staircase', permit: 'fan', construction: 'grid', activation: 'uturn' };
   for (const kind of ['wide', 'phone']) {
     const g = kind === 'wide' ? await env.game() : await env.touchGame();
     if (kind === 'phone') { g.touch = true; await g.page.mobileViewport(390, 844); }
@@ -2731,48 +2910,66 @@ flows['tree-maps'] = async function (env) {
       const problems = [];
       const check = (m, sel) => {
         const d = T.drawingOf(st, kind);
-        d.shapes = m.shapes.concat(d.shapes.filter((x) => /^split/.test(x.id))); d.labels = m.labels.concat(m.band);
+        d.shapes = m.shapes.concat(d.shapes.filter((x) => /^split/.test(x.id))); d.labels = m.labels.concat(m.band).concat(m.decor);
         T.checkDrawing(d).forEach((p) => problems.push((sel ? '[' + sel + ' selected] ' : '') + p));
       };
       const m = await g.run(pageTreeBoxes);
-      env.check(m.route === routes[st] && m.shapes.length === 22 && m.labels.length === 25, kind + ' ' + st + ': the "' + m.route + '" route, 22 unlocks with their labels and 3 line names');
-      env.check(m.splitters.map((x) => x.ways).join(',') === '3,2' && m.splitters.every((x) => x.hidden && !x.focusable),
-        kind + ' ' + st + ': a 3-way splitter after the start node and a 2-way one at line 2\'s split, drawn only (not focusable)');
+      env.check(m.route === routes[st] && m.shapes.length === 27 && m.labels.length === 31, kind + ' ' + st + ': the "' + m.route + '" layout, 27 unlocks with their labels and 4 line names');
+      env.check(m.splitters.map((x) => x.ways).join(',') === '2' && m.splitters.every((x) => x.hidden && !x.focusable),
+        kind + ' ' + st + ': one 2-way splitter at line B\'s split, drawn only (not focusable)');
+      env.check(m.dash.length && m.dash.every((x) => /^(9 5|12 4 2 4|5 4|2 4 8 4)$/.test(x)), kind + ' ' + st + ': no solid lines: every line in its dashes');
+      env.check(kind === 'phone' || (m.decor.some((x) => x.id === 'dimension') && m.decor.filter((x) => /^sheet /.test(x.id)).length === 5),
+        kind + ' ' + st + ': the drafting details (a dimension and five sheet numbers) are drawn and measured');
       const sz = m.size;
       if (kind === 'wide') {
-        env.check(sz.name >= 10.99 && sz.lv >= 8.99 && sz.line >= 8.99, kind + ' ' + st + ': names show at ' + sz.name.toFixed(2) + 'px, levels ' + sz.lv.toFixed(2) + 'px, line names ' + sz.line.toFixed(2) + 'px');
+        env.check(sz.name >= 11.99 && sz.lv >= 9.99 && sz.line >= 9.99, kind + ' ' + st + ': names show at ' + sz.name.toFixed(2) + 'px, levels ' + sz.lv.toFixed(2) + 'px, line names ' + sz.line.toFixed(2) + 'px');
         env.check(sz.map[0] <= sz.wrap[0] + 0.5 && sz.map[1] <= sz.wrap[1] + 0.5 && (sz.map[0] >= sz.wrap[0] - 2 || sz.map[1] >= sz.wrap[1] - 2),
           kind + ' ' + st + ': the map fills its area (' + sz.map.map(Math.round).join(' x ') + ' in ' + sz.wrap.map(Math.round).join(' x ') + ')');
       }
       check(m, '');
+      await pick(g, st + '-start');
+      const mn = await g.run(pageTreeBoxes);
+      if (mn.glow.join(',') !== T.feeds(st).join(',') || mn.band.length) problems.push('the node selected: the glow is on ' + mn.glow.join(', '));
+      check(mn, st + '-start');
       for (const tri of T.nodes(st).filter((n) => n.kind === 'tri')) {
         await pick(g, tri.id);
         const mb = await g.run(pageTreeBoxes);
-        if (mb.band.length !== 1) problems.push('no CAPS +3 label with ' + tri.id + ' selected');
+        if (mb.band.length !== 1 || mb.leaders !== 1) problems.push('no CAPS +3 label on a leader with ' + tri.id + ' selected');
         if (mb.glow.join(',') !== tri.span.join(',')) problems.push(tri.id + ' selected: the glow is on ' + mb.glow.join(', ') + ', not on ' + tri.span.join(', '));
         check(mb, tri.id);
       }
       env.check(!problems.length, kind + ' ' + st + ': the map follows the drawing rules' + (problems.length ? ': ' + [...new Set(problems)].slice(0, 12).join('; ') : ''));
       const owned = await g.run(() => document.querySelectorAll('[data-test="dialog"] [data-look="owned"]').length);
       env.check(owned >= 3, kind + ' ' + st + ': something is owned (' + owned + ' unlocks)');
-      if (env.shots) {
+      // Shots: the five desktop maps; on the phone Capacity Engineering and Activation (the first and the longest).
+      if (env.shots && (kind === 'wide' || st === 'ce' || st === 'activation')) {
         await pick(g, T.nodes(st).find((n) => n.kind === 'tri' && n.line === 0).id);
         await sleep(400);
         const f = env.shotPrefix + '-' + (kind === 'wide' ? 'desktop' : 'phone') + '-tree-' + st + '.png';
         // On a phone the map is taller than the popup body (it scrolls): the shot uses a taller screen of the same width.
-        if (kind === 'phone') { await g.page.mobileViewport(390, 1200); await sleep(400); }
+        if (kind === 'phone') { await g.page.mobileViewport(390, 1400); await sleep(400); }
         await g.page.screenshot(path.join(dir, f));
         if (kind === 'phone') { await g.page.mobileViewport(390, 844); await sleep(200); }
         saved.push(f);
-        // Two more on desktop: Activation with Light Meter selected, Permitting with Plan Checker Liaison selected.
-        const extra = { activation: ['activation-light-meter', 'light-meter'], permit: ['permit-plan-checker-liaison', 'liaison'] }[st];
-        if (kind === 'wide' && extra) {
-          await pick(g, extra[0]); await sleep(400);
-          const f2 = env.shotPrefix + '-desktop-tree-' + st + '-' + extra[1] + '.png';
-          await g.page.screenshot(path.join(dir, f2));
-          saved.push(f2);
-        }
       }
+    }
+    // The smallest desktop window the tree is made for (Build 15.0): at 1366 x 768 the frame fits without scrolling the page,
+    // and every map still shows names at 12px or more and levels at 10px or more.
+    if (kind === 'wide') {
+      await g.page.viewport(1366, 768, false);
+      await sleep(300);
+      const f = await g.run(pageFrame);
+      const page = await g.run(() => { const r = document.querySelector('[data-test="dialog"]').getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: innerWidth, h: innerHeight, sx: scrollX, sy: scrollY }; });
+      env.check(f.size === treeFrame(1366, 768) && page.l >= 0 && page.t >= 0 && page.r <= page.w && page.b <= page.h && !page.sx && !page.sy,
+        '1366 x 768: the tree frame is ' + f.size + ', wholly inside the window, the page not scrolled (' + JSON.stringify(page) + ')');
+      for (const st of T.STAGES) {
+        await g.click('tree-tab-' + st);
+        const sz = (await g.run(pageTreeBoxes)).size;
+        env.check(sz.name >= 11.99 && sz.lv >= 9.99 && sz.line >= 9.99 && (sz.map[0] >= sz.wrap[0] - 2 || sz.map[1] >= sz.wrap[1] - 2),
+          '1366 x 768 ' + st + ': names ' + sz.name.toFixed(2) + 'px, levels ' + sz.lv.toFixed(2) + 'px, the map ' + sz.map.map(Math.round).join(' x ') + ' in ' + sz.wrap.map(Math.round).join(' x '));
+      }
+      await g.page.viewport(1440, 900, false);
+      await sleep(200);
     }
   }
   if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
@@ -2815,7 +3012,9 @@ function pageStamp() {
   const box = d.querySelector('[data-test="choice-detail"]'), row = d.querySelector('[data-test="choices"]');
   const bb = box && box.offsetParent ? box.getBoundingClientRect() : null, nm = box && box.querySelector('.pd-name'), offs = box ? Array.from(box.querySelectorAll('.pd-eff.off')) : [];
   const bar = d.querySelector('[data-test="action-bar"]');
-  const outcome = { shown: !!bb, below: !!(bb && row && bb.top >= row.getBoundingClientRect().bottom - 0.5 && bb.bottom <= bar.getBoundingClientRect().top + 0.5),
+  // Above the action bar, or (the phone's stacked rows, Build 15.0) further down the popup body, which then scrolls to it.
+  const body = d.querySelector('[data-test="popup-body"]'), scrolls = !!body && body.scrollHeight > body.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(body).overflowY);
+  const outcome = { shown: !!bb, below: !!(bb && row && bb.top >= row.getBoundingClientRect().bottom - 0.5 && (bb.bottom <= bar.getBoundingClientRect().top + 0.5 || scrolls)),
     name: nm ? nm.textContent : '', bold: nm ? +getComputedStyle(nm).fontWeight >= 700 : false, offs: offs.length, offOpacity: offs.length ? +getComputedStyle(offs[0]).opacity : null };
   const seen = !!(sr && sr.width > 40 && getComputedStyle(st).display !== 'none' && getComputedStyle(st).opacity === '1' &&
     sr.left + sr.width / 2 > cr.left && sr.left + sr.width / 2 < cr.right && sr.top + sr.height / 2 > cr.top && sr.top + sr.height / 2 < cr.bottom);
@@ -2884,7 +3083,7 @@ flows['issue-stamp'] = async function (env) {
       if (motion) {
         env.check(a.motion === 'fade' && a.anim === 'stamp-fade', kind + ': with reduced motion the stamp fades in (' + a.motion + ', ' + a.anim + ')');
         await g.run(pageReducedMotion, false);
-      } else env.check(a.motion === 'slam' && a.anim === 'stamp-slam', kind + ' ' + want + ': the stamp slams in (' + a.anim + ')');
+      } else env.check(a.motion === 'slam' && a.anim === (phone ? 'stamp-slam-row' : 'stamp-slam'), kind + ' ' + want + ': the stamp slams in (' + (phone ? 'in its own band in the row, ' : '') + a.anim + ')');
       if (env.shots) { const f = env.shotPrefix + '-' + (phone ? 'phone' : 'desktop') + '-issue-' + want + '.png'; await g.page.screenshot(path.join(dir, f)); saved.push(f); }
       // A click or tap on a card does not close it; nor does waiting.
       await press(card, 0, 'dialog');
@@ -3170,7 +3369,7 @@ flows['abilities'] = async function (env) {
   env.check(p.disabled && p.primary === 'Select an ability', 'nothing selected: the primary reads "' + p.primary + '"');
   env.check(!TREE_FORBIDDEN.test(p.text), 'the picker never uses a plant-map word');
   const sc = await g.run(pageScroll);
-  env.check(!sc.over.length, 'the picker fits its 880 x 620 frame at 1440 x 900' + (sc.over.length ? ': ' + sc.over.join('; ') : ''));
+  env.check(!sc.over.length, 'the picker fits the tree\'s ' + treeFrame(1440, 900).replace('x', ' x ') + ' frame at 1440 x 900' + (sc.over.length ? ': ' + sc.over.join('; ') : ''));
   await g.click('picker-card', await abIndex(g, 'picker-card', 'redesign'));
   p = await g.run(pagePicker);
   env.check(p.cards.find((c) => c.id === 'redesign').sel && p.primary === 'Equip Redesign · slot 3' && !p.disabled && /Redesign goes here/.test(p.slots[2].text), 'selecting Redesign: "' + p.primary + '", slot 3 shows where it goes');
@@ -3430,13 +3629,27 @@ flows['phone-abilities'] = async function (env) {
   let d = await g.run(pageDock);
   env.check(d.slots.length === 3 && d.slots.every((s) => s.bottom <= d.pause.top + 0.5) && Math.max(...d.slots.map((s) => s.width)) - Math.min(...d.slots.map((s) => s.width)) <= 1, 'a row of three equal buttons above the dock row (' + d.slots.map((s) => s.width).join(', ') + ')');
   await abShot(env, g, saved, 'phone-ability-row');
+  // Build 15.0: name and coloured dot only (no state line, no key), three equal shares of the row at 390 and 360; a long name
+  // ends in an ellipsis; the state is in the long-press text.
+  for (const [w, h] of [[390, 844], [360, 800]]) {
+    await g.page.mobileViewport(w, h); await sleep(300);
+    const rw = await g.run(() => Array.from(document.querySelectorAll('[data-test="ability-slot"]'), (b) => {
+      const r = b.getBoundingClientRect(), n = b.querySelector('.abtn-n'), dot = b.querySelector('.abtn-i'), cs = getComputedStyle(n);
+      return { w: r.width, top: Math.round(r.top), right: r.right, sub: !!b.querySelector('.abtn-s, .abtn-k, .abtn-pie, .abtn-bar'), dot: !!dot && dot.getBoundingClientRect().width > 0,
+        dotIn: !!dot && dot.getBoundingClientRect().right <= r.right + 0.5, ell: cs.textOverflow === 'ellipsis' && cs.whiteSpace === 'nowrap' && cs.overflow === 'hidden', name: n.textContent };
+    }));
+    const ws = rw.map((x) => x.w);
+    env.check(rw.length === 3 && Math.max(...ws) - Math.min(...ws) <= 1 && new Set(rw.map((x) => x.top)).size === 1 && rw.every((x) => !x.sub && x.dot && x.dotIn && x.ell && x.right <= w),
+      w + ' x ' + h + ': three equal buttons in one row, each the name (ellipsis if long) and its dot only (' + rw.map((x) => x.name + ' ' + Math.round(x.w)).join(', ') + ')');
+  }
+  await g.page.mobileViewport(390, 844); await sleep(300);
   // A long press shows the line and does not fire.
   const lp = await g.run(pagePoint, 'ability-slot', 1, null);
   await g.swipe(lp.x, lp.y, lp.x, lp.y, 1, 650);
   await sleep(200);
   const tip = await g.run(() => { const t = document.getElementById('perk-tip'); return t.hidden ? '' : t.textContent; });
   d = await g.run(pageDock);
-  env.check(/^Forecast/.test(tip) && abSlot(d, 'forecast').status === 'ready', 'a long press on Forecast shows its line and does not fire it: ' + tip);
+  env.check(/^Forecast/.test(tip) && /Ready\./.test(tip) && abSlot(d, 'forecast').status === 'ready', 'a long press on Forecast shows its line, with its state, and does not fire it: ' + tip);
   await g.tap('ability-slot', 0);
   await sleep(100);
   const f = await g.run(pageFired, 'construction');
@@ -3445,15 +3658,26 @@ flows['phone-abilities'] = async function (env) {
   const ai = await g.run(() => !!document.querySelector('[data-test="stage-tab"][data-stage="construction"] [data-test="auto-icon"]'));
   env.check(ai, 'the Construction auto-clicker icon sits on its stage badge');
   env.check(g.page.errors.length === 0, 'no console errors: ' + g.page.errors.join(' | '));
-  // The issue popup's third card on a phone (three cards in a row, no scrolling), chosen by tap.
-  let h = await env.touchGame(); h.touch = true; await h.page.mobileViewport(390, 844);
+  // The issue popup's third card on a 375 x 667 phone (Build 15.0: full-width rows, Safe, Risky, then the ability; the body
+  // scrolls if needed), chosen by tap; after, its stamp (the ability's name) reads in full in its row.
+  let h = await env.touchGame(); h.touch = true; await h.page.mobileViewport(375, 667);
   await importAbilityBackup(env, h, { own: ['emergency-locate'], slots: ['emergency-locate', null, null], issueIn: ['construction'] });
-  await h.waitScreen('issue');
-  const row = await h.run(() => Array.from(document.querySelectorAll('[data-test="dialog"] .ocard'), (c) => Math.round(c.getBoundingClientRect().top)));
-  env.check(row.length === 3 && Math.max(...row) - Math.min(...row) <= 1, 'phone: Safe, Risky and the ability card share one row (' + row.join(', ') + ')');
+  await h.waitScreen('issue'); // at 375 x 667 waitScreen checks the rows (pageIssueRows)
+  let rows = await h.run(pageIssueRows);
+  env.check(rows.order === 'safe,risky,ability' && !rows.problems.length, '375 x 667: Safe, Risky and the ability card are stacked full-width rows with all their text (' + (rows.problems.join('; ') || rows.order + (rows.scrolls ? ', the body scrolls' : '')) + ')');
+  await abShot(env, h, saved, 'phone-issue-ability');
+  await h.run(() => { const e = document.querySelector('[data-test="dialog"] [data-test="issue-ability"]'); e.scrollIntoView({ block: 'nearest' }); });
   await h.tap('issue-ability', 0, 'dialog');
   await h.tap('issue-confirm');
   await h.waitScreen('issue-result');
+  await sleep(600);
+  rows = await h.run(pageIssueRows);
+  const res = await h.run(() => { const b = document.querySelector('[data-test="popup-body"]'), st = document.querySelector('[data-test="dialog"] [data-test="issue-ability"] [data-test="issue-stamp"]');
+    const r = st.getBoundingClientRect(), br = b.getBoundingClientRect(); return { word: st.dataset.word, seen: r.top >= br.top - 1 && r.bottom <= br.bottom + 1, detail: !!document.querySelector('[data-test="dialog"] .iss-result-detail'),
+      after: document.querySelector('[data-test="dialog"] .iss-result-detail').getBoundingClientRect().top >= document.querySelector('[data-test="dialog"] [data-test="issue-ability"]').getBoundingClientRect().bottom }; });
+  env.check(!rows.problems.length && rows.stamps.join() === 'EMERGENCY LOCATE' && res.word === 'EMERGENCY LOCATE' && res.seen && res.detail && res.after,
+    '375 x 667 result: the ability stamp "' + res.word + '" reads in full in its row and is in view; the outcome box follows below (' + (rows.problems.join('; ') || 'ok') + ')');
+  await abShot(env, h, saved, 'phone-issue-ability-stamp');
   await h.tap('issue-result-continue');
   await h.waitNoScreen();
   // Second Look held on a phone: the offer and both buttons fit; tapping the ability rolls again.
@@ -3473,7 +3697,7 @@ flows['phone-abilities'] = async function (env) {
   if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
 };
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'board-layout'];
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'board-layout'];
 
 // ---------- Build 14.0 follow-up: board layout ----------
 // The dock never covers the perk hand (desktop, any width), every column lines up (with and without auto-clickers), the
@@ -3599,7 +3823,9 @@ flows['board-layout'] = async function (env) {
       const t = await g.run(pageTopBar);
       env.check(t.hits.length === 0 && t.headFits && t.inside && (t.notes || !full), at + 'the top bar fits: nothing overlaps' + (t.notes ? ' (General Notes shown)' : '') + ', the score head is whole (' + t.head + ', ' + t.score + 'px)' + (t.hits.length ? ': ' + t.hits.join(', ') : ''));
       if (d.fan) {
-        // A fanned card lifts when hovered, so it can be read.
+        // A fanned card lifts when hovered, so it can be read. The pointer first leaves the hand (since 15.0b the tree's
+        // Back to board button, clicked above, lies over the hand, so the pointer may already rest on a card).
+        await g.page.move(720, 300); await sleep(250);
         const pt = await g.run(() => { const c = document.querySelectorAll('#perks .hand .chip')[2], r = c.getBoundingClientRect(); return { x: r.left + 10, y: r.top + r.height - 20, top: r.top }; });
         await g.page.move(pt.x, pt.y);
         await sleep(250);

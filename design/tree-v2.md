@@ -1,0 +1,172 @@
+> Copied from the Build 15.0 design-chat spec (Dec 7, 2026) as agreed; kept as written. How Build 15.0 applied it, and the decisions taken where the spec left room (refunds at the plain price since 15.0b, the larger tree popup, the layouts), are in `design/tech-tree.md`.
+
+# Build 15.0: tech tree rework (four legs, HFC rules)
+
+From the design chat, Dec 7, 2026. Replaces the tree rules in `design/tech-tree.md` and section 2 of `design/economy.md`. Mockup: `ArtBoards/R8-Tree-CE.dc.html` (Capacity Engineering, desktop; a markup reference that needs a `support.js` not included, so read it, don't run it). Numbers marked *(Balance)* are first passes for the Balance step.
+
+The look is ours, inspired by HFC plant maps. Players never see the words tap, amplifier, splitter, fiber node, leg, terminator, end of line or plant map (unlock names such as Node Split Program are fine). They see upgrade, level, level cap, and the line and unlock names.
+
+---
+
+## 1. Rules
+
+### Pieces
+
+| Piece (design name) | Drawn as | Rule |
+|---|---|---|
+| Start node | rectangle, ports A, B (left corners) and C, D (right corners) | The first unlock of each map. It now has **3 levels**. Each level after the first adds **+1 level cap** to every upgrade fed by the node (see "Node-fed"). *(Balance)* |
+| 2-way upgrade | circle | Level cap **2** |
+| 4-way upgrade | square | Level cap **4** |
+| 8-way upgrade | **hexagon** (6 sides; today's maps draw 8: fix it everywhere, code and docs) | Level cap **8** |
+| Amplifier | plain triangle pointing the way the line runs | Bought once. Adds **+3** to the level cap of every upgrade **after** it on its line, up to the next amplifier or the end of the line *(Balance)*. Never raises anything before it. Some also give an ability or a slot (as now). |
+| Splitter | the circle with parallel legs (as built in 13.0) | Not an unlock; drawn only. Branches never re-join. An amplifier's boost carries through a splitter into every branch, up to the next amplifier on each. |
+| End of line | a circle with a heavy ring and a centre dot (today's bullseye look) | A **normal upgrade with levels**: cap 2, and the amplifier before it raises it like any other upgrade. Level 1 gives the end's effect; each further level adds its step (section 3). The most expensive unlock on its line, and the biggest payoff. |
+
+- **Node-fed:** the upgrades on a line before its first amplifier.
+- **Order:** an unlock needs the one before it on its line (level 1 for an upgrade). The node needs nothing; every line's first unlock needs the node at level 1.
+- **Nothing is ever drawn as terminated.** Unbuyable things keep today's locked look.
+
+### The four lines
+
+Every map's node has four legs, **A to D**, leaving from the node's **top and bottom edges** (A and C from the top, B and D from the bottom; the port letters sit in the node's corners, A and B on the left). A, B and C are today's three lines, in today's order. **D is new: the auto-clicker line**, the same five unlocks on every map with milestone-specific names.
+
+Shape pattern on every map:
+
+| Line | Pattern |
+|---|---|
+| A | ○ □ ▷ ⬡ ○ ▷ ◎ |
+| B | □ ○ ▷ then a split: branch 1 ⬡ ▷ ◎ · branch 2 □ ◎ |
+| C | ⬡ ○ ▷ □ ▷ ◎ |
+| D | ○ □ ▷ ⬡ ◎ |
+
+27 unlocks per map (the node, 7 + 8 + 6 + 5), 135 in all. Tab counts read "x / 27".
+
+### Line A's second amplifier
+
+It no longer holds the auto-clicker (that moves to line D). It becomes a plain amplifier (+3 only) with a new name:
+
+| Map | Old (auto-clicker) | New amplifier |
+|---|---|---|
+| Capacity Engineering | Desk Autopilot | Capacity Planner |
+| Design | Batch Plot | CAD Station |
+| Permitting | Status Bot | Permit Clerk |
+| Construction | Check-In Radio | Crew Dispatch |
+| Activation | Auto-Provisioning | Cutover Desk |
+
+### The D line (auto-clicker)
+
+| Shape | CE | Design | Permitting | Construction | Activation | Effect |
+|---|---|---|---|---|---|---|
+| ○ | Desk Autopilot | Batch Plot | Status Bot | Check-In Radio | Auto-Provisioning | Turns the milestone's auto-clicker on: **0.25 clicks a second per level** at 1× (game time; it clicks the oldest active Job; a click is worth a player click) |
+| □ | Macro Library | Script Library | Form Autofill | Crew App | Config Templates | Auto-clicks worth **+15% per level** |
+| ▷ | Second Monitor | Second Plotter | Second Bot | Dispatch Board | Provisioning Server | +3 caps after it; the auto-clicker **also clicks the second-oldest** active Job |
+| ⬡ | Batch Queries | Plot Spooler | Portal Sync | GPS Tracking | Bulk Turn-Up | **+0.15 clicks a second per level** |
+| ◎ | Lights-Out Desk | Overnight Plotting | Auto-Filing | Self-Dispatch | Zero-Touch Turn-Up | L1: clicks **every** active Job in the milestone; each further level: auto-clicks +20% |
+
+D line names (shown as "D · NAME"): CE **Autopilot**, Design **Plotting**, Permitting **Bots**, Construction **Dispatch**, Activation **Provisioning**.
+
+All *(Balance)*. The ticking icon and its rules from 14.0 stay.
+
+---
+
+## 2. Unlocks on each map
+
+Every existing unlock keeps its name, shape, effect and line; only its place in the rules above changes. Lines A, B (with branches 1 and 2) and C, in order from the node:
+
+- **CE:** A Throughput: Load Study Templates, Desk Follow-Ups, Second Analyst, Single-Drop Path, Queue Sweep, Capacity Planner, Capacity Lead. B Forecasting: Survey Margin, Data Hygiene, Utilization Dashboard, split: 1 Calculated Risk, War Room, Risk Register; 2 Lessons Learned, Post-Mortem. C Delivery: Closeout Push, Sign-off Pay, Hub Batching, Headroom, Node Split Program, Long-Range Plan.
+- **Design:** A Drafting: CAD Templates, Hotkeys, Second Drafter, Simple Route Path, Block Library, CAD Station, Design Lead. B Walkout: Walkout Notes, Easement Check, Right-of-Way Desk, split: 1 Calculated Risk, Peer Review, Design Review Board; 2 Passing Protection, Contingency Route. C Delivery: Plot Review, Approval Pay, Typical Section, Efficient Route, Value Engineering, Design Standards.
+- **Permitting:** A Filing: Form Library, Status Calls, Second Permit Tech, Over-the-Counter Path, Bundled Submittal, Permit Clerk, Permit Lead. B Plan Check: Pre-Check, Complete Packets, Plan Checker Liaison, split: 1 Calculated Risk, Revision Desk, Resubmittal Record; 2 Saved Progress, Paperless Filing. C City Hall: Final Review, Issued Pay, Standing Permit, Wider Scope, Master Agreement, Friends at City Hall.
+- **Construction:** A Crews: Tool Trailer, Foreman Calls, Second Crew Truck, Single-Drop Crew, Crew Coordination, Crew Dispatch, Construction Manager. B Locates: Pothole First, Locate Tickets, Spare Crew, split: 1 Calculated Risk, Utility Coordinator, Zero Incident Record; 2 Backup Crew, Standby Crew. C Closeout: Punch List, Build Pay, Mobilized Crew, Extra Drops, Night Shift, Ribbon Cutting.
+- **Activation:** A Cut Night: Splice Kits, Bridge Calls, Second Splice Crew, Quick Cut Path, Same-Hub Cut, Cutover Desk, Activation Lead. B Light Levels: Clean Connectors, Pre-Sweep, Light Meter, split: 1 Calculated Risk, NOC Liaison, Five Nines; 2 Window Buffer, Standing Window. C Turn-Up: Final Sweep, Turn-Up Pay, Cutover Batch, Subscriber Count, Launch Party, Fiscal Close Champion.
+
+Per-level effects of upgrades stay as in `design/economy.md`; caps change with the new shapes *(Balance)*.
+
+---
+
+## 3. End-of-line levels
+
+Level 1 is today's effect. "Each further level" is the step. *(Balance)*
+
+The 10 draft/token/perk ends stay **"Coming in the next update"** (not buyable) in 15.0; their levels are recorded here for the build that adds them. All other ends work in 15.0 with levels.
+
+| Map | End | Level 1 | Each further level |
+|---|---|---|---|
+| CE | Capacity Lead *(next update)* | Drafts offer 4 cards | L2: 5 cards; after that +10% chance a draft card rolls one tier higher |
+| CE | Risk Register | CE Risky wins pay bonus | Payout +50% |
+| CE | Post-Mortem | After a CE Risky loss, the next CE issue costs half | That issue costs 10 points less (40%, 30%…) |
+| CE | Long-Range Plan *(next update)* | Token bank 5, +1 token each quarter close | Token bank +1 |
+| Design | Design Lead *(next update)* | One free reroll at each month close | +1 free reroll at each quarter close |
+| Design | Design Review Board | Design Risky wins pay bonus; three in a row pay double | Payout +50% |
+| Design | Contingency Route | Design Risky losses never cost passings | Design Risky losses add 15% less work |
+| Design | Design Standards *(next update)* | A 7th perk slot | L2: an 8th slot; after that Design perks +5% |
+| PER | Permit Lead *(next update)* | Upgrade tokens raise a card two tiers | 15% chance an upgrade uses no token |
+| PER | Resubmittal Record | Permitting Risky wins pay bonus; losses pay a quarter as much | Payout +50% |
+| PER | Paperless Filing | Jobs sent back for more drawings keep all Permitting progress | They redo Design 15% faster |
+| PER | Friends at City Hall *(next update)* | +1 token at a month close beaten by 10%+ | The threshold drops 2 points (8%, 6%…) |
+| CON | Construction Manager *(next update)* | Once a month, keep one draft card in reserve | L2: twice a month; after that 20% chance the reserved card rises a tier |
+| CON | Zero Incident Record | Construction Risky wins pay bonus; a month with no Construction issue pays a large bonus | Both payouts +50% |
+| CON | Standby Crew | "Crew no-show" never costs anything | Construction issues 3% less likely |
+| CON | Ribbon Cutting *(next update)* | Week cards last two weeks | Week card effects +10% |
+| ACT | Activation Lead *(next update)* | S odds in drafts doubled (3% → 6%) | S odds +1 point |
+| ACT | Five Nines | Activation Risky wins pay bonus; a month where every Activation Risky roll won pays double | Payout +50% |
+| ACT | Standing Window | "Maintenance window missed" never costs a slot | Activation issues 3% less likely |
+| ACT | Fiscal Close Champion *(next update)* | Every month-close draft includes one Fiscal Close card | Fiscal Close card payouts +10% |
+| all | the D-line end | see section 1 | auto-clicks +20% |
+
+---
+
+## 4. Costs
+
+Keep the 13.0 formula, applied to the new positions *(Balance)*:
+
+- Node: level 1 1,000; each further level ×3.
+- Upgrade level L+1 at position p along its line from the node: 900 × 1.5^p × 1.6^L. Branch positions continue after the split.
+- Amplifier 4×, end of line 10× the level-1 price at its position, then ×1.6 per further level like any upgrade.
+- Everything × 1.1^(levels owned anywhere). The runaway this causes in long games is already in the Balance backlog; don't fix it here.
+- Re-run `tests/tree-costs.js` and report the unlocks-per-close table. Re-tune constants only if early closes buy clearly more than about 1 unlock (2 at Y1 Q1–Q2).
+
+---
+
+## 5. Drawing
+
+Each map keeps the look of `R8-Tree-CE`:
+
+- **Node centred** in the map area; legs leave from its top and bottom edges and every line builds outwards from the middle.
+- **Lines are never solid:** each line has its own dash pattern (A long dashes, B dash-dot, C short dashes, D dot-dash), the same on every map. Bought stretches are brighter and thicker; locked ones faint.
+- **Unlock states as now:** not bought = dotted outline (locked ones also faded with the hatch); bought = solid outline and fill.
+- **Colours:** A blue `#5AB8FF`, B amber `#FFB547`, C light violet `#B79BFF`, **D silver `#D6CEF5`**; node brand violet.
+- **Line labels:** "A · THROUGHPUT" and so on, near where each leg leaves the node.
+- **Selected amplifier:** soft glow on exactly the upgrades it raises, and "CAPS +3" on a short leader line beside it (as in the mockup).
+- **Info panel** on the right as today, now with a "Raises" row for amplifiers (and for the node: "Raises: the first upgrades on every line").
+- **CAD details**, faint and never over labels: centre lines on the node, a dimension line over one run with its upgrade count, construction overshoots at a few corners, sheet reference numbers on an edge, and a small title block under the info panel ("SHEET CE-1 CAPACITY ENGINEERING", "DES-2", "PER-3", "CON-4", "ACT-5"). Add other drafting touches that fit the established aesthetic (`design/design-system.md`), sparingly.
+- **A different layout on each map**, all following the rules above:
+  - CE, "four corners": each line runs out and turns one corner (the mockup).
+  - Design, "staircase": lines step outwards in short runs and 45° drops.
+  - Permitting, "fan": the four lines spread at different angles and run long and straight.
+  - Construction, "street grid": right-angle turns around blocks; the split sits at an intersection.
+  - Activation, "U-turn": lines loop back around the node so the ends finish near where they started.
+- **Phone:** each map gets its own phone layout following the same rules (as 13.0 did).
+- Readability rules: no crossings, no overlaps, labels at least 4px apart, desktop names at least 11px and levels at least 9px.
+
+---
+
+## 6. Migration from Build 14
+
+Bump `SV.BUILD`; the release is 15.0.
+
+- Every owned unlock keeps its id and ownership. The node becomes level 1.
+- Caps are recomputed under the new rules. Any level above its new cap is removed and its exact cost refunded to the bonus bank. Levels below a new, higher cap stay.
+- Ends that were bought become level 1.
+- If the player owned line A's second amplifier (the old auto-clicker), the D line's first upgrade starts at **level 2** (so the auto-clicker keeps running). The amplifier itself stays owned under its new name.
+- Abilities, slots and cooldowns are unchanged.
+- Tell the player once, at load, in plain words: "The tech tree was redrawn. Your upgrades carried over; any levels above a new cap were refunded."
+
+---
+
+## 7. Tests and docs
+
+- Unit: caps by shape; amplifier boosts only after itself, through a split, up to the next amplifier; node levels; D-line effects (rate, weight, second-oldest, every Job); end levels; costs; migration (clamp, refund, auto-clicker carry-over).
+- Browser: every map, desktop and phone, passes the no-crossing / no-overlap / label-gap checks; selected-amplifier glow covers exactly the right upgrades; the info panel's Raises row.
+- `tests/tree-costs.js` table.
+- Docs: rewrite `design/tech-tree.md`; update section 2 and the per-milestone maps in `design/economy.md` (hexagon, not octagon, everywhere); copy this spec to `design/tree-v2.md`.
+- Screenshots `15.0-`: all five maps on desktop (an amplifier selected) and on phone; the node selected; the migration message.

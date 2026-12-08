@@ -753,6 +753,9 @@ details summary { cursor: pointer; }
 .tt-badge { flex: none; width: 28px; height: 28px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--line-300); background: var(--bg-100);
   display: flex; align-items: center; justify-content: center; font: 700 8px/1 var(--font-display); color: var(--ink-muted); }
 .tt-badge.some { border-color: var(--brand); }
+/* A small dot on the badge in the milestone's colour: something on that map can be afforded now (Build 15.0). */
+.tt-badge { position: relative; }
+.tt-dot { position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--ms, var(--brand)); box-shadow: 0 0 0 2px var(--bg-500), 0 0 6px var(--ms, var(--brand)); }
 /* Milestone colours: the ring and code in the milestone's colour (dimmer until something on the tab is owned); the current
    tab fills with it, dark text on it, and its underline takes it too. */
 .tt-tab[class*="ms-"] .tt-badge { border-color: color-mix(in srgb, var(--ms) 50%, transparent); color: var(--ms); }
@@ -768,8 +771,13 @@ details summary { cursor: pointer; }
 .tt-tab[class*="ms-"][aria-selected="true"] .tt-badge { border-color: var(--ms); background: var(--ms); color: var(--on-brand); box-shadow: 0 0 14px color-mix(in srgb, var(--ms) 55%, transparent); }
 .tt-tab[class*="ms-"][aria-selected="true"]::after { background: var(--ms); box-shadow: 0 0 10px color-mix(in srgb, var(--ms) 70%, transparent); }
 .tt-main { flex: 1; min-height: 0; display: flex; gap: 16px; padding: 12px 20px 12px 14px; }
-.tt-mapwrap { flex: 1; min-width: 0; display: flex; align-items: flex-start; justify-content: center; }
-.tt-map { display: block; max-width: 100%; height: auto; overflow: visible; }
+.tt-mapwrap { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
+/* The tree popup and the Abilities picker share one larger frame (Build 15.0): as tall as the window allows (up to 900px)
+   and as wide as keeps the map area at the maps' 1.65 : 1 (the 214px and 310px are the header, tabs, footer and padding,
+   and the side column with its gap), so each map fills its area. At 1366 x 768 the map area is about 874 x 530. */
+#dialog:has(.tt-tabs), #dialog:has(.abp) { --tree-h: min(900px, calc(100vh - 24px)); height: var(--tree-h);
+  width: min(calc(100vw - 24px), calc((var(--tree-h) - 214px) * 1.65 + 310px)); }
+.tt-map { display: block; position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 /* Text sizes in map units, times the map's text scale --tt-k (src/tree.js layout: desktop names show at 11px or more). */
 .tt-map .tt-name { font: 400 calc(10px * var(--tt-k, 1)) var(--font-display); }
 .tt-map .tt-name.b { font-weight: 700; }
@@ -777,11 +785,30 @@ details summary { cursor: pointer; }
 .tt-map .tt-line { font: 400 calc(9px * var(--tt-k, 1)) var(--font-mono); letter-spacing: calc(1px * var(--tt-k, 1)); }
 .tt-map .tt-caps { font: 700 calc(9px * var(--tt-k, 1)) var(--font-mono); }
 .tt-map .tt-glow { filter: blur(5px); }
+/* Affordable now (Build 15.0): a crisp ring just outside the shape, breathing over 2s; steady under reduced motion. */
+.tt-map .tt-afford { stroke-width: 1.5; stroke-opacity: .9; animation: tt-breathe 2s ease-in-out infinite; pointer-events: none; }
+@keyframes tt-breathe { 0%, 100% { stroke-opacity: .3; } 50% { stroke-opacity: .95; } }
+/* Drafting details (Build 15): centre lines, ring, overshoots and the dimension line are faint; the node's port letters. */
+.tt-map .tt-cl { fill: none; stroke: #8A7FB5; stroke-opacity: .35; stroke-width: 1; }
+.tt-map .tt-cl.dim { stroke: #B79BFF; stroke-opacity: .55; }
+.tt-map .tt-arrow { fill: #B79BFF; fill-opacity: .7; }
+.tt-map .tt-dim { font: 400 calc(8px * var(--tt-k, 1)) var(--font-mono); fill: #B79BFF; fill-opacity: .8; }
+.tt-map .tt-ref { font: 400 calc(8px * var(--tt-k, 1)) var(--font-mono); fill: #8A7FB5; fill-opacity: .6; }
+.tt-map .tt-port { font: 700 calc(10px * var(--tt-k, 1)) var(--font-mono); fill: #F2EEFF; }
+.tt-map .tt-leader { fill: none; stroke-width: 1; stroke-opacity: .8; }
 .tt-node { cursor: pointer; outline: none; }
 .tt-node .tt-focus { stroke: none; }
 .tt-node:focus-visible .tt-focus { stroke: var(--brand-light); stroke-width: 2; stroke-dasharray: 3 3; }
 .tt-node:hover .tt-hit { fill: rgba(242,238,255,.05); }
-.tt-details { position: relative; flex: none; width: 252px; box-sizing: border-box; padding: 14px 15px; background: var(--bg-100); display: flex; flex-direction: column; gap: 9px; overflow-y: auto; }
+.tt-side { flex: none; width: 260px; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.tt-details { position: relative; flex: 1 1 auto; min-height: 0; box-sizing: border-box; padding: 14px 15px; background: var(--bg-100); display: flex; flex-direction: column; gap: 9px; overflow-y: auto; }
+/* The sheet's title block under the info panel (Build 15): sheet number, milestone, tree count and revision, drafted small. */
+.tt-title { flex: none; display: grid; grid-template-columns: auto 1fr; border: 1px solid var(--line-300); font: 400 9px/1 var(--font-mono); letter-spacing: .08em; color: var(--ink-faint); }
+.tt-title > span { padding: 5px 7px; }
+.tt-tb-sheet { grid-row: span 2; display: flex; align-items: center; border-right: 1px solid var(--line-300); color: var(--brand-light); font-weight: 700; white-space: nowrap; }
+.tt-tb-name { color: var(--ink-muted); font-weight: 700; border-bottom: 1px solid var(--line-100); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tt-tb-meta { white-space: nowrap; }
+.tt-more { margin: 0; font: 400 12px/1.4 var(--font-display); color: var(--ink-faint); }
 .tt-details > * { position: relative; }
 .tt-dname { margin: 0; font: 700 20px/1.1 var(--font-display); color: var(--ink); }
 .tt-effect { margin: 0; font: 400 14px/1.4 var(--font-display); color: var(--ink-muted); }
@@ -797,6 +824,7 @@ details summary { cursor: pointer; }
 
 /* ---------- motion ---------- */
 @media (prefers-reduced-motion: reduce) {
+  .tt-map .tt-afford { animation: none; stroke-opacity: .8; }
   .badge.neck-ring::after { animation: none; box-shadow: 0 0 14px 2px rgba(255,255,255,.45), inset 0 0 6px rgba(255,255,255,.22); } /* a still glow */
   #h-action.cue { animation: none; box-shadow: var(--press), 0 0 0 4px var(--gold); }
   .fx-bubble { animation-duration: .01s; }
@@ -1014,8 +1042,7 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   .hud-data, #h-day { font-size: 10.5px; line-height: 13px; }
   .hud-buttons { grid-area: btns; align-self: center; gap: 6px; }
   .hud-buttons button { min-height: 46px; padding: 0 12px; font-size: 14px; }
-  /* No room for a Tech tree button in the phone's top row: the Bonus counter in the score panel opens the tree. */
-  #h-tree { display: none; }
+  /* Build 15.0: Tech tree and Menu in the top row (Stats moved into the Menu); the Bonus counter still opens the tree too. */
   /* Score panel: raw passings (gold) and this month's bonus, the goal and the bar. */
   .score { grid-area: score; margin-top: 8px; padding: 8px 12px 9px; }
   .score-row { gap: 6px; margin-top: 5px; }
@@ -1146,8 +1173,13 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   #dock.has-abil { flex-wrap: wrap; }
   .abil { order: -1; flex: 1 0 100%; }
   .abil-div { display: none; }
-  #h-abil .abtn { flex: 1 1 0; width: auto; min-width: 0; min-height: 44px; padding: 0 7px 0 9px; gap: 4px; }
+  /* Build 15.0: name and dot only (ui.js abilityButton), three equal shares of the row down to 360px; a long name ends in
+     an ellipsis. The state is in the long-press text. */
+  #h-abil .abtn { flex: 1 1 0; width: auto; min-width: 0; min-height: 44px; padding: 0 9px 0 10px; gap: 6px; }
+  #h-abil .abtn .abtn-t { flex: 1 1 auto; min-width: 0; }
   .abtn-n { font-size: 12px; }
+  #h-abil .abtn.st-running .abtn-i { background: var(--ms); }
+  #h-abil .abtn.st-empty .abtn-i { border-style: dashed; }
   .ab-log { left: 0; right: 0; max-width: none; font-size: 11px; }
   .ab-head, .ab-noflag { display: none !important; } /* the phone shows Forecast on the stage badges; its clock block has no room */
   .stab-n.ab-run { color: var(--ms); }
@@ -1193,11 +1225,15 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   .tt-cnt { font-size: 9px; letter-spacing: .04em; text-align: center; }
   .tt-tab[aria-selected="true"]::after { left: 22%; right: 22%; }
   .tt-main { flex: 1 1 0; min-height: 0; flex-direction: column; gap: 6px; padding: 8px 12px 12px; }
-  .tt-mapwrap { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; align-items: flex-start; }
-  .tt-map { width: 100%; max-width: 400px; margin: 0 auto; }
+  /* The map area is as tall as its map (up to the room there is), so it ends just above the details panel (Build 15.0). */
+  .tt-mapwrap { flex: 0 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+  .tt-map { position: static; width: 100%; max-width: 400px; height: auto; margin: 0 auto; }
   .tt-map .tt-line { font-size: 8px; }
   .tt-map .tt-lv { font-size: 8px; }
-  .tt-details { flex: none; width: auto; max-height: 62%; padding: 10px 12px; gap: 6px; overflow-y: auto; }
+  .tt-side { width: auto; flex: none; max-height: 62%; }
+  .tt-details { flex: 1 1 auto; width: auto; padding: 10px 12px; gap: 6px; overflow-y: auto; }
+  .tt-title { display: none; }
+  .tt-more { font-size: 11px; }
   .tt-dname { font-size: 18px; }
   .tt-effect { font-size: 13px; }
   .tt-abil { display: none !important; }
@@ -1211,6 +1247,7 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   /* Popups: the screen minus 12px on each side, the same drafted frame, a fixed header, tabs where the popup has them, and a
      fixed action bar in two rows (secondary and tools, then the one primary at full width). */
   #dialog { width: calc(100vw - 24px); height: calc(100vh - 24px); height: calc(100dvh - 24px); }
+  #dialog:has(.tt-tabs), #dialog:has(.abp) { width: calc(100vw - 24px); height: calc(100vh - 24px); height: calc(100dvh - 24px); }
   .pf-head { height: auto; min-height: 60px; padding: 10px 14px; gap: 10px; }
   .pf-titles { gap: 3px; }
   .pf-label { font-size: 9px; white-space: normal; } /* a long label wraps instead of running past the screen */
@@ -1381,6 +1418,37 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   .choices.issue-choices + .choice-detail { margin-top: 0; }
   .choice-detail .pd-name { font-size: 17px; }
   .choice-detail .pd-eff, .iss-result-detail .pd-eff { font-size: 14px; line-height: 1.4; }
+}
+/* Build 15.0, the phone issue popup (before and after choosing): the cards stack as full-width rows (Safe, Risky, then the
+   ability card when there is one), each with its whole text, its outcomes and, once chosen, its stamp in full. Before
+   choosing the rows carry their own text, so the details box is not shown; after, the outcome box and Continue follow
+   below. The popup body scrolls if the rows do not fit (the header and the action bar stay put). */
+@media (max-width: 760px) {
+  [data-test-screen="issue"] .pf-body, [data-test-screen="issue-result"] .pf-body { overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+  [data-test-screen="issue"] .pf-body > *, [data-test-screen="issue-result"] .pf-body > * { flex-shrink: 0; }
+  .choices.issue-choices, .choices.iss-result { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 14px; padding: 4px 0 12px; }
+  .choices.issue-choices > .ocard, .choices.iss-result > .ocard { flex: none; width: auto; min-width: 0; height: auto; min-height: 0; padding: 12px 14px 14px; gap: 7px; }
+  .choices.issue-choices > .ocard[aria-checked="true"], .choices.iss-result > .res-chosen, .choices.iss-result > .res-chosen:hover { transform: none; }
+  .choices.issue-choices .ohead .label { display: inline; font-size: 9px; }
+  .choices.issue-choices .otitle { display: block; -webkit-line-clamp: unset; overflow: visible; font-size: 15px; line-height: 1.25; }
+  .choices.issue-choices .orows { flex-direction: column; flex-wrap: nowrap; gap: 5px; }
+  .choices.issue-choices .orow { display: flex; align-items: baseline; gap: 8px; }
+  .choices.issue-choices .opct { flex: none; min-width: 42px; font-size: 16px; line-height: 1.25; }
+  .choices.issue-choices .otext { display: block; min-width: 0; font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
+  .choices.issue-choices .ofoot { font-size: 10px; line-height: 1.3; }
+  .choices.issue-choices:not(.iss-result) + .choice-detail { display: none; }
+  .choices.iss-result + .choice-detail { margin-top: 0; }
+  /* The stamp in its own band at the foot of the chosen row (not over the row's text, which reads in full), centred and
+     tilted as on the desktop; one size keeps the longest ability name inside the row. The slam keeps its scale and tilt
+     without the desktop's centring shift. */
+  .choices.iss-result .istamp { position: relative; left: auto; top: auto; align-self: center; margin: 18px 0 14px; transform: rotate(-6deg); }
+  .choices.iss-result .istamp[data-motion="slam"] { animation-name: stamp-slam-row; }
+  .choices.iss-result .istamp-ink, .choices.iss-result .istamp.ist-ability .istamp-ink { font-size: 20px; }
+}
+@keyframes stamp-slam-row {
+  0% { opacity: 0; transform: rotate(-12deg) scale(1.4); }
+  55% { opacity: 1; transform: rotate(-4deg) scale(.96); }
+  100% { opacity: 1; transform: rotate(-6deg) scale(1); }
 }
 @media (max-width: 760px) and (prefers-reduced-motion: reduce) {
   .col.on[data-slide], .psheet { animation: none; }

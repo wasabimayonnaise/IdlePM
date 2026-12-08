@@ -98,13 +98,15 @@
     // startCost; an upgrade's level 1 costs baseCost x posGrowth^(its position along the line, 0-based) and each further
     // level levelGrowth x the one before; a triangle triangleMult x and an end endMult x the level-1 cost at its position;
     // every price x ownedGrowth^(levels already bought anywhere in the tree); all rounded to roundTo. Tuned with
-    // tests/tree-costs.js (10 seeds, 'good' autoplay, cheapest-first buying) to about one unlock per quarter close. Level
-    // caps: baseCaps by shape, +capPerTriangle for each owned triangle around the upgrade.
+    // tests/tree-costs.js (10 seeds, 'good' autoplay, cheapest-first buying) to about one unlock per quarter close. Build 15:
+    // the start node has startLevels levels, each startGrowth x the one before. Level caps: baseCaps by shape (an end's is
+    // baseCaps.end), +capPerTriangle when the triangle before the upgrade on its line is owned; the upgrades before a
+    // line's first triangle get +capPerStartLevel for each start level after the first.
     // Buying opens at each quarter close: after closeWeeks (the week report and draft are done), and at the last one from
     // the result of a won year. Quarterly budget: each quarter close (the month close of a closeWeeks week) pays
     // quarterBudget x that quarter's raw passings into the bonus bank, rounded, whether or not any goal was met.
     tree: { startCost: 1000, baseCost: 900, posGrowth: 1.5, levelGrowth: 1.6, triangleMult: 4, endMult: 10, ownedGrowth: 1.1, roundTo: 10,
-      capPerTriangle: 3, baseCaps: { circle: 3, square: 4, octagon: 5 }, closeWeeks: [12, 24, 36, 48], riskyCap: 0.8, quarterBudget: 0.03 },
+      capPerTriangle: 3, baseCaps: { circle: 2, square: 4, hex: 8, end: 2 }, startLevels: 3, startGrowth: 3, capPerStartLevel: 1, closeWeeks: [12, 24, 36, 48], riskyCap: 0.8, quarterBudget: 0.03 },
     maxPermanentPerks: 6,
     timeSpeeds: [1, 1.5, 3, 5],
     cardsPerDraft: 3,
