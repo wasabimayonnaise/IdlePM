@@ -82,7 +82,7 @@ Every map, desktop and phone, with nothing selected, the node selected and each 
 - No line runs through a shape other than the two it joins.
 - No label (names, levels, line labels, CAPS +3, the dimension and sheet numbers) touches another label, a shape or a line. On desktop labels keep **at least 4px apart** as rendered; on a phone they may not touch. The dimension text's box is the font's full glyph box, because that is what browsers measure.
 - Everything fits the map area.
-- Desktop names render at 11px or more, levels and line names at 9px or more.
+- Desktop names render at 12px or more, levels and line names at 10px or more (at 1366 × 768; larger in larger windows).
 
 ---
 

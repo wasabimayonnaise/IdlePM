@@ -10,7 +10,7 @@ The tension is between clearing small jobs quickly and committing scarce capacit
 
 All jobs, hubs, streets, numbers and goals are invented for gameplay. They are not field data.
 
-**Current build:** 11
+**Current build:** 15 (release 15.0)
 
 ## Play
 
@@ -44,7 +44,7 @@ Your run saves itself in the browser as you play, and reopening the page offers 
 | Game speed | The speed button in the dock, beside Play/Pause: each click moves 1× → 1.5× → 3× → 5× → 1× and it shows the current speed (hover or focus it to see how long a week lasts) |
 | Month score | The panel at the top: the year and month, the month's base goal and the year's goal, this month's raw passings (gold) with a bar toward the base goal, and the bonus passings earned this month. When a week settles the raw total counts up as you close the week report (not with reduced motion). Hover or focus the bar for the raw plan to stay on pace. |
 | Bonus counter | Top right, above Tech tree and Menu (on a phone, a small pill at the end of the score panel's number row): the bonus passings bank. Hover or focus it for where bonus passings come from. It pulses when the bank grows. Click it (or press Enter) to open the tech tree. |
-| Tech tree | **Tech tree** at the top right (lit while you can buy, at a quarter close), or the Bonus counter. Milestone tabs on top (arrow keys move between them); Tab steps through the unlocks in line order; click or Enter selects one and shows its details (effect, level, what it needs, cost and the bank after; a triangle also shows the level caps it raises); the primary button buys it. **Back to board** or **Esc** closes it. It pauses a running week while open. |
+| Tech tree | **Tech tree** at the top right (lit while you can buy, at a quarter close), or the Bonus counter. Milestone tabs on top (arrow keys move between them); Tab steps through the unlocks in line order; click or Enter selects one and shows its details (effect, level, what it needs, cost and the bank after; a triangle also shows the level caps it raises); the primary button buys it. A soft breathing ring marks each unlock you can afford right now, and a dot on a milestone tab says its map has one. **Back to board** or **Esc** closes it. It pauses a running week while open. |
 | Follow Up on a Job | Click an active Job tile (the whole tile is the button), or focus it and press **Space** or **Enter**. Rest the pointer on a tile (or focus it) for its housings, scope, permits and tags. Clicks count in game time: each click credits 0.004 simulated workdays × the game speed (2.4 work minutes at 1×, 3.6 at 1.5×, 7.2 at 3×, 12 at 5×) to that Job's task nearest completion, so clicking at the same pace is worth the same share of a game week at every speed. A number pops up with the time taken off (for example **−12 min**). There's no cap or cooldown. |
 | Crew Check-In (perk) | Hover over an active Construction Job for automatic Follow Ups (1 / 1.25 / 2 / 2.5 per second at 1× by rarity, in game time: the rate is multiplied by the speed and each is worth a 1× click). If that Job finishes or moves away while your pointer stays still, after half a second Crew Check-In carries on with the next active Construction Job that is now under the pointer. It never starts by itself after a pause, a dialog or the start of a week; move onto a Job to begin. |
 | Reorder queued work | Queued Jobs show as small dimmed tiles under the active work, in queue order. While paused or between weeks each has a small dotted grip at its left edge: drag it to a new place in the same stage's queue (drop it over the active area, above the QUEUE line, to make it play next), or focus it and press **Up**, **Down** or **Home** (top). Jobs that don't fit wait in the **QUEUE +N** deck; press it to list them, with the same grips (**Pause to reorder** while a week runs). A Job with some housings active and some waiting is one tile: its waiting housings are dimmed segments and its status says how many wait and their queue number; it gets the grip too. Active work can't be pre-empted. |
@@ -62,17 +62,17 @@ At 600px wide and below, and on a touch screen held upright up to 760px wide (a 
 
 | Action | How |
 |---|---|
-| Switch stage | Tap a station badge on the route line (the stage tabs), or swipe the column left or right. Under each badge: slots in use ("2/3", "4/4 full"); under Cleared, the Jobs cleared this week. The bottleneck has the gold ring and its note number. |
+| Switch stage | Tap a station badge on the route line (the stage tabs), or swipe the column left or right. Under each badge: slots in use ("2/3", "4/4 full"); under Cleared, the Jobs cleared this week. The bottleneck has a white ring and BOTTLENECK under it. |
 | Speed | The one speed button in the dock cycles 1× → 1.5× → 3× → 5× → 1×. |
 | Perks | **Perks** in the dock opens the perk hand as a sheet over the board (the week keeps running). Tap a card for its details; **Close** (or **Esc**) closes it. |
 | Job details | Long-press an active Job tile (about half a second). The details stay until your next touch. A tap is a Follow Up, as on desktop. |
 | Reorder queued work | While paused: hold a queued tile, then drag it (or drag its grip at once). Near the column's top or bottom edge the column scrolls. |
 | General notes | One line under the score; tap it for all the notes. |
 | Tech tree | Tap **Tech tree** in the top row, or the **Bonus** counter in the score panel. The map runs top to bottom, the details sit below it, and **Board** closes it. |
-| Abilities | A row of three buttons above the dock (once you own an ability); long-press one for its line. The picker has milestone tabs and the slots stacked. A running ability's label shows under its stage badge, Forecast puts a **!** on the badge, and an auto-clicker a small timer icon. |
-| Choose a card | Tap selects (the card's full text shows under the cards), the button at the bottom confirms. A double tap never takes a card. The draft's tools read **Skip**, **Reroll · 1** and **Upgrade · 2** on a phone. |
+| Abilities | A row of three equal buttons above the dock (once you own an ability), each the ability's name and a coloured dot; long-press one for its line and its state (ready, running, cooling…). The picker has milestone tabs and the slots stacked. A running ability's label shows under its stage badge, Forecast puts a **!** on the badge, and an auto-clicker a small timer icon. |
+| Choose a card | Tap selects (the card's full text shows under the cards), the button at the bottom confirms. An issue's options are full-width rows (Safe, Risky, then an ability card), each with its whole text; the popup scrolls if they don't fit. A double tap never takes a card. The draft's tools read **Skip**, **Reroll · 1** and **Upgrade · 2** on a phone. |
 
-The queue deck and its buttons never trigger a Follow Up. Text in reports stays selectable. **Menu** (top right) opens a popup with three tabs: *Year results*, *Run and backup*, and *Stage settings and seeds*. Like Stats, it pauses a running week until you close it.
+The queue deck and its buttons never trigger a Follow Up. Game text can't be selected (so rapid clicks and long presses never select it); typing fields can. **Menu** (top right) opens a popup with three tabs: *Year results*, *Run and backup*, and *Stage settings and seeds*. Like Stats, it pauses a running week until you close it.
 
 ## Saves, backups and seeds
 
@@ -130,7 +130,7 @@ Try `index.html?seed=29&issueChance=0`. Take the first opening perk, pick **Crew
 | `src/statsui.js` | Stats screen contents: number and time formatting, the inline SVG charts and the six tabs. No DOM. |
 | `src/abilities.js` | The 15 abilities and 5 auto-clickers as data (names, kinds, cooldowns and wording, read from their tree triangles). No DOM; the rules are in `engine.js`. |
 | `src/tree.js` | The tech tree: the five milestone maps as data (shapes, lines, branches, prerequisites, effects), level caps, costs, buying, the effect values the engine reads and the player-facing texts. No DOM. |
-| `src/save.js` | Save format (version 5) and migrations, backup validation, storage with the one-tab lock, and run seeds. No DOM. |
+| `src/save.js` | Save format (version 6) and migrations, backup validation, storage with the one-tab lock, and run seeds. No DOM. |
 | `src/ui.js` | URL options, board and controls, dialogs, input handling, hover auto-clicks, autosave, the start and New Run screens, and backups |
 | `src/viewport.js` | The phone condition (`PHONE_RULES`, `PHONE_QUERY`: 600px or less, or an upright touch screen up to 760px) and the viewport check: the page's layout width and anything reaching past the screen's sides. Used by the game and the browser tests, and shown on screen with `?debug=viewport` (for checking a real phone). |
 | `tests.html`, `tests/tests.js` | Regression tests for the browser or Node |
@@ -150,7 +150,7 @@ Try `index.html?seed=29&issueChance=0`. Take the first opening perk, pick **Crew
   node tests/tests.js
   ```
 
-The suite has **162** tests and all pass (159 in the browser; the release, phone-condition and look-token checks read files, so they run in Node only). They include full-year save/reload runs that must match an uninterrupted run exactly, stats included, and fingerprints proving that counting stats, paying bonus passings and an empty tech tree leave every game outcome unchanged (the same seeds and choices play exactly as in Build 12). The tech tree tests cover every milestone's route drawing (straight and 45° lines only, no crossings, no label touching anything), level caps by shape and triangles (across the fork), unlock order, costs, buying, a sample of effects from every milestone, carrying the tree to Year 2, resetting it on a missed year or New Run, and the Build 12 save migration.
+The suite has **164** tests and all pass (161 in the browser; the release, phone-condition and look-token checks read files, so they run in Node only). They include full-year save/reload runs that must match an uninterrupted run exactly, stats included, and fingerprints proving that counting stats, paying bonus passings and an empty tech tree leave every game outcome unchanged (the same seeds and choices play exactly as in Build 12). The tech tree tests cover every milestone's route drawing (straight and 45° lines only, no crossings, no label touching anything), level caps by shape and triangles (across the fork), unlock order, costs, buying, a sample of effects from every milestone, carrying the tree to Year 2, resetting it on a missed year or New Run, and the Build 12 save migration.
 
 **Browser tests** (`tests/browser/`) play the real page in headless Brave and Firefox with real clicks. They cover:
 
@@ -161,13 +161,13 @@ The suite has **162** tests and all pass (159 in the browser; the release, phone
 - Safe and Risky issues and their result (the APPROVED, DENIED or FILED stamp on the chosen card, staying up until Continue, the fade with reduced motion), month close, a full year, Start Year 2 and its opening draft
 - autosave across a reload, the stats screen, the two-tab lock, and backup export and import
 - the phone layout at 390×844 with touch: stage tabs and swipes, the speed button, the perk hand, long-press details, hold-and-drag reordering, and every choice popup fitting the screen with tap-then-confirm
-- true phone emulation at 360×800, 375×667, 390×844 and 430×932: the phone layout applies and nothing reaches past the screen's sides on the board or in any popup, and the details box shows the longest perk texts and issue options in full above the action bar
+- true phone emulation at 360×800, 375×667, 390×844 and 430×932: the phone layout applies and nothing reaches past the screen's sides on the board or in any popup, and the details box shows the longest perk texts in full above the action bar; the issue popup's stacked rows show the longest issue options in full
 - the tech tree at a quarter close on desktop and phone (from a test backup): buying, level caps, the glow and CAPS +3 label of a selected triangle, keyboard order, the deferred notes, view-only between closes, and the tree at the Q4 close before Start Year 2
-- every milestone's tree map on desktop and phone, measured with the real fonts: no line crossing another, no label touching a label, shape or line (on desktop labels keep 4px apart), also with each triangle selected (the glow on exactly the upgrades it raises); the splitters; on desktop the map fills its area with names at 11px or more
+- every milestone's tree map on desktop and phone, measured with the real fonts: no line crossing another, no label touching a label, shape or line (on desktop labels keep 4px apart), also with each triangle selected (the glow on exactly the upgrades it raises); the splitters; on desktop the map fills its area with names at 12px or more and levels at 10px or more (also at 1366×768); the affordable rings and tab dots on exactly the unlocks you can buy; a Build 14 backup migrating (refund, the notice once)
 - the quarterly budget in the March recap (Q1 close)
 - abilities (from test backups) on desktop and phone: equipping in the picker at a quarter close and view-only between closes, the dock's states, firing from a button and from a key (the stamp, chip, outlines, log line and announcement; a flat stamp and no flash with reduced motion), Forecast's flag, the hover and long-press line, the issue's third card ready and cooling, Second Look holding a loss and rolling again, Accept keeping it ready, the auto-clicker's icon and issue-added work on a progress bar
 - the 13.1 look: milestone colours on the desktop column headers, phone stage tabs and tree tabs, the vellum grain, and the hatch on locked tree unlocks
-- the phone top row at 320, 360, 390, 412 and 612 px wide with a 999,999 bonus bank: the clock block's lines stay inside their block and clear of Stats in every clock status (shortening their wording on the narrowest screens), the Bonus counter sits in the score row, and the title block and main button keep their text inside
+- the phone top row at 320, 360, 390, 412 and 612 px wide with a 999,999 bonus bank: the clock block's lines stay inside their block and clear of the Tech tree button in every clock status (shortening their wording on the narrowest screens), the Bonus counter sits in the score row, and the title block and main button keep their text inside
 
 They need Node 22 or newer and the two browsers, with no packages to install:
 
@@ -193,7 +193,6 @@ Every file the game loads is fetched with the release in its address (`styles.cs
 ## Limitations
 
 - **Balance isn't final.** Goals and card strengths are first-pass values.
-- **Plain visuals.** The board is functional, and a visual redesign comes after saves and balance.
 - **Browser testing.** Firefox has been checked by hand for rapid clicks without text selection, keyboard Follow Up, perk tooltips, Crew Check-In and replacement pickup, and the Friday report. Saves, backups and seeds have been checked with scripted input in headless Brave and Firefox, opened directly from the file, but not yet by hand. Chrome and Edge haven't been checked separately from Brave.
 
 ## Build history
