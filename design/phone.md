@@ -25,7 +25,7 @@ References (plain HTML, open directly in a browser):
 - Under Cleared: the Jobs cleared this week.
 
 **Order, top to bottom.**
-1. HUD: clock ring, month, week and day, Stats, Menu. (The Bonus counter is not in this row; see 2.)
+1. HUD: clock ring, month, week and day, Tech tree, Menu (Stats is in the Menu since 15.0). (The Bonus counter is not in this row; see 2.)
 2. Score panel: "Year N · Month" and "Goal · Year" on the head line; the month's raw passings (gold total, 24px), this month's bonus passings as a small outlined chip (14px), and the **Bonus counter** as a stacked pill (label 9px over a 15px number) at the end of that row; then the bar. Labels under the numbers are hidden.
 3. Issue toast: one line, only when there is one.
 4. General notes as one line: the first note plus the numbered balloons. Tap to expand to all notes.
@@ -74,7 +74,7 @@ References (plain HTML, open directly in a browser):
 - **Action bar: two rows.**
   - Row 1: the secondary actions and the tools, with a divider between them.
   - Row 2: the one primary, full width, named for its action ("Take Crew Productivity").
-- **Choice cards shrink** so all the choices fit in one row with no scrolling. The selected card's full text shows in a **details box** under the cards, with a small drafted arrow from the card to the box.
+- **Choice cards shrink** so all the choices fit in one row with no scrolling (except the issue popup, which stacks its options as rows since 15.0; see below). The selected card's full text shows in a **details box** under the cards, with a small drafted arrow from the card to the box.
 - **Tap selects** (the card lifts with its "Selected" tab, the others dim); the primary confirms. A double tap must **not** take a card.
 - **Choice popups never scroll at 390 × 844**, the same rule as at 1440 × 900 on desktop. Only Stats, history, the Menu's long panels and the report's Settlement and Breakdown tabs may scroll, inside their own panel.
 

@@ -754,7 +754,7 @@ Scoring cards that turn good weeks and months into bonus passings. They never ch
    - Quarter-close screen and view-only tree; save migration from Build 12 (empty tree, bank kept).
    - Deferred to the next update: abilities and the 3-ability limit, auto-clickers, and the draft, token and perk ends.
 4. **Build 14.0, abilities:** the 15 abilities, the 3-slot picker, dock buttons and keys 1-3, the ability card on an issue and the offer on a lost roll, per-Job tracking of issue-added work, the 5 auto-clickers, and each week's issue planned a week ahead (so Forecast is exact); save migration from Build 13 (`design/abilities.md`).
-5. **Build 14.1:** the ten draft, token and perk ends.
+5. **Build 15.0, tech tree rework** (done; `design/tree-v2.md`, `design/tech-tree.md`): four lines from a centred node, line D auto-clickers, caps by shape, node and end levels; save migration from Build 14. **Next:** the ten draft, token and perk ends (Round 9 mockups first; levels in `design/tree-v2.md` section 3).
 6. **Cards:** the 165-card pool and the new draft rules.
 7. **Issues:** new Risky odds and rewards, Crew no-show fix, permit-stamp animation.
 

@@ -14,7 +14,7 @@ From the design chat, Dec 6, 2026. Source of truth for the effects: `design/econ
 
 Where a board and this spec disagree, this spec wins. The boards predate 13.1: use 13.1's real components (stamps, outcome box, mini cards, milestone colours, hatching) rather than copying the boards' markup.
 
-**Not in 14.0:** the 10 draft, token and perk ends (Capacity Lead, Long-Range Plan, Design Lead, Design Standards, Permit Lead, Friends at City Hall, Construction Manager, Ribbon Cutting, Activation Lead, Fiscal Close Champion). They stay "Coming in the next update" for 14.1.
+**Not in 14.0:** the 10 draft, token and perk ends (Capacity Lead, Long-Range Plan, Design Lead, Design Standards, Permit Lead, Friends at City Hall, Construction Manager, Ribbon Cutting, Activation Lead, Fiscal Close Champion). They stay "Coming in the next update" until the end-rewards build (after Build 15.0; Round 9 mockups first).
 
 This is a new build: bump `SV.BUILD`, add a save migration from Build 13, release 14.0, `?v=14.0`.
 
@@ -177,7 +177,7 @@ Keyboard: all of it reachable with Tab, Enter and Space; Unequip, Swap in and th
 ## 9. Tree text
 
 - The ability triangles' "Ability: coming in the next update." becomes "Ability: <name> (every Nw): <effect>".
-- The 10 ends stay "Coming in the next update" until 14.1.
+- The 10 ends stay "Coming in the next update" until the end-rewards build (after Build 15.0).
 
 ## 10. Migration from Build 13
 
