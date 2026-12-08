@@ -1,4 +1,4 @@
-> Copied from the Build 15.0 design-chat spec (Dec 7, 2026) as agreed; kept as written. How Build 15.0 applied it, and the decisions taken where the spec left room (refunds at the buy-back price, the taller tree popup, the layouts), are in `design/tech-tree.md`.
+> Copied from the Build 15.0 design-chat spec (Dec 7, 2026) as agreed; kept as written. How Build 15.0 applied it, and the decisions taken where the spec left room (refunds at the plain price since 15.0b, the larger tree popup, the layouts), are in `design/tech-tree.md`.
 
 # Build 15.0: tech tree rework (four legs, HFC rules)
 

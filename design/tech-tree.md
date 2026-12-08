@@ -27,7 +27,7 @@ The tree's rules are `design/economy.md` section 2; the Build 15.0 spec from the
 
 ## 2. The tree screen
 
-It uses the popup frame at **880 × 780** on desktop (taller than other popups, 620, for the four lines around a centred node; the Abilities picker behind it keeps 620) and full screen minus 24px on a phone.
+On desktop the tree has its own, larger frame (15.0b): **as tall as the window allows** (the window height minus 24px, at most 900) and as wide as that height wants for the map (`(height − 214) × 1.65 + 310`, at most the window width minus 24px): **1185 × 744** at 1366 × 768, **1402 × 876** at 1440 × 900. It fits a 1366 × 768 window and up without the page scrolling. The Abilities picker behind it uses the same frame. On a phone both are the full screen minus 24px.
 
 ### Header, tabs and footer (as in Build 13)
 
@@ -38,14 +38,14 @@ It uses the popup frame at **880 × 780** on desktop (taller than other popups, 
 
 ### Map
 
-Each map is centred on its node: the desktop view box is symmetric around it. Every line builds outwards from the middle. Desktop: each drawing is cropped and scaled into the map area (**590 × 566** px beside the 240px details column), with a text scale k so names show at **11px or more** and levels and line names at **9px or more**. Phone: 342 wide, text scale 1, the map 600–784 tall in its own scrolling area above the details.
+Each map is centred on its node: the desktop view box is symmetric around it. Every line builds outwards from the middle. Desktop: each drawing is laid out for an **874 × 530** map area and scaled to **fill the map area** beside the 260px details column, with a text scale k chosen so that at 1366 × 768 names show at **12px or more** and levels and line names at **10px or more** (larger in a larger window). Unlocks show their **full names**, on two lines where needed (no abbreviations). Phone: 342 wide, text scale 1, the map in its own scrolling area that ends right above the details (no gap between them).
 
 | Milestone | Desktop layout | Phone layout |
 |---|---|---|
-| Capacity Engineering | **Four corners** (the mockup): each line runs out from its port and turns one corner; A and C along the top, B and D along the bottom. | The lines run out to the four corners and along the edges. |
+| Capacity Engineering | **Four corners** (the mockup): each line runs out from its port and turns one corner; A and C along the top and down the outer edges, B and D along the lower middle. Line A has the left column to itself; B runs left and splits, one branch along the bottom and one down its own short column, so the two never share a run. | The lines run out to the four corners and along the edges. |
 | Design | **Staircase:** each line runs out along an edge and steps outwards in 45° drops (risers and treads, labels alternating); line B's split runs down, its branches stepping on. | Each line climbs or drops in short columns joined by 45° steps. |
 | Permitting | **Fan:** the four lines leave at four angles (A straight up, C up-right, D down-right, B down-left) and run long and straight; B splits at 135°, branch 1 up, branch 2 down then right. | Straight rays at different angles; B splits into two diverging rays. |
-| Construction | **Street grid:** right-angle turns round blocks; line B splits at a T. | The same, with line B's split at a corner. |
+| Construction | **Street grid:** each line runs along streets with right-angle turns round rectangular blocks, with a label in every block and on every street; line B splits at a T. | The same, with line B's split at a corner. |
 | Activation | **U-turn:** every line runs out, turns twice and comes back towards the node; line B's branches nest. | Lines run out, turn twice and come back towards the node. |
 
 The layouts are data in `src/tree.js` (`ROUTES`, phone ones after "Phone maps"); `layout()` turns them into points, bends, ports, label boxes and drafting details.
@@ -58,6 +58,7 @@ The layouts are data in `src/tree.js` (`ROUTES`, phone ones after "Phone maps");
 - **Lines are never solid:** A long dashes `9 5`, B dash-dot `12 4 2 4`, C short dashes `5 4`, D dot-dash `2 4 8 4`. Bought stretches are brighter and thicker (2.5px, full), the next stretch to buy lighter (2px, 75%), locked ones faint (1.6px, 35%). Colours: A blue `#5AB8FF`, B amber `#FFB547`, C light violet `#B79BFF`, D silver `#D6CEF5`, the node brand violet.
 - **Line labels** "A · THROUGHPUT" and so on, in the line's colour, near where each leg leaves the node.
 - **Line B's split:** the 2-way splitter (a circle with two parallel legs, drawn only, not an unlock), in line B's dashes and as bright as the brighter branch. The Build 13 3-way splitter is gone: the node's ports replace it.
+- **Affordable unlocks (15.0b):** a soft ring in the line's colour (the node's violet for the node) just outside the shape of every unlock that could be bought next: the one before it owned, not at its cap, and the bank covers the next price. It breathes about every 2 s (steady under reduced motion) and is thinner and plainer than the selected triangle's glow. A milestone tab shows a dot in its colour when its map has something affordable. Rings and dots also show between closes, view-only (the buy button stays disabled).
 - **Selected unlock:** a dotted white ring. **Selected triangle:** a soft glow behind exactly the upgrades it raises, and "CAPS +3" on a short leader beside it. **Selected node:** the glow on the eight upgrades its levels raise (no CAPS label).
 - **Drafting details** (desktop, faint, never over labels): centre lines and a dashed ring on the node; construction overshoots at a few corners; a dimension line with arrows over one straight run, reading "3 UPGRADES" or "2 UPGRADES" (its count of unlocks); sheet reference numbers 1–5 down the right edge. Construction's and Activation's dimensions run vertically, with the text rotated. On a phone only the centre lines, ring and overshoots are drawn.
 
@@ -70,7 +71,7 @@ The line ("A · THROUGHPUT", "B · FORECASTING · branch A"), the name, the effe
 - for a triangle: **Raises:** the names of the upgrades after it, and each one's old → new cap ("Single-Drop Path 0/8 → 0/11");
 - needs, cost and the bank after.
 
-Under the panel on desktop sits the sheet's **title block**: "SHEET CE-1" (DES-2, PER-3, CON-4, ACT-5), the milestone in capitals, and "UNLOCKS x/27 · REV 15.0".
+Under the panel on desktop sits the sheet's **title block**: "SHEET CE-1" (DES-2, PER-3, CON-4, ACT-5, always on one line), the milestone in capitals, and "UNLOCKS x/27 · REV 15.0".
 
 ### Drawing rules
 
@@ -91,7 +92,7 @@ Save version 6 (`src/save.js` migration 5 → 6, design/tree-v2.md section 6):
 
 - Every owned unlock keeps its id. A bought node or end is level 1.
 - An owned Build 14 auto-clicker triangle (line A's second triangle) stays owned under its new id (`ce-capacity-planner`, `design-cad-station`, `permit-permit-clerk`, `construction-crew-dispatch`, `activation-cutover-desk`). Its old id is now line D's circle, which starts at **level 2**, so the auto-clicker carries on at 0.5 clicks a second.
-- Caps are Build 15's. Levels above a new cap are removed, highest first, and each is **refunded to the bonus bank at its buy-back price** (what that level would cost to buy again in the migrated game). Levels under a new, higher cap (hexagons, ends) stay.
+- Caps are Build 15's. Levels above a new cap are removed, highest first, and each is **refunded to the bonus bank at its plain price** (15.0b): that level's price under the save's rules without the ×1.1-per-level-owned multiplier, so a long game cannot refund a huge sum. Levels under a new, higher cap (hexagons, ends) stay.
 - Abilities, slots and cooldowns are unchanged.
 - If the old tree owned anything, the board shows once, at load: "The tech tree was redrawn. Your upgrades carried over; any levels above a new cap were refunded." The flag (`state.tree.redrawn`) is removed as soon as it is shown, so a reload doesn't repeat it.
 
@@ -135,6 +136,7 @@ Every quarter close pays **3% of that quarter's raw passings** into the bonus ba
 ## 6. Build 15.0 notes
 
 - **Ids:** unchanged (`<stage>-<name slug>`), so Build 14 saves keep their unlocks; the five renamed triangles got new ids, and the old ids moved to line D's circles (section 3).
+- **15.0b (the last round before release):** larger desktop tree and picker frame with maps that fill it, full names, Capacity Engineering's lines A and B apart, Construction as a street grid, the one-line sheet id, the phone map against its details, plain-price refunds, affordable rings and tab dots; outside the tree: the phone issue popup as stacked rows, the phone ability row as name and dot, and Tech tree in the top bar with Stats moved into the Menu.
 - **Tests:** unit tests for caps by shape, triangle spans through the split, node levels, line D (rate, carried fractions, weight, second-oldest, every Job, end levels), end levels in play, costs and the migration; browser flows `tree`, `phone-tree`, `tree-maps` (every map, desktop and phone, every selection) and `tree-migration` (a Build 14 backup through Import: refund, renamed triangle, line D at level 2, the notice once).
 - **Hand-test saves** (git-ignored): `ArtBoards/test-saves/14.0-tree-migration.json` is a genuine Build 14 save (made with Build 14's code) at the Y1 Q1 close with Capacity Engineering bought deep: loading it refunds four levels and shows the notice. `14.0-abilities-test.json` (all abilities and auto-clickers, every level 1) migrates without a refund.
 - Earlier builds: `R6-Tree.dc.html` and `R6-Tree-Phone.dc.html` were the Build 13 mockups. The Build 13 placeholder effect sizes (Risky win payouts 150, Zero Incident Record's 600, and so on) are unchanged and listed in economy.md.

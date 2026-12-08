@@ -47,186 +47,186 @@
   //   ability, amp (a plain triangle), and line D's auto (clicks a second), autoWeight (%), autoSecond, autoRate, autoAll.
   // An end's level 1 is its effect; each further level adds `next` ({ type, per }: read by value() like any upgrade's).
   // deferred: 'end' (shown, no effect yet; a deferred end cannot be bought): the ten draft, token and perk ends.
-  const U = function (name, short, effect, extra) { return Object.assign({ name: name, short: short, effect: effect }, extra || {}); };
+  const U = function (name, effect, extra) { return Object.assign({ name: name, effect: effect }, extra || {}); };
   const ability = function (name, every, text) { return { type: 'ability', ability: name, every: every, text: text }; };
   const amp = { type: 'amp' };
   const RISKY_WIN = 150; // (Balance) bonus passings for a Risky win with the milestone's line B end
 
   const MAPS = {
     ce: {
-      start: U('Capacity Desk', 'Capacity Desk', { type: 'speed', flat: 5 }),
+      start: U('Capacity Desk', { type: 'speed', flat: 5 }),
       lines: [
         { name: 'Throughput', nodes: [
-          U('Load Study Templates', 'Templates', { type: 'speed', per: 4 }),
-          U('Desk Follow-Ups', 'Follow-Ups', { type: 'click', per: 10 }),
-          U('Second Analyst', '2nd Analyst', { type: 'slot', add: 1 }),
-          U('Single-Drop Path', 'Single-Drop', { type: 'housings', max: 1, per: 6 }),
-          U('Queue Sweep', 'Queue Sweep', { type: 'aged', per: 8 }),
-          U('Capacity Planner', 'Capacity Planner', amp),
-          U('Capacity Lead', 'Cap. Lead', { type: 'none', text: 'Drafts offer 4 cards instead of 3.' }, { deferred: 'end' })] },
+          U('Load Study Templates', { type: 'speed', per: 4 }),
+          U('Desk Follow-Ups', { type: 'click', per: 10 }),
+          U('Second Analyst', { type: 'slot', add: 1 }),
+          U('Single-Drop Path', { type: 'housings', max: 1, per: 6 }),
+          U('Queue Sweep', { type: 'aged', per: 8 }),
+          U('Capacity Planner', amp),
+          U('Capacity Lead', { type: 'none', text: 'Drafts offer 4 cards instead of 3.' }, { deferred: 'end' })] },
         { name: 'Forecasting', nodes: [
-          U('Survey Margin', 'Survey', { type: 'issueWork', per: 8 }),
-          U('Data Hygiene', 'Data Hygiene', { type: 'issueChance', per: 4 }),
-          U('Utilization Dashboard', 'Dashboard', ability('Forecast', 2, 'shows which milestone next week\'s issue will hit, if any'))],
+          U('Survey Margin', { type: 'issueWork', per: 8 }),
+          U('Data Hygiene', { type: 'issueChance', per: 4 }),
+          U('Utilization Dashboard', ability('Forecast', 2, 'shows which milestone next week\'s issue will hit, if any'))],
           A: [
-            U('Calculated Risk', 'Calc. Risk', { type: 'risky', per: 3 }),
-            U('War Room', 'War Room', ability('Escalate', 6, 'the open Capacity Engineering issue\'s Risky roll is an automatic win')),
-            U('Risk Register', 'Risk Register', { type: 'riskyWin', amount: RISKY_WIN })],
+            U('Calculated Risk', { type: 'risky', per: 3 }),
+            U('War Room', ability('Escalate', 6, 'the open Capacity Engineering issue\'s Risky roll is an automatic win')),
+            U('Risk Register', { type: 'riskyWin', amount: RISKY_WIN })],
           B: [
-            U('Lessons Learned', 'Lessons', { type: 'lessons', per: 10 }),
-            U('Post-Mortem', 'Post-Mortem', { type: 'postMortem' })] },
+            U('Lessons Learned', { type: 'lessons', per: 10 }),
+            U('Post-Mortem', { type: 'postMortem' })] },
         { name: 'Delivery', nodes: [
-          U('Closeout Push', 'Closeout', { type: 'closeout', per: 8 }),
-          U('Sign-off Pay', 'Sign-off Pay', { type: 'signOff', per: 15 }),
-          U('Hub Batching', 'Hub Batch', { type: 'hubBatch', pct: 10 }),
-          U('Headroom', 'Headroom', { type: 'rawPct', per: 1 }),
-          U('Node Split Program', 'Node Split', ability('Node Split', 5, 'the next 5 Jobs to finish Capacity Engineering get +25% passings')),
-          U('Long-Range Plan', 'Long-Range', { type: 'none', text: 'Token bank holds 5 instead of 3, plus 1 free token at each quarter close.' }, { deferred: 'end' })] }
+          U('Closeout Push', { type: 'closeout', per: 8 }),
+          U('Sign-off Pay', { type: 'signOff', per: 15 }),
+          U('Hub Batching', { type: 'hubBatch', pct: 10 }),
+          U('Headroom', { type: 'rawPct', per: 1 }),
+          U('Node Split Program', ability('Node Split', 5, 'the next 5 Jobs to finish Capacity Engineering get +25% passings')),
+          U('Long-Range Plan', { type: 'none', text: 'Token bank holds 5 instead of 3, plus 1 free token at each quarter close.' }, { deferred: 'end' })] }
       ]
     },
     design: {
-      start: U('Drafting Table', 'Drafting Table', { type: 'speed', flat: 5 }),
+      start: U('Drafting Table', { type: 'speed', flat: 5 }),
       lines: [
         { name: 'Drafting', nodes: [
-          U('CAD Templates', 'CAD Templates', { type: 'speed', per: 4 }),
-          U('Hotkeys', 'Hotkeys', { type: 'click', per: 10 }),
-          U('Second Drafter', '2nd Drafter', { type: 'slot', add: 1 }),
-          U('Simple Route Path', 'Simple Route', { type: 'housings', max: 1, per: 6 }),
-          U('Block Library', 'Block Library', { type: 'housings', min: 2, per: 5 }),
-          U('CAD Station', 'CAD Station', amp),
-          U('Design Lead', 'Design Lead', { type: 'none', text: 'One free reroll at each month close (no token used).' }, { deferred: 'end' })] },
+          U('CAD Templates', { type: 'speed', per: 4 }),
+          U('Hotkeys', { type: 'click', per: 10 }),
+          U('Second Drafter', { type: 'slot', add: 1 }),
+          U('Simple Route Path', { type: 'housings', max: 1, per: 6 }),
+          U('Block Library', { type: 'housings', min: 2, per: 5 }),
+          U('CAD Station', amp),
+          U('Design Lead', { type: 'none', text: 'One free reroll at each month close (no token used).' }, { deferred: 'end' })] },
         { name: 'Walkout', nodes: [
-          U('Walkout Notes', 'Walkout Notes', { type: 'issueWork', per: 8 }),
-          U('Easement Check', 'Easement', { type: 'issueChance', per: 4 }),
-          U('Right-of-Way Desk', 'Right-of-Way', ability('Reroute', 4, 'the open Design issue\'s Safe cost is cut by 75%'))],
+          U('Walkout Notes', { type: 'issueWork', per: 8 }),
+          U('Easement Check', { type: 'issueChance', per: 4 }),
+          U('Right-of-Way Desk', ability('Reroute', 4, 'the open Design issue\'s Safe cost is cut by 75%'))],
           A: [
-            U('Calculated Risk', 'Calc. Risk', { type: 'risky', per: 3 }),
-            U('Peer Review', 'Peer Review', ability('Second Look', 4, 'a failed Design Risky roll is rolled again at +15% odds')),
-            U('Design Review Board', 'Review Board', { type: 'riskyWin', amount: RISKY_WIN, streak: 3 })],
+            U('Calculated Risk', { type: 'risky', per: 3 }),
+            U('Peer Review', ability('Second Look', 4, 'a failed Design Risky roll is rolled again at +15% odds')),
+            U('Design Review Board', { type: 'riskyWin', amount: RISKY_WIN, streak: 3 })],
           B: [
-            U('Passing Protection', 'Protection', { type: 'passProtect', per: 3 }),
-            U('Contingency Route', 'Contingency', { type: 'noLossPassings' })] },
+            U('Passing Protection', { type: 'passProtect', per: 3 }),
+            U('Contingency Route', { type: 'noLossPassings' })] },
         { name: 'Delivery', nodes: [
-          U('Plot Review', 'Plot Review', { type: 'closeout', per: 8 }),
-          U('Approval Pay', 'Approval Pay', { type: 'signOff', per: 15 }),
-          U('Typical Section', 'Typical Section', { type: 'typical', per: 2, max: 10 }),
-          U('Efficient Route', 'Efficient Route', { type: 'rawPct', per: 1 }),
-          U('Value Engineering', 'Value Eng.', ability('Redesign', 5, 'the 2 Jobs in Design with the most housings get +30% passings')),
-          U('Design Standards', 'Standards', { type: 'none', text: 'A 7th perk slot.' }, { deferred: 'end' })] }
+          U('Plot Review', { type: 'closeout', per: 8 }),
+          U('Approval Pay', { type: 'signOff', per: 15 }),
+          U('Typical Section', { type: 'typical', per: 2, max: 10 }),
+          U('Efficient Route', { type: 'rawPct', per: 1 }),
+          U('Value Engineering', ability('Redesign', 5, 'the 2 Jobs in Design with the most housings get +30% passings')),
+          U('Design Standards', { type: 'none', text: 'A 7th perk slot.' }, { deferred: 'end' })] }
       ]
     },
     permit: {
-      start: U('Permit Counter', 'Permit Counter', { type: 'speed', flat: 5 }),
+      start: U('Permit Counter', { type: 'speed', flat: 5 }),
       lines: [
         { name: 'Filing', nodes: [
-          U('Form Library', 'Form Library', { type: 'speed', per: 4 }),
-          U('Status Calls', 'Status Calls', { type: 'click', per: 10 }),
-          U('Second Permit Tech', '2nd Permit Tech', { type: 'slot', add: 1 }),
-          U('Over-the-Counter Path', 'Over-the-Counter', { type: 'housings', max: 1, per: 6 }),
-          U('Bundled Submittal', 'Bundled', { type: 'sameHub', per: 4 }),
-          U('Permit Clerk', 'Permit Clerk', amp),
-          U('Permit Lead', 'Permit Lead', { type: 'none', text: 'Upgrade tokens raise a card two tiers instead of one.' }, { deferred: 'end' })] },
+          U('Form Library', { type: 'speed', per: 4 }),
+          U('Status Calls', { type: 'click', per: 10 }),
+          U('Second Permit Tech', { type: 'slot', add: 1 }),
+          U('Over-the-Counter Path', { type: 'housings', max: 1, per: 6 }),
+          U('Bundled Submittal', { type: 'sameHub', per: 4 }),
+          U('Permit Clerk', amp),
+          U('Permit Lead', { type: 'none', text: 'Upgrade tokens raise a card two tiers instead of one.' }, { deferred: 'end' })] },
         { name: 'Plan Check', nodes: [
-          U('Pre-Check', 'Pre-Check', { type: 'issueWork', per: 8 }),
-          U('Complete Packets', 'Packets', { type: 'issueChance', per: 4 }),
-          U('Plan Checker Liaison', 'Liaison', ability('Pre-Submittal Meeting', 5, 'the next 2 Permitting issues are skipped'))],
+          U('Pre-Check', { type: 'issueWork', per: 8 }),
+          U('Complete Packets', { type: 'issueChance', per: 4 }),
+          U('Plan Checker Liaison', ability('Pre-Submittal Meeting', 5, 'the next 2 Permitting issues are skipped'))],
           A: [
-            U('Calculated Risk', 'Calc. Risk', { type: 'risky', per: 3 }),
-            U('Revision Desk', 'Revision Desk', ability('Fast Resubmit', 5, 'a Job sent back to Design stays in Permitting, progress kept')),
-            U('Resubmittal Record', 'Resubmittal', { type: 'riskyWin', amount: RISKY_WIN, lossShare: 0.25 })],
+            U('Calculated Risk', { type: 'risky', per: 3 }),
+            U('Revision Desk', ability('Fast Resubmit', 5, 'a Job sent back to Design stays in Permitting, progress kept')),
+            U('Resubmittal Record', { type: 'riskyWin', amount: RISKY_WIN, lossShare: 0.25 })],
           B: [
-            U('Saved Progress', 'Saved Progress', { type: 'savedProgress', per: 10 }),
-            U('Paperless Filing', 'Paperless', { type: 'keepAllProgress' })] },
+            U('Saved Progress', { type: 'savedProgress', per: 10 }),
+            U('Paperless Filing', { type: 'keepAllProgress' })] },
         { name: 'City Hall', nodes: [
-          U('Final Review', 'Final Review', { type: 'closeout', per: 8 }),
-          U('Issued Pay', 'Issued Pay', { type: 'signOff', per: 15 }),
-          U('Standing Permit', 'Standing Permit', { type: 'standingPermit', every: 3, pct: 25 }),
-          U('Wider Scope', 'Wider Scope', { type: 'rawPct', per: 1 }),
-          U('Master Agreement', 'Master Agmt.', ability('Blanket Permit', 5, 'the 4 Jobs at the front of the Permitting queue start 75% done')),
-          U('Friends at City Hall', 'Friends', { type: 'none', text: '+1 extra token at any month close that beat its goal by 10% or more.' }, { deferred: 'end' })] }
+          U('Final Review', { type: 'closeout', per: 8 }),
+          U('Issued Pay', { type: 'signOff', per: 15 }),
+          U('Standing Permit', { type: 'standingPermit', every: 3, pct: 25 }),
+          U('Wider Scope', { type: 'rawPct', per: 1 }),
+          U('Master Agreement', ability('Blanket Permit', 5, 'the 4 Jobs at the front of the Permitting queue start 75% done')),
+          U('Friends at City Hall', { type: 'none', text: '+1 extra token at any month close that beat its goal by 10% or more.' }, { deferred: 'end' })] }
       ]
     },
     construction: {
-      start: U('Laydown Yard', 'Laydown Yard', { type: 'speed', flat: 5 }),
+      start: U('Laydown Yard', { type: 'speed', flat: 5 }),
       lines: [
         { name: 'Crews', nodes: [
-          U('Tool Trailer', 'Tool Trailer', { type: 'speed', per: 4 }),
-          U('Foreman Calls', 'Foreman Calls', { type: 'click', per: 10 }),
-          U('Second Crew Truck', '2nd Crew Truck', { type: 'slot', add: 1 }),
-          U('Single-Drop Crew', 'Single-Drop', { type: 'housings', max: 1, per: 6 }),
-          U('Crew Coordination', 'Coordination', { type: 'housings', min: 3, per: 5 }),
-          U('Crew Dispatch', 'Crew Dispatch', amp),
-          U('Construction Manager', 'Const. Manager', { type: 'none', text: 'Once a month, keep one draft card in reserve to take in a later draft.' }, { deferred: 'end' })] },
+          U('Tool Trailer', { type: 'speed', per: 4 }),
+          U('Foreman Calls', { type: 'click', per: 10 }),
+          U('Second Crew Truck', { type: 'slot', add: 1 }),
+          U('Single-Drop Crew', { type: 'housings', max: 1, per: 6 }),
+          U('Crew Coordination', { type: 'housings', min: 3, per: 5 }),
+          U('Crew Dispatch', amp),
+          U('Construction Manager', { type: 'none', text: 'Once a month, keep one draft card in reserve to take in a later draft.' }, { deferred: 'end' })] },
         { name: 'Locates', nodes: [
-          U('Pothole First', 'Pothole First', { type: 'issueWork', per: 8 }),
-          U('Locate Tickets', 'Locate Tickets', { type: 'issueChance', per: 4 }),
-          U('Spare Crew', 'Spare Crew', ability('Spare Crew', 4, '+3 Construction slots for the rest of the week'))],
+          U('Pothole First', { type: 'issueWork', per: 8 }),
+          U('Locate Tickets', { type: 'issueChance', per: 4 }),
+          U('Spare Crew', ability('Spare Crew', 4, '+3 Construction slots for the rest of the week'))],
           A: [
-            U('Calculated Risk', 'Calc. Risk', { type: 'risky', per: 3 }),
-            U('Utility Coordinator', 'Utility Coord.', ability('Emergency Locate', 6, 'the open Construction issue costs nothing')),
-            U('Zero Incident Record', 'Zero Incident', { type: 'riskyWin', amount: RISKY_WIN, cleanMonth: 600 })],
+            U('Calculated Risk', { type: 'risky', per: 3 }),
+            U('Utility Coordinator', ability('Emergency Locate', 6, 'the open Construction issue costs nothing')),
+            U('Zero Incident Record', { type: 'riskyWin', amount: RISKY_WIN, cleanMonth: 600 })],
           B: [
-            U('Backup Crew', 'Backup Crew', { type: 'templateCut', template: 'cons-crew-no-show', per: 10 }),
-            U('Standby Crew', 'Standby Crew', { type: 'templateFree', template: 'cons-crew-no-show' })] },
+            U('Backup Crew', { type: 'templateCut', template: 'cons-crew-no-show', per: 10 }),
+            U('Standby Crew', { type: 'templateFree', template: 'cons-crew-no-show' })] },
         { name: 'Closeout', nodes: [
-          U('Punch List', 'Punch List', { type: 'closeout', per: 8 }),
-          U('Build Pay', 'Build Pay', { type: 'signOff', per: 15 }),
-          U('Mobilized Crew', 'Mobilized', { type: 'mobilized', pct: 10 }),
-          U('Extra Drops', 'Extra Drops', { type: 'rawPct', per: 1 }),
-          U('Night Shift', 'Night Shift', ability('Night Shift', 5, 'Construction works at double speed for 3 workdays')),
-          U('Ribbon Cutting', 'Ribbon Cutting', { type: 'none', text: 'Week cards last two weeks.' }, { deferred: 'end' })] }
+          U('Punch List', { type: 'closeout', per: 8 }),
+          U('Build Pay', { type: 'signOff', per: 15 }),
+          U('Mobilized Crew', { type: 'mobilized', pct: 10 }),
+          U('Extra Drops', { type: 'rawPct', per: 1 }),
+          U('Night Shift', ability('Night Shift', 5, 'Construction works at double speed for 3 workdays')),
+          U('Ribbon Cutting', { type: 'none', text: 'Week cards last two weeks.' }, { deferred: 'end' })] }
       ]
     },
     activation: {
-      start: U('Cut Window', 'Cut Window', { type: 'speed', flat: 5 }),
+      start: U('Cut Window', { type: 'speed', flat: 5 }),
       lines: [
         { name: 'Cut Night', nodes: [
-          U('Splice Kits', 'Splice Kits', { type: 'speed', per: 4 }),
-          U('Bridge Calls', 'Bridge Calls', { type: 'click', per: 10 }),
-          U('Second Splice Crew', '2nd Splice Crew', { type: 'slot', add: 1 }),
-          U('Quick Cut Path', 'Quick Cut', { type: 'housings', max: 1, per: 6 }),
-          U('Same-Hub Cut', 'Same-Hub Cut', { type: 'sameHub', per: 4 }),
-          U('Cutover Desk', 'Cutover Desk', amp),
-          U('Activation Lead', 'Act. Lead', { type: 'none', text: 'S-tier odds in drafts doubled (3% to 6%).' }, { deferred: 'end' })] },
+          U('Splice Kits', { type: 'speed', per: 4 }),
+          U('Bridge Calls', { type: 'click', per: 10 }),
+          U('Second Splice Crew', { type: 'slot', add: 1 }),
+          U('Quick Cut Path', { type: 'housings', max: 1, per: 6 }),
+          U('Same-Hub Cut', { type: 'sameHub', per: 4 }),
+          U('Cutover Desk', amp),
+          U('Activation Lead', { type: 'none', text: 'S-tier odds in drafts doubled (3% to 6%).' }, { deferred: 'end' })] },
         { name: 'Light Levels', nodes: [
-          U('Clean Connectors', 'Connectors', { type: 'issueWork', per: 8 }),
-          U('Pre-Sweep', 'Pre-Sweep', { type: 'issueChance', per: 4 }),
-          U('Light Meter', 'Light Meter', ability('Re-Splice', 5, 'removes all issue-added work from every Activation Job'))],
+          U('Clean Connectors', { type: 'issueWork', per: 8 }),
+          U('Pre-Sweep', { type: 'issueChance', per: 4 }),
+          U('Light Meter', ability('Re-Splice', 5, 'removes all issue-added work from every Activation Job'))],
           A: [
-            U('Calculated Risk', 'Calc. Risk', { type: 'risky', per: 3 }),
-            U('NOC Liaison', 'NOC Liaison', ability('Rollback', 5, 'undoes the added work from the last failed Activation Risky roll')),
-            U('Five Nines', 'Five Nines', { type: 'riskyWin', amount: RISKY_WIN, perfectMonth: true })],
+            U('Calculated Risk', { type: 'risky', per: 3 }),
+            U('NOC Liaison', ability('Rollback', 5, 'undoes the added work from the last failed Activation Risky roll')),
+            U('Five Nines', { type: 'riskyWin', amount: RISKY_WIN, perfectMonth: true })],
           B: [
-            U('Window Buffer', 'Window Buffer', { type: 'templateCut', template: 'act-window-missed', per: 15, field: 'slots' }),
-            U('Standing Window', 'Standing Window', { type: 'templateFree', template: 'act-window-missed', field: 'slots' })] },
+            U('Window Buffer', { type: 'templateCut', template: 'act-window-missed', per: 15, field: 'slots' }),
+            U('Standing Window', { type: 'templateFree', template: 'act-window-missed', field: 'slots' })] },
         { name: 'Turn-Up', nodes: [
-          U('Final Sweep', 'Final Sweep', { type: 'closeout', per: 8 }),
-          U('Turn-Up Pay', 'Turn-Up Pay', { type: 'signOff', per: 15 }),
-          U('Cutover Batch', 'Cutover Batch', { type: 'cutover', pct: 5 }),
-          U('Subscriber Count', 'Subscribers', { type: 'rawPct', per: 1 }),
-          U('Launch Party', 'Launch Party', ability('Launch Party', 5, 'Jobs clearing in the next 3 workdays deliver +25% raw passings')),
-          U('Fiscal Close Champion', 'FC Champion', { type: 'none', text: 'Every month-close draft includes one Fiscal Close card.' }, { deferred: 'end' })] }
+          U('Final Sweep', { type: 'closeout', per: 8 }),
+          U('Turn-Up Pay', { type: 'signOff', per: 15 }),
+          U('Cutover Batch', { type: 'cutover', pct: 5 }),
+          U('Subscriber Count', { type: 'rawPct', per: 1 }),
+          U('Launch Party', ability('Launch Party', 5, 'Jobs clearing in the next 3 workdays deliver +25% raw passings')),
+          U('Fiscal Close Champion', { type: 'none', text: 'Every month-close draft includes one Fiscal Close card.' }, { deferred: 'end' })] }
       ]
     }
   };
 
   // Line D: the auto-clicker line, the same five unlocks on every map with the milestone's own names (Balance numbers).
   const AUTO_LINES = {
-    ce: ['Autopilot', ['Desk Autopilot', 'Macro Library', 'Second Monitor', 'Batch Queries', 'Lights-Out Desk'], ['Desk Autopilot', 'Macro Library', 'Second Monitor', 'Batch Queries', 'Lights-Out Desk']],
-    design: ['Plotting', ['Batch Plot', 'Script Library', 'Second Plotter', 'Plot Spooler', 'Overnight Plotting'], ['Batch Plot', 'Script Library', 'Second Plotter', 'Plot Spooler', 'Overnight Plotting']],
-    permit: ['Bots', ['Status Bot', 'Form Autofill', 'Second Bot', 'Portal Sync', 'Auto-Filing'], ['Status Bot', 'Form Autofill', 'Second Bot', 'Portal Sync', 'Auto-Filing']],
-    construction: ['Dispatch', ['Check-In Radio', 'Crew App', 'Dispatch Board', 'GPS Tracking', 'Self-Dispatch'], ['Check-In Radio', 'Crew App', 'Dispatch Board', 'GPS Tracking', 'Self-Dispatch']],
-    activation: ['Provisioning', ['Auto-Provisioning', 'Config Templates', 'Provisioning Server', 'Bulk Turn-Up', 'Zero-Touch Turn-Up'], ['Auto-Provisioning', 'Config Templates', 'Prov. Server', 'Bulk Turn-Up', 'Zero-Touch']]
+    ce: ['Autopilot', ['Desk Autopilot', 'Macro Library', 'Second Monitor', 'Batch Queries', 'Lights-Out Desk']],
+    design: ['Plotting', ['Batch Plot', 'Script Library', 'Second Plotter', 'Plot Spooler', 'Overnight Plotting']],
+    permit: ['Bots', ['Status Bot', 'Form Autofill', 'Second Bot', 'Portal Sync', 'Auto-Filing']],
+    construction: ['Dispatch', ['Check-In Radio', 'Crew App', 'Dispatch Board', 'GPS Tracking', 'Self-Dispatch']],
+    activation: ['Provisioning', ['Auto-Provisioning', 'Config Templates', 'Provisioning Server', 'Bulk Turn-Up', 'Zero-Touch Turn-Up']]
   };
   const AUTO_RATE = 0.25, AUTO_WEIGHT = 15, AUTO_RATE2 = 0.15, AUTO_ALL = 20;
   function autoLine(stage) {
-    const d = AUTO_LINES[stage], N = d[1], S = d[2];
+    const d = AUTO_LINES[stage], N = d[1];
     return { name: d[0], nodes: [
-      U(N[0], S[0], { type: 'auto', per: AUTO_RATE }),
-      U(N[1], S[1], { type: 'autoWeight', per: AUTO_WEIGHT }),
-      U(N[2], S[2], { type: 'autoSecond' }),
-      U(N[3], S[3], { type: 'autoRate', per: AUTO_RATE2 }),
-      U(N[4], S[4], { type: 'autoAll', next: { type: 'autoWeight', per: AUTO_ALL } }, { more: 'Each further level: auto-clicks are worth ' + AUTO_ALL + '% more.' })] };
+      U(N[0], { type: 'auto', per: AUTO_RATE }),
+      U(N[1], { type: 'autoWeight', per: AUTO_WEIGHT }),
+      U(N[2], { type: 'autoSecond' }),
+      U(N[3], { type: 'autoRate', per: AUTO_RATE2 }),
+      U(N[4], { type: 'autoAll', next: { type: 'autoWeight', per: AUTO_ALL } }, { more: 'Each further level: auto-clicks are worth ' + AUTO_ALL + '% more.' })] };
   }
   // Ends: what each further level adds (design/tree-v2.md section 3; Balance). `next` is read by the engine; the ten
   // deferred ends only describe theirs.
@@ -259,7 +259,7 @@
   // ---------- build the node list from the maps and the pattern ----------
   // Node: { id, stage, kind: 'start'|'upgrade'|'tri'|'end', shape: 'start'|'circle'|'square'|'hex'|'tri'|'end',
   //   line: 0..3 (null for start), branch: null|'A'|'B', pos (0-based along the line; branch nodes continue after the split),
-  //   needs: id|null, amp: the triangle before it on its line (null: fed by the start node), name, short, effect, more,
+  //   needs: id|null, amp: the triangle before it on its line (null: fed by the start node), name, effect, more,
   //   deferred, span (triangles: the upgrades and end they raise), order (line order, for focus) }
   const NODES = [], BY_ID = {}, BY_STAGE = {}, FEEDS = {};
   STAGES.forEach(function (stage) {
@@ -295,107 +295,107 @@
   // Each triangle's span: the upgrades and ends after it whose triangle it is (up to the next triangle, into every branch).
   NODES.forEach(function (n) { if (n.kind === 'tri') n.span = NODES.filter(function (u) { return u.amp === n.id; }).map(function (u) { return u.id; }); });
   NODES.forEach(function (n) { Object.freeze(n); });
-  const ROUTES = {
-    ce: { route: 'corners',
-      wide: { node: [290, 281],
-        lines: [
-          { name: [259, 163, 'end'], pts: [[226, 62, 'b', [[265, 62]]], [170, 62, 'b'], [114, 62, 'b'], [75, 132, 'r', [[75, 62]]], [75, 186, 'r'], [75, 226, 'r'], [75, 262, 'r']] },
-          { name: [259, 359, 'end'], pts: [[240, 490, 'b', [[265, 490]]], [184, 490, 'b'], [126, 490, 'a']], s2: [86, 448, 270, 'L'], stub: [[86, 490]],
-            A: [[null, 382, 'r'], [null, 336, 'r'], [null, 302, 'r']], B: [[150, 415, 'b'], [212, 415, 'b']] },
-          { name: [325, 160, 'start'], pts: [[362, 86, 'b', [[315, 86]]], [422, 86, 'b'], [482, 86, 'b'], [540, 140, 'l', [[540, 86]]], [540, 196, 'l'], [540, 258, 'l']] },
-          { name: [325, 350, 'start'], pts: [[365, 400, 'b', [[315, 400]]], [425, 400, 'b'], [485, 400, 'b'], [540, 468, 'l', [[510, 400], [540, 430]]], [540, 512, 'l']] }
-        ],
-        dim: ['ce-closeout-push', 'ce-hub-batching', -24], over: ['ce-headroom', 'ce-single-drop-path'] },
-      phone: null }
-  };
-  // Design, "staircase": each line leaves the node, runs out along an edge and steps outwards in 45 degree drops.
-  ROUTES.design = { route: 'staircase',
-    wide: { node: [290, 281],
+  const ROUTES = {};
+  // Capacity Engineering, "four corners": each line runs out from the node and turns its corners; A keeps to the top and left edge, B to a lower row.
+  ROUTES.ce = { route: 'corners',
+    wide: { node: [437, 265],
       lines: [
-        { name: [150, 252, 'end'], pts: [[265, 239, 'l'], [235, 203, 'a', [[265, 211], [257, 203]]], [189, 173, 'l', [[197, 203], [189, 195]]], [159, 143, 'a', [[189, 151], [181, 143]]], [113, 115, 'l', [[121, 143], [113, 135]]], [113, 75, 'l'], [75, 45, 'a', [[113, 53], [105, 45]]]] },
-        { name: [150, 318, 'end'], pts: [[265, 323, 'l'], [235, 359, 'b', [[265, 351], [257, 359]]], [189, 389, 'l', [[197, 359], [189, 367]]]], s2: [189, 417, 90, 'R'],
-          A: [[134, 458, 'b', [[170, 458]]], [96, 488, 'l', [[104, 458], [96, 466]]], [66, 518, 'b', [[96, 510], [88, 518]]]], B: [[224, 482, 'b', [[200, 474], [208, 482]]], [296, 482, 'b']] },
-        { name: [430, 252, 'start'], pts: [[315, 239, 'r'], [345, 203, 'a', [[315, 211], [323, 203]]], [391, 173, 'r', [[383, 203], [391, 195]]], [421, 143, 'a', [[391, 151], [399, 143]]], [467, 113, 'r', [[459, 143], [467, 135]]], [497, 83, 'a', [[467, 91], [475, 83]]]] },
-        { name: [430, 318, 'start'], pts: [[315, 323, 'r'], [345, 359, 'b', [[315, 351], [323, 359]]], [391, 389, 'r', [[383, 359], [391, 367]]], [421, 419, 'b', [[391, 411], [399, 419]]], [467, 457, 'r', [[459, 419], [467, 427]]]] }
+        { name: [400, 150, 'end'], pts: [[345, 58, 'b', [[412, 58]]], [270, 58, 'b'], [195, 58, 'b'], [120, 58, 'b'], [50, 143, 'r', [[50, 58]]], [50, 205, 'r'], [50, 267, 'r']] },
+        { name: [400, 385, 'end'], pts: [[342, 350, 'a', [[412, 350]]], [262, 350, 'a'], [182, 350, 'a']], s2: [120, 385, 90, 'L'], stub: [[120, 350]],
+          A: [[191, 463, 'b', [[131, 463]]], [266, 463, 'b'], [341, 463, 'b']], B: [[109, 438, 'l'], [109, 480, 'l']] },
+        { name: [474, 150, 'start'], pts: [[529, 58, 'b', [[462, 58]]], [604, 58, 'b'], [679, 58, 'b'], [749, 130, 'l', [[749, 58]]], [749, 192, 'l'], [749, 254, 'l']] },
+        { name: [474, 385, 'start'], pts: [[532, 350, 'a', [[462, 350]]], [602, 350, 'a'], [672, 350, 'a'], [742, 350, 'a'], [812, 350, 'a']] }
       ],
-      dim: ['design-passing-protection', 'design-contingency-route', -28], over: ['design-calculated-risk'] },
+      dim: ['ce-closeout-push', 'ce-hub-batching', -26], over: ['ce-headroom', 'ce-single-drop-path'] },
+    phone: null };
+  // Design, "staircase": each line leaves the node and steps outwards in short runs and 45 degree corners.
+  ROUTES.design = { route: 'staircase',
+    wide: { node: [437, 265],
+      lines: [
+        { name: [330, 258, 'end'], pts: [[412, 217, 'l', [], 75], [356, 187, 'a', [[412, 195], [404, 187]]], [300, 153, 'l', [[308, 187], [300, 179]]], [244, 123, 'a', [[300, 131], [292, 123]]], [172, 123, 'a'], [116, 89, 'l', [[124, 123], [116, 115]]], [44, 59, 'a', [[116, 67], [108, 59]]]] },
+        { name: [330, 285, 'end'], pts: [[412, 315, 'l', [], 72], [356, 345, 'b', [[412, 337], [404, 345]]], [300, 379, 'l', [[308, 345], [300, 353]]]], s2: [252, 409, 180, 'R'], stub: [[300, 401], [292, 409]],
+          A: [[169, 398, 'a'], [99, 398, 'a'], [29, 398, 'a']], B: [[171, 472, 'b', [[219, 464], [211, 472]]], [91, 472, 'b']] },
+        { name: [565, 228, 'start'], pts: [[462, 217, 'r'], [518, 187, 'a', [[462, 195], [470, 187]]], [574, 153, 'r', [[566, 187], [574, 179]]], [630, 123, 'a', [[574, 131], [582, 123]]], [686, 89, 'r', [[678, 123], [686, 115]]], [754, 59, 'a', [[686, 67], [694, 59]]]] },
+        { name: [565, 305, 'start'], pts: [[462, 313, 'r'], [518, 343, 'b', [[462, 335], [470, 343]]], [574, 377, 'r', [[566, 343], [574, 351]]], [630, 407, 'b', [[574, 399], [582, 407]]], [686, 441, 'r', [[678, 407], [686, 415]]]] }
+      ],
+      dim: ['design-passing-protection', 'design-contingency-route', -24], over: ['design-easement-check'] },
     phone: null };
   // Permitting, "fan": the four lines leave the node at four different angles and run long and straight.
   ROUTES.permit = { route: 'fan',
-    wide: { node: [290, 281],
+    wide: { node: [437, 265],
       lines: [
-        { name: [150, 252, 'end'], pts: [[265, 231, 'l'], [265, 197, 'l'], [265, 161, 'l'], [265, 121, 'l'], [265, 79, 'l'], [265, 45, 'l'], [265, 15, 'l']] },
-        { name: [210, 290, 'end'], pts: [[231, 337, 'r'], [197, 371, 'r'], [167, 401, 'r']], s2: [145, 423, 135, 'R'],
-          A: [[113.887, 408.556, 'l'], [113.887, 374.556, 'l'], [113.887, 340.556, 'l']], B: [[159.444, 468.113, 'b', [[129.444, 468.113]]], [229.444, 468.113, 'b']] },
-        { name: [432, 256, 'start'], pts: [[349, 215, 'r', [[315, 249]]], [383, 181, 'l'], [417, 147, 'l'], [451, 113, 'l'], [485, 79, 'l'], [519, 45, 'l']] },
-        { name: [452, 345, 'start'], pts: [[351, 349, 'r', [[315, 313]]], [387, 385, 'l'], [423, 421, 'l'], [459, 457, 'l'], [495, 493, 'l']] }
+        { name: [396, 236, 'end'], pts: [[348, 167, 'b', [[412, 167]], 80], [296, 167, 'a'], [244, 167, 'b'], [192, 167, 'a'], [140, 167, 'b'], [88, 167, 'a'], [36, 167, 'b']] },
+        { name: [385, 294, 'end'], pts: [[376, 323, 'l', [], 140, 14], [340, 359, 'l', [], 140, 14], [304, 395, 'r', [], 140, 14]], s2: [283, 416, 135, 'R'],
+          A: [[186.887, 431.556, 'b'], [114.887, 431.556, 'b'], [42.887, 431.556, 'b']], B: [[241.44400000000002, 473.113, 'r', [], 140, 14], [205.44400000000002, 509.113, 'r', [], 140, 14]] },
+        { name: [488, 240, 'start'], pts: [[499, 200, 'r', [[462, 237]], 140, 14], [536, 163, 'l', [], 140, 14], [573, 126, 'r', [], 140, 14], [610, 89, 'l', [], 140, 14], [647, 52, 'r', [], 140, 14], [684, 15, 'l', [], 140, 14]] },
+        { name: [560, 300, 'start'], pts: [[500, 341, 'l', [[462, 303]], 140, 14], [538, 379, 'r', [], 140, 14], [576, 417, 'r', [], 140, 14], [614, 455, 'l', [], 140, 14], [652, 493, 'r', [], 140, 14]] }
       ],
-      dim: ['permit-saved-progress', 'permit-paperless-filing', -26], over: ['permit-saved-progress'] },
+      dim: ['permit-revision-desk', 'permit-resubmittal-record', -24], over: ['permit-form-library', 'permit-status-bot'] },
     phone: null };
-  // Construction, "street grid": right-angle turns around blocks; line B splits at an intersection.
+  // Construction, "street grid": right-angle runs on a shared grid of streets around whole blocks; line B splits at an intersection.
   ROUTES.construction = { route: 'grid',
-    wide: { node: [290, 281],
+    wide: { node: [437, 265],
       lines: [
-        { name: [150, 255, 'end'], pts: [[265, 235, 'l'], [229, 200, 'a', [[265, 200]]], [149, 200, 'a'], [94, 135, 'r', [[94, 200]]], [94, 100, 'r'], [166, 60, 'a', [[94, 60]]], [258, 60, 'a']] },
-        { name: [150, 300, 'end'], pts: [[265, 333, 'l'], [265, 375, 'l'], [265, 411, 'l']], s2: [265, 441, 90, 'R'],
-          A: [[200, 491, 'a', [[254, 491]]], [140, 491, 'a'], [80, 491, 'a']], B: [[316, 491, 'b', [[276, 491]]], [384, 491, 'a']] },
-        { name: [432, 256, 'start'], pts: [[315, 233, 'r'], [315, 197, 'r'], [365, 150, 'a', [[315, 150]]], [435, 150, 'a'], [485, 90, 'l', [[485, 150]]], [485, 45, 'l']] },
-        { name: [452, 345, 'start'], pts: [[315, 333, 'r'], [360, 400, 'a', [[315, 400]]], [425, 400, 'a'], [460, 445, 'r', [[460, 400]]], [460, 485, 'r']] }
+        { name: [400, 215, 'end'], pts: [[351, 150, 'b', [[412, 150]]], [290, 100, 'r', [[290, 150]]], [230, 50, 'b', [[290, 50]]], [150, 50, 'a', [], 100], [70, 100, 'r', [[70, 50]]], [140, 150, 'b', [[70, 150]]], [210, 220, 'l', [[210, 150]]]] },
+        { name: [400, 312, 'end'], pts: [[412, 345, 'l', [], 80], [342, 380, 'b', [[412, 380]]], [272, 380, 'b']], s2: [230, 380, 180, 'R'],
+          A: [[150, 369, 'a'], [100, 419, 'l', [[100, 369]]], [40, 470, 'b', [[100, 470]]]], B: [[260, 470, 'b', [[197, 470]]], [348, 470, 'b']] },
+        { name: [474, 215, 'start'], pts: [[530, 150, 'b', [[462, 150]]], [600, 150, 'b'], [670, 100, 'l', [[670, 150]]], [740, 50, 'b', [[670, 50]]], [810, 110, 'l', [[810, 50]]], [810, 180, 'l']] },
+        { name: [474, 312, 'start'], pts: [[462, 345, 'r'], [540, 380, 'b', [[462, 380]]], [620, 412, 'r', [[620, 380]], 100], [700, 480, 'a', [[620, 480]]], [780, 480, 'a']] }
       ],
-      dim: ['construction-pothole-first', 'construction-spare-crew', 26], over: ['construction-mobilized-crew'] },
+      dim: ['construction-gps-tracking', 'construction-self-dispatch', 24], over: ['construction-mobilized-crew', 'construction-crew-coordination'] },
     phone: null };
   // Activation, "U-turn": every line runs out, turns twice and comes back towards the node; line B's branches nest.
   ROUTES.activation = { route: 'uturn',
-    wide: { node: [290, 281],
+    wide: { node: [437, 265],
       lines: [
-        { name: [200, 120, 'middle'], pts: [[265, 224, 'l'], [265, 184, 'l'], [225, 50, 'b', [[265, 50]]], [170, 50, 'a'], [130, 120, 'l', [[130, 50]]], [130, 170, 'l'], [130, 220, 'l']] },
-        { name: [175, 300, 'middle'], pts: [[265, 331, 'l'], [265, 365, 'l'], [229, 510, 'a', [[265, 510]]]], s2: [189, 510, 180, 'L'],
-          A: [[100, 461, 'l', [[100, 521]]], [100, 411, 'l'], [100, 361, 'l']], B: [[150, 454, 'r', [[150, 499]]], [150, 408, 'r']] },
-        { name: [385, 120, 'middle'], pts: [[315, 224, 'r'], [315, 184, 'r'], [355, 50, 'b', [[315, 50]]], [410, 50, 'a'], [450, 130, 'r', [[450, 50]]], [450, 190, 'r']] },
-        { name: [382, 466, 'middle'], pts: [[315, 338, 'r'], [315, 384, 'r'], [355, 510, 'a', [[315, 510]]], [410, 510, 'b'], [450, 440, 'r', [[450, 510]]]] }
+        { name: [400, 215, 'end'], pts: [[350, 50, 'b', [[412, 50]]], [265, 50, 'b'], [180, 50, 'b'], [105, 110, 'l', [[105, 50]]], [175, 170, 'a', [[105, 170]]], [255, 170, 'a'], [335, 170, 'a']] },
+        { name: [400, 300, 'end'], pts: [[350, 480, 'a', [[412, 480]], 130], [270, 480, 'a'], [190, 480, 'a']], s2: [110, 440, 270, 'R'], stub: [[110, 480]],
+          A: [[190, 380, 'b', [[121, 380]]], [280, 380, 'b'], [360, 380, 'b']], B: [[165, 310, 'b', [[99, 310]]], [245, 310, 'b']] },
+        { name: [474, 215, 'start'], pts: [[524, 50, 'b', [[462, 50]]], [609, 50, 'b'], [694, 50, 'b'], [769, 110, 'r', [[769, 50]]], [699, 170, 'a', [[769, 170]]], [619, 170, 'a']] },
+        { name: [474, 320, 'start'], pts: [[524, 480, 'a', [[462, 480]]], [609, 480, 'a'], [694, 420, 'r', [[694, 480]]], [624, 360, 'b', [[694, 360]]], [544, 360, 'b']] }
       ],
-      dim: ['activation-launch-party', 'activation-fiscal-close-champion', -26], over: ['activation-same-hub-cut', 'activation-zero-touch-turn-up'] },
+      dim: ['activation-final-sweep', 'activation-cutover-batch', -26], over: ['activation-same-hub-cut', 'activation-zero-touch-turn-up'] },
     phone: null };
   // Phone maps (342 wide, text scale 1): each follows its desktop map's idea, lines A and C up, B and D down.
   ROUTES.ce.phone = { node: [171, 330], h: 672,
     lines: [
-      { name: [55, 295, 'start'], pts: [[40, 270, 'r', [[152, 300], [40, 300]]], [40, 234, 'r'], [40, 198, 'r'], [40, 152, 'r'], [40, 116, 'r'], [40, 80, 'r'], [40, 30, 'r']] },
+      { name: [55, 295, 'start'], pts: [[40, 266, 'r', [[152, 300], [40, 300]], 130], [40, 230, 'r'], [40, 194, 'r'], [40, 142, 'r', [], 130], [40, 106, 'r'], [40, 70, 'r'], [40, 22, 'r']] },
       { name: [60, 377, 'start'], pts: [[50, 404, 'r', [[152, 360], [50, 360]]], [50, 440, 'r'], [50, 476, 'r']], s2: [50, 506, 90, 'R'],
         A: [[40.0, 566.0, 'r'], [40.0, 602.0, 'r'], [40.0, 648.0, 'r']], B: [[160.0, 576.0, 'r', [[60.0, 546.0], [160.0, 546.0]]], [160.0, 612.0, 'r']] },
-      { name: [287, 295, 'end'], pts: [[302, 270, 'l', [[190, 300], [302, 300]]], [302, 234, 'l'], [302, 198, 'l'], [302, 152, 'l'], [302, 116, 'l'], [302, 66, 'l']] },
+      { name: [287, 295, 'end'], pts: [[302, 270, 'l', [[190, 300], [302, 300]]], [302, 234, 'l'], [302, 198, 'l'], [302, 152, 'l'], [302, 116, 'l', [], 130], [302, 56, 'l', [], 130]] },
       { name: [287, 377, 'end'], pts: [[302, 404, 'l', [[190, 360], [302, 360]]], [302, 440, 'l'], [302, 476, 'l'], [302, 522, 'l'], [302, 558, 'l']] }
     ] };
-  ROUTES.design.phone = { node: [171, 372], h: 784,
+  ROUTES.design.phone = { node: [171, 372], h: 800,
     lines: [
       { name: [20, 362, 'start'], pts: [[152, 329, 'l'], [152, 295, 'l'], [122, 225, 'l', [[152, 279], [122, 249]]], [122, 191, 'l'], [92, 121, 'r', [[122, 175], [92, 145]]], [92, 75, 'r'], [92, 35, 'r']] },
       { name: [20, 392, 'start'], pts: [[152, 415, 'l'], [152, 449, 'l'], [112, 529, 'l', [[152, 465], [112, 505]]]], s2: [112, 559, 90, 'R'],
-        A: [[52.0, 679.0, 'r', [[52.0, 639.0]]], [52.0, 715.0, 'r'], [52.0, 761.0, 'r']], B: [[152.0, 639.0, 'r', [[152.0, 619.0]]], [152.0, 673.0, 'r']] },
+        A: [[52.0, 679.0, 'r', [[52.0, 639.0]]], [52.0, 727.0, 'r'], [52.0, 773.0, 'r']], B: [[152.0, 653.0, 'r', [[152.0, 619.0]]], [152.0, 699.0, 'r']] },
       { name: [322, 349, 'end'], pts: [[190, 325, 'r'], [190, 293, 'r'], [220, 225, 'r', [[190, 279], [220, 249]]], [220, 179, 'r'], [250, 109, 'r', [[220, 163], [250, 133]]], [250, 63, 'r']] },
       { name: [340, 403, 'end'], pts: [[190, 419, 'r'], [190, 451, 'r'], [230, 529, 'r', [[190, 465], [230, 505]]], [230, 575, 'r'], [230, 611, 'r']] }
     ] };
-  ROUTES.permit.phone = { node: [171, 278], h: 600,
+  ROUTES.permit.phone = { node: [171, 278], h: 612,
     lines: [
-      { name: [20, 268, 'start'], pts: [[152, 235, 'l'], [152, 201, 'l'], [152, 167, 'l'], [152, 133, 'l'], [152, 99, 'l'], [152, 65, 'l'], [152, 31, 'l']] },
+      { name: [20, 268, 'start'], pts: [[152, 235, 'l'], [152, 201, 'l'], [152, 167, 'l'], [152, 127, 'l'], [152, 87, 'l'], [152, 53, 'l'], [152, 19, 'l']] },
       { name: [20, 298, 'start'], pts: [[152, 321, 'l'], [152, 355, 'l'], [152, 389, 'l']], s2: [152, 419, 90, 'R'],
-        A: [[108.0, 483.0, 'l'], [74.0, 517.0, 'r'], [40.0, 551.0, 'r']], B: [[162.0, 529.0, 'r'], [162.0, 569.0, 'r']] },
-      { name: [322, 255, 'end'], pts: [[224, 217, 'r', [[190, 251]]], [258, 183, 'r'], [258, 149, 'l'], [258, 115, 'l'], [258, 81, 'l'], [258, 47, 'l']] },
+        A: [[112.0, 499.0, 'l', [[142.0, 469.0]], null, 14], [68.0, 543.0, 'r', [], null, 14], [28.0, 583.0, 'r', [], null, 14]], B: [[162.0, 529.0, 'r'], [162.0, 569.0, 'r']] },
+      { name: [322, 255, 'end'], pts: [[224, 217, 'r', [[190, 251]]], [258, 183, 'r'], [258, 149, 'l'], [258, 115, 'l'], [258, 81, 'l'], [258, 47, 'r']] },
       { name: [322, 309, 'end'], pts: [[224, 339, 'r', [[190, 305]]], [258, 373, 'r'], [258, 407, 'l'], [258, 441, 'l'], [258, 475, 'l']] }
     ] };
-  ROUTES.construction.phone = { node: [171, 330], h: 716,
+  ROUTES.construction.phone = { node: [171, 330], h: 724,
     lines: [
-      { name: [20, 320, 'start'], pts: [[152, 287, 'l'], [96, 257, 'a', [[152, 257]]], [40, 205, 'r', [[40, 257]]], [40, 155, 'r'], [90, 121, 'a', [[40, 121]]], [140, 74, 'l', [[140, 121]]], [140, 36, 'l']] },
+      { name: [20, 320, 'start'], pts: [[152, 287, 'l'], [96, 257, 'a', [[152, 257]]], [40, 205, 'r', [[40, 257]]], [40, 155, 'r', [], 130], [90, 121, 'a', [[40, 121]], 130], [140, 66, 'l', [[140, 121]]], [140, 28, 'l']] },
       { name: [20, 350, 'start'], pts: [[152, 373, 'l'], [96, 403, 'b', [[152, 403]]], [40, 469, 'r', [[40, 403]]]], s2: [40, 509, 90, 'R'],
-        A: [[30.0, 604.0, 'r'], [30.0, 650.0, 'r'], [30.0, 690.0, 'r']], B: [[86.0, 549.0, 'b', [[50.0, 549.0]]], [160.0, 549.0, 'b']] },
-      { name: [322, 307, 'end'], pts: [[190, 287, 'r'], [246, 257, 'a', [[190, 257]]], [302, 205, 'l', [[302, 257]]], [302, 159, 'l'], [251, 115, 'b', [[302, 115]]], [200, 70, 'r', [[200, 115]]]] },
+        A: [[30.0, 604.0, 'r', [], 130], [30.0, 658.0, 'r'], [30.0, 698.0, 'r']], B: [[86.0, 549.0, 'b', [[50.0, 549.0]]], [160.0, 549.0, 'b']] },
+      { name: [322, 307, 'end'], pts: [[190, 287, 'r'], [246, 257, 'a', [[190, 257]]], [302, 205, 'l', [[302, 257]], 130], [302, 149, 'l'], [251, 105, 'b', [[302, 105]]], [200, 60, 'r', [[200, 105]]]] },
       { name: [322, 360, 'end'], pts: [[190, 383, 'r'], [270, 403, 'b', [[190, 403]]], [302, 455, 'l', [[302, 403]]], [302, 501, 'l'], [251, 535, 'b', [[302, 535]]]] }
     ] };
-  ROUTES.activation.phone = { node: [171, 362], h: 722,
+  ROUTES.activation.phone = { node: [171, 362], h: 750,
     lines: [
       { name: [20, 337, 'start'], pts: [[152, 149, 'l'], [152, 113, 'l'], [112, 51, 'b', [[152, 51]]], [72, 51, 'a'], [40, 191, 'r', [[40, 51]]], [40, 237, 'r'], [40, 277, 'r']] },
-      { name: [20, 392, 'start'], pts: [[152, 409, 'l'], [152, 443, 'l'], [110, 602, 'b', [[152, 602]]]], s2: [71, 602, 180, 'R'],
-        A: [[31.0, 552.0, 'r', [[31.0, 592.0]]], [31.0, 516.0, 'r'], [31.0, 470.0, 'r']], B: [[31.0, 652.0, 'r', [[31.0, 612.0]]], [31.0, 688.0, 'r']] },
-      { name: [322, 339, 'end'], pts: [[190, 149, 'r'], [190, 113, 'r'], [246, 45, 'b', [[190, 45]]], [302, 185, 'l', [[302, 45]]], [302, 231, 'l'], [302, 271, 'l']] },
-      { name: [322, 393, 'end'], pts: [[190, 419, 'r'], [190, 457, 'r'], [246, 589, 'a', [[190, 589]]], [302, 529, 'l', [[302, 589]]], [302, 489, 'l']] }
+      { name: [20, 392, 'start'], pts: [[152, 415, 'l', [], 130], [152, 445, 'l'], [110, 585, 'b', [[152, 585]]]], s2: [71, 585, 180, 'L'],
+        A: [[31.0, 635.0, 'r', [[31.0, 595.0]], 130], [31.0, 681.0, 'r'], [31.0, 723.0, 'r']], B: [[31.0, 535.0, 'r', [[31.0, 575.0]]], [31.0, 499.0, 'r']] },
+      { name: [322, 339, 'end'], pts: [[190, 149, 'r'], [190, 113, 'r'], [246, 45, 'b', [[190, 45]]], [302, 181, 'l', [[302, 45]], 130], [302, 231, 'l'], [302, 271, 'l']] },
+      { name: [322, 393, 'end'], pts: [[190, 419, 'r'], [190, 457, 'r', [], 130], [246, 607, 'a', [[190, 607]]], [302, 547, 'l', [[302, 607]]], [302, 507, 'l']] }
     ] };
 
   // ---------- drawings ----------
@@ -479,7 +479,7 @@
   // The desktop map area in CSS pixels: each desktop drawing is centred on its start node, cropped to its extent (plus PAD,
   // PADX at the sides; the sheet numbers sit in the right one) and scaled to fill it, its text scale k chosen so that names show at
   // NAME_PX or more.
-  const WIDE_AREA = { w: 590, h: 566 }, NAME_PX = 11, PAD = 12, PADX = 20;
+  const WIDE_AREA = { w: 874, h: 530 }, NAME_PX = 12, PAD = 12, PADX = 20;
   const LAYOUTS = {};
   const res = function (p, prev) { return [p[0] === null || p[0] === undefined ? prev[0] : p[0], p[1] === null || p[1] === undefined ? prev[1] : p[1]]; };
   // One drawing at text scale k: nodes (centre, half sizes, direction, label), edges (the polyline into each unlock, centre
@@ -502,7 +502,7 @@
       const a = pts[pts.length - 2], b = pts[pts.length - 1], half = HALF[n.shape];
       out.edges[n.id] = pts;
       out.nodes[n.id] = { x: at[0], y: at[1], half: half, hw: half, hh: half, dir: Math.round(Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI) };
-      specs[n.id] = { side: p[2], max: p[4] };
+      specs[n.id] = { side: p[2], max: p[4], gap: p[5] };
       return at;
     };
     R.lines.forEach(function (L, li) {
@@ -573,7 +573,7 @@
         !segs.some(function (s) { return segHitsBox(s.a, s.b, grow(gb, 1)); });
     };
     const sn = out.nodes[start.id];
-    const startItems = wrapName(start.name, (wide ? 70 : 60) * k, k).map(function (t) { return { text: t, kind: 'bold' }; }).concat([{ text: LV_WIDEST.start, kind: 'lv' }]);
+    const startItems = wrapName(start.name, (wide ? 130 : 60) * k, k).map(function (t) { return { text: t, kind: 'bold' }; }).concat([{ text: LV_WIDEST.start, kind: 'lv' }]);
     sn.label = placeLabel(sn.x, sn.y, sn.hw, sn.hh, R.node[2] || 'r', startItems, k, g.gap);
     placed.push(sn.label.box);
     list.slice(1).forEach(function (n) {
@@ -583,9 +583,9 @@
       let first = null, pick = null;
       for (let i = 0; i < sides.length && !pick; i++) {
         for (let j = 0; j < maxes.length && !pick; j++) {
-          const items = wrapName(n.short, maxes[j] * k, k).map(function (t) { return { text: t, kind: 'name' }; });
+          const items = wrapName(n.name, maxes[j] * k, k).map(function (t) { return { text: t, kind: 'name' }; });
           if (n.kind !== 'tri') items.push({ text: LV_WIDEST[n.kind], kind: 'lv' });
-          const lb = placeLabel(nd.x, nd.y, nd.hw, nd.hh, sides[i], items, k);
+          const lb = placeLabel(nd.x, nd.y, nd.hw, nd.hh, sides[i], items, k, sp.gap);
           if (!first) first = lb;
           if (free(lb.box)) pick = lb;
         }
@@ -840,10 +840,11 @@
     const lv = atLevel !== undefined ? atLevel : level(state, id);
     return lv >= cap(state, id) ? null : price(state, id, lv);
   }
-  // The price of level lv + 1 under the state's price rules, cap or not (the save migration's buy-back refunds).
-  function price(state, id, lv) {
+  // The price of level lv + 1 under the state's price rules, cap or not. plain: without the ownedGrowth multiplier for
+  // levels already bought (the Build 14 save migration refunds removed levels at this plain price).
+  function price(state, id, lv, plain) {
     const n = BY_ID[id], c = cfg(state);
-    const g = Math.pow(c.ownedGrowth || 1, bought(state));
+    const g = plain ? 1 : Math.pow(c.ownedGrowth || 1, bought(state));
     if (n.kind === 'start') return round(state, c.startCost * Math.pow(c.startGrowth || 1, lv) * g);
     if (n.kind === 'tri') return round(state, c.triangleMult * levelOneCost(state, n) * g);
     const mult = n.kind === 'end' ? c.endMult : 1;

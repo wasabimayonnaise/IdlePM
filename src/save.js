@@ -85,8 +85,9 @@
     // id and ownership; a bought start node is level 1 and bought ends are level 1. Line A's second triangle was the
     // auto-clicker: it is renamed (a new id, still owned), and the old id is now line D's first upgrade, which starts at
     // level 2 when the old triangle was owned. The save's price rules are kept; the caps are Build 15's. Levels above a
-    // new cap are removed, highest first, and each is refunded to the bonus bank at its buy-back price (what it would cost
-    // to buy again under the save's rules); levels under a new, higher cap stay. Abilities, slots and cooldowns are kept.
+    // new cap are removed, highest first, and each is refunded to the bonus bank at its plain price (that level's price under
+    // the save's rules without the ownedGrowth multiplier, so a long game cannot refund a huge sum); levels under a new,
+    // higher cap stay. Abilities, slots and cooldowns are kept.
     5: function (e) {
       e.version = 6;
       const s = e.state, c = s.config.tree;
@@ -103,7 +104,7 @@
       Object.keys(levels).forEach(function (id) {
         while (levels[id] > TR.cap(s, id)) {
           levels[id]--; removed++;
-          refund += TR.price(s, id, levels[id]);
+          refund += TR.price(s, id, levels[id], true);
         }
       });
       s.bonusBank += refund;

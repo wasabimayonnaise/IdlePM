@@ -105,7 +105,6 @@
     '<svg viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5l5 5 5-5"/></svg></button></section><div class="hud-buttons">' +
     '<div class="counter bonus-counter" id="h-bank-box" data-test="bonus-counter" tabindex="0" aria-describedby="perk-tip" data-tip-title="Bonus passings" data-tip="">' +
     '<span class="label">Bonus</span><b id="h-bank" data-test="bonus-bank"></b></div><button id="h-tree" class="ghost" data-test="tree-button" aria-haspopup="dialog">Tech tree</button>' +
-    '<button id="h-stats" class="ghost" data-test="stats-button">Stats</button>' +
     '<button id="h-menu" class="ghost" data-test="menu-button" aria-haspopup="dialog">Menu</button></div><div id="h-msg" data-test="hud-message" role="status"></div></div>';
   // Bottom-right dock (since the 14.0 finish, on every layout): one Play/Pause toggle, one speed button that cycles through
   // the speeds (1× → 1.5× → 3× → 5× → 1×, showing the current one) and the phase button. On a phone also the Perks button
@@ -159,7 +158,6 @@
     this.setAttribute('aria-label', notesOpen ? 'Show one line of general notes' : 'Show all general notes');
     render();
   });
-  $('h-stats').addEventListener('click', function () { if (state && !passive) openInfo({ mode: 'stats', tab: 'overview', source: 'current' }); });
   $('h-tree').addEventListener('click', function () { treeAction('tree'); });
   // The Bonus counter opens the tech tree too (on a phone it is the way in): a click, or Enter / Space when focused.
   $('h-bank-box').addEventListener('click', function () { treeAction('tree'); });
@@ -1318,6 +1316,8 @@
       const texts = Array.prototype.slice.call(c.querySelectorAll('.otext'));
       texts.forEach(function (t) { t.classList.remove('eff-sm', 'eff-clamp'); t.removeAttribute('data-fit'); });
       c.removeAttribute('data-tip'); c.removeAttribute('data-tip-title'); c.removeAttribute('aria-describedby');
+      // The phone's issue rows (Build 15.0) grow with their text: nothing to fit (the stamp's slam would read as overflow).
+      if (isPhone() && c.closest('.issue-choices')) return;
       if (c.scrollHeight <= c.clientHeight + 1) return;
       texts.forEach(function (t) { t.classList.add('eff-sm'); t.dataset.fit = 'sm'; });
       if (c.scrollHeight <= c.clientHeight + 1) return;
@@ -1921,6 +1921,13 @@
   function resultShown(dlg) {
     const cont = issueHold.pending ? null : dlg.querySelector('[data-result-close]');
     (cont || dlg).focus();
+    // Phone (Build 15.0): the cards are stacked rows and the body may scroll; it opens scrolled so the chosen row and its
+    // stamp are in view, with as much of the outcome box under it as fits.
+    const body = dlg.querySelector('[data-test="popup-body"]'), chosen = dlg.querySelector('.res-chosen');
+    if (body && chosen && body.scrollHeight > body.clientHeight + 1) {
+      const b = body.getBoundingClientRect(), c = chosen.getBoundingClientRect();
+      if (c.bottom > b.bottom || c.top < b.top) body.scrollTop += c.top - b.top - 8;
+    }
     const offer = issueHold.pending ? E.lossOffer(state) : null;
     const live = dlg.querySelector('[data-test="issue-result-live"]'), say = FB.issueStamp(issueHold.record).say + (offer ? ' ' + offer.name + ' is ready: ' + offer.offer + '.' : '');
     setTimeout(function () { if (live.isConnected) live.textContent = say; }, 60);
@@ -1976,17 +1983,19 @@
     if (v.empty) {
       return '<button type="button" class="abtn st-empty" data-test="ability-slot" data-slot="' + v.slot + '" data-status="empty" aria-disabled="true" aria-describedby="perk-tip"' +
         ' aria-label="Ability slot ' + key + ', empty. Equip an ability at a quarter close." data-tip-title="Empty slot" data-tip="Equip an ability at a quarter close (the Abilities button in the tech tree).">' +
-        '<span class="abtn-t"><span class="abtn-n">Empty slot</span><span class="abtn-s">' + (phone ? '' : key + ' · ') + 'EQUIP AT Q CLOSE</span></span>' +
-        (phone ? '' : '<span class="abtn-k" aria-hidden="true">' + key + '</span>') + '</button>';
+        '<span class="abtn-t"><span class="abtn-n">Empty slot</span>' + (phone ? '' : '<span class="abtn-s">' + key + ' · EQUIP AT Q CLOSE</span>') + '</span>' +
+        (phone ? '<span class="abtn-i" aria-hidden="true"></span>' : '<span class="abtn-k" aria-hidden="true">' + key + '</span>') + '</button>';
     }
     const flash = abFlash[v.slot] && abFlash[v.slot] > Date.now() && !reducedMotion();
     const status = flash ? 'fired' : v.status;
     const sub = flash ? 'FIRED' : status === 'ready' ? 'READY' : status === 'running' ? v.run.text : status === 'armed' ? v.reason : status === 'cooling' ? AB.weeksText(v.weeksLeft) : v.reason;
     const words = status === 'ready' ? 'ready' : status === 'fired' ? 'fired' : status === 'running' ? 'running, ' + runWords(v)
       : status === 'armed' ? 'armed, ' + v.why.replace(/^Armed: it /, '').replace(/\.$/, '') : status === 'cooling' ? 'cooling down, ' + AB.weeksLong(v.weeksLeft) + ' left' : v.why;
+    // Build 15.0, the phone: the name and the coloured dot only (filled when it can fire or is working); the state line is
+    // in the long-press text (data-tip), so the three buttons share the row equally at every phone width.
     let ind = '<span class="abtn-i" aria-hidden="true"></span>';
-    if (status === 'cooling') ind = '<span class="abtn-pie" aria-hidden="true" style="--fill:' + Math.round((1 - v.cool) * 100) + '%"></span>';
-    const bar = status === 'running' ? '<span class="abtn-bar" aria-hidden="true" style="width:' + Math.max(0, Math.min(100, 100 * v.run.left / v.run.total)).toFixed(1) + '%"></span>' : '';
+    if (status === 'cooling' && !phone) ind = '<span class="abtn-pie" aria-hidden="true" style="--fill:' + Math.round((1 - v.cool) * 100) + '%"></span>';
+    const bar = status === 'running' && !phone ? '<span class="abtn-bar" aria-hidden="true" style="width:' + Math.max(0, Math.min(100, 100 * v.run.left / v.run.total)).toFixed(1) + '%"></span>' : '';
     const usable = status === 'ready';
     // The hover text always names the state (the compact dock buttons show no state line).
     const stateLine = status === 'ready' ? 'Ready.' : status === 'fired' ? 'Fired.' : status === 'running' ? 'Running: ' + runWords(v) + '.'
@@ -1994,7 +2003,7 @@
     const tip = v.text + '.|' + stateLine + '|Key ' + key + ' · every ' + v.every + ' weeks · ' + AB.KIND_NAMES[v.kind];
     return '<button type="button" class="abtn ms-' + v.stage + ' st-' + status + '" data-test="ability-slot" data-slot="' + v.slot + '" data-ability="' + v.id + '" data-status="' + status + '"' +
       (usable ? '' : ' aria-disabled="true"') + ' aria-keyshortcuts="' + key + '" aria-describedby="perk-tip" aria-label="' + esc(v.name + ', ' + words + ', key ' + key) + '" data-tip-title="' + esc(v.name) + '" data-tip="' + esc(tip) + '">' +
-      '<span class="abtn-t"><span class="abtn-n">' + esc(v.name) + '</span><span class="abtn-s">' + (phone ? '' : key + ' · ') + esc(sub) + '</span></span>' + ind +
+      '<span class="abtn-t"><span class="abtn-n">' + esc(v.name) + '</span>' + (phone ? '' : '<span class="abtn-s">' + key + ' · ' + esc(sub) + '</span>') + '</span>' + ind +
       (phone ? '' : '<span class="abtn-k" aria-hidden="true">' + key + '</span>') + bar + '</button>';
   }
   function renderAbilities() {
@@ -3019,6 +3028,8 @@
     if (a === 'menu-tab') { setScreen(Object.assign({}, screen, { tab: arg })); return; }
     if (a === 'history') { openInfo({ mode: 'history', view: 'games', filter: 'all' }); return; }
     if (a === 'year-stats') { openInfo({ mode: 'stats', tab: 'overview', source: 'current' }); return; }
+    // From the Menu: Stats takes the Menu's place, so Close goes back to the board as the old top-bar button did.
+    if (a === 'menu-stats') { setScreen({ mode: 'stats', tab: 'overview', source: 'current', back: screen.back }); return; }
     if (a === 'entry-stats') {
       const e = history.find(function (x) { return x.id === arg; });
       if (e) setScreen({ mode: 'stats', tab: 'overview', source: state && !passive && e.id === run.id ? 'current' : 'entry', entry: e, back: screen });
@@ -3193,6 +3204,7 @@
       const lineName = n.kind === 'start' ? 'Start' : TR.PORTS[n.line] + ' · ' + TR.lineNames(stage)[n.line];
       const stateWord = deferred ? 'coming in the next update' : n.kind === 'tri' ? (TR.owned(state, n.id) ? 'unlocked' : look === 'locked' ? 'locked' : 'can be unlocked')
         : 'level ' + lv + ' of ' + cap + (look === 'locked' ? ', locked' : '');
+      const sayAfford = ttAffordable(n.id) ? ', can be afforded now' : '';
       const lab = '<g class="tt-lab" data-lab="' + n.id + '">' + nd.label.lines.map(function (ln) {
         if (ln.kind === 'lv') return ttText(nd.label.x, ln.y, TR.levelText(n, lv, cap), 'tt-lv', nd.label.anchor, 0, lvFill);
         return ttText(nd.label.x, ln.y, ln.text, 'tt-name' + (on || n.kind === 'start' ? ' b' : ''), nd.label.anchor, 0, nameFill);
@@ -3201,17 +3213,22 @@
       const rr = function (g, extra) { return '<rect x="' + (x - nd.hw - g) + '" y="' + (y - nd.hh - g) + '" width="' + (2 * (nd.hw + g)) + '" height="' + (2 * (nd.hh + g)) + '" rx="' + (6 + g) + '" fill="none" stroke="#F2EEFF"' + extra + '/>'; };
       const ring = !on ? '' : n.kind === 'start' ? rr(phone ? 4 : 5, ' stroke-width="1.5" stroke-dasharray="2 3" data-test="tree-selected"')
         : '<circle cx="' + x + '" cy="' + y + '" r="' + (phone ? 17 : 19) + '" fill="none" stroke="#F2EEFF" stroke-width="1.5" stroke-dasharray="2 3" data-test="tree-selected"/>';
+      // Affordable now: a thin ring in the line's colour just outside the shape, breathing slowly (steady under reduced
+      // motion). Unlike the selected triangle's glow (a soft filled halo) it is a crisp outline with nothing inside.
+      const afford = !ttAffordable(n.id) ? '' : n.kind === 'start'
+        ? '<rect class="tt-afford" data-test="tree-afford" data-afford="' + n.id + '" x="' + (x - nd.hw - 4) + '" y="' + (y - nd.hh - 4) + '" width="' + (2 * nd.hw + 8) + '" height="' + (2 * nd.hh + 8) + '" rx="9" fill="none" stroke="#C9B6FF"/>'
+        : '<circle class="tt-afford" data-test="tree-afford" data-afford="' + n.id + '" cx="' + x + '" cy="' + y + '" r="' + (nd.half + 4) + '" fill="none" stroke="' + c + '"/>';
       const hit = n.kind === 'start' ? '<rect class="tt-hit" x="' + (x - nd.hw - 4) + '" y="' + (y - nd.hh - 4) + '" width="' + (2 * nd.hw + 8) + '" height="' + (2 * nd.hh + 8) + '" fill="transparent"/>' +
         '<rect class="tt-focus" x="' + (x - nd.hw - 7) + '" y="' + (y - nd.hh - 7) + '" width="' + (2 * nd.hw + 14) + '" height="' + (2 * nd.hh + 14) + '" rx="10" fill="none"/>'
         : '<circle class="tt-hit" cx="' + x + '" cy="' + y + '" r="20" fill="transparent"/><circle class="tt-focus" cx="' + x + '" cy="' + y + '" r="22" fill="none"/>';
       marks += '<g class="tt-node" role="button" tabindex="0" data-tree-node="' + n.id + '" data-test="tree-node" data-kind="' + n.kind + '" data-look="' + look + '"' + (on ? ' aria-current="true"' : '') +
-        ' aria-label="' + esc(n.name + ', ' + lineName + ', ' + stateWord) + '">' + hit +
-        ring + '<g class="tt-shape" data-shape="' + n.id + '"' + (look === 'locked' ? ' data-texture="hatch"' : '') + '>' + ttShape(n, x, y, look, phone, nd.dir, nd) + '</g>' + lab + '</g>';
+        ' aria-label="' + esc(n.name + ', ' + lineName + ', ' + stateWord + sayAfford) + '">' + hit +
+        afford + ring + '<g class="tt-shape" data-shape="' + n.id + '"' + (look === 'locked' ? ' data-texture="hatch"' : '') + '>' + ttShape(n, x, y, look, phone, nd.dir, nd) + '</g>' + lab + '</g>';
     });
-    // Desktop: the drawing is centred on the node, cropped to its extent and drawn at L.px (the map area); its text scale k
-    // keeps names at 11px or more. Phone: the map fills the width and scrolls.
+    // Desktop: the drawing is centred on the node, cropped to its extent and scaled to fill the map area (which grows with the
+    // window); its text scale k keeps names at 12px or more in the smallest area (1366 x 768). Phone: the map fills the width and scrolls.
     return '<svg class="tt-map" data-test="tree-map" data-route="' + L.route + '" role="group" aria-label="' + esc(TR.STAGE_NAMES[stage] + ' upgrades: four lines from ' + start.name) + '" viewBox="' + L.vb.join(' ') + '"' +
-      (phone ? '' : ' width="' + L.px[0] + '" height="' + L.px[1] + '"') + ' style="--tt-k:' + L.k + '">' + TT_HATCH +
+      (phone ? '' : ' preserveAspectRatio="xMidYMid meet"') + ' style="--tt-k:' + L.k + '">' + TT_HATCH +
       ttDecor(L) + glow + edges + labels + marks + '</svg>';
   }
   // The details of the selected unlock: line and name, what it does (and what each further level adds), its level, what it
@@ -3255,6 +3272,9 @@
       esc(TR.STAGE_NAMES[stage].toUpperCase()) + '</span><span class="tt-tb-meta">UNLOCKS ' + cnt.owned + '/' + cnt.total + ' · REV ' + esc(String(window.IDLEPM_RELEASE || SV.BUILD)) + '</span></div>';
     return '<div class="tt-side"><div class="tt-details" data-test="tree-details" aria-live="polite">' + SH.frame('tree-details') + html + '</div>' + title + '</div>';
   }
+  // Can the player afford this unlock's next step right now (the one before it owned, below its cap, the bank covers the
+  // price)? Shown between quarter closes too, so the player can plan; the buy button still follows the window.
+  function ttAffordable(id) { return TR.canBuy(state, id).ok; }
   function ttDefaultSel(stage) {
     const list = TR.nodes(stage);
     return (list.find(function (n) { return TR.canBuy(state, n.id).ok; }) || list.find(function (n) { return TR.status(state, n.id) === 'buyable'; }) || list[0]).id;
@@ -3266,10 +3286,10 @@
     const label = w.open ? (phone ? 'Q' + w.quarter + ' close · Year ' + state.year : (w.yearEnd ? 'Year-end close' : 'Quarter close') + ' · Q' + w.quarter + ' · Year ' + state.year)
       : 'View only · Year ' + state.year;
     const tabs = '<div role="tablist" class="tt-tabs" aria-label="Milestones">' + TR.STAGES.map(function (st) {
-      const on = st === stage, cnt = TR.count(state, st);
+      const on = st === stage, cnt = TR.count(state, st), dot = TR.nodes(st).some(function (m) { return ttAffordable(m.id); });
       return '<button role="tab" class="tt-tab ms-' + st + '" id="tt-tab-' + st + '" data-test="tree-tab-' + st + '" aria-selected="' + on + '" aria-controls="tt-panel" tabindex="' + (on ? 0 : -1) + '" data-sv="tree-tab" data-arg="' + st + '"' +
-        (on && sc.focus !== 'node' ? ' data-autofocus' : '') + '><span class="tt-badge' + (cnt.owned ? ' some' : '') + '">' + TR.BADGES[st] + '</span><span class="tt-tabtext"><span class="tt-tabname">' + TT_TAB[st] +
-        '</span><span class="tt-cnt" data-test="tree-count">' + cnt.owned + (phone ? '/' : ' / ') + cnt.total + '</span></span></button>';
+        (on && sc.focus !== 'node' ? ' data-autofocus' : '') + '><span class="tt-badge' + (cnt.owned ? ' some' : '') + '">' + TR.BADGES[st] + (dot ? '<i class="tt-dot" data-test="tree-dot" aria-hidden="true"></i>' : '') + '</span><span class="tt-tabtext"><span class="tt-tabname">' + TT_TAB[st] +
+        '</span><span class="tt-cnt" data-test="tree-count">' + cnt.owned + (phone ? '/' : ' / ') + cnt.total + '</span>' + (dot ? '<span class="sr-only">, something affordable</span>' : '') + '</span></button>';
     }).join('') + '</div>';
     let map = ttMap(stage, sel, phone);
     if (sc.focus === 'node') map = map.replace('data-tree-node="' + sel + '"', 'data-tree-node="' + sel + '" data-autofocus');
@@ -3417,6 +3437,8 @@
     return { id: 'menu', label: 'Menu · seed ' + run.seed + ' · Build ' + esc(SV.BUILD), title: 'Menu', fill: true,
       body: '<div class="menu-body" data-test="menu">' + tabsHtml('Menu sections', MENU_TABS, t[0], 'menu-tab', function (id) { return MENU_TABS.find(function (x) { return x[0] === id; })[2] + '-toggle'; }, 'mtab-', 'menu-panel') +
         '<div role="tabpanel" id="menu-panel" data-test="' + t[2] + '" data-panel="' + t[0] + '" class="tab-panel" tabindex="0" aria-labelledby="mtab-' + t[0] + '">' + panel + '</div></div>',
+      // Stats moved here from the top bar in Build 15.0 (the Tech tree button took its place).
+      secondary: [secBtn('data-test="menu-stats" data-sv="menu-stats"', 'Stats')],
       primary: primaryBtn('data-test="menu-close" data-sv="close" data-esc', 'Close') };
   }
   // Clear past games; the current game's entry stays. Only the tab in control writes, so on the start screen this tab

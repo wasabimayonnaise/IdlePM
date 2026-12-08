@@ -1949,7 +1949,7 @@
     eq(['ce-desk-autopilot', 'design-batch-plot', 'permit-status-bot', 'construction-check-in-radio', 'activation-auto-provisioning'].map(function (id) { const n = TT.node(id); return n.shape + n.line + n.pos + n.effect.type; }).join(), 'circle30auto,circle30auto,circle30auto,circle30auto,circle30auto');
     // The words the game shows: never the design names of the pieces.
     const words = /\b(taps?|amplifiers?|splitters?|terminators?|fiber nodes?|spans?|plant maps?|octagons?|bullseyes?)\b/i;
-    TT.nodes().forEach(function (n) { assert(!words.test(TT.detailsText(n).join(' ') + ' ' + n.name + ' ' + n.short + ' ' + TT.deferredNote(n)), n.id + ': ' + TT.effectText(n)); });
+    TT.nodes().forEach(function (n) { assert(!words.test(TT.detailsText(n).join(' ') + ' ' + n.name + ' ' + TT.deferredNote(n)), n.id + ': ' + TT.effectText(n)); });
   });
 
   test('tree: level caps by shape (circle 2, square 4, hexagon 8, end 2); a triangle raises only what comes after it (+3, through a split, up to the next triangle or the end); node levels raise the first upgrades', function () {
@@ -3632,7 +3632,7 @@
     eq(HL.issue.pending.ability, 'second-look'); eq(E.acceptResult(HL, 0).ok, true); near(E.jobById(HL, 'D').cur.work, 6);
   });
 
-  test('save: a Build 14 (v5) save migrates to Build 15 (v6): ids kept, the node and ends at level 1, levels over a new cap refunded at the buy-back price, the old auto-clicker triangle renamed and line D\'s circle at level 2, abilities unchanged, a one-time notice', function () {
+  test('save: a Build 14 (v5) save migrates to Build 15 (v6): ids kept, the node and ends at level 1, levels over a new cap refunded at their plain price, the old auto-clicker triangle renamed and line D\'s circle at level 2, abilities unchanged, a one-time notice', function () {
     const s = abGame([jd({ id: 'A', housings: 2 })], []);
     s.bonusBank = 1000;
     const e = JSON.parse(saveText(s));
@@ -3654,12 +3654,14 @@
     eq([lv['ce-load-study-templates'], lv['ce-data-hygiene'], lv['ce-desk-follow-ups'], lv['ce-single-drop-path'], lv['ce-queue-sweep'], lv['ce-calculated-risk'], lv['construction-foreman-calls']].join(),
       '2,2,4,5,3,5,2', 'levels over a new cap come down to it (circles 6 and 3 to 2); the rest are kept');
     eq(st.tree.redrawn.levels, 5, 'five levels removed');
-    // The refund: what the five removed levels cost to buy back from the migrated game, in order.
-    const b = clone(st); let back = 0;
+    // The refund: the five removed levels at their plain prices (the price formula without the ownedGrowth multiplier for
+    // levels already bought), so it stays below what they would cost to buy back.
+    const b = clone(st); let back = 0, buyBack = 0;
     [['ce-data-hygiene', 2], ['ce-load-study-templates', 2], ['ce-load-study-templates', 3], ['ce-load-study-templates', 4], ['ce-load-study-templates', 5]].forEach(function (x) {
-      back += TT.price(b, x[0], x[1]); b.tree.levels[x[0]] = x[1] + 1;
+      back += TT.price(b, x[0], x[1], true); buyBack += TT.price(b, x[0], x[1]); b.tree.levels[x[0]] = x[1] + 1;
     });
-    eq(st.tree.redrawn.refund, back, 'refunded at the buy-back price'); assert(back > 0);
+    eq(st.tree.redrawn.refund, back, 'refunded at the plain price'); assert(back > 0 && back < buyBack, 'less than the buy-back price (' + back + ' < ' + buyBack + ')');
+    eq(TT.price(b, 'ce-load-study-templates', 2, true), 2300, 'a plain price: 900 x 1.6^2, rounded');
     near(st.bonusBank, 1000 + back, 'into the bonus bank', 1e-9);
     const L = PM.save.loadEnvelope(p.envelope, 0);
     eq(L.state.abilities.slots.join(), 'forecast,,', 'abilities unchanged');
