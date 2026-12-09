@@ -13,7 +13,7 @@
     speed: { duration: 'permanent', tiers: { C: 10, B: 20, A: 35, S: 50 },
       text: '{stage} works {v}% faster.', trigger: 'Always on.' },
     slots: { duration: 'nextWeek', tiers: { C: 1, B: 2, A: 3, S: 4 },
-      text: '+{v} {stage} slot(s).', trigger: 'Always on during next week.' },
+      text: '+{v} {stage} slot(s).', trigger: 'Always on during next week.' }, // "slot(s)" reads as slot / slots (engine describeCard)
     hubStreak: { duration: 'permanent', tiers: { C: 10, B: 20, A: 30, S: 45 },
       text: '{v}% less {stage} work for a Job that starts {stage} right after a Job from the same hub.',
       trigger: 'Consecutive same-hub start in {stage}.' },
@@ -53,9 +53,11 @@
     });
   });
 
+  // Crew Check-In auto-clicks (15.1; it used to need a hover): it adds its rate to the milestone's automatic clicks, the
+  // same stream as the tech tree's line D (engine autoRate / runAutos). The id and mechanic name stay for saves.
   cardFamilies.push({ id: 'construction-hoverFollowUp', category: 'stage', stage: 'construction',
     mechanic: 'hoverFollowUp', name: 'Crew Check-In', duration: 'permanent', tiers: { C: 1, B: 1.25, A: 2, S: 2.5 },
-    text: '{v} automatic Follow Ups per second in {stage}.', trigger: 'Hover over an active Construction Job to follow up on that Job.' });
+    text: 'Follows up on the oldest {stage} Job automatically, {v} times a second.', trigger: 'Always on while the week runs.' });
 
   // Fiscal Close scoring cards: fixed values, no rarity. They pay bonus passings and never change raw passings.
   cardFamilies.push(
@@ -88,8 +90,8 @@
     weekSeconds: 60,
     // Follow Up clicks count in game time. A click credits workDaysPerClickAt1x x the current speed, so clicking at a
     // steady pace (per real second) credits the same work per game week at every speed. 0.004 workdays (2.4 work
-    // minutes) at 1x is 0.02 at 5x: half of Build 11's 0.04 at 5x. Crew Check-In autoclicks run in game time too: their
-    // rate (per real second) is multiplied by the speed and each is worth the 1x value.
+    // minutes) at 1x is 0.02 at 5x: half of Build 11's 0.04 at 5x. Automatic clicks (line D, Crew Check-In) run in game time
+    // too: their rate is per second of game time and each is worth the 1x value.
     followUp: { workDaysPerClickAt1x: 0.004 },
     // After a won year: next goal = last goal x goalGrowth + overshootShare x (raw passings - last goal), rounded to
     // roundTo. The twelve monthly base goals scale by the same factor and keep their shape.

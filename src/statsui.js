@@ -15,7 +15,7 @@
     { id: 'overview', label: 'Overview' }, { id: 'jobs', label: 'Jobs' }, { id: 'bottlenecks', label: 'Bottlenecks' },
     { id: 'clicking', label: 'Clicking' }, { id: 'issues', label: 'Issues & perks' }, { id: 'time', label: 'Time' }
   ];
-  const SOURCE_NAMES = { mouse: 'Mouse clicks', keyboard: 'Keyboard (Space/Enter)', crew: 'Crew Check-In (hover)' };
+  const SOURCE_NAMES = { mouse: 'Mouse clicks', keyboard: 'Keyboard (Space/Enter)', crew: 'Automatic (Crew Check-In, auto-clickers)' };
 
   // ---------- formatting ----------
   function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -186,7 +186,7 @@
     const nt = niceTicks(Math.max(plan[plan.length - 1], cum.length ? cum[cum.length - 1] : 0)), max = nt.max;
     const x = function (i) { return L + i * step; }, y = function (v) { return T + ph - v / max * ph; };
     const last = cum.length ? cum[cum.length - 1] : 0, planAt = cum.length ? plan[cum.length - 1] : 0;
-    let s = svgOpen('ch-cumulative', W, H, 'Cumulative raw passings against the yearly plan. ' + (cum.length ? 'After ' + cum.length + ' month(s): ' + num(last) +
+    let s = svgOpen('ch-cumulative', W, H, 'Cumulative raw passings against the yearly plan. ' + (cum.length ? 'After ' + cum.length + (cum.length === 1 ? ' month: ' : ' months: ') + num(last) +
       ' delivered against a plan of ' + num(planAt) + '. Full-year plan ' + num(plan[plan.length - 1]) + '.' : 'No month played yet.'), max, null, nt.ticks);
     s += yGrid(nt.ticks, y, L, W - R);
     names.forEach(function (n, i) { s += '<text class="ch-axis" x="' + x(i).toFixed(1) + '" y="' + (H - 12) + '" text-anchor="middle">' + n + '</text>'; });

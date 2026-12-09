@@ -25,6 +25,19 @@
 
   // Adds an item to a list of live bubbles and returns the oldest ones that must be removed
   // so that at most `max` stay on screen.
+  // Automatic clicks' time-off numbers (15.1): a landing on a Job whose number was first shown at most windowMs ago adds to
+  // that number (one bigger number instead of a stack); older entries drop out. list: [{ jobId, at, workDays, ... }] (kept
+  // by the page). Returns { entry, merged }.
+  const AUTO_MERGE_MS = 300;
+  function mergeAuto(list, jobId, workDays, now, windowMs) {
+    const w = windowMs === undefined ? AUTO_MERGE_MS : windowMs;
+    for (let i = list.length - 1; i >= 0; i--) if (now - list[i].at > w) list.splice(i, 1);
+    const e = list.find(function (x) { return x.jobId === jobId; });
+    if (e) { e.workDays += workDays; return { entry: e, merged: true }; }
+    const n = { jobId: jobId, at: now, workDays: workDays };
+    list.push(n);
+    return { entry: n, merged: false };
+  }
   function pushCapped(list, item, max) {
     const limit = max === undefined ? MAX_BUBBLES : max;
     list.push(item);
@@ -78,12 +91,12 @@
   }
 
   // The one status shown on a Job tile, by priority (the rest goes in the tile's tooltip):
-  // an open issue on this Job, housings still waiting in the queue (waiting = { count, pos }), Crew Check-In's autoclick
-  // rate, scope still pending, the revealed field work, no permit needed, reserve intake. Returns { text, kind } or null.
-  function tileStatus(job, autoHz, hasIssue, waiting) {
+  // an open issue on this Job, housings still waiting in the queue (waiting = { count, pos }), scope still pending, the
+  // revealed field work, no permit needed, reserve intake. Returns { text, kind } or null. (Automatic clicks show on the
+  // column's stopwatch, not on each tile: 15.1.)
+  function tileStatus(job, hasIssue, waiting) {
     if (hasIssue) return { text: 'Issue', kind: 'alert' };
     if (waiting && waiting.count) return { text: waiting.count + (waiting.count === 1 ? ' housing' : ' housings') + ' waiting · queue #' + waiting.pos, kind: 'wait' };
-    if (autoHz) return { text: 'Crew ' + autoHz + '/s', kind: 'crew' };
     if (job.scoped && !job.scopeRevealed) return { text: 'Scope pending', kind: 'scope' };
     if (job.complexity) return { text: job.complexity, kind: 'plain' };
     if (job.permitRequired === false) return { text: 'No permit', kind: 'plain' };
@@ -111,7 +124,7 @@
     const again = o.ability === 'second-look' ? 'Second Look, ' + (o.success ? 'approved' : 'denied again') : null;
     return { kind: kind, word: word, say: again ? again + ': ' + what : word.charAt(0) + word.slice(1).toLowerCase() + ': ' + what };
   }
-  return { MINUTES_PER_WORKDAY: MINUTES_PER_WORKDAY, MAX_BUBBLES: MAX_BUBBLES, creditLabel: creditLabel, pushCapped: pushCapped,
+  return { MINUTES_PER_WORKDAY: MINUTES_PER_WORKDAY, MAX_BUBBLES: MAX_BUBBLES, creditLabel: creditLabel, pushCapped: pushCapped, AUTO_MERGE_MS: AUTO_MERGE_MS, mergeAuto: mergeAuto,
     weekLabel: weekLabel, perkTooltip: perkTooltip, ICON_NAMES: Object.keys(ICONS), icon: icon, tileStatus: tileStatus,
     issueStamp: issueStamp };
 });

@@ -98,7 +98,7 @@ The 10 draft/token/perk ends stay **"Coming in the next update"** (not buyable) 
 | Design | Design Lead *(next update)* | One free reroll at each month close | +1 free reroll at each quarter close |
 | Design | Design Review Board | Design Risky wins pay bonus; three in a row pay double | Payout +50% |
 | Design | Contingency Route | Design Risky losses never cost passings | Design Risky losses add 15% less work |
-| Design | Design Standards *(next update)* | A 7th perk slot | L2: an 8th slot; after that Design perks +5% |
+| Design | Design Standards *(next update)* | Design perks +10% *(15.1: no longer a perk slot)* | Design perks +5% |
 | PER | Permit Lead *(next update)* | Upgrade tokens raise a card two tiers | 15% chance an upgrade uses no token |
 | PER | Resubmittal Record | Permitting Risky wins pay bonus; losses pay a quarter as much | Payout +50% |
 | PER | Paperless Filing | Jobs sent back for more drawings keep all Permitting progress | They redo Design 15% faster |
@@ -112,6 +112,16 @@ The 10 draft/token/perk ends stay **"Coming in the next update"** (not buyable) 
 | ACT | Standing Window | "Maintenance window missed" never costs a slot | Activation issues 3% less likely |
 | ACT | Fiscal Close Champion *(next update)* | Every month-close draft includes one Fiscal Close card | Fiscal Close card payouts +10% |
 | all | the D-line end | see section 1 | auto-clicks +20% |
+
+*15.1 change (agreed after the spec):* Design Standards no longer gives perk slots. The hand is always 6 perks (see also `design/economy.md`, "Future prestige ideas": cards kept from year to year take regular slots). Its new effect is Design perks +10% at level 1 and +5% for each further level *(Balance)*. It is still "Coming in the next update" (not buyable); the on-tree text says the same.
+
+### Round 9 screen rules (settled)
+
+Settled in 15.1 for the end-reward screens that come with the ten ends. Not built yet.
+
+- **Capacity Lead (4 or 5 draft cards).** On a phone the draft uses the same two-column grid of tilted card faces as every other card grid (an odd last card centred on its own row). On the desktop the cards stay in one row.
+- **Design Lead (free rerolls).** Free rerolls are use-it-or-lose-it at that draft: any not used are gone when the draft closes. They are used before any paid reroll. The button reads **"Reroll · FREE"** with a count of the free rerolls left.
+- **Construction Manager (reserve).** The reserve is an **extra** card on top of the normal pick (it does not use the pick). There is one reserve slot, to the left of the hand, drawn with a dashed outline and a **RESERVED** stamp, and hidden until the end is owned. A reserved card shows at the left of later drafts behind a dimension-line divider and can be taken as that draft's pick. It never expires. Reserving a new card while one is held asks before replacing it.
 
 ---
 

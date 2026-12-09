@@ -43,17 +43,30 @@ function treeFrame(vw, vh) {
   return Math.round(w) + 'x' + Math.round(h);
 }
 function pageFrame() {
-  const r = document.querySelector('[data-test="dialog"]').getBoundingClientRect();
-  return { size: Math.round(r.width) + 'x' + Math.round(r.height), x: Math.round(r.left), y: Math.round(r.top), vw: innerWidth, vh: innerHeight };
+  const d = document.querySelector('[data-test="dialog"]'), r = d.getBoundingClientRect();
+  // 15.1: how much empty room the body leaves under its content (0 when it fits its content), and whether it scrolls.
+  const body = d.querySelector('[data-test="popup-body"]');
+  let free = 0, scrolls = false;
+  if (body) {
+    const br = body.getBoundingClientRect(), cs = getComputedStyle(body);
+    const kids = Array.from(body.children).filter(function (k) { return k.getClientRects().length && getComputedStyle(k).position !== 'absolute'; });
+    const bottom = kids.length ? Math.max.apply(null, kids.map(function (k) { return k.getBoundingClientRect().bottom; })) : br.top + parseFloat(cs.paddingTop);
+    free = Math.round(br.bottom - parseFloat(cs.paddingBottom) - bottom);
+    const stack = body.querySelector('.report-stack');
+    scrolls = body.scrollHeight > body.clientHeight + 1 || (!!stack && stack.scrollHeight > stack.clientHeight + 1);
+  }
+  return { size: Math.round(r.width) + 'x' + Math.round(r.height), w: Math.round(r.width), h: Math.round(r.height), x: Math.round(r.left), y: Math.round(r.top), bottom: Math.round(r.bottom),
+    vw: innerWidth, vh: innerHeight, free: free, scrolls: scrolls, screen: d.getAttribute('data-test-screen') };
 }
-// Scrolling inside the popup: the body itself, or anything in it that scrolls. A report's Settlement and Breakdown views
-// (long lists) and the Stats / history / Menu panels may scroll in their own panel; nothing else may.
+// Scrolling inside the popup (15.1): a popup as tall as the screen scrolls its body (or a tabbed report its tab stack)
+// up and down, never sideways; the Stats / history / Menu panels scroll in their own panel; nothing else may scroll.
 function pageScroll() {
   const b = document.querySelector('[data-test="popup-body"]');
   if (!b) return null;
-  const allowed = '[data-test="settlement-view"], [data-test="breakdown-view"], [data-test="stats-panel"], [data-test="history-panel"], #menu-panel';
+  const allowed = '.report-stack, [data-test="stats-panel"], [data-test="history-panel"], #menu-panel';
   const over = [];
-  if (b.scrollHeight > b.clientHeight + 1) over.push('popup-body ' + b.scrollHeight + '>' + b.clientHeight);
+  if (b.scrollWidth > b.clientWidth + 1) over.push('popup-body scrolls sideways ' + b.scrollWidth + '>' + b.clientWidth);
+  b.querySelectorAll('.report-stack').forEach(function (e) { if (e.scrollWidth > e.clientWidth + 1) over.push('report-stack scrolls sideways'); });
   b.querySelectorAll('*').forEach(function (e) {
     if (e.matches(allowed) || e.closest(allowed)) return;
     const cs = getComputedStyle(e);
@@ -61,9 +74,29 @@ function pageScroll() {
   });
   return { over: over, vw: innerWidth, vh: innerHeight, screen: document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') };
 }
-// The sizes where popups are checked: the desktop (frame 880 x 620; the tech tree 880 x 780) and the phones (frame = screen
-// minus 12px a side).
-const CHECKED = { '1440x900': '880x620', '390x844': '366x820', '360x800': '336x776', '375x667': '351x643', '430x932': '406x908', '612x1300': '588x1276', '744x1133': '720x1109' };
+// The sizes where popups are checked. 15.1: a popup is as tall as its content, up to the screen (desktop: less 12px a
+// side, centred, 880 wide; phone, up to 760px wide: a sheet at the bottom, the screen's width, up to the screen less 40px),
+// then its body scrolls. The tabbed screens (Menu, Stats, history) keep a fixed frame: 880 x 620 on the desktop, the
+// screen's width by the screen less 40px on a phone.
+const CHECKED = ['1440x900', '390x844', '360x800', '375x667', '430x932', '612x1300', '744x1133'];
+const FIXED = ['menu', 'stats', 'history'];
+function frameRule(f) {
+  const phone = f.vw <= 760, maxH = phone ? f.vh - 40 : f.vh - 24;
+  const problems = [];
+  if (phone) {
+    if (f.w !== f.vw) problems.push('width ' + f.w + ', not the screen\'s ' + f.vw);
+    if (Math.abs(f.bottom - f.vh) > 1) problems.push('not at the bottom of the screen (bottom ' + f.bottom + ' of ' + f.vh + ')');
+  } else if (f.w !== Math.min(880, f.vw - 24)) problems.push('width ' + f.w + ', not ' + Math.min(880, f.vw - 24));
+  if (FIXED.indexOf(f.screen) >= 0) {
+    const h = phone ? f.vh - 40 : Math.min(620, f.vh - 24);
+    if (Math.abs(f.h - h) > 1) problems.push('height ' + f.h + ', not the fixed ' + h);
+    return problems;
+  }
+  if (f.h > maxH + 1) problems.push('taller than the screen allows (' + f.h + ' > ' + maxH + ')');
+  if (f.scrolls && Math.abs(f.h - maxH) > 1) problems.push('scrolls at ' + f.h + ' tall, below the ' + maxH + ' it may grow to');
+  if (!f.scrolls && f.free > 3) problems.push(f.free + 'px empty under the content');
+  return problems;
+}
 // The selected choice card: is its Selected tab fully visible (points across it hit-test to the tab: nothing clips or covers it),
 // and does every card's own content stay inside the card (so only the tab hangs out)?
 function pageSelectedTab() {
@@ -169,9 +202,14 @@ class Game {
   // except the tech tree and the Abilities picker, which share a larger frame since Build 15.0 (treeFrame).
   async waitScreen(screen, timeout) {
     await this.waitFor((s) => { const d = document.querySelector('[data-test="dialog"]'); return (d && d.getAttribute('data-test-screen')) === s; }, [screen], timeout, 'popup "' + screen + '"');
-    const f = await this.run(pageFrame), vp = f.vw + 'x' + f.vh, big = (screen === 'tree' || screen === 'tree-abilities') && f.vw > 760;
-    const want = big ? treeFrame(f.vw, f.vh) : CHECKED[vp];
-    if (want && f.size !== want) throw new Error('popup "' + screen + '" frame is ' + f.size + ' at ' + f.vw + 'x' + f.vh + ', not ' + want);
+    const f = await this.run(pageFrame), vp = f.vw + 'x' + f.vh, tree = screen === 'tree' || screen === 'tree-abilities';
+    if (tree && f.vw > 760) { const want = treeFrame(f.vw, f.vh); if (f.size !== want) throw new Error('popup "' + screen + '" frame is ' + f.size + ' at ' + vp + ', not ' + want); }
+    else if (!tree && CHECKED.indexOf(vp) >= 0) {
+      // A frame that grows with content can still be settling (fonts, the stamp): look again before failing.
+      let bad = frameRule(f);
+      if (bad.length) { await sleep(250); bad = frameRule(await this.run(pageFrame)); }
+      if (bad.length) throw new Error('popup "' + screen + '" frame at ' + vp + ' (' + f.size + '): ' + bad.join('; '));
+    }
     if (this.env.frames) this.env.frames.add(screen + ' ' + f.size + ' @' + f.vw + 'x' + f.vh);
     await this.noScroll();
     return f;
@@ -180,7 +218,7 @@ class Game {
   async noScroll() {
     const r = await this.run(pageScroll);
     const size = r && r.vw + 'x' + r.vh;
-    if (!r || !CHECKED[size] || NO_SCROLL.indexOf(r.screen) < 0) return;
+    if (!r || CHECKED.indexOf(size) < 0 || NO_SCROLL.indexOf(r.screen) < 0) return;
     if (r.vw <= 760 && (r.screen === 'issue' || r.screen === 'issue-result')) {
       const rows = await this.run(pageIssueRows);
       if (rows.problems.length) throw new Error('phone popup "' + r.screen + '" at ' + size + ': ' + rows.problems.join('; '));
@@ -209,7 +247,12 @@ class Game {
   count(hook, within) { return this.run((h, w) => { const r = w ? document.querySelector('[data-test="' + w + '"]') : document; return r ? r.querySelectorAll('[data-test="' + h + '"]').length : 0; }, hook, within || null); }
   text(hook) { return this.run((h) => { const el = document.querySelector('[data-test="' + h + '"]'); return el ? el.textContent : null; }, hook); }
   // A real mouse click (pointer events from the browser) on a hooked element.
+  // 15.1: a phone popup slides up as a sheet (0.2 s); a player's finger lands once it has stopped, so the point is taken then.
+  async settled() {
+    await this.waitFor(() => { const d = document.getElementById('dialog'); return !d || !d.getAnimations || d.getAnimations().every((a) => a.playState !== 'running'); }, [], 2000, 'the popup settled');
+  }
   async click(hook, index, within) {
+    await this.settled();
     const p = await this.run(pagePoint, hook, index || 0, within || null);
     if (p.error) throw new Error('cannot click: ' + p.error);
     await this.page.click(p.x, p.y);
@@ -222,12 +265,14 @@ class Game {
   }
   // Touch (phone flows): a tap or a double tap on a hooked element, and a finger pressed at a point.
   async tap(hook, index, within) {
+    await this.settled();
     const p = await this.run(pagePoint, hook, index || 0, within || null);
     if (p.error) throw new Error('cannot tap: ' + p.error);
     await this.page.tap(p.x, p.y);
     await sleep(80);
   }
   async doubleTap(hook, index, within) {
+    await this.settled();
     const p = await this.run(pagePoint, hook, index || 0, within || null);
     if (p.error) throw new Error('cannot double tap: ' + p.error);
     await this.page.doubleTap(p.x, p.y);
@@ -833,7 +878,13 @@ flows['board-ui'] = async function (env) {
   const pp = await g.run(() => { const c = document.querySelector('[data-test="perks"] .chip[data-perk]'); const r = c.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; });
   await g.page.move(pp.x, pp.y);
   await sleep(150);
-  env.check(/Trigger/.test(await g.run(tip)), 'hovering a perk card shows the perk tooltip');
+  // 15.1: the hand stays mini; its tooltip is the full card face (name, description, Lasts), not a text tooltip.
+  const handTip = await g.run(() => { const t = document.getElementById('perk-tip'); const f = t.hidden ? null : t.querySelector('[data-test="tip-card"]');
+    const c = document.querySelector('[data-test="perks"] .chip[data-perk]');
+    return f ? { name: (f.querySelector('.pc-name') || {}).textContent, eff: !!(f.querySelector('.pc-eff') || {}).textContent, lasts: /Lasts/i.test(f.textContent), art: !!f.querySelector('.pc-win svg'),
+      own: c.textContent.indexOf((f.querySelector('.pc-name') || {}).textContent) >= 0, w: Math.round(f.getBoundingClientRect().width), h: Math.round(f.getBoundingClientRect().height) } : null; });
+  env.check(!!handTip && handTip.eff && handTip.lasts && handTip.art && handTip.own && handTip.h * 13 >= handTip.w * 17 - 13,
+    'hovering a hand card shows its full card face (name, drawing, description, Lasts; 13:17 or taller): ' + JSON.stringify(handTip));
   await hover('goal-bar');
   await sleep(150);
   env.check(/Raw plan/.test(await g.run(tip)), 'the goal bar tooltip holds the raw plan');
@@ -881,38 +932,42 @@ flows['board-ui'] = async function (env) {
   await g.page.viewport(1440, 900, false);
 };
 
-// Crew Check-In: hover autoclicks on the tile under a still pointer (fixture: the perk is equipped through the dev handle).
+// Crew Check-In (15.1): an auto-clicker on the oldest active Construction Job, no hover. The column's stopwatch shows
+// it, and each click raises a time-off number over the Job; clicks within 0.3 s merge (fixture: the perk is equipped
+// through the dev handle).
 flows['crew'] = async function (env) {
   const g = await env.game();
   await g.startWeek1('seed=4&week=200');
   await g.run(() => { window.idlePMState.equipped.push({ familyId: 'construction-hoverFollowUp', rarity: 'S' }); });
   env.note('Crew Check-In equipped through window.idlePMState (fixture)');
   await g.speed(5);
-  let i = await g.waitFor(() => {
-    const all = Array.from(document.querySelectorAll('[data-test="job-follow"]'));
-    const k = all.findIndex((b) => b.getAttribute('data-follow-stage') === 'construction' && b.getAttribute('aria-disabled') !== 'true');
-    return k >= 0 ? k + 1 : 0;
-  }, [], 40000, 'an active Construction tile') - 1;
-  await g.speed(1);
-  i = await g.waitFor(() => {
-    const all = Array.from(document.querySelectorAll('[data-test="job-follow"]'));
-    const k = all.findIndex((b) => b.getAttribute('data-follow-stage') === 'construction' && b.getAttribute('aria-disabled') !== 'true');
-    return k >= 0 ? k + 1 : 0;
-  }, [], 40000, 'an active Construction tile at 1x') - 1;
-  env.check(/Crew \d/.test(await g.run((k) => document.querySelectorAll('[data-test="job-follow"]')[k].textContent, i)), 'the tile status shows the Crew Check-In rate');
-  if (!env.browser.hasFocus) { env.hand('Crew Check-In hover autoclicks (they need window focus, which headless Firefox never gives)'); return; }
-  const p = await g.run(pagePoint, 'job-follow', i, null);
+  await g.waitFor(() => Array.from(document.querySelectorAll('[data-test="job-follow"]')).some((b) => b.getAttribute('data-follow-stage') === 'construction' && b.getAttribute('aria-disabled') !== 'true'),
+    [], 40000, 'an active Construction tile');
+  await g.page.move(5, 5);  // the pointer is nowhere near a Job: nothing depends on it any more
+  const icon = await g.run(() => { const i = document.querySelector('[data-test="auto-icon"][data-stage="construction"]'); return i ? { title: i.getAttribute('title'), n: +i.getAttribute('data-clicks') } : null; });
+  env.check(!!icon && /Crew Check-In/.test(icon.title), 'Construction shows the stopwatch, titled Crew Check-In (' + JSON.stringify(icon) + ')');
+  env.check(await g.run(() => !Array.from(document.querySelectorAll('[data-test="job-follow"]')).some((b) => /Crew \d/.test(b.textContent))), 'no tile shows a "Crew x/s" status any more');
   const c0 = await g.run(() => window.idlePMState.stats.input.crew);
-  await g.page.move(p.x, p.y);
-  await sleep(2500);
+  await sleep(2000);
+  const after = await g.run(() => {
+    const i = document.querySelector('[data-test="auto-icon"][data-stage="construction"]');
+    const b = Array.from(document.querySelectorAll('[data-test="auto-bubble"]'));
+    return { crew: window.idlePMState.stats.input.crew, n: i ? +i.getAttribute('data-clicks') : -1, pulse: i ? i.className : '',
+      bubbles: b.length, merged: b.some((e) => +e.getAttribute('data-clicks') > 1), text: b.length ? b[0].textContent : '' };
+  });
+  env.check(after.crew - c0 >= 10, 'Crew Check-In S auto-clicks with no pointer on any Job (' + (after.crew - c0) + ' in 2 s at 5x)');
+  env.check(after.n > icon.n, 'the stopwatch ticks with each click (' + icon.n + ' -> ' + after.n + ')');
+  env.check(after.bubbles >= 1 && /^[-\u2212].* min$/.test(after.text), 'automatic clicks show a time-off number over the Job (' + after.bubbles + ', "' + after.text + '")');
+  env.check(after.merged, 'clicks on one Job within 0.3 s merge into one bigger number (12.5 clicks a second at 5x)');
+  env.check(await g.run(() => !Array.from(document.querySelectorAll('[data-test="auto-bubble"]')).some((e) => { const r = e.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth; })), 'the numbers stay on screen');
+  const where = await g.run(() => { const c = document.getElementById('col-construction').getBoundingClientRect();
+    return Array.from(document.querySelectorAll('[data-test="auto-bubble"]'), (e) => parseFloat(e.style.left)).filter((x) => x < c.left || x > c.right).length; });
+  env.check(where === 0, 'every number sits over the Construction column (a Job that just moved in is not marked in its old column)' + (where ? ': ' + where + ' outside' : ''));
+  await g.click('pause');
   const c1 = await g.run(() => window.idlePMState.stats.input.crew);
-  env.check(c1 - c0 >= 3, 'resting the pointer on the tile autoclicks (' + (c1 - c0) + ' in 2.5 s)');
-  env.check(await g.run(() => document.getElementById('perk-tip').hidden), 'no tile tooltip while Crew Check-In acts on the tile');
-  await g.page.move(5, 5);
-  await sleep(600);
-  const c2 = await g.run(() => window.idlePMState.stats.input.crew);
   await sleep(1000);
-  env.check(await g.run(() => window.idlePMState.stats.input.crew) === c2, 'moving off the tile stops the autoclicks');
+  env.check(await g.run(() => window.idlePMState.stats.input.crew) === c1, 'no auto-clicks while paused');
+  await g.click('pause');
 };
 
 flows['autosave'] = async function (env) {
@@ -1200,36 +1255,51 @@ function pageRarityContrast() {
   });
   return { tokens, shown };
 }
-// Perk cards (since 13.1): one proportion everywhere, 13:17, at two sizes. Every perk card shown (full .pcard, mini .mcard,
-// empty mini slots too) in the popup, the board's hand and the phone's perk sheet, measured untransformed (offset sizes).
-// Grids of minis stack from the top: the first row starts at the grid's top (no space inside the grid above the cards).
+// Perk cards (15.1: one card face). Every perk card in a popup is the full face (.pcard): at least 13:17 (taller when
+// its text needs it), every name at one size and every description whole (nothing shrinks or clamps). The hands keep the
+// mini (.mcard), exactly 13:17 at one size. Card grids: two columns on a phone, each card leaning by its own fixed angle
+// (straight when selected); no lean on the desktop; an odd last card on a phone sits centred on its row. Measured
+// untransformed (offset sizes).
 function pageCardShapes() {
-  const vis = (e) => !!e.offsetParent && getComputedStyle(e).visibility !== 'hidden';
-  const cards = Array.from(document.querySelectorAll('[data-test="dialog"] .pcard, [data-test="dialog"] .mcard, [data-test="perks"] .mcard')).filter(vis);
-  const out = cards.map((c) => ({ kind: c.classList.contains('mcard') ? 'mini' : 'full', w: c.offsetWidth, h: c.offsetHeight, where: c.closest('[data-test="dialog"]') ? 'popup' : 'hand',
-    small: c.classList.contains('small') }));
-  const grids = Array.from(document.querySelectorAll('[data-test="dialog"] .choices.grid, [data-test="dialog"] .loadout-grid, [data-test="perks"] .ps-grid')).filter(vis).map((g) => {
-    const first = Array.from(g.children).filter(vis)[0];
-    return first ? Math.round(first.offsetTop - g.offsetTop - parseFloat(getComputedStyle(g).paddingTop) - (g.offsetParent === first.offsetParent ? 0 : 0)) : 0;
+  const vis = (e) => !!e.offsetParent && getComputedStyle(e).visibility !== 'hidden' && !e.closest('.tab-sizer');
+  const phone = innerWidth <= 760;
+  const faces = Array.from(document.querySelectorAll('[data-test="dialog"] .pcard')).filter(vis);
+  const minis = Array.from(document.querySelectorAll('[data-test="dialog"] .mcard, [data-test="perks"] .mcard')).filter(vis);
+  const bad = [];
+  faces.forEach((c) => {
+    const name = (c.querySelector('.pc-name') || {}).textContent || '?';
+    if (c.offsetHeight * 13 < c.offsetWidth * 17 - 13) bad.push(name + ' face ' + c.offsetWidth + 'x' + c.offsetHeight + ' is shorter than 13:17');
+    c.querySelectorAll('.pc-name, .pc-eff').forEach((t) => { if (t.scrollHeight > t.clientHeight + 1 || t.scrollWidth > t.clientWidth + 1 || t.dataset.fit) bad.push(name + ' ' + t.className + ' is cut or shrunk'); });
+    if (!c.matches('[data-perk-face]')) bad.push(name + ' is not the shared card face');
+    const rot = getComputedStyle(c).rotate, sel = c.getAttribute('aria-checked') === 'true';
+    const leans = rot && rot !== 'none' && Math.abs(parseFloat(rot)) > 0.01;
+    if (!phone && leans) bad.push(name + ' leans on the desktop (' + rot + ')');
+    if (phone && c.closest('.face-grid') && !sel && !c.matches(':active, :focus-visible') && !leans) bad.push(name + ' does not lean on a phone');
+    if (phone && sel && leans) bad.push(name + ' is selected but still leans');
+    if (phone && leans && Math.abs(parseFloat(rot)) > 2.01) bad.push(name + ' leans more than 2deg (' + rot + ')');
   });
-  const bad = out.filter((c) => Math.abs(c.h / c.w - 17 / 13) > 0.03).map((c) => c.kind + ' ' + c.w + 'x' + c.h);
-  const minis = Array.from(new Set(out.filter((c) => c.kind === 'mini').map((c) => c.w + 'x' + c.h)));
-  return { n: out.length, full: out.filter((c) => c.kind === 'full').length, mini: out.filter((c) => c.kind === 'mini').length, bad: bad, minis: minis, gridGaps: grids };
-}
-// Tall phones (Build 14.0 follow-up, 820px or more of height): the popups' grids of minis fill the row, three across, so
-// their size follows the width (still 13:17); shorter phones keep the 70 x 92 mini.
-async function phoneMini(g) { return (await g.run(() => matchMedia('(max-width: 760px) and (min-height: 820px)').matches)) ? null : '70x92'; }
-// The row of three minis spans most of its box's width (tall phones).
-function pageMiniRow(sel) {
-  const c = Array.from(document.querySelectorAll(sel)).filter((x) => x.offsetParent), box = c.length ? c[0].parentElement.getBoundingClientRect() : null;
-  const row = c.filter((x) => x.offsetTop === c[0].offsetTop).map((x) => x.getBoundingClientRect());
-  return { n: row.length, w: row.length ? Math.round(row[0].width) : 0, span: row.length ? Math.round(Math.max(...row.map((r) => r.right)) - Math.min(...row.map((r) => r.left))) : 0, box: box ? Math.round(box.width) : 0 };
+  minis.forEach((c) => { if (Math.abs(c.offsetHeight / c.offsetWidth - 17 / 13) > 0.03) bad.push('mini ' + c.offsetWidth + 'x' + c.offsetHeight); });
+  const nameSizes = Array.from(new Set(faces.map((c) => getComputedStyle(c.querySelector('.pc-name')).fontSize)));
+  const grids = Array.from(document.querySelectorAll('[data-test="dialog"] .face-grid')).filter(vis).map((g) => {
+    const kids = Array.from(g.children).filter(vis);
+    const tops = Array.from(new Set(kids.map((k) => k.offsetTop)));
+    const perRow = tops.map((t) => kids.filter((k) => k.offsetTop === t).length);
+    const last = kids[kids.length - 1], lastAlone = kids.length > 1 && perRow[perRow.length - 1] === 1;
+    const gr = g.getBoundingClientRect(), lr = last ? last.getBoundingClientRect() : null;
+    const centred = !lastAlone || Math.abs((lr.left + lr.right) / 2 - (gr.left + gr.right) / 2) <= 3;
+    const first = kids[0];
+    return { cols: Math.max.apply(null, perRow.concat([0])), rows: perRow.length, centred: centred, gap: first ? Math.round(first.offsetTop - g.offsetTop - parseFloat(getComputedStyle(g).paddingTop)) : 0 };
+  });
+  if (phone) grids.forEach((x, i) => { if (x.cols > 2) bad.push('grid ' + i + ' has ' + x.cols + ' columns on a phone'); if (!x.centred) bad.push('grid ' + i + ': the odd last card is not centred'); });
+  return { n: faces.length + minis.length, full: faces.length, mini: minis.length, bad: bad, minis: Array.from(new Set(minis.map((c) => c.offsetWidth + 'x' + c.offsetHeight))),
+    nameSizes: nameSizes, grids: grids, gridGaps: grids.map((x) => x.gap) };
 }
 async function checkCardShapes(env, g, where, want) {
+  await sleep(200); // a selected card straightens and lifts over 0.12 s
   const r = await g.run(pageCardShapes);
-  env.check(r.n > 0 && r.bad.length === 0 && r.minis.length <= 1 && (!want || !r.minis.length || r.minis[0] === want) && r.gridGaps.every((x) => Math.abs(x) <= 1),
-    where + ': every perk card is 13:17 (' + r.full + ' full, ' + r.mini + ' mini' + (r.minis.length ? ' at ' + r.minis.join(', ') : '') + ')' + (r.bad.length ? '; off: ' + r.bad.join(', ') : '') +
-    (r.gridGaps.some((x) => Math.abs(x) > 1) ? '; a grid does not start at its top: ' + r.gridGaps.join(', ') : ''));
+  env.check(r.n > 0 && r.bad.length === 0 && r.minis.length <= 1 && (!want || !r.minis.length || r.minis[0] === want) && r.nameSizes.length <= 1 && r.gridGaps.every((x) => Math.abs(x) <= 1),
+    where + ': ' + r.full + ' card faces (names at ' + (r.nameSizes.join(', ') || '-') + ', grids ' + r.grids.map((x) => x.cols + 'x' + x.rows).join(' ') + '), ' + r.mini + ' minis' +
+    (r.minis.length ? ' at ' + r.minis.join(', ') : '') + (r.bad.length ? '; off: ' + r.bad.join(', ') : '') + (r.gridGaps.some((x) => Math.abs(x) > 1) ? '; a grid does not start at its top: ' + r.gridGaps.join(', ') : ''));
   return r;
 }
 flows['popups'] = async function (env) {
@@ -1376,7 +1446,8 @@ flows['popups'] = async function (env) {
   });
   env.note('fixtures: the longest real perk texts offered (' + (await g.run(() => window.idlePMState.draft.offered.map((c) => c.familyId + ' ' + c.rarity).join(', '))) + ') and equipped');
   await reopen('draft');
-  env.check((await g.run(pageScroll)).over.length === 0, 'with the longest perk texts and six perks the draft fits without scrolling');
+  const fd = await frame('draft (longest texts)');
+  env.check((await g.run(pageScroll)).over.length === 0, 'with the longest perk texts and six perks nothing in the draft scrolls but the report itself');
   // The header views: Equipped and Settlement swap the body inside the same frame; Back (and Escape) returns to the cards.
   await g.click('draft-pick', 1, 'dialog');
   await selectedTab('draft (longest texts)');
@@ -1392,10 +1463,12 @@ flows['popups'] = async function (env) {
     primary: document.querySelector('[data-test-primary]').getAttribute('data-test'), ptext: document.querySelector('[data-test-primary]').textContent, pdis: document.querySelector('[data-test-primary]').disabled }));
   env.check(eq.view && eq.cards === 6 && !eq.choices && eq.selected === 'true' && eq.back === 'Back to report' && eq.primary === 'draft-take' && !eq.pdis && /^Take /.test(eq.ptext),
     'the Equipped tab shows the six perks in place of the cards; the bar\'s left side is Back to report and the primary still takes the selection (' + JSON.stringify(eq) + ')');
-  await checkCardShapes(env, g, 'the Equipped tab (minis from the top)', '78x102');
+  await checkCardShapes(env, g, 'the Equipped tab (card faces from the top)', '78x102');
+  const eqCols = await g.run(() => { const c = Array.from(document.querySelectorAll('[data-test="equipped-card"]')); return c.filter((x) => x.offsetTop === c[0].offsetTop).length; });
+  env.check(eqCols === 3 || eqCols === 6, 'desktop Equipped tab: the six faces sit in ' + (eqCols === 6 ? 'one row of six' : 'two rows of three'));
   await g.click('report-equipped');
   env.check(await g.run(() => !!document.querySelector('[data-test="equipped-view"]')), 'clicking the active tab does nothing');
-  env.check((await frame('draft equipped')).size === f0.size && (await g.run(pageScroll)).over.length === 0, 'the Equipped view keeps the frame and does not scroll');
+  env.check((await frame('draft equipped')).size === fd.size && (await g.run(pageScroll)).over.length === 0, 'the Equipped view keeps the frame (a tabbed popup is as tall as its tallest tab): ' + fd.size);
   await key('Escape');
   c = await choices();
   env.check(c.n === 3 && c.checked.join() === 'false,true,false', 'Escape returns from Equipped to the cards, the selection kept');
@@ -1410,9 +1483,9 @@ flows['popups'] = async function (env) {
   await selectedTab('upgrade (longest texts)');
   const up1 = await g.run(() => { const sel = document.querySelector('[data-test="upgrade-select"][aria-checked="true"]'); const shown = Array.from(document.querySelectorAll('[data-test="upgrade-preview"]')).filter((e) => e.offsetParent);
     const s = window.idlePMState, E = window.IdlePM.engine, cur = s.equipped.find((x) => x.familyId === sel.getAttribute('data-choice'));
-    return { shown: shown.length, perk: shown[0] && shown[0].getAttribute('data-perk'), rarity: shown[0] && shown[0].getAttribute('data-rarity'), want: E.nextRarity(cur.rarity), fam: cur.familyId }; });
+    return { shown: shown.length, perk: shown[0] && shown[0].getAttribute('data-perk-face'), rarity: shown[0] && shown[0].getAttribute('data-rarity'), want: E.nextRarity(cur.rarity), fam: cur.familyId }; });
   env.check(up0.n === 6 && up0.preview === 0 && up1.shown === 1 && up1.perk === up1.fam && up1.rarity === up1.want,
-    'Upgrade: six mini cards; selecting one shows it one tier up as a full card (' + up1.fam + ' ' + up1.rarity + ')');
+    'Upgrade: six card faces; selecting one shows it one tier up as a card face (' + up1.fam + ' ' + up1.rarity + ')');
   await checkCardShapes(env, g, 'Upgrade', '78x102');
   await key('Escape');
   await g.waitScreen('draft');
@@ -1432,21 +1505,20 @@ flows['popups'] = async function (env) {
     await g.click('replace-pick', 2, 'dialog');
     c = await choices();
     env.check(c.primary.text === c.names[2] && /^Replace /.test(c.primary.text), 'the primary names the perk to replace: ' + c.primary.text);
-    const rp = await g.run(() => ({ taking: document.querySelector('[data-test="taking-card"]').getAttribute('data-perk'), want: window.idlePMState.draft.offered[0].familyId,
+    const rp = await g.run(() => ({ taking: document.querySelector('[data-test="taking-card"]').getAttribute('data-perk-face'), want: window.idlePMState.draft.offered[0].familyId,
       stamps: Array.from(document.querySelectorAll('[data-test="replaced-stamp"]'), (e) => getComputedStyle(e).display !== 'none'), intro: !!document.querySelector('[data-test="dialog"] .pf-intro') }));
     env.check(rp.taking === rp.want && rp.stamps.join() === 'false,false,true,false,false,false' && c.opacity[0] <= 0.55 && !rp.intro,
       'Replace: the incoming perk as the Taking card; only the selected perk is stamped REPLACED, the others dim; no intro sentence');
     const sc = await g.run(() => { const s = window.idlePMState, E = window.IdlePM.engine;
       const cards = Array.from(document.querySelectorAll('[data-test="replace-pick"]')), sel = cards.find((c) => c.getAttribute('aria-checked') === 'true');
-      const box = document.querySelector('[data-test="choice-detail"]');
-      return { mini: cards.every((c) => c.classList.contains('mcard') && !!c.querySelector('.ix-l') && !!c.querySelector('.rar-label') && !!c.querySelector('.perk-name')),
-        detail: !!box && !!box.offsetParent && box.textContent.indexOf(E.describeCard(s, s.equipped.find((x) => x.familyId === sel.getAttribute('data-choice'))).effect) >= 0,
+      return { mini: cards.every((c) => c.matches('.pcard[data-perk-face]') && !!c.querySelector('.ix-l') && !!c.querySelector('.ix-n') && !!c.querySelector('.pc-name')),
+        detail: sel.querySelector('.pc-eff').textContent === E.describeCard(s, s.equipped.find((x) => x.familyId === sel.getAttribute('data-choice'))).effect && !document.querySelector('[data-test="choice-detail"]'),
         rings: cards.filter((c) => c.getAttribute('aria-checked') !== 'true').map((c) => c.getAttribute('data-rarity') + ' ' + getComputedStyle(c).boxShadow) }; });
-    env.check(sc.mini && sc.detail, 'Replace: the equipped perks are mini cards (tier, rarity, name), and the selected one\'s full effect is in the details box under the grid');
+    env.check(sc.mini && sc.detail, 'Replace: the equipped perks are card faces (tier, rarity, name, whole effect); no details box');
     await checkCardShapes(env, g, 'Replace', '78x102');
     const ring = (r) => sc.rings.filter((x) => x.startsWith(r + ' '));
     env.check(ring('A').every((x) => /rgb\(155, 123, 255\)/.test(x) && /18px/.test(x)) && ring('A').length > 0 && ring('C').length > 0 && ring('C').every((x) => /rgb\(110, 106, 126\)/.test(x) && !/18px|24px/.test(x)) &&
-      ring('B').every((x) => /rgb\(90, 184, 255\)/.test(x)), 'mini cards take the rarity rings: A violet with its glow, C neutral grey without, B blue (' + sc.rings.map((x) => x.slice(0, 1)).join(' ') + ')');
+      ring('B').every((x) => /rgb\(90, 184, 255\)/.test(x)), 'card faces take the rarity rings: A violet with its glow, C neutral grey without, B blue (' + sc.rings.map((x) => x.slice(0, 1)).join(' ') + ')');
     const con = await g.run(pageRarityContrast);
     const low = con.tokens.concat(con.shown).filter((x) => x.r < 4.5);
     env.check(low.length === 0, 'every rarity corner letter is at least 4.5:1 on its card ground (lowest ' + Math.min.apply(null, con.tokens.concat(con.shown).map((x) => x.r)) + ')');
@@ -1461,16 +1533,16 @@ flows['popups'] = async function (env) {
   const br = await g.run(() => { const s = window.idlePMState, E = window.IdlePM.engine, m = E.monthView(s);
     const need = Math.max(0, m.target - s.totals.rawPassings), left = Math.max(1, m.weeksInMonth - m.weekOfMonth + 1);
     const q = (h) => { const e = document.querySelector('[data-test="' + h + '"]'); return e ? e.textContent : null; };
-    return { added: (document.querySelector('[data-test="briefing-added"]') || {}).getAttribute && document.querySelector('[data-test="briefing-added"]').getAttribute('data-perk'), label: q('briefing-added-label'),
+    return { added: (document.querySelector('[data-test="briefing-added"]') || {}).getAttribute && document.querySelector('[data-test="briefing-added"]').getAttribute('data-perk-face'), label: q('briefing-added-label'),
       goal: q('briefing-goal'), per: Math.ceil(need / left), neck: q('briefing-neck'), slots: q('briefing-slots'), next: q('briefing-next'),
-      hand: Array.from(document.querySelectorAll('[data-test="briefing-hand"] .chip:not(.empty)'), (c) => c.className.match(/r-[A-Z]/)[0]).length, eq: s.equipped.length,
+      hand: Array.from(document.querySelectorAll('[data-test="brief-hand-card"]'), (c) => c.className.match(/r-[A-Z]/)[0]).length, eq: s.equipped.length,
       hint: !!document.querySelector('[data-test="action-bar"] .pf-left [data-test="ready-hint"]'), nextCards: s.nextWeekCards.length }; });
   env.check(br.label === 'Added' && br.added === await g.run(() => window.idlePMState.equipped.find((c) => c.familyId === window.idlePMState.stats.perks.slice(-1)[0].f).familyId),
     'week ready: the perk just taken is the Added card (' + br.added + ')');
   env.check((br.per === 0 ? /Base goal made/.test(br.goal) : br.goal.indexOf(br.per.toLocaleString('en-US') + ' raw per week') >= 0) && /Bottleneck/i.test(br.neck) && /Open slots/i.test(br.slots) &&
     (br.nextCards ? !/None$/.test(br.next) : /None$/.test(br.next)), 'the briefing shows raw per week (' + br.per + '), the bottleneck, open slots and next-week-only perks: ' + [br.neck, br.slots, br.next].join(' | '));
-  env.check(br.hand === br.eq && br.hint && (await g.run(pageScroll)).over.length === 0, 'the equipped perks are a row of hand cards with rarity rings, the hint sits by Minimize, and nothing scrolls');
-  await checkCardShapes(env, g, 'week ready (the Added card, the Equipped minis)', '78x102');
+  env.check(br.hand === br.eq && br.hint && (await g.run(pageScroll)).over.length === 0, 'the equipped perks are card faces with rarity rings, the hint sits by Minimize, and nothing scrolls but the report');
+  await checkCardShapes(env, g, 'week ready (the Added card, the Equipped faces)', '78x102');
   await key('Escape');
   await g.waitNoScreen();
   await g.click('main-action');
@@ -1537,8 +1609,10 @@ flows['popups'] = async function (env) {
   await key('Escape');
   await g.waitNoScreen();
   env.check(true, 'Escape: Close on Stats and Menu, Back on History and New Run, Cancel on the confirmation');
-  const sizes = new Set(frames.map((x) => x.split(' ').pop()));
-  env.check(sizes.size === 1 && f0.size === '880x620', 'every popup used the same 880 x 620 frame in the same place: ' + Array.from(sizes).join(', '));
+  // 15.1: every popup is 880 wide and centred; its height follows its content (Menu, Stats and history: 620).
+  const off = frames.filter((x) => { const m = x.match(/(\d+)x(\d+)@(-?\d+),(-?\d+)$/); return !m || +m[1] !== 880 || +m[3] !== 280 || Math.abs(+m[4] - (900 - +m[2]) / 2) > 1 ||
+    (/^(menu|stats|history)\b/.test(x) && +m[2] !== 620); });
+  env.check(!off.length, 'every popup is 880 wide and centred, as tall as its content (Menu, Stats and history 620)' + (off.length ? '; off: ' + off.join('; ') : ''));
   env.note('frames: ' + frames.join('; '));
 };
 
@@ -1700,7 +1774,8 @@ flows['phone-board'] = async function (env) {
   env.check(/Perk hand/.test(await g.text('perk-sheet')) && await g.count('perk-card', 'perk-sheet') >= 1, 'the Perks button opens the perk hand with the equipped card');
   await g.tap('perk-card', 0, 'perk-sheet');
   const detail = await g.text('perk-detail');
-  env.check(detail.indexOf(name) >= 0 && /Trigger/.test(detail) && /Lasts/.test(detail), 'tapping a card shows its details (' + detail.slice(0, 90) + ')');
+  const face = await g.run(() => { const f = document.querySelector('[data-test="perk-detail"] [data-test="perk-detail-card"]'); return !!f && f.matches('.pcard[data-perk-face]') && !!f.querySelector('.pc-win svg') && !!f.querySelector('.pc-eff').textContent; });
+  env.check(face && detail.indexOf(name) >= 0 && /Lasts/.test(detail), '15.1: tapping a card shows its full card face in the details box (' + detail.slice(0, 90) + ')');
   env.check(await g.run(() => document.querySelector('[data-test="perk-card"]').getAttribute('aria-pressed')) === 'true', 'the tapped card shows as selected');
   await checkCardShapes(env, g, 'phone perk hand (minis from the top)', '70x92');
   await sleep(700);
@@ -1815,12 +1890,14 @@ flows['phone-popups'] = async function (env) {
   let o = await g.run(() => ({ screen: document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen'), eq: window.idlePMState.equipped.length,
     sel: Array.from(document.querySelectorAll('[data-test="opening-pick"]'), (c) => c.getAttribute('aria-checked')).join() }));
   env.check(o.screen === 'opening' && o.eq === 0 && o.sel === 'false,true,false', 'a double tap selects the card and takes nothing (' + JSON.stringify(o) + ')');
-  // Tap selects, the details box shows the card, the primary confirms.
+  // 15.1: the starting perks are full card faces in two columns (the odd third centred), each leaning; a tap selects one
+  // and straightens it; the primary confirms. No details box: the face holds the whole text.
   await g.tap('opening-pick', 0, 'dialog');
-  const want = await g.run(() => { const c = document.querySelector('[data-test="opening-pick"]'); return window.IdlePM.engine.describeCard(window.idlePMState, { familyId: c.getAttribute('data-perk'), rarity: c.getAttribute('data-rarity') || null }).name; });
-  const cd = await g.text('choice-detail');
-  env.check(cd.indexOf(want) >= 0 && /Lasts/.test(cd), 'a tap selects the card and its full text shows in the details box (' + cd.slice(0, 80) + ')');
-  await sleep(200);
+  await sleep(250);
+  const op = await g.run(() => { const c = document.querySelector('[data-test="opening-pick"]'), E = window.IdlePM.engine, d = E.describeCard(window.idlePMState, { familyId: c.getAttribute('data-perk-face'), rarity: c.getAttribute('data-rarity') || null });
+    return { whole: c.querySelector('.pc-eff').textContent === d.effect && c.querySelector('.pc-name').textContent === d.name, lasts: /Lasts/.test(c.textContent), box: !!document.querySelector('[data-test="choice-detail"]') }; });
+  env.check(op.whole && op.lasts && !op.box, 'a tap selects the card; its face holds the whole text, and there is no details box (' + JSON.stringify(op) + ')');
+  await checkCardShapes(env, g, 'phone starting perk (two columns, leaning, the selected one straight)');
   const st = await g.run(pageSelectedTab);
   env.check(st.tab && st.tab.seen && st.spill.length === 0, 'the Selected tab shows in full below the card (' + JSON.stringify(st.tab) + ')');
   env.check(await g.run(() => window.idlePMState.equipped.length) === 0, 'the tap alone takes nothing');
@@ -1840,11 +1917,12 @@ flows['phone-popups'] = async function (env) {
   await g.tap('issue-confirm');
   await g.waitFor(() => !window.idlePMState.issue, [], 3000, 'issue resolved');
   await g.skipResult(true);
-  // The draft: short labels on a phone, three cards in one row, no scrolling; then Upgrade and Replace.
+  // The draft: short labels on a phone, the cards in two columns (15.1); then Upgrade and Replace.
   await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], { label: 'the week report' });
   const labels = await g.run(() => ({ skip: (document.querySelector('[data-test="draft-skip"]') || {}).textContent || null, reroll: document.querySelector('[data-test="draft-reroll"]').textContent,
-    row: new Set(Array.from(document.querySelectorAll('[data-test="draft-pick"]'), (c) => Math.round(c.getBoundingClientRect().top))).size }));
-  env.check(labels.reroll === 'Reroll · 1' && labels.row === 1, 'the draft uses the short phone labels and its cards sit in one row (' + JSON.stringify(labels) + ')');
+    row: new Set(Array.from(document.querySelectorAll('[data-test="draft-pick"]'), (c) => c.offsetTop)).size }));
+  env.check(labels.reroll === 'Reroll · 1' && labels.row === 2, 'the draft uses the short phone labels and its three cards sit in two rows (' + JSON.stringify(labels) + ')');
+  await checkCardShapes(env, g, 'phone draft');
   await g.run(() => {
     const s = window.idlePMState, E = window.IdlePM.engine;
     s.tokens = 3;
@@ -1861,14 +1939,15 @@ flows['phone-popups'] = async function (env) {
   env.check(/^Upgrade · \d$/.test(await g.text('draft-upgrade')) && await g.text('draft-skip') === 'Skip', 'with a full hand: Skip and Upgrade · n (short labels)');
   await g.tap('report-equipped');
   await g.noScroll();
+  await checkCardShapes(env, g, 'phone Equipped tab (two columns of faces)');
   await g.tap('report-back');
   await g.tap('draft-upgrade');
   await g.waitScreen('upgrade');
   await g.tap('upgrade-select', 1, 'dialog');
   env.check(/After/.test(await g.text('choice-detail')), 'Upgrade: the details box shows the perk now and after the upgrade');
-  const ups = await checkCardShapes(env, g, 'phone Upgrade (two rows of three minis)', await phoneMini(g));
-  env.check(await g.run(() => { const c = Array.from(document.querySelectorAll('[data-test="upgrade-select"]')); return new Set(c.map((x) => x.offsetTop)).size === 2 && c.filter((x) => x.offsetTop === c[0].offsetTop).length === 3; }),
-    'phone Upgrade: the six minis sit in two rows of three (' + ups.mini + ' minis)');
+  await checkCardShapes(env, g, 'phone Upgrade');
+  env.check(await g.run(() => { const c = Array.from(document.querySelectorAll('[data-test="upgrade-select"]')); return new Set(c.map((x) => x.offsetTop)).size === 3 && c.filter((x) => x.offsetTop === c[0].offsetTop).length === 2; }),
+    'phone Upgrade: the six faces sit in three rows of two');
   await g.noScroll();
   await g.tap('dialog-back');
   await g.waitScreen('draft');
@@ -1879,15 +1958,13 @@ flows['phone-popups'] = async function (env) {
   await g.waitScreen('replace');
   await g.tap('replace-pick', 2, 'dialog');
   await g.noScroll();
+  await sleep(200);
+  await checkCardShapes(env, g, 'phone Replace');
   await g.tap('replace-confirm');
   await g.waitScreen('week-ready');
-  await checkCardShapes(env, g, 'phone week ready', await phoneMini(g));
-  if (!(await phoneMini(g))) {
-    const mr = await g.run(pageMiniRow, '[data-test="briefing-hand"] .mcard');
-    env.check(mr.n === 3 && mr.w > 70 && mr.span >= mr.box * 0.95, 'tall phone week ready: the three minis of a row fill its width (' + JSON.stringify(mr) + ')');
-  }
-  env.check(await g.run(() => { const c = Array.from(document.querySelectorAll('[data-test="briefing-hand"] .mcard')); return c.length === 6 && new Set(c.map((x) => x.offsetTop)).size === 2; }),
-    'phone week ready: the six equipped minis in two rows of three');
+  await checkCardShapes(env, g, 'phone week ready');
+  env.check(await g.run(() => { const c = Array.from(document.querySelectorAll('[data-test="brief-hand-card"]')); return c.length === 6 && new Set(c.map((x) => x.offsetTop)).size === 3; }),
+    'phone week ready: the six equipped faces in three rows of two');
   await g.tap('report-start');
   await g.waitNoScreen();
   env.check((await g.status()).phase === 'running', 'the next week starts from the phone briefing');
@@ -2038,10 +2115,19 @@ function pageLongestPerks(n, upgrade) {
   return all.sort((x, y) => y.len - x.len).slice(0, n);
 }
 function pageLoadPerk(c) {
-  const card = document.querySelector('#dialog [data-perk][data-choice]');
-  card.dataset.perk = c.familyId;
+  const card = document.querySelector('#dialog [data-perk-face][data-choice]');
+  card.dataset.perkFace = c.familyId;
   if (c.rarity) card.dataset.rarity = c.rarity; else delete card.dataset.rarity;
   card.dataset.choice = card.dataset.choice; // unchanged: the tap below selects it and the box is redrawn from these attributes
+}
+// 15.1: the card faces show their whole text (no details box on the perk choices). The longest names and descriptions are
+// written into the open popup's real faces (through the engine's own text), then every face is measured.
+function pageLoadFaces(list) {
+  const s = window.idlePMState, E = window.IdlePM.engine;
+  const faces = Array.from(document.querySelectorAll('#dialog .pcard[data-perk-face]')).filter((f) => f.offsetParent && !f.closest('.tab-sizer'));
+  faces.forEach((f, i) => { const it = list[i % list.length], d = E.describeCard(s, it.c);
+    f.querySelector('.pc-name').textContent = d.name; f.querySelector('.pc-eff').textContent = d.effect; });
+  return faces.length;
 }
 // Every issue option in the game (each template, and its fallback options), through the engine's own text, longest first.
 function pageLongestIssueOptions(n) {
@@ -2068,6 +2154,18 @@ function pageLoadIssue(o) {
 }
 flows['phone-details'] = async function (env) {
   const tapFirst = async (g) => { await g.run(() => { document.querySelector('[data-test="dialog"] .choices > [data-choice], [data-test="dialog"] .choices [data-choice]').click(); }); };
+  // The faces (opening, draft, Replace): the longest texts written into them, then every face measured (whole text, at
+  // least 13:17, within the screen's sides) and the popup checked (it may scroll up and down past the screen's height).
+  const faces = async (g, size, screen, items) => {
+    const n = await g.run(pageLoadFaces, items);
+    await sleep(100);
+    const r = await g.run(pageCardShapes);
+    const side = await g.run(() => Array.from(document.querySelectorAll('#dialog .pcard[data-perk-face]')).filter((f) => f.offsetParent && !f.closest('.tab-sizer'))
+      .filter((f) => { const q = f.getBoundingClientRect(); return q.left < -1 || q.right > innerWidth + 1; }).length);
+    env.check(n > 0 && !r.bad.length && !side && r.nameSizes.length === 1, size.join('x') + ' ' + screen + ', the longest texts on ' + n + ' faces: every name and description shows whole, inside the screen' +
+      (r.bad.length ? '; off: ' + r.bad.join(', ') : '') + (side ? '; ' + side + ' past a side' : '') + ' (names at ' + r.nameSizes.join(', ') + ')');
+    await g.noScroll();
+  };
   const sweep = async (g, size, screen, items, load, label) => {
     for (const it of items) {
       await g.run(load, it.c || it);
@@ -2090,7 +2188,7 @@ flows['phone-details'] = async function (env) {
     const g = await mobileGame(env, size, 'seed=4&week=4&issueChance=1');
     await g.waitScreen('opening');
     const longest = await g.run(pageLongestPerks, 6, false), longestUp = await g.run(pageLongestPerks, 6, true);
-    await sweep(g, size, 'opening', longest, pageLoadPerk, perkLabel);
+    await faces(g, size, 'opening', longest);
     await g.tap('opening-pick', 0, 'dialog'); await g.tap('opening-take');
     await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
     await g.tap('main-action'); await g.phoneSpeed(5);
@@ -2104,17 +2202,14 @@ flows['phone-details'] = async function (env) {
     await g.run(pageFullHand);
     await g.tap('report-minimize'); await g.waitNoScreen();
     await g.tap('main-action'); await g.waitScreen('draft');
-    await sweep(g, size, 'draft', longest, pageLoadPerk, perkLabel);
-    await g.tap('dialog-back').catch(() => {});
-    await g.run(pageFullHand); // the draft's first card was swapped above: put a permanent perk back for Replace
-    await g.tap('report-minimize'); await g.waitNoScreen(); await g.tap('main-action'); await g.waitScreen('draft');
+    await faces(g, size, 'draft', longest);
     await g.tap('draft-upgrade'); await g.waitScreen('upgrade');
     await sweep(g, size, 'upgrade', longestUp, pageLoadPerk, perkLabel);
     await g.tap('dialog-back'); await g.waitScreen('draft');
     await g.tap('draft-pick', 0, 'dialog'); await g.tap('draft-take'); await g.waitScreen('replace');
-    await sweep(g, size, 'replace', longest, pageLoadPerk, perkLabel);
+    await faces(g, size, 'replace', longest);
   }
-  env.note('the longest texts are swapped into a real card of the open popup (data attributes), then the card is tapped');
+  env.note('the longest texts are written into the real faces of the open popup (Upgrade: swapped into a card\'s data attributes, then the card tapped)');
 };
 flows['phone-details'].timeout = 450000;
 
@@ -2376,6 +2471,35 @@ flows['popup-shots'] = async function (env) {
 };
 flows['popup-shots'].timeout = 400000;
 
+// ---------- board screenshots (15.1, opt-in: --flow=board-shots --screenshots=15.1 --browser=brave) ----------
+// The desktop board: the Construction column with Crew Check-In's stopwatch and an auto-click's time-off number over the
+// oldest Job, then the perk hand with a card hovered (its full card face as the tooltip). Fixture: Crew Check-In S and
+// two more perks equipped through window.idlePMState.
+flows['board-shots'] = async function (env) {
+  const dir = path.join(ROOT, 'screenshots');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = (what) => path.join(dir, env.shotPrefix + '-' + what + '.png');
+  const g = await env.game();
+  await g.startWeek1('seed=4&week=200');
+  await g.run(() => { const s = window.idlePMState; s.equipped.push({ familyId: 'construction-hoverFollowUp', rarity: 'S' });
+    const more = s.config.cardFamilies.filter((f) => f.category === 'stage' && f.duration === 'permanent' && !s.equipped.some((c) => c.familyId === f.id));
+    s.equipped.push({ familyId: more[0].id, rarity: 'A' }, { familyId: more[5].id, rarity: 'B' }); });
+  env.note('Crew Check-In S and two more perks equipped through window.idlePMState (fixture)');
+  await g.speed(5);
+  await g.waitFor(() => Array.from(document.querySelectorAll('[data-test="job-follow"]')).some((b) => b.getAttribute('data-follow-stage') === 'construction' && b.getAttribute('aria-disabled') !== 'true'),
+    [], 40000, 'an active Construction tile');
+  await g.speed(1);
+  await g.page.move(5, 5);
+  await g.waitFor(() => { const b = document.querySelector('[data-test="auto-bubble"]'); if (!b) return false; const r = b.getBoundingClientRect(); return r.top > 0 && +getComputedStyle(b).opacity > 0.8; }, [], 8000, 'an auto-click number');
+  await g.page.screenshot(file('desktop-autoclick-stopwatch'));
+  const p = await g.run(() => { const c = Array.from(document.querySelectorAll('[data-test="perks"] .chip[data-perk]')).pop(); const r = c.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; });
+  await g.page.move(p.x, p.y);
+  await g.waitFor(() => !!document.querySelector('#perk-tip:not([hidden]) [data-test="tip-card"]'), [], 3000, 'the hand card\'s face');
+  await sleep(300);
+  await g.page.screenshot(file('desktop-hand-hover-face'));
+  env.note('saved: ' + env.shotPrefix + '-desktop-autoclick-stopwatch, ' + env.shotPrefix + '-desktop-hand-hover-face');
+};
+
 // ---------- phone screenshots (opt-in: --flow=phone-shots --screenshots=p3 --browser=brave) ----------
 // At 390 x 844 with touch: the board on each stage tab, the perk hand, the draft, an issue, Upgrade, Replace, the report on
 // each tab, the week briefing, Menu and Stats; one desktop board at 1440 x 900 (<prefix>-desktop-check.png); and a draft with
@@ -2584,7 +2708,7 @@ flows['tree'] = async function (env) {
   let t = await g.run(pageTree);
   env.check(/Quarter close · Q1 · Year 1/.test(t.label) && t.bank === '20,000', 'the tree opens on its own at the Q1 close: "' + t.label + '", bank ' + t.bank);
   env.check(t.counts.length === 5 && t.counts.every((c) => c === '0 / 27') && t.tab === 'ce' && t.nodes.length === 27, 'five milestone tabs at 0 / 27, the CE map with 27 unlocks: ' + t.counts.join(', '));
-  env.check(t.title === 'SHEET CE-1CAPACITY ENGINEERINGUNLOCKS 0/27 · REV 15.0', 'the title block under the details: "' + t.title + '"');
+  env.check(t.title === 'SHEET CE-1CAPACITY ENGINEERINGUNLOCKS 0/27 · REV ' + await g.run(() => window.IDLEPM_RELEASE), 'the title block under the details: "' + t.title + '"');
   const order = await g.run(() => window.IdlePM.tree.nodes('ce').map((n) => n.id));
   env.check(JSON.stringify(t.nodes) === JSON.stringify(order), 'every unlock is in the map in line order (the node, line A, line B with branch 1 then 2, line C, line D)');
   env.check(!TREE_FORBIDDEN.test(t.text), 'the tree never says tap, amplifier, splitter, terminator, fiber node, span or plant map' + (TREE_FORBIDDEN.test(t.text) ? ': found "' + t.text.match(TREE_FORBIDDEN)[0] + '"' : ''));

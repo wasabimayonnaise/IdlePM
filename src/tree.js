@@ -112,7 +112,7 @@
           U('Typical Section', { type: 'typical', per: 2, max: 10 }),
           U('Efficient Route', { type: 'rawPct', per: 1 }),
           U('Value Engineering', ability('Redesign', 5, 'the 2 Jobs in Design with the most housings get +30% passings')),
-          U('Design Standards', { type: 'none', text: 'A 7th perk slot.' }, { deferred: 'end' })] }
+          U('Design Standards', { type: 'none', text: 'Design perks +10%.' }, { deferred: 'end' })] }
       ]
     },
     permit: {
@@ -239,7 +239,7 @@
     'Design Lead': ['Each further level: +1 free reroll at each quarter close.'],
     'Design Review Board': ['Each further level: payouts +50%.', PAYOUT],
     'Contingency Route': ['Each further level: Design Risky losses add 15% less work.', { type: 'riskyLossWork', per: 15 }],
-    'Design Standards': ['Level 2: an 8th perk slot. After that, each level: Design perks +5%.'],
+    'Design Standards': ['Each further level: Design perks +5%.'],
     'Permit Lead': ['Each further level: +15% chance an upgrade uses no token.'],
     'Resubmittal Record': ['Each further level: payouts +50%.', PAYOUT],
     'Paperless Filing': ['Each further level: those Jobs redo Design 15% faster.', { type: 'redoDesign', per: 15 }],

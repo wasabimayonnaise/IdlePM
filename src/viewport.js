@@ -37,7 +37,7 @@
   // is 1px; the drawing inside an <svg> is clipped by the svg.
   function decoration(e) {
     if (e.closest('.sr-only')) return true;
-    if (e.classList && e.classList.contains('ln')) return true;
+    if (e.classList && (e.classList.contains('ln') || e.classList.contains('rule'))) return true; // strokes (sheet.js); a phone sheet's run past the screen (15.1)
     return !!(e.ownerSVGElement);
   }
   // True when an ancestor between e and the page cuts it off at the screen (clips sideways and sits inside the screen).

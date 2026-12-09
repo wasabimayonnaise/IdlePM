@@ -353,9 +353,8 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
   box-shadow: inset 0 -4px 0 rgba(0,0,0,.35), 0 0 0 var(--rw) var(--ring), var(--rg); }
 .chip .rar-label { font: 400 9px/1 var(--font-mono); letter-spacing: .06em; color: var(--rt); text-transform: uppercase; }
 .chip .perk-name { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
-/* A name too long for its card (ui.js renderPerks measures): one size down, then two; a word that still does not fit breaks. */
-.chip .perk-name.sm { font-size: 10.5px; line-height: 1.12; }
-.chip .perk-name.xs { font-size: 9px; line-height: 1.12; letter-spacing: -.01em; overflow-wrap: anywhere; hyphens: auto; }
+/* A name too long for its card wraps, hyphenated, at the same size as every other name (15.1: names never shrink). */
+.chip .perk-name { hyphens: auto; -webkit-hyphens: auto; overflow-wrap: anywhere; }
 .hand .chip:nth-child(1) { transform: rotate(-5deg); } .hand .chip:nth-child(2) { transform: rotate(-2deg) translateY(-6px); }
 .hand .chip:nth-child(3) { transform: rotate(1deg) translateY(-8px); } .hand .chip:nth-child(4) { transform: rotate(3deg) translateY(-6px); }
 .hand .chip:nth-child(5) { transform: rotate(5deg) translateY(-2px); } .hand .chip:nth-child(6) { transform: rotate(7deg); }
@@ -514,9 +513,6 @@ html:has(#overlay:not([hidden])) { overflow: hidden; }
 .pcard, .ocard { position: relative; flex: none; border-radius: 16px;
   display: flex; flex-direction: column; align-items: stretch; gap: 6px; text-align: left; font: inherit; color: var(--ink); background: var(--bg-200);
   box-shadow: inset 0 -5px 0 rgba(0,0,0,.35), 0 0 0 var(--rw) var(--ring), var(--rg); transition: transform .12s ease-out, opacity .12s, filter .12s; }
-/* Every perk card is one fixed size; nothing it shows makes it taller (the effect steps down, then clamps; Trigger is in its tooltip). */
-.pcard { width: 208px; height: auto; aspect-ratio: 13 / 17; padding: 12px 14px 11px; overflow: hidden; }
-.choices > .pcard { align-self: flex-start; }
 .pcard:active:not(:disabled), .ocard:active:not(:disabled) { transform: none; box-shadow: inset 0 -5px 0 rgba(0,0,0,.35), 0 0 0 var(--rw) var(--ring), var(--rg); }
 /* Ring by rarity (the r-C ... r-F classes above): Common grey, Uncommon blue, Rare violet 2.5px with a soft glow, Superior gold with glow, [FC] scoring orange. */
 .pcard.r-S { background: var(--gold-deep); }
@@ -537,13 +533,6 @@ html:has(#overlay:not([hidden])) { overflow: hidden; }
 .art .a2 { stroke-width: .8; opacity: .75; }
 .art .cl { stroke-dasharray: 10 3 2 3; }
 .art text { font: 400 9px var(--font-mono); fill: var(--ink-line); }
-.pc-name { flex: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; text-align: center; font: 700 17px/1.15 var(--font-display); }
-/* The effect: at most 4 lines. A longer real effect first steps down one size (eff-sm), and only then clamps (eff-clamp);
-   the full text is always in the card's tooltip. ui.js fitCards() measures and sets the classes. */
-.pc-eff { flex: none; display: block; text-align: center; font: 400 12px/1.38 var(--font-display); color: var(--ink-muted); max-height: calc(4 * 1.38 * 12px); overflow: hidden; }
-.pc-eff.eff-sm { font-size: 11px; line-height: 1.3; max-height: calc(4 * 1.3 * 11px); }
-.pc-eff.eff-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
-/* Footer: Lasts (Trigger is in the tooltip with the full effect). */
 .pc-ft { margin-top: auto; flex: none; display: flex; gap: 8px; align-items: baseline; padding: 7px 22px 0 0; border-top: 1px dashed var(--line-100); }
 .pc-ft .label { font-size: 8px; line-height: 13px; }
 .pc-ft .fv { font: 400 10.5px/1.25 var(--font-display); color: var(--ink-muted); white-space: nowrap; }
@@ -566,7 +555,7 @@ html:has(#overlay:not([hidden])) { overflow: hidden; }
 .otext b { color: var(--ink); }
 /* Select, then confirm: the selected card lifts with a "Selected" tab; the others dim. */
 .choices:not(.has-sel) > :hover { transform: translateY(-3px); }
-.pcard[aria-checked="true"] { transform: translateY(-10px) rotate(-1deg); box-shadow: inset 0 -5px 0 rgba(0,0,0,.35), 0 0 0 var(--rw) var(--ring), 0 0 0 4px var(--brand-light), 0 0 30px rgba(155,123,255,.6); }
+.pcard[aria-checked="true"] { transform: translateY(-10px); box-shadow: inset 0 -5px 0 rgba(0,0,0,.35), 0 0 0 var(--rw) var(--ring), 0 0 0 4px var(--brand-light), 0 0 30px rgba(155,123,255,.6); }
 .ocard[aria-checked="true"] { transform: translateY(-10px); box-shadow: inset 0 -5px 0 rgba(0,0,0,.35), 0 0 0 2px var(--ring), 0 0 0 4px var(--ink), 0 0 30px color-mix(in srgb, var(--ring) 50%, transparent); }
 .choices.has-sel > [aria-checked="false"] { opacity: .5; filter: saturate(.5); }
 /* Replace and Upgrade: one full card on the left ("Taking", or the upgrade preview), the perks as small cards in a 3 x 2 grid. */
@@ -577,7 +566,6 @@ html:has(#overlay:not([hidden])) { overflow: hidden; }
 .swap [hidden] { display: none; }
 .swap-left .pcard { cursor: help; }
 .swap-right { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.choices.grid { display: grid; grid-template-columns: repeat(3, var(--mini-w)); grid-auto-rows: var(--mini-h); gap: 18px 14px; padding: 8px 4px 16px; justify-content: start; align-content: start; flex: none; }
 /* Upgrade and Replace on desktop: the selected mini's full text in the details box under the grid (as on the phone). */
 .swap-right > .choice-detail { display: flex; flex-direction: column; gap: 4px; padding: 10px 14px; background: var(--bg-000); box-shadow: 0 0 0 1px var(--ink-line); flex: none; max-width: 560px; }
 .swap-right > .choice-detail .cd-body { display: flex; flex-direction: column; gap: 4px; }
@@ -599,12 +587,8 @@ html:has(#overlay:not([hidden])) { overflow: hidden; }
 .chip.mcard.empty { align-items: center; justify-content: center; font: 400 9px/1 var(--font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-dim); }
 button.mcard { cursor: pointer; text-align: left; }
 .mcard > .selt { bottom: -11px; font-size: 9px; padding: 4px 7px; }
-.mcard[aria-checked="true"] { transform: translateY(-4px); box-shadow: inset 0 -4px 0 rgba(0,0,0,.35), 0 0 0 var(--rw) var(--ring), 0 0 0 4px var(--brand-light), 0 0 22px rgba(155,123,255,.5); }
 .mcard[aria-pressed="true"] { transform: translateY(-4px); box-shadow: inset 0 -4px 0 rgba(0,0,0,.35), 0 0 0 3px var(--ring), 0 0 22px color-mix(in srgb, var(--ring) 55%, transparent); }
 .mcard[aria-pressed="true"] > .selt { display: block; }
-.mcard > .stamp { font-size: 9px; letter-spacing: .08em; padding: 3px 4px; }
-.loadout-grid { display: grid; grid-template-columns: repeat(6, var(--mini-w)); grid-auto-rows: var(--mini-h); gap: 14px; align-content: start; flex: none; padding: 8px 2px 6px; }
-.equipped-panel { overflow: hidden; }
 /* Week ready: a briefing for the next week. The perk the draft added (or an empty card), the briefing panel, and the
    equipped perks as a row of hand cards. */
 .briefing { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: 208px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; gap: 12px 30px; padding-top: 8px; }
@@ -624,17 +608,14 @@ button.mcard { cursor: pointer; text-align: left; }
 .brief-val { font-size: 13px; line-height: 1.35; }
 .brief-hand { grid-row: 2; grid-column: 1 / -1; display: flex; align-items: center; gap: 16px; }
 .brief-hand > .label { flex: none; width: 70px; }
-#dialog .brief-hand .chip { font: 700 12px/1.15 var(--font-display); background: var(--bg-300); overflow: hidden; transform: none; box-shadow: inset 0 -4px 0 rgba(0,0,0,.35), 0 0 0 var(--rw) var(--ring), var(--rg); }
-#dialog .brief-hand .chip.r-S { background: linear-gradient(160deg, var(--gold-shine), var(--gold-deep)); color: var(--gold); }
-#dialog .brief-hand .chip.empty { background: none; box-shadow: none; border: 1px dashed var(--line-300); border-radius: 3px; }
 /* Replace: the selected perk is struck through and stamped REPLACED, like a revision on a drawing. */
 .stamp { display: none; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) rotate(-8deg); font: 700 15px/1 var(--font-mono); letter-spacing: .16em;
   color: var(--warn); border: 2px solid var(--warn); border-radius: 4px; padding: 5px 9px; background: rgba(46,26,34,.85); pointer-events: none; }
 .strike { display: none; position: absolute; left: 8px; right: 8px; top: 50%; height: 2px; background: var(--warn); transform: rotate(-8deg); pointer-events: none; }
 .replace-grid [aria-checked="true"] > .stamp, .replace-grid [aria-checked="true"] > .strike { display: block; }
 .replace-grid [aria-checked="true"] > .selt { display: none; }
-.replace-grid .mcard[aria-checked="true"] { transform: none; box-shadow: inset 0 -4px 0 rgba(0,0,0,.35), 0 0 0 2px var(--warn); }
-.replace-grid .mcard[aria-checked="true"] > :not(.stamp):not(.strike) { opacity: .55; }
+.replace-grid .pcard[aria-checked="true"] { transform: none; box-shadow: inset 0 -5px 0 rgba(0,0,0,.35), 0 0 0 2px var(--warn); }
+.replace-grid .pcard[aria-checked="true"] > :not(.stamp):not(.strike) { opacity: .55; }
 .selt { display: none; position: absolute; left: 50%; bottom: -13px; transform: translateX(-50%); font: 700 10px/1 var(--font-mono); letter-spacing: .1em; color: var(--on-brand); background: var(--brand); border-radius: 8px; padding: 5px 9px; white-space: nowrap; }
 [aria-checked="true"] > .selt { display: block; }
 /* A selectable card shows its Selected tab in full below its edge; its own contents stay inside (each part clips itself). */
@@ -1284,21 +1265,7 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   /* Choice cards shrink so every choice fits in one row; the selected card's full text is in the details box under them,
      with a drafted arrow from the card. */
   .choices { flex-wrap: nowrap; justify-content: stretch; gap: 8px; padding: 12px 0 14px; }
-  .choices:not(.grid) > .pcard, .choices > .ocard { flex: 1 1 0; min-width: 0; width: auto; }
-  .pcard { width: 110px; height: auto; padding: 8px 8px 9px; gap: 3px; border-radius: 13px; }
-  .pcard .ix { left: 8px; top: 7px; }
-  .pcard .ix2 { left: auto; top: auto; right: 8px; bottom: 7px; }
-  .pcard .ix-l { font-size: 15px; }
-  .pcard .ix-n { font-size: 7px; }
-  /* Phone card: corner index and rarity, the drawing, the stage under it, the name (as in phone-draft.html). */
-  .pc-win { order: 1; margin-top: 24px; }
-  .pc-stage { order: 2; font-size: 8px; line-height: 10px; padding: 0; height: auto; text-align: center; overflow-wrap: anywhere; }
-  .pc-name { order: 3; }
-  .pc-win .art { height: 28px; } /* the full card at 13:17 is shorter on a phone: a smaller drawing leaves the name its lines */
-  .pc-name { font-size: 13px; line-height: 1.15; display: block; overflow-wrap: anywhere; hyphens: auto; margin-top: 2px; }
-  .pc-name.sm { font-size: 11px; }
-  .pc-eff, .pc-ft { display: none; }
-  .pcard[aria-checked="true"] { transform: translateY(-8px); }
+  .choices > .ocard { flex: 1 1 0; min-width: 0; width: auto; }
   .selt { bottom: -11px; font-size: 9px; padding: 4px 7px; }
   .ocard { height: 156px; padding: 12px 10px; gap: 8px; }
   .ocard[aria-checked="true"] { transform: translateY(-8px); }
@@ -1336,11 +1303,7 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   .swap, .pf-fill > .swap { display: flex; flex-direction: column; gap: 8px; padding-top: 2px; }
   [data-test-screen="upgrade"] .swap > div:first-child { display: none; }
   .swap-left { flex-direction: row; align-items: center; gap: 12px; }
-  .swap-left .pcard { width: 115px; }
-  .pf-fill > .swap > .swap-right { flex: 1 1 0; min-height: 0; gap: 6px; }
-  .choices.grid { gap: 16px 14px; padding: 6px 2px 16px; justify-content: center; }
   .stamp { font-size: 10px; letter-spacing: .1em; padding: 3px 5px; }
-  .loadout-grid { grid-template-columns: repeat(3, var(--mini-w)); gap: 16px 14px; justify-content: center; }
   /* Week ready: the added perk and the goal side by side, the briefing's rows across, the equipped perks as a row of cards. */
   .briefing { grid-template-columns: 110px minmax(0, 1fr); grid-template-rows: none; grid-auto-rows: auto; align-content: start; gap: 8px 12px; padding-top: 10px; }
   .brief-panel { display: contents; }
@@ -1355,7 +1318,6 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   .brief-val { font-size: 12px; }
   .brief-hand { grid-row: auto; grid-column: 1 / -1; flex-direction: column; align-items: stretch; gap: 6px; margin-top: 4px; }
   .brief-hand > .label { width: auto; }
-  .brief-hand .hand { display: grid; grid-template-columns: repeat(3, var(--mini-w)); grid-auto-rows: var(--mini-h); justify-content: center; gap: 14px; }
   .ocard .otext b { font-weight: 700; }
 }
 /* Short phone screens (most phones once the browser's own bars are counted): the choice cards are only as tall as their
@@ -1368,25 +1330,7 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   .mcard .mc-top { gap: 4px; }
   .mcard .ix-l { font-size: 12px; }
   .mcard .rar-label { font-size: 7px; } /* "UNCOMMON" and "SUPERIOR" fit the 62px card */
-  .brief-hand { display: none; }
-  .swap-left .pcard { width: 96px; }
-  .choices:not(.grid) > .pcard { flex: none; width: 80px; } /* the draft and opening cards: 80 x 105 leaves the details box its lines */
-  /* Replace: the Taking card beside the Equipped grid rather than above it, so the details box keeps its lines. */
-  [data-test-screen="replace"] .swap { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); gap: 4px 12px; }
-  [data-test-screen="replace"] .swap-right { display: contents; }
-  [data-test-screen="replace"] .swap-left { grid-column: 1; grid-row: 1 / span 2; flex-direction: column; align-items: flex-start; gap: 4px; }
-  [data-test-screen="replace"] .swap-left .pcard { width: 80px; }
-  [data-test-screen="replace"] .swap-right > .label { grid-column: 2; grid-row: 1; }
-  [data-test-screen="replace"] .swap-right > .choices { grid-column: 2; grid-row: 2; justify-content: start; padding-top: 4px; }
-  [data-test-screen="replace"] .swap-right > .choice-detail { grid-column: 1 / -1; grid-row: 3; min-height: 0; }
-  .pcard, .ocard { height: auto; }
-  .choices > .pcard .pc-win, .swap-left .pcard .pc-win, .brief-card .pcard .pc-win { display: none; }
-  .brief-card .pcard .ix2 { display: none; }
-  .pc-stage { margin-top: 26px; letter-spacing: .04em; } /* "CONSTRUCTION" fits an 84px card (320px screens) */
-  .ocard { padding: 10px 10px; gap: 6px; }
-  .choices > .pcard, .swap-left .pcard { padding-bottom: 10px; }
-  .choices.grid { gap: 10px 8px; padding-bottom: 12px; }
-  .choices > .pcard .ix2, .swap-left .pcard .ix2 { display: none; } /* the mirrored corner index repeats the top one */
+  .ocard { height: auto; padding: 10px 10px; gap: 6px; }
   .pf-head { min-height: 52px; padding: 7px 14px; }
   .strip > span { padding: 4px 10px; row-gap: 2px; }
   .strip b { font-size: 14px; }
@@ -1399,17 +1343,6 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
    effect text; the Upgrade perks fill the row like the week report's; the issue cards and their text grow, with the
    outcome box right under them. Shorter phones keep the layout above (it fits 375 x 667 without scrolling). */
 @media (max-width: 760px) and (min-height: 820px) { /* as the short-phone block: only phone-layout rules are named in it */
-  .brief-hand .hand, .loadout-grid, [data-test-screen="upgrade"] .choices.grid { grid-template-columns: repeat(3, minmax(0, 132px)); grid-auto-rows: auto; justify-content: center; }
-  /* Week ready also holds the added card and the briefing: the minis grow with the height (88px wide at 844px, up to 132px)
-     and spread across the row. */
-  .brief-hand .hand { grid-template-columns: repeat(3, minmax(0, min(132px, calc(88px + (100dvh - 844px) * .36)))); justify-content: space-between; }
-  .brief-hand .hand > .mcard, .loadout-grid > .mcard, [data-test-screen="upgrade"] .choices.grid > .mcard { width: auto; height: auto; aspect-ratio: 13 / 17; padding: 9px 10px 10px; }
-  .brief-hand .hand > .mcard .perk-name, .loadout-grid > .mcard .perk-name, [data-test-screen="upgrade"] .choices.grid > .mcard .perk-name { font-size: 13.5px; }
-  .brief-hand .hand > .mcard .ix-l, .loadout-grid > .mcard .ix-l, [data-test-screen="upgrade"] .choices.grid > .mcard .ix-l { font-size: 17px; }
-  .brief-hand .hand > .mcard .rar-label, .loadout-grid > .mcard .rar-label, [data-test-screen="upgrade"] .choices.grid > .mcard .rar-label { font-size: 9px; }
-  .choices:not(.grid) > .pcard { aspect-ratio: auto; min-height: 250px; }
-  .choices:not(.grid) > .pcard .pc-win .art { height: 40px; }
-  .choices:not(.grid) > .pcard .pc-eff { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; order: 4; max-height: none; margin-top: 6px; font-size: 11.5px; line-height: 1.3; }
   .choices.issue-choices { padding-bottom: 4px; }
   .choices.issue-choices > .ocard, .choices.iss-result > .ocard { height: 204px; padding: 14px 12px; gap: 10px; }
   .choices.issue-choices .otitle { font-size: 16.5px; -webkit-line-clamp: 4; }
@@ -1505,3 +1438,116 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
 .ch-legend .key-goal { border-top: 2px dashed var(--gold); }
 .ch-legend .key-raw { border-top: 3px solid var(--brand); }
 .ch-legend .key-plan { border-top: 2px dashed var(--ink-dim); }
+
+/* ---------- 15.1: one card face, card grids, and popups that fit their content (design/design-system.md) ---------- */
+/* THE CARD FACE (ui.js cardFace): every perk card outside the hands. Tier letter and rarity top-left (mirrored bottom-right),
+   the milestone on top, the drawing on graph paper, the name, what it does, how long it lasts. At least 13:17; as tall as
+   its text (a grid row takes its tallest card). Nothing on it shrinks to fit. */
+:root { --face-w: 208px; }
+.pcard { width: var(--face-w); height: auto; aspect-ratio: 13 / 17; overflow: visible; padding: 12px 14px 11px; gap: 6px; }
+.pc-top { display: block; min-height: 22px; }
+.pc-top .pc-stage { height: auto; min-height: 22px; overflow: visible; }
+.pc-name { flex: none; display: block; text-align: center; font: 700 17px/1.15 var(--font-display); hyphens: manual; overflow-wrap: break-word; }
+.pc-eff { flex: none; display: block; text-align: center; font: 400 12px/1.38 var(--font-display); color: var(--ink-muted); }
+.pc-ft { position: relative; }
+.pc-ft .ix2 { position: absolute; left: auto; top: auto; right: -2px; bottom: -2px; font: 700 18px/1 var(--font-mono); color: var(--rt); transform: rotate(180deg); }
+.pcard.r-F .pc-ft .ix2 { font-size: 14px; }
+/* An empty slot at the face's size (Equipped grids). */
+.pcard-hole { width: var(--face-w); min-height: calc(var(--face-w) * 17 / 13); border: 1px dashed var(--line-300); border-radius: 16px; display: flex; align-items: center; justify-content: center;
+  font: 400 10px/1 var(--font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-dim); }
+/* Card grids (desktop): offers in one row of three; the Equipped grids three a row (six if a popup is ever wide enough);
+   Upgrade and Replace two a row beside their featured card. No tilt on desktop. */
+.face-grid { display: grid; grid-template-columns: repeat(3, var(--face-w)); gap: 22px 18px; justify-content: center; align-items: stretch; padding: 10px 0 16px; }
+.face-grid > .pcard, .face-grid > .pcard-hole { align-self: stretch; }
+.loadout-grid { container-type: inline-size; }
+@container (min-width: 1338px) { .loadout-grid { grid-template-columns: repeat(6, var(--face-w)); } }
+.swap-right .face-grid { grid-template-columns: repeat(2, var(--face-w)); justify-content: start; }
+.swap-left { position: sticky; top: 0; align-self: start; z-index: 1; }
+.equipped-panel .report-loadout { margin-top: 4px; }
+.brief-hand { flex-direction: column; align-items: stretch; gap: 6px; }
+.brief-hand > .label { width: auto; }
+.briefing { flex: none; grid-template-rows: auto auto; }
+/* A perk's tooltip (a hand card, a one-shot chip) is its full card face. */
+#perk-tip.face-tip { max-width: none; padding: 0; border: 0; background: none; box-shadow: none; }
+#perk-tip.face-tip .pcard { box-shadow: inset 0 -5px 0 rgba(0,0,0,.35), 0 0 0 var(--rw) var(--ring), var(--rg), 0 14px 40px rgba(0,0,0,.6); }
+/* POPUPS FIT THEIR CONTENT: only as tall as what they show, up to the screen, then the body scrolls inside. A tabbed popup
+   (the week report, a month or year close) is as tall as its tallest tab: the other tabs sit in the same grid cell,
+   hidden (ui.js tabSizers), so switching tabs never changes the frame. The tech tree and the Abilities picker keep their
+   own size. */
+#dialog { height: auto; max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); }
+.pf-body { flex: 0 1 auto; }
+/* The tree and the Abilities picker keep their own fixed frame; their body fills it. */
+#dialog:has(.tt-tabs) .pf-body, #dialog:has(.abp) .pf-body { flex: 1 1 0; }
+/* The frame's strokes overshoot the popup a little: the layer clips them and can never be scrolled by focus (a bottom
+   sheet would otherwise ride 2px up). */
+#overlay { overflow: clip; }
+.pf-body.pf-fill { overflow: hidden; }
+.pf-fill > .tab-panel, .pf-fill > .menu-body { flex: 0 1 auto; }
+.menu-body > .tab-panel { flex: 0 1 auto; }
+.report-stack { display: grid; flex: 0 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+.report-stack > * { grid-area: 1 / 1; min-width: 0; }
+.report-panel { flex: none; min-height: 0; }
+.report-panel .view-panel { flex: none; overflow: visible; }
+.tab-sizer { visibility: hidden; pointer-events: none; display: flex; flex-direction: column; gap: 10px; }
+.tab-sizer .view-panel, .tab-sizer .tab-panel { flex: none; overflow: visible; } /* measured whole, like the shown tab */
+.tab-sizer * { animation: none !important; }
+/* The screens with tabs (Menu, Stats, History) keep the fixed frame: their tabs differ a lot and the frame must not jump. */
+#dialog:has(.menu-body), #dialog:has(.pf-body > .tabs:not(.report-tabs)) { height: min(var(--popup-h), calc(100vh - 24px)); }
+#dialog:has(.menu-body) .pf-body, #dialog:has(.pf-body > .tabs:not(.report-tabs)) .pf-body { flex: 1 1 0; }
+#dialog:has(.menu-body) .pf-fill > .menu-body, #dialog:has(.menu-body) .menu-body > .tab-panel, #dialog:has(.pf-body > .tabs:not(.report-tabs)) .pf-fill > .tab-panel { flex: 1 1 0; }
+@media (max-width: 760px) {
+  /* The phone's card face: the column's width (two a row), the same parts in the same order, sized for the phone. */
+  .pcard { width: auto; min-width: 0; padding: 9px 10px 9px; gap: 4px; border-radius: 13px; }
+  .pcard .ix { left: 9px; top: 8px; }
+  .pcard .ix-l { font-size: 15px; }
+  .pcard .ix-n { font-size: 7px; }
+  .pc-top, .pc-top .pc-stage { min-height: 20px; }
+  .pc-stage { font-size: 8px; line-height: 10px; padding: 0 0 0 34px; text-align: right; overflow-wrap: anywhere; }
+  .pc-win .art { height: 34px; }
+  .pc-name { font-size: 14px; line-height: 1.15; }
+  .pc-eff { font-size: 11.5px; line-height: 1.32; }
+  .pc-ft { gap: 6px; padding: 5px 18px 0 0; }
+  .pc-ft .fv { white-space: normal; font-size: 10px; }
+  .pc-ft .ix2 { font-size: 15px; }
+  .pcard-hole { width: 100%; min-height: 0; aspect-ratio: 13 / 17; } /* 100%: with a ratio, auto would follow the row's height */
+  /* Every card grid: two columns; an odd last card sits centred on its own row. Each card leans by its own fixed angle
+     (--tilt, -2 to +2 degrees, from its family id); a selected or pressed card straightens. */
+  .face-grid, .swap-right .face-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px 12px; justify-content: stretch; padding: 10px 7px 18px; } /* room for the lean at the sides */
+  .face-grid > * { grid-column: span 2; min-width: 0; } /* width 100% below: with a 13:17 ratio, auto would follow a stretched row's height */
+  .face-grid > :last-child:nth-child(odd) { grid-column: 2 / span 2; }
+  .face-grid > .pcard { width: 100%; rotate: var(--tilt, 0deg); transition: rotate .12s ease-out, transform .12s ease-out, opacity .12s, filter .12s; }
+  .face-grid > .pcard[aria-checked="true"], .face-grid > .pcard:active, .face-grid > .pcard:focus-visible { rotate: 0deg; }
+  .face-grid > .pcard[aria-checked="true"] { transform: translateY(-6px); }
+  .choices.face-grid { flex-wrap: wrap; }
+  .choices.has-sel > [aria-checked="false"] { opacity: .55; }
+  /* Replace: the Taking card centred above the Equipped grid (half the width, like a card of the grid). */
+  /* Block, not a column flexbox: Firefox sized the card grid inside a shrinkable flex item short of its cards. */
+  .swap, .pf-fill > .swap { display: block; }
+  .swap-left { position: static; flex-direction: column; align-items: center; gap: 6px; margin-bottom: 8px; }
+  .swap-left > .pcard, .swap-left > .card-hole { width: calc(50% - 6px); }
+  /* Week ready: the added card and the goal side by side (each half the width), the briefing's rows across, then the
+     equipped cards two a row. */
+  .briefing { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 10px 12px; }
+  .brief-goal { align-self: start; }
+  .brief-card { grid-column: 1; grid-row: 1 / span 2; }
+  .brief-card .pcard { width: 100%; rotate: var(--tilt, 0deg); }
+  .brief-card .card-hole { width: auto; }
+  .brief-goal .brief-big b { font-size: 22px; }
+  /* The phone perk sheet: the tapped card's full face in the details box. */
+  .ps-detail { align-items: center; overflow-y: auto; min-height: 0; flex: 0 1 auto; }
+  .ps-detail > .pcard { width: min(220px, 62%); flex: none; }
+  /* POPUPS: a sheet at the bottom of the screen, as tall as its content up to the screen less a strip of the dimmed,
+     paused board above; the action button at the bottom. */
+  #overlay { align-items: flex-end; }
+  #dialog { width: 100vw; height: auto; max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px); animation: sheet-up .2s ease-out; }
+  #dialog:has(.tt-tabs), #dialog:has(.abp) { width: 100vw; }
+  #dialog:has(.menu-body), #dialog:has(.pf-body > .tabs:not(.report-tabs)) { width: 100vw; height: calc(100vh - 40px); height: calc(100dvh - 40px); }
+  .pf-bar { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+  .pf-body:has(> .choice-detail) { overflow-y: auto; }
+  .choice-detail { flex: none; }
+  .cd-body { overflow: visible; }
+}
+@media (max-width: 760px) and (prefers-reduced-motion: reduce) {
+  #dialog { animation: none; }
+  .face-grid > .pcard { transition: none; }
+}
