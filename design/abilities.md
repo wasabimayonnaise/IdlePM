@@ -170,7 +170,7 @@ Keyboard: all of it reachable with Tab, Enter and Space; Unequip, Swap in and th
 
 - Always on once bought. Each clicks the **oldest active Job** in its milestone (Build 14: about **once a second at 1×**), in game time (so it scales with game speed and stops while paused). A click is worth exactly what a player click on that Job is worth, with every click bonus applied.
 - No hover needed; works the same on phone and desktop.
-- It stacks with the Crew Check-In perk (both run).
+- It stacks with the Crew Check-In perk (both run). Since 15.1 Crew Check-In is an auto-clicker too (no hover): in the same milestone the two rates add up under one stopwatch (`design/economy.md`, "Line D").
 - A small ticking icon in the milestone's column header (desktop) or under its stage badge (phone) pulses with each click. No pulse under reduced motion.
 - Its tree text changes from "Ability: coming in the next update." to its real effect.
 

@@ -5,10 +5,11 @@
   const stats = isNode ? require('./stats.js') : root.IdlePM.stats;
   const tree = isNode ? require('./tree.js') : root.IdlePM.tree;
   const abilities = isNode ? require('./abilities.js') : root.IdlePM.abilities;
-  const api = factory(scoring, stats, tree, abilities);
+  const config = isNode ? require('./config.js') : root.IdlePM.config;
+  const api = factory(scoring, stats, tree, abilities, config);
   if (isNode) module.exports = api;
   else { root.IdlePM = root.IdlePM || {}; root.IdlePM.engine = api; }
-})(typeof self !== 'undefined' ? self : this, function (scoring, stats, T, AB) {
+})(typeof self !== 'undefined' ? self : this, function (scoring, stats, T, AB, LIVE) {
   'use strict';
 
   const DAYS = 5;
@@ -26,6 +27,8 @@
     return Object.freeze(o);
   }
   function round2(n) { return Math.round(n * 100) / 100; }
+  // "1 day", "1.5 days", "0.25 days": the one plural helper for player-facing day counts (15.1).
+  function dayCount(n) { return n + (n === 1 ? ' day' : ' days'); }
 
   // ---------- seeded random streams (mulberry32, state kept as integers) ----------
   function rand(state, stream) {
@@ -70,14 +73,22 @@
     const f = family(state, card.familyId);
     return f.category === 'stage' ? f.tiers[card.rarity] : null;
   }
+  // A run keeps the config it started with, card wording included. Wording that changed since is read from this build's
+  // config for the same family and mechanic (15.1: Crew Check-In no longer says "hover"); values stay the run's own.
+  function cardWords(f) {
+    const live = LIVE && LIVE.cardFamilies ? LIVE.cardFamilies.find(function (x) { return x.id === f.id && x.mechanic === f.mechanic; }) : null;
+    return live && f.mechanic === 'hoverFollowUp' ? live : f;
+  }
   function describeCard(state, card) {
-    const f = family(state, card.familyId);
+    const f = family(state, card.familyId), words = cardWords(f);
     const stageName = f.stage ? stageById(state, f.stage).name : 'Fiscal Close';
-    const fill = function (s) { return s.replace(/\{v\}/g, cardValue(state, card)).replace(/\{stage\}/g, stageName); };
+    // "slot(s)" in a run's saved wording reads as "slot" or "slots" by the card's value (15.1).
+    const v = cardValue(state, card);
+    const fill = function (s) { return s.replace(/\{v\}/g, v).replace(/\{stage\}/g, stageName).replace(/slot\(s\)/g, v === 1 ? 'slot' : 'slots'); };
     return {
       familyId: f.id, name: f.name, category: f.category, stage: stageName,
       rarity: card.rarity, rarityName: card.rarity ? RARITY_NAMES[card.rarity] : 'Scoring',
-      effect: fill(f.text), trigger: fill(f.trigger),
+      effect: fill(words.text), trigger: fill(words.trigger),
       duration: f.duration === 'permanent' ? 'Permanent perk' : 'Next week only'
     };
   }
@@ -552,19 +563,19 @@
       case 'addWork': {
         const days = round2(eff.days * shieldOf(state, issue.stage));
         const who = eff.scope === 'allHousings' ? ' on every unfinished housing' : eff.scope === 'housing' ? ' on housing ' + (issue.housing + 1) : '';
-        return '+' + days + ' day(s) of ' + stageName(issue.stage) + ' work' + who + '.';
+        return '+' + dayCount(days) + ' of ' + stageName(issue.stage) + ' work' + who + '.';
       }
-      case 'addLaterWork': return '+' + round2(eff.days * shieldOf(state, eff.stage)) + ' day(s) of ' + stageName(eff.stage) + ' work later' +
+      case 'addLaterWork': return '+' + dayCount(round2(eff.days * shieldOf(state, eff.stage))) + ' of ' + stageName(eff.stage) + ' work later' +
         (stageById(state, eff.stage).level === 'housing' ? ' (per housing)' : '') + '.';
-      case 'tempSlots': return (eff.add > 0 ? '+' : '') + eff.add + ' ' + stageName(eff.stage) + ' slot for ' + eff.days + ' day(s). Active work is not interrupted.';
+      case 'tempSlots': return (eff.add > 0 ? '+' : '') + eff.add + ' ' + stageName(eff.stage) + ' slot for ' + dayCount(eff.days) + '. Active work is not interrupted.';
       case 'passingsPct': {
         const job = jobById(state, issue.jobId);
         return 'Passings ' + job.passings + ' -> ' + passingChange(state, job, eff.pct).total + ' (' + eff.pct + '%).';
       }
-      case 'reworkTo': return 'Leaves Permitting, re-enters ' + stageName(eff.stage) + ' at the front of the queue for ' + eff.days +
-        ' day(s) of rework, then Permitting restarts at ' + Math.round(eff.permitFactor * 100) + '% of its original work' +
+      case 'reworkTo': return 'Leaves Permitting, re-enters ' + stageName(eff.stage) + ' at the front of the queue for ' + dayCount(eff.days) +
+        ' of rework, then Permitting restarts at ' + Math.round(eff.permitFactor * 100) + '% of its original work' +
         (eff.keep ? ', keeping ' + (eff.keep >= 1 ? 'all' : Math.round(eff.keep * 100) + '%') + ' of its progress.' : '.');
-      case 'divert': return 'No delay here; ' + issue.divertJobId + ' takes +' + eff.days + ' day(s) on its active housing.';
+      case 'divert': return 'No delay here; ' + issue.divertJobId + ' takes +' + dayCount(eff.days) + ' on its active housing.';
       default: return '';
     }
   }
@@ -838,18 +849,19 @@
   // Event-driven: steps exactly to each completion, arrival, issue, or modifier boundary in time order.
   function followUpView(state, jobId) {
     const cfg = state.config.followUp, job = state.jobs.find(j => j.id === jobId);
-    if (!cfg || !job || !stageById(state, job.stage)) return { available: false, autoHz: 0, reason: 'Follow Up unavailable.' };
+    if (!cfg || !job || !stageById(state, job.stage)) return { available: false, reason: 'Follow Up unavailable.' };
     const reason = !canRun(state) ? 'Available while the week is running.' :
       !activeCount(job) ? 'This Job is waiting for a slot.' : '';
-    return { stage: job.stage, autoHz: perk(state, 'hoverFollowUp', job.stage), workDays: clickWorkDays(state) * clickMult(state, job.stage), available: !reason, reason };
+    return { stage: job.stage, workDays: clickWorkDays(state) * clickMult(state, job.stage), available: !reason, reason };
   }
   // Clicks count in game time: a manual click (per real second) is worth the 1x value times the speed, so a steady clicking
   // pace credits the same work per game week at every speed (see config followUp).
   function clickWorkDays(state) { return state.config.followUp.workDaysPerClickAt1x * state.timeSpeed; }
   // Tech tree line 1 second upgrade: Follow Ups on the milestone's Jobs are worth more.
   function clickMult(state, stageId) { return 1 + T.value(state, stageId, 'click') / 100; }
-  // autoClicks: Crew Check-In autoclicks to apply at once (their rate already scales with the speed), each worth the 1x value.
-  function followUp(state, jobId, nowMs, expectedStage, autoClicks) {
+  // A player's Follow Up (mouse or keyboard). Automatic clicks (line D and Crew Check-In) run in the clock: runAutos.
+  // fixedClicks (scripted players and tests only; the page never passes it): that many clicks at the 1x value, at any speed.
+  function followUp(state, jobId, nowMs, expectedStage, fixedClicks) {
     const before = followUpView(state, jobId);
     if (!before.available) return { ok: false, reason: before.reason };
     syncClock(state, nowMs);
@@ -859,7 +871,7 @@
     const target = activeUnits(state).filter(u => u.job.id === jobId)
       .sort((a,b) => (a.unit.work-a.unit.progress)-(b.unit.work-b.unit.progress))[0];
     if (!target) return { ok: false, reason: 'No active work to follow up on.' };
-    const want = autoClicks > 0 ? state.config.followUp.workDaysPerClickAt1x * autoClicks * clickMult(state, v.stage) : v.workDays;
+    const want = fixedClicks > 0 ? state.config.followUp.workDaysPerClickAt1x * fixedClicks * clickMult(state, v.stage) : v.workDays;
     const work = Math.min(want, target.unit.work - target.unit.progress);
     target.unit.progress += work;
     // Apply the usual milestone gate; unused boost never spills to another housing or stage.
@@ -1578,7 +1590,7 @@
           targets.push(j.id);
         });
         completeUnits(state, done);
-        text = round2(removed) + ' day' + (round2(removed) === 1 ? '' : 's') + ' of issue work removed from ' + targets.join(', ') + '.';
+        text = dayCount(round2(removed)) + ' of issue work removed from ' + targets.join(', ') + '.';
         break;
       }
     }
@@ -1727,12 +1739,21 @@
     if (!f || gameWeeks(state) >= (f.year - 1) * totalWeeks(state) + f.week - EPS) return null;
     return { year: f.year, week: f.week, stage: f.stage, current: f.year === state.year && f.week === state.week && state.phase !== 'ready' };
   }
-  // Auto-clickers owned (their milestones): the line D circle opens one.
-  function autoStages(state) { return state.abilities ? AB.AUTOS.filter(function (x) { return T.owned(state, x.node); }).map(function (x) { return x.stage; }) : []; }
+  // Milestones that auto-click (one stopwatch each): the line D circle opens one, and so does a perk card that auto-clicks
+  // (15.1: Crew Check-In, mechanic 'hoverFollowUp', no longer needs a hover). In milestone order.
+  function autoLineStages(state) { return state.abilities ? AB.AUTOS.filter(function (x) { return T.owned(state, x.node); }).map(function (x) { return x.stage; }) : []; }
+  function autoStages(state) {
+    if (!state.abilities) return [];
+    const line = autoLineStages(state);
+    return state.config.stages.map(function (st) { return st.id; }).filter(function (id) { return line.indexOf(id) >= 0 || cardAutoRate(state, id) > 0; });
+  }
+  // The perk cards' share of a milestone's clicks per second (game time; Crew Check-In 1 / 1.25 / 2 / 2.5).
+  function cardAutoRate(state, stage) { return perk(state, 'hoverFollowUp', stage); }
   // Build 15 line D: clicks per second (circle 0.25 a level, hexagon 0.15 a level), each click's weight (square +15% a level,
   // the end's further levels +20%), and which active Jobs each click lands on: the oldest; the oldest two once the triangle
-  // is owned; every active Job once the end is owned.
-  function autoRate(state, stage) { return T.value(state, stage, 'auto') + T.value(state, stage, 'autoRate'); }
+  // is owned; every active Job once the end is owned. 15.1: an auto-clicking perk card's rate adds to the same rate, so a
+  // milestone has one stopwatch and one stream of clicks (the line's weight and targets apply to all of them).
+  function autoRate(state, stage) { return T.value(state, stage, 'auto') + T.value(state, stage, 'autoRate') + cardAutoRate(state, stage); }
   function autoWeight(state, stage) { return 1 + T.value(state, stage, 'autoWeight') / 100; }
   function autoTargets(state, stage) {
     const jobs = stageJobs(state, stage).filter(function (j) { return activeCount(j) > 0; });
@@ -1741,6 +1762,10 @@
   }
   // Each tick (a second of game time) adds the rate to the milestone's clicks owed; every whole click lands on each target:
   // a player's click at 1x with every click bonus (the line A click upgrade) times the weight, on the unit nearest done.
+  // 15.1: each landing is reported to the page (onAutoClick: the time-off number over the Job) and the clicks count in the
+  // run's stats as automatic Follow Ups (source 'crew').
+  let autoListener = null;
+  function onAutoClick(fn) { autoListener = typeof fn === 'function' ? fn : null; }
   function runAutos(state) {
     if (!state.abilities) return;
     const au = autoState(state);
@@ -1754,6 +1779,7 @@
       au.acc[stage] = Math.max(0, Math.round((owed - clicks) * 1e6) / 1e6);
       if (!clicks) return;
       const each = state.config.followUp.workDaysPerClickAt1x * clickMult(state, stage) * autoWeight(state, stage);
+      let landed = 0;
       autoTargets(state, stage).forEach(function (job) {
         const unit = (job.cur ? [job.cur] : job.h.filter(function (h) { return h.active; }))
           .sort(function (a, b) { return (a.work - a.progress) - (b.work - b.progress); })[0];
@@ -1761,8 +1787,11 @@
         unit.progress += w;
         au.count[stage] = (au.count[stage] || 0) + clicks;
         au.work[stage] = (au.work[stage] || 0) + w;
+        landed += w;
         done.push({ job: job, unit: unit });
+        if (autoListener) autoListener({ state: state, jobId: job.id, stage: stage, clicks: clicks, workDays: w });
       });
+      if (landed > 0) stats.onFollowUp(state, 'crew', landed, 0, null, clicks);
     });
     if (done.length) { completeUnits(state, done); fillSlots(state); }
   }
@@ -1800,6 +1829,6 @@
     abilityCheck: abilityCheck, fireAbility: fireAbility, abilitySlotView: abilitySlotView, abilityRunning: abilityRunning, abilityOwned: abilityOwned,
     cooldownLeft: cooldownLeft, slotOf: slotOf, canEquip: canEquip, equipAbility: equipAbility, unequipAbility: unequipAbility,
     issueAbility: issueAbility, lossOffer: lossOffer, acceptResult: acceptResult, useLossAbility: useLossAbility, forecastView: forecastView,
-    autoStages: autoStages, autoRate: autoRate, autoWeight: autoWeight, autoTargets: autoTargets, payMult: payMult, abilityEffects: abilityEffects, redesignTargets: redesignTargets, respliceTargets: respliceTargets
+    autoStages: autoStages, autoLineStages: autoLineStages, perkCardsIn: activeCards, cardAutoRate: cardAutoRate, onAutoClick: onAutoClick, dayCount: dayCount, autoRate: autoRate, autoWeight: autoWeight, autoTargets: autoTargets, payMult: payMult, abilityEffects: abilityEffects, redesignTargets: redesignTargets, respliceTargets: respliceTargets
   };
 });

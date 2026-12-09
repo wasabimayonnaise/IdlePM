@@ -3,7 +3,7 @@
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
   const PM = isNode
-    ? { config: require('../src/config.js'), scoring: require('../src/scoring.js'), engine: require('../src/engine.js'), feedback: require('../src/feedback.js'), sheet: require('../src/sheet.js'), hover: require('../src/hover.js'), save: require('../src/save.js'), stats: require('../src/stats.js'), tree: require('../src/tree.js'), history: require('../src/history.js'), statsui: require('../src/statsui.js') }
+    ? { config: require('../src/config.js'), scoring: require('../src/scoring.js'), engine: require('../src/engine.js'), feedback: require('../src/feedback.js'), sheet: require('../src/sheet.js'), save: require('../src/save.js'), stats: require('../src/stats.js'), tree: require('../src/tree.js'), history: require('../src/history.js'), statsui: require('../src/statsui.js') }
     : root.IdlePM;
   const AP = isNode ? require('./autoplay.js') : root.IdlePMAutoplay;
   const suite = factory(PM, AP);
@@ -1358,15 +1358,20 @@
     eq(E.followUp(s,'J',t).ok,true); eq(j.stage,'cleared'); eq(s.totals.rawPassings,0);
     E.syncClock(s,T0+W(s)); E.endWeek(s); eq(s.totals.rawPassings,180); eq(E.endWeek(s).ok,false);
   });
-  test('Crew Check-In is a Construction-only permanent perk with four hover rates', function () {
+  test('Crew Check-In is a Construction-only permanent perk with four auto-click rates; its words say so, even in a run that kept the old hover wording', function () {
     const s = E.createGame(threeJobCfg());
-    const j = s.jobs[0]; j.stage = 'construction';
-    eq(E.followUpView(s,j.id).autoHz,0);
     for (const [rarity,hz] of [['C',1],['B',1.25],['A',2],['S',2.5]]) {
       const card = {familyId:'construction-hoverFollowUp',rarity}; s.equipped = [card];
-      eq(E.followUpView(s,j.id).autoHz,hz); eq(E.followUpView(s,s.jobs[1].id).autoHz,0);
-      assert(E.describeCard(s,card).effect.includes(hz+' automatic Follow Ups per second'));
+      eq(E.cardAutoRate(s,'construction'),hz); eq(E.cardAutoRate(s,'design'),0);
+      eq(E.describeCard(s,card).effect, 'Follows up on the oldest Construction Job automatically, ' + hz + ' times a second.');
     }
+    eq(E.describeCard(s,{familyId:'construction-hoverFollowUp',rarity:'B'}).duration, 'Permanent perk');
+    // A save keeps its config: a Build 15.0 run still holds the hover text. The live wording replaces it; the values stay the run's.
+    const old = E.createGame(threeJobCfg()), f = old.config.cardFamilies.find(function (x) { return x.mechanic === 'hoverFollowUp'; });
+    f.text = '{v} automatic Follow Ups per second in {stage}.'; f.trigger = 'Hover over an active Construction Job to follow up on that Job.'; f.tiers.B = 1.5;
+    const d = E.describeCard(old, {familyId:'construction-hoverFollowUp',rarity:'B'});
+    eq(d.effect, 'Follows up on the oldest Construction Job automatically, 1.5 times a second.'); assert(!/hover/i.test(d.trigger), d.trigger);
+    eq(PM.config.cardFamilies.filter(function (x) { return /hover/i.test(x.text + ' ' + x.trigger); }).length, 0, 'no card asks for a hover');
   });
   test('job targeting refuses queued Jobs and stale clicks after a milestone move', function () {
     const c=testCfg([jd({id:'J',work:{ce:0.1,design:4}}),jd({id:'K',work:{ce:4}})],{slots:{ce:1}});
@@ -1401,14 +1406,14 @@
     eq(fiscal.bonusBank, 160);
   });
 
-  test('clicks in game time: a click is worth 0.004 workdays x speed, so steady clicking credits the same work per game week at 1x and 5x; Crew Check-In too', function () {
+  test('clicks in game time: a click is worth 0.004 workdays x speed, so steady clicking credits the same work per game week at 1x and 5x', function () {
     eq(PM.config.followUp.workDaysPerClickAt1x, 0.004);
-    const perWeek = function (speed, perSecond, auto) {
+    const perWeek = function (speed, perSecond) {
       const s = E.createGame(testCfg([jd({ id: 'J', work: { ce: 1000 } })]));
       E.startWeek(s, T0); eq(E.setTimeSpeed(s, speed, T0).ok, true);
-      const real = W(s) / speed, gap = 1000 / (perSecond * (auto ? speed : 1));
+      const real = W(s) / speed, gap = 1000 / perSecond;
       let work = 0, n = 0;
-      for (let t = gap / 2; t < real; t += gap) { const r = E.followUp(s, 'J', T0 + t, 'ce', auto ? 1 : undefined); eq(r.ok, true); work += r.workDays; n++; }
+      for (let t = gap / 2; t < real; t += gap) { const r = E.followUp(s, 'J', T0 + t, 'ce'); eq(r.ok, true); work += r.workDays; n++; }
       eq(s.phase, 'running', 'still inside the week');
       return { work: work, n: n };
     };
@@ -1416,13 +1421,11 @@
     eq(one.n, 300); eq(five.n, 60, 'the same pace (5 per real second) gives a fifth of the clicks in a 5x week');
     near(one.work, 1.2, '300 clicks x 0.004 at 1x'); near(five.work, 1.2, '60 clicks x 0.02 at 5x: the same work per game week');
     near(perWeek(1.5, 5).work, 1.2); near(perWeek(3, 5).work, 1.2);
-    // Crew Check-In: the autoclick rate per real second scales with the speed, each autoclick worth the 1x value.
-    const crew1 = perWeek(1, 2.5, true), crew5 = perWeek(5, 2.5, true);
-    eq(crew1.n, 150); eq(crew5.n, 150, 'the same number of autoclicks per game week'); near(crew1.work, 0.6); near(crew5.work, 0.6);
     const s = E.createGame(testCfg([jd({ id: 'J', work: { ce: 1000 } })])); E.startWeek(s, T0);
-    [1, 1.5, 3, 5].forEach(function (sp) { s.timeSpeed = sp; near(E.followUpView(s, 'J').workDays, 0.004 * sp, 'manual click at ' + sp + 'x'); near(E.followUp(s, 'J', T0, 'ce', 3).workDays, 0.012, 'three autoclicks at ' + sp + 'x'); });
+    [1, 1.5, 3, 5].forEach(function (sp) { s.timeSpeed = sp; near(E.followUpView(s, 'J').workDays, 0.004 * sp, 'manual click at ' + sp + 'x'); });
+    near(E.followUp(s, 'J', T0, 'ce', 3).workDays, 0.012, 'scripted players: three clicks at the 1x value');
     near(0.004 * 5, 0.04 / 2, 'a click at 5x is half of Build 11\'s 0.04');
-    // Stats count each autoclick applied in one batch.
+    // Stats count each automatic click applied in one batch.
     const win = []; PM.stats.onFollowUp(s, 'crew', 0.012, 0, win, 3);
     eq(PM.stats.snapshot(s, E).clicks.crew, 3); eq(win.length, 3);
   });
@@ -1599,52 +1602,33 @@
     eq(t.name, 'Strong Finish'); eq(t.rarity, 'Scoring card'); eq(t.stage, 'Fiscal Close');
     eq(t.effect, E.describeCard(s, card).effect); eq(t.expires, null);
   });
-  // ---------- Crew Check-In replacement pickup (src/hover.js) ----------
-  const ACTIVE_CON = { jobId: 'B', stage: 'construction', active: true, available: true, autoHz: 1.25 };
-  test('pickup: after the 0.5 s wait, binds to a different active Construction job under the still pointer', function () {
-    const H = PM.hover, p = H.createPickup();
-    eq(H.PICKUP_DELAY_MS, 500);
-    p.arm(1000, 'A', 300, 200);
-    let asked = 0; const cand = () => { asked++; return ACTIVE_CON; };
-    eq(p.poll(1000, cand).state, 'waiting'); eq(p.poll(1499, cand).state, 'waiting');
-    eq(asked, 0, 'nothing is checked (or clicked) during the wait');
-    eq(JSON.stringify(p.position()), '[300,200]', 'uses the last pointer position');
-    const r = p.poll(1500, cand);
-    eq(r.state, 'pickup'); eq(r.jobId, 'B'); eq(asked, 1);
-    eq(p.isPending(), false, 'one decision per arm');
+  // ---------- 15.1: automatic clicks' time-off numbers, and day wording ----------
+  test('auto-click numbers: landings on one Job within 0.3 s of its first number merge into it; other Jobs and later landings get their own', function () {
+    const F = PM.feedback, list = [];
+    eq(F.AUTO_MERGE_MS, 300);
+    const a = F.mergeAuto(list, 'J1', 0.004, 1000); eq(a.merged, false);
+    const b = F.mergeAuto(list, 'J1', 0.004, 1200); eq(b.merged, true); eq(b.entry, a.entry); near(a.entry.workDays, 0.008, 'one bigger number', 1e-12);
+    eq(F.creditLabel(a.entry.workDays), F.creditLabel(0.008));
+    const c = F.mergeAuto(list, 'J2', 0.004, 1250); eq(c.merged, false, 'another Job: its own number');
+    near(F.mergeAuto(list, 'J1', 0.002, 1300).entry.workDays, 0.01, 'still inside 0.3 s of the first', 1e-12);
+    const d = F.mergeAuto(list, 'J1', 0.004, 1301); eq(d.merged, false, 'past 0.3 s: a new number'); near(d.entry.workDays, 0.004, 'starting again', 1e-12);
+    eq(list.filter(function (x) { return x.jobId === 'J1'; }).length, 1, 'the old entry dropped out');
+    eq(F.mergeAuto([], 'J', 1, 0, 50).merged, false);
   });
-  test('pickup: ignores a queued Job, an unavailable Job, the same Job, and empty space', function () {
-    const H = PM.hover;
-    const tryWith = function (c) { const p = H.createPickup(); p.arm(0, 'A', 1, 1); return p.poll(500, () => c).state; };
-    eq(tryWith(Object.assign({}, ACTIVE_CON, { active: false })), 'stop', 'queued card');
-    eq(tryWith(Object.assign({}, ACTIVE_CON, { available: false })), 'stop', 'not eligible for Follow Up');
-    eq(tryWith(Object.assign({}, ACTIVE_CON, { autoHz: 0 })), 'stop', 'no hover rate');
-    eq(tryWith(Object.assign({}, ACTIVE_CON, { jobId: 'A' })), 'stop', 'the job that just left');
-    eq(tryWith(null), 'stop', 'nothing under the pointer');
-  });
-  test('pickup: ignores an active Job outside Construction', function () {
-    const H = PM.hover;
-    ['ce', 'design', 'permit', 'activation', 'cleared'].forEach(function (stage) {
-      const p = H.createPickup(); p.arm(0, 'A', 1, 1);
-      eq(p.poll(500, () => Object.assign({}, ACTIVE_CON, { stage: stage })).state, 'stop', stage);
+  test('day wording: one helper gives "1 day" and "1.5 days"; issue consequences use it and never say "day(s)"', function () {
+    eq(E.dayCount(1), '1 day'); eq(E.dayCount(1.5), '1.5 days'); eq(E.dayCount(0.25), '0.25 days'); eq(E.dayCount(2), '2 days'); eq(E.dayCount(0), '0 days');
+    const s = E.createGame(threeJobCfg()); E.startWeek(s, T0);
+    const job = s.jobs[0], texts = [];
+    s.config.issues.templates.forEach(function (tpl) {
+      const st = s.config.stages.find(function (x) { return x.id === tpl.stage; });
+      job.stage = tpl.stage; job.h = st.level === 'housing' ? [{ work: 2, progress: 0, active: true, done: false, issue: 0 }] : null; job.cur = st.level === 'job' ? { work: 2, progress: 0, active: true, issue: 0 } : null;
+      const iss = E.buildIssue(s, tpl, job);
+      iss.options.forEach(function (o) { (o.kind === 'risky' ? o.success.consequences.concat(o.failure.consequences) : o.consequences).forEach(function (t) { texts.push(t); }); });
     });
-  });
-  test('pickup: pointer movement during the wait cancels it; a zero-distance move does not', function () {
-    const H = PM.hover, p = H.createPickup();
-    p.arm(0, 'A', 300, 200); p.pointerMoved(300, 200);
-    eq(p.isPending(), true, 'same position is not a move');
-    p.pointerMoved(301, 200);
-    eq(p.isPending(), false); eq(p.poll(9999, () => ACTIVE_CON).state, 'idle', 'cancelled: normal hover decides');
-    const q = H.createPickup(); q.arm(0, 'A', 5, 5); q.cancel();
-    eq(q.poll(9999, () => ACTIVE_CON).state, 'idle', 'cancel() (pause, issue, Friday, focus loss, pointer exit)');
-  });
-  test('pickup: never fires outside the replacement case (no arm means no pickup, ever)', function () {
-    const H = PM.hover, p = H.createPickup();
-    // Page load, resume after pause, closing an issue dialog, the report's Start: none of these arm a pickup.
-    for (let t = 0; t <= 5000; t += 100) eq(p.poll(t, () => ACTIVE_CON).state, 'idle', 'unarmed at ' + t);
-    p.arm(0, 'A', 1, 1); eq(p.poll(500, () => ACTIVE_CON).state, 'pickup');
-    eq(p.poll(1000, () => ACTIVE_CON).state, 'idle', 'a resolved pickup does not repeat');
-    eq(H.canPickUp(ACTIVE_CON, 'A'), true); eq(H.canPickUp(ACTIVE_CON, 'B'), false);
+    assert(texts.length > 20, 'every template built: ' + texts.length);
+    eq(texts.filter(function (t) { return /day\(s\)/.test(t); }).join(' | '), '', 'no "day(s)"');
+    assert(texts.some(function (t) { return /\+1 day of /.test(t); }) && texts.some(function (t) { return /\+1\.5 days of /.test(t); }), '"+1 day" and "+1.5 days" both appear');
+    assert(texts.some(function (t) { return / slot for 1 day\./.test(t); }) || texts.some(function (t) { return / slot for 1\.5 days\./.test(t); }), 'slot changes say "for 1.5 days"');
   });
   // ---------- save and resume ----------
   // Deterministic scripted year using the browser's settings (automatic Friday report). at(label, s, t) runs at each
@@ -2326,18 +2310,18 @@
   test('issue result: the stamp word and the one announcement for a Safe choice, a Risky win and a Risky loss', function () {
     const F = PM.feedback;
     const rec = function (kind, success, cons) { return { outcome: { kind: kind, success: success, label: 'x', consequences: cons } }; };
-    const safe = F.issueStamp(rec('safe', true, ['+1 day(s) of Design work.']));
+    const safe = F.issueStamp(rec('safe', true, ['+1 day of Design work.']));
     eq(safe.kind + ' ' + safe.word, 'filed FILED');
-    eq(safe.say, 'Filed: +1 day(s) of Design work.');
+    eq(safe.say, 'Filed: +1 day of Design work.');
     const win = F.issueStamp(rec('risky', true, []));
     eq(win.kind + ' ' + win.word + ' / ' + win.say, 'approved APPROVED / Approved: no delay.');
-    const loss = F.issueStamp(rec('risky', false, ['+1.5 day(s) of Construction work.', 'Passings 250 -> 213 (-15%).']));
+    const loss = F.issueStamp(rec('risky', false, ['+1.5 days of Construction work.', 'Passings 250 -> 213 (-15%).']));
     eq(loss.kind + ' ' + loss.word, 'denied DENIED');
-    eq(loss.say, 'Denied: +1.5 day(s) of Construction work. Passings 250 -> 213 (-15%).');
+    eq(loss.say, 'Denied: +1.5 days of Construction work. Passings 250 -> 213 (-15%).');
     // Build 14: an ability that settled the issue stamps its name; Second Look's new roll says so.
     const ab = function (ability, kind, success, cons, stage) { const r = rec(kind, success, cons); r.outcome.ability = ability; r.stage = stage; return F.issueStamp(r); };
-    const esc = ab('escalate', 'ability', true, ['+0.25 day(s) of Capacity Engineering work.'], 'ce');
-    eq(esc.kind + ' ' + esc.word + ' ' + esc.ms, 'ability ESCALATE ce'); eq(esc.say, 'Escalated: +0.25 day(s) of Capacity Engineering work.');
+    const esc = ab('escalate', 'ability', true, ['+0.25 days of Capacity Engineering work.'], 'ce');
+    eq(esc.kind + ' ' + esc.word + ' ' + esc.ms, 'ability ESCALATE ce'); eq(esc.say, 'Escalated: +0.25 days of Capacity Engineering work.');
     const rb = ab('rollback', 'risky', false, ['Rollback: the added work was undone.'], 'activation');
     eq(rb.word + ' / ' + rb.say, 'ROLLBACK / Rolled back: the added work was undone.');
     eq(ab('emergency-locate', 'ability', null, ['This issue costs nothing.'], 'construction').say, 'Emergency Locate: this issue costs nothing.');
@@ -2626,14 +2610,18 @@
     // Job, month results, tokens and every RNG stream. Recorded first with the Build 11 engine (release 11.3); re-recorded
     // in Build 14, which draws each week's issue plan a week ahead (roll, time and milestone; see engine planIssue) and
     // adds unit.issue to every unit of work. With issues off, Build 14 plays every seed exactly as Build 13 did (checked
-    // when the plan moved). The scripted year clicks with Build 11's click value (see savePlayYear).
-    eq(play(control().state), '03359b78:217715', 'scripted year, seed 4');
-    eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), 'e152c938:225321', 'autoplay mixed-plus, seed 7');
-    eq(play(AP.playRun(E, PM.config, { seed: 3, strategy: 'passive' }).state), '26fc1324:236750', 'autoplay passive, seed 3');
+    // when the plan moved). The scripted year clicks with Build 11's click value (see savePlayYear). Re-recorded in 15.1:
+    // issue texts say "1 day" / "1.5 days" (in the issue log), and Crew Check-In auto-clicks without a hover, so the
+    // scripted year (which drafts it in week 23) and autoplay seed 3 (week 9) get its clicks; seed 7 (no Crew Check-In)
+    // plays the same game, every settled week's raw passings unchanged (checked against 15.0).
+    eq(play(control().state), '9bc96744:218207', 'scripted year, seed 4');
+    eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), '4fbd8372:224990', 'autoplay mixed-plus, seed 7');
+    eq(play(AP.playRun(E, PM.config, { seed: 3, strategy: 'passive' }).state), 'cccbf9f0:236364', 'autoplay passive, seed 3');
     // And the whole state (stats left out) as Build 15 records it, so any later change shows up here. Re-recorded in Build 15:
     // the games are the same (the three above unchanged); the state gains the new tree caps and node levels in its config
-    // and the auto-clickers' carried fractions (auto.acc), and nothing else (diffed against Build 14's state).
-    eq(outcome(control().state), '2a119895:647589', 'scripted year, seed 4 (Build 15 state)');
+    // and the auto-clickers' carried fractions (auto.acc), and nothing else (diffed against Build 14's state). 15.1: the
+    // game above plus Crew Check-In's new wording in the run's config (diffed against 15.0's state).
+    eq(outcome(control().state), '55c4586b:648839', 'scripted year, seed 4 (Build 15 state)');
   });
 
   test('stats: counters are identical between an uninterrupted year and the same year with reloads at every checkpoint type', function () {
@@ -3318,7 +3306,7 @@
     E.startWeek(d, T0);
     d.issue = E.buildIssue(d, tplOf(d, 'design-row-conflict'), E.jobById(d, 'D'));
     const rr = E.issueAbility(d);
-    eq(rr.id, 'reroute'); eq(rr.consequences.join(), '+0.25 day(s) of Design work.', 'a quarter of the Safe +1 day');
+    eq(rr.id, 'reroute'); eq(rr.consequences.join(), '+0.25 days of Design work.', 'a quarter of the Safe +1 day');
     E.resolveIssue(d, 2, T0); near(E.jobById(d, 'D').cur.work, 5.25); near(E.jobById(d, 'D').cur.issue, 0.25, 'tracked as issue-added work');
     d.issue = E.buildIssue(d, tplOf(d, 'cons-locate-miss'), E.jobById(d, 'K'));
     eq(E.issueAbility(d).consequences.join(), 'This issue costs nothing.');
@@ -3516,6 +3504,67 @@
     near(prog(end, 'K3') - prog(off3, 'K3'), 6 * click * 1.15, 'the newest gets its clicks too', 1e-9);
     end.tree.levels['construction-self-dispatch'] = 2;
     near(E.autoWeight(end, 'construction'), 1.35, 'end level 2: +20% more (square 15 + 20)', 1e-12);
+  });
+  test('15.1: Crew Check-In auto-clicks the oldest active Construction Job at its rate in game time (no hover), with the column\'s one stopwatch; each landing is reported', function () {
+    const mk = function (rarity, speed, levels) {
+      const s = abGame(['K1', 'K2'].map(function (id) { return jd({ id: id, work: { construction: 50 } }); }), []);
+      s.tree.levels['construction-start'] = 3;
+      Object.keys(levels || {}).forEach(function (id) { ownPath(s, id); s.tree.levels[id] = levels[id]; });
+      if (rarity) s.equipped = [{ familyId: 'construction-hoverFollowUp', rarity: rarity }];
+      ['K1', 'K2'].forEach(function (id) { place(s, id, 'construction', 50); });
+      E.startWeek(s, T0); if (speed) E.setTimeSpeed(s, speed, T0);
+      return s;
+    };
+    const prog = function (s, id) { return E.jobById(s, id).h[0].progress; };
+    const click = PM.config.followUp.workDaysPerClickAt1x;
+    const off = mk(null); E.syncClock(off, T0 + 8000);
+    eq(E.autoStages(off).join(), '', 'no card, no line D: no stopwatch');
+    const seen = []; E.onAutoClick(function (ev) { seen.push(ev); });
+    try {
+      const b = mk('B');
+      eq(E.autoStages(b).join(), 'construction', 'the card alone gives Construction its stopwatch'); eq(E.autoLineStages(b).join(), '', 'line D not owned');
+      near(E.autoRate(b, 'construction'), 1.25, 'Crew Check-In B: 1.25 a second', 1e-12);
+      E.syncClock(b, T0 + 8000);
+      eq(b.abilities.auto.count.construction, 10, 'eight seconds at 1x: 10 clicks');
+      near(prog(b, 'K1') - prog(off, 'K1'), 10 * click, 'all on the oldest active Job, each a 1x click', 1e-9);
+      near(prog(b, 'K2'), prog(off, 'K2'), 'the newer Job gets none', 1e-12);
+      eq(b.stats.input.crew, 10, 'counted as automatic Follow Ups');
+      const mine = seen.filter(function (e) { return e.state === b; });
+      assert(mine.length >= 6 && mine.every(function (e) { return e.jobId === 'K1' && e.stage === 'construction' && e.workDays > 0; }), 'each landing reported: ' + mine.length);
+      near(mine.reduce(function (n, e) { return n + e.workDays; }, 0), 10 * click, 'the reported time off adds up', 1e-9);
+      const fast = mk('B', 5); E.syncClock(fast, T0 + 1600);
+      eq(fast.abilities.auto.count.construction, 10, 'at 5x the same 10 clicks come in 1.6 real seconds (game time)');
+      E.pause(b, T0 + 8000); E.syncClock(b, T0 + 60000); eq(b.abilities.auto.count.construction, 10, 'paused: none');
+      const s = mk('S'); near(E.autoRate(s, 'construction'), 2.5, 'S: 2.5 a second', 1e-12);
+      // A player's click on the newer Job is just that click: the card adds nothing to it.
+      const h = mk('B'); near(E.followUp(h, 'K2', T0 + 1, 'construction').workDays, click, 'one manual click at 1x');
+    } finally { E.onAutoClick(null); }
+  });
+  test('15.1: Crew Check-In and line D on one milestone: one stopwatch, the rates add up, and the line\'s targets and weight apply to every click', function () {
+    const mk = function (line, card) {
+      const g = abGame(['K1', 'K2', 'K3'].map(function (id) { return jd({ id: id, work: { construction: 50 } }); }), []);
+      g.tree.levels['construction-start'] = 3;
+      if (line) { ownPath(g, 'construction-check-in-radio'); g.tree.levels['construction-check-in-radio'] = 2; }
+      if (card) g.equipped = [{ familyId: 'construction-hoverFollowUp', rarity: 'C' }];
+      ['K1', 'K2', 'K3'].forEach(function (id) { place(g, id, 'construction', 50); });
+      E.startWeek(g, T0);
+      return g;
+    };
+    const s = mk(true, true), off = mk(false, false); E.syncClock(off, T0 + 10000);
+    const prog = function (g, id) { return E.jobById(g, id).h[0].progress; };
+    eq(E.autoStages(s).join(), 'construction', 'one stopwatch'); eq(E.autoLineStages(s).join(), 'construction');
+    near(E.autoRate(s, 'construction'), 1.5, 'line D 0.5 + Crew Check-In C 1', 1e-12);
+    E.syncClock(s, T0 + 10000);
+    eq(s.abilities.auto.count.construction, 15, '1.5 a second for ten seconds');
+    near(prog(s, 'K1') - prog(off, 'K1'), 15 * PM.config.followUp.workDaysPerClickAt1x, 'on the oldest Job', 1e-9);
+    near(prog(s, 'K2'), prog(off, 'K2'), 'line D without its triangle: the oldest only', 1e-12);
+    const tri = mk(true, true); ownPath(tri, 'construction-dispatch-board'); tri.tree.levels['construction-dispatch-board'] = 1; E.syncClock(tri, T0 + 10000);
+    near(prog(tri, 'K2') - prog(off, 'K2'), 15 * PM.config.followUp.workDaysPerClickAt1x * 1.15, 'with the triangle the card\'s clicks reach the second-oldest too (square level 1 on the way)', 1e-9);
+    // The card ends (unequipped): the line keeps its own rate.
+    s.equipped = []; near(E.autoRate(s, 'construction'), 0.5, 'line D alone again', 1e-12);
+    // Another milestone: the card only adds to its own.
+    const d = abGame([jd({ id: 'D1', work: { design: 50 } })], []); d.equipped = [{ familyId: 'construction-hoverFollowUp', rarity: 'A' }];
+    eq(E.autoRate(d, 'design'), 0); eq(E.autoStages(d).join(), 'construction');
   });
 
   test('tree: levelled ends: Risky payouts +50% a level, Post-Mortem 10 points less, Contingency Route 15% less work, Paperless Filing redoes Design 15% faster, Standby Crew and Standing Window 3% fewer issues', function () {

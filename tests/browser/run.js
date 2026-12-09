@@ -8,6 +8,7 @@
 //   node tests/browser/run.js --screenshots[=prefix]  also save screenshots (default prefix "baseline") to screenshots/
 //   node tests/browser/run.js --flow=popup-shots --screenshots=p2   every popup (desktop; phone in Brave) to screenshots/
 //   node tests/browser/run.js --flow=phone-shots --screenshots=p3 --browser=brave   the phone (390x844, touch) to screenshots/
+//   node tests/browser/run.js --flow=board-shots --screenshots=15.1 --browser=brave   the board's stopwatch and hand hover
 //   node tests/browser/run.js --list                  list the flows
 'use strict';
 const { flows, DEFAULT_ORDER } = require('./flows');
@@ -16,7 +17,7 @@ const DRIVERS = { brave: require('./cdp').Browser, firefox: require('./bidi').Br
 
 const args = {};
 process.argv.slice(2).forEach((a) => { const m = /^--([^=]+)(?:=(.*))?$/.exec(a); if (m) args[m[1]] = m[2] === undefined ? true : m[2]; });
-if (args.list) { console.log(DEFAULT_ORDER.concat('screenshots', 'popup-shots', 'phone-shots').join('\n')); process.exit(0); }
+if (args.list) { console.log(DEFAULT_ORDER.concat('screenshots', 'popup-shots', 'phone-shots', 'board-shots').join('\n')); process.exit(0); }
 
 const browsers = args.browser ? String(args.browser).split(',') : ['brave', 'firefox'];
 let names = args.flow ? String(args.flow).split(',') : DEFAULT_ORDER.slice();

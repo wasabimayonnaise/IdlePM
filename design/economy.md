@@ -35,6 +35,7 @@ Agreed in design chat, Dec 5, 2026. This is the reference for the economy build 
 ### Future prestige ideas
 
 - Keep one or more hand cards from year to year: a candidate permanent unlock for the Crystals/Career layer.
+  - **Kept cards take regular hand slots.** They are not extra slots: the hand is always 6. A kept card fills one of the six at the start of the year, and the opening draft and later drafts fill the rest (or replace it) as usual. *(Settled in 15.1.)*
 
 ### Goal growth
 
@@ -101,6 +102,8 @@ After the split on line B, each branch is its own line with its own end.
 | ◎ | Level 1: clicks **every** active Job in the milestone; each further level: auto-clicks +20% |
 
 The ticking icon by the milestone's name shows it is running; its tooltip gives the rate, the weight and which Jobs it clicks. No hover is needed, so it works the same on a phone.
+
+**15.1: Crew Check-In auto-clicks too.** The perk no longer needs a hover (hovering a Job does nothing special any more). It follows up on the oldest active Job in its milestone (Construction) automatically, at its rate (1 / 1.25 / 2 / 2.5 a second at C / B / A / S, game time), with the same stopwatch. With line D owned in that milestone it is still one stopwatch: the rates add up, and the line's weight and targets (second-oldest, every Job) apply to all of its clicks. Every automatic click shows the time-off number over its Job, like a player's click; clicks landing on one Job within about 0.3 s merge into one bigger number.
 
 ### End levels *(Balance)*
 
@@ -210,7 +213,7 @@ The price of the next step, in bonus passings, with *n* = the levels already own
 | Fiscal Close | 10 | 10 | 0 |
 | **Total** | **165** | **110** | **55** |
 
-- **Year perk:** takes one of the permanent perk slots (6; a 7th from Design Standards) until replaced.
+- **Year perk:** takes one of the permanent perk slots (always 6; since 15.1 no end adds a slot) until replaced.
 - **Week card:** takes no slot and works only during the next week. Ribbon Cutting makes week cards last two weeks.
 - Each milestone keeps only four of the old shared effects: speed, week slots, issue shield and sign-off bonus. Everything else is unique to that milestone.
 
@@ -384,7 +387,7 @@ The price of the next step, in bonus passings, with *n* = the levels already own
 | ▷ Typical Section | Each Design Job after the first in a week needs 2% less work, up to 10% |
 | □ Efficient Route | Jobs finishing Design deliver +1% raw passings per level |
 | ▷ Value Engineering | **Ability: Redesign** (every 5 weeks): the 2 Jobs in Design with the most housings get +30% passings |
-| ◎ Design Standards | A 7th perk slot |
+| ◎ Design Standards | Design perks +10%; each further level +5% *(Balance; 15.1: it no longer gives a perk slot; still "Coming in the next update")* |
 | ○ Batch Plot | **Line D.** Turns on the Design auto-clicker: 0.25 clicks a second per level at 1× (game time). It clicks the oldest active Design Job, each click worth a full Follow Up. **(Build 15.0; Build 14's auto-clicker triangle)** |
 | □ Script Library | Design auto-clicks are worth 15% more per level. **(Build 15.0; new)** |
 | ▷ Second Plotter | The Design auto-clicker also clicks the second-oldest active Job. **(Build 15.0; new)** |

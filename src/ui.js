@@ -434,14 +434,14 @@
       (d.rarity ? '[' + d.rarity + '] ' : '[FC] ') + esc(d.name) + '</span>';
   }
   // Perk hand (bottom-left): permanent perks as fanned cards with dashed empty slots, the token pips, then smaller
-  // cards for one-shots (this week, next week). Each card keeps the perk tooltip (hover or focus).
+  // cards for one-shots (this week, next week). Hovering or focusing a card shows its full card face (15.1).
   function handCard(card, slot, small) { return miniCard(card, { as: 'hand', slot: slot, small: small }); }
-  // The mini perk card (since 13.1): the full card's proportion (13:17) at one small size, with only the tier letter, the
-  // rarity and the name. One design for every list of equipped perks: the board's perk hand, the phone's perk sheet, the
-  // week report's Equipped strip and Equipped tab, and the Upgrade and Replace grids (design-system.md, "Perk cards"). The
-  // tooltip, or in a choice the details box, has the rest. A one-shot in the hand says This week or Next week instead of
-  // its rarity and keeps the crystal ring.
-  // o: { as: 'hand' | 'static' | 'sheet' | 'radio', slot, small, hook, key, on (sheet), value, action, stamp (radio) }
+  // The mini perk card: the card face's proportion (13:17) at one small size, with only the tier letter, the rarity and the
+  // name. Since 15.1 only the hands use it: the desktop board's perk hand and the phone's perk sheet (design-system.md,
+  // "Perk cards"); everything else draws the full card face (cardFace). Hover, focus or a tap shows the full face. A
+  // one-shot in the hand says This week or Next week instead of its rarity and keeps the crystal ring. A long name wraps
+  // (hyphenated) at the same size as every other name: names never shrink to fit.
+  // o: { as: 'hand' | 'sheet', slot, small, key, on (sheet) }
   function miniCard(card, o) {
     const d = E.describeCard(state, card), letter = d.rarity || 'FC', slot = o.slot || 'permanent';
     const label = o.small ? (slot === 'next' ? 'Next week' : 'This week') : d.rarity ? d.rarityName : 'Scoring';
@@ -449,28 +449,14 @@
     const name = esc(label + ' perk: ' + d.name);
     const inner = '<span class="mc-top" aria-hidden="true"><span class="ix-l">' + letter + '</span><span class="rar-label">' + esc(label) + '</span></span>' +
       '<span class="perk-name" aria-hidden="true">' + esc(d.name) + '</span>';
-    if (o.as === 'hand') return '<span class="' + cls + '" tabindex="0" role="img" aria-label="' + name + '"' + perkTipAttrs(card, slot) + '>' + inner + '</span>';
-    if (o.as === 'static') return '<div class="' + cls + '" tabindex="0" role="group" aria-label="' + name + '"' + (o.hook ? ' data-test="' + o.hook + '"' : '') + perkTipAttrs(card, slot) + '>' + inner + '</div>';
     if (o.as === 'sheet') return '<button type="button" class="' + cls + '" data-test="perk-card" data-perk-key="' + esc(o.key) + '" aria-pressed="' + !!o.on + '" aria-label="' + name + '">' + inner +
       '<span class="selt" aria-hidden="true">Selected</span></button>';
-    return '<button type="button" class="' + cls + '" role="radio" aria-checked="false" tabindex="-1" data-test="' + o.hook + '" data-choice="' + esc(o.value) + '" data-action="' + esc(o.action) +
-      '" aria-label="' + name + '"' + perkTipAttrs(card, slot) + '>' + inner +
-      (o.stamp ? '<span class="strike" aria-hidden="true"></span><span class="stamp" data-test="replaced-stamp" aria-hidden="true">REPLACED</span>' : '') +
-      '<span class="selt" data-test="selected-tab" aria-hidden="true">Selected</span></button>';
+    return '<span class="' + cls + '" tabindex="0" role="img" aria-label="' + name + '"' + perkTipAttrs(card, slot) + '>' + inner + '</span>';
   }
   // An empty perk slot at the mini size, dashed (hidden-line convention).
   function miniHole(text) { return '<span class="chip mcard empty" aria-hidden="true">' + (text || '') + '</span>'; }
-  // A name too long for its mini card (a word too wide, or cut off at the bottom): one size down, then two, and only then
-  // may it break inside a word (phase 3 checklist: "Same-Municipality Bundle" was cut off).
-  function fitMinis(root) {
-    root.querySelectorAll('.mcard:not(.empty)').forEach(function (c) {
-      const n = c.querySelector('.perk-name');
-      if (!n) return;
-      n.classList.remove('sm', 'xs');
-      const over = function () { return n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1 || c.scrollHeight > c.clientHeight + 1; };
-      if (over()) { n.classList.add('sm'); if (over()) { n.classList.remove('sm'); n.classList.add('xs'); } }
-    });
-  }
+  // An empty perk slot at the card face's size (the Equipped grids).
+  function faceHole(text) { return '<span class="pcard-hole" aria-hidden="true">' + esc(text || 'Empty') + '</span>'; }
   function pips(used, total, cls) {
     let html = '';
     for (let i = 0; i < total; i++) html += '<span class="pip' + (i < used ? '' : ' free') + (cls ? ' ' + cls : '') + '"></span>';
@@ -487,9 +473,7 @@
     const i = key.indexOf(':'), slot = key.slice(0, i), fid = key.slice(i + 1);
     const card = (slot === 'permanent' ? state.equipped : slot === 'active' ? state.activeWeekCards : state.nextWeekCards).find(function (c) { return c.familyId === fid; });
     if (!card) return null;
-    const t = FB.perkTooltip(E, state, card, slot, null), d = E.describeCard(state, card);
-    return '<span class="pd-meta r-' + (d.rarity || 'F') + '">' + esc((d.rarity || 'FC') + ' · ' + t.rarity + ' · ' + t.stage) + '</span><b class="pd-name">' + esc(t.name) + '</b>' +
-      '<span class="pd-eff">' + esc(t.effect) + '</span><span class="pd-foot"><span class="label">Trigger</span> ' + esc(t.trigger) + ' <span class="label">Lasts</span> ' + esc(t.expires || t.duration) + '</span>';
+    return cardFace(card, { as: 'static', hook: 'perk-detail-card', slot: slot });
   }
   function perkSheetHtml() {
     const max = state.config.maxPermanentPerks, maxTokens = state.config.rerolls.maxTokens;
@@ -530,7 +514,6 @@
       const had = bar.contains(document.activeElement) ? document.activeElement.getAttribute('data-perk-key') || (document.activeElement.hasAttribute('data-perks-close') ? 'close' : null) : null;
       bar.innerHTML = html;
       lastPerks = html;
-      fitMinis(bar);
       if (had) { const again = had === 'close' ? bar.querySelector('[data-perks-close]') : bar.querySelector('[data-perk-key="' + had + '"]'); if (again) again.focus(); }
       return;
     }
@@ -550,7 +533,6 @@
     const had = bar.contains(document.activeElement) && document.activeElement.dataset.perk ? document.activeElement : null;
     bar.innerHTML = html;
     lastPerks = html;
-    fitMinis(bar);
     if (had) {
       const again = bar.querySelector('.chip[data-slot="' + had.dataset.slot + '"][data-perk="' + had.dataset.perk + '"]');
       if (again) again.focus();
@@ -570,7 +552,7 @@
   // Everything a tile no longer shows: tags, housing scope and passings, permits and exposure. Lines are split on '|'.
   function jobTip(job, v, fu, stageId) {
     const lines = [];
-    lines.push(fu.available ? 'Click, or press Space or Enter, to follow up.' + (fu.autoHz ? ' Crew Check-In: hover for ' + fu.autoHz + ' autoclicks/s.' : '') : 'Follow Up: ' + (fu.reason || 'unavailable.'));
+    lines.push(fu.available ? 'Click, or press Space or Enter, to follow up.' : 'Follow Up: ' + (fu.reason || 'unavailable.'));
     const est = job.scoped && !job.scopeRevealed;
     lines.push(fmt(job.passings) + (est ? ' estimated passings' : ' passings') + ' · ' + job.housings + (job.housings === 1 ? ' housing' : ' housings') + ' · ' + job.hub);
     const tags = [];
@@ -599,7 +581,7 @@
     const est = job.scoped && !job.scopeRevealed;
     const qpos = v.queued > 0 ? order.indexOf(job) + 1 : 0;
     const waiting = qpos ? { count: v.queued, pos: qpos } : null;
-    const st = FB.tileStatus(job, fu.autoHz, !!state.issue && state.issue.jobId === job.id, waiting);
+    const st = FB.tileStatus(job, !!state.issue && state.issue.jobId === job.id, waiting);
     const left = waiting ? '' : job.h ? '<span>' + v.done + '/' + job.housings + ' ' + (stageId === 'construction' ? 'built' : 'activated') + '</span>'
       : pips(job.housings, job.housings);
     const movable = !!waiting && canMove;
@@ -1206,35 +1188,47 @@
   // the primary button names the action. A double click takes a card at once. Arrow keys (and Home / End) move the
   // selection; Enter on the selected card confirms it. Nothing is selected when a popup opens. The selection is view state
   // only (the upgrade view keeps it in upgradeSel, which the save already carried).
-  let choiceSel = null, choiceKey = '', choiceAction = '';
+  let choiceSel = null, choiceKey = '', choiceAction = '', detailInView = '';
   // The report's body view: 'cards' (the report itself), 'equipped', 'settlement' or 'breakdown' (year end). View state only.
   let reportView = 'cards';
   // Attributes that give a perk card the shared perk tooltip (full effect, Trigger, and when a one-shot expires).
   const perkTipAttrs = function (card, slot) {
     return ' aria-describedby="perk-tip" data-perk="' + esc(card.familyId) + '" data-rarity="' + esc(card.rarity || '') + '" data-slot="' + (slot || 'permanent') + '"';
   };
-  // A perk as a full playing card (13:17, the one perk card proportion; lists use miniCard, the same shape smaller; design/
-  // design-system.md, "Perk cards"): corner index (rarity letter, repeated upside down bottom-right), ring by
-  // rarity, the stage on top, a small technical drawing of the stage on graph paper, name, effect (at most 4 lines: it
-  // steps down one size, then clamps; see fitCards) and Lasts. Trigger and the full effect are in the card's tooltip.
-  // o: { value, hook, action, effect, slot, static (a card to look at, not to choose) }
-  function perkCard(card, o) {
-    const d = E.describeCard(state, card);
-    const f = E.family(state, card.familyId);
+  // ONE CARD FACE (15.1; design-system.md, "Perk cards"): every perk card the game draws, except the small cards of the
+  // hands (miniCard), is this face: the tier letter and rarity (FC · Scoring for a Fiscal Close card) and the milestone
+  // on top, the card's drawing on graph paper, the name, what it does, and how long it lasts. S and Fiscal Close cards are
+  // the same face with their own colours. Nothing on it shrinks to fit: the card is as tall as its text (a grid row takes
+  // its tallest card). On a phone each card leans by its own small angle (cardTilt; straight when selected or pressed).
+  // o: { as: 'choice' (default when value is given) | 'static' | 'tip', value, hook, action, slot ('permanent' | 'next' |
+  //      'active' | 'used'), week (used), effect (html replacing the effect line), stamp (Replace's REPLACED stamp) }
+  function cardFace(card, o) {
+    const d = E.describeCard(state, card), f = E.family(state, card.familyId);
     const letter = d.rarity || 'FC';
     const slot = o.slot || (d.duration === 'Permanent perk' ? 'permanent' : 'next');
-    const inner = '<span class="ix"><span class="ix-l">' + letter + '</span><span class="ix-n">' + esc(d.rarityName) + '</span></span>' +
-      '<span class="ix ix2" aria-hidden="true"><span class="ix-l">' + letter + '</span></span>' +
-      '<span class="pc-stage label">' + esc(d.stage) + '</span>' +
+    const lasts = slot === 'permanent' ? 'Permanent' : slot === 'active' ? 'This week only' : slot === 'used' ? 'Used in ' + FB.weekLabel(state.config, o.week) : 'Next week only';
+    const inner = '<span class="pc-top"><span class="ix"><span class="ix-l">' + letter + '</span><span class="ix-n">' + esc(d.rarityName) + '</span></span>' +
+      '<span class="pc-stage label">' + esc(d.stage) + '</span></span>' +
       '<span class="pc-win">' + SH.art(f.category === 'fiscal' ? 'fiscal' : f.stage) + '</span>' +
       '<span class="pc-name">' + esc(d.name) + '</span>' +
       '<span class="pc-eff">' + (o.effect || esc(d.effect)) + '</span>' +
-      '<span class="pc-ft"><span class="label">Lasts</span><span class="fv">' + esc(d.duration) + '</span></span>';
+      '<span class="pc-ft"><span class="label">Lasts</span><span class="fv">' + esc(lasts) + '</span><span class="ix-l ix2" aria-hidden="true">' + letter + '</span></span>';
     const cls = 'pcard r-' + (d.rarity || 'F');
-    if (o.static) return '<div class="' + cls + '" tabindex="0" role="group" aria-label="' + esc(d.rarityName + ' perk: ' + d.name) + '" data-test="' + o.hook + '"' + perkTipAttrs(card, slot) + '>' + inner + '</div>';
+    const tilt = ' style="--tilt:' + cardTilt(card.familyId) + 'deg"';
+    const label = esc((d.rarity ? d.rarityName : 'Fiscal Close scoring') + ' perk: ' + d.name + '. ' + d.stage + '. ' + d.effect + ' Lasts: ' + lasts + '.');
+    const attrs = ' data-perk-face="' + esc(card.familyId) + '" data-rarity="' + esc(card.rarity || '') + '"';
+    if (o.as === 'tip') return '<div class="' + cls + '"' + attrs + ' data-test="tip-card">' + inner + '</div>';
+    if (o.as === 'static' || o.value === undefined) return '<div class="' + cls + '" tabindex="0" role="group" aria-label="' + label + '"' + (o.hook ? ' data-test="' + o.hook + '"' : '') + attrs + tilt + '>' + inner + '</div>';
     return '<button type="button" class="' + cls + '" role="radio" aria-checked="false" tabindex="-1" data-test="' + o.hook + '" data-choice="' + esc(o.value) +
-      '" data-action="' + esc(o.action) + '" data-rarity-letter="' + letter + '"' + perkTipAttrs(card, slot) + '>' + inner +
+      '" data-action="' + esc(o.action) + '" data-rarity-letter="' + letter + '" aria-label="' + label + '"' + attrs + tilt + '>' + inner +
+      (o.stamp ? '<span class="strike" aria-hidden="true"></span><span class="stamp" data-test="replaced-stamp" aria-hidden="true">REPLACED</span>' : '') +
       '<span class="selt" data-test="selected-tab" aria-hidden="true">Selected</span></button>';
+  }
+  // A card's lean on a phone: between -2 and +2 degrees, fixed by the card's family (the same every redraw), never quite
+  // straight (at least 0.4 either way), so a straightened (selected) card reads as different.
+  function cardTilt(id) {
+    const r = SH.stream('tilt:' + id)(-1, 1);
+    return (Math.sign(r || 1) * (0.4 + Math.abs(r) * 1.6)).toFixed(2);
   }
   // A Safe or Risky choice: badge, title, an odds bar (Safe one solid bar; Risky split by its real odds), and each outcome as
   // a big percentage beside what happens. Everything comes from the issue's own options. Outcome text that does not fit
@@ -1278,17 +1272,18 @@
   }
   // On a phone the cards are compact; the selected card's full text shows in the details box under them (choice-detail,
   // filled by applyChoice; hidden on wider screens, where the cards carry their text).
-  function choicesHtml(label, cards, cls) {
+  // Perk choices carry their whole text on their faces (15.1), so only Upgrade (now and after) and the issue keep the box.
+  function choicesHtml(label, cards, cls, noDetail) {
     return '<div class="choices' + (cls ? ' ' + cls : '') + '" role="radiogroup" aria-label="' + esc(label) + '" data-test="choices">' + cards + '</div>' +
-      '<div class="choice-detail" data-test="choice-detail" aria-live="polite"><span class="cd-arrow" aria-hidden="true"></span><div class="cd-body"></div>' +
-      '<span class="cd-more" data-test="detail-more" aria-hidden="true">More ↓</span></div>';
+      (noDetail ? '' : '<div class="choice-detail" data-test="choice-detail" aria-live="polite"><span class="cd-arrow" aria-hidden="true"></span><div class="cd-body"></div>' +
+      '<span class="cd-more" data-test="detail-more" aria-hidden="true">More ↓</span></div>');
   }
   // The details box: the selected card's full text (a perk: rarity · stage, name, effect, Trigger, Lasts; Upgrade adds the
   // tier after; an issue option: every outcome).
   function choiceDetailHtml(card) {
     if (!card) return '<span class="pd-hint">Tap a card to read it, then confirm below.</span>';
-    if (card.dataset.perk) {
-      const c = { familyId: card.dataset.perk, rarity: card.dataset.rarity || null };
+    if (card.dataset.perkFace) {
+      const c = { familyId: card.dataset.perkFace, rarity: card.dataset.rarity || null };
       const t = FB.perkTooltip(E, state, c, card.dataset.slot || 'permanent', null), d = E.describeCard(state, c);
       let html = '<span class="pd-meta r-' + (d.rarity || 'F') + '">' + esc((d.rarity || 'FC') + ' · ' + t.rarity + ' · ' + t.stage) + '</span><b class="pd-name">' + esc(t.name) + '</b>';
       if (overlayMode() === 'upgrade' && E.nextRarity(d.rarity)) {
@@ -1299,19 +1294,10 @@
     }
     return '<b class="pd-name">' + esc(card.dataset.fullTitle || '') + '</b>' + String(card.dataset.full || '').split('|').map(function (l) { return '<span class="pd-eff">' + esc(l) + '</span>'; }).join('');
   }
-  // Text that must fit a fixed card: a perk's effect (4 lines) and an issue card's outcomes. Too long: one size down
-  // (eff-sm); still too long: clamp (eff-clamp). data-fit records which, for the tests. Perk cards always carry the full
-  // text in their tooltip; an issue card gets one (data-tip) only when its text was clamped.
+  // Text that must fit a fixed card: an issue card's outcomes. Too long: one size down (eff-sm); still too long: clamp
+  // (eff-clamp). data-fit records which, for the tests; the card then gets a tooltip (data-tip) with the full text. Perk
+  // card faces (15.1) never fit: they grow with their text.
   function fitCards(root) {
-    fitMinis(root);
-    root.querySelectorAll('.pc-eff').forEach(function (el) {
-      el.classList.remove('eff-sm', 'eff-clamp');
-      el.removeAttribute('data-fit');
-      if (el.scrollHeight <= el.clientHeight + 1) return;
-      el.classList.add('eff-sm'); el.dataset.fit = 'sm';
-      if (el.scrollHeight <= el.clientHeight + 1) return;
-      el.classList.add('eff-clamp'); el.dataset.fit = 'clamp';
-    });
     root.querySelectorAll('.ocard').forEach(function (c) {
       const texts = Array.prototype.slice.call(c.querySelectorAll('.otext'));
       texts.forEach(function (t) { t.classList.remove('eff-sm', 'eff-clamp'); t.removeAttribute('data-fit'); });
@@ -1343,9 +1329,14 @@
     const box = dlg.querySelector('.choice-detail');
     if (box) {
       const html = choiceDetailHtml(sel), body = box.querySelector('.cd-body');
-      if (body.innerHTML !== html) { body.innerHTML = html; body.scrollTop = 0; }
+      const changed = body.innerHTML !== html;
+      if (changed) { body.innerHTML = html; body.scrollTop = 0; }
       box.classList.toggle('has-sel', !!sel);
       fitDetail(box);
+      // 15.1, phone: the sheet's body may scroll, and Upgrade's box sits under its grid: a new selection brings the box into
+      // view (once per selection, so a later redraw never takes the scroll away from the player).
+      const shown = sel ? choiceKey + '|' + choiceSel + '|' + html : '';
+      if (shown !== detailInView) { detailInView = shown; if (sel && box.offsetParent && isPhone()) box.scrollIntoView({ block: 'nearest' }); }
       if (sel && box.offsetParent) {
         const b = box.getBoundingClientRect(), r = sel.getBoundingClientRect();
         box.style.setProperty('--ax', Math.round(r.left + r.width / 2 - b.left) + 'px');
@@ -1381,8 +1372,10 @@
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { fitDetail(document.querySelector('#dialog .choice-detail')); });
   function selectChoice(card, focus) {
     choiceSel = card.dataset.choice;
+    // Phone (15.1): the details box is what a tap is for, so the focus does not scroll back to the card (applyChoice
+    // brings the box into view).
+    if (focus) card.focus({ preventScroll: isPhone() });
     applyChoice();
-    if (focus) card.focus();
   }
   function confirmChoice() {
     const mode = overlayMode();
@@ -1466,7 +1459,7 @@
   function pushGroupsHtml(r) {
     if (!r.pushGroups.length) return '<p>No unfinished Jobs.</p>';
     return '<p class="meta">Grouped by current milestone. A large group is a clue, not proof of a bottleneck.</p>' + r.pushGroups.map(function (g) {
-      return '<p><b>' + esc(g.stageName) + ': ' + g.count + ' Job(s), ' + fmt(g.passings) + ' unscored passings</b></p>' +
+      return '<p><b>' + esc(g.stageName) + ': ' + g.count + (g.count === 1 ? ' Job, ' : ' Jobs, ') + fmt(g.passings) + ' unscored passings</b></p>' +
         '<div class="tbl"><table><tr><th>Job</th><th class="num">Passings</th><th title="Stage / housing progress">Progress</th><th class="num" title="Stages left">Left</th><th>Readiness</th></tr>' +
         g.jobs.map(function (p) {
           return '<tr><td><span class="nw">' + esc(p.jobId) + '</span> ' + esc(p.name) + '</td><td class="num">' + fmt(p.passings) + '</td><td>' + esc(p.progress) + '</td><td class="num">' +
@@ -1487,14 +1480,16 @@
       fmt(state.runTotals.bonusPassings) + '</b></td><td></td><td></td><td></td><td></td></tr></table></div>';
   }
 
-  // The perks in play as mini cards with empty slots (stacked from the top; any space left is below them), and the
-  // one-shots (the report's Equipped tab).
-  function equippedView(ready, last) {
-    const max = state.config.maxPermanentPerks;
+  // The perks in play as full card faces with empty slots (desktop: three a row; phone: two, tilted), and the one-shots
+  // as small chips (the report's Equipped tab).
+  function equippedFaces(hook) {
     let grid = '';
-    for (let i = 0; i < max; i++) grid += state.equipped[i] ? miniCard(state.equipped[i], { as: 'static', hook: 'equipped-card', slot: 'permanent' }) : miniHole('Empty');
+    for (let i = 0; i < state.config.maxPermanentPerks; i++) grid += state.equipped[i] ? cardFace(state.equipped[i], { as: 'static', hook: hook, slot: 'permanent' }) : faceHole('Empty');
+    return grid;
+  }
+  function equippedView(ready, last) {
     const row = (cards, slot, week) => cards.length ? cards.map(c => chip(c, '', slot, week)).join(' ') : 'None';
-    return '<div class="view-panel equipped-panel" data-test="equipped-view"><div class="loadout-grid">' + grid + '</div>' +
+    return '<div class="view-panel equipped-panel" data-test="equipped-view"><div class="face-grid loadout-grid">' + equippedFaces('equipped-card') + '</div>' +
       '<div class="report-loadout"><div><b>' + (ready ? 'Next week only' : 'One-shots used this week') + ':</b> ' + row(ready ? state.nextWeekCards : state.activeWeekCards, ready ? 'next' : 'active') + '</div>' +
       (ready ? '<div><b>Cards used in the settled week:</b> ' + row(last.cardsInEffect, 'used', last.week) + '</div>' : '') + '</div></div>';
   }
@@ -1568,10 +1563,17 @@
     spec.body = '<div role="tablist" class="tabs report-tabs" aria-label="Report sections" data-test="report-tabs">' + tabs.map(function (t) {
       const on = t[0] === cur;
       return '<button type="button" role="tab" id="rtab-' + t[0] + '" data-test="' + t[2] + '" data-view="' + t[0] + '" aria-selected="' + on + '" aria-controls="report-panel" tabindex="' + (on ? 0 : -1) + '">' + t[1] + '</button>';
-    }).join('') + '</div><div role="tabpanel" id="report-panel" class="report-panel' + (cur === 'cards' ? '' : ' in-view') + '" aria-labelledby="rtab-' + cur + '">' + (cur === 'cards' ? spec.body : views[cur]) + '</div>';
+    }).join('') + '</div><div class="report-stack"><div role="tabpanel" id="report-panel" class="report-panel' + (cur === 'cards' ? '' : ' in-view') + '" aria-labelledby="rtab-' + cur + '">' + (cur === 'cards' ? spec.body : views[cur]) + '</div>' +
+      tabs.filter(function (t) { return t[0] !== cur; }).map(function (t) { return tabSizer(t[0] === 'cards' ? spec.body : views[t[0]]); }).join('') + '</div>';
     spec.fill = true;
     if (cur !== 'cards') { spec.secondary = [secBtn('data-test="report-back" data-view="cards" data-esc', 'Back to report')]; spec.tools = []; }
     return spec;
+  }
+  // The other tabs of a tabbed popup, drawn hidden in the same grid cell as the shown one, so the frame is as tall as the
+  // tallest tab and never changes when the tab does (15.1). A copy for size only: inert, hidden, and stripped of ids,
+  // hooks, roles and data so nothing finds or counts it.
+  function tabSizer(html) {
+    return '<div class="tab-sizer" aria-hidden="true" inert>' + String(html).replace(/ (?:id|role|tabindex|aria-[\w-]+|data-[\w-]+)(?:="[^"]*")?(?=[ >\/])/g, '') + '</div>';
   }
   const reportTabs = function () {
     return [['cards', 'Report', 'report-tab-report'], ['equipped', 'Equipped ' + state.equipped.length + '/' + state.config.maxPermanentPerks, 'report-equipped'], ['settlement', 'Settlement', 'report-settlement']];
@@ -1607,15 +1609,13 @@
     const pct = m.target > 0 ? Math.min(100, 100 * credit / m.target) : 0;
     const out = draftOutcome();
     const left = out && out.card
-      ? '<div class="brief-card"><span class="added-tag" data-test="briefing-added-label">' + out.label + '</span>' + perkCard(out.card, { hook: 'briefing-added', static: true, slot: E.family(state, out.card.familyId).duration === 'permanent' ? 'permanent' : 'next' }) +
+      ? '<div class="brief-card"><span class="added-tag" data-test="briefing-added-label">' + out.label + '</span>' + cardFace(out.card, { as: 'static', hook: 'briefing-added', slot: E.family(state, out.card.familyId).duration === 'permanent' ? 'permanent' : 'next' }) +
         '</div>'
       : '<div class="brief-card"><span class="added-tag none" data-test="briefing-added-label">' + (out && out.unknown ? 'Not recorded' : 'No perk taken') + '</span><span class="card-hole" data-test="briefing-added">' +
         (out && out.unknown ? 'This run\'s draft log was not tracked.' : 'The draft was skipped: your build is unchanged.') + '</span></div>';
     const open = model.cols.filter(function (c) { return c.free > 0; });
     const next = state.nextWeekCards;
     const row = function (hook, label, value) { return '<div class="brief-row" data-test="' + hook + '"><span class="label">' + label + '</span><span class="brief-val">' + value + '</span></div>'; };
-    let hand = '';
-    for (let i = 0; i < state.config.maxPermanentPerks; i++) hand += state.equipped[i] ? handCard(state.equipped[i], 'permanent', false) : miniHole();
     return '<div class="briefing" data-test="briefing">' + left +
       '<div class="brief-panel"><h3>Before ' + esc(m.name) + ' Week ' + m.weekOfMonth + '</h3>' +
       '<div class="brief-goal" data-test="briefing-goal"><div class="brief-big">' + (need ? '<b>' + fmt(perWeek) + '</b><span> raw per week</span>' : '<b class="met">Base goal made</b>') + '</div>' +
@@ -1626,7 +1626,7 @@
       row('briefing-neck', 'Bottleneck', model.neck ? '<b>' + esc(model.neck.st.name) + '</b> · ' + model.neck.order.length + ' queued' : 'No bottleneck') +
       row('briefing-slots', 'Open slots', open.length ? open.map(function (c) { return esc(c.st.name) + ' <b>' + c.free + '</b>'; }).join(' · ') : 'None: every stage is full') +
       row('briefing-next', 'Next week only', next.length ? next.map(function (c) { return chip(c, '', 'next'); }).join(' ') : 'None') + '</div>' +
-      '<div class="brief-hand" data-test="briefing-hand"><span class="label">Equipped ' + state.equipped.length + '/' + state.config.maxPermanentPerks + '</span><div class="hand">' + hand + '</div></div></div>';
+      '<div class="brief-hand" data-test="briefing-hand"><span class="label">Equipped ' + state.equipped.length + '/' + state.config.maxPermanentPerks + '</span><div class="face-grid">' + equippedFaces('brief-hand-card') + '</div></div></div>';
   }
 
   // ---------- the game's popups ----------
@@ -1669,7 +1669,7 @@
       return { id: 'opening', label: 'Starting perk · once per year', title: later ? 'Year ' + state.year + ': pick your starting perk' : 'Pick your starting perk', counter: counter('Perks', state.equipped.length + ' / ' + maxPerks),
         body: '<p class="pf-intro">' + (later ? 'Your perks were reset for Year ' + state.year + '; your tokens, bonus bank and unfinished Jobs carried over. ' : '') +
           'Choose one permanent perk before January Week 1. It equips immediately; the clock does not start until you press Start January Week 1.</p>' +
-          choicesHtml('Starting perks', state.opening.offered.map(function (c, i) { return perkCard(c, { value: i, hook: 'opening-pick', action: 'Take ' + E.describeCard(state, c).name, slot: 'permanent' }); }).join('')) +
+          choicesHtml('Starting perks', state.opening.offered.map(function (c, i) { return cardFace(c, { value: i, hook: 'opening-pick', action: 'Take ' + E.describeCard(state, c).name, slot: 'permanent' }); }).join(''), 'face-grid offers', true) +
           '<p class="meta pf-foot">' + seedLine() + '</p>',
         // A new seed would replace the whole Project, so it is only offered before Year 1 (New Run in the Menu still is).
         secondary: later ? [] : [secBtn('data-test="opening-newrun" data-sv="newrun"', 'Start with a different seed')],
@@ -1691,10 +1691,10 @@
       const rerollNote = state.draft.rerolled ? 'Already rerolled this draft' : state.tokens < 1 ? 'No tokens' : 'Spends 1 token; replaces all three offers';
       const cards = state.draft.offered.map(function (c, i) {
         const d = E.describeCard(state, c);
-        return perkCard(c, { value: i, hook: 'draft-pick', action: 'Take ' + d.name + (full && d.duration === 'Permanent perk' ? ' · replace a perk' : '') });
+        return cardFace(c, { value: i, hook: 'draft-pick', action: 'Take ' + d.name + (full && d.duration === 'Permanent perk' ? ' · replace a perk' : '') });
       }).join('');
       return tabbed(Object.assign(spec, {
-        body: top.html + '<div class="pf-row"><h3>Pick a card for ' + esc(state.draft.rollover ? m.nextName + ' Week 1' : m.name + ' Week ' + (m.weekOfMonth + 1)) + '</h3></div>' + choicesHtml('Draft offers', cards),
+        body: top.html + '<div class="pf-row"><h3>Pick a card for ' + esc(state.draft.rollover ? m.nextName + ' Week 1' : m.name + ' Week ' + (m.weekOfMonth + 1)) + '</h3></div>' + choicesHtml('Draft offers', cards, 'face-grid offers', true),
         // On a phone the tools take shorter labels (design/phone.md); the full meaning stays in their titles.
         secondary: [minimizeBtn(), full ? secBtn('data-test="draft-skip" data-skip="1" title="Keep your build; no card this week"', phone ? 'Skip' : 'Skip draft') : ''],
         tools: ['<button type="button" class="ghost" data-test="draft-reroll" data-reroll="1"' + (state.draft.rerolled || state.tokens < 1 ? ' disabled' : '') + ' title="' + esc(rerollNote) + '">' + (phone ? 'Reroll · 1' : 'Reroll · 1 token') + '</button>',
@@ -1706,26 +1706,26 @@
       const cost = state.config.rerolls.upgradeCost;
       const opts = E.upgradeOptions(state);
       const cards = opts.map(function (c) {
-        return miniCard(c, { as: 'radio', value: c.familyId, hook: 'upgrade-select', action: 'Upgrade ' + E.describeCard(state, c).name + ' · ' + cost + ' tokens' });
+        return cardFace(c, { value: c.familyId, hook: 'upgrade-select', action: 'Upgrade ' + E.describeCard(state, c).name + ' · ' + cost + ' tokens', slot: 'permanent' });
       }).join('');
       const previews = opts.map(function (c) {
         const cur = E.describeCard(state, c);
         return '<div class="swap-left" data-preview="' + esc(c.familyId) + '" hidden><span class="label">After upgrade · ' + esc(E.RARITY_NAMES[E.nextRarity(c.rarity)]) + '</span>' +
-          perkCard({ familyId: c.familyId, rarity: E.nextRarity(c.rarity) }, { hook: 'upgrade-preview', static: true, slot: 'permanent' }) +
+          cardFace({ familyId: c.familyId, rarity: E.nextRarity(c.rarity) }, { as: 'static', hook: 'upgrade-preview', slot: 'permanent' }) +
           '<p class="meta">Now (' + esc(cur.rarityName) + '): ' + esc(cur.effect) + '</p></div>';
       }).join('');
       return { id: 'upgrade', label: 'Week report · upgrade a perk', title: 'Upgrade perk', counter: tokensCounter(),
-        fill: true, body: '<div class="swap"><div>' + previews + '<div class="swap-left" data-preview-hole><span class="label">After upgrade</span><span class="card-hole">Select a perk to see it one tier up</span></div></div>' +
-          '<div class="swap-right"><span class="label">' + cost + ' tokens · uses this draft pick · one tier up, from next week</span>' + choicesHtml('Perks you can upgrade', cards, 'grid') + '</div></div>',
+        body: '<div class="swap"><div>' + previews + '<div class="swap-left" data-preview-hole><span class="label">After upgrade</span><span class="card-hole">Select a perk to see it one tier up</span></div></div>' +
+          '<div class="swap-right"><span class="label">' + cost + ' tokens · uses this draft pick · one tier up, from next week</span>' + choicesHtml('Perks you can upgrade', cards, 'face-grid grid') + '</div></div>',
         secondary: [secBtn('data-test="dialog-back" data-back="1" data-esc', 'Back to offers')],
         primary: confirmBtn('upgrade-confirm', 'Select a perk to upgrade') };
     }
     if (mode === 'replace') {
       const incoming = state.draft.offered[replaceOffer];
-      const cards = state.equipped.map(function (c) { return miniCard(c, { as: 'radio', value: c.familyId, hook: 'replace-pick', action: 'Replace ' + E.describeCard(state, c).name, stamp: true }); }).join('');
+      const cards = state.equipped.map(function (c) { return cardFace(c, { value: c.familyId, hook: 'replace-pick', action: 'Replace ' + E.describeCard(state, c).name, stamp: true, slot: 'permanent' }); }).join('');
       return { id: 'replace', label: 'Week report · replace a perk', title: 'Permanent perks are full (' + maxPerks + ')', counter: counter('Perks', state.equipped.length + ' / ' + maxPerks),
-        fill: true, body: '<div class="swap"><div class="swap-left"><span class="label">Taking</span>' + perkCard(incoming, { hook: 'taking-card', static: true, slot: 'permanent' }) + '</div>' +
-          '<div class="swap-right"><span class="label">Equipped ' + state.equipped.length + ' / ' + maxPerks + '</span>' + choicesHtml('Equipped perks', cards, 'grid replace-grid') + '</div></div>',
+        body: '<div class="swap"><div class="swap-left"><span class="label">Taking</span>' + cardFace(incoming, { as: 'static', hook: 'taking-card', slot: 'permanent' }) + '</div>' +
+          '<div class="swap-right"><span class="label">Equipped ' + state.equipped.length + ' / ' + maxPerks + '</span>' + choicesHtml('Equipped perks', cards, 'face-grid grid replace-grid', true) + '</div></div>',
         secondary: [secBtn('data-test="dialog-back" data-back="1" data-esc', 'Back to draft')],
         primary: confirmBtn('replace-confirm', 'Select a perk to replace') };
     }
@@ -2125,16 +2125,25 @@
     if (E.autoStages(state).indexOf(stageId) >= 0) html += autoIcon(stageId);
     return html;
   }
+  // One stopwatch per milestone that auto-clicks: line D, an auto-clicking perk card (Crew Check-In), or both (their rates
+  // add up). It pulses with each click (t0 / t1 flip on the click count).
   function autoIcon(stageId) {
-    const n = state.abilities.auto.count[stageId] || 0, a = AB.AUTOS.find(function (x) { return x.stage === stageId; });
-    return '<span class="ab-auto ms-' + stageId + (n % 2 ? ' t1' : ' t0') + '" data-test="auto-icon" data-stage="' + stageId + '" data-clicks="' + n + '" role="img" aria-label="' + esc(a.name + ': auto-clicking') + '" title="' + esc(autoTitle(stageId, a)) + '">' +
+    const n = state.abilities.auto.count[stageId] || 0, who = autoNames(stageId).join(' + ');
+    return '<span class="ab-auto ms-' + stageId + (n % 2 ? ' t1' : ' t0') + '" data-test="auto-icon" data-stage="' + stageId + '" data-clicks="' + n + '" role="img" aria-label="' + esc(who + ': auto-clicking') + '" title="' + esc(autoTitle(stageId)) + '">' +
       '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="9" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 9V5.6M6.4 1.8h3.2" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg></span>';
   }
-  // Build 15 line D: the rate, the weight and which Jobs it clicks, in words.
-  function autoTitle(stageId, a) {
+  // What clicks a milestone: its line D auto-clicker and its auto-clicking perk cards, by name.
+  function autoNames(stageId) {
+    const names = [];
+    if (E.autoLineStages(state).indexOf(stageId) >= 0) names.push(AB.AUTOS.find(function (x) { return x.stage === stageId; }).name);
+    E.perkCardsIn(state).forEach(function (c) { const f = E.family(state, c.familyId); if (f.mechanic === 'hoverFollowUp' && f.stage === stageId && names.indexOf(f.name) < 0) names.push(f.name); });
+    return names;
+  }
+  // Build 15 line D (and 15.1's auto-clicking cards): the rate, the weight and which Jobs it clicks, in words.
+  function autoTitle(stageId) {
     const r = E.autoRate(state, stageId), wgt = E.autoWeight(state, stageId);
     const who = TR.ownedOf(state, stageId, 'autoAll') ? 'every active Job' : TR.ownedOf(state, stageId, 'autoSecond') ? 'the two oldest active Jobs' : 'the oldest active Job';
-    return a.name + ': clicks ' + who + ' ' + (+r.toFixed(2)) + ' times a second' + (wgt > 1 ? ', each click worth ' + (+(wgt * 100).toFixed(0)) + '%' : '');
+    return autoNames(stageId).join(' + ') + ': clicks ' + who + ' ' + (+r.toFixed(2)) + ' times a second' + (wgt > 1 ? ', each click worth ' + (+(wgt * 100).toFixed(0)) + '%' : '');
   }
   // Phone: under a stage badge, a running ability's short label instead of the slot count; Forecast's "!" and "next wk".
   function abilityTab(stageId) {
@@ -2397,14 +2406,15 @@
 
   // ---------- Follow Up bubbles ----------
   // One fixed layer outside #app and the board (aria-hidden, pointer-events: none), so clock refreshes never touch
-  // bubbles, the stable card/button DOM is unchanged, and elementFromPoint (Crew Check-In) sees through them.
+  // bubbles and the stable card/button DOM is unchanged.
   const fxLayer = $('fx-layer');
   const bubbles = [];
   function removeBubble(el) { const i = bubbles.indexOf(el); if (i >= 0) bubbles.splice(i, 1); el.remove(); }
-  function showBubble(text, x, y) {
-    if (!text) return; // nothing credited: no bubble
+  function showBubble(text, x, y, auto) {
+    if (!text) return null; // nothing credited: no bubble
     const el = document.createElement('div');
-    el.className = 'fx-bubble';
+    el.className = 'fx-bubble' + (auto ? ' auto' : '');
+    if (auto) { el.dataset.test = 'auto-bubble'; el.dataset.clicks = '1'; }
     el.textContent = text;
     el.style.left = x + 'px';
     el.style.top = y + 'px';
@@ -2415,12 +2425,13 @@
     if (x - half < 0 || x + half > vw) el.style.left = Math.round(Math.max(half, Math.min(vw - half, x))) + 'px';
     el.addEventListener('animationend', function () { removeBubble(el); });
     setTimeout(function () { removeBubble(el); }, 1200); // fallback if animations never run
+    return el;
   }
-  // Keyboard and hover autoclicks: near the top-center of the card, with a small random sideways offset.
+  // Keyboard clicks and automatic clicks: near the top-center of the card, with a small random sideways offset.
   // Math.random is presentation-only; the game's seeded RNG streams are untouched.
-  function bubbleAtCard(button, text) {
+  function bubbleAtCard(button, text, auto) {
     const r = (button.closest('.job') || button).getBoundingClientRect();
-    showBubble(text, r.left + r.width / 2 + (Math.random() * 2 - 1) * Math.min(24, r.width / 4), r.top + 14);
+    return showBubble(text, r.left + r.width / 2 + (Math.random() * 2 - 1) * Math.min(24, r.width / 4), r.top + 14, auto);
   }
 
   // ---------- perk and chart tooltips ----------
@@ -2431,16 +2442,11 @@
   let tipHover = null, tipFocus = null, tipShown = null, tipDismissed = null, tipKey = '';
   let tipPress = null; // a tile long-pressed on a touch screen: its details stay up until the next press anywhere
   // Job tiles and popup choice cards: a mouse tooltip appears only after the pointer rests on it for TILE_TIP_MS; a press
-  // hides it until the pointer leaves and comes back; it never shows while Crew Check-In is autoclicking that tile.
+  // hides it until the pointer leaves and comes back.
   // Keyboard focus shows it at once.
   const TILE_TIP_MS = 600;
   let tipPointer = null, tipTimer = 0, tipBlocked = null;
   const isTile = el => !!el && !!el.classList && (el.classList.contains('tile') || el.hasAttribute('data-choice'));
-  function tipHtml(t, letter) {
-    return '<b>' + esc(t.name) + '</b><div class="tip-meta"><span class="tip-r r-' + (letter || 'F') + '">' + esc(t.rarity) + '</span> &middot; ' + esc(t.stage) + '</div>' +
-      '<div>' + esc(t.effect) + '</div><div class="tip-meta">Trigger: ' + esc(t.trigger) + '</div>' +
-      '<div class="tip-meta">' + esc(t.expires || t.duration) + '</div>';
-  }
   function placeTip(anchor) {
     const r = anchor.getBoundingClientRect(), gap = 6, pad = 8;
     const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
@@ -2455,13 +2461,14 @@
     const usable = el => el && el.isConnected && !el.closest('[inert]') ? el : null;
     tipHover = usable(tipHover); tipFocus = usable(tipFocus); tipPress = usable(tipPress);
     const target = tipPress || tipHover || tipFocus;
-    const crewOnIt = isTile(target) && target === hoverButton && autoActive;
-    if (!target || target === tipDismissed || crewOnIt || drag) { tipEl.hidden = true; tipShown = null; return; }
+    if (!target || target === tipDismissed || drag) { tipEl.hidden = true; tipShown = null; return; }
     const key = target.dataset.perk ? '' : (target.dataset.tipTitle || '') + '|' + (target.dataset.tip || '');
     if (target !== tipShown || key !== tipKey) {
       const d = target.dataset;
       tipKey = key;
-      tipEl.innerHTML = d.perk ? tipHtml(FB.perkTooltip(E, state, { familyId: d.perk, rarity: d.rarity || null }, d.slot, Number(d.week) || null), d.rarity)
+      // A perk (a hand card or a one-shot chip): its full card face (15.1). Anything else: a title and lines.
+      tipEl.classList.toggle('face-tip', !!d.perk);
+      tipEl.innerHTML = d.perk ? cardFace({ familyId: d.perk, rarity: d.rarity || null }, { as: 'tip', slot: d.slot || 'permanent', week: Number(d.week) || null })
         : '<b>' + esc(d.tipTitle || '') + '</b>' + String(d.tip || '').split('|').map(function (l) { return '<span class="tip-line">' + esc(l) + '</span>'; }).join('');
       tipEl.hidden = false;
       tipShown = target;
@@ -2548,74 +2555,26 @@
     renderOverlay();
     if (!state) return;
     syncTip();
-    if (state.paused || state.issue || state.phase !== 'running' || passive) forgetPointer();
     autosave(Date.now());
   }
-  // autoActive: Crew Check-In's timer is running for hoverButton (the only state a replacement pickup can follow).
-  let pointer = null, hoverButton = null, nextAutoAt = 0, autoActive = false;
-  const pickup = PM.hover.createPickup();
-  let pickupButton = null;
-  function forgetPointer() { pointer = null; hoverButton = null; autoActive = false; pickup.cancel(); }
-  document.addEventListener('pointermove', function (ev) {
-    pickup.pointerMoved(ev.clientX, ev.clientY); // any real movement cancels a pending pickup
-    const button = ev.target.closest('.job-follow:not([aria-disabled="true"])');
-    if (ev.pointerType === 'touch' || !button) { forgetPointer(); return; }
-    pointer = [ev.clientX, ev.clientY];
-    if (hoverButton !== button) { hoverButton = button; nextAutoAt = 0; autoActive = false; }
+  // Automatic clicks (line D and Crew Check-In, 15.1): the engine clicks in game time and reports each landing here. The
+  // Job gets the same time-off number a manual click shows; landings on one Job within FB.AUTO_MERGE_MS of the number
+  // first shown add to it instead of stacking more. A Job not on screen (another phone tab) gets none.
+  const autoBubbles = []; // { jobId, at, workDays, el } (presentation only)
+  E.onAutoClick(function (ev) {
+    if (!state || ev.state !== state || passive || document.hidden) return;
+    const r = FB.mergeAuto(autoBubbles, ev.jobId, ev.workDays, Date.now());
+    const text = FB.creditLabel(r.entry.workDays);
+    if (r.merged && r.entry.el && r.entry.el.isConnected) { r.entry.el.textContent = text; r.entry.el.dataset.clicks = String(Number(r.entry.el.dataset.clicks || 1) + 1); return; }
+    // Only on the Job's tile in the clicked milestone's column: a Job that moved into it in this same step is still drawn in
+    // the previous column until the next redraw (and a multi-housing Job can have tiles in two columns). No tile there yet:
+    // no number this time (the next landing shows one).
+    const col = $('col-' + ev.stage);
+    const card = col && col.querySelector('.job[data-job="' + ev.jobId + '"]');
+    if (!card) { r.entry.el = null; return; }
+    const box = card && card.getBoundingClientRect();
+    r.entry.el = box && box.width > 0 ? bubbleAtCard(card, text, true) : null;
   });
-  document.addEventListener('pointerout', ev => { if (!ev.relatedTarget) forgetPointer(); });
-  window.addEventListener('blur', forgetPointer);
-  // What sits under the pointer's last position once the pickup wait is over (see src/hover.js).
-  function candidateAt(x, y) {
-    const el = document.elementFromPoint(x, y);
-    const card = el && el.closest('#board [data-job]');
-    if (!card) return null;
-    const v = E.followUpView(state, card.dataset.job);
-    const button = el.closest('.job-follow');
-    pickupButton = button && button.getAttribute('aria-disabled') !== 'true' && button.dataset.followUp === card.dataset.job && button.dataset.followStage === v.stage ? button : null;
-    return { jobId: card.dataset.job, stage: v.stage, active: !!pickupButton, available: v.available, autoHz: v.autoHz };
-  }
-  // The bound job failed its own checks. If Crew Check-In was running and the job's card is no longer under the
-  // still pointer (it finished Construction, moved, or disappeared), arm a pickup; otherwise (e.g. the same job is
-  // still there but inactive) just stop. Either way nothing is clicked now and no time is caught up later.
-  function lostTarget(now, jobId) {
-    const at = pointer, wasActive = autoActive;
-    forgetPointer();
-    if (!wasActive || !at) return;
-    const under = document.elementFromPoint(at[0], at[1]);
-    const underCard = under && under.closest('[data-job]');
-    if (underCard && underCard.dataset.job === jobId) return;
-    pickup.arm(now, jobId, at[0], at[1]);
-  }
-  const AUTO_MAX_PER_TICK = 8; // no catch-up: at most this many autoclicks at once (2.5/s x 5x = 12.5/s is 2-3 per 200 ms tick)
-  function autoFollowUp(now) {
-    if (hoverButton) pickup.cancel(); // normal hover handling has taken over
-    if (pickup.isPending()) {
-      if (document.hidden || !document.hasFocus() || !$('overlay').hidden) { forgetPointer(); return; }
-      const at = pickup.position();
-      const r = pickup.poll(now, () => candidateAt(at[0], at[1]));
-      if (r.state === 'pickup') { pointer = at; hoverButton = pickupButton; nextAutoAt = 0; autoActive = false; }
-      return; // a picked-up job starts like a fresh hover: first autoclick one gap from the next tick
-    }
-    if (!pointer || !hoverButton || document.hidden || !document.hasFocus() || !$('overlay').hidden) { forgetPointer(); return; }
-    const {followUp: id, followStage: stage} = hoverButton.dataset;
-    const atPointer = document.elementFromPoint(pointer[0], pointer[1]);
-    if (atPointer !== hoverButton || hoverButton.getAttribute('aria-disabled') === 'true') { lostTarget(now, id); return; }
-    const v = E.followUpView(state, id);
-    if (!v.available || !v.autoHz || v.stage !== stage) { lostTarget(now, id); return; }
-    // Game time: the rate per real second is the perk's rate times the speed, each autoclick worth the 1x click value.
-    // At high speeds several fall due between two ticks (every 200 ms); they are applied together, with one bubble.
-    const gap = 1000 / (v.autoHz * state.timeSpeed);
-    if (!nextAutoAt) { nextAutoAt = now + gap; autoActive = true; return; }
-    if (now >= nextAutoAt) {
-      const due = Math.min(AUTO_MAX_PER_TICK, 1 + Math.floor((now - nextAutoAt) / gap));
-      const r = E.followUp(state, id, now, stage, due);
-      if (r.ok) { ST.onFollowUp(state, 'crew', r.workDays, now, clickWindow, due); bubbleAtCard(hoverButton, FB.creditLabel(r.workDays)); }
-      nextAutoAt = Math.max(nextAutoAt + due * gap, now + 50);
-      render(); // update the board first so lostTarget sees what is under the pointer now
-      if (E.followUpView(state, id).stage !== stage) lostTarget(now, id);
-    }
-  }
   let lastBeat = 0;
   function tick() {
     if (!state) return;
@@ -2627,12 +2586,8 @@
     // Tab lock: refresh it about once a second; if another tab took control, stop here and stop saving.
     if (!passive && !unloading && now - lastBeat >= 1000) { lastBeat = now; if (store.heartbeat() === 'lost') loseControl(store.otherOwner()); }
     render();
-    // A fresh timestamp: render() may already have synced the clock later than `now` (autosave), and syncing with an
-    // older time would move the clock's reference backwards and count those milliseconds twice.
-    autoFollowUp(Date.now());
   }
   document.addEventListener('visibilitychange', function () {
-    forgetPointer();
     if (document.hidden) saveNow(Date.now(), null, true); // switching tabs or closing on mobile: save (and history) before the tab is frozen
     else tick();
   });
@@ -2759,7 +2714,6 @@
     if (passive || !state) return;
     passive = true;
     if (state.phase === 'running' && !state.paused && !state.issue) E.pause(state, Date.now());
-    forgetPointer();
     setScreen({ mode: 'passive', owner: owner || null });
     renderRunStatus();
   }
@@ -3496,8 +3450,7 @@
     treeSeen = ui.treeSeen || null;
     lastNoticeId = state.lastIssueResult ? state.lastIssueResult.id : null; $('notice').hidden = true;
     lastBoard = ''; $('board').innerHTML = ''; lastOverlayKey = ''; lastPerks = '';
-    forgetPointer();
-    bubbles.slice().forEach(removeBubble);
+    bubbles.slice().forEach(removeBubble); autoBubbles.length = 0;
     tipHover = tipFocus = tipShown = tipDismissed = null;
     if (saveNoticeKind === 'import' || saveNoticeKind === 'history' || saveNoticeKind === 'redrawn') hideSaveNotice();
     clickWindow = []; lastTickAt = Date.now(); lastHistoryKey = null; infoPause = null;

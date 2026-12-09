@@ -65,7 +65,8 @@
 
   // ---------- ui hooks (input) ----------
   // recent: a transient list of recent click times (not saved) used for the peak within any 1 real second.
-  // count: how many Follow Ups this call credited (Crew Check-In applies several at once at higher speeds); default 1.
+  // count: how many Follow Ups this call credited (an automatic tick applies several at once); default 1. Source 'crew' is
+  // every automatic click (line D and Crew Check-In, counted by the engine since 15.1; before, Crew Check-In's hover).
   function onFollowUp(state, source, workDays, realMs, recent, count) {
     const inp = state.stats && state.stats.input;
     if (!live(inp) || SOURCES.indexOf(source) < 0) return;

@@ -64,13 +64,15 @@ References (plain HTML, open directly in a browser):
 
 - The Perks button opens a **bottom sheet** over the dimmed board. It does **not** pause the week (the sheet's label says so: "week keeps running").
 - The six permanent slots as small playing cards in a 3 × 2 grid; empty slots are dashed. Below them, this week's perks.
-- Long names wrap to two lines, then step down one font size. Never cut off with "…".
-- Tapping a card shows a **details box** under the grid: rarity · stage, name, effect, Trigger, Lasts.
+- Long names wrap (hyphenated) at the same size as every other name (15.1: names never shrink). Never cut off with "…".
+- Tapping a card shows its **full card face** in the details box under the grid (15.1; design-system.md, "Perk cards").
 - A Close button closes the sheet.
 
 ## Popups (phone)
 
-- **Frame:** full width minus 24px (12px each side), the same drafted frame as on desktop, a fixed header, a tab row where the popup has tabs, and a fixed action bar.
+> **15.1 changes these rules** (design-system.md, "Popups" and "Perk cards"): a popup is a **sheet at the bottom of the screen**, the screen's full width, as tall as its content up to the screen less 40px (the paused board shows dimmed above), and its body scrolls past that. Every perk card is the full card face; every card grid is **two columns** of faces, each leaning a little (fixed per card), straight when selected or pressed, an odd last card centred. The perk choices have no details box any more (Upgrade keeps it for Now / After; the issue keeps its outcome box). Older rules below that say otherwise (cards in one row, minis in a 3 × 2 grid, popups that never scroll, drawings dropped on short screens) are history.
+
+- **Frame:** the screen's full width at the bottom of the screen (15.1; before: full width minus 24px, centred), the same drafted frame as on desktop, a fixed header, a tab row where the popup has tabs, and a fixed action bar.
 - **Action bar: two rows.**
   - Row 1: the secondary actions and the tools, with a divider between them.
   - Row 2: the one primary, full width, named for its action ("Take Crew Productivity").
