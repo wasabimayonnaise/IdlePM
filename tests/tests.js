@@ -1998,7 +1998,9 @@
           d.labels.push({ id: 'CAPS +3', box: c.label.box });
           eq(TT.checkDrawing(d).join('; '), '', st + ' ' + k + ': the CAPS +3 label beside ' + n.id + ' touches nothing');
           const nd = L.nodes[n.id], lb = c.label.box, dx = Math.max(lb[0] - nd.x, nd.x - lb[2], 0), dy = Math.max(lb[1] - nd.y, nd.y - lb[3], 0);
-          assert(Math.sqrt(dx * dx + dy * dy) < 60, n.id + ': CAPS +3 sits beside its triangle');
+          // 15.3: CAPS +3 keeps clear of the raised boundary, so where the boundary takes the nearer places it runs further out
+          // on its leader (phone CE Utilization Dashboard: 80).
+          assert(Math.sqrt(dx * dx + dy * dy) < 90, n.id + ': CAPS +3 sits beside its triangle');
           eq(c.leader.length >= 2, true, n.id + ': on a short leader');
         });
         const nc = TT.caps(st, k, st + '-start');

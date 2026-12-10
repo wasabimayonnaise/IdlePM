@@ -786,6 +786,9 @@ details summary { cursor: pointer; }
 .tt-map .tt-port { font: 700 calc(10px * var(--tt-k, 1)) var(--font-mono); fill: #F2EEFF; }
 .tt-map .tt-leader { fill: none; stroke-width: 1; stroke-opacity: .8; }
 .tt-node { cursor: pointer; outline: none; }
+/* 15.3: the general [tabindex]:focus-visible outline would win here, and Firefox draws an SVG group's outline round the wrong
+   box; keyboard focus shows the map's own dashed ring (.tt-focus) instead, and a click shows none. */
+.tt-node:focus, .tt-node:focus-visible { outline: none; }
 .tt-node .tt-focus { stroke: none; }
 .tt-node:focus-visible .tt-focus { stroke: var(--brand-light); stroke-width: 2; stroke-dasharray: 3 3; }
 .tt-node:hover .tt-hit { fill: rgba(242,238,255,.05); }

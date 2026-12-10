@@ -1073,10 +1073,12 @@
   // weeks): it lifts and drags like the grip; near the column's edges the column scrolls. On a phone, a sideways swipe on
   // the column (SWIPE_MIN px, clearly more sideways than down) opens the next or previous stage; up and down stays a scroll.
   const LONG_PRESS_MS = 500, HOLD_DRAG_MS = 400, MOVE_SLOP = 8, SWIPE_MIN = 50;
-  let gesture = null, suppressClickUntil = 0, lastPointerType = 'mouse';
+  let gesture = null, suppressClickUntil = 0, lastPointerType = 'mouse', lastInputKey = true;
   // A new press starts a new gesture: the click left over from the last one (some browsers send none after a long press) no
   // longer needs suppressing.
-  document.addEventListener('pointerdown', function (ev) { lastPointerType = ev.pointerType || 'mouse'; suppressClickUntil = 0; }, true);
+  document.addEventListener('pointerdown', function (ev) { lastPointerType = ev.pointerType || 'mouse'; suppressClickUntil = 0; lastInputKey = false; }, true);
+  // 15.3: was the last input a key? A popup redrawn after a click or tap focuses its element without the keyboard ring.
+  document.addEventListener('keydown', function () { lastInputKey = true; }, true);
   $('board').addEventListener('pointerdown', function (ev) {
     if (gesture) { clearTimeout(gesture.timer); gesture = null; }
     if (drag || ev.button !== 0 || !state || ev.target.closest('[data-grip]')) return;
@@ -1795,7 +1797,9 @@
       if (mwKey) { const m2 = dlg.querySelector('.tt-mapwrap'), p2 = dlg.querySelector('#tt-panel'); if (m2 && p2 && p2.getAttribute('aria-labelledby') === mwKey) m2.scrollTop = mwTop; }
       renderRunStatus();
       overlay.hidden = false;
-      (dlg.querySelector('[data-autofocus]') || dlg.querySelector('[data-test-primary]:not(:disabled)') || dlg.querySelector('button:not(:disabled)') || dlg).focus();
+      const af = dlg.querySelector('[data-autofocus]') || dlg.querySelector('[data-test-primary]:not(:disabled)') || dlg.querySelector('button:not(:disabled)') || dlg;
+      // A tree unlock selected by a click or tap keeps focus without the keyboard ring (Firefox would show it after a redraw).
+      if (!lastInputKey && af.classList && af.classList.contains('tt-node')) af.focus({ focusVisible: false }); else af.focus();
       return;
     }
     // A new choice (another popup, other offers, another issue) starts with nothing selected.
@@ -3141,7 +3145,7 @@
     (TR.raisedBounds(stage, L.kind, sel) || []).forEach(function (b) {
       const t = b.tag;
       raised += '<g class="tt-raised" data-test="tree-raised" data-raised="' + b.ids.join(' ') + '" aria-hidden="true"><path class="tt-band" d="' + b.path + '"/>' +
-        (t ? '<g' + (t.rot ? ' transform="rotate(' + t.rot + ' ' + t.cx + ' ' + t.cy + ')"' : '') + '><rect class="tt-tagbg" x="' + (+(t.cx - t.w / 2).toFixed(2)) + '" y="' + (+(t.cy - t.h / 2).toFixed(2)) +
+        (t ? '<g><rect class="tt-tagbg" x="' + (+(t.cx - t.w / 2).toFixed(2)) + '" y="' + (+(t.cy - t.h / 2).toFixed(2)) +
           '" width="' + t.w + '" height="' + t.h + '"/><text class="tt-tag" data-test="tree-raised-tag" x="' + t.cx + '" y="' + (+(t.cy + t.base).toFixed(2)) + '" text-anchor="middle">' + esc(t.text) + '</text></g>' : '') + '</g>';
     });
     const cp = TR.caps(stage, L.kind, sel);

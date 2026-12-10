@@ -392,7 +392,7 @@
   ROUTES.activation.phone = { node: [171, 362], h: 750,
     lines: [
       { name: [20, 337, 'start'], pts: [[152, 149, 'l'], [152, 113, 'l'], [112, 51, 'b', [[152, 51]]], [72, 51, 'a'], [40, 191, 'r', [[40, 51]]], [40, 237, 'r'], [40, 277, 'r']] },
-      { name: [20, 392, 'start'], pts: [[152, 415, 'l', [], 130], [152, 445, 'l'], [110, 585, 'b', [[152, 585]]]], s2: [71, 585, 180, 'L'],
+      { name: [20, 392, 'start'], pts: [[152, 415, 'l', [], 130], [152, 445, 'l'], [110, 585, 'a', [[152, 585]]]], s2: [71, 585, 180, 'L'], // 15.3: Light Meter's name above, so CAPS +3 fits below it, clear of the raised boundary
         A: [[31.0, 635.0, 'r', [[31.0, 595.0]], 130], [31.0, 681.0, 'r'], [31.0, 723.0, 'r']], B: [[31.0, 535.0, 'r', [[31.0, 575.0]]], [31.0, 499.0, 'r']] },
       { name: [322, 339, 'end'], pts: [[190, 149, 'r'], [190, 113, 'r'], [246, 45, 'b', [[190, 45]]], [302, 181, 'l', [[302, 45]], 130], [302, 231, 'l'], [302, 271, 'l']] },
       { name: [322, 393, 'end'], pts: [[190, 419, 'r'], [190, 457, 'r', [], 130], [246, 607, 'a', [[190, 607]]], [302, 547, 'l', [[302, 607]]], [302, 507, 'l']] }
@@ -675,6 +675,16 @@
     L.names.forEach(function (nm) { labels.push(nm.box); });
     L.decor.texts.forEach(function (t) { labels.push(t.box); });
     const r0 = wide ? 14 : 11;
+    // 15.3: the label and its leader keep clear of the selection's raised boundary (its edge, and inside it).
+    const band = (bandsFor(L, id) || []).reduce(function (a, g) { return a.concat(g.loops); }, []);
+    const bandSegs = [];
+    band.forEach(function (lp) { lp.outline.forEach(function (p, i) { bandSegs.push([p, lp.outline[(i + 1) % lp.outline.length]]); }); });
+    const inBand = function (p) { return band.some(function (lp) { return pointInPoly(p, lp.outline); }); };
+    const touchesBand = function (box, lead) {
+      const gb = grow(box, 3);
+      if (bandSegs.some(function (bs) { return segHitsBox(bs[0], bs[1], gb); }) || inBand([(box[0] + box[2]) / 2, (box[1] + box[3]) / 2])) return true;
+      return lead.some(function (ls) { return bandSegs.some(function (bs) { return segsMeet(ls[0], ls[1], bs[0], bs[1], 2); }) || inBand(ls[1]); });
+    };
     let pick = null, first = null;
     // Candidates, nearest first: a leader out at 45 degrees then along, or straight out to one side; the label sits on the
     // outer part of the leader, above it.
@@ -688,11 +698,18 @@
       [[1, -1], [-1, -1], [1, 1], [-1, 1]].forEach(function (d) { tries.push({ d: d, len: len, diag: true, t: d[0], under: true }); });
       [[0, -1], [0, 1]].forEach(function (d) { [1, -1].forEach(function (t) { [false, true].forEach(function (u) { tries.push({ d: d, len: len, diag: true, t: t, under: u }); }); }); });
     });
+    // 15.3: last, the leader runs on along before the label (past a neighbour's label), where the raised boundary takes the
+    // nearer places.
+    [8, 16, 24, 32, 40, 48, 56, 64, 72].forEach(function (run) {
+      [10, 16, 24].forEach(function (len) {
+        [[1, -1], [-1, -1], [1, 1], [-1, 1]].forEach(function (d) { [false, true].forEach(function (u) { tries.push({ d: d, len: len, diag: true, t: d[0], under: u, run: run }); }); });
+      });
+    });
     tries.forEach(function (tr) {
       if (pick) return;
       const d = tr.d, t = tr.t, p0 = tr.diag ? [x + d[0] * r0, y + d[1] * r0] : [x + d[0] * (r0 + 6), y];
-      const p1 = tr.diag ? [p0[0] + d[0] * tr.len, p0[1] + d[1] * tr.len] : [p0[0] + d[0] * tr.len, y], p2 = [p1[0] + t * (lw + 5), p1[1]];
-      const tx = p1[0] + t * 3, by = tr.under ? p1[1] + 3 + 10 * k : p1[1] - 3;
+      const run = tr.run || 0, p1 = tr.diag ? [p0[0] + d[0] * tr.len, p0[1] + d[1] * tr.len] : [p0[0] + d[0] * tr.len, y], p2 = [p1[0] + t * (lw + 5 + run), p1[1]];
+      const tx = p1[0] + t * (3 + run), by = tr.under ? p1[1] + 3 + 10 * k : p1[1] - 3;
       const box = t > 0 ? [tx, by - 10 * k, tx + lw, by + 3 * k] : [tx - lw, by - 10 * k, tx, by + 3 * k];
       const c = { ids: n.span.slice(), label: { x: r3(tx), y: r3(by), anchor: t > 0 ? 'start' : 'end', box: box },
         leader: (tr.diag ? [p0, p1, p2] : [p0, p2]).map(function (p) { return [r3(p[0]), r3(p[1])]; }) };
@@ -701,6 +718,7 @@
       if (all[0] < L.x0 || all[1] < L.y0 || all[2] > L.x0 + L.w || all[3] > L.y0 + L.h) return;
       if (boxes.some(function (o) { return boxHit(grow(box, 2), o); }) || labels.some(function (o) { return boxHit(grow(box, lg), o); })) return;
       if (segs.some(function (sg) { return segHitsBox(sg.a, sg.b, grow(box, 2)); })) return;
+      if (touchesBand(box, lead)) return;
       if (lead.some(function (ls) { return boxes.some(function (o) { return o !== boxes[selIdx] && segHitsBox(ls[0], ls[1], grow(o, 2)); }) || labels.some(function (o) { return segHitsBox(ls[0], ls[1], grow(o, 2)); }) ||
         segs.some(function (sg) { return segsMeet(ls[0], ls[1], sg.a, sg.b, 2); }); })) return;
       pick = c;
@@ -786,24 +804,38 @@
     return bad;
   }
   // ---------- the raised boundary (15.3; design/tree-v2.md, "Selected triangle or node") ----------
-  // A selected triangle draws ONE dashed boundary round the stretch it raises: the lines into its span (both legs of a
-  // splitter it feeds, as one shape), from just past the triangle's selected ring (or just past the splitter's circle) to
-  // BAND.d past the last upgrade before the next triangle. The selected node draws one per line, round the upgrades before
-  // the line's first triangle, from just past its selected ring. The boundary keeps BAND.d from the line's centre on every
-  // side (the biggest shape is 13, its stroke 1.25): it is the exact union of each straight run's band (a rectangle) and each
-  // bend's mitre wedge, its corners rounded to BAND.r, inside and out. Built from the drawing's own lines, so it follows any
-  // route, diagonals included. Nothing on the map moves for it: where its edge meets a label, the label's text knocks the
-  // dashes out (ui.js, styles.css .tt-raising). A tag "N RAISED" sits in a gap cut into a straight stretch of its edge,
-  // clear of every line, shape and label. Sizes are map units (desktop: about CSS px).
+  // A selected triangle draws ONE dashed boundary round the stretch it raises: the lines into its span (when it sits just
+  // before the splitter: on through the splitter and along both legs, as one shape), from just outside the triangle's
+  // selected ring to BAND.d past the last upgrade before the next triangle. The selected node draws one per line, round the
+  // upgrades before the line's first triangle, from just outside its selected ring. The boundary keeps BAND.d from the
+  // line's centre on every side (the biggest shape is 13, its stroke 1.25): it is the exact union of each straight run's band
+  // (a rectangle) and each bend's mitre wedge, its corners rounded to BAND.r, inside and out. It starts with a square cut
+  // across one straight run, never across a bend (pieces near the start are clipped to the cut); thin slots where two runs'
+  // bands meet are closed and tiny stairs filled (fillSlots), so it has no notches. Where the splitter's legs leave the line
+  // it widens by the splitter's radius in one step (an even distance from both legs). Built from the drawing's own lines,
+  // so it follows any route, diagonals included. The node's boundaries (one per line) may touch, never overlap (checked on
+  // all ten maps for 15.3). Nothing on the map moves for it: where its edge meets a label, the label's text knocks the
+  // dashes out (ui.js, styles.css .tt-raising); CAPS +3 keeps clear of it (caps). A level tag "N RAISED" sits in a gap
+  // cut into a horizontal stretch of its edge, clear of every line, shape and label, or is left out. Sizes are map units
+  // (desktop: about CSS px).
   const BAND = { d: 18, r: 8, clear: 3 };
   // The selected ring (ui.js): a circle of this radius round a triangle or upgrade; the node's rectangle this far outside it.
-  const SEL_RING = { wide: { r: 19, gap: 5 }, phone: { r: 17, gap: 4 } };
+  // The keyboard focus ring (ui.js .tt-focus) sits at FOCUS_RING: the boundary starts outside both (except where the splitter
+  // nearly touches the selected ring: then midway between the two).
+  const SEL_RING = { wide: { r: 19, gap: 5 }, phone: { r: 17, gap: 4 } }, FOCUS_RING = { r: 22, gap: 7 };
   const vsub = function (a, b) { return [a[0] - b[0], a[1] - b[1]]; };
   const vcross = function (a, b) { return a[0] * b[1] - a[1] * b[0]; };
   const vdot = function (a, b) { return a[0] * b[0] + a[1] * b[1]; };
   const vlen = function (a) { return Math.sqrt(a[0] * a[0] + a[1] * a[1]); };
   const vnear = function (a, b, e) { return Math.abs(a[0] - b[0]) < (e || 1e-4) && Math.abs(a[1] - b[1]) < (e || 1e-4); };
   const lnorm = function (u) { return [-u[1], u[0]]; };
+  function pointInPoly(q, p) {
+    let inside = false;
+    for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+      if ((p[i][1] > q[1]) !== (p[j][1] > q[1]) && q[0] < (p[j][0] - p[i][0]) * (q[1] - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) inside = !inside;
+    }
+    return inside;
+  }
   function polyArea(p) { let a = 0; for (let i = 0; i < p.length; i++) { const q = p[(i + 1) % p.length]; a += p[i][0] * q[1] - q[0] * p[i][1]; } return a / 2; }
   // The distance from point c to the segment a-b.
   function segDist(c, a, b) {
@@ -834,54 +866,88 @@
         cur = next.id;
       }
     };
-    const nd = L.nodes[id], sel = SEL_RING[kind];
+    const nd = L.nodes[id], sel = SEL_RING[kind], keepR = Math.max(sel.r, FOCUS_RING.r) + BAND.clear;
     if (n.kind === 'tri') {
       const set = n.span, heads = list.filter(function (m) { return m.needs === id && set.indexOf(m.id) >= 0; });
+      // A branch head's line starts at the splitter's leg: its chain runs from the triangle along the stub, through the
+      // splitter's centre and out along that leg, so the boundary takes the splitter in and starts at the selected ring.
       const chains = heads.map(function (h) {
         const e = L.edges[h.id], sp = h.branch ? L.splitters[0] : null;
         const leg = sp ? Object.keys(sp.legs).map(function (k) { return sp.legs[k]; }).find(function (lg) { return vnear(lg[1], e[0], 1e-3); }) : null;
-        if (leg) return { pts: follow(h.id, [leg[0]].concat(e), set), keep: { circle: [sp.x, sp.y, sp.r + BAND.clear] }, from: [sp.x, sp.y] };
-        return { pts: follow(h.id, e, set), keep: { circle: [nd.x, nd.y, sel.r + BAND.clear] }, from: [nd.x, nd.y] };
+        if (!leg) return { pts: follow(h.id, e, set), keep: { circle: [nd.x, nd.y, keepR] }, from: [nd.x, nd.y] };
+        // The cut stays before the splitter (its circle inside the boundary): where the splitter sits close to the triangle
+        // (the two rings nearly touch), it falls midway between the selected ring and the splitter's circle.
+        const stub = L.stub || [[nd.x, nd.y], [sp.x, sp.y]];
+        let run = 0; for (let i = 1; i < stub.length; i++) run += vlen(vsub(stub[i], stub[i - 1]));
+        const ringOut = sel.r + 0.75, splitNear = run - sp.r - 1;
+        const R = splitNear >= keepR + 0.5 ? keepR : Math.max(ringOut + 0.5, (ringOut + splitNear) / 2);
+        return { pts: follow(h.id, stub.concat([leg[0]], e), set), keep: { circle: [nd.x, nd.y, R] }, before: [sp.x, sp.y], from: [nd.x, nd.y] };
       });
       return [{ ids: set.slice(), chains: chains }];
     }
-    const g = sel.gap + BAND.clear, box = [nd.x - nd.hw - g, nd.y - nd.hh - g, nd.x + nd.hw + g, nd.y + nd.hh + g];
+    const g = Math.max(sel.gap, FOCUS_RING.gap) + BAND.clear, box = [nd.x - nd.hw - g, nd.y - nd.hh - g, nd.x + nd.hw + g, nd.y + nd.hh + g];
     return [0, 1, 2, 3].map(function (li) {
       const set = FEEDS[stage].filter(function (f) { return BY_ID[f].line === li; });
       const head = set.find(function (f) { return BY_ID[f].needs === id; });
       return head ? { ids: set, line: li, chains: [{ pts: follow(head, L.edges[head], set), keep: { box: box }, from: [nd.x, nd.y] }] } : null;
     }).filter(Boolean);
   }
-  // The chain from the first point where the band's cross-section (BAND.d either side of the line) clears the keep shape.
-  function trimStart(pts, keep) {
+  // Where the boundary starts: { pts, cut: [point, direction] }, the chain from the first point where the band's
+  // cross-section (BAND.d either side of the line) clears the keep shape, preferring one with at least BAND.d of the same
+  // straight run after it (unless it is the last run). before: a point the cut may not pass (the splitter's centre); before
+  // it, the first clear point is taken. Every band piece is then clipped to the far side of the cut (clipCut), so the
+  // boundary always starts with one straight cut across one run.
+  function trimStart(pts, keep, before) {
+    pts = cleanLine(pts);
+    const stop = before ? pts.findIndex(function (p) { return vnear(p, before, 1e-3); }) : -1;
     const clear = function (p, u) {
       const nv = lnorm(u), a = [p[0] + nv[0] * BAND.d, p[1] + nv[1] * BAND.d], b = [p[0] - nv[0] * BAND.d, p[1] - nv[1] * BAND.d];
       return keep.circle ? segDist(keep.circle, a, b) >= keep.circle[2] : !segHitsBox(a, b, keep.box);
     };
-    for (let i = 1; i < pts.length; i++) {
-      const a = pts[i - 1], b = pts[i], len = vlen(vsub(b, a)), u = unit(a, b);
-      for (let s = 0; s < len; s += 0.25) {
-        const p = [a[0] + u[0] * s, a[1] + u[1] * s];
-        if (clear(p, u)) return [p].concat(pts.slice(i));
+    // First a clear point with BAND.d of its run after it (not past the splitter); failing that, before the splitter, the
+    // first clear point.
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 1; i < pts.length; i++) {
+        if (stop >= 0 && i > stop) break;
+        const a = pts[i - 1], b = pts[i], len = vlen(vsub(b, a)), u = unit(a, b), last = i === pts.length - 1;
+        for (let s = 0; s < (last || pass ? len : len - BAND.d + 1e-9); s += 0.25) {
+          const p = [a[0] + u[0] * s, a[1] + u[1] * s];
+          if (clear(p, u)) return { pts: [p].concat(pts.slice(i)), cut: [p, u] };
+        }
       }
+      if (stop < 0) break;
     }
     return null;
+  }
+  // A convex polygon clipped to the side of the cut its direction points to.
+  function clipCut(poly, cut) {
+    const side = function (q) { return vdot(vsub(q, cut[0]), cut[1]); }, out = [];
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length], sa = side(a), sb = side(b);
+      if (sa >= -1e-9) out.push(a);
+      if ((sa < -1e-9 && sb > 1e-9) || (sa > 1e-9 && sb < -1e-9)) { const t = sa / (sa - sb); out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); }
+    }
+    return out.length >= 3 && Math.abs(polyArea(out)) > 1e-6 ? out : null;
   }
   // The convex pieces of one chain's band: a rectangle per straight run (the last one runs on BAND.d past the chain's end:
   // the end cap) and a mitre wedge on the outside of each bend. The start is cut square.
   function bandPieces(pts) {
     const p = cleanLine(pts), polys = [], d = BAND.d;
+    let at = 0; // each piece's distance along the chain (pieces near the start are clipped to the cut)
     if (p.length < 2) return polys;
     const m = p.length - 1, ue = unit(p[m - 1], p[m]);
     p[m] = [p[m][0] + ue[0] * d, p[m][1] + ue[1] * d];
     for (let i = 1; i <= m; i++) {
       const a = p[i - 1], b = p[i], nv = lnorm(unit(a, b));
-      polys.push([[a[0] + nv[0] * d, a[1] + nv[1] * d], [b[0] + nv[0] * d, b[1] + nv[1] * d], [b[0] - nv[0] * d, b[1] - nv[1] * d], [a[0] - nv[0] * d, a[1] - nv[1] * d]]);
+      const rect = [[a[0] + nv[0] * d, a[1] + nv[1] * d], [b[0] + nv[0] * d, b[1] + nv[1] * d], [b[0] - nv[0] * d, b[1] - nv[1] * d], [a[0] - nv[0] * d, a[1] - nv[1] * d]];
+      rect.at = at; polys.push(rect);
+      at += vlen(vsub(b, a));
       if (i === m) break;
       const u = unit(a, b), v = unit(b, p[i + 1]), c = vcross(u, v);
       if (Math.abs(c) < 1e-9) continue;
       const s = c > 0 ? -1 : 1, nu = lnorm(u), nw = lnorm(v), f = s * d / (1 + vdot(u, v));
-      polys.push([b, [b[0] + s * d * nu[0], b[1] + s * d * nu[1]], [b[0] + f * (nu[0] + nw[0]), b[1] + f * (nu[1] + nw[1])], [b[0] + s * d * nw[0], b[1] + s * d * nw[1]]]);
+      const wedge = [b, [b[0] + s * d * nu[0], b[1] + s * d * nu[1]], [b[0] + f * (nu[0] + nw[0]), b[1] + f * (nu[1] + nw[1])], [b[0] + s * d * nw[0], b[1] + s * d * nw[1]]];
+      wedge.at = at; polys.push(wedge);
     }
     return polys;
   }
@@ -949,6 +1015,45 @@
     }
     return loops;
   }
+  // Closes the thin slots where bands meet (two inward corners less than 2 * BAND.r apart, its sides running back the way
+  // they came): the edge goes straight across the slot's mouth, as a closing by the corner radius would, so no notch is left.
+  // Then fills the tiny stairs (a step whose tread and riser are both shorter than 2 * BAND.r, too short for its corners to
+  // round): the inward corner moves out, so the two pairs of edges each run straight. keepOut(point): false where a moved
+  // corner would come too near the selection.
+  function fillSlots(loop, keepOut) {
+    let p = loop.slice(), changed = true, guard = 0;
+    const sgn = polyArea(p) > 0 ? 1 : -1; // inward corners turn against the loop
+    while (changed && guard++ < 50 && p.length > 4) {
+      changed = false;
+      for (let i = 0; i < p.length && !changed; i++) {
+        const a = p[i], b = p[(i + 1) % p.length], c = p[(i + 2) % p.length], d = p[(i + 3) % p.length];
+        const e1 = vsub(b, a), e2 = vsub(c, b), e3 = vsub(d, c), l1 = vlen(e1), l2 = vlen(e2), l3 = vlen(e3);
+        if (l2 >= 2 * BAND.r || l1 < 1e-6 || l3 < 1e-6 || vdot(e1, e3) / (l1 * l3) > -0.999) continue;
+        if (sgn * vcross(e1, e2) >= 0 || sgn * vcross(e2, e3) >= 0) continue;
+        const u1 = [e1[0] / l1, e1[1] / l1], m = Math.min(l1, l3), nb = [b[0] - u1[0] * m, b[1] - u1[1] * m], nc = [c[0] - u1[0] * m, c[1] - u1[1] * m];
+        const repl = l1 > l3 + 1e-6 ? [nb] : l3 > l1 + 1e-6 ? [nc] : [];
+        const at = (i + 1) % p.length, ids = [at, (i + 2) % p.length].sort(function (x, y) { return y - x; });
+        ids.forEach(function (k) { p.splice(k, 1); });
+        p.splice(Math.min(at, p.length), 0, ...repl);
+        p = cleanLine(p.concat([p[0]])).slice(0, -1);
+        changed = true;
+      }
+      for (let i = 0; i < p.length && !changed; i++) {
+        const n = p.length, v0 = p[i], v1 = p[(i + 1) % n], v2 = p[(i + 2) % n], v3 = p[(i + 3) % n], v4 = p[(i + 4) % n];
+        const E1 = vsub(v1, v0), E2 = vsub(v2, v1), E3 = vsub(v3, v2), E4 = vsub(v4, v3);
+        const L1 = vlen(E1), L2 = vlen(E2), L3 = vlen(E3), L4 = vlen(E4);
+        if (Math.min(L1, L2, L3, L4) < 1e-6 || L2 >= 2 * BAND.r || L3 >= 2 * BAND.r) continue;
+        if (vdot(E1, E3) / (L1 * L3) < 0.999 || vdot(E2, E4) / (L2 * L4) < 0.999) continue; // a stair: E1 with E3, E2 with E4
+        if (sgn * vcross(E2, E3) >= 0) continue; // its middle corner turns inward
+        const nv = [v1[0] + E3[0], v1[1] + E3[1]];
+        if (keepOut && !keepOut(nv)) continue;
+        p[(i + 2) % n] = nv;
+        p = cleanLine(p.concat([p[0]])).slice(0, -1);
+        changed = true;
+      }
+    }
+    return p;
+  }
   // A loop with its corners rounded (radius BAND.r, less where an edge is too short): the SVG path, an outline of points
   // (arcs sampled, for tests) and the straight stretches between the corners.
   function roundLoop(loop) {
@@ -973,22 +1078,40 @@
     }
     return { d: d + ' Z', outline: outline, straights: straights };
   }
-  // A selection's boundaries on a drawing: [{ ids, line, from, loops: [{ d, outline, straights, bb }] }], or null.
+  // A selection's boundaries on a drawing: [{ ids, line, from, loops: [{ d, outline, straights, bb }] }], or null. The
+  // shapes are cached (caps and raisedBounds both read them); each caller copies what it adds.
+  const BANDS = {};
   function bandsFor(L, id) {
+    const key = L.stage + ':' + L.kind + ':' + id;
+    if (!(key in BANDS)) BANDS[key] = bandsBuild(L, id);
+    return BANDS[key] && BANDS[key].map(function (g) { return Object.assign({}, g); });
+  }
+  function bandsBuild(L, id) {
     const groups = raisedChains(L, id);
     if (!groups) return null;
     return groups.map(function (g) {
       const polys = [];
-      g.chains.forEach(function (c) { const t = trimStart(c.pts, c.keep); if (t) Array.prototype.push.apply(polys, bandPieces(t)); });
+      const kp = g.chains[0].keep, ring = SEL_RING[L.kind];
+      const keepOut = function (q) {
+        if (kp.circle) return vlen(vsub(q, kp.circle)) >= ring.r + 1.5;
+        const nd = L.nodes[id], gg = ring.gap + 1.5;
+        return q[0] <= nd.x - nd.hw - gg || q[0] >= nd.x + nd.hw + gg || q[1] <= nd.y - nd.hh - gg || q[1] >= nd.y + nd.hh + gg;
+      };
+      g.chains.forEach(function (c) {
+        const t = trimStart(c.pts, c.keep, c.before);
+        if (!t) return;
+        // Only the pieces that start near the cut can reach back past it (a run far beyond may cross its line).
+        bandPieces(t.pts).forEach(function (q) { const k = q.at < 2 * BAND.d ? clipCut(q, t.cut) : q; if (k) polys.push(k); });
+      });
       const loops = unionOutline(polys).map(function (lp) {
-        const r = roundLoop(lp);
+        const r = roundLoop(fillSlots(lp, keepOut));
         r.bb = r.outline.reduce(function (b, p) { return [Math.min(b[0], p[0]), Math.min(b[1], p[1]), Math.max(b[2], p[0]), Math.max(b[3], p[1])]; }, [Infinity, Infinity, -Infinity, -Infinity]);
         return r;
       });
       return { ids: g.ids, line: g.line === undefined ? null : g.line, from: g.chains[0].from, loops: loops };
     });
   }
-  // A tag's patch, turned with its edge: a point in its own frame, and exact tests against a box and a line.
+  // A tag's patch (level: rot is 0): a point in its own frame, and exact tests against a box and a line.
   function tagLocal(t, p) { const r = -t.rot * Math.PI / 180, d = vsub(p, [t.cx, t.cy]); return [d[0] * Math.cos(r) - d[1] * Math.sin(r), d[0] * Math.sin(r) + d[1] * Math.cos(r)]; }
   function tagHitsBox(t, o, g) {
     const lb = grow([-t.w / 2, -t.h / 2, t.w / 2, t.h / 2], g || 0);
@@ -998,12 +1121,11 @@
     return boxHit(grow(t.box, g || 0), o);
   }
   function tagHitsSeg(t, a, b, g) { return segHitsBox(tagLocal(t, a), tagLocal(t, b), grow([-t.w / 2, -t.h / 2, t.w / 2, t.h / 2], g || 0)); }
-  // Each boundary's tag "N RAISED": in a gap cut into a straight stretch of the edge, reading along
-  // it (straight up on a vertical one, like the dimension text; along a diagonal last), as near the selection as it can be,
-  // clear of every line, shape and text. Its patch (the popup's colour) stops the dashes either side of it. The patch may
-  // shift out from the band (still covering the dashes) when shapes sit close; it may pass the edge of an affordable ring
-  // (drawn over it) but its words may not. A band round one short run is shorter than the tag: then the tag sits centred
-  // across a short stretch (the band's end), over its rounded corners.
+  // Each boundary's tag "N RAISED", always level: in a gap cut into a horizontal stretch of the edge (between its rounded
+  // corners), as near the selection as it can be, clear of every line, shape and text, or left out (the details list what is
+  // raised). Its patch (the popup's colour) stops the dashes either side of it. The patch may shift a little off the edge
+  // (still covering the dashes) when shapes sit close; it may pass the edge of an affordable ring (drawn over it) but its
+  // words may not.
   function placeTags(L, id, groups, texts, segs, frame) {
     const kind = L.kind, placedTags = [], fk = L.k; // the tag's size scales with the map's text, like the level counts
     const rings = [], boxes = texts.slice();
@@ -1023,21 +1145,15 @@
       g.loops.forEach(function (lp) {
         lp.straights.forEach(function (st) {
           const a = st[0], b = st[1], len = vlen(vsub(b, a)), room = w / 2 + 1;
-          if (len < 16) return;
+          if (Math.abs(a[1] - b[1]) > 1e-3 || len < 2 * room) return; // horizontal, and the whole gap on the stretch
           const u = unit(a, b), mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], no = [u[1], -u[0]]; // no: outward (inside on the left)
-          let rot = Math.round(Math.atan2(u[1], u[0]) * 180 / Math.PI);
-          if (rot >= 90) rot -= 180; else if (rot < -90) rot += 180;
-          const fits = len >= 2 * room, ss = [];
-          if (fits) for (let q = room; q <= len - room + 1e-9; q += 1) ss.push(q);
-          else for (let q = len / 2 - (2 * room - len) / 2; q <= len / 2 + (2 * room - len) / 2 + 1e-9; q += 1) ss.push(q); // still covering the stretch
-          ss.forEach(function (q) {
+          for (let q = room; q <= len - room + 1e-9; q += 1) {
             [0, 2.5 * fk, -2.5 * fk, h / 2 - 0.8, -(h / 2 - 0.8)].forEach(function (o) {
-              const c = [a[0] + u[0] * q + no[0] * o, a[1] + u[1] * q + no[1] * o], ang = rot * Math.PI / 180;
-              const ex = Math.abs(Math.cos(ang)) * w / 2 + Math.abs(Math.sin(ang)) * h / 2, ey = Math.abs(Math.sin(ang)) * w / 2 + Math.abs(Math.cos(ang)) * h / 2;
-              cands.push({ text: text, cx: r3(c[0]), cy: r3(c[1]), rot: rot, w: r3(w), h: r3(h), base: r3(3 * fk), box: [c[0] - ex, c[1] - ey, c[0] + ex, c[1] + ey].map(r3),
-                rank: (fits ? 0 : 1e6) + (rot === 0 ? 0 : rot === -90 ? 1e5 : 2e5) + vlen(vsub(mid, from)) + Math.abs(q - len / 2) / 100 + Math.abs(o) * 40 });
+              const c = [a[0] + u[0] * q + no[0] * o, a[1] + u[1] * q + no[1] * o];
+              cands.push({ text: text, cx: r3(c[0]), cy: r3(c[1]), rot: 0, w: r3(w), h: r3(h), base: r3(3 * fk), box: [c[0] - w / 2, c[1] - h / 2, c[0] + w / 2, c[1] + h / 2].map(r3),
+                rank: vlen(vsub(mid, from)) + Math.abs(q - len / 2) / 100 + Math.abs(o) * 40 });
             });
-          });
+          }
         });
       });
       cands.sort(function (x, y) { return x.rank - y.rank; });
@@ -1265,7 +1381,7 @@
     create: create, level: level, owned: owned, cap: cap, cost: cost, price: price, status: status, canBuy: canBuy, buy: buy, count: count,
     needsMet: needsMet, bought: bought, levelText: levelText,
     value: value, ownedOf: ownedOf, any: any, effectText: effectText, detailsText: detailsText, deferredNote: deferredNote,
-    ROUTES: ROUTES, layout: layout, caps: caps, raisedBounds: raisedBounds, BAND: BAND, SEL_RING: SEL_RING, splitter: splitter, segmentsOf: segmentsOf, shapesOf: shapesOf, checkDrawing: checkDrawing, drawingOf: drawingOf,
+    ROUTES: ROUTES, layout: layout, caps: caps, raisedBounds: raisedBounds, BAND: BAND, SEL_RING: SEL_RING, FOCUS_RING: FOCUS_RING, splitter: splitter, segmentsOf: segmentsOf, shapesOf: shapesOf, checkDrawing: checkDrawing, drawingOf: drawingOf,
     textWidth: textWidth, wrapName: wrapName, routeOf: function (stage) { return ROUTES[stage].route; }, WIDE_AREA: WIDE_AREA, NAME_PX: NAME_PX, NODE: NODE
   };
 });
