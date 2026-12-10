@@ -3921,9 +3921,20 @@ function pageCardText(all) {
   let checked = 0;
   const shown = (e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden';
   const kind = (e) => { const c = e.closest('.pcard, .chip'); return e.classList.contains('pc-name') ? 'face ' + c.offsetWidth + 'px' : 'mini ' + c.offsetWidth + 'x' + c.offsetHeight; };
+  // 16.1: whole words wrap first. A word keeps its hyphenation points only if it cannot fit on a line by itself: measured
+  // on an unrotated copy of the name's font against the name's width.
+  const probe = document.createElement('span');
+  probe.style.cssText = 'position:fixed;left:-9999px;top:0;visibility:hidden;white-space:pre';
+  document.body.appendChild(probe);
+  const fitsIn = (el) => { const cs = getComputedStyle(el), room = parseFloat(cs.width);
+    ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch', 'letterSpacing', 'wordSpacing', 'textTransform', 'fontKerning', 'fontFeatureSettings'].forEach((k) => { probe.style[k] = cs[k]; });
+    return (w) => { probe.textContent = w; return probe.getBoundingClientRect().width <= room + 0.25; }; };
   function checkName(el) {
     checked++;
     const cs = getComputedStyle(el), where = kind(el), plain = el.textContent.replace(/­/g, '');
+    const fits = fitsIn(el);
+    el.textContent.split(/\s+/).filter((w) => w.indexOf('\u00AD') >= 0 && fits(w.replace(/\u00AD/g, ''))).forEach((w) => {
+      bad.push(where + ' "' + plain + '": ' + w.replace(/\u00AD/g, '') + ' fits on a line by itself but may break (' + w.replace(/\u00AD/g, '-') + ')'); });
     if (cs.overflowWrap !== 'normal' || cs.wordBreak !== 'normal' || ['auto', 'manual'].indexOf(cs.hyphens) < 0) bad.push(where + ': wraps with ' + cs.overflowWrap + ' / ' + cs.wordBreak + ' / ' + cs.hyphens);
     if (el.scrollWidth > el.clientWidth + 1) bad.push(where + ' "' + plain + '" runs out of its card (' + el.scrollWidth + ' > ' + el.clientWidth + 'px)');
     const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.15;
@@ -3943,7 +3954,8 @@ function pageCardText(all) {
     if (all) {
       const fams = window.idlePMState.config.cardFamilies.map((f) => window.IdlePM.feedback.nameBreaks(f.name)), one = {};
       els.forEach((e) => { const k = kind(e); if (!one[k]) one[k] = e; });
-      Object.keys(one).forEach((k) => { const e = one[k], keep = e.textContent; fams.forEach((n) => { e.textContent = n; checkName(e); }); e.textContent = keep; });
+      // Each name drawn as the game draws it: its points kept only in words too long for a line (FB.fitNameBreaks).
+      Object.keys(one).forEach((k) => { const e = one[k], keep = e.textContent; fams.forEach((n) => { e.textContent = window.IdlePM.feedback.fitNameBreaks(n, fitsIn(e)); checkName(e); }); e.textContent = keep; });
     }
     Array.from(document.querySelectorAll('.pcard .pc-ft')).filter(shown).forEach((ft) => {
       const kids = Array.from(ft.children).filter((c) => !c.classList.contains('ix2') && c.offsetWidth);
@@ -3953,7 +3965,7 @@ function pageCardText(all) {
       if (!one || end > room + 1) bad.push('Lasts line "' + text + '" in a ' + Math.round(ft.closest('.pcard').offsetWidth) + 'px card: ' + (one ? 'runs ' + Math.round(end - room) + 'px into the letter' : 'not one line'));
       if (ft.dataset.lastsFit && ft.dataset.lastsFit !== '0') shortened.push(text + ' (' + Math.round(ft.closest('.pcard').offsetWidth) + 'px)');
     });
-  } finally { kill.remove(); }
+  } finally { kill.remove(); probe.remove(); }
   return { bad, checked, sizes, shortened, chips: document.querySelectorAll('.pcard .wk-chip').length };
 }
 flows['ends'] = async function (env) {
@@ -3972,6 +3984,26 @@ flows['ends'] = async function (env) {
   env.check(p.reserveButtons.length === 5 && p.reserveButtons.every((x) => x.text === 'Reserve · 2 left') && /reserve 2 cards this month/.test(p.hint || ''),
     'each offer has a "Reserve · 2 left" button (' + JSON.stringify(p.reserveButtons.map((x) => x.text)) + ')');
   env.check(p.reserveButtons.every((x, i) => Math.abs((x.l + x.r) / 2 - (p.rects[i + 1].l + p.rects[i + 1].r) / 2) < 1.5 && x.t > p.rects[i + 1].b), 'each Reserve button sits under its card');
+  // 16.1 fixes: the row lines up on screen, whatever a card carries (the CHAMPION tag, the RESERVED stamp): with the
+  // pointer away every card has the same top and bottom; with it resting on the Champion card only that card lifts
+  // (3px, hover feedback), never its Reserve button: the buttons stay on one line.
+  const onScreen = () => { const d = document.querySelector('[data-test="dialog"]'), R = (e) => e.getBoundingClientRect();
+    const cards = Array.from(d.querySelectorAll('[data-test="draft-reserved"], [data-test="draft-pick"]'));
+    const champ = cards.findIndex((c) => c.querySelector('.added-tag.champ'));
+    return { champ, cards: cards.map((c) => [R(c).top, R(c).bottom]), buttons: Array.from(d.querySelectorAll('[data-test="reserve-button"]'), (b) => [R(b).top, R(b).bottom]),
+      at: champ >= 0 ? [(R(cards[champ]).left + R(cards[champ]).right) / 2, (R(cards[champ]).top + R(cards[champ]).bottom) / 2] : null }; };
+  const spread = (xs, k) => Math.max(...xs.map((x) => x[k])) - Math.min(...xs.map((x) => x[k]));
+  await g.page.move(5, 5);
+  await sleep(250);
+  let os = await g.run(onScreen);
+  env.check(os.champ > 0 && spread(os.cards, 0) < 0.5 && spread(os.cards, 1) < 0.5 && spread(os.buttons, 0) < 0.5 && spread(os.buttons, 1) < 0.5,
+    'on screen every card in the row lines up top and bottom, the CHAMPION card too, and the Reserve buttons sit on one line (' + JSON.stringify(os.cards.map((c) => c.map(Math.round))) + ')');
+  await g.page.move(os.at[0], os.at[1]);
+  await sleep(250);
+  const hov = await g.run(onScreen);
+  env.check(spread(hov.buttons, 0) < 0.5 && hov.cards[hov.champ][0] < os.cards[hov.champ][0] - 2 && spread(hov.cards.filter((c, i) => i !== hov.champ), 0) < 0.5,
+    'hovering the Champion card lifts only that card; every Reserve button stays on its line (' + JSON.stringify(hov.buttons.map((b) => Math.round(b[0]))) + ')');
+  await g.page.move(5, 5);
   // Fiscal Close Champion, Design Lead, Permit Lead, Long-Range Plan, Friends at City Hall, Ribbon Cutting.
   env.check(p.champions === 1 && p.championFiscal, 'one CHAMPION tag, on a Fiscal Close card');
   env.check(/^Reroll · FREE/.test(p.reroll || '') && p.free === '1' && !p.rerollOff, 'the reroll reads "Reroll · FREE" with a count of 1 ("' + p.reroll + '")');

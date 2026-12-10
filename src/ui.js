@@ -552,6 +552,7 @@
     const had = bar.contains(document.activeElement) && document.activeElement.dataset.perk ? document.activeElement : null;
     bar.innerHTML = html;
     lastPerks = html;
+    afterCards(bar); // 16.1: the minis' names keep hyphenation points only where needed (fitNames)
     if (had) {
       const again = bar.querySelector('.chip[data-slot="' + had.dataset.slot + '"][data-perk="' + had.dataset.perk + '"]');
       if (again) again.focus();
@@ -1295,8 +1296,37 @@
   // After cards are drawn under root: fit their Lasts lines, then place their drafting marks.
   // The marks are placed again once the layout has settled (classes set after the drawing can move the cards).
   function afterCards(root) {
-    fitLasts(root); placeMarks(root); placeCut(root);
-    if (root && !root.dataset.marksQueued) { root.dataset.marksQueued = '1'; requestAnimationFrame(function () { delete root.dataset.marksQueued; placeMarks(root); placeCut(root); }); }
+    fitNames(root); fitLasts(root); placeMarks(root); placeCut(root);
+    if (root && !root.dataset.marksQueued) {
+      root.dataset.marksQueued = '1';
+      requestAnimationFrame(function () { delete root.dataset.marksQueued; fitNames(root); fitLasts(root); placeMarks(root); placeCut(root); });
+    }
+  }
+  // 16.1: a card name keeps a word's hyphenation points only where the word cannot fit on a line by itself at that card
+  // size (FB.fitNameBreaks), so whole words wrap first. The drawn name (all its points) is kept in data-name-src and each
+  // pass starts from it, so a resize can bring points back. Words are measured on an unrotated copy of the name's font
+  // (a phone card leans, a hand card fans out), against the name's own width.
+  let nameProbe = null;
+  function fitNames(root) {
+    if (!root) return;
+    Array.prototype.forEach.call(root.querySelectorAll('.pc-name, .chip .perk-name'), function (el) {
+      const src = el.dataset.nameSrc || el.textContent;
+      if (src.indexOf('\u00AD') < 0) return;
+      el.dataset.nameSrc = src;
+      if (!el.getClientRects().length) return;
+      const cs = getComputedStyle(el);
+      let room = parseFloat(cs.width);
+      if (cs.boxSizing === 'border-box') room -= parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth);
+      if (!nameProbe) {
+        nameProbe = document.createElement('span');
+        nameProbe.setAttribute('aria-hidden', 'true');
+        nameProbe.style.cssText = 'position:fixed;left:-9999px;top:0;visibility:hidden;white-space:pre;pointer-events:none';
+        document.body.appendChild(nameProbe);
+      }
+      ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch', 'letterSpacing', 'wordSpacing', 'textTransform', 'fontKerning', 'fontFeatureSettings', 'fontVariantLigatures']
+        .forEach(function (k) { nameProbe.style[k] = cs[k]; });
+      el.textContent = FB.fitNameBreaks(src, function (w) { nameProbe.textContent = w; return nameProbe.getBoundingClientRect().width <= room + 0.25; });
+    });
   }
   // 16.1 (design/design-system.md, "Corners"): a card face's drafting marks sit outside it, in the space round it. One that
   // would touch another card, a button or a label, another card's mark, or run out of the area that scrolls or clips the

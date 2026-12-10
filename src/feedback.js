@@ -52,14 +52,26 @@
   // A card name as drawn: each long word carries soft hyphens (U+00AD) at its hyphenation points, so a word too long for
   // its card breaks there with a real hyphen, and nowhere else (styles.css allows no other break inside a word). The
   // browsers' own hyphenation (hyphens: auto) cannot do it: Firefox never hyphenates a capitalized word, and Brave has no
-  // dictionary until it downloads one. At least two letters before a break and three after. A unit test asks every word
-  // of seven letters or more in a card name to be listed here.
+  // dictionary until it downloads one. Only dictionary points that leave readable parts (16.1: "Prior-ity", never
+  // "Pri-ority"): three letters or more before a break (two only for the prefix Re- and for Ap-proval, its one point) and
+  // three after. A unit test asks every word of seven letters or more in a card name to be listed here.
+  // The points are only used where needed: see fitNameBreaks.
   const NAME_BREAKS = {};
-  ('Mu-nic-i-pal-ity Pro-duc-tiv-ity Mo-bi-li-za-tion Re-sub-mit-tal Es-ca-la-tion Ac-ti-va-tion Ex-pe-diter Over-time Ca-pac-ity ' +
-    'Con-tract Draft-ers Tem-plate Ap-proval Com-plete Pri-or-ity Red-line Kick-off Back-log Coun-ter Stag-ing Hous-ing Re-start Over-due')
+  ('Munic-i-pal-ity Pro-duc-tiv-ity Mobi-li-za-tion Re-sub-mit-tal Esca-la-tion Acti-va-tion Expe-diter Over-time Capac-ity ' +
+    'Con-tract Draft-ers Tem-plate Ap-proval Com-plete Prior-ity Red-line Kick-off Back-log Coun-ter Stag-ing Hous-ing Re-start Over-due')
     .split(' ').forEach(function (w) { NAME_BREAKS[w.replace(/-/g, '')] = w.replace(/-/g, '\u00AD'); });
   function nameBreaks(name) {
     return String(name).replace(/[A-Za-z]+/g, function (w) { return NAME_BREAKS[w] || w; });
+  }
+  // 16.1: whole words wrap first. A browser takes a soft hyphen as soon as part of the word fits on the line ("Overdue Cut
+  // Pri- / ority"), so a drawn name keeps a word's points only where the word cannot fit on a line by itself at that card
+  // size; fits(word) measures the plain word against the line. Every other word moves to the next line whole.
+  function fitNameBreaks(text, fits) {
+    return String(text).replace(/\S+/g, function (w) {
+      if (w.indexOf('\u00AD') < 0) return w;
+      const plain = w.replace(/\u00AD/g, '');
+      return fits(plain) ? plain : w;
+    });
   }
 
   // Tooltip contents for a perk chip. Text comes from engine.describeCard, the same source the draft cards use.
@@ -150,6 +162,6 @@
     return { kind: kind, word: word, say: again ? again + ': ' + what : word.charAt(0) + word.slice(1).toLowerCase() + ': ' + what };
   }
   return { MINUTES_PER_WORKDAY: MINUTES_PER_WORKDAY, MAX_BUBBLES: MAX_BUBBLES, creditLabel: creditLabel, pushCapped: pushCapped, AUTO_MERGE_MS: AUTO_MERGE_MS, mergeAuto: mergeAuto,
-    weekLabel: weekLabel, perkTooltip: perkTooltip, nameBreaks: nameBreaks, NAME_BREAKS: NAME_BREAKS, ICON_NAMES: Object.keys(ICONS), icon: icon, tileStatus: tileStatus,
+    weekLabel: weekLabel, perkTooltip: perkTooltip, nameBreaks: nameBreaks, fitNameBreaks: fitNameBreaks, NAME_BREAKS: NAME_BREAKS, ICON_NAMES: Object.keys(ICONS), icon: icon, tileStatus: tileStatus,
     issueStamp: issueStamp };
 });

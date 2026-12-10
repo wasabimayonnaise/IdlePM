@@ -1622,8 +1622,15 @@
     eq(missing.join(', '), '', 'words of 7 letters or more without hyphenation points');
     Object.keys(F.NAME_BREAKS).forEach(function (w) {
       const parts = F.NAME_BREAKS[w].split('\u00AD');
-      assert(parts.length > 1 && parts[0].length >= 2 && parts[parts.length - 1].length >= 3, w + ': ' + parts.join('-'));
+      // 16.1: readable parts ("Prior-ity", not "Pri-ority"): 3 letters before a break (2 only for Re- and Ap-proval), 3 after.
+      assert(parts.length > 1 && (parts[0].length >= 3 || parts[0] === 'Re' || w === 'Approval') && parts[parts.length - 1].length >= 3, w + ': ' + parts.join('-'));
     });
+    eq(F.NAME_BREAKS.Priority.split('\u00AD').join('-'), 'Prior-ity', 'Priority breaks as Prior-ity');
+    // Only where needed: a word that fits a line by itself loses its points; one that does not keeps them.
+    const fits = function (w) { return w.length <= 8; };
+    eq(F.fitNameBreaks(F.nameBreaks('Overdue Cut Priority'), fits), 'Overdue Cut Priority', 'Priority fits: no point left');
+    eq(F.fitNameBreaks(F.nameBreaks('Early Mobilization'), fits), 'Early Mobi\u00ADli\u00ADza\u00ADtion', 'Mobilization is too long: its points stay');
+    eq(F.fitNameBreaks('Same-Hub Cut Night', fits), 'Same-Hub Cut Night', 'a name without points is unchanged');
   });
   test('16.1: a card frame is seeded by the card: the same id always gives the same 8 lines and marks; marks sit outside the face', function () {
     const S = PM.sheet;

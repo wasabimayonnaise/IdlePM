@@ -1842,3 +1842,26 @@ button:not(.ghost):not(.mini):not(.res-btn):focus-visible { outline-color: var(-
   .pf-cut { display: none; } /* a phone sheet fills the width: no room outside it */
   .pf-sht { padding: 3px 8px; }
 }
+
+/* 16.1 fixes. The violet glow of a primary button follows its cut corners: the button itself is not clipped; its fill and
+   press lip are a ::before clipped to the two-cut shape, and a drop-shadow on the button draws the glow round that shape
+   (a box-shadow would be clipped away, or square). A disabled primary keeps the plain clipped style, without a glow. */
+:is(.pf-bar .pf-primary, .ps-foot .pf-primary, #h-action, #h-speed-cycle):not(:disabled) { clip-path: none; background: none; box-shadow: none; position: relative; isolation: isolate;
+  filter: drop-shadow(0 0 9px rgba(155,123,255,.55)); }
+:is(.pf-bar .pf-primary, .ps-foot .pf-primary, #h-action, #h-speed-cycle):not(:disabled)::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: var(--brand); box-shadow: var(--press);
+  clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut)); }
+:is(.pf-bar .pf-primary, .ps-foot .pf-primary, #h-action, #h-speed-cycle):not(:disabled):active::before { box-shadow: var(--pressed); }
+/* The Open week report cue: a gold ring round the cut shape, pulsing (still on reduced motion). */
+@keyframes cue-glow-cut {
+  0%, 100% { filter: drop-shadow(2px 0 0 var(--gold)) drop-shadow(-2px 0 0 var(--gold)) drop-shadow(0 2px 0 var(--gold)) drop-shadow(0 -2px 0 var(--gold)); }
+  50% { filter: drop-shadow(2px 0 0 var(--gold)) drop-shadow(-2px 0 0 var(--gold)) drop-shadow(0 2px 0 var(--gold)) drop-shadow(0 -2px 0 var(--gold)) drop-shadow(0 0 8px rgba(255,213,74,.6)); }
+}
+#h-action.cue:not(:disabled) { animation: cue-glow-cut 2.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  #h-action.cue:not(:disabled) { animation: none; filter: drop-shadow(2px 0 0 var(--gold)) drop-shadow(-2px 0 0 var(--gold)) drop-shadow(0 2px 0 var(--gold)) drop-shadow(0 -2px 0 var(--gold)); }
+}
+/* A draft row lines up top and bottom whatever a card carries: hovering lifts the card only, never its column, so the
+   Reserve buttons stay on one line. */
+.choices:not(.has-sel) > .offer-col:hover { transform: none; }
+.choices:not(.has-sel) > .offer-col > .pcard:hover { transform: translateY(-3px); }
