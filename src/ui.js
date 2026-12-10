@@ -1073,10 +1073,12 @@
   // weeks): it lifts and drags like the grip; near the column's edges the column scrolls. On a phone, a sideways swipe on
   // the column (SWIPE_MIN px, clearly more sideways than down) opens the next or previous stage; up and down stays a scroll.
   const LONG_PRESS_MS = 500, HOLD_DRAG_MS = 400, MOVE_SLOP = 8, SWIPE_MIN = 50;
-  let gesture = null, suppressClickUntil = 0, lastPointerType = 'mouse';
+  let gesture = null, suppressClickUntil = 0, lastPointerType = 'mouse', lastInputKey = true;
   // A new press starts a new gesture: the click left over from the last one (some browsers send none after a long press) no
   // longer needs suppressing.
-  document.addEventListener('pointerdown', function (ev) { lastPointerType = ev.pointerType || 'mouse'; suppressClickUntil = 0; }, true);
+  document.addEventListener('pointerdown', function (ev) { lastPointerType = ev.pointerType || 'mouse'; suppressClickUntil = 0; lastInputKey = false; }, true);
+  // 15.3: was the last input a key? A popup redrawn after a click or tap focuses its element without the keyboard ring.
+  document.addEventListener('keydown', function () { lastInputKey = true; }, true);
   $('board').addEventListener('pointerdown', function (ev) {
     if (gesture) { clearTimeout(gesture.timer); gesture = null; }
     if (drag || ev.button !== 0 || !state || ev.target.closest('[data-grip]')) return;
@@ -1795,7 +1797,9 @@
       if (mwKey) { const m2 = dlg.querySelector('.tt-mapwrap'), p2 = dlg.querySelector('#tt-panel'); if (m2 && p2 && p2.getAttribute('aria-labelledby') === mwKey) m2.scrollTop = mwTop; }
       renderRunStatus();
       overlay.hidden = false;
-      (dlg.querySelector('[data-autofocus]') || dlg.querySelector('[data-test-primary]:not(:disabled)') || dlg.querySelector('button:not(:disabled)') || dlg).focus();
+      const af = dlg.querySelector('[data-autofocus]') || dlg.querySelector('[data-test-primary]:not(:disabled)') || dlg.querySelector('button:not(:disabled)') || dlg;
+      // A tree unlock selected by a click or tap keeps focus without the keyboard ring (Firefox would show it after a redraw).
+      if (!lastInputKey && af.classList && af.classList.contains('tt-node')) af.focus({ focusVisible: false }); else af.focus();
       return;
     }
     // A new choice (another popup, other offers, another issue) starts with nothing selected.
@@ -3119,7 +3123,7 @@
     const L = TR.layout(stage, phone ? 'phone' : 'wide');
     const nodes = TR.nodes(stage);
     const start = nodes[0];
-    let edges = '', glow = '', marks = '', labels = '';
+    let edges = '', raised = '', marks = '', labels = '';
     const at = function (id, p) { const nd = L.nodes[id]; return nd && nd.x === p[0] && nd.y === p[1] ? nd : null; };
     // Each unlock's incoming line (from a port of the node, or from the unlock before it), in its line's dashes.
     nodes.forEach(function (n) {
@@ -3135,14 +3139,15 @@
       ttSplitter(L.splitters[0], TR.LINE_COLORS[1], stubLook, TR.LINE_DASH[1]);
     // Line names in their colours, near where each leg leaves the node.
     L.names.forEach(function (nm) { labels += ttText(nm.x, nm.y, nm.text, 'tt-line', nm.anchor, 0, TR.LINE_COLORS[nm.line]); });
-    // A selected triangle: a soft glow behind exactly the upgrades it raises, and "CAPS +3" on a short leader beside it.
-    // The selected node: the glow on the first upgrades of every line (the ones its levels raise).
+    // A selected triangle: ONE dashed boundary round the stretch it raises (15.3, src/tree.js raisedBounds), unbroken and
+    // with no tag (the details panel lists what is raised), and "CAPS +3" on a short leader beside the triangle. The
+    // selected node: one boundary per line round the first upgrades (the ones its levels raise). Behind the lines, shapes
+    // and labels.
+    (TR.raisedBounds(stage, L.kind, sel) || []).forEach(function (b) {
+      raised += '<g class="tt-raised" data-test="tree-raised" data-raised="' + b.ids.join(' ') + '" aria-hidden="true"><path class="tt-band" d="' + b.path + '"/></g>';
+    });
     const cp = TR.caps(stage, L.kind, sel);
     if (cp) {
-      cp.ids.forEach(function (id) {
-        const nd = L.nodes[id], c = ttColor(TR.node(id));
-        glow += '<circle class="tt-glow" data-test="tree-glow" data-glow="' + id + '" cx="' + nd.x + '" cy="' + nd.y + '" r="' + (nd.half + 9) + '" fill="' + ttRgba(c, 0.45) + '"/>';
-      });
       if (cp.label) {
         const c = ttColor(TR.node(sel));
         labels += '<path d="M' + cp.leader.map(function (q) { return q.join(' '); }).join(' L') + '" class="tt-leader" stroke="' + c + '" data-test="tree-caps-leader"/>' +
@@ -3165,10 +3170,11 @@
       }).join('') + '</g>';
       // The selected ring (one tighter ring on a phone, where labels sit beside the shapes); the node's is a rectangle.
       const rr = function (g, extra) { return '<rect x="' + (x - nd.hw - g) + '" y="' + (y - nd.hh - g) + '" width="' + (2 * (nd.hw + g)) + '" height="' + (2 * (nd.hh + g)) + '" rx="' + (6 + g) + '" fill="none" stroke="#F2EEFF"' + extra + '/>'; };
-      const ring = !on ? '' : n.kind === 'start' ? rr(phone ? 4 : 5, ' stroke-width="1.5" stroke-dasharray="2 3" data-test="tree-selected"')
-        : '<circle cx="' + x + '" cy="' + y + '" r="' + (phone ? 17 : 19) + '" fill="none" stroke="#F2EEFF" stroke-width="1.5" stroke-dasharray="2 3" data-test="tree-selected"/>';
+      const sr = TR.SEL_RING[phone ? 'phone' : 'wide']; // the raised boundary starts just outside these
+      const ring = !on ? '' : n.kind === 'start' ? rr(sr.gap, ' stroke-width="1.5" stroke-dasharray="2 3" data-test="tree-selected"')
+        : '<circle cx="' + x + '" cy="' + y + '" r="' + sr.r + '" fill="none" stroke="#F2EEFF" stroke-width="1.5" stroke-dasharray="2 3" data-test="tree-selected"/>';
       // Affordable now: a thin ring in the line's colour just outside the shape, breathing slowly (steady under reduced
-      // motion). Unlike the selected triangle's glow (a soft filled halo) it is a crisp outline with nothing inside.
+      // motion). Unlike the raised boundary (white dashes round a whole stretch) it is a solid ring in the line's colour.
       const afford = !ttAffordable(n.id) ? '' : n.kind === 'start'
         ? '<rect class="tt-afford" data-test="tree-afford" data-afford="' + n.id + '" x="' + (x - nd.hw - 4) + '" y="' + (y - nd.hh - 4) + '" width="' + (2 * nd.hw + 8) + '" height="' + (2 * nd.hh + 8) + '" rx="9" fill="none" stroke="#C9B6FF"/>'
         : '<circle class="tt-afford" data-test="tree-afford" data-afford="' + n.id + '" cx="' + x + '" cy="' + y + '" r="' + (nd.half + 4) + '" fill="none" stroke="' + c + '"/>';
@@ -3181,9 +3187,9 @@
     });
     // Desktop: the drawing is centred on the node, cropped to its extent and scaled to fill the map area (which grows with the
     // window); its text scale k keeps names at 12px or more in the smallest area (1366 x 768). Phone: the map fills the width and scrolls.
-    return '<svg class="tt-map" data-test="tree-map" data-route="' + L.route + '" role="group" aria-label="' + esc(TR.STAGE_NAMES[stage] + ' upgrades: four lines from ' + start.name) + '" viewBox="' + L.vb.join(' ') + '"' +
+    return '<svg class="tt-map' + (raised ? ' tt-raising' : '') + '" data-test="tree-map" data-route="' + L.route + '" role="group" aria-label="' + esc(TR.STAGE_NAMES[stage] + ' upgrades: four lines from ' + start.name) + '" viewBox="' + L.vb.join(' ') + '"' +
       (phone ? '' : ' preserveAspectRatio="xMidYMid meet"') + ' style="--tt-k:' + L.k + '">' + TT_HATCH +
-      ttDecor(L) + glow + edges + labels + marks + '</svg>';
+      ttDecor(L) + raised + edges + labels + marks + '</svg>';
   }
   // The details of the selected unlock: line and name, what it does (and what each further level adds), its level, what it
   // raises or what raises it, needs, cost and the bank after. Under it, the sheet's title block.
