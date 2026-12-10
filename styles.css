@@ -353,8 +353,9 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
   box-shadow: inset 0 -4px 0 rgba(0,0,0,.35), 0 0 0 var(--rw) var(--ring), var(--rg); }
 .chip .rar-label { font: 400 9px/1 var(--font-mono); letter-spacing: .06em; color: var(--rt); text-transform: uppercase; }
 .chip .perk-name { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
-/* A name too long for its card wraps, hyphenated, at the same size as every other name (15.1: names never shrink). */
-.chip .perk-name { hyphens: auto; -webkit-hyphens: auto; overflow-wrap: anywhere; }
+/* A name too long for its card wraps between words, and a word too long for a line is hyphenated (a real hyphen, from the
+   page's lang="en"), at the same size as every other name (15.1: names never shrink). Never a bare split mid-word. */
+.chip .perk-name { hyphens: auto; -webkit-hyphens: auto; overflow-wrap: normal; word-break: normal; }
 .hand .chip:nth-child(1) { transform: rotate(-5deg); } .hand .chip:nth-child(2) { transform: rotate(-2deg) translateY(-6px); }
 .hand .chip:nth-child(3) { transform: rotate(1deg) translateY(-8px); } .hand .chip:nth-child(4) { transform: rotate(3deg) translateY(-6px); }
 .hand .chip:nth-child(5) { transform: rotate(5deg) translateY(-2px); } .hand .chip:nth-child(6) { transform: rotate(7deg); }
@@ -1334,7 +1335,7 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   /* Short phones (an iPhone SE): the mini card one step smaller (still 13:17), a narrower Taking card, and the week
      report's Report tab without its Equipped strip: the Equipped tab, right above it, shows the same minis. */
   :root { --mini-w: 62px; --mini-h: 81px; }
-  .chip.mcard { padding: 6px 6px 7px; }
+  .chip.mcard { padding: 5px 6px 6px; gap: 2px; } /* 16.0: room for a four-line name ("Load Study Fast Track") at full size */
   .mcard .mc-top { gap: 4px; }
   .mcard .ix-l { font-size: 12px; }
   .mcard .rar-label { font-size: 7px; } /* "UNCOMMON" and "SUPERIOR" fit the 62px card */
@@ -1455,7 +1456,7 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
 .pcard { width: var(--face-w); height: auto; aspect-ratio: 13 / 17; overflow: visible; padding: 12px 14px 11px; gap: 6px; }
 .pc-top { display: block; min-height: 22px; }
 .pc-top .pc-stage { height: auto; min-height: 22px; overflow: visible; }
-.pc-name { flex: none; display: block; text-align: center; font: 700 17px/1.15 var(--font-display); hyphens: manual; overflow-wrap: break-word; }
+.pc-name { flex: none; display: block; text-align: center; font: 700 17px/1.15 var(--font-display); hyphens: auto; -webkit-hyphens: auto; overflow-wrap: normal; word-break: normal; }
 .pc-eff { flex: none; display: block; text-align: center; font: 400 12px/1.38 var(--font-display); color: var(--ink-muted); }
 .pc-ft { position: relative; }
 .pc-ft .ix2 { position: absolute; left: auto; top: auto; right: -2px; bottom: -2px; font: 700 18px/1 var(--font-mono); color: var(--rt); transform: rotate(180deg); }
@@ -1584,7 +1585,12 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
 .cstamp.up.low { top: 98px; }
 .cstamp.res { color: var(--brand); top: 64px; left: 26px; transform: rotate(-8deg); }
 .added-tag.champ { background: var(--warn); color: var(--on-brand); }
-.pcard .pc-ft:has(.wk-chip) { flex-wrap: wrap; row-gap: 5px; } /* a narrow card puts the chip under Lasts: nothing shrinks */
+/* The Lasts line is one line at every card width: LASTS, the value and the chip, with tight gaps and just the room the
+   mirrored tier letter needs (two letters for FC). Where it still does not fit, the wording steps down (ui.js fitLasts). */
+.pcard .pc-ft { flex-wrap: nowrap; gap: 4px; padding-right: 14px; }
+.pcard.r-F .pc-ft { padding-right: 19px; }
+.pcard .pc-ft > * { flex: none; }
+.pcard .pc-ft .fv { white-space: nowrap; }
 .wk-chip { flex: none; align-self: center; font: 700 10px/1 var(--font-mono); color: #120F1C; background: #B8E86A; border-radius: 5px; padding: 2px 5px; }
 /* The draft's tools: Design Lead's free reroll (FREE and a count, in green). */
 .ghost:has(> .free) { display: inline-flex; align-items: center; gap: 4px; }
@@ -1654,7 +1660,9 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   .cstamp { font-size: 9px; letter-spacing: .1em; padding: 3px 5px; }
   .cstamp.up { top: 44px; right: 6px; } .cstamp.up.low { top: 70px; }
   .cstamp.res { top: 46px; left: 14px; }
-  .wk-chip { font-size: 9px; }
+  .wk-chip { font-size: 9px; padding: 2px 4px; }
+  .pcard .pc-ft { gap: 4px; padding-right: 12px; }
+  .pcard.r-F .pc-ft { padding-right: 18px; }
   /* The reserved card centred on its own row, then the divider across, then the two-column grid. */
   .face-grid > .res-col { grid-column: 1 / -1; justify-self: center; width: calc(50% - 6px); }
   .face-grid > .res-div { grid-column: 1 / -1; min-height: 0; height: 30px; }
@@ -1670,4 +1678,27 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   .rr-swap { flex-wrap: wrap; justify-content: center; }
   .rr-swap > .chip { width: 90px; height: 116px; }
   .rr-cap { flex-basis: 100%; }
+}
+
+/* ---------- 16.0 fixes ---------- */
+/* Scrollbars inside popups and sheets (the dialog, the phone's perk sheet, the hover face): dark like the popup, thin but
+   still a bar to drag. Firefox and current Brave read scrollbar-color; older WebKit engines the ::-webkit-scrollbar rules. */
+#overlay, #overlay *, #perks, #perks *, #perk-tip, #perk-tip * { scrollbar-width: thin; scrollbar-color: var(--line-300) transparent; }
+#overlay ::-webkit-scrollbar, #perks ::-webkit-scrollbar, #perk-tip ::-webkit-scrollbar { width: 10px; height: 10px; }
+#overlay ::-webkit-scrollbar-track, #perks ::-webkit-scrollbar-track, #perk-tip ::-webkit-scrollbar-track { background: transparent; }
+#overlay ::-webkit-scrollbar-thumb, #perks ::-webkit-scrollbar-thumb, #perk-tip ::-webkit-scrollbar-thumb { background: var(--line-300); border-radius: 5px; border: 2px solid transparent; background-clip: padding-box; }
+#overlay ::-webkit-scrollbar-thumb:hover, #perks ::-webkit-scrollbar-thumb:hover, #perk-tip ::-webkit-scrollbar-thumb:hover { background-color: var(--ink-faint); }
+#overlay ::-webkit-scrollbar-corner, #perks ::-webkit-scrollbar-corner, #perk-tip ::-webkit-scrollbar-corner { background: transparent; }
+/* A desktop window too narrow for five or six cards in one row (761-1119px) wraps them, as many a row as fit at their
+   full width (at least three), centred, with the reserved card on its own row above a level divider (as on the phone):
+   a card never gets too narrow for its text. */
+@media (min-width: 761px) and (max-width: 1119px) {
+  .face-grid.offers.many { --cw: min(var(--cap), (min(var(--pw), 100vw - 24px) - 52px - 32px) / 3); display: flex; flex-wrap: wrap; justify-content: center; align-items: stretch; }
+  .face-grid.offers.many > .pcard, .face-grid.offers.many > .offer-col { flex: none; width: var(--cw); }
+  .face-grid.offers.many > .res-div { flex: 0 0 100%; min-height: 0; height: 30px; }
+  .offers.many .rd-line { left: 6px; right: 6px; top: 50%; bottom: auto; width: auto; height: 0; border-left: 0; border-top: 1px solid rgba(155,123,255,.7); }
+  .offers.many .rd-line::before, .offers.many .rd-line::after { left: auto; top: -7.5px; width: 0; height: 14px; border-top: 0; border-left: 1px solid rgba(155,123,255,.7); }
+  .offers.many .rd-line::before { left: 0; } .offers.many .rd-line::after { right: 0; bottom: auto; }
+  .offers.many .rd-a { top: -5px; } .offers.many .rd-a1 { left: 0; transform: rotate(-90deg); } .offers.many .rd-a2 { left: auto; right: 0; bottom: auto; transform: rotate(90deg); }
+  .offers.many .rd-label { transform: translate(-50%, -50%); }
 }

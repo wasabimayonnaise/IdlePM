@@ -452,7 +452,7 @@
     const cls = 'chip mcard r-' + (d.rarity || 'F') + (o.small ? ' small' : '');
     const name = esc(label + ' perk: ' + d.name);
     const inner = '<span class="mc-top" aria-hidden="true"><span class="ix-l">' + letter + '</span><span class="rar-label">' + esc(label) + '</span></span>' +
-      '<span class="perk-name" aria-hidden="true">' + esc(d.name) + '</span>';
+      '<span class="perk-name" aria-hidden="true">' + esc(FB.nameBreaks(d.name)) + '</span>';
     if (o.as === 'sheet') return '<button type="button" class="' + cls + '" data-test="perk-card" data-perk-key="' + esc(o.key) + '" aria-pressed="' + !!o.on + '" aria-label="' + name + '">' + inner +
       '<span class="selt" aria-hidden="true">Selected</span></button>';
     return '<span class="' + cls + '" tabindex="0" role="img" aria-label="' + name + '"' + perkTipAttrs(card, slot) + '>' + inner + '</span>';
@@ -524,7 +524,7 @@
   function renderPerks() {
     const sheet = isPhone();
     const bar = $('perks');
-    if (bar.hasAttribute('data-open') !== (sheet && perkSheet)) bar.toggleAttribute('data-open', sheet && perkSheet);
+    if (bar.hasAttribute('data-open') !== (sheet && perkSheet)) { bar.toggleAttribute('data-open', sheet && perkSheet); if (perkSheet) fitLasts(bar); }
     $('h-perks').setAttribute('aria-expanded', String(sheet && perkSheet));
     if (sheet) {
       const html = perkSheetHtml();
@@ -532,6 +532,7 @@
       const had = bar.contains(document.activeElement) ? document.activeElement.getAttribute('data-perk-key') || (document.activeElement.hasAttribute('data-perks-close') ? 'close' : null) : null;
       bar.innerHTML = html;
       lastPerks = html;
+      fitLasts(bar);
       if (had) { const again = had === 'close' ? bar.querySelector('[data-perks-close]') : bar.querySelector('[data-perk-key="' + had + '"]'); if (again) again.focus(); }
       return;
     }
@@ -1239,15 +1240,13 @@
     const week = d.duration !== 'Permanent perk';
     const slot = o.slot || (week ? 'next' : 'permanent');
     const w = weekRun(card, slot, o.value !== undefined || slot === 'reserved');
-    const lasts = slot === 'permanent' || (slot === 'reserved' && !week) ? 'Permanent' : slot === 'used' ? 'Used in ' + FB.weekLabel(state.config, o.week)
-      : slot === 'active' ? (w === 2 ? 'This week and next' : 'This week only') : slot === 'reserved' || (w === 2 && card.weeks === undefined) ? 'Week card'
-        : w === 2 ? 'Next two weeks' : 'Next week only';
+    const steps = lastsWordings(slot, w, week, card, o.week), lasts = steps[0];
     const inner = '<span class="pc-top"><span class="ix"><span class="ix-l">' + letter + '</span><span class="ix-n">' + esc(d.rarityName) + '</span></span>' +
       '<span class="pc-stage label">' + esc(d.stage) + '</span></span>' +
       '<span class="pc-win">' + SH.art(f.category === 'fiscal' ? 'fiscal' : f.stage) + '</span>' +
-      '<span class="pc-mid"><span class="pc-name">' + esc(d.name) + '</span>' +
+      '<span class="pc-mid"><span class="pc-name">' + esc(FB.nameBreaks(d.name)) + '</span>' +
       '<span class="pc-eff">' + (o.effect || esc(d.effect)) + '</span></span>' +
-      '<span class="pc-ft"><span class="label">Lasts</span><span class="fv">' + esc(lasts) + '</span>' +
+      '<span class="pc-ft"' + (steps.length > 1 ? ' data-lasts="' + esc(steps.join('|')) + '"' : '') + '><span class="label">Lasts</span><span class="fv">' + esc(lasts) + '</span>' +
       (w ? '<span class="wk-chip" data-test="card-weeks">' + w + ' wk</span>' : '') + '<span class="ix-l ix2" aria-hidden="true">' + letter + '</span></span>' +
       (card.champion ? '<span class="added-tag champ" data-test="card-champion" aria-hidden="true">CHAMPION</span>' : '') +
       (o.reserved ? '<span class="cstamp res" data-test="card-reserved-stamp" aria-hidden="true">RESERVED</span>' : '') +
@@ -1256,13 +1255,51 @@
     const tilt = ' style="--tilt:' + cardTilt(card.familyId) + 'deg"';
     const marks = (o.reserved ? ' Reserved.' : '') + (card.up ? ' Rose a tier.' : '') + (card.champion ? ' Champion: the guaranteed Fiscal Close card.' : '');
     const label = esc((d.rarity ? d.rarityName : 'Fiscal Close scoring') + ' perk: ' + d.name + '. ' + d.stage + '. ' + d.effect + ' Lasts: ' + lasts + (w ? ', ' + w + (w === 1 ? ' week' : ' weeks') : '') + '.' + marks);
-    const attrs = ' data-perk-face="' + esc(card.familyId) + '" data-rarity="' + esc(card.rarity || '') + '"';
+    const attrs = ' data-perk-face="' + esc(card.familyId) + '" data-rarity="' + esc(card.rarity || '') + '"' + (w ? ' data-weeks="' + w + '"' : '');
     if (o.as === 'tip') return '<div class="' + cls + '"' + attrs + ' data-test="tip-card">' + inner + '</div>';
     if (o.as === 'static' || o.value === undefined) return '<div class="' + cls + '" tabindex="0" role="group" aria-label="' + label + '"' + (o.hook ? ' data-test="' + o.hook + '"' : '') + attrs + tilt + '>' + inner + '</div>';
     return '<button type="button" class="' + cls + '" role="radio" aria-checked="false" tabindex="-1" data-test="' + o.hook + '" data-choice="' + esc(o.value) +
       '" data-action="' + esc(o.action) + '" data-rarity-letter="' + letter + '" aria-label="' + label + '"' + attrs + tilt + '>' + inner +
       (o.stamp ? '<span class="strike" aria-hidden="true"></span><span class="stamp" data-test="replaced-stamp" aria-hidden="true">REPLACED</span>' : '') +
       '<span class="selt" data-test="selected-tab" aria-hidden="true">Selected</span></button>';
+  }
+  // The Lasts line's wordings, longest first. The line never wraps and its text never shrinks: fitLasts shows the first
+  // wording that fits the card's width on one line (like the phone clock). With a weeks chip the chip carries the count, so
+  // the last step is no wording at all ("LASTS [2 wk]"). A shortened line keeps the full wording as its title.
+  function lastsWordings(slot, w, week, card, usedWeek) {
+    let ws;
+    if (slot === 'permanent' || (slot === 'reserved' && !week)) ws = ['Permanent'];
+    else if (slot === 'used') {
+      const l = FB.weekLabel(state.config, usedWeek);
+      ws = ['Used in ' + l, 'Used ' + l.replace(/^(\S{3})\S* Week /, '$1 Wk '), 'Used'];
+    } else if (slot === 'active') ws = [w === 2 ? 'This week and next' : 'This week only', 'This week', 'This wk'];
+    else if (slot === 'reserved' || (w === 2 && card.weeks === undefined)) ws = ['Week card'];
+    else ws = [w === 2 ? 'Next two weeks' : 'Next week only', 'Next week', 'Next wk'];
+    if (w) ws.push('');
+    return ws.filter(function (x, i) { return ws.indexOf(x) === i; });
+  }
+  // Fit every card face's Lasts line under root (see lastsWordings). Measured from layout boxes (offsetLeft), so a phone
+  // card's lean does not count; a face that is not laid out yet (a closed sheet) is fitted when it is shown.
+  function fitLasts(root) {
+    if (!root) return;
+    root.querySelectorAll('.pc-ft[data-lasts]').forEach(function (ft) {
+      if (!ft.offsetWidth) return;
+      const fv = ft.querySelector('.fv'), ws = ft.dataset.lasts.split('|');
+      const room = ft.clientWidth - parseFloat(getComputedStyle(ft).paddingRight) + 0.5;
+      const end = function () {
+        let r = 0;
+        Array.prototype.forEach.call(ft.children, function (c) { if (!c.classList.contains('ix2') && c.offsetWidth) r = Math.max(r, c.offsetLeft + c.offsetWidth); });
+        return r;
+      };
+      let pick = ws.length - 1;
+      for (let i = 0; i < ws.length; i++) {
+        fv.textContent = ws[i]; fv.hidden = !ws[i];
+        if (end() <= room) { pick = i; break; }
+      }
+      fv.textContent = ws[pick]; fv.hidden = !ws[pick];
+      if (pick) ft.title = 'Lasts: ' + ws[0]; else ft.removeAttribute('title');
+      ft.dataset.lastsFit = String(pick); // for the tests
+    });
   }
   // Ribbon Cutting: the weeks a week card runs for (its "2 wk" / "1 wk" chip), or 0 for a plain one-week card. A card in
   // play carries its weeks left (2, then 1 in its second week); an offer (or the reserved card) runs ribbonWeeks.
@@ -1331,6 +1368,7 @@
     if (!card) return '<span class="pd-hint">Tap a card to read it, then confirm below.</span>';
     if (card.dataset.perkFace) {
       const c = { familyId: card.dataset.perkFace, rarity: card.dataset.rarity || null };
+      if (card.dataset.weeks) c.weeks = Number(card.dataset.weeks);
       const t = FB.perkTooltip(E, state, c, card.dataset.slot || 'permanent', null), d = E.describeCard(state, c);
       let html = '<span class="pd-meta r-' + (d.rarity || 'F') + '">' + esc((d.rarity || 'FC') + ' · ' + t.rarity + ' · ' + t.stage) + '</span><b class="pd-name">' + esc(t.name) + '</b>';
       if (overlayMode() === 'upgrade' && E.nextRarity(d.rarity)) {
@@ -1728,7 +1766,7 @@
         body: '<p class="pf-intro">' + (later ? 'Your perks were reset for Year ' + state.year + '; your tokens, bonus bank and unfinished Jobs carried over. ' : '') +
           'Choose one permanent perk before January Week 1. It equips immediately; the clock does not start until you press Start January Week 1.</p>' +
           choicesHtml('Starting perks', state.opening.offered.map(function (c, i) { return cardFace(c, { value: i, hook: 'opening-pick', action: 'Take ' + E.describeCard(state, c).name, slot: 'permanent' }); }).join(''),
-            'face-grid offers' + (state.opening.offered.length >= 4 ? ' wide' : ''), true, ' style="--n:' + state.opening.offered.length + ';--cap:' + (state.opening.offered.length >= 5 ? 184 : state.opening.offered.length === 4 ? 232 : 208) + 'px"') +
+            'face-grid offers' + (state.opening.offered.length >= 4 ? ' wide' : '') + (state.opening.offered.length >= 5 ? ' many' : ''), true, ' style="--n:' + state.opening.offered.length + ';--cap:' + (state.opening.offered.length >= 5 ? 184 : state.opening.offered.length === 4 ? 232 : 208) + 'px"') +
           '<p class="meta pf-foot">' + seedLine() + '</p>',
         // A new seed would replace the whole Project, so it is only offered before Year 1 (New Run in the Menu still is).
         secondary: later ? [] : [secBtn('data-test="opening-newrun" data-sv="newrun"', 'Start with a different seed')],
@@ -1778,7 +1816,7 @@
       const hint = cm && left ? '<span class="res-hint" data-test="reserve-hint">Construction Manager: you can also reserve ' + left + ' card' + (left === 1 ? '' : 's') + ' this month, on top of your pick.</span>' : '';
       return tabbed(Object.assign(spec, {
         body: top.html + '<div class="pf-row"><h3>Pick a card for ' + esc(state.draft.rollover ? m.nextName + ' Week 1' : m.name + ' Week ' + (m.weekOfMonth + 1)) + '</h3>' + hint + '</div>' +
-          choicesHtml('Draft offers', cards, 'face-grid offers' + (n >= 4 ? ' wide' : '') + (n >= 6 ? ' wider' : '') + (res ? ' has-res' : '') + (cm ? ' cols' : ''), true,
+          choicesHtml('Draft offers', cards, 'face-grid offers' + (n >= 4 ? ' wide' : '') + (n >= 5 ? ' many' : '') + (n >= 6 ? ' wider' : '') + (res ? ' has-res' : '') + (cm ? ' cols' : ''), true,
             ' style="--n:' + state.draft.offered.length + ';--cap:' + (res ? (n >= 5 ? 172 : 208) : n >= 5 ? 184 : n === 4 ? 232 : 208) + 'px"'),
         // On a phone the tools take shorter labels (design/phone.md); the full meaning stays in their titles.
         secondary: [minimizeBtn(), full ? secBtn('data-test="draft-skip" data-skip="1" title="Keep your build; no card this week"', phone ? 'Skip' : 'Skip draft') : ''],
@@ -1892,6 +1930,7 @@
       // The phone tree's map scrolls in its own area: a new selection on the same tab keeps its place.
       const mw = dlg.querySelector('.tt-mapwrap'), mwKey = mw && screen.mode === 'tree' ? dlg.querySelector('#tt-panel').getAttribute('aria-labelledby') : null, mwTop = mw ? mw.scrollTop : 0;
       dlg.innerHTML = popupHtml(screenPopup(screen));
+      fitLasts(dlg);
       if (mwKey) { const m2 = dlg.querySelector('.tt-mapwrap'), p2 = dlg.querySelector('#tt-panel'); if (m2 && p2 && p2.getAttribute('aria-labelledby') === mwKey) m2.scrollTop = mwTop; }
       renderRunStatus();
       overlay.hidden = false;
@@ -1911,6 +1950,7 @@
     dlg.innerHTML = popupHtml(gamePopup(mode));
     overlay.hidden = false;
     fitCards(dlg); // the issue's result keeps the cards' text fitted as it was on the choice
+    fitLasts(dlg);
     if (mode === 'issue-result') { resultShown(dlg); return; }
     applyChoice();
     countReport(dlg);
@@ -1978,7 +2018,7 @@
     return 'Reserved ' + name + (card.up ? ', and it rose to ' + E.RARITY_NAMES[card.rarity] : '') + '. Take it at any later draft.';
   }
   // Card text is fitted for the frame's width; fit it again when the window changes size.
-  window.addEventListener('resize', function () { if (!$('overlay').hidden) fitCards($('dialog')); });
+  window.addEventListener('resize', function () { if (!$('overlay').hidden) { fitCards($('dialog')); fitLasts($('dialog')); } fitLasts($('perks')); fitLasts(tipEl); });
   // A double click on a card takes it at once (a mouse only: on a touch screen a double tap just selects, and the primary
   // confirms).
   $('dialog').addEventListener('dblclick', function (ev) {
@@ -2589,6 +2629,7 @@
       tipEl.innerHTML = d.perk ? cardFace(tc, { as: 'tip', slot: d.slot || 'permanent', week: Number(d.week) || null })
         : '<b>' + esc(d.tipTitle || '') + '</b>' + String(d.tip || '').split('|').map(function (l) { return '<span class="tip-line">' + esc(l) + '</span>'; }).join('');
       tipEl.hidden = false;
+      fitLasts(tipEl);
       tipShown = target;
     }
     placeTip(target);

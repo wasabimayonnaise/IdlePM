@@ -1596,6 +1596,35 @@
     eq(F.perkTooltip(E, s, card, 'next').expires, 'One-shot for February Week 3 only; expires when that week ends.', 'draft resolved, week not started');
     eq(F.perkTooltip(E, s, card, 'used', 6).expires, 'One-shot used in February Week 2; expired when that week ended.');
   });
+  test('16.0: a week card that runs two weeks (Ribbon Cutting) is worded like its card face ("2 wk", then "1 wk"), never "one-shot for next week only"', function () {
+    const F = PM.feedback, s = E.newRun(PM.config, { seed: 1 });
+    s.week = 6; s.phase = 'draft';
+    const offer = F.perkTooltip(E, s, { familyId: 'construction-slots', rarity: 'C', weeks: 2 }, 'permanent');
+    eq(offer.expires, 'Week card (2 wk): runs the two weeks after it is picked.'); eq(offer.duration, 'Next two weeks (2 wk)');
+    const next = F.perkTooltip(E, s, { familyId: 'construction-slots', rarity: 'C', weeks: 2 }, 'next').expires;
+    eq(next, 'Week card (2 wk): February Week 3 and February Week 4; expires when the second week ends.');
+    s.week = 7; s.phase = 'running';
+    eq(F.perkTooltip(E, s, { familyId: 'construction-slots', rarity: 'C', weeks: 2 }, 'active').expires, 'Week card (2 wk): this week and next; expires when February Week 4 ends (Friday).');
+    s.week = 8;
+    eq(F.perkTooltip(E, s, { familyId: 'construction-slots', rarity: 'C', weeks: 1 }, 'active').expires, 'Week card (1 wk): its last week; expires when February Week 4 ends (Friday).');
+    [offer.expires, next].forEach(function (x) { assert(!/one-shot|only/i.test(x), x); });
+    eq(F.perkTooltip(E, s, { familyId: 'construction-slots', rarity: 'C' }, 'active').expires, 'One-shot: expires when February Week 4 ends (Friday).', 'a plain week card as before');
+  });
+  test('16.0: every long word in a card name has its hyphenation points (soft hyphens): two letters or more before a break, three after', function () {
+    const F = PM.feedback, s = E.newRun(PM.config, { seed: 1 }), missing = [];
+    PM.config.cardFamilies.forEach(function (f) {
+      [null, 'C', 'B', 'A', 'S'].forEach(function (r) {
+        const n = E.describeCard(s, { familyId: f.id, rarity: r }).name, drawn = F.nameBreaks(n);
+        eq(drawn.replace(/\u00AD/g, ''), n, 'the name reads the same');
+        n.split(/[^A-Za-z]+/).forEach(function (w) { if (w.length >= 7 && !F.NAME_BREAKS[w] && missing.indexOf(w) < 0) missing.push(w); });
+      });
+    });
+    eq(missing.join(', '), '', 'words of 7 letters or more without hyphenation points');
+    Object.keys(F.NAME_BREAKS).forEach(function (w) {
+      const parts = F.NAME_BREAKS[w].split('\u00AD');
+      assert(parts.length > 1 && parts[0].length >= 2 && parts[parts.length - 1].length >= 3, w + ': ' + parts.join('-'));
+    });
+  });
   test('perk tooltip for a Fiscal Close scoring card shows "Scoring card" instead of a rarity', function () {
     const s = E.newRun(PM.config, { seed: 1 }), card = { familyId: 'strong-finish', rarity: null };
     const t = PM.feedback.perkTooltip(E, s, card, 'permanent');

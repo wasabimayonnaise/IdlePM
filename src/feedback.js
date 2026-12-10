@@ -49,20 +49,45 @@
     return m ? m.name + ' Week ' + ((week - 1) % config.weeksPerMonth + 1) : 'a later week';
   }
 
+  // A card name as drawn: each long word carries soft hyphens (U+00AD) at its hyphenation points, so a word too long for
+  // its card breaks there with a real hyphen, and nowhere else (styles.css allows no other break inside a word). The
+  // browsers' own hyphenation (hyphens: auto) cannot do it: Firefox never hyphenates a capitalized word, and Brave has no
+  // dictionary until it downloads one. At least two letters before a break and three after. A unit test asks every word
+  // of seven letters or more in a card name to be listed here.
+  const NAME_BREAKS = {};
+  ('Mu-nic-i-pal-ity Pro-duc-tiv-ity Mo-bi-li-za-tion Re-sub-mit-tal Es-ca-la-tion Ac-ti-va-tion Ex-pe-diter Over-time Ca-pac-ity ' +
+    'Con-tract Draft-ers Tem-plate Ap-proval Com-plete Pri-or-ity Red-line Kick-off Back-log Coun-ter Stag-ing Hous-ing Re-start Over-due')
+    .split(' ').forEach(function (w) { NAME_BREAKS[w.replace(/-/g, '')] = w.replace(/-/g, '\u00AD'); });
+  function nameBreaks(name) {
+    return String(name).replace(/[A-Za-z]+/g, function (w) { return NAME_BREAKS[w] || w; });
+  }
+
   // Tooltip contents for a perk chip. Text comes from engine.describeCard, the same source the draft cards use.
   // slot: 'permanent' (equipped), 'active' (one-shot in this week), 'next' (one-shot waiting for its week),
   // 'used' (shown in a report for the settled week `usedWeek`).
+  // Build 16: a week card that runs two weeks (Ribbon Cutting) carries card.weeks: 2 before and in its first week, 1 in
+  // its second. Its text then says so, with the card face's chip ("2 wk" / "1 wk"); a plain week card reads as before.
   function perkTooltip(engine, state, card, slot, usedWeek) {
     const d = engine.describeCard(state, card);
     const tip = { name: d.name, rarity: d.rarity ? d.rarityName : 'Scoring card', stage: d.stage, effect: d.effect,
       trigger: d.trigger, duration: d.duration, expires: null };
     if (d.duration !== 'Permanent perk') {
-      const cfg = state.config;
+      const cfg = state.config, wk = typeof card.weeks === 'number' ? card.weeks : 0;
+      if (wk > 1) tip.duration = 'Next two weeks (2 wk)';
       if (slot === 'next') {
         const week = state.phase === 'ready' ? state.week : state.week + 1;
-        tip.expires = 'One-shot for ' + weekLabel(cfg, week) + ' only; expires when that week ends.';
+        tip.expires = wk > 1 ? 'Week card (2 wk): ' + weekLabel(cfg, week) + ' and ' + weekLabel(cfg, week + 1) + '; expires when the second week ends.'
+          : 'One-shot for ' + weekLabel(cfg, week) + ' only; expires when that week ends.';
       } else if (slot === 'used') {
         tip.expires = 'One-shot used in ' + weekLabel(cfg, usedWeek) + '; expired when that week ended.';
+      } else if (slot === 'active' && wk > 1) {
+        tip.expires = state.phase === 'running' ? 'Week card (2 wk): this week and next; expires when ' + weekLabel(cfg, state.week + 1) + ' ends (Friday).'
+          : 'Week card (2 wk): ran in ' + weekLabel(cfg, state.week) + '; runs one more week, ' + weekLabel(cfg, state.week + 1) + '.';
+      } else if (slot === 'active' && wk === 1) {
+        tip.expires = state.phase === 'running' ? 'Week card (1 wk): its last week; expires when ' + weekLabel(cfg, state.week) + ' ends (Friday).'
+          : 'Week card (1 wk): expired when ' + weekLabel(cfg, state.week) + ' ended.';
+      } else if (slot === 'permanent' && wk > 1) {
+        tip.expires = 'Week card (2 wk): runs the two weeks after it is picked.';
       } else {
         tip.expires = state.phase === 'running' ? 'One-shot: expires when ' + weekLabel(cfg, state.week) + ' ends (Friday).'
           : 'One-shot: expired when ' + weekLabel(cfg, state.week) + ' ended.';
@@ -125,6 +150,6 @@
     return { kind: kind, word: word, say: again ? again + ': ' + what : word.charAt(0) + word.slice(1).toLowerCase() + ': ' + what };
   }
   return { MINUTES_PER_WORKDAY: MINUTES_PER_WORKDAY, MAX_BUBBLES: MAX_BUBBLES, creditLabel: creditLabel, pushCapped: pushCapped, AUTO_MERGE_MS: AUTO_MERGE_MS, mergeAuto: mergeAuto,
-    weekLabel: weekLabel, perkTooltip: perkTooltip, ICON_NAMES: Object.keys(ICONS), icon: icon, tileStatus: tileStatus,
+    weekLabel: weekLabel, perkTooltip: perkTooltip, nameBreaks: nameBreaks, NAME_BREAKS: NAME_BREAKS, ICON_NAMES: Object.keys(ICONS), icon: icon, tileStatus: tileStatus,
     issueStamp: issueStamp };
 });

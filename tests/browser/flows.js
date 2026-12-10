@@ -1898,7 +1898,7 @@ flows['phone-popups'] = async function (env) {
   await g.tap('opening-pick', 0, 'dialog');
   await sleep(250);
   const op = await g.run(() => { const c = document.querySelector('[data-test="opening-pick"]'), E = window.IdlePM.engine, d = E.describeCard(window.idlePMState, { familyId: c.getAttribute('data-perk-face'), rarity: c.getAttribute('data-rarity') || null });
-    return { whole: c.querySelector('.pc-eff').textContent === d.effect && c.querySelector('.pc-name').textContent === d.name, lasts: /Lasts/.test(c.textContent), box: !!document.querySelector('[data-test="choice-detail"]') }; });
+    return { whole: c.querySelector('.pc-eff').textContent === d.effect && c.querySelector('.pc-name').textContent.replace(/\u00AD/g, '') === d.name, lasts: /Lasts/.test(c.textContent), box: !!document.querySelector('[data-test="choice-detail"]') }; });
   env.check(op.whole && op.lasts && !op.box, 'a tap selects the card; its face holds the whole text, and there is no details box (' + JSON.stringify(op) + ')');
   await checkCardShapes(env, g, 'phone starting perk (two columns, leaning, the selected one straight)');
   const st = await g.run(pageSelectedTab);
@@ -3902,6 +3902,55 @@ function pageEndsDraft() {
     state: { tokens: s.tokens, free: s.draft ? s.draft.free : null, reserve: s.cardReserve.card ? s.cardReserve.card.familyId : null, used: s.cardReserve.used,
       offered: s.draft ? s.draft.offered.map((c) => c.familyId) : [], phase: s.phase } };
 }
+// 16.0: the card text on screen. A name may break only between words, after a hyphen, or at the soft hyphens the game
+// puts in its long words (shown as a real hyphen): the CSS allows no other break inside a word (overflow-wrap and
+// word-break normal). It never runs out of its card sideways, and a mini card shows all of its lines (nothing clipped
+// by the line clamp). Every Lasts line is one line that ends before the mirrored tier letter. With `all`, every card
+// family's name is also tried in one card of each size on screen. Transforms (a hand card's fan, a phone card's lean)
+// are off while measuring. (Range boxes are not used: Brave misplaces them around a soft hyphen.)
+function pageCardText(all) {
+  const kill = document.createElement('style');
+  kill.textContent = '*, *::before, *::after { transform: none !important; rotate: none !important; transition: none !important; animation: none !important; }';
+  document.head.appendChild(kill);
+  const bad = [], sizes = {}, shortened = [];
+  let checked = 0;
+  const shown = (e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden';
+  const kind = (e) => { const c = e.closest('.pcard, .chip'); return e.classList.contains('pc-name') ? 'face ' + c.offsetWidth + 'px' : 'mini ' + c.offsetWidth + 'x' + c.offsetHeight; };
+  function checkName(el) {
+    checked++;
+    const cs = getComputedStyle(el), where = kind(el), plain = el.textContent.replace(/­/g, '');
+    if (cs.overflowWrap !== 'normal' || cs.wordBreak !== 'normal' || ['auto', 'manual'].indexOf(cs.hyphens) < 0) bad.push(where + ': wraps with ' + cs.overflowWrap + ' / ' + cs.wordBreak + ' / ' + cs.hyphens);
+    if (el.scrollWidth > el.clientWidth + 1) bad.push(where + ' "' + plain + '" runs out of its card (' + el.scrollWidth + ' > ' + el.clientWidth + 'px)');
+    const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.15;
+    if (el.closest('.chip')) {
+      // The whole name, unclamped: its lines, and whether its last line ends inside the card's padding box.
+      const card = el.closest('.chip'), keep = el.getAttribute('style');
+      el.style.cssText = (keep || '') + ';display:block;-webkit-line-clamp:none;line-clamp:none;overflow:visible;flex:none';
+      const lines = Math.round(el.offsetHeight / lh), end = el.offsetTop + el.offsetHeight, room = card.clientHeight - parseFloat(getComputedStyle(card).paddingBottom);
+      if (keep === null) el.removeAttribute('style'); else el.setAttribute('style', keep);
+      if (end > room + 1) bad.push(where + ' "' + plain + '" needs ' + lines + ' lines: cut off by ' + Math.round(end - room) + 'px');
+      sizes[where] = Math.max(sizes[where] || 0, lines);
+    } else sizes[where] = Math.max(sizes[where] || 0, Math.round(el.offsetHeight / lh));
+  }
+  try {
+    const els = Array.from(document.querySelectorAll('.pc-name, .chip .perk-name')).filter(shown);
+    els.forEach(checkName);
+    if (all) {
+      const fams = window.idlePMState.config.cardFamilies.map((f) => window.IdlePM.feedback.nameBreaks(f.name)), one = {};
+      els.forEach((e) => { const k = kind(e); if (!one[k]) one[k] = e; });
+      Object.keys(one).forEach((k) => { const e = one[k], keep = e.textContent; fams.forEach((n) => { e.textContent = n; checkName(e); }); e.textContent = keep; });
+    }
+    Array.from(document.querySelectorAll('.pcard .pc-ft')).filter(shown).forEach((ft) => {
+      const kids = Array.from(ft.children).filter((c) => !c.classList.contains('ix2') && c.offsetWidth);
+      const end = Math.max(...kids.map((c) => c.offsetLeft + c.offsetWidth)), room = ft.clientWidth - parseFloat(getComputedStyle(ft).paddingRight);
+      const one = kids.every((c) => Math.abs(c.offsetTop + c.offsetHeight / 2 - (kids[0].offsetTop + kids[0].offsetHeight / 2)) < 3);
+      const text = kids.map((c) => c.textContent).join(' ');
+      if (!one || end > room + 1) bad.push('Lasts line "' + text + '" in a ' + Math.round(ft.closest('.pcard').offsetWidth) + 'px card: ' + (one ? 'runs ' + Math.round(end - room) + 'px into the letter' : 'not one line'));
+      if (ft.dataset.lastsFit && ft.dataset.lastsFit !== '0') shortened.push(text + ' (' + Math.round(ft.closest('.pcard').offsetWidth) + 'px)');
+    });
+  } finally { kill.remove(); }
+  return { bad, checked, sizes, shortened, chips: document.querySelectorAll('.pcard .wk-chip').length };
+}
 flows['ends'] = async function (env) {
   const g = await env.game();
   const b = await importEndsBackup(env, g);
@@ -3926,6 +3975,18 @@ flows['ends'] = async function (env) {
   env.check(/^beat by \d+(\.\d)?%$/.test(p.beat ? p.beat.replace('+1 TOKEN', '') : '') && parseFloat(p.beat.replace(/^beat by /, '')) >= 10 && p.stamp === '+1 TOKEN' && p.tokenLine === '+2 tokens',
     'the month close shows how far April beat its goal, a +1 TOKEN stamp and +2 tokens (' + p.beat + ' / ' + p.tokenLine + ')');
   env.check(p.weekChips.every((x) => x === '2 wk'), 'every week card offered shows "2 wk" (' + p.weekChips.join() + ')');
+  // 16.0 fixes: card names break only between words or at their hyphenation points, never run out of a card; every Lasts
+  // line is one line, and in the six-card row a week card keeps its full "Week card" with the "2 wk" chip.
+  let ct = await g.run(pageCardText, [true]);
+  env.check(!ct.bad.length && ct.checked > 40, 'the six-card draft: every card name (all ' + ct.checked + ' tried) wraps between words or at a hyphen, inside its card; Lasts on one line (' + ct.bad.slice(0, 3).join('; ') + ')');
+  env.check(ct.chips >= 1 && !ct.shortened.length, 'in the six-card row "Lasts Week card [2 wk]" stays whole on one line (shortened: ' + ct.shortened.join(', ') + ')');
+  // A desktop window too narrow for six cards in a row wraps them; no card gets narrower than 150px.
+  await g.page.viewport(900, 900);
+  await g.waitFor(() => Array.from(document.querySelectorAll('#dialog .choices .pcard')).every((c) => c.offsetWidth >= 150), [], 3000, 'wrapped cards');
+  ct = await g.run(pageCardText, [false]);
+  const narrow = await g.run(() => Array.from(document.querySelectorAll('#dialog .choices .pcard')).map((c) => c.offsetWidth));
+  env.check(!ct.bad.length && Math.min(...narrow) >= 150, 'a 900px window wraps the six cards, each ' + Math.min(...narrow) + 'px or wider, text whole (' + ct.bad.slice(0, 3).join('; ') + ')');
+  await g.page.viewport(1440, 900);
   // The free reroll: new offers, no token spent, then the paid reroll as before; the Champion card stays.
   const before = p.state.offered.join();
   await g.click('draft-reroll');
@@ -3939,6 +4000,8 @@ flows['ends'] = async function (env) {
   await g.click('reserve-button', 1);
   await g.waitScreen('reserve-replace');
   const ask = await g.run(() => { const d = document.querySelector('[data-test="dialog"]'); const q = (h) => (d.querySelector('[data-test="' + h + '"]') || {}).textContent; return { title: d.querySelector('h2').textContent, keep: q('reserve-keep'), go: q('reserve-confirm'), cap: d.querySelector('.rr-cap').textContent, minis: d.querySelectorAll('.rr-swap .chip').length }; });
+  ct = await g.run(pageCardText, [true]);
+  env.check(!ct.bad.length, 'the replace popup\'s mini cards: every card name whole, no bare split (' + ct.bad.slice(0, 3).join('; ') + ')');
   env.check(ask.title === 'Replace your reserved card?' && ask.keep === 'Keep ' + keepName && ask.go === 'Reserve ' + newName && ask.minis === 2 && /isn’t affected/.test(ask.cap),
     'the replace popup: "Keep ' + keepName + '" and "Reserve ' + newName + '", old → new');
   await g.click('reserve-keep');
@@ -3977,6 +4040,8 @@ flows['ends'] = async function (env) {
   await sleep(200);
   const tip = await g2.run(() => { const t = document.getElementById('perk-tip'); return { shown: !t.hidden, face: (t.querySelector('[data-test="tip-card"]') || {}).getAttribute ? t.querySelector('[data-test="tip-card"]').getAttribute('data-perk-face') : null }; });
   env.check(tip.face === n2, 'the hand\'s reserve slot holds the new card; hovering it shows its full face (' + JSON.stringify(tip) + ')');
+  ct = await g2.run(pageCardText, [true]);
+  env.check(!ct.bad.length && /^mini 78x102$/.test(Object.keys(ct.sizes).find((k) => /^mini/.test(k)) || ''), 'the hand, the reserve slot and the hover face: every card name whole (' + ct.bad.slice(0, 3).join('; ') + ' ' + JSON.stringify(ct.sizes) + ')');
 };
 flows['ends'].timeout = 180000;
 flows['phone-ends'] = async function (env) {
@@ -3994,6 +4059,17 @@ flows['phone-ends'] = async function (env) {
   env.check(Math.abs(R[1].h - R[2].h) < 1.5 && Math.abs(R[3].h - R[4].h) < 1.5 && R.every((r) => !r.spill), 'cards in a row share a height; no text spills');
   env.check(p.reserveButtons.length === 5 && p.reserveButtons.every((x, i) => x.t > R[i + 1].b && Math.abs((x.l + x.r) / 2 - cx(R[i + 1])) < 1.5), 'a Reserve button under each offer');
   env.check(/^Reroll · FREE/.test(p.reroll || '') && p.upgrade === '+2 tiers' && p.counter === 'Tokens4 / 5', 'phone tools: "Reroll · FREE", "+2 tiers"; Tokens 4 / 5 (' + p.reroll + ' / ' + p.upgrade + ')');
+  // 16.0 fixes: every card name whole (all of them tried), every Lasts line one line; on the narrowest phone (320 wide)
+  // a week card's line steps down to "LASTS [2 wk]" instead of wrapping.
+  let ct0 = await g.run(pageCardText, [true]);
+  env.check(!ct0.bad.length && !ct0.shortened.length && ct0.chips >= 1, 'the phone draft: every card name whole, "Lasts Week card [2 wk]" on one line (' + ct0.bad.slice(0, 3).join('; ') + ')');
+  await g.page.mobileViewport(320, 640);
+  await g.waitFor(() => Array.from(document.querySelectorAll('.pc-ft[data-lasts]')).some((f) => f.dataset.lastsFit !== '0'), [], 3000, 'a shortened Lasts line');
+  ct0 = await g.run(pageCardText, [true]);
+  const short = await g.run(() => Array.from(document.querySelectorAll('#dialog .choices .pc-ft[data-lasts]')).map((f) => ({ text: f.textContent.replace(/[A-Z]$/, ''), title: f.title })));
+  env.check(!ct0.bad.length && short.length && short.every((x) => x.text === 'Lasts2 wk' && x.title === 'Lasts: Week card'), 'at 320 wide the Lasts line reads "LASTS [2 wk]", full wording in its title (' + JSON.stringify(short) + '; ' + ct0.bad.slice(0, 3).join('; ') + ')');
+  await g.page.mobileViewport(390, 844);
+  await g.waitFor(() => Array.from(document.querySelectorAll('.pc-ft[data-lasts]')).every((f) => f.dataset.lastsFit === '0'), [], 3000, 'the full Lasts line again');
   await g.tap('reserve-button', 2);
   await g.waitScreen('reserve-replace');
   await g.tap('reserve-keep');
@@ -4006,6 +4082,13 @@ flows['phone-ends'] = async function (env) {
   await g.tap('perk-card', 0, 'reserve-sheet');
   const det = await g.run(() => { const c = document.querySelector('[data-test="perk-detail"] .pcard'); return c ? c.getAttribute('data-perk-face') : null; });
   env.check(det === b.reserved, 'tapping it shows its full face in the details box');
+  // 16.0 fixes: names on the sheet's mini cards wrap between words or at a hyphen, whole; then on a short phone (62 x 81).
+  let ct = await g.run(pageCardText, [true]);
+  env.check(!ct.bad.length && ct.sizes['mini 70x92'], 'the Perks sheet (70 x 92 minis): every card name whole, no bare split (' + ct.bad.slice(0, 3).join('; ') + ')');
+  await g.page.mobileViewport(320, 640);
+  await g.waitFor(() => !!document.querySelector('#perks .chip.mcard') && document.querySelector('#perks .chip.mcard').offsetWidth === 62, [], 3000, 'the short phone\'s minis');
+  ct = await g.run(pageCardText, [true]);
+  env.check(!ct.bad.length && ct.sizes['mini 62x81'], 'a short phone (62 x 81 minis): every card name whole, four lines at most (' + ct.bad.slice(0, 3).join('; ') + ')');
 };
 flows['phone-ends'].timeout = 180000;
 
@@ -4220,4 +4303,4 @@ flows['board-layout'] = async function (env) {
 };
 flows['board-layout'].timeout = 300000;
 
-module.exports = { flows, DEFAULT_ORDER, Game };
+module.exports = { flows, DEFAULT_ORDER, Game, importEndsBackup };
