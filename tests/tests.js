@@ -1992,7 +1992,9 @@
         eq(L.stub[L.stub.length - 1].join(','), s2.x + ',' + s2.y, st + ' ' + k + ': line B arrives at the splitter');
         TT.nodes(st).filter(function (n) { return n.kind === 'tri'; }).forEach(function (n) {
           const c = TT.caps(st, k, n.id), d = TT.drawingOf(st, k);
-          eq(c.ids.join(','), n.span.join(','), n.id + ': the glow is on exactly the upgrades it raises');
+          const rb = TT.raisedBounds(st, k, n.id);
+          eq(rb.length + '|' + rb[0].ids.join(',') + '|' + (rb[0].tag ? rb[0].tag.text : n.span.length + ' RAISED'), '1|' + n.span.join(',') + '|' + n.span.length + ' RAISED',
+            n.id + ' ' + k + ': one boundary round exactly the upgrades it raises, its tag "N RAISED"');
           d.labels.push({ id: 'CAPS +3', box: c.label.box });
           eq(TT.checkDrawing(d).join('; '), '', st + ' ' + k + ': the CAPS +3 label beside ' + n.id + ' touches nothing');
           const nd = L.nodes[n.id], lb = c.label.box, dx = Math.max(lb[0] - nd.x, nd.x - lb[2], 0), dy = Math.max(lb[1] - nd.y, nd.y - lb[3], 0);
@@ -2000,7 +2002,8 @@
           eq(c.leader.length >= 2, true, n.id + ': on a short leader');
         });
         const nc = TT.caps(st, k, st + '-start');
-        eq(nc.ids.join(',') + '|' + nc.label, TT.feeds(st).join(',') + '|null', st + ' ' + k + ': the node selected glows on the upgrades it feeds, no CAPS label');
+        const nb = TT.raisedBounds(st, k, st + '-start');
+        eq(nb.map(function (b) { return b.ids.join(','); }).join(',') + '|' + nb.length + '|' + nc.label, TT.feeds(st).join(',') + '|4|null', st + ' ' + k + ': the node selected: one boundary per line round the upgrades it feeds, no CAPS label');
         // A signature of the layout (which side of the node each line's end lands on), to tell the maps apart.
         if (k === 'wide') sig[st] = TT.nodes(st).filter(function (n) { return n.kind === 'end'; }).map(function (n) { const p = L.nodes[n.id]; return Math.round((p.x - sn.x) / 40) + ':' + Math.round((p.y - sn.y) / 40); }).join(' ');
       });
@@ -2012,7 +2015,7 @@
       eq(D.texts.filter(function (t) { return t.cls === 'tt-ref'; }).map(function (t) { return t.text; }).join(), '1,2,3,4,5', st + ': sheet reference numbers 1-5');
     });
     eq(Object.keys(sig).map(function (st) { return sig[st]; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).length, 5, 'the five maps put their ends in five different places: ' + JSON.stringify(sig));
-    eq(TT.caps('ce', 'wide', 'ce-load-study-templates'), null, 'only a triangle or the node has a glow');
+    eq(TT.raisedBounds('ce', 'wide', 'ce-load-study-templates'), null, 'only a triangle or the node draws a raised boundary');
     // The splitter symbol follows its line: legs from the circle's sides in the direction of travel, past it by a diameter.
     const sp = function (dir, ways) { const g = TT.splitter('t', 0, 0, dir, ways, 'wide'); return Object.keys(g.legs).map(function (key) { return key + ':' + g.legs[key].map(function (p) { return p.join(','); }).join('>'); }).join(' '); };
     eq(sp(90, 2), 'L:11,0>11,33 R:-11,0>-11,33', 'travelling down: the legs turn with it');

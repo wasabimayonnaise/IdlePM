@@ -661,7 +661,7 @@
     return bb;
   }
   // A selected unlock's raise: a triangle's span (the upgrades after it) with "CAPS +3" on a short leader line beside it;
-  // the start node's first upgrades on every line (glow only). null for anything else.
+  // the start node's first upgrades on every line (no label). null for anything else.
   function caps(stage, kind, id) {
     const L = layout(stage, kind), n = BY_ID[id];
     if (!n || n.stage !== stage) return null;
@@ -784,6 +784,297 @@
       d.segs.forEach(function (s) { if (!(lb.id === 'caps' && s.owner === 'leader') && segHitsBox(s.a, s.b, grow(lb.box, 1))) bad.push('label touches a line: ' + lb.id + ' and ' + name(s)); });
     });
     return bad;
+  }
+  // ---------- the raised boundary (15.3; design/tree-v2.md, "Selected triangle or node") ----------
+  // A selected triangle draws ONE dashed boundary round the stretch it raises: the lines into its span (both legs of a
+  // splitter it feeds, as one shape), from just past the triangle's selected ring (or just past the splitter's circle) to
+  // BAND.d past the last upgrade before the next triangle. The selected node draws one per line, round the upgrades before
+  // the line's first triangle, from just past its selected ring. The boundary keeps BAND.d from the line's centre on every
+  // side (the biggest shape is 13, its stroke 1.25): it is the exact union of each straight run's band (a rectangle) and each
+  // bend's mitre wedge, its corners rounded to BAND.r, inside and out. Built from the drawing's own lines, so it follows any
+  // route, diagonals included. Nothing on the map moves for it: where its edge meets a label, the label's text knocks the
+  // dashes out (ui.js, styles.css .tt-raising). A tag "N RAISED" sits in a gap cut into a straight stretch of its edge,
+  // clear of every line, shape and label. Sizes are map units (desktop: about CSS px).
+  const BAND = { d: 18, r: 8, clear: 3 };
+  // The selected ring (ui.js): a circle of this radius round a triangle or upgrade; the node's rectangle this far outside it.
+  const SEL_RING = { wide: { r: 19, gap: 5 }, phone: { r: 17, gap: 4 } };
+  const vsub = function (a, b) { return [a[0] - b[0], a[1] - b[1]]; };
+  const vcross = function (a, b) { return a[0] * b[1] - a[1] * b[0]; };
+  const vdot = function (a, b) { return a[0] * b[0] + a[1] * b[1]; };
+  const vlen = function (a) { return Math.sqrt(a[0] * a[0] + a[1] * a[1]); };
+  const vnear = function (a, b, e) { return Math.abs(a[0] - b[0]) < (e || 1e-4) && Math.abs(a[1] - b[1]) < (e || 1e-4); };
+  const lnorm = function (u) { return [-u[1], u[0]]; };
+  function polyArea(p) { let a = 0; for (let i = 0; i < p.length; i++) { const q = p[(i + 1) % p.length]; a += p[i][0] * q[1] - q[0] * p[i][1]; } return a / 2; }
+  // The distance from point c to the segment a-b.
+  function segDist(c, a, b) {
+    const r = vsub(b, a), rr = vdot(r, r), t = rr ? Math.max(0, Math.min(1, vdot(vsub(c, a), r) / rr)) : 0;
+    return vlen(vsub(c, [a[0] + r[0] * t, a[1] + r[1] * t]));
+  }
+  // The points of a polyline without repeats or straight-through bends.
+  function cleanLine(pts) {
+    const out = [];
+    pts.forEach(function (p) { if (!out.length || !vnear(out[out.length - 1], p, 1e-6)) out.push(p.slice()); });
+    for (let i = out.length - 2; i > 0; i--) {
+      const u = vsub(out[i], out[i - 1]), v = vsub(out[i + 1], out[i]);
+      if (Math.abs(vcross(u, v)) < 1e-6 * vlen(u) * vlen(v) && vdot(u, v) > 0) out.splice(i, 1);
+    }
+    return out;
+  }
+  // The stretches a selection raises, as chains (polylines) each with the shape it starts from (keep: a circle [x, y, r] or
+  // a box the start of the band must clear). null when the selection raises nothing (an upgrade, an end, another map).
+  function raisedChains(L, id) {
+    const stage = L.stage, kind = L.kind, n = BY_ID[id], list = BY_STAGE[stage];
+    if (!n || n.stage !== stage || (n.kind !== 'tri' && n.kind !== 'start')) return null;
+    const follow = function (head, pts, set) {
+      let cur = head;
+      for (;;) {
+        const next = list.find(function (m) { return m.needs === cur && set.indexOf(m.id) >= 0; });
+        if (!next) return pts;
+        pts = pts.concat(L.edges[next.id].slice(1));
+        cur = next.id;
+      }
+    };
+    const nd = L.nodes[id], sel = SEL_RING[kind];
+    if (n.kind === 'tri') {
+      const set = n.span, heads = list.filter(function (m) { return m.needs === id && set.indexOf(m.id) >= 0; });
+      const chains = heads.map(function (h) {
+        const e = L.edges[h.id], sp = h.branch ? L.splitters[0] : null;
+        const leg = sp ? Object.keys(sp.legs).map(function (k) { return sp.legs[k]; }).find(function (lg) { return vnear(lg[1], e[0], 1e-3); }) : null;
+        if (leg) return { pts: follow(h.id, [leg[0]].concat(e), set), keep: { circle: [sp.x, sp.y, sp.r + BAND.clear] }, from: [sp.x, sp.y] };
+        return { pts: follow(h.id, e, set), keep: { circle: [nd.x, nd.y, sel.r + BAND.clear] }, from: [nd.x, nd.y] };
+      });
+      return [{ ids: set.slice(), chains: chains }];
+    }
+    const g = sel.gap + BAND.clear, box = [nd.x - nd.hw - g, nd.y - nd.hh - g, nd.x + nd.hw + g, nd.y + nd.hh + g];
+    return [0, 1, 2, 3].map(function (li) {
+      const set = FEEDS[stage].filter(function (f) { return BY_ID[f].line === li; });
+      const head = set.find(function (f) { return BY_ID[f].needs === id; });
+      return head ? { ids: set, line: li, chains: [{ pts: follow(head, L.edges[head], set), keep: { box: box }, from: [nd.x, nd.y] }] } : null;
+    }).filter(Boolean);
+  }
+  // The chain from the first point where the band's cross-section (BAND.d either side of the line) clears the keep shape.
+  function trimStart(pts, keep) {
+    const clear = function (p, u) {
+      const nv = lnorm(u), a = [p[0] + nv[0] * BAND.d, p[1] + nv[1] * BAND.d], b = [p[0] - nv[0] * BAND.d, p[1] - nv[1] * BAND.d];
+      return keep.circle ? segDist(keep.circle, a, b) >= keep.circle[2] : !segHitsBox(a, b, keep.box);
+    };
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i], len = vlen(vsub(b, a)), u = unit(a, b);
+      for (let s = 0; s < len; s += 0.25) {
+        const p = [a[0] + u[0] * s, a[1] + u[1] * s];
+        if (clear(p, u)) return [p].concat(pts.slice(i));
+      }
+    }
+    return null;
+  }
+  // The convex pieces of one chain's band: a rectangle per straight run (the last one runs on BAND.d past the chain's end:
+  // the end cap) and a mitre wedge on the outside of each bend. The start is cut square.
+  function bandPieces(pts) {
+    const p = cleanLine(pts), polys = [], d = BAND.d;
+    if (p.length < 2) return polys;
+    const m = p.length - 1, ue = unit(p[m - 1], p[m]);
+    p[m] = [p[m][0] + ue[0] * d, p[m][1] + ue[1] * d];
+    for (let i = 1; i <= m; i++) {
+      const a = p[i - 1], b = p[i], nv = lnorm(unit(a, b));
+      polys.push([[a[0] + nv[0] * d, a[1] + nv[1] * d], [b[0] + nv[0] * d, b[1] + nv[1] * d], [b[0] - nv[0] * d, b[1] - nv[1] * d], [a[0] - nv[0] * d, a[1] - nv[1] * d]]);
+      if (i === m) break;
+      const u = unit(a, b), v = unit(b, p[i + 1]), c = vcross(u, v);
+      if (Math.abs(c) < 1e-9) continue;
+      const s = c > 0 ? -1 : 1, nu = lnorm(u), nw = lnorm(v), f = s * d / (1 + vdot(u, v));
+      polys.push([b, [b[0] + s * d * nu[0], b[1] + s * d * nu[1]], [b[0] + f * (nu[0] + nw[0]), b[1] + f * (nu[1] + nw[1])], [b[0] + s * d * nw[0], b[1] + s * d * nw[1]]]);
+    }
+    return polys;
+  }
+  // The exact outline of a union of convex polygons: every edge is split where other polygons' edges meet it, the pieces
+  // inside another polygon (or on an edge shared from the other side) are dropped, an edge two polygons share the same way
+  // is kept once, and the rest are joined into loops (positive area: an outline; negative: a hole).
+  function unionOutline(polys) {
+    const P = polys.map(function (p) { return polyArea(p) < 0 ? p.slice().reverse() : p; }), E = 1e-7, kept = [];
+    const keepPiece = function (mid, dir, i) {
+      for (let j = 0; j < P.length; j++) {
+        if (j === i) continue;
+        const Q = P[j];
+        let inside = true, on = 0;
+        for (let f = 0; f < Q.length && inside; f++) {
+          const c = Q[f], s = vsub(Q[(f + 1) % Q.length], c), sl = vlen(s), cr = vcross(s, vsub(mid, c)) / sl;
+          if (cr < -1e-6) inside = false;
+          else if (cr < 1e-6) { const t = vdot(vsub(mid, c), s) / (sl * sl); if (t > -1e-9 && t < 1 + 1e-9) on = vdot(dir, s) > 0 ? 1 : -1; }
+        }
+        if (inside && (!on || on < 0 || j < i)) return false;
+      }
+      return true;
+    };
+    P.forEach(function (Pi, i) {
+      for (let e = 0; e < Pi.length; e++) {
+        const a = Pi[e], r = vsub(Pi[(e + 1) % Pi.length], a), rr = vdot(r, r);
+        if (rr < 1e-12) continue;
+        const ts = [0, 1];
+        P.forEach(function (Q, j) {
+          if (j === i) return;
+          for (let f = 0; f < Q.length; f++) {
+            const c = Q[f], s = vsub(Q[(f + 1) % Q.length], c), ca = vsub(c, a), den = vcross(r, s);
+            if (Math.abs(den) > 1e-9) {
+              const t = vcross(ca, s) / den, u = vcross(ca, r) / den;
+              if (t > E && t < 1 - E && u > -E && u < 1 + E) ts.push(t);
+            } else if (Math.abs(vcross(ca, r)) / Math.sqrt(rr) < 1e-6) {
+              [c, Q[(f + 1) % Q.length]].forEach(function (q) { const t = vdot(vsub(q, a), r) / rr; if (t > E && t < 1 - E) ts.push(t); });
+            }
+          }
+        });
+        ts.sort(function (x, y) { return x - y; });
+        for (let k = 1; k < ts.length; k++) {
+          if (ts[k] - ts[k - 1] < 1e-7) continue;
+          const p0 = [a[0] + r[0] * ts[k - 1], a[1] + r[1] * ts[k - 1]], p1 = [a[0] + r[0] * ts[k], a[1] + r[1] * ts[k]];
+          if (keepPiece([(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2], r, i)) kept.push({ a: p0, b: p1 });
+        }
+      }
+    });
+    const loops = [], used = kept.map(function () { return false; });
+    for (let s = 0; s < kept.length; s++) {
+      if (used[s]) continue;
+      const loop = [];
+      let cur = s;
+      while (cur >= 0 && !used[cur]) {
+        used[cur] = true; loop.push(kept[cur].a);
+        const end = kept[cur].b;
+        cur = kept.findIndex(function (q, qi) { return !used[qi] && vnear(q.a, end, 1e-4); });
+      }
+      const clean = cleanLine(loop.concat([loop[0]])).slice(0, -1);
+      // cleanLine keeps the first point; drop it too when it sits on a straight run.
+      if (clean.length > 3) {
+        const u = vsub(clean[0], clean[clean.length - 1]), v = vsub(clean[1], clean[0]);
+        if (Math.abs(vcross(u, v)) < 1e-6 * vlen(u) * vlen(v) && vdot(u, v) > 0) clean.shift();
+      }
+      if (clean.length >= 3) loops.push(clean);
+    }
+    return loops;
+  }
+  // A loop with its corners rounded (radius BAND.r, less where an edge is too short): the SVG path, an outline of points
+  // (arcs sampled, for tests) and the straight stretches between the corners.
+  function roundLoop(loop) {
+    const n = loop.length, cs = [];
+    for (let i = 0; i < n; i++) {
+      const p = loop[(i - 1 + n) % n], v = loop[i], q = loop[(i + 1) % n], u1 = unit(p, v), u2 = unit(v, q);
+      const half = Math.acos(Math.max(-1, Math.min(1, vdot(u1, u2)))) / 2, tn = Math.tan(half);
+      const t = Math.min(BAND.r * tn, vlen(vsub(v, p)) / 2, vlen(vsub(q, v)) / 2);
+      cs.push({ v: v, a: [v[0] - u1[0] * t, v[1] - u1[1] * t], b: [v[0] + u2[0] * t, v[1] + u2[1] * t], rad: tn > 1e-9 ? t / tn : 0, sweep: vcross(u1, u2) > 0 ? 1 : 0 });
+    }
+    const f = function (p) { return (+p[0].toFixed(2)) + ' ' + (+p[1].toFixed(2)); };
+    let d = 'M' + f(cs[0].b);
+    const outline = [], straights = [];
+    for (let i = 1; i <= n; i++) {
+      const c = cs[i % n], prev = cs[i - 1];
+      d += ' L' + f(c.a) + ' A' + (+c.rad.toFixed(2)) + ' ' + (+c.rad.toFixed(2)) + ' 0 0 ' + c.sweep + ' ' + f(c.b);
+      straights.push([prev.b, c.a]);
+      for (let s = 0; s <= 6; s++) { // the corner as a quadratic through its point (close to the arc)
+        const t = s / 6, w = 1 - t;
+        outline.push([w * w * c.a[0] + 2 * w * t * c.v[0] + t * t * c.b[0], w * w * c.a[1] + 2 * w * t * c.v[1] + t * t * c.b[1]]);
+      }
+    }
+    return { d: d + ' Z', outline: outline, straights: straights };
+  }
+  // A selection's boundaries on a drawing: [{ ids, line, from, loops: [{ d, outline, straights, bb }] }], or null.
+  function bandsFor(L, id) {
+    const groups = raisedChains(L, id);
+    if (!groups) return null;
+    return groups.map(function (g) {
+      const polys = [];
+      g.chains.forEach(function (c) { const t = trimStart(c.pts, c.keep); if (t) Array.prototype.push.apply(polys, bandPieces(t)); });
+      const loops = unionOutline(polys).map(function (lp) {
+        const r = roundLoop(lp);
+        r.bb = r.outline.reduce(function (b, p) { return [Math.min(b[0], p[0]), Math.min(b[1], p[1]), Math.max(b[2], p[0]), Math.max(b[3], p[1])]; }, [Infinity, Infinity, -Infinity, -Infinity]);
+        return r;
+      });
+      return { ids: g.ids, line: g.line === undefined ? null : g.line, from: g.chains[0].from, loops: loops };
+    });
+  }
+  // A tag's patch, turned with its edge: a point in its own frame, and exact tests against a box and a line.
+  function tagLocal(t, p) { const r = -t.rot * Math.PI / 180, d = vsub(p, [t.cx, t.cy]); return [d[0] * Math.cos(r) - d[1] * Math.sin(r), d[0] * Math.sin(r) + d[1] * Math.cos(r)]; }
+  function tagHitsBox(t, o, g) {
+    const lb = grow([-t.w / 2, -t.h / 2, t.w / 2, t.h / 2], g || 0);
+    const cs = [[o[0], o[1]], [o[2], o[1]], [o[2], o[3]], [o[0], o[3]]].map(function (p) { return tagLocal(t, p); });
+    const xs = cs.map(function (p) { return p[0]; }), ys = cs.map(function (p) { return p[1]; });
+    if (Math.max.apply(null, xs) <= lb[0] || Math.min.apply(null, xs) >= lb[2] || Math.max.apply(null, ys) <= lb[1] || Math.min.apply(null, ys) >= lb[3]) return false;
+    return boxHit(grow(t.box, g || 0), o);
+  }
+  function tagHitsSeg(t, a, b, g) { return segHitsBox(tagLocal(t, a), tagLocal(t, b), grow([-t.w / 2, -t.h / 2, t.w / 2, t.h / 2], g || 0)); }
+  // Each boundary's tag "N RAISED": in a gap cut into a straight stretch of the edge, reading along
+  // it (straight up on a vertical one, like the dimension text; along a diagonal last), as near the selection as it can be,
+  // clear of every line, shape and text. Its patch (the popup's colour) stops the dashes either side of it. The patch may
+  // shift out from the band (still covering the dashes) when shapes sit close; it may pass the edge of an affordable ring
+  // (drawn over it) but its words may not. A band round one short run is shorter than the tag: then the tag sits centred
+  // across a short stretch (the band's end), over its rounded corners.
+  function placeTags(L, id, groups, texts, segs, frame) {
+    const kind = L.kind, placedTags = [], fk = L.k; // the tag's size scales with the map's text, like the level counts
+    const rings = [], boxes = texts.slice();
+    Object.keys(L.nodes).forEach(function (i) {
+      const nd = L.nodes[i];
+      if (BY_ID[i].kind === 'start') boxes.push(grow(shapeBox(nd), (i === id ? SEL_RING[kind].gap : 4) + 1.5));
+      // [x, y, what the patch must clear, what the words must clear]: the shape and its affordable ring; the selected ring.
+      else rings.push(i === id ? [nd.x, nd.y, SEL_RING[kind].r + 1, SEL_RING[kind].r + 1] : [nd.x, nd.y, nd.half + 1.25, nd.half + 4.75]);
+    });
+    L.splitters.forEach(function (sp) { rings.push([sp.x, sp.y, sp.r + 2, sp.r + 2]); });
+    groups.forEach(function (g) {
+      // Space Mono 9 (5.4 a character) with .5 letter spacing, times the text scale k like the level counts; the patch is
+      // the text plus 1 a side, 11 high.
+      const text = g.ids.length + ' RAISED', w = (text.length * 5.9 - 0.5 + 2) * fk, h = 11 * fk, from = g.from;
+      const tbox = [-w / 2 + fk, -3.6 * fk, w / 2 - fk, 3.3 * fk]; // the words on the patch
+      const cands = [];
+      g.loops.forEach(function (lp) {
+        lp.straights.forEach(function (st) {
+          const a = st[0], b = st[1], len = vlen(vsub(b, a)), room = w / 2 + 1;
+          if (len < 16) return;
+          const u = unit(a, b), mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], no = [u[1], -u[0]]; // no: outward (inside on the left)
+          let rot = Math.round(Math.atan2(u[1], u[0]) * 180 / Math.PI);
+          if (rot >= 90) rot -= 180; else if (rot < -90) rot += 180;
+          const fits = len >= 2 * room, ss = [];
+          if (fits) for (let q = room; q <= len - room + 1e-9; q += 1) ss.push(q);
+          else for (let q = len / 2 - (2 * room - len) / 2; q <= len / 2 + (2 * room - len) / 2 + 1e-9; q += 1) ss.push(q); // still covering the stretch
+          ss.forEach(function (q) {
+            [0, 2.5 * fk, -2.5 * fk, h / 2 - 0.8, -(h / 2 - 0.8)].forEach(function (o) {
+              const c = [a[0] + u[0] * q + no[0] * o, a[1] + u[1] * q + no[1] * o], ang = rot * Math.PI / 180;
+              const ex = Math.abs(Math.cos(ang)) * w / 2 + Math.abs(Math.sin(ang)) * h / 2, ey = Math.abs(Math.sin(ang)) * w / 2 + Math.abs(Math.cos(ang)) * h / 2;
+              cands.push({ text: text, cx: r3(c[0]), cy: r3(c[1]), rot: rot, w: r3(w), h: r3(h), base: r3(3 * fk), box: [c[0] - ex, c[1] - ey, c[0] + ex, c[1] + ey].map(r3),
+                rank: (fits ? 0 : 1e6) + (rot === 0 ? 0 : rot === -90 ? 1e5 : 2e5) + vlen(vsub(mid, from)) + Math.abs(q - len / 2) / 100 + Math.abs(o) * 40 });
+            });
+          });
+        });
+      });
+      cands.sort(function (x, y) { return x.rank - y.rank; });
+      g.tag = cands.find(function (t) {
+        const bx = t.box;
+        if (bx[0] < frame[0] || bx[1] < frame[1] || bx[2] > frame[2] || bx[3] > frame[3]) return false;
+        if (rings.some(function (o) {
+          const q = tagLocal(t, o), far = function (b) { return vlen([q[0] - Math.max(b[0], Math.min(b[2], q[0])), q[1] - Math.max(b[1], Math.min(b[3], q[1]))]); };
+          return far([-w / 2, -h / 2, w / 2, h / 2]) < o[2] || far(tbox) < o[3];
+        })) return false;
+        if (boxes.some(function (o) { return tagHitsBox(t, o, 1); }) || placedTags.some(function (o) { return boxHit(grow(t.box, 3), o.box); })) return false;
+        return !segs.some(function (sg) { return tagHitsSeg(t, sg.a, sg.b, 1); });
+      }) || null;
+      if (g.tag) { delete g.tag.rank; placedTags.push(g.tag); }
+    });
+  }
+  // Every raised boundary of a selection: [{ ids, line (the node's: which line), path, loops (outlines of points), tag:
+  // { text, cx, cy, rot, w, h, base, box } or null }], or null when the selection raises nothing. Cached per drawing.
+  const BOUNDS = {};
+  function raisedBounds(stage, kind, id) {
+    const key = stage + ':' + kind + ':' + id;
+    if (key in BOUNDS) return BOUNDS[key];
+    const L = layout(stage, kind), groups = BY_ID[id] && BY_ID[id].stage === stage ? bandsFor(L, id) : null;
+    if (!groups) return (BOUNDS[key] = null);
+    // The tags keep clear of every label (with the CAPS +3 label), every line and drafting line (with its leader), and
+    // stay inside the map.
+    const cp = caps(stage, kind, id), texts = [], segs = segmentsOf(L).concat(L.decor.segs);
+    Object.keys(L.nodes).forEach(function (i) { texts.push(L.nodes[i].label.box); });
+    L.names.concat(L.decor.texts).forEach(function (t) { texts.push(t.box); });
+    if (cp && cp.label) {
+      texts.push(cp.label.box);
+      for (let i = 1; i < cp.leader.length; i++) segs.push({ a: cp.leader[i - 1], b: cp.leader[i] });
+    }
+    placeTags(L, id, groups, texts, segs, [L.x0, L.y0, L.x0 + L.w, L.y0 + L.h]);
+    return (BOUNDS[key] = groups.map(function (g) {
+      return { ids: g.ids, line: g.line, path: g.loops.map(function (lp) { return lp.d; }).join(' '), loops: g.loops.map(function (lp) { return lp.outline; }), tag: g.tag };
+    }));
   }
   // The drawing with the estimated label boxes (the browser test measures the real ones), drafting details included.
   // Splitters are shapes too. gap: the least gap between two labels, in map units. sel: a selected unlock whose CAPS +3
@@ -974,7 +1265,7 @@
     create: create, level: level, owned: owned, cap: cap, cost: cost, price: price, status: status, canBuy: canBuy, buy: buy, count: count,
     needsMet: needsMet, bought: bought, levelText: levelText,
     value: value, ownedOf: ownedOf, any: any, effectText: effectText, detailsText: detailsText, deferredNote: deferredNote,
-    ROUTES: ROUTES, layout: layout, caps: caps, splitter: splitter, segmentsOf: segmentsOf, shapesOf: shapesOf, checkDrawing: checkDrawing, drawingOf: drawingOf,
+    ROUTES: ROUTES, layout: layout, caps: caps, raisedBounds: raisedBounds, BAND: BAND, SEL_RING: SEL_RING, splitter: splitter, segmentsOf: segmentsOf, shapesOf: shapesOf, checkDrawing: checkDrawing, drawingOf: drawingOf,
     textWidth: textWidth, wrapName: wrapName, routeOf: function (stage) { return ROUTES[stage].route; }, WIDE_AREA: WIDE_AREA, NAME_PX: NAME_PX, NODE: NODE
   };
 });

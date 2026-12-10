@@ -2672,7 +2672,8 @@ function pageTree() {
     tab: tab ? tab.getAttribute('data-arg') : null, counts: Array.from(d.querySelectorAll('[data-test="tree-count"]'), (e) => e.textContent.trim()),
     name: q('tree-detail-name'), effect: q('tree-detail-effect'), deferred: q('tree-detail-deferred'), caps: q('tree-detail-caps'), capsLabel: q('tree-caps'), raises: q('tree-detail-raises'),
     level: q('tree-detail-level'), title: q('tree-titleblock'), leader: !!d.querySelector('[data-test="tree-caps-leader"]'),
-    glow: Array.from(d.querySelectorAll('[data-test="tree-glow"]'), (e) => e.getAttribute('data-glow')),
+    raised: Array.from(d.querySelectorAll('[data-test="tree-raised"]'), (e) => e.getAttribute('data-raised')),
+    tags: Array.from(d.querySelectorAll('[data-test="tree-raised-tag"]'), (e) => e.textContent),
     back: (d.querySelector('[data-test="tree-back"]') || {}).innerText, active: document.activeElement ? (document.activeElement.getAttribute('data-tree-node') || document.activeElement.getAttribute('data-test')) : null,
     text: d.textContent + ' ' + Array.from(d.querySelectorAll('[aria-label]'), (e) => e.getAttribute('aria-label')).join(' ') };
 }
@@ -2690,7 +2691,6 @@ function pageAfford() {
     want: T.nodes(stage).filter((n) => T.canBuy(s, n.id).ok).map((n) => n.id).sort(),
     dots: T.STAGES.filter((st) => !!document.querySelector('[data-test="tree-tab-' + st + '"] [data-test="tree-dot"]')),
     wantDots: T.STAGES.filter((st) => T.nodes(st).some((n) => T.canBuy(s, n.id).ok)),
-    glowOnRing: rings.some((e) => map.querySelector('[data-test="tree-glow"][data-glow="' + e.getAttribute('data-afford') + '"]')),
     anim: rings.length ? getComputedStyle(rings[0]).animationName + ' ' + getComputedStyle(rings[0]).animationDuration : '', fill: rings.map((e) => e.getAttribute('fill')).join(',') };
 }
 async function checkAfford(env, g, when) {
@@ -2716,8 +2716,8 @@ flows['tree'] = async function (env) {
   env.check(!sc.over.length, 'the tree fits its ' + treeFrame(1440, 900).replace('x', ' x ') + ' frame without scrolling at 1440 x 900' + (sc.over.length ? ': ' + sc.over.join('; ') : ''));
   env.check(t.sel === 'ce-start' && /^Buy Capacity Desk · 1,000$/.test(t.buy) && !t.buyDisabled, 'the node is selected first; the primary reads "' + t.buy + '"');
   const feeds = await g.run(() => window.IdlePM.tree.feeds('ce'));
-  env.check(t.raises === 'Raisesthe first upgrades on every line' && t.glow.join(',') === feeds.join(',') && !t.capsLabel && t.level === 'Level0 / 3',
-    'the node selected: "Raises: the first upgrades on every line", the glow on the eight upgrades it feeds, level 0 / 3 (' + t.raises + ', ' + t.glow.length + ' glowing)');
+  env.check(t.raises === 'Raisesthe first upgrades on every line' && t.raised.length === 4 && t.raised.join(' ') === feeds.join(' ') && !t.capsLabel && t.level === 'Level0 / 3',
+    'the node selected: "Raises: the first upgrades on every line", one dashed boundary per line round the eight upgrades it feeds, level 0 / 3 (' + t.raises + ', ' + t.raised.join(' | ') + ')');
   // Buy the start node with the primary button.
   await g.click('tree-buy');
   t = await g.run(pageTree);
@@ -2741,8 +2741,8 @@ flows['tree'] = async function (env) {
   await treeKey(g, 'Enter');
   t = await g.run(pageTree);
   const span = treeModule().node('ce-second-analyst').span;
-  env.check(t.sel === 'ce-second-analyst' && t.capsLabel === 'CAPS +3' && t.leader && t.glow.join(',') === span.join(','),
-    'a selected triangle makes exactly the upgrades after it glow (' + t.glow.join(', ') + ') and shows CAPS +3 on a leader beside it');
+  env.check(t.sel === 'ce-second-analyst' && t.capsLabel === 'CAPS +3' && t.leader && t.raised.length === 1 && t.raised[0] === span.join(' ') && t.tags.join() === span.length + ' RAISED',
+    'a selected triangle draws one dashed boundary round exactly the upgrades after it (' + t.raised.join(' | ') + '), tagged ' + t.tags.join() + ', and shows CAPS +3 on a leader beside it');
   env.check(t.raises === 'RaisesSingle-Drop Path, Queue Sweep', 'its details have a Raises row: ' + t.raises);
   env.check(/Single-Drop Path\s*0\/8 → 0\/11/.test(t.caps) && /Queue Sweep\s*0\/2 → 0\/5/.test(t.caps) && !/Follow-Ups/.test(t.caps), 'and list old → new level caps, nothing before it: ' + t.caps.replace(/\s+/g, ' '));
   env.check(t.active === 'ce-second-analyst', 'focus stays on the selected unlock after Enter');
@@ -2918,7 +2918,7 @@ flows['phone-tree'] = async function (env) {
 flows['phone-tree'].timeout = 120000;
 
 // Screenshots (opt-in: --flow=tree-shots --screenshots=15.0 --browser=brave): the desktop CE map with the node selected
-// after a few buys (its glow on the eight upgrades it feeds, the Raises row). The maps with a triangle selected come from
+// after a few buys (its boundaries round the eight upgrades it feeds, the Raises row). The maps with a triangle selected come from
 // tree-maps, the migration notice from tree-migration.
 flows['tree-shots'] = async function (env) {
   const dir = path.join(ROOT, 'screenshots');
@@ -2933,7 +2933,7 @@ flows['tree-shots'] = async function (env) {
   await buy(g, [['ce-start', 2], ['ce-load-study-templates', 2], ['ce-desk-follow-ups', 1], ['ce-survey-margin', 1], ['ce-desk-autopilot', 1]]);
   await pick(g, 'ce-start');
   const t = await g.run(pageTree);
-  env.check(t.glow.length === 8 && /Raises/.test(t.raises || ''), 'the node selected: eight upgrades glow, the Raises row shows');
+  env.check(t.raised.join(' ').split(' ').length === 8 && /Raises/.test(t.raises || ''), 'the node selected: its boundaries hold eight upgrades, the Raises row shows');
   await shot(g, 'desktop-tree-node');
   env.note('saved ' + saved.length + ': ' + saved.join(', '));
 };
@@ -2998,7 +2998,7 @@ function pageTreeBoxes() {
   return { route: map.getAttribute('data-route'), x0: vb.x, y0: vb.y, w: vb.width, h: vb.height,
     size: { map: [r.width, r.height], wrap: [wrap.width, wrap.height], name: px('text.tt-name'), lv: px('text.tt-lv'), line: px('text.tt-line') },
     splitters: splits.map((e) => ({ ways: +e.getAttribute('data-ways'), focusable: e.hasAttribute('tabindex') || !!e.querySelector('[tabindex]'), hidden: e.getAttribute('aria-hidden') === 'true' })),
-    glow: Array.from(map.querySelectorAll('[data-test="tree-glow"]'), (e) => e.getAttribute('data-glow')),
+    raised: Array.from(map.querySelectorAll('[data-test="tree-raised"]'), (e) => e.getAttribute('data-raised')),
     shapes: Array.from(map.querySelectorAll('.tt-shape'), (e) => ({ id: e.getAttribute('data-shape'), box: box(e) })),
     labels: Array.from(map.querySelectorAll('.tt-lab'), (e) => ({ id: e.getAttribute('data-lab'), box: box(e) }))
       .concat(Array.from(map.querySelectorAll('text.tt-line'), (e) => ({ id: e.textContent + ' (line name)', box: box(e) }))),
@@ -3053,13 +3053,13 @@ flows['tree-maps'] = async function (env) {
       check(m, '');
       await pick(g, st + '-start');
       const mn = await g.run(pageTreeBoxes);
-      if (mn.glow.join(',') !== T.feeds(st).join(',') || mn.band.length) problems.push('the node selected: the glow is on ' + mn.glow.join(', '));
+      if (mn.raised.join(' ') !== T.feeds(st).join(' ') || mn.raised.length !== 4 || mn.band.length) problems.push('the node selected: its boundaries hold ' + mn.raised.join(' | '));
       check(mn, st + '-start');
       for (const tri of T.nodes(st).filter((n) => n.kind === 'tri')) {
         await pick(g, tri.id);
         const mb = await g.run(pageTreeBoxes);
         if (mb.band.length !== 1 || mb.leaders !== 1) problems.push('no CAPS +3 label on a leader with ' + tri.id + ' selected');
-        if (mb.glow.join(',') !== tri.span.join(',')) problems.push(tri.id + ' selected: the glow is on ' + mb.glow.join(', ') + ', not on ' + tri.span.join(', '));
+        if (mb.raised.length !== 1 || mb.raised[0] !== tri.span.join(' ')) problems.push(tri.id + ' selected: its boundary holds ' + mb.raised.join(' | ') + ', not ' + tri.span.join(', '));
         check(mb, tri.id);
       }
       env.check(!problems.length, kind + ' ' + st + ': the map follows the drawing rules' + (problems.length ? ': ' + [...new Set(problems)].slice(0, 12).join('; ') : ''));
