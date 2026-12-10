@@ -109,7 +109,8 @@ function pageSelectedTab() {
   d.querySelectorAll('.choices > [role="radio"]').forEach(function (c) {
     const r = c.getBoundingClientRect();
     c.querySelectorAll('*').forEach(function (e) {
-      if (e.closest('.selt, .stamp, .strike') || !e.getClientRects().length) return;
+      // The drafted frame (16.1: its lines run past the corners) and its marks sit outside the card by design.
+      if (e.closest('.selt, .stamp, .strike, .cf, .cf-fill') || !e.getClientRects().length) return;
       const b = e.getBoundingClientRect();
       if (b.width && b.height && (b.left < r.left - 1 || b.right > r.right + 1 || b.top < r.top - 1 || b.bottom > r.bottom + 1)) out.spill.push((c.getAttribute('data-test') || '') + ' ' + (e.getAttribute('class') || e.tagName));
     });
@@ -1516,11 +1517,12 @@ flows['popups'] = async function (env) {
       const cards = Array.from(document.querySelectorAll('[data-test="replace-pick"]')), sel = cards.find((c) => c.getAttribute('aria-checked') === 'true');
       return { mini: cards.every((c) => c.matches('.pcard[data-perk-face]') && !!c.querySelector('.ix-l') && !!c.querySelector('.ix-n') && !!c.querySelector('.pc-name')),
         detail: sel.querySelector('.pc-eff').textContent === E.describeCard(s, s.equipped.find((x) => x.familyId === sel.getAttribute('data-choice'))).effect && !document.querySelector('[data-test="choice-detail"]'),
-        rings: cards.filter((c) => c.getAttribute('aria-checked') !== 'true').map((c) => c.getAttribute('data-rarity') + ' ' + getComputedStyle(c).boxShadow) }; });
+        // 16.1: the ring is the drafted frame's lines, the glow the filter on the card's fill layer.
+        rings: cards.filter((c) => c.getAttribute('aria-checked') !== 'true').map((c) => c.getAttribute('data-rarity') + ' ' + getComputedStyle(c.querySelector('.cf-ln')).backgroundColor + ' ' + getComputedStyle(c.querySelector('.cf-fill')).filter) }; });
     env.check(sc.mini && sc.detail, 'Replace: the equipped perks are card faces (tier, rarity, name, whole effect); no details box');
     await checkCardShapes(env, g, 'Replace', '78x102');
     const ring = (r) => sc.rings.filter((x) => x.startsWith(r + ' '));
-    env.check(ring('A').every((x) => /rgb\(155, 123, 255\)/.test(x) && /18px/.test(x)) && ring('A').length > 0 && ring('C').length > 0 && ring('C').every((x) => /rgb\(110, 106, 126\)/.test(x) && !/18px|24px/.test(x)) &&
+    env.check(ring('A').every((x) => /rgb\(155, 123, 255\)/.test(x) && /drop-shadow/.test(x)) && ring('A').length > 0 && ring('C').length > 0 && ring('C').every((x) => /rgb\(110, 106, 126\)/.test(x) && / none$/.test(x)) &&
       ring('B').every((x) => /rgb\(90, 184, 255\)/.test(x)), 'card faces take the rarity rings: A violet with its glow, C neutral grey without, B blue (' + sc.rings.map((x) => x.slice(0, 1)).join(' ') + ')');
     const con = await g.run(pageRarityContrast);
     const low = con.tokens.concat(con.shown).filter((x) => x.r < 4.5);
@@ -3263,7 +3265,7 @@ function pageLook() {
     return { stage: t.getAttribute('data-test').slice(9), on: t.getAttribute('aria-selected') === 'true', code: css(b, 'color'), fill: css(b, 'backgroundColor'), ring: css(b, 'borderTopColor') };
   });
   const locked = Array.from(document.querySelectorAll('[data-test="tree-node"][data-look="locked"]'));
-  return { heads, tabs, tree, body: css(document.body, 'backgroundImage'), dialog: css(document.querySelector('[data-test="dialog"]'), 'backgroundImage'),
+  return { heads, tabs, tree, body: css(document.body, 'backgroundImage'), dialog: getComputedStyle(document.querySelector('[data-test="dialog"]'), '::before').backgroundImage, // 16.1: the fill is on ::before
     locked: locked.length, hatched: locked.filter((n) => { const sh = n.querySelector('.tt-shape'); return sh.getAttribute('data-texture') === 'hatch' && /url\(.*#tt-hatch/.test(sh.firstElementChild.getAttribute('fill') || ''); }).length,
     unhatched: document.querySelectorAll('[data-test="tree-node"]:not([data-look="locked"]) [data-texture]').length, pattern: !!document.querySelector('[data-test="tree-map"] pattern#tt-hatch') };
 }
@@ -3274,7 +3276,8 @@ function pageGrainOnly() {
   const withGrain = [], seeThrough = {};
   document.querySelectorAll('body, body *').forEach((e) => {
     const cs = getComputedStyle(e);
-    if (/grain\.png/.test(cs.backgroundImage)) withGrain.push(e === document.body ? 'body' : e.id ? '#' + e.id : e.tagName);
+    // Since 16.1 a popup's fill (and its grain) is on its ::before, clipped to the chamfered corners: it counts as the popup's.
+    if (/grain\.png/.test(cs.backgroundImage) || /grain\.png/.test(getComputedStyle(e, '::before').backgroundImage)) withGrain.push(e === document.body ? 'body' : e.id ? '#' + e.id : e.tagName);
     if (e === document.body || !e.offsetParent) return;
     const r = e.getBoundingClientRect(); if (r.width < 30 || r.height < 14) return;
     const m = cs.backgroundColor.match(/rgba\(([^)]+)\)/), a = m ? +m[1].split(',')[3] : 1;
@@ -3887,7 +3890,9 @@ function pageEndsDraft() {
   const cards = T('draft-reserved').concat(T('draft-pick')), dr = R(d);
   // Layout boxes (offsetTop and offsetHeight): a hovered card lifts 3px and a phone card leans; neither is layout.
   const top = (e) => { let y = 0; for (let n = e; n && n !== d; n = n.offsetParent) y += n.offsetTop; return y; };
-  const rects = cards.map((c) => { const r = R(c); return { l: r.left, r: r.right, t: top(c), b: top(c) + c.offsetHeight, w: r.width, h: c.offsetHeight, spill: c.scrollHeight > c.clientHeight + 1 }; });
+  // Text spill, measured with the drafted frame set aside (16.1: its marks hang outside the card by design).
+  const spill = (c) => { const f = c.querySelector(':scope > .cf'); if (f) f.style.display = 'none'; const out = c.scrollHeight > c.clientHeight + 1; if (f) f.style.display = ''; return out; };
+  const rects = cards.map((c) => { const r = R(c); return { l: r.left, r: r.right, t: top(c), b: top(c) + c.offsetHeight, w: r.width, h: c.offsetHeight, spill: spill(c) }; });
   const grid = d.querySelector('.choices'), gr = grid ? R(grid) : null;
   const s = window.idlePMState;
   return { screen: d.getAttribute('data-test-screen'), offers: T('draft-pick').length, reserved: T('draft-reserved').length, rects: rects, frame: { l: dr.left, r: dr.right, w: dr.width },

@@ -47,6 +47,14 @@
       html += '<span class="ln pl" style="--o1:' + f1(-r(5, 12.5)) + 'px;--o2:' + f1(r(20, 60)) + '%;--d:' + f1(-r(2.8, 3.8)) + 'px;--a:' + f1(r(3, 7)) +
         'px;--b:' + f1(r(3, 4)) + 'px;--op:' + r(0.55, 0.9).toFixed(2) + '"></span>';
     }
+    // 16.1: a chamfered panel (popups, sheets, the framed HUD panels; opts.cut) gets a line across each cut corner, running
+    // past its ends like the edges (the host's --ct / --cb set the top and bottom cuts; the edges stop at them).
+    if (o.cut) {
+      ['tl', 'tr', 'br', 'bl'].forEach(function (c) {
+        html += '<span class="ln c ' + c + '" style="--o1:' + f1(-r(1, 6)) + 'px;--o2:' + f1(-r(1, 6)) + 'px;--a:' + f1(r(1.5, 3)) + 'px;--b:' + f1(r(1.5, 3)) +
+          'px;--op:' + r(0.76, 1).toFixed(2) + '"></span>';
+      });
+    }
     return html + '</span>';
   }
 
@@ -159,6 +167,21 @@
         '<path d="M' + half(d.x1) + ' ' + half(y) + ' l7 -3 M' + half(d.x1) + ' ' + half(y) + ' l7 3 M' + half(d.x2) + ' ' + half(y) + ' l-7 -3 M' + half(d.x2) + ' ' + half(y) + ' l-7 3"/>' +
         '<rect x="' + f1(mid - tw / 2) + '" y="' + half(y - 6.5) + '" width="' + f1(tw) + '" height="13"/>' +
         '<text x="' + f1(mid) + '" y="' + half(y + 4) + '" text-anchor="middle">' + d.label + '</text></g>';
+    }
+    // 16.1 grid references, in the side margins between the inner border and the board: five zones, numbered down the
+    // left and lettered down the right (the top and bottom margins are too thin for type), with a tick across the border
+    // lines at each zone boundary, and a long faint construction line down each margin (seeded ends) behind the references.
+    if (g.marginL >= 24) {
+      const rr = stream('refs'), xl = 18, xr = w - 18;
+      s += '<g class="sh-refs">';
+      s += '<path class="sh-faint" d="M' + half(xl) + ' ' + f1(rr(30, 150)) + ' V' + f1(h - rr(30, 150)) + ' M' + half(xr) + ' ' + f1(rr(30, 150)) + ' V' + f1(h - rr(30, 150)) + '"/>';
+      for (let k = 1; k < 5; k++) { const y = half(h * k / 5); s += '<path d="M6.5 ' + y + ' H11.5 M' + f1(w - 11.5) + ' ' + y + ' H' + f1(w - 6.5) + '"/>'; }
+      for (let k = 0; k < 5; k++) {
+        const y = h * (2 * k + 1) / 10;
+        s += '<rect x="' + f1(xl - 4.5) + '" y="' + f1(y - 6) + '" width="9" height="12"/><text x="' + f1(xl) + '" y="' + f1(y + 2.5) + '" text-anchor="middle">' + (k + 1) + '</text>' +
+          '<rect x="' + f1(xr - 4.5) + '" y="' + f1(y - 6) + '" width="9" height="12"/><text x="' + f1(xr) + '" y="' + f1(y + 2.5) + '" text-anchor="middle">' + 'ABCDE'[k] + '</text>';
+      }
+      s += '</g>';
     }
     return s;
   }

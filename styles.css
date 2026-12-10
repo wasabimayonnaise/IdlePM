@@ -102,6 +102,10 @@ code { font-family: var(--font-mono); font-size: 12px; color: var(--ink-muted); 
 #sheet .sh-dim { stroke: var(--ink-line); stroke-width: .9; }
 #sheet .sh-dim rect { fill: var(--bg-000); stroke: none; }
 #sheet .sh-dim text { fill: var(--ink-dim); stroke: none; font: 400 10px var(--font-mono); letter-spacing: 1px; }
+#sheet .sh-refs { stroke: var(--ink-line); stroke-width: .8; opacity: .5; } /* 16.1 grid references and margin lines */
+#sheet .sh-refs .sh-faint { stroke: var(--construction); stroke-width: .8; opacity: .45; }
+#sheet .sh-refs rect { fill: var(--bg-000); stroke: none; }
+#sheet .sh-refs text { fill: var(--ink-dim); stroke: none; font: 400 8px var(--font-mono); }
 /* Callout balloons: the number of a general note, beside what it refers to. */
 .balloon { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; border-radius: 50%; border: 1.2px solid currentColor;
   font: 700 9px/1 var(--font-mono); background: var(--bg-000); color: var(--ink-muted); }
@@ -1799,3 +1803,42 @@ button:not(.ghost):not(.mini):not(.res-btn):focus-visible { outline-color: var(-
 :is(.res-btn, #h-abil .abtn)::after { content: ""; position: absolute; inset: 0; pointer-events: none;
   --g: linear-gradient(to bottom right, transparent calc(50% - var(--bw) * .75), var(--bc) calc(50% - var(--bw) * .75) calc(50% + var(--bw) * .75), transparent 0);
   background: var(--g) left top / var(--cut) var(--cut) no-repeat, var(--g) right bottom / var(--cut) var(--cut) no-repeat; }
+
+/* Popups, sheets and the framed HUD panels (2.4): chamfered, 12px. The fill (with the grain on a popup) moves to a ::before
+   clipped to the chamfer; a popup's drop shadow to an ::after inset from the corners, so it still falls under the cuts. The
+   frame's edges stop at the cuts and a line runs across each cut, past its ends like the edges (sheet.js frame, cut).
+   --ct and --cb are the top and bottom cuts: a phone sheet meets the screen edge, so its bottom corners stay square. */
+#dialog, .framed { --ct: var(--cut-popup); --cb: var(--cut-popup); isolation: isolate; box-shadow: none; }
+.framed { background: none; }
+#dialog { background: none; --panel-bg: var(--grain) 0 0 / 256px 256px, var(--bg-500); }
+#dialog::before, .framed::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: var(--panel-bg, var(--bg-100));
+  clip-path: polygon(var(--ct) 0, calc(100% - var(--ct)) 0, 100% var(--ct), 100% calc(100% - var(--cb)), calc(100% - var(--cb)) 100%, var(--cb) 100%, 0 calc(100% - var(--cb)), 0 var(--ct)); }
+#dialog::after { content: ""; position: absolute; inset: 8px; z-index: -2; pointer-events: none; box-shadow: var(--frame); }
+:is(#dialog, .framed) > .fr > .ln.t { left: calc(var(--ct) + var(--o1)); right: calc(var(--ct) + var(--o2)); }
+:is(#dialog, .framed) > .fr > .ln.b { left: calc(var(--cb) + var(--o1)); right: calc(var(--cb) + var(--o2)); }
+:is(#dialog, .framed) > .fr > :is(.ln.l, .ln.r) { top: calc(var(--ct) + var(--o1)); bottom: calc(var(--cb) + var(--o2)); }
+.fr > .ln.c { --k: var(--ct); --L: calc(var(--k) * 1.4142 - var(--o1) - var(--o2)); width: var(--L); height: 1.5px; --s: translateX(calc((var(--o1) - var(--o2)) / 2));
+  background: linear-gradient(90deg, transparent 0, var(--lc) var(--a), var(--lc) calc(100% - var(--b)), transparent); }
+.fr > .ln.c.bl, .fr > .ln.c.br { --k: var(--cb); }
+.fr > .ln.c.tl, .fr > .ln.c.bl { left: calc(var(--k) / 2 - var(--L) / 2); } .fr > .ln.c.tr, .fr > .ln.c.br { right: calc(var(--k) / 2 - var(--L) / 2); }
+.fr > .ln.c.tl, .fr > .ln.c.tr { top: calc(var(--k) / 2 - .75px); } .fr > .ln.c.bl, .fr > .ln.c.br { bottom: calc(var(--k) / 2 - .75px); }
+.fr > .ln.c.tl, .fr > .ln.c.br { transform: rotate(-45deg) var(--s); } .fr > .ln.c.tr, .fr > .ln.c.bl { transform: rotate(45deg) var(--s); }
+/* The title-block corner: a small ruled box in the header's bottom-right, against the frame and the header line. */
+.pf-head:has(> .pf-sht) .pf-counter { margin-bottom: 14px; }
+.pf-sht { position: absolute; right: 0; bottom: 0; padding: 3px 10px 3px 9px; font: 400 8px/1 var(--font-mono); letter-spacing: .12em; color: var(--ink-dim); white-space: nowrap;
+  border-left: 1px solid var(--line-300); border-top: 1px solid var(--line-300); pointer-events: none; }
+/* The section-cut arrow: outside one edge, level with the content, the arrow pointing in. Skipped where it does not fit. */
+.pf-cut { position: absolute; top: calc(50% - 11px); width: 34px; height: 22px; color: var(--ink-line); opacity: .75; pointer-events: none; }
+.pf-cut.l { right: calc(100% + 4px); } .pf-cut.r { left: calc(100% + 4px); transform: scaleX(-1); }
+.pf-cut svg { display: block; overflow: visible; }
+.pf-cut circle { fill: var(--bg-500); stroke: currentColor; stroke-width: 1; } .pf-cut path { fill: none; stroke: currentColor; stroke-width: 1; }
+.pf-cut text { font: 700 8px var(--font-mono); fill: var(--ink-muted); } .pf-cut text.n { font-weight: 400; fill: var(--ink-dim); }
+.pf-cut.r text { transform: scaleX(-1); transform-box: fill-box; transform-origin: center; }
+.pf-cut.mk-off { display: none; }
+@media (max-width: 760px) {
+  :root { --cut-popup: 10px; }
+  #dialog, .psheet { --cb: 0px; }
+  :is(#dialog, .psheet) > .fr > .ln.c:is(.bl, .br) { display: none; }
+  .pf-cut { display: none; } /* a phone sheet fills the width: no room outside it */
+  .pf-sht { padding: 3px 8px; }
+}
