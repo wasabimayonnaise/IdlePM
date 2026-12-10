@@ -1993,8 +1993,10 @@
         TT.nodes(st).filter(function (n) { return n.kind === 'tri'; }).forEach(function (n) {
           const c = TT.caps(st, k, n.id), d = TT.drawingOf(st, k);
           const rb = TT.raisedBounds(st, k, n.id);
-          eq(rb.length + '|' + rb[0].ids.join(',') + '|' + (rb[0].tag ? rb[0].tag.text : n.span.length + ' RAISED'), '1|' + n.span.join(',') + '|' + n.span.length + ' RAISED',
-            n.id + ' ' + k + ': one boundary round exactly the upgrades it raises, its tag "N RAISED"');
+          // 15.3: no "N RAISED" tag; the edge is unbroken (each loop one closed path).
+          eq(rb.length + '|' + rb[0].ids.join(',') + '|' + ('tag' in rb[0]) + '|' + (rb[0].path.match(/M/g) || []).length + '=' + (rb[0].path.match(/Z/g) || []).length + '=' + rb[0].loops.length,
+            '1|' + n.span.join(',') + '|false|' + rb[0].loops.length + '=' + rb[0].loops.length + '=' + rb[0].loops.length,
+            n.id + ' ' + k + ': one unbroken boundary round exactly the upgrades it raises, with no tag');
           d.labels.push({ id: 'CAPS +3', box: c.label.box });
           eq(TT.checkDrawing(d).join('; '), '', st + ' ' + k + ': the CAPS +3 label beside ' + n.id + ' touches nothing');
           const nd = L.nodes[n.id], lb = c.label.box, dx = Math.max(lb[0] - nd.x, nd.x - lb[2], 0), dy = Math.max(lb[1] - nd.y, nd.y - lb[3], 0);

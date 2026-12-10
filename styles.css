@@ -766,11 +766,9 @@ details summary { cursor: pointer; }
 .tt-map .tt-line { font: 400 calc(9px * var(--tt-k, 1)) var(--font-mono); letter-spacing: calc(1px * var(--tt-k, 1)); }
 .tt-map .tt-caps { font: 700 calc(9px * var(--tt-k, 1)) var(--font-mono); }
 /* 15.3: the stretch a selected triangle (or the node) raises: one dashed boundary at an even distance from the line, a
-   faint tint inside, and its "N RAISED" tag on a patch of the popup's colour in a gap of the edge (board R8-Raised-Marker, B). */
+   faint tint inside, unbroken and with no tag (board R8-Raised-Marker, B; the details panel lists what is raised). */
 .tt-map .tt-band { fill: #F2EEFF; fill-opacity: .035; stroke: #F2EEFF; stroke-opacity: .8; stroke-width: 1.4; stroke-dasharray: 5 3; }
 .tt-map .tt-raised { pointer-events: none; }
-.tt-map .tt-tagbg { fill: var(--bg-500); }
-.tt-map .tt-tag { font: 400 calc(9px * var(--tt-k, 1)) var(--font-mono); letter-spacing: calc(.5px * var(--tt-k, 1)); fill: #F2EEFF; fill-opacity: .85; }
 /* Nothing moves for a boundary: where its edge meets a label, the text knocks the dashes out (an outline in the popup's
    colour, under the letters), only while a boundary shows. */
 .tt-map.tt-raising :is(.tt-name, .tt-lv, .tt-line, .tt-caps, .tt-dim) { paint-order: stroke; stroke: var(--bg-500); stroke-width: 3px; stroke-linejoin: round; }

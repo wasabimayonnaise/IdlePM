@@ -3139,14 +3139,12 @@
       ttSplitter(L.splitters[0], TR.LINE_COLORS[1], stubLook, TR.LINE_DASH[1]);
     // Line names in their colours, near where each leg leaves the node.
     L.names.forEach(function (nm) { labels += ttText(nm.x, nm.y, nm.text, 'tt-line', nm.anchor, 0, TR.LINE_COLORS[nm.line]); });
-    // A selected triangle: ONE dashed boundary round the stretch it raises (15.3, src/tree.js raisedBounds), with its
-    // "N RAISED" tag in a gap of its edge, and "CAPS +3" on a short leader beside the triangle. The selected node: one
-    // boundary per line round the first upgrades (the ones its levels raise). Behind the lines, shapes and labels.
+    // A selected triangle: ONE dashed boundary round the stretch it raises (15.3, src/tree.js raisedBounds), unbroken and
+    // with no tag (the details panel lists what is raised), and "CAPS +3" on a short leader beside the triangle. The
+    // selected node: one boundary per line round the first upgrades (the ones its levels raise). Behind the lines, shapes
+    // and labels.
     (TR.raisedBounds(stage, L.kind, sel) || []).forEach(function (b) {
-      const t = b.tag;
-      raised += '<g class="tt-raised" data-test="tree-raised" data-raised="' + b.ids.join(' ') + '" aria-hidden="true"><path class="tt-band" d="' + b.path + '"/>' +
-        (t ? '<g><rect class="tt-tagbg" x="' + (+(t.cx - t.w / 2).toFixed(2)) + '" y="' + (+(t.cy - t.h / 2).toFixed(2)) +
-          '" width="' + t.w + '" height="' + t.h + '"/><text class="tt-tag" data-test="tree-raised-tag" x="' + t.cx + '" y="' + (+(t.cy + t.base).toFixed(2)) + '" text-anchor="middle">' + esc(t.text) + '</text></g>' : '') + '</g>';
+      raised += '<g class="tt-raised" data-test="tree-raised" data-raised="' + b.ids.join(' ') + '" aria-hidden="true"><path class="tt-band" d="' + b.path + '"/></g>';
     });
     const cp = TR.caps(stage, L.kind, sel);
     if (cp) {

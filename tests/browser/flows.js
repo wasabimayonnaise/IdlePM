@@ -2673,7 +2673,7 @@ function pageTree() {
     name: q('tree-detail-name'), effect: q('tree-detail-effect'), deferred: q('tree-detail-deferred'), caps: q('tree-detail-caps'), capsLabel: q('tree-caps'), raises: q('tree-detail-raises'),
     level: q('tree-detail-level'), title: q('tree-titleblock'), leader: !!d.querySelector('[data-test="tree-caps-leader"]'),
     raised: Array.from(d.querySelectorAll('[data-test="tree-raised"]'), (e) => e.getAttribute('data-raised')),
-    tags: Array.from(d.querySelectorAll('[data-test="tree-raised-tag"]'), (e) => e.textContent),
+    tags: d.querySelectorAll('.tt-raised text, .tt-raised rect').length,
     back: (d.querySelector('[data-test="tree-back"]') || {}).innerText, active: document.activeElement ? (document.activeElement.getAttribute('data-tree-node') || document.activeElement.getAttribute('data-test')) : null,
     text: d.textContent + ' ' + Array.from(d.querySelectorAll('[aria-label]'), (e) => e.getAttribute('aria-label')).join(' ') };
 }
@@ -2741,8 +2741,8 @@ flows['tree'] = async function (env) {
   await treeKey(g, 'Enter');
   t = await g.run(pageTree);
   const span = treeModule().node('ce-second-analyst').span;
-  env.check(t.sel === 'ce-second-analyst' && t.capsLabel === 'CAPS +3' && t.leader && t.raised.length === 1 && t.raised[0] === span.join(' ') && t.tags.join() === span.length + ' RAISED',
-    'a selected triangle draws one dashed boundary round exactly the upgrades after it (' + t.raised.join(' | ') + '), tagged ' + t.tags.join() + ', and shows CAPS +3 on a leader beside it');
+  env.check(t.sel === 'ce-second-analyst' && t.capsLabel === 'CAPS +3' && t.leader && t.raised.length === 1 && t.raised[0] === span.join(' ') && t.tags === 0,
+    'a selected triangle draws one dashed boundary round exactly the upgrades after it (' + t.raised.join(' | ') + '), with no tag (' + t.tags + ' tag parts), and shows CAPS +3 on a leader beside it');
   env.check(t.raises === 'RaisesSingle-Drop Path, Queue Sweep', 'its details have a Raises row: ' + t.raises);
   env.check(/Single-Drop Path\s*0\/8 → 0\/11/.test(t.caps) && /Queue Sweep\s*0\/2 → 0\/5/.test(t.caps) && !/Follow-Ups/.test(t.caps), 'and list old → new level caps, nothing before it: ' + t.caps.replace(/\s+/g, ' '));
   env.check(t.active === 'ce-second-analyst', 'focus stays on the selected unlock after Enter');
