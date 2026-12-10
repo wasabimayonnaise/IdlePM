@@ -1714,3 +1714,88 @@ button:focus-visible { outline-offset: -5px; }
 button:not(.ghost):not(.mini):not(.res-btn):focus-visible { outline-color: var(--ink); } /* on the violet primary */
 /* Controls that are not buttons to look at keep their own shape: cards, minis, tiles, tabs, the deck, grips, ability cards. */
 :is(.pcard, .ocard, .mcard, [role="tab"], .tt-tab, .stab, .tile, .deck, .grip, .notes-toggle, .abp-card, .abp-tab, .abp-slot) { clip-path: none; }
+
+/* Perk cards (2.2, 2.3): chamfered, drawn as 8 separate lines (sheet.js cardFrame, seeded by the card), the fill clipped to
+   the chamfer on its own layer, which also carries the glow (a box-shadow would be clipped), so the glow follows the cut.
+   A full face also gets a construction line on some cards and two drafting marks outside it; a mini card gets neither. */
+.pcard { --cut: var(--cut-card); --card-bg: var(--bg-200); isolation: isolate; background: none; box-shadow: none; }
+.pcard.r-S { --card-bg: var(--gold-deep); background: none; }
+.pcard.r-F { --card-bg: var(--warn-deep); background: none; }
+.pcard:active:not(:disabled), #perk-tip.face-tip .pcard { box-shadow: none; }
+.chip.mcard { --cut: var(--cut-mini); --card-bg: var(--bg-300); isolation: isolate; overflow: visible; background: none; box-shadow: none; }
+.chip.mcard.r-S { --card-bg: linear-gradient(160deg, var(--gold-shine), var(--gold-deep)); background: none; }
+.cf-fill { position: absolute; inset: 0; z-index: -1; pointer-events: none; filter: var(--cf-glow, none); }
+.cf-fill > span { position: absolute; inset: 0; background: var(--card-bg); box-shadow: inset 0 -5px 0 rgba(0,0,0,.35);
+  clip-path: polygon(var(--cut) 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, var(--cut) 100%, 0 calc(100% - var(--cut)), 0 var(--cut)); }
+.mcard > .cf-fill > span { box-shadow: inset 0 -4px 0 rgba(0,0,0,.35); }
+:is(.pcard, .mcard).r-A { --cf-glow: drop-shadow(0 0 9px rgba(155,123,255,.45)); }
+:is(.pcard, .mcard).r-S { --cf-glow: drop-shadow(0 0 10px rgba(255,213,74,.4)); }
+:is(.pcard, .mcard).r-F { --cf-glow: drop-shadow(0 0 8px rgba(255,138,92,.3)); }
+.chip.mcard.small { --cf-glow: none; }
+#perk-tip.face-tip .pcard { --cf-glow: drop-shadow(0 14px 24px rgba(0,0,0,.6)); }
+#perk-tip.face-tip .pcard.r-A { --cf-glow: drop-shadow(0 0 9px rgba(155,123,255,.45)) drop-shadow(0 14px 24px rgba(0,0,0,.6)); }
+#perk-tip.face-tip .pcard.r-S { --cf-glow: drop-shadow(0 0 10px rgba(255,213,74,.4)) drop-shadow(0 14px 24px rgba(0,0,0,.6)); }
+/* Selected: a ring round the chamfer (four 2px shadows) and a soft violet glow; Replace's pick in orange. */
+.pcard[aria-checked="true"] { box-shadow: none; --cf-glow: drop-shadow(2px 0 0 var(--brand-light)) drop-shadow(-2px 0 0 var(--brand-light)) drop-shadow(0 2px 0 var(--brand-light)) drop-shadow(0 -2px 0 var(--brand-light)) drop-shadow(0 0 14px rgba(155,123,255,.6)); }
+.replace-grid .pcard[aria-checked="true"] { box-shadow: none; --cf-glow: drop-shadow(2px 0 0 var(--warn)) drop-shadow(-2px 0 0 var(--warn)) drop-shadow(0 2px 0 var(--warn)) drop-shadow(0 -2px 0 var(--warn)); }
+.mcard[aria-pressed="true"] { box-shadow: none; --cf-glow: drop-shadow(2px 0 0 var(--ring)) drop-shadow(-2px 0 0 var(--ring)) drop-shadow(0 2px 0 var(--ring)) drop-shadow(0 -2px 0 var(--ring)) drop-shadow(0 0 10px color-mix(in srgb, var(--ring) 55%, transparent)); }
+/* The 8 lines: each edge runs past its corner (--e1, --e2 > 0) or stops short, a hair off its line (--dy), at its own
+   pressure (--op); the cuts run along the 45-degree corners the same way. */
+.cf { position: absolute; inset: 0; pointer-events: none; }
+.cf-ln { position: absolute; background: var(--ring); opacity: var(--op); }
+.cf-ln.t, .cf-ln.b { left: calc(var(--cut) - var(--e1)); right: calc(var(--cut) - var(--e2)); height: var(--w); }
+.cf-ln.l, .cf-ln.r { top: calc(var(--cut) - var(--e1)); bottom: calc(var(--cut) - var(--e2)); width: var(--w); }
+.cf-ln.t { top: calc(var(--dy) + 1px - var(--w) / 2); } .cf-ln.b { bottom: calc(var(--dy) + 1px - var(--w) / 2); }
+.cf-ln.l { left: calc(var(--dy) + 1px - var(--w) / 2); } .cf-ln.r { right: calc(var(--dy) + 1px - var(--w) / 2); }
+.cf-ln.c { --L: calc((var(--cut) - 1px) * 1.4142 + var(--e1) + var(--e2)); --C: calc((var(--cut) + 1px) / 2); width: var(--L); height: var(--w);
+  --s: translate(calc((var(--e2) - var(--e1)) / 2), var(--dy)); }
+.cf-ln.tl, .cf-ln.bl { left: calc(var(--C) - var(--L) / 2); } .cf-ln.tr, .cf-ln.br { right: calc(var(--C) - var(--L) / 2); }
+.cf-ln.tl, .cf-ln.tr { top: calc(var(--C) - var(--w) / 2); } .cf-ln.bl, .cf-ln.br { bottom: calc(var(--C) - var(--w) / 2); }
+.cf-ln.tl, .cf-ln.br { transform: rotate(-45deg) var(--s); } .cf-ln.tr, .cf-ln.bl { transform: rotate(45deg) var(--s); }
+/* The construction line: faint, just outside the top or left edge, past both ends. */
+.cf-cons { position: absolute; background: var(--ink-line); opacity: .35; }
+.cf-cons.t { left: calc(-1 * var(--o1)); right: calc(-1 * var(--o2)); top: -5px; height: 1px; }
+.cf-cons.l { top: calc(-1 * var(--o1)); bottom: calc(-1 * var(--o2)); left: -5px; width: 1px; }
+.cf-cons.mk-sm.t { left: -3px; right: -3px; } .cf-cons.mk-sm.l { top: -3px; bottom: -3px; }
+/* The mark kit, in the ink line colour (the revision triangle in orange), always outside the face. ui.js placeMarks fills
+   the dimension's value (the card's width) and shrinks (mk-sm) or skips (mk-off) a mark that would touch another card, a
+   button or text, or run out of its scrolling area. */
+.mk { position: absolute; pointer-events: none; color: var(--ink-line); opacity: .6; }
+.mk svg { display: block; overflow: visible; }
+.mk path, .mk line, .mk circle { fill: none; stroke: currentColor; stroke-width: 1; }
+.mk circle.dot { fill: currentColor; stroke: none; }
+.mk circle.bal { fill: var(--bg-500); }
+.mk text { font: 400 7.5px var(--font-mono); fill: var(--ink-dim); stroke: none; }
+.mk.mk-off, .tab-sizer .mk, .tab-sizer .cf-cons { display: none; } /* the sizer is an unseen copy that only measures */
+.mk-dim { left: 0; right: 0; top: calc(100% + 3px); height: 12px; transform-origin: 50% 0; }
+.mk-dim > svg { width: 100%; height: 12px; }
+.mk-dimv { position: absolute; left: 50%; top: 2px; transform: translateX(-50%); padding: 0 3px; font: 400 7.5px/10px var(--font-mono); color: var(--ink-dim); background: var(--bg-500); }
+.mk-call { left: 100%; width: 29px; height: 22px; opacity: .65; transform-origin: 0 19px; }
+.mk-rev { right: calc(100% + 7px); width: 14px; height: 12px; color: var(--warn); opacity: .75; transform-origin: 100% 50%; }
+.mk-rev path { fill: var(--bg-500); }
+.mk-rev text { font-size: 6.5px; fill: var(--warn); }
+.mk-cl { left: calc(50% - .5px); width: 1px; height: 12px; opacity: .55;
+  background: repeating-linear-gradient(180deg, currentColor 0 6px, transparent 6px 8px, currentColor 8px 9.5px, transparent 9.5px 11.5px); }
+.mk-cl.t { top: -9px; transform-origin: 50% 100%; } .mk-cl.b { bottom: -9px; transform-origin: 50% 0; }
+.mk-redo { background: currentColor; opacity: .35; }
+.mk-redo.t, .mk-redo.b { left: var(--a); right: var(--b); height: 1px; } .mk-redo.t { top: -3px; } .mk-redo.b { bottom: -3px; }
+.mk-redo.l, .mk-redo.r { top: var(--a); bottom: var(--b); width: 1px; } .mk-redo.l { left: -3px; } .mk-redo.r { right: -3px; }
+.mk-reg { width: 14px; height: 14px; }
+.mk-reg.tl { left: -18px; top: -18px; transform-origin: 100% 100%; } .mk-reg.tr { right: -18px; top: -18px; transform-origin: 0 100%; }
+.mk-reg.br { right: -18px; bottom: -18px; transform-origin: 0 0; } .mk-reg.bl { left: -18px; bottom: -18px; transform-origin: 100% 0; }
+.mk-ticks { right: calc(100% + 3px); width: 7px; height: 37px; opacity: .55; transform-origin: 100% 50%; }
+.mk.mk-sm { transform: scale(.7); }
+@media (max-width: 760px) {
+  .pcard { --cut: 8px; }
+}
+/* An outlined button's cut corners carry its outline across the cut (--bc colour, --bw width), so the line is unbroken. */
+.res-btn, #h-abil .abtn { --bw: 1px; }
+.res-btn { --bc: var(--line-300); position: relative; }
+.res-btn:hover { --bc: var(--brand); }
+#h-abil .abtn.st-ready, #h-abil .abtn.st-running, #h-abil .abtn.st-armed { --bc: var(--ms); --bw: 2px; }
+#h-abil .abtn.st-fired { --bc: #fff; --bw: 2px; }
+#h-abil .abtn.st-cooling, #h-abil .abtn.st-waiting, #h-abil .abtn.st-closed { --bc: color-mix(in srgb, var(--ms) 55%, transparent); }
+#h-abil .abtn.st-empty { --bc: var(--line-300); }
+:is(.res-btn, #h-abil .abtn)::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+  --g: linear-gradient(to bottom right, transparent calc(50% - var(--bw) * .75), var(--bc) calc(50% - var(--bw) * .75) calc(50% + var(--bw) * .75), transparent 0);
+  background: var(--g) left top / var(--cut) var(--cut) no-repeat, var(--g) right bottom / var(--cut) var(--cut) no-repeat; }

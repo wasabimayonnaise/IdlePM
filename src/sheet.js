@@ -163,6 +163,67 @@
     return s;
   }
 
+  // ---------- drafted card frames (16.1, design/design-system.md "Corners") ----------
+  // A perk card's frame: chamfered corners, the outline as 8 separate straight lines (4 edges, 4 cuts), each running past
+  // its corner or stopping short of it by a seeded amount, a hair off its line, at its own pressure; one edge gone over
+  // twice (heavier). A full card face also gets, on about 6 cards in 10, a faint construction line just outside its top or
+  // left edge, and 2 drafting marks from the kit, all outside the face. Everything comes from the card's id (family and
+  // tier), so a card looks the same wherever it is drawn and after a reload; nothing is random at render.
+  // Geometry is in px from the card's edges: the CSS places each piece, so a frame fits any card size without measuring.
+  const MARKS = ['dim', 'callout', 'revision', 'centre', 'redrawn', 'registration', 'ticks'];
+  const CALLOUTS = ['3', '7', '12', 'B2', 'A1', '4', 'C3', '9'];
+  const SIDES = ['t', 'r', 'b', 'l'], CORNERS = ['tl', 'tr', 'br', 'bl'];
+  function cardFrameData(id, opts) {
+    const o = opts || {}, r = stream('card:' + id), mini = !!o.mini;
+    const ext = function () { return +f1(mini ? r(-1, 4) : r(-1.5, 6)); }; // past the corner (+) or short of it (-)
+    const line = function () { return { e1: ext(), e2: ext(), dy: +f1(r(-0.6, 0.6)), op: +r(0.85, 1).toFixed(2), w: 2 }; };
+    const heavy = Math.floor(r(0, 4));
+    const edges = SIDES.map(function (side, i) { const l = line(); l.side = side; if (i === heavy) l.w = 2.6; return l; });
+    const cuts = CORNERS.map(function (c) { const l = line(); l.corner = c; return l; });
+    const out = { id: String(id), mini: mini, edges: edges, cuts: cuts, cons: null, marks: [] };
+    if (mini) return out;
+    if (r(0, 1) < 0.6) out.cons = { side: r(0, 1) < 0.5 ? 't' : 'l', o1: +f1(r(10, 20)), o2: +f1(r(10, 20)) };
+    // Two different marks. Each records where it sits: its side and how far it reaches into the card (inner, px; the
+    // outline is 2px, so up to 2 only touches it; the centre line crosses the edge by 3, into the padding) and out of it.
+    const pool = MARKS.slice(), picks = [];
+    for (let k = 0; k < 2; k++) picks.push(pool.splice(Math.floor(r(0, pool.length)), 1)[0]);
+    picks.forEach(function (kind) {
+      const m = { kind: kind };
+      if (kind === 'dim') Object.assign(m, { side: 'b', inner: -3, outer: 15 });
+      else if (kind === 'callout') Object.assign(m, { side: 'r', at: Math.round(r(22, 68)), label: CALLOUTS[Math.floor(r(0, CALLOUTS.length))], inner: 1.6, outer: 29 });
+      else if (kind === 'revision') Object.assign(m, { side: 'l', at: Math.round(r(55, 88)), label: String(1 + Math.floor(r(0, 9))), inner: -7, outer: 21 });
+      else if (kind === 'centre') Object.assign(m, { side: 'tb', inner: 3, outer: 9 });
+      else if (kind === 'redrawn') { const a = Math.round(r(12, 45)); Object.assign(m, { side: SIDES[Math.floor(r(0, 4))], from: a, to: Math.min(92, a + Math.round(r(25, 50))), inner: -1.5, outer: 2.5 }); }
+      else if (kind === 'registration') Object.assign(m, { side: CORNERS[Math.floor(r(0, 4))], inner: -4, outer: 18 });
+      else if (kind === 'ticks') Object.assign(m, { side: 'l', at: Math.round(r(14, 62)), inner: -3, outer: 10 });
+      out.marks.push(m);
+    });
+    return out;
+  }
+  // The frame's HTML: one aria-hidden layer for the fill (clipped to the chamfer; it carries the card's glow) and one for
+  // the lines and marks. The host sets --cut and --ring and needs position: relative and isolation.
+  function cardFrame(id, opts) {
+    const d = cardFrameData(id, opts);
+    const vars = function (l) { return '--e1:' + l.e1 + 'px;--e2:' + l.e2 + 'px;--dy:' + l.dy + 'px;--op:' + l.op + ';--w:' + l.w + 'px'; };
+    let html = '<span class="cf-fill" aria-hidden="true"><span></span></span><span class="cf" aria-hidden="true" data-frame="' + d.id + '">';
+    d.edges.forEach(function (l) { html += '<span class="cf-ln ' + l.side + '" style="' + vars(l) + '"></span>'; });
+    d.cuts.forEach(function (l) { html += '<span class="cf-ln c ' + l.corner + '" style="' + vars(l) + '"></span>'; });
+    if (d.cons) html += '<span class="cf-cons ' + d.cons.side + '" style="--o1:' + d.cons.o1 + 'px;--o2:' + d.cons.o2 + 'px"></span>';
+    d.marks.forEach(function (m) {
+      const a = ' data-mark="' + m.kind + '"';
+      if (m.kind === 'dim') html += '<span class="mk mk-dim"' + a + '><svg width="100%" height="12" overflow="visible"><path d="M0.5 0 V11"/><svg x="100%" overflow="visible"><path d="M-0.5 0 V11 M-0.5 7 l-5 -2 M-0.5 7 l-5 2"/></svg>' +
+        '<line x1="0.5" x2="100%" y1="7" y2="7"/><path d="M0.5 7 l5 -2 M0.5 7 l5 2"/></svg><b class="mk-dimv"></b></span>';
+      else if (m.kind === 'callout') html += '<span class="mk mk-call"' + a + ' style="top:calc(' + m.at + '% - 19px)"><svg width="29" height="22" overflow="visible"><path d="M0 19 L13 11"/><circle class="dot" cx="0" cy="19" r="1.6"/>' +
+        '<circle class="bal" cx="20" cy="9" r="8"/><text x="20" y="11.7" text-anchor="middle">' + m.label + '</text></svg></span>';
+      else if (m.kind === 'revision') html += '<span class="mk mk-rev"' + a + ' style="top:calc(' + m.at + '% - 6px)"><svg width="14" height="12" overflow="visible"><path d="M7 0 L14 12 L0 12 Z"/><text x="7" y="10.5" text-anchor="middle">' + m.label + '</text></svg></span>';
+      else if (m.kind === 'centre') html += '<span class="mk mk-cl t"' + a + '></span><span class="mk mk-cl b"' + a + '></span>';
+      else if (m.kind === 'redrawn') html += '<span class="mk mk-redo ' + m.side + '"' + a + ' style="--a:' + m.from + '%;--b:' + (100 - m.to) + '%"></span>';
+      else if (m.kind === 'registration') html += '<span class="mk mk-reg ' + m.side + '"' + a + '><svg width="14" height="14" overflow="visible"><circle cx="7" cy="7" r="3.5"/><path d="M0 7 H14 M7 0 V14"/></svg></span>';
+      else if (m.kind === 'ticks') html += '<span class="mk mk-ticks"' + a + ' style="top:' + m.at + '%"><svg width="7" height="37" overflow="visible"><path d="M7 0.5 h-7 M7 6.5 h-4 M7 12.5 h-4 M7 18.5 h-7 M7 24.5 h-4 M7 30.5 h-4 M7 36.5 h-7"/></svg></span>';
+    });
+    return html + '</span>';
+  }
+
   // ---------- general notes ----------
   // The live notes, in a fixed order, numbered from 1 over the ones that apply. Only real conditions; none when there is
   // nothing to say. v (each field optional): { neck: { name, queued }, issue: { jobId, title }, report: { label },
@@ -182,5 +243,5 @@
     return out;
   }
 
-  return { hash: hash, stream: stream, frame: frame, rule: rule, art: art, ART_KINDS: Object.keys(ART), compass: compass, sheetSvg: sheetSvg, notes: notes, NOTE_ORDER: NOTE_ORDER };
+  return { hash: hash, stream: stream, frame: frame, rule: rule, cardFrame: cardFrame, cardFrameData: cardFrameData, MARKS: MARKS, art: art, ART_KINDS: Object.keys(ART), compass: compass, sheetSvg: sheetSvg, notes: notes, NOTE_ORDER: NOTE_ORDER };
 });

@@ -451,7 +451,7 @@
     const label = o.small ? (slot === 'next' ? 'Next week' : 'This week') : d.rarity ? d.rarityName : 'Scoring';
     const cls = 'chip mcard r-' + (d.rarity || 'F') + (o.small ? ' small' : '');
     const name = esc(label + ' perk: ' + d.name);
-    const inner = '<span class="mc-top" aria-hidden="true"><span class="ix-l">' + letter + '</span><span class="rar-label">' + esc(label) + '</span></span>' +
+    const inner = SH.cardFrame(card.familyId + ':' + (card.rarity || 'F'), { mini: true }) + '<span class="mc-top" aria-hidden="true"><span class="ix-l">' + letter + '</span><span class="rar-label">' + esc(label) + '</span></span>' +
       '<span class="perk-name" aria-hidden="true">' + esc(FB.nameBreaks(d.name)) + '</span>';
     if (o.as === 'sheet') return '<button type="button" class="' + cls + '" data-test="perk-card" data-perk-key="' + esc(o.key) + '" aria-pressed="' + !!o.on + '" aria-label="' + name + '">' + inner +
       '<span class="selt" aria-hidden="true">Selected</span></button>';
@@ -524,7 +524,7 @@
   function renderPerks() {
     const sheet = isPhone();
     const bar = $('perks');
-    if (bar.hasAttribute('data-open') !== (sheet && perkSheet)) { bar.toggleAttribute('data-open', sheet && perkSheet); if (perkSheet) fitLasts(bar); }
+    if (bar.hasAttribute('data-open') !== (sheet && perkSheet)) { bar.toggleAttribute('data-open', sheet && perkSheet); if (perkSheet) afterCards(bar); }
     $('h-perks').setAttribute('aria-expanded', String(sheet && perkSheet));
     if (sheet) {
       const html = perkSheetHtml();
@@ -532,7 +532,7 @@
       const had = bar.contains(document.activeElement) ? document.activeElement.getAttribute('data-perk-key') || (document.activeElement.hasAttribute('data-perks-close') ? 'close' : null) : null;
       bar.innerHTML = html;
       lastPerks = html;
-      fitLasts(bar);
+      afterCards(bar);
       if (had) { const again = had === 'close' ? bar.querySelector('[data-perks-close]') : bar.querySelector('[data-perk-key="' + had + '"]'); if (again) again.focus(); }
       return;
     }
@@ -1241,7 +1241,7 @@
     const slot = o.slot || (week ? 'next' : 'permanent');
     const w = weekRun(card, slot, o.value !== undefined || slot === 'reserved');
     const steps = lastsWordings(slot, w, week, card, o.week), lasts = steps[0];
-    const inner = '<span class="pc-top"><span class="ix"><span class="ix-l">' + letter + '</span><span class="ix-n">' + esc(d.rarityName) + '</span></span>' +
+    const inner = SH.cardFrame(card.familyId + ':' + (card.rarity || 'F')) + '<span class="pc-top"><span class="ix"><span class="ix-l">' + letter + '</span><span class="ix-n">' + esc(d.rarityName) + '</span></span>' +
       '<span class="pc-stage label">' + esc(d.stage) + '</span></span>' +
       '<span class="pc-win">' + SH.art(f.category === 'fiscal' ? 'fiscal' : f.stage) + '</span>' +
       '<span class="pc-mid"><span class="pc-name">' + esc(FB.nameBreaks(d.name)) + '</span>' +
@@ -1277,6 +1277,59 @@
     else ws = [w === 2 ? 'Next two weeks' : 'Next week only', 'Next week', 'Next wk'];
     if (w) ws.push('');
     return ws.filter(function (x, i) { return ws.indexOf(x) === i; });
+  }
+  // After cards are drawn under root: fit their Lasts lines, then place their drafting marks.
+  // The marks are placed again once the layout has settled (classes set after the drawing can move the cards).
+  function afterCards(root) {
+    fitLasts(root); placeMarks(root);
+    if (root && !root.dataset.marksQueued) { root.dataset.marksQueued = '1'; requestAnimationFrame(function () { delete root.dataset.marksQueued; placeMarks(root); }); }
+  }
+  // 16.1 (design/design-system.md, "Corners"): a card face's drafting marks sit outside it, in the space round it. One that
+  // would touch another card, a button or a label, another card's mark, or run out of the area that scrolls or clips the
+  // card, is drawn smaller (mk-sm), else skipped (mk-off). Measured once per drawing (the layout decides, never chance);
+  // the dimension mark's value is the card's width in px.
+  function placeMarks(root) {
+    if (!root) return;
+    const shown = function (e) { return e.getClientRects().length && !e.closest('.tab-sizer'); }; // the sizer is an unseen copy
+    const frames = Array.prototype.slice.call(root.querySelectorAll('.pcard > .cf')).filter(shown);
+    if (!frames.length) return;
+    const R = function (e) { return e.getBoundingClientRect(); };
+    const hit = function (a, b, pad) { return a.left < b.right + pad && a.right > b.left - pad && a.top < b.bottom + pad && a.bottom > b.top - pad; };
+    // The hover card floats over the board: the hand under it counts too.
+    const sel = '.pcard, .chip.mcard, .ocard, button, .res-since, .rd-label, h2, h3, .label, input';
+    const obst = Array.prototype.slice.call(root.querySelectorAll(sel)).concat(root.id === 'perk-tip' ? Array.prototype.slice.call($('perks').querySelectorAll(sel)) : [])
+      .filter(shown).map(function (e) { return { el: e, r: R(e) }; });
+    const kept = [];
+    frames.forEach(function (cf) {
+      const card = cf.parentNode;
+      if (!card.offsetWidth) return;
+      const v = cf.querySelector('.mk-dimv');
+      if (v) v.textContent = String(card.offsetWidth);
+      let clip = null;
+      for (let n = card.parentElement; n && n !== document.body; n = n.parentElement) {
+        const cs = getComputedStyle(n);
+        if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') {
+          const b = R(n), x = b.left + n.clientLeft, y = b.top + n.clientTop; // the visible area: no border, no scrollbar
+          clip = { left: x, top: y, right: x + n.clientWidth, bottom: y + n.clientHeight };
+          break;
+        }
+      }
+      const others = obst.filter(function (o) { return o.el !== card && !card.contains(o.el) && !o.el.contains(card); });
+      Array.prototype.forEach.call(cf.querySelectorAll('.mk, .cf-cons'), function (m) {
+        m.classList.remove('mk-sm', 'mk-off');
+        const bad = function () {
+          const r = R(m);
+          if (!r.width && !r.height) return false;
+          return (clip && (r.left < clip.left - 0.5 || r.right > clip.right + 0.5 || r.top < clip.top - 0.5 || r.bottom > clip.bottom + 0.5)) ||
+            others.some(function (o) { return hit(r, o.r, 2); }) || kept.some(function (k) { return hit(r, k, 1); });
+        };
+        if (bad()) {
+          m.classList.add('mk-sm');
+          if (bad()) { m.classList.remove('mk-sm'); m.classList.add('mk-off'); return; }
+        }
+        kept.push(R(m));
+      });
+    });
   }
   // Fit every card face's Lasts line under root (see lastsWordings). Measured from layout boxes (offsetLeft), so a phone
   // card's lean does not count; a face that is not laid out yet (a closed sheet) is fitted when it is shown.
@@ -1930,7 +1983,7 @@
       // The phone tree's map scrolls in its own area: a new selection on the same tab keeps its place.
       const mw = dlg.querySelector('.tt-mapwrap'), mwKey = mw && screen.mode === 'tree' ? dlg.querySelector('#tt-panel').getAttribute('aria-labelledby') : null, mwTop = mw ? mw.scrollTop : 0;
       dlg.innerHTML = popupHtml(screenPopup(screen));
-      fitLasts(dlg);
+      afterCards(dlg);
       if (mwKey) { const m2 = dlg.querySelector('.tt-mapwrap'), p2 = dlg.querySelector('#tt-panel'); if (m2 && p2 && p2.getAttribute('aria-labelledby') === mwKey) m2.scrollTop = mwTop; }
       renderRunStatus();
       overlay.hidden = false;
@@ -1950,7 +2003,7 @@
     dlg.innerHTML = popupHtml(gamePopup(mode));
     overlay.hidden = false;
     fitCards(dlg); // the issue's result keeps the cards' text fitted as it was on the choice
-    fitLasts(dlg);
+    afterCards(dlg);
     if (mode === 'issue-result') { resultShown(dlg); return; }
     applyChoice();
     countReport(dlg);
@@ -2018,7 +2071,7 @@
     return 'Reserved ' + name + (card.up ? ', and it rose to ' + E.RARITY_NAMES[card.rarity] : '') + '. Take it at any later draft.';
   }
   // Card text is fitted for the frame's width; fit it again when the window changes size.
-  window.addEventListener('resize', function () { if (!$('overlay').hidden) { fitCards($('dialog')); fitLasts($('dialog')); } fitLasts($('perks')); fitLasts(tipEl); });
+  window.addEventListener('resize', function () { if (!$('overlay').hidden) { fitCards($('dialog')); afterCards($('dialog')); } afterCards($('perks')); afterCards(tipEl); });
   // A double click on a card takes it at once (a mouse only: on a touch screen a double tap just selects, and the primary
   // confirms).
   $('dialog').addEventListener('dblclick', function (ev) {
@@ -2629,7 +2682,7 @@
       tipEl.innerHTML = d.perk ? cardFace(tc, { as: 'tip', slot: d.slot || 'permanent', week: Number(d.week) || null })
         : '<b>' + esc(d.tipTitle || '') + '</b>' + String(d.tip || '').split('|').map(function (l) { return '<span class="tip-line">' + esc(l) + '</span>'; }).join('');
       tipEl.hidden = false;
-      fitLasts(tipEl);
+      afterCards(tipEl);
       tipShown = target;
     }
     placeTip(target);
