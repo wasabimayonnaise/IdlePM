@@ -4129,7 +4129,110 @@ flows['phone-ends'] = async function (env) {
 };
 flows['phone-ends'].timeout = 180000;
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'board-layout', 'ends', 'phone-ends'];
+// 16.2: the board is really on screen. For each part (HUD, score, Menu, the stage tabs on a phone, the board, a column,
+// a Job, the dock's buttons, the hand: the Perks button on a phone, the hand's cards on a desktop) the first one shown is
+// scrolled into view; it must have a size, sit inside the viewport's width, and at least one of five points inside it
+// show the part itself, not a fill painted over it (16.1 on a phone: a framed panel's ::before fill escaped its static
+// box and covered the whole page). Hit testing alone misses that (the fill has pointer-events: none), so pointer events
+// are forced on while measuring and the whole stack at each point is read: anything above the part covers it if it
+// paints a fill there, its own background inside its own box, or (the point outside its box) a pseudo-element's.
+// A phone shows one column: a stage holding a Job is opened first.
+function pageBoardSeen() {
+  const phone = !!document.querySelector('[data-test="stage-tabs"]') && document.querySelector('[data-test="stage-tabs"]').getClientRects().length > 0;
+  if (phone) {
+    const col = Array.from(document.querySelectorAll('[data-test="board"] .col')).find((c) => c.querySelector('[data-test="job"]'));
+    const tab = col && document.querySelector('[data-test="stage-tab"][data-stage="' + col.dataset.stage + '"]');
+    if (tab && !col.classList.contains('on')) tab.click();
+  }
+  const first = (sel) => Array.from(document.querySelectorAll(sel)).find((e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden');
+  const parts = [['HUD clock', '.clock-hud'], ['score', '#h-score'], ['Menu', '[data-test="menu-button"]'], ['board', '[data-test="board"]'],
+    ['column', phone ? '[data-test="board"] .col.on' : '[data-test="board"] .col'], ['Job', phone ? '[data-test="board"] .col.on [data-test="job"]' : '[data-test="board"] [data-test="job"]'],
+    ['dock button', '[data-test="dock"] button'], ['hand', phone ? '[data-test="perks-button"]' : '#perks .chip']];
+  if (phone) parts.push(['stage tabs', '[data-test="stage-tab"]']);
+  const name = (e) => !e ? 'nothing' : (e.id ? '#' + e.id : '') + (typeof e.className === 'string' && e.className ? '.' + e.className.split(' ').join('.') : '') || e.tagName;
+  const bad = [], seen = [];
+  const force = document.createElement('style');
+  force.textContent = '*, *::before, *::after { pointer-events: auto !important; }';
+  document.head.appendChild(force);
+  const paints = (bg) => bg.backgroundImage !== 'none' || !/rgba\([^)]*, 0\)|transparent/.test(bg.backgroundColor);
+  const coverAt = (el, x, y) => {
+    for (const h of document.elementsFromPoint(x, y)) {
+      if (h === el || el.contains(h)) return null;
+      const b = h.getBoundingClientRect(), inside = x >= b.left && x <= b.right && y >= b.top && y <= b.bottom;
+      if (inside ? paints(getComputedStyle(h)) : ['::before', '::after'].some((ps) => { const c = getComputedStyle(h, ps); return c.content !== 'none' && paints(c); })) return h;
+    }
+    return document.body;
+  };
+  parts.forEach(([what, sel]) => {
+    const el = first(sel);
+    if (!el) { bad.push(what + ': not shown'); return; }
+    el.scrollIntoView({ block: 'center', inline: 'nearest' });
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) { bad.push(what + ': no size'); return; }
+    if (r.left < -1 || r.right > innerWidth + 1) bad.push(what + ': outside the viewport (' + Math.round(r.left) + '..' + Math.round(r.right) + ' of ' + innerWidth + ')');
+    const pts = [[0.5, 0.5], [0.25, 0.3], [0.75, 0.3], [0.25, 0.7], [0.75, 0.7]].map(([fx, fy]) => [Math.min(innerWidth - 1, Math.max(0, r.left + r.width * fx)), Math.min(innerHeight - 1, Math.max(0, r.top + r.height * fy))]);
+    const covers = pts.map(([x, y]) => coverAt(el, x, y));
+    if (covers.every((c) => c)) bad.push(what + ': covered by ' + name(covers[0]));
+    else seen.push(what);
+  });
+  force.remove();
+  window.scrollTo(0, 0);
+  return { phone, bad, seen, w: innerWidth, h: innerHeight };
+}
+async function boardSeen(env, g, where) {
+  await sleep(300);
+  const b = await g.run(pageBoardSeen);
+  env.check(!b.bad.length, where + ' (' + b.w + 'x' + b.h + (b.phone ? ', phone layout' : ', desktop layout') + '): the HUD, columns, a Job, the dock and the hand are on screen and uncovered' +
+    (b.bad.length ? ': ' + b.bad.join('; ') : ''));
+  return b;
+}
+flows['board-on-screen'] = async function (env) {
+  // A fresh game (no save) at four phone sizes, held upright.
+  for (const [w, h] of [[320, 640], [390, 844], [430, 932], [600, 900]]) {
+    const g = await env.touchGame();
+    g.touch = true;
+    await g.page.mobileViewport(w, h);
+    await g.goto('seed=9');
+    await g.waitScreen('opening');
+    await g.tap('opening-pick', 0, 'dialog'); await g.tap('opening-take');
+    await g.waitNoScreen();
+    const b = await boardSeen(env, g, 'a fresh game');
+    if (!b.phone) env.check(false, 'a fresh game at ' + w + 'x' + h + ' is in the phone layout');
+  }
+  // A loaded save (the 16.0 hand-test backup) on a phone, then the other phone sizes, then a reload (Continue).
+  const p = await env.touchGame();
+  p.touch = true;
+  await p.page.mobileViewport(390, 844);
+  await importEndsBackup(env, p);
+  await p.tap('report-minimize');
+  await p.waitNoScreen();
+  await boardSeen(env, p, 'a loaded save');
+  for (const [w, h] of [[320, 640], [430, 932]]) { await p.page.mobileViewport(w, h); await boardSeen(env, p, 'a loaded save, resized'); }
+  await p.page.mobileViewport(390, 844);
+  await p.page.reload();
+  await p.waitFor(() => !!window.IdlePM, [], 10000, 'game scripts loaded');
+  await p.waitScreen('start');
+  await p.tap('start-continue');
+  await p.waitFor(() => !document.querySelector('#overlay') || document.querySelector('#overlay').hidden || document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') === 'draft', [], 5000, 'the run back');
+  if (await p.run(() => !document.querySelector('#overlay').hidden)) { await p.tap('report-minimize'); await p.waitNoScreen(); }
+  await boardSeen(env, p, 'after a reload in the phone layout');
+  // A desktop window, then narrower (the 761 to 1100px layout), then down to phone width.
+  const d = await env.game();
+  await d.page.viewport(1440, 900);
+  await d.goto('seed=9');
+  await d.waitScreen('opening');
+  await d.choose('opening-pick', 0, 'opening-take');
+  await d.waitNoScreen();
+  await boardSeen(env, d, 'a desktop window');
+  await d.page.viewport(1000, 800);
+  await boardSeen(env, d, 'a narrow desktop window');
+  await d.page.viewport(390, 844);
+  const b = await boardSeen(env, d, 'a desktop window resized to phone width');
+  env.check(b.phone, 'the resized window is in the phone layout');
+};
+flows['board-on-screen'].timeout = 240000;
+
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'board-layout', 'ends', 'phone-ends', 'board-on-screen'];
 
 // ---------- Build 14.0 follow-up: board layout ----------
 // The dock never covers the perk hand (desktop, any width), every column lines up (with and without auto-clickers), the
@@ -4340,4 +4443,4 @@ flows['board-layout'] = async function (env) {
 };
 flows['board-layout'].timeout = 300000;
 
-module.exports = { flows, DEFAULT_ORDER, Game, importEndsBackup };
+module.exports = { flows, DEFAULT_ORDER, Game, importEndsBackup, pageBoardSeen };

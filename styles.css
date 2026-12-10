@@ -1865,3 +1865,13 @@ button:not(.ghost):not(.mini):not(.res-btn):focus-visible { outline-color: var(-
    Reserve buttons stay on one line. */
 .choices:not(.has-sel) > .offer-col:hover { transform: none; }
 .choices:not(.has-sel) > .offer-col > .pcard:hover { transform: translateY(-3px); }
+
+/* 16.2 fix. Up to 1100px wide (narrow desktop windows and the phone) the dock and the title block are static boxes in the
+   page flow, not fixed panels. A static box is no containing block, so the chamfered ::before fill of .framed (absolute,
+   inset 0) escaped to the whole page and covered the board. There they keep the 16.0 square fill instead: no fill layer,
+   no cut strokes, the edges back at the corners. */
+@media (max-width: 1100px) {
+  .dock.framed, .titleblock.framed { --ct: 0px; --cb: 0px; background: var(--bg-100); }
+  .dock.framed::before, .titleblock.framed::before { content: none; }
+  :is(.dock, .titleblock).framed > .fr > .ln.c { display: none; }
+}
