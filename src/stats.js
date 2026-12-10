@@ -168,7 +168,11 @@
     const risky = log.filter(function (x) { return x.outcome.kind === 'risky'; });
 
     // Perks: tokens from month closes and the bank; one-shots from the cards each settled week used.
-    const earned = state.monthResults.filter(function (r) { return r.tokenAward && r.tokenAward.status === 'earned'; }).length;
+    // Build 16: Friends at City Hall's extra token and Long-Range Plan's quarter-close tokens count as earned too.
+    const earned = state.monthResults.reduce(function (n, r) {
+      const a = r.tokenAward;
+      return a ? n + (a.status === 'earned' ? 1 : 0) + (a.cityHall === 'earned' ? 1 : 0) + (a.quarterTokens || 0) : n;
+    }, 0);
     const oneShots = state.settlements.reduce(function (n, s) {
       return n + s.cardsInEffect.filter(function (c) { const f = fam(c.familyId); return f && f.duration !== 'permanent'; }).length;
     }, 0);

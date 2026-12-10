@@ -802,7 +802,6 @@ details summary { cursor: pointer; }
 .tt-details > * { position: relative; }
 .tt-dname { margin: 0; font: 700 20px/1.1 var(--font-display); color: var(--ink); }
 .tt-effect { margin: 0; font: 400 14px/1.4 var(--font-display); color: var(--ink-muted); }
-.tt-note { margin: 0; font: 700 12px/1.35 var(--font-display); color: var(--tree-amber); }
 .tt-sec { display: flex; flex-direction: column; gap: 5px; border-top: 1px dashed var(--line-100); padding-top: 9px; }
 .tt-row { display: flex; justify-content: space-between; gap: 8px; font: 400 12px/1.35 var(--font-display); color: var(--ink-muted); }
 .tt-row b { font: 700 11px/1.35 var(--font-mono); color: var(--ink); text-align: right; }

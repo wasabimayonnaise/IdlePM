@@ -1924,7 +1924,7 @@
     eq(TT.lineNames('ce').join(), 'Throughput,Forecasting,Delivery,Autopilot'); eq(TT.lineNames('permit').join(), 'Filing,Plan Check,City Hall,Bots');
     eq(TT.lineNames('activation').join(), 'Cut Night,Light Levels,Turn-Up,Provisioning');
     eq(['ce-post-mortem', 'design-contingency-route', 'permit-paperless-filing', 'construction-standby-crew', 'activation-standing-window'].every(function (id) {
-      const n = TT.node(id); return n && n.kind === 'end' && n.branch === 'B' && !n.deferred; }), true, 'the five branch-2 ends');
+      const n = TT.node(id); return n && n.kind === 'end' && n.branch === 'B'; }), true, 'the five branch-2 ends');
     eq(TT.LINE_COLORS.join(), '#5AB8FF,#FFB547,#B79BFF,#D6CEF5'); eq(TT.TRUNK_COLOR, '#9B7BFF');
     eq(TT.LINE_DASH.join('|'), '9 5|12 4 2 4|5 4|2 4 8 4', 'each line its own dashes: A long, B dash-dot, C short, D dot-dash');
     eq(TT.PORTS.join(), 'A,B,C,D'); eq(TT.SHEETS.ce + ' ' + TT.SHEETS.design + ' ' + TT.SHEETS.permit + ' ' + TT.SHEETS.construction + ' ' + TT.SHEETS.activation, 'CE-1 DES-2 PER-3 CON-4 ACT-5');
@@ -1933,7 +1933,7 @@
     eq(['ce-desk-autopilot', 'design-batch-plot', 'permit-status-bot', 'construction-check-in-radio', 'activation-auto-provisioning'].map(function (id) { const n = TT.node(id); return n.shape + n.line + n.pos + n.effect.type; }).join(), 'circle30auto,circle30auto,circle30auto,circle30auto,circle30auto');
     // The words the game shows: never the design names of the pieces.
     const words = /\b(taps?|amplifiers?|splitters?|terminators?|fiber nodes?|spans?|plant maps?|octagons?|bullseyes?)\b/i;
-    TT.nodes().forEach(function (n) { assert(!words.test(TT.detailsText(n).join(' ') + ' ' + n.name + ' ' + TT.deferredNote(n)), n.id + ': ' + TT.effectText(n)); });
+    TT.nodes().forEach(function (n) { assert(!words.test(TT.detailsText(n).join(' ') + ' ' + n.name), n.id + ': ' + TT.effectText(n)); });
   });
 
   test('tree: level caps by shape (circle 2, square 4, hexagon 8, end 2); a triangle raises only what comes after it (+3, through a split, up to the next triangle or the end); node levels raise the first upgrades', function () {
@@ -2070,10 +2070,12 @@
     ownPath(s, 'ce-war-room');
     eq(TT.canBuy(s, 'ce-post-mortem').ok, false, 'branch 1 does not open branch 2\'s end');
     eq(TT.canBuy(s, 'ce-desk-autopilot').ok, true, 'line D opens with the node');
-    eq(TT.status(s, 'ce-capacity-lead'), 'deferred'); eq(TT.canBuy(s, 'ce-capacity-lead').reason, 'Coming in the next update.', 'a deferred end cannot be bought');
+    eq(TT.status(s, 'ce-capacity-lead'), 'locked', 'Build 16: the ten draft, token and perk ends are bought like any end'); eq(TT.canBuy(s, 'ce-capacity-lead').reason, 'Needs Capacity Planner first.');
     eq(TT.canBuy(s, 'ce-utilization-dashboard').ok, false, 'already unlocked');
-    eq(TT.nodes().filter(function (n) { return n.deferred; }).map(function (n) { return n.kind; }).join(), 'end,end,end,end,end,end,end,end,end,end', 'only the ten draft, token and perk ends stay deferred');
-    eq(TT.nodes().filter(function (n) { return n.kind === 'end' && !n.deferred; }).length, 15, 'the other 15 ends work, with levels');
+    eq(TT.nodes().filter(function (n) { return n.kind === 'end'; }).length, 25, 'all 25 ends work, with levels');
+    eq(Object.keys(TT.END_OF).filter(function (k) { return ['draftCards', 'tokenBank', 'freeRerolls', 'designPerks', 'permitUpgrade', 'cityHall', 'reserve', 'weekCards', 'sOdds', 'champion'].indexOf(k) >= 0; })
+      .map(function (k) { return TT.END_OF[k]; }).sort().join(), 'activation-activation-lead,activation-fiscal-close-champion,ce-capacity-lead,ce-long-range-plan,construction-construction-manager,construction-ribbon-cutting,design-design-lead,design-design-standards,permit-friends-at-city-hall,permit-permit-lead',
+      'the ten draft, token and perk ends, one effect type each');
     eq(TT.count(s, 'ce').owned, Object.keys(s.tree.levels).filter(function (k) { return k.indexOf('ce-') === 0 && s.tree.levels[k] > 0; }).length);
     eq(TT.count(s, 'ce').total, 27, 'the tab reads x / 27');
   });
@@ -2282,7 +2284,7 @@
     const e = JSON.parse(saveText(s));
     e.version = 3; e.build = '12'; e.run.build = '12'; delete e.state.tree; delete e.state.config.tree; delete e.ui.treeSeen;
     const p = PM.save.parseSave(JSON.stringify(e));
-    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.fromVersion, 3); eq(p.envelope.version, 6); eq(p.envelope.run.build, '12', 'the run keeps its build');
+    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.fromVersion, 3); eq(p.envelope.version, 7); eq(p.envelope.run.build, '12', 'the run keeps its build');
     eq(JSON.stringify(p.envelope.state.tree), JSON.stringify(TT.create()), 'an empty tree'); eq(p.envelope.state.bonusBank, 4321, 'the bank is kept');
     eq(JSON.stringify(p.envelope.state.config.tree), JSON.stringify(PM.config.tree), 'the tree rules from Build 13');
     const L = PM.save.loadEnvelope(p.envelope, 0);
@@ -2431,18 +2433,18 @@
     if (build === undefined) delete e.run.build; else e.run.build = build;
     return e;
   }
-  test('save: run metadata records the build the run started in (Build 15), kept when continued (a Build 10 run stays Build 10); older saves without it load as "unknown"', function () {
+  test('save: run metadata records the build the run started in (Build 16), kept when continued (a Build 10 run stays Build 10); older saves without it load as "unknown"', function () {
     const s = E.newRun(uiCfg(), { seed: 21, weekSeconds: 60 });
     E.pickOpening(s, 0);
-    eq(PM.save.BUILD, '15', 'current build'); eq(PM.save.VERSION, 6, 'format version');
+    eq(PM.save.BUILD, '16', 'current build'); eq(PM.save.VERSION, 7, 'format version');
     const meta = Object.assign({}, RUN_META, { build: PM.save.BUILD });
     const p = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, meta, null, SAVE_AT)));
-    eq(p.ok, true, p.reason); eq(p.envelope.version, 6); eq(p.envelope.run.build, '15');
+    eq(p.ok, true, p.reason); eq(p.envelope.version, 7); eq(p.envelope.run.build, '16');
     const L = PM.save.loadEnvelope(p.envelope, 0);
-    eq(L.run.build, '15', 'continued run keeps it');
-    eq(PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L.state, L.run, null, SAVE_AT))).envelope.run.build, '15', 'and saves it again unchanged');
+    eq(L.run.build, '16', 'continued run keeps it');
+    eq(PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L.state, L.run, null, SAVE_AT))).envelope.run.build, '16', 'and saves it again unchanged');
     const old = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, Object.assign({}, RUN_META, { build: '10' }), null, SAVE_AT)));
-    eq(PM.save.loadEnvelope(old.envelope, 0).run.build, '10', 'a run started in Build 10 keeps Build 10 when continued in Build 15');
+    eq(PM.save.loadEnvelope(old.envelope, 0).run.build, '10', 'a run started in Build 10 keeps Build 10 when continued in Build 16');
     const q = PM.save.parseSave(JSON.stringify(asV1(s)));
     eq(q.ok, true, q.reason); eq(q.migrated, true); eq(q.envelope.run.build, 'unknown', 'a save from before the field');
     eq(PM.save.summarize(q.envelope).build, 'unknown');
@@ -2454,7 +2456,7 @@
     const NT = PM.stats.NOT_TRACKED;
     const s = savePlayYear(6, { weeks: 6 }).state;
     const p = PM.save.parseSave(JSON.stringify(asV1(s, '9')));
-    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.fromVersion, 1); eq(p.envelope.version, 6, 'v1 -> v2 -> v3 -> v4 -> v5 -> v6');
+    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.fromVersion, 1); eq(p.envelope.version, 7, 'v1 -> v2 -> v3 -> v4 -> v5 -> v6 -> v7');
     eq(p.envelope.run.build, '9', 'a migrated run keeps its original build');
     const L = PM.save.loadEnvelope(p.envelope, 0);
     ['sim', 'perks', 'input'].forEach(function (k) { eq(L.state.stats[k], NT, k + ' not tracked (not zero)'); });
@@ -2471,10 +2473,10 @@
     const again = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L.state, L.run, null, SAVE_AT)));
     eq(again.ok, true, again.reason); eq(again.migrated, false); eq(again.envelope.state.stats.perks, NT);
     // A later version plugs another step into the same table; a missing step is reported, never guessed.
-    const v6 = Object.assign({}, PM.save.MIGRATIONS, { 5: function (e) { e.version = 6; e.history2 = { tracked: false }; return e; } });
-    const p6 = PM.save.parseSave(JSON.stringify(asV1(s, '9')), { version: 6, migrations: v6 });
-    eq(p6.ok, true, p6.reason); eq(p6.envelope.version, 6); eq(p6.envelope.history2.tracked, false);
-    eq(PM.save.parseSave(JSON.stringify(asV1(s, '9')), { version: 7, migrations: v6 }).ok, false, 'missing step');
+    const v7 = Object.assign({}, PM.save.MIGRATIONS, { 6: function (e) { e.version = 7; e.history2 = { tracked: false }; return e; } });
+    const p7 = PM.save.parseSave(JSON.stringify(asV1(s, '9')), { version: 7, migrations: v7 });
+    eq(p7.ok, true, p7.reason); eq(p7.envelope.version, 7); eq(p7.envelope.history2.tracked, false);
+    eq(PM.save.parseSave(JSON.stringify(asV1(s, '9')), { version: 8, migrations: v7 }).ok, false, 'missing step');
   });
 
   test('save: a Build 11 (v2) save migrates to Build 12 (v3): progress kept, goal credit dropped, bank 0, Year 1, MET on raw, rules updated', function () {
@@ -2486,7 +2488,7 @@
     jan.goalCredit = jan.rawPassings >= jan.target ? jan.target - 1 : jan.target + 500; jan.met = jan.goalCredit >= jan.target; // MET disagrees with raw
     assert(/goalCredit/.test(JSON.stringify(e)), 'fixture has goal credit');
     const p = PM.save.parseSave(JSON.stringify(e));
-    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.fromVersion, 2); eq(p.envelope.version, 6); eq(p.envelope.run.build, '11', 'the run keeps its build');
+    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.fromVersion, 2); eq(p.envelope.version, 7); eq(p.envelope.run.build, '11', 'the run keeps its build');
     const st = p.envelope.state;
     assert(!/goalCredit|milestoneCredits|jobLevelCredit|bonusCredit/.test(JSON.stringify(st)), 'no goal credit left anywhere');
     eq(st.year, 1); eq(st.bonusBank, 0); eq(st.pastYears.length, 0);
@@ -2612,7 +2614,7 @@
       s.monthResults.map(function (r) { return [r.month, r.target, r.rawPassings, r.carryOut, r.catchUpTarget, r.pushes.length, r.tokenAward]; }),
       s.totals.rawPassings, s.runTotals.rawPassings]));
   };
-  test('stats and bonus passings change no outcome: the same seeds and decisions give exactly the same games (recorded in Build 14; state in Build 15)', function () {
+  test('stats and bonus passings change no outcome: the same seeds and decisions give exactly the same games (recorded in Build 14; state in Build 16)', function () {
     // These fingerprint the game itself: arrivals, Jobs and their work, issues, drafts and perks, settled raw passings per
     // Job, month results, tokens and every RNG stream. Recorded first with the Build 11 engine (release 11.3); re-recorded
     // in Build 14, which draws each week's issue plan a week ahead (roll, time and milestone; see engine planIssue) and
@@ -2620,15 +2622,18 @@
     // when the plan moved). The scripted year clicks with Build 11's click value (see savePlayYear). Re-recorded in 15.1:
     // issue texts say "1 day" / "1.5 days" (in the issue log), and Crew Check-In auto-clicks without a hover, so the
     // scripted year (which drafts it in week 23) and autoplay seed 3 (week 9) get its clicks; seed 7 (no Crew Check-In)
-    // plays the same game, every settled week's raw passings unchanged (checked against 15.0).
-    eq(play(control().state), '9bc96744:218207', 'scripted year, seed 4');
-    eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), '4fbd8372:224990', 'autoplay mixed-plus, seed 7');
-    eq(play(AP.playRun(E, PM.config, { seed: 3, strategy: 'passive' }).state), 'cccbf9f0:236364', 'autoplay passive, seed 3');
+    // plays the same game, every settled week's raw passings unchanged (checked against 15.0). Re-recorded in Build 16: the
+    // RNG streams gain 'ends' (the end rewards' own rolls); with it left out all three match 15.1's exactly, so the games
+    // are the same.
+    eq(play(control().state), '4109c67c:218225', 'scripted year, seed 4');
+    eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), '3ee8296f:225008', 'autoplay mixed-plus, seed 7');
+    eq(play(AP.playRun(E, PM.config, { seed: 3, strategy: 'passive' }).state), '445384b4:236382', 'autoplay passive, seed 3');
     // And the whole state (stats left out) as Build 15 records it, so any later change shows up here. Re-recorded in Build 15:
     // the games are the same (the three above unchanged); the state gains the new tree caps and node levels in its config
     // and the auto-clickers' carried fractions (auto.acc), and nothing else (diffed against Build 14's state). 15.1: the
-    // game above plus Crew Check-In's new wording in the run's config (diffed against 15.0's state).
-    eq(outcome(control().state), '55c4586b:648839', 'scripted year, seed 4 (Build 15 state)');
+    // game above plus Crew Check-In's new wording in the run's config (diffed against 15.0's state). Build 16: the state
+    // gains config.ends, rng.ends and cardReserve, and nothing else (with those three left out it matches 15.1's).
+    eq(outcome(control().state), '3e298e16:649272', 'scripted year, seed 4 (Build 16 state)');
   });
 
   test('stats: counters are identical between an uninterrupted year and the same year with reloads at every checkpoint type', function () {
@@ -3177,7 +3182,7 @@
   const tplOf = function (s, id) { return s.config.issues.templates.find(function (t) { return t.id === id; }); };
   const lastLog = function (s) { const l = s.abilities.log; return l.length ? l[l.length - 1].text : ''; };
 
-  test('abilities: the 15 abilities come from their tree triangles and the 5 auto-clickers from line D\'s first circles; only the ten ends stay deferred; tree text names each one', function () {
+  test('abilities: the 15 abilities come from their tree triangles and the 5 auto-clickers from line D\'s first circles; tree text names each one', function () {
     eq(AB.LIST.length, 15); eq(AB.AUTOS.length, 5);
     eq(AB.LIST.map(function (a) { return a.name; }).join(), 'Forecast,Escalate,Node Split,Reroute,Second Look,Redesign,Pre-Submittal Meeting,Fast Resubmit,Blanket Permit,Spare Crew,Emergency Locate,Night Shift,Re-Splice,Rollback,Launch Party');
     eq(AB.LIST.map(function (a) { return a.every; }).join(), '2,6,5,4,4,5,5,5,5,4,6,5,5,5,5', 'the Balance first pass (design/abilities.md)');
@@ -3185,10 +3190,9 @@
     eq(AB.AUTOS.map(function (a) { return a.name; }).join(), 'Desk Autopilot,Batch Plot,Status Bot,Check-In Radio,Auto-Provisioning');
     AB.LIST.forEach(function (a) {
       const n = TT.node(a.node);
-      eq(n.kind, 'tri', a.name + ' is a triangle'); eq(n.deferred, undefined, a.name + ' is no longer deferred');
+      eq(n.kind, 'tri', a.name + ' is a triangle');
       eq(TT.effectText(n), 'Ability: ' + a.name + ' (every ' + a.every + ' weeks): ' + n.effect.text + '.', a.name + ' tree text');
       eq(a.text.toLowerCase(), n.effect.text.toLowerCase(), a.name + ': the dock and picker line is the tree\'s');
-      eq(TT.deferredNote(n), '', a.name + ': no "coming" note');
     });
     AB.AUTOS.forEach(function (x) { const n = TT.node(x.node); assert(/^Turns on the .* auto-clicker: 0\.25 clicks a second per level/.test(TT.effectText(n)) && n.line === 3 && n.pos === 0, x.name); });
     eq(AB.weeksText(3), '3w'); eq(AB.weeksText(2.1), '3w', 'rounded up'); eq(AB.weeksText(0.4), '<1w'); eq(AB.weeksText(0), '');
@@ -3670,7 +3674,7 @@
     delete e.state.abilities; delete e.state.nextIssuePlan;
     e.state.jobs.forEach(function (j) { if (j.cur) delete j.cur.issue; if (j.h) j.h.forEach(function (h) { delete h.issue; }); });
     const p = PM.save.parseSave(JSON.stringify(e));
-    eq(p.ok, true, p.reason); eq(p.fromVersion, 4); eq(p.envelope.version, 6); eq(p.envelope.run.build, '13', 'the run keeps its build');
+    eq(p.ok, true, p.reason); eq(p.fromVersion, 4); eq(p.envelope.version, 7); eq(p.envelope.run.build, '13', 'the run keeps its build');
     const st = p.envelope.state;
     eq(st.abilities.slots.join(), 'night-shift,forecast,', 'in the order the triangles were bought');
     eq(JSON.stringify(st.abilities.readyAt) + JSON.stringify(st.abilities.effects), '{}[]', 'nothing cooling or running');
@@ -3702,7 +3706,7 @@
       'construction-start': 1, 'construction-foreman-calls': 2 };
     e.state.abilities.slots = ['forecast', null, null];
     const p = PM.save.parseSave(JSON.stringify(e));
-    eq(p.ok, true, p.reason); eq(p.fromVersion, 5); eq(p.envelope.version, 6); eq(p.envelope.run.build, '14', 'the run keeps its build');
+    eq(p.ok, true, p.reason); eq(p.fromVersion, 5); eq(p.envelope.version, 7); eq(p.envelope.run.build, '14', 'the run keeps its build');
     const st = p.envelope.state, lv = st.tree.levels;
     eq(JSON.stringify(st.config.tree.baseCaps), JSON.stringify(PM.config.tree.baseCaps), 'Build 15 caps'); eq(st.config.tree.capPerStartLevel, 1);
     eq(lv['ce-start'] + ',' + lv['ce-risk-register'] + ',' + lv['ce-second-analyst'], '1,1,1', 'the node, an end and a triangle at level 1');
@@ -3733,6 +3737,283 @@
     // An empty Build 14 tree: nothing to say.
     const none = JSON.parse(saveText(s)); none.version = 5; none.build = '14'; none.state.tree.levels = {}; delete none.state.abilities.auto.acc;
     eq(PM.save.parseSave(JSON.stringify(none)).envelope.state.tree.redrawn, undefined, 'no notice when the old tree was empty');
+  });
+
+
+  // ---------- the ten end rewards (Build 16; design/tree-v2.md section 3) ----------
+  // A short game for the ends: one long Job (nothing clears), 1,000 raw a month. monthly: one week a month (every week is a
+  // month close, quarter closes at weeks 3, 6, 9, 12); otherwise four weeks a month (weekly drafts).
+  function endsGame(levels, opts) {
+    opts = opts || {};
+    const c = testCfg([jd({ id: 'LONG', housings: 2, passings: 500, work: { ce: 1000 } })]);
+    if (opts.monthly !== false) { c.weeksPerMonth = 1; c.tree.closeWeeks = [3, 6, 9, 12]; }
+    c.months = c.months.map(function (m) { return { name: m.name, target: 1000 }; });
+    const s = E.createGame(c, { seed: opts.seed || 5 });
+    Object.keys(levels || {}).forEach(function (id) { s.tree.levels[id] = levels[id]; });
+    return s;
+  }
+  // Play the week out with this many raw passings (a month close when it is the month's last week).
+  function endsWeek(s, raw) {
+    eq(E.startWeek(s, T0).ok, true, 'start'); E.syncClock(s, T0 + W(s));
+    s.totals.rawPassings += raw || 0; s.runTotals.rawPassings += raw || 0;
+    eq(E.endWeek(s).ok, true, 'end week');
+    if (s.phase === 'recap' && !s.runComplete) eq(E.continueToNextMonth(s).ok, true, 'to the draft');
+    return s;
+  }
+  // Finish an open draft by taking its first offer (replacing the first perk when the hand is full).
+  function endsPick(s) { eq(E.pickCard(s, 0, s.equipped.length ? s.equipped[0].familyId : undefined).ok, true, 'pick'); return s; }
+
+  test('ends: Capacity Lead deals 4 cards at level 1 and 5 at level 2 in every draft (opening too); from level 3 each stage card may rise a tier, never past S', function () {
+    eq(endsWeek(endsGame({}), 1100).draft.offered.length, 3, 'without it: 3');
+    eq(endsWeek(endsGame({ 'ce-capacity-lead': 1 }), 1100).draft.offered.length, 4, 'level 1: a month-close draft of 4');
+    eq(endsWeek(endsGame({ 'ce-capacity-lead': 2 }), 1100).draft.offered.length, 5, 'level 2: 5');
+    eq(endsWeek(endsGame({ 'ce-capacity-lead': 1 }, { monthly: false }), 500).draft.offered.length, 4, 'a weekly draft too');
+    eq(E.rerollDraft(Object.assign(endsWeek(endsGame({ 'ce-capacity-lead': 2 }), 1100), { tokens: 1 })).ok, true);
+    const o = endsGame({ 'ce-capacity-lead': 2 });
+    o.openingDealt = false; eq(E.dealOpeningDraft(o).ok, true);
+    eq(o.opening.offered.length, 5, 'the opening draft: 3 + 2, one per milestone');
+    eq(new Set(o.opening.offered.map(function (c) { return E.family(o, c.familyId).stage; })).size, 5);
+    eq(E.tierUpChance(endsGame({ 'ce-capacity-lead': 2 })), 0, 'no tier rises before level 3');
+    near(E.tierUpChance(endsGame({ 'ce-capacity-lead': 3 })), 0.1); near(E.tierUpChance(endsGame({ 'ce-capacity-lead': 5 })), 0.3, '+10% a level');
+    const t = endsGame({ 'ce-capacity-lead': 5 });
+    let up = 0, stage = 0;
+    for (let i = 0; i < 400; i++) E.dealCards(t, 5).forEach(function (c) {
+      const f = E.family(t, c.familyId);
+      if (f.category === 'fiscal') { eq(c.rarity + ',' + c.up, 'null,undefined', 'a Fiscal Close card never rises'); return; }
+      assert(E.RARITIES.indexOf(c.rarity) >= 0, 'a real tier: ' + c.rarity);
+      if (c.up) { up++; assert(c.rarity !== 'C', 'a risen card is above C'); }
+      stage++;
+    });
+    assert(up > stage * 0.2 && up < stage * 0.36, 'about 30% rise (of the cards below S): ' + up + ' of ' + stage);
+    const d = endsWeek(endsGame({ 'ce-capacity-lead': 5 }, { seed: 9 }), 1100);
+    const risen = d.draft.offered.findIndex(function (c) { return c.up; });
+    if (risen >= 0) { eq(E.pickCard(d, risen).ok, true); eq(d.equipped.concat(d.nextWeekCards).some(function (c) { return 'up' in c; }), false, 'the mark stays in the draft'); }
+  });
+
+  test('ends: Long-Range Plan: token bank 5 (+1 a level) and +1 token at each quarter close; a token earned at the limit is lost', function () {
+    eq(E.maxTokens(endsGame({})), 3); eq(E.maxTokens(endsGame({ 'ce-long-range-plan': 1 })), 5); eq(E.maxTokens(endsGame({ 'ce-long-range-plan': 3 })), 7);
+    const s = endsGame({ 'ce-long-range-plan': 1 });
+    endsPick(endsWeek(s, 1100)); endsPick(endsWeek(s, 1100)); eq(s.tokens, 2, 'a met month earns one');
+    endsWeek(s, 900);
+    const q = s.monthResults[2].tokenAward;
+    eq(q.status + ' ' + q.quarterTokens + ' ' + q.tokensAfter + ' / ' + q.maxTokens, 'notEarned 1 3 / 5', 'a missed quarter close still pays its token');
+    endsPick(s);
+    const f = endsGame({ 'ce-long-range-plan': 1 }); f.tokens = 5;
+    endsWeek(f, 1100);
+    eq(f.tokens + ' ' + f.monthResults[0].tokenAward.status, '5 bankFull', 'at the limit the token is lost');
+    const n = endsGame({}); n.tokens = 2; endsPick(endsWeek(n, 1100)); endsPick(endsWeek(n, 1100)); endsWeek(n, 1100);
+    eq(n.tokens + ' ' + n.monthResults[2].tokenAward.quarterTokens, '3 undefined', 'without it: 3 at most, no quarter token');
+  });
+
+  test('ends: Design Lead: free rerolls at month-close drafts (one; +1 a level at a quarter close), used before the paid one, lost when the draft ends', function () {
+    const s = endsGame({ 'design-design-lead': 1 });
+    endsWeek(s, 1100);
+    eq(s.draft.free, 1, 'one at a month close'); s.tokens = 0;
+    const before = s.draft.offered.map(function (c) { return c.familyId; }).join();
+    const r = E.rerollDraft(s);
+    eq(r.ok + ' ' + r.free + ' ' + s.draft.free + ' ' + s.tokens + ' ' + s.draft.rerolled, 'true true 0 0 false', 'free: no token, the paid reroll still there');
+    assert(s.draft.offered.map(function (c) { return c.familyId; }).join() !== before, 'new offers');
+    eq(E.rerollDraft(s).reason, 'No reroll tokens.', 'then the paid reroll, as before');
+    s.tokens = 1; eq(E.rerollDraft(s).ok, true); eq(s.tokens + ' ' + s.draft.rerolled, '0 true');
+    endsPick(s);
+    endsWeek(s, 1100); eq(s.draft.free, 1, 'unused ones never pile up: one again'); endsPick(s);
+    endsWeek(s, 1100); eq(s.draft.free, 1, 'a quarter close at level 1: one');
+    const q = endsGame({ 'design-design-lead': 3 });
+    endsPick(endsWeek(q, 1100)); eq(q.monthResults.length, 1);
+    endsPick(endsWeek(q, 1100)); endsWeek(q, 1100);
+    eq(q.draft.free, 3, 'a quarter close at level 3: 1 + 2');
+    eq(endsWeek(endsGame({ 'design-design-lead': 3 }, { monthly: false }), 500).draft.free, 0, 'none at a weekly draft');
+    eq(endsWeek(endsGame({}), 1100).draft.free, 0, 'none without it');
+  });
+
+  test('ends: Design Standards: Design perks +10% (+5% a level), shown on their faces; other milestones unchanged', function () {
+    const s = endsGame({ 'design-design-standards': 1 });
+    s.equipped = [{ familyId: 'design-speed', rarity: 'C' }, { familyId: 'ce-speed', rarity: 'C' }, { familyId: 'design-milestoneCredit', rarity: 'B' }];
+    eq(E.perk(s, 'speed', 'design') + ' ' + E.perk(s, 'speed', 'ce') + ' ' + E.perk(s, 'milestoneCredit', 'design'), '11 10 44', 'level 1: 10 to 11, 40 to 44; CE stays 10');
+    eq(E.describeCard(s, { familyId: 'design-speed', rarity: 'C' }).effect, 'Design works 11% faster.', 'the face reads the boosted number');
+    s.tree.levels['design-design-standards'] = 2;
+    eq(E.cardValue(s, { familyId: 'design-speed', rarity: 'B' }), 23, 'level 2: +15% (20 to 23)');
+    eq(E.cardValue(s, { familyId: 'design-slots', rarity: 'C' }), 1, 'slots stay whole (1 x 1.15 rounds to 1)');
+    eq(E.cardValue(s, { familyId: 'design-slots', rarity: 'S' }), 5, '4 x 1.15 = 4.6 rounds to 5');
+    eq(E.stageSlots(Object.assign(s, { activeWeekCards: [{ familyId: 'design-slots', rarity: 'S' }] }), 'design'), s.config.stages.find(function (x) { return x.id === 'design'; }).slots + 5, 'and play as shown');
+    eq(E.cardValue(endsGame({}), { familyId: 'design-speed', rarity: 'B' }), 20, 'without it: 20');
+  });
+
+  test('ends: Permit Lead: an upgrade raises a perk two tiers (never past S); from level 2 it may spend no token (+15% a level)', function () {
+    const up = function (lv, from, seed) {
+      const s = endsGame({ 'permit-permit-lead': lv }, { seed: seed });
+      s.equipped = [{ familyId: 'design-speed', rarity: from }]; s.tokens = 3;
+      endsWeek(s, 900);
+      const r = E.upgradePerk(s, 'design-speed');
+      eq(r.ok, true, r.reason);
+      return { to: s.equipped[0].rarity, tokens: s.tokens, free: r.free };
+    };
+    eq(up(1, 'C').to + up(1, 'B').to + up(1, 'A').to, 'ASS', 'C to A, B to S, A to S');
+    eq(up(0, 'C').to, 'B', 'without it: one tier');
+    eq(E.upgradeTiers(endsGame({ 'permit-permit-lead': 1 })) + ' ' + E.upgradeTiers(endsGame({})), '2 1');
+    let free1 = 0, free3 = 0;
+    for (let i = 1; i <= 200; i++) {
+      const a = up(1, 'C', i); if (a.free) free1++; else eq(a.tokens, 1, 'two tokens spent');
+      const b = up(3, 'C', i); if (b.free) { free3++; eq(b.tokens, 3, 'a free upgrade spends none'); }
+    }
+    eq(free1, 0, 'level 1: never free');
+    assert(free3 > 35 && free3 < 85, 'level 3: about 30% free (' + free3 + ' of 200)');
+    const s = endsGame({ 'permit-permit-lead': 3 }); s.equipped = [{ familyId: 'design-speed', rarity: 'C' }]; s.tokens = 1; endsWeek(s, 900);
+    eq(E.upgradePerk(s, 'design-speed').reason, 'An upgrade needs 2 tokens.', 'it still needs the full cost to press');
+  });
+
+  test('ends: Friends at City Hall: +1 token at a month close beaten by 10% or more (the bar 2 points lower a level); never over the bank limit', function () {
+    const close = function (lv, raw, tokens) {
+      const s = endsGame(lv ? { 'permit-friends-at-city-hall': lv } : {}); s.tokens = tokens || 0;
+      endsWeek(s, raw);
+      return s.tokens + ' ' + s.monthResults[0].tokenAward.cityHall + ' ' + s.monthResults[0].tokenAward.beatPct;
+    };
+    eq(close(1, 1100), '2 earned 10', 'beaten by 10%: the month token and this one');
+    eq(close(1, 1099), '1 undefined 9.9', 'by 9.9%: only the month token');
+    eq(close(2, 1080), '2 earned 8', 'level 2: 8% is enough');
+    eq(close(2, 1079), '1 undefined 7.9');
+    eq(close(1, 900), '0 undefined -10', 'a missed month: nothing');
+    eq(close(1, 1200, 2), '3 bankFull 20', 'the bank fills: the extra token is lost');
+    eq(close(0, 1200), '1 undefined undefined', 'without it');
+    eq(E.cityHallThreshold(endsGame({ 'permit-friends-at-city-hall': 5 })), 2); eq(E.cityHallThreshold(endsGame({})), null);
+  });
+
+  test('ends: Construction Manager: reserve one extra draft card a month (two at level 2) in one slot; replacing asks; taken at a later draft as the pick; never expires', function () {
+    const s = endsGame({ 'construction-construction-manager': 1 }, { monthly: false });
+    endsWeek(s, 300);
+    eq(E.reservesLeft(s), 1); eq(E.reservedOffer(s), null, 'nothing reserved yet');
+    const card = clone(s.draft.offered[1]);
+    const r = E.reserveCard(s, 1);
+    eq(r.ok, true, r.reason);
+    eq(s.draft.offered.length + ' ' + s.cardReserve.card.familyId + ' ' + E.reservesLeft(s), '2 ' + card.familyId + ' 0', 'it leaves the draft; the month\'s reserve is used');
+    eq(E.reservedOffer(s), null, 'not offered back in the draft it was reserved in');
+    eq(E.reserveCard(s, 0).reason, 'No reserves left this month.');
+    endsPick(s); eq(s.equipped.length + s.nextWeekCards.length, 1, 'and the pick is still taken');
+    endsWeek(s, 300);
+    eq(E.reservedOffer(s).familyId, card.familyId, 'a later draft offers it first');
+    assert(!s.draft.offered.some(function (c) { return c.familyId === card.familyId; }), 'and never deals it twice');
+    endsPick(s); endsWeek(s, 300); endsPick(s); endsWeek(s, 1300);
+    eq(s.week + ' ' + s.draft.rollover + ' ' + E.reservesLeft(s), '4 true 0', 'the month-close draft counts for the month it closes');
+    endsPick(s); endsWeek(s, 300);
+    eq(s.week + ' ' + E.reservesLeft(s), '5 1', 'a new month, a new reserve');
+    const ask = E.reserveCard(s, 0);
+    eq(ask.ok + ' ' + ask.needsReplace, 'false true', 'one slot: replacing asks first');
+    const next = clone(s.draft.offered[0]);
+    eq(E.reserveCard(s, 0, true).ok, true);
+    eq(s.cardReserve.card.familyId, next.familyId, 'the new card replaces it; the old one goes back to the pool');
+    endsPick(s); endsWeek(s, 300);
+    const taken = E.reservedOffer(s).familyId, perm = E.family(s, taken).duration === 'permanent';
+    eq(E.pickCard(s, E.RESERVED).ok, true, 'taken as the pick');
+    eq(s.cardReserve.card, null, 'the reserve is empty again');
+    assert((perm ? s.equipped : s.nextWeekCards).some(function (c) { return c.familyId === taken; }), 'and it is in play');
+    const two = endsGame({ 'construction-construction-manager': 2 }, { monthly: false });
+    endsWeek(two, 300); eq(E.reserveCard(two, 0).ok, true); eq(E.reservesLeft(two), 1, 'level 2: one left');
+    endsPick(two); endsWeek(two, 300); eq(E.reserveCard(two, 0, true).ok, true); eq(E.reservesLeft(two), 0);
+    eq(E.reserveCard(endsWeek(endsGame({}, { monthly: false }), 300), 0).reason, 'Reserving needs Construction Manager.');
+  });
+
+  test('ends: Construction Manager: the reserve survives a save and the year end; from level 3 a reserved card may rise a tier (+20% a level), rolled when reserved', function () {
+    const s = endsGame({ 'construction-construction-manager': 1 });
+    endsWeek(s, 1100); eq(E.reserveCard(s, 0).ok, true);
+    const kept = clone(s.cardReserve.card);
+    endsPick(s);
+    const L = PM.save.loadEnvelope(PM.save.parseSave(saveText(s)).envelope, 0).state;
+    eq(JSON.stringify(L.cardReserve.card), JSON.stringify(kept), 'saved and loaded');
+    for (let m = 1; m < 12; m++) { endsWeek(s, 1100); if (m < 11) endsPick(s); }
+    eq(s.runComplete, true); eq(E.startNextYear(s).ok, true);
+    eq(JSON.stringify(s.cardReserve.card), JSON.stringify(kept), 'a new year keeps it');
+    eq(s.opening.offered.some(function (c) { return c.familyId === kept.familyId; }), false, 'the opening draft never deals it');
+    eq(E.pickOpening(s, 0).ok, true);
+    endsWeek(s, 1100); eq(E.reservedOffer(s).familyId, kept.familyId, 'Year 2\'s first draft offers it');
+    let rose = 0, n = 0;
+    for (let i = 1; i <= 150; i++) {
+      const g = endsGame({ 'construction-construction-manager': 4 }, { seed: i });
+      endsWeek(g, 1100);
+      const idx = g.draft.offered.findIndex(function (c) { return c.rarity && c.rarity !== 'S'; });
+      if (idx < 0) continue;
+      const from = g.draft.offered[idx].rarity;
+      E.reserveCard(g, idx); n++;
+      if (g.cardReserve.card.up) { rose++; eq(g.cardReserve.card.rarity, E.nextRarity(from), 'one tier up'); }
+    }
+    assert(rose > n * 0.25 && rose < n * 0.55, 'level 4: about 40% rise (' + rose + ' of ' + n + ')');
+    const g3 = endsGame({ 'construction-construction-manager': 2 }); endsWeek(g3, 1100);
+    for (let i = 0; i < 2; i++) { E.reserveCard(g3, 0, true); eq(g3.cardReserve.card.up, undefined, 'level 2: no rise'); }
+  });
+
+  test('ends: Ribbon Cutting: week cards last two weeks (the second as "1 wk"), never dealt again while in play; further levels: week cards +10%', function () {
+    const s = endsGame({ 'construction-ribbon-cutting': 1 }, { monthly: false });
+    endsWeek(s, 300);
+    s.draft.offered[0] = { familyId: 'ce-slots', rarity: 'B' };
+    endsPick(s);
+    eq(s.nextWeekCards[0].weeks, 2, 'two weeks');
+    const base = s.config.stages.find(function (x) { return x.id === 'ce'; }).slots;
+    eq(E.startWeek(s, T0).ok, true); eq(E.stageSlots(s, 'ce'), base + 2, 'week 2');
+    E.syncClock(s, T0 + W(s)); s.totals.rawPassings += 300; eq(E.endWeek(s).ok, true);
+    assert(!s.draft.offered.some(function (c) { return c.familyId === 'ce-slots'; }), 'not dealt while it runs on');
+    endsPick(s);
+    eq(s.nextWeekCards.filter(function (c) { return c.familyId === 'ce-slots'; }).map(function (c) { return c.weeks; }).join(), '1', 'into week 3 with one week left');
+    eq(E.startWeek(s, T0).ok, true); eq(E.stageSlots(s, 'ce') >= base + 2, true, 'week 3 still has it');
+    E.syncClock(s, T0 + W(s)); eq(E.endWeek(s).ok, true); endsPick(s);
+    eq(s.nextWeekCards.some(function (c) { return c.familyId === 'ce-slots'; }), false, 'then it is gone');
+    const one = endsGame({}, { monthly: false }); endsWeek(one, 300); one.draft.offered[0] = { familyId: 'ce-slots', rarity: 'B' }; endsPick(one);
+    eq(one.nextWeekCards[0].weeks, undefined, 'without it: one week, as before');
+    const b = endsGame({ 'construction-ribbon-cutting': 2 });
+    eq(E.cardValue(b, { familyId: 'ce-kickoff', rarity: 'C' }) + ' ' + E.cardValue(b, { familyId: 'ce-slots', rarity: 'S' }) + ' ' + E.cardValue(b, { familyId: 'ce-speed', rarity: 'C' }),
+      '28 4 10', 'level 2: week cards +10% (25 to 27.5, shown and played as 28; 4 slots x 1.1 = 4.4 rounds to 4); a permanent perk unchanged');
+    eq(E.cardValue(endsGame({ 'construction-ribbon-cutting': 1 }), { familyId: 'ce-kickoff', rarity: 'C' }), 25, 'level 1: no boost');
+  });
+
+  test('ends: Activation Lead doubles the S odds (3% to 6%, +1 point a level, taken from C); Fiscal Close Champion puts one Fiscal Close card in every month-close draft and pays +10% a level', function () {
+    eq(JSON.stringify(E.rarityWeights(endsGame({}))), JSON.stringify(PM.config.rarityWeights));
+    const w1 = E.rarityWeights(endsGame({ 'activation-activation-lead': 1 })), w3 = E.rarityWeights(endsGame({ 'activation-activation-lead': 3 }));
+    eq([w1.C, w1.B, w1.A, w1.S].join() + ' ' + [w3.C, w3.S].join(), '52,30,12,6 50,8', 'level 1: S 6 of 100; level 3: 8');
+    const s = endsGame({ 'activation-fiscal-close-champion': 1 });
+    for (let m = 0; m < 6; m++) {
+      endsWeek(s, 1100);
+      const fc = s.draft.offered.filter(function (c) { return E.family(s, c.familyId).category === 'fiscal'; });
+      eq(fc.length + ' ' + fc.filter(function (c) { return c.champion; }).length, '1 1', 'month ' + (m + 1) + ': one Fiscal Close card, marked');
+      if (m === 0) { s.tokens = 1; eq(E.rerollDraft(s).ok, true); eq(s.draft.offered.filter(function (c) { return c.champion; }).length, 1, 'a reroll keeps it'); }
+      const i = s.draft.offered.findIndex(function (c) { return c.champion; });
+      if (m === 1) { eq(E.pickCard(s, i).ok, true); assert(!('champion' in s.equipped[s.equipped.length - 1]), 'the mark stays in the draft'); }
+      else eq(E.pickCard(s, s.draft.offered.findIndex(function (c) { return !c.champion; }), s.equipped.length ? s.equipped[0].familyId : undefined).ok, true);
+    }
+    const wk = endsGame({ 'activation-fiscal-close-champion': 1 }, { monthly: false });
+    endsWeek(wk, 300); eq(wk.draft.offered.some(function (c) { return c.champion; }), false, 'a weekly draft is not forced');
+    const two = endsGame({ 'activation-fiscal-close-champion': 2 });
+    two.equipped = [{ familyId: 'same-hub-same-night', rarity: null }, { familyId: 'strong-finish', rarity: null }];
+    eq(E.describeCard(two, two.equipped[0]).effect, 'Bonus passings worth 55% of the passings of the first pair of same-hub Jobs to clear in a week.', 'level 2: the face reads 55%');
+    eq(E.describeCard(two, two.equipped[1]).effect, 'Bonus passings worth 22% of the week\'s raw passings.');
+    endsWeek(two, 1100);
+    eq(two.draft.offered.some(function (c) { return c.champion; }), false, 'both Fiscal Close cards in play: none to add');
+  });
+
+  test('save: a Build 15 (v6) save migrates to Build 16 (v7): no card reserved, no free rerolls, week cards keep one week, the ten ends at level 0; the token limit follows Long-Range Plan', function () {
+    const s = endsGame({ 'ce-start': 1 }, { monthly: false });
+    s.bonusBank = 500;
+    endsWeek(s, 300);
+    s.activeWeekCards = [{ familyId: 'ce-slots', rarity: 'B' }];
+    const e = JSON.parse(saveText(s));
+    e.version = 6; e.build = '15'; e.run.build = '15';
+    delete e.state.config.ends; delete e.state.rng.ends; delete e.state.cardReserve; delete e.state.draft.free;
+    e.state.tree.levels['ce-capacity-lead'] = 1; // an older build's level, which Build 15 could not have sold: refunded
+    const p = PM.save.parseSave(JSON.stringify(e));
+    eq(p.ok, true, p.reason); eq(p.fromVersion, 6); eq(p.envelope.version, 7); eq(p.envelope.run.build, '15', 'the run keeps its build');
+    const st = p.envelope.state;
+    eq(JSON.stringify(st.cardReserve), JSON.stringify(E.newCardReserve()), 'nothing reserved, no reserve used');
+    eq(st.draft.free, 0); eq(JSON.stringify(st.config.ends), JSON.stringify(PM.config.ends));
+    eq(st.rng.ends, s.rng.ends, 'the same ends stream a new game of this seed has');
+    eq(st.tree.levels['ce-capacity-lead'], undefined, 'end levels start at 0');
+    const b = clone(st); b.tree.levels['ce-capacity-lead'] = 0;
+    near(st.bonusBank, 500 + TT.price(b, 'ce-capacity-lead', 0, true), 'refunded at its plain price', 1e-9);
+    const L = PM.save.loadEnvelope(p.envelope, 0).state;
+    eq(L.activeWeekCards[0].weeks, undefined); endsPick(L);
+    eq(L.nextWeekCards.some(function (c) { return c.familyId === 'ce-slots'; }), false, 'a week card in play keeps its one week');
+    const over = JSON.parse(saveText(s)); over.state.tokens = 4;
+    eq(PM.save.parseSave(JSON.stringify(over)).ok, false, 'four tokens without Long-Range Plan: rejected');
+    over.state.tree.levels['ce-long-range-plan'] = 1;
+    eq(PM.save.parseSave(JSON.stringify(over)).ok, true, 'with it, up to 5');
+    const badRes = JSON.parse(saveText(s)); badRes.state.cardReserve.card = { familyId: 'nope', rarity: 'C' };
+    eq(PM.save.parseSave(JSON.stringify(badRes)).ok, false, 'an unknown reserved card is rejected');
   });
 
   return { run: run };

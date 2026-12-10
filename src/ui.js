@@ -3041,10 +3041,9 @@
   const TT_HATCH = '<defs><pattern id="tt-hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">' +
     '<rect width="7" height="7" fill="#1B1729"/><path d="M0.5 0 V7" stroke="rgba(138,127,181,.22)" stroke-width="1"/></pattern></defs>';
   // How an unlock looks: owned (anything with a level bought), buyable (its next step can be bought, bank aside), locked
-  // (needs the one before it), or locked when it comes in the next update.
+  // (needs the one before it).
   function ttLook(n) {
     const st = TR.status(state, n.id);
-    if (st === 'deferred') return 'locked';
     if (TR.level(state, n.id) > 0) return 'owned';
     return st;
   }
@@ -3157,11 +3156,11 @@
     // The unlocks, in line order (the Tab order): the node, line A, line B (branch A, then branch B), line C, line D.
     nodes.forEach(function (n) {
       const nd = L.nodes[n.id], x = nd.x, y = nd.y, look = ttLook(n), c = ttColor(n), on = n.id === sel;
-      const lv = TR.level(state, n.id), cap = TR.cap(state, n.id), deferred = TR.status(state, n.id) === 'deferred';
+      const lv = TR.level(state, n.id), cap = TR.cap(state, n.id);
       const nameFill = n.kind === 'start' || on ? '#F2EEFF' : look === 'locked' ? '#A89CCF' : '#F2EEFF';
       const lvFill = n.kind === 'start' ? '#C9B6FF' : look === 'locked' ? '#8A7FB5' : c;
       const lineName = n.kind === 'start' ? 'Start' : TR.PORTS[n.line] + ' · ' + TR.lineNames(stage)[n.line];
-      const stateWord = deferred ? 'coming in the next update' : n.kind === 'tri' ? (TR.owned(state, n.id) ? 'unlocked' : look === 'locked' ? 'locked' : 'can be unlocked')
+      const stateWord = n.kind === 'tri' ? (TR.owned(state, n.id) ? 'unlocked' : look === 'locked' ? 'locked' : 'can be unlocked')
         : 'level ' + lv + ' of ' + cap + (look === 'locked' ? ', locked' : '');
       const sayAfford = ttAffordable(n.id) ? ', can be afforded now' : '';
       const lab = '<g class="tt-lab" data-lab="' + n.id + '">' + nd.label.lines.map(function (ln) {
@@ -3195,15 +3194,13 @@
   // raises or what raises it, needs, cost and the bank after. Under it, the sheet's title block.
   function ttDetails(n, w) {
     const stage = n.stage, c = ttColor(n), lv = TR.level(state, n.id), cap = TR.cap(state, n.id);
-    const status = TR.status(state, n.id), price = TR.cost(state, n.id);
+    const price = TR.cost(state, n.id);
     const lineName = n.kind === 'start' ? 'Start · ' + TR.STAGE_NAMES[stage] : TR.PORTS[n.line] + ' · ' + TR.lineNames(stage)[n.line] + (n.branch ? ' · branch ' + (n.branch === 'A' ? 1 : 2) : ''); // branches 1 and 2 (A to D name the lines)
     const row = function (k, v, cls, hook) { return '<span class="tt-row"' + (hook ? ' data-test="' + hook + '"' : '') + '><span class="k">' + k + '</span><b' + (cls ? ' class="' + cls + '"' : '') + '>' + v + '</b></span>'; };
     const parts = TR.detailsText(n).filter(function (t) { return !/^Raises the level cap/.test(t); });
     let html = '<span class="label tt-dline" style="color:' + c + '">' + esc(lineName) + '</span><h3 class="tt-dname" data-test="tree-detail-name">' + esc(n.name) + '</h3>' +
       '<p class="tt-effect" data-test="tree-detail-effect">' + esc(parts[0] || '') + '</p>' +
       (parts[1] ? '<p class="tt-more" data-test="tree-detail-more">' + esc(parts[1]) + '</p>' : '');
-    const note = TR.deferredNote(n);
-    if (note) html += '<p class="tt-note" data-test="tree-detail-deferred">' + esc(note) + '</p>';
     if (n.kind !== 'tri') {
       const by = TR.raisedBy(n.id)[0];
       html += '<div class="tt-sec">' + row('Level', lv + ' / ' + cap + (n.kind === 'end' ? ' · end' : ''), '', 'tree-detail-level') +
@@ -3223,8 +3220,7 @@
     const met = !needs || TR.owned(state, needs.id);
     const bank = state.bonusBank;
     html += '<div class="tt-sec">' + row('Needs', needs ? esc(needs.name) + (met ? ' ✓' : '') : '—', met ? 'tt-ok' : 'tt-dim');
-    if (status === 'deferred') html += row('Cost', 'Coming in the next update', 'tt-dim');
-    else if (price === null) html += row('Cost', n.kind === 'tri' ? 'Unlocked' : 'At its level cap', 'tt-dim');
+    if (price === null) html += row('Cost', n.kind === 'tri' ? 'Unlocked' : 'At its level cap', 'tt-dim');
     else html += row('Cost', fmt(price) + ' bonus', 'gold') + row('Bank after', bank >= price ? fmt(Math.floor(bank - price)) : 'Short by ' + fmt(Math.ceil(price - bank)), bank >= price ? '' : 'tt-short');
     html += '</div>';
     const cnt = TR.count(state, stage);
@@ -3257,7 +3253,6 @@
     const chk = TR.canBuy(state, sel), price = TR.cost(state, sel);
     let primary;
     if (!w.open) primary = primaryBtn('data-test="tree-buy" disabled', w.week ? 'Opens at Q' + w.quarter + ' close (week ' + w.week + ')' : w.missed ? 'Closed: the year was missed' : 'Opens at the next quarter close');
-    else if (TR.status(state, sel) === 'deferred') primary = primaryBtn('data-test="tree-buy" disabled', 'Coming in the next update');
     else if (price === null) primary = primaryBtn('data-test="tree-buy" disabled', n.kind === 'tri' ? esc(n.name) + ' is unlocked' : esc(n.name) + ' is at its level cap');
     else primary = primaryBtn('data-test="tree-buy" data-sv="tree-buy" data-arg="' + sel + '"' + (chk.ok ? '' : ' disabled'), (chk.ok ? 'Buy ' : !TR.needsMet(state, sel) ? 'Locked: ' : 'Not enough bonus: ') + esc(n.name) +
       (n.kind !== 'tri' && TR.level(state, sel) > 0 ? ' level ' + (TR.level(state, sel) + 1) : '') + ' · ' + fmt(price));

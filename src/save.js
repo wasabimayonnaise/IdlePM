@@ -16,6 +16,10 @@
 // (state.nextIssuePlan) and issue-added work on each unit of work (unit.issue).
 // Version 6 (Build 15) redrew the tech tree: four lines from a levelled start node, levelled ends, caps by shape, the
 // auto-clickers on their own line D (state.abilities.auto.acc), and state.tree.redrawn for the one-time notice.
+// Version 7 (Build 16) made the ten draft, token and perk ends buyable: their numbers (state.config.ends), the 'ends'
+// random stream, Construction Manager's reserved card (state.cardReserve), the free rerolls left in an open draft
+// (state.draft.free), and on cards: weeks (a week card's weeks left, Ribbon Cutting), up (a draft card's tier rise) and
+// champion (Fiscal Close Champion's card in a draft).
 // The gameplay snapshot never holds timers, pointer, focus, hover or Crew Check-In state.
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
@@ -31,15 +35,15 @@
   'use strict';
 
   const FORMAT = 'idlepm-save';
-  const VERSION = 6;
-  const BUILD = '15';                  // game build; also recorded in each run's metadata when it starts
+  const VERSION = 7;
+  const BUILD = '16';                  // game build; also recorded in each run's metadata when it starts
   const KEYS = { run: 'idlepm:run', history: 'idlepm:history', historyDamaged: 'idlepm:history-damaged', lock: 'idlepm:lock', ping: 'idlepm:ping', probe: 'idlepm:probe' };
   const CHECKPOINT_MS = 5000;          // autosave interval while a week is running
   const MAX_IMPORT_CHARS = 20 * 1024 * 1024;
   const SEED_MAX = 4294967295;         // seeds are 32-bit unsigned integers
   const RANDOM_SEED_MAX = 999999999;   // random seeds stay at most 9 digits so they are easy to type
   const PHASES = ['opening', 'ready', 'running', 'friday', 'draft', 'recap'];
-  const RNG_STREAMS = ['arrivals', 'issues', 'draft', 'opening', 'risk', 'reroll', 'scope', 'reserve', 'reserveBase'];
+  const RNG_STREAMS = ['arrivals', 'issues', 'draft', 'opening', 'risk', 'reroll', 'scope', 'reserve', 'reserveBase', 'ends'];
 
   // Older saves are upgraded one version at a time: MIGRATIONS[n] turns a version-n envelope into version n+1.
   // A later phase that adds fields (stat counters, history) adds a step here that marks them not tracked.
@@ -111,6 +115,28 @@
       // The one-time notice (ui.js startRun) only for a game that owned something in the old tree.
       if (Object.keys(levels).length) s.tree.redrawn = { refund: refund, levels: removed };
       if (s.abilities) s.abilities.auto.acc = {};
+      return e;
+    },
+    // v6 (Build 15) -> v7 (Build 16): the ten draft, token and perk ends can be bought. Their rules (config.ends) and
+    // random stream are added; no card is reserved and no reserve is used; an open draft has no free rerolls; week cards
+    // already in play keep their one week. The ten ends could not be bought in Build 15, so their levels start at 0 (a
+    // level an older build sold is refunded at its plain price, like the Build 15 redraw).
+    6: function (e) {
+      e.version = 7;
+      const s = e.state;
+      s.config.ends = JSON.parse(JSON.stringify(CFG.ends));
+      s.rng.ends = E.endsSeed(s.seeds);
+      s.cardReserve = E.newCardReserve();
+      if (s.draft) s.draft.free = 0;
+      const levels = (s.tree && s.tree.levels) || {};
+      let refund = 0;
+      Object.keys(TR.END_OF).forEach(function (type) {
+        const id = TR.END_OF[type];
+        if (['draftCards', 'tokenBank', 'freeRerolls', 'designPerks', 'permitUpgrade', 'cityHall', 'reserve', 'weekCards', 'sOdds', 'champion'].indexOf(type) < 0) return;
+        while (levels[id] > 0) { levels[id]--; refund += TR.price(s, id, levels[id], true); }
+        delete levels[id];
+      });
+      s.bonusBank += refund;
       return e;
     }
   };
@@ -296,7 +322,6 @@
     check(typeof s.paused === 'boolean', 'the pause flag is missing');
     check(typeof s.simMs === 'number' && s.simMs >= 0 && s.simMs <= c.weekSeconds * 1000 + 1e-6, 'the week clock is out of range');
     check(c.timeSpeeds.indexOf(s.timeSpeed) >= 0, 'the game speed is invalid');
-    check(isInt(s.tokens, 0, c.rerolls.maxTokens), 'the token count is out of range');
     check(Array.isArray(s.jobs) && s.jobs.every(function (j) { return isObj(j) && typeof j.id === 'string'; }), 'the Job list is invalid');
     check(new Set(s.jobs.map(function (j) { return j.id; })).size === s.jobs.length, 'the Job list has duplicate IDs');
     check(isInt(s.nextId) && isInt(s.seq) && isInt(s.arrivalCursor, 0) && isInt(s.reserveCount, 0), 'the intake counters are invalid');
@@ -319,6 +344,11 @@
       return n && isInt(s.tree.levels[id], 0) && (n.kind !== 'tri' || s.tree.levels[id] <= 1);
     }), 'the tech tree has an unknown unlock');
     check(s.tree.redrawn === undefined || (isObj(s.tree.redrawn) && typeof s.tree.redrawn.refund === 'number'), 'the tech tree notice is invalid');
+    check(isObj(c.ends) && Array.isArray(c.ends.draftCards) && Array.isArray(c.ends.reserves), 'the end reward rules (config) are missing');
+    check(isInt(s.tokens, 0, E.maxTokens(s)), 'the token count is out of range');
+    const rs = s.cardReserve;
+    check(isObj(rs) && (rs.card === null || cards([rs.card])) && isInt(rs.used, 0) && (rs.card === null || (isInt(rs.year, 1) && isInt(rs.week, 1) && isInt(rs.month, 0))),
+      'the reserved card is invalid');
     check(s.issue === null || (isObj(s.issue) && Array.isArray(s.issue.options) && s.issue.options.length === 2 && s.phase === 'running' &&
       (s.issue.pending === undefined || (isObj(s.issue.pending) && isInt(s.issue.pending.choice, 0, 1) && isObj(s.issue.pending.outcome) &&
         !!E.abilities.get(s.issue.pending.ability)))), 'the pending issue is invalid');
@@ -328,7 +358,7 @@
       isObj(ab.armed) && Object.keys(ab.armed).every(known) && Array.isArray(ab.effects) && ab.effects.every(function (fx) { return isObj(fx) && known(fx.id) && Array.isArray(fx.targets); }) &&
       Array.isArray(ab.log) && isObj(ab.auto) && typeof ab.auto.next === 'number' && isObj(ab.auto.count), 'the abilities are invalid');
     check(s.nextIssuePlan === null || s.nextIssuePlan === undefined || (isObj(s.nextIssuePlan) && isInt(s.nextIssuePlan.week, 1) && isInt(s.nextIssuePlan.year, 1)), 'the issue plan is invalid');
-    check(s.phase !== 'draft' || (isObj(s.draft) && cards(s.draft.offered)), 'the draft offers are missing');
+    check(s.phase !== 'draft' || (isObj(s.draft) && cards(s.draft.offered) && isInt(s.draft.free, 0)), 'the draft offers are missing');
     check(s.phase !== 'opening' || (isObj(s.opening) && cards(s.opening.offered)), 'the opening offers are missing');
     check(s.phase !== 'recap' || isObj(s.recap), 'the month recap is missing');
     const bad = ST.validate(s.stats, c);
@@ -340,7 +370,7 @@
     E.monthView(s); E.clockView(s); E.fiscalYearView(s);
     s.config.stages.forEach(function (st) { E.stageJobs(s, st.id); E.queueOrder(s, st.id); E.stageSlots(s, st.id); });
     s.jobs.forEach(function (j) { if (j.stage !== 'cleared') { E.jobView(s, j); E.whereIs(s, j); E.followUpView(s, j.id); } });
-    s.equipped.concat(s.activeWeekCards, s.nextWeekCards, s.draft ? s.draft.offered : [], s.opening ? s.opening.offered : [])
+    s.equipped.concat(s.activeWeekCards, s.nextWeekCards, s.draft ? s.draft.offered : [], s.opening ? s.opening.offered : [], s.cardReserve.card ? [s.cardReserve.card] : [])
       .forEach(function (card) { E.describeCard(s, card); });
     ST.snapshot(s, E);
     return s;

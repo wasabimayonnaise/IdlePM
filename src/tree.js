@@ -46,7 +46,8 @@
   //   templateCut {template, field}, templateFree {template, field}, hubBatch, typical, standingPermit, mobilized, cutover,
   //   ability, amp (a plain triangle), and line D's auto (clicks a second), autoWeight (%), autoSecond, autoRate, autoAll.
   // An end's level 1 is its effect; each further level adds `next` ({ type, per }: read by value() like any upgrade's).
-  // deferred: 'end' (shown, no effect yet; a deferred end cannot be bought): the ten draft, token and perk ends.
+  // The ten draft, token and perk ends (Build 16): draftCards, tokenBank, freeRerolls, designPerks, permitUpgrade, cityHall,
+  // reserve, weekCards, sOdds, champion. The engine reads their levels (endLevel); their numbers are config.ends.
   const U = function (name, effect, extra) { return Object.assign({ name: name, effect: effect }, extra || {}); };
   const ability = function (name, every, text) { return { type: 'ability', ability: name, every: every, text: text }; };
   const amp = { type: 'amp' };
@@ -63,7 +64,7 @@
           U('Single-Drop Path', { type: 'housings', max: 1, per: 6 }),
           U('Queue Sweep', { type: 'aged', per: 8 }),
           U('Capacity Planner', amp),
-          U('Capacity Lead', { type: 'none', text: 'Drafts offer 4 cards instead of 3.' }, { deferred: 'end' })] },
+          U('Capacity Lead', { type: 'draftCards', text: 'Drafts offer 4 cards instead of 3.' })] },
         { name: 'Forecasting', nodes: [
           U('Survey Margin', { type: 'issueWork', per: 8 }),
           U('Data Hygiene', { type: 'issueChance', per: 4 }),
@@ -81,7 +82,7 @@
           U('Hub Batching', { type: 'hubBatch', pct: 10 }),
           U('Headroom', { type: 'rawPct', per: 1 }),
           U('Node Split Program', ability('Node Split', 5, 'the next 5 Jobs to finish Capacity Engineering get +25% passings')),
-          U('Long-Range Plan', { type: 'none', text: 'Token bank holds 5 instead of 3, plus 1 free token at each quarter close.' }, { deferred: 'end' })] }
+          U('Long-Range Plan', { type: 'tokenBank', text: 'The token bank holds 5 instead of 3, plus 1 free token at each quarter close.' })] }
       ]
     },
     design: {
@@ -94,7 +95,7 @@
           U('Simple Route Path', { type: 'housings', max: 1, per: 6 }),
           U('Block Library', { type: 'housings', min: 2, per: 5 }),
           U('CAD Station', amp),
-          U('Design Lead', { type: 'none', text: 'One free reroll at each month close (no token used).' }, { deferred: 'end' })] },
+          U('Design Lead', { type: 'freeRerolls', text: 'One free reroll at each month-close draft (no token used; unused ones are lost when the draft ends).' })] },
         { name: 'Walkout', nodes: [
           U('Walkout Notes', { type: 'issueWork', per: 8 }),
           U('Easement Check', { type: 'issueChance', per: 4 }),
@@ -112,7 +113,7 @@
           U('Typical Section', { type: 'typical', per: 2, max: 10 }),
           U('Efficient Route', { type: 'rawPct', per: 1 }),
           U('Value Engineering', ability('Redesign', 5, 'the 2 Jobs in Design with the most housings get +30% passings')),
-          U('Design Standards', { type: 'none', text: 'Design perks +10%.' }, { deferred: 'end' })] }
+          U('Design Standards', { type: 'designPerks', text: 'Design perks are worth 10% more (their cards show the new numbers).' })] }
       ]
     },
     permit: {
@@ -125,7 +126,7 @@
           U('Over-the-Counter Path', { type: 'housings', max: 1, per: 6 }),
           U('Bundled Submittal', { type: 'sameHub', per: 4 }),
           U('Permit Clerk', amp),
-          U('Permit Lead', { type: 'none', text: 'Upgrade tokens raise a card two tiers instead of one.' }, { deferred: 'end' })] },
+          U('Permit Lead', { type: 'permitUpgrade', text: 'An upgrade raises a perk two tiers instead of one (never past S).' })] },
         { name: 'Plan Check', nodes: [
           U('Pre-Check', { type: 'issueWork', per: 8 }),
           U('Complete Packets', { type: 'issueChance', per: 4 }),
@@ -143,7 +144,7 @@
           U('Standing Permit', { type: 'standingPermit', every: 3, pct: 25 }),
           U('Wider Scope', { type: 'rawPct', per: 1 }),
           U('Master Agreement', ability('Blanket Permit', 5, 'the 4 Jobs at the front of the Permitting queue start 75% done')),
-          U('Friends at City Hall', { type: 'none', text: '+1 extra token at any month close that beat its goal by 10% or more.' }, { deferred: 'end' })] }
+          U('Friends at City Hall', { type: 'cityHall', text: '+1 extra token at any month close that beats its goal by 10% or more.' })] }
       ]
     },
     construction: {
@@ -156,7 +157,7 @@
           U('Single-Drop Crew', { type: 'housings', max: 1, per: 6 }),
           U('Crew Coordination', { type: 'housings', min: 3, per: 5 }),
           U('Crew Dispatch', amp),
-          U('Construction Manager', { type: 'none', text: 'Once a month, keep one draft card in reserve to take in a later draft.' }, { deferred: 'end' })] },
+          U('Construction Manager', { type: 'reserve', text: 'Once a month, reserve one draft card on top of your pick, and take it at any later draft. One reserve slot; a reserved card never expires.' })] },
         { name: 'Locates', nodes: [
           U('Pothole First', { type: 'issueWork', per: 8 }),
           U('Locate Tickets', { type: 'issueChance', per: 4 }),
@@ -174,7 +175,7 @@
           U('Mobilized Crew', { type: 'mobilized', pct: 10 }),
           U('Extra Drops', { type: 'rawPct', per: 1 }),
           U('Night Shift', ability('Night Shift', 5, 'Construction works at double speed for 3 workdays')),
-          U('Ribbon Cutting', { type: 'none', text: 'Week cards last two weeks.' }, { deferred: 'end' })] }
+          U('Ribbon Cutting', { type: 'weekCards', text: 'Week cards last two weeks.' })] }
       ]
     },
     activation: {
@@ -187,7 +188,7 @@
           U('Quick Cut Path', { type: 'housings', max: 1, per: 6 }),
           U('Same-Hub Cut', { type: 'sameHub', per: 4 }),
           U('Cutover Desk', amp),
-          U('Activation Lead', { type: 'none', text: 'S-tier odds in drafts doubled (3% to 6%).' }, { deferred: 'end' })] },
+          U('Activation Lead', { type: 'sOdds', text: 'S-tier odds in drafts doubled (3% to 6%).' })] },
         { name: 'Light Levels', nodes: [
           U('Clean Connectors', { type: 'issueWork', per: 8 }),
           U('Pre-Sweep', { type: 'issueChance', per: 4 }),
@@ -205,7 +206,7 @@
           U('Cutover Batch', { type: 'cutover', pct: 5 }),
           U('Subscriber Count', { type: 'rawPct', per: 1 }),
           U('Launch Party', ability('Launch Party', 5, 'Jobs clearing in the next 3 workdays deliver +25% raw passings')),
-          U('Fiscal Close Champion', { type: 'none', text: 'Every month-close draft includes one Fiscal Close card.' }, { deferred: 'end' })] }
+          U('Fiscal Close Champion', { type: 'champion', text: 'Every month-close draft includes one Fiscal Close card.' })] }
       ]
     }
   };
@@ -229,29 +230,29 @@
       U(N[4], { type: 'autoAll', next: { type: 'autoWeight', per: AUTO_ALL } }, { more: 'Each further level: auto-clicks are worth ' + AUTO_ALL + '% more.' })] };
   }
   // Ends: what each further level adds (design/tree-v2.md section 3; Balance). `next` is read by the engine; the ten
-  // deferred ends only describe theirs.
+  // draft, token and perk ends describe theirs here and the engine reads their levels (config.ends has the numbers).
   const PAYOUT = { type: 'riskyPayout', per: 50 };
   const END_MORE = {
-    'Capacity Lead': ['Level 2: drafts offer 5 cards. After that, each level: +10% chance a draft card rolls one tier higher.'],
+    'Capacity Lead': ['Level 2: drafts offer 5 cards. After that, each level: +10% chance each draft card rolls one tier higher.'],
     'Risk Register': ['Each further level: payouts +50%.', PAYOUT],
     'Post-Mortem': ['Each further level: that issue costs 10% less again (40%, then 30%, and so on).', { type: 'postMortemCut', per: 10 }],
     'Long-Range Plan': ['Each further level: the token bank holds 1 more.'],
-    'Design Lead': ['Each further level: +1 free reroll at each quarter close.'],
+    'Design Lead': ['Each further level: +1 free reroll at each quarter-close draft.'],
     'Design Review Board': ['Each further level: payouts +50%.', PAYOUT],
     'Contingency Route': ['Each further level: Design Risky losses add 15% less work.', { type: 'riskyLossWork', per: 15 }],
-    'Design Standards': ['Each further level: Design perks +5%.'],
+    'Design Standards': ['Each further level: Design perks are worth 5% more.'],
     'Permit Lead': ['Each further level: +15% chance an upgrade uses no token.'],
     'Resubmittal Record': ['Each further level: payouts +50%.', PAYOUT],
     'Paperless Filing': ['Each further level: those Jobs redo Design 15% faster.', { type: 'redoDesign', per: 15 }],
     'Friends at City Hall': ['Each further level: the goal needs 2% less (8%, then 6%, and so on).'],
-    'Construction Manager': ['Level 2: twice a month. After that, each level: 20% chance the kept card rises a tier.'],
+    'Construction Manager': ['Level 2: twice a month. After that, each level: +20% chance a reserved card rises a tier.'],
     'Zero Incident Record': ['Each further level: both payouts +50%.', PAYOUT],
     'Standby Crew': ['Each further level: Construction issues 3% less likely.', { type: 'issueChance', per: 3 }],
-    'Ribbon Cutting': ['Each further level: week card effects +10%.'],
+    'Ribbon Cutting': ['Each further level: week cards are worth 10% more.'],
     'Activation Lead': ['Each further level: S odds +1 point.'],
     'Five Nines': ['Each further level: payouts +50%.', PAYOUT],
     'Standing Window': ['Each further level: Activation issues 3% less likely.', { type: 'issueChance', per: 3 }],
-    'Fiscal Close Champion': ['Each further level: Fiscal Close card payouts +10%.']
+    'Fiscal Close Champion': ['Each further level: Fiscal Close cards pay 10% more.']
   };
 
   const slug = function (s) { return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); };
@@ -260,7 +261,7 @@
   // Node: { id, stage, kind: 'start'|'upgrade'|'tri'|'end', shape: 'start'|'circle'|'square'|'hex'|'tri'|'end',
   //   line: 0..3 (null for start), branch: null|'A'|'B', pos (0-based along the line; branch nodes continue after the split),
   //   needs: id|null, amp: the triangle before it on its line (null: fed by the start node), name, effect, more,
-  //   deferred, span (triangles: the upgrades and end they raise), order (line order, for focus) }
+  //   span (triangles: the upgrades and end they raise), order (line order, for focus) }
   const NODES = [], BY_ID = {}, BY_STAGE = {}, FEEDS = {};
   STAGES.forEach(function (stage) {
     const map = MAPS[stage];
@@ -1184,10 +1185,8 @@
   }
   function needsMet(state, id) { const n = BY_ID[id]; return !n.needs || owned(state, n.needs); }
   // 'owned' (a triangle bought, or anything else at its level cap), 'buyable' (its next level can be bought now, bank
-  // permitting), 'locked' (needs the unlock before it), 'deferred' (an end that comes in the next update).
+  // permitting), 'locked' (needs the unlock before it).
   function status(state, id) {
-    const n = BY_ID[id];
-    if (n.kind === 'end' && n.deferred) return 'deferred';
     if (!needsMet(state, id)) return 'locked';
     return level(state, id) >= cap(state, id) ? 'owned' : 'buyable';
   }
@@ -1195,7 +1194,6 @@
   function canBuy(state, id) {
     const n = BY_ID[id];
     if (!n) return { ok: false, reason: 'Unknown unlock.' };
-    if (n.kind === 'end' && n.deferred) return { ok: false, reason: 'Coming in the next update.' };
     if (!needsMet(state, id)) return { ok: false, reason: 'Needs ' + BY_ID[n.needs].name + ' first.' };
     const price = cost(state, id);
     if (price === null) return { ok: false, reason: n.kind === 'tri' ? n.name + ' is already unlocked.' : n.name + ' is at its level cap.' };
@@ -1217,14 +1215,13 @@
 
   // ---------- effect values the engine reads ----------
   // The sum of one effect type in a milestone: per x level for upgrades, `flat` for the start, the spec itself (via pick)
-  // for triangles and ends; an end's further levels add its `next` (per x (level - 1)). Deferred unlocks give nothing.
+  // for triangles and ends; an end's further levels add its `next` (per x (level - 1)).
   function value(state, stage, type, pick) {
     if (!state.tree) return 0;
     let sum = 0;
     const list = BY_STAGE[stage];
     for (let i = 0; i < list.length; i++) {
       const n = list[i], e = n.effect;
-      if (n.deferred) continue;
       const lv = level(state, n.id);
       if (!lv) continue;
       if (e.type === type && (!pick || pick(e))) sum += e.per !== undefined ? e.per * lv : e.flat !== undefined ? e.flat : e.pct !== undefined ? e.pct : e.add !== undefined ? e.add : 1;
@@ -1235,8 +1232,12 @@
   // The owned unlock of one effect type in a milestone (triangles and ends), or null.
   function ownedOf(state, stage, type) {
     if (!state.tree) return null;
-    return BY_STAGE[stage].find(function (n) { return n.effect.type === type && !n.deferred && owned(state, n.id); }) || null;
+    return BY_STAGE[stage].find(function (n) { return n.effect.type === type && owned(state, n.id); }) || null;
   }
+  // The level of the end with this effect type (the ten draft, token and perk ends, one each), 0 when not owned.
+  const END_OF = {};
+  NODES.forEach(function (n) { if (n.kind === 'end') END_OF[n.effect.type] = n.id; });
+  function endLevel(state, type) { return state.tree && END_OF[type] ? level(state, END_OF[type]) : 0; }
   function any(state) { return !!state.tree && Object.keys(state.tree.levels).some(function (k) { return state.tree.levels[k] > 0; }); }
 
   // ---------- player-facing text ----------
@@ -1292,10 +1293,6 @@
     if (n.more) parts.push(n.more);
     return parts;
   }
-  function deferredNote(n) {
-    if (!n.deferred) return '';
-    return 'Coming in the next update.';
-  }
 
   return {
     STAGES: STAGES, STAGE_NAMES: STAGE_NAMES, BADGES: BADGES, SHEETS: SHEETS, PORTS: PORTS, LINE_COLORS: LINE_COLORS, LINE_DASH: LINE_DASH,
@@ -1305,7 +1302,7 @@
     feeds: function (stage) { return FEEDS[stage].slice(); }, raisedBy: raisedBy,
     create: create, level: level, owned: owned, cap: cap, cost: cost, price: price, status: status, canBuy: canBuy, buy: buy, count: count,
     needsMet: needsMet, bought: bought, levelText: levelText,
-    value: value, ownedOf: ownedOf, any: any, effectText: effectText, detailsText: detailsText, deferredNote: deferredNote,
+    value: value, ownedOf: ownedOf, any: any, effectText: effectText, detailsText: detailsText, endLevel: endLevel, END_OF: END_OF,
     ROUTES: ROUTES, layout: layout, caps: caps, raisedBounds: raisedBounds, BAND: BAND, SEL_RING: SEL_RING, FOCUS_RING: FOCUS_RING, splitter: splitter, segmentsOf: segmentsOf, shapesOf: shapesOf, checkDrawing: checkDrawing, drawingOf: drawingOf,
     textWidth: textWidth, wrapName: wrapName, routeOf: function (stage) { return ROUTES[stage].route; }, WIDE_AREA: WIDE_AREA, NAME_PX: NAME_PX, NODE: NODE
   };
