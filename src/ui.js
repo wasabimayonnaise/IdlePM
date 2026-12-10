@@ -90,19 +90,19 @@
   // Note balloons (.pin) are filled in by renderNotes().
   const balloonPin = function (kind) { return '<span class="pin balloon n-' + kind + '" id="b-' + kind + '" data-test="note-balloon" data-note="' + kind + '" aria-hidden="true" hidden></span>'; };
   $('hud').innerHTML =
-    '<div class="clock-hud framed">' + SH.frame('clock') + '<div class="ring" id="h-ring"><svg viewBox="0 0 64 64" aria-hidden="true"><circle class="track" cx="32" cy="32" r="27" fill="none" stroke-width="8"/>' +
+    '<div class="clock-hud framed">' + SH.frame('clock', { cut: true }) + '<div class="ring" id="h-ring"><svg viewBox="0 0 64 64" aria-hidden="true"><circle class="track" cx="32" cy="32" r="27" fill="none" stroke-width="8"/>' +
     '<circle class="fill" id="h-ring-fill" cx="32" cy="32" r="27" fill="none" stroke-width="8" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0"/></svg>' +
     '<div class="ring-center" id="h-time"></div></div>' +
     '<div><div id="h-week" data-test="hud-week"><span class="month" id="h-month"></span><span class="sr-only"> - </span><span class="hud-data" id="h-weekline"></span></div>' +
     '<div id="h-day" data-test="hud-clock"></div><span id="h-fc" class="ab-noflag" data-test="forecast-none" hidden>No issue forecast</span></div></div>' +
     // Score panel: this month's raw passings (the gold total) against the month's base goal, and the bonus passings earned
     // this month beside it (they never count towards a goal). The head names the year and its goal.
-    '<div class="score framed" id="h-score">' + SH.frame('score') + balloonPin('goal') + '<div class="score-head"><span class="label" id="h-target-label" data-test="score-year"></span>' +
+    '<div class="score framed" id="h-score">' + SH.frame('score', { cut: true }) + balloonPin('goal') + '<div class="score-head"><span class="label" id="h-target-label" data-test="score-year"></span>' +
     '<span class="label">Goal <span id="h-target"></span><span class="yr-goal"> · Year <span id="h-year-goal" data-test="year-goal"></span></span></span></div>' +
     '<div class="score-row"><div class="score-chip total"><b id="h-raw" data-test="score-raw"></b><span class="label">Raw passings</span></div>' +
     '<div class="score-chip bonus"><b id="h-bonus" data-test="score-bonus"></b><span class="label">Bonus this month</span></div></div>' +
     '<div class="goalbar" id="h-goalbar" data-test="goal-bar" tabindex="0" role="progressbar" aria-valuemin="0" aria-describedby="perk-tip"><span id="h-bar"></span></div></div>' +
-    '<div class="hud-right"><section class="notes framed" id="notes" data-test="general-notes" aria-labelledby="notes-title" hidden>' + SH.frame('notes') +
+    '<div class="hud-right"><section class="notes framed" id="notes" data-test="general-notes" aria-labelledby="notes-title" hidden>' + SH.frame('notes', { cut: true }) +
     '<h2 class="label" id="notes-title"><span class="wide-only">General </span>notes</h2><ol id="notes-list"></ol>' +
     // Phone: the notes are one line (the first note and the other balloons); this button expands them.
     '<button type="button" class="notes-toggle" id="notes-toggle" data-test="notes-toggle" aria-expanded="false" aria-controls="notes-list" aria-label="Show all general notes">' +
@@ -115,7 +115,7 @@
   // (opens the perk hand).
   // Build 14: the ability buttons (left of Pause on a desktop, a row above the dock on a phone), the ability log line and
   // its announcement.
-  $('dock').innerHTML = SH.frame('dock') + balloonPin('report') + '<div id="ab-log" class="ab-log" data-test="ability-log" hidden></div>' +
+  $('dock').innerHTML = SH.frame('dock', { cut: true }) + balloonPin('report') + '<div id="ab-log" class="ab-log" data-test="ability-log" hidden></div>' +
     '<p id="ab-live" class="sr-only" role="status" data-test="ability-live"></p>' +
     '<div id="h-abil" class="abil" role="group" aria-label="Abilities (keys 1, 2 and 3)" data-test="ability-dock" hidden></div><span class="abil-div" aria-hidden="true"></span>' +
     '<button id="h-pause" data-test="pause"></button>' +
@@ -125,7 +125,7 @@
   placeBankBox(); // the phone keeps the Bonus counter in the score panel
   // Title block: Project, Sheet (month · week), Scale (speed) and Build with the revision triangle. aria-hidden: it repeats
   // what the HUD, the dock and the Menu already say.
-  $('titleblock').innerHTML = SH.frame('titleblock', { pencil: true }) +
+  $('titleblock').innerHTML = SH.frame('titleblock', { pencil: true, cut: true }) +
     '<div class="tb wide"><span class="tb-k">Project</span><span class="tb-v">IDLE PM</span></div>' +
     '<div class="tb sep"><span class="tb-k">Sheet</span><span class="tb-v" id="tb-sheet" data-test="title-sheet"></span></div>' +
     '<div class="tb sep"><span class="tb-k">Scale</span><span class="tb-v" id="tb-scale" data-test="title-scale"></span></div>' +
@@ -451,7 +451,7 @@
     const label = o.small ? (slot === 'next' ? 'Next week' : 'This week') : d.rarity ? d.rarityName : 'Scoring';
     const cls = 'chip mcard r-' + (d.rarity || 'F') + (o.small ? ' small' : '');
     const name = esc(label + ' perk: ' + d.name);
-    const inner = '<span class="mc-top" aria-hidden="true"><span class="ix-l">' + letter + '</span><span class="rar-label">' + esc(label) + '</span></span>' +
+    const inner = SH.cardFrame(card.familyId + ':' + (card.rarity || 'F'), { mini: true }) + '<span class="mc-top" aria-hidden="true"><span class="ix-l">' + letter + '</span><span class="rar-label">' + esc(label) + '</span></span>' +
       '<span class="perk-name" aria-hidden="true">' + esc(FB.nameBreaks(d.name)) + '</span>';
     if (o.as === 'sheet') return '<button type="button" class="' + cls + '" data-test="perk-card" data-perk-key="' + esc(o.key) + '" aria-pressed="' + !!o.on + '" aria-label="' + name + '">' + inner +
       '<span class="selt" aria-hidden="true">Selected</span></button>';
@@ -488,7 +488,7 @@
     if (perkSel && !perkDetailHtml(perkSel)) perkSel = null;
     const detail = perkSel ? perkDetailHtml(perkSel) : '<span class="pd-hint">Tap a card for its details.</span><span class="pd-eff">Stacking rules: speed % bonuses on a stage add together. ' +
       'Each card family can be held once. Scoring: milestone credit and Same Hub pair first, then weekly multipliers, then round once.</span>';
-    return '<div class="psheet framed" role="dialog" aria-modal="false" aria-labelledby="psheet-title" data-test="perk-sheet">' + SH.frame('perk-sheet', { pencil: true }) +
+    return '<div class="psheet framed" role="dialog" aria-modal="false" aria-labelledby="psheet-title" data-test="perk-sheet">' + SH.frame('perk-sheet', { pencil: true, cut: true }) +
       '<header class="ps-head"><div><span class="label">Perk hand · week keeps running</span><h2 id="psheet-title">Equipped ' + state.equipped.length + ' / ' + max + '</h2></div>' +
       '<span class="label tokens" role="img" aria-label="Tokens ' + state.tokens + ' of ' + maxTokens + '">Tokens ' + pips(state.tokens, maxTokens) + '</span></header>' +
       (endLv('reserve') ? '<div class="ps-reserve" data-test="reserve-sheet"><span class="label">Reserved · take it at any draft</span><div class="res-slot">' +
@@ -524,7 +524,7 @@
   function renderPerks() {
     const sheet = isPhone();
     const bar = $('perks');
-    if (bar.hasAttribute('data-open') !== (sheet && perkSheet)) { bar.toggleAttribute('data-open', sheet && perkSheet); if (perkSheet) fitLasts(bar); }
+    if (bar.hasAttribute('data-open') !== (sheet && perkSheet)) { bar.toggleAttribute('data-open', sheet && perkSheet); if (perkSheet) afterCards(bar); }
     $('h-perks').setAttribute('aria-expanded', String(sheet && perkSheet));
     if (sheet) {
       const html = perkSheetHtml();
@@ -532,7 +532,7 @@
       const had = bar.contains(document.activeElement) ? document.activeElement.getAttribute('data-perk-key') || (document.activeElement.hasAttribute('data-perks-close') ? 'close' : null) : null;
       bar.innerHTML = html;
       lastPerks = html;
-      fitLasts(bar);
+      afterCards(bar);
       if (had) { const again = had === 'close' ? bar.querySelector('[data-perks-close]') : bar.querySelector('[data-perk-key="' + had + '"]'); if (again) again.focus(); }
       return;
     }
@@ -552,6 +552,7 @@
     const had = bar.contains(document.activeElement) && document.activeElement.dataset.perk ? document.activeElement : null;
     bar.innerHTML = html;
     lastPerks = html;
+    afterCards(bar); // 16.1: the minis' names keep hyphenation points only where needed (fitNames)
     if (had) {
       const again = bar.querySelector('.chip[data-slot="' + had.dataset.slot + '"][data-perk="' + had.dataset.perk + '"]');
       if (again) again.focus();
@@ -1190,11 +1191,25 @@
   // SH.rule), so they never move. Nothing a popup shows changes the frame's size.
   // p: { id, label, title, counter, body, fill (the body holds tabs and a panel that sizes or scrolls by itself),
   //      secondary, tools, primary }
+  // 16.1: the large popups are drawing sheets: a title-block corner with a fixed sheet reference per kind, and a
+  // section-cut arrow at one edge (side seeded by the kind), level with the content. Letter and sheet are fixed per kind.
+  const SHEET_REFS = { 'week-ready': ['A', 2], draft: ['A', 3], upgrade: ['B', 4], tree: ['C', 7], stats: ['D', 9], history: ['E', 10], menu: ['F', 12] };
+  function sheetMarks(id) {
+    const ref = SHEET_REFS[id];
+    if (!ref) return { head: '', cut: '' };
+    const side = SH.stream('section-cut:' + id)(0, 1) < 0.5 ? 'l' : 'r';
+    return {
+      head: '<span class="pf-sht" data-test="drawing-ref" aria-hidden="true">SHT ' + ref[1] + ' / 12</span>',
+      cut: '<span class="pf-cut ' + side + '" data-test="section-cut" aria-hidden="true"><svg width="34" height="22" viewBox="0 0 34 22">' +
+        '<circle cx="11" cy="11" r="10"/><path d="M1 11 H21"/><text x="11" y="8.6" text-anchor="middle">' + ref[0] + '</text><text class="n" x="11" y="18.6" text-anchor="middle">' + ref[1] + '</text>' +
+        '<path class="ar" d="M21 11 H32 M28 8 L32 11 L28 14"/></svg></span>'
+    };
+  }
   function popupHtml(p) {
-    const tools = (p.tools || []).filter(Boolean);
-    return SH.frame('popup:' + p.id, { pencil: true }) +
+    const tools = (p.tools || []).filter(Boolean), sm = sheetMarks(p.id);
+    return SH.frame('popup:' + p.id, { pencil: true, cut: true }) +
       '<header class="pf-head" data-test="popup-header"><div class="pf-titles"><span class="label pf-label">' + p.label + '</span><h2 id="dlg-title">' + p.title + '</h2></div>' +
-      (p.counter ? '<div class="pf-counter" data-test="popup-counter">' + p.counter + '</div>' : '') + SH.rule('head:' + p.id) + '</header>' +
+      (p.counter ? '<div class="pf-counter" data-test="popup-counter">' + p.counter + '</div>' : '') + SH.rule('head:' + p.id) + sm.head + '</header>' + sm.cut +
       '<div class="pf-body' + (p.fill ? ' pf-fill' : '') + '" data-test="popup-body">' + p.body + '</div>' +
       '<footer class="pf-bar" data-test="action-bar">' + SH.rule('bar:' + p.id) + '<div class="pf-left">' + (p.secondary || []).filter(Boolean).join('') +
       (tools.length ? '<span class="pf-div" aria-hidden="true"></span>' + tools.join('') : '') + '</div>' + (p.primary || '') + '</footer>';
@@ -1241,7 +1256,7 @@
     const slot = o.slot || (week ? 'next' : 'permanent');
     const w = weekRun(card, slot, o.value !== undefined || slot === 'reserved');
     const steps = lastsWordings(slot, w, week, card, o.week), lasts = steps[0];
-    const inner = '<span class="pc-top"><span class="ix"><span class="ix-l">' + letter + '</span><span class="ix-n">' + esc(d.rarityName) + '</span></span>' +
+    const inner = SH.cardFrame(card.familyId + ':' + (card.rarity || 'F')) + '<span class="pc-top"><span class="ix"><span class="ix-l">' + letter + '</span><span class="ix-n">' + esc(d.rarityName) + '</span></span>' +
       '<span class="pc-stage label">' + esc(d.stage) + '</span></span>' +
       '<span class="pc-win">' + SH.art(f.category === 'fiscal' ? 'fiscal' : f.stage) + '</span>' +
       '<span class="pc-mid"><span class="pc-name">' + esc(FB.nameBreaks(d.name)) + '</span>' +
@@ -1277,6 +1292,96 @@
     else ws = [w === 2 ? 'Next two weeks' : 'Next week only', 'Next week', 'Next wk'];
     if (w) ws.push('');
     return ws.filter(function (x, i) { return ws.indexOf(x) === i; });
+  }
+  // After cards are drawn under root: fit their Lasts lines, then place their drafting marks.
+  // The marks are placed again once the layout has settled (classes set after the drawing can move the cards).
+  function afterCards(root) {
+    fitNames(root); fitLasts(root); placeMarks(root); placeCut(root);
+    if (root && !root.dataset.marksQueued) {
+      root.dataset.marksQueued = '1';
+      requestAnimationFrame(function () { delete root.dataset.marksQueued; fitNames(root); fitLasts(root); placeMarks(root); placeCut(root); });
+    }
+  }
+  // 16.1: a card name keeps a word's hyphenation points only where the word cannot fit on a line by itself at that card
+  // size (FB.fitNameBreaks), so whole words wrap first. The drawn name (all its points) is kept in data-name-src and each
+  // pass starts from it, so a resize can bring points back. Words are measured on an unrotated copy of the name's font
+  // (a phone card leans, a hand card fans out), against the name's own width.
+  let nameProbe = null;
+  function fitNames(root) {
+    if (!root) return;
+    Array.prototype.forEach.call(root.querySelectorAll('.pc-name, .chip .perk-name'), function (el) {
+      const src = el.dataset.nameSrc || el.textContent;
+      if (src.indexOf('\u00AD') < 0) return;
+      el.dataset.nameSrc = src;
+      if (!el.getClientRects().length) return;
+      const cs = getComputedStyle(el);
+      let room = parseFloat(cs.width);
+      if (cs.boxSizing === 'border-box') room -= parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth);
+      if (!nameProbe) {
+        nameProbe = document.createElement('span');
+        nameProbe.setAttribute('aria-hidden', 'true');
+        nameProbe.style.cssText = 'position:fixed;left:-9999px;top:0;visibility:hidden;white-space:pre;pointer-events:none';
+        document.body.appendChild(nameProbe);
+      }
+      ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch', 'letterSpacing', 'wordSpacing', 'textTransform', 'fontKerning', 'fontFeatureSettings', 'fontVariantLigatures']
+        .forEach(function (k) { nameProbe.style[k] = cs[k]; });
+      el.textContent = FB.fitNameBreaks(src, function (w) { nameProbe.textContent = w; return nameProbe.getBoundingClientRect().width <= room + 0.25; });
+    });
+  }
+  // 16.1 (design/design-system.md, "Corners"): a card face's drafting marks sit outside it, in the space round it. One that
+  // would touch another card, a button or a label, another card's mark, or run out of the area that scrolls or clips the
+  // card, is drawn smaller (mk-sm), else skipped (mk-off). Measured once per drawing (the layout decides, never chance);
+  // the dimension mark's value is the card's width in px.
+  function placeMarks(root) {
+    if (!root) return;
+    const shown = function (e) { return e.getClientRects().length && !e.closest('.tab-sizer'); }; // the sizer is an unseen copy
+    const frames = Array.prototype.slice.call(root.querySelectorAll('.pcard > .cf')).filter(shown);
+    if (!frames.length) return;
+    const R = function (e) { return e.getBoundingClientRect(); };
+    const hit = function (a, b, pad) { return a.left < b.right + pad && a.right > b.left - pad && a.top < b.bottom + pad && a.bottom > b.top - pad; };
+    // The hover card floats over the board: the hand under it counts too.
+    const sel = '.pcard, .chip.mcard, .ocard, button, .res-since, .rd-label, h2, h3, .label, input';
+    const obst = Array.prototype.slice.call(root.querySelectorAll(sel)).concat(root.id === 'perk-tip' ? Array.prototype.slice.call($('perks').querySelectorAll(sel)) : [])
+      .filter(shown).map(function (e) { return { el: e, r: R(e) }; });
+    const kept = [];
+    frames.forEach(function (cf) {
+      const card = cf.parentNode;
+      if (!card.offsetWidth) return;
+      const v = cf.querySelector('.mk-dimv');
+      if (v) v.textContent = String(card.offsetWidth);
+      let clip = null;
+      for (let n = card.parentElement; n && n !== document.body; n = n.parentElement) {
+        const cs = getComputedStyle(n);
+        if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') {
+          const b = R(n), x = b.left + n.clientLeft, y = b.top + n.clientTop; // the visible area: no border, no scrollbar
+          clip = { left: x, top: y, right: x + n.clientWidth, bottom: y + n.clientHeight };
+          break;
+        }
+      }
+      const others = obst.filter(function (o) { return o.el !== card && !card.contains(o.el) && !o.el.contains(card); });
+      Array.prototype.forEach.call(cf.querySelectorAll('.mk, .cf-cons'), function (m) {
+        m.classList.remove('mk-sm', 'mk-off');
+        const bad = function () {
+          const r = R(m);
+          if (!r.width && !r.height) return false;
+          return (clip && (r.left < clip.left - 0.5 || r.right > clip.right + 0.5 || r.top < clip.top - 0.5 || r.bottom > clip.bottom + 0.5)) ||
+            others.some(function (o) { return hit(r, o.r, 2); }) || kept.some(function (k) { return hit(r, k, 1); });
+        };
+        if (bad()) {
+          m.classList.add('mk-sm');
+          if (bad()) { m.classList.remove('mk-sm'); m.classList.add('mk-off'); return; }
+        }
+        kept.push(R(m));
+      });
+    });
+  }
+  // A large popup's section-cut arrow sits outside its edge: skipped when the window leaves no room for it.
+  function placeCut(root) {
+    const c = root && root.querySelector(':scope > .pf-cut');
+    if (!c) return;
+    c.classList.remove('mk-off');
+    const r = c.getBoundingClientRect();
+    if (r.width && (r.left < 2 || r.right > innerWidth - 2)) c.classList.add('mk-off');
   }
   // Fit every card face's Lasts line under root (see lastsWordings). Measured from layout boxes (offsetLeft), so a phone
   // card's lean does not count; a face that is not laid out yet (a closed sheet) is fitted when it is shown.
@@ -1930,7 +2035,7 @@
       // The phone tree's map scrolls in its own area: a new selection on the same tab keeps its place.
       const mw = dlg.querySelector('.tt-mapwrap'), mwKey = mw && screen.mode === 'tree' ? dlg.querySelector('#tt-panel').getAttribute('aria-labelledby') : null, mwTop = mw ? mw.scrollTop : 0;
       dlg.innerHTML = popupHtml(screenPopup(screen));
-      fitLasts(dlg);
+      afterCards(dlg);
       if (mwKey) { const m2 = dlg.querySelector('.tt-mapwrap'), p2 = dlg.querySelector('#tt-panel'); if (m2 && p2 && p2.getAttribute('aria-labelledby') === mwKey) m2.scrollTop = mwTop; }
       renderRunStatus();
       overlay.hidden = false;
@@ -1950,7 +2055,7 @@
     dlg.innerHTML = popupHtml(gamePopup(mode));
     overlay.hidden = false;
     fitCards(dlg); // the issue's result keeps the cards' text fitted as it was on the choice
-    fitLasts(dlg);
+    afterCards(dlg);
     if (mode === 'issue-result') { resultShown(dlg); return; }
     applyChoice();
     countReport(dlg);
@@ -2018,7 +2123,7 @@
     return 'Reserved ' + name + (card.up ? ', and it rose to ' + E.RARITY_NAMES[card.rarity] : '') + '. Take it at any later draft.';
   }
   // Card text is fitted for the frame's width; fit it again when the window changes size.
-  window.addEventListener('resize', function () { if (!$('overlay').hidden) { fitCards($('dialog')); fitLasts($('dialog')); } fitLasts($('perks')); fitLasts(tipEl); });
+  window.addEventListener('resize', function () { if (!$('overlay').hidden) { fitCards($('dialog')); afterCards($('dialog')); } afterCards($('perks')); afterCards(tipEl); });
   // A double click on a card takes it at once (a mouse only: on a touch screen a double tap just selects, and the primary
   // confirms).
   $('dialog').addEventListener('dblclick', function (ev) {
@@ -2629,7 +2734,7 @@
       tipEl.innerHTML = d.perk ? cardFace(tc, { as: 'tip', slot: d.slot || 'permanent', week: Number(d.week) || null })
         : '<b>' + esc(d.tipTitle || '') + '</b>' + String(d.tip || '').split('|').map(function (l) { return '<span class="tip-line">' + esc(l) + '</span>'; }).join('');
       tipEl.hidden = false;
-      fitLasts(tipEl);
+      afterCards(tipEl);
       tipShown = target;
     }
     placeTip(target);

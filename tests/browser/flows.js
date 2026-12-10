@@ -109,7 +109,8 @@ function pageSelectedTab() {
   d.querySelectorAll('.choices > [role="radio"]').forEach(function (c) {
     const r = c.getBoundingClientRect();
     c.querySelectorAll('*').forEach(function (e) {
-      if (e.closest('.selt, .stamp, .strike') || !e.getClientRects().length) return;
+      // The drafted frame (16.1: its lines run past the corners) and its marks sit outside the card by design.
+      if (e.closest('.selt, .stamp, .strike, .cf, .cf-fill') || !e.getClientRects().length) return;
       const b = e.getBoundingClientRect();
       if (b.width && b.height && (b.left < r.left - 1 || b.right > r.right + 1 || b.top < r.top - 1 || b.bottom > r.bottom + 1)) out.spill.push((c.getAttribute('data-test') || '') + ' ' + (e.getAttribute('class') || e.tagName));
     });
@@ -1516,11 +1517,12 @@ flows['popups'] = async function (env) {
       const cards = Array.from(document.querySelectorAll('[data-test="replace-pick"]')), sel = cards.find((c) => c.getAttribute('aria-checked') === 'true');
       return { mini: cards.every((c) => c.matches('.pcard[data-perk-face]') && !!c.querySelector('.ix-l') && !!c.querySelector('.ix-n') && !!c.querySelector('.pc-name')),
         detail: sel.querySelector('.pc-eff').textContent === E.describeCard(s, s.equipped.find((x) => x.familyId === sel.getAttribute('data-choice'))).effect && !document.querySelector('[data-test="choice-detail"]'),
-        rings: cards.filter((c) => c.getAttribute('aria-checked') !== 'true').map((c) => c.getAttribute('data-rarity') + ' ' + getComputedStyle(c).boxShadow) }; });
+        // 16.1: the ring is the drafted frame's lines, the glow the filter on the card's fill layer.
+        rings: cards.filter((c) => c.getAttribute('aria-checked') !== 'true').map((c) => c.getAttribute('data-rarity') + ' ' + getComputedStyle(c.querySelector('.cf-ln')).backgroundColor + ' ' + getComputedStyle(c.querySelector('.cf-fill')).filter) }; });
     env.check(sc.mini && sc.detail, 'Replace: the equipped perks are card faces (tier, rarity, name, whole effect); no details box');
     await checkCardShapes(env, g, 'Replace', '78x102');
     const ring = (r) => sc.rings.filter((x) => x.startsWith(r + ' '));
-    env.check(ring('A').every((x) => /rgb\(155, 123, 255\)/.test(x) && /18px/.test(x)) && ring('A').length > 0 && ring('C').length > 0 && ring('C').every((x) => /rgb\(110, 106, 126\)/.test(x) && !/18px|24px/.test(x)) &&
+    env.check(ring('A').every((x) => /rgb\(155, 123, 255\)/.test(x) && /drop-shadow/.test(x)) && ring('A').length > 0 && ring('C').length > 0 && ring('C').every((x) => /rgb\(110, 106, 126\)/.test(x) && / none$/.test(x)) &&
       ring('B').every((x) => /rgb\(90, 184, 255\)/.test(x)), 'card faces take the rarity rings: A violet with its glow, C neutral grey without, B blue (' + sc.rings.map((x) => x.slice(0, 1)).join(' ') + ')');
     const con = await g.run(pageRarityContrast);
     const low = con.tokens.concat(con.shown).filter((x) => x.r < 4.5);
@@ -3263,7 +3265,7 @@ function pageLook() {
     return { stage: t.getAttribute('data-test').slice(9), on: t.getAttribute('aria-selected') === 'true', code: css(b, 'color'), fill: css(b, 'backgroundColor'), ring: css(b, 'borderTopColor') };
   });
   const locked = Array.from(document.querySelectorAll('[data-test="tree-node"][data-look="locked"]'));
-  return { heads, tabs, tree, body: css(document.body, 'backgroundImage'), dialog: css(document.querySelector('[data-test="dialog"]'), 'backgroundImage'),
+  return { heads, tabs, tree, body: css(document.body, 'backgroundImage'), dialog: getComputedStyle(document.querySelector('[data-test="dialog"]'), '::before').backgroundImage, // 16.1: the fill is on ::before
     locked: locked.length, hatched: locked.filter((n) => { const sh = n.querySelector('.tt-shape'); return sh.getAttribute('data-texture') === 'hatch' && /url\(.*#tt-hatch/.test(sh.firstElementChild.getAttribute('fill') || ''); }).length,
     unhatched: document.querySelectorAll('[data-test="tree-node"]:not([data-look="locked"]) [data-texture]').length, pattern: !!document.querySelector('[data-test="tree-map"] pattern#tt-hatch') };
 }
@@ -3274,7 +3276,8 @@ function pageGrainOnly() {
   const withGrain = [], seeThrough = {};
   document.querySelectorAll('body, body *').forEach((e) => {
     const cs = getComputedStyle(e);
-    if (/grain\.png/.test(cs.backgroundImage)) withGrain.push(e === document.body ? 'body' : e.id ? '#' + e.id : e.tagName);
+    // Since 16.1 a popup's fill (and its grain) is on its ::before, clipped to the chamfered corners: it counts as the popup's.
+    if (/grain\.png/.test(cs.backgroundImage) || /grain\.png/.test(getComputedStyle(e, '::before').backgroundImage)) withGrain.push(e === document.body ? 'body' : e.id ? '#' + e.id : e.tagName);
     if (e === document.body || !e.offsetParent) return;
     const r = e.getBoundingClientRect(); if (r.width < 30 || r.height < 14) return;
     const m = cs.backgroundColor.match(/rgba\(([^)]+)\)/), a = m ? +m[1].split(',')[3] : 1;
@@ -3887,7 +3890,9 @@ function pageEndsDraft() {
   const cards = T('draft-reserved').concat(T('draft-pick')), dr = R(d);
   // Layout boxes (offsetTop and offsetHeight): a hovered card lifts 3px and a phone card leans; neither is layout.
   const top = (e) => { let y = 0; for (let n = e; n && n !== d; n = n.offsetParent) y += n.offsetTop; return y; };
-  const rects = cards.map((c) => { const r = R(c); return { l: r.left, r: r.right, t: top(c), b: top(c) + c.offsetHeight, w: r.width, h: c.offsetHeight, spill: c.scrollHeight > c.clientHeight + 1 }; });
+  // Text spill, measured with the drafted frame set aside (16.1: its marks hang outside the card by design).
+  const spill = (c) => { const f = c.querySelector(':scope > .cf'); if (f) f.style.display = 'none'; const out = c.scrollHeight > c.clientHeight + 1; if (f) f.style.display = ''; return out; };
+  const rects = cards.map((c) => { const r = R(c); return { l: r.left, r: r.right, t: top(c), b: top(c) + c.offsetHeight, w: r.width, h: c.offsetHeight, spill: spill(c) }; });
   const grid = d.querySelector('.choices'), gr = grid ? R(grid) : null;
   const s = window.idlePMState;
   return { screen: d.getAttribute('data-test-screen'), offers: T('draft-pick').length, reserved: T('draft-reserved').length, rects: rects, frame: { l: dr.left, r: dr.right, w: dr.width },
@@ -3916,9 +3921,20 @@ function pageCardText(all) {
   let checked = 0;
   const shown = (e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden';
   const kind = (e) => { const c = e.closest('.pcard, .chip'); return e.classList.contains('pc-name') ? 'face ' + c.offsetWidth + 'px' : 'mini ' + c.offsetWidth + 'x' + c.offsetHeight; };
+  // 16.1: whole words wrap first. A word keeps its hyphenation points only if it cannot fit on a line by itself: measured
+  // on an unrotated copy of the name's font against the name's width.
+  const probe = document.createElement('span');
+  probe.style.cssText = 'position:fixed;left:-9999px;top:0;visibility:hidden;white-space:pre';
+  document.body.appendChild(probe);
+  const fitsIn = (el) => { const cs = getComputedStyle(el), room = parseFloat(cs.width);
+    ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch', 'letterSpacing', 'wordSpacing', 'textTransform', 'fontKerning', 'fontFeatureSettings'].forEach((k) => { probe.style[k] = cs[k]; });
+    return (w) => { probe.textContent = w; return probe.getBoundingClientRect().width <= room + 0.25; }; };
   function checkName(el) {
     checked++;
     const cs = getComputedStyle(el), where = kind(el), plain = el.textContent.replace(/­/g, '');
+    const fits = fitsIn(el);
+    el.textContent.split(/\s+/).filter((w) => w.indexOf('\u00AD') >= 0 && fits(w.replace(/\u00AD/g, ''))).forEach((w) => {
+      bad.push(where + ' "' + plain + '": ' + w.replace(/\u00AD/g, '') + ' fits on a line by itself but may break (' + w.replace(/\u00AD/g, '-') + ')'); });
     if (cs.overflowWrap !== 'normal' || cs.wordBreak !== 'normal' || ['auto', 'manual'].indexOf(cs.hyphens) < 0) bad.push(where + ': wraps with ' + cs.overflowWrap + ' / ' + cs.wordBreak + ' / ' + cs.hyphens);
     if (el.scrollWidth > el.clientWidth + 1) bad.push(where + ' "' + plain + '" runs out of its card (' + el.scrollWidth + ' > ' + el.clientWidth + 'px)');
     const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.15;
@@ -3938,7 +3954,8 @@ function pageCardText(all) {
     if (all) {
       const fams = window.idlePMState.config.cardFamilies.map((f) => window.IdlePM.feedback.nameBreaks(f.name)), one = {};
       els.forEach((e) => { const k = kind(e); if (!one[k]) one[k] = e; });
-      Object.keys(one).forEach((k) => { const e = one[k], keep = e.textContent; fams.forEach((n) => { e.textContent = n; checkName(e); }); e.textContent = keep; });
+      // Each name drawn as the game draws it: its points kept only in words too long for a line (FB.fitNameBreaks).
+      Object.keys(one).forEach((k) => { const e = one[k], keep = e.textContent; fams.forEach((n) => { e.textContent = window.IdlePM.feedback.fitNameBreaks(n, fitsIn(e)); checkName(e); }); e.textContent = keep; });
     }
     Array.from(document.querySelectorAll('.pcard .pc-ft')).filter(shown).forEach((ft) => {
       const kids = Array.from(ft.children).filter((c) => !c.classList.contains('ix2') && c.offsetWidth);
@@ -3948,7 +3965,7 @@ function pageCardText(all) {
       if (!one || end > room + 1) bad.push('Lasts line "' + text + '" in a ' + Math.round(ft.closest('.pcard').offsetWidth) + 'px card: ' + (one ? 'runs ' + Math.round(end - room) + 'px into the letter' : 'not one line'));
       if (ft.dataset.lastsFit && ft.dataset.lastsFit !== '0') shortened.push(text + ' (' + Math.round(ft.closest('.pcard').offsetWidth) + 'px)');
     });
-  } finally { kill.remove(); }
+  } finally { kill.remove(); probe.remove(); }
   return { bad, checked, sizes, shortened, chips: document.querySelectorAll('.pcard .wk-chip').length };
 }
 flows['ends'] = async function (env) {
@@ -3967,6 +3984,26 @@ flows['ends'] = async function (env) {
   env.check(p.reserveButtons.length === 5 && p.reserveButtons.every((x) => x.text === 'Reserve · 2 left') && /reserve 2 cards this month/.test(p.hint || ''),
     'each offer has a "Reserve · 2 left" button (' + JSON.stringify(p.reserveButtons.map((x) => x.text)) + ')');
   env.check(p.reserveButtons.every((x, i) => Math.abs((x.l + x.r) / 2 - (p.rects[i + 1].l + p.rects[i + 1].r) / 2) < 1.5 && x.t > p.rects[i + 1].b), 'each Reserve button sits under its card');
+  // 16.1 fixes: the row lines up on screen, whatever a card carries (the CHAMPION tag, the RESERVED stamp): with the
+  // pointer away every card has the same top and bottom; with it resting on the Champion card only that card lifts
+  // (3px, hover feedback), never its Reserve button: the buttons stay on one line.
+  const onScreen = () => { const d = document.querySelector('[data-test="dialog"]'), R = (e) => e.getBoundingClientRect();
+    const cards = Array.from(d.querySelectorAll('[data-test="draft-reserved"], [data-test="draft-pick"]'));
+    const champ = cards.findIndex((c) => c.querySelector('.added-tag.champ'));
+    return { champ, cards: cards.map((c) => [R(c).top, R(c).bottom]), buttons: Array.from(d.querySelectorAll('[data-test="reserve-button"]'), (b) => [R(b).top, R(b).bottom]),
+      at: champ >= 0 ? [(R(cards[champ]).left + R(cards[champ]).right) / 2, (R(cards[champ]).top + R(cards[champ]).bottom) / 2] : null }; };
+  const spread = (xs, k) => Math.max(...xs.map((x) => x[k])) - Math.min(...xs.map((x) => x[k]));
+  await g.page.move(5, 5);
+  await sleep(250);
+  let os = await g.run(onScreen);
+  env.check(os.champ > 0 && spread(os.cards, 0) < 0.5 && spread(os.cards, 1) < 0.5 && spread(os.buttons, 0) < 0.5 && spread(os.buttons, 1) < 0.5,
+    'on screen every card in the row lines up top and bottom, the CHAMPION card too, and the Reserve buttons sit on one line (' + JSON.stringify(os.cards.map((c) => c.map(Math.round))) + ')');
+  await g.page.move(os.at[0], os.at[1]);
+  await sleep(250);
+  const hov = await g.run(onScreen);
+  env.check(spread(hov.buttons, 0) < 0.5 && hov.cards[hov.champ][0] < os.cards[hov.champ][0] - 2 && spread(hov.cards.filter((c, i) => i !== hov.champ), 0) < 0.5,
+    'hovering the Champion card lifts only that card; every Reserve button stays on its line (' + JSON.stringify(hov.buttons.map((b) => Math.round(b[0]))) + ')');
+  await g.page.move(5, 5);
   // Fiscal Close Champion, Design Lead, Permit Lead, Long-Range Plan, Friends at City Hall, Ribbon Cutting.
   env.check(p.champions === 1 && p.championFiscal, 'one CHAMPION tag, on a Fiscal Close card');
   env.check(/^Reroll · FREE/.test(p.reroll || '') && p.free === '1' && !p.rerollOff, 'the reroll reads "Reroll · FREE" with a count of 1 ("' + p.reroll + '")');

@@ -76,12 +76,19 @@
   --space-3: 12px;
   --space-4: 16px;
   --space-5: 24px;
-  --radius-sm: 6px;
-  --radius-md: 12px;
-  --radius-lg: 14px;
-  --radius-xl: 18px;
-  --radius-2xl: 22px;
-  --radius-pill: 999px;
+  /* 16.1: nothing is rounded; corners are square or cut (design-system.md, "Corners"). Circles use 50%. */
+  --radius-chip: 2px;
+  --radius-sm: 2px;
+  --radius-md: 0;
+  --radius-lg: 0;
+  --radius-xl: 0;
+  --radius-2xl: 0;
+  --radius-pill: 2px;
+  --cut-card: 11px;
+  --cut-mini: 6px;
+  --cut-popup: 12px;
+  --cut-btn: 8px;
+  --cut-btn-sm: 6px;
   --touch-min: 44px;
   --tile-w-phone: 100%;
   --popup-w: 880px;

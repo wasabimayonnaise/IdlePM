@@ -1622,8 +1622,45 @@
     eq(missing.join(', '), '', 'words of 7 letters or more without hyphenation points');
     Object.keys(F.NAME_BREAKS).forEach(function (w) {
       const parts = F.NAME_BREAKS[w].split('\u00AD');
-      assert(parts.length > 1 && parts[0].length >= 2 && parts[parts.length - 1].length >= 3, w + ': ' + parts.join('-'));
+      // 16.1: readable parts ("Prior-ity", not "Pri-ority"): 3 letters before a break (2 only for Re- and Ap-proval), 3 after.
+      assert(parts.length > 1 && (parts[0].length >= 3 || parts[0] === 'Re' || w === 'Approval') && parts[parts.length - 1].length >= 3, w + ': ' + parts.join('-'));
     });
+    eq(F.NAME_BREAKS.Priority.split('\u00AD').join('-'), 'Prior-ity', 'Priority breaks as Prior-ity');
+    // Only where needed: a word that fits a line by itself loses its points; one that does not keeps them.
+    const fits = function (w) { return w.length <= 8; };
+    eq(F.fitNameBreaks(F.nameBreaks('Overdue Cut Priority'), fits), 'Overdue Cut Priority', 'Priority fits: no point left');
+    eq(F.fitNameBreaks(F.nameBreaks('Early Mobilization'), fits), 'Early Mobi\u00ADli\u00ADza\u00ADtion', 'Mobilization is too long: its points stay');
+    eq(F.fitNameBreaks('Same-Hub Cut Night', fits), 'Same-Hub Cut Night', 'a name without points is unchanged');
+  });
+  test('16.1: a card frame is seeded by the card: the same id always gives the same 8 lines and marks; marks sit outside the face', function () {
+    const S = PM.sheet;
+    eq(JSON.stringify(S.cardFrameData('design-speed:A')), JSON.stringify(S.cardFrameData('design-speed:A')), 'the same data');
+    eq(S.cardFrame('design-speed:A'), S.cardFrame('design-speed:A'), 'the same HTML');
+    assert(JSON.stringify(S.cardFrameData('design-speed:A')) !== JSON.stringify(S.cardFrameData('design-speed:B')), 'another tier, another frame');
+    let cons = 0;
+    const kinds = {};
+    for (let i = 0; i < 400; i++) {
+      const id = 'fam-' + i + ':' + 'CBASF'[i % 5], d = S.cardFrameData(id), html = S.cardFrame(id);
+      eq(d.edges.length + d.cuts.length, 8, id + ': 8 lines'); eq((html.match(/class="cf-ln /g) || []).length, 8, id + ': 8 lines drawn');
+      eq(d.edges.filter(function (l) { return l.w === 2.6; }).length, 1, id + ': one heavier edge');
+      d.edges.concat(d.cuts).forEach(function (l) {
+        assert(l.e1 >= -1.5 && l.e1 <= 6 && l.e2 >= -1.5 && l.e2 <= 6 && Math.abs(l.dy) <= 0.6 && l.op >= 0.85 && l.op <= 1, id + ': ' + JSON.stringify(l));
+      });
+      eq(d.marks.length, 2, id + ': two marks'); assert(d.marks[0].kind !== d.marks[1].kind, id + ': two different marks');
+      d.marks.forEach(function (m) {
+        kinds[m.kind] = 1;
+        assert(S.MARKS.indexOf(m.kind) >= 0, m.kind);
+        // Outside the face: a mark may touch the 2px outline; only the centre line crosses it, by 3px, into the padding
+        // (at least 9px on every card), never as far as the text.
+        assert(m.kind === 'centre' ? m.inner <= 3 : m.inner <= 2, id + ' ' + m.kind + ' reaches ' + m.inner + 'px into the card');
+        assert(m.outer > 0, id + ' ' + m.kind + ' sits outside');
+      });
+      if (d.cons) cons++;
+      const mini = S.cardFrameData(id, { mini: true });
+      assert(!mini.marks.length && !mini.cons && mini.edges.concat(mini.cuts).every(function (l) { return l.e1 >= -1 && l.e1 <= 4 && l.e2 >= -1 && l.e2 <= 4; }), id + ': a mini card has the 8 lines only');
+    }
+    assert(cons > 200 && cons < 280, 'a construction line on about 6 cards in 10 (' + cons + ' of 400)');
+    eq(Object.keys(kinds).sort().join(), S.MARKS.slice().sort().join(), 'every mark of the kit is used');
   });
   test('perk tooltip for a Fiscal Close scoring card shows "Scoring card" instead of a rarity', function () {
     const s = E.newRun(PM.config, { seed: 1 }), card = { familyId: 'strong-finish', rarity: null };
