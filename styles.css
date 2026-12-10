@@ -1484,7 +1484,13 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
 .pf-body.pf-fill { overflow: hidden; }
 .pf-fill > .tab-panel, .pf-fill > .menu-body { flex: 0 1 auto; }
 .menu-body > .tab-panel { flex: 0 1 auto; }
-.report-stack { display: grid; flex: 0 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+/* 15.2: the stack scrolls, so it clips everything drawn outside it, and a card's ring (a box-shadow 2-2.5px outside the
+   card), its Rare/Superior glow and the phone's lean are all drawn outside the card. The week-ready ADDED card sits flush
+   against the stack's left edge, so its left ring was cut off. The bleed moves the clipping edge out into the body's own
+   padding (padding in, the same negative margin out): the content keeps its exact place, width and height. Top and
+   bottom stay inside the tab row's gap and the body's bottom padding. */
+.report-stack { --bleed-x: 24px; --bleed-y: 6px; display: grid; flex: 0 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
+  padding: var(--bleed-y) var(--bleed-x); margin: calc(-1 * var(--bleed-y)) calc(-1 * var(--bleed-x)); }
 .report-stack > * { grid-area: 1 / 1; min-width: 0; }
 .report-panel { flex: none; min-height: 0; }
 .report-panel .view-panel { flex: none; overflow: visible; }
@@ -1533,6 +1539,7 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   .brief-card .pcard { width: 100%; rotate: var(--tilt, 0deg); }
   .brief-card .card-hole { width: auto; }
   .brief-goal .brief-big b { font-size: 22px; }
+  .report-stack { --bleed-x: 12px; } /* the phone body's side padding is 14px; the bleed stays inside it */
   /* The phone perk sheet: the tapped card's full face in the details box. */
   .ps-detail { align-items: center; overflow-y: auto; min-height: 0; flex: 0 1 auto; }
   .ps-detail > .pcard { width: min(220px, 62%); flex: none; }
