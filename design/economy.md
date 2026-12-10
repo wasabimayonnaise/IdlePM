@@ -44,10 +44,16 @@ Agreed in design chat, Dec 5, 2026. This is the reference for the economy build 
 - Monthly base goals scale by the same factor, keeping their shape.
 - *(Balance)* The 1.3 factor and the half-overshoot share.
 
-### Tokens (unchanged)
+### Tokens
 
-- Reroll and upgrade tokens stay as they are: +1 at month close when the month's raw passings are strictly above the base goal, bank of 3.
-- Some tree terminators change this (see Long-Range Plan, Friends at City Hall, Permit Lead).
+- Reroll and upgrade tokens: +1 at month close when the month's raw passings are strictly above the base goal. A reroll costs 1, an upgrade 2.
+- **The token bank limit** is 3. Long-Range Plan raises it to 5 (+1 a level) and pays +1 token at every quarter close. Friends at City Hall pays +1 at a month close beaten by 10% or more (2 points less a level). Tokens never exceed the limit: a token earned with the bank full is lost. Every token counter shows the limit ("3 / 5"). *(16.0)*
+- Design Lead's free rerolls (month-close drafts) cost nothing and are lost when the draft ends; Permit Lead's upgrades raise two tiers and from level 2 may cost nothing. *(16.0)*
+
+### Reserved card *(16.0)*
+
+- Construction Manager keeps one draft card in its **one reserve slot**, on top of the draft's pick (once a month; twice at level 2). It waits there, doing nothing, until a later draft takes it as that draft's pick.
+- **Carry-over:** a reserved card **never expires**: it stays through month closes, quarter closes and the year end (perks reset; the reserve does not), and it is saved with the run. Replacing it sends the old card back to the draw pool.
 
 ---
 
@@ -107,30 +113,30 @@ The ticking icon by the milestone's name shows it is running; its tooltip gives 
 
 ### End levels *(Balance)*
 
-Level 1 is the end's effect. The ten draft, token and perk ends are still "Coming in the next update" (not buyable); their levels are recorded for the build that adds them.
+Level 1 is the end's effect. The ten draft, token and perk ends (*16.0*) were built in Build 16; `design/tree-v2.md` section 3 has their level 1 effects and the rules across them.
 
 | Milestone | End | Each further level |
 |---|---|---|
-| Capacity Engineering | Capacity Lead *(next update)* | L2: 5 cards; after that +10% chance a draft card rolls one tier higher |
+| Capacity Engineering | Capacity Lead *(16.0)* | L2: 5 cards; after that +10% chance a draft card rolls one tier higher |
 | | Risk Register | Payout +50% |
 | | Post-Mortem | That issue costs 10 points less (40%, 30%…, never below 10%) |
-| | Long-Range Plan *(next update)* | Token bank +1 |
-| Design | Design Lead *(next update)* | +1 free reroll at each quarter close |
+| | Long-Range Plan *(16.0)* | Token bank +1 |
+| Design | Design Lead *(16.0)* | +1 free reroll at each quarter close |
 | | Design Review Board | Payout +50% |
 | | Contingency Route | Design Risky losses add 15% less work |
-| | Design Standards *(next update)* | L2: an 8th slot; after that Design perks +5% |
-| Permitting | Permit Lead *(next update)* | 15% chance an upgrade uses no token |
+| | Design Standards *(16.0)* | Design perks +5% (15.1: no longer a perk slot) |
+| Permitting | Permit Lead *(16.0)* | 15% chance an upgrade uses no token |
 | | Resubmittal Record | Payout +50% |
 | | Paperless Filing | Those Jobs redo Design 15% faster |
-| | Friends at City Hall *(next update)* | The threshold drops 2 points (8%, 6%…) |
-| Construction | Construction Manager *(next update)* | L2: twice a month; after that 20% chance the reserved card rises a tier |
+| | Friends at City Hall *(16.0)* | The threshold drops 2 points (8%, 6%…) |
+| Construction | Construction Manager *(16.0)* | L2: twice a month; after that 20% chance the reserved card rises a tier |
 | | Zero Incident Record | Both payouts +50% |
 | | Standby Crew | Construction issues 3% less likely |
-| | Ribbon Cutting *(next update)* | Week card effects +10% |
-| Activation | Activation Lead *(next update)* | S odds +1 point |
+| | Ribbon Cutting *(16.0)* | Week card effects +10% |
+| Activation | Activation Lead *(16.0)* | S odds +1 point |
 | | Five Nines | Payout +50% |
 | | Standing Window | Activation issues 3% less likely |
-| | Fiscal Close Champion *(next update)* | Fiscal Close card payouts +10% |
+| | Fiscal Close Champion *(16.0)* | Fiscal Close card payouts +10% |
 | Every milestone | Line D's end | Auto-clicks +20% |
 
 "Payout +50%" applies to all of that end's bonus payouts (Risky wins, and Zero Incident Record's clean month and Five Nines's perfect month).
@@ -195,7 +201,7 @@ The price of the next step, in bonus passings, with *n* = the levels already own
 - **Kept:** the tree is the Project's. It carries over between years with the bonus bank. A missed year ends the Project, and a New Run starts with an empty tree and bank.
 - **Layouts:** each milestone's map has its own drawing, centred on the node: Capacity Engineering four corners, Design a staircase, Permitting a fan, Construction a street grid, Activation a U-turn, each with its own phone layout. See `design/tech-tree.md`.
 - **Saves from Build 14** are redrawn on load: unlocks keep their ids, levels over a new cap are refunded to the bank at the price of buying them back (Build 14 saves don't record what each level cost), and an owned auto-clicker triangle becomes the renamed triangle plus line D's circle at level 2. See `design/tech-tree.md` section 3.
-- **Still owed:** the ten draft, token and perk ends (Capacity Lead, Long-Range Plan, Design Lead, Design Standards, Permit Lead, Friends at City Hall, Construction Manager, Ribbon Cutting, Activation Lead, Fiscal Close Champion): shown on the map, they say "Coming in the next update" and can't be bought yet.
+- **Built in 16.0:** the ten draft, token and perk ends (Capacity Lead, Long-Range Plan, Design Lead, Design Standards, Permit Lead, Friends at City Hall, Construction Manager, Ribbon Cutting, Activation Lead, Fiscal Close Champion), bought like every other end. Before 16.0 they said "Coming in the next update".
 
 ---
 
@@ -302,7 +308,7 @@ The price of the next step, in bonus passings, with *n* = the levels already own
 | ⬡ Batch Queries | The Capacity Engineering auto-clicker clicks 0.15 more times a second per level. **(Build 15.0; new)** |
 | ◎ Lights-Out Desk | The Capacity Engineering auto-clicker clicks every active Capacity Engineering Job. Each further level: auto-clicks are worth 20% more. **(Build 15.0; new)** |
 
-**Build 15.0:** every unlock above is in the game, including the abilities of Utilization Dashboard, War Room, Node Split Program (`design/abilities.md`) and the auto-clicker line D, except the ends Capacity Lead and Long-Range Plan, which come in the next update (shown, not buyable yet). Ends have levels (section 2, "End levels"). Level caps: ○ 2, □ 4, ⬡ 8, ◎ 2 before any triangle; a triangle adds +3 to what comes after it; each node level after the first adds +1 to the first upgrades of every line. **(Balance)** The 14.0 follow-up reworked these abilities' cooldowns and effects (first pass, shown above; the original numbers are in `design/abilities.md` section 4).
+**Build 15.0:** every unlock above is in the game, including the abilities of Utilization Dashboard, War Room, Node Split Program (`design/abilities.md`) and the auto-clicker line D. The ends Capacity Lead and Long-Range Plan came with Build 16 (release 16.0). Ends have levels (section 2, "End levels"). Level caps: ○ 2, □ 4, ⬡ 8, ◎ 2 before any triangle; a triangle adds +3 to what comes after it; each node level after the first adds +1 to the first upgrades of every line. **(Balance)** The 14.0 follow-up reworked these abilities' cooldowns and effects (first pass, shown above; the original numbers are in `design/abilities.md` section 4).
 
 ### Year perks (20)
 
@@ -387,14 +393,14 @@ The price of the next step, in bonus passings, with *n* = the levels already own
 | ▷ Typical Section | Each Design Job after the first in a week needs 2% less work, up to 10% |
 | □ Efficient Route | Jobs finishing Design deliver +1% raw passings per level |
 | ▷ Value Engineering | **Ability: Redesign** (every 5 weeks): the 2 Jobs in Design with the most housings get +30% passings |
-| ◎ Design Standards | Design perks +10%; each further level +5% *(Balance; 15.1: it no longer gives a perk slot; still "Coming in the next update")* |
+| ◎ Design Standards | Design perks +10%; each further level +5% *(Balance; 15.1: it no longer gives a perk slot; built in 16.0)* |
 | ○ Batch Plot | **Line D.** Turns on the Design auto-clicker: 0.25 clicks a second per level at 1× (game time). It clicks the oldest active Design Job, each click worth a full Follow Up. **(Build 15.0; Build 14's auto-clicker triangle)** |
 | □ Script Library | Design auto-clicks are worth 15% more per level. **(Build 15.0; new)** |
 | ▷ Second Plotter | The Design auto-clicker also clicks the second-oldest active Job. **(Build 15.0; new)** |
 | ⬡ Plot Spooler | The Design auto-clicker clicks 0.15 more times a second per level. **(Build 15.0; new)** |
 | ◎ Overnight Plotting | The Design auto-clicker clicks every active Design Job. Each further level: auto-clicks are worth 20% more. **(Build 15.0; new)** |
 
-**Build 15.0:** every unlock above is in the game, including the abilities of Right-of-Way Desk, Peer Review, Value Engineering (`design/abilities.md`) and the auto-clicker line D, except the ends Design Lead and Design Standards, which come in the next update (shown, not buyable yet). Ends have levels (section 2, "End levels"). Level caps: ○ 2, □ 4, ⬡ 8, ◎ 2 before any triangle; a triangle adds +3 to what comes after it; each node level after the first adds +1 to the first upgrades of every line. **(Balance)** The 14.0 follow-up reworked these abilities' cooldowns and effects (first pass, shown above; the original numbers are in `design/abilities.md` section 4).
+**Build 15.0:** every unlock above is in the game, including the abilities of Right-of-Way Desk, Peer Review, Value Engineering (`design/abilities.md`) and the auto-clicker line D. The ends Design Lead and Design Standards came with Build 16 (release 16.0). Ends have levels (section 2, "End levels"). Level caps: ○ 2, □ 4, ⬡ 8, ◎ 2 before any triangle; a triangle adds +3 to what comes after it; each node level after the first adds +1 to the first upgrades of every line. **(Balance)** The 14.0 follow-up reworked these abilities' cooldowns and effects (first pass, shown above; the original numbers are in `design/abilities.md` section 4).
 
 ### Year perks (20)
 
@@ -486,7 +492,7 @@ The price of the next step, in bonus passings, with *n* = the levels already own
 | ⬡ Portal Sync | The Permitting auto-clicker clicks 0.15 more times a second per level. **(Build 15.0; new)** |
 | ◎ Auto-Filing | The Permitting auto-clicker clicks every active Permitting Job. Each further level: auto-clicks are worth 20% more. **(Build 15.0; new)** |
 
-**Build 15.0:** every unlock above is in the game, including the abilities of Plan Checker Liaison, Revision Desk, Master Agreement (`design/abilities.md`) and the auto-clicker line D, except the ends Permit Lead and Friends at City Hall, which come in the next update (shown, not buyable yet). Ends have levels (section 2, "End levels"). Level caps: ○ 2, □ 4, ⬡ 8, ◎ 2 before any triangle; a triangle adds +3 to what comes after it; each node level after the first adds +1 to the first upgrades of every line. **(Balance)** The 14.0 follow-up reworked these abilities' cooldowns and effects (first pass, shown above; the original numbers are in `design/abilities.md` section 4).
+**Build 15.0:** every unlock above is in the game, including the abilities of Plan Checker Liaison, Revision Desk, Master Agreement (`design/abilities.md`) and the auto-clicker line D. The ends Permit Lead and Friends at City Hall came with Build 16 (release 16.0). Ends have levels (section 2, "End levels"). Level caps: ○ 2, □ 4, ⬡ 8, ◎ 2 before any triangle; a triangle adds +3 to what comes after it; each node level after the first adds +1 to the first upgrades of every line. **(Balance)** The 14.0 follow-up reworked these abilities' cooldowns and effects (first pass, shown above; the original numbers are in `design/abilities.md` section 4).
 
 ### Year perks (20)
 
@@ -580,7 +586,7 @@ Construction works per housing, so many effects act on single housings.
 | ⬡ GPS Tracking | The Construction auto-clicker clicks 0.15 more times a second per level. **(Build 15.0; new)** |
 | ◎ Self-Dispatch | The Construction auto-clicker clicks every active Construction Job. Each further level: auto-clicks are worth 20% more. **(Build 15.0; new)** |
 
-**Build 15.0:** every unlock above is in the game, including the abilities of Spare Crew, Utility Coordinator, Night Shift (`design/abilities.md`) and the auto-clicker line D, except the ends Construction Manager and Ribbon Cutting, which come in the next update (shown, not buyable yet). Ends have levels (section 2, "End levels"). Level caps: ○ 2, □ 4, ⬡ 8, ◎ 2 before any triangle; a triangle adds +3 to what comes after it; each node level after the first adds +1 to the first upgrades of every line. **(Balance)** The 14.0 follow-up reworked these abilities' cooldowns and effects (first pass, shown above; the original numbers are in `design/abilities.md` section 4).
+**Build 15.0:** every unlock above is in the game, including the abilities of Spare Crew, Utility Coordinator, Night Shift (`design/abilities.md`) and the auto-clicker line D. The ends Construction Manager and Ribbon Cutting came with Build 16 (release 16.0). Ends have levels (section 2, "End levels"). Level caps: ○ 2, □ 4, ⬡ 8, ◎ 2 before any triangle; a triangle adds +3 to what comes after it; each node level after the first adds +1 to the first upgrades of every line. **(Balance)** The 14.0 follow-up reworked these abilities' cooldowns and effects (first pass, shown above; the original numbers are in `design/abilities.md` section 4).
 
 ### Year perks (20)
 
@@ -674,7 +680,7 @@ Activation is where Jobs clear and are scored, so raw-passing effects here pay o
 | ⬡ Bulk Turn-Up | The Activation auto-clicker clicks 0.15 more times a second per level. **(Build 15.0; new)** |
 | ◎ Zero-Touch Turn-Up | The Activation auto-clicker clicks every active Activation Job. Each further level: auto-clicks are worth 20% more. **(Build 15.0; new)** |
 
-**Build 15.0:** every unlock above is in the game, including the abilities of Light Meter, NOC Liaison, Launch Party (`design/abilities.md`) and the auto-clicker line D, except the ends Activation Lead and Fiscal Close Champion, which come in the next update (shown, not buyable yet). Ends have levels (section 2, "End levels"). Level caps: ○ 2, □ 4, ⬡ 8, ◎ 2 before any triangle; a triangle adds +3 to what comes after it; each node level after the first adds +1 to the first upgrades of every line. **(Balance)** The 14.0 follow-up reworked these abilities' cooldowns and effects (first pass, shown above; the original numbers are in `design/abilities.md` section 4).
+**Build 15.0:** every unlock above is in the game, including the abilities of Light Meter, NOC Liaison, Launch Party (`design/abilities.md`) and the auto-clicker line D. The ends Activation Lead and Fiscal Close Champion came with Build 16 (release 16.0). Ends have levels (section 2, "End levels"). Level caps: ○ 2, □ 4, ⬡ 8, ◎ 2 before any triangle; a triangle adds +3 to what comes after it; each node level after the first adds +1 to the first upgrades of every line. **(Balance)** The 14.0 follow-up reworked these abilities' cooldowns and effects (first pass, shown above; the original numbers are in `design/abilities.md` section 4).
 
 ### Year perks (20)
 
