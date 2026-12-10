@@ -55,8 +55,11 @@ function pageFrame() {
     const stack = body.querySelector('.report-stack');
     scrolls = body.scrollHeight > body.clientHeight + 1 || (!!stack && stack.scrollHeight > stack.clientHeight + 1);
   }
+  // Build 16: a draft of 4 or 5 cards (or with a reserved card) is wider, so its cards stay in one row; "Replace your
+  // reserved card?" is narrower (design-system.md, "Popups").
+  const width = d.querySelector('.offers.wider') ? 1200 : d.querySelector('.offers.wide') ? 1040 : d.querySelector('.rr-swap') ? 560 : 880;
   return { size: Math.round(r.width) + 'x' + Math.round(r.height), w: Math.round(r.width), h: Math.round(r.height), x: Math.round(r.left), y: Math.round(r.top), bottom: Math.round(r.bottom),
-    vw: innerWidth, vh: innerHeight, free: free, scrolls: scrolls, screen: d.getAttribute('data-test-screen') };
+    vw: innerWidth, vh: innerHeight, free: free, scrolls: scrolls, screen: d.getAttribute('data-test-screen'), width: width };
 }
 // Scrolling inside the popup (15.1): a popup as tall as the screen scrolls its body (or a tabbed report its tab stack)
 // up and down, never sideways; the Stats / history / Menu panels scroll in their own panel; nothing else may scroll.
@@ -86,7 +89,7 @@ function frameRule(f) {
   if (phone) {
     if (f.w !== f.vw) problems.push('width ' + f.w + ', not the screen\'s ' + f.vw);
     if (Math.abs(f.bottom - f.vh) > 1) problems.push('not at the bottom of the screen (bottom ' + f.bottom + ' of ' + f.vh + ')');
-  } else if (f.w !== Math.min(880, f.vw - 24)) problems.push('width ' + f.w + ', not ' + Math.min(880, f.vw - 24));
+  } else if (f.w !== Math.min(f.width || 880, f.vw - 24)) problems.push('width ' + f.w + ', not ' + Math.min(f.width || 880, f.vw - 24));
   if (FIXED.indexOf(f.screen) >= 0) {
     const h = phone ? f.vh - 40 : Math.min(620, f.vh - 24);
     if (Math.abs(f.h - h) > 1) problems.push('height ' + f.h + ', not the fixed ' + h);
@@ -2670,7 +2673,7 @@ function pageTree() {
   return { screen: d.getAttribute('data-test-screen'), label: label ? label.textContent : '', bank: q('tree-bank'), buy: buy ? buy.textContent.trim() : null, buyDisabled: buy ? buy.disabled : null,
     sel: sel ? sel.getAttribute('data-tree-node') : null, nodes: Array.from(d.querySelectorAll('[data-test="tree-node"]'), (e) => e.getAttribute('data-tree-node')),
     tab: tab ? tab.getAttribute('data-arg') : null, counts: Array.from(d.querySelectorAll('[data-test="tree-count"]'), (e) => e.textContent.trim()),
-    name: q('tree-detail-name'), effect: q('tree-detail-effect'), deferred: q('tree-detail-deferred'), caps: q('tree-detail-caps'), capsLabel: q('tree-caps'), raises: q('tree-detail-raises'),
+    name: q('tree-detail-name'), effect: q('tree-detail-effect'), more: q('tree-detail-more'), caps: q('tree-detail-caps'), capsLabel: q('tree-caps'), raises: q('tree-detail-raises'),
     level: q('tree-detail-level'), title: q('tree-titleblock'), leader: !!d.querySelector('[data-test="tree-caps-leader"]'),
     raised: Array.from(d.querySelectorAll('[data-test="tree-raised"]'), (e) => e.getAttribute('data-raised')),
     tags: d.querySelectorAll('.tt-raised text, .tt-raised rect').length,
@@ -2749,15 +2752,16 @@ flows['tree'] = async function (env) {
   await g.click('tree-buy');
   const cap = await g.run(() => [window.IdlePM.tree.cap(window.idlePMState, 'ce-single-drop-path'), window.IdlePM.tree.cap(window.idlePMState, 'ce-desk-follow-ups')].join());
   env.check(cap === '11,4', 'owning the triangle raises Single-Drop Path\'s cap to 11 and leaves Follow-Ups at 4 (got ' + cap + ')');
-  // An ability triangle (Build 14: its real effect) and a deferred end.
+  // An ability triangle (Build 14: its real effect) and an end reward (Build 16: buyable once its line is owned).
   await g.run(() => document.querySelector('[data-tree-node="ce-utilization-dashboard"]').dispatchEvent(new MouseEvent('click', { bubbles: true })));
   await sleep(100);
   t = await g.run(pageTree);
-  env.check(t.deferred === null && /^Ability: Forecast \(every 2 weeks\): shows which milestone/.test(t.effect || ''), 'an ability triangle states its ability: "' + t.effect + '"');
+  env.check(/^Ability: Forecast \(every 2 weeks\): shows which milestone/.test(t.effect || ''), 'an ability triangle states its ability: "' + t.effect + '"');
   await g.run(() => document.querySelector('[data-tree-node="ce-capacity-lead"]').dispatchEvent(new MouseEvent('click', { bubbles: true })));
   await sleep(100);
   t = await g.run(pageTree);
-  env.check(t.deferred === 'Coming in the next update.' && t.buyDisabled && t.buy === 'Coming in the next update', 'a deferred end says "Coming in the next update" and cannot be bought');
+  env.check(/^Drafts offer 4 cards/.test(t.effect || '') && /5 cards/.test(t.more || '') && t.buyDisabled && /^Locked: /.test(t.buy || '') && !/next update/i.test(t.text),
+    'an end states its reward and its further levels, and is locked until its line is owned ("' + t.effect + '" / "' + t.buy + '")');
   // Tabs: arrow keys move between milestones.
   await g.run(() => document.querySelector('[data-test="tree-tab-ce"]').focus());
   await treeKey(g, 'ArrowRight');
@@ -3821,7 +3825,191 @@ flows['phone-abilities'] = async function (env) {
   if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
 };
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'board-layout'];
+// ---------- Build 16: the ten end rewards in the draft ----------
+// A Year 1 backup at April's month close (seed 3, Node autoplay to the Q1 close, then the tech tree's ten draft ends bought
+// through the engine's own buyUnlock): Capacity Lead 2 (5 cards), Long-Range Plan 1 (bank 5), Design Lead 1, Permit Lead 1,
+// Friends at City Hall 1, Construction Manager 2 (twice a month), Ribbon Cutting 1, Fiscal Close Champion 1. A card was
+// reserved in March; April beat its goal by 10% or more; the backup opens on the month-close draft (rollover, one free reroll).
+const ENDS_FLOW = { 'ce-capacity-lead': 2, 'ce-long-range-plan': 1, 'design-design-lead': 1, 'permit-permit-lead': 1, 'permit-friends-at-city-hall': 1,
+  'construction-construction-manager': 2, 'construction-ribbon-cutting': 1, 'activation-fiscal-close-champion': 1 };
+function endsBackupFile(dir) {
+  const E = require(path.join(ROOT, 'src/engine.js')), SV = require(path.join(ROOT, 'src/save.js')), H = require(path.join(ROOT, 'src/history.js'));
+  const T = require(path.join(ROOT, 'src/tree.js')), AP = require(path.join(ROOT, 'tests/autoplay.js'));
+  const cfg = JSON.parse(JSON.stringify(require(path.join(ROOT, 'src/config.js')))); cfg.autoWeekReport = true;
+  const s = AP.playMonth(E, cfg, { seed: 3, strategy: 'good', months: 3 }).state;
+  if (s.phase === 'recap') E.continueToNextMonth(s);
+  if (s.phase === 'draft') E.pickCard(s, 0);
+  s.bonusBank = 1e12;
+  const chain = (id) => { const c = []; for (let n = T.node(id); n; n = n.needs ? T.node(n.needs) : null) c.unshift(n.id); return c; };
+  Object.keys(ENDS_FLOW).forEach((id) => {
+    chain(id).forEach((nid) => { if (!T.owned(s, nid)) { const r = E.buyUnlock(s, nid); if (!r.ok) throw new Error('endsBackupFile: ' + nid + ': ' + r.reason); } });
+    while (T.level(s, id) < ENDS_FLOW[id]) { const r = E.buyUnlock(s, id); if (!r.ok) throw new Error('endsBackupFile: ' + id + ': ' + r.reason); }
+  });
+  s.bonusBank = 20000;
+  const inPlay = s.equipped.concat(s.nextWeekCards).map((c) => c.familyId);
+  const kept = ['design-speed', 'permit-speed', 'activation-speed', 'construction-speed', 'ce-speed'].find((id) => inPlay.indexOf(id) < 0);
+  Object.assign(s.cardReserve, { card: { familyId: kept, rarity: 'A' }, year: 1, week: 12, month: 2, used: 1, key: '1:2' });
+  for (let w = 13; w <= 16; w++) {
+    let t = 0;
+    if (w === 16) s.tokens = 2; // April's close pays its token and Friends at City Hall's (seed 3 beats it by far more than 10%)
+    E.startWeek(s, t);
+    while (s.phase === 'running') { t += E.dayMs(s) / 10; E.syncClock(s, t); if (s.issue) E.resolveIssue(s, 0, t); }
+    if (s.phase === 'recap') E.continueToNextMonth(s);
+    if (w < 16 && s.phase === 'draft') E.skipDraft(s);
+  }
+  if (s.phase !== 'draft' || !s.draft.rollover) throw new Error('endsBackupFile: not at the month-close draft (' + s.phase + ')');
+  const iso = new Date().toISOString();
+  const run = { id: 'ends-flow-' + Date.now(), build: SV.BUILD, seed: 3, seedSource: 'chosen', custom: false, customOptions: [], startedAt: iso };
+  const file = path.join(dir, 'ends-backup-' + Date.now() + '-' + Math.floor(Math.random() * 1e6) + '.json');
+  fs.writeFileSync(file, SV.stringify(SV.makeSave(s, run, {}, iso, [H.entry(s, run, null, iso)])));
+  return { file, state: s, reserved: kept };
+}
+async function importEndsBackup(env, g) {
+  await g.goto('seed=9');
+  await g.waitScreen('opening');
+  if (g.touch) { await g.tap('opening-pick', 0, 'dialog'); await g.tap('opening-take'); } else await g.choose('opening-pick', 0, 'opening-take');
+  await g.waitNoScreen();
+  const b = endsBackupFile(path.dirname(g.page.ctx.downloadDir || require('os').tmpdir()));
+  const touch = !!g.touch;
+  await (touch ? g.tap('menu-button') : g.click('menu-button'));
+  await g.waitScreen('menu');
+  await (touch ? g.tap('run-panel-toggle') : g.click('run-panel-toggle'));
+  await g.page.setFiles('[data-test="import-file"]', b.file);
+  await g.waitScreen('confirm-import');
+  await (touch ? g.tap('confirm-replace') : g.click('confirm-replace'));
+  await g.waitScreen('draft');
+  return b;
+}
+// The open draft, read through its hooks.
+function pageEndsDraft() {
+  const d = document.querySelector('[data-test="dialog"]'), R = (e) => e.getBoundingClientRect(), T = (h) => Array.from(d.querySelectorAll('[data-test="' + h + '"]'));
+  const t1 = (h) => { const e = d.querySelector('[data-test="' + h + '"]'); return e ? e.textContent.trim() : null; };
+  const cards = T('draft-reserved').concat(T('draft-pick')), dr = R(d);
+  // Layout boxes (offsetTop and offsetHeight): a hovered card lifts 3px and a phone card leans; neither is layout.
+  const top = (e) => { let y = 0; for (let n = e; n && n !== d; n = n.offsetParent) y += n.offsetTop; return y; };
+  const rects = cards.map((c) => { const r = R(c); return { l: r.left, r: r.right, t: top(c), b: top(c) + c.offsetHeight, w: r.width, h: c.offsetHeight, spill: c.scrollHeight > c.clientHeight + 1 }; });
+  const grid = d.querySelector('.choices'), gr = grid ? R(grid) : null;
+  const s = window.idlePMState;
+  return { screen: d.getAttribute('data-test-screen'), offers: T('draft-pick').length, reserved: T('draft-reserved').length, rects: rects, frame: { l: dr.left, r: dr.right, w: dr.width },
+    grid: gr ? { mid: (gr.left + gr.right) / 2, w: gr.width } : null,
+    reserveButtons: T('reserve-button').map((b) => { const r = R(b); return { text: b.textContent.trim(), l: r.left, r: r.right, t: top(b) }; }),
+    since: t1('reserved-since'), divider: T('reserve-divider').map((e) => { const r = R(e); return { w: r.width, h: r.height }; })[0] || null,
+    champions: T('card-champion').length, championFiscal: T('card-champion').every((e) => e.closest('.pcard').classList.contains('r-F')),
+    reservedStamp: T('card-reserved-stamp').length, weekChips: T('card-weeks').map((e) => e.textContent), tierStamps: T('card-tier-stamp').length,
+    reroll: t1('draft-reroll'), rerollOff: (d.querySelector('[data-test="draft-reroll"]') || {}).disabled, free: t1('free-rerolls'), upgrade: t1('draft-upgrade'),
+    counter: t1('popup-counter'), beat: t1('beat-pct'), stamp: t1('token-stamp'), tokenLine: (d.querySelector('[data-test="token-line"]') || {}).firstChild ? d.querySelector('[data-test="token-line"]').firstChild.textContent : null,
+    hint: t1('reserve-hint'), names: cards.map((c) => c.getAttribute('data-perk-face')),
+    state: { tokens: s.tokens, free: s.draft ? s.draft.free : null, reserve: s.cardReserve.card ? s.cardReserve.card.familyId : null, used: s.cardReserve.used,
+      offered: s.draft ? s.draft.offered.map((c) => c.familyId) : [], phase: s.phase } };
+}
+flows['ends'] = async function (env) {
+  const g = await env.game();
+  const b = await importEndsBackup(env, g);
+  let p = await g.run(pageEndsDraft);
+  env.note('ends draft: ' + JSON.stringify({ rects: p.rects.map((r) => [Math.round(r.l), Math.round(r.t), Math.round(r.w), Math.round(r.h)]), names: p.names }));
+  // Capacity Lead 2: five offers, and the reserved card first: one row, the same top and height, inside the frame, no spill.
+  const tops = p.rects.map((r) => r.t), hs = p.rects.map((r) => r.h);
+  env.check(p.offers === 5 && p.reserved === 1 && p.names[0] === b.reserved, 'the month-close draft deals 5 cards, after the reserved card (' + p.names.join(', ') + ')');
+  env.check(Math.max(...tops) - Math.min(...tops) < 1.5 && Math.max(...hs) - Math.min(...hs) < 1.5 && p.rects.every((r, i) => !i || r.l >= p.rects[i - 1].r),
+    'all six cards sit in one row, each as tall as the tallest (heights ' + hs.map(Math.round).join('/') + ')');
+  env.check(p.rects.every((r) => r.l >= p.frame.l && r.r <= p.frame.r && !r.spill) && p.frame.w === 1200, 'the cards fit the 1200-wide frame and no card\'s text spills');
+  // Construction Manager: the stamp, "Reserved in March", the divider, a Reserve button under every offer (2 a month: "2 left").
+  env.check(p.reservedStamp === 1 && p.since === 'Reserved in March' && p.divider && p.divider.h > 200, 'the reserved card is stamped RESERVED, "Reserved in March", behind the divider');
+  env.check(p.reserveButtons.length === 5 && p.reserveButtons.every((x) => x.text === 'Reserve · 2 left') && /reserve 2 cards this month/.test(p.hint || ''),
+    'each offer has a "Reserve · 2 left" button (' + JSON.stringify(p.reserveButtons.map((x) => x.text)) + ')');
+  env.check(p.reserveButtons.every((x, i) => Math.abs((x.l + x.r) / 2 - (p.rects[i + 1].l + p.rects[i + 1].r) / 2) < 1.5 && x.t > p.rects[i + 1].b), 'each Reserve button sits under its card');
+  // Fiscal Close Champion, Design Lead, Permit Lead, Long-Range Plan, Friends at City Hall, Ribbon Cutting.
+  env.check(p.champions === 1 && p.championFiscal, 'one CHAMPION tag, on a Fiscal Close card');
+  env.check(/^Reroll · FREE/.test(p.reroll || '') && p.free === '1' && !p.rerollOff, 'the reroll reads "Reroll · FREE" with a count of 1 ("' + p.reroll + '")');
+  env.check(p.upgrade === 'Upgrade · +2 tiers', 'Permit Lead: "Upgrade · +2 tiers" ("' + p.upgrade + '")');
+  env.check(p.counter === 'Tokens4 / 5' && p.state.tokens === 4, 'the token counter shows the bank limit: 4 / 5 ("' + p.counter + '")');
+  env.check(/^beat by \d+(\.\d)?%$/.test(p.beat ? p.beat.replace('+1 TOKEN', '') : '') && parseFloat(p.beat.replace(/^beat by /, '')) >= 10 && p.stamp === '+1 TOKEN' && p.tokenLine === '+2 tokens',
+    'the month close shows how far April beat its goal, a +1 TOKEN stamp and +2 tokens (' + p.beat + ' / ' + p.tokenLine + ')');
+  env.check(p.weekChips.every((x) => x === '2 wk'), 'every week card offered shows "2 wk" (' + p.weekChips.join() + ')');
+  // The free reroll: new offers, no token spent, then the paid reroll as before; the Champion card stays.
+  const before = p.state.offered.join();
+  await g.click('draft-reroll');
+  await g.waitFor((x) => window.idlePMState.draft.offered.map((c) => c.familyId).join() !== x, [before], 3000, 'new offers');
+  p = await g.run(pageEndsDraft);
+  env.check(p.state.tokens === 4 && p.state.free === 0 && p.reroll === 'Reroll · 1 token' && !p.rerollOff && p.champions === 1 && p.offers === 5,
+    'a free reroll spends no token and leaves the paid reroll ("' + p.reroll + '", tokens ' + p.state.tokens + ')');
+  // Reserve with the slot full: it asks first. Keep changes nothing.
+  const keepName = await g.run(() => window.IdlePM.engine.describeCard(window.idlePMState, window.idlePMState.cardReserve.card).name);
+  const newName = await g.run(() => window.IdlePM.engine.describeCard(window.idlePMState, window.idlePMState.draft.offered[1]).name);
+  await g.click('reserve-button', 1);
+  await g.waitScreen('reserve-replace');
+  const ask = await g.run(() => { const d = document.querySelector('[data-test="dialog"]'); const q = (h) => (d.querySelector('[data-test="' + h + '"]') || {}).textContent; return { title: d.querySelector('h2').textContent, keep: q('reserve-keep'), go: q('reserve-confirm'), cap: d.querySelector('.rr-cap').textContent, minis: d.querySelectorAll('.rr-swap .chip').length }; });
+  env.check(ask.title === 'Replace your reserved card?' && ask.keep === 'Keep ' + keepName && ask.go === 'Reserve ' + newName && ask.minis === 2 && /isn’t affected/.test(ask.cap),
+    'the replace popup: "Keep ' + keepName + '" and "Reserve ' + newName + '", old → new');
+  await g.click('reserve-keep');
+  await g.waitScreen('draft');
+  p = await g.run(pageEndsDraft);
+  env.check(p.state.reserve === b.reserved && p.reserved === 1, 'Keep leaves the reserved card where it was');
+  // Take the reserved card as the pick: six perks equipped, so Replace asks which perk goes; the reserve empties.
+  await g.choose('draft-reserved', 0, 'draft-take');
+  await g.waitScreen('replace');
+  const taking = await g.run(() => document.querySelector('[data-test="taking-card"]').getAttribute('data-perk-face'));
+  env.check(taking === b.reserved, 'taking the reserved card asks which perk it replaces (Taking: ' + taking + ')');
+  await g.choose('replace-pick', 0, 'replace-confirm');
+  await g.waitScreen('week-ready');
+  const after = await g.run(() => ({ equipped: window.idlePMState.equipped.map((c) => c.familyId), reserve: window.idlePMState.cardReserve.card }));
+  env.check(after.equipped.indexOf(b.reserved) >= 0 && after.reserve === null, 'the reserved card is equipped and the reserve is empty');
+  // The desktop reserve slot, left of the hand: empty now.
+  await g.click('report-minimize');
+  await g.waitNoScreen();
+  const slot = await g.run(() => { const e = document.querySelector('[data-test="reserve-slot"]'), h = document.querySelector('#perks .hand'); return e ? { text: e.textContent, left: e.getBoundingClientRect().right <= h.getBoundingClientRect().left + 1 } : null; });
+  env.check(slot && /Reserve/.test(slot.text) && slot.left, 'the reserve slot sits left of the hand, empty');
+  // A second import: Reserve with the slot full and confirm; the new card goes to the reserve and leaves this draft.
+  const g2 = await env.game(); // a fresh context: empty storage
+  const b2 = await importEndsBackup(env, g2);
+  const n2 = await g2.run(() => window.idlePMState.draft.offered[0].familyId);
+  await g2.click('reserve-button', 0);
+  await g2.waitScreen('reserve-replace');
+  await g2.click('reserve-confirm');
+  await g2.waitScreen('draft');
+  p = await g2.run(pageEndsDraft);
+  env.check(p.state.reserve === n2 && p.reserved === 0 && p.offers === 4 && p.state.offered.indexOf(b2.reserved) < 0 && p.state.offered.indexOf(n2) < 0,
+    'Reserve replaces the reserved card: the new one leaves this draft (4 offers), the old one is back in the pool');
+  env.check(p.reserveButtons.length === 4 && p.reserveButtons.every((x) => x.text === 'Reserve · 1 left'), 'one reserve left this month: "Reserve · 1 left"');
+  await g2.click('report-minimize');
+  await g2.waitNoScreen();
+  await g2.run(() => { const e = document.querySelector('#perks [data-test="reserve-slot"] [data-perk]'); e.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' })); });
+  await sleep(200);
+  const tip = await g2.run(() => { const t = document.getElementById('perk-tip'); return { shown: !t.hidden, face: (t.querySelector('[data-test="tip-card"]') || {}).getAttribute ? t.querySelector('[data-test="tip-card"]').getAttribute('data-perk-face') : null }; });
+  env.check(tip.face === n2, 'the hand\'s reserve slot holds the new card; hovering it shows its full face (' + JSON.stringify(tip) + ')');
+};
+flows['ends'].timeout = 180000;
+flows['phone-ends'] = async function (env) {
+  const g = await env.touchGame();
+  g.touch = true;
+  await g.page.mobileViewport(390, 844);
+  const b = await importEndsBackup(env, g);
+  let p = await g.run(pageEndsDraft);
+  const cx = (r) => (r.l + r.r) / 2, mid = p.grid.mid, R = p.rects; // the grid's middle (a scrollbar narrows the sheet's body)
+  env.note('phone ends draft: ' + JSON.stringify(R.map((r) => [Math.round(r.l), Math.round(r.t), Math.round(r.w), Math.round(r.h)])));
+  // The reserved card centred on its own row, the divider across, then two columns; the fifth offer centred on its own row.
+  env.check(p.reserved === 1 && Math.abs(cx(R[0]) - mid) < 2 && p.divider && p.divider.w > p.grid.w * 0.8 && p.divider.h < 40, 'the reserved card sits centred above a divider across the sheet');
+  env.check(Math.abs(R[1].t - R[2].t) < 1.5 && Math.abs(R[3].t - R[4].t) < 1.5 && R[3].t > R[1].b && Math.abs(cx(R[5]) - mid) < 2 && R[5].t > R[3].b,
+    'the five offers in two columns, the odd last one centred on its own row');
+  env.check(Math.abs(R[1].h - R[2].h) < 1.5 && Math.abs(R[3].h - R[4].h) < 1.5 && R.every((r) => !r.spill), 'cards in a row share a height; no text spills');
+  env.check(p.reserveButtons.length === 5 && p.reserveButtons.every((x, i) => x.t > R[i + 1].b && Math.abs((x.l + x.r) / 2 - cx(R[i + 1])) < 1.5), 'a Reserve button under each offer');
+  env.check(/^Reroll · FREE/.test(p.reroll || '') && p.upgrade === '+2 tiers' && p.counter === 'Tokens4 / 5', 'phone tools: "Reroll · FREE", "+2 tiers"; Tokens 4 / 5 (' + p.reroll + ' / ' + p.upgrade + ')');
+  await g.tap('reserve-button', 2);
+  await g.waitScreen('reserve-replace');
+  await g.tap('reserve-keep');
+  await g.waitScreen('draft');
+  await g.tap('report-minimize');
+  await g.waitNoScreen();
+  await g.tap('perks-button');
+  const sheet = await g.run(() => { const e = document.querySelector('[data-test="reserve-sheet"]'); if (!e) return null; const k = e.querySelector('[data-perk-key]'); return { label: e.querySelector('.label').textContent, key: k ? k.getAttribute('data-perk-key') : null, top: e.getBoundingClientRect().top < document.querySelector('.ps-grid').getBoundingClientRect().top }; });
+  env.check(sheet && sheet.label === 'Reserved · take it at any draft' && sheet.key === 'reserved:' + b.reserved && sheet.top, 'the Perks sheet shows the reserved card at the top (' + JSON.stringify(sheet) + ')');
+  await g.tap('perk-card', 0, 'reserve-sheet');
+  const det = await g.run(() => { const c = document.querySelector('[data-test="perk-detail"] .pcard'); return c ? c.getAttribute('data-perk-face') : null; });
+  env.check(det === b.reserved, 'tapping it shows its full face in the details box');
+};
+flows['phone-ends'].timeout = 180000;
+
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'board-layout', 'ends', 'phone-ends'];
 
 // ---------- Build 14.0 follow-up: board layout ----------
 // The dock never covers the perk hand (desktop, any width), every column lines up (with and without auto-clickers), the

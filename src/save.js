@@ -407,7 +407,9 @@
   function loadEnvelope(env, nowMs) {
     const state = decodeState(env.state, nowMs);
     const ui = cleanUi(env.ui);
-    if (state.phase !== 'draft' || (ui.view === 'replace' && !state.draft.offered[ui.replaceOffer])) { ui.view = null; ui.replaceOffer = null; }
+    // replaceOffer -1 (E.RESERVED): taking the reserved card (Construction Manager, Build 16) asked which perk it replaces.
+    const taking = state.phase === 'draft' ? (ui.replaceOffer === E.RESERVED ? E.reservedOffer(state) : state.draft.offered[ui.replaceOffer]) : null;
+    if (state.phase !== 'draft' || (ui.view === 'replace' && !taking)) { ui.view = null; ui.replaceOffer = null; }
     if (ui.view === 'upgrade' && ui.upgradeSel && !E.upgradeOptions(state).some(function (c) { return c.familyId === ui.upgradeSel; })) ui.upgradeSel = null;
     if (ui.view !== 'upgrade') ui.upgradeSel = null;
     return { state: state, run: Object.assign({}, env.run), ui: ui };
