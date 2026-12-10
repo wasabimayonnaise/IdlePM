@@ -271,6 +271,28 @@
     // Reroll tokens: start with none (earned at month close), bank at most three, one reroll per regular draft.
     rerolls: { startTokens: 0, maxTokens: 3, upgradeCost: 2 },
 
+    // The ten end rewards of the tech tree (Build 16; design/tree-v2.md section 3, all Balance). "lv" is the end's level;
+    // per-level steps start at level 2 unless said otherwise.
+    //   draftCards: cards in every draft at Capacity Lead level 1, 2 (opening drafts add the same number); tierUpPer: from
+    //     level 3, the chance (%) per level after 2 that a dealt stage card rises one tier (never past S).
+    //   bank, bankPer: Long-Range Plan's token bank limit at level 1, and +bankPer per further level; quarterTokens: its
+    //     free tokens at each quarter close.
+    //   monthRerolls: Design Lead's free rerolls at each month-close draft; quarterRerollsPer: + this many per further level
+    //     at a quarter-close draft (a quarter close is also a month close). Unused free rerolls are lost when the draft ends.
+    //   standards, standardsPer: Design Standards' boost (%) to Design perk values at level 1, and per further level.
+    //   permitTiers: tiers an upgrade raises a perk with Permit Lead; permitFreePer: % per further level that it spends no token.
+    //   cityHall, cityHallPer: Friends at City Hall's extra token when a month close beats its goal by this % or more; the
+    //     threshold drops cityHallPer points per further level.
+    //   reserves: Construction Manager's reserves a month at level 1, 2 (then the last); reserveTierPer: from level 3, the
+    //     chance (%) per level after 2 that a reserved card rises a tier.
+    //   ribbonWeeks: how long week cards last with Ribbon Cutting; ribbonPer: week card value boost (%) per further level.
+    //   sOddsMult, sOddsPer: Activation Lead's S weight multiplier at level 1, + points per further level (taken from C, so the
+    //     weights still add up to 100).
+    //   championPer: Fiscal Close Champion's Fiscal Close payout boost (%) per further level.
+    ends: { draftCards: [4, 5], tierUpPer: 10, bank: 5, bankPer: 1, quarterTokens: 1, monthRerolls: 1, quarterRerollsPer: 1,
+      standards: 10, standardsPer: 5, permitTiers: 2, permitFreePer: 15, cityHall: 10, cityHallPer: 2, reserves: [1, 2], reserveTierPer: 20,
+      ribbonWeeks: 2, ribbonPer: 10, sOddsMult: 2, sOddsPer: 1, championPer: 10 },
+
     cardFamilies: cardFamilies
   };
 

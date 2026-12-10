@@ -69,9 +69,29 @@
   }
 
   // ---------- cards ----------
+  // A stage card's value, with the tech tree's boosts (Build 16): Design Standards on Design perks, Ribbon Cutting's further
+  // levels on week cards (added together). Whole numbers stay whole (slots too); the card's face shows the same number.
+  function cardBoost(state, f) {
+    const e = state.config.ends;
+    if (!e || f.category !== 'stage') return 0;
+    let pct = 0;
+    const ds = T.endLevel(state, 'designPerks'), rc = T.endLevel(state, 'weekCards');
+    if (ds && f.stage === 'design') pct += e.standards + e.standardsPer * (ds - 1);
+    if (rc > 1 && f.duration === 'nextWeek') pct += e.ribbonPer * (rc - 1);
+    return pct;
+  }
   function cardValue(state, card) {
     const f = family(state, card.familyId);
-    return f.category === 'stage' ? f.tiers[card.rarity] : null;
+    if (f.category !== 'stage') return null;
+    const base = f.tiers[card.rarity], pct = cardBoost(state, f);
+    if (!pct) return base;
+    const v = base * (1 + pct / 100);
+    return Number.isInteger(base) ? Math.round(v) : Math.round(v * 100) / 100;
+  }
+  // Fiscal Close Champion's further levels: Fiscal Close cards pay this much more (a share multiplier).
+  function fiscalMult(state) {
+    const lv = T.endLevel(state, 'champion'), e = state.config.ends;
+    return lv > 1 && e ? 1 + e.championPer * (lv - 1) / 100 : 1;
   }
   // A run keeps the config it started with, card wording included. Wording that changed since is read from this build's
   // config for the same family and mechanic (15.1: Crew Check-In no longer says "hover"); values stay the run's own.
@@ -83,8 +103,15 @@
     const f = family(state, card.familyId), words = cardWords(f);
     const stageName = f.stage ? stageById(state, f.stage).name : 'Fiscal Close';
     // "slot(s)" in a run's saved wording reads as "slot" or "slots" by the card's value (15.1).
-    const v = cardValue(state, card);
-    const fill = function (s) { return s.replace(/\{v\}/g, v).replace(/\{stage\}/g, stageName).replace(/slot\(s\)/g, v === 1 ? 'slot' : 'slots'); };
+    const v = cardValue(state, card), fm = f.category === 'fiscal' ? fiscalMult(state) : 1;
+    // A Fiscal Close card's wording has its shares as numbers ("worth 50%"): with Champion's boost they read the new share.
+    const fiscal = function (s) {
+      return fm === 1 ? s : (f.effects || []).reduce(function (t, x) {
+        const p = Math.round(x.share * 100);
+        return t.replace(new RegExp('\\b' + p + '%'), Math.round(x.share * fm * 1000) / 10 + '%');
+      }, s);
+    };
+    const fill = function (s) { return fiscal(s.replace(/\{v\}/g, v).replace(/\{stage\}/g, stageName).replace(/slot\(s\)/g, v === 1 ? 'slot' : 'slots')); };
     return {
       familyId: f.id, name: f.name, category: f.category, stage: stageName,
       rarity: card.rarity, rarityName: card.rarity ? RARITY_NAMES[card.rarity] : 'Scoring',
@@ -98,13 +125,16 @@
   function perk(state, mechanic, stageId) {
     return activeCards(state).reduce(function (sum, card) {
       const f = family(state, card.familyId);
-      return f.category === 'stage' && f.mechanic === mechanic && f.stage === stageId ? sum + f.tiers[card.rarity] : sum;
+      return f.category === 'stage' && f.mechanic === mechanic && f.stage === stageId ? sum + cardValue(state, card) : sum;
     }, 0);
   }
   function fiscalCards(state) {
+    const fm = fiscalMult(state);
     return activeCards(state).map(function (c) { return family(state, c.familyId); })
       .filter(function (f) { return f.category === 'fiscal'; })
-      .map(function (f) { return { id: f.id, name: f.name, effects: f.effects }; });
+      .map(function (f) {
+        return { id: f.id, name: f.name, effects: fm === 1 ? f.effects : f.effects.map(function (x) { return Object.assign({}, x, { share: Math.round(x.share * fm * 1e6) / 1e6 }); }) };
+      });
   }
 
   function stageSlots(state, stageId) {
@@ -301,7 +331,7 @@
       seeds: seeds,
       rng: { arrivals: seeds.arrivals >>> 0, issues: seeds.issues >>> 0, draft: seeds.draft >>> 0, opening: seeds.opening >>> 0,
         risk: seeds.risk >>> 0, reroll: seeds.reroll >>> 0, scope: seeds.scope >>> 0,
-        reserve: (seeds.scope ^ 0x5c39a221) >>> 0, reserveBase: (seeds.scope ^ 0x1234bd80) >>> 0 },
+        reserve: (seeds.scope ^ 0x5c39a221) >>> 0, reserveBase: (seeds.scope ^ 0x1234bd80) >>> 0, ends: endsSeed(seeds) },
       tokens: cfg.rerolls.startTokens,
       lastIssueResult: null,
       week: 1, // run-wide week number; month and week-of-month are derived
@@ -340,6 +370,7 @@
       recap: null,
       stats: stats.create(cfg), // counters only; see stats.js. Never read by the rules.
       tree: T.create(), // the tech tree: kept for the whole Project (see tree.js)
+      cardReserve: newCardReserve(), // Build 16: Construction Manager's reserved draft card (kept for the whole Project)
       abilities: newAbilities() // Build 14: slots, cooldowns and running effects (kept for the whole Project)
     };
     const starterDefs = cfg.starter.jobs ? cfg.starter.jobs.map(clone)
@@ -1044,23 +1075,37 @@
     if (weekOfMonth(state) >= state.config.weeksPerMonth) {
       // Reroll token: monthly RAW passings must strictly exceed the target; bonus passings never count.
       const target = monthView(state).target;
+      const raw = state.totals.rawPassings;
       let status = 'notEarned';
-      if (state.totals.rawPassings > target) {
-        if (state.tokens < state.config.rerolls.maxTokens) { state.tokens += 1; status = 'earned'; } else status = 'bankFull';
-      }
+      if (raw > target) status = addToken(state) ? 'earned' : 'bankFull';
       // Month-end payout: raw passings over the base goal, 1:1 into the bonus bank (they still count towards the year).
-      const payout = Math.max(0, state.totals.rawPassings - target);
+      const payout = Math.max(0, raw - target);
       addBonus(state, 0, payout);
       // Quarterly budget at a quarter close: a share of the quarter's raw passings, met or not.
       const quarter = quarterBudget(state);
       if (quarter) addBonus(state, 0, quarter.budget);
+      // Build 16: Friends at City Hall's extra token (the goal beaten by its threshold or more), Long-Range Plan's quarter
+      // close tokens. A token earned at the bank limit is lost.
+      const award = { status: status };
+      const ch = cityHallThreshold(state);
+      if (ch !== null && target > 0) {
+        award.beatPct = Math.round((raw - target) / target * 1000) / 10;
+        if (raw > target && (raw - target) / target * 100 >= ch - 1e-9) award.cityHall = addToken(state) ? 'earned' : 'bankFull';
+      }
+      const lrp = T.endLevel(state, 'tokenBank');
+      if (lrp && quarter) {
+        let got = 0;
+        for (let i = 0; i < state.config.ends.quarterTokens; i++) if (addToken(state)) got++;
+        award.quarterTokens = got;
+      }
+      award.tokensAfter = state.tokens; award.maxTokens = maxTokens(state);
       state.phase = 'recap';
-      state.recap = buildRecap(state, { status: status, tokensAfter: state.tokens, maxTokens: state.config.rerolls.maxTokens }, payout, quarter);
+      state.recap = buildRecap(state, award, payout, quarter);
       state.monthResults.push(state.recap);
       state.runComplete = state.week >= totalWeeks(state);
     } else {
       state.phase = 'draft';
-      state.draft = { offered: dealCards(state, state.config.cardsPerDraft), rollover: false, rerolled: false };
+      state.draft = { offered: dealCards(state, draftCount(state)), rollover: false, rerolled: false, free: 0 };
     }
     return { ok: true, settlement: settlement };
   }
@@ -1121,7 +1166,9 @@
   function continueToNextMonth(state) {
     if (state.phase !== 'recap' || state.runComplete) return { ok: false, reason: 'No next month to continue to.' };
     state.phase = 'draft';
-    state.draft = { offered: dealCards(state, state.config.cardsPerDraft), rollover: true, rerolled: false };
+    const offered = dealCards(state, draftCount(state));
+    championCard(state, offered);
+    state.draft = { offered: offered, rollover: true, rerolled: false, free: freeRerolls(state) };
     return { ok: true };
   }
 
@@ -1135,9 +1182,11 @@
   function dealOpeningDraft(state) {
     if (state.openingDealt || state.week !== 1 || state.phase !== 'ready' || state.simMs !== 0) return { ok: false, reason: 'The opening draft is only dealt once a year, before January Week 1.' };
     const od = state.config.openingDraft;
+    const held = state.cardReserve && state.cardReserve.card ? state.cardReserve.card.familyId : null;
     const pool = state.config.cardFamilies.filter(function (f) {
-      return f.category === 'stage' && f.duration === 'permanent' && od.mechanics.indexOf(f.mechanic) >= 0;
+      return f.category === 'stage' && f.duration === 'permanent' && od.mechanics.indexOf(f.mechanic) >= 0 && f.id !== held;
     }).map(function (f) { return f.id; });
+    const count = od.count + extraCards(state);
     for (let i = pool.length - 1; i > 0; i--) {
       const k = Math.floor(rand(state, 'opening') * (i + 1));
       const t = pool[i]; pool[i] = pool[k]; pool[k] = t;
@@ -1146,7 +1195,7 @@
     const offered = [];
     pool.forEach(function (id) {
       const f = family(state, id);
-      if (offered.length >= od.count || usedStages.indexOf(f.stage) >= 0) return;
+      if (offered.length >= count || usedStages.indexOf(f.stage) >= 0) return;
       usedStages.push(f.stage);
       offered.push({ familyId: id, rarity: null });
     });
@@ -1156,6 +1205,7 @@
       let x = rand(state, 'opening') * total;
       c.rarity = od.rarities.find(function (r) { x -= w[r]; return x < 0; }) || od.rarities[0];
     });
+    tierUps(state, offered);
     state.openingDealt = true;
     state.opening = { offered: offered };
     state.phase = 'opening';
@@ -1166,7 +1216,7 @@
     if (state.phase !== 'opening') return { ok: false, reason: 'No opening draft in progress.' };
     const card = state.opening.offered[offerIndex];
     if (!card) return { ok: false, reason: 'Card was not offered.' };
-    state.equipped.push(clone(card));
+    state.equipped.push(handCopy(card));
     stats.onPerk(state, state.week, { a: 'opening', f: card.familyId, r: card.rarity });
     state.opening = null;
     state.phase = 'ready';
@@ -1175,19 +1225,23 @@
   }
 
   function rollRarity(state, stream) {
-    const w = state.config.rarityWeights;
+    const w = rarityWeights(state);
     const total = RARITIES.reduce(function (s, r) { return s + w[r]; }, 0);
     let x = rand(state, stream || 'draft') * total;
     for (let i = 0; i < RARITIES.length; i++) { x -= w[RARITIES[i]]; if (x < 0) return RARITIES[i]; }
     return 'C';
   }
 
+  // The families a draft can deal: not equipped, not the reserved card, not a week card that runs on into next week
+  // (Ribbon Cutting), so one family is never in play twice. avoid: families to leave out if enough others remain.
   function draftPool(state, avoid) {
-    const equippedIds = state.equipped.map(function (c) { return c.familyId; });
-    const pool = state.config.cardFamilies.filter(function (f) { return equippedIds.indexOf(f.id) < 0; }).map(function (f) { return f.id; });
+    const held = state.equipped.concat(state.nextWeekCards, state.activeWeekCards.filter(function (c) { return (c.weeks || 1) > 1; }))
+      .map(function (c) { return c.familyId; });
+    if (state.cardReserve && state.cardReserve.card) held.push(state.cardReserve.card.familyId);
+    const pool = state.config.cardFamilies.filter(function (f) { return held.indexOf(f.id) < 0; }).map(function (f) { return f.id; });
     if (!avoid) return pool;
     const fresh = pool.filter(function (id) { return avoid.indexOf(id) < 0; });
-    return fresh.length >= state.config.cardsPerDraft ? fresh : pool;
+    return fresh.length >= draftCount(state) ? fresh : pool;
   }
 
   function dealCards(state, count, stream, avoid) {
@@ -1197,25 +1251,30 @@
       const k = Math.floor(rand(state, stream) * (i + 1));
       const t = pool[i]; pool[i] = pool[k]; pool[k] = t;
     }
-    return pool.slice(0, count).map(function (id) {
+    return tierUps(state, pool.slice(0, count).map(function (id) {
       return { familyId: id, rarity: family(state, id).category === 'stage' ? rollRarity(state, stream) : null };
-    });
+    }));
   }
 
-  // Replaces all offers using the reroll stream, so standard draft draws are unaffected.
+  // Replaces all offers using the reroll stream, so standard draft draws are unaffected. Design Lead's free rerolls (Build
+  // 16) are used first and spend no token; then the one paid reroll a draft, as before. A month-close draft keeps Fiscal
+  // Close Champion's card.
   function rerollDraft(state) {
     if (state.phase !== 'draft') return { ok: false, reason: 'No draft in progress.' };
-    if (state.draft.rerolled) return { ok: false, reason: 'Only one reroll per draft.' };
-    if (state.tokens < 1) return { ok: false, reason: 'No reroll tokens.' };
-    const count = state.config.cardsPerDraft;
-    const discarded = state.draft.offered.map(function (c) { return c.familyId; });
-    if (draftPool(state, discarded).length < count) return { ok: false, reason: 'Not enough eligible cards to reroll; token kept.' };
-    state.draft.offered = dealCards(state, count, 'reroll', discarded);
-    state.draft.rerolled = true;
+    const free = (state.draft.free || 0) > 0;
+    if (!free && state.draft.rerolled) return { ok: false, reason: 'Only one reroll per draft.' };
+    if (!free && state.tokens < 1) return { ok: false, reason: 'No reroll tokens.' };
+    const count = draftCount(state);
+    const discarded = (state.draft.discarded || []).concat(state.draft.offered.map(function (c) { return c.familyId; }));
+    if (draftPool(state, discarded).length < count) return { ok: false, reason: free ? 'Not enough eligible cards to reroll.' : 'Not enough eligible cards to reroll; token kept.' };
+    const offered = dealCards(state, count, 'reroll', discarded);
+    if (state.draft.rollover) championCard(state, offered);
+    state.draft.offered = offered;
     state.draft.discarded = discarded;
-    state.tokens -= 1;
-    stats.onPerk(state, state.week, { a: 'reroll' });
-    return { ok: true };
+    if (free) state.draft.free -= 1;
+    else { state.draft.rerolled = true; state.tokens -= 1; }
+    stats.onPerk(state, state.week, free ? { a: 'reroll', free: true } : { a: 'reroll' });
+    return { ok: true, free: free };
   }
 
   function nextRarity(rarity) { const i = RARITIES.indexOf(rarity); return i >= 0 && i < RARITIES.length - 1 ? RARITIES[i + 1] : null; }
@@ -1223,19 +1282,29 @@
     return state.equipped.filter(function (c) { return family(state, c.familyId).category === 'stage' && nextRarity(c.rarity); });
   }
 
-  // Uses the draft pick: one equipped permanent perk goes up exactly one tier, effective from the next week.
+  // How many tiers an upgrade raises a perk (Permit Lead: two, Build 16), and the rarity it reaches (never past S).
+  function upgradeTiers(state) { return T.endLevel(state, 'permitUpgrade') && state.config.ends ? state.config.ends.permitTiers : 1; }
+  function upgradedRarity(state, rarity) {
+    let r = rarity;
+    for (let i = 0; i < upgradeTiers(state) && nextRarity(r); i++) r = nextRarity(r);
+    return r;
+  }
+  // Uses the draft pick: one equipped permanent perk goes up one tier (Permit Lead: two), effective from the next week.
+  // It needs the full token cost to press; Permit Lead's further levels give a chance that it spends none (rolled now).
   function upgradePerk(state, familyId) {
     if (state.phase !== 'draft') return { ok: false, reason: 'No draft in progress.' };
     const card = upgradeOptions(state).find(function (c) { return c.familyId === familyId; });
     if (!card) return { ok: false, reason: 'That perk cannot be upgraded.' };
     const cost = state.config.rerolls.upgradeCost;
     if (state.tokens < cost) return { ok: false, reason: 'An upgrade needs ' + cost + ' tokens.' };
-    state.tokens -= cost;
+    const pl = T.endLevel(state, 'permitUpgrade');
+    const free = pl > 1 && rand(state, 'ends') * 100 < state.config.ends.permitFreePer * (pl - 1);
+    if (!free) state.tokens -= cost;
     const from = card.rarity;
-    card.rarity = nextRarity(from);
+    card.rarity = upgradedRarity(state, from);
     stats.onPerk(state, state.week, { a: 'upgrade', f: card.familyId, r: card.rarity, from: from });
     resolveDraft(state);
-    return { ok: true, from: from, to: card.rarity };
+    return { ok: true, from: from, to: card.rarity, free: free };
   }
 
   function skipDraft(state) {
@@ -1246,18 +1315,28 @@
     return { ok: true };
   }
 
+  // offerIndex RESERVED (-1): the reserved card (Construction Manager), shown first in every draft after the one it was
+  // reserved in; taking it is the draft's pick and empties the reserve.
+  const RESERVED = -1;
   function pickCard(state, offerIndex, replaceFamilyId) {
     if (state.phase !== 'draft') return { ok: false, reason: 'No draft in progress.' };
-    const card = state.draft.offered[offerIndex];
-    if (!card) return { ok: false, reason: 'Card was not offered.' };
+    const fromReserve = offerIndex === RESERVED;
+    const card = fromReserve ? reservedOffer(state) : state.draft.offered[offerIndex];
+    if (!card) return { ok: false, reason: fromReserve ? 'No reserved card to take in this draft.' : 'Card was not offered.' };
     if (family(state, card.familyId).duration === 'permanent') {
       if (state.equipped.length >= state.config.maxPermanentPerks) {
         const idx = state.equipped.findIndex(function (c) { return c.familyId === replaceFamilyId; });
         if (idx < 0) return { ok: false, needsReplace: true, reason: 'Perks are full; choose one to replace.' };
         stats.onPerk(state, state.week, { a: 'replace', f: card.familyId, r: card.rarity, x: state.equipped[idx].familyId, xr: state.equipped[idx].rarity });
-        state.equipped[idx] = clone(card);
-      } else { state.equipped.push(clone(card)); stats.onPerk(state, state.week, { a: 'take', f: card.familyId, r: card.rarity }); }
-    } else { state.nextWeekCards.push(clone(card)); stats.onPerk(state, state.week, { a: 'take', f: card.familyId, r: card.rarity }); }
+        state.equipped[idx] = handCopy(card);
+      } else { state.equipped.push(handCopy(card)); stats.onPerk(state, state.week, { a: 'take', f: card.familyId, r: card.rarity }); }
+    } else {
+      // Ribbon Cutting: a week card lasts its weeks (it carries into the week after; resolveDraft).
+      const c = handCopy(card), rc = T.endLevel(state, 'weekCards');
+      if (rc) c.weeks = state.config.ends.ribbonWeeks;
+      state.nextWeekCards.push(c); stats.onPerk(state, state.week, { a: 'take', f: card.familyId, r: card.rarity });
+    }
+    if (fromReserve) state.cardReserve.card = null;
     resolveDraft(state);
     return { ok: true };
   }
@@ -1269,6 +1348,9 @@
       state.recap = null;
     }
     state.draft = null;
+    // Ribbon Cutting: a week card with weeks left runs on into the next week (one week fewer each time).
+    const carry = state.activeWeekCards.filter(function (c) { return (c.weeks || 1) > 1; }).map(function (c) { return Object.assign({}, c, { weeks: c.weeks - 1 }); });
+    state.nextWeekCards = carry.concat(state.nextWeekCards);
     state.activeWeekCards = [];
     state.week += 1;
     state.phase = 'ready';
@@ -1276,6 +1358,115 @@
     if (!state.config.autoWeekReport) fillSlots(state);
   }
 
+
+  // ---------- the ten end rewards (Build 16; design/tree-v2.md section 3, numbers in config.ends) ----------
+  // The ends' own random rolls (tier rises, a free upgrade, Champion's card) use the 'ends' stream, so a game without
+  // them draws exactly as before.
+  function endsSeed(seeds) { return ((seeds.scope ^ 0x2f6e1d3b) >>> 0); }
+  // Construction Manager's reserve: card (a draft card, or null), year and week (the draft it was reserved in), month (its
+  // index, for "Reserved in August"); used (reserves this month) and key ('year:month index' of that count).
+  function newCardReserve() { return { card: null, year: null, week: null, month: null, used: 0, key: null }; }
+  // The token bank limit: Long-Range Plan raises it.
+  function maxTokens(state) {
+    const lv = T.endLevel(state, 'tokenBank'), e = state.config.ends;
+    return lv && e ? Math.max(state.config.rerolls.maxTokens, e.bank + e.bankPer * (lv - 1)) : state.config.rerolls.maxTokens;
+  }
+  // One token into the bank, unless it is full (then it is lost). true when it went in.
+  function addToken(state) {
+    if (state.tokens >= maxTokens(state)) return false;
+    state.tokens += 1;
+    return true;
+  }
+  // Friends at City Hall: the % a month close must beat its goal by for an extra token, or null when not owned.
+  function cityHallThreshold(state) {
+    const lv = T.endLevel(state, 'cityHall'), e = state.config.ends;
+    return lv && e ? Math.max(0, e.cityHall - e.cityHallPer * (lv - 1)) : null;
+  }
+  // Capacity Lead: extra cards in every draft (opening drafts too).
+  function extraCards(state) {
+    const lv = T.endLevel(state, 'draftCards'), e = state.config.ends;
+    return lv && e ? e.draftCards[Math.min(lv, e.draftCards.length) - 1] - state.config.cardsPerDraft : 0;
+  }
+  function draftCount(state) { return state.config.cardsPerDraft + extraCards(state); }
+  // Capacity Lead from level 3: the chance (0-1) that a dealt stage card rises one tier.
+  function tierUpChance(state) {
+    const lv = T.endLevel(state, 'draftCards'), e = state.config.ends;
+    return lv > 2 && e ? e.tierUpPer * (lv - 2) / 100 : 0;
+  }
+  // Raise a card one tier if the roll comes up (never past S; Fiscal Close cards have no tier). Marks it up: n.
+  function rollTierUp(state, card, chance) {
+    if (!chance || !card.rarity || !nextRarity(card.rarity)) return card;
+    if (rand(state, 'ends') < chance) { card.rarity = nextRarity(card.rarity); card.up = (card.up || 0) + 1; }
+    return card;
+  }
+  function tierUps(state, cards) {
+    const ch = tierUpChance(state);
+    if (ch) cards.forEach(function (c) { rollTierUp(state, c, ch); });
+    return cards;
+  }
+  // Activation Lead: the S weight doubled (and +sOddsPer per further level), the difference taken from C.
+  function rarityWeights(state) {
+    const w = state.config.rarityWeights, lv = T.endLevel(state, 'sOdds'), e = state.config.ends;
+    if (!lv || !e) return w;
+    const s = w.S * e.sOddsMult + e.sOddsPer * (lv - 1);
+    return Object.assign({}, w, { S: s, C: Math.max(0, w.C - (s - w.S)) });
+  }
+  // Fiscal Close Champion: a month-close draft holds one Fiscal Close card. If none was dealt, the last offer becomes one
+  // (from the families not in play); the guaranteed card is marked champion.
+  function championCard(state, offered) {
+    if (!T.endLevel(state, 'champion')) return offered;
+    const have = offered.find(function (c) { return family(state, c.familyId).category === 'fiscal'; });
+    if (have) { have.champion = true; return offered; }
+    const inDraft = offered.map(function (c) { return c.familyId; });
+    const pool = draftPool(state).filter(function (id) { return family(state, id).category === 'fiscal' && inDraft.indexOf(id) < 0; });
+    if (!pool.length || !offered.length) return offered;
+    offered[offered.length - 1] = { familyId: pool[Math.floor(rand(state, 'ends') * pool.length)], rarity: null, champion: true };
+    return offered;
+  }
+  // Design Lead: free rerolls for a month-close draft (state.week is the closing week), more at a quarter close.
+  function freeRerolls(state) {
+    const lv = T.endLevel(state, 'freeRerolls'), e = state.config.ends;
+    if (!lv || !e) return 0;
+    const quarter = state.config.tree && state.config.tree.closeWeeks.indexOf(state.week) >= 0;
+    return e.monthRerolls + (quarter ? e.quarterRerollsPer * (lv - 1) : 0);
+  }
+  // A drafted card as it goes into play: without its draft marks (tier rise, Champion).
+  function handCopy(card) { const c = clone(card); delete c.up; delete c.champion; return c; }
+
+  // Construction Manager. Reserving is extra (not the draft's pick): the card leaves this draft and waits in the one
+  // reserve slot until it is taken at a later draft. reservesLeft: how many more this month (level 1: one, level 2: two).
+  function reserveKey(state) { return state.year + ':' + Math.floor((state.week - 1) / state.config.weeksPerMonth); }
+  function reservesLeft(state) {
+    const lv = T.endLevel(state, 'reserve'), e = state.config.ends, r = state.cardReserve;
+    if (!lv || !e || !r) return 0;
+    const per = e.reserves[Math.min(lv, e.reserves.length) - 1];
+    return Math.max(0, per - (r.key === reserveKey(state) ? r.used : 0));
+  }
+  // The reserved card as this draft's first offer, or null (none, or it was reserved in this very draft).
+  function reservedOffer(state) {
+    const r = state.cardReserve;
+    if (state.phase !== 'draft' || !r || !r.card || (r.year === state.year && r.week === state.week)) return null;
+    return r.card;
+  }
+  // Reserve draft offer offerIndex. With a card already reserved it needs replace (the old card goes back to the pool).
+  // From level 3 the reserved card may rise a tier, rolled now.
+  function reserveCard(state, offerIndex, replace) {
+    if (state.phase !== 'draft') return { ok: false, reason: 'No draft in progress.' };
+    if (!reservesLeft(state)) return { ok: false, reason: T.endLevel(state, 'reserve') ? 'No reserves left this month.' : 'Reserving needs Construction Manager.' };
+    const card = state.draft.offered[offerIndex];
+    if (!card) return { ok: false, reason: 'Card was not offered.' };
+    const r = state.cardReserve;
+    if (r.card && !replace) return { ok: false, needsReplace: true, reason: 'A card is already reserved.' };
+    const kept = clone(card);
+    delete kept.champion;
+    const lv = T.endLevel(state, 'reserve');
+    if (lv > 2) rollTierUp(state, kept, state.config.ends.reserveTierPer * (lv - 2) / 100);
+    state.draft.offered.splice(offerIndex, 1);
+    const key = reserveKey(state);
+    Object.assign(r, { card: kept, year: state.year, week: state.week, month: Math.floor((state.week - 1) / state.config.weeksPerMonth),
+      used: (r.key === key ? r.used : 0) + 1, key: key });
+    return { ok: true, card: kept };
+  }
 
   // ---------- read-only views ----------
   function jobView(state, job) {
@@ -1829,6 +2020,10 @@
     abilityCheck: abilityCheck, fireAbility: fireAbility, abilitySlotView: abilitySlotView, abilityRunning: abilityRunning, abilityOwned: abilityOwned,
     cooldownLeft: cooldownLeft, slotOf: slotOf, canEquip: canEquip, equipAbility: equipAbility, unequipAbility: unequipAbility,
     issueAbility: issueAbility, lossOffer: lossOffer, acceptResult: acceptResult, useLossAbility: useLossAbility, forecastView: forecastView,
-    autoStages: autoStages, autoLineStages: autoLineStages, perkCardsIn: activeCards, cardAutoRate: cardAutoRate, onAutoClick: onAutoClick, dayCount: dayCount, autoRate: autoRate, autoWeight: autoWeight, autoTargets: autoTargets, payMult: payMult, abilityEffects: abilityEffects, redesignTargets: redesignTargets, respliceTargets: respliceTargets
+    autoStages: autoStages, autoLineStages: autoLineStages, perkCardsIn: activeCards, cardAutoRate: cardAutoRate, onAutoClick: onAutoClick, dayCount: dayCount, autoRate: autoRate, autoWeight: autoWeight, autoTargets: autoTargets, payMult: payMult, abilityEffects: abilityEffects, redesignTargets: redesignTargets, respliceTargets: respliceTargets,
+    // Build 16: the ten end rewards
+    RESERVED: RESERVED, endsSeed: endsSeed, newCardReserve: newCardReserve, maxTokens: maxTokens, draftCount: draftCount, cardValue: cardValue,
+    rarityWeights: rarityWeights, tierUpChance: tierUpChance, freeRerolls: freeRerolls, cityHallThreshold: cityHallThreshold, upgradeTiers: upgradeTiers,
+    upgradedRarity: upgradedRarity, reservesLeft: reservesLeft, reservedOffer: reservedOffer, reserveCard: reserveCard
   };
 });

@@ -177,7 +177,7 @@ Keyboard: all of it reachable with Tab, Enter and Space; Unequip, Swap in and th
 ## 9. Tree text
 
 - The ability triangles' "Ability: coming in the next update." becomes "Ability: <name> (every Nw): <effect>".
-- The 10 ends stay "Coming in the next update" until the end-rewards build (after Build 15.0).
+- The 10 ends stayed "Coming in the next update" until the end-rewards build (Build 16, release 16.0).
 
 ## 10. Migration from Build 13
 

@@ -353,8 +353,9 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
   box-shadow: inset 0 -4px 0 rgba(0,0,0,.35), 0 0 0 var(--rw) var(--ring), var(--rg); }
 .chip .rar-label { font: 400 9px/1 var(--font-mono); letter-spacing: .06em; color: var(--rt); text-transform: uppercase; }
 .chip .perk-name { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
-/* A name too long for its card wraps, hyphenated, at the same size as every other name (15.1: names never shrink). */
-.chip .perk-name { hyphens: auto; -webkit-hyphens: auto; overflow-wrap: anywhere; }
+/* A name too long for its card wraps between words, and a word too long for a line is hyphenated (a real hyphen, from the
+   page's lang="en"), at the same size as every other name (15.1: names never shrink). Never a bare split mid-word. */
+.chip .perk-name { hyphens: auto; -webkit-hyphens: auto; overflow-wrap: normal; word-break: normal; }
 .hand .chip:nth-child(1) { transform: rotate(-5deg); } .hand .chip:nth-child(2) { transform: rotate(-2deg) translateY(-6px); }
 .hand .chip:nth-child(3) { transform: rotate(1deg) translateY(-8px); } .hand .chip:nth-child(4) { transform: rotate(3deg) translateY(-6px); }
 .hand .chip:nth-child(5) { transform: rotate(5deg) translateY(-2px); } .hand .chip:nth-child(6) { transform: rotate(7deg); }
@@ -802,7 +803,6 @@ details summary { cursor: pointer; }
 .tt-details > * { position: relative; }
 .tt-dname { margin: 0; font: 700 20px/1.1 var(--font-display); color: var(--ink); }
 .tt-effect { margin: 0; font: 400 14px/1.4 var(--font-display); color: var(--ink-muted); }
-.tt-note { margin: 0; font: 700 12px/1.35 var(--font-display); color: var(--tree-amber); }
 .tt-sec { display: flex; flex-direction: column; gap: 5px; border-top: 1px dashed var(--line-100); padding-top: 9px; }
 .tt-row { display: flex; justify-content: space-between; gap: 8px; font: 400 12px/1.35 var(--font-display); color: var(--ink-muted); }
 .tt-row b { font: 700 11px/1.35 var(--font-mono); color: var(--ink); text-align: right; }
@@ -1335,7 +1335,7 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   /* Short phones (an iPhone SE): the mini card one step smaller (still 13:17), a narrower Taking card, and the week
      report's Report tab without its Equipped strip: the Equipped tab, right above it, shows the same minis. */
   :root { --mini-w: 62px; --mini-h: 81px; }
-  .chip.mcard { padding: 6px 6px 7px; }
+  .chip.mcard { padding: 5px 6px 6px; gap: 2px; } /* 16.0: room for a four-line name ("Load Study Fast Track") at full size */
   .mcard .mc-top { gap: 4px; }
   .mcard .ix-l { font-size: 12px; }
   .mcard .rar-label { font-size: 7px; } /* "UNCOMMON" and "SUPERIOR" fit the 62px card */
@@ -1456,7 +1456,7 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
 .pcard { width: var(--face-w); height: auto; aspect-ratio: 13 / 17; overflow: visible; padding: 12px 14px 11px; gap: 6px; }
 .pc-top { display: block; min-height: 22px; }
 .pc-top .pc-stage { height: auto; min-height: 22px; overflow: visible; }
-.pc-name { flex: none; display: block; text-align: center; font: 700 17px/1.15 var(--font-display); hyphens: manual; overflow-wrap: break-word; }
+.pc-name { flex: none; display: block; text-align: center; font: 700 17px/1.15 var(--font-display); hyphens: auto; -webkit-hyphens: auto; overflow-wrap: normal; word-break: normal; }
 .pc-eff { flex: none; display: block; text-align: center; font: 400 12px/1.38 var(--font-display); color: var(--ink-muted); }
 .pc-ft { position: relative; }
 .pc-ft .ix2 { position: absolute; left: auto; top: auto; right: -2px; bottom: -2px; font: 700 18px/1 var(--font-mono); color: var(--rt); transform: rotate(180deg); }
@@ -1566,4 +1566,139 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
 @media (max-width: 760px) and (prefers-reduced-motion: reduce) {
   #dialog { animation: none; }
   .face-grid > .pcard { transition: none; }
+}
+
+/* ---------- Build 16: the ten end rewards (design/design-system.md, "Card face" and "End reward marks") ---------- */
+/* THE CARD FACE, taller window: the drawing's window is 72px (phone 46px), and the name and effect sit centred between it
+   and the Lasts line. A row or grid of cards takes its tallest card's height; text never shrinks or truncates. */
+.pcard .pc-win .art { height: 72px; }
+/* A card face as tall as its text: a 13:17 box grows past its ratio only with min-height auto (a button's 36px would hold
+   it to the ratio and let the text spill). */
+.pcard { min-height: auto; }
+.pc-mid { flex: 1 0 auto; display: flex; flex-direction: column; justify-content: center; gap: 7px; padding: 6px 0; }
+.pc-mid + .pc-ft { margin-top: 0; }
+/* Marks the end rewards put on a card: +1 TIER (green, Capacity Lead or a reserve roll), RESERVED (violet, Construction
+   Manager), the CHAMPION tag (orange, like ADDED; Fiscal Close Champion), and the "2 wk" chip (lime; Ribbon Cutting). */
+.cstamp { position: absolute; z-index: 1; pointer-events: none; white-space: nowrap; font: 700 11px/1 var(--font-mono); letter-spacing: .14em; color: var(--success);
+  border: 2px solid currentColor; border-radius: 4px; padding: 4px 8px; background: rgba(12,10,20,.72); transform: rotate(-9deg); }
+.cstamp.up { top: 62px; right: 10px; }
+.cstamp.up.low { top: 98px; }
+.cstamp.res { color: var(--brand); top: 64px; left: 26px; transform: rotate(-8deg); }
+.added-tag.champ { background: var(--warn); color: var(--on-brand); }
+/* The Lasts line is one line at every card width: LASTS, the value and the chip, with tight gaps and just the room the
+   mirrored tier letter needs (two letters for FC). Where it still does not fit, the wording steps down (ui.js fitLasts). */
+.pcard .pc-ft { flex-wrap: nowrap; gap: 4px; padding-right: 14px; }
+.pcard.r-F .pc-ft { padding-right: 19px; }
+.pcard .pc-ft > * { flex: none; }
+.pcard .pc-ft .fv { white-space: nowrap; }
+.wk-chip { flex: none; align-self: center; font: 700 10px/1 var(--font-mono); color: #120F1C; background: #B8E86A; border-radius: 5px; padding: 2px 5px; }
+/* The draft's tools: Design Lead's free reroll (FREE and a count, in green). */
+.ghost:has(> .free) { display: inline-flex; align-items: center; gap: 4px; }
+.ghost .free { font: 700 11px/1 var(--font-mono); letter-spacing: .08em; color: var(--success); }
+.ghost .ct { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; margin-left: 6px; border-radius: 9px; padding: 0 5px;
+  font: 700 10px/1 var(--font-mono); background: var(--success); color: #0E1A12; }
+/* Construction Manager in a draft: each offer is a column (the card, then its Reserve button); the reserved card first,
+   with "Reserved in <month>" under it, then the divider. */
+.offer-col { display: grid; grid-template-rows: 1fr auto; gap: 12px; min-width: 0; } /* a grid: the card grows with its text like any grid card */
+/* In a column Firefox sizes a 13:17 card by its ratio and lets the text spill: the ratio becomes a minimum height (the
+   column's width, from container units) and the card grows with its text. */
+.offer-col { container-type: inline-size; }
+.offer-col > .pcard { width: 100%; min-width: 0; aspect-ratio: auto; min-height: calc(100cqw * 17 / 13); align-self: stretch; }
+.offer-col:not(:has(> :nth-child(2))) { grid-template-rows: 1fr; }
+.res-btn { flex: none; height: 32px; min-height: 0; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0 12px; border-radius: 9px;
+  background: transparent; border: 1px solid var(--line-300); color: var(--ink-muted); font: 700 12px/1 var(--font-display); cursor: pointer; white-space: nowrap; }
+.res-btn:hover { border-color: var(--brand); color: var(--ink); }
+.res-gap { flex: none; height: 32px; }
+.res-since { flex: none; height: 32px; display: flex; align-items: center; justify-content: center; text-align: center; color: var(--ink-dim); }
+.choices.has-sel > .offer-col > [aria-checked="false"] { opacity: .5; filter: saturate(.5); }
+.res-hint { font: 400 12px/1.3 var(--font-display); color: var(--ink-dim); }
+.res-div { position: relative; align-self: stretch; min-height: 60px; }
+.rd-line { position: absolute; left: 50%; top: 6px; bottom: 6px; width: 0; border-left: 1px solid rgba(155,123,255,.7); }
+.rd-line::before, .rd-line::after { content: ""; position: absolute; left: -8.5px; width: 16px; height: 0; border-top: 1px solid rgba(155,123,255,.7); }
+.rd-line::before { top: 0; } .rd-line::after { bottom: 0; }
+.rd-a { position: absolute; left: -5.5px; overflow: visible; }
+.rd-a path { fill: none; stroke: rgba(155,123,255,.7); stroke-width: 1; }
+.rd-a1 { top: 0; } .rd-a2 { bottom: 0; transform: rotate(180deg); }
+.rd-label { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) rotate(-90deg); white-space: nowrap; padding: 3px 6px; background: var(--bg-500);
+  font: 400 9px/1 var(--font-mono); letter-spacing: .15em; text-transform: uppercase; color: #B79BFF; }
+/* The reserve slot left of the desktop hand (and at the top of the phone's Perks sheet): dashed violet, the card stamped. */
+.res-slot { position: relative; flex: none; align-self: flex-end; padding: 8px; border: 1.5px dashed var(--brand); border-radius: 14px; }
+.res-slot > .cstamp.res { top: 44px; left: 6px; font-size: 9px; padding: 3px 5px; letter-spacing: .1em; transform: rotate(-10deg); }
+.res-slot > .chip.empty { display: flex; align-items: center; justify-content: center; font: 400 9px/1 var(--font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-dim); }
+.res-sep { flex: none; align-self: flex-end; width: 0; height: 112px; margin: 0 -4px; border-left: 1px solid rgba(155,123,255,.6); }
+/* Replace your reserved card? (a small popup): old card, arrow, new card, what happens. */
+.rr-swap { display: flex; align-items: center; gap: 16px; padding: 6px 0; }
+.rr-swap > .chip { flex: none; width: 104px; height: 132px; }
+.rr-arrow { flex: none; } .rr-arrow path { fill: none; stroke: var(--brand); stroke-width: 1.5; }
+.rr-cap { flex: 1; margin: 0; font: 400 12.5px/1.45 var(--font-display); color: var(--ink-muted); }
+/* Friends at City Hall on a month close: the beat percentage and a +1 TOKEN stamp. */
+.mb-beat b.ok { color: var(--success); }
+.tok-stamp { display: inline-block; margin-left: 10px; color: var(--success); border: 2px solid currentColor; border-radius: 4px; padding: 3px 6px; background: rgba(12,10,20,.72);
+  font: 700 10px/1 var(--font-mono); letter-spacing: .14em; transform: rotate(-10deg); }
+.ps-reserve { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.ps-reserve > .label { color: var(--brand); }
+.ps-reserve > .res-slot { align-self: center; }
+.ps-reserve > .res-slot > .cstamp.res { top: 30px; }
+.ps-reserve > .meta { align-self: center; }
+@media (min-width: 761px) {
+  /* 4 and 5 card drafts: one row, the cards narrower (232px and 184px) and the popup wider; never wrapped. */
+  .face-grid.offers { grid-template-columns: repeat(var(--n, 3), minmax(0, var(--cap, var(--face-w)))); gap: 22px 16px; }
+  /* A card straight in the grid keeps a fixed width (a % width lets Firefox hold it to its 13:17 ratio and spill the text):
+     its cap, or the popup's width shared out (body padding 52px, 16px gaps) on a narrower screen. */
+  .face-grid.offers { --pw: 880px; }
+  .face-grid.offers.wide { --pw: 1040px; }
+  .face-grid.offers.wider { --pw: 1200px; }
+  .face-grid.offers > .pcard { width: min(var(--cap, var(--face-w)), (min(var(--pw), 100vw - 24px) - 52px - (var(--n, 3) - 1) * 16px) / var(--n, 3)); }
+  .face-grid.offers.has-res { grid-template-columns: minmax(0, var(--cap)) 44px repeat(var(--n, 3), minmax(0, var(--cap))); }
+  #dialog:has(.offers.wide) { width: min(1040px, calc(100vw - 24px)); }
+  #dialog:has(.offers.wider) { width: min(1200px, calc(100vw - 24px)); }
+  #dialog:has(.rr-swap) { width: min(560px, calc(100vw - 24px)); }
+}
+@media (max-width: 760px) {
+  .pcard .pc-win .art { height: 46px; }
+  .pc-mid { gap: 5px; padding: 4px 0; }
+  .cstamp { font-size: 9px; letter-spacing: .1em; padding: 3px 5px; }
+  .cstamp.up { top: 44px; right: 6px; } .cstamp.up.low { top: 70px; }
+  .cstamp.res { top: 46px; left: 14px; }
+  .wk-chip { font-size: 9px; padding: 2px 4px; }
+  .pcard .pc-ft { gap: 4px; padding-right: 12px; }
+  .pcard.r-F .pc-ft { padding-right: 18px; }
+  /* The reserved card centred on its own row, then the divider across, then the two-column grid. */
+  .face-grid > .res-col { grid-column: 1 / -1; justify-self: center; width: calc(50% - 6px); }
+  .face-grid > .res-div { grid-column: 1 / -1; min-height: 0; height: 30px; }
+  .rd-line { left: 6px; right: 6px; top: 50%; bottom: auto; width: auto; height: 0; border-left: 0; border-top: 1px solid rgba(155,123,255,.7); }
+  .rd-line::before, .rd-line::after { left: auto; top: -7.5px; width: 0; height: 14px; border-top: 0; border-left: 1px solid rgba(155,123,255,.7); }
+  .rd-line::before { left: 0; } .rd-line::after { right: 0; bottom: auto; }
+  .rd-a { top: -5px; } .rd-a1 { left: 0; transform: rotate(-90deg); } .rd-a2 { left: auto; right: 0; bottom: auto; transform: rotate(90deg); }
+  .rd-label { transform: translate(-50%, -50%); }
+  .offer-col > .pcard { rotate: var(--tilt, 0deg); transition: rotate .12s ease-out, transform .12s ease-out, opacity .12s, filter .12s; }
+  .offer-col > .pcard[aria-checked="true"], .offer-col > .pcard:active, .offer-col > .pcard:focus-visible { rotate: 0deg; }
+  .offer-col > .pcard[aria-checked="true"] { transform: translateY(-6px); }
+  .res-btn { width: 100%; padding: 0 8px; }
+  .rr-swap { flex-wrap: wrap; justify-content: center; }
+  .rr-swap > .chip { width: 90px; height: 116px; }
+  .rr-cap { flex-basis: 100%; }
+}
+
+/* ---------- 16.0 fixes ---------- */
+/* Scrollbars inside popups and sheets (the dialog, the phone's perk sheet, the hover face): dark like the popup, thin but
+   still a bar to drag. Firefox and current Brave read scrollbar-color; older WebKit engines the ::-webkit-scrollbar rules. */
+#overlay, #overlay *, #perks, #perks *, #perk-tip, #perk-tip * { scrollbar-width: thin; scrollbar-color: var(--line-300) transparent; }
+#overlay ::-webkit-scrollbar, #perks ::-webkit-scrollbar, #perk-tip ::-webkit-scrollbar { width: 10px; height: 10px; }
+#overlay ::-webkit-scrollbar-track, #perks ::-webkit-scrollbar-track, #perk-tip ::-webkit-scrollbar-track { background: transparent; }
+#overlay ::-webkit-scrollbar-thumb, #perks ::-webkit-scrollbar-thumb, #perk-tip ::-webkit-scrollbar-thumb { background: var(--line-300); border-radius: 5px; border: 2px solid transparent; background-clip: padding-box; }
+#overlay ::-webkit-scrollbar-thumb:hover, #perks ::-webkit-scrollbar-thumb:hover, #perk-tip ::-webkit-scrollbar-thumb:hover { background-color: var(--ink-faint); }
+#overlay ::-webkit-scrollbar-corner, #perks ::-webkit-scrollbar-corner, #perk-tip ::-webkit-scrollbar-corner { background: transparent; }
+/* A desktop window too narrow for five or six cards in one row (761-1119px) wraps them, as many a row as fit at their
+   full width (at least three), centred, with the reserved card on its own row above a level divider (as on the phone):
+   a card never gets too narrow for its text. */
+@media (min-width: 761px) and (max-width: 1119px) {
+  .face-grid.offers.many { --cw: min(var(--cap), (min(var(--pw), 100vw - 24px) - 52px - 32px) / 3); display: flex; flex-wrap: wrap; justify-content: center; align-items: stretch; }
+  .face-grid.offers.many > .pcard, .face-grid.offers.many > .offer-col { flex: none; width: var(--cw); }
+  .face-grid.offers.many > .res-div { flex: 0 0 100%; min-height: 0; height: 30px; }
+  .offers.many .rd-line { left: 6px; right: 6px; top: 50%; bottom: auto; width: auto; height: 0; border-left: 0; border-top: 1px solid rgba(155,123,255,.7); }
+  .offers.many .rd-line::before, .offers.many .rd-line::after { left: auto; top: -7.5px; width: 0; height: 14px; border-top: 0; border-left: 1px solid rgba(155,123,255,.7); }
+  .offers.many .rd-line::before { left: 0; } .offers.many .rd-line::after { right: 0; bottom: auto; }
+  .offers.many .rd-a { top: -5px; } .offers.many .rd-a1 { left: 0; transform: rotate(-90deg); } .offers.many .rd-a2 { left: auto; right: 0; bottom: auto; transform: rotate(90deg); }
+  .offers.many .rd-label { transform: translate(-50%, -50%); }
 }

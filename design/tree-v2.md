@@ -87,37 +87,37 @@ Per-level effects of upgrades stay as in `design/economy.md`; caps change with t
 
 Level 1 is today's effect. "Each further level" is the step. *(Balance)*
 
-The 10 draft/token/perk ends stay **"Coming in the next update"** (not buyable) in 15.0; their levels are recorded here for the build that adds them. All other ends work in 15.0 with levels.
+**Build 16 (release 16.0):** the 10 draft, token and perk ends (marked *16.0* below) are built and buyable like every other end (cap 2, 5 after their triangle); in 15.x they said "Coming in the next update". Their numbers live in `src/config.js` `ends` *(Balance)*. All other ends have worked with levels since 15.0.
 
 | Map | End | Level 1 | Each further level |
 |---|---|---|---|
-| CE | Capacity Lead *(next update)* | Drafts offer 4 cards | L2: 5 cards; after that +10% chance a draft card rolls one tier higher |
+| CE | Capacity Lead *(16.0)* | Drafts offer 4 cards | L2: 5 cards; after that +10% chance a draft card rolls one tier higher |
 | CE | Risk Register | CE Risky wins pay bonus | Payout +50% |
 | CE | Post-Mortem | After a CE Risky loss, the next CE issue costs half | That issue costs 10 points less (40%, 30%…) |
-| CE | Long-Range Plan *(next update)* | Token bank 5, +1 token each quarter close | Token bank +1 |
-| Design | Design Lead *(next update)* | One free reroll at each month close | +1 free reroll at each quarter close |
+| CE | Long-Range Plan *(16.0)* | Token bank 5, +1 token each quarter close | Token bank +1 |
+| Design | Design Lead *(16.0)* | One free reroll at each month close | +1 free reroll at each quarter close |
 | Design | Design Review Board | Design Risky wins pay bonus; three in a row pay double | Payout +50% |
 | Design | Contingency Route | Design Risky losses never cost passings | Design Risky losses add 15% less work |
-| Design | Design Standards *(next update)* | Design perks +10% *(15.1: no longer a perk slot)* | Design perks +5% |
-| PER | Permit Lead *(next update)* | Upgrade tokens raise a card two tiers | 15% chance an upgrade uses no token |
+| Design | Design Standards *(16.0)* | Design perks +10% *(15.1: no longer a perk slot)* | Design perks +5% |
+| PER | Permit Lead *(16.0)* | Upgrade tokens raise a card two tiers | 15% chance an upgrade uses no token |
 | PER | Resubmittal Record | Permitting Risky wins pay bonus; losses pay a quarter as much | Payout +50% |
 | PER | Paperless Filing | Jobs sent back for more drawings keep all Permitting progress | They redo Design 15% faster |
-| PER | Friends at City Hall *(next update)* | +1 token at a month close beaten by 10%+ | The threshold drops 2 points (8%, 6%…) |
-| CON | Construction Manager *(next update)* | Once a month, keep one draft card in reserve | L2: twice a month; after that 20% chance the reserved card rises a tier |
+| PER | Friends at City Hall *(16.0)* | +1 token at a month close beaten by 10%+ | The threshold drops 2 points (8%, 6%…) |
+| CON | Construction Manager *(16.0)* | Once a month, keep one draft card in reserve | L2: twice a month; after that 20% chance the reserved card rises a tier |
 | CON | Zero Incident Record | Construction Risky wins pay bonus; a month with no Construction issue pays a large bonus | Both payouts +50% |
 | CON | Standby Crew | "Crew no-show" never costs anything | Construction issues 3% less likely |
-| CON | Ribbon Cutting *(next update)* | Week cards last two weeks | Week card effects +10% |
-| ACT | Activation Lead *(next update)* | S odds in drafts doubled (3% → 6%) | S odds +1 point |
+| CON | Ribbon Cutting *(16.0)* | Week cards last two weeks | Week card effects +10% |
+| ACT | Activation Lead *(16.0)* | S odds in drafts doubled (3% → 6%) | S odds +1 point |
 | ACT | Five Nines | Activation Risky wins pay bonus; a month where every Activation Risky roll won pays double | Payout +50% |
 | ACT | Standing Window | "Maintenance window missed" never costs a slot | Activation issues 3% less likely |
-| ACT | Fiscal Close Champion *(next update)* | Every month-close draft includes one Fiscal Close card | Fiscal Close card payouts +10% |
+| ACT | Fiscal Close Champion *(16.0)* | Every month-close draft includes one Fiscal Close card | Fiscal Close card payouts +10% |
 | all | the D-line end | see section 1 | auto-clicks +20% |
 
-*15.1 change (agreed after the spec):* Design Standards no longer gives perk slots. The hand is always 6 perks (see also `design/economy.md`, "Future prestige ideas": cards kept from year to year take regular slots). Its new effect is Design perks +10% at level 1 and +5% for each further level *(Balance)*. It is still "Coming in the next update" (not buyable); the on-tree text says the same.
+*15.1 change (agreed after the spec):* Design Standards no longer gives perk slots. The hand is always 6 perks (see also `design/economy.md`, "Future prestige ideas": cards kept from year to year take regular slots). Its new effect is Design perks +10% at level 1 and +5% for each further level *(Balance)*. Built in 16.0.
 
 ### Round 9 screen rules (settled)
 
-Settled in 15.1 for the end-reward screens that come with the ten ends. Not built yet.
+Settled in 15.1 for the end-reward screens that come with the ten ends. Built in 16.0 (boards `design/boards/R9-*.dc.html`; `design/design-system.md`, "End reward marks").
 
 - **Capacity Lead (4 or 5 draft cards).** On a phone the draft uses the same two-column grid of tilted card faces as every other card grid (an odd last card centred on its own row). On the desktop the cards stay in one row.
 - **Design Lead (free rerolls).** Free rerolls are use-it-or-lose-it at that draft: any not used are gone when the draft closes. They are used before any paid reroll. The button reads **"Reroll · FREE"** with a count of the free rerolls left.
@@ -157,6 +157,24 @@ Each map keeps the look of `R8-Tree-CE`:
   - Activation, "U-turn": lines loop back around the node so the ends finish near where they started.
 - **Phone:** each map gets its own phone layout following the same rules (as 13.0 did).
 - Readability rules: no crossings, no overlaps, labels at least 4px apart, desktop names at least 11px and levels at least 9px.
+
+### Built in 16.0: rules across the ends, and the defaults kept
+
+The Round 9 spec and this table agree on every number; where the spec left a choice open, 16.0 does this:
+
+- **Tier rises** (Capacity Lead from level 3, the reserve from level 3) never go past S; Fiscal Close cards have no tier and never rise. A risen card shows a green **+1 TIER** stamp and its new tier; the mark stays in the draft (the card goes into play plain).
+- **Capacity Lead** adds its cards to every draft: weekly, month close and the once-a-year opening draft (5 + 2 = 5 cards there at level 2, one per milestone), and its tier roll applies there too, so an opening card can rise above its usual C/B.
+- **Tokens never exceed the bank limit** (3; Long-Range Plan 5, +1 a level). A token earned at the limit is lost, the month's own, Friends at City Hall's and Long-Range Plan's alike. The counters show the limit ("3 / 5").
+- **Long-Range Plan's quarter token** is paid at every quarter close (weeks 12, 24, 36, 48), met or missed.
+- **Friends at City Hall:** the month's raw passings must beat its base goal by at least the threshold (10%, 2 points lower a level, never below 0). The month banner shows how far the month beat (or missed) its goal only when this end is owned.
+- **Design Lead:** a quarter close is also a month close, so it gets both (level 1: one; level 3: 1 + 2). None at a weekly draft. Free rerolls go first; they do not use the one paid reroll (that stays available). A free reroll redraws every offer except Fiscal Close Champion's card.
+- **Permit Lead:** the upgrade still costs 2 tokens and needs both to press (`rerolls.upgradeCost`); from level 2 the free chance rolls when the upgrade is made, and a free upgrade spends none.
+- **Design Standards and Ribbon Cutting** boost the number on the card face (and in play); when both apply to a card they add. Boosted numbers round to whole numbers (a 1-slot card stays 1 slot).
+- **Activation Lead:** the extra S weight is taken from C, so the weights still total 100 (S 6% at level 1, exactly).
+- **Fiscal Close Champion:** a month-close draft (quarter closes too) always holds a Fiscal Close card, tagged **CHAMPION**: a dealt one is tagged, or the last offer becomes one of the Fiscal Close cards not in play. None when both are in play. Its payout boost shows on the Fiscal Close card faces.
+- **Ribbon Cutting:** a week card taken while it is owned lasts two weeks ("2 wk", then "1 wk"); it is not dealt again while it is still in play.
+- **Construction Manager:** reserving does not use the pick; the reserved card leaves that draft and its family is never dealt while it waits. The month-close draft counts toward the month it closes. Level 2 labels the buttons "Reserve · 2 left" / "Reserve · 1 left". The reserve is never offered in the opening draft (it waits for the first draft of the year). Replacing returns the old card to the pool. It never expires, over a year end too. The level 3+ tier roll happens when the card is reserved.
+- **Migration from Build 15:** no card reserved, no reserves used, no free rerolls, week cards in play keep their one week, and the ten ends start at level 0 (Build 15 could not sell them; any level found is refunded at its price).
 
 ---
 
