@@ -1257,7 +1257,7 @@
     const w = weekRun(card, slot, o.value !== undefined || slot === 'reserved');
     const steps = lastsWordings(slot, w, week, card, o.week), lasts = steps[0];
     const inner = SH.cardFrame(card.familyId + ':' + (card.rarity || 'F')) + '<span class="pc-top"><span class="ix"><span class="ix-l">' + letter + '</span><span class="ix-n">' + esc(d.rarityName) + '</span></span>' +
-      '<span class="pc-stage label">' + esc(d.stage) + '</span></span>' +
+      '<span class="pc-stage label' + (/\s/.test(d.stage) ? ' two' : '') + '">' + esc(d.stage) + '</span></span>' + // two: it wraps (phone CSS)
       '<span class="pc-win">' + SH.art(f.category === 'fiscal' ? 'fiscal' : f.stage) + '</span>' +
       '<span class="pc-mid"><span class="pc-name">' + esc(FB.nameBreaks(d.name)) + '</span>' +
       '<span class="pc-eff">' + (o.effect || esc(d.effect)) + '</span></span>' +

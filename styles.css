@@ -1875,3 +1875,49 @@ button:not(.ghost):not(.mini):not(.res-btn):focus-visible { outline-color: var(-
   .dock.framed::before, .titleblock.framed::before { content: none; }
   :is(.dock, .titleblock).framed > .fr > .ln.c { display: none; }
 }
+
+/* ---------- 16.3: the phone card face is the desktop face ---------- */
+/* Every full card face on a phone (the draft and its reserved card, the week report's Added card and Equipped grid, the
+   Equipped tab, Upgrade, Replace, the Perks sheet's details) is the desktop face: the milestone centred, the same parts
+   in the same places, the same chamfer. Its width is the phone's (two a row), capped at the desktop face's 208px; any
+   room left over goes around the grid. The card is a size container, so the window and the type follow its width in
+   the desktop's proportions (window 72px at 178px wide; type as on the 168px desktop face, up to the desktop's
+   sizes), never below the phone's earlier sizes. No ratio: a card is as tall as its content, and a row takes its tallest card's height (the earlier
+   13:17 minimum left bands of empty space above and below the text). Mini cards are not .pcard and are unchanged. */
+@media (max-width: 760px) {
+  /* --fw: the card's full width, for its window and spacing (container units measure the content box, inside the 12px
+     padding). --tw: the width of a grid card on this screen (half the phone less the gaps), for its type: the faces
+     on one screen (a grid and its Taking or Added card, a few px wider) share one type size. */
+  .pcard { container-type: inline-size; --fw: (100cqw + 24px); --tw: (50vw - 30px); --cut: var(--cut-card); aspect-ratio: auto; min-height: auto; padding: 12px 12px 11px; gap: 6px; }
+  .offer-col > .pcard { aspect-ratio: auto; min-height: auto; }
+  .pcard .ix { left: clamp(9px, var(--fw) * 12 / 168, 12px); top: clamp(8px, var(--fw) * 11 / 168, 11px); }
+  .pcard .ix-l { font-size: clamp(15px, var(--tw) * 18 / 168, 18px); }
+  .pcard.r-F .ix-l { font-size: 15px; }
+  .pcard .ix-n { font-size: clamp(7px, var(--tw) * 8 / 168, 8px); }
+  .pcard .pc-top, .pcard .pc-top .pc-stage { min-height: 22px; }
+  /* The milestone centred. A one-word milestone keeps one line, beside the tier letter: its room clears the letter. A
+     milestone of two words (.two: Capacity Engineering, Fiscal Close) wraps, and its second line sits beside the rarity
+     word, so its room clears that too (UNCOMMON is the widest). A word wider than its room starts at the room's left
+     edge and runs on to the right, inside the card, as on desktop. */
+  .pcard .pc-stage { display: flex; justify-content: safe center; font-size: clamp(8px, var(--tw) * 9 / 168, 9px); line-height: 11px; padding: 0 clamp(27px, var(--fw) * 32 / 168, 40px); text-align: center; overflow-wrap: normal; }
+  .pcard .pc-stage.two { padding: 0 clamp(39px, var(--fw) * 47 / 168, 48px); }
+  .pcard .pc-win .art { height: calc(var(--fw) * 72 / 178); }
+  .pcard .pc-name { font-size: clamp(14px, var(--tw) * 17 / 168, 17px); }
+  .pcard .pc-eff { font-size: clamp(11.5px, var(--tw) * 12 / 168, 12px); line-height: 1.38; }
+  .pcard .pc-mid { gap: 7px; padding: 6px 0; }
+  .pcard .pc-ft { padding-top: 7px; }
+  .pcard .pc-ft .fv { font-size: clamp(10px, var(--tw) * 10.5 / 168, 10.5px); }
+  .pcard .pc-ft .ix2 { font-size: clamp(15px, var(--tw) * 18 / 168, 18px); }
+  .pcard.r-F .pc-ft .ix2 { font-size: 14px; }
+  /* End reward stamps sit on the window, which now grows with the card. */
+  .pcard .cstamp.res { top: calc(40px + var(--fw) * 24 / 178); left: clamp(14px, var(--fw) * 26 / 168, 26px); }
+  .pcard .cstamp.up { top: calc(40px + var(--fw) * 22 / 178); right: clamp(6px, var(--fw) * 10 / 168, 10px); }
+  .pcard .cstamp.up.low { top: calc(40px + var(--fw) * 58 / 178); }
+  /* Two a row at the phone's width, a card at most the desktop face (208px); the grid centred in any room left. */
+  .face-grid, .swap-right .face-grid { grid-template-columns: repeat(4, minmax(0, calc((var(--face-w) - 12px) / 2))); justify-content: center; }
+  .face-grid > .res-col, .swap-left > .pcard, .swap-left > .card-hole { max-width: var(--face-w); }
+  .brief-card .pcard { max-width: var(--face-w); margin-inline: auto; }
+}
+/* A construction line placeMarks skips (mk-off) is hidden like a skipped mark (16.1 hid only .mk; the line still showed
+   and could make a scrolling area scroll sideways). */
+.cf-cons.mk-off { display: none; }
