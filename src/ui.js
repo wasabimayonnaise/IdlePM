@@ -22,6 +22,14 @@
     if (['ce', 'design', 'permitting', 'construction', 'activation', 'fc'].indexOf(g) >= 0) { url.pool = g; url.custom.push('pool=' + g); }
     else url.warnings.push('Ignored ?pool=' + g + ': use ce, design, permitting, construction, activation or fc.');
   }
+  // ?offer=<card>,<card>,... : a test option for hand-testing chosen cards; they are dealt first in every draft (the
+  // opening draft too, if they are Opening cards) unless held (engine testOffers). A card is named by its id or its name
+  // with hyphens (rubber-stamp; the list is in tests/browser/README.md). Recorded as a custom setting.
+  if (params.get('offer')) {
+    const named = E.offerIds(PM.config.cardFamilies, params.get('offer').split(','));
+    if (named.ids.length) { url.offer = named.ids; url.custom.push('offer=' + named.ids.join(',')); }
+    if (named.unknown.length) url.warnings.push('Ignored ?offer= card' + (named.unknown.length === 1 ? ' ' : 's ') + named.unknown.join(', ') + ': not a card (use its name with hyphens, e.g. rubber-stamp).');
+  }
   const urlSeed = function (name, apply) {
     const raw = params.get(name);
     if (!raw) return;
@@ -38,6 +46,7 @@
     const config = JSON.parse(JSON.stringify(PM.config));
     if (url.issueChance !== undefined) config.issues.chance = url.issueChance;
     if (url.pool) config.testPool = url.pool;
+    if (url.offer) config.testOffer = url.offer.slice();
     config.autoWeekReport = true;
     const opts = { seed: seed, seeds: Object.assign({}, url.seeds) };
     if (url.weekSeconds) opts.weekSeconds = url.weekSeconds;
@@ -441,7 +450,7 @@
   // Chips are focusable and show the shared perk tooltip on hover or focus; empty slots are plain spans.
   function chip(card, cls, slot, week) {
     const d = E.describeCard(state, card);
-    return '<span class="chip r-' + (d.rarity || 'F') + ' ' + (cls || '') + '" tabindex="0" aria-describedby="perk-tip" data-perk="' + esc(card.familyId) +
+    return '<span class="chip r-' + (d.rarity || 'F') + ' ' + (cls || '') + (slot === 'ready' ? ' rdy' : '') + '" tabindex="0" aria-describedby="perk-tip" data-perk="' + esc(card.familyId) +
       '" data-rarity="' + esc(card.rarity || '') + '" data-slot="' + (slot || 'permanent') + '"' + (week ? ' data-week="' + week + '"' : '') + '>' +
       (d.rarity ? '[' + d.rarity + '] ' : '[FC] ') + esc(d.name) + '</span>';
   }
@@ -457,7 +466,7 @@
   function miniCard(card, o) {
     const d = E.describeCard(state, card), letter = d.rarity || 'FC', slot = o.slot || 'permanent';
     const label = o.small ? (slot === 'next' ? 'Next week' : slot === 'ready' ? 'Ready' : 'This week') : d.rarity ? d.rarityName : 'Scoring';
-    const cls = 'chip mcard r-' + (d.rarity || 'F') + (o.small ? ' small' : '');
+    const cls = 'chip mcard r-' + (d.rarity || 'F') + (o.small ? ' small' : '') + (slot === 'ready' ? ' rdy' : '');
     const name = esc(label + ' perk: ' + d.name);
     const inner = SH.cardFrame(card.familyId + ':' + (card.rarity || 'F'), { mini: true }) + '<span class="mc-top" aria-hidden="true"><span class="ix-l">' + letter + starMark(d, true) + '</span><span class="rar-label">' + esc(label) + '</span></span>' +
       '<span class="perk-name" aria-hidden="true">' + esc(FB.nameBreaks(d.name)) + '</span>';
@@ -507,7 +516,7 @@
       '<div class="ps-detail" data-test="perk-detail" aria-live="polite">' + detail + '</div>' +
       '<footer class="ps-foot"><div class="ps-one"><span class="label">This week</span>' + (one.length ? one.map(function (x) {
         const d = E.describeCard(state, x[1]), key = x[0] + ':' + x[1].familyId;
-        return '<button type="button" class="ps-chip r-' + (d.rarity || 'F') + '" data-test="perk-card" data-perk-key="' + esc(key) + '" aria-pressed="' + (perkSel === key) + '">' +
+        return '<button type="button" class="ps-chip r-' + (d.rarity || 'F') + (x[0] === 'ready' ? ' rdy' : '') + '" data-test="perk-card" data-perk-key="' + esc(key) + '" aria-pressed="' + (perkSel === key) + '">' +
           esc(d.name) + (x[0] === 'next' ? ' · next week' : x[0] === 'ready' ? ' · ready' : '') + '</button>';
       }).join('') : '<span class="meta">none</span>') + '</div>' +
       '<button type="button" class="pf-primary" data-test="perks-close" data-perks-close="1">Close</button></footer></div>';
@@ -1267,11 +1276,13 @@
     const slot = o.slot || (week ? 'next' : 'permanent');
     const w = weekRun(card, slot, o.value !== undefined || slot === 'reserved');
     const steps = lastsWordings(slot, w, week, card, o.week), lasts = steps[0];
+    // A stacking or streak card in play shows its running count (the hover face, the phone details, the Equipped tab).
+    const count = o.value === undefined && slot === 'permanent' ? E.cardCounter(state, card) : null;
     const inner = SH.cardFrame(card.familyId + ':' + (card.rarity || 'F')) + '<span class="pc-top"><span class="ix"><span class="ix-l">' + letter + starMark(d, true) + '</span><span class="ix-n">' + esc(d.rarityName) + '</span></span>' +
       '<span class="pc-stage label' + (/\s/.test(d.stage) ? ' two' : '') + '">' + esc(d.stage) + '</span></span>' + // two: it wraps (phone CSS)
       '<span class="pc-win">' + SH.art(f.kind === 'fiscal' ? 'fiscal' : f.stage) + '</span>' +
       '<span class="pc-mid"><span class="pc-name">' + esc(FB.nameBreaks(d.name)) + '</span>' +
-      '<span class="pc-eff">' + (o.effect || esc(d.effect)) + '</span></span>' +
+      '<span class="pc-eff">' + (o.effect || esc(d.effect)) + '</span>' + (count ? '<span class="pc-count" data-test="card-counter">' + esc(count) + '</span>' : '') + '</span>' +
       '<span class="pc-ft"' + (steps.length > 1 ? ' data-lasts="' + esc(steps.join('|')) + '"' : '') + '><span class="label">Lasts</span><span class="fv">' + esc(lasts) + '</span>' +
       (w ? '<span class="wk-chip" data-test="card-weeks">' + w + ' wk</span>' : '') + '<span class="ix-l ix2" aria-hidden="true">' + letter + '</span></span>' +
       (card.champion ? '<span class="added-tag champ" data-test="card-champion" aria-hidden="true">CHAMPION</span>' : '') +
@@ -1280,7 +1291,7 @@
     const cls = 'pcard r-' + (d.rarity || 'F');
     const tilt = ' style="--tilt:' + cardTilt(card.familyId) + 'deg"';
     const marks = (d.star ? ' Star card: offered about a third as often.' : '') + (o.reserved ? ' Reserved.' : '') + (card.up ? ' Rose a tier.' : '') + (card.champion ? ' Champion: the guaranteed Fiscal Close card.' : '');
-    const label = esc((d.rarity ? d.rarityName : 'Fiscal Close scoring') + ' perk: ' + d.name + '. ' + d.stage + '. ' + d.effect + ' Lasts: ' + lasts + (w ? ', ' + w + (w === 1 ? ' week' : ' weeks') : '') + '.' + marks);
+    const label = esc((d.rarity ? d.rarityName : 'Fiscal Close scoring') + ' perk: ' + d.name + '. ' + d.stage + '. ' + d.effect + (count ? ' Now: ' + count + '.' : '') + ' Lasts: ' + lasts + (w ? ', ' + w + (w === 1 ? ' week' : ' weeks') : '') + '.' + marks);
     const attrs = ' data-perk-face="' + esc(card.familyId) + '" data-rarity="' + esc(card.rarity || '') + '"' + (w ? ' data-weeks="' + w + '"' : '');
     if (o.as === 'tip') return '<div class="' + cls + '"' + attrs + ' data-test="tip-card">' + inner + '</div>';
     if (o.as === 'static' || o.value === undefined) return '<div class="' + cls + '" tabindex="0" role="group" aria-label="' + label + '"' + (o.hook ? ' data-test="' + o.hook + '"' : '') + attrs + tilt + '>' + inner + '</div>';
@@ -1697,6 +1708,7 @@
     const row = (cards, slot, week) => cards.length ? cards.map(c => chip(c, '', slot, week)).join(' ') : 'None';
     return '<div class="view-panel equipped-panel" data-test="equipped-view"><div class="face-grid loadout-grid">' + equippedFaces('equipped-card') + '</div>' +
       '<div class="report-loadout"><div><b>' + (ready ? 'Next week only' : 'One-shots used this week') + ':</b> ' + row(ready ? state.nextWeekCards : state.activeWeekCards, ready ? 'next' : 'active') + '</div>' +
+      ((state.readyCards || []).length ? '<div><b>Ready until used:</b> ' + row(state.readyCards, 'ready') + '</div>' : '') +
       (ready ? '<div><b>Cards used in the settled week:</b> ' + row(last.cardsInEffect, 'used', last.week) + '</div>' : '') + '</div></div>';
   }
   function settlementView(last, closed, banner) {

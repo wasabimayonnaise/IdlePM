@@ -376,6 +376,9 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 /* One-shots in the hand: smaller, crystal ring (week-only), [FC] keeps the scoring orange. */
 .chip.small { width: 62px; height: 84px; font-size: 11px; --ring: var(--crystal); --rt: var(--crystal-light); --rw: 2px; --rg: 0 0 0 transparent; }
 .chip.small.r-F { --ring: var(--rarity-scoring); --rt: var(--rarity-scoring-text); }
+/* Cards v2: a Ready card (waits until used, rule 14) in the violet UI colour, never a milestone's colour: the hand's
+   small card, the phone Perks sheet's row and the report's chips. */
+.chip.small[data-slot="ready"], .chip.mcard.small.rdy, .chip.rdy, .ps-chip.rdy { --ring: var(--brand); --rt: var(--brand-light); }
 /* Hidden-line convention: an empty perk slot is drawn dashed, with square-ish corners. */
 .chip.empty { background: none; box-shadow: none; border: 1px dashed var(--line-300); border-radius: 0; cursor: default; }
 .hand-info { display: flex; flex-direction: column; gap: 6px; padding-bottom: 6px; }
@@ -1476,6 +1479,8 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
 .pc-name { flex: none; display: block; text-align: center; font: 700 17px/1.15 var(--font-display); hyphens: auto; -webkit-hyphens: auto; overflow-wrap: normal; word-break: normal; }
 .pc-eff { flex: none; display: block; text-align: center; font: 400 12px/1.38 var(--font-display); color: var(--ink-muted); }
 .pc-ft { position: relative; }
+/* A stacking or streak card's running count (cards v2: "3 of 5 Jobs", "+4% (2 weeks)"), under its effect where it is in play. */
+.pc-count { flex: none; display: block; text-align: center; margin-top: 2px; font: 400 10px/12px var(--font-mono); letter-spacing: .06em; color: var(--brand-light); }
 .pc-ft .ix2 { position: absolute; left: auto; top: auto; right: -2px; bottom: -2px; font: 700 18px/1 var(--font-mono); color: var(--rt); transform: rotate(180deg); }
 .pcard.r-F .pc-ft .ix2 { font-size: 14px; }
 /* An empty slot at the face's size (Equipped grids). */

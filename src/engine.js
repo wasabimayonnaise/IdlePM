@@ -86,7 +86,6 @@
     if (c.sameHub && !(job && state.lastHub[stageId] === job.hub)) return false;
     if (c.bottleneck && bottleneck(state) !== stageId) return false;
     if (c.queueEmpty && queueOrder(state, c.queueEmpty).length > 0) return false;
-    if (c.smallest && !(job && job.cardFlags && job.cardFlags['smallest:' + stageId])) return false;
     return true;
   }
   // The cards in effect whose effects of this hook and type act on a milestone now: [{ card, def, effect, value }].
@@ -168,6 +167,23 @@
     };
   }
   function activeCards(state) { return state.equipped.concat(state.activeWeekCards); }
+  // A stacking or streak card's running count, for its face where it is in play (the hand's hover face, the phone's
+  // details, the Equipped tab; never the mini hand card): Spreadsheet of Truth "3 of 5 Jobs", Tribal Knowledge
+  // "+4% (2 weeks)", Standard Details "+6% (3 Jobs)". null for any other card, or one not in play.
+  function cardCounter(state, card) {
+    const d = cardDef(state, card.familyId);
+    if (!d || d.kind === 'fiscal' || !activeCards(state).some(function (c) { return c.familyId === d.id; })) return null;
+    const st = state.cardStacks && state.cardStacks[d.id], n = st ? st.n : 0;
+    for (let i = 0; i < d.effects.length; i++) {
+      const e = d.effects[i];
+      if (e.type === 'everyNth') return (n % e.every) + ' of ' + e.every + ' Jobs';
+      if (e.type === 'perStack') {
+        const k = Math.min(n, e.cap || Infinity), unit = e.count === 'finish' ? 'Job' : 'week';
+        return '+' + round2(k * effectValue(state, card, e)) + '% (' + k + ' ' + unit + (k === 1 ? '' : 's') + ')';
+      }
+    }
+    return null;
+  }
 
   // Sum of one of today's shared mechanics for a stage across cards in effect (each family is unique, so no double-dipping).
   // The board's readouts use it; the rules read cards through their effects (cardSum).
@@ -541,15 +557,6 @@
   function onFirstStart(state, job, stageId) {
     if (job.started[stageId]) return;
     job.started[stageId] = true;
-    // Sticky-Note Queue: a Job that starts while it is the smallest in the queue (fewest housings; a tie counts) is marked.
-    const sticky = activeCards(state).some(function (card) {
-      const d = cardDef(state, card.familyId);
-      return d.kind !== 'fiscal' && d.effects.some(function (e) { return e.if && e.if.smallest && (e.stage || d.stage) === stageId; });
-    });
-    if (sticky) {
-      const others = queueOrder(state, stageId).filter(function (j) { return j !== job; });
-      if (others.every(function (j) { return job.housings <= j.housings; })) (job.cardFlags = job.cardFlags || {})['smallest:' + stageId] = true;
-    }
     // Peak-Hour Snapshot: the first Job to start the milestone this week starts that far along.
     const head = cardEffects(state, 'onStart', 'headStart', stageId, job);
     if (head.length && !cardWeekFlag(state, 'headStart:' + stageId)) {
@@ -714,11 +721,14 @@
     enterStage(state, job, next);
     // Clean Handoff: the Job goes to the front of the next milestone's queue (behind Jobs the player moved, rule 4) and
     // needs less work there.
+    // Jobs handed off at the same moment keep the order they finished in (the first to finish goes first).
     const ho = handoff.filter(function (x) { return x.effect.to === next; });
     if (ho.length) {
+      const now = absNow(state), mark = 'handoff:' + next;
       const q = queueOrder(state, next).filter(function (j) { return j !== job; });
-      const i = q.findIndex(function (j) { return !(j.moved && j.moved[next]); });
+      const i = q.findIndex(function (j) { return !(j.moved && j.moved[next]) && !(j.cardFlags && j.cardFlags[mark] === now); });
       if (i >= 0) job.seq = i > 0 ? (q[i - 1].seq + q[i].seq) / 2 : q[i].seq - 1;
+      (job.cardFlags = job.cardFlags || {})[mark] = now;
       const pct = Math.min(90, ho.reduce(function (a, x) { return a + x.value; }, 0));
       if (job.cur) cutWork(job.cur, 1 - pct / 100);
       else job.h.forEach(function (h) { cutWork(h, 1 - pct / 100); });
@@ -1573,11 +1583,14 @@
       const k = Math.floor(rand(state, 'opening') * (i + 1));
       const t = pool[i]; pool[i] = pool[k]; pool[k] = t;
     }
+    // ?offer=: the named Opening cards first, whatever their milestone.
+    const forced = testOffers(state).filter(function (id) { return pool.indexOf(id) >= 0 || (test !== 'fc' && family(state, id).kind === 'year' && family(state, id).opening && !family(state, id).star); });
+    pool = forced.concat(pool.filter(function (id) { return forced.indexOf(id) < 0; }));
     const usedStages = [];
     const offered = [];
     pool.forEach(function (id) {
       const f = family(state, id);
-      if (offered.length >= count || (!test && usedStages.indexOf(f.stage) >= 0)) return;
+      if (offered.length >= count || (!test && forced.indexOf(id) < 0 && usedStages.indexOf(f.stage) >= 0)) return;
       usedStages.push(f.stage);
       offered.push({ familyId: id, rarity: null });
     });
@@ -1641,6 +1654,29 @@
     if (!p) return true;
     return p === 'fc' ? f.kind === 'fiscal' : f.kind !== 'fiscal' && f.stage === TEST_POOLS[p];
   }
+  // Test option ?offer=<card>,<card>,... (config.testOffer: family ids; hand tests of chosen cards): those cards are dealt
+  // first in every draft, in the order given, unless held (in hand, running, Ready or reserved) or rerolled away in this
+  // draft; the opening draft deals the ones that are Opening cards first. Works with ?pool= (the named cards come even from
+  // outside the group). Without it, drafts deal as always.
+  function testOffers(state, avoid) {
+    const list = state.config.testOffer;
+    if (!Array.isArray(list) || !list.length) return [];
+    const held = heldFamilies(state);
+    return list.filter(function (id, i) { return list.indexOf(id) === i && cardDef(state, id) && held.indexOf(id) < 0 && !(avoid && avoid.indexOf(id) >= 0); });
+  }
+  // The family a typed name stands for (?offer=): its id ('ce-rubberStamp'), the id hyphenated ('ce-rubber-stamp') or its
+  // name hyphenated ('rubber-stamp'), any case. { ids, unknown }
+  function cardSlug(s) { return String(s).replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, ''); }
+  function offerIds(families, names) {
+    const out = { ids: [], unknown: [] };
+    (names || []).forEach(function (n) {
+      const k = cardSlug(n);
+      if (!k) return;
+      const f = families.find(function (x) { return x.id === n; }) || families.find(function (x) { return cardSlug(x.id) === k || cardSlug(x.name) === k; });
+      if (f) { if (out.ids.indexOf(f.id) < 0) out.ids.push(f.id); } else out.unknown.push(n);
+    });
+    return out;
+  }
   // A family's draw weight (rules 2 and 4): a star card starWeight, a card shown in the previous draft times previousWeight.
   function drawWeight(state, id) {
     const dl = state.config.dealing, d = cardDef(state, id);
@@ -1652,8 +1688,11 @@
   function dealCards(state, count, stream, avoid) {
     stream = stream || 'draft';
     const dl = state.config.dealing;
-    const pool = draftPool(state, avoid), picked = [], per = {};
+    // ?offer=: the named cards come first (not held, not discarded by this draft's reroll), then the draw as usual.
+    const forced = testOffers(state, avoid).slice(0, count);
+    const pool = draftPool(state, avoid).filter(function (id) { return forced.indexOf(id) < 0; }), picked = forced.slice(), per = {};
     let fiscal = 0;
+    forced.forEach(function (id) { const d = cardDef(state, id); if (d.kind === 'fiscal') fiscal++; else per[d.stage] = (per[d.stage] || 0) + 1; });
     while (picked.length < count && pool.length) {
       const fits = testPool(state) ? pool : pool.filter(function (id) {
         const d = cardDef(state, id);
@@ -2479,9 +2518,9 @@
     bonusBySource: scoring.bonusBySource,
     nextYearGoal: nextYearGoal, scaledMonthTargets: scaledMonthTargets, startNextYear: startNextYear,
     stageJobs: stageJobs, queueOrder: queueOrder, activeCount: activeCount, queuedCount: queuedCount,
-    stageSlots: stageSlots, speedBonus: speedBonus, perk: perk, family: family, cardDef: cardDef, cardEffects: cardEffects, cardSum: cardSum, describeCard: describeCard,
+    stageSlots: stageSlots, speedBonus: speedBonus, perk: perk, family: family, cardDef: cardDef, cardEffects: cardEffects, cardSum: cardSum, describeCard: describeCard, cardCounter: cardCounter,
     boostedValue: boostedValue, bottleneck: bottleneck, slotCardOf: slotCardOf, useReadyCard: useReadyCard, readyEffects: readyEffects,
-    clickMult: clickMult, draftPool: draftPool, activeUnits: activeUnits,
+    clickMult: clickMult, draftPool: draftPool, activeUnits: activeUnits, offerIds: offerIds, cardSlug: cardSlug,
     cardOdds: cardOdds, heldFamilies: heldFamilies, drawWeight: drawWeight, cardsSeed: cardsSeed, clearWeight: clearWeight,
     jobById: jobById, jobView: jobView, whereIs: whereIs, pushDetail: pushDetail, clockView: clockView, monthView: monthView, fiscalYearView: fiscalYearView, monthMet: monthMet,
     totalWeeks: totalWeeks, dayMs: dayMs, weekMs: weekMs, treeWindow: treeWindow, buyUnlock: buyUnlock, tree: T,

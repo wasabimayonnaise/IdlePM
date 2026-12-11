@@ -2754,7 +2754,9 @@
     // the game above, the card list in the cards v2 format with config.dealing, rng.cards, readyCards and lastDraft, and Jobs'
     // sentBack / slotCard / moved marks when set. 17.0 step 2: the game above (27 more cards), and each card's sign-off line
     // names its card (card: rule 10, once per card per Job); with both left out it matches step 1's 0810afee:652660.
-    eq(outcome(control().state), 'db89a44b:675302', 'scripted year, seed 4 (Build 17 state)');
+    // 17.0 step 3's fixes: Sticky-Note Queue's new words and its speed for every CE Job (its definition in the run's card
+    // list, 40 characters shorter); the games are the same (the three above unchanged). Step 2 recorded db89a44b:675302.
+    eq(outcome(control().state), 'dd08a103:675262', 'scripted year, seed 4 (Build 17 state)');
   });
 
   test('stats: counters are identical between an uninterrupted year and the same year with reloads at every checkpoint type', function () {
@@ -4473,7 +4475,7 @@
     eq(E.describeCard(s, { familyId: 'ce-shadow', rarity: 'C' }).star, true);
   });
 
-  test('cards v2 CE Sticky-Note Queue: the smallest Job goes first (queue rule) and works faster; a Job the player put first does not', function () {
+  test('cards v2 CE Sticky-Note Queue: the smallest Job goes first (queue rule), the player\'s order wins, and CE Jobs work faster', function () {
     const s = ceGame([jd({ id: 'BIG', housings: 3, work: { ce: 1 } }), jd({ id: 'ONE', housings: 1, work: { ce: 1 } })], { slots: { ce: 1 } }, [['ce-stickyNote', 'B']],
       [jd({ id: 'X', work: { ce: 0.5 } })]);
     E.startWeek(s, T0);
@@ -4482,10 +4484,11 @@
     eq(E.reorder(s, 'BIG', 'up').ok, true, 'the player puts BIG first');
     E.resume(s, T0); E.syncClock(s, T0 + 0.6 * D(s));
     eq(E.activeCount(E.jobById(s, 'BIG')), 1, 'BIG started first');
-    eq(E.speedBonus(s, E.jobById(s, 'BIG'), 'ce'), 0, 'BIG started while a smaller Job waited: no speed');
+    eq(E.speedBonus(s, E.jobById(s, 'BIG'), 'ce'), 10, 'CE Jobs work 10% faster (B), BIG too');
     E.syncClock(s, T0 + 1.6 * D(s));
     eq(E.activeCount(E.jobById(s, 'ONE')), 1, 'then ONE');
-    eq(E.speedBonus(s, E.jobById(s, 'ONE'), 'ce'), 10, 'ONE started as the smallest: +10% (B)');
+    eq(E.speedBonus(s, E.jobById(s, 'ONE'), 'ce'), 10);
+    eq(E.describeCard(s, { familyId: 'ce-stickyNote', rarity: 'C' }).effect, 'Capacity Engineering Jobs start smallest first (fewest housings) and work 5% faster.');
   });
 
   test('cards v2 CE Peak Season Forecast: CE faster for each Job in its queue, counting up to 5', function () {
@@ -4533,6 +4536,56 @@
     E.resume(s, T0 + 0.2 * D(s)); E.syncClock(s, T0 + D(s));
     eq(E.queueOrder(s, 'design').map(function (j) { return j.id; }).join(), 'W,Z,Y', 'Z jumped ahead of Y, not of W (moved by the player)');
     eq(Math.round(E.jobById(s, 'Z').cur.work * 1e6) / 1e6, 0.97, '3% less Design work (C)');
+  });
+
+  test('cards v2 CE Clean Handoff: Jobs finishing CE at the same moment keep the order they finished in at the front of the Design queue', function () {
+    const jobs = [jd({ id: 'Q', work: { ce: 0.01, design: 5 } }), jd({ id: 'R', work: { ce: 0.01, design: 5 } }),
+      jd({ id: 'A', work: { ce: 0.5, design: 5 } }), jd({ id: 'B', work: { ce: 0.5, design: 5 } }), jd({ id: 'C', work: { ce: 0.5, design: 5 } })];
+    const s = ceGame(jobs, { slots: { ce: 5, design: 1 } });
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.2 * D(s));
+    hold(s, 'ce-cleanHandoff', 'C'); // Q works in Design, R waits; A, B and C finish CE together
+    E.syncClock(s, T0 + D(s));
+    eq(E.queueOrder(s, 'design').map(function (j) { return j.id; }).join(), 'A,B,C,R', 'A finished first and goes first; B and C behind it, then R');
+  });
+
+  test('cards v2 counters: Spreadsheet of Truth "N of 5 Jobs" and Tribal Knowledge "+N% (N weeks)" while in play; none otherwise', function () {
+    const s = ceGame([jd({ id: 'A' })], {}, [['ce-spreadsheet', 'C'], ['ce-tribal', 'B']]);
+    eq(E.cardCounter(s, s.equipped[0]), '0 of 5 Jobs'); eq(E.cardCounter(s, s.equipped[1]), '+0% (0 weeks)');
+    s.cardStacks = { 'ce-spreadsheet': { n: 7 }, 'ce-tribal': { n: 1 } };
+    eq(E.cardCounter(s, s.equipped[0]), '2 of 5 Jobs', '7 Jobs: 2 toward the next pay');
+    eq(E.cardCounter(s, s.equipped[1]), '+2% (1 week)', 'one week at 2% (B)');
+    s.cardStacks['ce-tribal'] = { n: 14 };
+    eq(E.cardCounter(s, s.equipped[1]), '+20% (10 weeks)', 'capped at 10 weeks');
+    eq(E.cardCounter(s, { familyId: 'ce-pivotTable', rarity: 'C' }), null, 'not a counting card');
+    s.equipped = [];
+    eq(E.cardCounter(s, { familyId: 'ce-tribal', rarity: 'B' }), null, 'not in play: no count (a draft offer)');
+  });
+
+  test('cards v2 test option ?offer=: the named cards are dealt first in every draft unless held; names typed with hyphens', function () {
+    const fams = PM.config.cardFamilies;
+    eq(E.offerIds(fams, ['rubber-stamp', 'ce-planningOffsite', 'Planning-Offsite', 'ce-sticky-note-queue', 'nope', 'ce-tribal']).ids.join(), 'ce-rubberStamp,ce-offsite,ce-tribal');
+    eq(E.offerIds(fams, ['rubber-stamp', 'nope']).unknown.join(), 'nope');
+    eq(E.offerIds(fams, ['CE-RubberStamp', 'sticky-note-queue']).ids.join(), 'ce-rubberStamp,ce-stickyNote', 'any case; the name with hyphens');
+    // No two cards share a typed name.
+    const seen = {};
+    fams.forEach(function (f) {
+      [E.cardSlug(f.id), E.cardSlug(f.name)].forEach(function (k) { assert(!seen[k] || seen[k] === f.id, k + ' names ' + seen[k] + ' and ' + f.id); seen[k] = f.id; });
+    });
+    const cfg = clone(PM.config);
+    cfg.testOffer = ['ce-rubberStamp', 'design-speed', 'ce-pivotTable'];
+    const s = E.newRun(cfg, { seed: 5 });
+    eq(s.opening.offered.slice(0, 2).map(function (c) { return c.familyId; }).join(), 'design-speed,ce-pivotTable', 'the opening draft: the Opening ones first');
+    E.pickOpening(s, 1); // takes Pivot Table Wizard
+    E.startWeek(s, T0); E.syncClock(s, T0 + W(s));
+    for (let i = 0; i < 3 && s.phase !== 'friday'; i++) { if (s.issue) E.resolveIssue(s, 0, T0); E.syncClock(s, T0 + W(s)); }
+    E.endWeek(s);
+    eq(s.draft.offered.slice(0, 2).map(function (c) { return c.familyId; }).join(), 'ce-rubberStamp,design-speed', 'held Pivot Table Wizard is not dealt');
+    const plain = E.newRun(clone(PM.config), { seed: 5 }), again = E.newRun(clone(PM.config), { seed: 5 });
+    eq(JSON.stringify(plain.opening), JSON.stringify(again.opening), 'without it, drafts deal as always');
+    s.tokens = 1;
+    eq(E.rerollDraft(s).ok, true);
+    eq(drafted(s).indexOf('ce-rubberStamp'), -1, 'a reroll does not deal it again in the same draft');
+    E.pickCard(s, 0, s.equipped[0].familyId);
   });
 
   test('cards v2 CE Headroom Margin and Capacity Committee: more raw passings when the Job clears; Committee costs a CE slot', function () {

@@ -35,7 +35,50 @@ node tests/browser/run.js --flow=screenshots --browser=brave --screenshots=after
 
 - **Touch screens (coarse pointer):** `env.touchGame()` gives a game on a touch screen; the phone fit flows and `phone-touch-switch` use it. In Brave it is a normal page (touch emulation makes the main pointer coarse). Headless Firefox cannot switch its pointer at run time, so in Firefox the flow gets its own Firefox instance launched with the prefs `ui.primaryPointerCapabilities` and `ui.allPointerCapabilities` = 1 (coarse, no hover; `Browser.launch(extraPrefs)` in `bidi.js`), closed when the flow ends.
 
-The unit tests stay where they were. The test option `?pool=<group>` (`ce`, `design`, `permitting`, `construction`, `activation`, `fc`) makes every draft, the opening draft too, deal only that group's cards, with the spread rule lifted (hand tests of new cards; a run that uses it is recorded as custom settings). The unit tests: `node tests/tests.js` (218/218 at Build 17) or `tests.html` (215/215; the release and phone-condition checks read files and run in Node only). The `unit-tests` flow also opens `tests.html` in each browser.
+The unit tests stay where they were. The test option `?pool=<group>` (`ce`, `design`, `permitting`, `construction`, `activation`, `fc`) makes every draft, the opening draft too, deal only that group's cards, with the spread rule lifted (hand tests of new cards; a run that uses it is recorded as custom settings). The unit tests: `node tests/tests.js` (221/221 at Build 17) or `tests.html` (218/218; the release and phone-condition checks read files and run in Node only). The `unit-tests` flow also opens `tests.html` in each browser.
+
+The test option `?offer=<card>,<card>,...` deals the named cards first in every draft, in the order given (the opening draft too, for the ones that are Opening cards), unless a card is held (in hand, running, Ready or reserved) or was rerolled away in that draft. It works with `?pool=` (a named card comes even from outside the group) and `?seed=`, does nothing without it, adds nothing to the board, and a run that uses it is recorded as custom settings. A card is named by its name with hyphens (`rubber-stamp`), its id (`ce-rubberStamp`) or its id with hyphens (`ce-rubber-stamp`), in any case; an unknown name is ignored with a notice. For example `index.html?seed=8&offer=rubber-stamp,planning-offsite&issueChance=1`.
+
+### Card names for `?offer=`
+
+| Card | Name to type | Id |
+|---|---|---|
+| Load Study Fast Track | `load-study-fast-track` | `ce-speed` |
+| CE Overtime | `ce-overtime` | `ce-slots` |
+| Hub Batch Review | `hub-batch-review` | `ce-hubStreak` |
+| Survey Buffer | `survey-buffer` | `ce-reworkShield` |
+| Capacity Sign-off Bonus | `capacity-sign-off-bonus` | `ce-milestoneCredit` |
+| Single-Drop Lane | `single-drop-lane` | `ce-smallLane` |
+| Monday Intake Blitz | `monday-intake-blitz` | `ce-kickoff` |
+| Stale Ticket Sweep | `stale-ticket-sweep` | `ce-queueAging` |
+| Sticky-Note Queue | `sticky-note-queue` | `ce-stickyNote` |
+| Peak Season Forecast | `peak-season-forecast` | `ce-peakSeason` |
+| Pivot Table Wizard | `pivot-table-wizard` | `ce-pivotTable` |
+| Peak-Hour Snapshot | `peak-hour-snapshot` | `ce-peakHour` |
+| Clean Handoff | `clean-handoff` | `ce-cleanHandoff` |
+| Headroom Margin | `headroom-margin` | `ce-headroom` |
+| Overbuilt Node | `overbuilt-node` | `ce-overbuilt` |
+| Second Opinion | `second-opinion` | `ce-secondOpinion` |
+| Near-Miss Reporting | `near-miss-reporting` | `ce-nearMiss` |
+| Data Hygiene Audit | `data-hygiene-audit` | `ce-dataHygiene` |
+| Spreadsheet of Truth | `spreadsheet-of-truth` | `ce-spreadsheet` |
+| Utilization Alarm | `utilization-alarm` | `ce-utilAlarm` |
+| Ahead of Schedule | `ahead-of-schedule` | `ce-aheadSchedule` |
+| Desk Assistant | `desk-assistant` | `ce-deskAssistant` |
+| Tribal Knowledge | `tribal-knowledge` | `ce-tribal` |
+| Capacity Committee | `capacity-committee` | `ce-committee` |
+| Shadow Analyst | `shadow-analyst` | `ce-shadow` |
+| Weekend Load Study | `weekend-load-study` | `ce-weekendStudy` |
+| Triple-Shot Analyst | `triple-shot-analyst` | `ce-tripleShot` |
+| Load Study Marathon | `load-study-marathon` | `ce-marathon` |
+| Borrowed Designer | `borrowed-designer` | `ce-borrowed` |
+| Issue Freeze | `issue-freeze` | `ce-issueFreeze` |
+| Rubber Stamp | `rubber-stamp` | `ce-rubberStamp` |
+| Bulk Survey Pull | `bulk-survey-pull` | `ce-bulkSurvey` |
+| End-of-Week Flush | `end-of-week-flush` | `ce-flush` |
+| Planning Offsite | `planning-offsite` | `ce-offsite` |
+| Capacity Bonus Week | `capacity-bonus-week` | `ce-bonusWeek` |
+
 
 Save migrations on real backups: `node tests/migration-check.js [folder]` (default `ArtBoards/test-saves/`, git-ignored, so it does nothing in a checkout without them) migrates every `.json` backup there to this build's format, checks the card list, the previous-draft memory, the cards stream and the hand, plays on a few steps, saves and loads again, and never writes the files (md5 checked). Exit code 1 on any failure.
 
@@ -88,7 +131,7 @@ Screenshots wait until no number is counting up (`[data-counting]`: the week rep
 | `tree-shots` | Opt-in (`--flow=tree-shots --screenshots=15.0 --browser=brave`). From the same backup with a few buys: `desktop-tree-node` (CE, the node selected: its boundaries round the eight upgrades it feeds and the Raises row). The maps come from `tree-maps`, the notice from `tree-migration`. |
 | `phone-shots` | Opt-in (`--flow=phone-shots --screenshots=p3 --browser=brave`). At 390×844 with touch, from real play: `board-ce`, `board-design`, `board-permit`, `board-construction`, `board-activation`, `board-cleared` (mid-month, paused), `perk-hand` (a card selected), `notes-open`, `stats`, `menu`, `draft` (a card selected), `report-equipped`, `report-settlement`, `upgrade`, `replace`, `week-ready`, `issue` (Risky selected); `desktop-check`, the board at 1440×900; and `selected-desktop` / `selected-phone`, a draft with a card selected at 1440×900 and 390×844. Upgrade and Replace use fixtures (3 tokens, six perks). |
 | `popup-shots` | Opt-in (`--flow=popup-shots --screenshots=p2`). From real play, every popup at 1440×900 in both browsers and at 390×844 (mobile emulation) in Brave: `starting-perk`, `issue` (Risky selected), `issue-toast`, `report-draft` (a card selected), `draft-equipped`, `draft-settlement`, `upgrade` (a perk selected), `replace` (a perk selected), `month-close-met` / `month-close-missed` (the real result, then the other with `-fixture`), `week-ready` (the briefing), `week-ready-equipped`, `week-ready-settlement`, `stats`, `menu`, `history`, `newrun`, `start`, `year-closed`, `year-closed-breakdown`; and desktop only, `board-countup` (the first week's report minimized, mid count-up). The Upgrade / Replace shots use fixtures (3 tokens, six perks). |
-| `ce-cards` | 17.0 (cards v2, step 2): Capacity Engineering's cards with the test option `?pool=ce`. Seed 8 at 1440×900: the opening draft and the first week's draft deal only CE cards; the draft offers Rubber Stamp, a real star card: the `card-star` mark right after its tier letter, in the letter's colour, on that card only, its label says it is a star card, and at least 4px from the milestone label at 1000, 1366 and 1440 wide. Taking it puts it in the hand as Ready (rule 14), with its star 4px or more from "Ready". The same at 390×844 with touch (gap at 320, 430, 600 and 390 wide; the perk sheet lists it "· ready" and a tap shows its face with the star and "Ready"). Seed 4 on the phone: Tribal Knowledge, the CE card with the longest text, whole inside its card face, and the draft does not scroll. With `--screenshots=<prefix>`: `desktop-pool-draft`, `desktop-ready`, `phone-pool-draft`, `phone-star`, `phone-ready`, `phone-longest`. Replaces 17.0's opt-in `card-star` flow and its test-only star fixture. |
+| `ce-cards` | 17.0 (cards v2, step 2): Capacity Engineering's cards with the test option `?pool=ce`. Seed 8 at 1440×900: the opening draft and the first week's draft deal only CE cards; the draft offers Rubber Stamp, a real star card: the `card-star` mark right after its tier letter, in the letter's colour, on that card only, its label says it is a star card, and at least 4px from the milestone label at 1000, 1366 and 1440 wide. Taking it puts it in the hand as Ready (rule 14), with its star 4px or more from "Ready", drawn in the violet UI colour (`--brand`, its label `--brand-light`; step 3: it was Activation's teal). The same at 390×844 with touch (gap at 320, 430, 600 and 390 wide; the perk sheet lists it "· ready" with a violet outline and a tap shows its face with the star and "Ready"). Seed 4 on the phone: Tribal Knowledge, the CE card with the longest text, whole inside its card face, and the draft does not scroll; taken, the perk sheet's details show its running count `card-counter` "+0% (0 weeks)" and its mini card shows none. With `--screenshots=<prefix>`: `desktop-pool-draft`, `desktop-ready`, `phone-pool-draft`, `phone-star`, `phone-ready`, `phone-longest`. Replaces 17.0's opt-in `card-star` flow and its test-only star fixture. |
 | `board-shots` | Opt-in (`--flow=board-shots --screenshots=15.1 --browser=brave`), 15.1. The desktop board with Crew Check-In S equipped (fixture): `PREFIX-desktop-autoclick-stopwatch.png` (Construction's stopwatch and an auto-click's time-off number) and `PREFIX-desktop-hand-hover-face.png` (a hand card hovered, its full card face showing). |
 
 **Removed hooks:** `queue-up`, `queue-down` and `queue-top` (the Up / Down / Move to top buttons) were replaced by `queue-grip`. Phase 2 and its follow-up removed none.
@@ -209,6 +252,7 @@ The attribute is removed when no popup is open.
 | `draft-reserved`, `reserved-since`, `reserve-divider`, `reserve-button`, `reserve-hint` | Build 16, Construction Manager: the reserved card as the draft's first choice (`data-choice="-1"`; a radio like `draft-pick`), "Reserved in <month>" under it, the divider ("Reserved · 1 / 1"; vertical on the desktop, across on a phone), each offer's Reserve button (`data-reserve` = the offer's index; "Reserve", or "Reserve · n left" at level 2) and the line saying how many can still be reserved this month. |
 | `card-tier-stamp`, `card-reserved-stamp`, `card-champion`, `card-weeks` | Build 16, on a card face: the green +1 TIER stamp (the card rose a tier), the violet RESERVED stamp, the orange CHAMPION tag (Fiscal Close Champion's card) and the lime "2 wk" / "1 wk" chip beside Lasts (Ribbon Cutting). A card face's Lasts line (`.pc-ft`, no hook) carries `data-lasts` (its wordings, longest first, `|`-separated) when it can step down, and `data-lasts-fit` (the index shown: 0 is the full wording) once fitted; a shortened line has the full wording as its title. A face also carries `data-weeks` (2 or 1) when it shows the chip. |
 | `card-star` | Build 17 (cards v2): the small star right after the tier letter (inside `.ix-l`, in the letter's rarity colour) on a star card, offered about a third as often: on a card face and (17.0 step 2) on a hand card. The face's label adds "Star card: offered about a third as often." The `ce-cards` flow checks it on a real star card (`?pool=ce`). |
+| `card-counter` | 17.0 (cards v2, step 3): a stacking or streak card's running count under its effect on its card face where it is in play: the hand's hover face, the phone Perks sheet's details and the Equipped tab (Spreadsheet of Truth "N of 5 Jobs", Tribal Knowledge "+N% (N weeks)", Standard Details "+N% (N Jobs)"). Never on a mini hand card or a draft offer. |
 | `reserve-swap`, `reserve-keep`, `reserve-confirm` | Build 16: "Replace your reserved card?" (`data-test-screen="reserve-replace"`, 560 wide on the desktop): the old → new mini cards, Keep <old> (Escape) and the primary Reserve <new>. |
 | `reserve-slot`, `reserve-sheet` | Build 16: the desktop reserve slot left of the perk hand (the reserved card, or an empty dashed slot) and the phone Perks sheet's "Reserved · take it at any draft" section (its card is a `perk-card`, `data-perk-key="reserved:<id>"`). Only with Construction Manager. |
 | `beat-pct`, `token-stamp` | Build 16, on a month-close banner with Friends at City Hall: how far the month beat (or missed) its goal, and the +1 TOKEN stamp when it paid a token. |

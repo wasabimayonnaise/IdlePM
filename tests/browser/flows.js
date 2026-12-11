@@ -4359,7 +4359,14 @@ async function ceDraft(env, g, where) {
     const e = document.querySelector(sel);
     if (!e) return null;
     const st = e.querySelector('[data-test="card-star"]'), lab = st ? st.parentElement.nextElementSibling : null;
+    // 17.0 step 3: the Ready state in the violet UI colour (brand), never a milestone's colour: the drawn ring (the hand
+    // card's frame lines; the phone row's outline) and the "Ready" label.
+    const ln = e.querySelector('.cf-ln'), rgb = (c) => { const x = document.createElement('i'); x.style.color = c; document.body.appendChild(x); const v = getComputedStyle(x).color; x.remove(); return v; };
+    const root = getComputedStyle(document.documentElement);
+    const ring = ln ? getComputedStyle(ln).backgroundColor : (getComputedStyle(e).boxShadow.match(/rgba?\([^)]*\)/) || [''])[0];
     return { text: e.textContent, label: e.getAttribute('aria-label'), shown: e.getClientRects().length > 0, star: !!st,
+      ring: ring, brand: rgb(root.getPropertyValue('--brand').trim()), act: rgb(root.getPropertyValue('--ms-act').trim()),
+      labelColor: lab ? getComputedStyle(lab).color : null, brandLight: rgb(root.getPropertyValue('--brand-light').trim()),
       gap: st && lab ? Math.round((lab.getBoundingClientRect().left - st.getBoundingClientRect().right) * 10) / 10 : null };
   }, where === 'phone');
   if (where === 'phone') {
@@ -4374,6 +4381,8 @@ async function ceDraft(env, g, where) {
       where + ': Rubber Stamp waits in the hand as Ready, with its star (' + JSON.stringify(ready) + ')');
     env.check(ready && ready.gap >= 4, where + ': at least 4px between the star and "Ready" on the hand card (' + (ready && ready.gap) + 'px)');
   }
+  env.check(ready && ready.ring === ready.brand && ready.ring !== ready.act, where + ': the Ready card is drawn in the violet UI colour, not Activation\'s teal (' + (ready && ready.ring) + ')');
+  if (where !== 'phone') env.check(ready && ready.labelColor === ready.brandLight, where + ': its "Ready" label in light violet (' + (ready && ready.labelColor) + ')');
   env.check(await g.run(() => window.idlePMState.readyCards.map((c) => c.familyId).join()) === 'ce-rubberStamp', where + ': held as a Ready card');
   await shot('ready');
 }
@@ -4410,6 +4419,20 @@ flows['ce-cards'] = async function (env) {
   env.note('phone longest text: ' + JSON.stringify(f));
   env.check(f && /^Capacity Engineering works \d+% faster for each week in a row/.test(f.text) && f.inside && !f.clipped, 'phone: the longest CE text is whole inside its card face');
   if (env.shots) await t.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + '-phone-longest.png'));
+  // 17.0 step 3: take it; the phone's details show its running count (card-counter), the mini card in the sheet does not.
+  await t.tap('draft-pick', await t.run(() => window.idlePMState.draft.offered.findIndex((c) => c.familyId === 'ce-tribal')));
+  await t.tap('draft-take');
+  await t.waitFor(() => window.idlePMState.phase === 'ready' || !!document.querySelector('[data-test="replace"]'), [], 5000, 'taken');
+  await t.waitScreen('week-ready');
+  await t.tap('report-minimize');
+  await t.waitNoScreen();
+  await t.tap('perks-button'); await sleep(400);
+  const key = 'permanent:ce-tribal';
+  env.check(await t.run((k) => { const m = document.querySelector('[data-test="perk-card"][data-perk-key="' + k + '"]'); return !!m && !m.querySelector('[data-test="card-counter"]'); }, key), 'phone: Tribal Knowledge in the sheet, no count on its mini card');
+  await t.tap('perk-card', await t.run((k) => Array.from(document.querySelectorAll('[data-test="perk-sheet"] [data-test="perk-card"]')).findIndex((e) => e.getAttribute('data-perk-key') === k), key));
+  await sleep(300);
+  const cnt = await t.run(() => { const c = document.querySelector('[data-test="perk-detail-card"] [data-test="card-counter"]'); return c ? { text: c.textContent, shown: c.getClientRects().length > 0 } : null; });
+  env.check(cnt && cnt.shown && /^\+0% \(0 weeks\)$/.test(cnt.text), 'phone: its details show the running count "+0% (0 weeks)" (' + JSON.stringify(cnt) + ')');
 };
 flows['ce-cards'].timeout = 150000;
 

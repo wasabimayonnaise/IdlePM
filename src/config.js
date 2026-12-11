@@ -108,13 +108,12 @@
   // lossPay, autoWin), weekStart (progressDays on active Jobs, queuedPct on queued Jobs), weekEnd (finishOver), draft
   // (token, freeRerolls: at the draft after the card's week), stop (the milestone does no work). Speed types: speedPct,
   // perQueued (per Job in the queue, up to max), perStack (per week stacked, up to cap). onStart: headStart. onStageFinish:
-  // signOff, rawPct, everyNth, handoff. Conditions: bottleneck, queueEmpty (a milestone id), smallest (the Job had the
-  // fewest housings in the queue when it started). An effect's stage (where given) is the milestone it acts on.
+  // signOff, rawPct, everyNth, handoff. Conditions: bottleneck, queueEmpty (a milestone id). An effect's stage (where given) is the milestone it acts on.
   // step: the card's boosted value rounds to this step; lowerIsBetter: a boost lowers the value (a threshold, rule 12).
   CARD_DEFS.push(
     card('ce-stickyNote', 'ce', 'Sticky-Note Queue', 'year', curve(5, 20, 5),
-      [{ hook: 'queueOrder', type: 'place', rule: 'smallestFirst' }, { hook: 'speed', type: 'speedPct', value: 'v', if: { smallest: true } }],
-      'The smallest Job in the {stage} queue (fewest housings) starts next and works {v}% faster.', 'A Job joins the {stage} queue.'),
+      [{ hook: 'queueOrder', type: 'place', rule: 'smallestFirst' }, { hook: 'speed', type: 'speedPct', value: 'v' }],
+      '{stage} Jobs start smallest first (fewest housings) and work {v}% faster.', 'A Job joins the {stage} queue.'),
     card('ce-peakSeason', 'ce', 'Peak Season Forecast', 'year', { C: 3, B: 5, A: 9, S: 12 },
       [{ hook: 'speed', type: 'perQueued', value: 'v', max: 5 }],
       '{stage} works {v}% faster for each Job waiting in its queue (up to 5 Jobs).', 'Jobs wait in the {stage} queue.'),
