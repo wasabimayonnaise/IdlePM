@@ -7,26 +7,45 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  // ---------- stage cards: 8 mechanics x 5 milestones = 40 families, 4 rarities each ----------
-  // tiers are the C / B / A / S values of the same effect; {v} is replaced in the text.
+  // ---------- cards (cards v2 format; ArtBoards/cards-v2.md, design/economy.md section 3) ----------
+  // One card family = one definition (CARD_DEFS below):
+  //   { id, stage (milestone id; null for Fiscal Close), name, kind ('year' | 'week' | 'fiscal'), star (offered a third as
+  //     often), opening (in the opening draft's pool), tiers ({ C, B, A, S }: the number the tier sets; null for Fiscal
+  //     Close), effects (what it does: [{ hook, type, value, if, ... }], read by the engine's effect hooks; value 'v' = the
+  //     card's tier value), text and trigger (the player's words; {v} and {stage} are filled in, "slot(s)" reads slot/slots),
+  //     mechanic (today's shared effect id, kept so saves and history still read) }
+  // Effect hooks today: speed (speed %, with conditions), slots, issueWork (issue-added work cut), onStart (when a Job first
+  // starts the milestone), onStageFinish (sign-off pay), auto (auto-click rate), scoring (Fiscal Close weekly lines).
+  // Conditions (if): housings (exactly), housingsAtLeast, aged (waited 1+ work day in the queue), firstDays (the week's first
+  // N days), sameHub (the milestone's last start was a Job from the same hub).
+  // 8 shared mechanics x 5 milestones = 40 families (C / B / A / S values of the same effect), plus Crew Check-In and the
+  // two Fiscal Close cards.
   const mechanics = {
-    speed: { duration: 'permanent', tiers: { C: 10, B: 20, A: 35, S: 50 },
+    speed: { kind: 'year', opening: true, tiers: { C: 10, B: 20, A: 35, S: 50 },
+      effects: [{ hook: 'speed', type: 'speedPct', value: 'v' }],
       text: '{stage} works {v}% faster.', trigger: 'Always on.' },
-    slots: { duration: 'nextWeek', tiers: { C: 1, B: 2, A: 3, S: 4 },
+    slots: { kind: 'week', opening: false, tiers: { C: 1, B: 2, A: 3, S: 4 },
+      effects: [{ hook: 'slots', type: 'slotAdd', value: 'v' }],
       text: '+{v} {stage} slot(s).', trigger: 'Always on during next week.' }, // "slot(s)" reads as slot / slots (engine describeCard)
-    hubStreak: { duration: 'permanent', tiers: { C: 10, B: 20, A: 30, S: 45 },
+    hubStreak: { kind: 'year', opening: true, tiers: { C: 10, B: 20, A: 30, S: 45 },
+      effects: [{ hook: 'onStart', type: 'workCut', value: 'v', if: { sameHub: true } }],
       text: '{v}% less {stage} work for a Job that starts {stage} right after a Job from the same hub.',
       trigger: 'Consecutive same-hub start in {stage}.' },
-    reworkShield: { duration: 'permanent', tiers: { C: 25, B: 40, A: 60, S: 80 },
+    reworkShield: { kind: 'year', opening: true, tiers: { C: 25, B: 40, A: 60, S: 80 },
+      effects: [{ hook: 'issueWork', type: 'issueWorkCut', value: 'v' }],
       text: 'Issue-added {stage} work is reduced by {v}%.', trigger: 'An issue adds {stage} work.' },
-    milestoneCredit: { duration: 'permanent', tiers: { C: 20, B: 40, A: 60, S: 100 },
+    milestoneCredit: { kind: 'year', opening: false, tiers: { C: 20, B: 40, A: 60, S: 100 },
+      effects: [{ hook: 'onStageFinish', type: 'signOff', value: 'v', if: { housingsAtLeast: 2 } }],
       text: '+{v} bonus passings once per multi-housing Job that completes {stage}. Paid when the whole Job clears.',
       trigger: 'A Job with 2+ housings completes {stage}.' },
-    smallLane: { duration: 'permanent', tiers: { C: 15, B: 30, A: 50, S: 75 },
+    smallLane: { kind: 'year', opening: true, tiers: { C: 15, B: 30, A: 50, S: 75 },
+      effects: [{ hook: 'speed', type: 'speedPct', value: 'v', if: { housings: 1 } }],
       text: 'Single-housing Jobs work {v}% faster in {stage}.', trigger: 'Job has exactly 1 housing.' },
-    kickoff: { duration: 'nextWeek', tiers: { C: 25, B: 50, A: 75, S: 100 },
+    kickoff: { kind: 'week', opening: false, tiers: { C: 25, B: 50, A: 75, S: 100 },
+      effects: [{ hook: 'speed', type: 'speedPct', value: 'v', if: { firstDays: 2 } }],
       text: '{stage} works {v}% faster on Monday and Tuesday.', trigger: 'Monday-Tuesday of next week.' },
-    queueAging: { duration: 'permanent', tiers: { C: 20, B: 35, A: 50, S: 75 },
+    queueAging: { kind: 'year', opening: true, tiers: { C: 20, B: 35, A: 50, S: 75 },
+      effects: [{ hook: 'speed', type: 'speedPct', value: 'v', if: { aged: true } }],
       text: 'Jobs that waited 1+ day in the {stage} queue work {v}% faster once started.',
       trigger: 'Job queued 1+ work day before starting {stage}.' }
   };
@@ -44,31 +63,46 @@
       milestoneCredit: 'Activation Credit', smallLane: 'Quick Cut Lane', kickoff: 'Monday Cut Window', queueAging: 'Overdue Cut Priority' }
   };
 
-  const cardFamilies = [];
+  const CARD_DEFS = [];
   Object.keys(familyNames).forEach(function (stage) {
     Object.keys(mechanics).forEach(function (mech) {
       const m = mechanics[mech];
-      cardFamilies.push({ id: stage + '-' + mech, category: 'stage', stage: stage, mechanic: mech, name: familyNames[stage][mech],
-        duration: m.duration, tiers: m.tiers, text: m.text, trigger: m.trigger });
+      CARD_DEFS.push({ id: stage + '-' + mech, stage: stage, name: familyNames[stage][mech], kind: m.kind, star: false, opening: m.opening,
+        tiers: m.tiers, effects: m.effects, text: m.text, trigger: m.trigger, mechanic: mech });
     });
   });
 
   // Crew Check-In auto-clicks (15.1; it used to need a hover): it adds its rate to the milestone's automatic clicks, the
   // same stream as the tech tree's line D (engine autoRate / runAutos). The id and mechanic name stay for saves.
-  cardFamilies.push({ id: 'construction-hoverFollowUp', category: 'stage', stage: 'construction',
-    mechanic: 'hoverFollowUp', name: 'Crew Check-In', duration: 'permanent', tiers: { C: 1, B: 1.25, A: 2, S: 2.5 },
-    text: 'Follows up on the oldest {stage} Job automatically, {v} times a second.', trigger: 'Always on while the week runs.' });
+  CARD_DEFS.push({ id: 'construction-hoverFollowUp', stage: 'construction', name: 'Crew Check-In', kind: 'year', star: false, opening: false,
+    tiers: { C: 1, B: 1.25, A: 2, S: 2.5 }, effects: [{ hook: 'auto', type: 'autoRate', value: 'v' }],
+    text: 'Follows up on the oldest {stage} Job automatically, {v} times a second.', trigger: 'Always on while the week runs.',
+    mechanic: 'hoverFollowUp' });
 
   // Fiscal Close scoring cards: fixed values, no rarity. They pay bonus passings and never change raw passings.
-  cardFamilies.push(
-    { id: 'same-hub-same-night', category: 'fiscal', name: 'Same Hub, Same Night', duration: 'permanent',
-      effects: [{ type: 'pairBonus', share: 0.5 }],
+  CARD_DEFS.push(
+    { id: 'same-hub-same-night', stage: null, name: 'Same Hub, Same Night', kind: 'fiscal', star: false, opening: false, tiers: null,
+      effects: [{ hook: 'scoring', type: 'pairBonus', share: 0.5 }],
       text: 'Bonus passings worth 50% of the passings of the first pair of same-hub Jobs to clear in a week.',
       trigger: 'Two cleared Jobs share a hub (pair chosen by clear time, then Job ID).' },
-    { id: 'strong-finish', category: 'fiscal', name: 'Strong Finish', duration: 'permanent',
-      effects: [{ type: 'weeklyBonus', minJobs: 3, share: 0.2 }],
+    { id: 'strong-finish', stage: null, name: 'Strong Finish', kind: 'fiscal', star: false, opening: false, tiers: null,
+      effects: [{ hook: 'scoring', type: 'weeklyBonus', minJobs: 3, share: 0.2 }],
       text: 'Bonus passings worth 20% of the week\'s raw passings.', trigger: '3+ whole Jobs clear in the week.' }
   );
+
+  // How a run stores its card list. Until Build 17's save migration replaces every saved list, runs keep the 16.3 shape
+  // (category / duration / mechanic), so saves, history and the whole-state check read exactly as before; the engine reads
+  // every card through E.cardDef, which gives the definition above for either shape.
+  function storedFamily(d) {
+    const duration = d.kind === 'week' ? 'nextWeek' : 'permanent';
+    if (d.kind === 'fiscal') {
+      return { id: d.id, category: 'fiscal', name: d.name, duration: duration,
+        effects: d.effects.map(function (e) { const x = Object.assign({}, e); delete x.hook; return x; }), text: d.text, trigger: d.trigger };
+    }
+    return { id: d.id, category: 'stage', stage: d.stage, mechanic: d.mechanic, name: d.name, duration: duration, tiers: d.tiers,
+      text: d.text, trigger: d.trigger };
+  }
+  const cardFamilies = CARD_DEFS.map(storedFamily);
 
   const rules = {
     // Year 1's seasonal base goals. The annual raw goal is their sum. Later years scale them (see `years`).
@@ -299,6 +333,9 @@
   // Presentation timing (release 13.1), not a game rule: non-enumerable, so it never enters a run's copy of the rules (newRun
   // copies the config as JSON), its saves or the whole-state test. The UI reads it from IdlePM.config.ui. (Build 14.0: the
   // issue result no longer closes by itself, so its hold time is gone; it waits for Continue.)
+  // The card definitions in the cards v2 format (non-enumerable, like ui below, so they stay out of a run's saved rules
+  // until Build 17's migration stores them): E.cardDef reads a stored 16.3-shape family through its definition here.
+  Object.defineProperty(rules, 'cardDefs', { enumerable: false, value: CARD_DEFS });
   Object.defineProperty(rules, 'ui', { enumerable: false, value: Object.freeze({
     stampMs: 250,       // the stamp's slam (scale 1.4 to 1 with a small rotate settle)
     stampFadeMs: 150    // with reduced motion: a plain fade-in instead of the slam

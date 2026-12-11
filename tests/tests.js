@@ -97,6 +97,35 @@
     eq([w.C, w.B, w.A, w.S].join(), '55,30,12,3', 'rarity weights');
   });
 
+  test('cards v2 format: today\'s 43 families as definitions (kind, star, opening, tiers, effects, words) with their 16.3 ids, names and numbers', function () {
+    const defs = PM.config.cardDefs;
+    eq(defs.length, 43, 'families'); eq(new Set(defs.map(function (d) { return d.id; })).size, 43, 'unique ids');
+    const numbers = { speed: '10,20,35,50', slots: '1,2,3,4', hubStreak: '10,20,30,45', reworkShield: '25,40,60,80', milestoneCredit: '20,40,60,100',
+      smallLane: '15,30,50,75', kickoff: '25,50,75,100', queueAging: '20,35,50,75', hoverFollowUp: '1,1.25,2,2.5' };
+    const opening = ['speed', 'hubStreak', 'smallLane', 'queueAging', 'reworkShield'];
+    defs.forEach(function (d) {
+      assert(['year', 'week', 'fiscal'].indexOf(d.kind) >= 0, d.id + ' kind');
+      eq(d.star, false, d.id + ' no star yet');
+      assert(Array.isArray(d.effects) && d.effects.length > 0 && d.effects.every(function (e) { return typeof e.hook === 'string' && typeof e.type === 'string'; }), d.id + ' effects');
+      assert(typeof d.text === 'string' && typeof d.trigger === 'string' && typeof d.name === 'string', d.id + ' words');
+      if (d.kind === 'fiscal') { eq(d.tiers, null, d.id); eq(d.stage, null, d.id); return; }
+      eq(['C', 'B', 'A', 'S'].map(function (r) { return d.tiers[r]; }).join(), numbers[d.mechanic], d.id + ' numbers');
+      eq(d.id, d.stage + '-' + d.mechanic, d.id + ' id pattern');
+      eq(d.kind, d.mechanic === 'slots' || d.mechanic === 'kickoff' ? 'week' : 'year', d.id + ' kind');
+      eq(d.opening, opening.indexOf(d.mechanic) >= 0, d.id + ' opening flag');
+    });
+    eq(defs.filter(function (d) { return d.opening; }).length, 25, 'the opening pool is the 25 cards the opening draft used');
+    // A run's stored list (16.3 shape until Build 17) reads back as the same definition, with the run's own numbers.
+    const s = E.newRun(PM.config, { seed: 1 });
+    PM.config.cardDefs.forEach(function (d) {
+      const v = E.cardDef(s, d.id);
+      ['id', 'stage', 'name', 'kind', 'star', 'opening', 'text', 'trigger'].forEach(function (k) { eq(v[k], d[k], d.id + ' ' + k); });
+      eq(JSON.stringify(v.tiers), JSON.stringify(d.tiers), d.id + ' tiers'); eq(JSON.stringify(v.effects), JSON.stringify(d.effects), d.id + ' effects');
+    });
+    s.config.cardFamilies.find(function (f) { return f.id === 'ce-speed'; }).tiers.C = 11;
+    eq(E.cardValue(s, { familyId: 'ce-speed', rarity: 'C' }), 11, 'numbers come from the run\'s own list');
+  });
+
   test('config: at least two issue templates per milestone, each with exactly two options', function () {
     PM.config.stages.forEach(function (st) {
       const t = PM.config.issues.templates.filter(function (x) { return x.stage === st.id; });

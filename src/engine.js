@@ -69,20 +69,71 @@
   }
 
   // ---------- cards ----------
+  // Every card is read through its definition (cards v2 format, config.js CARD_DEFS): { id, stage, name, kind ('year' |
+  // 'week' | 'fiscal'), star, opening, tiers, effects [{ hook, type, value, if }], text, trigger, mechanic }. A run whose
+  // saved card list still has the 16.3 shape (category / duration / mechanic) is read through the same definition: kind and
+  // flags from the shape (opening from the run's own openingDraft rules), numbers and words from the run, effects from this
+  // build's definition of the same id.
+  const DEFS = new WeakMap();
+  function cardDef(state, id) {
+    const f = family(state, id);
+    if (!f || f.kind) return f;
+    let d = DEFS.get(f);
+    if (d) return d;
+    const live = LIVE && LIVE.cardDefs ? LIVE.cardDefs.find(function (x) { return x.id === f.id; }) ||
+      LIVE.cardDefs.find(function (x) { return x.mechanic && x.mechanic === f.mechanic; }) : null;
+    const kind = f.category === 'fiscal' ? 'fiscal' : f.duration === 'permanent' ? 'year' : 'week';
+    const od = state.config.openingDraft;
+    d = { id: f.id, stage: f.stage || null, name: f.name, kind: kind, star: false,
+      opening: kind === 'year' && !!(od && od.mechanics && od.mechanics.indexOf(f.mechanic) >= 0),
+      tiers: f.tiers || null,
+      effects: kind === 'fiscal' ? f.effects.map(function (e) { return Object.assign({ hook: 'scoring' }, e); }) : (live ? live.effects : []),
+      text: f.text, trigger: f.trigger, mechanic: f.mechanic };
+    DEFS.set(f, d);
+    return d;
+  }
+  // A card's number for one effect: 'v' is the card's tier value (with its boosts), anything else is the effect's own number.
+  function effectValue(state, card, eff) { return eff.value === 'v' ? cardValue(state, card) : eff.value; }
+  // An effect's conditions (if), checked for one milestone and, where given, one Job.
+  function effectApplies(state, eff, stageId, job) {
+    const c = eff.if;
+    if (!c) return true;
+    if (c.housings !== undefined && !(job && job.housings === c.housings)) return false;
+    if (c.housingsAtLeast !== undefined && !(job && job.housings >= c.housingsAtLeast)) return false;
+    if (c.aged && !(job && job.aged[stageId])) return false;
+    if (c.firstDays !== undefined && !(state.simMs < c.firstDays * dayMs(state) - EPS)) return false;
+    if (c.sameHub && !(job && state.lastHub[stageId] === job.hub)) return false;
+    return true;
+  }
+  // The cards in effect whose effects of this hook and type act on a milestone now: [{ card, def, effect, value }].
+  function cardEffects(state, hook, type, stageId, job) {
+    const out = [];
+    activeCards(state).forEach(function (card) {
+      const d = cardDef(state, card.familyId);
+      if (d.kind === 'fiscal' || d.stage !== stageId) return;
+      d.effects.forEach(function (e) {
+        if (e.hook === hook && e.type === type && effectApplies(state, e, stageId, job)) out.push({ card: card, def: d, effect: e, value: effectValue(state, card, e) });
+      });
+    });
+    return out;
+  }
+  function cardSum(state, hook, type, stageId, job) {
+    return cardEffects(state, hook, type, stageId, job).reduce(function (sum, x) { return sum + x.value; }, 0);
+  }
   // A stage card's value, with the tech tree's boosts (Build 16): Design Standards on Design perks, Ribbon Cutting's further
   // levels on week cards (added together). Whole numbers stay whole (slots too); the card's face shows the same number.
   function cardBoost(state, f) {
     const e = state.config.ends;
-    if (!e || f.category !== 'stage') return 0;
+    if (!e || f.kind === 'fiscal') return 0;
     let pct = 0;
     const ds = T.endLevel(state, 'designPerks'), rc = T.endLevel(state, 'weekCards');
     if (ds && f.stage === 'design') pct += e.standards + e.standardsPer * (ds - 1);
-    if (rc > 1 && f.duration === 'nextWeek') pct += e.ribbonPer * (rc - 1);
+    if (rc > 1 && f.kind === 'week') pct += e.ribbonPer * (rc - 1);
     return pct;
   }
   function cardValue(state, card) {
-    const f = family(state, card.familyId);
-    if (f.category !== 'stage') return null;
+    const f = cardDef(state, card.familyId);
+    if (f.kind === 'fiscal') return null;
     const base = f.tiers[card.rarity], pct = cardBoost(state, f);
     if (!pct) return base;
     const v = base * (1 + pct / 100);
@@ -100,10 +151,10 @@
     return live && f.mechanic === 'hoverFollowUp' ? live : f;
   }
   function describeCard(state, card) {
-    const f = family(state, card.familyId), words = cardWords(f);
+    const f = cardDef(state, card.familyId), words = cardWords(f);
     const stageName = f.stage ? stageById(state, f.stage).name : 'Fiscal Close';
     // "slot(s)" in a run's saved wording reads as "slot" or "slots" by the card's value (15.1).
-    const v = cardValue(state, card), fm = f.category === 'fiscal' ? fiscalMult(state) : 1;
+    const v = cardValue(state, card), fm = f.kind === 'fiscal' ? fiscalMult(state) : 1;
     // A Fiscal Close card's wording has its shares as numbers ("worth 50%"): with Champion's boost they read the new share.
     const fiscal = function (s) {
       return fm === 1 ? s : (f.effects || []).reduce(function (t, x) {
@@ -113,32 +164,33 @@
     };
     const fill = function (s) { return fiscal(s.replace(/\{v\}/g, v).replace(/\{stage\}/g, stageName).replace(/slot\(s\)/g, v === 1 ? 'slot' : 'slots')); };
     return {
-      familyId: f.id, name: f.name, category: f.category, stage: stageName,
+      familyId: f.id, name: f.name, category: f.kind === 'fiscal' ? 'fiscal' : 'stage', stage: stageName,
       rarity: card.rarity, rarityName: card.rarity ? RARITY_NAMES[card.rarity] : 'Scoring',
       effect: fill(words.text), trigger: fill(words.trigger),
-      duration: f.duration === 'permanent' ? 'Permanent perk' : 'Next week only'
+      duration: f.kind === 'week' ? 'Next week only' : 'Permanent perk'
     };
   }
   function activeCards(state) { return state.equipped.concat(state.activeWeekCards); }
 
-  // Sum of one mechanic's values for a stage across cards in effect (each family is unique, so no double-dipping).
+  // Sum of one of today's shared mechanics for a stage across cards in effect (each family is unique, so no double-dipping).
+  // The board's readouts use it; the rules read cards through their effects (cardSum).
   function perk(state, mechanic, stageId) {
     return activeCards(state).reduce(function (sum, card) {
-      const f = family(state, card.familyId);
-      return f.category === 'stage' && f.mechanic === mechanic && f.stage === stageId ? sum + cardValue(state, card) : sum;
+      const f = cardDef(state, card.familyId);
+      return f.kind !== 'fiscal' && f.mechanic === mechanic && f.stage === stageId ? sum + cardValue(state, card) : sum;
     }, 0);
   }
   function fiscalCards(state) {
     const fm = fiscalMult(state);
-    return activeCards(state).map(function (c) { return family(state, c.familyId); })
-      .filter(function (f) { return f.category === 'fiscal'; })
+    return activeCards(state).map(function (c) { return cardDef(state, c.familyId); })
+      .filter(function (f) { return f.kind === 'fiscal'; })
       .map(function (f) {
         return { id: f.id, name: f.name, effects: fm === 1 ? f.effects : f.effects.map(function (x) { return Object.assign({}, x, { share: Math.round(x.share * fm * 1e6) / 1e6 }); }) };
       });
   }
 
   function stageSlots(state, stageId) {
-    let slots = stageById(state, stageId).slots + perk(state, 'slots', stageId) + T.value(state, stageId, 'slot');
+    let slots = stageById(state, stageId).slots + cardSum(state, 'slots', 'slotAdd', stageId) + T.value(state, stageId, 'slot');
     const now = absNow(state);
     state.tempMods.forEach(function (m) { if (m.stage === stageId && m.untilAbs > now + EPS) slots += m.add; });
     slots += abilitySlots(state, stageId);
@@ -148,10 +200,7 @@
   // Speed bonuses are additive percentages on the stage's base speed.
   // unit (optional): the Job's unit of work (the Job, or one housing) for the tech tree's "last 20% of the work" upgrades.
   function speedBonus(state, job, stageId, unit) {
-    let pct = perk(state, 'speed', stageId);
-    if (job.housings === 1) pct += perk(state, 'smallLane', stageId);
-    if (job.aged[stageId]) pct += perk(state, 'queueAging', stageId);
-    if (state.simMs < KICKOFF_DAYS * dayMs(state) - EPS) pct += perk(state, 'kickoff', stageId);
+    const pct = cardSum(state, 'speed', 'speedPct', stageId, job);
     return pct + treeSpeed(state, job, stageId, unit);
   }
   // Tech tree speed: the start node and line 1's first upgrade, the housing-count upgrades, the aged-queue upgrade, the
@@ -428,8 +477,8 @@
   function onFirstStart(state, job, stageId) {
     if (job.started[stageId]) return;
     job.started[stageId] = true;
-    const streak = perk(state, 'hubStreak', stageId);
-    if (streak && state.lastHub[stageId] === job.hub) {
+    const streak = cardSum(state, 'onStart', 'workCut', stageId, job);
+    if (streak) {
       const f = 1 - streak / 100;
       if (job.cur) cutWork(job.cur, f);
       else job.h.forEach(function (h) { if (!h.done) cutWork(h, f); });
@@ -493,10 +542,11 @@
     const stageId = job.stage;
     // Sign-off cards: bonus passings, recorded now and paid when the whole Job clears. At most once per Job per milestone:
     // a Job sent back (e.g. Permitting rework into Design) does not earn it again.
-    const mc = perk(state, 'milestoneCredit', stageId);
+    const signOffs = cardEffects(state, 'onStageFinish', 'signOff', stageId, job);
+    const mc = signOffs.reduce(function (a, x) { return a + x.value; }, 0);
     const paid = job.signOffs.some(function (m) { return m.stage === stageId && !m.tree; });
-    if (mc && job.housings >= 2 && !paid) {
-      job.signOffs.push({ label: family(state, stageId + '-milestoneCredit').name, bonus: mc, stage: stageId });
+    if (mc && !paid) {
+      job.signOffs.push({ label: signOffs[0].def.name, bonus: mc, stage: stageId });
     }
     // Tech tree: the line 3 sign-off pay upgrade (bonus passings, once per Job per milestone, paid when the Job clears) and
     // the raw-passings upgrade (+1% per level for each milestone the Job finishes, added to its raw passings when it clears).
@@ -762,7 +812,7 @@
   }
   // Share of issue-added work that remains: the rework-shield cards and the tech tree's line 2 first upgrade.
   function shieldOf(state, stageId) {
-    return Math.max(0, 1 - (perk(state, 'reworkShield', stageId) + T.value(state, stageId, 'issueWork')) / 100);
+    return Math.max(0, 1 - (cardSum(state, 'issueWork', 'issueWorkCut', stageId) + T.value(state, stageId, 'issueWork')) / 100);
   }
   function applyEffect(state, issue, eff) {
     const job = jobById(state, issue.jobId);
@@ -1183,9 +1233,9 @@
     if (state.openingDealt || state.week !== 1 || state.phase !== 'ready' || state.simMs !== 0) return { ok: false, reason: 'The opening draft is only dealt once a year, before January Week 1.' };
     const od = state.config.openingDraft;
     const held = state.cardReserve && state.cardReserve.card ? state.cardReserve.card.familyId : null;
-    const pool = state.config.cardFamilies.filter(function (f) {
-      return f.category === 'stage' && f.duration === 'permanent' && od.mechanics.indexOf(f.mechanic) >= 0 && f.id !== held;
-    }).map(function (f) { return f.id; });
+    const pool = state.config.cardFamilies.map(function (f) { return cardDef(state, f.id); }).filter(function (d) {
+      return d.kind === 'year' && d.opening && d.id !== held;
+    }).map(function (d) { return d.id; });
     const count = od.count + extraCards(state);
     for (let i = pool.length - 1; i > 0; i--) {
       const k = Math.floor(rand(state, 'opening') * (i + 1));
@@ -1252,7 +1302,7 @@
       const t = pool[i]; pool[i] = pool[k]; pool[k] = t;
     }
     return tierUps(state, pool.slice(0, count).map(function (id) {
-      return { familyId: id, rarity: family(state, id).category === 'stage' ? rollRarity(state, stream) : null };
+      return { familyId: id, rarity: cardDef(state, id).kind !== 'fiscal' ? rollRarity(state, stream) : null };
     }));
   }
 
@@ -1279,7 +1329,7 @@
 
   function nextRarity(rarity) { const i = RARITIES.indexOf(rarity); return i >= 0 && i < RARITIES.length - 1 ? RARITIES[i + 1] : null; }
   function upgradeOptions(state) {
-    return state.equipped.filter(function (c) { return family(state, c.familyId).category === 'stage' && nextRarity(c.rarity); });
+    return state.equipped.filter(function (c) { return cardDef(state, c.familyId).kind !== 'fiscal' && nextRarity(c.rarity); });
   }
 
   // How many tiers an upgrade raises a perk (Permit Lead: two, Build 16), and the rarity it reaches (never past S).
@@ -1323,7 +1373,7 @@
     const fromReserve = offerIndex === RESERVED;
     const card = fromReserve ? reservedOffer(state) : state.draft.offered[offerIndex];
     if (!card) return { ok: false, reason: fromReserve ? 'No reserved card to take in this draft.' : 'Card was not offered.' };
-    if (family(state, card.familyId).duration === 'permanent') {
+    if (cardDef(state, card.familyId).kind !== 'week') {
       if (state.equipped.length >= state.config.maxPermanentPerks) {
         const idx = state.equipped.findIndex(function (c) { return c.familyId === replaceFamilyId; });
         if (idx < 0) return { ok: false, needsReplace: true, reason: 'Perks are full; choose one to replace.' };
@@ -1415,10 +1465,10 @@
   // (from the families not in play); the guaranteed card is marked champion.
   function championCard(state, offered) {
     if (!T.endLevel(state, 'champion')) return offered;
-    const have = offered.find(function (c) { return family(state, c.familyId).category === 'fiscal'; });
+    const have = offered.find(function (c) { return cardDef(state, c.familyId).kind === 'fiscal'; });
     if (have) { have.champion = true; return offered; }
     const inDraft = offered.map(function (c) { return c.familyId; });
-    const pool = draftPool(state).filter(function (id) { return family(state, id).category === 'fiscal' && inDraft.indexOf(id) < 0; });
+    const pool = draftPool(state).filter(function (id) { return cardDef(state, id).kind === 'fiscal' && inDraft.indexOf(id) < 0; });
     if (!pool.length || !offered.length) return offered;
     offered[offered.length - 1] = { familyId: pool[Math.floor(rand(state, 'ends') * pool.length)], rarity: null, champion: true };
     return offered;
@@ -1939,7 +1989,7 @@
     return state.config.stages.map(function (st) { return st.id; }).filter(function (id) { return line.indexOf(id) >= 0 || cardAutoRate(state, id) > 0; });
   }
   // The perk cards' share of a milestone's clicks per second (game time; Crew Check-In 1 / 1.25 / 2 / 2.5).
-  function cardAutoRate(state, stage) { return perk(state, 'hoverFollowUp', stage); }
+  function cardAutoRate(state, stage) { return cardSum(state, 'auto', 'autoRate', stage); }
   // Build 15 line D: clicks per second (circle 0.25 a level, hexagon 0.15 a level), each click's weight (square +15% a level,
   // the end's further levels +20%), and which active Jobs each click lands on: the oldest; the oldest two once the triangle
   // is owned; every active Job once the end is owned. 15.1: an auto-clicking perk card's rate adds to the same rate, so a
@@ -2012,7 +2062,7 @@
     bonusBySource: scoring.bonusBySource,
     nextYearGoal: nextYearGoal, scaledMonthTargets: scaledMonthTargets, startNextYear: startNextYear,
     stageJobs: stageJobs, queueOrder: queueOrder, activeCount: activeCount, queuedCount: queuedCount,
-    stageSlots: stageSlots, speedBonus: speedBonus, perk: perk, family: family, describeCard: describeCard,
+    stageSlots: stageSlots, speedBonus: speedBonus, perk: perk, family: family, cardDef: cardDef, cardEffects: cardEffects, cardSum: cardSum, describeCard: describeCard,
     jobById: jobById, jobView: jobView, whereIs: whereIs, pushDetail: pushDetail, clockView: clockView, monthView: monthView, fiscalYearView: fiscalYearView, monthMet: monthMet,
     totalWeeks: totalWeeks, dayMs: dayMs, weekMs: weekMs, treeWindow: treeWindow, buyUnlock: buyUnlock, tree: T,
     // Build 14: abilities, auto-clickers, issue planning and issue-added work
