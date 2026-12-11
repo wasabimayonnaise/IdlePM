@@ -83,6 +83,11 @@
     const d = engine.describeCard(state, card);
     const tip = { name: d.name, rarity: d.rarity ? d.rarityName : 'Scoring card', stage: d.stage, effect: d.effect,
       trigger: d.trigger, duration: d.duration, expires: null };
+    // Build 17 (cards v2 rule 14): a "next issue" card stays Ready until an effect uses it, with no time limit.
+    if (d.duration === 'Ready until used') {
+      tip.expires = slot === 'used' ? 'Used in ' + weekLabel(state.config, usedWeek) + '.' : slot === 'ready' ? 'Ready: waits with no time limit until it is used.' : null;
+      return tip;
+    }
     if (d.duration !== 'Permanent perk') {
       const cfg = state.config, wk = typeof card.weeks === 'number' ? card.weeks : 0;
       if (wk > 1) tip.duration = 'Next two weeks (2 wk)';

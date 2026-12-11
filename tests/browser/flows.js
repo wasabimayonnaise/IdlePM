@@ -1438,7 +1438,7 @@ flows['popups'] = async function (env) {
   const permIndex = await g.run(() => {
     const s = window.idlePMState, E = window.IdlePM.engine;
     const all = [];
-    s.config.cardFamilies.filter((f) => f.duration === 'permanent').forEach((f) => (f.category === 'fiscal' ? [null] : ['S', 'A', 'B', 'C']).forEach((r) =>
+    s.config.cardFamilies.filter((f) => f.kind !== 'week').forEach((f) => (f.kind === 'fiscal' ? [null] : ['S', 'A', 'B', 'C']).forEach((r) =>
       all.push({ familyId: f.id, rarity: r, n: E.describeCard(s, { familyId: f.id, rarity: r }).effect.length + E.describeCard(s, { familyId: f.id, rarity: r }).name.length / 100 })));
     all.sort((a, b) => b.n - a.n);
     const taken = new Set();
@@ -1932,7 +1932,7 @@ flows['phone-popups'] = async function (env) {
     const s = window.idlePMState, E = window.IdlePM.engine;
     s.tokens = 3;
     const used = new Set(s.equipped.map((c) => c.familyId).concat(s.draft.offered.map((c) => c.familyId)));
-    const fams = s.config.cardFamilies.filter((f) => f.category === 'stage' && f.duration === 'permanent' && !used.has(f.id));
+    const fams = s.config.cardFamilies.filter((f) => f.kind === 'year' && !used.has(f.id));
     ['B', 'A', 'C', 'S', 'B'].slice(0, s.config.maxPermanentPerks - s.equipped.length).forEach((r, i) => s.equipped.push({ familyId: fams[i * 3].id, rarity: r }));
     if (E.describeCard(s, s.draft.offered[0]).duration !== 'Permanent perk') s.draft.offered[0] = { familyId: fams[1].id, rarity: 'A' };
   });
@@ -2052,7 +2052,7 @@ function pageFullHand() {
   const s = window.idlePMState, E = window.IdlePM.engine;
   s.tokens = 3;
   const used = new Set(s.equipped.map((c) => c.familyId).concat(s.draft.offered.map((c) => c.familyId)));
-  const fams = s.config.cardFamilies.filter((f) => f.category === 'stage' && f.duration === 'permanent' && !used.has(f.id));
+  const fams = s.config.cardFamilies.filter((f) => f.kind === 'year' && !used.has(f.id));
   ['B', 'A', 'C', 'S', 'B'].slice(0, s.config.maxPermanentPerks - s.equipped.length).forEach((r, i) => s.equipped.push({ familyId: fams[i * 3].id, rarity: r }));
   if (E.describeCard(s, s.draft.offered[0]).duration !== 'Permanent perk') s.draft.offered[0] = { familyId: fams[1].id, rarity: 'A' };
 }
@@ -2111,7 +2111,7 @@ function pageDetailLines() {
 // The perks with the most details text (name, effect, Trigger, Lasts; Upgrade: the effect now and after), longest first.
 function pageLongestPerks(n, upgrade) {
   const s = window.idlePMState, E = window.IdlePM.engine, all = [];
-  s.config.cardFamilies.forEach((f) => (f.category === 'fiscal' ? [null] : E.RARITIES).forEach((r) => {
+  s.config.cardFamilies.forEach((f) => (f.kind === 'fiscal' ? [null] : E.RARITIES).forEach((r) => {
     if (upgrade && !E.nextRarity(r)) return;
     const c = { familyId: f.id, rarity: r }, d = E.describeCard(s, c);
     const len = d.name.length + d.effect.length + d.trigger.length + (upgrade ? E.describeCard(s, { familyId: f.id, rarity: E.nextRarity(r) }).effect.length : 0);
@@ -2397,7 +2397,7 @@ flows['popup-shots'] = async function (env) {
     const s = window.idlePMState, E = window.IdlePM.engine;
     s.tokens = 3;
     const used = new Set(s.equipped.map((c) => c.familyId).concat(s.draft.offered.map((c) => c.familyId)));
-    const fams = s.config.cardFamilies.filter((f) => f.category === 'stage' && f.duration === 'permanent' && !used.has(f.id));
+    const fams = s.config.cardFamilies.filter((f) => f.kind === 'year' && !used.has(f.id));
     ['B', 'A', 'C', 'S', 'B'].slice(0, s.config.maxPermanentPerks - s.equipped.length).forEach((r, i) => s.equipped.push({ familyId: fams[i * 3].id, rarity: r }));
     if (E.describeCard(s, s.draft.offered[0]).duration !== 'Permanent perk') s.draft.offered[0] = { familyId: fams[1].id, rarity: 'A' };
   });
@@ -2487,7 +2487,7 @@ flows['board-shots'] = async function (env) {
   const g = await env.game();
   await g.startWeek1('seed=4&week=200');
   await g.run(() => { const s = window.idlePMState; s.equipped.push({ familyId: 'construction-hoverFollowUp', rarity: 'S' });
-    const more = s.config.cardFamilies.filter((f) => f.category === 'stage' && f.duration === 'permanent' && !s.equipped.some((c) => c.familyId === f.id));
+    const more = s.config.cardFamilies.filter((f) => f.kind === 'year' && !s.equipped.some((c) => c.familyId === f.id));
     s.equipped.push({ familyId: more[0].id, rarity: 'A' }, { familyId: more[5].id, rarity: 'B' }); });
   env.note('Crew Check-In S and two more perks equipped through window.idlePMState (fixture)');
   await g.speed(5);
@@ -2556,7 +2556,7 @@ flows['phone-shots'] = async function (env) {
     const s = window.idlePMState, E = window.IdlePM.engine;
     s.tokens = 3;
     const used = new Set(s.equipped.map((c) => c.familyId).concat(s.draft.offered.map((c) => c.familyId)));
-    const fams = s.config.cardFamilies.filter((f) => f.category === 'stage' && f.duration === 'permanent' && !used.has(f.id));
+    const fams = s.config.cardFamilies.filter((f) => f.kind === 'year' && !used.has(f.id));
     ['B', 'A', 'C', 'S', 'B', 'A'].slice(0, s.config.maxPermanentPerks - s.equipped.length).forEach((r, i) => s.equipped.push({ familyId: fams[i * 3].id, rarity: r }));
     if (E.describeCard(s, s.draft.offered[0]).duration !== 'Permanent perk') s.draft.offered[0] = { familyId: fams[1].id, rarity: 'A' };
   });
@@ -4231,6 +4231,64 @@ flows['board-on-screen'] = async function (env) {
   env.check(b.phone, 'the resized window is in the phone layout');
 };
 flows['board-on-screen'].timeout = 240000;
+
+// ---------- 17.0 (cards v2, step 1b): a regular draft, and the star on a card face ----------
+// No shipped card has a star yet, so this flow is the test-only fixture for it: it marks the first offered family as a
+// star card in the page's own game (window.idlePMState, the run's card list) and redraws the draft. Opt-in, not in the
+// default list: --flow=card-star (with --screenshots=<prefix> it saves the draft and the star card, desktop and phone).
+function pageStarFace() {
+  const d = document.querySelector('[data-test="dialog"]');
+  const cards = Array.from(d.querySelectorAll('[data-test="draft-pick"]'));
+  return { screen: d.getAttribute('data-test-screen'), offers: cards.length, stars: cards.map((c) => {
+    const st = c.querySelector('[data-test="card-star"]');
+    if (!st) return null;
+    const l = st.closest('.ix-l'), letter = l ? l.firstChild : null, r = document.createRange();
+    if (letter) r.selectNodeContents(letter);
+    const lr = letter ? r.getBoundingClientRect() : null, sr = st.getBoundingClientRect(), svg = st.querySelector('svg');
+    return { inLetter: !!l && l.parentElement.classList.contains('ix'), letter: letter ? letter.textContent : null, after: !!lr && sr.left >= lr.right - 0.5,
+      size: Math.round(sr.width), color: getComputedStyle(svg).color, letterColor: getComputedStyle(l).color, label: c.getAttribute('aria-label') };
+  }) };
+}
+async function starDraft(env, g, where) {
+  const shot = async (what) => { if (env.shots) await g.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + '-' + where + '-' + what + '.png')); };
+  const press = (h, i) => (g.touch ? g.tap(h, i) : g.click(h, i));
+  await g.waitFor(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], 30000, 'the week report with its draft');
+  await sleep(400);
+  let p = await g.run(pageStarFace);
+  env.check(p.offers === 3 && p.stars.every((x) => x === null), where + ': a regular draft of 3, no star (no shipped card has one)');
+  await shot('draft');
+  // Fixture: the first offer's family becomes a star card in this game only; minimize and reopen the report to redraw it.
+  const fam = await g.run(() => { const s = window.idlePMState, id = s.draft.offered[0].familyId; s.config.cardFamilies.find((f) => f.id === id).star = true; return id; });
+  await press('report-minimize');
+  await g.waitNoScreen();
+  await press('main-action');
+  await g.waitScreen('draft');
+  await sleep(400);
+  p = await g.run(pageStarFace);
+  const st = p.stars[0];
+  env.note(where + ' star: ' + JSON.stringify(st));
+  env.check(!!st && p.stars.slice(1).every((x) => x === null), where + ': the star only on the star card (' + fam + ')');
+  env.check(st && st.inLetter && st.after && /^[CBAS]$/.test(st.letter) && st.color === st.letterColor && st.size > 4 && st.size < 14,
+    where + ': a small star right after the tier letter, in the letter\'s rarity colour');
+  env.check(st && /Star card: offered about a third as often\./.test(st.label), where + ': the card\'s label says it is a star card');
+  await shot('star');
+}
+flows['card-star'] = async function (env) {
+  const g = await env.game();
+  await g.startWeek1('seed=4&week=4&issueChance=0');
+  await g.speed(5);
+  await starDraft(env, g, 'desktop');
+  const m = await mobileGame(env, [390, 844], 'seed=4&week=4&issueChance=0');
+  m.touch = true;
+  await m.waitScreen('opening');
+  await m.tap('opening-pick', 0, 'dialog');
+  await m.tap('opening-take');
+  await m.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await m.tap('main-action');
+  await m.phoneSpeed(5);
+  await starDraft(env, m, 'phone');
+};
+flows['card-star'].timeout = 120000;
 
 const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'board-layout', 'ends', 'phone-ends', 'board-on-screen'];
 

@@ -20,6 +20,11 @@
 // random stream, Construction Manager's reserved card (state.cardReserve), the free rerolls left in an open draft
 // (state.draft.free), and on cards: weeks (a week card's weeks left, Ribbon Cutting), up (a draft card's tier rise) and
 // champion (Fiscal Close Champion's card in a draft).
+// Version 8 (Build 17) is cards v2 (design: ArtBoards/cards-v2.md until it moves to design/): the run's card list in the
+// definition format (kind, star, opening, effects), its draft rules (state.config.dealing), the 'cards' random stream,
+// Ready cards (state.readyCards), the previous draft's families (state.lastDraft), the open draft's shown families
+// (state.draft.shown), and on Jobs: sentBack (times sent back to an earlier milestone), slotCard (the card whose extra slot
+// it started in, by milestone) and moved (milestones where the player reordered it).
 // The gameplay snapshot never holds timers, pointer, focus, hover or Crew Check-In state.
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
@@ -35,15 +40,15 @@
   'use strict';
 
   const FORMAT = 'idlepm-save';
-  const VERSION = 7;
-  const BUILD = '16';                  // game build; also recorded in each run's metadata when it starts
+  const VERSION = 8;
+  const BUILD = '17';                  // game build; also recorded in each run's metadata when it starts
   const KEYS = { run: 'idlepm:run', history: 'idlepm:history', historyDamaged: 'idlepm:history-damaged', lock: 'idlepm:lock', ping: 'idlepm:ping', probe: 'idlepm:probe' };
   const CHECKPOINT_MS = 5000;          // autosave interval while a week is running
   const MAX_IMPORT_CHARS = 20 * 1024 * 1024;
   const SEED_MAX = 4294967295;         // seeds are 32-bit unsigned integers
   const RANDOM_SEED_MAX = 999999999;   // random seeds stay at most 9 digits so they are easy to type
   const PHASES = ['opening', 'ready', 'running', 'friday', 'draft', 'recap'];
-  const RNG_STREAMS = ['arrivals', 'issues', 'draft', 'opening', 'risk', 'reroll', 'scope', 'reserve', 'reserveBase', 'ends'];
+  const RNG_STREAMS = ['arrivals', 'issues', 'draft', 'opening', 'risk', 'reroll', 'scope', 'reserve', 'reserveBase', 'ends', 'cards'];
 
   // Older saves are upgraded one version at a time: MIGRATIONS[n] turns a version-n envelope into version n+1.
   // A later phase that adds fields (stat counters, history) adds a step here that marks them not tracked.
@@ -137,6 +142,27 @@
         delete levels[id];
       });
       s.bonusBank += refund;
+      return e;
+    },
+    // v7 (Build 16) -> v8 (Build 17): cards v2. A run keeps its own copy of the card list, so the list is replaced with this
+    // build's pool (or new cards would never appear in an old run); the 43 families a Build 16 game could hold keep their ids
+    // and numbers, so hands, the reserved card and running week cards keep working. The opening and draft rules come with
+    // it; the previous-draft memory starts empty, no card is Ready, and an open draft has shown only its offers (and its
+    // rerolled-away cards).
+    7: function (e) {
+      e.version = 8;
+      const s = e.state, c = s.config;
+      c.cardFamilies = JSON.parse(JSON.stringify(CFG.cardFamilies));
+      c.openingDraft = JSON.parse(JSON.stringify(CFG.openingDraft));
+      c.dealing = JSON.parse(JSON.stringify(CFG.dealing));
+      s.rng.cards = E.cardsSeed(s.seeds);
+      s.readyCards = [];
+      s.lastDraft = [];
+      if (s.draft) {
+        const shown = (s.draft.discarded || []).slice();
+        (s.draft.offered || []).forEach(function (x) { if (shown.indexOf(x.familyId) < 0) shown.push(x.familyId); });
+        s.draft.shown = shown;
+      }
       return e;
     }
   };
@@ -328,7 +354,10 @@
     check(isObj(s.schedule), 'the arrival schedule is missing');
     const famIds = c.cardFamilies.map(function (f) { return f.id; });
     const cards = function (list) { return Array.isArray(list) && list.every(function (x) { return isObj(x) && famIds.indexOf(x.familyId) >= 0; }); };
-    check(cards(s.equipped) && cards(s.activeWeekCards) && cards(s.nextWeekCards), 'a perk list refers to an unknown card');
+    check(cards(s.equipped) && cards(s.activeWeekCards) && cards(s.nextWeekCards) && cards(s.readyCards), 'a perk list refers to an unknown card');
+    check(Array.isArray(s.lastDraft) && s.lastDraft.every(function (id) { return famIds.indexOf(id) >= 0; }), 'the previous draft refers to an unknown card');
+    check(isObj(c.dealing) && c.cardFamilies.every(function (f) { return isObj(f) && ['year', 'week', 'fiscal'].indexOf(f.kind) >= 0 && Array.isArray(f.effects); }),
+      'the card rules (config) are incomplete');
     ['settlements', 'monthResults', 'issueLog', 'tempMods'].forEach(function (k) { check(Array.isArray(s[k]), k + ' is missing'); });
     check(isObj(s.totals) && isObj(s.runTotals) && typeof s.totals.bonusPassings === 'number' && typeof s.runTotals.bonusPassings === 'number', 'the totals are missing');
     check(isInt(s.year, 1), 'the year number is invalid');
@@ -358,7 +387,8 @@
       isObj(ab.armed) && Object.keys(ab.armed).every(known) && Array.isArray(ab.effects) && ab.effects.every(function (fx) { return isObj(fx) && known(fx.id) && Array.isArray(fx.targets); }) &&
       Array.isArray(ab.log) && isObj(ab.auto) && typeof ab.auto.next === 'number' && isObj(ab.auto.count), 'the abilities are invalid');
     check(s.nextIssuePlan === null || s.nextIssuePlan === undefined || (isObj(s.nextIssuePlan) && isInt(s.nextIssuePlan.week, 1) && isInt(s.nextIssuePlan.year, 1)), 'the issue plan is invalid');
-    check(s.phase !== 'draft' || (isObj(s.draft) && cards(s.draft.offered) && isInt(s.draft.free, 0)), 'the draft offers are missing');
+    check(s.phase !== 'draft' || (isObj(s.draft) && cards(s.draft.offered) && isInt(s.draft.free, 0) &&
+      (s.draft.shown === undefined || (Array.isArray(s.draft.shown) && s.draft.shown.every(function (id) { return famIds.indexOf(id) >= 0; })))), 'the draft offers are missing');
     check(s.phase !== 'opening' || (isObj(s.opening) && cards(s.opening.offered)), 'the opening offers are missing');
     check(s.phase !== 'recap' || isObj(s.recap), 'the month recap is missing');
     const bad = ST.validate(s.stats, c);
@@ -370,7 +400,7 @@
     E.monthView(s); E.clockView(s); E.fiscalYearView(s);
     s.config.stages.forEach(function (st) { E.stageJobs(s, st.id); E.queueOrder(s, st.id); E.stageSlots(s, st.id); });
     s.jobs.forEach(function (j) { if (j.stage !== 'cleared') { E.jobView(s, j); E.whereIs(s, j); E.followUpView(s, j.id); } });
-    s.equipped.concat(s.activeWeekCards, s.nextWeekCards, s.draft ? s.draft.offered : [], s.opening ? s.opening.offered : [], s.cardReserve.card ? [s.cardReserve.card] : [])
+    s.equipped.concat(s.activeWeekCards, s.nextWeekCards, s.readyCards, s.draft ? s.draft.offered : [], s.opening ? s.opening.offered : [], s.cardReserve.card ? [s.cardReserve.card] : [])
       .forEach(function (card) { E.describeCard(s, card); });
     ST.snapshot(s, E);
     return s;

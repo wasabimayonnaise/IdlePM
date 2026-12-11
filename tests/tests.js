@@ -75,14 +75,14 @@
 
   // ---------- configuration ----------
   test('config: 41 stage card families with four valid, strictly increasing C/B/A/S tiers', function () {
-    const stageFams = PM.config.cardFamilies.filter(function (f) { return f.category === 'stage'; });
+    const stageFams = PM.config.cardFamilies.filter(function (f) { return f.kind !== 'fiscal'; });
     eq(stageFams.length, 41, 'stage families');
     eq(new Set(stageFams.map(function (f) { return f.id; })).size, 41, 'unique ids');
     PM.config.stages.forEach(function (st) {
       const mine = stageFams.filter(function (f) { return f.stage === st.id; });
       eq(mine.length, st.id === 'construction' ? 9 : 8, st.id + ' families');
       eq(new Set(mine.map(function (f) { return f.mechanic; })).size, mine.length, st.id + ' mechanics distinct');
-      assert(mine.some(function (f) { return f.duration === 'permanent'; }) && mine.some(function (f) { return f.duration === 'nextWeek'; }), st.id + ' duration mix');
+      assert(mine.some(function (f) { return f.kind === 'year'; }) && mine.some(function (f) { return f.kind === 'week'; }), st.id + ' duration mix');
     });
     stageFams.forEach(function (f) {
       const v = ['C', 'B', 'A', 'S'].map(function (r) { return f.tiers[r]; });
@@ -91,7 +91,7 @@
       assert(f.text.indexOf('{v}') >= 0, f.id + ' text shows the value');
     });
     eq(stageFams.length * 4, 164, 'variants');
-    const fiscal = PM.config.cardFamilies.filter(function (f) { return f.category === 'fiscal'; }).map(function (f) { return f.id; });
+    const fiscal = PM.config.cardFamilies.filter(function (f) { return f.kind === 'fiscal'; }).map(function (f) { return f.id; });
     assert(fiscal.indexOf('same-hub-same-night') >= 0 && fiscal.indexOf('strong-finish') >= 0, 'Fiscal Close category');
     const w = PM.config.rarityWeights;
     eq([w.C, w.B, w.A, w.S].join(), '55,30,12,3', 'rarity weights');
@@ -404,6 +404,7 @@
     eq(p.stage, 'permit');
     eq(E.resolveIssue(s, 1, T0).outcome.success, false);
     eq(p.stage, 'design'); eq(p.cur.work, 0.5);
+    eq(p.sentBack, 1, 'the Job carries the "sent back" mark (Build 17)'); eq(E.jobById(s, 'Q').sentBack, undefined, 'other Jobs do not');
     eq(p.work.permit, 2, 'permit restarts at 100%');
     let t = T0;
     while (s.phase === 'running') { t += D(s) / 20; E.syncClock(s, t); if (seen[seen.length - 1] !== p.stage) seen.push(p.stage); }
@@ -577,7 +578,7 @@
     runWeek(a, T0); runWeek(b, T0); E.endWeek(a); E.endWeek(b);
     eq(JSON.stringify(a.draft.offered), JSON.stringify(b.draft.offered), 'same seed, same deal');
     eq(new Set(a.draft.offered.map(function (c) { return c.familyId; })).size, 3, 'distinct families');
-    a.equipped = PM.config.cardFamilies.filter(function (f) { return f.duration === 'permanent'; }).slice(0, 4).map(function (f) { return { familyId: f.id, rarity: f.tiers ? 'C' : null }; });
+    a.equipped = PM.config.cardFamilies.filter(function (f) { return f.kind === 'year'; }).slice(0, 4).map(function (f) { return { familyId: f.id, rarity: f.tiers ? 'C' : null }; });
     const equippedIds = a.equipped.map(function (c) { return c.familyId; });
     const counts = { C: 0, B: 0, A: 0, S: 0 };
     for (let i = 0; i < 3000; i++) {
@@ -625,15 +626,16 @@
     eq(E.startWeek(s, t).ok, false, 'February needs Continue and a pick first');
   });
 
-  test('balance seed 18: good queue play + throughput perks meets the January target with no bonus cards; passive play misses', function () {
-    const good = AP.playMonth(E, legacy, { seed: 18, strategy: 'good' }).state;
+  // Seed 19 since Build 17 (cards v2 dealing; seed 18 until then): one seed where the difference shows.
+  test('balance seed 19: good queue play + throughput perks meets the January target with no bonus cards; passive play misses', function () {
+    const good = AP.playMonth(E, legacy, { seed: 19, strategy: 'good' }).state;
     good.equipped.concat(good.settlements.reduce(function (a, s) { return a.concat(s.cardsInEffect); }, [])).forEach(function (c) {
       const f = E.family(good, c.familyId);
-      assert(f.category === 'stage' && f.mechanic !== 'milestoneCredit', 'no scoring card used: ' + c.familyId);
+      assert(f.kind !== 'fiscal' && f.mechanic !== 'milestoneCredit', 'no scoring card used: ' + c.familyId);
     });
     eq(good.recap.bonusPassings, good.recap.payout, 'no card bonus: the only bonus is the month-end payout');
     eq(good.recap.met, true, 'good play meets target (' + good.recap.rawPassings + ' vs ' + good.recap.target + ')');
-    const passive = AP.playMonth(E, legacy, { seed: 18, strategy: 'passive' }).state;
+    const passive = AP.playMonth(E, legacy, { seed: 19, strategy: 'passive' }).state;
     eq(passive.recap.met, false, 'passive play misses (' + passive.recap.rawPassings + ')');
   });
 
@@ -659,8 +661,8 @@
       eq(new Set(fams.map(function (f) { return f.id; })).size, 3, 'distinct families');
       eq(new Set(fams.map(function (f) { return f.stage; })).size, 3, 'three milestones');
       fams.forEach(function (f, i) {
-        eq(f.category, 'stage', 'no Fiscal Close cards'); eq(f.duration, 'permanent', 'no one-shots');
-        assert(od.mechanics.indexOf(f.mechanic) >= 0, 'opening-relevant mechanic ' + f.mechanic);
+        eq(f.kind, 'year', 'no Fiscal Close cards or one-shots'); assert(f.opening, 'an Opening card');
+        assert(['speed', 'hubStreak', 'smallLane', 'queueAging', 'reworkShield'].indexOf(f.mechanic) >= 0, 'opening-relevant mechanic ' + f.mechanic);
         assert(offers[i].rarity === 'C' || offers[i].rarity === 'B', 'C or B only, got ' + offers[i].rarity);
       });
     }
@@ -674,7 +676,8 @@
     eq(JSON.stringify(run.schedule), JSON.stringify(plain.schedule), 'arrival schedule');
     eq(run.rng.arrivals, plain.rng.arrivals); eq(run.rng.issues, plain.rng.issues); eq(run.rng.draft, plain.rng.draft);
     E.pickOpening(run, 0);
-    plain.equipped = clone(run.equipped); // same equipped set, so only the stream could differ
+    plain.equipped = clone(run.equipped); // same equipped set and draft memory, so only the stream could differ
+    plain.lastDraft = clone(run.lastDraft);
     E.startWeek(run, T0); E.startWeek(plain, T0);
     eq(JSON.stringify(run.issuePlan), JSON.stringify(plain.issuePlan), 'issue plan');
     eq(JSON.stringify(E.dealCards(run, 3)), JSON.stringify(E.dealCards(plain, 3)), 'Friday draws aligned');
@@ -697,9 +700,9 @@
     eq(E.startWeek(s, T0).ok, true);
   });
 
-  // ---------- January -> February handoff (seed 4: January misses, natural perk replacement) ----------
+  // ---------- January -> February handoff (seed 5: January misses, natural perk replacement; seed 4 until Build 17's dealing) ----------
   function firstPermanent(s) {
-    const i = s.draft.offered.findIndex(function (c) { return E.family(s, c.familyId).duration === 'permanent'; });
+    const i = s.draft.offered.findIndex(function (c) { return E.family(s, c.familyId).kind === 'year'; });
     return i < 0 ? 0 : i;
   }
   function playWeekScripted(s, t) {
@@ -709,8 +712,8 @@
     return t;
   }
   // Opening card 0, issue option A, first permanent card each Friday. Stops at the January recap.
-  function playJanuarySeed4(seed) {
-    const s = E.newRun(legacy, { seed: seed || 4 });
+  function playJanuaryMiss(seed) {
+    const s = E.newRun(legacy, { seed: seed || 5 });
     E.pickOpening(s, 0);
     let t = T0;
     for (let w = 1; w <= 4; w++) {
@@ -726,7 +729,7 @@
   }
 
   test('handoff: missed January is recorded once; February resets counters and adds raw shortfall to catch-up', function () {
-    const g = playJanuarySeed4(); const s = g.s;
+    const g = playJanuaryMiss(); const s = g.s;
     eq(s.monthResults.length, 1);
     const jan = s.monthResults[0];
     eq(jan.month, 'January'); eq(jan.target, legacy.months[0].target); eq(jan.met, false, 'January missed (' + jan.rawPassings + ')'); eq(jan.payout, 0, 'no payout on a miss');
@@ -735,8 +738,8 @@
     eq(E.continueToNextMonth(s).ok, true);
     eq(s.draft.rollover, true);
     eq(E.continueToNextMonth(s).ok, false, 'continue only once');
-    const r = E.pickCard(s, s.draft.offered.findIndex(function (c) { return E.family(s, c.familyId).duration === 'nextWeek'; }) >= 0
-      ? s.draft.offered.findIndex(function (c) { return E.family(s, c.familyId).duration === 'nextWeek'; }) : firstPermanent(s), s.equipped[0].familyId);
+    const r = E.pickCard(s, s.draft.offered.findIndex(function (c) { return E.family(s, c.familyId).kind === 'week'; }) >= 0
+      ? s.draft.offered.findIndex(function (c) { return E.family(s, c.familyId).kind === 'week'; }) : firstPermanent(s), s.equipped[0].familyId);
     eq(r.ok, true);
     eq(s.phase, 'ready'); eq(s.week, 5);
     const m = E.monthView(s);
@@ -769,7 +772,7 @@
     // ahead, so seed 4 no longer has one; the check itself is unchanged).
     const half = function (s) { return s.jobs.filter(function (j) { return j.stage === 'activation' && E.jobView(s, j).done > 0 && E.jobView(s, j).done < j.housings; }); };
     let g = null;
-    for (let seed = 4; seed < 40 && !g; seed++) { const x = playJanuarySeed4(seed); if (half(x.s).length) g = x; }
+    for (let seed = 4; seed < 40 && !g; seed++) { const x = playJanuaryMiss(seed); if (half(x.s).length) g = x; }
     const s = g.s;
     const snap = liveSnapshot(s);
     const orders = JSON.stringify(s.config.stages.map(function (st) { return E.queueOrder(s, st.id).map(function (j) { return j.id; }); }));
@@ -811,7 +814,7 @@
   });
 
   test('handoff: a January Week 4 one-shot applies in February Week 1 only', function () {
-    const g = playJanuarySeed4(); const s = g.s;
+    const g = playJanuaryMiss(); const s = g.s;
     E.continueToNextMonth(s);
     s.draft.offered[0] = { familyId: 'activation-slots', rarity: 'B' };
     eq(E.pickCard(s, 0).ok, true, 'next-week card needs no permanent slot even with 4 equipped');
@@ -830,7 +833,7 @@
   });
 
   test('natural play fills six slots and then requires replacement', function () {
-    const {s, t: time} = playJanuarySeed4();
+    const {s, t: time} = playJanuaryMiss();
     E.continueToNextMonth(s);
     let t = time;
     for (let count = 5; count <= 6; count++) {
@@ -1201,7 +1204,7 @@
     const settled = JSON.stringify(s.settlements);
     s.tokens = 1;
     eq(E.rerollDraft(s).ok, true); eq(s.tokens, 0);
-    const permIdx = s.draft.offered.findIndex(function (c) { return E.family(s, c.familyId).duration === 'permanent'; });
+    const permIdx = s.draft.offered.findIndex(function (c) { return E.family(s, c.familyId).kind === 'year'; });
     if (permIdx >= 0) {
       const r = E.pickCard(s, permIdx);
       eq(r.needsReplace, true); eq(s.phase, 'draft', 'backing out of replacement leaves the draft open');
@@ -1392,7 +1395,7 @@
     for (const [rarity,hz] of [['C',1],['B',1.25],['A',2],['S',2.5]]) {
       const card = {familyId:'construction-hoverFollowUp',rarity}; s.equipped = [card];
       eq(E.cardAutoRate(s,'construction'),hz); eq(E.cardAutoRate(s,'design'),0);
-      eq(E.describeCard(s,card).effect, 'Follows up on the oldest Construction Job automatically, ' + hz + ' times a second.');
+      eq(E.describeCard(s,card).effect, 'Follows up on the oldest Construction Job automatically, ' + hz + (hz === 1 ? ' time' : ' times') + ' a second.'); // 17.0: "1 time a second"
     }
     eq(E.describeCard(s,{familyId:'construction-hoverFollowUp',rarity:'B'}).duration, 'Permanent perk');
     // A save keeps its config: a Build 15.0 run still holds the hover text. The live wording replaces it; the values stay the run's.
@@ -1558,7 +1561,7 @@
     const offers = s.opening.offered, fams = offers.map(function (c) { return E.family(s, c.familyId); });
     eq(offers.length, s.config.openingDraft.count, 'same number of offers as Year 1');
     fams.forEach(function (f, i) {
-      assert(f.category === 'stage' && f.duration === 'permanent' && s.config.openingDraft.mechanics.indexOf(f.mechanic) >= 0, 'opening-draft family: ' + f.id);
+      assert(f.kind === 'year' && f.opening, 'opening-draft family: ' + f.id);
       assert(s.config.openingDraft.rarities.indexOf(offers[i].rarity) >= 0, 'opening rarity: ' + offers[i].rarity);
     });
     eq(new Set(fams.map(function (f) { return f.stage; })).size, fams.length, 'three different milestones');
@@ -2379,7 +2382,7 @@
     const e = JSON.parse(saveText(s));
     e.version = 3; e.build = '12'; e.run.build = '12'; delete e.state.tree; delete e.state.config.tree; delete e.ui.treeSeen;
     const p = PM.save.parseSave(JSON.stringify(e));
-    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.fromVersion, 3); eq(p.envelope.version, 7); eq(p.envelope.run.build, '12', 'the run keeps its build');
+    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.fromVersion, 3); eq(p.envelope.version, 8); eq(p.envelope.run.build, '12', 'the run keeps its build');
     eq(JSON.stringify(p.envelope.state.tree), JSON.stringify(TT.create()), 'an empty tree'); eq(p.envelope.state.bonusBank, 4321, 'the bank is kept');
     eq(JSON.stringify(p.envelope.state.config.tree), JSON.stringify(PM.config.tree), 'the tree rules from Build 13');
     const L = PM.save.loadEnvelope(p.envelope, 0);
@@ -2528,18 +2531,18 @@
     if (build === undefined) delete e.run.build; else e.run.build = build;
     return e;
   }
-  test('save: run metadata records the build the run started in (Build 16), kept when continued (a Build 10 run stays Build 10); older saves without it load as "unknown"', function () {
+  test('save: run metadata records the build the run started in (Build 17), kept when continued (a Build 10 run stays Build 10); older saves without it load as "unknown"', function () {
     const s = E.newRun(uiCfg(), { seed: 21, weekSeconds: 60 });
     E.pickOpening(s, 0);
-    eq(PM.save.BUILD, '16', 'current build'); eq(PM.save.VERSION, 7, 'format version');
+    eq(PM.save.BUILD, '17', 'current build'); eq(PM.save.VERSION, 8, 'format version');
     const meta = Object.assign({}, RUN_META, { build: PM.save.BUILD });
     const p = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, meta, null, SAVE_AT)));
-    eq(p.ok, true, p.reason); eq(p.envelope.version, 7); eq(p.envelope.run.build, '16');
+    eq(p.ok, true, p.reason); eq(p.envelope.version, 8); eq(p.envelope.run.build, '17');
     const L = PM.save.loadEnvelope(p.envelope, 0);
-    eq(L.run.build, '16', 'continued run keeps it');
-    eq(PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L.state, L.run, null, SAVE_AT))).envelope.run.build, '16', 'and saves it again unchanged');
+    eq(L.run.build, '17', 'continued run keeps it');
+    eq(PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L.state, L.run, null, SAVE_AT))).envelope.run.build, '17', 'and saves it again unchanged');
     const old = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, Object.assign({}, RUN_META, { build: '10' }), null, SAVE_AT)));
-    eq(PM.save.loadEnvelope(old.envelope, 0).run.build, '10', 'a run started in Build 10 keeps Build 10 when continued in Build 16');
+    eq(PM.save.loadEnvelope(old.envelope, 0).run.build, '10', 'a run started in Build 10 keeps Build 10 when continued in Build 17');
     const q = PM.save.parseSave(JSON.stringify(asV1(s)));
     eq(q.ok, true, q.reason); eq(q.migrated, true); eq(q.envelope.run.build, 'unknown', 'a save from before the field');
     eq(PM.save.summarize(q.envelope).build, 'unknown');
@@ -2551,7 +2554,7 @@
     const NT = PM.stats.NOT_TRACKED;
     const s = savePlayYear(6, { weeks: 6 }).state;
     const p = PM.save.parseSave(JSON.stringify(asV1(s, '9')));
-    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.fromVersion, 1); eq(p.envelope.version, 7, 'v1 -> v2 -> v3 -> v4 -> v5 -> v6 -> v7');
+    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.fromVersion, 1); eq(p.envelope.version, 8, 'v1 -> v2 -> v3 -> v4 -> v5 -> v6 -> v7 -> v8');
     eq(p.envelope.run.build, '9', 'a migrated run keeps its original build');
     const L = PM.save.loadEnvelope(p.envelope, 0);
     ['sim', 'perks', 'input'].forEach(function (k) { eq(L.state.stats[k], NT, k + ' not tracked (not zero)'); });
@@ -2568,10 +2571,10 @@
     const again = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L.state, L.run, null, SAVE_AT)));
     eq(again.ok, true, again.reason); eq(again.migrated, false); eq(again.envelope.state.stats.perks, NT);
     // A later version plugs another step into the same table; a missing step is reported, never guessed.
-    const v7 = Object.assign({}, PM.save.MIGRATIONS, { 6: function (e) { e.version = 7; e.history2 = { tracked: false }; return e; } });
-    const p7 = PM.save.parseSave(JSON.stringify(asV1(s, '9')), { version: 7, migrations: v7 });
-    eq(p7.ok, true, p7.reason); eq(p7.envelope.version, 7); eq(p7.envelope.history2.tracked, false);
-    eq(PM.save.parseSave(JSON.stringify(asV1(s, '9')), { version: 8, migrations: v7 }).ok, false, 'missing step');
+    const v8 = Object.assign({}, PM.save.MIGRATIONS, { 7: function (e) { e = PM.save.MIGRATIONS[7](e); e.history2 = { tracked: false }; return e; } });
+    const p8 = PM.save.parseSave(JSON.stringify(asV1(s, '9')), { version: 8, migrations: v8 });
+    eq(p8.ok, true, p8.reason); eq(p8.envelope.version, 8); eq(p8.envelope.history2.tracked, false);
+    eq(PM.save.parseSave(JSON.stringify(asV1(s, '9')), { version: 9, migrations: v8 }).ok, false, 'missing step');
   });
 
   test('save: a Build 11 (v2) save migrates to Build 12 (v3): progress kept, goal credit dropped, bank 0, Year 1, MET on raw, rules updated', function () {
@@ -2583,7 +2586,7 @@
     jan.goalCredit = jan.rawPassings >= jan.target ? jan.target - 1 : jan.target + 500; jan.met = jan.goalCredit >= jan.target; // MET disagrees with raw
     assert(/goalCredit/.test(JSON.stringify(e)), 'fixture has goal credit');
     const p = PM.save.parseSave(JSON.stringify(e));
-    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.fromVersion, 2); eq(p.envelope.version, 7); eq(p.envelope.run.build, '11', 'the run keeps its build');
+    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.fromVersion, 2); eq(p.envelope.version, 8); eq(p.envelope.run.build, '11', 'the run keeps its build');
     const st = p.envelope.state;
     assert(!/goalCredit|milestoneCredits|jobLevelCredit|bonusCredit/.test(JSON.stringify(st)), 'no goal credit left anywhere');
     eq(st.year, 1); eq(st.bonusBank, 0); eq(st.pastYears.length, 0);
@@ -2709,7 +2712,7 @@
       s.monthResults.map(function (r) { return [r.month, r.target, r.rawPassings, r.carryOut, r.catchUpTarget, r.pushes.length, r.tokenAward]; }),
       s.totals.rawPassings, s.runTotals.rawPassings]));
   };
-  test('stats and bonus passings change no outcome: the same seeds and decisions give exactly the same games (recorded in Build 14; state in Build 16)', function () {
+  test('stats and bonus passings change no outcome: the same seeds and decisions give exactly the same games (recorded in Build 17; state in Build 17)', function () {
     // These fingerprint the game itself: arrivals, Jobs and their work, issues, drafts and perks, settled raw passings per
     // Job, month results, tokens and every RNG stream. Recorded first with the Build 11 engine (release 11.3); re-recorded
     // in Build 14, which draws each week's issue plan a week ahead (roll, time and milestone; see engine planIssue) and
@@ -2719,16 +2722,21 @@
     // scripted year (which drafts it in week 23) and autoplay seed 3 (week 9) get its clicks; seed 7 (no Crew Check-In)
     // plays the same game, every settled week's raw passings unchanged (checked against 15.0). Re-recorded in Build 16: the
     // RNG streams gain 'ends' (the end rewards' own rolls); with it left out all three match 15.1's exactly, so the games
-    // are the same.
-    eq(play(control().state), '4109c67c:218225', 'scripted year, seed 4');
-    eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), '3ee8296f:225008', 'autoplay mixed-plus, seed 7');
-    eq(play(AP.playRun(E, PM.config, { seed: 3, strategy: 'passive' }).state), '445384b4:236382', 'autoplay passive, seed 3');
+    // are the same. Re-recorded in Build 17 (cards v2): drafts deal by weighted draws (star cards, the previous draft's cards,
+    // the spread and Fiscal Close caps) and hold out every running week card, so each game is dealt other cards from the
+    // same seed; and the RNG streams gain 'cards'. With 16.3's shuffle put back and 'cards' left out, all three match
+    // 16.3's exactly (4109c67c:218225, 3ee8296f:225008, 445384b4:236382), so nothing else in the games changed.
+    eq(play(control().state), '06da1e12:218297', 'scripted year, seed 4');
+    eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), '6a877634:229168', 'autoplay mixed-plus, seed 7');
+    eq(play(AP.playRun(E, PM.config, { seed: 3, strategy: 'passive' }).state), '20b3d8ab:237977', 'autoplay passive, seed 3');
     // And the whole state (stats left out) as Build 15 records it, so any later change shows up here. Re-recorded in Build 15:
     // the games are the same (the three above unchanged); the state gains the new tree caps and node levels in its config
     // and the auto-clickers' carried fractions (auto.acc), and nothing else (diffed against Build 14's state). 15.1: the
     // game above plus Crew Check-In's new wording in the run's config (diffed against 15.0's state). Build 16: the state
-    // gains config.ends, rng.ends and cardReserve, and nothing else (with those three left out it matches 15.1's).
-    eq(outcome(control().state), '3e298e16:649272', 'scripted year, seed 4 (Build 16 state)');
+    // gains config.ends, rng.ends and cardReserve, and nothing else (with those three left out it matches 15.1's). Build 17:
+    // the game above, the card list in the cards v2 format with config.dealing, rng.cards, readyCards and lastDraft, and Jobs'
+    // sentBack / slotCard / moved marks when set.
+    eq(outcome(control().state), '0810afee:652660', 'scripted year, seed 4 (Build 17 state)');
   });
 
   test('stats: counters are identical between an uninterrupted year and the same year with reloads at every checkpoint type', function () {
@@ -3007,7 +3015,7 @@
     eq(U.pct(0.873), '87%'); eq(U.pct(1), '100%'); eq(U.workdays(1.79), '1.8 workdays'); eq(U.workdays(1), '1.0 workday');
     eq(U.duration(0), '0 s'); eq(U.duration(68.07), '1 m 8 s'); eq(U.duration(3725), '1 h 2 m 5 s'); eq(U.duration(3600), '1 h 0 m');
     eq(U.workTime(144), '2 h 24 min of work (0.2 workdays)'); eq(U.workTime(24), '24 min of work (0.0 workdays)');
-    const stage = C.cardFamilies.find(function (f) { return f.category === 'stage'; }), fiscal = C.cardFamilies.find(function (f) { return f.category === 'fiscal'; });
+    const stage = C.cardFamilies.find(function (f) { return f.kind !== 'fiscal'; }), fiscal = C.cardFamilies.find(function (f) { return f.kind === 'fiscal'; });
     eq(U.cardName(C, stage.id, 'B'), stage.name + ' (Uncommon)'); eq(U.cardName(C, fiscal.id, null), fiscal.name + ' (Scoring card)');
     eq(U.cardName(C, 'no-such-card', 'C'), 'Unknown perk'); eq(U.rarityName('S'), 'Superior');
     eq(U.weekLabel(C, 1), 'January Week 1'); eq(U.weekLabel(C, 48), 'December Week 4');
@@ -3769,7 +3777,7 @@
     delete e.state.abilities; delete e.state.nextIssuePlan;
     e.state.jobs.forEach(function (j) { if (j.cur) delete j.cur.issue; if (j.h) j.h.forEach(function (h) { delete h.issue; }); });
     const p = PM.save.parseSave(JSON.stringify(e));
-    eq(p.ok, true, p.reason); eq(p.fromVersion, 4); eq(p.envelope.version, 7); eq(p.envelope.run.build, '13', 'the run keeps its build');
+    eq(p.ok, true, p.reason); eq(p.fromVersion, 4); eq(p.envelope.version, 8); eq(p.envelope.run.build, '13', 'the run keeps its build');
     const st = p.envelope.state;
     eq(st.abilities.slots.join(), 'night-shift,forecast,', 'in the order the triangles were bought');
     eq(JSON.stringify(st.abilities.readyAt) + JSON.stringify(st.abilities.effects), '{}[]', 'nothing cooling or running');
@@ -3801,7 +3809,7 @@
       'construction-start': 1, 'construction-foreman-calls': 2 };
     e.state.abilities.slots = ['forecast', null, null];
     const p = PM.save.parseSave(JSON.stringify(e));
-    eq(p.ok, true, p.reason); eq(p.fromVersion, 5); eq(p.envelope.version, 7); eq(p.envelope.run.build, '14', 'the run keeps its build');
+    eq(p.ok, true, p.reason); eq(p.fromVersion, 5); eq(p.envelope.version, 8); eq(p.envelope.run.build, '14', 'the run keeps its build');
     const st = p.envelope.state, lv = st.tree.levels;
     eq(JSON.stringify(st.config.tree.baseCaps), JSON.stringify(PM.config.tree.baseCaps), 'Build 15 caps'); eq(st.config.tree.capPerStartLevel, 1);
     eq(lv['ce-start'] + ',' + lv['ce-risk-register'] + ',' + lv['ce-second-analyst'], '1,1,1', 'the node, an end and a triangle at level 1');
@@ -3874,7 +3882,7 @@
     let up = 0, stage = 0;
     for (let i = 0; i < 400; i++) E.dealCards(t, 5).forEach(function (c) {
       const f = E.family(t, c.familyId);
-      if (f.category === 'fiscal') { eq(c.rarity + ',' + c.up, 'null,undefined', 'a Fiscal Close card never rises'); return; }
+      if (f.kind === 'fiscal') { eq(c.rarity + ',' + c.up, 'null,undefined', 'a Fiscal Close card never rises'); return; }
       assert(E.RARITIES.indexOf(c.rarity) >= 0, 'a real tier: ' + c.rarity);
       if (c.up) { up++; assert(c.rarity !== 'C', 'a risen card is above C'); }
       stage++;
@@ -3997,7 +4005,7 @@
     eq(E.reserveCard(s, 0, true).ok, true);
     eq(s.cardReserve.card.familyId, next.familyId, 'the new card replaces it; the old one goes back to the pool');
     endsPick(s); endsWeek(s, 300);
-    const taken = E.reservedOffer(s).familyId, perm = E.family(s, taken).duration === 'permanent';
+    const taken = E.reservedOffer(s).familyId, perm = E.family(s, taken).kind === 'year';
     eq(E.pickCard(s, E.RESERVED).ok, true, 'taken as the pick');
     eq(s.cardReserve.card, null, 'the reserve is empty again');
     assert((perm ? s.equipped : s.nextWeekCards).some(function (c) { return c.familyId === taken; }), 'and it is in play');
@@ -4065,7 +4073,7 @@
     const s = endsGame({ 'activation-fiscal-close-champion': 1 });
     for (let m = 0; m < 6; m++) {
       endsWeek(s, 1100);
-      const fc = s.draft.offered.filter(function (c) { return E.family(s, c.familyId).category === 'fiscal'; });
+      const fc = s.draft.offered.filter(function (c) { return E.family(s, c.familyId).kind === 'fiscal'; });
       eq(fc.length + ' ' + fc.filter(function (c) { return c.champion; }).length, '1 1', 'month ' + (m + 1) + ': one Fiscal Close card, marked');
       if (m === 0) { s.tokens = 1; eq(E.rerollDraft(s).ok, true); eq(s.draft.offered.filter(function (c) { return c.champion; }).length, 1, 'a reroll keeps it'); }
       const i = s.draft.offered.findIndex(function (c) { return c.champion; });
@@ -4077,7 +4085,7 @@
     const two = endsGame({ 'activation-fiscal-close-champion': 2 });
     two.equipped = [{ familyId: 'same-hub-same-night', rarity: null }, { familyId: 'strong-finish', rarity: null }];
     eq(E.describeCard(two, two.equipped[0]).effect, 'Bonus passings worth 55% of the passings of the first pair of same-hub Jobs to clear in a week.', 'level 2: the face reads 55%');
-    eq(E.describeCard(two, two.equipped[1]).effect, 'Bonus passings worth 22% of the week\'s raw passings.');
+    eq(E.describeCard(two, two.equipped[1]).effect, 'Bonus passings worth 22% of the week\'s raw passings, in a week with 3+ clears.');
     endsWeek(two, 1100);
     eq(two.draft.offered.some(function (c) { return c.champion; }), false, 'both Fiscal Close cards in play: none to add');
   });
@@ -4092,7 +4100,7 @@
     delete e.state.config.ends; delete e.state.rng.ends; delete e.state.cardReserve; delete e.state.draft.free;
     e.state.tree.levels['ce-capacity-lead'] = 1; // an older build's level, which Build 15 could not have sold: refunded
     const p = PM.save.parseSave(JSON.stringify(e));
-    eq(p.ok, true, p.reason); eq(p.fromVersion, 6); eq(p.envelope.version, 7); eq(p.envelope.run.build, '15', 'the run keeps its build');
+    eq(p.ok, true, p.reason); eq(p.fromVersion, 6); eq(p.envelope.version, 8); eq(p.envelope.run.build, '15', 'the run keeps its build');
     const st = p.envelope.state;
     eq(JSON.stringify(st.cardReserve), JSON.stringify(E.newCardReserve()), 'nothing reserved, no reserve used');
     eq(st.draft.free, 0); eq(JSON.stringify(st.config.ends), JSON.stringify(PM.config.ends));
@@ -4109,6 +4117,279 @@
     eq(PM.save.parseSave(JSON.stringify(over)).ok, true, 'with it, up to 5');
     const badRes = JSON.parse(saveText(s)); badRes.state.cardReserve.card = { familyId: 'nope', rarity: 'C' };
     eq(PM.save.parseSave(JSON.stringify(badRes)).ok, false, 'an unknown reserved card is rejected');
+  });
+
+
+  // ---------- cards v2, step 1b: draft rules and engine hooks (ArtBoards/cards-v2.md sections 3, 4 and 5) ----------
+  // A test card added to a run's own card list (no shipped card uses these hooks yet).
+  function addCard(s, def) {
+    const d = Object.assign({ stage: 'design', name: 'Test Card ' + def.id, kind: 'year', star: false, opening: false, tiers: { C: 1, B: 2, A: 3, S: 4 },
+      effects: [], text: 'Test {v}.', trigger: 'Always on.' }, def);
+    s.config.cardFamilies.push(d);
+    return d;
+  }
+  function drafted(s) { return s.draft.offered.map(function (c) { return c.familyId; }); }
+
+  test('cards v2 dealing: a weighted draw without replacement; a star card a third as often, a card from the previous draft a quarter as often', function () {
+    const s = E.createGame(PM.config, { seed: 3 });
+    s.config.cardFamilies.find(function (f) { return f.id === 'permit-speed'; }).star = true;
+    s.lastDraft = ['ce-speed'];
+    eq(E.drawWeight(s, 'ce-speed'), 0.25); near(E.drawWeight(s, 'permit-speed'), 1 / 3, 'star'); eq(E.drawWeight(s, 'design-speed'), 1);
+    s.lastDraft = ['ce-speed', 'permit-speed'];
+    near(E.drawWeight(s, 'permit-speed'), 1 / 12, 'both multiply');
+    s.lastDraft = ['ce-speed'];
+    const n = { 'ce-speed': 0, 'permit-speed': 0, 'design-speed': 0, 'activation-speed': 0 };
+    const deals = 6000;
+    for (let i = 0; i < deals; i++) {
+      const offered = E.dealCards(s, 3);
+      eq(new Set(offered.map(function (c) { return c.familyId; })).size, 3, 'no duplicates');
+      offered.forEach(function (c) { if (n[c.familyId] !== undefined) n[c.familyId]++; });
+    }
+    const plain = (n['design-speed'] + n['activation-speed']) / 2;
+    const prev = n['ce-speed'] / plain, star = n['permit-speed'] / plain;
+    // A draw without replacement lifts a light card's share a little over its weight (the heavier cards are used up first).
+    assert(prev > 0.18 && prev < 0.38, 'previous-draft card about a quarter as often: ' + prev.toFixed(3));
+    assert(star > 0.28 && star < 0.5 && prev < star, 'star card about a third as often: ' + star.toFixed(3));
+  });
+
+  test('cards v2 dealing: never 3 from one milestone, at most one Fiscal Close card, at any draft size', function () {
+    const s = E.createGame(PM.config, { seed: 8 });
+    [3, 4, 5, 6].forEach(function (count) {
+      for (let i = 0; i < 300; i++) {
+        const per = {}; let fc = 0;
+        E.dealCards(s, count).forEach(function (c) { const f = E.family(s, c.familyId); if (f.kind === 'fiscal') fc++; else per[f.stage] = (per[f.stage] || 0) + 1; });
+        assert(Object.keys(per).every(function (k) { return per[k] <= 2; }), count + ' offers: at most 2 a milestone ' + JSON.stringify(per));
+        assert(fc <= 1, count + ' offers: at most one Fiscal Close card');
+      }
+    });
+    // A short pool relaxes the caps rather than dealing fewer cards.
+    const t = E.createGame(PM.config, { seed: 8 });
+    t.config.cardFamilies = t.config.cardFamilies.filter(function (f) { return f.stage === 'ce'; });
+    eq(E.dealCards(t, 3).length, 3, 'one milestone left: still a full draft');
+  });
+
+  test('cards v2 dealing: held families stay out (perks, every running week card including one in its last week, next week\'s, Ready cards, the reserved card)', function () {
+    const s = E.createGame(PM.config, { seed: 4 });
+    s.equipped = [{ familyId: 'ce-speed', rarity: 'C' }];
+    s.activeWeekCards = [{ familyId: 'design-slots', rarity: 'C' }, { familyId: 'permit-kickoff', rarity: 'C', weeks: 1 }];
+    s.nextWeekCards = [{ familyId: 'construction-slots', rarity: 'B' }];
+    addCard(s, { id: 'design-testReady', kind: 'week', ready: true });
+    s.readyCards = [{ familyId: 'design-testReady', rarity: 'C' }];
+    s.cardReserve.card = { familyId: 'activation-speed', rarity: 'A' };
+    const held = ['ce-speed', 'design-slots', 'permit-kickoff', 'construction-slots', 'design-testReady', 'activation-speed'];
+    eq(E.heldFamilies(s).slice().sort().join(), held.slice().sort().join());
+    for (let i = 0; i < 400; i++) E.dealCards(s, 5).forEach(function (c) { assert(held.indexOf(c.familyId) < 0, 'held card dealt: ' + c.familyId); });
+  });
+
+  test('cards v2 dealing: the previous-draft memory holds every card the draft showed (rerolled-away ones too) and starts from the opening draft', function () {
+    const s = E.newRun(PM.config, { seed: 11 });
+    const opening = s.opening.offered.map(function (c) { return c.familyId; });
+    E.pickOpening(s, 0);
+    eq(s.lastDraft.join(), opening.join(), 'the opening draft is the first previous draft');
+    let t = playWeekScripted(s, T0);
+    const first = drafted(s);
+    s.tokens = 1; eq(E.rerollDraft(s).ok, true);
+    const second = drafted(s);
+    pickAny(s);
+    eq(s.lastDraft.slice().sort().join(), first.concat(second.filter(function (id) { return first.indexOf(id) < 0; })).sort().join(), 'both sets of offers');
+    const n = s.lastDraft.length;
+    assert(n >= 3, 'remembered'); t = playWeekScripted(s, t); pickAny(s);
+    eq(s.lastDraft.length, 3, 'only the previous draft is remembered');
+  });
+
+  test('cards v2 opening draft: the pool is the cards marked opening (today the 25 the opening draft used); no star cards', function () {
+    const s = E.createGame(PM.config, { seed: 2 });
+    eq(s.config.cardFamilies.filter(function (f) { return f.opening; }).length, 25);
+    s.config.cardFamilies.forEach(function (f) { if (f.stage === 'ce' && f.opening) f.opening = f.id === 'ce-speed'; });
+    s.config.cardFamilies.find(function (f) { return f.id === 'design-speed'; }).star = true;
+    const seen = new Set();
+    for (let seed = 1; seed <= 150; seed++) {
+      const o = E.createGame(s.config, { seed: seed }); E.dealOpeningDraft(o);
+      o.opening.offered.forEach(function (c) { seen.add(c.familyId); });
+    }
+    ['ce-hubStreak', 'ce-smallLane', 'ce-queueAging', 'ce-reworkShield', 'design-speed'].forEach(function (id) { assert(!seen.has(id), 'not in the opening pool: ' + id); });
+    assert(seen.has('ce-speed') && seen.has('design-hubStreak'), 'opening cards dealt');
+  });
+
+  test('cards v2 Fiscal Close Champion: after a reroll its card is one not yet offered; reserving its card refills the slot with another Fiscal Close card not yet offered', function () {
+    let s = null;
+    for (let seed = 1; seed < 80 && !s; seed++) {
+      const g = endsWeek(endsGame({ 'activation-fiscal-close-champion': 1 }, { seed: seed }), 1100);
+      if (drafted(g).indexOf('strong-finish') >= 0) s = g;
+    }
+    assert(s, 'a month-close draft with Strong Finish as the Champion card');
+    s.tokens = 3;
+    eq(E.rerollDraft(s).ok, true);
+    const champ = s.draft.offered.filter(function (c) { return c.champion; });
+    eq(champ.length, 1); eq(champ[0].familyId, 'same-hub-same-night', 'not the card rerolled away');
+    eq(s.draft.offered.filter(function (c) { return E.family(s, c.familyId).kind === 'fiscal'; }).length, 1, 'one Fiscal Close card');
+    // Reserve: the Champion card's slot gets another Fiscal Close card not yet offered (none left here: both were shown).
+    const r = endsGame({ 'activation-fiscal-close-champion': 1, 'construction-construction-manager': 1 }, { seed: 7 });
+    endsWeek(r, 1100);
+    const i = r.draft.offered.findIndex(function (c) { return c.champion; }), had = r.draft.offered[i].familyId;
+    const res = E.reserveCard(r, i);
+    eq(res.ok, true, res.reason);
+    eq(res.refill.familyId, had === 'strong-finish' ? 'same-hub-same-night' : 'strong-finish', 'the other Fiscal Close card');
+    eq(r.draft.offered[i].familyId, res.refill.familyId, 'in the same slot'); eq(r.draft.offered[i].champion, true);
+    eq(r.draft.offered.length, E.draftCount(r), 'the draft keeps its size');
+    s.config.tree.levels = s.config.tree.levels; // (no-op: keeps the game above unchanged)
+    const q = endsGame({ 'activation-fiscal-close-champion': 1, 'construction-construction-manager': 1 }, { seed: 7 });
+    q.equipped = [{ familyId: had === 'strong-finish' ? 'same-hub-same-night' : 'strong-finish', rarity: null }];
+    endsWeek(q, 1100);
+    const k = q.draft.offered.findIndex(function (c) { return c.champion; });
+    eq(E.reserveCard(q, k).refill, null, 'no Fiscal Close card left: no refill');
+  });
+
+  test('cards v2 card face data: a star flag, words with (s) read singular at 1, and one rounding after every boost (.5 up)', function () {
+    const s = E.createGame(PM.config, { seed: 1 });
+    eq(E.describeCard(s, { familyId: 'ce-speed', rarity: 'C' }).star, false);
+    s.config.cardFamilies.find(function (f) { return f.id === 'ce-speed'; }).star = true;
+    eq(E.describeCard(s, { familyId: 'ce-speed', rarity: 'C' }).star, true, 'the face shows the star (ui.js starMark)');
+    eq(E.describeCard(s, { familyId: 'construction-hoverFollowUp', rarity: 'C' }).effect, 'Follows up on the oldest Construction Job automatically, 1 time a second.');
+    eq(E.describeCard(s, { familyId: 'construction-hoverFollowUp', rarity: 'A' }).effect, 'Follows up on the oldest Construction Job automatically, 2 times a second.');
+    eq(E.describeCard(s, { familyId: 'design-slots', rarity: 'C' }).effect, '+1 Design slot.');
+    addCard(s, { id: 'design-testDays', text: 'Saves {v} workday(s) on the next Job.' });
+    eq(E.describeCard(s, { familyId: 'design-testDays', rarity: 'C' }).effect, 'Saves 1 workday on the next Job.');
+    eq(E.describeCard(s, { familyId: 'design-testDays', rarity: 'B' }).effect, 'Saves 2 workdays on the next Job.');
+    eq(E.describeCard(s, { familyId: 'strong-finish', rarity: null }).effect, 'Bonus passings worth 20% of the week\'s raw passings, in a week with 3+ clears.', 'the condition is on the face');
+    // Rounding: boosts add first, then one rounding (4 slots with +15% and +40% is 6.2, so 6; 1.5 rounds up to 2).
+    eq(E.boostedValue(4, 55), 6); eq(E.boostedValue(1, 50), 2); eq(E.boostedValue(3, 50), 5); eq(E.boostedValue(4, 10), 4); eq(E.boostedValue(1.25, 10), 1.38);
+    const g = endsGame({ 'design-design-standards': 2, 'construction-ribbon-cutting': 5 });
+    eq(E.cardValue(g, { familyId: 'design-slots', rarity: 'S' }), 6, 'Design Standards +15% and Ribbon Cutting +40% on 4 slots: 6, not 4 + 1 + 2');
+  });
+
+  test('cards v2 engine bottleneck: the full milestone with the longest queue, ties to the earlier milestone, none without a full queue', function () {
+    const s = E.createGame(testCfg([jd({ id: 'A', work: { ce: 5 } }), jd({ id: 'B', work: { ce: 5 } }), jd({ id: 'C', work: { ce: 5 } }), jd({ id: 'D', work: { ce: 5 } })], { slots: { ce: 2 } }));
+    eq(E.bottleneck(s), 'ce', 'CE full with 2 queued');
+    const empty = E.createGame(testCfg([jd({ id: 'A', work: { ce: 5 } })]));
+    eq(E.bottleneck(empty), null, 'no queue: no bottleneck');
+    // Design full with the same queue length: the earlier milestone (CE) wins; a longer Design queue wins.
+    s.jobs.slice(2).forEach(function (j) { j.stage = 'design'; });
+    s.config.stages.find(function (st) { return st.id === 'design'; }).slots = 0;
+    eq(E.queueOrder(s, 'ce').length, 0); eq(E.bottleneck(s), 'design');
+  });
+
+  test('cards v2 Ready cards (rule 14): a "next issue" card waits as Ready, with no time limit, held out of drafts, until used', function () {
+    const s = E.createGame(threeJobCfg(), { seed: 2 });
+    addCard(s, { id: 'design-testReady', kind: 'week', ready: true, effects: [{ hook: 'issueRoll', type: 'autoWin', value: 'v' }] });
+    let t = runWeek(s, T0); eq(E.endWeek(s).ok, true);
+    s.draft.offered[0] = { familyId: 'design-testReady', rarity: 'B' };
+    eq(E.pickCard(s, 0).ok, true);
+    eq(s.readyCards.length, 1); eq(s.nextWeekCards.length, 0, 'not a next-week card');
+    eq(E.describeCard(s, s.readyCards[0]).duration, 'Ready until used');
+    for (let w = 0; w < 2; w++) { t = runWeek(s, t); eq(E.endWeek(s).ok, true); assert(drafted(s).indexOf('design-testReady') < 0, 'held out'); pickAny(s); }
+    eq(s.readyCards.length, 1, 'still ready weeks later');
+    eq(E.readyEffects(s, 'issueRoll', 'autoWin', 'design')[0].value, 2, 'its effect, at its tier');
+    const saved = PM.save.parseSave(saveText(s));
+    eq(saved.ok, true, saved.reason); eq(saved.envelope.state.readyCards.length, 1, 'saved');
+    eq(E.useReadyCard(s, 'design-testReady').familyId, 'design-testReady'); eq(s.readyCards.length, 0, 'used: gone');
+    eq(E.useReadyCard(s, 'design-testReady'), null);
+  });
+
+  test('cards v2 issue odds (rule 13): cancel a planned issue of the milestone, add one to a quiet week, act on next week\'s plan the moment a week card is picked', function () {
+    const s = E.createGame(threeJobCfg(), { seed: 2 });
+    s.config.issues.chance = 0.3;
+    addCard(s, { id: 'design-testCalm', tiers: { C: 100, B: 100, A: 100, S: 100 }, effects: [{ hook: 'issueOdds', type: 'cancelPct', value: 'v' }] });
+    addCard(s, { id: 'permit-testCrunch', stage: 'permit', kind: 'week', tiers: { C: 100000, B: 100000, A: 100000, S: 100000 }, effects: [{ hook: 'issueOdds', type: 'addPct', value: 'v' }] });
+    const calm = { familyId: 'design-testCalm', rarity: 'C' }, crunch = { familyId: 'permit-testCrunch', rarity: 'C' };
+    const cards = s.rng.cards;
+    eq(JSON.stringify(E.cardOdds(s, { atMs: 5000, stage: 'design' }, [calm])), '{"atMs":null,"stage":null}', 'cancelled');
+    eq(JSON.stringify(E.cardOdds(s, { atMs: 5000, stage: 'ce' }, [calm])), '{"atMs":5000,"stage":"ce"}', 'another milestone: kept');
+    const added = E.cardOdds(s, { atMs: null, stage: null }, [crunch]);
+    eq(added.stage, 'permit'); assert(added.atMs > 0, 'added at a time in the week');
+    eq(JSON.stringify(E.cardOdds(s, { atMs: 7000, stage: 'ce' }, [crunch])), '{"atMs":7000,"stage":"ce"}', 'never a second issue');
+    assert(s.rng.cards !== cards, 'drawn from the cards stream');
+    const before = s.rng.issues;
+    E.cardOdds(s, { atMs: null, stage: null }, []); eq(s.rng.issues, before, 'the issues stream is untouched');
+    // Picked: the plan for next week (made already) changes now.
+    const t = runWeek(s, T0); eq(E.endWeek(s).ok, true);
+    s.nextIssuePlan.atMs = null; s.nextIssuePlan.stage = null;
+    s.draft.offered[0] = crunch;
+    eq(E.pickCard(s, 0).ok, true);
+    eq(s.nextIssuePlan.stage, 'permit', 'next week now has a Permitting issue');
+    eq(E.comingPlan(s).stage, 'permit', 'and the plan Forecast reads shows it');
+    // A year perk acts on every plan made from now on.
+    s.equipped = [calm]; s.activeWeekCards = []; s.nextWeekCards = [];
+    for (let i = 0; i < 40; i++) assert(E.planIssue(s, 1, 9).stage !== 'design', 'no Design issue planned');
+    void t;
+  });
+
+  test('cards v2 queue placement (rule 4): a queue-order card places a Job when it enters; the player\'s own order always wins', function () {
+    const cfg = testCfg([jd({ id: 'BIG', housings: 3, work: { ce: 0.01, design: 9 } }), jd({ id: 'MID', housings: 2, work: { ce: 0.01, design: 9 } }),
+      jd({ id: 'X', housings: 4, work: { ce: 0.01, design: 9 } }), jd({ id: 'ONE', housings: 1, work: { ce: 0.4, design: 9 } })], { slots: { design: 1, ce: 4 } });
+    const s = E.createGame(cfg, { seed: 1 });
+    addCard(s, { id: 'design-testSticky', effects: [{ hook: 'queueOrder', type: 'place', rule: 'smallestFirst' }] });
+    s.equipped = [{ familyId: 'design-testSticky', rarity: 'C' }];
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.2 * D(s));
+    const q = function () { return E.queueOrder(s, 'design').map(function (j) { return j.id; }).join(); };
+    eq(q(), 'BIG,X', 'the three entered together: MID (2 housings) placed ahead of BIG and started; X (4) after BIG');
+    E.pause(s, T0 + 0.2 * D(s));
+    eq(E.reorder(s, 'X', 'up').ok, true); eq(q(), 'X,BIG', 'the player moved X up');
+    E.resume(s, T0 + 0.2 * D(s)); E.syncClock(s, T0 + D(s));
+    eq(q(), 'X,ONE,BIG', 'ONE (1 housing) placed ahead of BIG, never ahead of the Job the player moved');
+    eq(E.jobById(s, 'X').moved.design, true); eq(E.jobById(s, 'BIG').moved, undefined, 'only the Job the player moved is marked');
+    // Without the card, oldest-first as before.
+    const plain = E.createGame(cfg, { seed: 1 });
+    E.startWeek(plain, T0); E.syncClock(plain, T0 + D(plain));
+    eq(E.queueOrder(plain, 'design').map(function (j) { return j.id; }).join(), 'MID,X,ONE');
+  });
+
+  test('cards v2 extra-slot marking (rule 16): a Job that starts in a card\'s extra slot is marked as that card\'s Job until it leaves the milestone', function () {
+    const s = E.createGame(testCfg([jd({ id: 'A', work: { design: 2 } }), jd({ id: 'B', work: { design: 2 } }), jd({ id: 'C', work: { design: 0.5 } })], { slots: { ce: 3, design: 1 } }), { seed: 1 });
+    addCard(s, { id: 'design-testInterns', effects: [{ hook: 'slots', type: 'slotAdd', value: 'v', mark: true }] });
+    s.equipped = [{ familyId: 'design-testInterns', rarity: 'C' }];
+    eq(E.stageSlots(s, 'design'), 2);
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.2 * D(s));
+    const marked = s.jobs.filter(function (j) { return E.slotCardOf(j, 'design'); }).map(function (j) { return j.id; });
+    eq(marked.length, 1, 'one Job in the extra slot'); eq(E.slotCardOf(E.jobById(s, marked[0]), 'design'), 'design-testInterns');
+    const other = s.jobs.filter(function (j) { return j.stage === 'design' && E.activeCount(j) && marked.indexOf(j.id) < 0; })[0];
+    eq(E.slotCardOf(other, 'design'), null, 'the base slot is not marked');
+    E.syncClock(s, T0 + W(s));
+    s.jobs.filter(function (j) { return j.stage !== 'design'; }).forEach(function (j) { eq(E.slotCardOf(j, 'design'), null, j.id + ' left Design: no mark'); });
+  });
+
+  test('cards v2 fractional clears (rule 17): weighted clears count against "N+ clears" (2 clears at 1.5 count as 3)', function () {
+    const jobs = [{ id: 'A', hub: 'H1', passings: 100, clearedAtMs: 1 }, { id: 'B', hub: 'H2', passings: 200, clearedAtMs: 2 }];
+    const sf = [{ id: 'strong-finish', name: 'Strong Finish', effects: [{ type: 'weeklyBonus', minJobs: 3, share: 0.2 }] }];
+    eq(S.scoreWeek(jobs, sf).bonusPassings, 0, '2 clears: no');
+    const r = S.scoreWeek(jobs, sf, { clearWeight: 1.5 });
+    eq(r.bonusPassings, 60, '2 at 1.5 count as 3'); eq(r.weeklyBonuses[0].reason, '2 Jobs cleared (counted as 3)');
+    eq(S.scoreWeek(jobs, sf, { clearWeight: 1.25 }).weeklyBonuses[0].reason, 'needs 3+ Jobs, had 2 (counted as 2.5)');
+    const s = E.createGame(PM.config, { seed: 1 });
+    addCard(s, { id: 'activation-testCallback', stage: 'activation', kind: 'week', tiers: { C: 1.25, B: 1.5, A: 1.75, S: 2 }, effects: [{ hook: 'scoring', type: 'clearWeight', value: 'v' }] });
+    eq(E.clearWeight(s), 1);
+    s.activeWeekCards = [{ familyId: 'activation-testCallback', rarity: 'B' }];
+    eq(E.clearWeight(s), 1.5);
+  });
+
+  test('save: a Build 16 (v7) save migrates to Build 17 (v8): the card list replaced with the new pool, an empty previous-draft memory, the cards stream; hands and week cards kept', function () {
+    const s = endsGame({ 'ce-start': 1 }, { monthly: false });
+    s.equipped = [{ familyId: 'construction-hoverFollowUp', rarity: 'C' }, { familyId: 'strong-finish', rarity: null }];
+    endsWeek(s, 300);
+    s.activeWeekCards = [{ familyId: 'ce-slots', rarity: 'B' }];
+    const e = JSON.parse(saveText(s));
+    e.version = 7; e.build = '16'; e.run.build = '16';
+    // Build 16's stored card list (16.3 shape) and draft rules.
+    e.state.config.cardFamilies = e.state.config.cardFamilies.map(function (d) {
+      if (d.kind === 'fiscal') return { id: d.id, category: 'fiscal', name: d.name, duration: 'permanent', effects: d.effects.map(function (x) { const y = clone(x); delete y.hook; return y; }), text: d.text, trigger: d.trigger };
+      return { id: d.id, category: 'stage', stage: d.stage, mechanic: d.mechanic, name: d.name, duration: d.kind === 'week' ? 'nextWeek' : 'permanent', tiers: d.tiers, text: d.text, trigger: d.trigger };
+    });
+    e.state.config.cardFamilies.find(function (f) { return f.id === 'construction-hoverFollowUp'; }).text = 'Follows up on the oldest {stage} Job automatically, {v} times a second.';
+    e.state.config.openingDraft = { count: 3, rarities: ['C', 'B'], mechanics: ['speed', 'hubStreak', 'smallLane', 'queueAging', 'reworkShield'] };
+    delete e.state.config.dealing; delete e.state.rng.cards; delete e.state.readyCards; delete e.state.lastDraft; delete e.state.draft.shown;
+    const p = PM.save.parseSave(JSON.stringify(e));
+    eq(p.ok, true, p.reason); eq(p.fromVersion, 7); eq(p.envelope.version, 8); eq(p.envelope.run.build, '16', 'the run keeps its build');
+    const st = p.envelope.state;
+    eq(JSON.stringify(st.config.cardFamilies), JSON.stringify(PM.config.cardFamilies), 'the new pool');
+    eq(JSON.stringify(st.config.openingDraft), JSON.stringify(PM.config.openingDraft)); eq(JSON.stringify(st.config.dealing), JSON.stringify(PM.config.dealing));
+    eq(st.lastDraft.length, 0, 'an empty previous-draft memory'); eq(st.readyCards.length, 0);
+    eq(st.rng.cards, s.rng.cards, 'the cards stream a new game of this seed has');
+    eq(st.draft.shown.join(), drafted(s).join(), 'the open draft has shown its offers');
+    const L = PM.save.loadEnvelope(p.envelope, 0).state;
+    eq(JSON.stringify(L.equipped), JSON.stringify(s.equipped), 'the hand kept'); eq(JSON.stringify(L.activeWeekCards), JSON.stringify(s.activeWeekCards));
+    eq(E.describeCard(L, L.equipped[0]).effect, 'Follows up on the oldest Construction Job automatically, 1 time a second.', 'the new words');
+    eq(E.cardAutoRate(L, 'construction'), 1, 'and the same numbers');
+    pickAny(L); eq(L.lastDraft.length, 3, 'the memory fills from the next draft');
   });
 
   return { run: run };

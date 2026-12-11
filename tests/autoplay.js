@@ -49,9 +49,9 @@
   const RANK = { S: 4, A: 3, B: 2, C: 1 };
   function draftGood(E, s) {
     const offers = s.draft.offered.map(function (c, i) { return { c: c, i: i, f: E.family(s, c.familyId) }; })
-      .filter(function (o) { return o.f.category === 'stage' && THROUGHPUT.indexOf(o.f.mechanic) >= 0; })
+      .filter(function (o) { return o.f.kind !== 'fiscal' && THROUGHPUT.indexOf(o.f.mechanic) >= 0; })
       .sort(function (a, b) { return (THROUGHPUT.indexOf(a.f.mechanic) - THROUGHPUT.indexOf(b.f.mechanic)) || RANK[b.c.rarity] - RANK[a.c.rarity]; });
-    const nextWeekOnly = s.draft.offered.findIndex(function (c) { return E.family(s, c.familyId).duration === 'nextWeek'; });
+    const nextWeekOnly = s.draft.offered.findIndex(function (c) { return E.family(s, c.familyId).kind === 'week'; });
     let idx = offers.length ? offers[0].i : (nextWeekOnly >= 0 ? nextWeekOnly : 0);
     return E.pickCard(s, idx, weakestPerk(s));
   }
@@ -113,9 +113,9 @@
   }
   function mixedValue(E, s, b, card) {
     const f = E.family(s, card.familyId);
-    const perm = f.duration === 'permanent';
+    const perm = f.kind !== 'week';
     const weeks = perm ? Math.max(1, b.weeksLeft) : 1;
-    if (f.category === 'fiscal') {
+    if (f.kind === 'fiscal') {
       const eff = f.effects[0];
       if (eff.type === 'weeklyBonus') return b.jobsPerWeek >= eff.minJobs ? eff.share * b.raw * weeks : 0;
       if (eff.type === 'pairBonus') return b.pairSeen ? eff.share * 2 * b.avgJob * weeks : 0;
@@ -138,7 +138,7 @@
   function bestIndex(values) { return values.reduce(function (bi, v, i, a) { return v > a[bi] ? i : bi; }, 0); }
   function draftMixed(E, s) {
     const b = boardStats(E, s);
-    const offers = s.draft.offered.map(function (c, i) { return { i: i, v: mixedValue(E, s, b, c), perm: E.family(s, c.familyId).duration === 'permanent' }; })
+    const offers = s.draft.offered.map(function (c, i) { return { i: i, v: mixedValue(E, s, b, c), perm: E.family(s, c.familyId).kind !== 'week' }; })
       .sort(function (x, y) { return y.v - x.v || x.i - y.i; });
     const full = s.equipped.length >= s.config.maxPermanentPerks;
     if (!full) return E.pickCard(s, offers[0].i);
@@ -155,7 +155,7 @@
   //    and the best upgrade gain; take the largest positive one, otherwise Skip Draft.
   function draftMixedPlus(E, s) {
     let b = boardStats(E, s);
-    const value = function () { return s.draft.offered.map(function (c, i) { return { i: i, v: mixedValue(E, s, b, c), perm: E.family(s, c.familyId).duration === 'permanent' }; }); };
+    const value = function () { return s.draft.offered.map(function (c, i) { return { i: i, v: mixedValue(E, s, b, c), perm: E.family(s, c.familyId).kind !== 'week' }; }); };
     let offers = value();
     if (s.tokens > 0 && !s.draft.rerolled && Math.max.apply(null, offers.map(function (o) { return o.v; })) < 0.25 * b.raw) {
       if (E.rerollDraft(s).ok) { b = boardStats(E, s); offers = value(); }

@@ -18,7 +18,9 @@
   // clearedJobs: [{id, name, hub, passings, clearedAtMs, extraRaw?, signOffs?: [{label, bonus, tree?}]}]
   // cards: [{id, name, effects: [{type: 'pairBonus', share} | {type: 'weeklyBonus', minJobs, share}]}]
   // Line bonuses: { kind: 'signOff'|'pair', label, amount }. Weekly bonuses: { cardId, label, applied, amount, reason }.
-  function scoreWeek(clearedJobs, cards) {
+  // opts.clearWeight (cards v2 rule 17): each cleared Job counts this many clears against "N+ clears" (2 at 1.5 count as 3).
+  function scoreWeek(clearedJobs, cards, opts) {
+    const weight = opts && opts.clearWeight > 0 ? opts.clearWeight : 1;
     const ordered = clearedJobs.slice().sort(clearOrder);
     const lines = ordered.map(function (j) {
       const line = { jobId: j.id, name: j.name, hub: j.hub, raw: j.passings, bonus: 0, bonuses: [] };
@@ -61,10 +63,11 @@
     cards.forEach(function (card) {
       card.effects.forEach(function (eff) {
         if (eff.type !== 'weeklyBonus') return;
-        const applied = lines.length >= eff.minJobs;
+        const clears = Math.round(lines.length * weight * 100) / 100, counted = weight === 1 ? '' : ' (counted as ' + clears + ')';
+        const applied = clears >= eff.minJobs;
         const amount = applied ? Math.round(rawPassings * eff.share) : 0;
         weeklyBonuses.push({ cardId: card.id, label: card.name + (applied ? ' +' + amount : ''), applied: applied, amount: amount,
-          reason: applied ? lines.length + ' Jobs cleared' : 'needs ' + eff.minJobs + '+ Jobs, had ' + lines.length });
+          reason: applied ? lines.length + ' Jobs cleared' + counted : 'needs ' + eff.minJobs + '+ Jobs, had ' + lines.length + counted });
       });
     });
 

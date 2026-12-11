@@ -14,8 +14,13 @@
   //     Close), effects (what it does: [{ hook, type, value, if, ... }], read by the engine's effect hooks; value 'v' = the
   //     card's tier value), text and trigger (the player's words; {v} and {stage} are filled in, "slot(s)" reads slot/slots),
   //     mechanic (today's shared effect id, kept so saves and history still read) }
-  // Effect hooks today: speed (speed %, with conditions), slots, issueWork (issue-added work cut), onStart (when a Job first
-  // starts the milestone), onStageFinish (sign-off pay), auto (auto-click rate), scoring (Fiscal Close weekly lines).
+  //   ready (a "next issue" / "next Risky roll" week card: it waits in play as Ready until an effect uses it; rule 14)
+  // Effect hooks: speed (speed %, with conditions), slots (slotAdd; mark: true marks a Job that starts in the card's extra
+  // slot, rule 16), issueWork (issue-added work cut), onStart (when a Job first starts the milestone), onStageFinish
+  // (sign-off pay), auto (auto-click rate), scoring (Fiscal Close weekly lines; clearWeight: clears this week count this many
+  // times, rule 17), issueOdds (cancelPct / addPct on the coming week's issue plan, or on one named issue: template, rule 13),
+  // queueOrder (where a Job entering the milestone's queue is placed: smallestFirst / multiFirst, rule 4).
+  // A numeric value is the effect's own (never raised by boosts: the downside of a card, rule 12); 'v' is the tier value.
   // Conditions (if): housings (exactly), housingsAtLeast, aged (waited 1+ work day in the queue), firstDays (the week's first
   // N days), sameHub (the milestone's last start was a Job from the same hub).
   // 8 shared mechanics x 5 milestones = 40 families (C / B / A / S values of the same effect), plus Crew Check-In and the
@@ -76,7 +81,7 @@
   // same stream as the tech tree's line D (engine autoRate / runAutos). The id and mechanic name stay for saves.
   CARD_DEFS.push({ id: 'construction-hoverFollowUp', stage: 'construction', name: 'Crew Check-In', kind: 'year', star: false, opening: false,
     tiers: { C: 1, B: 1.25, A: 2, S: 2.5 }, effects: [{ hook: 'auto', type: 'autoRate', value: 'v' }],
-    text: 'Follows up on the oldest {stage} Job automatically, {v} times a second.', trigger: 'Always on while the week runs.',
+    text: 'Follows up on the oldest {stage} Job automatically, {v} time(s) a second.', trigger: 'Always on while the week runs.',
     mechanic: 'hoverFollowUp' });
 
   // Fiscal Close scoring cards: fixed values, no rarity. They pay bonus passings and never change raw passings.
@@ -87,22 +92,11 @@
       trigger: 'Two cleared Jobs share a hub (pair chosen by clear time, then Job ID).' },
     { id: 'strong-finish', stage: null, name: 'Strong Finish', kind: 'fiscal', star: false, opening: false, tiers: null,
       effects: [{ hook: 'scoring', type: 'weeklyBonus', minJobs: 3, share: 0.2 }],
-      text: 'Bonus passings worth 20% of the week\'s raw passings.', trigger: '3+ whole Jobs clear in the week.' }
+      text: 'Bonus passings worth 20% of the week\'s raw passings, in a week with 3+ clears.', trigger: '3+ Jobs clear in the week.' }
   );
 
-  // How a run stores its card list. Until Build 17's save migration replaces every saved list, runs keep the 16.3 shape
-  // (category / duration / mechanic), so saves, history and the whole-state check read exactly as before; the engine reads
-  // every card through E.cardDef, which gives the definition above for either shape.
-  function storedFamily(d) {
-    const duration = d.kind === 'week' ? 'nextWeek' : 'permanent';
-    if (d.kind === 'fiscal') {
-      return { id: d.id, category: 'fiscal', name: d.name, duration: duration,
-        effects: d.effects.map(function (e) { const x = Object.assign({}, e); delete x.hook; return x; }), text: d.text, trigger: d.trigger };
-    }
-    return { id: d.id, category: 'stage', stage: d.stage, mechanic: d.mechanic, name: d.name, duration: duration, tiers: d.tiers,
-      text: d.text, trigger: d.trigger };
-  }
-  const cardFamilies = CARD_DEFS.map(storedFamily);
+  // A run stores these definitions as its card list (Build 17; the save migration replaces an older run's 16.3-shape list).
+  const cardFamilies = CARD_DEFS;
 
   const rules = {
     // Year 1's seasonal base goals. The annual raw goal is their sum. Later years scale them (see `years`).
@@ -150,8 +144,13 @@
     seeds: { arrivals: 1101, issues: 2202, draft: 3303, opening: 4404, risk: 5505, reroll: 6606 },
     rarityWeights: { C: 55, B: 30, A: 12, S: 3 },
 
-    // One-time starting perk, dealt before January Week 1: permanent only, distinct milestones.
-    openingDraft: { count: 3, rarities: ['C', 'B'], mechanics: ['speed', 'hubStreak', 'smallLane', 'queueAging', 'reworkShield'] },
+    // One-time starting perk, dealt before January Week 1: the cards marked opening, one per milestone, C or B.
+    openingDraft: { count: 3, rarities: ['C', 'B'] },
+    // Regular drafts (cards v2, ArtBoards/cards-v2.md section 4): each family is drawn by weight without replacement; a star
+    // card weighs starWeight, and a card shown in the previous draft (rerolled-away ones too) is multiplied by
+    // previousWeight. No more than maxPerMilestone cards from one milestone and maxFiscal Fiscal Close cards in one draft
+    // (Fiscal Close Champion's guaranteed card stays within that). All Balance.
+    dealing: { starWeight: 1 / 3, previousWeight: 0.25, maxPerMilestone: 2, maxFiscal: 1 },
 
     stages: [
       { id: 'ce', name: 'Capacity Engineering', level: 'job', slots: 3, speed: 1 },
@@ -333,8 +332,8 @@
   // Presentation timing (release 13.1), not a game rule: non-enumerable, so it never enters a run's copy of the rules (newRun
   // copies the config as JSON), its saves or the whole-state test. The UI reads it from IdlePM.config.ui. (Build 14.0: the
   // issue result no longer closes by itself, so its hold time is gone; it waits for Continue.)
-  // The card definitions in the cards v2 format (non-enumerable, like ui below, so they stay out of a run's saved rules
-  // until Build 17's migration stores them): E.cardDef reads a stored 16.3-shape family through its definition here.
+  // The card definitions (the same list as cardFamilies; non-enumerable, so a run does not save it twice). E.cardDef reads a
+  // pre-Build 17 (16.3-shape) family through the definition of the same id here.
   Object.defineProperty(rules, 'cardDefs', { enumerable: false, value: CARD_DEFS });
   Object.defineProperty(rules, 'ui', { enumerable: false, value: Object.freeze({
     stampMs: 250,       // the stamp's slam (scale 1.4 to 1 with a small rotate settle)

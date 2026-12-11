@@ -39,7 +39,7 @@
   function cardName(config, id, r) {
     const f = family(config, id);
     if (!f) return 'Unknown perk';
-    return f.name + ' (' + (f.category === 'stage' ? rarityName(r) : 'Scoring card') + ')';
+    return f.name + ' (' + ((f.kind ? f.kind !== 'fiscal' : f.category === 'stage') ? rarityName(r) : 'Scoring card') + ')';
   }
   function stageName(config, id) { const st = config.stages.find(function (s) { return s.id === id; }); return st ? st.name : id; }
   function weekLabel(config, w) {
