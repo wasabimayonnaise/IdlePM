@@ -66,11 +66,16 @@
   // 16.1: whole words wrap first. A browser takes a soft hyphen as soon as part of the word fits on the line ("Overdue Cut
   // Pri- / ority"), so a drawn name keeps a word's points only where the word cannot fit on a line by itself at that card
   // size; fits(word) measures the plain word against the line. Every other word moves to the next line whole.
+  // 17.0: a word's own hyphens come first too: each part of a hyphenated word ("Same-", "Municipality") counts as a word,
+  // so "Same-Municipality Bundle" breaks after "Same-" and keeps "Municipality" whole when it fits a line by itself.
   function fitNameBreaks(text, fits) {
     return String(text).replace(/\S+/g, function (w) {
       if (w.indexOf('\u00AD') < 0) return w;
-      const plain = w.replace(/\u00AD/g, '');
-      return fits(plain) ? plain : w;
+      return w.split(/(?<=-)/).map(function (part) {
+        if (part.indexOf('\u00AD') < 0) return part;
+        const plain = part.replace(/\u00AD/g, '');
+        return fits(plain) ? plain : part;
+      }).join('');
     });
   }
 

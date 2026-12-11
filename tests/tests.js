@@ -1663,6 +1663,13 @@
     eq(F.fitNameBreaks(F.nameBreaks('Overdue Cut Priority'), fits), 'Overdue Cut Priority', 'Priority fits: no point left');
     eq(F.fitNameBreaks(F.nameBreaks('Early Mobilization'), fits), 'Early Mobi\u00ADli\u00ADza\u00ADtion', 'Mobilization is too long: its points stay');
     eq(F.fitNameBreaks('Same-Hub Cut Night', fits), 'Same-Hub Cut Night', 'a name without points is unchanged');
+    // 17.0: a name's own hyphens come before any point inside a word. Each hyphen-joined part is a word of its own: a part
+    // that fits a line by itself loses its points ("Same- / Municipality / Bundle", not "Same-Municipal- / ity Bundle").
+    const wide = function (w) { return w.length <= 12; };
+    eq(F.fitNameBreaks(F.nameBreaks('Same-Municipality Bundle'), wide), 'Same-Municipality Bundle', 'Municipality fits: it breaks after "Same-"');
+    eq(F.fitNameBreaks(F.nameBreaks('Over-the-Counter Lane'), wide), 'Over-the-Counter Lane', 'Counter fits: it breaks after "Over-the-"');
+    eq(F.fitNameBreaks(F.nameBreaks('Same-Municipality Bundle'), fits), 'Same-Munic\u00ADi\u00ADpal\u00ADity Bundle', 'too long for a line by itself: the points stay');
+    eq(F.fitNameBreaks(F.nameBreaks('Crew Productivity'), fits), 'Crew Pro\u00ADduc\u00ADtiv\u00ADity', 'a single word too long keeps its points (mini cards)');
   });
   test('16.1: a card frame is seeded by the card: the same id always gives the same 8 lines and marks; marks sit outside the face', function () {
     const S = PM.sheet;

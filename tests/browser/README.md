@@ -37,6 +37,10 @@ node tests/browser/run.js --flow=screenshots --browser=brave --screenshots=after
 
 The unit tests stay where they were: `node tests/tests.js` (192/192 at Build 17) or `tests.html` (189/189; the release and phone-condition checks read files and run in Node only). The `unit-tests` flow also opens `tests.html` in each browser.
 
+Save migrations on real backups: `node tests/migration-check.js [folder]` (default `ArtBoards/test-saves/`, git-ignored, so it does nothing in a checkout without them) migrates every `.json` backup there to this build's format, checks the card list, the previous-draft memory, the cards stream and the hand, plays on a few steps, saves and loads again, and never writes the files (md5 checked). Exit code 1 on any failure.
+
+Screenshots wait until no number is counting up (`[data-counting]`: the week report's raw passings, the score panel) before they are taken, so a report never shows a half-counted value; `page.screenshot(file, { countUp: true })` takes one mid count-up on purpose.
+
 ## Flows
 
 | Flow | What it proves |

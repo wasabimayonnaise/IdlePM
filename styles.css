@@ -534,8 +534,12 @@ html:has(#overlay:not([hidden])) { overflow: hidden; }
 .ix-l:has(.ix-star) { position: relative; }
 .ix-star { position: absolute; left: 100%; top: -.1em; margin-left: 1px; line-height: 0; }
 .ix-star .ic { width: .55em; height: .55em; vertical-align: top; }
+/* 17.0: the milestone label keeps clear of the star (a 4px gap at every width): a star card's label gets the star's room on
+   its left (--star-room; 0 on other cards). */
+.pcard { --star-room: 0px; }
+.pcard:has(.ix-star) { --star-room: 14px; }
 .ix-n { font: 400 8px/1.1 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
-.pc-stage { flex: none; display: block; text-align: center; font-size: 9px; line-height: 11px; padding: 0 40px; height: 22px; overflow: hidden; }
+.pc-stage { flex: none; display: block; text-align: center; font-size: 9px; line-height: 11px; padding: 0 40px 0 calc(40px + var(--star-room, 0px)); height: 22px; overflow: hidden; }
 /* The window: graph paper with a line drawing of the stage, in the ink colour. */
 .pc-win { flex: none; display: block; margin: 0 0 2px; border-top: 1px solid var(--line-100); border-bottom: 1px solid var(--line-100);
   background: repeating-linear-gradient(0deg, transparent 0 7px, rgba(155,123,255,.05) 7px 8px), repeating-linear-gradient(90deg, transparent 0 7px, rgba(155,123,255,.05) 7px 8px); }
@@ -1528,7 +1532,7 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   .pcard .ix-l { font-size: 15px; }
   .pcard .ix-n { font-size: 7px; }
   .pc-top, .pc-top .pc-stage { min-height: 20px; }
-  .pc-stage { font-size: 8px; line-height: 10px; padding: 0 0 0 34px; text-align: right; overflow-wrap: anywhere; }
+  .pc-stage { font-size: 8px; line-height: 10px; padding: 0 0 0 calc(34px + var(--star-room, 0px)); text-align: right; overflow-wrap: anywhere; }
   .pc-win .art { height: 34px; }
   .pc-name { font-size: 14px; line-height: 1.15; }
   .pc-eff { font-size: 11.5px; line-height: 1.32; }
@@ -1904,8 +1908,8 @@ button:not(.ghost):not(.mini):not(.res-btn):focus-visible { outline-color: var(-
      milestone of two words (.two: Capacity Engineering, Fiscal Close) wraps, and its second line sits beside the rarity
      word, so its room clears that too (UNCOMMON is the widest). A word wider than its room starts at the room's left
      edge and runs on to the right, inside the card, as on desktop. */
-  .pcard .pc-stage { display: flex; justify-content: safe center; font-size: clamp(8px, var(--tw) * 9 / 168, 9px); line-height: 11px; padding: 0 clamp(27px, var(--fw) * 32 / 168, 40px); text-align: center; overflow-wrap: normal; }
-  .pcard .pc-stage.two { padding: 0 clamp(39px, var(--fw) * 47 / 168, 48px); }
+  .pcard .pc-stage { display: flex; justify-content: safe center; font-size: clamp(8px, var(--tw) * 9 / 168, 9px); line-height: 11px; padding: 0 clamp(27px, var(--fw) * 32 / 168, 40px) 0 calc(clamp(27px, var(--fw) * 32 / 168, 40px) + var(--star-room, 0px)); text-align: center; overflow-wrap: normal; }
+  .pcard .pc-stage.two { padding: 0 clamp(39px, var(--fw) * 47 / 168, 48px) 0 calc(clamp(39px, var(--fw) * 47 / 168, 48px) + var(--star-room, 0px)); }
   .pcard .pc-win .art { height: calc(var(--fw) * 72 / 178); }
   .pcard .pc-name { font-size: clamp(14px, var(--tw) * 17 / 168, 17px); }
   .pcard .pc-eff { font-size: clamp(11.5px, var(--tw) * 12 / 168, 12px); line-height: 1.38; }

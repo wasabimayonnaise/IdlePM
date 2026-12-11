@@ -2387,7 +2387,7 @@ flows['popup-shots'] = async function (env) {
   await g.waitNoScreen();
   await sleep(380);
   const counting = await g.run(() => document.querySelector('[data-test="score-raw"]').hasAttribute('data-counting'));
-  await g.page.screenshot(path.join(dir, env.shotPrefix + '-' + env.browser.name + '-desktop-board-countup.png'));
+  await g.page.screenshot(path.join(dir, env.shotPrefix + '-' + env.browser.name + '-desktop-board-countup.png'), { countUp: true });
   saved.push('desktop-board-countup' + (counting ? '' : ' (count-up already over)'));
   await sleep(900);
   await g.click('main-action');
@@ -3828,6 +3828,41 @@ flows['phone-abilities'] = async function (env) {
   if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
 };
 
+// 17.0: the lines a card name is drawn on, as the reader sees them (a line that ends at a soft hyphen shows its hyphen).
+function pageNameLines(...ids) {
+  return ids.map((id) => {
+    const c = document.querySelector('[data-test="dialog"] [data-perk-face="' + id + '"]');
+    const el = c && c.querySelector('.pc-name');
+    if (!el) return null;
+    const node = el.firstChild, text = node.textContent, lines = [];
+    let top = null;
+    for (let i = 0; i < text.length; i++) {
+      const r = document.createRange(); r.setStart(node, i); r.setEnd(node, i + 1);
+      const rect = Array.from(r.getClientRects()).filter((x) => x.height > 0)[0];
+      if (!rect) continue;
+      if (top === null || rect.top > top + 2) { if (lines.length && text[i - 1] === '­') lines[lines.length - 1] += '-'; lines.push(''); top = rect.top; }
+      if (text[i] !== '­') lines[lines.length - 1] += text[i];
+    }
+    return lines.map((l) => l.trim());
+  });
+}
+// 17.0 fix: in a 6-card desktop draft (the ends backup), Same-Municipality Bundle and Over-the-Counter Lane break at their
+// own hyphens ("Same- / Municipality / Bundle", "Over-the- / Counter Lane"), never inside "Municipality" or "Counter".
+async function nameWrapDraft(env, g, where) {
+  const ids = ['permit-hubStreak', 'permit-smallLane'];
+  await g.run((...want) => {
+    const s = window.idlePMState, held = s.equipped.concat(s.nextWeekCards, s.activeWeekCards).map((c) => c.familyId);
+    want.forEach((id, i) => { if (held.indexOf(id) < 0) s.draft.offered[i + 1] = { familyId: id, rarity: 'B' }; });
+  }, ...ids);
+  env.note(where + ' name wraps: offers ' + ids.join(', ') + ' set through window.idlePMState (fixture)');
+  await g.click('report-minimize'); await g.waitNoScreen(); await g.click('main-action'); await g.waitScreen('draft');
+  await sleep(500);
+  const lines = await g.run(pageNameLines, ...ids);
+  env.note(where + ' name lines: ' + JSON.stringify(lines));
+  env.check(lines[0] && lines[0][0] === 'Same-' && lines[0].indexOf('Municipality') >= 0, where + ': "Same- / Municipality / Bundle" (' + JSON.stringify(lines[0]) + ')');
+  env.check(lines[1] && lines[1][0] === 'Over-the-' && /^Counter( Lane)?$/.test(lines[1][1] || ''), where + ': "Over-the- / Counter Lane" (' + JSON.stringify(lines[1]) + ')');
+  if (env.shots) await g.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + '-' + where + '-name-wraps.png'));
+}
 // ---------- Build 16: the ten end rewards in the draft ----------
 // A Year 1 backup at April's month close (seed 3, Node autoplay to the Q1 close, then the tech tree's ten draft ends bought
 // through the engine's own buyUnlock): Capacity Lead 2 (5 cards), Long-Range Plan 1 (bank 5), Design Lead 1, Permit Lead 1,
@@ -4079,6 +4114,11 @@ flows['ends'] = async function (env) {
   env.check(tip.face === n2, 'the hand\'s reserve slot holds the new card; hovering it shows its full face (' + JSON.stringify(tip) + ')');
   ct = await g2.run(pageCardText, [true]);
   env.check(!ct.bad.length && /^mini 78x102$/.test(Object.keys(ct.sizes).find((k) => /^mini/.test(k)) || ''), 'the hand, the reserve slot and the hover face: every card name whole (' + ct.bad.slice(0, 3).join('; ') + ' ' + JSON.stringify(ct.sizes) + ')');
+  // 17.0 fix: a name breaks at its own hyphens before any point inside a word (FB.fitNameBreaks), in the 6-card draft.
+  const g3 = await env.game();
+  await importEndsBackup(env, g3);
+  await nameWrapDraft(env, g3, 'desktop');
+
 };
 flows['ends'].timeout = 180000;
 flows['phone-ends'] = async function (env) {
@@ -4245,7 +4285,11 @@ function pageStarFace() {
     const l = st.closest('.ix-l'), letter = l ? l.firstChild : null, r = document.createRange();
     if (letter) r.selectNodeContents(letter);
     const lr = letter ? r.getBoundingClientRect() : null, sr = st.getBoundingClientRect(), svg = st.querySelector('svg');
-    return { inLetter: !!l && l.parentElement.classList.contains('ix'), letter: letter ? letter.textContent : null, after: !!lr && sr.left >= lr.right - 0.5,
+    // 17.0: the gap from the star to the milestone label's first line of text.
+    const lab = c.querySelector('.pc-stage'), lrg = document.createRange();
+    lrg.selectNodeContents(lab);
+    const first = Array.from(lrg.getClientRects()).filter((x) => x.width > 0).sort((a, b) => a.top - b.top || a.left - b.left)[0];
+    return { gap: first ? Math.round((first.left - sr.right) * 10) / 10 : null, stage: lab.textContent, inLetter: !!l && l.parentElement.classList.contains('ix'), letter: letter ? letter.textContent : null, after: !!lr && sr.left >= lr.right - 0.5,
       size: Math.round(sr.width), color: getComputedStyle(svg).color, letterColor: getComputedStyle(l).color, label: c.getAttribute('aria-label') };
   }) };
 }
@@ -4271,7 +4315,15 @@ async function starDraft(env, g, where) {
   env.check(st && st.inLetter && st.after && /^[CBAS]$/.test(st.letter) && st.color === st.letterColor && st.size > 4 && st.size < 14,
     where + ': a small star right after the tier letter, in the letter\'s rarity colour');
   env.check(st && /Star card: offered about a third as often\./.test(st.label), where + ': the card\'s label says it is a star card');
+  env.check(st && st.gap >= 4, where + ': at least 4px between the star and the milestone label (' + (st && st.gap) + 'px)');
   await shot('star');
+  // The other widths of this screen: the gap holds at each.
+  for (const w of (where === 'phone' ? [320, 430, 600] : [1000, 1366])) {
+    if (where === 'phone') await g.page.mobileViewport(w, 844); else await g.page.viewport(w, 900);
+    await sleep(400);
+    const q = (await g.run(pageStarFace)).stars[0];
+    env.check(q && q.gap >= 4, where + ' at ' + w + ' wide: at least 4px between the star and "' + (q && q.stage) + '" (' + (q && q.gap) + 'px)');
+  }
 }
 flows['card-star'] = async function (env) {
   const g = await env.game();

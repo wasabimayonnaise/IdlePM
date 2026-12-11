@@ -42,7 +42,19 @@ async function runFlow(browser, name) {
     hand(msg) { result.hand.push(msg); },
     note(msg) { result.notes.push(msg); },
     async context() { const c = await browser.newContext(); contexts.push(c); return c; },
-    async page(ctx) { const p = await (ctx || await env.context()).newPage(); pages.push(p); return p; },
+    async page(ctx) {
+      const p = await (ctx || await env.context()).newPage(); pages.push(p);
+      // 17.0: a screenshot waits until no number is counting up (the week report's raw passings, the score panel), so a
+      // report never shows a half-counted value. opts.countUp: true takes it mid count-up on purpose.
+      const shoot = p.screenshot.bind(p);
+      p.screenshot = async function (file, opts) {
+        if (!(opts && opts.countUp)) {
+          for (let i = 0; i < 40 && await p.js('!!document.querySelector("[data-counting]")'); i++) await new Promise((r) => setTimeout(r, 100));
+        }
+        return shoot(file);
+      };
+      return p;
+    },
     async game() { return new Game(env, await env.page()); },
     // A game on a touch screen (the main pointer is coarse; size it with page.mobileViewport).
     async touchGame() {
