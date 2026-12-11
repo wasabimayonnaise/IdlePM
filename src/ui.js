@@ -1448,6 +1448,9 @@
     const dur = E.describeCard(state, card).duration;
     if (slot === 'permanent' || slot === 'used' || slot === 'ready' || dur === 'Permanent perk' || dur === 'Ready until used') return 0;
     if (typeof card.weeks === 'number') return card.weeks;
+    // A two-week card (Holiday Week) runs its own weeks; Ribbon Cutting does not stretch it (rule 5).
+    const own = E.cardDef(state, card.familyId).weeks;
+    if (own) return offer && own > 1 ? own : 0;
     return offer && endLv('weekCards') && state.config.ends ? state.config.ends.ribbonWeeks : 0;
   }
   // A card's lean on a phone: between -2 and +2 degrees, fixed by the card's family (the same every redraw), never quite
@@ -1679,6 +1682,8 @@
     }
     s.weeklyBonuses.forEach(function (b) { html += '<p>Weekly: ' + esc(b.label) + ' - ' + (b.applied ? 'PAID' : 'not paid') + ' (' + esc(b.reason) + ')</p>'; });
     s.notApplied.forEach(function (b) { html += '<p>' + esc(b.label) + ' - not paid (' + esc(b.reason) + ')</p>'; });
+    // 17.0 step 4: bonus passings cards spent from the bank this week (Rush Fee, Expedite Fee).
+    (s.spent || []).forEach(function (b) { html += '<p data-test="settlement-spent">Spent: ' + esc(b.label) + ' -' + fmt(b.amount) + ' (from the bonus bank)</p>'; });
     if (s.migrated) html += '<p class="meta">Settled before Build 12, before bonus passings existed: this week shows raw passings only.</p>';
     return html + '<p>Raw passings this week: <b>' + fmt(s.rawPassings) + '</b>. Bonus passings paid into the bank: <b>+' + fmt(s.bonusPassings) + '</b> (they never change raw passings).</p>';
   }

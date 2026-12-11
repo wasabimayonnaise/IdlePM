@@ -77,13 +77,13 @@
   function test(name, fn) { tests.push({ name: name, fn: fn }); }
 
   // ---------- configuration ----------
-  test('config: 95 stage card families with four valid C/B/A/S tiers, no two equal (rising; falling for a threshold)', function () {
+  test('config: 122 stage card families with four valid C/B/A/S tiers, no two equal (rising; falling for a threshold)', function () {
     const stageFams = PM.config.cardFamilies.filter(function (f) { return f.kind !== 'fiscal'; });
-    eq(stageFams.length, 95, 'stage families');
-    eq(new Set(stageFams.map(function (f) { return f.id; })).size, 95, 'unique ids');
+    eq(stageFams.length, 122, 'stage families');
+    eq(new Set(stageFams.map(function (f) { return f.id; })).size, 122, 'unique ids');
     PM.config.stages.forEach(function (st) {
       const mine = stageFams.filter(function (f) { return f.stage === st.id; });
-      eq(mine.length, st.id === 'construction' ? 9 : st.id === 'ce' || st.id === 'design' ? 35 : 8, st.id + ' families');
+      eq(mine.length, st.id === 'construction' ? 9 : st.id === 'ce' || st.id === 'design' || st.id === 'permit' ? 35 : 8, st.id + ' families');
       eq(new Set(mine.map(function (f) { return f.mechanic; })).size, mine.length, st.id + ' mechanics distinct');
       assert(mine.some(function (f) { return f.kind === 'year'; }) && mine.some(function (f) { return f.kind === 'week'; }), st.id + ' duration mix');
     });
@@ -94,7 +94,7 @@
       else assert(v[0] < v[1] && v[1] < v[2] && v[2] < v[3], f.id + ' tiers increase: ' + v.join(','));
       assert(f.text.indexOf('{v}') >= 0, f.id + ' text shows the value');
     });
-    eq(stageFams.length * 4, 380, 'variants');
+    eq(stageFams.length * 4, 488, 'variants');
     const fiscal = PM.config.cardFamilies.filter(function (f) { return f.kind === 'fiscal'; }).map(function (f) { return f.id; });
     assert(fiscal.indexOf('same-hub-same-night') >= 0 && fiscal.indexOf('strong-finish') >= 0, 'Fiscal Close category');
     const w = PM.config.rarityWeights;
@@ -103,7 +103,7 @@
 
   test('cards v2 format: today\'s 43 families as definitions (kind, star, opening, tiers, effects, words) with their 16.3 ids, names and numbers', function () {
     const all = PM.config.cardDefs;
-    eq(all.length, 97, 'families (43 of today and 27 new cards each for Capacity Engineering and Design)'); eq(new Set(all.map(function (d) { return d.id; })).size, 97, 'unique ids');
+    eq(all.length, 124, 'families (43 of today and 27 new cards each for Capacity Engineering, Design and Permitting)'); eq(new Set(all.map(function (d) { return d.id; })).size, 124, 'unique ids');
     const numbers = { speed: '10,20,35,50', slots: '1,2,3,4', hubStreak: '10,20,30,45', reworkShield: '25,40,60,80', milestoneCredit: '20,40,60,100',
       smallLane: '15,30,50,75', kickoff: '25,50,75,100', queueAging: '20,35,50,75', hoverFollowUp: '1,1.25,2,2.5' };
     const defs = all.filter(function (d) { return d.kind === 'fiscal' || numbers[d.mechanic]; });
@@ -121,7 +121,7 @@
       eq(d.opening, opening.indexOf(d.mechanic) >= 0, d.id + ' opening flag');
     });
     eq(defs.filter(function (d) { return d.opening; }).length, 25, 'today\'s opening cards are the 25 the opening draft used');
-    eq(all.filter(function (d) { return d.opening; }).length, 29, 'with Pivot Table Wizard, Overbuilt Node, Redline Reader and Pole Loading Shortcut: 29');
+    eq(all.filter(function (d) { return d.opening; }).length, 31, 'with Pivot Table Wizard, Overbuilt Node, Redline Reader, Pole Loading Shortcut, Phone Tag Champion and Pre-Filed: 31');
     // A run's stored list (16.3 shape until Build 17) reads back as the same definition, with the run's own numbers.
     const s = E.newRun(PM.config, { seed: 1 });
     PM.config.cardDefs.forEach(function (d) {
@@ -669,7 +669,7 @@
       eq(new Set(fams.map(function (f) { return f.stage; })).size, 3, 'three milestones');
       fams.forEach(function (f, i) {
         eq(f.kind, 'year', 'no Fiscal Close cards or one-shots'); assert(f.opening, 'an Opening card');
-        assert(['speed', 'hubStreak', 'smallLane', 'queueAging', 'reworkShield', 'pivotTable', 'overbuilt', 'redlineReader', 'poleLoading'].indexOf(f.mechanic) >= 0, 'opening-relevant mechanic ' + f.mechanic);
+        assert(['speed', 'hubStreak', 'smallLane', 'queueAging', 'reworkShield', 'pivotTable', 'overbuilt', 'redlineReader', 'poleLoading', 'phoneTag', 'preFiled'].indexOf(f.mechanic) >= 0, 'opening-relevant mechanic ' + f.mechanic);
         assert(offers[i].rarity === 'C' || offers[i].rarity === 'B', 'C or B only, got ' + offers[i].rarity);
       });
     }
@@ -1666,7 +1666,8 @@
       const parts = F.NAME_BREAKS[w].split('\u00AD');
       // 16.1: readable parts ("Prior-ity", not "Pri-ority"): 3 letters before a break (2 only for Re- and Ap-proval, and in
       // 17.0 the dictionary's De-signer and Hy-giene, which have no other break), 3 after.
-      assert(parts.length > 1 && (parts[0].length >= 3 || ['Re', 'De', 'Hy', 'Li', 'In'].indexOf(parts[0]) >= 0 || w === 'Approval') && parts[parts.length - 1].length >= 3, w + ': ' + parts.join('-'));
+      // 17.0 step 4: Ma-chine and Ap-proved (no other break) too.
+      assert(parts.length > 1 && (parts[0].length >= 3 || ['Re', 'De', 'Hy', 'Li', 'In', 'Ma', 'Ap'].indexOf(parts[0]) >= 0) && parts[parts.length - 1].length >= 3, w + ': ' + parts.join('-'));
     });
     eq(F.NAME_BREAKS.Priority.split('\u00AD').join('-'), 'Prior-ity', 'Priority breaks as Prior-ity');
     // Only where needed: a word that fits a line by itself loses its points; one that does not keeps them.
@@ -2750,9 +2751,11 @@
     // f06ecb91:225943, 0a238cc4:236514). 17.0 step 4's fixes: Overdesign's extra work is 10% at every tier (it was
     // 10/15/25/30); the scripted year draws Overdesign above C, so it changes (step 3: c472be67:213605); with the old
     // tiers it matches step 3 exactly; the other two do not hold Overdesign above C and stay the same.
-    eq(play(control().state), '427c5bdc:213604', 'scripted year, seed 4');
-    eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), '9e2cf7b8:224989', 'autoplay mixed-plus, seed 7');
-    eq(play(AP.playRun(E, PM.config, { seed: 3, strategy: 'passive' }).state), '23af8d27:234495', 'autoplay passive, seed 3');
+    // Re-recorded in 17.0 step 4: Permitting's 27 new cards; with them left out all three match the step 4 fixes'
+    // (427c5bdc:213604, 9e2cf7b8:224989, 23af8d27:234495).
+    eq(play(control().state), 'dc3e0dda:220353', 'scripted year, seed 4');
+    eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), 'd92d5c6f:228880', 'autoplay mixed-plus, seed 7');
+    eq(play(AP.playRun(E, PM.config, { seed: 3, strategy: 'passive' }).state), '4a12f3da:223983', 'autoplay passive, seed 3');
     // And the whole state (stats left out) as Build 15 records it, so any later change shows up here. Re-recorded in Build 15:
     // the games are the same (the three above unchanged); the state gains the new tree caps and node levels in its config
     // and the auto-clickers' carried fractions (auto.acc), and nothing else (diffed against Build 14's state). 15.1: the
@@ -2766,7 +2769,10 @@
     // 17.0 step 3: the game above (Design's 27 new cards) and the state's lastDoneHub (the hub of the last Job to finish
     // each milestone, for Copy-Paste Engineering); with both left out it matches the step 3 fixes' dd08a103:675262.
     // 17.0 step 4's fixes: the game above (Overdesign 10% at every tier, its new words); step 3 recorded 1732fe0a:656109.
-    eq(outcome(control().state), '2a7ddad7:658922', 'scripted year, seed 4 (Build 17 state)');
+    // 17.0 step 4: the game above (Permitting's 27 new cards) and two Job marks: waited2 (waited 2+ workdays in a queue,
+    // for Long Wait Payoff) and permitBack (the Permitting progress of a Job sent back, for Resubmittal Day); with the cards
+    // and both marks left out it matches the step 4 fixes' 2a7ddad7:658922.
+    eq(outcome(control().state), '422e78b4:679714', 'scripted year, seed 4 (Build 17 state)');
   });
 
   test('stats: counters are identical between an uninterrupted year and the same year with reloads at every checkpoint type', function () {
@@ -4227,9 +4233,9 @@
     eq(s.lastDraft.length, 3, 'only the previous draft is remembered');
   });
 
-  test('cards v2 opening draft: the pool is the cards marked opening (29: the 25 the opening draft used and two new ones each for CE and Design); no star cards', function () {
+  test('cards v2 opening draft: the pool is the cards marked opening (31: the 25 the opening draft used and two new ones each for CE, Design and Permitting); no star cards', function () {
     const s = E.createGame(PM.config, { seed: 2 });
-    eq(s.config.cardFamilies.filter(function (f) { return f.opening; }).length, 29);
+    eq(s.config.cardFamilies.filter(function (f) { return f.opening; }).length, 31);
     s.config.cardFamilies.forEach(function (f) { if (f.stage === 'ce' && f.opening) f.opening = f.id === 'ce-speed'; });
     s.config.cardFamilies.find(function (f) { return f.id === 'design-speed'; }).star = true;
     const seen = new Set();
@@ -4946,7 +4952,7 @@
     issue.options[riskyAt(issue)].chance = 0;
     E.resolveIssue(s, riskyAt(issue), T0);
     eq(E.speedBonus(s, E.jobById(s, 'B'), 'design'), 20, 'after the loss: +20% (B)');
-    E.syncClock(s, T0 + 2 * W(s)); E.endWeek(s); pickAny(s); E.startWeek(s, T0);
+    E.syncClock(s, T0 + 2 * W(s)); E.endWeek(s); s.draft.offered = [{ familyId: 'ce-speed', rarity: 'C' }]; pickAny(s); E.startWeek(s, T0); // 17.0 step 4: a card that leaves Design's speed alone
     eq(E.speedBonus(s, E.jobById(s, 'B'), 'design'), 0, 'the next week: none');
     const t = desIssueGame([['design-planB', 'B']]), i2 = toIssue(t);
     i2.options[riskyAt(i2)].chance = 1; E.resolveIssue(t, riskyAt(i2), T0);
@@ -5217,6 +5223,322 @@
     assert(/Field Day/.test(E.followUpView(s, 'A').reason), E.followUpView(s, 'A').reason);
     eq(E.planIssue(s, 1, 4).atMs, null, 'week 4: called off'); assert(E.planIssue(s, 1, 5).atMs !== null, 'week 5: as usual');
     eq(E.cardDef(s, 'design-fieldDay').weeks, 1, 'its own week: Ribbon Cutting does not stretch it');
+  });
+
+  // ---------- cards v2, step 4: Permitting's 27 new cards (ArtBoards/cards-v2.md section 8) ----------
+  // A Job that needs a permit and reaches Permitting at once (CE and Design take 0.01 workday each).
+  function pj(id, permit, more) {
+    more = more || {};
+    return jd(Object.assign({}, more, { id: id, permit: true, work: Object.assign({ ce: 0.01, design: 0.01, permit: permit }, more.work) }));
+  }
+  // A week with one Permitting issue (City requests more drawings unless named) at 20% of the week, Permitting 3 slots.
+  function perIssueGame(cards, tpl, jobs) {
+    return ceGame(jobs || [pj('A', 4), pj('B', 4)], { slots: { permit: 3 }, issues: { at: 0.2, templates: [tpl || 'permit-drawings'] } }, cards);
+  }
+  const lost = function (s, issue) { issue.options[riskyAt(issue)].chance = 0; return E.resolveIssue(s, riskyAt(issue), T0); };
+  const wkLine = function (s, id, i) { return (s.settlements[i || 0].weeklyBonuses.find(function (b) { return b.cardId === id; }) || null); };
+  const NEW_PERMIT = { 'permit-phoneTag': '25,45,70,100', 'permit-knowsGuy': '1.5,1,0.75,0.5', 'permit-trafficTemplates': '25,50,75,100',
+    'permit-billable': '30,55,85,120', 'permit-sameDay': '10,20,30,40', 'permit-neighborhood': '10,20,30,40', 'permit-autoDialer': '0.5,0.75,1,1.25',
+    'permit-fax': '30,55,85,120', 'permit-calendar': '20,35,60,80', 'permit-longWait': '2,4,6,8', 'permit-preFiled': '10,20,30,40',
+    'permit-donuts': '1,2,3,4', 'permit-priorityLane': '5,10,15,20', 'permit-paperTrail': '30,55,85,120', 'permit-cleanRecord': '100,175,290,400',
+    'permit-inspectionReady': '5,10,15,20', 'permit-rushFee': '25,45,70,100', 'permit-campOut': '50,75,115,150', 'permit-speedDial': '1,2,3,4',
+    'permit-councilRecess': '20,15,10,5', 'permit-expedite': '1,2,3,4', 'permit-resubmittalDay': '10,20,30,40', 'permit-blanket': '20,30,45,60',
+    'permit-walkIn': '30,45,70,90', 'permit-holiday': '100,140,195,250', 'permit-tcp': '20,35,60,80', 'permit-luckyStamp': '1,0.75,0.5,0.25' };
+
+  test('cards v2 Permitting: the 27 new cards with their tier values (rule 1), kinds, stars, Opening and Ready flags and words', function () {
+    const ids = Object.keys(NEW_PERMIT), s = E.createGame(PM.config, { seed: 1 });
+    eq(ids.length, 27);
+    ids.forEach(function (id) {
+      const d = E.cardDef(s, id);
+      assert(d, id + ' exists'); eq(d.stage, 'permit', id);
+      eq(['C', 'B', 'A', 'S'].map(function (r) { return d.tiers[r]; }).join(), NEW_PERMIT[id], id + ' tiers');
+      ['C', 'S'].forEach(function (r) { const t = E.describeCard(s, { familyId: id, rarity: r }); assert(!/[{}]/.test(t.effect + t.trigger), id + ' words filled: ' + t.effect); });
+    });
+    const kinds = function (k) { return ids.filter(function (id) { return E.cardDef(s, id).kind === k; }).length; };
+    eq(kinds('year'), 17, '17 year perks (cards 7-23)'); eq(kinds('week'), 10, '10 week cards (26-35)');
+    const flag = function (f) { return PM.config.cardDefs.filter(function (d) { return d[f] && d.stage === 'permit'; }).map(function (d) { return d.id; }).sort().join(); };
+    eq(flag('star'), 'permit-fax,permit-knowsGuy,permit-longWait,permit-luckyStamp,permit-resubmittalDay,permit-sameDay', 'the six stars');
+    eq(flag('opening'), 'permit-hubStreak,permit-phoneTag,permit-preFiled,permit-queueAging,permit-reworkShield,permit-smallLane,permit-speed', 'seven Opening cards');
+    eq(flag('ready'), 'permit-luckyStamp,permit-tcp', 'two Ready cards (rule 14)');
+    eq(E.cardDef(s, 'permit-holiday').weeks, 2, 'Holiday Week: a two-week card of its own (rule 5)');
+    eq(E.describeCard(s, { familyId: 'permit-knowsGuy', rarity: 'B' }).effect, 'City requests more drawings never sends a Job back to Design; it adds 1 workday of Permitting work instead.');
+    eq(E.describeCard(s, { familyId: 'permit-speedDial', rarity: 'C' }).effect, 'Each of your Follow Ups on a Permitting Job pays 1 bonus passing, up to 200 a week (your own clicks only).');
+    // Workdays that fall with tier, a slowdown and a threshold: a boost makes them smaller (rule 12), to their step.
+    const g = endsGame({ 'construction-ribbon-cutting': 3 }); // week cards +20%
+    eq(E.cardValue(g, { familyId: 'permit-councilRecess', rarity: 'C' }), 17, 'Council Recess 20% slower / 1.2: 17%');
+    eq(E.cardValue(g, { familyId: 'permit-luckyStamp', rarity: 'C' }), 0.75, 'Lucky Stamp 1 workday / 1.2 = 0.83: 0.75');
+    eq(E.cardValue(g, { familyId: 'permit-luckyStamp', rarity: 'S' }), 0.25, 'never below one step');
+  });
+
+  test('cards v2 Permitting Phone Tag Champion and Auto-Dialer: Follow Ups on Permitting Jobs worth more; auto-clicks on the oldest', function () {
+    const s = ceGame([pj('A', 4)], {}, [['permit-phoneTag', 'B'], ['permit-autoDialer', 'B']]);
+    eq(E.clickMult(s, 'permit'), 1.45, '+45% (B)'); eq(E.clickMult(s, 'ce'), 1, 'Permitting only');
+    eq(E.autoStages(s).join(), 'permit', 'Permitting auto-clicks'); eq(E.autoRate(s, 'permit'), 0.75, '0.75 a second (B)');
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.3 * D(s));
+    assert(s.abilities.auto.count.permit > 0, 'clicks landed on the Permitting Job');
+  });
+
+  test('cards v2 Permitting Knows a Guy: City requests more drawings never sends the Job back; it adds workdays instead', function () {
+    const plain = toIssue(perIssueGame([]));
+    assert(plain.options[riskyAt(plain)].failure.effects.some(function (e) { return e.type === 'reworkTo'; }), 'without it: back to Design');
+    const s = perIssueGame([['permit-knowsGuy', 'B']]), issue = toIssue(s), job = E.jobById(s, issue.jobId), work = job.cur.work;
+    const f = issue.options[riskyAt(issue)].failure.effects;
+    eq(JSON.stringify(f), JSON.stringify([{ type: 'addWork', days: 1 }]), '1 workday instead (B)');
+    assert(issue.treeNotes.some(function (n) { return /^Knows a Guy/.test(n); }), 'the issue says why');
+    lost(s, issue);
+    eq(job.stage, 'permit', 'stays in Permitting'); eq(job.sentBack, undefined, 'not sent back'); near(job.cur.work, work + 1, '+1 workday', 1e-9);
+    const t = perIssueGame([['permit-knowsGuy', 'S']], 'permit-traffic-plan'), i2 = toIssue(t);
+    assert(!(i2.treeNotes || []).some(function (n) { return /Knows a Guy/.test(n); }), 'another issue: nothing');
+  });
+
+  test('cards v2 Permitting Traffic Control Templates: a lost Risky choice on Traffic control plan rejected gives its slot back sooner', function () {
+    const issue = toIssue(perIssueGame([['permit-trafficTemplates', 'B']], 'permit-traffic-plan')), o = issue.options[riskyAt(issue)];
+    eq(o.failure.effects.find(function (e) { return e.type === 'tempSlots'; }).days, 1, 'the slot comes back after 1 day, not 2 (B: 50% sooner)');
+    eq(o.success.effects.find(function (e) { return e.type === 'tempSlots'; }).days, 1.5, 'a win is untouched');
+    const s = toIssue(perIssueGame([['permit-trafficTemplates', 'S']], 'permit-traffic-plan'));
+    eq(s.options[riskyAt(s)].failure.effects.some(function (e) { return e.type === 'tempSlots'; }), false, 'S: no slot lost');
+  });
+
+  test('cards v2 Permitting Billable Revisions: a Job sent back for more drawings pays bonus passings', function () {
+    const s = perIssueGame([['permit-billable', 'B']]), issue = toIssue(s);
+    lost(s, issue);
+    eq(E.jobById(s, issue.jobId).stage, 'design', 'sent back'); eq(E.jobById(s, issue.jobId).sentBack, 1, 'the "sent back" mark');
+    E.syncClock(s, T0 + 2 * W(s)); E.endWeek(s);
+    const l = wkLine(s, 'permit-billable');
+    eq(l && l.amount, 55, '55 (B)'); eq(l.reason, 'Sent back');
+  });
+
+  test('cards v2 Permitting Same-Day Permit: a single-housing Job may finish Permitting the moment it starts (cards stream)', function () {
+    let at = 0, not = 0;
+    for (let k = 1; k <= 40; k++) {
+      const s = ceGame([pj('A', 5, { work: { construction: 9 } })], {}, [['permit-sameDay', 'S']]);
+      s.rng.cards = k;
+      E.startWeek(s, T0); E.syncClock(s, T0 + 0.1 * D(s));
+      if (E.jobById(s, 'A').stage === 'construction') { at++; assert(E.jobById(s, 'A').notes.some(function (n) { return /Same-Day Permit finished it at once/.test(n); })); } else not++;
+    }
+    assert(at > 5 && not > 5, 'some at once, some not (40%, S): ' + at + ' / ' + not);
+    const m = ceGame([pj('M', 5, { housings: 2 })], {}, [['permit-sameDay', 'S']]);
+    E.startWeek(m, T0); E.syncClock(m, T0 + 0.1 * D(m));
+    eq(E.jobById(m, 'M').stage, 'permit', 'a multi-housing Job: never');
+  });
+
+  test('cards v2 Permitting Neighborhood Batch: while 2+ Jobs from one hub are in Permitting, they work faster', function () {
+    const s = ceGame([pj('A', 5, { hub: 'North' }), pj('B', 5, { hub: 'North' }), pj('C', 5, { hub: 'South' })], {}, [['permit-neighborhood', 'B']]);
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.1 * D(s));
+    eq(E.speedBonus(s, E.jobById(s, 'A'), 'permit'), 20, 'A: +20% (B)'); eq(E.speedBonus(s, E.jobById(s, 'B'), 'permit'), 20);
+    eq(E.speedBonus(s, E.jobById(s, 'C'), 'permit'), 0, 'C alone from its hub');
+  });
+
+  test('cards v2 Permitting Fax Machine: faster, but no Permitting work on the Monday of each month\'s Week 4; its face says when', function () {
+    const s = ceGame([pj('A', 20)], {}, [['permit-fax', 'B']]);
+    s.week = 4; s.schedule[4] = s.schedule[1];
+    eq(E.cardCounter(s, s.equipped[0]), 'Next jam: Monday, January Week 4', 'before the week starts');
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.5 * D(s));
+    const a = E.jobById(s, 'A');
+    eq(a.stage, 'permit'); eq(a.cur.progress, 0, 'Monday: no Permitting work'); eq(E.clickMult(s, 'permit'), 0, 'Follow Ups too');
+    eq(E.cardCounter(s, s.equipped[0]), 'Jammed today');
+    E.syncClock(s, T0 + 1.5 * D(s));
+    near(a.cur.progress, 0.5 * 1.55, 'Tuesday: +55% (B)', 1e-6);
+    eq(E.cardCounter(s, s.equipped[0]), 'Next jam: Monday, February Week 4');
+    const t = ceGame([pj('A', 20)], {}, [['permit-fax', 'B']]);
+    E.startWeek(t, T0); E.syncClock(t, T0 + 0.5 * D(t));
+    assert(E.jobById(t, 'A').cur.progress > 0, 'Week 1: no jam');
+  });
+
+  test('cards v2 Permitting Permit Calendar: faster in the last week of each month', function () {
+    const s = ceGame([pj('A', 20)], {}, [['permit-calendar', 'B']]);
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.1 * D(s));
+    eq(E.speedBonus(s, E.jobById(s, 'A'), 'permit'), 0, 'Week 1: none');
+    s.week = 4;
+    eq(E.speedBonus(s, E.jobById(s, 'A'), 'permit'), 35, 'Week 4 of 4: +35% (B)');
+  });
+
+  test('cards v2 Permitting Long Wait Payoff: Jobs that waited 2+ days in the Permitting queue deliver more raw passings', function () {
+    const s = ceGame([pj('X', 2.5), pj('Y', 0.5)], { slots: { permit: 1 } }, [['permit-longWait', 'A']]);
+    E.startWeek(s, T0); E.syncClock(s, T0 + 3.5 * D(s));
+    eq((E.jobById(s, 'Y').cardRaw || {}).permit, 6, 'Y waited 2.5 days: +6% (A)');
+    eq((E.jobById(s, 'X').cardRaw || {}).permit, undefined, 'X never waited');
+  });
+
+  test('cards v2 Permitting Pre-Filed: Jobs arriving from Design start Permitting part done', function () {
+    const s = ceGame([pj('A', 10)], {}, [['permit-preFiled', 'A']]);
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.05 * D(s));
+    const a = E.jobById(s, 'A');
+    assert(a.cur.progress >= 3 && a.cur.progress < 3.1, '30% done (A): ' + a.cur.progress);
+    assert(a.notes.some(function (n) { return /Pre-Filed started 30% done/.test(n); }));
+  });
+
+  test('cards v2 Permitting Counter Donuts: more Permitting slots on Monday and Tuesday only', function () {
+    const s = ceGame([pj('A', 20)], {}, [['permit-donuts', 'B']]);
+    E.startWeek(s, T0);
+    eq(E.stageSlots(s, 'permit'), 5, 'Monday: 3 + 2 (B)');
+    E.syncClock(s, T0 + 1.5 * D(s)); eq(E.stageSlots(s, 'permit'), 5, 'Tuesday');
+    E.syncClock(s, T0 + 2.5 * D(s)); eq(E.stageSlots(s, 'permit'), 3, 'Wednesday: 3');
+  });
+
+  test('cards v2 Permitting Priority Lane: multi-housing Jobs start Permitting first (rule 4) and work faster', function () {
+    const s = ceGame([pj('X', 5), pj('S1', 1, { work: { design: 0.05 } }), pj('M', 1, { housings: 2, work: { design: 0.1 } })], { slots: { permit: 1 } }, [['permit-priorityLane', 'B']]);
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.3 * D(s));
+    eq(E.queueOrder(s, 'permit').map(function (j) { return j.id; }).join(), 'M,S1', 'M (2 housings) placed ahead of S1');
+    eq(E.speedBonus(s, E.jobById(s, 'M'), 'permit'), 10, 'multi-housing: +10% (B)'); eq(E.speedBonus(s, E.jobById(s, 'X'), 'permit'), 0, 'single: none');
+  });
+
+  test('cards v2 Permitting Paper Trail: a Permitting issue taken Safe pays bonus passings; Risky does not', function () {
+    const s = perIssueGame([['permit-paperTrail', 'B']]), issue = toIssue(s);
+    E.resolveIssue(s, issue.options.findIndex(function (o) { return o.kind === 'safe'; }), T0);
+    E.syncClock(s, T0 + 2 * W(s)); E.endWeek(s);
+    const l = wkLine(s, 'permit-paperTrail'); eq(l && l.amount, 55, '55 (B)'); eq(l.reason, 'Safe choice');
+    const t = perIssueGame([['permit-paperTrail', 'B']]), i2 = toIssue(t);
+    lost(t, i2); E.syncClock(t, T0 + 2 * W(t)); E.endWeek(t);
+    eq(wkLine(t, 'permit-paperTrail'), null, 'Risky: nothing');
+  });
+
+  test('cards v2 Permitting Clean Record: a month with no Permitting issue pays at its close; its face says if the month is clean', function () {
+    const s = ceGame([pj('A', 2)], {}, [['permit-cleanRecord', 'B']]);
+    s.config.weeksPerMonth = 1;
+    eq(E.cardCounter(s, s.equipped[0]), 'This month: clean so far');
+    runWeek(s, T0); E.endWeek(s);
+    const l = wkLine(s, 'permit-cleanRecord'); eq(l && l.amount, 175, '175 (B)'); eq(l.reason, 'Clean month');
+    const t = perIssueGame([['permit-cleanRecord', 'B']]);
+    t.config.weeksPerMonth = 1;
+    const issue = toIssue(t);
+    eq(E.cardCounter(t, t.equipped[0]), 'This month: not clean');
+    E.resolveIssue(t, 0, T0); E.syncClock(t, T0 + 2 * W(t)); E.endWeek(t);
+    eq(wkLine(t, 'permit-cleanRecord'), null, 'an issue this month: nothing');
+    eq(E.cardCounter(t, t.equipped[0]), 'This month: clean so far', 'a new month starts clean');
+    assert(issue);
+  });
+
+  test('cards v2 Permitting Inspection Ready: Jobs finishing Permitting need less Construction work', function () {
+    const s = ceGame([pj('A', 0.1, { work: { construction: 5 } })], {}, [['permit-inspectionReady', 'B']]);
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.2 * D(s));
+    const a = E.jobById(s, 'A');
+    eq(a.stage, 'construction'); near(a.h[0].work, 4.5, '10% less (B)', 1e-9);
+  });
+
+  test('cards v2 Permitting Rush Fee: Permitting faster; each Job finishing it costs 10 bonus, no more than the bank holds (rule 6)', function () {
+    const s = ceGame([pj('A', 0.1), pj('B', 0.1), pj('C', 0.1)], {}, [['permit-rushFee', 'B']]);
+    s.bonusBank = 25;
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.02 * D(s));
+    eq(E.speedBonus(s, E.jobById(s, 'A'), 'permit'), 45, '+45% (B)');
+    E.syncClock(s, T0 + W(s));
+    eq(s.bonusBank, 0, '10 + 10 + the last 5: the bank never goes below 0');
+    E.endWeek(s);
+    eq(JSON.stringify(s.settlements[0].spent), JSON.stringify([{ card: 'permit-rushFee', label: 'Rush Fee', amount: 25 }]), 'listed in the settlement');
+    eq(E.describeCard(s, { familyId: 'permit-rushFee', rarity: 'S' }).effect, 'Permitting works 100% faster, but each Job finishing Permitting costs 10 bonus passings (no more than the bank holds).', 'the cost is flat (rule 12)');
+  });
+
+  test('cards v2 Permitting Camp Out at City Hall: Permitting faster, Design one slot fewer (rule 8)', function () {
+    const s = ceGame([pj('A', 9)], {}, [['permit-campOut', 'B']]);
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.1 * D(s));
+    eq(E.speedBonus(s, E.jobById(s, 'A'), 'permit'), 75, '+75% (B)'); eq(E.stageSlots(s, 'design'), 1, 'Design 2 - 1');
+  });
+
+  test('cards v2 Permitting Speed Dial: your Follow Ups on Permitting Jobs pay, up to 200 a week (player clicks only); its face counts', function () {
+    const s = ceGame([pj('A', 90)], {}, [['permit-speedDial', 'S'], ['permit-autoDialer', 'S']]);
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.1 * D(s));
+    const card = s.activeWeekCards[0];
+    eq(E.cardCounter(s, card), '0 of 200 bonus this week', 'the automatic clicks paid nothing');
+    for (let i = 0; i < 10; i++) eq(E.followUp(s, 'A', T0 + 0.1 * D(s), 'permit', 1).ok, true);
+    eq(E.cardCounter(s, card), '40 of 200 bonus this week', '10 clicks x 4 (S)');
+    for (let i = 0; i < 60; i++) E.followUp(s, 'A', T0 + 0.1 * D(s), 'permit', 1);
+    eq(E.cardCounter(s, card), '200 of 200 bonus this week', 'capped');
+    E.syncClock(s, T0 + W(s)); E.endWeek(s);
+    const l = wkLine(s, 'permit-speedDial'); eq(l && l.amount, 200, 'one line of 200'); eq(l.reason, 'Follow Ups');
+  });
+
+  test('cards v2 Permitting Council Recess: no Permitting issue next week (rule 13), but Permitting slower', function () {
+    toIssue(perIssueGame([]));
+    const s = perIssueGame([['permit-councilRecess', 'B']]);
+    E.startWeek(s, T0); E.syncClock(s, T0 + W(s));
+    eq(s.issue, null, 'no issue'); eq(s.phase, 'friday');
+    const t = perIssueGame([['permit-councilRecess', 'B']]);
+    E.startWeek(t, T0); E.syncClock(t, T0 + 0.1 * D(t));
+    eq(E.speedBonus(t, E.jobById(t, 'A'), 'permit'), -15, '15% slower (B)');
+  });
+
+  test('cards v2 Permitting Expedite Fee: at the week\'s start, queued Permitting Jobs start 50% done for 50 bonus each, as the bank covers', function () {
+    const s = ceGame([pj('X', 50), pj('Y', 4, { work: { design: 0.02 } }), pj('Z', 4, { work: { design: 0.03 } })], { slots: { permit: 1 } });
+    runWeek(s, T0); E.endWeek(s);
+    s.draft.offered = [{ familyId: 'permit-expedite', rarity: 'B' }]; eq(E.pickCard(s, 0).ok, true);
+    s.bonusBank = 70;
+    E.startWeek(s, T0);
+    near(E.jobById(s, 'Y').cur.progress, 2, 'Y: 50% done', 1e-9); eq(E.jobById(s, 'Z').cur.progress, 0, 'Z: the bank covered one (B: 2)');
+    eq(s.bonusBank, 20, '50 spent');
+    E.syncClock(s, T0 + W(s)); E.endWeek(s);
+    eq(s.settlements[1].spent[0].amount, 50, 'listed in that week\'s settlement');
+  });
+
+  test('cards v2 Permitting Resubmittal Day: Jobs sent back for more drawings return to Permitting at once, progress restored plus more', function () {
+    const s = perIssueGame([['permit-resubmittalDay', 'B']]), issue = toIssue(s), job = E.jobById(s, issue.jobId), p = job.cur.progress;
+    assert(p > 0.5, 'some Permitting progress first: ' + p);
+    lost(s, issue);
+    eq(job.stage, 'permit', 'back in Permitting at once'); eq(job.sentBack, 1, 'still marked sent back');
+    near(job.cur.progress, p + 0.2 * job.cur.work, 'progress restored + 20% (B)', 1e-9);
+    // A Job already back in Design when the card's week starts.
+    const t = perIssueGame([]), i2 = toIssue(t), j2 = E.jobById(t, i2.jobId), p2 = j2.cur.progress;
+    lost(t, i2); eq(j2.stage, 'design'); near(j2.permitBack, p2, 'its Permitting progress is kept', 1e-9);
+    j2.cur.work = 50; // a long redo: still in Design when the card's week starts
+    t.issuePlan = null; t.config.issues.chance = 0;
+    E.syncClock(t, T0 + 2 * W(t)); E.endWeek(t);
+    eq(j2.stage, 'design');
+    t.draft.offered = [{ familyId: 'permit-resubmittalDay', rarity: 'C' }]; E.pickCard(t, 0); E.startWeek(t, T0);
+    eq(j2.stage, 'permit', 'returned when the week starts'); near(j2.cur.progress, p2 + 0.1 * j2.cur.work, '+10% (C)', 1e-9);
+    eq(j2.permitBack, undefined, 'the mark is cleared');
+  });
+
+  test('cards v2 Permitting Blanket Week and Walk-In Window: less work for a Job starting with its hub there / for a single-housing Job', function () {
+    const s = ceGame([pj('A', 10, { hub: 'North' }), pj('B', 10, { hub: 'North', work: { design: 0.05 } }), pj('C', 10, { hub: 'South', work: { design: 0.05 } })], {}, [['permit-blanket', 'B']]);
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.1 * D(s));
+    near(E.jobById(s, 'A').cur.work, 10, 'A started alone: no cut', 1e-9);
+    near(E.jobById(s, 'B').cur.work, 7, 'B started with A there: 30% less (B)', 1e-9);
+    near(E.jobById(s, 'C').cur.work, 10, 'C: no Job from its hub', 1e-9);
+    const t = ceGame([pj('S1', 10), pj('M', 10, { housings: 2 })], {}, [['permit-walkIn', 'B']]);
+    E.startWeek(t, T0); E.syncClock(t, T0 + 0.1 * D(t));
+    near(E.jobById(t, 'S1').cur.work, 5.5, 'single: 45% less (B)', 1e-9); near(E.jobById(t, 'M').cur.work, 10, 'multi: none', 1e-9);
+  });
+
+  test('cards v2 Permitting Holiday Week: no Permitting work for a week, then faster the week after; held out of drafts both weeks (rule 5)', function () {
+    const s = ceGame([pj('A', 40)], {});
+    s.config.maxPermanentPerks = 0;
+    runWeek(s, T0); E.endWeek(s);
+    s.draft.offered = [{ familyId: 'permit-holiday', rarity: 'B' }]; eq(E.pickCard(s, 0).ok, true);
+    eq(s.nextWeekCards[0].weeks, 2, 'two weeks');
+    E.startWeek(s, T0);
+    const a = E.jobById(s, 'A'), p = a.cur.progress;
+    E.syncClock(s, T0 + 0.5 * D(s));
+    eq(a.cur.progress, p, 'week 2: no Permitting work'); eq(E.speedBonus(s, a, 'permit'), 0);
+    E.syncClock(s, T0 + W(s)); E.endWeek(s);
+    assert(E.heldFamilies(s).indexOf('permit-holiday') >= 0, 'held out of the draft in its second week');
+    assert(s.draft.offered.every(function (c) { return c.familyId !== 'permit-holiday'; }));
+    s.draft.offered = [{ familyId: 'ce-kickoff', rarity: 'C' }]; E.pickCard(s, 0);
+    E.startWeek(s, T0);
+    eq(E.speedBonus(s, a, 'permit'), 140, 'week 3: +140% (B)');
+    eq(E.cardEffects(s, 'stop', 'noWork', 'permit').length, 0, 'working again');
+  });
+
+  test('cards v2 Permitting TCP Pre-Approved (Ready): the next Traffic control plan rejected costs nothing and pays', function () {
+    const s = perIssueGame([['permit-tcp', 'B']], 'permit-traffic-plan'), issue = toIssue(s);
+    issue.options.forEach(function (o) { eq(o.kind === 'risky' ? o.success.effects.length + o.failure.effects.length : o.effects.length, 0, o.kind + ' costs nothing'); });
+    lost(s, issue);
+    eq(s.readyCards.length, 0, 'used'); eq(s.tempMods.length, 0, 'no slot taken');
+    E.syncClock(s, T0 + 2 * W(s)); E.endWeek(s);
+    eq(wkLine(s, 'permit-tcp').amount, 35, 'pays 35 (B)');
+    const t = perIssueGame([['permit-tcp', 'B']]); toIssue(t); E.resolveIssue(t, 0, T0);
+    eq(t.readyCards.length, 1, 'City requests more drawings: still ready');
+  });
+
+  test('cards v2 Permitting Lucky Stamp (Ready): the next lost Risky choice that would send a Job back adds workdays instead', function () {
+    const s = perIssueGame([['permit-luckyStamp', 'A']]), issue = toIssue(s), job = E.jobById(s, issue.jobId), work = job.cur.work;
+    eq(JSON.stringify(issue.options[riskyAt(issue)].failure.effects), JSON.stringify([{ type: 'addWork', days: 0.5 }]), '0.5 workday instead (A)');
+    lost(s, issue);
+    eq(job.stage, 'permit', 'not sent back'); near(job.cur.work, work + 0.5, '+0.5 workday', 1e-9); eq(s.readyCards.length, 0, 'used');
+    const t = perIssueGame([['permit-luckyStamp', 'A']]), i2 = toIssue(t);
+    E.resolveIssue(t, i2.options.findIndex(function (o) { return o.kind === 'safe'; }), T0);
+    eq(t.readyCards.length, 1, 'a Safe choice: still ready');
+    const u = perIssueGame([['permit-luckyStamp', 'A'], ['permit-knowsGuy', 'C']]), i3 = toIssue(u);
+    lost(u, i3);
+    eq(u.readyCards.length, 1, 'Knows a Guy already keeps the Job: Lucky Stamp stays ready');
   });
 
   return { run: run };

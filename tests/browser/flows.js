@@ -4555,7 +4555,72 @@ flows['design-cards'] = async function (env) {
 };
 flows['design-cards'].timeout = 180000;
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards'];
+// ---------- 17.0 (cards v2, step 4): Permitting's cards (?pool=permitting, ?offer=), Fax Machine's next jam ----------
+// Desktop: drafts deal only Permitting's cards, the ?offer= one first; Fax Machine, taken, shows its next jam on the hand
+// card's hover face (the engine's words, never on the mini card). Phone: the draft, and Expedite Fee (the Permitting card
+// with the longest text) whole in its face. --flow=permitting-cards; with --screenshots=<prefix> it saves
+// permitting-desktop-pool-draft, permitting-desktop-fax-tip, permitting-phone-pool-draft and permitting-phone-longest.
+async function permitDraft(env, g, where, first) {
+  await g.waitFor(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], 30000, 'the week report with its draft');
+  await g.waitScreen('draft');
+  await sleep(300);
+  const offered = await g.run(() => window.idlePMState.draft.offered.map((c) => c.familyId));
+  env.check(offered.length === 3 && offered.every((id) => /^permit-/.test(id)), where + ': ?pool=permitting deals only Permitting cards (' + offered.join(', ') + ')');
+  env.check(offered.slice(0, first.length).join() === first.join(), where + ': ?offer= deals ' + first.join(', ') + ' first');
+  return offered;
+}
+flows['permitting-cards'] = async function (env) {
+  const shot = async (g, name) => { if (env.shots) await g.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + '-permitting-' + name + '.png')); };
+  const g = await env.game();
+  await g.goto('seed=8&pool=permitting&offer=fax-machine&week=4&issueChance=0');
+  await g.waitScreen('opening');
+  const opening = await g.run(() => window.idlePMState.opening.offered.map((c) => c.familyId));
+  env.check(opening.length === 3 && opening.every((id) => /^permit-/.test(id)), 'desktop: the opening draft deals only Permitting cards (' + opening.join(', ') + ')');
+  await g.choose('opening-pick', 0, 'opening-take');
+  await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await g.click('main-action');
+  await g.speed(5);
+  await permitDraft(env, g, 'desktop', ['permit-fax']);
+  env.check(await g.run(() => !!document.querySelectorAll('[data-test="draft-pick"]')[0].querySelector('[data-test="card-star"]')), 'desktop: Fax Machine shows its star');
+  await shot(g, 'desktop-pool-draft');
+  await g.click('draft-pick', 0); await g.click('draft-take');
+  await g.waitScreen('week-ready'); await g.click('report-minimize'); await g.waitNoScreen();
+  // Fax Machine's hover face says when the next jam is (never the mini card).
+  const want = await g.run(() => window.IdlePM.engine.cardCounter(window.idlePMState, window.idlePMState.equipped.find((c) => c.familyId === 'permit-fax')));
+  env.check(want === 'Next jam: Monday, January Week 4', 'the engine: "' + want + '"');
+  env.check(await g.run(() => !document.querySelector('[data-test="perks"] [data-test="card-counter"]')), 'desktop: no count on the mini hand cards');
+  const pp = await g.run(() => { const c = document.querySelector('[data-test="perks"] .chip[data-perk="permit-fax"]'); const b = c.getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }; });
+  await g.page.move(pp.x, pp.y);
+  await g.waitFor(() => !!document.querySelector('#perk-tip:not([hidden]) [data-test="tip-card"] [data-test="card-counter"]'), [], 3000, 'the hover face with its next jam');
+  await sleep(300);
+  const tip = await g.run(() => { const c = document.querySelector('#perk-tip [data-test="card-counter"]'), f = c.closest('[data-test="tip-card"]'), a = c.getBoundingClientRect(), b = f.getBoundingClientRect();
+    return { text: c.textContent, face: f.getAttribute('data-perk-face'), inside: a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom }; });
+  env.note('desktop next jam: ' + JSON.stringify(tip));
+  env.check(tip.face === 'permit-fax' && tip.text === want && tip.inside, 'desktop: Fax Machine\'s hover face shows "' + tip.text + '" inside the face');
+  await shot(g, 'desktop-fax-tip');
+  await g.page.move(5, 5);
+
+  // Phone: the draft and the longest Permitting text.
+  const m = await mobileGame(env, [390, 844], 'seed=8&pool=permitting&offer=expedite-fee&week=4&issueChance=0');
+  m.touch = true;
+  await m.waitScreen('opening');
+  await m.tap('opening-pick', 0, 'dialog');
+  await m.tap('opening-take');
+  await m.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await m.tap('main-action');
+  await m.phoneSpeed(5);
+  await permitDraft(env, m, 'phone', ['permit-expedite']);
+  await shot(m, 'phone-pool-draft');
+  await m.run(() => document.querySelector('[data-test="dialog"] [data-perk-face="permit-expedite"]').scrollIntoView({ block: 'center' }));
+  await sleep(400);
+  const f = await m.run(pageFaceText, 'permit-expedite');
+  env.note('phone longest text: ' + JSON.stringify(f));
+  env.check(f && /^When next week starts, \d queued Permitting Job/.test(f.text) && f.inside && !f.clipped, 'phone: the longest Permitting text (Expedite Fee) is whole inside its card face');
+  await shot(m, 'phone-longest');
+};
+flows['permitting-cards'].timeout = 150000;
+
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards'];
 
 // ---------- Build 14.0 follow-up: board layout ----------
 // The dock never covers the perk hand (desktop, any width), every column lines up (with and without auto-clickers), the

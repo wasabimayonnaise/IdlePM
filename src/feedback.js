@@ -64,7 +64,10 @@
     'Assis-tant Knowl-edge Com-mit-tee Ana-lyst Week-end Mara-thon Bor-rowed De-signer Plan-ning Off-site ' +
     // 17.0 step 3: Design's new cards.
     'Engi-neer-ing Li-brary Load-ing Short-cut Satel-lite Walk-out Pres-sure Stan-dards Draf-ter Over-design Stan-dard De-tails ' +
-    'Dead-line In-terns Char-rette Re-viewer Ease-ment')
+    'Dead-line In-terns Char-rette Re-viewer Ease-ment ' +
+    // 17.0 step 4: Permitting's new cards.
+    'Cham-pion Traf-fic Con-trol Tem-plates Bill-able Revi-sions Neigh-bor-hood Ma-chine Calen-dar Inspec-tion Coun-cil ' +
+    'Expe-dite Blan-ket Holi-day Ap-proved')
     .split(' ').forEach(function (w) { NAME_BREAKS[w.replace(/-/g, '')] = w.replace(/-/g, '\u00AD'); });
   function nameBreaks(name) {
     return String(name).replace(/[A-Za-z]+/g, function (w) { return NAME_BREAKS[w] || w; });
