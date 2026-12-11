@@ -599,6 +599,8 @@ html:has(#overlay:not([hidden])) { overflow: hidden; }
 .mcard .ix-l { flex: none; font: 700 14px/1 var(--font-mono); color: var(--rt); }
 .mcard.r-F .ix-l { font-size: 11px; }
 .mcard .rar-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 8px; }
+/* 17.0: a star card's mini label keeps clear of the star (it sits past the letter: its width plus 4px). */
+.mcard .ix-l:has(.ix-star) + .rar-label { margin-left: calc(.55em + 4px); }
 .mcard .perk-name { margin-top: auto; }
 .chip.mcard.empty { align-items: center; justify-content: center; font: 400 9px/1 var(--font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-dim); }
 button.mcard { cursor: pointer; text-align: left; }

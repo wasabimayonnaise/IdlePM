@@ -86,7 +86,8 @@
         if (b.kind === 'signOff') signOff += b.amount; else if (b.kind === 'pair') fiscal += b.amount; else if (b.kind === 'tree') tree += b.amount;
       });
     });
-    (settlement.weeklyBonuses || []).forEach(function (b) { if (typeof b.amount === 'number') { if (b.tree) tree += b.amount; else fiscal += b.amount; } });
+    // 17.0: a milestone card's weekly line (stage: Rubber Stamp, Near-Miss Reporting) counts with the milestone cards.
+    (settlement.weeklyBonuses || []).forEach(function (b) { if (typeof b.amount === 'number') { if (b.tree) tree += b.amount; else if (b.stage) signOff += b.amount; else fiscal += b.amount; } });
     return { signOff: signOff, fiscal: fiscal, tree: tree };
   }
 

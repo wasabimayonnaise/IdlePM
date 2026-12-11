@@ -1273,7 +1273,10 @@ function pageCardShapes() {
   faces.forEach((c) => {
     const name = (c.querySelector('.pc-name') || {}).textContent || '?';
     if (c.offsetHeight * 13 < c.offsetWidth * 17 - 13) bad.push(name + ' face ' + c.offsetWidth + 'x' + c.offsetHeight + ' is shorter than 13:17');
-    c.querySelectorAll('.pc-name, .pc-eff').forEach((t) => { if (t.scrollHeight > t.clientHeight + 1 || t.scrollWidth > t.clientWidth + 1 || t.dataset.fit) bad.push(name + ' ' + t.className + ' is cut or shrunk'); });
+    // 17.0: a name's box may be passed below by a descender's ink (one line of "Tribal Knowledge" at line-height 1.15: its
+    // "g" reaches 2px past the box, drawn whole: the name's overflow is visible), up to a quarter of its font size.
+    c.querySelectorAll('.pc-name, .pc-eff').forEach((t) => { const ink = t.classList.contains('pc-name') && getComputedStyle(t).overflowY === 'visible' ? parseFloat(getComputedStyle(t).fontSize) / 4 : 1;
+      if (t.scrollHeight > t.clientHeight + ink || t.scrollWidth > t.clientWidth + 1 || t.dataset.fit) bad.push(name + ' ' + t.className + ' is cut or shrunk (' + t.scrollWidth + 'x' + t.scrollHeight + ' in ' + t.clientWidth + 'x' + t.clientHeight + (t.dataset.fit ? ', fit ' + t.dataset.fit : '') + ': ' + JSON.stringify(t.textContent) + ')'); });
     if (!c.matches('[data-perk-face]')) bad.push(name + ' is not the shared card face');
     const rot = getComputedStyle(c).rotate, sel = c.getAttribute('aria-checked') === 'true';
     const leans = rot && rot !== 'none' && Math.abs(parseFloat(rot)) > 0.01;
@@ -2130,8 +2133,18 @@ function pageLoadPerk(c) {
 function pageLoadFaces(list) {
   const s = window.idlePMState, E = window.IdlePM.engine;
   const faces = Array.from(document.querySelectorAll('#dialog .pcard[data-perk-face]')).filter((f) => f.offsetParent && !f.closest('.tab-sizer'));
-  faces.forEach((f, i) => { const it = list[i % list.length], d = E.describeCard(s, it.c);
-    f.querySelector('.pc-name').textContent = d.name; f.querySelector('.pc-eff').textContent = d.effect; });
+  // 17.0: the name drawn as the game draws it: its hyphenation points (FB.nameBreaks), kept only in a word that cannot
+  // fit on a line by itself at this face's size (FB.fitNameBreaks), so a long word ("Knowledge") may break as it does in play.
+  const FB = window.IdlePM.feedback, probe = document.createElement('span');
+  probe.style.cssText = 'position:fixed;left:-9999px;top:0;visibility:hidden;white-space:pre';
+  document.body.appendChild(probe);
+  faces.forEach((f, i) => { const it = list[i % list.length], d = E.describeCard(s, it.c), el = f.querySelector('.pc-name');
+    el.textContent = d.name; delete el.dataset.nameSrc;
+    const cs = getComputedStyle(el), room = parseFloat(cs.width);
+    ['fontFamily', 'fontSize', 'fontWeight', 'letterSpacing'].forEach((k) => { probe.style[k] = cs[k]; });
+    el.textContent = FB.fitNameBreaks(FB.nameBreaks(d.name), (w) => { probe.textContent = w; return probe.getBoundingClientRect().width <= room + 0.25; });
+    f.querySelector('.pc-eff').textContent = d.effect; });
+  probe.remove();
   return faces.length;
 }
 // Every issue option in the game (each template, and its fallback options), through the engine's own text, longest first.
@@ -3851,8 +3864,8 @@ function pageNameLines(...ids) {
 async function nameWrapDraft(env, g, where) {
   const ids = ['permit-hubStreak', 'permit-smallLane'];
   await g.run((...want) => {
-    const s = window.idlePMState, held = s.equipped.concat(s.nextWeekCards, s.activeWeekCards).map((c) => c.familyId);
-    want.forEach((id, i) => { if (held.indexOf(id) < 0) s.draft.offered[i + 1] = { familyId: id, rarity: 'B' }; });
+    const s = window.idlePMState;
+    want.forEach((id, i) => { s.draft.offered[i + 1] = { familyId: id, rarity: 'B' }; });
   }, ...ids);
   env.note(where + ' name wraps: offers ' + ids.join(', ') + ' set through window.idlePMState (fixture)');
   await g.click('report-minimize'); await g.waitNoScreen(); await g.click('main-action'); await g.waitScreen('draft');
@@ -4272,10 +4285,10 @@ flows['board-on-screen'] = async function (env) {
 };
 flows['board-on-screen'].timeout = 240000;
 
-// ---------- 17.0 (cards v2, step 1b): a regular draft, and the star on a card face ----------
-// No shipped card has a star yet, so this flow is the test-only fixture for it: it marks the first offered family as a
-// star card in the page's own game (window.idlePMState, the run's card list) and redraws the draft. Opt-in, not in the
-// default list: --flow=card-star (with --screenshots=<prefix> it saves the draft and the star card, desktop and phone).
+// ---------- 17.0 (cards v2): Capacity Engineering's cards in a draft (test option ?pool=ce), the star on a real card ----------
+// ?pool=ce deals only Capacity Engineering's cards. Seed 8: the first draft offers Rubber Stamp (a star card, Ready until
+// used); seed 4: Tribal Knowledge, the CE card with the longest text. --flow=ce-cards; with --screenshots=<prefix> it saves
+// the draft, the star card, Rubber Stamp in the hand as Ready (desktop and phone) and the longest card on the phone.
 function pageStarFace() {
   const d = document.querySelector('[data-test="dialog"]');
   const cards = Array.from(d.querySelectorAll('[data-test="draft-pick"]'));
@@ -4293,56 +4306,114 @@ function pageStarFace() {
       size: Math.round(sr.width), color: getComputedStyle(svg).color, letterColor: getComputedStyle(l).color, label: c.getAttribute('aria-label') };
   }) };
 }
-async function starDraft(env, g, where) {
+// The card face's effect text, whole inside its card (a face grows with its text: nothing clipped or past the card).
+function pageFaceText(id) {
+  const c = document.querySelector('[data-test="dialog"] [data-perk-face="' + id + '"]');
+  if (!c) return null;
+  const e = c.querySelector('.pc-eff'), cr = c.getBoundingClientRect(), er = e.getBoundingClientRect();
+  return { text: e.textContent, inside: er.top >= cr.top - 0.5 && er.bottom <= cr.bottom + 0.5 && er.left >= cr.left - 0.5 && er.right <= cr.right + 0.5,
+    clipped: e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1, width: Math.round(cr.width), height: Math.round(cr.height) };
+}
+async function ceDraft(env, g, where) {
   const shot = async (what) => { if (env.shots) await g.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + '-' + where + '-' + what + '.png')); };
   const press = (h, i) => (g.touch ? g.tap(h, i) : g.click(h, i));
   await g.waitFor(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], 30000, 'the week report with its draft');
-  await sleep(400);
-  let p = await g.run(pageStarFace);
-  env.check(p.offers === 3 && p.stars.every((x) => x === null), where + ': a regular draft of 3, no star (no shipped card has one)');
-  await shot('draft');
-  // Fixture: the first offer's family becomes a star card in this game only; minimize and reopen the report to redraw it.
-  const fam = await g.run(() => { const s = window.idlePMState, id = s.draft.offered[0].familyId; s.config.cardFamilies.find((f) => f.id === id).star = true; return id; });
-  await press('report-minimize');
-  await g.waitNoScreen();
-  await press('main-action');
   await g.waitScreen('draft');
   await sleep(400);
-  p = await g.run(pageStarFace);
-  const st = p.stars[0];
+  const offered = await g.run(() => window.idlePMState.draft.offered.map((c) => ({ id: c.familyId, star: !!window.IdlePM.engine.cardDef(window.idlePMState, c.familyId).star })));
+  env.check(offered.length === 3 && offered.every((c) => /^ce-/.test(c.id)), where + ': ?pool=ce deals only Capacity Engineering cards (' + offered.map((c) => c.id).join(', ') + ')');
+  const at = offered.findIndex((c) => c.id === 'ce-rubberStamp');
+  env.check(at >= 0 && offered[at].star, where + ': seed 8 offers Rubber Stamp, a star card');
+  const p = await g.run(pageStarFace);
+  const st = p.stars[at];
   env.note(where + ' star: ' + JSON.stringify(st));
-  env.check(!!st && p.stars.slice(1).every((x) => x === null), where + ': the star only on the star card (' + fam + ')');
+  env.check(!!st && p.stars.every((x, i) => (i === at) === (x !== null)), where + ': the star only on the star card');
   env.check(st && st.inLetter && st.after && /^[CBAS]$/.test(st.letter) && st.color === st.letterColor && st.size > 4 && st.size < 14,
     where + ': a small star right after the tier letter, in the letter\'s rarity colour');
   env.check(st && /Star card: offered about a third as often\./.test(st.label), where + ': the card\'s label says it is a star card');
   env.check(st && st.gap >= 4, where + ': at least 4px between the star and the milestone label (' + (st && st.gap) + 'px)');
-  await shot('star');
+  await shot('pool-draft');
+  if (where === 'phone') {
+    await g.run((i) => document.querySelectorAll('[data-test="draft-pick"]')[i].scrollIntoView({ block: 'center' }), at);
+    await sleep(300);
+    await shot('star');
+  }
   // The other widths of this screen: the gap holds at each.
-  for (const w of (where === 'phone' ? [320, 430, 600] : [1000, 1366])) {
+  const sizes = where === 'phone' ? [320, 430, 600, 390] : [1000, 1366, 1440];
+  for (const w of sizes) {
     if (where === 'phone') await g.page.mobileViewport(w, 844); else await g.page.viewport(w, 900);
     await sleep(400);
-    const q = (await g.run(pageStarFace)).stars[0];
+    const q = (await g.run(pageStarFace)).stars[at];
     env.check(q && q.gap >= 4, where + ' at ' + w + ' wide: at least 4px between the star and "' + (q && q.stage) + '" (' + (q && q.gap) + 'px)');
   }
+  // Take Rubber Stamp: it waits in the hand as Ready (rule 14), with the week cards.
+  await press('draft-pick', at);
+  await press('draft-take');
+  await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await g.waitScreen('week-ready');
+  await press('report-minimize');
+  await g.waitNoScreen();
+  if (where === 'phone') { await press('perks-button'); await sleep(400); }
+  const ready = await g.run((phone) => {
+    const sel = phone ? '[data-test="perk-sheet"] [data-test="perk-card"][data-perk-key="ready:ce-rubberStamp"]' : '[data-test="perks"] [data-slot="ready"][data-perk="ce-rubberStamp"]';
+    const e = document.querySelector(sel);
+    if (!e) return null;
+    const st = e.querySelector('[data-test="card-star"]'), lab = st ? st.parentElement.nextElementSibling : null;
+    return { text: e.textContent, label: e.getAttribute('aria-label'), shown: e.getClientRects().length > 0, star: !!st,
+      gap: st && lab ? Math.round((lab.getBoundingClientRect().left - st.getBoundingClientRect().right) * 10) / 10 : null };
+  }, where === 'phone');
+  if (where === 'phone') {
+    // The phone's perk sheet lists week cards as rows ("· ready"); a tap shows the full card face in its details box.
+    env.check(ready && ready.shown && /^Rubber Stamp · ready$/.test(ready.text), 'phone: Rubber Stamp waits with the week cards as "ready" (' + JSON.stringify(ready) + ')');
+    await g.tap('perk-card', await g.run(() => Array.from(document.querySelectorAll('[data-test="perk-sheet"] [data-test="perk-card"]')).findIndex((e) => e.getAttribute('data-perk-key') === 'ready:ce-rubberStamp')));
+    await sleep(300);
+    const face = await g.run(() => { const f = document.querySelector('[data-test="perk-detail-card"]'); return f ? { text: f.textContent, star: !!f.querySelector('[data-test="card-star"]') } : null; });
+    env.check(face && face.star && /Ready until used|Until used|Ready/.test(face.text) && /Rubber Stamp/.test(face.text), 'phone: its details show the card face, star and "Ready" (' + JSON.stringify(face) + ')');
+  } else {
+    env.check(ready && ready.shown && /Ready/.test(ready.text) && /^Ready perk: Rubber Stamp$/.test(ready.label) && ready.star,
+      where + ': Rubber Stamp waits in the hand as Ready, with its star (' + JSON.stringify(ready) + ')');
+    env.check(ready && ready.gap >= 4, where + ': at least 4px between the star and "Ready" on the hand card (' + (ready && ready.gap) + 'px)');
+  }
+  env.check(await g.run(() => window.idlePMState.readyCards.map((c) => c.familyId).join()) === 'ce-rubberStamp', where + ': held as a Ready card');
+  await shot('ready');
 }
-flows['card-star'] = async function (env) {
+flows['ce-cards'] = async function (env) {
   const g = await env.game();
-  await g.startWeek1('seed=4&week=4&issueChance=0');
+  await g.startWeek1('seed=8&pool=ce&week=4&issueChance=0');
   await g.speed(5);
-  await starDraft(env, g, 'desktop');
-  const m = await mobileGame(env, [390, 844], 'seed=4&week=4&issueChance=0');
+  await ceDraft(env, g, 'desktop');
+  const m = await mobileGame(env, [390, 844], 'seed=8&pool=ce&week=4&issueChance=0');
   m.touch = true;
   await m.waitScreen('opening');
+  const opening = await m.run(() => window.idlePMState.opening.offered.map((c) => c.familyId));
+  env.check(opening.every((id) => /^ce-/.test(id)), 'phone: the opening draft deals only Capacity Engineering cards too (' + opening.join(', ') + ')');
   await m.tap('opening-pick', 0, 'dialog');
   await m.tap('opening-take');
   await m.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
   await m.tap('main-action');
   await m.phoneSpeed(5);
-  await starDraft(env, m, 'phone');
+  await ceDraft(env, m, 'phone');
+  // The CE card with the longest text (Tribal Knowledge, seed 4) on the phone: its text whole inside its card face.
+  const t = await mobileGame(env, [390, 844], 'seed=4&pool=ce&week=4&issueChance=0');
+  t.touch = true;
+  await t.waitScreen('opening');
+  await t.tap('opening-pick', 0, 'dialog');
+  await t.tap('opening-take');
+  await t.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await t.tap('main-action');
+  await t.phoneSpeed(5);
+  await t.waitFor(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], 30000, 'the draft');
+  await t.waitScreen('draft'); // its no-scroll check, with the longest card in it
+  await t.run(() => document.querySelector('[data-test="dialog"] [data-perk-face="ce-tribal"]').scrollIntoView({ block: 'center' }));
+  await sleep(400);
+  const f = await t.run(pageFaceText, 'ce-tribal');
+  env.note('phone longest text: ' + JSON.stringify(f));
+  env.check(f && /^Capacity Engineering works \d+% faster for each week in a row/.test(f.text) && f.inside && !f.clipped, 'phone: the longest CE text is whole inside its card face');
+  if (env.shots) await t.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + '-phone-longest.png'));
 };
-flows['card-star'].timeout = 120000;
+flows['ce-cards'].timeout = 150000;
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'board-layout', 'ends', 'phone-ends', 'board-on-screen'];
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards'];
 
 // ---------- Build 14.0 follow-up: board layout ----------
 // The dock never covers the perk hand (desktop, any width), every column lines up (with and without auto-clickers), the

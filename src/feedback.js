@@ -58,7 +58,10 @@
   // The points are only used where needed: see fitNameBreaks.
   const NAME_BREAKS = {};
   ('Munic-i-pal-ity Pro-duc-tiv-ity Mobi-li-za-tion Re-sub-mit-tal Esca-la-tion Acti-va-tion Expe-diter Over-time Capac-ity ' +
-    'Con-tract Draft-ers Tem-plate Ap-proval Com-plete Prior-ity Red-line Kick-off Back-log Coun-ter Stag-ing Hous-ing Re-start Over-due')
+    'Con-tract Draft-ers Tem-plate Ap-proval Com-plete Prior-ity Red-line Kick-off Back-log Coun-ter Stag-ing Hous-ing Re-start Over-due ' +
+    // 17.0: Capacity Engineering's new cards.
+    'Fore-cast Snap-shot Hand-off Head-room Over-built Opin-ion Re-port-ing Hy-giene Spread-sheet Util-i-za-tion Sched-ule ' +
+    'Assis-tant Knowl-edge Com-mit-tee Ana-lyst Week-end Mara-thon Bor-rowed De-signer Plan-ning Off-site')
     .split(' ').forEach(function (w) { NAME_BREAKS[w.replace(/-/g, '')] = w.replace(/-/g, '\u00AD'); });
   function nameBreaks(name) {
     return String(name).replace(/[A-Za-z]+/g, function (w) { return NAME_BREAKS[w] || w; });

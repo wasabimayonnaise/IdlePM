@@ -84,6 +84,9 @@
     if (c.aged && !(job && job.aged[stageId])) return false;
     if (c.firstDays !== undefined && !(state.simMs < c.firstDays * dayMs(state) - EPS)) return false;
     if (c.sameHub && !(job && state.lastHub[stageId] === job.hub)) return false;
+    if (c.bottleneck && bottleneck(state) !== stageId) return false;
+    if (c.queueEmpty && queueOrder(state, c.queueEmpty).length > 0) return false;
+    if (c.smallest && !(job && job.cardFlags && job.cardFlags['smallest:' + stageId])) return false;
     return true;
   }
   // The cards in effect whose effects of this hook and type act on a milestone now: [{ card, def, effect, value }].
@@ -91,8 +94,10 @@
     const out = [];
     activeCards(state).forEach(function (card) {
       const d = cardDef(state, card.familyId);
-      if (d.kind === 'fiscal' || d.stage !== stageId) return;
+      if (d.kind === 'fiscal') return;
       d.effects.forEach(function (e) {
+        // An effect acts on its card's milestone, or on the one it names (Ahead of Schedule's Design speed).
+        if ((e.stage || d.stage) !== stageId) return;
         if (e.hook === hook && e.type === type && effectApplies(state, e, stageId, job)) out.push({ card: card, def: d, effect: e, value: effectValue(state, card, e) });
       });
     });
@@ -115,7 +120,13 @@
   function cardValue(state, card) {
     const f = cardDef(state, card.familyId);
     if (f.kind === 'fiscal') return null;
-    return boostedValue(f.tiers[card.rarity], cardBoost(state, f));
+    const base = f.tiers[card.rarity], pct = cardBoost(state, f);
+    if (!pct) return base;
+    // A threshold (End-of-Week Flush): a boost lowers it (rule 12: boosts raise only the upside). A card with a step rounds
+    // its boosted value to it (workdays and click multipliers 0.25, click rates 0.05; rule 1).
+    if (f.lowerIsBetter) return Math.floor(base / (1 + pct / 100) + 0.5 + 1e-9);
+    if (f.step) return Math.round(Math.floor(base * (1 + pct / 100) / f.step + 0.5 + 1e-9) * f.step * 100) / 100;
+    return boostedValue(base, pct);
   }
   // A tier value with its boosts (% added together first): rounded once, whole numbers to whole (.5 rounds up), others to
   // 2 decimals (cards-v2.md section 5, fix 5). The tiny step keeps a .5 that floating point stores as .4999... rounding up.
@@ -184,7 +195,12 @@
   }
 
   function stageSlots(state, stageId) {
-    let slots = stageById(state, stageId).slots + cardSum(state, 'slots', 'slotAdd', stageId) + T.value(state, stageId, 'slot');
+    // Rule 8: cards never take a milestone below 1 slot (Capacity Committee, Borrowed Designer's Design -1). The floor is
+    // for cards only: issues (tempMods) and abilities apply after it, as before.
+    const add = cardEffects(state, 'slots', 'slotAdd', stageId);
+    let slots = stageById(state, stageId).slots + T.value(state, stageId, 'slot') + add.reduce(function (a, x) { return a + Math.max(0, x.value); }, 0);
+    const less = add.reduce(function (a, x) { return a + Math.min(0, x.value); }, 0);
+    if (less) slots = Math.max(Math.min(slots, 1), slots + less);
     const now = absNow(state);
     state.tempMods.forEach(function (m) { if (m.stage === stageId && m.untilAbs > now + EPS) slots += m.add; });
     slots += abilitySlots(state, stageId);
@@ -194,9 +210,26 @@
   // Speed bonuses are additive percentages on the stage's base speed.
   // unit (optional): the Job's unit of work (the Job, or one housing) for the tech tree's "last 20% of the work" upgrades.
   function speedBonus(state, job, stageId, unit) {
-    const pct = cardSum(state, 'speed', 'speedPct', stageId, job);
+    const pct = cardSum(state, 'speed', 'speedPct', stageId, job) + cardStackSpeed(state, job, stageId);
     return pct + treeSpeed(state, job, stageId, unit);
   }
+  // Speed cards that count: per Job waiting in the milestone's queue (Peak Season Forecast, up to max Jobs) and per week
+  // stacked (Tribal Knowledge, up to cap weeks: state.cardStacks).
+  function cardStackSpeed(state, job, stageId) {
+    let pct = 0;
+    const perQ = cardEffects(state, 'speed', 'perQueued', stageId, job);
+    if (perQ.length) {
+      const q = queueOrder(state, stageId).length;
+      perQ.forEach(function (x) { pct += x.value * Math.min(q, x.effect.max || q); });
+    }
+    cardEffects(state, 'speed', 'perStack', stageId, job).forEach(function (x) {
+      const st = state.cardStacks && state.cardStacks[x.def.id];
+      pct += x.value * Math.min(st ? st.n : 0, x.effect.cap || Infinity);
+    });
+    return pct;
+  }
+  // Planning Offsite: the milestone does no work this week (its rate and its Follow Ups are 0).
+  function stopped(state, stageId) { return cardEffects(state, 'stop', 'noWork', stageId).length > 0; }
   // Tech tree speed: the start node and line 1's first upgrade, the housing-count upgrades, the aged-queue upgrade, the
   // closeout upgrades (once a unit is 80% done), Lessons Learned and Mobilized Crew. 0 with an empty tree.
   function treeSpeed(state, job, stageId, unit) {
@@ -210,6 +243,7 @@
     return pct;
   }
   function rate(state, job, stageId, unit) {
+    if (stopped(state, stageId)) return 0;
     return stageById(state, stageId).speed * (1 + speedBonus(state, job, stageId, unit) / 100) * abilityRate(state, stageId) * DAYS / weekMs(state);
   }
 
@@ -507,6 +541,22 @@
   function onFirstStart(state, job, stageId) {
     if (job.started[stageId]) return;
     job.started[stageId] = true;
+    // Sticky-Note Queue: a Job that starts while it is the smallest in the queue (fewest housings; a tie counts) is marked.
+    const sticky = activeCards(state).some(function (card) {
+      const d = cardDef(state, card.familyId);
+      return d.kind !== 'fiscal' && d.effects.some(function (e) { return e.if && e.if.smallest && (e.stage || d.stage) === stageId; });
+    });
+    if (sticky) {
+      const others = queueOrder(state, stageId).filter(function (j) { return j !== job; });
+      if (others.every(function (j) { return job.housings <= j.housings; })) (job.cardFlags = job.cardFlags || {})['smallest:' + stageId] = true;
+    }
+    // Peak-Hour Snapshot: the first Job to start the milestone this week starts that far along.
+    const head = cardEffects(state, 'onStart', 'headStart', stageId, job);
+    if (head.length && !cardWeekFlag(state, 'headStart:' + stageId)) {
+      const pct = Math.min(95, head.reduce(function (a, x) { return a + x.value; }, 0));
+      (job.cur ? [job.cur] : job.h.filter(function (h) { return !h.done; })).forEach(function (u) { u.progress = Math.max(u.progress, u.work * pct / 100); });
+      job.notes.push(stageById(state, stageId).name + ': ' + head[0].def.name + ' started ' + pct + '% done');
+    }
     const streak = cardSum(state, 'onStart', 'workCut', stageId, job);
     if (streak) {
       const f = 1 - streak / 100;
@@ -553,6 +603,15 @@
       delete t.flags['lessons:' + stageId];
       job.notes.push(stageById(state, stageId).name + ': Lessons Learned +' + boost + '% speed');
     }
+  }
+
+  // A once-a-week mark (state.cardWeek: the week it belongs to and its marks): false the first time it is asked in a week.
+  function cardWeekFlag(state, key) {
+    const wk = state.year + ':' + state.week;
+    if (!state.cardWeek || state.cardWeek.week !== wk) state.cardWeek = { week: wk, marks: {} };
+    if (state.cardWeek.marks[key]) return true;
+    state.cardWeek.marks[key] = true;
+    return false;
   }
 
   function fillSlots(state) {
@@ -602,12 +661,26 @@
     const stageId = job.stage;
     // Sign-off cards: bonus passings, recorded now and paid when the whole Job clears. At most once per Job per milestone:
     // a Job sent back (e.g. Permitting rework into Design) does not earn it again.
-    const signOffs = cardEffects(state, 'onStageFinish', 'signOff', stageId, job);
-    const mc = signOffs.reduce(function (a, x) { return a + x.value; }, 0);
-    const paid = job.signOffs.some(function (m) { return m.stage === stageId && !m.tree; });
-    if (mc && !paid) {
-      job.signOffs.push({ label: signOffs[0].def.name, bonus: mc, stage: stageId });
-    }
+    // Cards v2, rule 10: each card pays once per Job (a line of its own; card: its family). An older line without a card id
+    // is matched by its card's name.
+    const paidBy = function (def) { return job.signOffs.some(function (m) { return m.stage === stageId && !m.tree && (m.card ? m.card === def.id : m.label === def.name); }); };
+    cardEffects(state, 'onStageFinish', 'signOff', stageId, job).forEach(function (x) {
+      if (x.value && !paidBy(x.def)) job.signOffs.push({ label: x.def.name, bonus: x.value, stage: stageId, card: x.def.id });
+    });
+    // Spreadsheet of Truth: every Nth Job to finish the milestone (counted once per Job) pays, like a sign-off.
+    cardEffects(state, 'onStageFinish', 'everyNth', stageId, job).forEach(function (x) {
+      const seen = job.cardFlags && job.cardFlags['counted:' + x.def.id + ':' + stageId];
+      if (seen) return;
+      (job.cardFlags = job.cardFlags || {})['counted:' + x.def.id + ':' + stageId] = true;
+      const c = state.cardStacks = state.cardStacks || {};
+      const st = c[x.def.id] = c[x.def.id] || { n: 0 };
+      st.n += 1;
+      if (st.n % x.effect.every === 0 && !paidBy(x.def)) job.signOffs.push({ label: x.def.name, bonus: x.value, stage: stageId, card: x.def.id });
+    });
+    // Headroom Margin, Capacity Committee: more raw passings when the Job clears (like the tree's, once per milestone).
+    const cardRaw = cardSum(state, 'onStageFinish', 'rawPct', stageId, job);
+    if (cardRaw && !(job.cardRaw && job.cardRaw[stageId])) { job.cardRaw = Object.assign({}, job.cardRaw); job.cardRaw[stageId] = cardRaw; }
+    const handoff = cardEffects(state, 'onStageFinish', 'handoff', stageId, job);
     // Tech tree: the line 3 sign-off pay upgrade (bonus passings, once per Job per milestone, paid when the Job clears) and
     // the raw-passings upgrade (+1% per level for each milestone the Job finishes, added to its raw passings when it clears).
     const so = T.value(state, stageId, 'signOff');
@@ -629,8 +702,9 @@
       // Ability Launch Party: Jobs clearing while it runs deliver more raw passings (added like the tree's).
       const party = abilityRunning(state, 'launch-party');
       if (party) { job.launchParty = AB.get('launch-party').pct; party.targets.push(job.id); job.notes.push('Launch Party +' + job.launchParty + '% raw passings'); }
-      if (job.treeRaw || job.launchParty) {
-        const pct = Object.keys(job.treeRaw || {}).reduce(function (a, k) { return a + job.treeRaw[k]; }, 0) + (job.launchParty || 0);
+      if (job.treeRaw || job.launchParty || job.cardRaw) {
+        const sum = function (o) { return Object.keys(o || {}).reduce(function (a, k) { return a + o[k]; }, 0); };
+        const pct = sum(job.treeRaw) + sum(job.cardRaw) + (job.launchParty || 0);
         job.extraRaw = Math.round(job.passings * pct / 100);
       }
       // Rounded so float drift between tick sizes can't reorder the scoring tie-breaker.
@@ -638,6 +712,18 @@
       return;
     }
     enterStage(state, job, next);
+    // Clean Handoff: the Job goes to the front of the next milestone's queue (behind Jobs the player moved, rule 4) and
+    // needs less work there.
+    const ho = handoff.filter(function (x) { return x.effect.to === next; });
+    if (ho.length) {
+      const q = queueOrder(state, next).filter(function (j) { return j !== job; });
+      const i = q.findIndex(function (j) { return !(j.moved && j.moved[next]); });
+      if (i >= 0) job.seq = i > 0 ? (q[i - 1].seq + q[i].seq) / 2 : q[i].seq - 1;
+      const pct = Math.min(90, ho.reduce(function (a, x) { return a + x.value; }, 0));
+      if (job.cur) cutWork(job.cur, 1 - pct / 100);
+      else job.h.forEach(function (h) { cutWork(h, 1 - pct / 100); });
+      job.notes.push(stageById(state, next).name + ': ' + ho[0].def.name + ' -' + pct + '% work, front of the queue');
+    }
   }
 
   function activeUnits(state) {
@@ -646,7 +732,25 @@
       if (job.cur && job.cur.active) units.push({ job: job, unit: job.cur, rate: rate(state, job, job.stage, job.cur) });
       else if (job.h) job.h.forEach(function (h) { if (h.active) units.push({ job: job, unit: h, rate: rate(state, job, job.stage, h) }); });
     });
-    return units;
+    return units.concat(shadowUnits(state));
+  }
+  // Shadow Analyst (rule 16): while every slot of its milestone is busy, the front queued Job's next unit of work moves
+  // along at a share of its speed. It is not active: it stops short of done and finishes once it starts in a slot.
+  function shadowUnits(state) {
+    const out = [];
+    state.config.stages.forEach(function (st) {
+      const fx = cardEffects(state, 'shadow', 'queuedRate', st.id);
+      if (!fx.length) return;
+      const used = stageJobs(state, st.id).reduce(function (a, j) { return a + activeCount(j); }, 0);
+      if (stageSlots(state, st.id) - used > 0) return;
+      const job = queueOrder(state, st.id)[0];
+      if (!job) return;
+      const unit = job.cur ? job.cur : job.h.find(function (h) { return !h.active && !h.done; });
+      if (!unit || unit.progress >= unit.work - WORK_TOL) return;
+      const share = Math.min(100, fx.reduce(function (a, x) { return a + x.value; }, 0)) / 100;
+      out.push({ job: job, unit: unit, rate: rate(state, job, st.id, unit) * share, shadow: true });
+    });
+    return out;
   }
 
   function completeUnits(state, units) {
@@ -731,6 +835,9 @@
       return effects.length ? effects.map(function (e) { return describeEffect(state, issue, e); }) : ['No delay.'];
     };
     const adj = treeIssueAdjust(state, tpl, issue);
+    // Rubber Stamp (Ready, rule 14): the Risky choice wins for sure; the card is used only if Risky is chosen.
+    const stamp = readyEffects(state, 'risky', 'autoWin', tpl.stage)[0];
+    if (stamp) { issue.stamp = stamp.def.id; adj.notes.push(stamp.def.name + ': the Risky choice wins for sure and pays ' + stamp.value + ' bonus passings.'); }
     issue.options = tpl.options.map(function (opt) {
       const use = optionAvailable(state, job, opt) ? opt : opt.fallback;
       const o = { kind: opt.kind, label: use.label, substituted: use !== opt };
@@ -740,7 +847,8 @@
           const effects = adj.effects(clone(use[k].effects), k);
           o[k] = { label: use[k].label, effects: effects, consequences: describe(effects) };
         });
-        const pct = Math.round(use.chance * 100);
+        if (stamp) o.chance = 1;
+        const pct = Math.round((stamp ? 1 : use.chance) * 100);
         o.consequences = [pct + '% ' + o.success.label + ': ' + o.success.consequences.join(' '),
           (100 - pct) + '% ' + o.failure.label + ': ' + o.failure.consequences.join(' ')];
       } else {
@@ -761,9 +869,12 @@
   // further levels: that Design redo goes 15% faster each).
   function treeIssueAdjust(state, tpl, issue) {
     const stage = tpl.stage, notes = [];
-    if (!state.tree || !T.any(state)) return { chance: function (c) { return c; }, effects: function (e) { return e; }, notes: notes };
-    const up = T.value(state, stage, 'risky') / 100;
+    // Rule 15: a card's Risky win chance (Second Opinion) adds to the tree's Calculated Risk, up to the same cap (80%).
+    const cardUp = cardSum(state, 'risky', 'winPct', stage) / 100;
     const cap = state.config.tree.riskyCap;
+    const raise = function (up) { return function (c) { return up ? Math.round(Math.min(Math.max(c, cap), c + up) * 100) / 100 : c; }; };
+    if (!state.tree || !T.any(state)) return { chance: raise(cardUp), effects: function (e) { return e; }, notes: notes };
+    const up = T.value(state, stage, 'risky') / 100 + cardUp;
     const pm = state.tree.flags['postMortem:' + stage], half = pm ? (typeof pm === 'number' ? pm : 0.5) : 0;
     if (half) { issue.postMortem = true; notes.push('Post-Mortem: this issue costs ' + (half === 0.5 ? 'half' : Math.round(half * 100) + '%') + '.'); }
     const cut = T.nodes(stage).filter(function (n) { return n.effect.type === 'templateCut' && n.effect.template === tpl.id && T.owned(state, n.id); })[0];
@@ -778,7 +889,7 @@
     const days = function (e, f) { if (typeof e.days === 'number') e.days = round2(e.days * f); };
     return {
       notes: notes,
-      chance: function (c) { return up ? Math.round(Math.min(Math.max(c, cap), c + up) * 100) / 100 : c; },
+      chance: raise(up),
       effects: function (effects, branch) {
         let out = effects;
         if (free) out = out.filter(function (e) { return free.effect.field === 'slots' ? e.type !== 'tempSlots' : false; });
@@ -906,6 +1017,7 @@
       return false;
     }
     state.issue = buildIssue(state, c.tpl, c.job);
+    cardsOnIssue(state, c.tpl.stage);
     if (state.issue.postMortem) delete state.tree.flags['postMortem:' + c.tpl.stage];
     return true;
   }
@@ -991,6 +1103,7 @@
   function finishIssue(state, choiceIndex, choiceLabel, effects, outcome, nowMs) {
     const issue = state.issue;
     if (outcome.kind === 'risky' || outcome.ability === 'escalate') treeOnRisky(state, issue.stage, !!outcome.success);
+    if (outcome.kind === 'risky') cardsOnRisky(state, issue, !!outcome.success);
     effects.forEach(function (e) { applyEffect(state, issue, e); });
     const base = clone(issue);
     delete base.pending;
@@ -1029,6 +1142,25 @@
     if (amount) t.pending.push({ label: end.name + (success ? '' : ' (loss)'), amount: amount });
   }
 
+  // Cards after a Risky roll: Rubber Stamp is used and pays; Near-Miss Reporting pays on a loss. Both are paid at the week's
+  // settlement (state.cardPay, like the tree's Risky payouts).
+  function cardsOnRisky(state, issue, success) {
+    const pay = function (def, amount) { if (amount > 0) (state.cardPay = state.cardPay || []).push({ card: def.id, label: def.name, amount: amount }); };
+    if (issue.stamp) {
+      const x = readyEffects(state, 'risky', 'autoWin', issue.stage).filter(function (r) { return r.def.id === issue.stamp; })[0];
+      if (x) { useReadyCard(state, x.def.id); pay(x.def, x.value); }
+    }
+    if (!success) cardEffects(state, 'risky', 'lossPay', issue.stage).forEach(function (x) { pay(x.def, x.value); });
+  }
+  // Tribal Knowledge: an issue in the milestone starts its count over (state.cardStacks; the week's end adds a week).
+  function cardsOnIssue(state, stageId) {
+    activeCards(state).forEach(function (card) {
+      const d = cardDef(state, card.familyId);
+      if (d.kind === 'fiscal' || !d.effects.some(function (e) { return e.hook === 'speed' && e.type === 'perStack' && (e.stage || d.stage) === stageId; })) return;
+      const c = state.cardStacks = state.cardStacks || {};
+      c[d.id] = { n: 0, hit: true };
+    });
+  }
   // A Risky-payout end's further levels: +50% each (Zero Incident Record: both of its payouts).
   function payMult(state, stage) { return 1 + T.value(state, stage, 'riskyPayout') / 100; }
 
@@ -1039,15 +1171,23 @@
   function followUpView(state, jobId) {
     const cfg = state.config.followUp, job = state.jobs.find(j => j.id === jobId);
     if (!cfg || !job || !stageById(state, job.stage)) return { available: false, reason: 'Follow Up unavailable.' };
+    const off = stopped(state, job.stage) ? cardEffects(state, 'stop', 'noWork', job.stage)[0].def.name : null;
     const reason = !canRun(state) ? 'Available while the week is running.' :
-      !activeCount(job) ? 'This Job is waiting for a slot.' : '';
+      !activeCount(job) ? 'This Job is waiting for a slot.' :
+      off ? off + ': ' + stageById(state, job.stage).name + ' does no work this week.' : '';
     return { stage: job.stage, workDays: clickWorkDays(state) * clickMult(state, job.stage), available: !reason, reason };
   }
   // Clicks count in game time: a manual click (per real second) is worth the 1x value times the speed, so a steady clicking
   // pace credits the same work per game week at every speed (see config followUp).
   function clickWorkDays(state) { return state.config.followUp.workDaysPerClickAt1x * state.timeSpeed; }
   // Tech tree line 1 second upgrade: Follow Ups on the milestone's Jobs are worth more.
-  function clickMult(state, stageId) { return 1 + T.value(state, stageId, 'click') / 100; }
+  // Cards v2, rule 3: click cards (clickPct adds to the tree's %, clickTimes multiplies) count for Follow Ups and for the
+  // automatic ones alike (runAutos uses this too). A stopped milestone (Planning Offsite) gets no work from either.
+  function clickMult(state, stageId) {
+    if (stopped(state, stageId)) return 0;
+    const times = cardEffects(state, 'click', 'clickTimes', stageId).reduce(function (m, x) { return m * x.value; }, 1);
+    return (1 + (T.value(state, stageId, 'click') + cardSum(state, 'click', 'clickPct', stageId)) / 100) * times;
+  }
   // A player's Follow Up (mouse or keyboard). Automatic clicks (line D and Crew Check-In) run in the clock: runAutos.
   // fixedClicks (scripted players and tests only; the page never passes it): that many clicks at the 1x value, at any speed.
   function followUp(state, jobId, nowMs, expectedStage, fixedClicks) {
@@ -1057,7 +1197,7 @@
     const v = followUpView(state, jobId);
     if (!v.available) return { ok: false, reason: v.reason };
     if (v.stage !== before.stage || (expectedStage && v.stage !== expectedStage)) return { ok: false, reason: 'This Job moved to another milestone.' };
-    const target = activeUnits(state).filter(u => u.job.id === jobId)
+    const target = activeUnits(state).filter(u => u.job.id === jobId && !u.shadow)
       .sort((a,b) => (a.unit.work-a.unit.progress)-(b.unit.work-b.unit.progress))[0];
     if (!target) return { ok: false, reason: 'No active work to follow up on.' };
     const want = fixedClicks > 0 ? state.config.followUp.workDaysPerClickAt1x * fixedClicks * clickMult(state, v.stage) : v.workDays;
@@ -1114,9 +1254,30 @@
     }
     if (!state.issue && state.simMs >= total - EPS) {
       state.simMs = total;
+      weekEndCards(state);
       state.phase = 'friday';
     }
     return state.simMs - start;
+  }
+
+  // End-of-Week Flush: when the week ends, every Job of the milestone more than the card's share done (each unit of work,
+  // active or waiting) finishes it.
+  function weekEndCards(state) {
+    let moved = false;
+    state.config.stages.forEach(function (st) {
+      const fx = cardEffects(state, 'weekEnd', 'finishOver', st.id);
+      if (!fx.length) return;
+      const over = Math.min.apply(null, fx.map(function (x) { return x.value; })) / 100;
+      const units = [];
+      stageJobs(state, st.id).forEach(function (job) {
+        const list = job.cur ? [job.cur] : job.h.filter(function (h) { return !h.done; });
+        if (!list.length || !list.every(function (u) { return u.work > 0 && u.progress / u.work > over + 1e-9; })) return;
+        list.forEach(function (u) { u.active = true; u.progress = u.work; units.push({ job: job, unit: u }); });
+        job.notes.push(st.name + ': ' + fx[0].def.name + ' finished it at the week\'s end');
+      });
+      if (units.length) { completeUnits(state, units); moved = true; }
+    });
+    if (moved) fillSlots(state);
   }
 
   // Stats: slot use and queue length per stage during one step (the board does not change inside a step).
@@ -1171,9 +1332,27 @@
     state.issuePlan = plan.atMs === null ? null : { atMs: plan.atMs, stage: plan.stage };
     if (state.abilities) autoState(state).next = AUTO_MS;
     processArrivals(state);
+    weekStartCards(state);
     fillSlots(state);
     state.nextIssuePlan = state.week >= totalWeeks(state) ? planIssue(state, state.year + 1, 1) : planIssue(state, state.year, state.week + 1);
     return { ok: true };
+  }
+
+  // Cards at the start of their week: Weekend Load Study moves every active Job of its milestone a number of workdays along;
+  // Bulk Survey Pull makes every Job waiting in its queue that share done (never less done than it was).
+  function weekStartCards(state) {
+    const done = [];
+    state.config.stages.forEach(function (st) {
+      const days = cardSum(state, 'weekStart', 'progressDays', st.id), pct = Math.min(95, cardSum(state, 'weekStart', 'queuedPct', st.id));
+      if (!days && !pct) return;
+      stageJobs(state, st.id).forEach(function (job) {
+        (job.cur ? [job.cur] : job.h.filter(function (h) { return !h.done; })).forEach(function (u) {
+          if (u.active && days) { u.progress = Math.min(u.work, u.progress + days); done.push({ job: job, unit: u }); }
+          else if (!u.active && pct) u.progress = Math.max(u.progress, Math.min(u.work, u.work * pct / 100));
+        });
+      });
+    });
+    if (done.length) completeUnits(state, done);
   }
 
   function pause(state, nowMs) {
@@ -1224,7 +1403,7 @@
     const eligible = state.jobs.filter(function (j) { return j.clearedWeek !== null && j.settledWeek === null; });
     const result = scoring.scoreWeek(eligible, fiscalCards(state), { clearWeight: clearWeight(state) });
     eligible.forEach(function (j) { j.settledWeek = state.week; });
-    const treeBonus = treeWeekBonuses(state, eligible, result);
+    const treeBonus = treeWeekBonuses(state, eligible, result).concat(cardWeekBonuses(state));
     if (treeBonus.length) {
       result.weeklyBonuses = result.weeklyBonuses.concat(treeBonus);
       result.bonusPassings += treeBonus.reduce(function (a, b) { return a + b.amount; }, 0);
@@ -1233,6 +1412,9 @@
     const settlement = deepFreeze(Object.assign({ week: state.week, cardsInEffect: clone(activeCards(state)) }, clone(result)));
     state.settlements.push(settlement);
     addBonus(state, settlement.rawPassings, settlement.bonusPassings);
+    weekStacks(state);
+    const offsite = draftCards(state);
+    for (let i = 0; i < offsite.tokens; i++) addToken(state);
 
     if (weekOfMonth(state) >= state.config.weeksPerMonth) {
       // Reroll token: monthly RAW passings must strictly exceed the target; bonus passings never count.
@@ -1268,9 +1450,42 @@
     } else {
       state.phase = 'draft';
       const offered = dealCards(state, draftCount(state));
-      state.draft = { offered: offered, rollover: false, rerolled: false, free: 0, shown: ids(offered) };
+      state.draft = { offered: offered, rollover: false, rerolled: false, free: offsite.rerolls, shown: ids(offered) };
     }
     return { ok: true, settlement: settlement };
+  }
+  // Bonus passings the cards earned this week (Rubber Stamp, Near-Miss Reporting), paid at its settlement as weekly lines.
+  function cardWeekBonuses(state) {
+    const out = (state.cardPay || []).map(function (p) {
+      return { cardId: p.card, stage: true, label: p.label + ' +' + p.amount, applied: true, amount: p.amount, reason: 'Risky roll' };
+    });
+    delete state.cardPay;
+    return out;
+  }
+  // Tribal Knowledge at the week's end: +1 week (up to its cap) when the week had no issue in its milestone.
+  function weekStacks(state) {
+    activeCards(state).forEach(function (card) {
+      const d = cardDef(state, card.familyId);
+      const e = d.kind !== 'fiscal' && d.effects.filter(function (x) { return x.hook === 'speed' && x.type === 'perStack'; })[0];
+      if (!e) return;
+      const c = state.cardStacks = state.cardStacks || {};
+      const st = c[d.id] || { n: 0 };
+      c[d.id] = st.hit ? { n: 0 } : { n: Math.min(e.cap || Infinity, st.n + 1) };
+    });
+  }
+  // Planning Offsite at the draft after its week: reroll tokens and free rerolls. { tokens, rerolls }
+  function draftCards(state) {
+    const out = { tokens: 0, rerolls: 0 };
+    state.activeWeekCards.forEach(function (card) {
+      const d = cardDef(state, card.familyId);
+      d.effects.forEach(function (e) {
+        if (e.hook !== 'draft') return;
+        const v = effectValue(state, card, e);
+        if (e.type === 'token') out.tokens += v;
+        if (e.type === 'freeRerolls') out.rerolls += v;
+      });
+    });
+    return out;
   }
 
   // Tech tree bonus passings paid at the week's settlement, as weekly bonus lines (tree: true): Risky-roll payouts waiting
@@ -1331,7 +1546,7 @@
     state.phase = 'draft';
     const offered = dealCards(state, draftCount(state));
     championCard(state, offered, []);
-    state.draft = { offered: offered, rollover: true, rerolled: false, free: freeRerolls(state), shown: ids(offered) };
+    state.draft = { offered: offered, rollover: true, rerolled: false, free: freeRerolls(state) + draftCards(state).rerolls, shown: ids(offered) };
     return { ok: true };
   }
 
@@ -1347,9 +1562,12 @@
     const od = state.config.openingDraft;
     const held = state.cardReserve && state.cardReserve.card ? state.cardReserve.card.familyId : null;
     // Rule 10: the cards marked opening (plain year perks), one per milestone, C or B; no star, week or Fiscal Close card.
-    const pool = state.config.cardFamilies.filter(function (d) {
-      return d.kind === 'year' && d.opening && !d.star && d.id !== held;
+    let pool = state.config.cardFamilies.filter(function (d) {
+      return d.kind === 'year' && d.opening && !d.star && d.id !== held && inTestPool(state, d);
     }).map(function (d) { return d.id; });
+    // ?pool=<group>: that group's opening cards (Fiscal Close has none: its cards), any number from one milestone.
+    const test = testPool(state);
+    if (test === 'fc') pool = state.config.cardFamilies.filter(function (d) { return d.kind === 'fiscal' && d.id !== held; }).map(function (d) { return d.id; });
     const count = od.count + extraCards(state);
     for (let i = pool.length - 1; i > 0; i--) {
       const k = Math.floor(rand(state, 'opening') * (i + 1));
@@ -1359,7 +1577,7 @@
     const offered = [];
     pool.forEach(function (id) {
       const f = family(state, id);
-      if (offered.length >= count || usedStages.indexOf(f.stage) >= 0) return;
+      if (offered.length >= count || (!test && usedStages.indexOf(f.stage) >= 0)) return;
       usedStages.push(f.stage);
       offered.push({ familyId: id, rarity: null });
     });
@@ -1368,6 +1586,7 @@
     offered.forEach(function (c) {
       let x = rand(state, 'opening') * total;
       c.rarity = od.rarities.find(function (r) { x -= w[r]; return x < 0; }) || od.rarities[0];
+      if (family(state, c.familyId).kind === 'fiscal') c.rarity = null;
     });
     tierUps(state, offered);
     state.openingDealt = true;
@@ -1408,10 +1627,19 @@
   // The families a draft can deal. avoid: families to leave out if enough others remain (a reroll's discards, rule 9).
   function draftPool(state, avoid) {
     const held = heldFamilies(state);
-    const pool = state.config.cardFamilies.filter(function (f) { return held.indexOf(f.id) < 0; }).map(function (f) { return f.id; });
+    const pool = state.config.cardFamilies.filter(function (f) { return held.indexOf(f.id) < 0 && inTestPool(state, f); }).map(function (f) { return f.id; });
     if (!avoid) return pool;
     const fresh = pool.filter(function (id) { return avoid.indexOf(id) < 0; });
     return fresh.length >= draftCount(state) ? fresh : pool;
+  }
+  // Test option ?pool=<group> (config.testPool; hand tests of new cards): every draft deals only that group's cards (a
+  // milestone id, or 'fc' for Fiscal Close) and the spread rules are lifted. Without it, every card is in the pool.
+  const TEST_POOLS = { ce: 'ce', design: 'design', permitting: 'permit', construction: 'construction', activation: 'activation', fc: null };
+  function testPool(state) { const p = state.config.testPool; return p && Object.prototype.hasOwnProperty.call(TEST_POOLS, p) ? p : null; }
+  function inTestPool(state, f) {
+    const p = testPool(state);
+    if (!p) return true;
+    return p === 'fc' ? f.kind === 'fiscal' : f.kind !== 'fiscal' && f.stage === TEST_POOLS[p];
   }
   // A family's draw weight (rules 2 and 4): a star card starWeight, a card shown in the previous draft times previousWeight.
   function drawWeight(state, id) {
@@ -1427,7 +1655,7 @@
     const pool = draftPool(state, avoid), picked = [], per = {};
     let fiscal = 0;
     while (picked.length < count && pool.length) {
-      const fits = pool.filter(function (id) {
+      const fits = testPool(state) ? pool : pool.filter(function (id) {
         const d = cardDef(state, id);
         return d.kind === 'fiscal' ? fiscal < dl.maxFiscal : (per[d.stage] || 0) < dl.maxPerMilestone;
       });
@@ -1529,12 +1757,15 @@
     } else {
       // Ribbon Cutting: a week card lasts its weeks (it carries into the week after; resolveDraft). A card that already
       // lasts more weeks (weeks) keeps them: Ribbon Cutting gives it only its value boost (rule 5).
+      // A card with its own weeks (Planning Offsite: 1) is not stretched either.
       const c = handCopy(card), rc = T.endLevel(state, 'weekCards');
-      if ((def.weeks || 1) > 1) c.weeks = def.weeks;
+      if (def.weeks) { if (def.weeks > 1) c.weeks = def.weeks; }
       else if (rc) c.weeks = state.config.ends.ribbonWeeks;
       state.nextWeekCards.push(c); stats.onPerk(state, state.week, { a: 'take', f: card.familyId, r: card.rarity });
     }
     if (fromReserve) state.cardReserve.card = null;
+    // A card taken anew starts its own count (Tribal Knowledge's weeks, Spreadsheet of Truth's Jobs).
+    if (state.cardStacks) delete state.cardStacks[card.familyId];
     cardOddsOnPick(state, card);
     resolveDraft(state);
     return { ok: true };
@@ -1634,7 +1865,7 @@
   // offered in this draft and rerolled away), the last offer becomes one from the families not in play and not yet offered
   // in this draft (discarded); the guaranteed card is marked champion.
   function championCard(state, offered, discarded) {
-    if (!T.endLevel(state, 'champion')) return offered;
+    if (!T.endLevel(state, 'champion') || (testPool(state) && testPool(state) !== 'fc')) return offered;
     discarded = discarded || [];
     const have = offered.find(function (c) { return cardDef(state, c.familyId).kind === 'fiscal' && discarded.indexOf(c.familyId) < 0; });
     if (have) { have.champion = true; return offered; }
@@ -2250,6 +2481,7 @@
     stageJobs: stageJobs, queueOrder: queueOrder, activeCount: activeCount, queuedCount: queuedCount,
     stageSlots: stageSlots, speedBonus: speedBonus, perk: perk, family: family, cardDef: cardDef, cardEffects: cardEffects, cardSum: cardSum, describeCard: describeCard,
     boostedValue: boostedValue, bottleneck: bottleneck, slotCardOf: slotCardOf, useReadyCard: useReadyCard, readyEffects: readyEffects,
+    clickMult: clickMult, draftPool: draftPool, activeUnits: activeUnits,
     cardOdds: cardOdds, heldFamilies: heldFamilies, drawWeight: drawWeight, cardsSeed: cardsSeed, clearWeight: clearWeight,
     jobById: jobById, jobView: jobView, whereIs: whereIs, pushDetail: pushDetail, clockView: clockView, monthView: monthView, fiscalYearView: fiscalYearView, monthMet: monthMet,
     totalWeeks: totalWeeks, dayMs: dayMs, weekMs: weekMs, treeWindow: treeWindow, buyUnlock: buyUnlock, tree: T,

@@ -15,6 +15,13 @@
   const url = { seeds: {}, custom: [], warnings: [] };
   if (params.get('week')) { url.weekSeconds = Math.max(1, Number(params.get('week'))); url.custom.push('week=' + url.weekSeconds); }
   if (params.get('issueChance')) { url.issueChance = Math.min(1, Math.max(0, Number(params.get('issueChance')))); url.custom.push('issueChance=' + url.issueChance); }
+  // ?pool=<group> (ce, design, permitting, construction, activation, fc): a test option for hand-testing new cards; every
+  // draft, the opening draft too, deals only that group's cards (engine testPool). Recorded as a custom setting.
+  if (params.get('pool')) {
+    const g = params.get('pool');
+    if (['ce', 'design', 'permitting', 'construction', 'activation', 'fc'].indexOf(g) >= 0) { url.pool = g; url.custom.push('pool=' + g); }
+    else url.warnings.push('Ignored ?pool=' + g + ': use ce, design, permitting, construction, activation or fc.');
+  }
   const urlSeed = function (name, apply) {
     const raw = params.get(name);
     if (!raw) return;
@@ -30,6 +37,7 @@
   function createRun(seed, seedSource) {
     const config = JSON.parse(JSON.stringify(PM.config));
     if (url.issueChance !== undefined) config.issues.chance = url.issueChance;
+    if (url.pool) config.testPool = url.pool;
     config.autoWeekReport = true;
     const opts = { seed: seed, seeds: Object.assign({}, url.seeds) };
     if (url.weekSeconds) opts.weekSeconds = url.weekSeconds;
@@ -451,7 +459,7 @@
     const label = o.small ? (slot === 'next' ? 'Next week' : slot === 'ready' ? 'Ready' : 'This week') : d.rarity ? d.rarityName : 'Scoring';
     const cls = 'chip mcard r-' + (d.rarity || 'F') + (o.small ? ' small' : '');
     const name = esc(label + ' perk: ' + d.name);
-    const inner = SH.cardFrame(card.familyId + ':' + (card.rarity || 'F'), { mini: true }) + '<span class="mc-top" aria-hidden="true"><span class="ix-l">' + letter + starMark(d) + '</span><span class="rar-label">' + esc(label) + '</span></span>' +
+    const inner = SH.cardFrame(card.familyId + ':' + (card.rarity || 'F'), { mini: true }) + '<span class="mc-top" aria-hidden="true"><span class="ix-l">' + letter + starMark(d, true) + '</span><span class="rar-label">' + esc(label) + '</span></span>' +
       '<span class="perk-name" aria-hidden="true">' + esc(FB.nameBreaks(d.name)) + '</span>';
     if (o.as === 'sheet') return '<button type="button" class="' + cls + '" data-test="perk-card" data-perk-key="' + esc(o.key) + '" aria-pressed="' + !!o.on + '" aria-label="' + name + '">' + inner +
       '<span class="selt" aria-hidden="true">Selected</span></button>';
@@ -697,12 +705,14 @@
     let html = '';
     cols.forEach(function (c) {
       const st = c.st;
-      const speedPct = E.perk(state, 'speed', st.id);
+      // The milestone's card speed for every Job (17.0: every card's speed effect without a Job condition, e.g. Load Study
+      // Marathon's Design -20%; a Job's own conditions show on its tile).
+      const speedPct = E.cardSum(state, 'speed', 'speedPct', st.id);
       const unit = st.level === 'job' ? 'Job' : 'housing';
       html += '<section class="col ms-' + st.id + (c === neck ? ' bottleneck' : '') + (st.id === phoneStage ? ' on' : '') + '" id="col-' + st.id + '" data-test="stage-' + st.id + '" data-stage="' + st.id + '"><div class="col-head">' +
         '<span class="badge' + (c === neck ? ' neck-ring' : '') + '" data-test="station-badge" aria-hidden="true">' + SH.compass(st.id) + STATION[st.id] + (c === neck ? balloon('neck', true) : '') + '</span><h2>' + esc(st.name) + '</h2>' +
         '<div class="slots label"><span aria-hidden="true">' + pips(c.used, c.slots) + '</span>' + (c === neck ? ' <b class="neck-label" data-test="neck-label">BOTTLENECK</b>' : c.free === 0 ? ' FULL' : '') + ' · ' + (unit === 'housing' ? 'housing · ' : '') +
-        '×' + fmt(st.speed) + (speedPct ? ' +' + speedPct + '%' : '') +
+        '×' + fmt(st.speed) + (speedPct ? (speedPct > 0 ? ' +' : ' −') + Math.abs(speedPct) + '%' : '') +
         '<span class="sr-only">: ' + c.used + ' of ' + c.slots + ' ' + unit + ' slots in use' + (c === neck ? ', bottleneck' : '') + '</span></div>' +
         (state.abilities ? '<div class="ab-head">' + abilityHead(st.id) + '</div>' : '') + '</div>';
       // Phone: the column's frame is drawn on a layer over the trough (col-frame), so it stays put while the trough scrolls;
