@@ -119,9 +119,12 @@
   }
   // A stage card's value, with the tech tree's boosts (Build 16): Design Standards on Design perks, Ribbon Cutting's further
   // levels on week cards (added together). Whole numbers stay whole (slots too); the card's face shows the same number.
+  // 17.0 (rule 7): a card that boosts other cards (Sheet Set Standards; later Audit Proof) is never boosted by another
+  // booster (Design Standards, Sheet Set Standards, Audit Proof, Fiscal Close Champion): boosts only add together.
+  function isBooster(f) { return (f.effects || []).some(function (e) { return e.hook === 'boost'; }); }
   function cardBoost(state, f) {
     const e = state.config.ends;
-    if (f.kind === 'fiscal') return 0;
+    if (f.kind === 'fiscal' || isBooster(f)) return 0;
     if (!e) return weekCardBoost(state, f);
     let pct = 0;
     const ds = T.endLevel(state, 'designPerks'), rc = T.endLevel(state, 'weekCards');
@@ -157,7 +160,8 @@
     return Number.isInteger(base) ? Math.floor(v + 0.5 + 1e-9) : Math.round(v * 100 + 1e-7) / 100;
   }
   // Fiscal Close Champion's further levels: Fiscal Close cards pay this much more (a share multiplier).
-  function fiscalMult(state) {
+  function fiscalMult(state, f) {
+    if (f && isBooster(f)) return 1;
     const lv = T.endLevel(state, 'champion'), e = state.config.ends;
     return lv > 1 && e ? 1 + e.championPer * (lv - 1) / 100 : 1;
   }
@@ -171,7 +175,7 @@
     const f = cardDef(state, card.familyId), words = cardWords(f);
     const stageName = f.stage ? stageById(state, f.stage).name : 'Fiscal Close';
     // A word written "word(s)" reads singular when the card's value is 1 ("1 slot", "1 time a second"), plural otherwise.
-    const v = cardValue(state, card), fm = f.kind === 'fiscal' ? fiscalMult(state) : 1;
+    const v = cardValue(state, card), fm = f.kind === 'fiscal' ? fiscalMult(state, f) : 1;
     // A Fiscal Close card's wording has its shares as numbers ("worth 50%"): with Champion's boost they read the new share.
     const fiscal = function (s) {
       return fm === 1 ? s : (f.effects || []).reduce(function (t, x) {
@@ -225,10 +229,10 @@
     }, 1);
   }
   function fiscalCards(state) {
-    const fm = fiscalMult(state);
     return activeCards(state).map(function (c) { return cardDef(state, c.familyId); })
       .filter(function (f) { return f.kind === 'fiscal'; })
       .map(function (f) {
+        const fm = fiscalMult(state, f);
         return { id: f.id, name: f.name, effects: fm === 1 ? f.effects : f.effects.map(function (x) { return Object.assign({}, x, { share: Math.round(x.share * fm * 1e6) / 1e6 }); }) };
       });
   }

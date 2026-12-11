@@ -199,8 +199,8 @@
   );
 
   // ---------- Design's new cards (ArtBoards/cards-v2.md section 7, cards 7-23 and 26-35) ----------
-  // More effect hooks and types (engine): onStart workAdd (more work; an effect's own tiers: { C, B, A, S }, read for the
-  // card's tier and never boosted, rule 12; {w} in the words), startCut (less work for Jobs that start while it is in
+  // More effect hooks and types (engine): onStart workAdd (more work: the effect's own number, never raised by tier or
+  // boosts, rule 12; an effect may also give its own tiers: { C, B, A, S }, {w} in the words), startCut (less work for Jobs that start while it is in
   // play), startDone (start part done); speed markedRate (a Job marked as the card's, rule 16, works at that share of its
   // speed), perStack with count: 'finish' (one per Job finishing the milestone) and reset: 'month'; boost weekCards (the
   // milestone's week cards are stronger, rule 7); risky winDays (a win takes workdays off the Job), lossSkip (after a loss,
@@ -242,8 +242,8 @@
       [{ hook: 'speed', type: 'speedPct', value: 'v', if: { oldestActive: true } }],
       'The oldest active {stage} Job works {v}% faster.', 'Always on.', { star: true }),
     card('design-overdesign', 'design', 'Overdesign', 'year', { C: 4, B: 6, A: 9, S: 12 },
-      [{ hook: 'onStart', type: 'workAdd', tiers: { C: 10, B: 15, A: 25, S: 30 } }, { hook: 'onStageFinish', type: 'rawPct', value: 'v' }],
-      'Jobs need {w}% more {stage} work, but deliver {v}% more raw passings when they clear.', 'A Job starts and finishes {stage}.', { star: true }),
+      [{ hook: 'onStart', type: 'workAdd', value: 10 }, { hook: 'onStageFinish', type: 'rawPct', value: 'v' }],
+      'Jobs need 10% more {stage} work, but deliver {v}% more raw passings when they clear.', 'A Job starts and finishes {stage}.', { star: true }),
     card('design-standardDetails', 'design', 'Standard Details', 'year', { C: 2, B: 4, A: 6, S: 8 },
       [{ hook: 'speed', type: 'perStack', value: 'v', cap: 5, count: 'finish', reset: 'month' }],
       '{stage} works {v}% faster for each Job that finished it this month (up to 5 Jobs). The count resets at each month\'s end.',

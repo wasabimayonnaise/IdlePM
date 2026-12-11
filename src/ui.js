@@ -497,6 +497,11 @@
     if (!card) return null;
     return cardFace(card, { as: 'static', hook: 'perk-detail-card', slot: slot });
   }
+  // 17.0: the Stacking rules, in the player's words: the phone Perks sheet's box (one paragraph) and the desktop hand's
+  // "Stacking rules" tip (one line each).
+  const STACKING = ['Speed bonuses in a milestone add up.', 'Each card can be held once.',
+    'Card boosts (Design Standards, Sheet Set Standards, Audit Proof, Champion) add up and never boost each other.',
+    'Numbers round once, after all boosts.', 'Ready cards wait until used.', 'Counts show in a card\'s tooltip or details.'];
   function perkSheetHtml() {
     const max = state.config.maxPermanentPerks, maxTokens = E.maxTokens(state);
     let grid = '';
@@ -504,8 +509,7 @@
     const one = state.activeWeekCards.map(function (c) { return ['active', c]; }).concat(state.nextWeekCards.map(function (c) { return ['next', c]; }),
       (state.readyCards || []).map(function (c) { return ['ready', c]; }));
     if (perkSel && !perkDetailHtml(perkSel)) perkSel = null;
-    const detail = perkSel ? perkDetailHtml(perkSel) : '<span class="pd-hint">Tap a card for its details.</span><span class="pd-eff">Stacking rules: speed % bonuses on a stage add together. ' +
-      'Each card family can be held once. Scoring: milestone credit and Same Hub pair first, then weekly multipliers, then round once.</span>';
+    const detail = perkSel ? perkDetailHtml(perkSel) : '<span class="pd-hint">Tap a card for its details.</span><span class="pd-eff">' + STACKING.join(' ') + '</span>';
     return '<div class="psheet framed" role="dialog" aria-modal="false" aria-labelledby="psheet-title" data-test="perk-sheet">' + SH.frame('perk-sheet', { pencil: true, cut: true }) +
       '<header class="ps-head"><div><span class="label">Perk hand · week keeps running</span><h2 id="psheet-title">Equipped ' + state.equipped.length + ' / ' + max + '</h2></div>' +
       '<span class="label tokens" role="img" aria-label="Tokens ' + state.tokens + ' of ' + maxTokens + '">Tokens ' + pips(state.tokens, maxTokens) + '</span></header>' +
@@ -560,8 +564,7 @@
     const maxTokens = E.maxTokens(state);
     html += '</div><div class="hand-info"><span class="label">Perks ' + state.equipped.length + '/' + max + '</span>' +
       '<span class="label tokens" role="img" aria-label="Tokens ' + state.tokens + ' of ' + maxTokens + '">Tokens ' + pips(state.tokens, maxTokens) + balloon('tokens') + '</span>' +
-      '<span class="label rules" tabindex="0" aria-describedby="perk-tip" data-tip-title="Stacking rules" data-tip="Speed % bonuses on a stage add together.|Each card family can be held once.|' +
-      'Scoring: milestone credit and Same Hub pair (job level) first, then weekly multipliers, then round once.">Stacking rules</span></div>';
+      '<span class="label rules" tabindex="0" aria-describedby="perk-tip" data-tip-title="Stacking rules" data-tip="' + esc(STACKING.join('|')) + '">Stacking rules</span></div>';
     const one = state.activeWeekCards.map(function (c) { return handCard(c, 'active', true); })
       .concat(state.nextWeekCards.map(function (c) { return handCard(c, 'next', true); }), (state.readyCards || []).map(function (c) { return handCard(c, 'ready', true); }));
     if (one.length) html += '<div class="hand small-cards" aria-label="One-shot perks">' + one.join('') + '</div>';

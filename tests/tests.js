@@ -2747,8 +2747,10 @@
     // in 17.0 step 2: the pool gains Capacity Engineering's 27 new cards, so each game is dealt other cards from the same
     // seed; with them left out all three match step 1's exactly (06da1e12:218297, 6a877634:229168, 20b3d8ab:237977).
     // Re-recorded in 17.0 step 3: Design's 27 new cards; with them left out all three match step 2's (54ed21ef:227947,
-    // f06ecb91:225943, 0a238cc4:236514).
-    eq(play(control().state), 'c472be67:213605', 'scripted year, seed 4');
+    // f06ecb91:225943, 0a238cc4:236514). 17.0 step 4's fixes: Overdesign's extra work is 10% at every tier (it was
+    // 10/15/25/30); the scripted year draws Overdesign above C, so it changes (step 3: c472be67:213605); with the old
+    // tiers it matches step 3 exactly; the other two do not hold Overdesign above C and stay the same.
+    eq(play(control().state), '427c5bdc:213604', 'scripted year, seed 4');
     eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), '9e2cf7b8:224989', 'autoplay mixed-plus, seed 7');
     eq(play(AP.playRun(E, PM.config, { seed: 3, strategy: 'passive' }).state), '23af8d27:234495', 'autoplay passive, seed 3');
     // And the whole state (stats left out) as Build 15 records it, so any later change shows up here. Re-recorded in Build 15:
@@ -2763,7 +2765,8 @@
     // list, 40 characters shorter); the games are the same (the three above unchanged). Step 2 recorded db89a44b:675302.
     // 17.0 step 3: the game above (Design's 27 new cards) and the state's lastDoneHub (the hub of the last Job to finish
     // each milestone, for Copy-Paste Engineering); with both left out it matches the step 3 fixes' dd08a103:675262.
-    eq(outcome(control().state), '1732fe0a:656109', 'scripted year, seed 4 (Build 17 state)');
+    // 17.0 step 4's fixes: the game above (Overdesign 10% at every tier, its new words); step 3 recorded 1732fe0a:656109.
+    eq(outcome(control().state), '2a7ddad7:658922', 'scripted year, seed 4 (Build 17 state)');
   });
 
   test('stats: counters are identical between an uninterrupted year and the same year with reloads at every checkpoint type', function () {
@@ -4879,7 +4882,7 @@
     });
     const text = function (id, r) { return E.describeCard(s, { familyId: id, rarity: r }).effect; };
     eq(text('design-overdesign', 'C'), 'Jobs need 10% more Design work, but deliver 4% more raw passings when they clear.');
-    eq(text('design-overdesign', 'S'), 'Jobs need 30% more Design work, but deliver 12% more raw passings when they clear.');
+    eq(text('design-overdesign', 'S'), 'Jobs need 10% more Design work, but deliver 12% more raw passings when they clear.', 'the extra work is 10% at every tier');
     eq(text('design-macroDrafter', 'A'), 'Follows up on the oldest Design Job automatically, 1 time a second.');
     assert(/ 1 workday off/.test(text('design-peerPressure', 'B')) && / 2 workdays off/.test(text('design-peerPressure', 'S')), 'workday / workdays');
     assert(/next 1 active Design Job in line/.test(text('design-redlineParty', 'C')) && /next 4 active Design Jobs in line/.test(text('design-redlineParty', 'S')), 'Job / Jobs');
@@ -4981,8 +4984,24 @@
     eq(E.stageSlots(s, 'design'), 2 + 4, 'Loaner Drafter +2 x 1.8 = 3.6, rounds to 4'); eq(E.stageSlots(s, 'ce'), 2, 'its CE -1 stays -1');
     const g = endsGame({ 'design-design-standards': 2 });
     g.equipped = [{ familyId: 'design-sheetSet', rarity: 'B' }];
-    eq(E.cardValue(g, g.equipped[0]), 40, 'Sheet Set Standards B 35 with Design Standards +15%: 40');
-    eq(E.cardValue(g, { familyId: 'design-slots', rarity: 'S' }), 6, '+15% and +40% make +55%: 4 slots to 6 (the spec\'s example)');
+    eq(E.cardValue(g, { familyId: 'design-slots', rarity: 'S' }), 6, '+15% and +35% make +50%: 4 slots to 6');
+  });
+
+  test('cards v2 rule 7: cards that boost other cards never boost each other; their boosts only add', function () {
+    const g = endsGame({ 'design-design-standards': 2 }); // +15%
+    g.equipped = [{ familyId: 'design-sheetSet', rarity: 'B' }];
+    eq(E.cardValue(g, g.equipped[0]), 35, 'Sheet Set Standards B stays 35 with Design Standards');
+    eq(E.describeCard(g, g.equipped[0]).effect, 'Your Design week cards are 35% stronger.', 'its words too');
+    eq(E.cardValue(g, { familyId: 'design-speed', rarity: 'B' }), 23, 'a Design perk still gets Design Standards: 20 x 1.15 = 23');
+    eq(E.cardValue(g, { familyId: 'design-kickoff', rarity: 'C' }), 38, 'a Design week card gets both, added: 25 x (1 + .15 + .35) = 37.5, 38');
+    // A Fiscal Close card that boosts (Audit Proof, a later step) gets no Champion boost either.
+    const c = endsGame({ 'activation-fiscal-close-champion': 3 });
+    const audit = { id: 'test-booster', stage: null, name: 'Test Booster', kind: 'fiscal', star: false, opening: false, tiers: null,
+      effects: [{ hook: 'boost', type: 'payouts', share: 0.25 }], text: 'Payouts 25% bigger.', trigger: 'Always.', mechanic: 'testBooster' };
+    c.config.cardFamilies = c.config.cardFamilies.concat([audit]);
+    c.equipped = [{ familyId: 'test-booster', rarity: null }, { familyId: 'strong-finish', rarity: null }];
+    eq(E.describeCard(c, c.equipped[0]).effect, 'Payouts 25% bigger.', 'a booster\'s words keep its own share');
+    assert(/worth (?!20%)\d/.test(E.describeCard(c, c.equipped[1]).effect), 'another Fiscal Close card still gets Champion\'s boost (' + E.describeCard(c, c.equipped[1]).effect + ')');
   });
 
   test('cards v2 Design Senior Drafter: the oldest active Design Job works faster (rule 16)', function () {
@@ -4992,6 +5011,9 @@
   });
 
   test('cards v2 Design Overdesign: more Design work, more raw passings when the Job clears; a boost raises only the raw (rule 12)', function () {
+    const t = ceGame([dj('A', 2)], {}, [['design-overdesign', 'S']]);
+    E.startWeek(t, T0); E.syncClock(t, T0 + 0.1 * D(t));
+    near(E.jobById(t, 'A').cur.work, 2.2, '+10% Design work at S too (rule 12)', 1e-9);
     const s = ceGame([dj('A', 2, { passings: 200 })], {}, [['design-overdesign', 'C']]);
     E.startWeek(s, T0); E.syncClock(s, T0 + 0.1 * D(s));
     near(E.jobById(s, 'A').cur.work, 2.2, '+10% Design work (C)', 1e-9);
@@ -5000,7 +5022,7 @@
     eq(a.stage, 'cleared'); eq(a.cardRaw.design, 4, '+4% raw (C)'); eq(a.extraRaw, 8);
     const g = endsGame({ 'design-design-standards': 5 }); // +30%
     g.equipped = [{ familyId: 'design-overdesign', rarity: 'S' }];
-    eq(E.describeCard(g, g.equipped[0]).effect, 'Jobs need 30% more Design work, but deliver 16% more raw passings when they clear.', 'raw 12 x 1.3 = 16; the work stays 30%');
+    eq(E.describeCard(g, g.equipped[0]).effect, 'Jobs need 10% more Design work, but deliver 16% more raw passings when they clear.', 'raw 12 x 1.3 = 16; the work stays 10% (rule 12)');
   });
 
   test('cards v2 Design Standard Details: each Job finishing Design makes Design faster, up to 5, reset at the month\'s end; shows its count', function () {
