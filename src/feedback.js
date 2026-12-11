@@ -61,7 +61,10 @@
     'Con-tract Draft-ers Tem-plate Ap-proval Com-plete Prior-ity Red-line Kick-off Back-log Coun-ter Stag-ing Hous-ing Re-start Over-due ' +
     // 17.0: Capacity Engineering's new cards.
     'Fore-cast Snap-shot Hand-off Head-room Over-built Opin-ion Re-port-ing Hy-giene Spread-sheet Util-i-za-tion Sched-ule ' +
-    'Assis-tant Knowl-edge Com-mit-tee Ana-lyst Week-end Mara-thon Bor-rowed De-signer Plan-ning Off-site')
+    'Assis-tant Knowl-edge Com-mit-tee Ana-lyst Week-end Mara-thon Bor-rowed De-signer Plan-ning Off-site ' +
+    // 17.0 step 3: Design's new cards.
+    'Engi-neer-ing Li-brary Load-ing Short-cut Satel-lite Walk-out Pres-sure Stan-dards Draf-ter Over-design Stan-dard De-tails ' +
+    'Dead-line In-terns Char-rette Re-viewer Ease-ment')
     .split(' ').forEach(function (w) { NAME_BREAKS[w.replace(/-/g, '')] = w.replace(/-/g, '\u00AD'); });
   function nameBreaks(name) {
     return String(name).replace(/[A-Za-z]+/g, function (w) { return NAME_BREAKS[w] || w; });
@@ -171,7 +174,8 @@
     }
     const kind = o.kind === 'safe' ? 'filed' : o.success ? 'approved' : 'denied';
     const word = { approved: 'APPROVED', denied: 'DENIED', filed: 'FILED' }[kind];
-    const again = o.ability === 'second-look' ? 'Second Look, ' + (o.success ? 'approved' : 'denied again') : null;
+    const again = o.ability === 'second-look' ? 'Second Look, ' + (o.success ? 'approved' : 'denied again')
+      : o.first ? o.first.card + ', ' + (o.success ? 'approved' : 'denied again') : null;
     return { kind: kind, word: word, say: again ? again + ': ' + what : word.charAt(0) + word.slice(1).toLowerCase() + ': ' + what };
   }
   return { MINUTES_PER_WORKDAY: MINUTES_PER_WORKDAY, MAX_BUBBLES: MAX_BUBBLES, creditLabel: creditLabel, pushCapped: pushCapped, AUTO_MERGE_MS: AUTO_MERGE_MS, mergeAuto: mergeAuto,

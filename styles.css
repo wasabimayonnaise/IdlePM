@@ -1355,7 +1355,8 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   /* Short phones (an iPhone SE): the mini card one step smaller (still 13:17), a narrower Taking card, and the week
      report's Report tab without its Equipped strip: the Equipped tab, right above it, shows the same minis. */
   :root { --mini-w: 62px; --mini-h: 81px; }
-  .chip.mcard { padding: 5px 6px 6px; gap: 2px; } /* 16.0: room for a four-line name ("Load Study Fast Track") at full size */
+  .chip.mcard { padding: 5px 4px 6px; gap: 2px; } /* 16.0: room for a four-line name ("Load Study Fast Track") at full size;
+     17.0: 4px at the sides, so the widest word in a card name ("Reviewer", 52px) keeps one line at full size */
   .mcard .mc-top { gap: 4px; }
   .mcard .ix-l { font-size: 12px; }
   .mcard .rar-label { font-size: 7px; } /* "UNCOMMON" and "SUPERIOR" fit the 62px card */

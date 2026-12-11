@@ -3909,6 +3909,17 @@ function endsBackupFile(dir) {
     if (w < 16 && s.phase === 'draft') E.skipDraft(s);
   }
   if (s.phase !== 'draft' || !s.draft.rollover) throw new Error('endsBackupFile: not at the month-close draft (' + s.phase + ')');
+  // 17.0: the deal depends on the whole card list, so new cards change it. The flows check a week card's "2 wk" chip: if
+  // none was dealt, a Kickoff week card not in play takes the place of the last card that is not Fiscal Close's.
+  const kindOf = (id) => (E.cardDef(s, id) || {}).kind;
+  if (!s.draft.offered.some((c) => kindOf(c.familyId) === 'week')) {
+    const taken = s.equipped.concat(s.nextWeekCards, s.draft.offered).map((c) => c.familyId);
+    const wk = ['design-kickoff', 'permit-kickoff', 'construction-kickoff', 'ce-kickoff'].find((id) => taken.indexOf(id) < 0);
+    let i = s.draft.offered.length - 1;
+    while (i >= 0 && kindOf(s.draft.offered[i].familyId) === 'fiscal') i--;
+    if (!wk || i < 0) throw new Error('endsBackupFile: no room for a week card');
+    s.draft.offered[i] = { familyId: wk, rarity: s.draft.offered[i].rarity };
+  }
   const iso = new Date().toISOString();
   const run = { id: 'ends-flow-' + Date.now(), build: SV.BUILD, seed: 3, seedSource: 'chosen', custom: false, customOptions: [], startedAt: iso };
   const file = path.join(dir, 'ends-backup-' + Date.now() + '-' + Math.floor(Math.random() * 1e6) + '.json');
@@ -4436,7 +4447,115 @@ flows['ce-cards'] = async function (env) {
 };
 flows['ce-cards'].timeout = 150000;
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards'];
+// ---------- 17.0 (cards v2, step 3): Design's cards (?pool=design, ?offer=), Ready in violet, a running count ----------
+// ?pool=design deals only Design's cards; ?offer= puts chosen cards first in each draft. Desktop: Second Chance (a star,
+// Ready card) waits in the hand in violet; Standard Details' hover face shows its running count. Phone: the draft, Redline
+// Party (the Design card with the longest text) whole in its face, Second Chance in the Perks sheet in violet.
+// --flow=design-cards; with --screenshots=<prefix> it saves design-desktop-pool-draft, design-desktop-ready,
+// design-desktop-counter-tip, design-phone-pool-draft, design-phone-longest and design-phone-ready.
+function pageReadyLook(phone, id) {
+  const e = document.querySelector(phone ? '[data-test="perk-sheet"] [data-test="perk-card"][data-perk-key="ready:' + id + '"]' : '[data-test="perks"] [data-slot="ready"][data-perk="' + id + '"]');
+  if (!e) return null;
+  const rgb = (c) => { const x = document.createElement('i'); x.style.color = c; document.body.appendChild(x); const v = getComputedStyle(x).color; x.remove(); return v; };
+  const root = getComputedStyle(document.documentElement), ln = e.querySelector('.cf-ln');
+  const lab = e.querySelector('[data-test="card-star"]') ? e.querySelector('[data-test="card-star"]').parentElement.nextElementSibling : null;
+  return { text: e.textContent, shown: e.getClientRects().length > 0, star: !!e.querySelector('[data-test="card-star"]'),
+    ring: ln ? getComputedStyle(ln).backgroundColor : (getComputedStyle(e).boxShadow.match(/rgba?\([^)]*\)/) || [''])[0],
+    brand: rgb(root.getPropertyValue('--brand').trim()), act: rgb(root.getPropertyValue('--ms-act').trim()),
+    labelColor: lab ? getComputedStyle(lab).color : null, brandLight: rgb(root.getPropertyValue('--brand-light').trim()) };
+}
+async function designDraft(env, g, where, first) {
+  await g.waitFor(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], 30000, 'the week report with its draft');
+  await g.waitScreen('draft');
+  await sleep(300);
+  const offered = await g.run(() => window.idlePMState.draft.offered.map((c) => c.familyId));
+  env.check(offered.length === 3 && offered.every((id) => /^design-/.test(id)), where + ': ?pool=design deals only Design cards (' + offered.join(', ') + ')');
+  env.check(offered.slice(0, first.length).join() === first.join(), where + ': ?offer= deals ' + first.join(', ') + ' first');
+  return offered;
+}
+flows['design-cards'] = async function (env) {
+  const shot = async (g, name) => { if (env.shots) await g.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + '-design-' + name + '.png')); };
+  const g = await env.game();
+  await g.goto('seed=8&pool=design&offer=second-chance,standard-details&week=4&issueChance=0');
+  await g.waitScreen('opening');
+  const opening = await g.run(() => window.idlePMState.opening.offered.map((c) => c.familyId));
+  env.check(opening.length === 3 && opening.every((id) => /^design-/.test(id)), 'desktop: the opening draft deals only Design cards (' + opening.join(', ') + ')');
+  const custom = await g.run(() => window.IdlePM.engine && window.idlePMState.config.testOffer);
+  env.check(Array.isArray(custom) && custom.join() === 'design-secondChance,design-standardDetails', 'the run keeps ?offer= as card ids (' + JSON.stringify(custom) + ')');
+  await g.choose('opening-pick', 0, 'opening-take');
+  await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await g.click('main-action');
+  await g.speed(5);
+  await designDraft(env, g, 'desktop', ['design-secondChance', 'design-standardDetails']);
+  const star = await g.run(() => { const c = document.querySelectorAll('[data-test="draft-pick"]')[0]; return !!c.querySelector('[data-test="card-star"]'); });
+  env.check(star, 'desktop: Second Chance shows its star');
+  await shot(g, 'desktop-pool-draft');
+  // Second Chance waits in the hand as Ready, in the violet UI colour.
+  await g.click('draft-pick', 0); await g.click('draft-take');
+  await g.waitScreen('week-ready'); await g.click('report-minimize'); await g.waitNoScreen();
+  const r = await g.run(pageReadyLook, false, 'design-secondChance');
+  env.check(r && r.shown && /Ready/.test(r.text) && r.ring === r.brand && r.ring !== r.act && r.labelColor === r.brandLight,
+    'desktop: Second Chance waits in the hand as Ready, drawn in violet with a light violet "Ready" (' + JSON.stringify(r) + ')');
+  await shot(g, 'desktop-ready');
+  // The next draft: Standard Details first (Second Chance is held: not dealt again). The main action reopens the report.
+  const startNext = async () => { await g.click('main-action'); await g.waitScreen('week-ready'); await g.click('report-start'); await g.waitFor(() => window.idlePMState.phase === 'running', [], 5000, 'week running'); };
+  await startNext();
+  const o2 = await designDraft(env, g, 'desktop week 2', ['design-standardDetails']);
+  env.check(o2.indexOf('design-secondChance') < 0, 'desktop: the Ready card is held out of the draft');
+  await g.click('draft-pick', 0); await g.click('draft-take');
+  await g.waitScreen('week-ready'); await g.click('report-minimize'); await g.waitNoScreen();
+  // A week of Design work, then its hover face shows the running count (never the mini card).
+  await startNext();
+  await designDraft(env, g, 'desktop week 3', []);
+  await g.click('draft-pick', 0); await g.click('draft-take');
+  await g.waitScreen('week-ready');
+  // The report's Equipped tab shows the count on the card's face.
+  await g.click('report-equipped'); await sleep(300);
+  const eqc = await g.run(() => { const c = document.querySelector('[data-test="equipped-view"] [data-perk-face="design-standardDetails"] [data-test="card-counter"]'); return c ? c.textContent : null; });
+  env.check(eqc !== null && /^\+\d+% \(\d+ Jobs?\)$/.test(eqc), 'desktop: the Equipped tab shows Standard Details\' count (' + eqc + ')');
+  await g.click('report-back'); await sleep(200);
+  await g.click('report-minimize'); await g.waitNoScreen();
+  const want = await g.run(() => window.IdlePM.engine.cardCounter(window.idlePMState, window.idlePMState.equipped.find((c) => c.familyId === 'design-standardDetails')));
+  env.check(await g.run(() => !document.querySelector('[data-test="perks"] [data-test="card-counter"]')), 'desktop: no count on the mini hand cards');
+  const pp = await g.run(() => { const c = document.querySelector('[data-test="perks"] .chip[data-perk="design-standardDetails"]'); const b = c.getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }; });
+  await g.page.move(pp.x, pp.y);
+  await g.waitFor(() => !!document.querySelector('#perk-tip:not([hidden]) [data-test="tip-card"] [data-test="card-counter"]'), [], 3000, 'the hover face with its count');
+  await sleep(300);
+  const tip = await g.run(() => { const c = document.querySelector('#perk-tip [data-test="card-counter"]'), f = c.closest('[data-test="tip-card"]'), a = c.getBoundingClientRect(), b = f.getBoundingClientRect();
+    return { text: c.textContent, face: f.getAttribute('data-perk-face'), inside: a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom }; });
+  env.note('desktop counter: ' + JSON.stringify(tip) + ' (engine: ' + want + ')');
+  env.check(tip.face === 'design-standardDetails' && tip.text === want && /^\+\d+% \(\d+ Jobs?\)$/.test(tip.text) && tip.inside, 'desktop: Standard Details\' hover face shows its running count "' + tip.text + '"');
+  await shot(g, 'desktop-counter-tip');
+  await g.page.move(5, 5);
+
+  // Phone: the draft, the longest Design text and the Ready row in the Perks sheet.
+  const m = await mobileGame(env, [390, 844], 'seed=8&pool=design&offer=second-chance,redline-party&week=4&issueChance=0');
+  m.touch = true;
+  await m.waitScreen('opening');
+  await m.tap('opening-pick', 0, 'dialog');
+  await m.tap('opening-take');
+  await m.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await m.tap('main-action');
+  await m.phoneSpeed(5);
+  await designDraft(env, m, 'phone', ['design-secondChance', 'design-redlineParty']);
+  await shot(m, 'phone-pool-draft');
+  await m.run(() => document.querySelector('[data-test="dialog"] [data-perk-face="design-redlineParty"]').scrollIntoView({ block: 'center' }));
+  await sleep(400);
+  const f = await m.run(pageFaceText, 'design-redlineParty');
+  env.note('phone longest text: ' + JSON.stringify(f));
+  env.check(f && /^Each of your Follow Ups on a Design Job also follows up/.test(f.text) && f.inside && !f.clipped, 'phone: the longest Design text (Redline Party) is whole inside its card face');
+  await shot(m, 'phone-longest');
+  await m.tap('draft-pick', 0); await m.tap('draft-take');
+  await m.waitScreen('week-ready'); await m.tap('report-minimize'); await m.waitNoScreen();
+  await m.tap('perks-button'); await sleep(400);
+  const pr = await m.run(pageReadyLook, true, 'design-secondChance');
+  env.check(pr && pr.shown && /^Second Chance · ready$/.test(pr.text) && pr.ring === pr.brand && pr.ring !== pr.act,
+    'phone: the Perks sheet lists Second Chance "· ready" with a violet outline (' + JSON.stringify(pr) + ')');
+  await shot(m, 'phone-ready');
+};
+flows['design-cards'].timeout = 180000;
+
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards'];
 
 // ---------- Build 14.0 follow-up: board layout ----------
 // The dock never covers the perk hand (desktop, any width), every column lines up (with and without auto-clickers), the

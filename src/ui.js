@@ -942,11 +942,14 @@
       const r = E.followUp(state, follow.dataset.followUp, Date.now(), follow.dataset.followStage);
       message = r.ok ? '' : r.reason; // success feedback is the pop; failure reasons stay in the status line
       if (r.ok) {
-        ST.onFollowUp(state, ev.detail === 0 ? 'keyboard' : 'mouse', r.workDays, Date.now(), clickWindow); // detail 0: Space/Enter
+        // Redline Party: the click's work on the other Jobs it reached counts with it, and each shows its own number.
+        const also = r.also || [];
+        ST.onFollowUp(state, ev.detail === 0 ? 'keyboard' : 'mouse', also.reduce(function (a, x) { return a + x.workDays; }, r.workDays), Date.now(), clickWindow); // detail 0: Space/Enter
         // Position before render(): a finished stage can move the card to another column.
         const text = FB.creditLabel(r.workDays);
         if (ev.detail === 0) bubbleAtCard(follow, text); // keyboard Space/Enter (or a scripted click)
         else showBubble(text, ev.clientX, ev.clientY);
+        also.forEach(function (x) { const el = $('board').querySelector('[data-follow-up="' + x.jobId + '"]'); if (el) bubbleAtCard(el, FB.creditLabel(x.workDays)); });
       }
       render();
       return;
@@ -1387,11 +1390,15 @@
       const others = obst.filter(function (o) { return o.el !== card && !card.contains(o.el) && !o.el.contains(card); });
       Array.prototype.forEach.call(cf.querySelectorAll('.mk, .cf-cons'), function (m) {
         m.classList.remove('mk-sm', 'mk-off');
+        // 17.0: a shrunk mark (scale) keeps its full layout box, and that box is what a scrolling ancestor counts: the
+        // clip edge is checked with the full box, so a mark at the edge is skipped rather than shrunk (it made a phone
+        // popup scroll sideways by 3px).
+        const full = R(m);
+        const out = function (r) { return clip && (r.left < clip.left - 0.5 || r.right > clip.right + 0.5 || r.top < clip.top - 0.5 || r.bottom > clip.bottom + 0.5); };
         const bad = function () {
           const r = R(m);
           if (!r.width && !r.height) return false;
-          return (clip && (r.left < clip.left - 0.5 || r.right > clip.right + 0.5 || r.top < clip.top - 0.5 || r.bottom > clip.bottom + 0.5)) ||
-            others.some(function (o) { return hit(r, o.r, 2); }) || kept.some(function (k) { return hit(r, k, 1); });
+          return out(r) || out(full) || others.some(function (o) { return hit(r, o.r, 2); }) || kept.some(function (k) { return hit(r, k, 1); });
         };
         if (bad()) {
           m.classList.add('mk-sm');
@@ -2195,6 +2202,8 @@
     const pending = !!rec.pending;
     issueHold = { id: rec.id + ':' + state.issueLog.length + (pending ? ':held' : ''), record: rec, abCard: abCard || null, pending: pending,
       token: pending ? null : SU.openPause(E, state, Date.now()), ready: false };
+    // Second Chance (cards v2): the lost first roll shows as "First roll", like Second Look's.
+    if (rec.outcome && rec.outcome.first) issueHold.again = rec.outcome.first;
     const hold = issueHold;
     setTimeout(function () { hold.ready = true; }, 0);
   }

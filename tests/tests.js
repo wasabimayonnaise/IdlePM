@@ -20,7 +20,10 @@
   'use strict';
   const E = PM.engine;
   const legacy = clone(PM.config);
-  legacy.cardFamilies = legacy.cardFamilies.filter(f => f.mechanic !== 'hoverFollowUp');
+  // The balance checks below play with today's shared-mechanic cards (the 16.3 pool without Crew Check-In), so the cards v2
+  // steps that add new cards do not change them.
+  const SHARED = ['speed', 'slots', 'hubStreak', 'reworkShield', 'milestoneCredit', 'smallLane', 'kickoff', 'queueAging'];
+  legacy.cardFamilies = legacy.cardFamilies.filter(f => f.kind === 'fiscal' || SHARED.indexOf(f.mechanic) >= 0);
   legacy.scopedJobs.enabled = false; legacy.intakeReserve.enabled = false;
   legacy.months[0].target = 2100; legacy.months[1].target = 2600;
   const S = PM.scoring;
@@ -74,13 +77,13 @@
   function test(name, fn) { tests.push({ name: name, fn: fn }); }
 
   // ---------- configuration ----------
-  test('config: 68 stage card families with four valid C/B/A/S tiers, no two equal (rising; falling for a threshold)', function () {
+  test('config: 95 stage card families with four valid C/B/A/S tiers, no two equal (rising; falling for a threshold)', function () {
     const stageFams = PM.config.cardFamilies.filter(function (f) { return f.kind !== 'fiscal'; });
-    eq(stageFams.length, 68, 'stage families');
-    eq(new Set(stageFams.map(function (f) { return f.id; })).size, 68, 'unique ids');
+    eq(stageFams.length, 95, 'stage families');
+    eq(new Set(stageFams.map(function (f) { return f.id; })).size, 95, 'unique ids');
     PM.config.stages.forEach(function (st) {
       const mine = stageFams.filter(function (f) { return f.stage === st.id; });
-      eq(mine.length, st.id === 'construction' ? 9 : st.id === 'ce' ? 35 : 8, st.id + ' families');
+      eq(mine.length, st.id === 'construction' ? 9 : st.id === 'ce' || st.id === 'design' ? 35 : 8, st.id + ' families');
       eq(new Set(mine.map(function (f) { return f.mechanic; })).size, mine.length, st.id + ' mechanics distinct');
       assert(mine.some(function (f) { return f.kind === 'year'; }) && mine.some(function (f) { return f.kind === 'week'; }), st.id + ' duration mix');
     });
@@ -91,7 +94,7 @@
       else assert(v[0] < v[1] && v[1] < v[2] && v[2] < v[3], f.id + ' tiers increase: ' + v.join(','));
       assert(f.text.indexOf('{v}') >= 0, f.id + ' text shows the value');
     });
-    eq(stageFams.length * 4, 272, 'variants');
+    eq(stageFams.length * 4, 380, 'variants');
     const fiscal = PM.config.cardFamilies.filter(function (f) { return f.kind === 'fiscal'; }).map(function (f) { return f.id; });
     assert(fiscal.indexOf('same-hub-same-night') >= 0 && fiscal.indexOf('strong-finish') >= 0, 'Fiscal Close category');
     const w = PM.config.rarityWeights;
@@ -100,7 +103,7 @@
 
   test('cards v2 format: today\'s 43 families as definitions (kind, star, opening, tiers, effects, words) with their 16.3 ids, names and numbers', function () {
     const all = PM.config.cardDefs;
-    eq(all.length, 70, 'families (43 of today and 27 new Capacity Engineering cards)'); eq(new Set(all.map(function (d) { return d.id; })).size, 70, 'unique ids');
+    eq(all.length, 97, 'families (43 of today and 27 new cards each for Capacity Engineering and Design)'); eq(new Set(all.map(function (d) { return d.id; })).size, 97, 'unique ids');
     const numbers = { speed: '10,20,35,50', slots: '1,2,3,4', hubStreak: '10,20,30,45', reworkShield: '25,40,60,80', milestoneCredit: '20,40,60,100',
       smallLane: '15,30,50,75', kickoff: '25,50,75,100', queueAging: '20,35,50,75', hoverFollowUp: '1,1.25,2,2.5' };
     const defs = all.filter(function (d) { return d.kind === 'fiscal' || numbers[d.mechanic]; });
@@ -118,7 +121,7 @@
       eq(d.opening, opening.indexOf(d.mechanic) >= 0, d.id + ' opening flag');
     });
     eq(defs.filter(function (d) { return d.opening; }).length, 25, 'today\'s opening cards are the 25 the opening draft used');
-    eq(all.filter(function (d) { return d.opening; }).length, 27, 'with Pivot Table Wizard and Overbuilt Node: 27');
+    eq(all.filter(function (d) { return d.opening; }).length, 29, 'with Pivot Table Wizard, Overbuilt Node, Redline Reader and Pole Loading Shortcut: 29');
     // A run's stored list (16.3 shape until Build 17) reads back as the same definition, with the run's own numbers.
     const s = E.newRun(PM.config, { seed: 1 });
     PM.config.cardDefs.forEach(function (d) {
@@ -666,7 +669,7 @@
       eq(new Set(fams.map(function (f) { return f.stage; })).size, 3, 'three milestones');
       fams.forEach(function (f, i) {
         eq(f.kind, 'year', 'no Fiscal Close cards or one-shots'); assert(f.opening, 'an Opening card');
-        assert(['speed', 'hubStreak', 'smallLane', 'queueAging', 'reworkShield', 'pivotTable', 'overbuilt'].indexOf(f.mechanic) >= 0, 'opening-relevant mechanic ' + f.mechanic);
+        assert(['speed', 'hubStreak', 'smallLane', 'queueAging', 'reworkShield', 'pivotTable', 'overbuilt', 'redlineReader', 'poleLoading'].indexOf(f.mechanic) >= 0, 'opening-relevant mechanic ' + f.mechanic);
         assert(offers[i].rarity === 'C' || offers[i].rarity === 'B', 'C or B only, got ' + offers[i].rarity);
       });
     }
@@ -717,7 +720,7 @@
   }
   // Opening card 0, issue option A, first permanent card each Friday. Stops at the January recap.
   function playJanuaryMiss(seed) {
-    const s = E.newRun(legacy, { seed: seed || 8 });
+    const s = E.newRun(legacy, { seed: seed || 5 });
     E.pickOpening(s, 0);
     let t = T0;
     for (let w = 1; w <= 4; w++) {
@@ -1663,7 +1666,7 @@
       const parts = F.NAME_BREAKS[w].split('\u00AD');
       // 16.1: readable parts ("Prior-ity", not "Pri-ority"): 3 letters before a break (2 only for Re- and Ap-proval, and in
       // 17.0 the dictionary's De-signer and Hy-giene, which have no other break), 3 after.
-      assert(parts.length > 1 && (parts[0].length >= 3 || ['Re', 'De', 'Hy'].indexOf(parts[0]) >= 0 || w === 'Approval') && parts[parts.length - 1].length >= 3, w + ': ' + parts.join('-'));
+      assert(parts.length > 1 && (parts[0].length >= 3 || ['Re', 'De', 'Hy', 'Li', 'In'].indexOf(parts[0]) >= 0 || w === 'Approval') && parts[parts.length - 1].length >= 3, w + ': ' + parts.join('-'));
     });
     eq(F.NAME_BREAKS.Priority.split('\u00AD').join('-'), 'Prior-ity', 'Priority breaks as Prior-ity');
     // Only where needed: a word that fits a line by itself loses its points; one that does not keeps them.
@@ -2743,9 +2746,11 @@
     // 16.3's exactly (4109c67c:218225, 3ee8296f:225008, 445384b4:236382), so nothing else in the games changed. Re-recorded
     // in 17.0 step 2: the pool gains Capacity Engineering's 27 new cards, so each game is dealt other cards from the same
     // seed; with them left out all three match step 1's exactly (06da1e12:218297, 6a877634:229168, 20b3d8ab:237977).
-    eq(play(control().state), '54ed21ef:227947', 'scripted year, seed 4');
-    eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), 'f06ecb91:225943', 'autoplay mixed-plus, seed 7');
-    eq(play(AP.playRun(E, PM.config, { seed: 3, strategy: 'passive' }).state), '0a238cc4:236514', 'autoplay passive, seed 3');
+    // Re-recorded in 17.0 step 3: Design's 27 new cards; with them left out all three match step 2's (54ed21ef:227947,
+    // f06ecb91:225943, 0a238cc4:236514).
+    eq(play(control().state), 'c472be67:213605', 'scripted year, seed 4');
+    eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), '9e2cf7b8:224989', 'autoplay mixed-plus, seed 7');
+    eq(play(AP.playRun(E, PM.config, { seed: 3, strategy: 'passive' }).state), '23af8d27:234495', 'autoplay passive, seed 3');
     // And the whole state (stats left out) as Build 15 records it, so any later change shows up here. Re-recorded in Build 15:
     // the games are the same (the three above unchanged); the state gains the new tree caps and node levels in its config
     // and the auto-clickers' carried fractions (auto.acc), and nothing else (diffed against Build 14's state). 15.1: the
@@ -2756,7 +2761,9 @@
     // names its card (card: rule 10, once per card per Job); with both left out it matches step 1's 0810afee:652660.
     // 17.0 step 3's fixes: Sticky-Note Queue's new words and its speed for every CE Job (its definition in the run's card
     // list, 40 characters shorter); the games are the same (the three above unchanged). Step 2 recorded db89a44b:675302.
-    eq(outcome(control().state), 'dd08a103:675262', 'scripted year, seed 4 (Build 17 state)');
+    // 17.0 step 3: the game above (Design's 27 new cards) and the state's lastDoneHub (the hub of the last Job to finish
+    // each milestone, for Copy-Paste Engineering); with both left out it matches the step 3 fixes' dd08a103:675262.
+    eq(outcome(control().state), '1732fe0a:656109', 'scripted year, seed 4 (Build 17 state)');
   });
 
   test('stats: counters are identical between an uninterrupted year and the same year with reloads at every checkpoint type', function () {
@@ -4217,9 +4224,9 @@
     eq(s.lastDraft.length, 3, 'only the previous draft is remembered');
   });
 
-  test('cards v2 opening draft: the pool is the cards marked opening (27: the 25 the opening draft used, Pivot Table Wizard and Overbuilt Node); no star cards', function () {
+  test('cards v2 opening draft: the pool is the cards marked opening (29: the 25 the opening draft used and two new ones each for CE and Design); no star cards', function () {
     const s = E.createGame(PM.config, { seed: 2 });
-    eq(s.config.cardFamilies.filter(function (f) { return f.opening; }).length, 27);
+    eq(s.config.cardFamilies.filter(function (f) { return f.opening; }).length, 29);
     s.config.cardFamilies.forEach(function (f) { if (f.stage === 'ce' && f.opening) f.opening = f.id === 'ce-speed'; });
     s.config.cardFamilies.find(function (f) { return f.id === 'design-speed'; }).star = true;
     const seen = new Set();
@@ -4830,6 +4837,364 @@
     eq(JSON.stringify(E.newRun(cfg, { seed: 11 }).opening), JSON.stringify(s.opening), 'seeded');
     eq(JSON.stringify(E.newRun(PM.config, { seed: 11 }).opening), JSON.stringify(E.newRun(clone(PM.config), { seed: 11 }).opening));
     eq(PM.config.testPool, undefined, 'not set by default');
+  });
+
+  // ---------- cards v2, step 3: Design's 27 new cards (ArtBoards/cards-v2.md section 7) ----------
+  // Jobs that pass CE at once and work in Design; a week with one Design issue at 20% of the week (Right-of-way conflict:
+  // Risky wins 60%, unless another template is named).
+  function dj(id, design, more) { return jd(Object.assign({ id: id, work: Object.assign({ ce: 0.01, design: design }, (more || {}).work) }, more || {}, { work: Object.assign({ ce: 0.01, design: design }, (more || {}).work) })); }
+  function desIssueGame(cards, tpl, jobs) {
+    return ceGame(jobs || [dj('A', 4), dj('B', 4)], { issues: { at: 0.2, templates: [tpl || 'design-row-conflict'] } }, cards);
+  }
+  const NEW_DESIGN = { 'design-redlineReader': '25,45,70,100', 'design-copyPaste': '20,35,60,80', 'design-asBuilt': '25,45,70,100',
+    'design-poleLoading': '10,20,30,40', 'design-satellite': '10,20,30,40', 'design-planB': '10,20,30,40', 'design-peerPressure': '0.5,1,1.5,2',
+    'design-busyBoard': '10,20,30,40', 'design-sheetSet': '20,35,60,80', 'design-senior': '50,90,145,200', 'design-overdesign': '4,6,9,12',
+    'design-standardDetails': '2,4,6,8', 'design-deadlinePanic': '20,35,60,80', 'design-interns': '25,40,55,75', 'design-rubberDucky': '50,65,80,100',
+    'design-cleanPlot': '5,10,15,20', 'design-macroDrafter': '0.5,0.75,1,1.25', 'design-charrette': '50,75,115,150', 'design-crunch': '50,90,145,200',
+    'design-redlineParty': '1,2,3,4', 'design-loaner': '2,3,4,5', 'design-templateSprint': '10,20,30,40', 'design-stampDay': '10,20,30,40',
+    'design-reviewerPTO': '50,65,80,100', 'design-secondChance': '5,10,15,20', 'design-easement': '20,35,60,80', 'design-fieldDay': '2,3,4,5' };
+
+  test('cards v2 Design: the 27 new cards with their tier values (rule 1), kinds, stars, Opening flags and words', function () {
+    const ids = Object.keys(NEW_DESIGN);
+    eq(ids.length, 27);
+    ids.forEach(function (id) {
+      const d = PM.config.cardDefs.find(function (x) { return x.id === id; });
+      assert(d, id + ' exists');
+      eq(['C', 'B', 'A', 'S'].map(function (r) { return d.tiers[r]; }).join(), NEW_DESIGN[id], id + ' tiers');
+      eq(d.stage, 'design', id);
+    });
+    const kinds = function (k) { return ids.filter(function (id) { return PM.config.cardDefs.find(function (x) { return x.id === id; }).kind === k; }).length; };
+    eq(kinds('year'), 17, '17 year perks (cards 7-23)'); eq(kinds('week'), 10, '10 week cards (26-35)');
+    const flag = function (f) { return PM.config.cardDefs.filter(function (d) { return d[f] && d.stage === 'design'; }).map(function (d) { return d.id; }).sort().join(); };
+    eq(flag('star'), 'design-copyPaste,design-overdesign,design-secondChance,design-senior,design-stampDay', 'the five stars');
+    eq(flag('opening'), 'design-hubStreak,design-poleLoading,design-queueAging,design-redlineReader,design-reworkShield,design-smallLane,design-speed', 'seven Opening cards');
+    eq(flag('ready'), 'design-easement,design-secondChance', 'two Ready cards');
+    const s = E.createGame(PM.config, { seed: 1 }), banned = /\b(taps?|amplifiers?|splitters?|terminators?|fiber nodes?|spans?|plant maps?|octagons?|bullseyes?)\b/i;
+    ids.forEach(function (id) {
+      E.RARITIES.forEach(function (r) {
+        const c = E.describeCard(s, { familyId: id, rarity: r });
+        assert(!/[{}]|\(s\)|null|undefined/.test(c.effect + c.trigger), id + ' ' + r + ' filled: ' + c.effect);
+        assert(!banned.test(c.name + ' ' + c.effect + ' ' + c.trigger), id + ' plain words');
+      });
+    });
+    const text = function (id, r) { return E.describeCard(s, { familyId: id, rarity: r }).effect; };
+    eq(text('design-overdesign', 'C'), 'Jobs need 10% more Design work, but deliver 4% more raw passings when they clear.');
+    eq(text('design-overdesign', 'S'), 'Jobs need 30% more Design work, but deliver 12% more raw passings when they clear.');
+    eq(text('design-macroDrafter', 'A'), 'Follows up on the oldest Design Job automatically, 1 time a second.');
+    assert(/ 1 workday off/.test(text('design-peerPressure', 'B')) && / 2 workdays off/.test(text('design-peerPressure', 'S')), 'workday / workdays');
+    assert(/next 1 active Design Job in line/.test(text('design-redlineParty', 'C')) && /next 4 active Design Jobs in line/.test(text('design-redlineParty', 'S')), 'Job / Jobs');
+    assert(/for 2 weeks, counting that one/.test(text('design-fieldDay', 'C')), text('design-fieldDay', 'C'));
+    eq(text('design-loaner', 'C'), '+2 Design slots, but Capacity Engineering has 1 slot fewer.');
+    eq(E.describeCard(s, { familyId: 'design-secondChance', rarity: 'C' }).duration, 'Ready until used');
+  });
+
+  test('cards v2 Design Redline Reader: Follow Ups on Design Jobs worth more, automatic ones too (rule 3)', function () {
+    const s = ceGame([dj('A', 4)], {}, [['design-redlineReader', 'B']]);
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.1 * D(s));
+    eq(E.clickMult(s, 'design'), 1.45, '+45% (B)'); eq(E.clickMult(s, 'ce'), 1, 'Design only');
+    eq(E.followUp(s, 'A', T0 + 0.1 * D(s), 'design', 1).workDays, PM.config.followUp.workDaysPerClickAt1x * 1.45);
+  });
+
+  test('cards v2 Design Copy-Paste Engineering: a Job from the hub of the last Job to finish Design starts Design part done', function () {
+    const s = ceGame([dj('X', 0.2), dj('Y', 2), dj('Z', 2, { hub: 'Hub Two' })], { slots: { design: 1 } }, [['design-copyPaste', 'C']]);
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.5 * D(s));
+    const y = E.jobById(s, 'Y');
+    eq(E.activeCount(y), 1, 'Y started after X finished');
+    assert(y.notes.indexOf('Design: Copy-Paste Engineering started 20% done') >= 0 && y.cur.progress >= 0.4, 'Y (Hub One, like X) started 20% done (C): ' + y.notes.join('; '));
+    E.syncClock(s, T0 + 2 * D(s));
+    const z = E.jobById(s, 'Z');
+    eq(E.activeCount(z), 1, 'then Z');
+    assert(!z.notes.some(function (n) { return /Copy-Paste/.test(n); }), 'Z (Hub Two, after Y of Hub One) starts at 0');
+    eq(s.lastDoneHub.design, 'Hub One');
+  });
+
+  test('cards v2 Design As-Built Library: Jobs sent back to Design redo it faster', function () {
+    const s = ceGame([jd({ id: 'P', permit: true, work: { ce: 0.01, design: 0.01, permit: 4 } })], { issues: { at: 0.2, templates: ['permit-drawings'] } }, [['design-asBuilt', 'C']]);
+    const issue = toIssue(s);
+    issue.options[riskyAt(issue)].chance = 0; // the city rejects: back to Design
+    E.resolveIssue(s, riskyAt(issue), T0);
+    const p = E.jobById(s, 'P');
+    eq(p.stage, 'design'); eq(p.sentBack, 1);
+    eq(E.speedBonus(s, p, 'design'), 25, 'redone 25% faster (C)');
+    const t = ceGame([dj('A', 4)], {}, [['design-asBuilt', 'C']]);
+    E.startWeek(t, T0); E.syncClock(t, T0 + 0.1 * D(t));
+    eq(E.speedBonus(t, E.jobById(t, 'A'), 'design'), 0, 'a Job never sent back: no speed');
+  });
+
+  test('cards v2 Design Pole Loading Shortcut: multi-housing Jobs faster in Design', function () {
+    const s = ceGame([dj('M', 4, { housings: 2 }), dj('O', 4)], {}, [['design-poleLoading', 'A']]);
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.1 * D(s));
+    eq(E.speedBonus(s, E.jobById(s, 'M'), 'design'), 30, '2 housings: +30% (A)'); eq(E.speedBonus(s, E.jobById(s, 'O'), 'design'), 0, '1 housing: none');
+  });
+
+  test('cards v2 Design Satellite Walkout and Reviewer Back From PTO: a chance to call off a planned Design issue (rule 13)', function () {
+    const w = cancelShare('design-satellite', 'B', 'design');
+    assert(w > 0.17 && w < 0.23, 'Satellite Walkout B: about 20% (' + w + ')');
+    eq(cancelShare('design-satellite', 'S', 'ce'), 0, 'never another milestone\'s issue');
+    const p = cancelShare('design-reviewerPTO', 'B', 'design');
+    assert(p > 0.62 && p < 0.68, 'Reviewer Back From PTO B: about 65% (' + p + ')');
+    eq(cancelShare('design-reviewerPTO', 'S', 'design'), 1, 'S: always');
+  });
+
+  test('cards v2 Design Plan B Route: after a lost Design Risky choice, Design is faster for the rest of that week only', function () {
+    const s = desIssueGame([['design-planB', 'B']]);
+    const issue = toIssue(s);
+    eq(E.speedBonus(s, E.jobById(s, 'B'), 'design'), 0, 'before the loss: none');
+    issue.options[riskyAt(issue)].chance = 0;
+    E.resolveIssue(s, riskyAt(issue), T0);
+    eq(E.speedBonus(s, E.jobById(s, 'B'), 'design'), 20, 'after the loss: +20% (B)');
+    E.syncClock(s, T0 + 2 * W(s)); E.endWeek(s); pickAny(s); E.startWeek(s, T0);
+    eq(E.speedBonus(s, E.jobById(s, 'B'), 'design'), 0, 'the next week: none');
+    const t = desIssueGame([['design-planB', 'B']]), i2 = toIssue(t);
+    i2.options[riskyAt(i2)].chance = 1; E.resolveIssue(t, riskyAt(i2), T0);
+    eq(E.speedBonus(t, E.jobById(t, 'B'), 'design'), 0, 'a win: none');
+  });
+
+  test('cards v2 Design Peer Pressure: a won Design Risky choice also takes workdays off that Job\'s Design work', function () {
+    const s = desIssueGame([['design-peerPressure', 'B']]);
+    const issue = toIssue(s), job = E.jobById(s, issue.jobId), before = job.cur.progress;
+    issue.options[riskyAt(issue)].chance = 1;
+    E.resolveIssue(s, riskyAt(issue), T0);
+    near(job.cur.progress - before, 1, '1 workday (B)', 1e-9);
+    const t = desIssueGame([['design-peerPressure', 'S']]), i2 = toIssue(t), j2 = E.jobById(t, i2.jobId), b2 = j2.cur.progress;
+    i2.options[riskyAt(i2)].chance = 0; E.resolveIssue(t, riskyAt(i2), T0);
+    eq(j2.cur.progress, b2, 'a loss: nothing off');
+  });
+
+  test('cards v2 Design Busy Board: faster while every Design slot is busy', function () {
+    const s = ceGame([dj('A', 4), dj('B', 4), dj('C', 4)], { slots: { design: 2 } }, [['design-busyBoard', 'C']]);
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.1 * D(s));
+    eq(E.speedBonus(s, E.jobById(s, 'A'), 'design'), 10, 'both slots busy: +10% (C)');
+    const t = ceGame([dj('A', 4)], { slots: { design: 2 } }, [['design-busyBoard', 'C']]);
+    E.startWeek(t, T0); E.syncClock(t, T0 + 0.1 * D(t));
+    eq(E.speedBonus(t, E.jobById(t, 'A'), 'design'), 0, 'a free slot: none');
+  });
+
+  test('cards v2 Design Sheet Set Standards: Design week cards stronger, added to Design Standards (rule 7); never a downside (rule 12)', function () {
+    const s = ceGame([dj('A', 4)], {}, [['design-sheetSet', 'S']]);
+    eq(E.cardValue(s, { familyId: 'design-kickoff', rarity: 'C' }), 45, 'Design Sprint Kickoff 25% +80% (S): 45');
+    eq(E.cardValue(s, { familyId: 'design-speed', rarity: 'C' }), 10, 'a Design perk: unchanged');
+    eq(E.cardValue(s, { familyId: 'ce-kickoff', rarity: 'C' }), 25, 'another milestone\'s week card: unchanged');
+    s.nextWeekCards.push({ familyId: 'design-charrette', rarity: 'C' }, { familyId: 'design-loaner', rarity: 'C' });
+    E.startWeek(s, T0);
+    eq(E.cardSum(s, 'speed', 'speedPct', 'permit'), -20, 'Design Charrette\'s Permitting -20% stays -20%');
+    eq(E.stageSlots(s, 'design'), 2 + 4, 'Loaner Drafter +2 x 1.8 = 3.6, rounds to 4'); eq(E.stageSlots(s, 'ce'), 2, 'its CE -1 stays -1');
+    const g = endsGame({ 'design-design-standards': 2 });
+    g.equipped = [{ familyId: 'design-sheetSet', rarity: 'B' }];
+    eq(E.cardValue(g, g.equipped[0]), 40, 'Sheet Set Standards B 35 with Design Standards +15%: 40');
+    eq(E.cardValue(g, { familyId: 'design-slots', rarity: 'S' }), 6, '+15% and +40% make +55%: 4 slots to 6 (the spec\'s example)');
+  });
+
+  test('cards v2 Design Senior Drafter: the oldest active Design Job works faster (rule 16)', function () {
+    const s = ceGame([dj('A', 4), dj('B', 4)], { slots: { design: 2 } }, [['design-senior', 'B']]);
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.1 * D(s));
+    eq(E.speedBonus(s, E.jobById(s, 'A'), 'design'), 90, 'A, the oldest: +90% (B)'); eq(E.speedBonus(s, E.jobById(s, 'B'), 'design'), 0, 'B: none');
+  });
+
+  test('cards v2 Design Overdesign: more Design work, more raw passings when the Job clears; a boost raises only the raw (rule 12)', function () {
+    const s = ceGame([dj('A', 2, { passings: 200 })], {}, [['design-overdesign', 'C']]);
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.1 * D(s));
+    near(E.jobById(s, 'A').cur.work, 2.2, '+10% Design work (C)', 1e-9);
+    E.syncClock(s, T0 + W(s));
+    const a = E.jobById(s, 'A');
+    eq(a.stage, 'cleared'); eq(a.cardRaw.design, 4, '+4% raw (C)'); eq(a.extraRaw, 8);
+    const g = endsGame({ 'design-design-standards': 5 }); // +30%
+    g.equipped = [{ familyId: 'design-overdesign', rarity: 'S' }];
+    eq(E.describeCard(g, g.equipped[0]).effect, 'Jobs need 30% more Design work, but deliver 16% more raw passings when they clear.', 'raw 12 x 1.3 = 16; the work stays 30%');
+  });
+
+  test('cards v2 Design Standard Details: each Job finishing Design makes Design faster, up to 5, reset at the month\'s end; shows its count', function () {
+    const jobs = []; for (let i = 0; i < 7; i++) jobs.push(dj('J' + i, 0.1 + i * 0.01));
+    jobs.push(dj('L', 50));
+    const s = ceGame(jobs, { slots: { design: 8 } }, [['design-standardDetails', 'B']]);
+    s.config.weeksPerMonth = 1;
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.15 * D(s));
+    const n = s.cardStacks['design-standardDetails'].n;
+    assert(n >= 2 && n < 5, 'some finished: ' + n);
+    eq(E.speedBonus(s, E.jobById(s, 'L'), 'design'), 4 * n, n + ' Jobs x 4% (B)');
+    eq(E.cardCounter(s, s.equipped[0]), '+' + 4 * n + '% (' + n + ' Job' + (n === 1 ? '' : 's') + ')');
+    E.syncClock(s, T0 + D(s));
+    eq(s.cardStacks['design-standardDetails'].n, 5, '7 finished, counted up to 5');
+    eq(E.speedBonus(s, E.jobById(s, 'L'), 'design'), 20); eq(E.cardCounter(s, s.equipped[0]), '+20% (5 Jobs)');
+    E.syncClock(s, T0 + W(s)); E.endWeek(s);
+    eq(s.cardStacks['design-standardDetails'].n, 0, 'the month\'s end starts it over');
+  });
+
+  test('cards v2 Design Deadline Panic: Design faster on Thursdays only (the speed changes at the day\'s start)', function () {
+    const s = ceGame([dj('A', 50)], {}, [['design-deadlinePanic', 'C']]);
+    E.startWeek(s, T0); E.syncClock(s, T0 + 2.5 * D(s));
+    eq(E.speedBonus(s, E.jobById(s, 'A'), 'design'), 0, 'Wednesday: none');
+    const p0 = E.jobById(s, 'A').cur.progress;
+    E.syncClock(s, T0 + 4 * D(s));
+    near(E.jobById(s, 'A').cur.progress - p0, 0.5 + 1.2, 'half of Wednesday at 1x, all of Thursday at +20% (C)', 1e-6);
+    E.syncClock(s, T0 + 4.5 * D(s));
+    eq(E.speedBonus(s, E.jobById(s, 'A'), 'design'), 0, 'Friday: none');
+  });
+
+  test('cards v2 Design Interns: +1 Design slot; the Job that starts in it is marked and works at a share of its speed (rule 16)', function () {
+    const s = ceGame([dj('A', 9), dj('B', 9)], { slots: { design: 1 } }, [['design-interns', 'C']]);
+    eq(E.stageSlots(s, 'design'), 2);
+    E.startWeek(s, T0); E.syncClock(s, T0 + D(s));
+    eq(E.slotCardOf(E.jobById(s, 'A'), 'design'), null, 'A took the regular slot');
+    eq(E.slotCardOf(E.jobById(s, 'B'), 'design'), 'design-interns', 'B started in the Interns slot');
+    const a = E.jobById(s, 'A').cur.progress, b = E.jobById(s, 'B').cur.progress;
+    near(b / a, 0.25, 'B works at 25% speed (C)', 1e-6);
+  });
+
+  test('cards v2 Design Rubber Ducky Review: after a lost Design Risky choice, the next Design issue may be called off (rule 13)', function () {
+    const s = desIssueGame([['design-rubberDucky', 'S']]);
+    const issue = toIssue(s);
+    eq(s.nextIssuePlan.stage, 'design', 'next week has a Design issue planned');
+    issue.options[riskyAt(issue)].chance = 0;
+    E.resolveIssue(s, riskyAt(issue), T0);
+    eq(s.nextIssuePlan.atMs, null, 'called off (S: 100%)'); eq(s.cardWait, undefined, 'and the card is used for that loss');
+    // No Design issue planned next week: the card waits for the next plan with one.
+    const t = desIssueGame([['design-rubberDucky', 'S']]), i2 = toIssue(t);
+    t.nextIssuePlan.atMs = null; t.nextIssuePlan.stage = null;
+    i2.options[riskyAt(i2)].chance = 0; E.resolveIssue(t, riskyAt(i2), T0);
+    eq(t.cardWait['design-rubberDucky'], 'design', 'waiting');
+    eq(E.cardOdds(t, { year: 1, week: 3, atMs: 10, stage: 'ce' }, []).atMs, 10, 'a CE issue: not this card\'s');
+    eq(E.cardOdds(t, { year: 1, week: 3, atMs: 10, stage: 'design' }, []).atMs, null, 'the next Design issue: called off');
+    eq(t.cardWait, undefined);
+    const w = desIssueGame([['design-rubberDucky', 'S']]), i3 = toIssue(w);
+    i3.options[riskyAt(i3)].chance = 1; E.resolveIssue(w, riskyAt(i3), T0);
+    eq(w.nextIssuePlan.stage, 'design', 'a win: nothing called off');
+  });
+
+  test('cards v2 Design Clean Plot: Jobs finishing Design need less Permitting work; Jobs without a permit are untouched', function () {
+    const s = ceGame([dj('P', 0.1, { permit: true, work: { permit: 2 } }), dj('N', 0.1, { work: { construction: 2 } })], {}, [['design-cleanPlot', 'B']]);
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.15 * D(s));
+    const p = E.jobById(s, 'P'), n = E.jobById(s, 'N');
+    eq(p.stage, 'permit'); near(p.cur.work, 1.8, '10% less Permitting work (B)', 1e-9);
+    eq(p.seq > 0 && E.queueOrder(s, 'permit').length + E.activeCount(p) >= 1, true);
+    eq(n.stage, 'construction'); near(n.h[0].work, 2, 'no permit: Construction untouched', 1e-9);
+  });
+
+  test('cards v2 Design Macro Drafter: joins Design\'s auto-click stopwatch', function () {
+    const s = ceGame([dj('A', 4)], {}, [['design-macroDrafter', 'B']]);
+    eq(E.autoStages(s).join(), 'design'); eq(E.autoRate(s, 'design'), 0.75, '0.75 a second (B)');
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.5 * D(s));
+    assert(s.abilities.auto.count.design > 0, 'clicks landed on Design');
+  });
+
+  test('cards v2 Design Charrette: Design faster, Permitting 20% slower', function () {
+    const s = ceGame([dj('A', 4)], {}, [['design-charrette', 'B']]);
+    E.startWeek(s, T0);
+    eq(E.cardSum(s, 'speed', 'speedPct', 'design'), 75, '+75% (B)'); eq(E.cardSum(s, 'speed', 'speedPct', 'permit'), -20);
+  });
+
+  test('cards v2 Design Crunch Week: Design faster, and a week with no issue gets one in Design at the base chance (twice as likely)', function () {
+    const s = ceGame([dj('A', 4)], {}, [['design-crunch', 'C']]);
+    E.startWeek(s, T0);
+    eq(E.cardSum(s, 'speed', 'speedPct', 'design'), 50, '+50% (C)');
+    const g = E.createGame(PM.config, { seed: 3 });
+    let added = 0;
+    for (let i = 0; i < 4000; i++) { const p = E.cardOdds(g, { year: 1, week: 2, atMs: null, stage: null }, [{ familyId: 'design-crunch', rarity: 'C' }]); if (p.atMs !== null) { added++; eq(p.stage, 'design'); } }
+    const share = added / 4000, base = PM.config.issues.chance;
+    assert(Math.abs(share - base) < 0.03, 'about the base chance (' + base + '): ' + share);
+  });
+
+  test('cards v2 Design Redline Party: your Follow Up on a Design Job also lands on the next Jobs in line (player clicks only)', function () {
+    const s = ceGame([dj('A', 9), dj('B', 9), dj('C', 9)], { slots: { design: 3 } }, [['design-redlineParty', 'B']]);
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.1 * D(s));
+    const before = ['A', 'B', 'C'].map(function (id) { return E.jobById(s, id).cur.progress; });
+    const r = E.followUp(s, 'B', T0 + 0.1 * D(s), 'design', 1), one = PM.config.followUp.workDaysPerClickAt1x;
+    eq((r.also || []).map(function (x) { return x.jobId; }).join(), 'C,A', 'the next 2 (B) in line: C, then from the front, A');
+    ['A', 'B', 'C'].forEach(function (id, i) { near(E.jobById(s, id).cur.progress - before[i], one, id + ' got the click', 1e-9); });
+    const t = ceGame([dj('A', 9), dj('B', 9)], {}, [['design-redlineParty', 'C'], ['design-macroDrafter', 'S']]);
+    E.startWeek(t, T0); E.syncClock(t, T0 + 0.5 * D(t));
+    near(E.jobById(t, 'A').cur.progress - E.jobById(t, 'B').cur.progress, t.abilities.auto.work.design, 'automatic clicks reach only their own target', 1e-6);
+  });
+
+  test('cards v2 Design Loaner Drafter: more Design slots, CE one fewer (never below 1, rule 8)', function () {
+    const s = ceGame([dj('A', 4)], {}, [['design-loaner', 'A']]);
+    E.startWeek(s, T0);
+    eq(E.stageSlots(s, 'design'), 2 + 4, '+4 (A)'); eq(E.stageSlots(s, 'ce'), 2, 'CE 3 - 1');
+    const t = ceGame([dj('A', 4)], { slots: { ce: 1 } }, [['design-loaner', 'C']]);
+    E.startWeek(t, T0);
+    eq(E.stageSlots(t, 'ce'), 1, 'a 1-slot CE stays 1');
+  });
+
+  test('cards v2 Design Template Sprint: Jobs that start Design this week need less Design work', function () {
+    const s = ceGame([dj('A', 2)], {}, [['design-templateSprint', 'B']]);
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.05 * D(s));
+    near(E.jobById(s, 'A').cur.work, 1.6, '20% less (B)', 1e-9);
+    assert(E.jobById(s, 'A').notes.some(function (n) { return /Template Sprint -20% work/.test(n); }), 'noted');
+  });
+
+  test('cards v2 Design Stamp Day: Jobs finishing Design go to the front of the Permitting queue and start part done', function () {
+    const jobs = [jd({ id: 'P1', permit: true, work: { ce: 0.01, design: 0.01, permit: 9 } }), jd({ id: 'Q', permit: true, work: { ce: 0.01, design: 0.02, permit: 9 } }),
+      jd({ id: 'X', permit: true, work: { ce: 0.01, design: 0.5, permit: 2 } }), jd({ id: 'N', work: { ce: 0.01, design: 0.5, construction: 5 } })];
+    const s = ceGame(jobs, { slots: { design: 3, permit: 1 } });
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.2 * D(s));
+    hold(s, 'design-stampDay', 'C'); s.activeWeekCards = s.nextWeekCards.splice(0); // in play this week
+    E.syncClock(s, T0 + D(s));
+    eq(E.queueOrder(s, 'permit').map(function (j) { return j.id; }).join(), 'X,Q', 'X jumped ahead of Q');
+    near(E.jobById(s, 'X').cur.progress, 0.2, '10% done (C)', 1e-9);
+    eq(E.jobById(s, 'N').stage, 'construction', 'no permit: straight on, untouched');
+  });
+
+  test('cards v2 Design Second Chance (Ready): a lost Design Risky roll is rolled again once with a better chance, up to 80% (rule 15)', function () {
+    let s = null, out = null;
+    for (let k = 1; k < 60 && !out; k++) {
+      s = desIssueGame([['design-secondChance', 'S']]);
+      s.rng.risk = k;
+      const issue = toIssue(s);
+      issue.options[riskyAt(issue)].chance = 0.75;
+      const r = E.resolveIssue(s, riskyAt(issue), T0);
+      if (r.outcome.first) out = r.outcome;
+    }
+    assert(out, 'a first roll was lost');
+    eq(out.first.chance, 0.8, '75% + 20% (S), capped at 80%'); eq(out.first.card, 'Second Chance');
+    eq(out.success, out.first.roll2 < 0.8, 'the second roll decides');
+    eq(s.readyCards.length, 0, 'used');
+    const t = desIssueGame([['design-secondChance', 'C']]), i2 = toIssue(t);
+    i2.options[riskyAt(i2)].chance = 0.3;
+    t.rng.risk = 7;
+    const r2 = E.resolveIssue(t, riskyAt(i2), T0);
+    if (r2.outcome.first) eq(r2.outcome.first.chance, 0.35, '30% + 5% (C)'); else eq(t.readyCards.length, 1, 'a win keeps it ready');
+    const k = desIssueGame([['design-secondChance', 'C']]), i3 = toIssue(k);
+    E.resolveIssue(k, i3.options.findIndex(function (o) { return o.kind === 'safe'; }), T0);
+    eq(k.readyCards.length, 1, 'Safe chosen: still ready');
+  });
+
+  test('cards v2 Design Easement Signed (Ready): the next Right-of-way conflict costs nothing and pays; other issues leave it ready', function () {
+    const s = desIssueGame([['design-easement', 'B']]);
+    const issue = toIssue(s);
+    issue.options.forEach(function (o) {
+      if (o.kind === 'risky') { eq(o.success.effects.length + o.failure.effects.length, 0, 'Risky costs nothing either way'); }
+      else eq(o.effects.length, 0, 'Safe costs nothing');
+    });
+    assert((issue.treeNotes || []).some(function (n) { return /Easement Signed/.test(n); }), 'and says why');
+    const work = E.jobById(s, issue.jobId).cur.work;
+    E.resolveIssue(s, issue.options.findIndex(function (o) { return o.kind === 'safe'; }), T0);
+    eq(E.jobById(s, issue.jobId).cur.work, work, 'no work added'); eq(s.readyCards.length, 0, 'used');
+    E.syncClock(s, T0 + 2 * W(s)); E.endWeek(s);
+    eq((s.settlements[0].weeklyBonuses.find(function (b) { return b.cardId === 'design-easement'; }) || {}).amount, 35, 'pays 35 (B)');
+    const t = desIssueGame([['design-easement', 'B']], 'design-reviewer-out', [dj('A', 4), dj('B', 4)]);
+    const i2 = toIssue(t);
+    eq(i2.free, undefined, 'another issue: not this card\'s');
+    E.resolveIssue(t, 0, T0);
+    eq(t.readyCards.length, 1, 'still ready');
+  });
+
+  test('cards v2 Design Field Day: Design does no work that week; Design issues called off for weeks counting its own (not stretched)', function () {
+    const s = ceGame([dj('A', 4)], { issues: { at: 0.5, templates: ['design-row-conflict'] } });
+    E.startWeek(s, T0); E.syncClock(s, T0 + W(s));
+    if (s.issue) { E.resolveIssue(s, 0, T0); E.syncClock(s, T0 + 2 * W(s)); }
+    eq(s.phase, 'friday'); E.endWeek(s);
+    eq(s.nextIssuePlan.stage, 'design', 'week 2 has a Design issue planned');
+    s.draft.offered = [{ familyId: 'design-fieldDay', rarity: 'B' }];
+    eq(E.pickCard(s, 0).ok, true);
+    eq(s.nextIssuePlan.atMs, null, 'taking it calls off week 2\'s Design issue (rule 13)');
+    eq(JSON.stringify(s.issueSkips), JSON.stringify([{ card: 'design-fieldDay', stage: 'design', from: 2, to: 4 }]), '3 weeks (B): weeks 2 to 4');
+    E.startWeek(s, T0);
+    const a = E.jobById(s, 'A'), p = a.cur.progress;
+    E.syncClock(s, T0 + 0.4 * D(s));
+    eq(a.cur.progress, p, 'no Design work'); eq(E.clickMult(s, 'design'), 0, 'Follow Ups too');
+    assert(/Field Day/.test(E.followUpView(s, 'A').reason), E.followUpView(s, 'A').reason);
+    eq(E.planIssue(s, 1, 4).atMs, null, 'week 4: called off'); assert(E.planIssue(s, 1, 5).atMs !== null, 'week 5: as usual');
+    eq(E.cardDef(s, 'design-fieldDay').weeks, 1, 'its own week: Ribbon Cutting does not stretch it');
   });
 
   return { run: run };
