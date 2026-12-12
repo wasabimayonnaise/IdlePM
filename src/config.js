@@ -623,6 +623,39 @@
       effects: [{ hook: 'scoring', type: 'weeklyBonus', minJobs: 3, share: 0.2 }],
       text: 'Bonus passings worth 20% of the week\'s raw passings, in a week with 3+ clears.', trigger: '3+ Jobs clear in the week.' }
   );
+  // 17.0 step 7: the 8 new Fiscal Close cards (cards-v2.md section 11, cards 3-10). No tier; a perk slot; bonus passings only.
+  // Shares (share, cap) carry Fiscal Close Champion's boost; Customer Callback weights clears and passings (rule 17); Audit
+  // Proof (a boost: Champion never boosts it, rule 7) adds its share to every other card's payout. Effect types (all hook
+  // scoring): streak (each week, engine fiscalWeekLines), monthEveryWeek / overGoal / comeback (at a month close),
+  // quarterClose (at a quarter close and the year's end), bigJob / hatTrick (on the Job lines, scoring.js); boost payouts.
+  const fiscal = function (id, name, effects, text, trigger) {
+    return { id: id, stage: null, name: name, kind: 'fiscal', star: false, opening: false, tiers: null, effects: effects, text: text, trigger: trigger };
+  };
+  CARD_DEFS.push(
+    fiscal('clean-sweep', 'Clean Sweep', [{ hook: 'scoring', type: 'monthEveryWeek', minJobs: 5, share: 0.1 }],
+      'Bonus passings worth 10% of the month\'s raw passings, in a month where every week had 5+ clears.',
+      'Every week of the month clears 5+ Jobs; paid at the month close.'),
+    fiscal('over-goal', 'Over Goal', [{ hook: 'scoring', type: 'overGoal', share: 0.25 }],
+      'At a month close, bonus passings worth 25% of the amount the month beat its goal by, on top of the month-end payout.',
+      'The month beats its goal.'),
+    fiscal('big-job-energy', 'Big Job Energy', [{ hook: 'scoring', type: 'bigJob', minHousings: 4, share: 0.15 }],
+      'Bonus passings worth 15% of the passings of each Job with 4+ housings that clears.', 'A Job with 4+ housings clears.'),
+    fiscal('hub-hat-trick', 'Hub Hat Trick', [{ hook: 'scoring', type: 'hatTrick', minJobs: 3, share: 0.3 }],
+      'Bonus passings worth 30% of their passings when 3 Jobs from the same hub clear in a week (once a hub each week).',
+      'A third Job from one hub clears in the week.'),
+    fiscal('quarter-close', 'Quarter Close', [{ hook: 'scoring', type: 'quarterClose', share: 0.05 }],
+      'At each quarter close, bonus passings worth 5% of the quarter\'s raw passings, on top of the quarterly budget.',
+      'A quarter closes (Weeks 12, 24, 36 and the year\'s end).'),
+    fiscal('clearing-streak', 'Clearing Streak', [{ hook: 'scoring', type: 'streak', minJobs: 6, share: 0.02, cap: 0.2 }],
+      'Bonus passings worth 2% of the week\'s passings for each week in a row with 6+ clears, up to 20%.',
+      'A week clears 6+ Jobs; a week with fewer ends the streak.'),
+    fiscal('comeback-story', 'Comeback Story', [{ hook: 'scoring', type: 'comeback', below: 0.75, share: 0.2 }],
+      'Bonus passings worth 20% of the month\'s raw passings, in a month below 75% of its goal after Week 3 that still beats it.',
+      'Behind after Week 3, then the month beats its goal.'),
+    fiscal('audit-proof', 'Audit Proof', [{ hook: 'boost', type: 'payouts', share: 0.25 }],
+      'Bonus payouts from your other cards are 25% bigger: year perks, week cards and other Fiscal Close cards.',
+      'Another card pays bonus passings.')
+  );
 
   // A run stores these definitions as its card list (Build 17; the save migration replaces an older run's 16.3-shape list).
   const cardFamilies = CARD_DEFS;

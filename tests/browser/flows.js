@@ -3904,7 +3904,14 @@ function endsBackupFile(dir) {
   const E = require(path.join(ROOT, 'src/engine.js')), SV = require(path.join(ROOT, 'src/save.js')), H = require(path.join(ROOT, 'src/history.js'));
   const T = require(path.join(ROOT, 'src/tree.js')), AP = require(path.join(ROOT, 'tests/autoplay.js'));
   const cfg = JSON.parse(JSON.stringify(require(path.join(ROOT, 'src/config.js')))); cfg.autoWeekReport = true;
+  // 17.0 step 7: fixed cards (the plain speed and slot cards first in every draft) to Week 15, so new cards cannot change
+  // April (the Fiscal Close cards made it miss its goal: no tokens to check); Week 16's close is dealt for real.
+  cfg.testOffer = PLAIN_CARDS.slice();
   const s = AP.playMonth(E, cfg, { seed: 3, strategy: 'good', months: 3 }).state;
+  // The plain slot cards are week cards: the flows need six perks, so plain hub-streak perks fill the hand.
+  ['ce-hubStreak', 'design-hubStreak', 'permit-hubStreak', 'construction-hubStreak'].forEach((id) => {
+    if (s.equipped.length < s.config.maxPermanentPerks && !s.equipped.some((c) => c.familyId === id)) s.equipped.push({ familyId: id, rarity: 'B' });
+  });
   if (s.phase === 'recap') E.continueToNextMonth(s);
   if (s.phase === 'draft') E.pickCard(s, 0);
   s.bonusBank = 1e12;
@@ -3919,6 +3926,7 @@ function endsBackupFile(dir) {
   Object.assign(s.cardReserve, { card: { familyId: kept, rarity: 'A' }, year: 1, week: 12, month: 2, used: 1, key: '1:2' });
   for (let w = 13; w <= 16; w++) {
     let t = 0;
+    if (w === 16) delete s.config.testOffer;
     if (w === 16) s.tokens = 2; // April's close pays its token and Friends at City Hall's (seed 3 beats it by far more than 10%)
     E.startWeek(s, t);
     while (s.phase === 'running') { t += E.dayMs(s) / 10; E.syncClock(s, t); if (s.issue) E.resolveIssue(s, 0, t); }
@@ -4856,6 +4864,136 @@ flows['activation-cards'] = async function (env) {
 };
 flows['activation-cards'].timeout = 180000;
 
+// ---------- 17.0 (cards v2, step 7): Fiscal Close's cards ----------
+// The pool=fc drafts (desktop and phone), then a backup at the Q2 close (Week 24; Champion bought at the Q1 close) with six Fiscal Close cards in the hand
+// and Fiscal Close Champion: its month-close draft carries the Champion card (one of the four not held), and its
+// Settlement tab shows the Fiscal Close lines, each naming its card and when it pays.
+const FC_HAND = ['hub-hat-trick', 'big-job-energy', 'clearing-streak', 'quarter-close', 'over-goal', 'audit-proof'];
+function fcBackupFile(dir) {
+  const E = require(path.join(ROOT, 'src/engine.js')), SV = require(path.join(ROOT, 'src/save.js')), H = require(path.join(ROOT, 'src/history.js'));
+  const T = require(path.join(ROOT, 'src/tree.js')), AP = require(path.join(ROOT, 'tests/autoplay.js'));
+  const cfg = JSON.parse(JSON.stringify(require(path.join(ROOT, 'src/config.js')))); cfg.autoWeekReport = true; cfg.testOffer = PLAIN_CARDS.slice();
+  const s = AP.playMonth(E, cfg, { seed: 3, strategy: 'good', months: 3 }).state;
+  if (s.phase === 'recap') E.continueToNextMonth(s);
+  if (s.phase === 'draft') E.pickCard(s, 0, s.equipped.length >= s.config.maxPermanentPerks ? s.equipped[0].familyId : undefined);
+  s.bonusBank = 1e12;
+  const chain = (id) => { const c = []; for (let n = T.node(id); n; n = n.needs ? T.node(n.needs) : null) c.unshift(n.id); return c; };
+  chain('activation-fiscal-close-champion').forEach((nid) => { if (!T.owned(s, nid)) { const r = E.buyUnlock(s, nid); if (!r.ok) throw new Error('fcBackupFile: ' + nid + ': ' + r.reason); } });
+  s.bonusBank = 20000;
+  s.equipped = FC_HAND.map((id) => Object.assign({}, s.equipped[0], { familyId: id, rarity: null }));
+  delete s.config.testOffer; // the Q2 close deals for real (the Champion card comes whatever the deal)
+  for (let w = 13; w <= 24; w++) {
+    let t = 0;
+    E.startWeek(s, t);
+    while (s.phase === 'running') { t += E.dayMs(s) / 10; E.syncClock(s, t); if (s.issue) E.resolveIssue(s, 0, t); }
+    if (s.phase === 'recap') E.continueToNextMonth(s);
+    if (w < 24 && s.phase === 'draft') E.skipDraft(s);
+  }
+  if (s.phase !== 'draft' || !s.draft.rollover || s.week !== 24) throw new Error('fcBackupFile: not at the Q2 close draft (' + s.phase + ', week ' + s.week + ')');
+  const iso = new Date().toISOString();
+  const run = { id: 'fc-flow-' + Date.now(), build: SV.BUILD, seed: 3, seedSource: 'chosen', custom: false, customOptions: [], startedAt: iso };
+  const file = path.join(dir, 'fc-backup-' + Date.now() + '-' + Math.floor(Math.random() * 1e6) + '.json');
+  fs.writeFileSync(file, SV.stringify(SV.makeSave(s, run, {}, iso, [H.entry(s, run, null, iso)])));
+  return { file, state: s };
+}
+const fcOffers = () => window.idlePMState.draft.offered.map((c) => ({ id: c.familyId, kind: window.IdlePM.engine.cardDef(window.idlePMState, c.familyId).kind, champion: !!c.champion }));
+flows['fc-cards'] = async function (env) {
+  const shot = async (g, name) => { if (env.shots) await g.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + '-fc-' + name + '.png')); };
+  const g = await env.game();
+  await g.goto('seed=8&pool=fc&offer=hub-hat-trick,clearing-streak&week=4&issueChance=0');
+  await g.waitScreen('opening');
+  const opening = await g.run(() => window.idlePMState.opening.offered.map((c) => window.IdlePM.engine.cardDef(window.idlePMState, c.familyId).kind + ':' + c.familyId));
+  env.check(opening.length === 3 && opening.every((k) => /^fiscal:/.test(k)) && opening[0] === 'fiscal:hub-hat-trick', 'desktop: the opening draft deals only Fiscal Close cards, Hub Hat Trick first (' + opening.join(', ') + ')');
+  await g.choose('opening-pick', 0, 'opening-take');
+  await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await g.click('main-action');
+  await g.speed(5);
+  await g.waitFor(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], 30000, 'the week report with its draft');
+  await g.waitScreen('draft');
+  await sleep(300);
+  let offers = await g.run(fcOffers);
+  env.check(offers.length === 3 && offers.every((o) => o.kind === 'fiscal') && offers[0].id === 'clearing-streak' && new Set(offers.map((o) => o.id)).size === 3,
+    'desktop: pool=fc deals three Fiscal Close cards, Clearing Streak first (' + offers.map((o) => o.id).join(', ') + ')');
+  const faces = [];
+  for (const o of offers) { const f = await g.run(pageFaceText, o.id); faces.push(!!(f && f.inside && !f.clipped)); if (!faces[faces.length - 1]) env.note('desktop face: ' + o.id + ' ' + JSON.stringify(f)); }
+  env.check(faces.every(Boolean), 'desktop: each Fiscal Close text is whole inside its card face (' + faces.join() + ')');
+  await shot(g, 'desktop-pool-draft');
+  await g.click('draft-pick', 0); await g.click('draft-take');
+  await g.waitScreen('week-ready');
+  env.check(await g.run(() => ['hub-hat-trick', 'clearing-streak'].every((id) => !!document.querySelector('[data-test="perks"] .chip[data-perk="' + id + '"]'))), 'desktop: both cards sit in the perk hand');
+
+  // The phone draft: no sideways scroll, every face whole.
+  const m = await mobileGame(env, [390, 844], 'seed=8&pool=fc&offer=comeback-story,quarter-close&week=4&issueChance=0');
+  m.touch = true;
+  await m.waitScreen('opening');
+  await m.tap('opening-pick', 0, 'dialog');
+  await m.tap('opening-take');
+  await m.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await m.tap('main-action');
+  await m.phoneSpeed(5);
+  await m.waitFor(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], 30000, 'the phone draft');
+  await m.waitScreen('draft');
+  await sleep(300);
+  offers = await m.run(fcOffers);
+  env.check(offers.length === 3 && offers.every((o) => o.kind === 'fiscal') && offers[0].id === 'quarter-close', 'phone: pool=fc deals three Fiscal Close cards, Quarter Close first (' + offers.map((o) => o.id).join(', ') + ')');
+  const side = await m.run(pageSideways);
+  env.check(!side.over.length, 'phone: the draft does not scroll sideways (' + side.over.join('; ') + ')');
+  let whole = true;
+  for (const o of offers) {
+    await m.run((id) => document.querySelector('[data-test="dialog"] [data-perk-face="' + id + '"]').scrollIntoView({ block: 'center' }), o.id);
+    await sleep(300);
+    const f = await m.run(pageFaceText, o.id);
+    if (!(f && f.inside && !f.clipped)) { whole = false; env.note('phone face: ' + o.id + ' ' + JSON.stringify(f)); }
+  }
+  env.check(whole, 'phone: every Fiscal Close text is whole inside its card face');
+  await m.run(() => document.querySelector('[data-test="dialog"] [data-perk-face]').scrollIntoView({ block: 'center' }));
+  await sleep(400);
+  await shot(m, 'phone-pool-draft');
+
+  // The Q2 close with Fiscal Close Champion and six Fiscal Close cards.
+  const b = await env.game();
+  await b.goto('seed=9');
+  await b.waitScreen('opening');
+  await b.choose('opening-pick', 0, 'opening-take');
+  await b.waitNoScreen();
+  const fb = fcBackupFile(path.dirname(b.page.ctx.downloadDir || require('os').tmpdir()));
+  await b.click('menu-button');
+  await b.waitScreen('menu');
+  await b.click('run-panel-toggle');
+  await b.page.setFiles('[data-test="import-file"]', fb.file);
+  await b.waitScreen('confirm-import');
+  await b.click('confirm-replace');
+  await b.waitScreen('draft');
+  await sleep(400);
+  offers = await b.run(fcOffers);
+  const champ = offers.filter((o) => o.champion), fiscal = offers.filter((o) => o.kind === 'fiscal');
+  const faceChamp = await b.run(() => Array.from(document.querySelectorAll('[data-test="dialog"] [data-test="card-champion"]'), (e) => e.closest('[data-perk-face]').getAttribute('data-perk-face')));
+  env.check(champ.length === 1 && fiscal.length === 1 && FC_HAND.indexOf(champ[0].id) < 0 && faceChamp.join() === champ[0].id,
+    'Q2 close: one Fiscal Close card, the Champion card, one not held, marked CHAMPION on its face (' + offers.map((o) => o.id + (o.champion ? '*' : '')).join(', ') + ')');
+  await shot(b, 'champion-draft');
+  await b.click('report-settlement');
+  await b.waitFor(() => !!document.querySelector('[data-test="settlement-view"]'), [], 5000, 'the Settlement tab');
+  await sleep(300);
+  const lines = await b.run(() => Array.from(document.querySelectorAll('[data-test="settlement-view"] [data-test="settlement-card-line"]'), (p) => ({ card: p.getAttribute('data-card'), close: p.getAttribute('data-close'), text: p.textContent })));
+  const jobLabels = await b.run(() => document.querySelector('[data-test="settlement-view"] table') ? document.querySelector('[data-test="settlement-view"] table').textContent : '');
+  env.note('Settlement lines: ' + lines.map((l) => l.text).join(' | '));
+  const byCard = (id) => lines.find((l) => l.card === id);
+  const named = (id, name) => byCard(id) && byCard(id).text.indexOf(name) >= 0;
+  env.check(named('clearing-streak', 'Clearing Streak') && /^Weekly: /.test(byCard('clearing-streak').text), 'Settlement: Clearing Streak\'s weekly line names the card');
+  env.check(named('over-goal', 'Over Goal') && byCard('over-goal').close === 'month' && /^Month close: /.test(byCard('over-goal').text), 'Settlement: Over Goal\'s line says "Month close:"');
+  env.check(named('quarter-close', 'Quarter Close') && byCard('quarter-close').close === 'quarter' && /^Quarter close: Quarter Close \+\d+ - PAID \(5% of Q2's raw passings\)$/.test(byCard('quarter-close').text),
+    'Settlement: Quarter Close pays at the Q2 close, 5% (Champion level 1 adds nothing) (' + (byCard('quarter-close') || {}).text + ')');
+  const st = fb.state.settlements[fb.state.settlements.length - 1];
+  const auditOwed = st.weeklyBonuses.some((x) => x.cardId === 'audit-proof');
+  env.check(!auditOwed || named('audit-proof', 'Audit Proof +'), 'Settlement: Audit Proof\'s line names the card when other cards paid');
+  env.check(lines.length >= 3, 'Settlement: several Fiscal Close lines (' + lines.length + ')');
+  env.note('Job lines: Hub Hat Trick ' + (/Hub Hat Trick \+/.test(jobLabels) ? 'paid' : 'not paid') + ', Big Job Energy ' + (/Big Job Energy \+/.test(jobLabels) ? 'paid' : 'not paid'));
+  await b.run(() => { const v = document.querySelector('[data-test="settlement-view"]'); const p = v.querySelector('[data-test="settlement-card-line"]'); if (p) p.scrollIntoView({ block: 'center' }); });
+  await sleep(300);
+  await shot(b, 'settlement');
+};
+flows['fc-cards'].timeout = 240000;
+
 // ---------- 17.0 (cards v2, step 6): no draft scrolls sideways on a phone ----------
 // A draft at 320, 390 and 430 px wide never scrolls sideways: not the popup body, not the report's tab stack, not the
 // page. Checked with the real deal (?pool=<each milestone> and the whole pool, several seeds, many deals each), then with
@@ -5173,7 +5311,7 @@ flows['name-widths'] = async function (env) {
   fs.writeFileSync(path.join(ROOT, 'tests/name-widths.json'), JSON.stringify({ note: 'Written by tests/browser/run.js --flow=name-widths --browser=firefox (17.0 step 7). Do not edit by hand.', minis: minis }, null, 1) + '\n');
 };
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'mini-labels'];
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels'];
 // Opt-in (17.0 step 7; not in the default run): draft-fit (about 7 minutes; run it when card layouts change and once before a
 // release) and name-widths (measures card names for the name-fit unit test; run it after adding or renaming cards).
 
@@ -5386,4 +5524,4 @@ flows['board-layout'] = async function (env) {
 };
 flows['board-layout'].timeout = 300000;
 
-module.exports = { flows, DEFAULT_ORDER, Game, importEndsBackup, pageBoardSeen };
+module.exports = { flows, DEFAULT_ORDER, Game, importEndsBackup, pageBoardSeen, fcBackupFile, endsBackupFile };

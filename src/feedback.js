@@ -71,7 +71,9 @@
     // 17.0 step 5: Construction's new cards.
     'Fore-man Whis-tle Flag-ger Sub-con-trac-tor Ma-te-rial Stock-pile Low-ball Res-to-ra-tion Equip-ment In-spec-tor Stand-by ' +
     // 17.0 step 6: Activation's new cards.
-    'Reg-u-lar Spli-cer Cal-i-bra-tion Cus-tomer Wait-list Bal-ance Cut-over In-stall Pro-vi-sioned Avoid-ance Ver-i-fi-ca-tion Call-back')
+    'Reg-u-lar Spli-cer Cal-i-bra-tion Cus-tomer Wait-list Bal-ance Cut-over In-stall Pro-vi-sioned Avoid-ance Ver-i-fi-ca-tion Call-back ' +
+    // 17.0 step 7: the new Fiscal Close cards.
+    'Quar-ter Clear-ing Come-back')
     .split(' ').forEach(function (w) { NAME_BREAKS[w.replace(/-/g, '')] = w.replace(/-/g, '\u00AD'); });
   function nameBreaks(name) {
     return String(name).replace(/[A-Za-z]+/g, function (w) { return NAME_BREAKS[w] || w; });

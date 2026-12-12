@@ -207,8 +207,11 @@
     // A Fiscal Close card's wording has its shares as numbers ("worth 50%"): with Champion's boost they read the new share.
     const fiscal = function (s) {
       return fm === 1 ? s : (f.effects || []).reduce(function (t, x) {
-        const p = Math.round(x.share * 100);
-        return t.replace(new RegExp('\\b' + p + '%'), Math.round(x.share * fm * 1000) / 10 + '%');
+        // 17.0 step 7: a cap on the share (Clearing Streak's 20%) is boosted with it.
+        return ['share', 'cap'].reduce(function (u, k) {
+          if (typeof x[k] !== 'number') return u;
+          return u.replace(new RegExp('\\b' + Math.round(x[k] * 100) + '%'), Math.round(x[k] * fm * 1000) / 10 + '%');
+        }, t);
       }, s);
     };
     const own = (f.effects || []).filter(function (x) { return x.tiers; })[0], w = own && card.rarity ? own.tiers[card.rarity] : null;
@@ -227,7 +230,8 @@
   // "+4% (2 weeks)", Standard Details "+6% (3 Jobs)". null for any other card, or one not in play.
   function cardCounter(state, card) {
     const d = cardDef(state, card.familyId);
-    if (!d || d.kind === 'fiscal' || !activeCards(state).some(function (c) { return c.familyId === d.id; })) return null;
+    if (!d || !activeCards(state).some(function (c) { return c.familyId === d.id; })) return null;
+    if (d.kind === 'fiscal') return fiscalCounter(state, d);
     const st = state.cardStacks && state.cardStacks[d.id], n = st ? st.n : 0;
     for (let i = 0; i < d.effects.length; i++) {
       const e = d.effects[i];
@@ -256,6 +260,36 @@
     return null;
   }
 
+  // 17.0 step 7: Fiscal Close counters: Clean Sweep's qualifying weeks this month, Hub Hat Trick's best hub this week,
+  // Clearing Streak's weeks in a row, Comeback Story's "behind after Week 3" once that week is settled.
+  function fiscalCounter(state, d) {
+    const e = (d.effects || [])[0], wpm = state.config.weeksPerMonth;
+    if (!e) return null;
+    const first = state.week - weekOfMonth(state) + 1;
+    const settled = state.settlements.filter(function (s) { return s.week >= first && s.week <= state.week; });
+    if (e.type === 'monthEveryWeek') {
+      const ok = settled.filter(function (s) { return weekCounted(state, s) >= e.minJobs - 1e-9; }).length;
+      return ok < settled.length ? 'This month: missed (a week had fewer than ' + e.minJobs + ' clears)' : 'This month: ' + ok + ' of ' + wpm + ' weeks with ' + e.minJobs + '+ clears';
+    }
+    if (e.type === 'hatTrick') {
+      const by = {}, w = clearWeight(state);
+      state.jobs.forEach(function (j) { if (j.clearedWeek === state.week && j.settledWeek === null) by[j.hub] = (by[j.hub] || 0) + w; });
+      const best = Object.keys(by).reduce(function (a, h) { return Math.max(a, by[h]); }, 0);
+      return 'Best hub this week: ' + Math.round(Math.min(best, e.minJobs) * 100) / 100 + ' of ' + e.minJobs + ' clears';
+    }
+    if (e.type === 'streak') {
+      const st = state.cardStacks && state.cardStacks[d.id], last = state.settlements.length && state.settlements[state.settlements.length - 1].week === state.week ? absWeek(state) : absWeek(state) - 1;
+      const n = st && st.wk === last ? st.n : 0;
+      return 'Streak: ' + n + ' week' + (n === 1 ? '' : 's');
+    }
+    if (e.type === 'comeback') {
+      const three = settled.filter(function (s) { return s.week < first + wpm - 1; });
+      if (three.length < wpm - 1) return null;
+      const raw = three.reduce(function (a, s) { return a + s.rawPassings; }, 0);
+      return 'Behind after Week ' + (wpm - 1) + ': ' + (raw < e.below * monthView(state).target - 1e-9 ? 'yes' : 'no');
+    }
+    return null;
+  }
   // 17.0 step 5: "in effect now" for a card whose effect switches on and off (the hand's ON tag; a downside's warning tag
   // and general note). An effect switches when it has a condition on the board, the day or the week (not one on a Job's
   // own make-up, which is always on for the Jobs it fits), counts Jobs in the queue (on while one waits) or stacks (on while
@@ -332,7 +366,11 @@
       .filter(function (f) { return f.kind === 'fiscal'; })
       .map(function (f) {
         const fm = fiscalMult(state, f);
-        return { id: f.id, name: f.name, effects: fm === 1 ? f.effects : f.effects.map(function (x) { return Object.assign({}, x, { share: Math.round(x.share * fm * 1e6) / 1e6 }); }) };
+        return { id: f.id, name: f.name, effects: fm === 1 ? f.effects : f.effects.map(function (x) {
+          const o = Object.assign({}, x, { share: Math.round(x.share * fm * 1e6) / 1e6 });
+          if (typeof x.cap === 'number') o.cap = Math.round(x.cap * fm * 1e6) / 1e6;
+          return o;
+        }) };
       });
   }
 
@@ -2044,7 +2082,9 @@
     eligible.forEach(function (j) { j.settledWeek = state.week; });
     if (weekOfMonth(state) >= state.config.weeksPerMonth) monthCards(state);
     weekCards(state);
-    const treeBonus = treeWeekBonuses(state, eligible, result).concat(cardWeekBonuses(state));
+    const treeBonus = treeWeekBonuses(state, eligible, result).concat(cardWeekBonuses(state), fiscalWeekLines(state, result));
+    const audit = auditLine(state, eligible, result.lines, result.weeklyBonuses.concat(treeBonus));
+    if (audit) treeBonus.push(audit);
     if (treeBonus.length) {
       result.weeklyBonuses = result.weeklyBonuses.concat(treeBonus);
       result.bonusPassings += treeBonus.reduce(function (a, b) { return a + b.amount; }, 0);
@@ -2097,6 +2137,92 @@
       state.draft = { offered: offered, rollover: false, rerolled: false, free: offsite.rerolls, shown: ids(offered) };
     }
     return { ok: true, settlement: settlement };
+  }
+  // ---------- Fiscal Close cards paid at the week's settlement (17.0 step 7) ----------
+  // Weekly lines (close: 'month' | 'quarter' | 'year' for a payout at a close): Clearing Streak each week; at a month close
+  // Clean Sweep, Over Goal and Comeback Story; at a quarter close (and the year's end) Quarter Close. Shares carry Fiscal
+  // Close Champion's boost (fiscalCards). Customer Callback (rule 17): each Job clearing in its week counts its weight against
+  // "N+ clears" and its passings that many times in a share of passings (a past week's weight from its cardsInEffect).
+  function weekWeight(state, s) {
+    return (s.cardsInEffect || []).reduce(function (w, card) {
+      const d = cardDef(state, card.familyId);
+      return d ? (d.effects || []).reduce(function (a, e) { return e.hook === 'scoring' && e.type === 'clearWeight' ? a + effectValue(state, card, e) - 1 : a; }, w) : w;
+    }, 1);
+  }
+  function weekCounted(state, s) { return Math.round(s.lines.length * weekWeight(state, s) * 100) / 100; }
+  // The settled weeks from..to of this year (this week's settlement, not yet made, as { lines, rawPassings, cardsInEffect }).
+  function weeksOf(state, from, to, now) {
+    return state.settlements.filter(function (s) { return s.week >= from && s.week <= to && s.week !== now.week; }).concat(now.week >= from && now.week <= to ? [now] : []);
+  }
+  function weightedRaw(state, list) { return list.reduce(function (a, s) { return a + s.rawPassings * weekWeight(state, s); }, 0); }
+  function absWeek(state) { return ((state.year || 1) - 1) * totalWeeks(state) + state.week; }
+  function fiscalWeekLines(state, result) {
+    const out = [], wpm = state.config.weeksPerMonth, now = { week: state.week, lines: result.lines, rawPassings: result.rawPassings, cardsInEffect: activeCards(state) };
+    const close = weekOfMonth(state) >= wpm, first = state.week - weekOfMonth(state) + 1;
+    const line = function (card, amount, reason, when) {
+      const l = { cardId: card.id, label: card.name + (amount > 0 ? ' +' + amount : ''), applied: amount > 0, amount: Math.max(0, amount), reason: reason };
+      if (when) l.close = when;
+      out.push(l);
+    };
+    const pct = function (x) { return Math.round(x * 1000) / 10 + '%'; };
+    fiscalCards(state).forEach(function (card) {
+      card.effects.forEach(function (e) {
+        if (e.type === 'streak') {
+          const c = state.cardStacks = state.cardStacks || {}, st = c[card.id], counted = weekCounted(state, now);
+          const was = st && st.wk === absWeek(state) - 1 ? st.n : 0;
+          if (counted >= e.minJobs - 1e-9) {
+            const n = was + 1, share = Math.min(e.cap, e.share * n);
+            c[card.id] = { n: n, wk: absWeek(state) };
+            line(card, Math.round(weightedRaw(state, [now]) * share), n + ' week' + (n === 1 ? '' : 's') + ' in a row with ' + e.minJobs + '+ clears: ' + pct(share) + ' of the week\'s passings');
+          } else {
+            c[card.id] = { n: 0, wk: absWeek(state) };
+            line(card, 0, 'needs ' + e.minJobs + '+ clears, had ' + counted + (was ? ': the streak of ' + was + ' ended' : ''));
+          }
+        }
+        if (close && e.type === 'monthEveryWeek') {
+          const weeks = weeksOf(state, first, state.week, now), short = weeks.filter(function (s) { return weekCounted(state, s) < e.minJobs - 1e-9; });
+          line(card, short.length ? 0 : Math.round(weightedRaw(state, weeks) * e.share),
+            short.length ? short.length + ' week' + (short.length === 1 ? '' : 's') + ' had fewer than ' + e.minJobs + ' clears' : 'every week had ' + e.minJobs + '+ clears: ' + pct(e.share) + ' of the month\'s raw passings', 'month');
+        }
+        if (close && e.type === 'overGoal') {
+          const raw = state.totals.rawPassings + result.rawPassings, target = monthView(state).target;
+          line(card, raw > target ? Math.round((raw - target) * e.share) : 0, raw > target ? 'the month beat its goal by ' + (raw - target) + ': ' + pct(e.share) + ' of that' : 'the month did not beat its goal', 'month');
+        }
+        if (close && e.type === 'comeback') {
+          const target = monthView(state).target, before = state.totals.rawPassings, raw = before + result.rawPassings, behind = before < e.below * target - 1e-9;
+          line(card, behind && raw > target ? Math.round(weightedRaw(state, weeksOf(state, first, state.week, now)) * e.share) : 0,
+            !behind ? 'not behind after Week ' + (wpm - 1) + ' (' + before + ' of ' + target + ')' : raw > target ? 'behind after Week ' + (wpm - 1) + ', then beat the goal: ' + pct(e.share) + ' of the month\'s raw passings' : 'behind after Week ' + (wpm - 1) + ', and the month did not beat its goal', 'month');
+        }
+        const t = state.config.tree, q = t ? t.closeWeeks.indexOf(state.week) : -1;
+        if (close && e.type === 'quarterClose' && q >= 0) {
+          const from = q ? t.closeWeeks[q - 1] + 1 : 1;
+          line(card, Math.round(weightedRaw(state, weeksOf(state, from, state.week, now)) * e.share), pct(e.share) + ' of Q' + (q + 1) + '\'s raw passings', state.week >= totalWeeks(state) ? 'year' : 'quarter');
+        }
+      });
+    });
+    return out;
+  }
+  // Audit Proof: every bonus payout from other cards this week is that share bigger, paid as its own line. Its share adds to
+  // the cards' own boosts (rule 7): a payout counts here without them (Fiscal Close Champion's, Design Standards', Sheet
+  // Set Standards', Ribbon Cutting's), so +25% and Champion's +10% make +35%. Tree lines are not cards' payouts.
+  function auditLine(state, cleared, lines, weekly) {
+    const audit = activeCards(state).map(function (c) { return cardDef(state, c.familyId); }).find(function (d) {
+      return d.kind === 'fiscal' && (d.effects || []).some(function (e) { return e.hook === 'boost' && e.type === 'payouts'; });
+    });
+    if (!audit) return null;
+    const share = audit.effects.find(function (e) { return e.type === 'payouts'; }).share;
+    const plain = function (id, amount) {
+      const d = id && cardDef(state, id);
+      if (!d || d.id === audit.id) return 0;
+      return d.kind === 'fiscal' ? amount / fiscalMult(state, d) : amount / (1 + cardBoost(state, d) / 100);
+    };
+    let base = 0;
+    cleared.forEach(function (j) { (j.signOffs || []).forEach(function (m) { if (!m.tree && m.card) base += plain(m.card, m.bonus); }); });
+    lines.forEach(function (l) { (l.bonuses || []).forEach(function (b) { if (b.kind === 'pair' || b.kind === 'fiscal') base += plain(b.cardId, b.amount); }); });
+    weekly.forEach(function (b) { if (!b.tree && b.cardId && b.amount > 0) base += plain(b.cardId, b.amount); });
+    const amount = Math.round(base * share);
+    if (!(amount > 0)) return null;
+    return { cardId: audit.id, label: audit.name + ' +' + amount, applied: true, amount: amount, reason: Math.round(share * 100) + '% of ' + Math.round(base) + ' bonus passings from other cards' };
   }
   // Bonus passings the cards earned this week (Rubber Stamp, Near-Miss Reporting), paid at its settlement as weekly lines.
   function cardWeekBonuses(state) {

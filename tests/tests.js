@@ -23,7 +23,8 @@
   // The balance checks below play with today's shared-mechanic cards (the 16.3 pool without Crew Check-In), so the cards v2
   // steps that add new cards do not change them.
   const SHARED = ['speed', 'slots', 'hubStreak', 'reworkShield', 'milestoneCredit', 'smallLane', 'kickoff', 'queueAging'];
-  legacy.cardFamilies = legacy.cardFamilies.filter(f => f.kind === 'fiscal' || SHARED.indexOf(f.mechanic) >= 0);
+  // 17.0 step 7: and today's two Fiscal Close cards only (fixed cards: the 8 new ones would change the deal).
+  legacy.cardFamilies = legacy.cardFamilies.filter(f => (f.kind === 'fiscal' && ['same-hub-same-night', 'strong-finish'].indexOf(f.id) >= 0) || SHARED.indexOf(f.mechanic) >= 0);
   legacy.scopedJobs.enabled = false; legacy.intakeReserve.enabled = false;
   legacy.months[0].target = 2100; legacy.months[1].target = 2600;
   const S = PM.scoring;
@@ -103,10 +104,11 @@
 
   test('cards v2 format: today\'s 43 families as definitions (kind, star, opening, tiers, effects, words) with their 16.3 ids, names and numbers', function () {
     const all = PM.config.cardDefs;
-    eq(all.length, 177, 'families (43 of today, 27 new cards each for Capacity Engineering, Design, Permitting and Activation, 26 for Construction)'); eq(new Set(all.map(function (d) { return d.id; })).size, 177, 'unique ids');
+    eq(all.length, 185, 'families (43 of today, 27 new cards each for Capacity Engineering, Design, Permitting and Activation, 26 for Construction, 8 for Fiscal Close)'); eq(new Set(all.map(function (d) { return d.id; })).size, 185, 'unique ids');
+    eq(all.filter(function (d) { return d.kind === 'fiscal'; }).length, 10, 'ten Fiscal Close cards (section 11)');
     const numbers = { speed: '10,20,35,50', slots: '1,2,3,4', hubStreak: '10,20,30,45', reworkShield: '25,40,60,80', milestoneCredit: '20,40,60,100',
       smallLane: '15,30,50,75', kickoff: '25,50,75,100', queueAging: '20,35,50,75', hoverFollowUp: '1,1.25,2,2.5' };
-    const defs = all.filter(function (d) { return d.kind === 'fiscal' || numbers[d.mechanic]; });
+    const defs = all.filter(function (d) { return (d.kind === 'fiscal' && ['same-hub-same-night', 'strong-finish'].indexOf(d.id) >= 0) || numbers[d.mechanic]; });
     eq(defs.length, 43, 'today\'s families');
     const opening = ['speed', 'hubStreak', 'smallLane', 'queueAging', 'reworkShield'];
     defs.forEach(function (d) {
@@ -2791,9 +2793,11 @@
     // dc3e0dda:220353, d92d5c6f:228880, 4a12f3da:223983).
     // Re-recorded in 17.0 step 6: Activation's 27 new cards; with them left out all three match step 5's and the step 6 fixes'
     // (814fbd6f:237123, c8b65baf:232605, 17683946:239369).
-    eq(play(control().state), 'dba2a81f:217866', 'scripted year, seed 4');
-    eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), 'f82bdceb:224491', 'autoplay mixed-plus, seed 7');
-    eq(play(AP.playRun(E, PM.config, { seed: 3, strategy: 'passive' }).state), 'c8858783:246411', 'autoplay passive, seed 3');
+    // Re-recorded in 17.0 step 7: Fiscal Close's 8 new cards; with them left out all three match the step 7 fixes' (step 6's)
+    // (dba2a81f:217866, f82bdceb:224491, c8858783:246411).
+    eq(play(control().state), '473d8a7e:231066', 'scripted year, seed 4');
+    eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), '874199fb:229196', 'autoplay mixed-plus, seed 7');
+    eq(play(AP.playRun(E, PM.config, { seed: 3, strategy: 'passive' }).state), 'bf2d8d40:207805', 'autoplay passive, seed 3');
     // And the whole state (stats left out) as Build 15 records it, so any later change shows up here. Re-recorded in Build 15:
     // the games are the same (the three above unchanged); the state gains the new tree caps and node levels in its config
     // and the auto-clickers' carried fractions (auto.acc), and nothing else (diffed against Build 14's state). 15.1: the
@@ -2817,7 +2821,8 @@
     // changed in the saved card list (with the step 5 words it matches 9596bb4f:729502).
     // 17.0 step 6: the game above (Activation's 27 new cards); with them left out it matches the step 6 fixes' 160bdc58:729512.
     // 17.0 step 7 fixes: only Quiet Night's and Customer Callback's words changed; with step 6's words it is 611fa8da:709764.
-    eq(outcome(control().state), '7ef04111:709838', 'scripted year, seed 4 (Build 17 state)');
+    // 17.0 step 7: the game above (Fiscal Close's 8 new cards); with them left out it matches the step 7 fixes' 7ef04111:709838.
+    eq(outcome(control().state), '1538382c:734913', 'scripted year, seed 4 (Build 17 state)');
   });
 
   test('stats: counters are identical between an uninterrupted year and the same year with reloads at every checkpoint type', function () {
@@ -4167,8 +4172,9 @@
     two.equipped = [{ familyId: 'same-hub-same-night', rarity: null }, { familyId: 'strong-finish', rarity: null }];
     eq(E.describeCard(two, two.equipped[0]).effect, 'Bonus passings worth 55% of the passings of the first pair of same-hub Jobs to clear in a week.', 'level 2: the face reads 55%');
     eq(E.describeCard(two, two.equipped[1]).effect, 'Bonus passings worth 22% of the week\'s raw passings, in a week with 3+ clears.');
+    two.equipped = two.config.cardFamilies.filter(function (f) { return f.kind === 'fiscal'; }).map(function (f) { return { familyId: f.id, rarity: null }; });
     endsWeek(two, 1100);
-    eq(two.draft.offered.some(function (c) { return c.champion; }), false, 'both Fiscal Close cards in play: none to add');
+    eq(two.draft.offered.some(function (c) { return c.champion; }), false, 'every Fiscal Close card in play: none to add');
   });
 
   test('save: a Build 15 (v6) save migrates to Build 16 (v7): no card reserved, no free rerolls, week cards keep one week, the ten ends at level 0; the token limit follows Long-Range Plan', function () {
@@ -4292,34 +4298,49 @@
     assert(seen.has('ce-speed') && seen.has('design-hubStreak'), 'opening cards dealt');
   });
 
-  test('cards v2 Fiscal Close Champion: after a reroll its card is one not yet offered; reserving its card refills the slot with another Fiscal Close card not yet offered', function () {
-    let s = null;
-    for (let seed = 1; seed < 80 && !s; seed++) {
-      const g = endsWeek(endsGame({ 'activation-fiscal-close-champion': 1 }, { seed: seed }), 1100);
-      if (drafted(g).indexOf('strong-finish') >= 0) s = g;
+  test('cards v2 Fiscal Close Champion (10 cards): after each reroll its card is one not yet offered; reserving its card refills the slot with another not yet offered', function () {
+    const fiscalIn = function (g) { return g.draft.offered.filter(function (c) { return E.family(g, c.familyId).kind === 'fiscal'; }); };
+    const s = endsWeek(endsGame({ 'activation-fiscal-close-champion': 1 }, { seed: 3 }), 1100);
+    eq(fiscalIn(s).length, 1, 'one Fiscal Close card'); eq(fiscalIn(s)[0].champion, true);
+    const seen = [fiscalIn(s)[0].familyId];
+    s.draft.free = 3; // Design Lead's free rerolls: several rerolls in one draft
+    for (let r = 0; r < 3; r++) {
+      eq(E.rerollDraft(s).ok, true);
+      const champ = s.draft.offered.filter(function (c) { return c.champion; });
+      eq(champ.length, 1, 'reroll ' + (r + 1) + ': one Champion card'); eq(fiscalIn(s).length, 1, 'and no other Fiscal Close card');
+      assert(seen.indexOf(champ[0].familyId) < 0, 'reroll ' + (r + 1) + ': not one already offered in this draft (' + champ[0].familyId + ')');
+      seen.push(champ[0].familyId);
     }
-    assert(s, 'a month-close draft with Strong Finish as the Champion card');
-    s.tokens = 3;
-    eq(E.rerollDraft(s).ok, true);
-    const champ = s.draft.offered.filter(function (c) { return c.champion; });
-    eq(champ.length, 1); eq(champ[0].familyId, 'same-hub-same-night', 'not the card rerolled away');
-    eq(s.draft.offered.filter(function (c) { return E.family(s, c.familyId).kind === 'fiscal'; }).length, 1, 'one Fiscal Close card');
-    // Reserve: the Champion card's slot gets another Fiscal Close card not yet offered (none left here: both were shown).
-    const r = endsGame({ 'activation-fiscal-close-champion': 1, 'construction-construction-manager': 1 }, { seed: 7 });
-    endsWeek(r, 1100);
-    const i = r.draft.offered.findIndex(function (c) { return c.champion; }), had = r.draft.offered[i].familyId;
-    const res = E.reserveCard(r, i);
+    // Reserve: the Champion card's slot gets another Fiscal Close card not yet offered.
+    const g = endsWeek(endsGame({ 'activation-fiscal-close-champion': 1, 'construction-construction-manager': 1 }, { seed: 7 }), 1100);
+    const i = g.draft.offered.findIndex(function (c) { return c.champion; }), had = g.draft.offered[i].familyId;
+    const res = E.reserveCard(g, i);
     eq(res.ok, true, res.reason);
-    eq(res.refill.familyId, had === 'strong-finish' ? 'same-hub-same-night' : 'strong-finish', 'the other Fiscal Close card');
-    eq(r.draft.offered[i].familyId, res.refill.familyId, 'in the same slot'); eq(r.draft.offered[i].champion, true);
-    eq(r.draft.offered.length, E.draftCount(r), 'the draft keeps its size');
-    s.config.tree.levels = s.config.tree.levels; // (no-op: keeps the game above unchanged)
+    assert(res.refill && res.refill.familyId !== had && E.family(g, res.refill.familyId).kind === 'fiscal', 'another Fiscal Close card');
+    eq(g.draft.offered[i].familyId, res.refill.familyId, 'in the same slot'); eq(g.draft.offered[i].champion, true);
+    eq(g.draft.offered.length, E.draftCount(g), 'the draft keeps its size'); eq(fiscalIn(g).length, 1, 'still one Fiscal Close card in the draft');
+    // None left (the other nine held): no refill.
     const q = endsGame({ 'activation-fiscal-close-champion': 1, 'construction-construction-manager': 1 }, { seed: 7 });
-    q.equipped = [{ familyId: had === 'strong-finish' ? 'same-hub-same-night' : 'strong-finish', rarity: null }];
+    q.equipped = q.config.cardFamilies.filter(function (f) { return f.kind === 'fiscal' && f.id !== had; }).map(function (f) { return { familyId: f.id, rarity: null }; });
     endsWeek(q, 1100);
     const k = q.draft.offered.findIndex(function (c) { return c.champion; });
+    eq(q.draft.offered[k].familyId, had);
     eq(E.reserveCard(q, k).refill, null, 'no Fiscal Close card left: no refill');
   });
+
+  test('cards v2 Fiscal Close (10 cards): at most one Fiscal Close card in any draft, with or without Champion', function () {
+    [{}, { 'activation-fiscal-close-champion': 1 }].forEach(function (lv) {
+      const g = endsGame(lv, { seed: 11 });
+      let most = 0, any = 0;
+      for (let i = 0; i < 400; i++) {
+        const n = E.dealCards(g, 5).filter(function (c) { return E.family(g, c.familyId).kind === 'fiscal'; }).length;
+        most = Math.max(most, n); if (n) any++;
+      }
+      eq(most, 1, (lv['activation-fiscal-close-champion'] ? 'with' : 'without') + ' Champion: never two');
+      assert(any > 20, 'Fiscal Close cards are dealt (' + any + ' of 400)');
+    });
+  });
+
 
   test('cards v2 card face data: a star flag, words with (s) read singular at 1, and one rounding after every boost (.5 up)', function () {
     const s = E.createGame(PM.config, { seed: 1 });
@@ -6148,6 +6169,183 @@
   });
 
 
+
+  // ---------- cards v2, step 7: the 8 new Fiscal Close cards (ArtBoards/cards-v2.md section 11, cards 3-10) ----------
+  const NEW_FC = ['clean-sweep', 'over-goal', 'big-job-energy', 'hub-hat-trick', 'quarter-close', 'clearing-streak', 'comeback-story', 'audit-proof'];
+  // A game holding these Fiscal Close cards (and stage cards [id, rarity]), with Jobs that reach Activation and clear at
+  // once (aj), plenty of slots. week: the week it plays; before: earlier weeks of this year as settled
+  // [{ n: clears, raw, cards }], their raw added to the month's total when they are in this month.
+  function fcGame(fiscal, jobs, opts) {
+    opts = opts || {};
+    const s = ceGame(jobs, { slots: { ce: 20, design: 20, construction: 20, activation: 20 }, target: opts.target }, opts.cards);
+    fiscal.forEach(function (id) { s.equipped.push({ familyId: id, rarity: null }); });
+    const wk = opts.week || 1;
+    if (wk !== 1) { s.week = wk; s.schedule[wk] = s.schedule[1]; delete s.schedule[1]; }
+    const first = wk - ((wk - 1) % 4);
+    (opts.before || []).forEach(function (b, i) {
+      const w = wk - (opts.before.length - i);
+      s.settlements.push({ week: w, lines: new Array(b.n).fill({ jobId: 'x', raw: 0 }), rawPassings: b.raw, cardsInEffect: b.cards || [], weeklyBonuses: [], notApplied: [], bonusPassings: 0 });
+      if (w >= first) { s.totals.rawPassings += b.raw; }
+    });
+    return s;
+  }
+  const fcJobs = function (n, passings, more) { const out = []; for (let i = 0; i < n; i++) out.push(aj('J' + i, 0.01 * (i + 1), Object.assign({ passings: passings || 100 }, more))); return out; };
+  const lastLine = function (s, id) { const st = s.settlements[s.settlements.length - 1]; return st.weeklyBonuses.find(function (b) { return b.cardId === id; }) || null; };
+  const counter = function (s, id) { return E.cardCounter(s, s.equipped.find(function (c) { return c.familyId === id; })); };
+
+  test('cards v2 Fiscal Close: the 8 new cards: no tier, a perk slot, their words; Champion boosts their shares (a cap too), never Audit Proof (rule 7)', function () {
+    const s = E.createGame(PM.config, { seed: 1 });
+    const words = {
+      'clean-sweep': 'Bonus passings worth 10% of the month\'s raw passings, in a month where every week had 5+ clears.',
+      'over-goal': 'At a month close, bonus passings worth 25% of the amount the month beat its goal by, on top of the month-end payout.',
+      'big-job-energy': 'Bonus passings worth 15% of the passings of each Job with 4+ housings that clears.',
+      'hub-hat-trick': 'Bonus passings worth 30% of their passings when 3 Jobs from the same hub clear in a week (once a hub each week).',
+      'quarter-close': 'At each quarter close, bonus passings worth 5% of the quarter\'s raw passings, on top of the quarterly budget.',
+      'clearing-streak': 'Bonus passings worth 2% of the week\'s passings for each week in a row with 6+ clears, up to 20%.',
+      'comeback-story': 'Bonus passings worth 20% of the month\'s raw passings, in a month below 75% of its goal after Week 3 that still beats it.',
+      'audit-proof': 'Bonus payouts from your other cards are 25% bigger: year perks, week cards and other Fiscal Close cards.' };
+    NEW_FC.forEach(function (id) {
+      const d = E.cardDef(s, id);
+      assert(d, id); eq(d.kind, 'fiscal', id); eq(d.tiers, null, id + ': no tier'); eq(!!(d.star || d.opening), false, id);
+      eq(E.describeCard(s, { familyId: id, rarity: null }).effect, words[id], id); eq(E.describeCard(s, { familyId: id, rarity: null }).rarityName, 'Scoring');
+      eq(E.cardSlug(d.name), id, id + ': its ?offer= name is its id');
+    });
+    const g = endsGame({ 'activation-fiscal-close-champion': 2 });
+    eq(E.describeCard(g, { familyId: 'clearing-streak', rarity: null }).effect, 'Bonus passings worth 2.2% of the week\'s passings for each week in a row with 6+ clears, up to 22%.', 'Champion level 2: +10%, its cap too');
+    eq(E.describeCard(g, { familyId: 'big-job-energy', rarity: null }).effect, 'Bonus passings worth 16.5% of the passings of each Job with 4+ housings that clears.');
+    eq(E.describeCard(g, { familyId: 'audit-proof', rarity: null }).effect, words['audit-proof'], 'Audit Proof is a boost: Champion does not boost it');
+    // A perk slot: taken like any perk.
+    const p = ceGame([aj('A', 0.2)], {});
+    p.equipped = [];
+    runWeek(p, T0); E.endWeek(p);
+    p.draft.offered = [{ familyId: 'hub-hat-trick', rarity: null }]; eq(E.pickCard(p, 0).ok, true); eq(p.equipped[0].familyId, 'hub-hat-trick', 'into the perk hand');
+  });
+
+  test('cards v2 Fiscal Close Clean Sweep: every week of the month with 5+ clears pays 10% of the month\'s raw passings at its close; counter', function () {
+    const s = fcGame(['clean-sweep'], fcJobs(5), { week: 4, before: [{ n: 5, raw: 1000 }, { n: 4, raw: 1000, cards: [{ familyId: 'activation-callback', rarity: 'B' }] }, { n: 6, raw: 1000 }] });
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.5 * D(s));
+    eq(counter(s, 'clean-sweep'), 'This month: 3 of 4 weeks with 5+ clears', 'Week 2 had 4 clears at 1.5 (Customer Callback): 6');
+    const st = settle(s), l = lastLine(s, 'clean-sweep');
+    eq(st.rawPassings, 500, 'never raw'); eq(l.close, 'month');
+    eq(l.amount, 400, '10% of 1000 + 1000 x 1.5 + 1000 + 500 (Customer Callback weights that week\'s passings)'); eq(l.label, 'Clean Sweep +400');
+    eq(l.reason, 'every week had 5+ clears: 10% of the month\'s raw passings');
+    const m = fcGame(['clean-sweep'], fcJobs(5), { week: 4, before: [{ n: 5, raw: 1000 }, { n: 4, raw: 1000 }, { n: 6, raw: 1000 }] });
+    E.startWeek(m, T0); E.syncClock(m, T0 + 0.5 * D(m));
+    eq(counter(m, 'clean-sweep'), 'This month: missed (a week had fewer than 5 clears)');
+    settle(m);
+    eq(lastLine(m, 'clean-sweep').amount, 0); eq(lastLine(m, 'clean-sweep').reason, '1 week had fewer than 5 clears');
+    const w = fcGame(['clean-sweep'], fcJobs(5), { week: 2 });
+    settle(w, (E.startWeek(w, T0), T0)); eq(lastLine(w, 'clean-sweep'), null, 'no line before the month close');
+  });
+
+  test('cards v2 Fiscal Close Over Goal: at the month close 25% of the amount over the goal, on top of the month-end payout', function () {
+    const s = fcGame(['over-goal'], fcJobs(5), { week: 4, target: 3000, before: [{ n: 3, raw: 1000 }, { n: 3, raw: 1000 }, { n: 3, raw: 1000 }] });
+    E.startWeek(s, T0); settle(s);
+    const l = lastLine(s, 'over-goal');
+    eq(l.amount, 125, '3500 beat 3000 by 500: 25%'); eq(l.reason, 'the month beat its goal by 500: 25% of that'); eq(l.close, 'month');
+    eq(s.recap.payout, 500, 'the month-end payout is unchanged'); eq(s.recap.bonusPassings, 125 + 500);
+    const m = fcGame(['over-goal'], fcJobs(1), { week: 4, target: 3000, before: [{ n: 3, raw: 900 }, { n: 3, raw: 900 }, { n: 3, raw: 900 }] });
+    E.startWeek(m, T0); settle(m);
+    eq(lastLine(m, 'over-goal').amount, 0); eq(lastLine(m, 'over-goal').reason, 'the month did not beat its goal');
+  });
+
+  test('cards v2 Fiscal Close Big Job Energy: each clearing Job with 4+ housings pays 15% of its passings (a Job line)', function () {
+    const s = fcGame(['big-job-energy'], [aj('A', 0.01, { housings: 4, passings: 200 }), aj('B', 0.01, { housings: 3, passings: 200 }), aj('C', 0.01, { housings: 6, passings: 300 })]);
+    E.startWeek(s, T0);
+    const st = settle(s), line = function (id) { return st.lines.find(function (l) { return l.jobId === id; }); };
+    eq(line('A').bonus, 30); eq(line('A').bonuses[0].label, 'Big Job Energy +30'); eq(line('A').bonuses[0].kind, 'fiscal');
+    eq(line('B').bonus, 0, '3 housings: none'); eq(line('C').bonus, 45);
+    eq(st.rawPassings, 700, 'never raw'); eq(E.bonusBySource(st).fiscal, 75, 'counted with the Fiscal Close cards');
+    const n = fcGame(['big-job-energy'], [aj('B', 0.01, { housings: 2 })]);
+    E.startWeek(n, T0); eq(settle(n).notApplied[0].reason, 'no Job with 4+ housings cleared');
+  });
+
+  test('cards v2 Fiscal Close Hub Hat Trick: once a hub each week, its third Job to clear pays 30% of those three Jobs\' passings; counter', function () {
+    const jobs = [aj('N1', 0.01, { hub: 'North', passings: 100 }), aj('N2', 0.02, { hub: 'North', passings: 200 }), aj('S1', 0.03, { hub: 'South' }),
+      aj('N3', 0.6, { hub: 'North', passings: 300 }), aj('N4', 0.7, { hub: 'North', passings: 400 }), aj('S2', 0.8, { hub: 'South' })];
+    const s = fcGame(['hub-hat-trick'], jobs);
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.3 * D(s));
+    eq(counter(s, 'hub-hat-trick'), 'Best hub this week: 2 of 3 clears');
+    const st = settle(s), b = function (id) { return st.lines.find(function (l) { return l.jobId === id; }).bonus; };
+    eq([b('N1'), b('N2'), b('N3'), b('N4'), b('S1'), b('S2')].join(), '30,60,90,0,0,0', '30% of 600, on the three lines; not the fourth; South had 2');
+    // Customer Callback (B, 1.5): two clears count as three.
+    const c = fcGame(['hub-hat-trick'], [aj('N1', 0.01, { hub: 'North', passings: 100 }), aj('N2', 0.02, { hub: 'North', passings: 200 })], { cards: [['activation-callback', 'B']] });
+    E.startWeek(c, T0);
+    const ct = settle(c);
+    eq(ct.lines.reduce(function (a, l) { return a + l.bonus; }, 0), 135, '30% of 300, at 1.5x');
+  });
+
+  test('cards v2 Fiscal Close Quarter Close: at each quarter close (and the year\'s end) 5% of the quarter\'s raw passings, on top of the quarterly budget', function () {
+    const before = []; for (let i = 0; i < 11; i++) before.push({ n: 3, raw: 1000 });
+    const s = fcGame(['quarter-close'], fcJobs(5), { week: 12, before: before });
+    E.startWeek(s, T0); settle(s);
+    const l = lastLine(s, 'quarter-close');
+    eq(l.amount, 575, '5% of 11500'); eq(l.reason, '5% of Q1\'s raw passings'); eq(l.close, 'quarter');
+    eq(s.recap.quarter.budget, 345, 'the quarterly budget is still 3%');
+    const y = fcGame(['quarter-close'], fcJobs(5), { week: 48, before: before });
+    E.startWeek(y, T0); settle(y);
+    eq(lastLine(y, 'quarter-close').amount, 575, 'the year\'s end'); eq(lastLine(y, 'quarter-close').close, 'year'); eq(lastLine(y, 'quarter-close').reason, '5% of Q4\'s raw passings');
+    const m = fcGame(['quarter-close'], fcJobs(5), { week: 8 });
+    E.startWeek(m, T0); settle(m); eq(lastLine(m, 'quarter-close'), null, 'not at an ordinary month close');
+  });
+
+  test('cards v2 Fiscal Close Clearing Streak: each week in a row with 6+ clears pays 2% of its passings per week in the streak, up to 20%; counter', function () {
+    const s = fcGame(['clearing-streak'], fcJobs(6));
+    const week = function (n) {
+      if (s.phase === 'recap') eq(E.continueToNextMonth(s).ok, true);
+      if (s.phase === 'draft') {
+        s.draft.offered = [{ familyId: 'ce-speed', rarity: 'C' }]; // a plain card: no change to the clears
+        eq(E.pickCard(s, 0, s.equipped.length >= s.config.maxPermanentPerks ? 'ce-speed' : undefined).ok, true);
+        s.schedule[s.week] = s.schedule[1].map(function (b) { return { atMs: b.atMs, jobs: fcJobs(n) }; });
+      }
+      E.startWeek(s, T0); settle(s); return lastLine(s, 'clearing-streak');
+    };
+    eq(week(6).amount, 12, 'week 1: 2% of 600');
+    eq(counter(s, 'clearing-streak'), 'Streak: 1 week');
+    const two = week(6);
+    eq(two.amount, 24, 'week 2: 4%'); eq(two.reason, '2 weeks in a row with 6+ clears: 4% of the week\'s passings');
+    const three = week(5);
+    eq(three.amount, 0); eq(three.reason, 'needs 6+ clears, had 5: the streak of 2 ended'); eq(counter(s, 'clearing-streak'), 'Streak: 0 weeks');
+    eq(week(6).amount, 12, 'starts again');
+    s.cardStacks['clearing-streak'].n = 14; // 14 weeks in a row so far
+    eq(week(6).amount, 120, 'capped at 20%');
+  });
+
+  test('cards v2 Fiscal Close Comeback Story: below 75% of the goal after Week 3, then the month beats its goal: 20% of the month\'s raw passings', function () {
+    const s = fcGame(['comeback-story'], fcJobs(10), { week: 4, target: 3000, before: [{ n: 3, raw: 700 }, { n: 3, raw: 700 }, { n: 3, raw: 700 }] });
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.5 * D(s));
+    eq(counter(s, 'comeback-story'), 'Behind after Week 3: yes', '2100 is below 75% of 3000');
+    settle(s);
+    const l = lastLine(s, 'comeback-story');
+    eq(l.amount, 620, '20% of 3100'); eq(l.reason, 'behind after Week 3, then beat the goal: 20% of the month\'s raw passings'); eq(l.close, 'month');
+    const n = fcGame(['comeback-story'], fcJobs(7), { week: 4, target: 3000, before: [{ n: 3, raw: 800 }, { n: 3, raw: 800 }, { n: 3, raw: 800 }] });
+    E.startWeek(n, T0); E.syncClock(n, T0 + 0.5 * D(n));
+    eq(counter(n, 'comeback-story'), 'Behind after Week 3: no');
+    settle(n); eq(lastLine(n, 'comeback-story').amount, 0); eq(lastLine(n, 'comeback-story').reason, 'not behind after Week 3 (2400 of 3000)');
+    const e = fcGame(['comeback-story'], fcJobs(2), { week: 2 });
+    E.startWeek(e, T0); eq(counter(e, 'comeback-story'), null, 'nothing to show before Week 3 is settled');
+  });
+
+  test('cards v2 Fiscal Close Audit Proof: other cards\' payouts +25%, its own line; it adds to Champion\'s and Ribbon Cutting\'s boosts (rule 7)', function () {
+    const s = fcGame(['strong-finish', 'audit-proof'], fcJobs(3), { cards: [['activation-bonusTurnUp', 'B']] });
+    E.startWeek(s, T0);
+    const st = settle(s), l = lastLine(s, 'audit-proof');
+    eq(lastLine(s, 'strong-finish').amount, 60); eq(lastLine(s, 'activation-bonusTurnUp').amount, 165);
+    eq(l.amount, 56, '25% of 60 + 165 = 56.25'); eq(l.label, 'Audit Proof +56'); eq(l.reason, '25% of 225 bonus passings from other cards');
+    eq(st.bonusPassings, 60 + 165 + 56); eq(st.rawPassings, 300, 'never raw');
+    // Champion level 2 (+10%) and Ribbon Cutting level 3 (+20% on week cards): Audit Proof adds its 25% to them.
+    const b = fcGame(['strong-finish', 'audit-proof'], fcJobs(3), { cards: [['activation-bonusTurnUp', 'B']] });
+    b.tree.levels['activation-fiscal-close-champion'] = 2; b.tree.levels['construction-ribbon-cutting'] = 3;
+    E.startWeek(b, T0); settle(b);
+    eq(lastLine(b, 'strong-finish').amount, 66); eq(lastLine(b, 'activation-bonusTurnUp').amount, 198);
+    eq(lastLine(b, 'audit-proof').amount, 56, '25% of the payouts without their boosts: 60 + 165');
+    const n = fcGame(['audit-proof'], fcJobs(1));
+    E.startWeek(n, T0); settle(n); eq(lastLine(n, 'audit-proof'), null, 'no other card paid: no line');
+    // A year perk's sign-off (Activation Credit, B: 40 a multi-housing Job) and a Fiscal Close Job line (Big Job Energy, 15%).
+    const y = fcGame(['big-job-energy', 'audit-proof'], [aj('A', 0.01, { housings: 4, passings: 200 }), aj('B', 0.02, { housings: 2 })], { cards: [['activation-milestoneCredit', 'B']] });
+    E.startWeek(y, T0); settle(y);
+    eq(lastLine(y, 'audit-proof').reason, '25% of 110 bonus passings from other cards', 'sign-offs 40 + 40, Big Job Energy 30'); eq(lastLine(y, 'audit-proof').amount, 28);
+  });
 
   return { run: run };
 });

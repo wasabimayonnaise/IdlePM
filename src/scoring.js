@@ -16,8 +16,9 @@
   }
 
   // clearedJobs: [{id, name, hub, passings, clearedAtMs, extraRaw?, signOffs?: [{label, bonus, tree?}]}]
-  // cards: [{id, name, effects: [{type: 'pairBonus', share} | {type: 'weeklyBonus', minJobs, share}]}]
-  // Line bonuses: { kind: 'signOff'|'pair', label, amount }. Weekly bonuses: { cardId, label, applied, amount, reason }.
+  // cards: [{id, name, effects: [{type: 'pairBonus', share} | {type: 'weeklyBonus', minJobs, share} | {type: 'bigJob',
+  // minHousings, share} | {type: 'hatTrick', minJobs, share}]} (clearedJobs carry housings for bigJob)
+  // Line bonuses: { kind: 'signOff'|'pair'|'fiscal'|'tree', label, amount }. Weekly bonuses: { cardId, label, applied, amount, reason }.
   // opts.clearWeight (cards v2 rule 17): each cleared Job counts this many clears against "N+ clears" (2 at 1.5 count as 3),
   // and (17.0 step 6, Customer Callback) its passings count that many times in the cards' percentage payouts.
   function scoreWeek(clearedJobs, cards, opts) {
@@ -59,6 +60,45 @@
       });
     });
 
+    // 17.0 step 7: Big Job Energy (each Job with N+ housings) and Hub Hat Trick (once a hub each week, the Jobs up to its N-th
+    // clear from one hub, by clear order; weighted clears count as fractions, rule 17). Lines of kind 'fiscal'; a Hat Trick's
+    // bonus is rounded once on the Jobs' passings, then split like a pair's.
+    cards.forEach(function (card) {
+      card.effects.forEach(function (eff) {
+        if (eff.type === 'bigJob') {
+          let paid = 0;
+          lines.forEach(function (l, i) {
+            if ((ordered[i].housings || 1) < eff.minHousings) return;
+            const amount = Math.round(l.raw * eff.share * weight);
+            if (!(amount > 0)) return;
+            l.bonus += amount; paid++;
+            l.bonuses.push({ kind: 'fiscal', cardId: card.id, label: card.name + ' +' + amount, amount: amount });
+          });
+          if (!paid) notApplied.push({ cardId: card.id, label: card.name, reason: 'no Job with ' + eff.minHousings + '+ housings cleared' });
+        }
+        if (eff.type === 'hatTrick') {
+          const by = {}, done = {};
+          let paid = 0;
+          lines.forEach(function (l, i) {
+            if (done[l.hub]) return;
+            const g = by[l.hub] = by[l.hub] || [];
+            g.push(i);
+            if (g.length * weight < eff.minJobs - 1e-9) return;
+            done[l.hub] = true; paid++;
+            const total = Math.round(g.reduce(function (a, k) { return a + lines[k].raw; }, 0) * eff.share * weight);
+            let left = total;
+            g.forEach(function (k, n) {
+              const part = n === g.length - 1 ? left : Math.min(left, Math.round(lines[k].raw * eff.share * weight));
+              left -= part;
+              lines[k].bonus += part;
+              lines[k].bonuses.push({ kind: 'fiscal', cardId: card.id, label: card.name + ' +' + part, amount: part });
+            });
+          });
+          if (!paid) notApplied.push({ cardId: card.id, label: card.name, reason: 'no hub had ' + eff.minJobs + ' Jobs clear' });
+        }
+      });
+    });
+
     const rawPassings = lines.reduce(function (s, l) { return s + l.raw; }, 0);
     const weeklyBonuses = [];
     cards.forEach(function (card) {
@@ -84,7 +124,7 @@
     (settlement.lines || []).forEach(function (l) {
       (l.bonuses || []).forEach(function (b) {
         if (typeof b.amount !== 'number') return;
-        if (b.kind === 'signOff') signOff += b.amount; else if (b.kind === 'pair') fiscal += b.amount; else if (b.kind === 'tree') tree += b.amount;
+        if (b.kind === 'signOff') signOff += b.amount; else if (b.kind === 'pair' || b.kind === 'fiscal') fiscal += b.amount; else if (b.kind === 'tree') tree += b.amount;
       });
     });
     // 17.0: a milestone card's weekly line (stage: Rubber Stamp, Near-Miss Reporting) counts with the milestone cards.
