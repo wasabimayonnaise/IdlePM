@@ -428,6 +428,7 @@
     notes = SH.notes({
       issue: issueJob ? { jobId: issueJob, title: state.issue.title } : null,
       neck: model.neck ? { name: model.neck.st.name, queued: model.neck.order.length } : null,
+      cards: E.cardWarnings(state),
       report: state.phase === 'draft' && last ? { label: state.config.months[Math.floor((last.week - 1) / state.config.weeksPerMonth)].name + ' week ' + ((last.week - 1) % state.config.weeksPerMonth + 1) } : null,
       goal: m.target > 0 && E.monthMet(state.totals.rawPassings, m.target) ? { month: m.name, raw: state.totals.rawPassings, target: m.target } : null,
       tokens: state.tokens >= E.maxTokens(state) ? { n: state.tokens, max: E.maxTokens(state) } : null
@@ -463,13 +464,29 @@
   // one-shot in the hand says This week or Next week instead of its rarity and keeps the crystal ring. A long name wraps
   // (hyphenated) at the same size as every other name: names never shrink to fit.
   // o: { as: 'hand' | 'sheet', slot, small, key, on (sheet) }
+  // 17.0 step 5: a card in play whose effect switches on and off carries a small tag while it is in effect (E.cardStatus):
+  // green ON, or a downside's orange word (Fax Machine JAMMED). It pulses once as it switches on (not with reduced motion):
+  // the pulse class stays for TAG_PULSE_MS, so a redraw in between keeps it and the next one drops it.
+  const TAG_PULSE_MS = 700, tagSeen = {};
+  function cardTag(card, slot) {
+    const key = card.familyId, now = Date.now();
+    // A card seen before (waiting for its week, say) pulses when its tag first shows; one first seen on load does not.
+    if (slot !== 'permanent' && slot !== 'active') { if (!tagSeen[key]) tagSeen[key] = { kind: null, at: 0 }; return ''; }
+    const st = E.cardStatus(state, card);
+    const was = tagSeen[key], kind = st ? st.kind + ':' + st.tag : null;
+    if (!was || was.kind !== kind) tagSeen[key] = { kind: kind, at: now };
+    if (!st) return '';
+    const pulse = was !== undefined && now - tagSeen[key].at < TAG_PULSE_MS && !reducedMotion();
+    return '<span class="ctag ctag-' + st.kind + (pulse ? ' pulse' : '') + '" data-test="card-tag" data-tag="' + st.kind + '" title="' +
+      esc(st.kind === 'on' ? 'In effect now' : st.note) + '">' + esc(st.tag) + '</span>';
+  }
   function miniCard(card, o) {
     const d = E.describeCard(state, card), letter = d.rarity || 'FC', slot = o.slot || 'permanent';
     const label = o.small ? (slot === 'next' ? 'Next week' : slot === 'ready' ? 'Ready' : 'This week') : d.rarity ? d.rarityName : 'Scoring';
     const cls = 'chip mcard r-' + (d.rarity || 'F') + (o.small ? ' small' : '') + (slot === 'ready' ? ' rdy' : '');
     const name = esc(label + ' perk: ' + d.name);
     const inner = SH.cardFrame(card.familyId + ':' + (card.rarity || 'F'), { mini: true }) + '<span class="mc-top" aria-hidden="true"><span class="ix-l">' + letter + starMark(d, true) + '</span><span class="rar-label">' + esc(label) + '</span></span>' +
-      '<span class="perk-name" aria-hidden="true">' + esc(FB.nameBreaks(d.name)) + '</span>';
+      '<span class="perk-name" aria-hidden="true">' + esc(FB.nameBreaks(d.name)) + '</span>' + cardTag(card, slot);
     if (o.as === 'sheet') return '<button type="button" class="' + cls + '" data-test="perk-card" data-perk-key="' + esc(o.key) + '" aria-pressed="' + !!o.on + '" aria-label="' + name + '">' + inner +
       '<span class="selt" aria-hidden="true">Selected</span></button>';
     return '<span class="' + cls + '" tabindex="0" role="img" aria-label="' + name + '"' + perkTipAttrs(card, slot) + '>' + inner + '</span>';
@@ -521,7 +538,7 @@
       '<footer class="ps-foot"><div class="ps-one"><span class="label">This week</span>' + (one.length ? one.map(function (x) {
         const d = E.describeCard(state, x[1]), key = x[0] + ':' + x[1].familyId;
         return '<button type="button" class="ps-chip r-' + (d.rarity || 'F') + (x[0] === 'ready' ? ' rdy' : '') + '" data-test="perk-card" data-perk-key="' + esc(key) + '" aria-pressed="' + (perkSel === key) + '">' +
-          esc(d.name) + (x[0] === 'next' ? ' · next week' : x[0] === 'ready' ? ' · ready' : '') + '</button>';
+          esc(d.name) + (x[0] === 'next' ? ' · next week' : x[0] === 'ready' ? ' · ready' : '') + cardTag(x[1], x[0]) + '</button>';
       }).join('') : '<span class="meta">none</span>') + '</div>' +
       '<button type="button" class="pf-primary" data-test="perks-close" data-perks-close="1">Close</button></footer></div>';
   }

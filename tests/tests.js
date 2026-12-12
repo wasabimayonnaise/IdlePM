@@ -546,7 +546,7 @@
     const c = issueGame(['ce-survey-gap'], [jd({ id: 'C', work: { ce: 4 } })], null, 0.2);
     c.equipped = [{ familyId: 'ce-reworkShield', rarity: 'S' }];
     E.syncClock(c, T0 + W(c));
-    eq(c.issue.options[0].consequences[0].indexOf('+0.2 day'), 0, 'consequence shows shielded value');
+    eq(c.issue.options[0].consequences[0].indexOf('+0.2 workday'), 0, 'consequence shows shielded value');
     E.resolveIssue(c, 0, T0);
     near(c.jobs[0].cur.work, 4.2, '+1 day reduced by 80%');
   });
@@ -1031,9 +1031,9 @@
     E.syncClock(s, T0 + W(s));
     const r = s.issue.options[1];
     eq(r.kind, 'risky'); eq(r.chance, 0.55);
-    assert(r.consequences[0].indexOf('55% Reroute works') === 0 && r.consequences[0].indexOf('+0.25 day') > 0, r.consequences[0]);
-    assert(r.consequences[1].indexOf('45% Reroute hits another line') === 0 && r.consequences[1].indexOf('+2.5 day') > 0, r.consequences[1]);
-    eq(s.issue.options[0].consequences[0].indexOf('+1.5 day'), 0, 'Safe shows its known result');
+    assert(r.consequences[0].indexOf('55% Reroute works') === 0 && r.consequences[0].indexOf('+0.25 workday') > 0, r.consequences[0]);
+    assert(r.consequences[1].indexOf('45% Reroute hits another line') === 0 && r.consequences[1].indexOf('+2.5 workday') > 0, r.consequences[1]);
+    eq(s.issue.options[0].consequences[0].indexOf('+1.5 workday'), 0, 'Safe shows its known result');
   });
 
   test('issue: Safe is guaranteed and never draws from the risk stream; repeated clicks apply once', function () {
@@ -1732,8 +1732,8 @@
     eq(list.filter(function (x) { return x.jobId === 'J1'; }).length, 1, 'the old entry dropped out');
     eq(F.mergeAuto([], 'J', 1, 0, 50).merged, false);
   });
-  test('day wording: one helper gives "1 day" and "1.5 days"; issue consequences use it and never say "day(s)"', function () {
-    eq(E.dayCount(1), '1 day'); eq(E.dayCount(1.5), '1.5 days'); eq(E.dayCount(0.25), '0.25 days'); eq(E.dayCount(2), '2 days'); eq(E.dayCount(0), '0 days');
+  test('day wording: one helper gives "1 workday" and "1.5 workdays" (17.0 step 5: as the cards say); issue consequences use it and never say "day(s)"', function () {
+    eq(E.dayCount(1), '1 workday'); eq(E.dayCount(1.5), '1.5 workdays'); eq(E.dayCount(0.25), '0.25 workdays'); eq(E.dayCount(2), '2 workdays'); eq(E.dayCount(0), '0 workdays');
     const s = E.createGame(threeJobCfg()); E.startWeek(s, T0);
     const job = s.jobs[0], texts = [];
     s.config.issues.templates.forEach(function (tpl) {
@@ -1744,8 +1744,8 @@
     });
     assert(texts.length > 20, 'every template built: ' + texts.length);
     eq(texts.filter(function (t) { return /day\(s\)/.test(t); }).join(' | '), '', 'no "day(s)"');
-    assert(texts.some(function (t) { return /\+1 day of /.test(t); }) && texts.some(function (t) { return /\+1\.5 days of /.test(t); }), '"+1 day" and "+1.5 days" both appear');
-    assert(texts.some(function (t) { return / slot for 1 day\./.test(t); }) || texts.some(function (t) { return / slot for 1\.5 days\./.test(t); }), 'slot changes say "for 1.5 days"');
+    assert(texts.some(function (t) { return /\+1 workday of /.test(t); }) && texts.some(function (t) { return /\+1\.5 workdays of /.test(t); }), '"+1 workday" and "+1.5 workdays" both appear');
+    assert(texts.some(function (t) { return / slot for 1 workday\./.test(t); }) || texts.some(function (t) { return / slot for 1\.5 workdays\./.test(t); }), 'slot changes say "for 1.5 workdays"');
   });
   // ---------- save and resume ----------
   // Deterministic scripted year using the browser's settings (automatic Friday report). at(label, s, t) runs at each
@@ -2753,9 +2753,12 @@
     // tiers it matches step 3 exactly; the other two do not hold Overdesign above C and stay the same.
     // Re-recorded in 17.0 step 4: Permitting's 27 new cards; with them left out all three match the step 4 fixes'
     // (427c5bdc:213604, 9e2cf7b8:224989, 23af8d27:234495).
-    eq(play(control().state), 'dc3e0dda:220353', 'scripted year, seed 4');
-    eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), 'd92d5c6f:228880', 'autoplay mixed-plus, seed 7');
-    eq(play(AP.playRun(E, PM.config, { seed: 3, strategy: 'passive' }).state), '4a12f3da:223983', 'autoplay passive, seed 3');
+    // Re-recorded in 17.0 step 5's fixes: the issue log's words only (lines say "workday(s)", name the cards that change
+    // them, and say what really happens); with the logged words left out all three match step 4's exactly (step 4 recorded
+    // dc3e0dda:220353, d92d5c6f:228880, 4a12f3da:223983).
+    eq(play(control().state), '662466f7:221382', 'scripted year, seed 4');
+    eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), '4f982982:229482', 'autoplay mixed-plus, seed 7');
+    eq(play(AP.playRun(E, PM.config, { seed: 3, strategy: 'passive' }).state), 'cb16c09a:225137', 'autoplay passive, seed 3');
     // And the whole state (stats left out) as Build 15 records it, so any later change shows up here. Re-recorded in Build 15:
     // the games are the same (the three above unchanged); the state gains the new tree caps and node levels in its config
     // and the auto-clickers' carried fractions (auto.acc), and nothing else (diffed against Build 14's state). 15.1: the
@@ -2772,7 +2775,9 @@
     // 17.0 step 4: the game above (Permitting's 27 new cards) and two Job marks: waited2 (waited 2+ workdays in a queue,
     // for Long Wait Payoff) and permitBack (the Permitting progress of a Job sent back, for Resubmittal Day); with the cards
     // and both marks left out it matches the step 4 fixes' 2a7ddad7:658922.
-    eq(outcome(control().state), '422e78b4:679714', 'scripted year, seed 4 (Build 17 state)');
+    // 17.0 step 5's fixes: the issue log's words (as above), and Fax Machine's and Holiday Week's tag and note words in the
+    // run's card list (92 characters); step 4 recorded 422e78b4:679714.
+    eq(outcome(control().state), 'd4524863:680915', 'scripted year, seed 4 (Build 17 state)');
   });
 
   test('stats: counters are identical between an uninterrupted year and the same year with reloads at every checkpoint type', function () {
@@ -3456,7 +3461,7 @@
     E.startWeek(d, T0);
     d.issue = E.buildIssue(d, tplOf(d, 'design-row-conflict'), E.jobById(d, 'D'));
     const rr = E.issueAbility(d);
-    eq(rr.id, 'reroute'); eq(rr.consequences.join(), '+0.25 days of Design work.', 'a quarter of the Safe +1 day');
+    eq(rr.id, 'reroute'); eq(rr.consequences.join(), '+0.25 workdays of Design work.', 'a quarter of the Safe +1 workday');
     E.resolveIssue(d, 2, T0); near(E.jobById(d, 'D').cur.work, 5.25); near(E.jobById(d, 'D').cur.issue, 0.25, 'tracked as issue-added work');
     d.issue = E.buildIssue(d, tplOf(d, 'cons-locate-miss'), E.jobById(d, 'K'));
     eq(E.issueAbility(d).consequences.join(), 'This issue costs nothing.');
@@ -3572,7 +3577,7 @@
     r = E.fireAbility(a, 're-splice', T0);
     eq(r.targets.join(), 'X,Y', 'both Jobs with issue work (not Z)');
     eq(E.jobById(a, 'X').h.map(function (h) { return h.work + '/' + h.issue; }).join(), '2/0,2/0'); eq(E.jobById(a, 'Y').h[0].work, 1.5);
-    eq(lastLog(a), 'Re-Splice: 3.5 days of issue work removed from X, Y.');
+    eq(lastLog(a), 'Re-Splice: 3.5 workdays of issue work removed from X, Y.');
     eq(E.abilitySlotView(a, 0).status, 'cooling'); a.abilities.readyAt['re-splice'] = 0;
     eq(E.abilitySlotView(a, 0).reason, 'NO ISSUE WORK', 'waiting again: none has any');
   });
@@ -5539,6 +5544,83 @@
     const u = perIssueGame([['permit-luckyStamp', 'A'], ['permit-knowsGuy', 'C']]), i3 = toIssue(u);
     lost(u, i3);
     eq(u.readyCards.length, 1, 'Knows a Guy already keeps the Job: Lucky Stamp stays ready');
+  });
+
+  // ---------- cards v2, step 5a: fixes from the Step 4 review ----------
+  test('step 5a fix 1: an issue line says what will really happen and names every card that changes it, the result too', function () {
+    const line = function (o, k) { return (k ? o[k] : o).consequences.join(' '); };
+    // Knows a Guy (B): the user's case. Without it, the old send-back line and no card.
+    const plain = toIssue(perIssueGame([])), pr = plain.options[riskyAt(plain)];
+    eq(pr.failure.label, 'City rejects; revise the Design and resubmit'); assert(line(pr, 'failure').indexOf(' · ') < 0, 'no card named');
+    const s = perIssueGame([['permit-knowsGuy', 'B']]), issue = toIssue(s), r = issue.options[riskyAt(issue)];
+    eq(r.failure.label, 'City rejects', 'no send-back wording');
+    eq(line(r, 'failure'), '+1 workday of Permitting work · Knows a Guy');
+    assert(r.consequences[1].indexOf('% City rejects: +1 workday of Permitting work · Knows a Guy') > 0, r.consequences[1]);
+    eq(line(issue.options[0]), '+1.5 workdays of Permitting work.', 'Safe: not changed by the card, no name');
+    lost(s, issue);
+    eq(s.lastIssueResult.outcome.label, 'City rejects'); eq(s.lastIssueResult.outcome.consequences.join(' '), '+1 workday of Permitting work · Knows a Guy', 'the result says so too');
+    // Lucky Stamp (Ready, B 0.75): only the line it changes.
+    const l = perIssueGame([['permit-luckyStamp', 'B']]), li = toIssue(l), lr = li.options[riskyAt(li)];
+    eq(lr.failure.label, 'City rejects'); eq(line(lr, 'failure'), '+0.75 workdays of Permitting work · Lucky Stamp');
+    assert(line(lr, 'success').indexOf('Lucky Stamp') < 0, 'not on the win');
+    lost(l, li); eq(l.lastIssueResult.outcome.consequences.join(' '), '+0.75 workdays of Permitting work · Lucky Stamp');
+    // Traffic Control Templates (B) and TCP Pre-Approved (Ready, B) on Traffic control plan rejected; Paper Trail (B) on Safe.
+    const t = toIssue(perIssueGame([['permit-trafficTemplates', 'B'], ['permit-paperTrail', 'B']], 'permit-traffic-plan')), tr = t.options[riskyAt(t)];
+    eq(line(tr, 'failure'), '-1 Permitting slot for 1 workday. Active work is not interrupted. +1.5 workdays of Permitting work · Traffic Control Templates');
+    eq(line(t.options[0]), '+1 workday of Permitting work. Pays 55 bonus passings · Paper Trail');
+    const f = toIssue(perIssueGame([['permit-tcp', 'B']], 'permit-traffic-plan'));
+    eq(line(f.options[0]), 'No delay. Pays 35 bonus passings · TCP Pre-Approved');
+    eq(line(f.options[riskyAt(f)], 'failure'), 'No delay. Pays 35 bonus passings · TCP Pre-Approved');
+    // Easement Signed (Ready) on Right-of-way conflict.
+    const de = toIssue(ceGame([jd({ id: 'A', work: { ce: 0.01, design: 4 } })], { issues: { at: 0.2, templates: ['design-row-conflict'] } }, [['design-easement', 'C']]));
+    eq(line(de.options[0]), 'No delay. Pays 20 bonus passings · Easement Signed');
+    // The Risky-odds cards: Second Opinion (C +5%) on the win line; Rubber Stamp (Ready) wins for sure and pays; Near-Miss
+    // Reporting pays on a loss.
+    const so = toIssue(ceIssueGame([['ce-secondOpinion', 'C'], ['ce-nearMiss', 'C']])), sr = so.options[riskyAt(so)];
+    eq(sr.chance, 0.75); assert(/ · Second Opinion$/.test(line(sr, 'success')), line(sr, 'success'));
+    assert(/Pays 20 bonus passings · Near-Miss Reporting$/.test(line(sr, 'failure')), line(sr, 'failure'));
+    const rs = toIssue(ceIssueGame([['ce-rubberStamp', 'C']])), rr = rs.options[riskyAt(rs)];
+    eq(rr.chance, 1); assert(/Pays 20 bonus passings · Rubber Stamp$/.test(line(rr, 'success')), line(rr, 'success'));
+    assert(rr.consequences[0].indexOf('100% ') === 0, 'the option line shows the sure win: ' + rr.consequences[0]);
+    // Second Chance (Ready, C +5%): a loss is rolled again first.
+    const sc = toIssue(ceGame([jd({ id: 'A', work: { ce: 0.01, design: 4 } })], { issues: { at: 0.2, templates: ['design-reviewer-out'] } }, [['design-secondChance', 'C']]));
+    assert(/^Rolled again first at 75% to win; if that loses too: .* · Second Chance$/.test(line(sc.options[riskyAt(sc)], 'failure')), line(sc.options[riskyAt(sc)], 'failure'));
+    // A cost card: Locate Shield (B, 40% less issue work) on Locate miss.
+    const ls = toIssue(ceGame([jd({ id: 'A', work: { construction: 6 } })], { issues: { at: 0.3, templates: ['cons-locate-miss'] } }, [['construction-reworkShield', 'B']]));
+    eq(line(ls.options[0]), '+0.9 workdays of Construction work on housing 1 · Locate Shield');
+  });
+
+  test('step 5a fix 2: cards whose effect switches on and off say when it is in effect (ON, or a downside\'s tag and note)', function () {
+    const st = function (s, id) { const c = s.equipped.concat(s.activeWeekCards).find(function (x) { return x.familyId === id; }); const v = E.cardStatus(s, c); return v ? v.kind + ' ' + v.tag : 'none'; };
+    const s = ceGame([pj('A', 40), pj('B', 40), pj('C', 40)], { slots: { permit: 1 } }, [['permit-donuts', 'C'], ['permit-calendar', 'C'], ['construction-speed', 'B'], ['ce-tribal', 'C']]);
+    eq(st(s, 'permit-donuts'), 'none', 'before the week runs: no tag');
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.1 * D(s));
+    eq(st(s, 'permit-donuts'), 'on ON', 'Monday'); eq(st(s, 'permit-calendar'), 'none', 'Week 1 of 4');
+    eq(st(s, 'construction-speed'), 'none', 'an always-on card: no tag'); eq(st(s, 'ce-tribal'), 'none', 'a stack of 0');
+    s.cardStacks = { 'ce-tribal': { n: 2 } }; eq(st(s, 'ce-tribal'), 'on ON', 'its bonus above 0');
+    E.syncClock(s, T0 + 2.5 * D(s)); eq(st(s, 'permit-donuts'), 'none', 'Wednesday');
+    s.week = 4; eq(st(s, 'permit-calendar'), 'on ON', 'the last week of the month');
+    // Fax Machine on a Week 4 Monday: JAMMED, and a general note.
+    const f = ceGame([pj('A', 20)], {}, [['permit-fax', 'B'], ['ce-peakSeason', 'C']]);
+    f.week = 4; f.schedule[4] = f.schedule[1];
+    E.startWeek(f, T0); E.syncClock(f, T0 + 0.5 * D(f));
+    eq(st(f, 'permit-fax'), 'warn JAMMED');
+    eq(E.cardWarnings(f).join(), 'Fax Machine: Permitting jammed today');
+    eq(PM.sheet.notes({ cards: E.cardWarnings(f) })[0].text, 'FAX MACHINE: PERMITTING JAMMED TODAY.', 'the general note');
+    eq(st(f, 'ce-peakSeason'), 'none', 'Peak Season Forecast: an empty CE queue');
+    E.syncClock(f, T0 + 1.5 * D(f)); eq(st(f, 'permit-fax'), 'none', 'Tuesday'); eq(E.cardWarnings(f).length, 0);
+    // Peak Season Forecast while a Job waits; Plan B Route after a loss (rest of the week).
+    const q = ceGame([jd({ id: 'A', work: { ce: 5 } }), jd({ id: 'B', work: { ce: 5 } })], { slots: { ce: 1 } }, [['ce-peakSeason', 'C']]);
+    E.startWeek(q, T0); E.syncClock(q, T0 + 0.1 * D(q)); eq(st(q, 'ce-peakSeason'), 'on ON', 'a Job waits in the CE queue');
+    const p = ceGame([jd({ id: 'A', work: { ce: 0.01, design: 6 } })], { issues: { at: 0.2, templates: ['design-reviewer-out'] } }, [['design-planB', 'C']]), pi = toIssue(p);
+    eq(st(p, 'design-planB'), 'none'); lost(p, pi); eq(st(p, 'design-planB'), 'on ON', 'after a lost Risky choice');
+    // Holiday Week: HOLIDAY its first week, ON its fast week.
+    const h = ceGame([pj('A', 40)], {}); h.config.maxPermanentPerks = 0;
+    runWeek(h, T0); E.endWeek(h); h.draft.offered = [{ familyId: 'permit-holiday', rarity: 'C' }]; E.pickCard(h, 0); E.startWeek(h, T0); E.syncClock(h, T0 + 0.1 * D(h));
+    eq(st(h, 'permit-holiday'), 'warn HOLIDAY'); eq(E.cardWarnings(h).join(), 'Holiday Week: Permitting off this week');
+    E.syncClock(h, T0 + W(h)); E.endWeek(h); h.draft.offered = [{ familyId: 'ce-kickoff', rarity: 'C' }]; E.pickCard(h, 0); E.startWeek(h, T0); E.syncClock(h, T0 + 0.1 * D(h));
+    eq(st(h, 'permit-holiday'), 'on ON', 'the fast week'); eq(st(h, 'ce-kickoff'), 'on ON', 'a Monday kickoff week card, Monday');
+    E.syncClock(h, T0 + 2.5 * D(h)); eq(st(h, 'ce-kickoff'), 'none', 'Wednesday');
   });
 
   return { run: run };

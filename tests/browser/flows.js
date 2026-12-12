@@ -4620,7 +4620,118 @@ flows['permitting-cards'] = async function (env) {
 };
 flows['permitting-cards'].timeout = 150000;
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards'];
+// ---------- 17.0 (cards v2, step 5 fixes): "in effect now" tags ----------
+// Desktop 1440x900, seed 8: Fax Machine and Counter Donuts in the hand, Monday Intake Blitz running, the week set to a
+// month's Week 4. On its Monday: Fax Machine's orange JAMMED tag (and the general note "Fax Machine: Permitting jammed
+// today"), green ON tags on Counter Donuts and the week card, none on an always-on card. Each tag sits on its mini card's
+// top edge, inside the card's width and clear of the name; it pulses once as it switches on, and not with reduced motion.
+// On Tuesday the jam ends. Fix 1: Knows a Guy named on City requests more drawings' Risky loss line, and on the result.
+// Phone 390x844: the same tags in the Perks sheet (minis and the week-card chips). --flow=card-tags; with
+// --screenshots=<prefix>: card-tags-desktop, issue-named-card, card-tags-phone.
+function pageTags() {
+  const out = {};
+  document.querySelectorAll('[data-test="card-tag"]').forEach((t) => {
+    const host = t.closest('[data-perk], [data-perk-key]'), id = host ? (host.dataset.perk || host.dataset.perkKey.split(':')[1]) : '?';
+    const card = t.closest('.mcard'), name = card && card.querySelector('.perk-name');
+    const a = t.getBoundingClientRect(), b = (card || host).getBoundingClientRect(), n = name ? name.getBoundingClientRect() : null;
+    out[id] = { text: t.textContent, kind: t.dataset.tag, pulse: t.classList.contains('pulse'), bg: getComputedStyle(t).backgroundColor,
+      inside: a.left >= b.left - 0.5 && a.right <= b.right + 0.5, clear: !n || a.bottom <= n.top + 0.5, h: t.offsetHeight, w: t.offsetWidth };
+  });
+  return out;
+}
+async function tagSetup(g) {
+  await g.run(() => {
+    const s = window.idlePMState;
+    s.equipped.push({ familyId: 'permit-fax', rarity: 'B' }, { familyId: 'permit-donuts', rarity: 'C' }, { familyId: 'construction-speed', rarity: 'B' });
+    s.nextWeekCards.push({ familyId: 'ce-kickoff', rarity: 'C' });
+    s.week = 4;
+  });
+}
+flows['card-tags'] = async function (env) {
+  const shot = async (g, name) => { if (env.shots) await g.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + '-' + name + '.png')); };
+  const g = await env.game();
+  await g.goto('seed=8&week=120&issueChance=0');
+  await g.waitScreen('opening');
+  await g.choose('opening-pick', 0, 'opening-take');
+  await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await tagSetup(g);
+  await sleep(300);
+  env.check(await g.run(() => !document.querySelector('[data-test="card-tag"]')), 'desktop: no tags before the week runs');
+  await g.click('main-action');
+  await g.waitFor(() => document.querySelectorAll('[data-test="card-tag"]').length >= 3, [], 5000, 'the tags');
+  const t1 = await g.run(pageTags);
+  env.note('desktop Monday: ' + JSON.stringify(t1));
+  env.check(t1['permit-fax'] && t1['permit-fax'].text === 'JAMMED' && t1['permit-fax'].kind === 'warn', 'desktop: Fax Machine shows JAMMED on its Monday');
+  env.check(t1['permit-donuts'] && t1['permit-donuts'].text === 'ON' && t1['ce-kickoff'] && t1['ce-kickoff'].text === 'ON', 'desktop: Counter Donuts and the running week card show ON');
+  env.check(!t1['construction-speed'], 'desktop: no tag on an always-on card (Crew Productivity)');
+  env.check(t1['permit-fax'].bg !== t1['permit-donuts'].bg, 'desktop: the downside tag and the ON tag differ in colour (' + t1['permit-fax'].bg + ' / ' + t1['permit-donuts'].bg + ')');
+  env.check(Object.values(t1).every((t) => t.inside && t.clear && t.h <= 14), 'desktop: every tag is small, inside its card\'s width and clear of the name');
+  env.check(Object.values(t1).every((t) => t.pulse), 'desktop: each tag pulses as it switches on');
+  await sleep(900);
+  env.check(await g.run(() => !document.querySelector('[data-test="card-tag"].pulse')), 'desktop: the pulse is short (gone after 0.9 s)');
+  const note = await g.run(() => [...document.querySelectorAll('[data-test="note"][data-note="cards"]')].map((n) => n.textContent).join('|'));
+  env.check(/FAX MACHINE: PERMITTING JAMMED TODAY\./.test(note), 'desktop: the general note "' + note + '"');
+  await shot(g, 'card-tags-desktop');
+  // Reduced motion: a tag that switches on now does not pulse.
+  await g.run(pageReducedMotion, true);
+  await g.run(() => { window.idlePMState.equipped.push({ familyId: 'permit-calendar', rarity: 'C' }); });
+  await g.waitFor(() => !!document.querySelector('[data-perk="permit-calendar"] [data-test="card-tag"]'), [], 3000, 'Permit Calendar\'s tag');
+  env.check(await g.run(() => !document.querySelector('[data-perk="permit-calendar"] [data-test="card-tag"]').classList.contains('pulse')), 'desktop: no pulse with reduced motion');
+  await g.run(pageReducedMotion, false);
+  // Tuesday: the jam is over.
+  await g.speed(5);
+  await g.waitFor(() => window.idlePMState.simMs > window.IdlePM.engine.dayMs(window.idlePMState) * 1.1, [], 60000, 'Tuesday');
+  await sleep(400);
+  const t2 = await g.run(pageTags);
+  env.check(!t2['permit-fax'] && t2['permit-donuts'] && t2['permit-donuts'].text === 'ON', 'desktop: Tuesday: no JAMMED; Counter Donuts still ON');
+  env.check(await g.run(() => !document.querySelector('[data-test="note"][data-note="cards"]')), 'desktop: Tuesday: no jam note');
+  // Fix 1: Knows a Guy (B) on City requests more drawings (a fixture issue on a Job moved into Permitting): the Risky loss
+  // line says what will happen and names the card, and so does the result after the roll (a loss: its chance set to 0).
+  await g.run(() => {
+    const s = window.idlePMState, E = window.IdlePM.engine;
+    s.equipped.push({ familyId: 'permit-knowsGuy', rarity: 'B' });
+    const job = s.jobs.find((j) => j.stage === 'ce' && j.h === null && j.cur && j.cur.active) || s.jobs.find((j) => j.stage === 'ce');
+    job.stage = 'permit'; job.h = null; job.cur = { work: 3, progress: 1, active: true, issue: 0 };
+    s.issue = E.buildIssue(s, s.config.issues.templates.find((t) => t.id === 'permit-drawings'), job);
+  });
+  await g.waitScreen('issue');
+  await sleep(400);
+  const rows = await g.run(() => [...document.querySelectorAll('[data-test="issue-risky"] .orow')].map((r) => r.textContent.replace(/\s+/g, ' ').trim()));
+  env.note('issue Risky rows: ' + JSON.stringify(rows));
+  env.check(rows.some((r) => /^\d+% ?City rejects: \+1 workday of Permitting work · Knows a Guy$/.test(r)), 'issue: the Risky loss line reads "City rejects: +1 workday of Permitting work · Knows a Guy"');
+  env.check(await g.run(() => !/revise the Design/.test(document.querySelector('[data-test="issue-risky"]').textContent)), 'issue: no send-back wording');
+  await shot(g, 'issue-named-card');
+  await g.run(() => { window.idlePMState.issue.options.find((o) => o.kind === 'risky').chance = 0; });
+  await g.click('issue-risky', 0, 'dialog');
+  await g.click('issue-confirm');
+  await g.waitFor(() => !!document.querySelector('[data-test="issue-risky"][data-result="chosen"]'), [], 5000, 'the result');
+  const res = await g.run(() => document.querySelector('[data-test="issue-risky"][data-result="chosen"] .orow:not(.off)').textContent.replace(/\s+/g, ' ').trim());
+  env.check(/City rejects: \+1 workday of Permitting work · Knows a Guy$/.test(res), 'issue result: "' + res + '"');
+  await g.skipResult();
+  const toast = await g.run(() => { const t = document.querySelector('[data-test="issue-result-text"]'); return t ? t.getAttribute('data-tip') : ''; });
+  env.check(/· Knows a Guy/.test(toast), 'issue result toast names the card: "' + toast + '"');
+
+  const m = await mobileGame(env, [390, 844], 'seed=8&week=120&issueChance=0');
+  m.touch = true;
+  await m.waitScreen('opening');
+  await m.tap('opening-pick', 0, 'dialog');
+  await m.tap('opening-take');
+  await m.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await tagSetup(m);
+  await m.tap('main-action');
+  await m.tap('perks-button');
+  await m.waitFor(() => document.querySelectorAll('[data-test="perk-sheet"] [data-test="card-tag"]').length >= 3, [], 5000, 'the sheet\'s tags');
+  await sleep(900);
+  const t3 = await m.run(pageTags);
+  env.note('phone sheet: ' + JSON.stringify(t3));
+  env.check(t3['permit-fax'] && t3['permit-fax'].text === 'JAMMED' && t3['permit-donuts'] && t3['permit-donuts'].text === 'ON' && t3['ce-kickoff'] && t3['ce-kickoff'].text === 'ON',
+    'phone: the Perks sheet shows JAMMED, ON on Counter Donuts and ON on the week card\'s chip');
+  env.check(Object.values(t3).every((t) => t.inside && t.clear), 'phone: every tag inside its card or chip and clear of the name');
+  await shot(m, 'card-tags-phone');
+};
+flows['card-tags'].timeout = 150000;
+
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags'];
 
 // ---------- Build 14.0 follow-up: board layout ----------
 // The dock never covers the perk hand (desktop, any width), every column lines up (with and without auto-clickers), the

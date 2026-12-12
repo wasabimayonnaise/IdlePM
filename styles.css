@@ -1938,3 +1938,15 @@ button:not(.ghost):not(.mini):not(.res-btn):focus-visible { outline-color: var(-
 /* A construction line placeMarks skips (mk-off) is hidden like a skipped mark (16.1 hid only .mk; the line still showed
    and could make a scrolling area scroll sideways). */
 .cf-cons.mk-off { display: none; }
+/* 17.0 step 5: "in effect now" tags (ui cardTag). A small chip hung on a mini hand card's top edge, so the name keeps its
+   room: green ON while a switching card's effect holds, orange with a downside's word (Fax Machine JAMMED). On the phone's
+   week-card chips it follows the name. One short pulse as it switches on; none with reduced motion. */
+.ctag { font: 700 8px/1 var(--font-mono); letter-spacing: .06em; padding: 2px 3px; border-radius: var(--radius-chip); white-space: nowrap;
+  color: var(--bg-000); background: var(--success); pointer-events: none; }
+.ctag.ctag-warn { background: var(--warn); }
+.mcard > .ctag { position: absolute; top: -5px; right: 4px; z-index: 3; }
+.ps-chip > .ctag { margin-left: 6px; vertical-align: 1px; }
+.ctag.pulse { animation: tag-pulse 600ms ease-out 1; }
+@keyframes tag-pulse { 0% { transform: scale(1); box-shadow: 0 0 0 0 currentColor; } 35% { transform: scale(1.3); filter: brightness(1.3); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .ctag.pulse { animation: none; } }
+.balloon.n-cards { color: var(--warn); }

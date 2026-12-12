@@ -28,7 +28,8 @@
   }
   function round2(n) { return Math.round(n * 100) / 100; }
   // "1 day", "1.5 days", "0.25 days": the one plural helper for player-facing day counts (15.1).
-  function dayCount(n) { return n + (n === 1 ? ' day' : ' days'); }
+  // Issue and card text count workdays (17.0 step 5: issue lines say "workday(s)", as the cards do).
+  function dayCount(n) { return n + (n === 1 ? ' workday' : ' workdays'); }
 
   // ---------- seeded random streams (mulberry32, state kept as integers) ----------
   function rand(state, stream) {
@@ -229,6 +230,48 @@
     return null;
   }
 
+  // 17.0 step 5: "in effect now" for a card whose effect switches on and off (the hand's ON tag; a downside's warning tag
+  // and general note). An effect switches when it has a condition on the board, the day or the week (not one on a Job's
+  // own make-up, which is always on for the Jobs it fits), counts Jobs in the queue (on while one waits) or stacks (on while
+  // its bonus is above 0), or is a two-week card's week. A downside (no work, or a slowdown) that holds gives
+  // { kind: 'warn', tag, note } (its effect's tag and note words, e.g. Fax Machine "JAMMED", "{stage} jammed today");
+  // an upside { kind: 'on', tag: 'ON' }; otherwise null. Only while the week runs, and only for cards in play.
+  const JOB_IF = ['housings', 'housingsAtLeast', 'aged', 'sameHub', 'lastDoneHub', 'sentBack', 'oldestActive', 'longWait', 'hubPeer', 'firstHousing'];
+  function cardStatus(state, card) {
+    if (state.phase !== 'running' || !card) return null;
+    const d = cardDef(state, card.familyId);
+    if (!d || d.kind === 'fiscal' || !activeCards(state).some(function (c) { return c.familyId === d.id; })) return null;
+    let on = false, warn = null;
+    d.effects.forEach(function (e) {
+      const st = e.stage || d.stage, c = e.if || {};
+      if (c.runWeek !== undefined && (d.weeks || 1) - (card.weeks || 1) + 1 !== c.runWeek) return;
+      const board = {};
+      Object.keys(c).forEach(function (k) { if (k !== 'runWeek' && k !== 'hubCount' && JOB_IF.indexOf(k) < 0) board[k] = c[k]; });
+      const live = Object.keys(board).length > 0 || c.hubCount !== undefined || c.runWeek !== undefined ||
+        e.type === 'perQueued' || e.type === 'perStack' || e.type === 'issueSlots';
+      if (!live) return;
+      let holds = effectApplies(state, { if: board }, st, null);
+      if (holds && c.hubCount !== undefined) holds = stageJobs(state, st).some(function (j) { return effectApplies(state, { if: { hubCount: c.hubCount } }, st, j); });
+      if (holds && e.type === 'perQueued') holds = queueOrder(state, st).length > 0;
+      if (holds && e.type === 'perStack') holds = cardStackPct(state, card, d, e) > 0;
+      if (holds && e.type === 'issueSlots') holds = state.tempMods.some(function (m) { return m.card === d.id && m.untilAbs > absNow(state) + EPS; });
+      if (!holds) return;
+      const down = e.type === 'noWork' || e.value === '-v' || (typeof e.value === 'number' && e.value < 0);
+      if (down) { if (!warn) warn = e; } else on = true;
+    });
+    if (warn) {
+      const stName = stageById(state, warn.stage || d.stage).name;
+      const fill = function (t) { return t.replace(/\{stage\}/g, stName); };
+      return { kind: 'warn', tag: warn.tag || (warn.type === 'noWork' ? 'STOPPED' : 'SLOWER'),
+        note: d.name + ': ' + fill(warn.note || (warn.type === 'noWork' ? '{stage} does no work now' : '{stage} works slower now')) };
+    }
+    return on ? { kind: 'on', tag: 'ON' } : null;
+  }
+  // The downsides in effect now, for the general notes: "Fax Machine: Permitting jammed today".
+  function cardWarnings(state) {
+    return activeCards(state).map(function (c) { return cardStatus(state, c); }).filter(function (x) { return x && x.kind === 'warn'; })
+      .map(function (x) { return x.note; });
+  }
   // Fax Machine's next jam: the given weekday of the month's given week, this week until that day is over.
   function nextJam(state, wom, day) {
     const wpm = state.config.weeksPerMonth, m = weekOfMonth(state), dayName = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'][day];
@@ -295,11 +338,15 @@
       const q = queueOrder(state, stageId).length;
       perQ.forEach(function (x) { pct += x.value * Math.min(q, x.effect.max || q); });
     }
-    cardEffects(state, 'speed', 'perStack', stageId, job).forEach(function (x) {
-      const st = state.cardStacks && state.cardStacks[x.def.id];
-      pct += x.value * Math.min(st ? st.n : 0, x.effect.cap || Infinity);
-    });
+    cardEffects(state, 'speed', 'perStack', stageId, job).forEach(function (x) { pct += cardStackPct(state, x.card, x.def, x.effect); });
     return pct;
+  }
+  // A stacking card's bonus now: its value per stack, up to cap stacks (or capPct %, Crew Morale).
+  function cardStackPct(state, card, d, e) {
+    const st = state.cardStacks && state.cardStacks[d.id];
+    const n = st ? (e.reset === 'week' && st.wk !== state.year + ':' + state.week ? 0 : st.n) : 0;
+    const pct = effectValue(state, card, e) * Math.min(n, e.cap || Infinity);
+    return e.capPct !== undefined ? Math.min(e.capPct, pct) : pct;
   }
   // Planning Offsite: the milestone does no work this week (its rate and its Follow Ups are 0).
   function stopped(state, stageId) { return cardEffects(state, 'stop', 'noWork', stageId).length > 0; }
@@ -972,6 +1019,15 @@
     }
   }
 
+  // A line's sentences with the cards that change it named at its end: "City rejects: +1 workday of Permitting work · Knows
+  // a Guy" (each card once, in order).
+  function tagLine(cons, names) {
+    const u = names.filter(function (n, i) { return names.indexOf(n) === i; });
+    if (!u.length) return cons;
+    const out = cons.slice();
+    out[out.length - 1] = out[out.length - 1].replace(/\.$/, '') + ' · ' + u.join(' · ');
+    return out;
+  }
   function buildIssue(state, tpl, job) {
     const activeIdx = job.h ? job.h.findIndex(function (h) { return h.active; }) : null;
     const issue = { id: 'ISS-W' + state.week + '-' + (state.issueLog.length + 1), templateId: tpl.id, jobId: job.id, stage: tpl.stage,
@@ -980,6 +1036,21 @@
     if (other) issue.divertJobId = other.id;
     const describe = function (effects) {
       return effects.length ? effects.map(function (e) { return describeEffect(state, issue, e); }) : ['No delay.'];
+    };
+    // 17.0 step 5: each line of an option says what will really happen and names, after " · ", every card that changes it
+    // (its odds, cost or outcome). more: sentences a card adds (what it pays); names: the cards.
+    const stageName = stageById(state, tpl.stage).name;
+    const pays = function (n) { return 'Pays ' + n + ' bonus passing' + (n === 1 ? '' : 's') + '.'; };
+    const shieldNames = function (effects) {
+      const out = [];
+      effects.forEach(function (e) {
+        const st = e.type === 'addWork' ? tpl.stage : e.type === 'addLaterWork' || e.type === 'reworkTo' ? e.stage : null;
+        if (st && e.days > 0) cardEffects(state, 'issueWork', 'issueWorkCut', st).forEach(function (x) { if (x.value > 0) out.push(x.def.name); });
+      });
+      return out;
+    };
+    const line = function (label, effects, more, names) {
+      return { label: label, effects: effects, consequences: tagLine(describe(effects).concat(more), names.concat(shieldNames(effects))) };
     };
     const adj = treeIssueAdjust(state, tpl, issue);
     // Rubber Stamp (Ready, rule 14): the Risky choice wins for sure; the card is used only if Risky is chosen.
@@ -999,34 +1070,67 @@
     if (guy && tpl.options.some(function (o) { return o.kind === 'risky' && [o, o.fallback].some(function (u) { return u && ['success', 'failure'].some(function (k) { return sends(u[k].effects); }); }); })) {
       adj.notes.push(guy.def.name + ': no Job goes back to Design; ' + dayCount(guy.value) + ' of ' + stageById(state, tpl.stage).name + ' work instead.');
     }
+    const odds = cardEffects(state, 'risky', 'winPct', tpl.stage).filter(function (x) { return x.value > 0; });
+    const again = stamp ? null : readyEffects(state, 'risky', 'reroll', tpl.stage)[0];
+    const safePay = cardEffects(state, 'issue', 'safePay', tpl.stage);
     issue.options = tpl.options.map(function (opt) {
       const use = optionAvailable(state, job, opt) ? opt : opt.fallback;
       const o = { kind: opt.kind, label: use.label, substituted: use !== opt };
       if (opt.kind === 'risky') {
         o.chance = adj.chance(use.chance);
         ['success', 'failure'].forEach(function (k) {
-          let raw = clone(use[k].effects);
-          if (guy) raw = noBack(raw, guy);
-          else if (lucky && k === 'failure' && sends(raw)) {
+          let raw = clone(use[k].effects), label = use[k].label;
+          const names = [], more = [];
+          // Knows a Guy / Lucky Stamp: the line no longer says the Job goes back ("City rejects; revise the Design and
+          // resubmit" reads "City rejects").
+          if (guy && sends(raw)) { raw = noBack(raw, guy); names.push(guy.def.name); label = label.replace(/;.*$/, ''); }
+          else if (!guy && lucky && k === 'failure' && sends(raw)) {
             raw = noBack(raw, lucky);
             issue.lucky = lucky.def.id;
+            names.push(lucky.def.name); label = label.replace(/;.*$/, '');
             adj.notes.push(lucky.def.name + ': a lost Risky choice adds ' + dayCount(lucky.value) + ' instead of sending the Job back to Design.');
           }
           let effects = free ? [] : adj.effects(raw, k);
-          if (back.length && k === 'failure') {
+          if (free) { names.push(free.def.name); more.push(pays(free.value)); }
+          if (back.length && k === 'failure' && effects.some(function (e) { return e.type === 'tempSlots'; })) {
             const f = Math.max(0, 1 - Math.min(100, back.reduce(function (a, x) { return a + x.value; }, 0)) / 100);
             effects = effects.filter(function (e) { return !(e.type === 'tempSlots' && f === 0); });
             effects.forEach(function (e) { if (e.type === 'tempSlots') e.days = round2(e.days * f); });
+            back.forEach(function (x) { names.push(x.def.name); });
           }
-          o[k] = { label: use[k].label, effects: effects, consequences: describe(effects) };
+          if (k === 'success') {
+            if (stamp) { names.push(stamp.def.name); more.push(pays(stamp.value)); }
+            else if (o.chance > adj.chanceNoCards(use.chance)) odds.forEach(function (x) { names.push(x.def.name); });
+            cardEffects(state, 'risky', 'winDays', tpl.stage).forEach(function (x) {
+              more.push('-' + dayCount(x.value) + ' of ' + stageName + ' work on this Job.'); names.push(x.def.name);
+            });
+          } else {
+            cardEffects(state, 'risky', 'lossPay', tpl.stage).forEach(function (x) { more.push(pays(x.value)); names.push(x.def.name); });
+            cardEffects(state, 'risky', 'lossSkip', tpl.stage).forEach(function (x) {
+              more.push('The next ' + stageName + ' issue has a ' + x.value + '% chance to be called off.'); names.push(x.def.name);
+            });
+          }
+          o[k] = line(label, effects, more, names);
+          // Second Chance (Ready): a loss is rolled again first, at its better chance (capped at 80%, rule 15).
+          if (k === 'failure' && again && !stamp) {
+            const cap = state.config.tree.riskyCap, c2 = Math.round(Math.min(Math.max(o.chance, cap), o.chance + again.value / 100) * 100);
+            o[k].consequences = tagLine(['Rolled again first at ' + c2 + '% to win; if that loses too:'].concat(o[k].consequences), [again.def.name]);
+          }
         });
         if (stamp) o.chance = 1;
-        const pct = Math.round((stamp ? 1 : use.chance) * 100);
+        const pct = Math.round((stamp ? 1 : o.chance) * 100);
         o.consequences = [pct + '% ' + o.success.label + ': ' + o.success.consequences.join(' '),
           (100 - pct) + '% ' + o.failure.label + ': ' + o.failure.consequences.join(' ')];
       } else {
-        o.effects = free ? [] : adj.effects(guy ? noBack(clone(use.effects), guy) : clone(use.effects), 'safe');
-        o.consequences = describe(o.effects);
+        const names = [], more = [];
+        let raw = clone(use.effects);
+        if (guy && sends(raw)) { raw = noBack(raw, guy); names.push(guy.def.name); }
+        const effects = free ? [] : adj.effects(raw, 'safe');
+        if (free) { names.push(free.def.name); more.push(pays(free.value)); }
+        safePay.forEach(function (x) { more.push(pays(x.value)); names.push(x.def.name); });
+        const l = line(use.label, effects, more, names);
+        o.effects = l.effects;
+        o.consequences = l.consequences;
       }
       return o;
     });
@@ -1046,7 +1150,7 @@
     const cardUp = cardSum(state, 'risky', 'winPct', stage) / 100;
     const cap = state.config.tree.riskyCap;
     const raise = function (up) { return function (c) { return up ? Math.round(Math.min(Math.max(c, cap), c + up) * 100) / 100 : c; }; };
-    if (!state.tree || !T.any(state)) return { chance: raise(cardUp), effects: function (e) { return e; }, notes: notes };
+    if (!state.tree || !T.any(state)) return { chance: raise(cardUp), chanceNoCards: raise(0), effects: function (e) { return e; }, notes: notes };
     const up = T.value(state, stage, 'risky') / 100 + cardUp;
     const pm = state.tree.flags['postMortem:' + stage], half = pm ? (typeof pm === 'number' ? pm : 0.5) : 0;
     if (half) { issue.postMortem = true; notes.push('Post-Mortem: this issue costs ' + (half === 0.5 ? 'half' : Math.round(half * 100) + '%') + '.'); }
@@ -1063,6 +1167,7 @@
     return {
       notes: notes,
       chance: raise(up),
+      chanceNoCards: raise(up - cardUp),
       effects: function (effects, branch) {
         let out = effects;
         if (free) out = out.filter(function (e) { return free.effect.field === 'slots' ? e.type !== 'tempSlots' : false; });
@@ -2875,7 +2980,7 @@
     bonusBySource: scoring.bonusBySource,
     nextYearGoal: nextYearGoal, scaledMonthTargets: scaledMonthTargets, startNextYear: startNextYear,
     stageJobs: stageJobs, queueOrder: queueOrder, activeCount: activeCount, queuedCount: queuedCount,
-    stageSlots: stageSlots, speedBonus: speedBonus, perk: perk, family: family, cardDef: cardDef, cardEffects: cardEffects, cardSum: cardSum, describeCard: describeCard, cardCounter: cardCounter,
+    stageSlots: stageSlots, speedBonus: speedBonus, perk: perk, family: family, cardDef: cardDef, cardEffects: cardEffects, cardSum: cardSum, describeCard: describeCard, cardCounter: cardCounter, cardStatus: cardStatus, cardWarnings: cardWarnings,
     boostedValue: boostedValue, bottleneck: bottleneck, slotCardOf: slotCardOf, useReadyCard: useReadyCard, readyEffects: readyEffects,
     clickMult: clickMult, draftPool: draftPool, activeUnits: activeUnits, offerIds: offerIds, cardSlug: cardSlug,
     cardOdds: cardOdds, heldFamilies: heldFamilies, drawWeight: drawWeight, cardsSeed: cardsSeed, clearWeight: clearWeight,

@@ -251,12 +251,14 @@
   // The live notes, in a fixed order, numbered from 1 over the ones that apply. Only real conditions; none when there is
   // nothing to say. v (each field optional): { neck: { name, queued }, issue: { jobId, title }, report: { label },
   // goal: { month, raw, target }, tokens: { n, max } }. Reworks (a planned Job type) will slot in as another kind.
-  const NOTE_ORDER = ['issue', 'neck', 'report', 'goal', 'tokens'];
+  // cards (17.0 step 5): the cards' downsides in effect now, e.g. ['Fax Machine: Permitting jammed today'].
+  const NOTE_ORDER = ['issue', 'neck', 'cards', 'report', 'goal', 'tokens'];
   function fmtN(n) { return Number(n).toLocaleString('en-US'); }
   function notes(v) {
     const text = {
       issue: v.issue && ('OPEN ISSUE ON ' + v.issue.jobId + ': ' + v.issue.title + '. CLOCK STOPPED.'),
       neck: v.neck && (v.neck.name + ' AT CAPACITY, ' + v.neck.queued + ' QUEUED. BOTTLENECK.'),
+      cards: v.cards && v.cards.length && (v.cards.join('. ') + '.'),
       report: v.report && (v.report.label + ' REPORT WAITING.'),
       goal: v.goal && (v.goal.month + ' GOAL MET: ' + fmtN(v.goal.raw) + ' / ' + fmtN(v.goal.target) + ' raw.'),
       tokens: v.tokens && ('TOKEN BANK FULL (' + v.tokens.n + '/' + v.tokens.max + '). A NEW TOKEN WOULD BE LOST.')
