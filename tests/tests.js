@@ -77,13 +77,13 @@
   function test(name, fn) { tests.push({ name: name, fn: fn }); }
 
   // ---------- configuration ----------
-  test('config: 122 stage card families with four valid C/B/A/S tiers, no two equal (rising; falling for a threshold)', function () {
+  test('config: 148 stage card families with four valid C/B/A/S tiers, no two equal (rising; falling for a threshold)', function () {
     const stageFams = PM.config.cardFamilies.filter(function (f) { return f.kind !== 'fiscal'; });
-    eq(stageFams.length, 122, 'stage families');
-    eq(new Set(stageFams.map(function (f) { return f.id; })).size, 122, 'unique ids');
+    eq(stageFams.length, 148, 'stage families');
+    eq(new Set(stageFams.map(function (f) { return f.id; })).size, 148, 'unique ids');
     PM.config.stages.forEach(function (st) {
       const mine = stageFams.filter(function (f) { return f.stage === st.id; });
-      eq(mine.length, st.id === 'construction' ? 9 : st.id === 'ce' || st.id === 'design' || st.id === 'permit' ? 35 : 8, st.id + ' families');
+      eq(mine.length, st.id === 'activation' ? 8 : 35, st.id + ' families');
       eq(new Set(mine.map(function (f) { return f.mechanic; })).size, mine.length, st.id + ' mechanics distinct');
       assert(mine.some(function (f) { return f.kind === 'year'; }) && mine.some(function (f) { return f.kind === 'week'; }), st.id + ' duration mix');
     });
@@ -94,7 +94,7 @@
       else assert(v[0] < v[1] && v[1] < v[2] && v[2] < v[3], f.id + ' tiers increase: ' + v.join(','));
       assert(f.text.indexOf('{v}') >= 0, f.id + ' text shows the value');
     });
-    eq(stageFams.length * 4, 488, 'variants');
+    eq(stageFams.length * 4, 592, 'variants');
     const fiscal = PM.config.cardFamilies.filter(function (f) { return f.kind === 'fiscal'; }).map(function (f) { return f.id; });
     assert(fiscal.indexOf('same-hub-same-night') >= 0 && fiscal.indexOf('strong-finish') >= 0, 'Fiscal Close category');
     const w = PM.config.rarityWeights;
@@ -103,7 +103,7 @@
 
   test('cards v2 format: today\'s 43 families as definitions (kind, star, opening, tiers, effects, words) with their 16.3 ids, names and numbers', function () {
     const all = PM.config.cardDefs;
-    eq(all.length, 124, 'families (43 of today and 27 new cards each for Capacity Engineering, Design and Permitting)'); eq(new Set(all.map(function (d) { return d.id; })).size, 124, 'unique ids');
+    eq(all.length, 150, 'families (43 of today, 27 new cards each for Capacity Engineering, Design and Permitting, 26 for Construction)'); eq(new Set(all.map(function (d) { return d.id; })).size, 150, 'unique ids');
     const numbers = { speed: '10,20,35,50', slots: '1,2,3,4', hubStreak: '10,20,30,45', reworkShield: '25,40,60,80', milestoneCredit: '20,40,60,100',
       smallLane: '15,30,50,75', kickoff: '25,50,75,100', queueAging: '20,35,50,75', hoverFollowUp: '1,1.25,2,2.5' };
     const defs = all.filter(function (d) { return d.kind === 'fiscal' || numbers[d.mechanic]; });
@@ -121,7 +121,7 @@
       eq(d.opening, opening.indexOf(d.mechanic) >= 0, d.id + ' opening flag');
     });
     eq(defs.filter(function (d) { return d.opening; }).length, 25, 'today\'s opening cards are the 25 the opening draft used');
-    eq(all.filter(function (d) { return d.opening; }).length, 31, 'with Pivot Table Wizard, Overbuilt Node, Redline Reader, Pole Loading Shortcut, Phone Tag Champion and Pre-Filed: 31');
+    eq(all.filter(function (d) { return d.opening; }).length, 33, 'with Pivot Table Wizard, Overbuilt Node, Redline Reader, Pole Loading Shortcut, Phone Tag Champion, Pre-Filed, Foreman\'s Whistle and Boring Machine: 33');
     // A run's stored list (16.3 shape until Build 17) reads back as the same definition, with the run's own numbers.
     const s = E.newRun(PM.config, { seed: 1 });
     PM.config.cardDefs.forEach(function (d) {
@@ -669,7 +669,7 @@
       eq(new Set(fams.map(function (f) { return f.stage; })).size, 3, 'three milestones');
       fams.forEach(function (f, i) {
         eq(f.kind, 'year', 'no Fiscal Close cards or one-shots'); assert(f.opening, 'an Opening card');
-        assert(['speed', 'hubStreak', 'smallLane', 'queueAging', 'reworkShield', 'pivotTable', 'overbuilt', 'redlineReader', 'poleLoading', 'phoneTag', 'preFiled'].indexOf(f.mechanic) >= 0, 'opening-relevant mechanic ' + f.mechanic);
+        assert(['speed', 'hubStreak', 'smallLane', 'queueAging', 'reworkShield', 'pivotTable', 'overbuilt', 'redlineReader', 'poleLoading', 'phoneTag', 'preFiled', 'whistle', 'boring'].indexOf(f.mechanic) >= 0, 'opening-relevant mechanic ' + f.mechanic);
         assert(offers[i].rarity === 'C' || offers[i].rarity === 'B', 'C or B only, got ' + offers[i].rarity);
       });
     }
@@ -1171,11 +1171,13 @@
     eq(JSON.stringify(a.schedule), JSON.stringify(b.schedule), 'arrivals identical');
   });
 
+  const PLAIN_PICK = [{ familyId: 'ce-speed', rarity: 'C' }, { familyId: 'design-speed', rarity: 'C' }, { familyId: 'permit-speed', rarity: 'C' }];
   function monthGame(passings, target, equipped) {
     const s = E.createGame(testCfg(passings.map(function (p, i) { return jd({ id: 'J' + i, hub: 'Hub ' + (i === 2 ? 'One' : i === 0 ? 'One' : 'Two'), passings: p }); }), { target: target }));
     if (equipped) s.equipped = equipped.map(function (id) { return { familyId: id, rarity: null }; });
     let t = T0;
-    for (let w = 1; w <= 4; w++) { t = runWeek(s, t); eq(E.endWeek(s).ok, true); if (w < 4) E.skipDraft(s).ok || pickAny(s); }
+    // Each draft takes a plain speed card (17.0 step 5: a dealt card such as Planning Offsite would award a token itself).
+    for (let w = 1; w <= 4; w++) { t = runWeek(s, t); eq(E.endWeek(s).ok, true); if (w < 4 && !E.skipDraft(s).ok) { s.draft.offered = [PLAIN_PICK[w - 1]]; pickAny(s); } }
     eq(s.phase, 'recap');
     return s;
   }
@@ -1197,7 +1199,7 @@
     const s = E.createGame(testCfg([jd({ id: 'A' })], { target: 50 }));
     s.tokens = 3;
     let t = T0;
-    for (let w = 1; w <= 4; w++) { t = runWeek(s, t); E.endWeek(s); if (w < 4) pickAny(s); }
+    for (let w = 1; w <= 4; w++) { t = runWeek(s, t); E.endWeek(s); if (w < 4) { s.draft.offered = [PLAIN_PICK[w - 1]]; pickAny(s); } }
     eq(s.recap.tokenAward.status, 'bankFull'); eq(s.tokens, 3, 'capped');
     s.tokens = 1;
     eq(E.endWeek(s).ok, false, 'month settles once'); eq(s.tokens, 1, 'no second award');
@@ -1359,7 +1361,7 @@
       s.totals.rawPassings=raw; s.totals.bonusPassings=bonus; s.runTotals.rawPassings+=raw; s.runTotals.bonusPassings+=bonus; s.bonusBank+=bonus;
       eq(E.endWeek(s).ok,true); return s.recap;
     }
-    function next() { eq(E.continueToNextMonth(s).ok,true); pickAny(s); }
+    function next() { eq(E.continueToNextMonth(s).ok,true); s.draft.offered = [PLAIN_PICK[0]]; s.equipped = []; pickAny(s); } // a plain card (17.0 step 5)
     const jan=close(700,400); eq(jan.met,false,'700 raw + 400 bonus misses a 1000 goal'); eq(jan.carryOut,300); eq(jan.payout,0); eq(s.tokens,0); eq(s.bonusBank,400); next();
     eq(E.monthView(s).catchUpTarget,1300);
     const feb=close(1100,0); eq(feb.carryOut,200); eq(feb.met,true); eq(feb.payout,100,'100 over the 1000 base goal');
@@ -1666,8 +1668,8 @@
       const parts = F.NAME_BREAKS[w].split('\u00AD');
       // 16.1: readable parts ("Prior-ity", not "Pri-ority"): 3 letters before a break (2 only for Re- and Ap-proval, and in
       // 17.0 the dictionary's De-signer and Hy-giene, which have no other break), 3 after.
-      // 17.0 step 4: Ma-chine and Ap-proved (no other break) too.
-      assert(parts.length > 1 && (parts[0].length >= 3 || ['Re', 'De', 'Hy', 'Li', 'In', 'Ma', 'Ap'].indexOf(parts[0]) >= 0) && parts[parts.length - 1].length >= 3, w + ': ' + parts.join('-'));
+      // 17.0 step 4: Ma-chine and Ap-proved (no other break) too. Step 5: Stand-by (no other break) ends in 2.
+      assert(parts.length > 1 && (parts[0].length >= 3 || ['Re', 'De', 'Hy', 'Li', 'In', 'Ma', 'Ap'].indexOf(parts[0]) >= 0) && (parts[parts.length - 1].length >= 3 || w === 'Standby'), w + ': ' + parts.join('-'));
     });
     eq(F.NAME_BREAKS.Priority.split('\u00AD').join('-'), 'Prior-ity', 'Priority breaks as Prior-ity');
     // Only where needed: a word that fits a line by itself loses its points; one that does not keeps them.
@@ -2756,9 +2758,11 @@
     // Re-recorded in 17.0 step 5's fixes: the issue log's words only (lines say "workday(s)", name the cards that change
     // them, and say what really happens); with the logged words left out all three match step 4's exactly (step 4 recorded
     // dc3e0dda:220353, d92d5c6f:228880, 4a12f3da:223983).
-    eq(play(control().state), '662466f7:221382', 'scripted year, seed 4');
-    eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), '4f982982:229482', 'autoplay mixed-plus, seed 7');
-    eq(play(AP.playRun(E, PM.config, { seed: 3, strategy: 'passive' }).state), 'cb16c09a:225137', 'autoplay passive, seed 3');
+    // Re-recorded in 17.0 step 5: Construction's 26 new cards; with them left out all three match the step 5 fixes'
+    // (662466f7:221382, 4f982982:229482, cb16c09a:225137).
+    eq(play(control().state), '814fbd6f:237123', 'scripted year, seed 4');
+    eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), 'c8b65baf:232605', 'autoplay mixed-plus, seed 7');
+    eq(play(AP.playRun(E, PM.config, { seed: 3, strategy: 'passive' }).state), '17683946:239369', 'autoplay passive, seed 3');
     // And the whole state (stats left out) as Build 15 records it, so any later change shows up here. Re-recorded in Build 15:
     // the games are the same (the three above unchanged); the state gains the new tree caps and node levels in its config
     // and the auto-clickers' carried fractions (auto.acc), and nothing else (diffed against Build 14's state). 15.1: the
@@ -2777,7 +2781,8 @@
     // and both marks left out it matches the step 4 fixes' 2a7ddad7:658922.
     // 17.0 step 5's fixes: the issue log's words (as above), and Fax Machine's and Holiday Week's tag and note words in the
     // run's card list (92 characters); step 4 recorded 422e78b4:679714.
-    eq(outcome(control().state), 'd4524863:680915', 'scripted year, seed 4 (Build 17 state)');
+    // 17.0 step 5: the game above (Construction's 26 new cards); with them left out it matches the step 5 fixes' d4524863:680915.
+    eq(outcome(control().state), '9596bb4f:729502', 'scripted year, seed 4 (Build 17 state)');
   });
 
   test('stats: counters are identical between an uninterrupted year and the same year with reloads at every checkpoint type', function () {
@@ -4180,7 +4185,7 @@
     near(E.drawWeight(s, 'permit-speed'), 1 / 12, 'both multiply');
     s.lastDraft = ['ce-speed'];
     const n = { 'ce-speed': 0, 'permit-speed': 0, 'design-speed': 0, 'activation-speed': 0 };
-    const deals = 6000;
+    const deals = 20000; // 17.0 step 5: 150 families, so more deals for the same counts
     for (let i = 0; i < deals; i++) {
       const offered = E.dealCards(s, 3);
       eq(new Set(offered.map(function (c) { return c.familyId; })).size, 3, 'no duplicates');
@@ -4238,9 +4243,9 @@
     eq(s.lastDraft.length, 3, 'only the previous draft is remembered');
   });
 
-  test('cards v2 opening draft: the pool is the cards marked opening (31: the 25 the opening draft used and two new ones each for CE, Design and Permitting); no star cards', function () {
+  test('cards v2 opening draft: the pool is the cards marked opening (33: the 25 the opening draft used and two new ones each for CE, Design, Permitting and Construction); no star cards', function () {
     const s = E.createGame(PM.config, { seed: 2 });
-    eq(s.config.cardFamilies.filter(function (f) { return f.opening; }).length, 31);
+    eq(s.config.cardFamilies.filter(function (f) { return f.opening; }).length, 33);
     s.config.cardFamilies.forEach(function (f) { if (f.stage === 'ce' && f.opening) f.opening = f.id === 'ce-speed'; });
     s.config.cardFamilies.find(function (f) { return f.id === 'design-speed'; }).star = true;
     const seen = new Set();
@@ -5621,6 +5626,238 @@
     E.syncClock(h, T0 + W(h)); E.endWeek(h); h.draft.offered = [{ familyId: 'ce-kickoff', rarity: 'C' }]; E.pickCard(h, 0); E.startWeek(h, T0); E.syncClock(h, T0 + 0.1 * D(h));
     eq(st(h, 'permit-holiday'), 'on ON', 'the fast week'); eq(st(h, 'ce-kickoff'), 'on ON', 'a Monday kickoff week card, Monday');
     E.syncClock(h, T0 + 2.5 * D(h)); eq(st(h, 'ce-kickoff'), 'none', 'Wednesday');
+  });
+
+  // ---------- cards v2, step 5: Construction's 26 new cards (ArtBoards/cards-v2.md section 9) ----------
+  // A Job that reaches Construction at once (no permit; CE and Design take 0.01 workday each). work: per housing (a number
+  // for every housing, or one each).
+  function cj(id, work, more) {
+    more = more || {};
+    return jd(Object.assign({}, more, { id: id, work: Object.assign({ ce: 0.01, design: 0.01, construction: work }, more.work) }));
+  }
+  function conIssueGame(cards, tpl, jobs, opts) {
+    return ceGame(jobs || [cj('A', 6), cj('B', 6)], Object.assign({ issues: { at: 0.3, templates: [tpl || 'cons-locate-miss'] } }, opts), cards);
+  }
+  const conStat = function (s, id) { const c = s.equipped.concat(s.activeWeekCards).find(function (x) { return x.familyId === id; }); const v = E.cardStatus(s, c); return v ? v.kind + ' ' + v.tag : 'none'; };
+  const NEW_CONS = { 'construction-whistle': '25,45,70,100', 'construction-hydroVac': '50,65,80,100', 'construction-boring': '10,20,30,40',
+    'construction-aerial': '20,35,60,80', 'construction-morale': '1,1.5,2.5,3', 'construction-spareVan': '1,2,3,4', 'construction-summer': '20,35,60,80',
+    'construction-flagger': '10,20,30,40', 'construction-subcontractor': '1,2,3,4', 'construction-bonusDrops': '1,2,3,4', 'construction-huddle': '20,35,60,80',
+    'construction-stockpile': '10,20,30,40', 'construction-lowball': '25,45,70,100', 'construction-safety': '30,55,85,120', 'construction-crewSwap': '0.25,0.5,0.75,1',
+    'construction-restoration': '5,10,15,20', 'construction-doubleShift': '50,75,115,150', 'construction-pizza': '2,2.5,3,4', 'construction-mutualAid': '2,3,4,5',
+    'construction-paintMarks': '10,20,30,40', 'construction-rain': '100,140,195,250', 'construction-crewPay': '10,20,30,40', 'construction-punchList': '60,45,30,15',
+    'construction-equipment': '30,45,70,90', 'construction-inspector': '10,20,30,40', 'construction-standby': '20,35,60,80' };
+
+  test('cards v2 Construction: the 26 new cards with their tier values (rule 1), kinds, stars, Opening and Ready flags and words', function () {
+    const ids = Object.keys(NEW_CONS), s = E.createGame(PM.config, { seed: 1 });
+    eq(ids.length, 26);
+    ids.forEach(function (id) {
+      const d = E.cardDef(s, id);
+      assert(d, id + ' exists'); eq(d.stage, 'construction', id);
+      eq(['C', 'B', 'A', 'S'].map(function (r) { return d.tiers[r]; }).join(), NEW_CONS[id], id + ' tiers');
+      ['C', 'S'].forEach(function (r) { const t = E.describeCard(s, { familyId: id, rarity: r }); assert(!/[{}]/.test(t.effect + t.trigger), id + ' words filled: ' + t.effect); });
+    });
+    const kinds = function (k) { return ids.filter(function (id) { return E.cardDef(s, id).kind === k; }).length; };
+    eq(kinds('year'), 16, '16 year perks (cards 8-23)'); eq(kinds('week'), 10, '10 week cards (26-35)');
+    const flag = function (f) { return PM.config.cardDefs.filter(function (d) { return d[f] && d.stage === 'construction'; }).map(function (d) { return d.id; }).sort().join(); };
+    eq(flag('star'), 'construction-bonusDrops,construction-crewSwap,construction-hydroVac,construction-punchList,construction-subcontractor', 'five stars (Mutual Aid none)');
+    eq(flag('opening'), 'construction-boring,construction-hubStreak,construction-queueAging,construction-reworkShield,construction-smallLane,construction-speed,construction-whistle', 'seven Opening cards');
+    eq(flag('ready'), 'construction-standby', 'Crew on Standby is Ready (rule 14)');
+    eq(E.describeCard(s, { familyId: 'construction-summer', rarity: 'S' }).effect, 'Construction works 80% faster June to August, but 10% slower in December and January.');
+    eq(E.describeCard(s, { familyId: 'construction-subcontractor', rarity: 'A' }).effect, '+3 Construction slots, but a Job that starts in one needs 10% more Construction work.');
+    // A threshold falls with a boost (rule 12), to its step of 5, never below one step; a downside never grows.
+    const g = endsGame({ 'construction-ribbon-cutting': 3 }); // week cards +20%
+    eq(E.cardValue(g, { familyId: 'construction-punchList', rarity: 'C' }), 50, 'Punch-List Day 60% / 1.2 = 50%');
+    eq(E.cardValue(g, { familyId: 'construction-punchList', rarity: 'S' }), 15, '15% / 1.2 = 12.5: 15 (a step)');
+    eq(E.cardValue(g, { familyId: 'construction-rain', rarity: 'C' }), 120, 'Rain Delay: the speed grows (100 x 1.2)');
+    eq(E.describeCard(g, { familyId: 'construction-rain', rarity: 'C' }).effect.indexOf('Monday and Tuesday') > 0, true, 'the stop stays two days');
+  });
+
+  test('cards v2 Construction Foreman\'s Whistle and Pizza Lunch: Follow Ups worth more, counted more (automatic ones too)', function () {
+    const s = ceGame([cj('A', 5)], {}, [['construction-whistle', 'B'], ['construction-pizza', 'B']]);
+    E.startWeek(s, T0);
+    near(E.clickMult(s, 'construction'), 1.45 * 2.5, '+45% (B), then x2.5 (B)', 1e-9); eq(E.clickMult(s, 'design'), 1);
+  });
+
+  test('cards v2 Construction Hydro-Vac Truck, Paint Marks Week and Traffic Flagger: Locate miss / Construction issues called off (rule 13)', function () {
+    const s = conIssueGame([['construction-hydroVac', 'S']]);
+    E.startWeek(s, T0); E.syncClock(s, T0 + W(s));
+    eq(s.issue, null, 'Hydro-Vac S (100%): no Locate miss'); eq(s.phase, 'friday');
+    const o = conIssueGame([['construction-hydroVac', 'S']], 'cons-crew-no-show');
+    E.startWeek(o, T0); E.syncClock(o, T0 + W(o)); assert(o.issue && o.issue.templateId === 'cons-crew-no-show', 'another issue still comes');
+    const p = conIssueGame([['construction-paintMarks', 'B']]);
+    E.startWeek(p, T0); E.syncClock(p, T0 + 0.1 * D(p));
+    eq(E.speedBonus(p, E.jobById(p, 'A'), 'construction'), 20, 'Paint Marks: +20% (B)');
+    E.syncClock(p, T0 + W(p)); eq(p.issue, null, 'and no Locate miss');
+    // Traffic Flagger S: about 40% of planned Construction issues called off.
+    const f = conIssueGame([['construction-flagger', 'S']]);
+    E.startWeek(f, T0);
+    let off = 0;
+    for (let i = 0; i < 400; i++) if (E.planIssue(f, 1, 2).atMs === null) off++;
+    assert(off > 120 && off < 200, 'about 40% called off: ' + off + ' / 400');
+  });
+
+  test('cards v2 Construction Boring Machine, Equipment Rental and Aerial Strand Crew: faster for multi-housing Jobs, 3+ housings, a first housing', function () {
+    const s = ceGame([cj('M2', 5, { housings: 2 }), cj('M3', 5, { housings: 3 }), cj('S1', 5)], { slots: { construction: 6 } },
+      [['construction-boring', 'B'], ['construction-equipment', 'B'], ['construction-aerial', 'B']]);
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.1 * D(s));
+    const j = function (id) { return E.jobById(s, id); };
+    eq(E.speedBonus(s, j('M2'), 'construction'), 20, '2 housings: Boring +20%'); eq(E.speedBonus(s, j('M3'), 'construction'), 65, '3 housings: +20% and Equipment +45%');
+    eq(E.speedBonus(s, j('S1'), 'construction'), 0, 'single: none');
+    eq(E.speedBonus(s, j('M2'), 'construction', j('M2').h[0]), 55, 'first housing: Aerial +35% too'); eq(E.speedBonus(s, j('M2'), 'construction', j('M2').h[1]), 20, 'second: no');
+  });
+
+  test('cards v2 Construction Crew Morale: each housing built this week adds speed, up to 15%; its face counts; a new week starts over', function () {
+    const s = ceGame([cj('A', 0.2, { housings: 3 }), cj('L', 40)], {}, [['construction-morale', 'B']]);
+    const card = s.equipped[0];
+    E.startWeek(s, T0); E.syncClock(s, T0 + 2 * D(s));
+    eq(E.speedBonus(s, E.jobById(s, 'L'), 'construction'), 4.5, '3 housings x 1.5% (B)');
+    eq(E.cardCounter(s, card), '+4.5% (3 housings this week)'); eq(conStat(s, 'construction-morale'), 'on ON');
+    s.cardStacks['construction-morale'].n = 20; eq(E.speedBonus(s, E.jobById(s, 'L'), 'construction'), 15, 'capped at 15%');
+    E.syncClock(s, T0 + W(s)); E.endWeek(s); pickAny(s); E.startWeek(s, T0);
+    eq(E.speedBonus(s, E.jobById(s, 'L'), 'construction'), 0, 'next week: 0'); eq(E.cardCounter(s, card), '+0% (0 housings this week)');
+  });
+
+  test('cards v2 Construction Spare Parts Van: each Construction issue adds a slot for workdays', function () {
+    const s = conIssueGame([['construction-spareVan', 'B']]), issue = toIssue(s);
+    assert(issue, 'the issue');
+    eq(E.stageSlots(s, 'construction'), 4, '3 + 1'); eq(conStat(s, 'construction-spareVan'), 'on ON');
+    E.resolveIssue(s, 0, T0);
+    E.syncClock(s, T0 + 2.1 * D(s)); eq(E.stageSlots(s, 'construction'), 3, 'gone after 2 workdays (B)'); eq(conStat(s, 'construction-spareVan'), 'none');
+  });
+
+  test('cards v2 Construction Summer Season: faster June to August, a flat 10% slower in December and January (rule 12), its tags', function () {
+    const s = ceGame([cj('A', 40)], {}, [['construction-summer', 'B']]), a = function () { return E.jobById(s, 'A'); };
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.1 * D(s));
+    eq(E.speedBonus(s, a(), 'construction'), -10, 'January: 10% slower'); eq(conStat(s, 'construction-summer'), 'warn SLOW SEASON');
+    eq(E.cardWarnings(s).join(), 'Summer Season: Construction slow season, 10% slower');
+    s.week = 9; eq(E.speedBonus(s, a(), 'construction'), 0, 'March: none'); eq(conStat(s, 'construction-summer'), 'none');
+    s.week = 21; eq(E.speedBonus(s, a(), 'construction'), 35, 'June: +35% (B)'); eq(conStat(s, 'construction-summer'), 'on ON');
+    s.week = 32; eq(E.speedBonus(s, a(), 'construction'), 35, 'August'); s.week = 33; eq(E.speedBonus(s, a(), 'construction'), 0, 'September');
+    s.week = 45; eq(E.speedBonus(s, a(), 'construction'), -10, 'December');
+    const g = endsGame({ 'construction-ribbon-cutting': 3 }); g.equipped.push({ familyId: 'construction-summer', rarity: 'S' });
+    eq(E.cardEffects(g, 'speed', 'speedPct', 'construction', null).filter(function (x) { return x.value < 0; })[0].value, -10, 'the slowdown never grows');
+  });
+
+  test('cards v2 Construction Subcontractor (rule 16): +slots; a Job that starts in one needs a flat 10% more work', function () {
+    const s = ceGame(['A', 'B', 'C', 'D', 'E'].map(function (id) { return cj(id, 2); }), {}, [['construction-subcontractor', 'B']]);
+    eq(E.stageSlots(s, 'construction'), 5, '3 + 2 (B)');
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.1 * D(s));
+    const works = ['A', 'B', 'C', 'D', 'E'].map(function (id) { return E.jobById(s, id).h[0].work; });
+    eq(works.map(function (w) { return Math.round(w * 100) / 100; }).join(), '2,2,2,2.2,2.2', 'the two Jobs started in its slots');
+    assert(E.jobById(s, 'E').notes.some(function (n) { return /Subcontractor slot, \+10% work/.test(n); }));
+  });
+
+  test('cards v2 Construction Bonus Drops and Crew Bonus Pay: each housing built adds raw passings to its Job / pays', function () {
+    const s = ceGame([cj('A', 0.2, { housings: 3, passings: 100 })], {}, [['construction-bonusDrops', 'B'], ['construction-crewPay', 'B']]);
+    runWeek(s, T0);
+    const a = E.jobById(s, 'A');
+    eq(a.stage, 'cleared'); eq(a.extraRaw, 6, '3 housings x 2% (B) of 100 passings');
+    E.endWeek(s);
+    const l = wkLine(s, 'construction-crewPay'); eq(l && l.amount, 60, '3 x 20 (B), one line'); eq(l.reason, 'Housings built');
+  });
+
+  test('cards v2 Construction Daily Huddle and Mutual Aid: faster on Mondays; more slots on Monday and Tuesday', function () {
+    const s = ceGame([cj('A', 40)], {}, [['construction-huddle', 'B'], ['construction-mutualAid', 'B']]);
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.5 * D(s));
+    eq(E.speedBonus(s, E.jobById(s, 'A'), 'construction'), 35, 'Monday +35% (B)'); eq(E.stageSlots(s, 'construction'), 6, '3 + 3 (B)');
+    eq(conStat(s, 'construction-huddle'), 'on ON'); eq(conStat(s, 'construction-mutualAid'), 'on ON');
+    E.syncClock(s, T0 + 1.5 * D(s)); eq(E.speedBonus(s, E.jobById(s, 'A'), 'construction'), 0, 'Tuesday'); eq(E.stageSlots(s, 'construction'), 6);
+    eq(conStat(s, 'construction-huddle'), 'none');
+    E.syncClock(s, T0 + 2.5 * D(s)); eq(E.stageSlots(s, 'construction'), 3, 'Wednesday'); eq(conStat(s, 'construction-mutualAid'), 'none');
+  });
+
+  test('cards v2 Construction Material Stockpile: a Job arriving in Construction starts its first housing part done', function () {
+    const s = ceGame([cj('A', 10, { housings: 2 }), jd({ id: 'P', permit: true, work: { ce: 0.01, design: 0.01, permit: 0.05, construction: 10 } })], {}, [['construction-stockpile', 'A']]);
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.2 * D(s));
+    const a = E.jobById(s, 'A'), p = E.jobById(s, 'P');
+    assert(a.h[0].progress >= 3 && a.h[0].progress < 3.3, 'from Design: 30% (A) ' + a.h[0].progress); assert(a.h[1].progress < 0.3, 'its second housing: no');
+    assert(p.h[0].progress >= 3, 'from Permitting too ' + p.h[0].progress);
+    assert(a.notes.some(function (n) { return /Material Stockpile first housing 30% done/.test(n); }));
+  });
+
+  test('cards v2 Construction Lowball Bid: faster, but Construction issues 50% more likely (rule 13: added to weeks with none)', function () {
+    const s = conIssueGame([['construction-lowball', 'B']]);
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.1 * D(s));
+    eq(E.speedBonus(s, E.jobById(s, 'A'), 'construction'), 45, '+45% (B)');
+    const rate = function (g) { g.config.issues.chance = 0.4; let n = 0; for (let i = 0; i < 1000; i++) if (E.planIssue(g, 1, 2).atMs !== null) n++; return n / 1000; };
+    const base = conIssueGame([]); E.startWeek(base, T0);
+    const a = rate(base), b = rate(s);
+    assert(a > 0.34 && a < 0.46, 'without it about 40%: ' + a); assert(b > 0.46 && b < 0.58, 'with it 40% + 60% x 20% = 52%: ' + b);
+  });
+
+  test('cards v2 Construction Safety Bonus: a week with no Construction issue pays; its face says if the week is clean', function () {
+    const s = ceGame([cj('A', 2)], {}, [['construction-safety', 'B']]);
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.1 * D(s));
+    eq(E.cardCounter(s, s.equipped[0]), 'This week: clean so far');
+    E.syncClock(s, T0 + W(s)); E.endWeek(s);
+    const l = wkLine(s, 'construction-safety'); eq(l && l.amount, 55, '55 (B)'); eq(l.reason, 'Clean week');
+    const t = conIssueGame([['construction-safety', 'B']]); toIssue(t);
+    eq(E.cardCounter(t, t.equipped[0]), 'This week: an issue, no pay');
+    E.resolveIssue(t, 0, T0); E.syncClock(t, T0 + 2 * W(t)); E.endWeek(t);
+    eq(wkLine(t, 'construction-safety'), null, 'an issue this week: nothing');
+  });
+
+  test('cards v2 Construction Crew Swap: a built housing gives the oldest other active Job workdays of progress', function () {
+    const play = function (cards) {
+      const s = ceGame([cj('A', 0.3), cj('B', 9)], {}, cards);
+      E.startWeek(s, T0); E.syncClock(s, T0 + D(s));
+      return E.jobById(s, 'B');
+    };
+    const with_ = play([['construction-crewSwap', 'B']]), without = play([]);
+    near(with_.h[0].progress - without.h[0].progress, 0.5, '+0.5 workday (B)', 1e-6);
+    assert(with_.notes.some(function (n) { return /Crew Swap \+0\.5 workdays from A/.test(n); }), with_.notes.join('|'));
+  });
+
+  test('cards v2 Construction Restoration Crew and Inspector On Site: less Activation work; front of the Activation queue and faster there', function () {
+    const s = ceGame([cj('A', 0.05, { work: { activation: 10 } })], { slots: { activation: 0 } }, [['construction-restoration', 'B']]);
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.5 * D(s));
+    near(E.jobById(s, 'A').h[0].work, 9, '10% less (B)', 1e-9);
+    // Q reaches the Activation queue in week 1; Inspector On Site runs in week 2, when X finishes Construction.
+    const t = ceGame([cj('L', 0.01, { work: { activation: 50 } }), cj('Q', 0.02, { work: { activation: 5 } }), cj('X', 6, { work: { activation: 5 } })],
+      { slots: { activation: 1 } });
+    runWeek(t, T0); E.endWeek(t); t.draft.offered = [{ familyId: 'construction-inspector', rarity: 'B' }]; eq(E.pickCard(t, 0).ok, true);
+    E.startWeek(t, T0); E.syncClock(t, T0 + 1.5 * D(t));
+    eq(E.jobById(t, 'X').stage, 'activation');
+    eq(E.queueOrder(t, 'activation').map(function (j) { return j.id; }).join(), 'X,Q', 'X finished Construction later but goes first');
+    eq(E.speedBonus(t, E.jobById(t, 'X'), 'activation'), 20, 'Activation +20% (B) on its Jobs'); eq(E.speedBonus(t, E.jobById(t, 'Q'), 'activation'), 0, 'not on others');
+    near(E.jobById(t, 'X').h[0].work, 5, 'no cut', 1e-9);
+  });
+
+  test('cards v2 Construction Double Shift: Construction faster, Activation one slot fewer (rule 8)', function () {
+    const s = ceGame([cj('A', 9)], {}, [['construction-doubleShift', 'B']]);
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.1 * D(s));
+    eq(E.speedBonus(s, E.jobById(s, 'A'), 'construction'), 75, '+75% (B)'); eq(E.stageSlots(s, 'activation'), 1, 'Activation 2 - 1');
+  });
+
+  test('cards v2 Construction Rain Delay: no Construction work Monday and Tuesday (RAIN), then faster (ON)', function () {
+    const s = ceGame([cj('A', 40)], {}, [['construction-rain', 'B']]);
+    E.startWeek(s, T0); E.syncClock(s, T0 + 1.5 * D(s));
+    const a = E.jobById(s, 'A');
+    eq(a.h[0].progress, 0, 'no work Mon-Tue'); eq(E.clickMult(s, 'construction'), 0, 'Follow Ups too');
+    eq(conStat(s, 'construction-rain'), 'warn RAIN'); eq(E.cardWarnings(s).join(), 'Rain Delay: Construction rained out today');
+    E.syncClock(s, T0 + 2.5 * D(s));
+    near(a.h[0].progress, 0.5 * 2.4, 'Wednesday at +140% (B)', 1e-6); eq(conStat(s, 'construction-rain'), 'on ON'); eq(E.cardWarnings(s).length, 0);
+  });
+
+  test('cards v2 Construction Punch-List Day: at the week\'s end a Job with one housing left finishes it if that housing is over the share built', function () {
+    const s = ceGame([cj('X', [0.1, 100]), cj('Y', [0.1, 100]), cj('Z', [0.1, 100, 100])], {}, [['construction-punchList', 'B']]);
+    E.startWeek(s, T0); E.syncClock(s, T0 + 4.9 * D(s));
+    const j = function (id) { return E.jobById(s, id); };
+    j('X').h[1].progress = 50; j('Y').h[1].progress = 40; j('Z').h[1].progress = 90; j('Z').h[2].progress = 90;
+    E.syncClock(s, T0 + W(s));
+    eq(j('X').stage, 'activation', 'X: 50% built > 45% (B): finished'); eq(j('Y').stage, 'construction', 'Y: 40%: not');
+    eq(j('Z').stage, 'construction', 'Z: two housings left: not');
+    assert(j('X').notes.some(function (n) { return /Punch-List Day finished its last housing/.test(n); }));
+  });
+
+  test('cards v2 Construction Crew on Standby (Ready): the next Crew no-show costs nothing and pays, named on its lines', function () {
+    const s = conIssueGame([['construction-standby', 'B']], 'cons-crew-no-show'), issue = toIssue(s);
+    issue.options.forEach(function (o) { (o.kind === 'risky' ? [o.success, o.failure] : [o]).forEach(function (l) { eq(l.consequences.join(' '), 'No delay. Pays 35 bonus passings · Crew on Standby'); }); });
+    E.resolveIssue(s, 0, T0);
+    eq(s.readyCards.length, 0, 'used'); E.syncClock(s, T0 + 2 * W(s)); E.endWeek(s);
+    eq(wkLine(s, 'construction-standby').amount, 35);
+    const t = conIssueGame([['construction-standby', 'B']]); toIssue(t); E.resolveIssue(t, 0, T0);
+    eq(t.readyCards.length, 1, 'a Locate miss: still ready');
   });
 
   return { run: run };

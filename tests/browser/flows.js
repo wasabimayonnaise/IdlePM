@@ -3396,6 +3396,9 @@ function abilityBackupFile(dir, opts) {
   if (s.phase === 'draft') E.pickCard(s, 0);
   (opts.own || []).forEach((id) => { s.tree.levels[AB.get(id).node] = 1; });
   (opts.autos || []).forEach((st) => { s.tree.levels[AB.AUTOS.find((a) => a.stage === st).node] = 1; });
+  // 17.0 step 5: with its own auto-clickers or a set hand size (the layout checks), no auto-clicking perk card: the played
+  // months deal differently as cards are added, and since Construction's cards they deal Auto-Dialer, a second stopwatch.
+  if (opts.autos || opts.perks !== undefined) s.equipped = s.equipped.filter((c) => !E.cardDef(s, c.familyId).effects.some((e) => e.hook === 'auto'));
   s.abilities.slots = (opts.slots || [null, null, null]).slice();
   if (opts.perks !== undefined) { s.equipped = s.equipped.slice(0, opts.perks); s.nextWeekCards = []; } // a smaller perk hand (layout checks)
   if (opts.chance !== undefined) s.config.issues.chance = opts.chance;
@@ -4731,7 +4734,58 @@ flows['card-tags'] = async function (env) {
 };
 flows['card-tags'].timeout = 150000;
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags'];
+// ---------- 17.0 (cards v2, step 5): Construction's cards (?pool=construction, ?offer=) ----------
+// Desktop 1440x900, seed 8, offer=crew-on-standby: the opening draft and the draft deal only Construction cards, Crew on
+// Standby first; taken, it waits in the hand as Ready. Phone 390x844, offer=rain-delay: a Construction-only draft and Rain
+// Delay (the Construction card with the longest text) whole inside its face. --flow=construction-cards; with
+// --screenshots=<prefix>: construction-desktop-pool-draft, construction-phone-pool-draft, construction-phone-longest.
+async function poolDraft(env, g, where, prefix, first) {
+  await g.waitFor(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], 30000, 'the week report with its draft');
+  await g.waitScreen('draft');
+  await sleep(300);
+  const offered = await g.run(() => window.idlePMState.draft.offered.map((c) => c.familyId));
+  env.check(offered.length === 3 && offered.every((id) => id.indexOf(prefix) === 0), where + ': the pool deals only ' + prefix + ' cards (' + offered.join(', ') + ')');
+  env.check(offered.slice(0, first.length).join() === first.join(), where + ': ?offer= deals ' + first.join(', ') + ' first');
+  return offered;
+}
+flows['construction-cards'] = async function (env) {
+  const shot = async (g, name) => { if (env.shots) await g.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + '-construction-' + name + '.png')); };
+  const g = await env.game();
+  await g.goto('seed=8&pool=construction&offer=crew-on-standby&week=4&issueChance=0');
+  await g.waitScreen('opening');
+  const opening = await g.run(() => window.idlePMState.opening.offered.map((c) => c.familyId));
+  env.check(opening.length === 3 && opening.every((id) => /^construction-/.test(id)), 'desktop: the opening draft deals only Construction cards (' + opening.join(', ') + ')');
+  await g.choose('opening-pick', 0, 'opening-take');
+  await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await g.click('main-action');
+  await g.speed(5);
+  await poolDraft(env, g, 'desktop', 'construction-', ['construction-standby']);
+  await shot(g, 'desktop-pool-draft');
+  await g.click('draft-pick', 0); await g.click('draft-take');
+  await g.waitScreen('week-ready'); await g.click('report-minimize'); await g.waitNoScreen();
+  env.check(await g.run(() => !!document.querySelector('[data-test="perks"] .chip[data-perk="construction-standby"][data-slot="ready"]')), 'desktop: Crew on Standby waits in the hand as Ready');
+
+  const m = await mobileGame(env, [390, 844], 'seed=8&pool=construction&offer=rain-delay&week=4&issueChance=0');
+  m.touch = true;
+  await m.waitScreen('opening');
+  await m.tap('opening-pick', 0, 'dialog');
+  await m.tap('opening-take');
+  await m.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await m.tap('main-action');
+  await m.phoneSpeed(5);
+  await poolDraft(env, m, 'phone', 'construction-', ['construction-rain']);
+  env.check(await m.run(() => { const r = document.querySelector('[data-test="dialog"] .report-stack') || document.querySelector('[data-test="dialog"]'); return r.scrollWidth <= r.clientWidth + 1; }), 'phone: the draft does not scroll sideways');
+  await shot(m, 'phone-pool-draft');
+  await m.run(() => document.querySelector('[data-test="dialog"] [data-perk-face="construction-rain"]').scrollIntoView({ block: 'center' }));
+  await sleep(400);
+  const f = await m.run(pageFaceText, 'construction-rain');
+  env.note('phone longest text: ' + JSON.stringify(f));
+  env.check(f && /^No Construction work next Monday and Tuesday/.test(f.text) && f.inside && !f.clipped, 'phone: the longest Construction text (Rain Delay) is whole inside its card face');
+  await shot(m, 'phone-longest');
+};
+flows['construction-cards'].timeout = 150000;
+
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards'];
 
 // ---------- Build 14.0 follow-up: board layout ----------
 // The dock never covers the perk hand (desktop, any width), every column lines up (with and without auto-clickers), the

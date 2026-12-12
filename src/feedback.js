@@ -67,7 +67,9 @@
     'Dead-line In-terns Char-rette Re-viewer Ease-ment ' +
     // 17.0 step 4: Permitting's new cards.
     'Cham-pion Traf-fic Con-trol Tem-plates Bill-able Revi-sions Neigh-bor-hood Ma-chine Calen-dar Inspec-tion Coun-cil ' +
-    'Expe-dite Blan-ket Holi-day Ap-proved')
+    'Expe-dite Blan-ket Holi-day Ap-proved ' +
+    // 17.0 step 5: Construction's new cards.
+    'Fore-man Whis-tle Flag-ger Sub-con-trac-tor Ma-te-rial Stock-pile Low-ball Res-to-ra-tion Equip-ment In-spec-tor Stand-by')
     .split(' ').forEach(function (w) { NAME_BREAKS[w.replace(/-/g, '')] = w.replace(/-/g, '\u00AD'); });
   function nameBreaks(name) {
     return String(name).replace(/[A-Za-z]+/g, function (w) { return NAME_BREAKS[w] || w; });
