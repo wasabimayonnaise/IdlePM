@@ -28,3 +28,6 @@ ArtBoards/
 
 # Chat handoff documents stay local (never tracked)
 /Idle PM *handoff*.md
+
+# Chat handoff files (private)
+Idle_PM_handoff_*.md
