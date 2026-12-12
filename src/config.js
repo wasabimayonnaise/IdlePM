@@ -7,26 +7,50 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  // ---------- stage cards: 8 mechanics x 5 milestones = 40 families, 4 rarities each ----------
-  // tiers are the C / B / A / S values of the same effect; {v} is replaced in the text.
+  // ---------- cards (cards v2 format; ArtBoards/cards-v2.md, design/economy.md section 3) ----------
+  // One card family = one definition (CARD_DEFS below):
+  //   { id, stage (milestone id; null for Fiscal Close), name, kind ('year' | 'week' | 'fiscal'), star (offered a third as
+  //     often), opening (in the opening draft's pool), tiers ({ C, B, A, S }: the number the tier sets; null for Fiscal
+  //     Close), effects (what it does: [{ hook, type, value, if, ... }], read by the engine's effect hooks; value 'v' = the
+  //     card's tier value), text and trigger (the player's words; {v} and {stage} are filled in, "slot(s)" reads slot/slots),
+  //     mechanic (today's shared effect id, kept so saves and history still read) }
+  //   ready (a "next issue" / "next Risky roll" week card: it waits in play as Ready until an effect uses it; rule 14)
+  // Effect hooks: speed (speed %, with conditions), slots (slotAdd; mark: true marks a Job that starts in the card's extra
+  // slot, rule 16), issueWork (issue-added work cut), onStart (when a Job first starts the milestone), onStageFinish
+  // (sign-off pay), auto (auto-click rate), scoring (Fiscal Close weekly lines; clearWeight: clears this week count this many
+  // times, rule 17), issueOdds (cancelPct / addPct on the coming week's issue plan, or on one named issue: template, rule 13),
+  // queueOrder (where a Job entering the milestone's queue is placed: smallestFirst / multiFirst, rule 4).
+  // A numeric value is the effect's own (never raised by boosts: the downside of a card, rule 12); 'v' is the tier value.
+  // Conditions (if): housings (exactly), housingsAtLeast, aged (waited 1+ work day in the queue), firstDays (the week's first
+  // N days), sameHub (the milestone's last start was a Job from the same hub).
+  // 8 shared mechanics x 5 milestones = 40 families (C / B / A / S values of the same effect), plus Crew Check-In and the
+  // two Fiscal Close cards.
   const mechanics = {
-    speed: { duration: 'permanent', tiers: { C: 10, B: 20, A: 35, S: 50 },
+    speed: { kind: 'year', opening: true, tiers: { C: 10, B: 20, A: 35, S: 50 },
+      effects: [{ hook: 'speed', type: 'speedPct', value: 'v' }],
       text: '{stage} works {v}% faster.', trigger: 'Always on.' },
-    slots: { duration: 'nextWeek', tiers: { C: 1, B: 2, A: 3, S: 4 },
+    slots: { kind: 'week', opening: false, tiers: { C: 1, B: 2, A: 3, S: 4 },
+      effects: [{ hook: 'slots', type: 'slotAdd', value: 'v' }],
       text: '+{v} {stage} slot(s).', trigger: 'Always on during next week.' }, // "slot(s)" reads as slot / slots (engine describeCard)
-    hubStreak: { duration: 'permanent', tiers: { C: 10, B: 20, A: 30, S: 45 },
+    hubStreak: { kind: 'year', opening: true, tiers: { C: 10, B: 20, A: 30, S: 45 },
+      effects: [{ hook: 'onStart', type: 'workCut', value: 'v', if: { sameHub: true } }],
       text: '{v}% less {stage} work for a Job that starts {stage} right after a Job from the same hub.',
       trigger: 'Consecutive same-hub start in {stage}.' },
-    reworkShield: { duration: 'permanent', tiers: { C: 25, B: 40, A: 60, S: 80 },
+    reworkShield: { kind: 'year', opening: true, tiers: { C: 25, B: 40, A: 60, S: 80 },
+      effects: [{ hook: 'issueWork', type: 'issueWorkCut', value: 'v' }],
       text: 'Issue-added {stage} work is reduced by {v}%.', trigger: 'An issue adds {stage} work.' },
-    milestoneCredit: { duration: 'permanent', tiers: { C: 20, B: 40, A: 60, S: 100 },
+    milestoneCredit: { kind: 'year', opening: false, tiers: { C: 20, B: 40, A: 60, S: 100 },
+      effects: [{ hook: 'onStageFinish', type: 'signOff', value: 'v', if: { housingsAtLeast: 2 } }],
       text: '+{v} bonus passings once per multi-housing Job that completes {stage}. Paid when the whole Job clears.',
       trigger: 'A Job with 2+ housings completes {stage}.' },
-    smallLane: { duration: 'permanent', tiers: { C: 15, B: 30, A: 50, S: 75 },
+    smallLane: { kind: 'year', opening: true, tiers: { C: 15, B: 30, A: 50, S: 75 },
+      effects: [{ hook: 'speed', type: 'speedPct', value: 'v', if: { housings: 1 } }],
       text: 'Single-housing Jobs work {v}% faster in {stage}.', trigger: 'Job has exactly 1 housing.' },
-    kickoff: { duration: 'nextWeek', tiers: { C: 25, B: 50, A: 75, S: 100 },
+    kickoff: { kind: 'week', opening: false, tiers: { C: 25, B: 50, A: 75, S: 100 },
+      effects: [{ hook: 'speed', type: 'speedPct', value: 'v', if: { firstDays: 2 } }],
       text: '{stage} works {v}% faster on Monday and Tuesday.', trigger: 'Monday-Tuesday of next week.' },
-    queueAging: { duration: 'permanent', tiers: { C: 20, B: 35, A: 50, S: 75 },
+    queueAging: { kind: 'year', opening: true, tiers: { C: 20, B: 35, A: 50, S: 75 },
+      effects: [{ hook: 'speed', type: 'speedPct', value: 'v', if: { aged: true } }],
       text: 'Jobs that waited 1+ day in the {stage} queue work {v}% faster once started.',
       trigger: 'Job queued 1+ work day before starting {stage}.' }
   };
@@ -44,31 +68,597 @@
       milestoneCredit: 'Activation Credit', smallLane: 'Quick Cut Lane', kickoff: 'Monday Cut Window', queueAging: 'Overdue Cut Priority' }
   };
 
-  const cardFamilies = [];
+  const CARD_DEFS = [];
   Object.keys(familyNames).forEach(function (stage) {
     Object.keys(mechanics).forEach(function (mech) {
       const m = mechanics[mech];
-      cardFamilies.push({ id: stage + '-' + mech, category: 'stage', stage: stage, mechanic: mech, name: familyNames[stage][mech],
-        duration: m.duration, tiers: m.tiers, text: m.text, trigger: m.trigger });
+      CARD_DEFS.push({ id: stage + '-' + mech, stage: stage, name: familyNames[stage][mech], kind: m.kind, star: false, opening: m.opening,
+        tiers: m.tiers, effects: m.effects, text: m.text, trigger: m.trigger, mechanic: mech });
     });
   });
 
   // Crew Check-In auto-clicks (15.1; it used to need a hover): it adds its rate to the milestone's automatic clicks, the
   // same stream as the tech tree's line D (engine autoRate / runAutos). The id and mechanic name stay for saves.
-  cardFamilies.push({ id: 'construction-hoverFollowUp', category: 'stage', stage: 'construction',
-    mechanic: 'hoverFollowUp', name: 'Crew Check-In', duration: 'permanent', tiers: { C: 1, B: 1.25, A: 2, S: 2.5 },
-    text: 'Follows up on the oldest {stage} Job automatically, {v} times a second.', trigger: 'Always on while the week runs.' });
+  CARD_DEFS.push({ id: 'construction-hoverFollowUp', stage: 'construction', name: 'Crew Check-In', kind: 'year', star: false, opening: false,
+    tiers: { C: 1, B: 1.25, A: 2, S: 2.5 }, effects: [{ hook: 'auto', type: 'autoRate', value: 'v' }],
+    text: 'Follows up on the oldest {stage} Job automatically, {v} time(s) a second.', trigger: 'Always on while the week runs.',
+    mechanic: 'hoverFollowUp' });
+
+  // Rule 1's tier curve for a new card given as a range: C at 0%, B at 25%, A at 62.5%, S at 100% of the way from lo to hi,
+  // each rounded to the nearest step (.5 up); a tier that rounds onto the one below moves up one step (no two tiers equal).
+  function curve(lo, hi, step) {
+    const out = {};
+    let prev = null;
+    [['C', 0], ['B', 0.25], ['A', 0.625], ['S', 1]].forEach(function (t) {
+      let v = Math.round(Math.floor((lo + (hi - lo) * t[1]) / step + 0.5 + 1e-9) * step * 100) / 100;
+      if (prev !== null && v <= prev) v = Math.round((prev + step) * 100) / 100;
+      out[t[0]] = prev = v;
+    });
+    return out;
+  }
+  // A new card (cards v2): kind and flags, its tiers, effects and words. star, opening and ready default to false.
+  function card(id, stage, name, kind, tiers, effects, text, trigger, more) {
+    return Object.assign({ id: id, stage: stage, name: name, kind: kind, star: false, opening: false, tiers: tiers, effects: effects,
+      text: text, trigger: trigger, mechanic: id.slice(id.indexOf('-') + 1) }, more || {});
+  }
+
+  // ---------- Capacity Engineering's new cards (ArtBoards/cards-v2.md section 6, cards 7-23 and 26-35) ----------
+  // Small percentages (3-12%, 2-8%, 1-4%) round to whole numbers: rounding them to 5 would leave two tiers equal.
+  // More effect hooks (engine): click (clickPct, clickTimes: Follow Ups and automatic ones, rule 3), risky (winPct,
+  // lossPay, autoWin), weekStart (progressDays on active Jobs, queuedPct on queued Jobs), weekEnd (finishOver), draft
+  // (token, freeRerolls: at the draft after the card's week), stop (the milestone does no work). Speed types: speedPct,
+  // perQueued (per Job in the queue, up to max), perStack (per week stacked, up to cap). onStart: headStart. onStageFinish:
+  // signOff, rawPct, everyNth, handoff. Conditions: bottleneck, queueEmpty (a milestone id). An effect's stage (where given) is the milestone it acts on.
+  // step: the card's boosted value rounds to this step; lowerIsBetter: a boost lowers the value (a threshold, rule 12).
+  CARD_DEFS.push(
+    card('ce-stickyNote', 'ce', 'Sticky-Note Queue', 'year', curve(5, 20, 5),
+      [{ hook: 'queueOrder', type: 'place', rule: 'smallestFirst' }, { hook: 'speed', type: 'speedPct', value: 'v' }],
+      '{stage} Jobs start smallest first (fewest housings) and work {v}% faster.', 'A Job joins the {stage} queue.'),
+    card('ce-peakSeason', 'ce', 'Peak Season Forecast', 'year', { C: 3, B: 5, A: 9, S: 12 },
+      [{ hook: 'speed', type: 'perQueued', value: 'v', max: 5 }],
+      '{stage} works {v}% faster for each Job waiting in its queue (up to 5 Jobs).', 'Jobs wait in the {stage} queue.'),
+    card('ce-pivotTable', 'ce', 'Pivot Table Wizard', 'year', curve(25, 100, 5),
+      [{ hook: 'click', type: 'clickPct', value: 'v' }],
+      'Follow Ups on {stage} Jobs are worth {v}% more, automatic ones too.', 'A Follow Up on a {stage} Job.', { opening: true }),
+    card('ce-peakHour', 'ce', 'Peak-Hour Snapshot', 'year', curve(20, 80, 5),
+      [{ hook: 'onStart', type: 'headStart', value: 'v' }],
+      'The first Job to start {stage} each week starts {v}% done.', 'The week\'s first {stage} start.', { star: true }),
+    card('ce-cleanHandoff', 'ce', 'Clean Handoff', 'year', { C: 3, B: 5, A: 9, S: 12 },
+      [{ hook: 'onStageFinish', type: 'handoff', value: 'v', stage: 'ce', to: 'design' }],
+      'Jobs finishing {stage} go to the front of the Design queue and need {v}% less Design work.', 'A Job finishes {stage}.'),
+    card('ce-headroom', 'ce', 'Headroom Margin', 'year', { C: 2, B: 4, A: 6, S: 8 },
+      [{ hook: 'onStageFinish', type: 'rawPct', value: 'v' }],
+      'Jobs finishing {stage} deliver {v}% more raw passings when they clear.', 'A Job finishes {stage}.', { star: true }),
+    card('ce-overbuilt', 'ce', 'Overbuilt Node', 'year', curve(10, 40, 5),
+      [{ hook: 'speed', type: 'speedPct', value: 'v', if: { housingsAtLeast: 2 } }],
+      'Multi-housing Jobs work {v}% faster in {stage}.', 'Job has 2+ housings.', { opening: true }),
+    card('ce-secondOpinion', 'ce', 'Second Opinion', 'year', curve(5, 20, 5),
+      [{ hook: 'risky', type: 'winPct', value: 'v' }],
+      'Risky choices on {stage} issues win {v}% more often (up to an 80% chance).', 'A {stage} issue.'),
+    card('ce-nearMiss', 'ce', 'Near-Miss Reporting', 'year', curve(20, 100, 5),
+      [{ hook: 'risky', type: 'lossPay', value: 'v' }],
+      'A lost Risky choice on a {stage} issue pays {v} bonus passings.', 'A {stage} Risky choice is lost.'),
+    card('ce-dataHygiene', 'ce', 'Data Hygiene Audit', 'year', curve(10, 40, 5),
+      [{ hook: 'issueOdds', type: 'cancelPct', value: 'v' }],
+      '{stage} issues are {v}% less likely.', 'A {stage} issue is planned.'),
+    card('ce-spreadsheet', 'ce', 'Spreadsheet of Truth', 'year', curve(50, 200, 5),
+      [{ hook: 'onStageFinish', type: 'everyNth', value: 'v', every: 5 }],
+      'Every 5th Job to finish {stage} pays {v} bonus passings. Paid when the whole Job clears.', 'The 5th, 10th, 15th... Job finishes {stage}.'),
+    card('ce-utilAlarm', 'ce', 'Utilization Alarm', 'year', curve(15, 60, 5),
+      [{ hook: 'speed', type: 'speedPct', value: 'v', if: { bottleneck: true } }],
+      'While {stage} is the bottleneck (full, with the longest queue), it works {v}% faster.', '{stage} is the bottleneck.'),
+    card('ce-aheadSchedule', 'ce', 'Ahead of Schedule', 'year', curve(10, 40, 5),
+      [{ hook: 'speed', type: 'speedPct', value: 'v', stage: 'design', if: { queueEmpty: 'ce' } }],
+      'While the {stage} queue is empty, Design works {v}% faster.', 'No Job waits in the {stage} queue.'),
+    card('ce-deskAssistant', 'ce', 'Desk Assistant', 'year', { C: 0.5, B: 0.75, A: 1, S: 1.25 },
+      [{ hook: 'auto', type: 'autoRate', value: 'v' }],
+      'Follows up on the oldest {stage} Job automatically, {v} time(s) a second.', 'Always on while the week runs.', { step: 0.05 }),
+    card('ce-tribal', 'ce', 'Tribal Knowledge', 'year', { C: 1, B: 2, A: 3, S: 4 },
+      [{ hook: 'speed', type: 'perStack', value: 'v', cap: 10 }],
+      '{stage} works {v}% faster for each week in a row without an issue there (up to 10 weeks). An issue resets the count.',
+      'A week ends with no {stage} issue.'),
+    card('ce-committee', 'ce', 'Capacity Committee', 'year', curve(5, 20, 5),
+      [{ hook: 'slots', type: 'slotAdd', value: -1 }, { hook: 'onStageFinish', type: 'rawPct', value: 'v' }],
+      '{stage} has 1 slot fewer, but Jobs finishing it deliver {v}% more raw passings when they clear.', 'A Job finishes {stage}.'),
+    card('ce-shadow', 'ce', 'Shadow Analyst', 'year', curve(25, 100, 5),
+      [{ hook: 'shadow', type: 'queuedRate', value: 'v' }],
+      'When every {stage} slot is busy, the first Job waiting in the queue still moves along at {v}% speed.', 'Every {stage} slot is busy.', { star: true }),
+    card('ce-weekendStudy', 'ce', 'Weekend Load Study', 'week', curve(0.5, 2, 0.25),
+      [{ hook: 'weekStart', type: 'progressDays', value: 'v' }],
+      'Every active {stage} Job starts next week {v} workday(s) further along.', 'Start of next week.', { step: 0.25 }),
+    card('ce-tripleShot', 'ce', 'Triple-Shot Analyst', 'week', { C: 2, B: 2.5, A: 3, S: 4 },
+      [{ hook: 'click', type: 'clickTimes', value: 'v' }],
+      'Follow Ups on {stage} Jobs do {v} times the work, automatic ones too.', 'A Follow Up on a {stage} Job next week.', { step: 0.25 }),
+    card('ce-marathon', 'ce', 'Load Study Marathon', 'week', curve(50, 150, 5),
+      [{ hook: 'speed', type: 'speedPct', value: 'v' }, { hook: 'speed', type: 'speedPct', value: -20, stage: 'design' }],
+      '{stage} works {v}% faster, but Design works 20% slower.', 'Always on during next week.'),
+    card('ce-borrowed', 'ce', 'Borrowed Designer', 'week', { C: 2, B: 3, A: 4, S: 5 },
+      [{ hook: 'slots', type: 'slotAdd', value: 'v' }, { hook: 'slots', type: 'slotAdd', value: -1, stage: 'design' }],
+      '+{v} {stage} slot(s), but Design has 1 slot fewer.', 'Always on during next week.'),
+    card('ce-issueFreeze', 'ce', 'Issue Freeze', 'week', curve(50, 100, 5),
+      [{ hook: 'issueOdds', type: 'cancelPct', value: 'v' }],
+      '{v}% chance that a {stage} issue planned for next week is called off.', 'A {stage} issue is planned for next week.'),
+    card('ce-rubberStamp', 'ce', 'Rubber Stamp', 'week', curve(20, 100, 5),
+      [{ hook: 'risky', type: 'autoWin', value: 'v' }],
+      'The next Risky choice on a {stage} issue wins for sure and pays {v} bonus passings.', 'The next {stage} Risky choice.',
+      { star: true, ready: true }),
+    card('ce-bulkSurvey', 'ce', 'Bulk Survey Pull', 'week', curve(10, 40, 5),
+      [{ hook: 'weekStart', type: 'queuedPct', value: 'v' }],
+      'Every Job waiting in the {stage} queue when next week starts is {v}% done.', 'Start of next week.'),
+    card('ce-flush', 'ce', 'End-of-Week Flush', 'week', { C: 70, B: 60, A: 50, S: 40 },
+      [{ hook: 'weekEnd', type: 'finishOver', value: 'v' }],
+      'When next week ends, every {stage} Job more than {v}% done finishes {stage}.', 'End of next week.',
+      { star: true, lowerIsBetter: true }),
+    card('ce-offsite', 'ce', 'Planning Offsite', 'week', { C: 1, B: 2, A: 3, S: 4 },
+      [{ hook: 'stop', type: 'noWork' }, { hook: 'draft', type: 'token', value: 1 }, { hook: 'draft', type: 'freeRerolls', value: 'v' }],
+      '{stage} does no work next week, Follow Ups included. Then +1 reroll token and {v} free reroll(s) at the draft.',
+      'All next week; the draft after it.', { weeks: 1 }),
+    card('ce-bonusWeek', 'ce', 'Capacity Bonus Week', 'week', curve(30, 120, 5),
+      [{ hook: 'onStageFinish', type: 'signOff', value: 'v' }],
+      'Each Job finishing {stage} next week pays {v} bonus passings. Paid when the whole Job clears.', 'A Job finishes {stage} next week.')
+  );
+
+  // ---------- Design's new cards (ArtBoards/cards-v2.md section 7, cards 7-23 and 26-35) ----------
+  // More effect hooks and types (engine): onStart workAdd (more work: the effect's own number, never raised by tier or
+  // boosts, rule 12; an effect may also give its own tiers: { C, B, A, S }, {w} in the words), startCut (less work for Jobs that start while it is in
+  // play), startDone (start part done); speed markedRate (a Job marked as the card's, rule 16, works at that share of its
+  // speed), perStack with count: 'finish' (one per Job finishing the milestone) and reset: 'month'; boost weekCards (the
+  // milestone's week cards are stronger, rule 7); risky winDays (a win takes workdays off the Job), lossSkip (after a loss,
+  // a chance to call off the next issue there, rule 13), reroll (Ready: a lost roll is rolled again once, rule 15); issue
+  // free (Ready: the named issue costs nothing and pays); click chain (the player's clicks also land on the next Jobs in
+  // line, rule 3); issueOdds addPct (100: twice as likely) and skipWeeks (issues called off for weeks); onStageFinish
+  // handoff with front: false (only less work there) or done: true (start part done instead). Conditions: lastDoneHub,
+  // sentBack, lostRisky, full, oldestActive, weekday (0 Monday ... 4 Friday).
+  CARD_DEFS.push(
+    card('design-redlineReader', 'design', 'Redline Reader', 'year', curve(25, 100, 5),
+      [{ hook: 'click', type: 'clickPct', value: 'v' }],
+      'Follow Ups on {stage} Jobs are worth {v}% more, automatic ones too.', 'A Follow Up on a {stage} Job.', { opening: true }),
+    card('design-copyPaste', 'design', 'Copy-Paste Engineering', 'year', curve(20, 80, 5),
+      [{ hook: 'onStart', type: 'startDone', value: 'v', if: { lastDoneHub: true } }],
+      'A Job from the same hub as the last Job to finish {stage} starts {stage} {v}% done.', 'A Job starts {stage} after one from its hub finished it.',
+      { star: true }),
+    card('design-asBuilt', 'design', 'As-Built Library', 'year', curve(25, 100, 5),
+      [{ hook: 'speed', type: 'speedPct', value: 'v', if: { sentBack: true } }],
+      'Jobs sent back to {stage} redo it {v}% faster.', 'A Job is sent back to {stage}.'),
+    card('design-poleLoading', 'design', 'Pole Loading Shortcut', 'year', curve(10, 40, 5),
+      [{ hook: 'speed', type: 'speedPct', value: 'v', if: { housingsAtLeast: 2 } }],
+      'Multi-housing Jobs work {v}% faster in {stage}.', 'Job has 2+ housings.', { opening: true }),
+    card('design-satellite', 'design', 'Satellite Walkout', 'year', curve(10, 40, 5),
+      [{ hook: 'issueOdds', type: 'cancelPct', value: 'v' }],
+      '{stage} issues are {v}% less likely.', 'A {stage} issue is planned.'),
+    card('design-planB', 'design', 'Plan B Route', 'year', curve(10, 40, 5),
+      [{ hook: 'speed', type: 'speedPct', value: 'v', if: { lostRisky: true } }],
+      'After a lost Risky choice on a {stage} issue, {stage} works {v}% faster for the rest of the week.', 'A {stage} Risky choice is lost.'),
+    card('design-peerPressure', 'design', 'Peer Pressure', 'year', curve(0.5, 2, 0.25),
+      [{ hook: 'risky', type: 'winDays', value: 'v' }],
+      'A won Risky choice on a {stage} issue also takes {v} workday(s) off that Job\'s {stage} work.', 'A {stage} Risky choice is won.', { step: 0.25 }),
+    card('design-busyBoard', 'design', 'Busy Board', 'year', curve(10, 40, 5),
+      [{ hook: 'speed', type: 'speedPct', value: 'v', if: { full: true } }],
+      'While every {stage} slot is busy, {stage} works {v}% faster.', 'Every {stage} slot is busy.'),
+    card('design-sheetSet', 'design', 'Sheet Set Standards', 'year', curve(20, 80, 5),
+      [{ hook: 'boost', type: 'weekCards', value: 'v' }],
+      'Your {stage} week cards are {v}% stronger.', 'A {stage} week card is in play.'),
+    card('design-senior', 'design', 'Senior Drafter', 'year', curve(50, 200, 5),
+      [{ hook: 'speed', type: 'speedPct', value: 'v', if: { oldestActive: true } }],
+      'The oldest active {stage} Job works {v}% faster.', 'Always on.', { star: true }),
+    card('design-overdesign', 'design', 'Overdesign', 'year', { C: 4, B: 6, A: 9, S: 12 },
+      [{ hook: 'onStart', type: 'workAdd', value: 10 }, { hook: 'onStageFinish', type: 'rawPct', value: 'v' }],
+      'Jobs need 10% more {stage} work, but deliver {v}% more raw passings when they clear.', 'A Job starts and finishes {stage}.', { star: true }),
+    card('design-standardDetails', 'design', 'Standard Details', 'year', { C: 2, B: 4, A: 6, S: 8 },
+      [{ hook: 'speed', type: 'perStack', value: 'v', cap: 5, count: 'finish', reset: 'month' }],
+      '{stage} works {v}% faster for each Job that finished it this month (up to 5 Jobs). The count resets at each month\'s end.',
+      'A Job finishes {stage}.'),
+    card('design-deadlinePanic', 'design', 'Deadline Panic', 'year', curve(20, 80, 5),
+      [{ hook: 'speed', type: 'speedPct', value: 'v', if: { weekday: 3 } }],
+      '{stage} works {v}% faster on Thursdays.', 'Thursday.'),
+    card('design-interns', 'design', 'Interns', 'year', curve(25, 75, 5),
+      [{ hook: 'slots', type: 'slotAdd', value: 1, mark: true }, { hook: 'speed', type: 'markedRate', value: 'v' }],
+      '+1 {stage} slot. A Job that starts in it works at {v}% speed until it finishes {stage}.', 'A Job starts in the extra slot.'),
+    card('design-rubberDucky', 'design', 'Rubber Ducky Review', 'year', curve(50, 100, 5),
+      [{ hook: 'risky', type: 'lossSkip', value: 'v' }],
+      'After a lost Risky choice on a {stage} issue, the next {stage} issue has a {v}% chance to be called off.', 'A {stage} Risky choice is lost.'),
+    card('design-cleanPlot', 'design', 'Clean Plot', 'year', curve(5, 20, 5),
+      [{ hook: 'onStageFinish', type: 'handoff', value: 'v', to: 'permit', front: false }],
+      'Jobs finishing {stage} need {v}% less Permitting work.', 'A Job finishes {stage} and needs a permit.'),
+    card('design-macroDrafter', 'design', 'Macro Drafter', 'year', { C: 0.5, B: 0.75, A: 1, S: 1.25 },
+      [{ hook: 'auto', type: 'autoRate', value: 'v' }],
+      'Follows up on the oldest {stage} Job automatically, {v} time(s) a second.', 'Always on while the week runs.', { step: 0.05 }),
+    card('design-charrette', 'design', 'Design Charrette', 'week', curve(50, 150, 5),
+      [{ hook: 'speed', type: 'speedPct', value: 'v' }, { hook: 'speed', type: 'speedPct', value: -20, stage: 'permit' }],
+      '{stage} works {v}% faster, but Permitting works 20% slower.', 'Always on during next week.'),
+    card('design-crunch', 'design', 'Crunch Week', 'week', curve(50, 200, 5),
+      [{ hook: 'speed', type: 'speedPct', value: 'v' }, { hook: 'issueOdds', type: 'addPct', value: 100 }],
+      '{stage} works {v}% faster, but {stage} issues are twice as likely.', 'Always on during next week.'),
+    card('design-redlineParty', 'design', 'Redline Party', 'week', { C: 1, B: 2, A: 3, S: 4 },
+      [{ hook: 'click', type: 'chain', value: 'v' }],
+      'Each of your Follow Ups on a {stage} Job also follows up on the next {v} active {stage} Job(s) in line (your own clicks only).',
+      'Your Follow Up on a {stage} Job next week.'),
+    card('design-loaner', 'design', 'Loaner Drafter', 'week', { C: 2, B: 3, A: 4, S: 5 },
+      [{ hook: 'slots', type: 'slotAdd', value: 'v' }, { hook: 'slots', type: 'slotAdd', value: -1, stage: 'ce' }],
+      '+{v} {stage} slot(s), but Capacity Engineering has 1 slot fewer.', 'Always on during next week.'),
+    card('design-templateSprint', 'design', 'Template Sprint', 'week', curve(10, 40, 5),
+      [{ hook: 'onStart', type: 'startCut', value: 'v' }],
+      'Jobs that start {stage} next week need {v}% less {stage} work.', 'A Job starts {stage} next week.'),
+    card('design-stampDay', 'design', 'Stamp Day', 'week', curve(10, 40, 5),
+      [{ hook: 'onStageFinish', type: 'handoff', value: 'v', to: 'permit', done: true }],
+      'Jobs finishing {stage} go to the front of the Permitting queue and start Permitting {v}% done.', 'A Job finishes {stage} next week and needs a permit.',
+      { star: true }),
+    card('design-reviewerPTO', 'design', 'Reviewer Back From PTO', 'week', curve(50, 100, 5),
+      [{ hook: 'issueOdds', type: 'cancelPct', value: 'v' }],
+      '{v}% chance that a {stage} issue planned for next week is called off.', 'A {stage} issue is planned for next week.'),
+    card('design-secondChance', 'design', 'Second Chance', 'week', curve(5, 20, 5),
+      [{ hook: 'risky', type: 'reroll', value: 'v' }],
+      'The next lost Risky choice on a {stage} issue is rolled again once, {v}% more likely to win (up to an 80% chance).',
+      'The next {stage} Risky choice that is lost.', { star: true, ready: true }),
+    card('design-easement', 'design', 'Easement Signed', 'week', curve(20, 80, 5),
+      [{ hook: 'issue', type: 'free', value: 'v', template: 'design-row-conflict' }],
+      'The next Right-of-way conflict costs nothing, whatever you choose, and pays {v} bonus passings.', 'The next Right-of-way conflict.',
+      { ready: true }),
+    card('design-fieldDay', 'design', 'Field Day', 'week', { C: 2, B: 3, A: 4, S: 5 },
+      [{ hook: 'stop', type: 'noWork' }, { hook: 'issueOdds', type: 'skipWeeks', value: 'v' }],
+      '{stage} does no work next week, Follow Ups included. {stage} issues are called off for {v} week(s), counting that one.',
+      'All next week, and the weeks after it.', { weeks: 1 })
+  );
+
+  // ---------- Permitting's new cards (ArtBoards/cards-v2.md section 8, cards 7-23 and 26-35) ----------
+  // Only about 36% of Jobs need a permit: these cards act on fewer Jobs, with the same numbers (Step 0).
+  // More effect hooks and types (engine): issue noSendBack (the named issue adds workdays instead of sending the Job back to
+  // Design) and slotBack (a lost Risky choice there gives its slot back sooner); risky noSendBack (Ready: the next lost
+  // Risky choice that would send a Job back adds workdays instead); sentBack pay (a Job sent back to Design pays) and
+  // resubmit (Jobs back in Design return at once, progress restored and more); onStart instant (a chance to finish the
+  // milestone at once); onStageFinish cost (bonus passings spent, never more than the bank holds, rule 6); click pay (the
+  // player's Follow Ups pay, up to cap a week, rule 3); issue safePay; month cleanPay (a month with no issue there pays at
+  // its close); weekStart expedite (queued Jobs start part done for bonus passings each, as many as the bank covers).
+  // Value '-v': the card's value as a slowdown (Council Recess; lowerIsBetter: a boost makes it smaller, rule 12).
+  // Conditions: monthWeek (the week of the month, or 'last'), hubCount (Jobs from the Job's hub in the milestone),
+  // hubPeer (another Job from its hub is there), longWait (waited 2+ workdays in the queue), runWeek (the week of a
+  // two-week card: 1, then 2).
+  CARD_DEFS.push(
+    card('permit-phoneTag', 'permit', 'Phone Tag Champion', 'year', curve(25, 100, 5),
+      [{ hook: 'click', type: 'clickPct', value: 'v' }],
+      'Follow Ups on {stage} Jobs are worth {v}% more, automatic ones too.', 'A Follow Up on a {stage} Job.', { opening: true }),
+    card('permit-knowsGuy', 'permit', 'Knows a Guy', 'year', { C: 1.5, B: 1, A: 0.75, S: 0.5 },
+      [{ hook: 'issue', type: 'noSendBack', value: 'v', template: 'permit-drawings' }],
+      'City requests more drawings never sends a Job back to Design; it adds {v} workday(s) of {stage} work instead.',
+      'City requests more drawings.', { star: true, step: 0.25, lowerIsBetter: true }),
+    card('permit-trafficTemplates', 'permit', 'Traffic Control Templates', 'year', { C: 25, B: 50, A: 75, S: 100 },
+      [{ hook: 'issue', type: 'slotBack', value: 'v', template: 'permit-traffic-plan' }],
+      'A lost Risky choice on Traffic control plan rejected gives its {stage} slot back {v}% sooner (100%: no slot lost).',
+      'A Risky choice on Traffic control plan rejected is lost.'),
+    card('permit-billable', 'permit', 'Billable Revisions', 'year', curve(30, 120, 5),
+      [{ hook: 'sentBack', type: 'pay', value: 'v' }],
+      'Each Job sent back to Design for more drawings pays {v} bonus passings.', 'A {stage} Job is sent back to Design.'),
+    card('permit-sameDay', 'permit', 'Same-Day Permit', 'year', curve(10, 40, 5),
+      [{ hook: 'onStart', type: 'instant', value: 'v', if: { housings: 1 } }],
+      'Single-housing Jobs have a {v}% chance to finish {stage} the moment they start it.', 'A single-housing Job starts {stage}.',
+      { star: true }),
+    card('permit-neighborhood', 'permit', 'Neighborhood Batch', 'year', curve(10, 40, 5),
+      [{ hook: 'speed', type: 'speedPct', value: 'v', if: { hubCount: 2 } }],
+      'While 2+ Jobs from the same hub are in {stage}, they work {v}% faster.', '2+ Jobs from one hub are in {stage}.'),
+    card('permit-autoDialer', 'permit', 'Auto-Dialer', 'year', { C: 0.5, B: 0.75, A: 1, S: 1.25 },
+      [{ hook: 'auto', type: 'autoRate', value: 'v' }],
+      'Follows up on the oldest {stage} Job automatically, {v} time(s) a second.', 'Always on while the week runs.', { step: 0.05 }),
+    card('permit-fax', 'permit', 'Fax Machine', 'year', curve(30, 120, 5),
+      [{ hook: 'speed', type: 'speedPct', value: 'v' }, { hook: 'stop', type: 'noWork', if: { monthWeek: 4, weekday: 0 }, tag: 'JAMMED', note: '{stage} jammed today' }],
+      '{stage} works {v}% faster, but the fax jams on the Monday of each month\'s Week 4: no {stage} work that day.',
+      'Always on; jams on Week 4 Mondays.', { star: true }),
+    card('permit-calendar', 'permit', 'Permit Calendar', 'year', curve(20, 80, 5),
+      [{ hook: 'speed', type: 'speedPct', value: 'v', if: { monthWeek: 'last' } }],
+      '{stage} works {v}% faster in the last week of each month.', 'The last week of a month.'),
+    card('permit-longWait', 'permit', 'Long Wait Payoff', 'year', { C: 2, B: 4, A: 6, S: 8 },
+      [{ hook: 'onStageFinish', type: 'rawPct', value: 'v', if: { longWait: true } }],
+      'Jobs that waited 2+ days in the {stage} queue deliver {v}% more raw passings when they clear.',
+      'A Job that waited 2+ days finishes {stage}.', { star: true }),
+    card('permit-preFiled', 'permit', 'Pre-Filed', 'year', curve(10, 40, 5),
+      [{ hook: 'onStart', type: 'startDone', value: 'v' }],
+      'Jobs arriving from Design start {stage} {v}% done.', 'A Job starts {stage}.', { opening: true }),
+    card('permit-donuts', 'permit', 'Counter Donuts', 'year', { C: 1, B: 2, A: 3, S: 4 },
+      [{ hook: 'slots', type: 'slotAdd', value: 'v', if: { firstDays: 2 } }],
+      '+{v} {stage} slot(s) on Mondays and Tuesdays.', 'Monday and Tuesday.'),
+    card('permit-priorityLane', 'permit', 'Priority Lane', 'year', curve(5, 20, 5),
+      [{ hook: 'queueOrder', type: 'place', rule: 'multiFirst' }, { hook: 'speed', type: 'speedPct', value: 'v', if: { housingsAtLeast: 2 } }],
+      'Multi-housing Jobs start {stage} before single-housing ones and work {v}% faster there.', 'A Job joins the {stage} queue.'),
+    card('permit-paperTrail', 'permit', 'Paper Trail', 'year', curve(30, 120, 5),
+      [{ hook: 'issue', type: 'safePay', value: 'v' }],
+      'Each {stage} issue you take Safe pays {v} bonus passings.', 'A Safe choice on a {stage} issue.'),
+    card('permit-cleanRecord', 'permit', 'Clean Record', 'year', curve(100, 400, 5),
+      [{ hook: 'month', type: 'cleanPay', value: 'v' }],
+      'A month with no {stage} issue pays {v} bonus passings at its close.', 'A month ends with no {stage} issue.'),
+    card('permit-inspectionReady', 'permit', 'Inspection Ready', 'year', curve(5, 20, 5),
+      [{ hook: 'onStageFinish', type: 'handoff', value: 'v', to: 'construction', front: false }],
+      'Jobs finishing {stage} need {v}% less Construction work.', 'A Job finishes {stage}.'),
+    card('permit-rushFee', 'permit', 'Rush Fee', 'year', curve(25, 100, 5),
+      [{ hook: 'speed', type: 'speedPct', value: 'v' }, { hook: 'onStageFinish', type: 'cost', value: 10 }],
+      '{stage} works {v}% faster, but each Job finishing {stage} costs 10 bonus passings (no more than the bank holds).',
+      'A Job finishes {stage}.'),
+    card('permit-campOut', 'permit', 'Camp Out at City Hall', 'week', curve(50, 150, 5),
+      [{ hook: 'speed', type: 'speedPct', value: 'v' }, { hook: 'slots', type: 'slotAdd', value: -1, stage: 'design' }],
+      '{stage} works {v}% faster, but Design has 1 slot fewer.', 'Always on during next week.'),
+    card('permit-speedDial', 'permit', 'Speed Dial', 'week', { C: 1, B: 2, A: 3, S: 4 },
+      [{ hook: 'click', type: 'pay', value: 'v', cap: 200 }],
+      'Each of your Follow Ups on a {stage} Job pays {v} bonus passing(s), up to 200 a week (your own clicks only).',
+      'Your Follow Up on a {stage} Job next week.'),
+    card('permit-councilRecess', 'permit', 'Council Recess', 'week', { C: 20, B: 15, A: 10, S: 5 },
+      [{ hook: 'issueOdds', type: 'cancelPct', value: 100 }, { hook: 'speed', type: 'speedPct', value: '-v' }],
+      'No {stage} issues next week, but {stage} works {v}% slower.', 'All next week.', { lowerIsBetter: true }),
+    card('permit-expedite', 'permit', 'Expedite Fee', 'week', { C: 1, B: 2, A: 3, S: 4 },
+      [{ hook: 'weekStart', type: 'expedite', value: 'v', cost: 50, pct: 50 }],
+      'When next week starts, {v} queued {stage} Job(s) start 50% done for 50 bonus passings each, as many as the bank covers.',
+      'Start of next week.'),
+    card('permit-resubmittalDay', 'permit', 'Resubmittal Day', 'week', curve(10, 40, 5),
+      [{ hook: 'sentBack', type: 'resubmit', value: 'v' }],
+      'Jobs back in Design for more drawings return to {stage} at once, their {stage} progress restored plus {v}% more.',
+      'Next week, and Jobs already back in Design when it starts.', { star: true }),
+    card('permit-blanket', 'permit', 'Blanket Week', 'week', curve(20, 60, 5),
+      [{ hook: 'onStart', type: 'startCut', value: 'v', if: { hubPeer: true } }],
+      'A Job that starts {stage} next week while another Job from its hub is there needs {v}% less work.',
+      'A Job starts {stage} next week.'),
+    card('permit-walkIn', 'permit', 'Walk-In Window', 'week', curve(30, 90, 5),
+      [{ hook: 'onStart', type: 'startCut', value: 'v', if: { housings: 1 } }],
+      'Single-housing Jobs that start {stage} next week need {v}% less {stage} work.', 'A single-housing Job starts {stage} next week.'),
+    card('permit-holiday', 'permit', 'Holiday Week', 'week', curve(100, 250, 5),
+      [{ hook: 'stop', type: 'noWork', if: { runWeek: 1 }, tag: 'HOLIDAY', note: '{stage} off this week' }, { hook: 'speed', type: 'speedPct', value: 'v', if: { runWeek: 2 } }],
+      '{stage} does no work next week, Follow Ups included, then works {v}% faster the week after.', 'Next week and the week after.',
+      { weeks: 2 }),
+    card('permit-tcp', 'permit', 'TCP Pre-Approved', 'week', curve(20, 80, 5),
+      [{ hook: 'issue', type: 'free', value: 'v', template: 'permit-traffic-plan' }],
+      'The next Traffic control plan rejected costs nothing, whatever you choose, and pays {v} bonus passings.',
+      'The next Traffic control plan rejected.', { ready: true }),
+    card('permit-luckyStamp', 'permit', 'Lucky Stamp', 'week', { C: 1, B: 0.75, A: 0.5, S: 0.25 },
+      [{ hook: 'risky', type: 'noSendBack', value: 'v' }],
+      'The next lost {stage} Risky choice that would send a Job back to Design adds {v} workday(s) instead.',
+      'The next {stage} Risky loss that would send a Job back.', { star: true, ready: true, step: 0.25, lowerIsBetter: true })
+  );
+
+  // ---------- Construction's new cards (ArtBoards/cards-v2.md section 9, cards 8-23 and 26-35) ----------
+  // Construction works one housing at a time per slot. More effect hooks and types (engine): housing (when one of a Job's
+  // housings is built: stack, Crew Morale's count this week; rawPct, added to that Job's raw passings; swap, workdays
+  // given to another active Job; pay); issue issueSlots (each issue there adds a slot for workdays, a tempMod carrying the
+  // card); onEnter firstDone (a Job entering the milestone starts its first housing part done); onMark workAdd (rule 16: a
+  // Job marked as the card's, started in its extra slot, needs more work; slots mark: true); week weekCleanPay (a week with
+  // no issue there pays); weekEnd lastOver (a Job with one housing left finishes it when that housing is over the share;
+  // lowerIsBetter); handoff noCut (front of the next queue only) with mark (the card's Jobs: the byCard condition).
+  // Speed perStack: count 'housing' with reset 'week' and capPct (a cap in %, rule 9). Conditions: months (month numbers,
+  // January = 1), afterDays (from that many workdays into the week), firstHousing (the Job's first housing), byCard (a Job
+  // the card handed on). An effect's tag and note: a downside's words while it holds (17.0 step 5, the hand's tags).
+  CARD_DEFS.push(
+    card('construction-whistle', 'construction', 'Foreman\'s Whistle', 'year', curve(25, 100, 5),
+      [{ hook: 'click', type: 'clickPct', value: 'v' }],
+      'Follow Ups on {stage} Jobs are worth {v}% more, automatic ones too.', 'A Follow Up on a {stage} Job.', { opening: true }),
+    card('construction-hydroVac', 'construction', 'Hydro-Vac Truck', 'year', curve(50, 100, 5),
+      [{ hook: 'issueOdds', type: 'cancelPct', value: 'v', template: 'cons-locate-miss' }],
+      'Locate miss is {v}% less likely: a chance to call it off when it comes.', 'A Locate miss comes up.', { star: true }),
+    card('construction-boring', 'construction', 'Boring Machine', 'year', curve(10, 40, 5),
+      [{ hook: 'speed', type: 'speedPct', value: 'v', if: { housingsAtLeast: 2 } }],
+      'Multi-housing Jobs work {v}% faster in {stage}.', 'Job has 2+ housings.', { opening: true }),
+    card('construction-aerial', 'construction', 'Aerial Strand Crew', 'year', curve(20, 80, 5),
+      [{ hook: 'speed', type: 'speedPct', value: 'v', if: { firstHousing: true } }],
+      'Each Job\'s first housing builds {v}% faster.', 'A Job\'s first housing is built.'),
+    card('construction-morale', 'construction', 'Crew Morale', 'year', { C: 1, B: 1.5, A: 2.5, S: 3 },
+      [{ hook: 'speed', type: 'perStack', value: 'v', count: 'housing', reset: 'week', capPct: 15 }],
+      'Each housing built this week makes {stage} {v}% faster for the rest of the week, up to 15%.', 'A housing is built.'),
+    card('construction-spareVan', 'construction', 'Spare Parts Van', 'year', { C: 1, B: 2, A: 3, S: 4 },
+      [{ hook: 'issue', type: 'issueSlots', value: 'v' }],
+      'Each {stage} issue gives +1 {stage} slot for {v} full workday(s), carried into next week if the week ends first.', 'A {stage} issue comes up.'),
+    card('construction-summer', 'construction', 'Summer Season', 'year', curve(20, 80, 5),
+      [{ hook: 'speed', type: 'speedPct', value: 'v', if: { months: [6, 7, 8] } },
+        { hook: 'speed', type: 'speedPct', value: -10, if: { months: [12, 1] }, tag: 'SLOW', note: '{stage} slow season, 10% slower' }],
+      '{stage} works {v}% faster June to August, but 10% slower in December and January.', 'June to August; December and January.'),
+    card('construction-flagger', 'construction', 'Traffic Flagger', 'year', curve(10, 40, 5),
+      [{ hook: 'issueOdds', type: 'cancelPct', value: 'v' }],
+      '{stage} issues are {v}% less likely: a chance to call each planned one off.', 'A {stage} issue is planned.'),
+    card('construction-subcontractor', 'construction', 'Subcontractor', 'year', { C: 1, B: 2, A: 3, S: 4 },
+      [{ hook: 'slots', type: 'slotAdd', value: 'v', mark: true }, { hook: 'onMark', type: 'workAdd', value: 10 }],
+      '+{v} {stage} slot(s), but a Job that starts in one needs 10% more {stage} work.', 'A Job starts in a Subcontractor slot.',
+      { star: true }),
+    card('construction-bonusDrops', 'construction', 'Bonus Drops', 'year', curve(1, 4, 1),
+      [{ hook: 'housing', type: 'rawPct', value: 'v' }],
+      'Each housing built adds {v}% to its Job\'s raw passings when it clears.', 'A housing is built.', { star: true }),
+    card('construction-huddle', 'construction', 'Daily Huddle', 'year', curve(20, 80, 5),
+      [{ hook: 'speed', type: 'speedPct', value: 'v', if: { weekday: 0 } }],
+      '{stage} works {v}% faster on Mondays.', 'Mondays.'),
+    card('construction-stockpile', 'construction', 'Material Stockpile', 'year', curve(10, 40, 5),
+      [{ hook: 'onEnter', type: 'firstDone', value: 'v' }],
+      'Jobs arriving in {stage} start their first housing {v}% done.', 'A Job arrives in {stage}.'),
+    card('construction-lowball', 'construction', 'Lowball Bid', 'year', curve(25, 100, 5),
+      [{ hook: 'speed', type: 'speedPct', value: 'v' }, { hook: 'issueOdds', type: 'addPct', value: 50 }],
+      '{stage} works {v}% faster, but {stage} issues are 50% more likely.', 'Always on.'),
+    card('construction-safety', 'construction', 'Safety Bonus', 'year', curve(30, 120, 5),
+      [{ hook: 'week', type: 'weekCleanPay', value: 'v' }],
+      'A week with no {stage} issue pays {v} bonus passings.', 'A week ends with no {stage} issue.'),
+    card('construction-crewSwap', 'construction', 'Crew Swap', 'year', curve(0.25, 1, 0.25),
+      [{ hook: 'housing', type: 'swap', value: 'v' }],
+      'When a housing is built, its crew gives the oldest other active {stage} Job {v} workday(s) of progress.', 'A housing is built.',
+      { star: true, step: 0.25 }),
+    card('construction-restoration', 'construction', 'Restoration Crew', 'year', curve(5, 20, 5),
+      [{ hook: 'onStageFinish', type: 'handoff', value: 'v', to: 'activation', front: false }],
+      'Jobs finishing {stage} need {v}% less Activation work.', 'A Job finishes {stage}.'),
+    card('construction-doubleShift', 'construction', 'Double Shift', 'week', curve(50, 150, 5),
+      [{ hook: 'speed', type: 'speedPct', value: 'v' }, { hook: 'slots', type: 'slotAdd', value: -1, stage: 'activation' }],
+      '{stage} works {v}% faster, but Activation has 1 slot fewer.', 'Always on during next week.'),
+    card('construction-pizza', 'construction', 'Pizza Lunch', 'week', { C: 2, B: 2.5, A: 3, S: 4 },
+      [{ hook: 'click', type: 'clickTimes', value: 'v' }],
+      'Follow Ups on {stage} Jobs count ×{v} next week, automatic ones too.', 'A Follow Up on a {stage} Job next week.', { step: 0.25 }),
+    card('construction-mutualAid', 'construction', 'Mutual Aid', 'week', { C: 2, B: 3, A: 4, S: 5 },
+      [{ hook: 'slots', type: 'slotAdd', value: 'v', if: { firstDays: 2 } }],
+      '+{v} {stage} slots on Monday and Tuesday next week.', 'Monday and Tuesday next week.'),
+    card('construction-paintMarks', 'construction', 'Paint Marks Week', 'week', curve(10, 40, 5),
+      [{ hook: 'issueOdds', type: 'cancelPct', value: 100, template: 'cons-locate-miss' }, { hook: 'speed', type: 'speedPct', value: 'v' }],
+      'No Locate miss next week, and {stage} works {v}% faster.', 'All next week.'),
+    card('construction-rain', 'construction', 'Rain Delay', 'week', curve(100, 250, 5),
+      [{ hook: 'stop', type: 'noWork', if: { firstDays: 2 }, tag: 'RAIN', note: '{stage} rained out today' },
+        { hook: 'speed', type: 'speedPct', value: 'v', if: { afterDays: 2 } }],
+      'No {stage} work next Monday and Tuesday, Follow Ups included; then {stage} works {v}% faster the rest of the week.',
+      'Next week: Monday and Tuesday, then Wednesday to Friday.'),
+    card('construction-crewPay', 'construction', 'Crew Bonus Pay', 'week', curve(10, 40, 5),
+      [{ hook: 'housing', type: 'pay', value: 'v' }],
+      'Each housing built next week pays {v} bonus passings.', 'A housing is built next week.'),
+    card('construction-punchList', 'construction', 'Punch-List Day', 'week', { C: 60, B: 45, A: 30, S: 15 },
+      [{ hook: 'weekEnd', type: 'lastOver', value: 'v' }],
+      'When next week ends, every Job with one housing left to build finishes it, if that housing is over {v}% built.',
+      'The end of next week.', { star: true, step: 5, lowerIsBetter: true }),
+    card('construction-equipment', 'construction', 'Equipment Rental', 'week', curve(30, 90, 5),
+      [{ hook: 'speed', type: 'speedPct', value: 'v', if: { housingsAtLeast: 3 } }],
+      'Jobs with 3+ housings work {v}% faster in {stage} next week.', 'A Job with 3+ housings, next week.'),
+    card('construction-inspector', 'construction', 'Inspector On Site', 'week', curve(10, 40, 5),
+      [{ hook: 'onStageFinish', type: 'handoff', value: 0, to: 'activation', noCut: true, mark: true },
+        { hook: 'speed', type: 'speedPct', value: 'v', stage: 'activation', if: { byCard: 'construction-inspector' } }],
+      'Jobs finishing {stage} next week jump to the front of the Activation queue, and Activation works {v}% faster on them.',
+      'A Job finishes {stage} next week.'),
+    card('construction-standby', 'construction', 'Crew on Standby', 'week', curve(20, 80, 5),
+      [{ hook: 'issue', type: 'free', value: 'v', template: 'cons-crew-no-show' }],
+      'The next Crew no-show costs nothing, whatever you choose, and pays {v} bonus passings.', 'The next Crew no-show.',
+      { ready: true })
+  );
+
+  // ---------- Activation's new cards (ArtBoards/cards-v2.md section 10, cards 7-23 and 26-35) ----------
+  // Jobs clear and are scored here, so raw-passing effects pay out at once. Activation works one housing at a time per
+  // slot. More effect hooks and types (engine): clear (as a Job clears: rawPct, added to its raw passings, flat when a
+  // number, rule 12; firstRaw, the week's first clear only; pay, payPct (of its passings), chancePay (a chance, the cards
+  // stream, to pay its passings)); onStart softLaunch (less work, and the Job's raw passings 5% lower when it clears);
+  // onEnter allDone (every housing part done) and quietClear (in the card's second week N Jobs clear at once: at its start the
+  // oldest already there, then the next to arrive; 17.0 step 7);
+  // issue oneHousing (a named issue that adds work to every housing adds it to one, and less); weekEnd jobOver (every Job
+  // there over the share done clears). Conditions: weekdays (a list), afterClose (the first week of a month after a
+  // month close), laterHousing (a Job's housings after its first), noWait (the Job started without waiting in the queue).
+  CARD_DEFS.push(
+    card('activation-bridgeLine', 'activation', 'Bridge Line Regular', 'year', curve(25, 100, 5),
+      [{ hook: 'click', type: 'clickPct', value: 'v' }],
+      'Follow Ups on {stage} Jobs are worth {v}% more, automatic ones too.', 'A Follow Up on an {stage} Job.', { opening: true }),
+    card('activation-fusionSplicer', 'activation', 'Fusion Splicer', 'year', curve(50, 100, 5),
+      [{ hook: 'issueOdds', type: 'cancelPct', value: 'v', template: 'act-light-levels' }],
+      'Light levels failing is {v}% less likely: a chance to call it off when it comes.', 'Light levels failing comes up.', { star: true }),
+    card('activation-cutSheet', 'activation', 'Cut Sheet', 'year', curve(10, 40, 5),
+      [{ hook: 'speed', type: 'speedPct', value: 'v', if: { housingsAtLeast: 2 } }],
+      'Multi-housing Jobs work {v}% faster in {stage}.', 'Job has 2+ housings.', { opening: true }),
+    card('activation-remoteTurnUp', 'activation', 'Remote Turn-Up', 'year', { C: 0.5, B: 0.75, A: 1, S: 1.25 },
+      [{ hook: 'auto', type: 'autoRate', value: 'v' }],
+      'Follows up on the oldest {stage} Job automatically, {v} time(s) a second.', 'Always on while the week runs.', { step: 0.05 }),
+    card('activation-nightOwl', 'activation', 'Night Owl NOC', 'year', curve(20, 80, 5),
+      [{ hook: 'speed', type: 'speedPct', value: 'v', if: { weekdays: [2, 3] } }],
+      '{stage} works {v}% faster on Wednesdays and Thursdays.', 'Wednesday and Thursday.'),
+    card('activation-lightMeter', 'activation', 'Light Meter Calibration', 'year', curve(10, 40, 5),
+      [{ hook: 'issueOdds', type: 'cancelPct', value: 'v' }],
+      '{stage} issues are {v}% less likely: a chance to call each planned one off.', 'An {stage} issue is planned.'),
+    card('activation-firstLight', 'activation', 'First Light', 'year', curve(5, 20, 5),
+      [{ hook: 'clear', type: 'firstRaw', value: 'v' }],
+      'The first Job to clear each week delivers {v}% more raw passings.', 'The week\'s first clear.', { star: true }),
+    card('activation-softLaunch', 'activation', 'Soft Launch', 'year', curve(10, 25, 5),
+      [{ hook: 'onStart', type: 'softLaunch', value: 'v', rawPct: -5 }],
+      'Jobs clear with {v}% of their {stage} work still left, but deliver 5% fewer raw passings.', 'A Job starts {stage}.'),
+    card('activation-waitlist', 'activation', 'Customer Waitlist', 'year', { C: 2, B: 4, A: 6, S: 8 },
+      [{ hook: 'clear', type: 'payPct', value: 'v' }],
+      'Each Job that clears pays bonus passings worth {v}% of its passings.', 'A Job clears.'),
+    card('activation-sweep', 'activation', 'Sweep & Balance', 'year', curve(5, 20, 5),
+      [{ hook: 'speed', type: 'speedPct', value: 'v', if: { laterHousing: true } }],
+      'Within a Job, each housing after the first works {v}% faster in {stage}.', 'A Job\'s second housing or later.'),
+    card('activation-hotCut', 'activation', 'Hot Cut', 'year', curve(25, 100, 5),
+      [{ hook: 'speed', type: 'speedPct', value: 'v', if: { noWait: true } }],
+      'A Job that starts {stage} without waiting in its queue works {v}% faster there.', 'A Job walks straight into a free {stage} slot.',
+      { star: true }),
+    card('activation-doubleBooked', 'activation', 'Double-Booked Window', 'year', { C: 50, B: 40, A: 30, S: 20 },
+      [{ hook: 'slots', type: 'slotAdd', value: 1 }, { hook: 'issueOdds', type: 'addPct', value: 'v' }],
+      '+1 {stage} slot, but {stage} issues are {v}% more likely.', 'Always on.', { step: 5, lowerIsBetter: true }),
+    card('activation-cutoverCalendar', 'activation', 'Cutover Calendar', 'year', curve(30, 120, 5),
+      [{ hook: 'speed', type: 'speedPct', value: 'v', if: { afterClose: true } }],
+      '{stage} works {v}% faster in the week after each month close.', 'The first week of a month.'),
+    card('activation-fiveStar', 'activation', 'Five-Star Install', 'year', curve(5, 20, 5),
+      [{ hook: 'clear', type: 'chancePay', value: 'v' }],
+      'Each Job that clears has a {v}% chance to pay bonus passings equal to its passings.', 'A Job clears.', { star: true }),
+    card('activation-spareOptics', 'activation', 'Spare Optics', 'year', curve(10, 40, 5),
+      [{ hook: 'issue', type: 'oneHousing', value: 'v', template: 'act-light-levels' }],
+      'Light levels failing adds work to one housing instead of all, and {v}% less.', 'Light levels failing comes up.'),
+    card('activation-preProvisioned', 'activation', 'Pre-Provisioned', 'year', curve(10, 40, 5),
+      [{ hook: 'onEnter', type: 'allDone', value: 'v' }],
+      'Jobs arriving from Construction start {stage} {v}% done, every housing.', 'A Job arrives in {stage}.'),
+    card('activation-truckRoll', 'activation', 'Truck Roll Avoidance', 'year', curve(25, 100, 5),
+      [{ hook: 'speed', type: 'speedPct', value: 'v' }, { hook: 'clear', type: 'rawPct', value: -3 }],
+      '{stage} works {v}% faster, but clearing Jobs deliver 3% fewer raw passings.', 'Always on.'),
+
+    card('activation-allNight', 'activation', 'All-Night Cutover', 'week', curve(50, 150, 5),
+      [{ hook: 'speed', type: 'speedPct', value: 'v' }, { hook: 'slots', type: 'slotAdd', value: -1, stage: 'construction' }],
+      '{stage} works {v}% faster, but Construction has 1 slot fewer.', 'All next week.'),
+    card('activation-holdMusic', 'activation', 'Hold Music', 'week', { C: 2, B: 2.5, A: 3, S: 4 },
+      [{ hook: 'click', type: 'clickTimes', value: 'v' }],
+      'Follow Ups on {stage} Jobs do {v} times the work, automatic ones too.', 'A Follow Up on an {stage} Job next week.', { step: 0.25 }),
+    card('activation-changeFreeze', 'activation', 'Change Freeze', 'week', curve(5, 20, 5),
+      [{ hook: 'issueOdds', type: 'cancelPct', value: 100 }, { hook: 'slots', type: 'slotAdd', value: -1 },
+        { hook: 'speed', type: 'speedPct', value: 'v' }],
+      'No {stage} issues next week; {stage} has 1 slot fewer but works {v}% faster.', 'All next week.'),
+    card('activation-cleanBill', 'activation', 'Clean Bill', 'week', curve(20, 80, 5),
+      [{ hook: 'issue', type: 'free', value: 'v' }],
+      'The next {stage} issue costs nothing, whatever you choose, and pays {v} bonus passings.', 'The next {stage} issue.',
+      { ready: true }),
+    card('activation-launchWeek', 'activation', 'Launch Week', 'week', curve(5, 20, 5),
+      [{ hook: 'clear', type: 'rawPct', value: 'v' }],
+      'Jobs clearing next week deliver {v}% more raw passings.', 'A Job clears next week.', { star: true }),
+    card('activation-bonusTurnUp', 'activation', 'Bonus Turn-Up', 'week', curve(30, 120, 5),
+      [{ hook: 'clear', type: 'pay', value: 'v' }],
+      'Each Job clearing next week pays {v} bonus passings.', 'A Job clears next week.'),
+    card('activation-massCutover', 'activation', 'Mass Cutover', 'week', { C: 85, B: 75, A: 65, S: 55 },
+      [{ hook: 'weekEnd', type: 'jobOver', value: 'v' }],
+      'When next week ends, every {stage} Job over {v}% done clears.', 'The end of next week.',
+      { star: true, step: 5, lowerIsBetter: true }),
+    card('activation-fieldVerification', 'activation', 'Field Verification', 'week', curve(10, 40, 5),
+      [{ hook: 'onStart', type: 'startCut', value: 'v' }],
+      'Jobs that start {stage} next week need {v}% less {stage} work.', 'A Job starts {stage} next week.'),
+    card('activation-callback', 'activation', 'Customer Callback', 'week', { C: 1.25, B: 1.5, A: 1.75, S: 2 },
+      [{ hook: 'scoring', type: 'clearWeight', value: 'v' }],
+      'Jobs clearing next week count {v}\u00D7 for Fiscal Close cards.',
+      'A Job clears next week: it counts as {v} clears, and its passings {v}\u00D7 in their payouts.', { step: 0.25 }),
+    card('activation-quietNight', 'activation', 'Quiet Night', 'week', { C: 1, B: 2, A: 3, S: 4 },
+      [{ hook: 'stop', type: 'noWork', if: { runWeek: 1 }, tag: 'QUIET', note: '{stage} quiet this week' },
+        { hook: 'onEnter', type: 'quietClear', value: 'v', if: { runWeek: 2 } }],
+      '{stage} does no work next week, Follow Ups included. The week after, it clears {v} Job(s) at once, the oldest there first.',
+      'Next week, then the week after: Jobs already in {stage} (oldest first), then new arrivals.', { weeks: 2 })
+  );
 
   // Fiscal Close scoring cards: fixed values, no rarity. They pay bonus passings and never change raw passings.
-  cardFamilies.push(
-    { id: 'same-hub-same-night', category: 'fiscal', name: 'Same Hub, Same Night', duration: 'permanent',
-      effects: [{ type: 'pairBonus', share: 0.5 }],
+  CARD_DEFS.push(
+    { id: 'same-hub-same-night', stage: null, name: 'Same Hub, Same Night', kind: 'fiscal', star: false, opening: false, tiers: null,
+      effects: [{ hook: 'scoring', type: 'pairBonus', share: 0.5 }],
       text: 'Bonus passings worth 50% of the passings of the first pair of same-hub Jobs to clear in a week.',
       trigger: 'Two cleared Jobs share a hub (pair chosen by clear time, then Job ID).' },
-    { id: 'strong-finish', category: 'fiscal', name: 'Strong Finish', duration: 'permanent',
-      effects: [{ type: 'weeklyBonus', minJobs: 3, share: 0.2 }],
-      text: 'Bonus passings worth 20% of the week\'s raw passings.', trigger: '3+ whole Jobs clear in the week.' }
+    { id: 'strong-finish', stage: null, name: 'Strong Finish', kind: 'fiscal', star: false, opening: false, tiers: null,
+      effects: [{ hook: 'scoring', type: 'weeklyBonus', minJobs: 3, share: 0.2 }],
+      text: 'Bonus passings worth 20% of the week\'s raw passings, in a week with 3+ clears.', trigger: '3+ Jobs clear in the week.' }
   );
+  // 17.0 step 7: the 8 new Fiscal Close cards (cards-v2.md section 11, cards 3-10). No tier; a perk slot; bonus passings only.
+  // Shares (share, cap) carry Fiscal Close Champion's boost; Customer Callback weights clears and passings (rule 17); Audit
+  // Proof (a boost: Champion never boosts it, rule 7) adds its share to every other card's payout. Effect types (all hook
+  // scoring): streak (each week, engine fiscalWeekLines), monthEveryWeek / overGoal / comeback (at a month close),
+  // quarterClose (at a quarter close and the year's end), bigJob / hatTrick (on the Job lines, scoring.js); boost payouts.
+  const fiscal = function (id, name, effects, text, trigger) {
+    return { id: id, stage: null, name: name, kind: 'fiscal', star: false, opening: false, tiers: null, effects: effects, text: text, trigger: trigger };
+  };
+  CARD_DEFS.push(
+    fiscal('clean-sweep', 'Clean Sweep', [{ hook: 'scoring', type: 'monthEveryWeek', minJobs: 5, share: 0.1 }],
+      'Bonus passings worth 10% of the month\'s raw passings, in a month where every week had 5+ clears.',
+      'Every week of the month clears 5+ Jobs; paid at the month close.'),
+    fiscal('over-goal', 'Over Goal', [{ hook: 'scoring', type: 'overGoal', share: 0.25 }],
+      'At a month close, bonus passings worth 25% of the amount the month beat its goal by, on top of the month-end payout.',
+      'The month beats its goal.'),
+    fiscal('big-job-energy', 'Big Job Energy', [{ hook: 'scoring', type: 'bigJob', minHousings: 4, share: 0.15 }],
+      'Bonus passings worth 15% of the passings of each Job with 4+ housings that clears.', 'A Job with 4+ housings clears.'),
+    fiscal('hub-hat-trick', 'Hub Hat Trick', [{ hook: 'scoring', type: 'hatTrick', minJobs: 3, share: 0.3 }],
+      'When 3 Jobs from the same hub clear in one week, they pay bonus worth 30% of their passings (once per hub each week).',
+      'A third Job from one hub clears in the week.'),
+    fiscal('quarter-close', 'Quarter Close', [{ hook: 'scoring', type: 'quarterClose', share: 0.05 }],
+      'At each quarter close, bonus passings worth 5% of the quarter\'s raw passings, on top of the quarterly budget.',
+      'A quarter closes (Weeks 12, 24, 36 and the year\'s end).'),
+    fiscal('clearing-streak', 'Clearing Streak', [{ hook: 'scoring', type: 'streak', minJobs: 6, share: 0.02, cap: 0.2 }],
+      'Bonus passings worth 2% of the week\'s passings for each week in a row with 6+ clears, up to 20%.',
+      'A week clears 6+ Jobs; a week with fewer ends the streak.'),
+    fiscal('comeback-story', 'Comeback Story', [{ hook: 'scoring', type: 'comeback', below: 0.75, share: 0.2 }],
+      'Bonus passings worth 20% of the month\'s raw passings, in a month below 75% of its goal after Week 3 that still beats it.',
+      'Behind after Week 3, then the month beats its goal.'),
+    fiscal('audit-proof', 'Audit Proof', [{ hook: 'boost', type: 'payouts', share: 0.25 }],
+      'Bonus payouts from your other cards are 25% bigger: year perks, week cards and other Fiscal Close cards.',
+      'Another card pays bonus passings.')
+  );
+
+  // A run stores these definitions as its card list (Build 17; the save migration replaces an older run's 16.3-shape list).
+  const cardFamilies = CARD_DEFS;
 
   const rules = {
     // Year 1's seasonal base goals. The annual raw goal is their sum. Later years scale them (see `years`).
@@ -116,8 +706,13 @@
     seeds: { arrivals: 1101, issues: 2202, draft: 3303, opening: 4404, risk: 5505, reroll: 6606 },
     rarityWeights: { C: 55, B: 30, A: 12, S: 3 },
 
-    // One-time starting perk, dealt before January Week 1: permanent only, distinct milestones.
-    openingDraft: { count: 3, rarities: ['C', 'B'], mechanics: ['speed', 'hubStreak', 'smallLane', 'queueAging', 'reworkShield'] },
+    // One-time starting perk, dealt before January Week 1: the cards marked opening, one per milestone, C or B.
+    openingDraft: { count: 3, rarities: ['C', 'B'] },
+    // Regular drafts (cards v2, ArtBoards/cards-v2.md section 4): each family is drawn by weight without replacement; a star
+    // card weighs starWeight, and a card shown in the previous draft (rerolled-away ones too) is multiplied by
+    // previousWeight. No more than maxPerMilestone cards from one milestone and maxFiscal Fiscal Close cards in one draft
+    // (Fiscal Close Champion's guaranteed card stays within that). All Balance.
+    dealing: { starWeight: 1 / 3, previousWeight: 0.25, maxPerMilestone: 2, maxFiscal: 1 },
 
     stages: [
       { id: 'ce', name: 'Capacity Engineering', level: 'job', slots: 3, speed: 1 },
@@ -299,6 +894,9 @@
   // Presentation timing (release 13.1), not a game rule: non-enumerable, so it never enters a run's copy of the rules (newRun
   // copies the config as JSON), its saves or the whole-state test. The UI reads it from IdlePM.config.ui. (Build 14.0: the
   // issue result no longer closes by itself, so its hold time is gone; it waits for Continue.)
+  // The card definitions (the same list as cardFamilies; non-enumerable, so a run does not save it twice). E.cardDef reads a
+  // pre-Build 17 (16.3-shape) family through the definition of the same id here.
+  Object.defineProperty(rules, 'cardDefs', { enumerable: false, value: CARD_DEFS });
   Object.defineProperty(rules, 'ui', { enumerable: false, value: Object.freeze({
     stampMs: 250,       // the stamp's slam (scale 1.4 to 1 with a small rotate settle)
     stampFadeMs: 150    // with reduced motion: a plain fade-in instead of the slam

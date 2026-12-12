@@ -58,7 +58,22 @@
   // The points are only used where needed: see fitNameBreaks.
   const NAME_BREAKS = {};
   ('Munic-i-pal-ity Pro-duc-tiv-ity Mobi-li-za-tion Re-sub-mit-tal Esca-la-tion Acti-va-tion Expe-diter Over-time Capac-ity ' +
-    'Con-tract Draft-ers Tem-plate Ap-proval Com-plete Prior-ity Red-line Kick-off Back-log Coun-ter Stag-ing Hous-ing Re-start Over-due')
+    'Con-tract Draft-ers Tem-plate Ap-proval Com-plete Prior-ity Red-line Kick-off Back-log Coun-ter Stag-ing Hous-ing Re-start Over-due ' +
+    // 17.0: Capacity Engineering's new cards.
+    'Fore-cast Snap-shot Hand-off Head-room Over-built Opin-ion Re-port-ing Hy-giene Spread-sheet Util-i-za-tion Sched-ule ' +
+    'Assis-tant Knowl-edge Com-mit-tee Ana-lyst Week-end Mara-thon Bor-rowed De-signer Plan-ning Off-site ' +
+    // 17.0 step 3: Design's new cards.
+    'Engi-neer-ing Li-brary Load-ing Short-cut Satel-lite Walk-out Pres-sure Stan-dards Draf-ter Over-design Stan-dard De-tails ' +
+    'Dead-line In-terns Char-rette Re-viewer Ease-ment ' +
+    // 17.0 step 4: Permitting's new cards.
+    'Cham-pion Traf-fic Con-trol Tem-plates Bill-able Revi-sions Neigh-bor-hood Ma-chine Calen-dar Inspec-tion Coun-cil ' +
+    'Expe-dite Blan-ket Holi-day Ap-proved ' +
+    // 17.0 step 5: Construction's new cards.
+    'Fore-man Whis-tle Flag-ger Sub-con-trac-tor Ma-te-rial Stock-pile Low-ball Res-to-ra-tion Equip-ment In-spec-tor Stand-by ' +
+    // 17.0 step 6: Activation's new cards.
+    'Reg-u-lar Spli-cer Cal-i-bra-tion Cus-tomer Wait-list Bal-ance Cut-over In-stall Pro-vi-sioned Avoid-ance Ver-i-fi-ca-tion Call-back ' +
+    // 17.0 step 7: the new Fiscal Close cards.
+    'Quar-ter Clear-ing Come-back')
     .split(' ').forEach(function (w) { NAME_BREAKS[w.replace(/-/g, '')] = w.replace(/-/g, '\u00AD'); });
   function nameBreaks(name) {
     return String(name).replace(/[A-Za-z]+/g, function (w) { return NAME_BREAKS[w] || w; });
@@ -66,11 +81,16 @@
   // 16.1: whole words wrap first. A browser takes a soft hyphen as soon as part of the word fits on the line ("Overdue Cut
   // Pri- / ority"), so a drawn name keeps a word's points only where the word cannot fit on a line by itself at that card
   // size; fits(word) measures the plain word against the line. Every other word moves to the next line whole.
+  // 17.0: a word's own hyphens come first too: each part of a hyphenated word ("Same-", "Municipality") counts as a word,
+  // so "Same-Municipality Bundle" breaks after "Same-" and keeps "Municipality" whole when it fits a line by itself.
   function fitNameBreaks(text, fits) {
     return String(text).replace(/\S+/g, function (w) {
       if (w.indexOf('\u00AD') < 0) return w;
-      const plain = w.replace(/\u00AD/g, '');
-      return fits(plain) ? plain : w;
+      return w.split(/(?<=-)/).map(function (part) {
+        if (part.indexOf('\u00AD') < 0) return part;
+        const plain = part.replace(/\u00AD/g, '');
+        return fits(plain) ? plain : part;
+      }).join('');
     });
   }
 
@@ -83,6 +103,11 @@
     const d = engine.describeCard(state, card);
     const tip = { name: d.name, rarity: d.rarity ? d.rarityName : 'Scoring card', stage: d.stage, effect: d.effect,
       trigger: d.trigger, duration: d.duration, expires: null };
+    // Build 17 (cards v2 rule 14): a "next issue" card stays Ready until an effect uses it, with no time limit.
+    if (d.duration === 'Ready until used') {
+      tip.expires = slot === 'used' ? 'Used in ' + weekLabel(state.config, usedWeek) + '.' : slot === 'ready' ? 'Ready: waits with no time limit until it is used.' : null;
+      return tip;
+    }
     if (d.duration !== 'Permanent perk') {
       const cfg = state.config, wk = typeof card.weeks === 'number' ? card.weeks : 0;
       if (wk > 1) tip.duration = 'Next two weeks (2 wk)';
@@ -158,7 +183,8 @@
     }
     const kind = o.kind === 'safe' ? 'filed' : o.success ? 'approved' : 'denied';
     const word = { approved: 'APPROVED', denied: 'DENIED', filed: 'FILED' }[kind];
-    const again = o.ability === 'second-look' ? 'Second Look, ' + (o.success ? 'approved' : 'denied again') : null;
+    const again = o.ability === 'second-look' ? 'Second Look, ' + (o.success ? 'approved' : 'denied again')
+      : o.first ? o.first.card + ', ' + (o.success ? 'approved' : 'denied again') : null;
     return { kind: kind, word: word, say: again ? again + ': ' + what : word.charAt(0) + word.slice(1).toLowerCase() + ': ' + what };
   }
   return { MINUTES_PER_WORKDAY: MINUTES_PER_WORKDAY, MAX_BUBBLES: MAX_BUBBLES, creditLabel: creditLabel, pushCapped: pushCapped, AUTO_MERGE_MS: AUTO_MERGE_MS, mergeAuto: mergeAuto,

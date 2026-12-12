@@ -207,35 +207,7 @@ The price of the next step, in bonus passings, with *n* = the levels already own
 
 ## 3. Cards
 
-### Pool
-
-| Group | Cards | Year perks | Week cards |
-|---|---:|---:|---:|
-| Capacity Engineering | 31 | 20 | 11 |
-| Design | 31 | 20 | 11 |
-| Permitting | 31 | 20 | 11 |
-| Construction | 31 | 20 | 11 |
-| Activation | 31 | 20 | 11 |
-| Fiscal Close | 10 | 10 | 0 |
-| **Total** | **165** | **110** | **55** |
-
-- **Year perk:** takes one of the permanent perk slots (always 6; since 15.1 no end adds a slot) until replaced.
-- **Week card:** takes no slot and works only during the next week. Ribbon Cutting makes week cards last two weeks.
-- Each milestone keeps only four of the old shared effects: speed, week slots, issue shield and sign-off bonus. Everything else is unique to that milestone.
-
-### Draft rules
-
-1. **Tier roll kept:** C 55 / B 30 / A 12 / S 3, rolled per offer. The tier sets the number in the effect. Upgrade tokens still raise a tier.
-2. **★ cards** are offered about **a third as often** as other cards.
-3. **No duplicates** within one draft (as now).
-4. **Cards from the previous draft are less likely** to come back (about ×0.25 weight *(Balance)*).
-5. **An active week card is not offered again** until it ends.
-6. **Fiscal Close cards** have no tier. Fiscal Close Champion guarantees one in each month-close draft.
-
-### Fixes folded in
-
-- Milestone sign-off and pay effects pay **once per Job**, even if the Job finishes that milestone again after rework. This fixes the Design Approval Bonus double-pay.
-- Single-Drop Lane, Simple Route Lane, Over-the-Counter Lane, Single-Housing Crew, Quick Cut Lane and Same-Hub Cut Night are now tree taps instead of cards.
+**Built in release 17.0 (cards v2); the reference is now [`design/cards-v2.md`](cards-v2.md).** It holds the pool (185 families: 35 per milestone, 23 year perks and 12 week cards each, plus 10 Fiscal Close cards; 27 ★ cards), the rules every card follows, the draft rules (★ weight 1/3, the previous draft's cards ×0.25, at most 2 from one milestone, at most one Fiscal Close card), the Ready, tag and counter rules, and every card's final C/B/A/S values. The 165-card plan that stood here (Dec 5, 2026) grew to 185 in the cards v2 design chat: the single-housing lanes and the other 16.3 cards were kept as cards rather than moved into the tree.
 
 ---
 
@@ -310,46 +282,9 @@ The price of the next step, in bonus passings, with *n* = the levels already own
 
 **Build 15.0:** every unlock above is in the game, including the abilities of Utilization Dashboard, War Room, Node Split Program (`design/abilities.md`) and the auto-clicker line D. The ends Capacity Lead and Long-Range Plan came with Build 16 (release 16.0). Ends have levels (section 2, "End levels"). Level caps: ○ 2, □ 4, ⬡ 8, ◎ 2 before any triangle; a triangle adds +3 to what comes after it; each node level after the first adds +1 to the first upgrades of every line. **(Balance)** The 14.0 follow-up reworked these abilities' cooldowns and effects (first pass, shown above; the original numbers are in `design/abilities.md` section 4).
 
-### Year perks (20)
+### Cards
 
-| Card | Effect (C–S) |
-|---|---|
-| Load Study Fast Track *(kept)* | CE works 10–50% faster |
-| Survey Buffer *(kept)* | Issue-added CE work −25–80% |
-| Capacity Sign-off Bonus *(kept, pays bonus)* | 20–100 bonus per multi-housing Job finishing CE |
-| Sticky-Note Queue | The smallest Job in the CE queue always starts next |
-| Peak Season Forecast | CE works 3–12% faster for each Job in its queue (counts up to 5) |
-| Pivot Table Wizard | Clicks on CE Jobs worth +25–100% |
-| Peak-Hour Snapshot ★ | The first Job to start CE each week starts 20–80% done |
-| Clean Handoff | Jobs finishing CE jump to the front of the Design queue. At A/S they also need 5–20% less Design work. |
-| Headroom Margin ★ | Jobs finishing CE deliver +2–8% raw passings |
-| Overbuilt Node | Multi-housing Jobs work 10–40% faster in CE |
-| Second Opinion | CE Risky win chance +5–20% |
-| Near-Miss Reporting | A failed CE Risky roll pays 20–100 bonus |
-| Data Hygiene Audit | CE issues 10–40% less likely |
-| Spreadsheet of Truth | Every 5th Job finishing CE pays 50–200 bonus |
-| Utilization Alarm | While CE is the bottleneck, it works 15–60% faster |
-| Ahead of Schedule | While the CE queue is empty, Design works 10–40% faster |
-| Hub Map Refresh | Same-hub Jobs in the CE queue sort themselves to run back to back |
-| Tribal Knowledge | Each week with no CE issue, CE gains +1–4% speed. It stacks and resets on a CE issue. |
-| Capacity Committee | CE loses 1 slot, but Jobs finishing CE deliver +5–20% raw passings |
-| Shadow Analyst ★ | When CE slots are full, one queued Job still progresses at 25–100% speed |
-
-### Week cards (11)
-
-| Card | Effect (C–S) |
-|---|---|
-| CE Overtime *(kept)* | +1 to +4 CE slots |
-| Weekend Load Study | Every active CE Job starts the week 0.5–2 workdays further along |
-| Triple-Shot Analyst | Clicks on CE Jobs ×2 to ×4 |
-| Load Study Marathon | CE works 50–150% faster, Design 20% slower |
-| Borrowed Designer | +1 to +3 CE slots, Design −1 slot |
-| Issue Freeze | 50–100% chance of no CE issues |
-| Rubber Stamp ★ | The next CE Risky roll is an automatic win |
-| Bulk Survey Pull | Every Job in the CE queue starts 10–40% done |
-| End-of-Week Flush ★ | At week's end, every CE Job over half done finishes CE |
-| Planning Offsite | CE does no work all week. +1 token and 2 extra choices in the next draft. |
-| Capacity Bonus Week | Each Job finishing CE pays 30–120 bonus |
+Capacity Engineering's 35 cards (23 year perks, 12 week cards) and their final values are in [`design/cards-v2.md`](cards-v2.md) section 6.
 
 ---
 
@@ -402,46 +337,9 @@ The price of the next step, in bonus passings, with *n* = the levels already own
 
 **Build 15.0:** every unlock above is in the game, including the abilities of Right-of-Way Desk, Peer Review, Value Engineering (`design/abilities.md`) and the auto-clicker line D. The ends Design Lead and Design Standards came with Build 16 (release 16.0). Ends have levels (section 2, "End levels"). Level caps: ○ 2, □ 4, ⬡ 8, ◎ 2 before any triangle; a triangle adds +3 to what comes after it; each node level after the first adds +1 to the first upgrades of every line. **(Balance)** The 14.0 follow-up reworked these abilities' cooldowns and effects (first pass, shown above; the original numbers are in `design/abilities.md` section 4).
 
-### Year perks (20)
+### Cards
 
-| Card | Effect (C–S) |
-|---|---|
-| Design Fast Track *(kept)* | Design works 10–50% faster |
-| Redline Shield *(kept)* | Issue-added Design work −25–80% |
-| Design Approval Bonus *(kept, pays bonus, once per Job)* | 20–100 bonus per multi-housing Job finishing Design |
-| Redline Reader | Clicks on Design Jobs worth +25–100% |
-| Copy-Paste Engineering ★ | A Job from the same hub as the last Design Job finished starts Design 20–80% done |
-| As-Built Library | Jobs sent back to Design for rework redo it 25–100% faster |
-| Pole Loading Shortcut | Multi-housing Jobs work 10–40% faster in Design |
-| Satellite Walkout | Design issues 10–40% less likely |
-| Plan B Route | Right-of-way losses cost 25–100% fewer passings |
-| Peer Pressure | A Design Risky win also cuts 0.5–2 workdays from that Job's Design |
-| Busy Board | While every Design slot is full, Design works 10–40% faster |
-| Drawing Set Assembly | Every 4th Job finishing Design pays 50–200 bonus |
-| Senior Drafter ★ | Design's first slot works 50–200% faster |
-| Overdesign ★ | Jobs need 10–30% more Design work, but deliver +4–12% raw passings |
-| Standard Details | Each Job finishing Design makes the next 2–8% faster. It stacks up to 5 and resets at month end. |
-| Deadline Panic | Design works 20–80% faster on Thursdays |
-| Interns | +1 Design slot that works at 25–75% speed |
-| Rubber Ducky Review | After a Design Risky loss, the next Design issue has a 50–100% chance to be skipped |
-| Clean Plot | Jobs finishing Design need 5–20% less Permitting work |
-| Napkin Sketch | The first Design Job each week needs 15–60% less work |
-
-### Week cards (11)
-
-| Card | Effect (C–S) |
-|---|---|
-| Contract Drafters *(kept)* | +1 to +4 Design slots |
-| Design Charrette | Design works 50–150% faster, Permitting 20% slower |
-| Crunch Week | Design works 50–200% faster, but Design issues are twice as likely |
-| Redline Party | Each click on a Design Job also clicks the next 1–3 Design Jobs in line |
-| Loaner Drafter | +1 to +3 Design slots, CE −1 slot |
-| Template Sprint | Design Jobs started this week need 10–40% less work |
-| Stamp Day ★ | Jobs finishing Design this week skip the Permitting queue |
-| Reviewer Back From PTO | 50–100% chance of no Design issues |
-| Second Chance ★ | A failed Design Risky roll is rolled again once |
-| Easement Signed | The next Right-of-way conflict costs nothing, Safe or Risky |
-| Field Day | Design does no work this week. Every Design issue is skipped for the rest of the month. |
+Design's 35 cards (23 year perks, 12 week cards) and their final values are in [`design/cards-v2.md`](cards-v2.md) section 7.
 
 ---
 
@@ -494,46 +392,9 @@ The price of the next step, in bonus passings, with *n* = the levels already own
 
 **Build 15.0:** every unlock above is in the game, including the abilities of Plan Checker Liaison, Revision Desk, Master Agreement (`design/abilities.md`) and the auto-clicker line D. The ends Permit Lead and Friends at City Hall came with Build 16 (release 16.0). Ends have levels (section 2, "End levels"). Level caps: ○ 2, □ 4, ⬡ 8, ◎ 2 before any triangle; a triangle adds +3 to what comes after it; each node level after the first adds +1 to the first upgrades of every line. **(Balance)** The 14.0 follow-up reworked these abilities' cooldowns and effects (first pass, shown above; the original numbers are in `design/abilities.md` section 4).
 
-### Year perks (20)
+### Cards
 
-| Card | Effect (C–S) |
-|---|---|
-| Permit Expediter *(kept)* | Permitting works 10–50% faster |
-| Resubmittal Kit *(kept)* | Issue-added Permitting work −25–80% |
-| Permit Issued Bonus *(kept, pays bonus)* | 20–100 bonus per multi-housing Job finishing Permitting |
-| Phone Tag Champion | Clicks on Permitting Jobs worth +25–100% |
-| Knows a Guy ★ | "City requests more drawings" never sends a Job back to Design. It adds 0.5–1.5 workdays instead. |
-| Traffic Control Templates | "Traffic control plan rejected" never costs a slot |
-| Saved Drafts | Jobs sent back from Permitting keep 25–100% of their Permitting progress |
-| Same-Day Permit ★ | Single-housing Jobs have a 10–40% chance to finish Permitting the moment they start |
-| Municipality Bundle | While 2+ Jobs from the same hub are in Permitting, they all work 10–40% faster |
-| Fee Schedule Hack | Each Job finishing Permitting pays 10–40 bonus per housing |
-| Fax Machine ★ | Permitting works 30–120% faster, but every 4th week it jams and Permitting stops on Monday |
-| Permit Calendar | Permitting works 20–80% faster in the last week of each month |
-| Long Wait Payoff ★ | Jobs that waited 2+ days in the Permitting queue deliver +2–8% raw passings |
-| Pre-Filed | Jobs arriving from Design start Permitting 10–40% done |
-| Counter Donuts | +1 Permitting slot on Mondays and Tuesdays (+2 at A/S) |
-| Priority Lane | Multi-housing Jobs always start Permitting before single-housing ones, and work 5–20% faster |
-| Paper Trail | Each Permitting issue taken Safe pays 30–120 bonus |
-| Clean Record | A month with no Permitting issue pays 100–400 bonus |
-| Inspection Ready | Jobs finishing Permitting need 5–20% less Construction work |
-| Rush Fee | Permitting works 25–100% faster, but each Job finishing Permitting costs 10 bonus |
-
-### Week cards (11)
-
-| Card | Effect (C–S) |
-|---|---|
-| Permit Runner *(kept)* | +1 to +4 Permitting slots |
-| Camp Out at City Hall | Permitting works 50–150% faster, Design −1 slot |
-| Speed Dial | Each click on a Permitting Job also pays 1–4 bonus (up to 200 a week) |
-| Council Recess | No new Permitting issues, but Permitting works 20% slower |
-| Expedite Fee | Spend 50 bonus per Job: 1–4 queued Permitting Jobs start 50% done |
-| Resubmittal Day ★ | Jobs back in Design for more drawings return to Permitting at once, progress restored |
-| Blanket Week | Jobs from the same hub as one already in Permitting need 20–60% less work |
-| Walk-In Window | Single-housing Jobs need 30–90% less Permitting work |
-| Holiday Week | Permitting does nothing this week, then works 100–250% faster the week after |
-| TCP Pre-Approved | The next "Traffic control plan rejected" costs nothing |
-| Lucky Stamp ★ | The next failed Permitting Risky roll can't send a Job back to Design. It becomes +1 workday instead. |
+Permitting's 35 cards (23 year perks, 12 week cards) and their final values are in [`design/cards-v2.md`](cards-v2.md) section 8.
 
 ---
 
@@ -588,46 +449,9 @@ Construction works per housing, so many effects act on single housings.
 
 **Build 15.0:** every unlock above is in the game, including the abilities of Spare Crew, Utility Coordinator, Night Shift (`design/abilities.md`) and the auto-clicker line D. The ends Construction Manager and Ribbon Cutting came with Build 16 (release 16.0). Ends have levels (section 2, "End levels"). Level caps: ○ 2, □ 4, ⬡ 8, ◎ 2 before any triangle; a triangle adds +3 to what comes after it; each node level after the first adds +1 to the first upgrades of every line. **(Balance)** The 14.0 follow-up reworked these abilities' cooldowns and effects (first pass, shown above; the original numbers are in `design/abilities.md` section 4).
 
-### Year perks (20)
+### Cards
 
-| Card | Effect (C–S) |
-|---|---|
-| Crew Productivity *(kept)* | Construction works 10–50% faster |
-| Locate Shield *(kept)* | Issue-added Construction work −25–80% |
-| Build Complete Bonus *(kept, pays bonus)* | 20–100 bonus per multi-housing Job finishing Construction |
-| Crew Check-In *(kept, reworked)* | Auto-clicks the oldest active Construction Job 1–2.5 times a second at 1×. No hover, scales with game speed. |
-| Foreman's Whistle | Clicks on Construction Jobs worth +25–100% |
-| Hydro-Vac Truck ★ | Locate miss 50–100% less likely |
-| Boring Machine | Multi-housing Jobs work 10–40% faster in Construction |
-| Aerial Strand Crew | The first housing of each Job builds 20–80% faster |
-| Crew Morale | Each housing finished in a week makes Construction 1–3% faster that week, up to 15% |
-| Spare Parts Van | Crew no-show delays −25–100% |
-| Summer Season | Construction works 20–80% faster June to August, and 10% slower in December and January |
-| Traffic Flagger | Construction issues 10–40% less likely |
-| Subcontractor ★ | +1 to +3 Construction slots, but Jobs in them need 10% more work |
-| Extra Drops ★ | Each finished housing adds +1–4% to its Job's raw passings |
-| Daily Huddle | Construction works 20–80% faster on Mondays |
-| Material Stockpile | Jobs arriving from Permitting start their first housing 10–40% done |
-| Lowball Bid | Construction works 25–100% faster, but Construction issues are 50% more likely |
-| Safety Bonus | Each week with no Construction issue pays 30–120 bonus |
-| Crew Swap ★ | When a housing finishes, its crew gives another active Construction Job 0.25–1 workday of progress |
-| Restoration Crew | Jobs finishing Construction need 5–20% less Activation work |
-
-### Week cards (11)
-
-| Card | Effect (C–S) |
-|---|---|
-| Second Crew *(kept)* | +1 to +4 Construction slots |
-| Night Work | Construction works 50–150% faster, Activation −1 slot |
-| Pizza Lunch | Clicks on Construction Jobs ×2 to ×4 |
-| Mutual Aid ★ | +2 to +5 Construction slots on Monday and Tuesday |
-| Paint Marks Week | No Locate miss, and Construction works 10–40% faster |
-| Rain Delay | Construction stops Monday and Tuesday, then works 100–250% faster for the rest of the week |
-| Crew Bonus Pay | Each finished housing pays 10–40 bonus |
-| Punch-List Day ★ | At week's end, every Job with only one housing left finishes it |
-| Equipment Rental | Jobs with 3+ housings work 30–90% faster |
-| Inspector On Site | Jobs finishing Construction skip the Activation queue |
-| Backup Crew on Call | The next Crew no-show costs nothing |
+Construction's 35 cards (23 year perks, 12 week cards) and their final values are in [`design/cards-v2.md`](cards-v2.md) section 9.
 
 ---
 
@@ -682,65 +506,15 @@ Activation is where Jobs clear and are scored, so raw-passing effects here pay o
 
 **Build 15.0:** every unlock above is in the game, including the abilities of Light Meter, NOC Liaison, Launch Party (`design/abilities.md`) and the auto-clicker line D. The ends Activation Lead and Fiscal Close Champion came with Build 16 (release 16.0). Ends have levels (section 2, "End levels"). Level caps: ○ 2, □ 4, ⬡ 8, ◎ 2 before any triangle; a triangle adds +3 to what comes after it; each node level after the first adds +1 to the first upgrades of every line. **(Balance)** The 14.0 follow-up reworked these abilities' cooldowns and effects (first pass, shown above; the original numbers are in `design/abilities.md` section 4).
 
-### Year perks (20)
+### Cards
 
-| Card | Effect (C–S) |
-|---|---|
-| Splice Crew Surge *(kept)* | Activation works 10–50% faster |
-| Light Level Buffer *(kept)* | Issue-added Activation work −25–80% |
-| Activation Credit *(kept, pays bonus)* | 20–100 bonus per multi-housing Job finishing Activation |
-| Bridge Line Regular | Clicks on Activation Jobs worth +25–100% |
-| Fusion Splicer ★ | "Light levels failing" 50–100% less likely |
-| Cut Sheet | Multi-housing Jobs work 10–40% faster in Activation |
-| Change Freeze Waiver | "Maintenance window missed" never costs a slot |
-| Night Owl NOC | Activation works 20–80% faster on Wednesdays and Thursdays |
-| Light Meter Calibration | Activation issues 10–40% less likely |
-| First Light ★ | The first Job to clear each week delivers +5–20% raw passings |
-| Soft Launch | Jobs clear with 10–25% of their Activation work still left, but deliver 5% fewer passings |
-| Customer Waitlist | Each clearing Job pays bonus worth 2–8% of its passings |
-| Sweep & Balance | Within a Job, each housing after the first finishes Activation 5–20% faster |
-| Hot Cut ★ | A Job that walks straight into a free Activation slot works 25–100% faster |
-| Double-Booked Window | +1 Activation slot, but Activation issues are 50% more likely |
-| Cutover Calendar | Activation works 30–120% faster in the week after each month close |
-| Five-Star Install ★ | Each clearing Job has a 5–20% chance to pay bonus equal to its full passings |
-| Spare Optics | "Light levels failing" hits only one housing instead of all |
-| Pre-Provisioned | Jobs arriving from Construction start Activation 10–40% done |
-| Truck Roll Avoidance | Activation works 25–100% faster, but clearing Jobs deliver 3% fewer raw passings |
-
-### Week cards (11)
-
-| Card | Effect (C–S) |
-|---|---|
-| Extra Cut Window *(kept)* | +1 to +4 Activation slots |
-| All-Night Cutover | Activation works 50–150% faster, Construction −1 slot |
-| Hold Music | Clicks on Activation Jobs ×2 to ×4 |
-| Change Freeze | No Activation issues, but Activation −1 slot |
-| Clean Bill | The next Activation issue costs nothing |
-| Launch Week ★ | Clearing Jobs deliver +5–20% raw passings |
-| Bonus Turn-Up | Each clearing Job pays 30–120 bonus |
-| Mass Cutover ★ | At week's end, every Activation Job more than three-quarters done clears |
-| Field Verification | Jobs starting Activation this week need 10–40% less work |
-| Customer Callback | Jobs clearing this week count double for Fiscal Close cards |
-| Quiet Night | Activation does no work this week. Next week, the first 1–3 Jobs to reach it clear instantly. |
+Activation's 35 cards (23 year perks, 12 week cards) and their final values are in [`design/cards-v2.md`](cards-v2.md) section 10.
 
 ---
 
 ## 11. Fiscal Close cards (10)
 
-Scoring cards that turn good weeks and months into bonus passings. They never change raw passings. They have no tier and take a permanent perk slot.
-
-| Card | Effect |
-|---|---|
-| Same Hub, Same Night *(kept)* | The first same-hub pair to clear in a week pays bonus worth 50% of their passings |
-| Strong Finish *(kept)* | A week with 3+ clears pays bonus worth 20% of that week's passings |
-| Clean Sweep | A month where every week cleared at least one Job pays bonus worth 10% of the month's raw passings |
-| Over Goal | Month close pays an extra 25% of the amount the month beat its goal by |
-| Big Job Energy | Jobs with 4+ housings pay bonus worth 15% of their passings |
-| Hub Hat Trick | 3 Jobs from the same hub clearing in one week pay bonus worth 30% of their passings |
-| Quarter Close | Each quarter close pays bonus worth 5% of the quarter's raw passings (on top of the 3% quarterly budget every close pays) |
-| Clearing Streak | Each week in a row with a clear pays bonus worth 2% of that week's passings, stacking to 20% |
-| Comeback Story | A month that was behind after Week 3 but beats its goal pays bonus worth 20% of its raw passings |
-| Audit Proof | All bonus payouts from other cards +25% |
+Scoring cards that turn good weeks and months into bonus passings; no tier, a permanent perk slot, never raw passings. The ten cards, their final rules and how Fiscal Close Champion and Audit Proof boost them are in [`design/cards-v2.md`](cards-v2.md) section 11.
 
 ---
 
@@ -764,7 +538,7 @@ Scoring cards that turn good weeks and months into bonus passings. They never ch
    - Deferred to the next update: abilities and the 3-ability limit, auto-clickers, and the draft, token and perk ends.
 4. **Build 14.0, abilities:** the 15 abilities, the 3-slot picker, dock buttons and keys 1-3, the ability card on an issue and the offer on a lost roll, per-Job tracking of issue-added work, the 5 auto-clickers, and each week's issue planned a week ahead (so Forecast is exact); save migration from Build 13 (`design/abilities.md`).
 5. **Build 15.0, tech tree rework** (done; `design/tree-v2.md`, `design/tech-tree.md`): four lines from a centred node, line D auto-clickers, caps by shape, node and end levels; save migration from Build 14. **Next:** the ten draft, token and perk ends (Round 9 mockups first; levels in `design/tree-v2.md` section 3).
-6. **Cards:** the 165-card pool and the new draft rules.
+6. **Release 17.0, cards v2** (done; `design/cards-v2.md`): the 185-card pool, the new draft rules, Ready cards and "in effect now" tags; save migration from Build 16 (Build 17).
 7. **Issues:** new Risky odds and rewards, Crew no-show fix, permit-stamp animation.
 
 Then roadmap step 5, Balance, tunes everything marked *(Balance)*.

@@ -39,7 +39,7 @@
   function cardName(config, id, r) {
     const f = family(config, id);
     if (!f) return 'Unknown perk';
-    return f.name + ' (' + (f.category === 'stage' ? rarityName(r) : 'Scoring card') + ')';
+    return f.name + ' (' + ((f.kind ? f.kind !== 'fiscal' : f.category === 'stage') ? rarityName(r) : 'Scoring card') + ')';
   }
   function stageName(config, id) { const st = config.stages.find(function (s) { return s.id === id; }); return st ? st.name : id; }
   function weekLabel(config, w) {
@@ -324,7 +324,7 @@
       ['Tokens earned / spent', num(p.tokensEarned) + ' earned, ' + num(p.tokensSpent) + ' spent'],
       ['One-shot cards used', num(p.oneShotsUsed)],
       snap.delivery.bonusBySource
-        ? ['Bonus passings by source', num(snap.delivery.bonusBySource.signOff) + ' from sign-off cards, ' + num(snap.delivery.bonusBySource.fiscal) + ' from Fiscal Close cards, ' +
+        ? ['Bonus passings by source', num(snap.delivery.bonusBySource.signOff) + ' from milestone cards, ' + num(snap.delivery.bonusBySource.fiscal) + ' from Fiscal Close cards, ' +
           num(snap.delivery.bonusBySource.payout) + ' from month-end payouts']
         : ['Scoring-card bonus credit', signed(snap.delivery.scoringCardBonus) + (snap.delivery.milestoneBonus ? ' <span class="meta">(plus ' + num(snap.delivery.milestoneBonus) + ' milestone credit from perks)</span>' : '')],
       ['Final loadout', p.loadout.length ? p.loadout.map(function (c) { return esc(cardName(config, c.f, c.r)); }).join('<br>') : none]

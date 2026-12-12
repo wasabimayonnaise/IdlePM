@@ -49,9 +49,9 @@
   const RANK = { S: 4, A: 3, B: 2, C: 1 };
   function draftGood(E, s) {
     const offers = s.draft.offered.map(function (c, i) { return { c: c, i: i, f: E.family(s, c.familyId) }; })
-      .filter(function (o) { return o.f.category === 'stage' && THROUGHPUT.indexOf(o.f.mechanic) >= 0; })
+      .filter(function (o) { return o.f.kind !== 'fiscal' && THROUGHPUT.indexOf(o.f.mechanic) >= 0; })
       .sort(function (a, b) { return (THROUGHPUT.indexOf(a.f.mechanic) - THROUGHPUT.indexOf(b.f.mechanic)) || RANK[b.c.rarity] - RANK[a.c.rarity]; });
-    const nextWeekOnly = s.draft.offered.findIndex(function (c) { return E.family(s, c.familyId).duration === 'nextWeek'; });
+    const nextWeekOnly = s.draft.offered.findIndex(function (c) { return E.family(s, c.familyId).kind === 'week'; });
     let idx = offers.length ? offers[0].i : (nextWeekOnly >= 0 ? nextWeekOnly : 0);
     return E.pickCard(s, idx, weakestPerk(s));
   }
@@ -113,9 +113,9 @@
   }
   function mixedValue(E, s, b, card) {
     const f = E.family(s, card.familyId);
-    const perm = f.duration === 'permanent';
+    const perm = f.kind !== 'week';
     const weeks = perm ? Math.max(1, b.weeksLeft) : 1;
-    if (f.category === 'fiscal') {
+    if (f.kind === 'fiscal') {
       const eff = f.effects[0];
       if (eff.type === 'weeklyBonus') return b.jobsPerWeek >= eff.minJobs ? eff.share * b.raw * weeks : 0;
       if (eff.type === 'pairBonus') return b.pairSeen ? eff.share * 2 * b.avgJob * weeks : 0;
@@ -138,7 +138,7 @@
   function bestIndex(values) { return values.reduce(function (bi, v, i, a) { return v > a[bi] ? i : bi; }, 0); }
   function draftMixed(E, s) {
     const b = boardStats(E, s);
-    const offers = s.draft.offered.map(function (c, i) { return { i: i, v: mixedValue(E, s, b, c), perm: E.family(s, c.familyId).duration === 'permanent' }; })
+    const offers = s.draft.offered.map(function (c, i) { return { i: i, v: mixedValue(E, s, b, c), perm: E.family(s, c.familyId).kind !== 'week' }; })
       .sort(function (x, y) { return y.v - x.v || x.i - y.i; });
     const full = s.equipped.length >= s.config.maxPermanentPerks;
     if (!full) return E.pickCard(s, offers[0].i);
@@ -155,7 +155,7 @@
   //    and the best upgrade gain; take the largest positive one, otherwise Skip Draft.
   function draftMixedPlus(E, s) {
     let b = boardStats(E, s);
-    const value = function () { return s.draft.offered.map(function (c, i) { return { i: i, v: mixedValue(E, s, b, c), perm: E.family(s, c.familyId).duration === 'permanent' }; }); };
+    const value = function () { return s.draft.offered.map(function (c, i) { return { i: i, v: mixedValue(E, s, b, c), perm: E.family(s, c.familyId).kind !== 'week' }; }); };
     let offers = value();
     if (s.tokens > 0 && !s.draft.rerolled && Math.max.apply(null, offers.map(function (o) { return o.v; })) < 0.25 * b.raw) {
       if (E.rerollDraft(s).ok) { b = boardStats(E, s); offers = value(); }
@@ -296,6 +296,7 @@
       s.abilities.slots.forEach(function (id) { if (id && E.abilityCheck(s, id).ok) E.fireAbility(s, id); });
     };
     for (let w = 1; w <= weeks; w++) {
+      if (opts.beforeWeek) opts.beforeWeek(s, ctx, w);
       if (pol.queue) manageQueues(E, s);
       E.startWeek(s, ctx.t);
       const step = E.dayMs(s) / 2;
@@ -317,10 +318,32 @@
         }
       }
       E.endWeek(s);
+      if (opts.afterEndWeek) opts.afterEndWeek(s, ctx, w);
       if (s.phase === 'recap' && w < weeks) E.continueToNextMonth(s);
       if (s.phase === 'draft') DRAFTS[pol.cards](E, s);
       if (opts.tree) treeClose(E, s, ctx, opts.tree);
     }
+  }
+  // One week as playWeeks plays it, without abilities or diagnostics: tests/sim-cards.js replays a week with one card
+  // taken out to see whether the card did anything (it checks each run that an empty replay gives the same week).
+  // opts.beforeWeek(s, ctx, w) and opts.afterEndWeek(s, ctx, w), in playWeeks, are its hooks; nothing else uses them.
+  function playOneWeek(E, s, pol, opts, ctx) {
+    const resolve = function () {
+      const o = s.issue.options, ab = opts.abilities && E.issueAbility ? E.issueAbility(s) : null;
+      const choice = ab && ab.ready ? 2 : pol.issues === 'cheap' ? (issueCost(o[1]) < issueCost(o[0]) ? 1 : 0) : 0;
+      const r = E.resolveIssue(s, choice, ctx.t);
+      if (r.pending) { if (opts.abilities) E.useLossAbility(s, ctx.t); else E.acceptResult(s, ctx.t); }
+    };
+    if (pol.queue) manageQueues(E, s);
+    E.startWeek(s, ctx.t);
+    const step = E.dayMs(s) / 2;
+    while (s.phase === 'running') {
+      if (pol.queue) { E.pause(s, ctx.t); manageQueues(E, s); E.resume(s, ctx.t); }
+      ctx.t += step;
+      E.syncClock(s, ctx.t);
+      if (s.issue) resolve();
+    }
+    E.endWeek(s);
   }
   function treeClose(E, s, ctx, mode) {
     const win = E.treeWindow(s);
@@ -355,5 +378,5 @@
     return { state: s, log: ctx.log, closes: ctx.closes, years: years };
   }
 
-  return { playMonth: playMonth, playRun: playRun, playYears: playYears, buyTree: buyTree, manageQueues: manageQueues, remainingWork: remainingWork, PRESETS: PRESETS };
+  return { playOneWeek: playOneWeek, playMonth: playMonth, playRun: playRun, playYears: playYears, buyTree: buyTree, manageQueues: manageQueues, remainingWork: remainingWork, PRESETS: PRESETS };
 });

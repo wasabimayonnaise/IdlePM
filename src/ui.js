@@ -15,6 +15,21 @@
   const url = { seeds: {}, custom: [], warnings: [] };
   if (params.get('week')) { url.weekSeconds = Math.max(1, Number(params.get('week'))); url.custom.push('week=' + url.weekSeconds); }
   if (params.get('issueChance')) { url.issueChance = Math.min(1, Math.max(0, Number(params.get('issueChance')))); url.custom.push('issueChance=' + url.issueChance); }
+  // ?pool=<group> (ce, design, permitting, construction, activation, fc): a test option for hand-testing new cards; every
+  // draft, the opening draft too, deals only that group's cards (engine testPool). Recorded as a custom setting.
+  if (params.get('pool')) {
+    const g = params.get('pool');
+    if (['ce', 'design', 'permitting', 'construction', 'activation', 'fc'].indexOf(g) >= 0) { url.pool = g; url.custom.push('pool=' + g); }
+    else url.warnings.push('Ignored ?pool=' + g + ': use ce, design, permitting, construction, activation or fc.');
+  }
+  // ?offer=<card>,<card>,... : a test option for hand-testing chosen cards; they are dealt first in every draft (the
+  // opening draft too, if they are Opening cards) unless held (engine testOffers). A card is named by its id or its name
+  // with hyphens (rubber-stamp; the list is in tests/browser/README.md). Recorded as a custom setting.
+  if (params.get('offer')) {
+    const named = E.offerIds(PM.config.cardFamilies, params.get('offer').split(','));
+    if (named.ids.length) { url.offer = named.ids; url.custom.push('offer=' + named.ids.join(',')); }
+    if (named.unknown.length) url.warnings.push('Ignored ?offer= card' + (named.unknown.length === 1 ? ' ' : 's ') + named.unknown.join(', ') + ': not a card (use its name with hyphens, e.g. rubber-stamp).');
+  }
   const urlSeed = function (name, apply) {
     const raw = params.get(name);
     if (!raw) return;
@@ -30,6 +45,8 @@
   function createRun(seed, seedSource) {
     const config = JSON.parse(JSON.stringify(PM.config));
     if (url.issueChance !== undefined) config.issues.chance = url.issueChance;
+    if (url.pool) config.testPool = url.pool;
+    if (url.offer) config.testOffer = url.offer.slice();
     config.autoWeekReport = true;
     const opts = { seed: seed, seeds: Object.assign({}, url.seeds) };
     if (url.weekSeconds) opts.weekSeconds = url.weekSeconds;
@@ -411,6 +428,7 @@
     notes = SH.notes({
       issue: issueJob ? { jobId: issueJob, title: state.issue.title } : null,
       neck: model.neck ? { name: model.neck.st.name, queued: model.neck.order.length } : null,
+      cards: E.cardWarnings(state),
       report: state.phase === 'draft' && last ? { label: state.config.months[Math.floor((last.week - 1) / state.config.weeksPerMonth)].name + ' week ' + ((last.week - 1) % state.config.weeksPerMonth + 1) } : null,
       goal: m.target > 0 && E.monthMet(state.totals.rawPassings, m.target) ? { month: m.name, raw: state.totals.rawPassings, target: m.target } : null,
       tokens: state.tokens >= E.maxTokens(state) ? { n: state.tokens, max: E.maxTokens(state) } : null
@@ -433,7 +451,7 @@
   // Chips are focusable and show the shared perk tooltip on hover or focus; empty slots are plain spans.
   function chip(card, cls, slot, week) {
     const d = E.describeCard(state, card);
-    return '<span class="chip r-' + (d.rarity || 'F') + ' ' + (cls || '') + '" tabindex="0" aria-describedby="perk-tip" data-perk="' + esc(card.familyId) +
+    return '<span class="chip r-' + (d.rarity || 'F') + ' ' + (cls || '') + (slot === 'ready' ? ' rdy' : '') + '" tabindex="0" aria-describedby="perk-tip" data-perk="' + esc(card.familyId) +
       '" data-rarity="' + esc(card.rarity || '') + '" data-slot="' + (slot || 'permanent') + '"' + (week ? ' data-week="' + week + '"' : '') + '>' +
       (d.rarity ? '[' + d.rarity + '] ' : '[FC] ') + esc(d.name) + '</span>';
   }
@@ -443,16 +461,32 @@
   // The mini perk card: the card face's proportion (13:17) at one small size, with only the tier letter, the rarity and the
   // name. Since 15.1 only the hands use it: the desktop board's perk hand and the phone's perk sheet (design-system.md,
   // "Perk cards"); everything else draws the full card face (cardFace). Hover, focus or a tap shows the full face. A
-  // one-shot in the hand says This week or Next week instead of its rarity and keeps the crystal ring. A long name wraps
+  // one-shot in the hand says This week or Next week instead of its rarity (17.0 step 7: in its rarity colour, not teal). A long name wraps
   // (hyphenated) at the same size as every other name: names never shrink to fit.
   // o: { as: 'hand' | 'sheet', slot, small, key, on (sheet) }
+  // 17.0 step 5: a card in play whose effect switches on and off carries a small tag while it is in effect (E.cardStatus):
+  // green ON, or a downside's orange word (Fax Machine JAMMED). It pulses once as it switches on (not with reduced motion):
+  // the pulse class stays for TAG_PULSE_MS, so a redraw in between keeps it and the next one drops it.
+  const TAG_PULSE_MS = 700, tagSeen = {};
+  function cardTag(card, slot) {
+    const key = card.familyId, now = Date.now();
+    // A card seen before (waiting for its week, say) pulses when its tag first shows; one first seen on load does not.
+    if (slot !== 'permanent' && slot !== 'active') { if (!tagSeen[key]) tagSeen[key] = { kind: null, at: 0 }; return ''; }
+    const st = E.cardStatus(state, card);
+    const was = tagSeen[key], kind = st ? st.kind + ':' + st.tag : null;
+    if (!was || was.kind !== kind) tagSeen[key] = { kind: kind, at: now };
+    if (!st) return '';
+    const pulse = was !== undefined && now - tagSeen[key].at < TAG_PULSE_MS && !reducedMotion();
+    return '<span class="ctag ctag-' + st.kind + (pulse ? ' pulse' : '') + '" data-test="card-tag" data-tag="' + st.kind + '" title="' +
+      esc(st.kind === 'on' ? 'In effect now' : st.note) + '">' + esc(st.tag) + '</span>';
+  }
   function miniCard(card, o) {
     const d = E.describeCard(state, card), letter = d.rarity || 'FC', slot = o.slot || 'permanent';
-    const label = o.small ? (slot === 'next' ? 'Next week' : 'This week') : d.rarity ? d.rarityName : 'Scoring';
-    const cls = 'chip mcard r-' + (d.rarity || 'F') + (o.small ? ' small' : '');
+    const label = o.small ? (slot === 'next' ? 'Next week' : slot === 'ready' ? 'Ready' : 'This week') : d.rarity ? d.rarityName : 'Scoring';
+    const cls = 'chip mcard r-' + (d.rarity || 'F') + (o.small ? ' small' : '') + (slot === 'ready' ? ' rdy' : '');
     const name = esc(label + ' perk: ' + d.name);
-    const inner = SH.cardFrame(card.familyId + ':' + (card.rarity || 'F'), { mini: true }) + '<span class="mc-top" aria-hidden="true"><span class="ix-l">' + letter + '</span><span class="rar-label">' + esc(label) + '</span></span>' +
-      '<span class="perk-name" aria-hidden="true">' + esc(FB.nameBreaks(d.name)) + '</span>';
+    const inner = SH.cardFrame(card.familyId + ':' + (card.rarity || 'F'), { mini: true }) + '<span class="mc-top" aria-hidden="true" data-test="mini-top"><span class="ix-l" data-test="mini-tier">' + letter + starMark(d, true) + '</span><span class="rar-label" data-test="mini-label">' + esc(label) + '</span></span>' +
+      '<span class="perk-name" aria-hidden="true" data-test="mini-name">' + esc(FB.nameBreaks(d.name)) + '</span>' + cardTag(card, slot);
     if (o.as === 'sheet') return '<button type="button" class="' + cls + '" data-test="perk-card" data-perk-key="' + esc(o.key) + '" aria-pressed="' + !!o.on + '" aria-label="' + name + '">' + inner +
       '<span class="selt" aria-hidden="true">Selected</span></button>';
     return '<span class="' + cls + '" tabindex="0" role="img" aria-label="' + name + '"' + perkTipAttrs(card, slot) + '>' + inner + '</span>';
@@ -476,18 +510,23 @@
   function perkDetailHtml(key) {
     const i = key.indexOf(':'), slot = key.slice(0, i), fid = key.slice(i + 1);
     const res = state.cardReserve && state.cardReserve.card ? [state.cardReserve.card] : [];
-    const card = (slot === 'permanent' ? state.equipped : slot === 'active' ? state.activeWeekCards : slot === 'reserved' ? res : state.nextWeekCards).find(function (c) { return c.familyId === fid; });
+    const card = (slot === 'permanent' ? state.equipped : slot === 'active' ? state.activeWeekCards : slot === 'reserved' ? res : slot === 'ready' ? state.readyCards : state.nextWeekCards).find(function (c) { return c.familyId === fid; });
     if (!card) return null;
     return cardFace(card, { as: 'static', hook: 'perk-detail-card', slot: slot });
   }
+  // 17.0: the Stacking rules, in the player's words: the phone Perks sheet's box (one paragraph) and the desktop hand's
+  // "Stacking rules" tip (one line each).
+  const STACKING = ['Speed bonuses in a milestone add up.', 'Each card can be held once.',
+    'Card boosts (Design Standards, Sheet Set Standards, Audit Proof, Champion) add up and never boost each other.',
+    'Numbers round once, after all boosts.', 'Ready cards wait until used.', 'Counts show in a card\'s tooltip or details.'];
   function perkSheetHtml() {
     const max = state.config.maxPermanentPerks, maxTokens = E.maxTokens(state);
     let grid = '';
     for (let i = 0; i < max; i++) grid += state.equipped[i] ? sheetCard(state.equipped[i], 'permanent') : miniHole('open');
-    const one = state.activeWeekCards.map(function (c) { return ['active', c]; }).concat(state.nextWeekCards.map(function (c) { return ['next', c]; }));
+    const one = state.activeWeekCards.map(function (c) { return ['active', c]; }).concat(state.nextWeekCards.map(function (c) { return ['next', c]; }),
+      (state.readyCards || []).map(function (c) { return ['ready', c]; }));
     if (perkSel && !perkDetailHtml(perkSel)) perkSel = null;
-    const detail = perkSel ? perkDetailHtml(perkSel) : '<span class="pd-hint">Tap a card for its details.</span><span class="pd-eff">Stacking rules: speed % bonuses on a stage add together. ' +
-      'Each card family can be held once. Scoring: milestone credit and Same Hub pair first, then weekly multipliers, then round once.</span>';
+    const detail = perkSel ? perkDetailHtml(perkSel) : '<span class="pd-hint">Tap a card for its details.</span><span class="pd-eff">' + STACKING.join(' ') + '</span>';
     return '<div class="psheet framed" role="dialog" aria-modal="false" aria-labelledby="psheet-title" data-test="perk-sheet">' + SH.frame('perk-sheet', { pencil: true, cut: true }) +
       '<header class="ps-head"><div><span class="label">Perk hand · week keeps running</span><h2 id="psheet-title">Equipped ' + state.equipped.length + ' / ' + max + '</h2></div>' +
       '<span class="label tokens" role="img" aria-label="Tokens ' + state.tokens + ' of ' + maxTokens + '">Tokens ' + pips(state.tokens, maxTokens) + '</span></header>' +
@@ -498,8 +537,8 @@
       '<div class="ps-detail" data-test="perk-detail" aria-live="polite">' + detail + '</div>' +
       '<footer class="ps-foot"><div class="ps-one"><span class="label">This week</span>' + (one.length ? one.map(function (x) {
         const d = E.describeCard(state, x[1]), key = x[0] + ':' + x[1].familyId;
-        return '<button type="button" class="ps-chip r-' + (d.rarity || 'F') + '" data-test="perk-card" data-perk-key="' + esc(key) + '" aria-pressed="' + (perkSel === key) + '">' +
-          esc(d.name) + (x[0] === 'next' ? ' · next week' : '') + '</button>';
+        return '<button type="button" class="ps-chip r-' + (d.rarity || 'F') + (x[0] === 'ready' ? ' rdy' : '') + '" data-test="perk-card" data-perk-key="' + esc(key) + '" aria-pressed="' + (perkSel === key) + '">' +
+          esc(d.name) + (x[0] === 'next' ? ' · next week' : x[0] === 'ready' ? ' · ready' : '') + cardTag(x[1], x[0]) + '</button>';
       }).join('') : '<span class="meta">none</span>') + '</div>' +
       '<button type="button" class="pf-primary" data-test="perks-close" data-perks-close="1">Close</button></footer></div>';
   }
@@ -542,10 +581,9 @@
     const maxTokens = E.maxTokens(state);
     html += '</div><div class="hand-info"><span class="label">Perks ' + state.equipped.length + '/' + max + '</span>' +
       '<span class="label tokens" role="img" aria-label="Tokens ' + state.tokens + ' of ' + maxTokens + '">Tokens ' + pips(state.tokens, maxTokens) + balloon('tokens') + '</span>' +
-      '<span class="label rules" tabindex="0" aria-describedby="perk-tip" data-tip-title="Stacking rules" data-tip="Speed % bonuses on a stage add together.|Each card family can be held once.|' +
-      'Scoring: milestone credit and Same Hub pair (job level) first, then weekly multipliers, then round once.">Stacking rules</span></div>';
+      '<span class="label rules" tabindex="0" aria-describedby="perk-tip" data-tip-title="Stacking rules" data-tip="' + esc(STACKING.join('|')) + '">Stacking rules</span></div>';
     const one = state.activeWeekCards.map(function (c) { return handCard(c, 'active', true); })
-      .concat(state.nextWeekCards.map(function (c) { return handCard(c, 'next', true); }));
+      .concat(state.nextWeekCards.map(function (c) { return handCard(c, 'next', true); }), (state.readyCards || []).map(function (c) { return handCard(c, 'ready', true); }));
     if (one.length) html += '<div class="hand small-cards" aria-label="One-shot perks">' + one.join('') + '</div>';
     // Rebuild only on change, so a hovered or focused card survives the 200 ms clock refresh.
     if (html === lastPerks) return;
@@ -682,9 +720,9 @@
       const slots = E.stageSlots(state, st.id);
       return { st: st, order: order, active: active, used: used, slots: slots, free: Math.max(0, slots - used) };
     });
-    let neck = null;
-    cols.forEach(function (c) { if (c.free === 0 && c.order.length && (!neck || c.order.length > neck.order.length)) neck = c; });
-    return { cols: cols, neck: neck };
+    // The bottleneck is the engine's rule (E.bottleneck), so the board and the cards always agree.
+    const at = E.bottleneck(state);
+    return { cols: cols, neck: cols.find(function (c) { return c.st.id === at; }) || null };
   }
   function renderBoard(model) {
     if (drag) return;
@@ -696,12 +734,14 @@
     let html = '';
     cols.forEach(function (c) {
       const st = c.st;
-      const speedPct = E.perk(state, 'speed', st.id);
+      // The milestone's card speed for every Job (17.0: every card's speed effect without a Job condition, e.g. Load Study
+      // Marathon's Design -20%; a Job's own conditions show on its tile).
+      const speedPct = E.cardSum(state, 'speed', 'speedPct', st.id);
       const unit = st.level === 'job' ? 'Job' : 'housing';
       html += '<section class="col ms-' + st.id + (c === neck ? ' bottleneck' : '') + (st.id === phoneStage ? ' on' : '') + '" id="col-' + st.id + '" data-test="stage-' + st.id + '" data-stage="' + st.id + '"><div class="col-head">' +
         '<span class="badge' + (c === neck ? ' neck-ring' : '') + '" data-test="station-badge" aria-hidden="true">' + SH.compass(st.id) + STATION[st.id] + (c === neck ? balloon('neck', true) : '') + '</span><h2>' + esc(st.name) + '</h2>' +
         '<div class="slots label"><span aria-hidden="true">' + pips(c.used, c.slots) + '</span>' + (c === neck ? ' <b class="neck-label" data-test="neck-label">BOTTLENECK</b>' : c.free === 0 ? ' FULL' : '') + ' · ' + (unit === 'housing' ? 'housing · ' : '') +
-        '×' + fmt(st.speed) + (speedPct ? ' +' + speedPct + '%' : '') +
+        '×' + fmt(st.speed) + (speedPct ? (speedPct > 0 ? ' +' : ' −') + Math.abs(speedPct) + '%' : '') +
         '<span class="sr-only">: ' + c.used + ' of ' + c.slots + ' ' + unit + ' slots in use' + (c === neck ? ', bottleneck' : '') + '</span></div>' +
         (state.abilities ? '<div class="ab-head">' + abilityHead(st.id) + '</div>' : '') + '</div>';
       // Phone: the column's frame is drawn on a layer over the trough (col-frame), so it stays put while the trough scrolls;
@@ -922,11 +962,14 @@
       const r = E.followUp(state, follow.dataset.followUp, Date.now(), follow.dataset.followStage);
       message = r.ok ? '' : r.reason; // success feedback is the pop; failure reasons stay in the status line
       if (r.ok) {
-        ST.onFollowUp(state, ev.detail === 0 ? 'keyboard' : 'mouse', r.workDays, Date.now(), clickWindow); // detail 0: Space/Enter
+        // Redline Party: the click's work on the other Jobs it reached counts with it, and each shows its own number.
+        const also = r.also || [];
+        ST.onFollowUp(state, ev.detail === 0 ? 'keyboard' : 'mouse', also.reduce(function (a, x) { return a + x.workDays; }, r.workDays), Date.now(), clickWindow); // detail 0: Space/Enter
         // Position before render(): a finished stage can move the card to another column.
         const text = FB.creditLabel(r.workDays);
         if (ev.detail === 0) bubbleAtCard(follow, text); // keyboard Space/Enter (or a scripted click)
         else showBubble(text, ev.clientX, ev.clientY);
+        also.forEach(function (x) { const el = $('board').querySelector('[data-follow-up="' + x.jobId + '"]'); if (el) bubbleAtCard(el, FB.creditLabel(x.workDays)); });
       }
       render();
       return;
@@ -1256,11 +1299,13 @@
     const slot = o.slot || (week ? 'next' : 'permanent');
     const w = weekRun(card, slot, o.value !== undefined || slot === 'reserved');
     const steps = lastsWordings(slot, w, week, card, o.week), lasts = steps[0];
-    const inner = SH.cardFrame(card.familyId + ':' + (card.rarity || 'F')) + '<span class="pc-top"><span class="ix"><span class="ix-l">' + letter + '</span><span class="ix-n">' + esc(d.rarityName) + '</span></span>' +
+    // A stacking or streak card in play shows its running count (the hover face, the phone details, the Equipped tab).
+    const count = o.value === undefined && slot === 'permanent' ? E.cardCounter(state, card) : null;
+    const inner = SH.cardFrame(card.familyId + ':' + (card.rarity || 'F')) + '<span class="pc-top"><span class="ix"><span class="ix-l">' + letter + starMark(d, true) + '</span><span class="ix-n">' + esc(d.rarityName) + '</span></span>' +
       '<span class="pc-stage label' + (/\s/.test(d.stage) ? ' two' : '') + '">' + esc(d.stage) + '</span></span>' + // two: it wraps (phone CSS)
-      '<span class="pc-win">' + SH.art(f.category === 'fiscal' ? 'fiscal' : f.stage) + '</span>' +
+      '<span class="pc-win">' + SH.art(f.kind === 'fiscal' ? 'fiscal' : f.stage) + '</span>' +
       '<span class="pc-mid"><span class="pc-name">' + esc(FB.nameBreaks(d.name)) + '</span>' +
-      '<span class="pc-eff">' + (o.effect || esc(d.effect)) + '</span></span>' +
+      '<span class="pc-eff">' + (o.effect || esc(d.effect)) + '</span>' + (count ? '<span class="pc-count" data-test="card-counter">' + esc(count) + '</span>' : '') + '</span>' +
       '<span class="pc-ft"' + (steps.length > 1 ? ' data-lasts="' + esc(steps.join('|')) + '"' : '') + '><span class="label">Lasts</span><span class="fv">' + esc(lasts) + '</span>' +
       (w ? '<span class="wk-chip" data-test="card-weeks">' + w + ' wk</span>' : '') + '<span class="ix-l ix2" aria-hidden="true">' + letter + '</span></span>' +
       (card.champion ? '<span class="added-tag champ" data-test="card-champion" aria-hidden="true">CHAMPION</span>' : '') +
@@ -1268,8 +1313,8 @@
       (card.up ? '<span class="cstamp up' + (o.reserved ? ' low' : '') + '" data-test="card-tier-stamp" aria-hidden="true">+1 TIER</span>' : '');
     const cls = 'pcard r-' + (d.rarity || 'F');
     const tilt = ' style="--tilt:' + cardTilt(card.familyId) + 'deg"';
-    const marks = (o.reserved ? ' Reserved.' : '') + (card.up ? ' Rose a tier.' : '') + (card.champion ? ' Champion: the guaranteed Fiscal Close card.' : '');
-    const label = esc((d.rarity ? d.rarityName : 'Fiscal Close scoring') + ' perk: ' + d.name + '. ' + d.stage + '. ' + d.effect + ' Lasts: ' + lasts + (w ? ', ' + w + (w === 1 ? ' week' : ' weeks') : '') + '.' + marks);
+    const marks = (d.star ? ' Star card: offered about a third as often.' : '') + (o.reserved ? ' Reserved.' : '') + (card.up ? ' Rose a tier.' : '') + (card.champion ? ' Champion: the guaranteed Fiscal Close card.' : '');
+    const label = esc((d.rarity ? d.rarityName : 'Fiscal Close scoring') + ' perk: ' + d.name + '. ' + d.stage + '. ' + d.effect + (count ? ' Now: ' + count + '.' : '') + ' Lasts: ' + lasts + (w ? ', ' + w + (w === 1 ? ' week' : ' weeks') : '') + '.' + marks);
     const attrs = ' data-perk-face="' + esc(card.familyId) + '" data-rarity="' + esc(card.rarity || '') + '"' + (w ? ' data-weeks="' + w + '"' : '');
     if (o.as === 'tip') return '<div class="' + cls + '"' + attrs + ' data-test="tip-card">' + inner + '</div>';
     if (o.as === 'static' || o.value === undefined) return '<div class="' + cls + '" tabindex="0" role="group" aria-label="' + label + '"' + (o.hook ? ' data-test="' + o.hook + '"' : '') + attrs + tilt + '>' + inner + '</div>';
@@ -1278,12 +1323,16 @@
       (o.stamp ? '<span class="strike" aria-hidden="true"></span><span class="stamp" data-test="replaced-stamp" aria-hidden="true">REPLACED</span>' : '') +
       '<span class="selt" data-test="selected-tab" aria-hidden="true">Selected</span></button>';
   }
+  // Cards v2 (rule 11): a star card's small star after its tier letter, in the rarity colour (the fonts have no star).
+  function starMark(d, hook) { return d.star ? '<span class="ix-star"' + (hook ? ' data-test="card-star"' : '') + '>' + FB.icon('star') + '</span>' : ''; }
   // The Lasts line's wordings, longest first. The line never wraps and its text never shrinks: fitLasts shows the first
   // wording that fits the card's width on one line (like the phone clock). With a weeks chip the chip carries the count, so
   // the last step is no wording at all ("LASTS [2 wk]"). A shortened line keeps the full wording as its title.
   function lastsWordings(slot, w, week, card, usedWeek) {
     let ws;
-    if (slot === 'permanent' || (slot === 'reserved' && !week)) ws = ['Permanent'];
+    const ready = E.describeCard(state, card).duration === 'Ready until used';
+    if (ready && slot !== 'used') ws = ['Ready until used', 'Until used', 'Ready'];
+    else if (slot === 'permanent' || (slot === 'reserved' && !week)) ws = ['Permanent'];
     else if (slot === 'used') {
       const l = FB.weekLabel(state.config, usedWeek);
       ws = ['Used in ' + l, 'Used ' + l.replace(/^(\S{3})\S* Week /, '$1 Wk '), 'Used'];
@@ -1354,18 +1403,26 @@
         const cs = getComputedStyle(n);
         if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') {
           const b = R(n), x = b.left + n.clientLeft, y = b.top + n.clientTop; // the visible area: no border, no scrollbar
-          clip = { left: x, top: y, right: x + n.clientWidth, bottom: y + n.clientHeight };
+          // 17.0 step 6: a box that scrolls counts its end padding as more room to scroll to, so a mark there made the
+          // phone draft's report stack scroll sideways by 2-4px (with some cards' marks only): its right edge is the
+          // content's edge.
+          const scrolls = /(auto|scroll)/.test(cs.overflowX + cs.overflowY);
+          clip = { left: x, top: y, right: x + n.clientWidth - (scrolls ? parseFloat(cs.paddingRight) || 0 : 0), bottom: y + n.clientHeight };
           break;
         }
       }
       const others = obst.filter(function (o) { return o.el !== card && !card.contains(o.el) && !o.el.contains(card); });
       Array.prototype.forEach.call(cf.querySelectorAll('.mk, .cf-cons'), function (m) {
         m.classList.remove('mk-sm', 'mk-off');
+        // 17.0: a shrunk mark (scale) keeps its full layout box, and that box is what a scrolling ancestor counts: the
+        // clip edge is checked with the full box, so a mark at the edge is skipped rather than shrunk (it made a phone
+        // popup scroll sideways by 3px).
+        const full = R(m);
+        const out = function (r) { return clip && (r.left < clip.left - 0.5 || r.right > clip.right + 0.5 || r.top < clip.top - 0.5 || r.bottom > clip.bottom + 0.5); };
         const bad = function () {
           const r = R(m);
           if (!r.width && !r.height) return false;
-          return (clip && (r.left < clip.left - 0.5 || r.right > clip.right + 0.5 || r.top < clip.top - 0.5 || r.bottom > clip.bottom + 0.5)) ||
-            others.some(function (o) { return hit(r, o.r, 2); }) || kept.some(function (k) { return hit(r, k, 1); });
+          return out(r) || out(full) || others.some(function (o) { return hit(r, o.r, 2); }) || kept.some(function (k) { return hit(r, k, 1); });
         };
         if (bad()) {
           m.classList.add('mk-sm');
@@ -1409,8 +1466,12 @@
   // Ribbon Cutting: the weeks a week card runs for (its "2 wk" / "1 wk" chip), or 0 for a plain one-week card. A card in
   // play carries its weeks left (2, then 1 in its second week); an offer (or the reserved card) runs ribbonWeeks.
   function weekRun(card, slot, offer) {
-    if (slot === 'permanent' || slot === 'used' || E.describeCard(state, card).duration === 'Permanent perk') return 0;
+    const dur = E.describeCard(state, card).duration;
+    if (slot === 'permanent' || slot === 'used' || slot === 'ready' || dur === 'Permanent perk' || dur === 'Ready until used') return 0;
     if (typeof card.weeks === 'number') return card.weeks;
+    // A two-week card (Holiday Week) runs its own weeks; Ribbon Cutting does not stretch it (rule 5).
+    const own = E.cardDef(state, card.familyId).weeks;
+    if (own) return offer && own > 1 ? own : 0;
     return offer && endLv('weekCards') && state.config.ends ? state.config.ends.ribbonWeeks : 0;
   }
   // A card's lean on a phone: between -2 and +2 degrees, fixed by the card's family (the same every redraw), never quite
@@ -1640,8 +1701,20 @@
       const jobBonus = s.lines.reduce(function (n, l) { return n + l.bonus; }, 0);
       html += '<tr><td colspan="2"><b>Subtotal</b></td><td class="num">' + fmt(s.rawPassings) + '</td><td></td><td class="num">+' + fmt(jobBonus) + '</td></tr></table></div>';
     }
-    s.weeklyBonuses.forEach(function (b) { html += '<p>Weekly: ' + esc(b.label) + ' - ' + (b.applied ? 'PAID' : 'not paid') + ' (' + esc(b.reason) + ')</p>'; });
-    s.notApplied.forEach(function (b) { html += '<p>' + esc(b.label) + ' - not paid (' + esc(b.reason) + ')</p>'; });
+    // 17.0 step 7: a card's line names when it pays (Fiscal Close cards at a month or quarter close, or the year's end).
+    const when = { month: 'Month close', quarter: 'Quarter close', year: 'Year end' };
+    s.weeklyBonuses.forEach(function (b) {
+      html += '<p' + (b.cardId ? ' data-test="settlement-card-line" data-card="' + esc(b.cardId) + '"' + (b.close ? ' data-close="' + b.close + '"' : '') : '') + '>' +
+        (when[b.close] || 'Weekly') + ': ' + esc(b.label) + ' - ' + (b.applied ? 'PAID' : 'not paid') + ' (' + esc(b.reason) + ')</p>';
+    });
+    // 17.0 step 8: a card's "not paid" line has its prefix too (the Job-line cards: Same Hub, Same Night, Big Job Energy,
+    // Hub Hat Trick pay in the week).
+    s.notApplied.forEach(function (b) {
+      html += '<p' + (b.cardId ? ' data-test="settlement-card-line" data-card="' + esc(b.cardId) + '"' + (b.close ? ' data-close="' + b.close + '"' : '') : '') + '>' +
+        (when[b.close] || 'Weekly') + ': ' + esc(b.label) + ' - not paid (' + esc(b.reason) + ')</p>';
+    });
+    // 17.0 step 4: bonus passings cards spent from the bank this week (Rush Fee, Expedite Fee).
+    (s.spent || []).forEach(function (b) { html += '<p data-test="settlement-spent">Spent: ' + esc(b.label) + ' -' + fmt(b.amount) + ' (from the bonus bank)</p>'; });
     if (s.migrated) html += '<p class="meta">Settled before Build 12, before bonus passings existed: this week shows raw passings only.</p>';
     return html + '<p>Raw passings this week: <b>' + fmt(s.rawPassings) + '</b>. Bonus passings paid into the bank: <b>+' + fmt(s.bonusPassings) + '</b> (they never change raw passings).</p>';
   }
@@ -1681,6 +1754,7 @@
     const row = (cards, slot, week) => cards.length ? cards.map(c => chip(c, '', slot, week)).join(' ') : 'None';
     return '<div class="view-panel equipped-panel" data-test="equipped-view"><div class="face-grid loadout-grid">' + equippedFaces('equipped-card') + '</div>' +
       '<div class="report-loadout"><div><b>' + (ready ? 'Next week only' : 'One-shots used this week') + ':</b> ' + row(ready ? state.nextWeekCards : state.activeWeekCards, ready ? 'next' : 'active') + '</div>' +
+      ((state.readyCards || []).length ? '<div><b>Ready until used:</b> ' + row(state.readyCards, 'ready') + '</div>' : '') +
       (ready ? '<div><b>Cards used in the settled week:</b> ' + row(last.cardsInEffect, 'used', last.week) + '</div>' : '') + '</div></div>';
   }
   function settlementView(last, closed, banner) {
@@ -2167,6 +2241,8 @@
     const pending = !!rec.pending;
     issueHold = { id: rec.id + ':' + state.issueLog.length + (pending ? ':held' : ''), record: rec, abCard: abCard || null, pending: pending,
       token: pending ? null : SU.openPause(E, state, Date.now()), ready: false };
+    // Second Chance (cards v2): the lost first roll shows as "First roll", like Second Look's.
+    if (rec.outcome && rec.outcome.first) issueHold.again = rec.outcome.first;
     const hold = issueHold;
     setTimeout(function () { hold.ready = true; }, 0);
   }

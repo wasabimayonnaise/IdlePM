@@ -333,7 +333,7 @@ const flows = {};
 
 flows['unit-tests'] = async function (env) {
   const page = await env.page();
-  await page.goto(fileUrl('tests.html'));
+  await page.goto(fileUrl('tests.html'), 120000); // the unit tests run while the page loads (Firefox's goto has no limit)
   const g = new Game(env, page);
   const text = await g.waitFor(() => { const t = document.getElementById('summary').textContent; return t !== 'running...' && t; }, [], 120000, 'unit test summary');
   const m = /(\d+)\/(\d+) passed/.exec(text);
@@ -1145,7 +1145,9 @@ flows['sheet'] = async function (env) {
   env.check(sh.border === 8 && sh.reg === 4 && sh.hidden === 'true', 'the sheet has a two-line border (8 strokes) and 4 registration marks, hidden from assistive tech (' + JSON.stringify(sh) + ')');
   env.check(sh.construction === 4 + 2 + 6 && sh.center === 6, 'construction lines: 4 across, 2 margins, 6 stations; 6 centre lines (' + sh.construction + ', ' + sh.center + ')');
   env.check(sh.framed.length === 0, 'clock, score, dock, title block and troughs are drawn as four-stroke frames' + (sh.framed.length ? ' (missing: ' + sh.framed.join(', ') + ')' : ''));
-  env.check(sh.troughRadius === '0px' && sh.tileRadius !== '0px', 'troughs are square, tiles stay rounded (' + sh.troughRadius + ' / ' + sh.tileRadius + ')');
+  // 17.0 step 6: 16.1 squared every corner but true circles and the 2px chips (design-system.md "Nothing is rounded"):
+  // tiles are square too. This check predated 16.1 and still wanted rounded tiles.
+  env.check(sh.troughRadius === '0px' && sh.tileRadius === '0px', 'troughs and tiles are square (16.1) (' + sh.troughRadius + ' / ' + sh.tileRadius + ')');
   const hidden = await g.run(() => {
     const slot = document.querySelector('.slot-open'), empty = document.querySelector('[data-test="perks"] .chip.empty');
     return { slot: slot ? getComputedStyle(slot).borderTopStyle : 'none shown', empty: empty ? getComputedStyle(empty).borderTopStyle : 'none shown' };
@@ -1259,8 +1261,8 @@ function pageRarityContrast() {
   });
   return { tokens, shown };
 }
-// Perk cards (15.1: one card face). Every perk card in a popup is the full face (.pcard): at least 13:17 (taller when
-// its text needs it), every name at one size and every description whole (nothing shrinks or clamps). The hands keep the
+// Perk cards (15.1: one card face). Every perk card in a popup is the full face (.pcard): on desktop at least 13:17
+// (taller when its text needs it; on a phone no ratio, 16.3), every name at one size and every description whole (nothing shrinks or clamps). The hands keep the
 // mini (.mcard), exactly 13:17 at one size. Card grids: two columns on a phone, each card leaning by its own fixed angle
 // (straight when selected); no lean on the desktop; an odd last card on a phone sits centred on its row. Measured
 // untransformed (offset sizes).
@@ -1272,8 +1274,13 @@ function pageCardShapes() {
   const bad = [];
   faces.forEach((c) => {
     const name = (c.querySelector('.pc-name') || {}).textContent || '?';
-    if (c.offsetHeight * 13 < c.offsetWidth * 17 - 13) bad.push(name + ' face ' + c.offsetWidth + 'x' + c.offsetHeight + ' is shorter than 13:17');
-    c.querySelectorAll('.pc-name, .pc-eff').forEach((t) => { if (t.scrollHeight > t.clientHeight + 1 || t.scrollWidth > t.clientWidth + 1 || t.dataset.fit) bad.push(name + ' ' + t.className + ' is cut or shrunk'); });
+    // 17.0 step 6: at least 13:17 on desktop only. On a phone a face has no ratio (16.3; design-system.md "Perk cards"): it
+    // is as tall as its text, so a short-text card alone on its row (Design Fast Track) is rightly shorter.
+    if (!phone && c.offsetHeight * 13 < c.offsetWidth * 17 - 13) bad.push(name + ' face ' + c.offsetWidth + 'x' + c.offsetHeight + ' is shorter than 13:17');
+    // 17.0: a name's box may be passed below by a descender's ink (one line of "Tribal Knowledge" at line-height 1.15: its
+    // "g" reaches 2px past the box, drawn whole: the name's overflow is visible), up to a quarter of its font size.
+    c.querySelectorAll('.pc-name, .pc-eff').forEach((t) => { const ink = t.classList.contains('pc-name') && getComputedStyle(t).overflowY === 'visible' ? parseFloat(getComputedStyle(t).fontSize) / 4 : 1;
+      if (t.scrollHeight > t.clientHeight + ink || t.scrollWidth > t.clientWidth + 1 || t.dataset.fit) bad.push(name + ' ' + t.className + ' is cut or shrunk (' + t.scrollWidth + 'x' + t.scrollHeight + ' in ' + t.clientWidth + 'x' + t.clientHeight + (t.dataset.fit ? ', fit ' + t.dataset.fit : '') + ': ' + JSON.stringify(t.textContent) + ')'); });
     if (!c.matches('[data-perk-face]')) bad.push(name + ' is not the shared card face');
     const rot = getComputedStyle(c).rotate, sel = c.getAttribute('aria-checked') === 'true';
     const leans = rot && rot !== 'none' && Math.abs(parseFloat(rot)) > 0.01;
@@ -1438,7 +1445,7 @@ flows['popups'] = async function (env) {
   const permIndex = await g.run(() => {
     const s = window.idlePMState, E = window.IdlePM.engine;
     const all = [];
-    s.config.cardFamilies.filter((f) => f.duration === 'permanent').forEach((f) => (f.category === 'fiscal' ? [null] : ['S', 'A', 'B', 'C']).forEach((r) =>
+    s.config.cardFamilies.filter((f) => f.kind !== 'week').forEach((f) => (f.kind === 'fiscal' ? [null] : ['S', 'A', 'B', 'C']).forEach((r) =>
       all.push({ familyId: f.id, rarity: r, n: E.describeCard(s, { familyId: f.id, rarity: r }).effect.length + E.describeCard(s, { familyId: f.id, rarity: r }).name.length / 100 })));
     all.sort((a, b) => b.n - a.n);
     const taken = new Set();
@@ -1887,7 +1894,8 @@ flows['phone-board'].timeout = 150000;
 
 // Phone popups: they fit 390 x 844 with no scrolling; tap selects, the primary confirms; a double tap never takes a card.
 flows['phone-popups'] = async function (env) {
-  const g = await phoneGame(env, 'seed=4&week=4&issueChance=1');
+  // 17.0 step 6: fixed cards: the opening deals these three (Design Fast Track, short text, alone on its row).
+  const g = await phoneGame(env, 'seed=4&week=4&issueChance=1&offer=boring-machine,overbuilt-node,design-fast-track');
   await g.waitScreen('opening'); // waitScreen checks the phone frame (366 x 820) and that nothing scrolls
   // A double tap on a card selects it and takes nothing.
   await g.doubleTap('opening-pick', 1, 'dialog');
@@ -1932,7 +1940,7 @@ flows['phone-popups'] = async function (env) {
     const s = window.idlePMState, E = window.IdlePM.engine;
     s.tokens = 3;
     const used = new Set(s.equipped.map((c) => c.familyId).concat(s.draft.offered.map((c) => c.familyId)));
-    const fams = s.config.cardFamilies.filter((f) => f.category === 'stage' && f.duration === 'permanent' && !used.has(f.id));
+    const fams = s.config.cardFamilies.filter((f) => f.kind === 'year' && !used.has(f.id));
     ['B', 'A', 'C', 'S', 'B'].slice(0, s.config.maxPermanentPerks - s.equipped.length).forEach((r, i) => s.equipped.push({ familyId: fams[i * 3].id, rarity: r }));
     if (E.describeCard(s, s.draft.offered[0]).duration !== 'Permanent perk') s.draft.offered[0] = { familyId: fams[1].id, rarity: 'A' };
   });
@@ -2052,7 +2060,7 @@ function pageFullHand() {
   const s = window.idlePMState, E = window.IdlePM.engine;
   s.tokens = 3;
   const used = new Set(s.equipped.map((c) => c.familyId).concat(s.draft.offered.map((c) => c.familyId)));
-  const fams = s.config.cardFamilies.filter((f) => f.category === 'stage' && f.duration === 'permanent' && !used.has(f.id));
+  const fams = s.config.cardFamilies.filter((f) => f.kind === 'year' && !used.has(f.id));
   ['B', 'A', 'C', 'S', 'B'].slice(0, s.config.maxPermanentPerks - s.equipped.length).forEach((r, i) => s.equipped.push({ familyId: fams[i * 3].id, rarity: r }));
   if (E.describeCard(s, s.draft.offered[0]).duration !== 'Permanent perk') s.draft.offered[0] = { familyId: fams[1].id, rarity: 'A' };
 }
@@ -2111,7 +2119,7 @@ function pageDetailLines() {
 // The perks with the most details text (name, effect, Trigger, Lasts; Upgrade: the effect now and after), longest first.
 function pageLongestPerks(n, upgrade) {
   const s = window.idlePMState, E = window.IdlePM.engine, all = [];
-  s.config.cardFamilies.forEach((f) => (f.category === 'fiscal' ? [null] : E.RARITIES).forEach((r) => {
+  s.config.cardFamilies.forEach((f) => (f.kind === 'fiscal' ? [null] : E.RARITIES).forEach((r) => {
     if (upgrade && !E.nextRarity(r)) return;
     const c = { familyId: f.id, rarity: r }, d = E.describeCard(s, c);
     const len = d.name.length + d.effect.length + d.trigger.length + (upgrade ? E.describeCard(s, { familyId: f.id, rarity: E.nextRarity(r) }).effect.length : 0);
@@ -2130,8 +2138,18 @@ function pageLoadPerk(c) {
 function pageLoadFaces(list) {
   const s = window.idlePMState, E = window.IdlePM.engine;
   const faces = Array.from(document.querySelectorAll('#dialog .pcard[data-perk-face]')).filter((f) => f.offsetParent && !f.closest('.tab-sizer'));
-  faces.forEach((f, i) => { const it = list[i % list.length], d = E.describeCard(s, it.c);
-    f.querySelector('.pc-name').textContent = d.name; f.querySelector('.pc-eff').textContent = d.effect; });
+  // 17.0: the name drawn as the game draws it: its hyphenation points (FB.nameBreaks), kept only in a word that cannot
+  // fit on a line by itself at this face's size (FB.fitNameBreaks), so a long word ("Knowledge") may break as it does in play.
+  const FB = window.IdlePM.feedback, probe = document.createElement('span');
+  probe.style.cssText = 'position:fixed;left:-9999px;top:0;visibility:hidden;white-space:pre';
+  document.body.appendChild(probe);
+  faces.forEach((f, i) => { const it = list[i % list.length], d = E.describeCard(s, it.c), el = f.querySelector('.pc-name');
+    el.textContent = d.name; delete el.dataset.nameSrc;
+    const cs = getComputedStyle(el), room = parseFloat(cs.width);
+    ['fontFamily', 'fontSize', 'fontWeight', 'letterSpacing'].forEach((k) => { probe.style[k] = cs[k]; });
+    el.textContent = FB.fitNameBreaks(FB.nameBreaks(d.name), (w) => { probe.textContent = w; return probe.getBoundingClientRect().width <= room + 0.25; });
+    f.querySelector('.pc-eff').textContent = d.effect; });
+  probe.remove();
   return faces.length;
 }
 // Every issue option in the game (each template, and its fallback options), through the engine's own text, longest first.
@@ -2387,7 +2405,7 @@ flows['popup-shots'] = async function (env) {
   await g.waitNoScreen();
   await sleep(380);
   const counting = await g.run(() => document.querySelector('[data-test="score-raw"]').hasAttribute('data-counting'));
-  await g.page.screenshot(path.join(dir, env.shotPrefix + '-' + env.browser.name + '-desktop-board-countup.png'));
+  await g.page.screenshot(path.join(dir, env.shotPrefix + '-' + env.browser.name + '-desktop-board-countup.png'), { countUp: true });
   saved.push('desktop-board-countup' + (counting ? '' : ' (count-up already over)'));
   await sleep(900);
   await g.click('main-action');
@@ -2397,7 +2415,7 @@ flows['popup-shots'] = async function (env) {
     const s = window.idlePMState, E = window.IdlePM.engine;
     s.tokens = 3;
     const used = new Set(s.equipped.map((c) => c.familyId).concat(s.draft.offered.map((c) => c.familyId)));
-    const fams = s.config.cardFamilies.filter((f) => f.category === 'stage' && f.duration === 'permanent' && !used.has(f.id));
+    const fams = s.config.cardFamilies.filter((f) => f.kind === 'year' && !used.has(f.id));
     ['B', 'A', 'C', 'S', 'B'].slice(0, s.config.maxPermanentPerks - s.equipped.length).forEach((r, i) => s.equipped.push({ familyId: fams[i * 3].id, rarity: r }));
     if (E.describeCard(s, s.draft.offered[0]).duration !== 'Permanent perk') s.draft.offered[0] = { familyId: fams[1].id, rarity: 'A' };
   });
@@ -2487,7 +2505,7 @@ flows['board-shots'] = async function (env) {
   const g = await env.game();
   await g.startWeek1('seed=4&week=200');
   await g.run(() => { const s = window.idlePMState; s.equipped.push({ familyId: 'construction-hoverFollowUp', rarity: 'S' });
-    const more = s.config.cardFamilies.filter((f) => f.category === 'stage' && f.duration === 'permanent' && !s.equipped.some((c) => c.familyId === f.id));
+    const more = s.config.cardFamilies.filter((f) => f.kind === 'year' && !s.equipped.some((c) => c.familyId === f.id));
     s.equipped.push({ familyId: more[0].id, rarity: 'A' }, { familyId: more[5].id, rarity: 'B' }); });
   env.note('Crew Check-In S and two more perks equipped through window.idlePMState (fixture)');
   await g.speed(5);
@@ -2556,7 +2574,7 @@ flows['phone-shots'] = async function (env) {
     const s = window.idlePMState, E = window.IdlePM.engine;
     s.tokens = 3;
     const used = new Set(s.equipped.map((c) => c.familyId).concat(s.draft.offered.map((c) => c.familyId)));
-    const fams = s.config.cardFamilies.filter((f) => f.category === 'stage' && f.duration === 'permanent' && !used.has(f.id));
+    const fams = s.config.cardFamilies.filter((f) => f.kind === 'year' && !used.has(f.id));
     ['B', 'A', 'C', 'S', 'B', 'A'].slice(0, s.config.maxPermanentPerks - s.equipped.length).forEach((r, i) => s.equipped.push({ familyId: fams[i * 3].id, rarity: r }));
     if (E.describeCard(s, s.draft.offered[0]).duration !== 'Permanent perk') s.draft.offered[0] = { familyId: fams[1].id, rarity: 'A' };
   });
@@ -2621,11 +2639,17 @@ flows['phone-shots'].timeout = 400000;
 // A Year 1 save at the Q1 close (week 12 settled, its draft taken, week 13 ready), made in Node by the autoplay "good"
 // player (seed 3), with the bonus bank set to `bank`. Written next to the browser's downloads and loaded through the real
 // Import backup input, as a player would.
+// 17.0 step 6: the tree backup plays its three months with these plain cards dealt first in every draft (config.testOffer,
+// the engine side of ?offer=), so new cards cannot change its hand or its Jobs' progress. (The abilities backup instead
+// fixes the issue it waits for; the ends backup's flows accept any deal.)
+const PLAIN_CARDS = ['ce-speed', 'design-speed', 'permit-speed', 'construction-speed', 'activation-speed', 'ce-slots', 'design-slots', 'permit-slots', 'construction-slots'];
 function treeBackupFile(dir, bank, atRecap, build14) {
   const E = require(path.join(ROOT, 'src/engine.js')), SV = require(path.join(ROOT, 'src/save.js')), H = require(path.join(ROOT, 'src/history.js'));
   const AP = require(path.join(ROOT, 'tests/autoplay.js'));
   const cfg = JSON.parse(JSON.stringify(require(path.join(ROOT, 'src/config.js')))); cfg.autoWeekReport = !atRecap; // atRecap: stop at March's recap
+  cfg.testOffer = PLAIN_CARDS; // 17.0 step 6: fixed cards (see PLAIN_CARDS)
   const s = AP.playMonth(E, cfg, { seed: 3, strategy: 'good', months: 3 }).state;
+  delete s.config.testOffer;
   if (!atRecap && s.phase === 'recap') E.continueToNextMonth(s);
   if (!atRecap && s.phase === 'draft') E.pickCard(s, 0);
   if (bank !== null) s.bonusBank = bank;
@@ -2841,6 +2865,35 @@ function pageTreeDetailsFit() {
     overflow: getComputedStyle(body).overflowY, detH: Math.round(R(det).height), detScroll: det.scrollHeight - det.clientHeight, mapScrolls: mw.scrollHeight - mw.clientHeight };
   return out;
 }
+// 17.0 step 8: every line of the selected unlock's details can be reached: each one, scrolled into view (nearest; the
+// panel or the popup body scrolls where the screen is short), lies inside every box that clips it and above the footer.
+// Only a box a person can scroll (overflow auto or scroll) may scroll for it. The scroll positions are put back after. rows: lines checked; scrolled: the boxes that had to scroll; bad: lines out of reach.
+function pageTreeDetailsReach() {
+  const d = document.querySelector('[data-test="dialog"]'), det = d.querySelector('[data-test="tree-details"]'), bar = d.querySelector('[data-test="action-bar"]');
+  const R = (e) => e.getBoundingClientRect(), shown = (o) => o !== 'visible';
+  const texts = Array.from(det.querySelectorAll('*')).filter((e) => e.children.length === 0 && e.textContent.trim() && e.offsetParent);
+  const boxes = []; for (let p = det; p && p !== document.documentElement; p = p.parentElement) boxes.push(p);
+  const saved = boxes.map((b) => b.scrollTop), scrolled = new Set(), bad = [];
+  texts.forEach((e) => {
+    e.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    // A box that had to scroll must be one a person can scroll (a script can scroll an overflow: hidden box too).
+    let ok = true;
+    boxes.forEach((b, i) => {
+      if (b.scrollTop === saved[i]) return;
+      scrolled.add(b.getAttribute('data-test') || b.className || b.tagName);
+      if (!/^(auto|scroll)$/.test(getComputedStyle(b).overflowY)) ok = false;
+    });
+    const r = R(e);
+    if (r.bottom > R(bar).top + 1.5) ok = false;
+    for (let p = e.parentElement; p && p !== document.documentElement; p = p.parentElement) {
+      if (!shown(getComputedStyle(p).overflowY)) continue;
+      const pr = R(p); if (r.top < pr.top - 1.5 || r.bottom > pr.bottom + 1.5) { ok = false; break; }
+    }
+    if (!ok) bad.push('"' + e.textContent.trim().slice(0, 24) + '"');
+  });
+  boxes.forEach((b, i) => { b.scrollTop = saved[i]; });
+  return { rows: texts.length, scrolled: Array.from(scrolled), bad: bad };
+}
 flows['phone-tree'] = async function (env) {
   const g = await env.touchGame();
   g.touch = true;
@@ -2883,6 +2936,32 @@ flows['phone-tree'] = async function (env) {
     return out;
   });
   env.check(worst.length === 0, 'every unlock\'s details show in full on the phone (' + (worst.slice(0, 3).join('; ') || 'all 135, 5 tabs') + ')');
+  // 17.0 step 8: at 320, 375, 390 and 412 wide every line of every unlock's details is reachable (by scrolling where the
+  // screen is short: at 320 and 375 the Needs and Cost rows sit below the panel's fold).
+  await g.run((src) => { window.__treeReach = new Function('return (' + src + ')()'); }, pageTreeDetailsReach.toString());
+  for (const [w, h] of PHONE_CHECK) {
+    await g.page.mobileViewport(w, h); await sleep(300);
+    const r = await g.run(async () => {
+      const out = { nodes: 0, rows: 0, scrolled: {}, bad: [] };
+      const tabs = Array.from(document.querySelectorAll('[data-test^="tree-tab-"]'), (t) => t.getAttribute('data-test'));
+      for (const tab of tabs) {
+        document.querySelector('[data-test="' + tab + '"]').click(); await new Promise((res) => setTimeout(res, 30));
+        const ids = Array.from(document.querySelectorAll('[data-test="tree-node"]'), (n) => n.getAttribute('data-tree-node'));
+        for (const id of ids) {
+          document.querySelector('[data-tree-node="' + id + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+          await new Promise((res) => setTimeout(res, 0));
+          const f = window.__treeReach();
+          out.nodes++; out.rows += f.rows;
+          f.scrolled.forEach((b) => { out.scrolled[b] = (out.scrolled[b] || 0) + 1; });
+          if (f.bad.length) out.bad.push(id + ' ' + f.bad.join(', '));
+        }
+      }
+      return out;
+    });
+    env.note('tree details at ' + w + 'x' + h + ': ' + r.nodes + ' unlocks, ' + r.rows + ' lines; scrolled to reach a line: ' + (JSON.stringify(r.scrolled) === '{}' ? 'none' : JSON.stringify(r.scrolled)));
+    env.check(r.nodes === 135 && r.bad.length === 0, w + 'x' + h + ': every line of every unlock\'s details is reachable (' + (r.bad.slice(0, 3).join('; ') || r.nodes + ' unlocks') + ')');
+  }
+  await g.page.mobileViewport(390, 844); await sleep(300);
   await g.tap('tree-tab-ce');
   await g.tap('tree-buy');
   await g.tap('tree-tab-permit');
@@ -3383,11 +3462,16 @@ function abilityBackupFile(dir, opts) {
   if (s.phase === 'draft') E.pickCard(s, 0);
   (opts.own || []).forEach((id) => { s.tree.levels[AB.get(id).node] = 1; });
   (opts.autos || []).forEach((st) => { s.tree.levels[AB.AUTOS.find((a) => a.stage === st).node] = 1; });
+  // 17.0 step 5: with its own auto-clickers or a set hand size (the layout checks), no auto-clicking perk card: the played
+  // months deal differently as cards are added, and since Construction's cards they deal Auto-Dialer, a second stopwatch.
+  if (opts.autos || opts.perks !== undefined) s.equipped = s.equipped.filter((c) => !E.cardDef(s, c.familyId).effects.some((e) => e.hook === 'auto'));
   s.abilities.slots = (opts.slots || [null, null, null]).slice();
   if (opts.perks !== undefined) { s.equipped = s.equipped.slice(0, opts.perks); s.nextWeekCards = []; } // a smaller perk hand (layout checks)
   if (opts.chance !== undefined) s.config.issues.chance = opts.chance;
   if (opts.issueIn || opts.running) {
-    if (opts.issueIn) s.config.issues.chance = 1;
+    // 17.0 step 6: only the asked-for milestones' issues while it plays on, so the cards dealt cannot decide whether one comes.
+    const allIssues = s.config.issues.templates;
+    if (opts.issueIn) { s.config.issues.chance = 1; s.config.issues.templates = allIssues.filter((t) => opts.issueIn.indexOf(t.stage) >= 0); }
     let t = 0;
     for (let w = 0; w < 8 && !(opts.issueIn && s.issue); w++) {
       if (w) { E.endWeek(s); if (s.phase === 'recap') E.continueToNextMonth(s); if (s.phase === 'draft') { const r = E.pickCard(s, 0); if (r.needsReplace) E.skipDraft ? E.skipDraft(s) : null; } }
@@ -3401,6 +3485,7 @@ function abilityBackupFile(dir, opts) {
     }
     Object.keys(opts.cooling || {}).forEach((id) => { s.abilities.readyAt[id] = E.gameWeeks(s) + opts.cooling[id]; });
     if (opts.issueIn && !s.issue) throw new Error('abilityBackupFile: no issue in ' + opts.issueIn.join('/') + ' this week');
+    s.config.issues.templates = allIssues;
     if (!s.issue && s.phase === 'running') E.pause(s, t);
   }
   const iso = new Date().toISOString();
@@ -3828,6 +3913,41 @@ flows['phone-abilities'] = async function (env) {
   if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
 };
 
+// 17.0: the lines a card name is drawn on, as the reader sees them (a line that ends at a soft hyphen shows its hyphen).
+function pageNameLines(...ids) {
+  return ids.map((id) => {
+    const c = document.querySelector('[data-test="dialog"] [data-perk-face="' + id + '"]');
+    const el = c && c.querySelector('.pc-name');
+    if (!el) return null;
+    const node = el.firstChild, text = node.textContent, lines = [];
+    let top = null;
+    for (let i = 0; i < text.length; i++) {
+      const r = document.createRange(); r.setStart(node, i); r.setEnd(node, i + 1);
+      const rect = Array.from(r.getClientRects()).filter((x) => x.height > 0)[0];
+      if (!rect) continue;
+      if (top === null || rect.top > top + 2) { if (lines.length && text[i - 1] === '­') lines[lines.length - 1] += '-'; lines.push(''); top = rect.top; }
+      if (text[i] !== '­') lines[lines.length - 1] += text[i];
+    }
+    return lines.map((l) => l.trim());
+  });
+}
+// 17.0 fix: in a 6-card desktop draft (the ends backup), Same-Municipality Bundle and Over-the-Counter Lane break at their
+// own hyphens ("Same- / Municipality / Bundle", "Over-the- / Counter Lane"), never inside "Municipality" or "Counter".
+async function nameWrapDraft(env, g, where) {
+  const ids = ['permit-hubStreak', 'permit-smallLane'];
+  await g.run((...want) => {
+    const s = window.idlePMState;
+    want.forEach((id, i) => { s.draft.offered[i + 1] = { familyId: id, rarity: 'B' }; });
+  }, ...ids);
+  env.note(where + ' name wraps: offers ' + ids.join(', ') + ' set through window.idlePMState (fixture)');
+  await g.click('report-minimize'); await g.waitNoScreen(); await g.click('main-action'); await g.waitScreen('draft');
+  await sleep(500);
+  const lines = await g.run(pageNameLines, ...ids);
+  env.note(where + ' name lines: ' + JSON.stringify(lines));
+  env.check(lines[0] && lines[0][0] === 'Same-' && lines[0].indexOf('Municipality') >= 0, where + ': "Same- / Municipality / Bundle" (' + JSON.stringify(lines[0]) + ')');
+  env.check(lines[1] && lines[1][0] === 'Over-the-' && /^Counter( Lane)?$/.test(lines[1][1] || ''), where + ': "Over-the- / Counter Lane" (' + JSON.stringify(lines[1]) + ')');
+  if (env.shots) await g.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + '-' + where + '-name-wraps.png'));
+}
 // ---------- Build 16: the ten end rewards in the draft ----------
 // A Year 1 backup at April's month close (seed 3, Node autoplay to the Q1 close, then the tech tree's ten draft ends bought
 // through the engine's own buyUnlock): Capacity Lead 2 (5 cards), Long-Range Plan 1 (bank 5), Design Lead 1, Permit Lead 1,
@@ -3839,7 +3959,14 @@ function endsBackupFile(dir) {
   const E = require(path.join(ROOT, 'src/engine.js')), SV = require(path.join(ROOT, 'src/save.js')), H = require(path.join(ROOT, 'src/history.js'));
   const T = require(path.join(ROOT, 'src/tree.js')), AP = require(path.join(ROOT, 'tests/autoplay.js'));
   const cfg = JSON.parse(JSON.stringify(require(path.join(ROOT, 'src/config.js')))); cfg.autoWeekReport = true;
+  // 17.0 step 7: fixed cards (the plain speed and slot cards first in every draft) to Week 15, so new cards cannot change
+  // April (the Fiscal Close cards made it miss its goal: no tokens to check); Week 16's close is dealt for real.
+  cfg.testOffer = PLAIN_CARDS.slice();
   const s = AP.playMonth(E, cfg, { seed: 3, strategy: 'good', months: 3 }).state;
+  // The plain slot cards are week cards: the flows need six perks, so plain hub-streak perks fill the hand.
+  ['ce-hubStreak', 'design-hubStreak', 'permit-hubStreak', 'construction-hubStreak'].forEach((id) => {
+    if (s.equipped.length < s.config.maxPermanentPerks && !s.equipped.some((c) => c.familyId === id)) s.equipped.push({ familyId: id, rarity: 'B' });
+  });
   if (s.phase === 'recap') E.continueToNextMonth(s);
   if (s.phase === 'draft') E.pickCard(s, 0);
   s.bonusBank = 1e12;
@@ -3854,6 +3981,7 @@ function endsBackupFile(dir) {
   Object.assign(s.cardReserve, { card: { familyId: kept, rarity: 'A' }, year: 1, week: 12, month: 2, used: 1, key: '1:2' });
   for (let w = 13; w <= 16; w++) {
     let t = 0;
+    if (w === 16) delete s.config.testOffer;
     if (w === 16) s.tokens = 2; // April's close pays its token and Friends at City Hall's (seed 3 beats it by far more than 10%)
     E.startWeek(s, t);
     while (s.phase === 'running') { t += E.dayMs(s) / 10; E.syncClock(s, t); if (s.issue) E.resolveIssue(s, 0, t); }
@@ -3861,6 +3989,17 @@ function endsBackupFile(dir) {
     if (w < 16 && s.phase === 'draft') E.skipDraft(s);
   }
   if (s.phase !== 'draft' || !s.draft.rollover) throw new Error('endsBackupFile: not at the month-close draft (' + s.phase + ')');
+  // 17.0: the deal depends on the whole card list, so new cards change it. The flows check a week card's "2 wk" chip: if
+  // none was dealt, a Kickoff week card not in play takes the place of the last card that is not Fiscal Close's.
+  const kindOf = (id) => (E.cardDef(s, id) || {}).kind;
+  if (!s.draft.offered.some((c) => kindOf(c.familyId) === 'week')) {
+    const taken = s.equipped.concat(s.nextWeekCards, s.draft.offered).map((c) => c.familyId);
+    const wk = ['design-kickoff', 'permit-kickoff', 'construction-kickoff', 'ce-kickoff'].find((id) => taken.indexOf(id) < 0);
+    let i = s.draft.offered.length - 1;
+    while (i >= 0 && kindOf(s.draft.offered[i].familyId) === 'fiscal') i--;
+    if (!wk || i < 0) throw new Error('endsBackupFile: no room for a week card');
+    s.draft.offered[i] = { familyId: wk, rarity: s.draft.offered[i].rarity };
+  }
   const iso = new Date().toISOString();
   const run = { id: 'ends-flow-' + Date.now(), build: SV.BUILD, seed: 3, seedSource: 'chosen', custom: false, customOptions: [], startedAt: iso };
   const file = path.join(dir, 'ends-backup-' + Date.now() + '-' + Math.floor(Math.random() * 1e6) + '.json');
@@ -4079,6 +4218,11 @@ flows['ends'] = async function (env) {
   env.check(tip.face === n2, 'the hand\'s reserve slot holds the new card; hovering it shows its full face (' + JSON.stringify(tip) + ')');
   ct = await g2.run(pageCardText, [true]);
   env.check(!ct.bad.length && /^mini 78x102$/.test(Object.keys(ct.sizes).find((k) => /^mini/.test(k)) || ''), 'the hand, the reserve slot and the hover face: every card name whole (' + ct.bad.slice(0, 3).join('; ') + ' ' + JSON.stringify(ct.sizes) + ')');
+  // 17.0 fix: a name breaks at its own hyphens before any point inside a word (FB.fitNameBreaks), in the 6-card draft.
+  const g3 = await env.game();
+  await importEndsBackup(env, g3);
+  await nameWrapDraft(env, g3, 'desktop');
+
 };
 flows['ends'].timeout = 180000;
 flows['phone-ends'] = async function (env) {
@@ -4232,7 +4376,1071 @@ flows['board-on-screen'] = async function (env) {
 };
 flows['board-on-screen'].timeout = 240000;
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'board-layout', 'ends', 'phone-ends', 'board-on-screen'];
+// ---------- 17.0 (cards v2): Capacity Engineering's cards in a draft (test option ?pool=ce), the star on a real card ----------
+// ?pool=ce deals only Capacity Engineering's cards. Seed 8: the first draft offers Rubber Stamp (a star card, Ready until
+// used); seed 4: Tribal Knowledge, the CE card with the longest text. --flow=ce-cards; with --screenshots=<prefix> it saves
+// the draft, the star card, Rubber Stamp in the hand as Ready (desktop and phone) and the longest card on the phone.
+function pageStarFace() {
+  const d = document.querySelector('[data-test="dialog"]');
+  const cards = Array.from(d.querySelectorAll('[data-test="draft-pick"]'));
+  return { screen: d.getAttribute('data-test-screen'), offers: cards.length, stars: cards.map((c) => {
+    const st = c.querySelector('[data-test="card-star"]');
+    if (!st) return null;
+    const l = st.closest('.ix-l'), letter = l ? l.firstChild : null, r = document.createRange();
+    if (letter) r.selectNodeContents(letter);
+    const lr = letter ? r.getBoundingClientRect() : null, sr = st.getBoundingClientRect(), svg = st.querySelector('svg');
+    // 17.0: the gap from the star to the milestone label's first line of text.
+    const lab = c.querySelector('.pc-stage'), lrg = document.createRange();
+    lrg.selectNodeContents(lab);
+    const first = Array.from(lrg.getClientRects()).filter((x) => x.width > 0).sort((a, b) => a.top - b.top || a.left - b.left)[0];
+    return { gap: first ? Math.round((first.left - sr.right) * 10) / 10 : null, stage: lab.textContent, inLetter: !!l && l.parentElement.classList.contains('ix'), letter: letter ? letter.textContent : null, after: !!lr && sr.left >= lr.right - 0.5,
+      size: Math.round(sr.width), color: getComputedStyle(svg).color, letterColor: getComputedStyle(l).color, label: c.getAttribute('aria-label') };
+  }) };
+}
+// The card face's effect text, whole inside its card (a face grows with its text: nothing clipped or past the card).
+function pageFaceText(id) {
+  const c = document.querySelector('[data-test="dialog"] [data-perk-face="' + id + '"]');
+  if (!c) return null;
+  const e = c.querySelector('.pc-eff'), cr = c.getBoundingClientRect(), er = e.getBoundingClientRect();
+  return { text: e.textContent, inside: er.top >= cr.top - 0.5 && er.bottom <= cr.bottom + 0.5 && er.left >= cr.left - 0.5 && er.right <= cr.right + 0.5,
+    clipped: e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1, width: Math.round(cr.width), height: Math.round(cr.height) };
+}
+async function ceDraft(env, g, where) {
+  const shot = async (what) => { if (env.shots) await g.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + '-' + where + '-' + what + '.png')); };
+  const press = (h, i) => (g.touch ? g.tap(h, i) : g.click(h, i));
+  await g.waitFor(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], 30000, 'the week report with its draft');
+  await g.waitScreen('draft');
+  await sleep(400);
+  const offered = await g.run(() => window.idlePMState.draft.offered.map((c) => ({ id: c.familyId, star: !!window.IdlePM.engine.cardDef(window.idlePMState, c.familyId).star })));
+  env.check(offered.length === 3 && offered.every((c) => /^ce-/.test(c.id)), where + ': ?pool=ce deals only Capacity Engineering cards (' + offered.map((c) => c.id).join(', ') + ')');
+  const at = offered.findIndex((c) => c.id === 'ce-rubberStamp');
+  env.check(at >= 0 && offered[at].star, where + ': offer= deals Rubber Stamp, a star card');
+  const p = await g.run(pageStarFace);
+  const st = p.stars[at];
+  env.note(where + ' star: ' + JSON.stringify(st));
+  env.check(!!st && p.stars.every((x, i) => (i === at) === (x !== null)), where + ': the star only on the star card');
+  env.check(st && st.inLetter && st.after && /^[CBAS]$/.test(st.letter) && st.color === st.letterColor && st.size > 4 && st.size < 14,
+    where + ': a small star right after the tier letter, in the letter\'s rarity colour');
+  env.check(st && /Star card: offered about a third as often\./.test(st.label), where + ': the card\'s label says it is a star card');
+  env.check(st && st.gap >= 4, where + ': at least 4px between the star and the milestone label (' + (st && st.gap) + 'px)');
+  await shot('pool-draft');
+  if (where === 'phone') {
+    await g.run((i) => document.querySelectorAll('[data-test="draft-pick"]')[i].scrollIntoView({ block: 'center' }), at);
+    await sleep(300);
+    await shot('star');
+  }
+  // The other widths of this screen: the gap holds at each.
+  const sizes = where === 'phone' ? [320, 430, 600, 390] : [1000, 1366, 1440];
+  for (const w of sizes) {
+    if (where === 'phone') await g.page.mobileViewport(w, 844); else await g.page.viewport(w, 900);
+    await sleep(400);
+    const q = (await g.run(pageStarFace)).stars[at];
+    env.check(q && q.gap >= 4, where + ' at ' + w + ' wide: at least 4px between the star and "' + (q && q.stage) + '" (' + (q && q.gap) + 'px)');
+  }
+  // Take Rubber Stamp: it waits in the hand as Ready (rule 14), with the week cards.
+  await press('draft-pick', at);
+  await press('draft-take');
+  await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await g.waitScreen('week-ready');
+  await press('report-minimize');
+  await g.waitNoScreen();
+  if (where === 'phone') { await press('perks-button'); await sleep(400); }
+  const ready = await g.run((phone) => {
+    const sel = phone ? '[data-test="perk-sheet"] [data-test="perk-card"][data-perk-key="ready:ce-rubberStamp"]' : '[data-test="perks"] [data-slot="ready"][data-perk="ce-rubberStamp"]';
+    const e = document.querySelector(sel);
+    if (!e) return null;
+    const st = e.querySelector('[data-test="card-star"]'), lab = st ? st.parentElement.nextElementSibling : null;
+    // 17.0 step 3: the Ready state in the violet UI colour (brand), never a milestone's colour: the drawn ring (the hand
+    // card's frame lines; the phone row's outline) and the "Ready" label.
+    const ln = e.querySelector('.cf-ln'), rgb = (c) => { const x = document.createElement('i'); x.style.color = c; document.body.appendChild(x); const v = getComputedStyle(x).color; x.remove(); return v; };
+    const root = getComputedStyle(document.documentElement);
+    const ring = ln ? getComputedStyle(ln).backgroundColor : (getComputedStyle(e).boxShadow.match(/rgba?\([^)]*\)/) || [''])[0];
+    return { text: e.textContent, label: e.getAttribute('aria-label'), shown: e.getClientRects().length > 0, star: !!st,
+      ring: ring, brand: rgb(root.getPropertyValue('--brand').trim()), act: rgb(root.getPropertyValue('--ms-act').trim()),
+      labelColor: lab ? getComputedStyle(lab).color : null, brandLight: rgb(root.getPropertyValue('--brand-light').trim()),
+      gap: st && lab ? Math.round((lab.getBoundingClientRect().left - st.getBoundingClientRect().right) * 10) / 10 : null };
+  }, where === 'phone');
+  if (where === 'phone') {
+    // The phone's perk sheet lists week cards as rows ("· ready"); a tap shows the full card face in its details box.
+    env.check(ready && ready.shown && /^Rubber Stamp · ready$/.test(ready.text), 'phone: Rubber Stamp waits with the week cards as "ready" (' + JSON.stringify(ready) + ')');
+    await g.tap('perk-card', await g.run(() => Array.from(document.querySelectorAll('[data-test="perk-sheet"] [data-test="perk-card"]')).findIndex((e) => e.getAttribute('data-perk-key') === 'ready:ce-rubberStamp')));
+    await sleep(300);
+    const face = await g.run(() => { const f = document.querySelector('[data-test="perk-detail-card"]'); return f ? { text: f.textContent, star: !!f.querySelector('[data-test="card-star"]') } : null; });
+    env.check(face && face.star && /Ready until used|Until used|Ready/.test(face.text) && /Rubber Stamp/.test(face.text), 'phone: its details show the card face, star and "Ready" (' + JSON.stringify(face) + ')');
+  } else {
+    env.check(ready && ready.shown && /Ready/.test(ready.text) && /^Ready perk: Rubber Stamp$/.test(ready.label) && ready.star,
+      where + ': Rubber Stamp waits in the hand as Ready, with its star (' + JSON.stringify(ready) + ')');
+    env.check(ready && ready.gap >= 4, where + ': at least 4px between the star and "Ready" on the hand card (' + (ready && ready.gap) + 'px)');
+  }
+  env.check(ready && ready.ring === ready.brand && ready.ring !== ready.act, where + ': the Ready card is drawn in the violet UI colour, not Activation\'s teal (' + (ready && ready.ring) + ')');
+  if (where !== 'phone') env.check(ready && ready.labelColor === ready.brandLight, where + ': its "Ready" label in light violet (' + (ready && ready.labelColor) + ')');
+  env.check(await g.run(() => window.idlePMState.readyCards.map((c) => c.familyId).join()) === 'ce-rubberStamp', where + ': held as a Ready card');
+  await shot('ready');
+}
+flows['ce-cards'] = async function (env) {
+  const g = await env.game();
+  await g.startWeek1('seed=8&pool=ce&offer=rubber-stamp&week=4&issueChance=0'); // offer=: fixed cards (17.0 step 6)
+  await g.speed(5);
+  await ceDraft(env, g, 'desktop');
+  const m = await mobileGame(env, [390, 844], 'seed=8&pool=ce&offer=rubber-stamp&week=4&issueChance=0');
+  m.touch = true;
+  await m.waitScreen('opening');
+  const opening = await m.run(() => window.idlePMState.opening.offered.map((c) => c.familyId));
+  env.check(opening.every((id) => /^ce-/.test(id)), 'phone: the opening draft deals only Capacity Engineering cards too (' + opening.join(', ') + ')');
+  await m.tap('opening-pick', 0, 'dialog');
+  await m.tap('opening-take');
+  await m.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await m.tap('main-action');
+  await m.phoneSpeed(5);
+  await ceDraft(env, m, 'phone');
+  // The CE card with the longest text (Tribal Knowledge, seed 4) on the phone: its text whole inside its card face.
+  const t = await mobileGame(env, [390, 844], 'seed=4&pool=ce&offer=tribal-knowledge&week=4&issueChance=0'); // offer=: fixed cards (17.0 step 6)
+  t.touch = true;
+  await t.waitScreen('opening');
+  await t.tap('opening-pick', 0, 'dialog');
+  await t.tap('opening-take');
+  await t.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await t.tap('main-action');
+  await t.phoneSpeed(5);
+  await t.waitFor(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], 30000, 'the draft');
+  await t.waitScreen('draft'); // its no-scroll check, with the longest card in it
+  await t.run(() => document.querySelector('[data-test="dialog"] [data-perk-face="ce-tribal"]').scrollIntoView({ block: 'center' }));
+  await sleep(400);
+  const f = await t.run(pageFaceText, 'ce-tribal');
+  env.note('phone longest text: ' + JSON.stringify(f));
+  env.check(f && /^Capacity Engineering works \d+% faster for each week in a row/.test(f.text) && f.inside && !f.clipped, 'phone: the longest CE text is whole inside its card face');
+  if (env.shots) await t.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + '-phone-longest.png'));
+  // 17.0 step 3: take it; the phone's details show its running count (card-counter), the mini card in the sheet does not.
+  await t.tap('draft-pick', await t.run(() => window.idlePMState.draft.offered.findIndex((c) => c.familyId === 'ce-tribal')));
+  await t.tap('draft-take');
+  await t.waitFor(() => window.idlePMState.phase === 'ready' || !!document.querySelector('[data-test="replace"]'), [], 5000, 'taken');
+  await t.waitScreen('week-ready');
+  await t.tap('report-minimize');
+  await t.waitNoScreen();
+  await t.tap('perks-button'); await sleep(400);
+  const key = 'permanent:ce-tribal';
+  env.check(await t.run((k) => { const m = document.querySelector('[data-test="perk-card"][data-perk-key="' + k + '"]'); return !!m && !m.querySelector('[data-test="card-counter"]'); }, key), 'phone: Tribal Knowledge in the sheet, no count on its mini card');
+  await t.tap('perk-card', await t.run((k) => Array.from(document.querySelectorAll('[data-test="perk-sheet"] [data-test="perk-card"]')).findIndex((e) => e.getAttribute('data-perk-key') === k), key));
+  await sleep(300);
+  const cnt = await t.run(() => { const c = document.querySelector('[data-test="perk-detail-card"] [data-test="card-counter"]'); return c ? { text: c.textContent, shown: c.getClientRects().length > 0 } : null; });
+  env.check(cnt && cnt.shown && /^\+0% \(0 weeks\)$/.test(cnt.text), 'phone: its details show the running count "+0% (0 weeks)" (' + JSON.stringify(cnt) + ')');
+};
+flows['ce-cards'].timeout = 150000;
+
+// ---------- 17.0 (cards v2, step 3): Design's cards (?pool=design, ?offer=), Ready in violet, a running count ----------
+// ?pool=design deals only Design's cards; ?offer= puts chosen cards first in each draft. Desktop: Second Chance (a star,
+// Ready card) waits in the hand in violet; Standard Details' hover face shows its running count. Phone: the draft, Redline
+// Party (the Design card with the longest text) whole in its face, Second Chance in the Perks sheet in violet.
+// --flow=design-cards; with --screenshots=<prefix> it saves design-desktop-pool-draft, design-desktop-ready,
+// design-desktop-counter-tip, design-phone-pool-draft, design-phone-longest and design-phone-ready.
+function pageReadyLook(phone, id) {
+  const e = document.querySelector(phone ? '[data-test="perk-sheet"] [data-test="perk-card"][data-perk-key="ready:' + id + '"]' : '[data-test="perks"] [data-slot="ready"][data-perk="' + id + '"]');
+  if (!e) return null;
+  const rgb = (c) => { const x = document.createElement('i'); x.style.color = c; document.body.appendChild(x); const v = getComputedStyle(x).color; x.remove(); return v; };
+  const root = getComputedStyle(document.documentElement), ln = e.querySelector('.cf-ln');
+  const lab = e.querySelector('[data-test="card-star"]') ? e.querySelector('[data-test="card-star"]').parentElement.nextElementSibling : null;
+  return { text: e.textContent, shown: e.getClientRects().length > 0, star: !!e.querySelector('[data-test="card-star"]'),
+    ring: ln ? getComputedStyle(ln).backgroundColor : (getComputedStyle(e).boxShadow.match(/rgba?\([^)]*\)/) || [''])[0],
+    brand: rgb(root.getPropertyValue('--brand').trim()), act: rgb(root.getPropertyValue('--ms-act').trim()),
+    labelColor: lab ? getComputedStyle(lab).color : null, brandLight: rgb(root.getPropertyValue('--brand-light').trim()) };
+}
+async function designDraft(env, g, where, first) {
+  await g.waitFor(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], 30000, 'the week report with its draft');
+  await g.waitScreen('draft');
+  await sleep(300);
+  const offered = await g.run(() => window.idlePMState.draft.offered.map((c) => c.familyId));
+  env.check(offered.length === 3 && offered.every((id) => /^design-/.test(id)), where + ': ?pool=design deals only Design cards (' + offered.join(', ') + ')');
+  env.check(offered.slice(0, first.length).join() === first.join(), where + ': ?offer= deals ' + first.join(', ') + ' first');
+  return offered;
+}
+flows['design-cards'] = async function (env) {
+  const shot = async (g, name) => { if (env.shots) await g.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + '-design-' + name + '.png')); };
+  const g = await env.game();
+  await g.goto('seed=8&pool=design&offer=second-chance,standard-details&week=4&issueChance=0');
+  await g.waitScreen('opening');
+  const opening = await g.run(() => window.idlePMState.opening.offered.map((c) => c.familyId));
+  env.check(opening.length === 3 && opening.every((id) => /^design-/.test(id)), 'desktop: the opening draft deals only Design cards (' + opening.join(', ') + ')');
+  const custom = await g.run(() => window.IdlePM.engine && window.idlePMState.config.testOffer);
+  env.check(Array.isArray(custom) && custom.join() === 'design-secondChance,design-standardDetails', 'the run keeps ?offer= as card ids (' + JSON.stringify(custom) + ')');
+  await g.choose('opening-pick', 0, 'opening-take');
+  await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await g.click('main-action');
+  await g.speed(5);
+  await designDraft(env, g, 'desktop', ['design-secondChance', 'design-standardDetails']);
+  const star = await g.run(() => { const c = document.querySelectorAll('[data-test="draft-pick"]')[0]; return !!c.querySelector('[data-test="card-star"]'); });
+  env.check(star, 'desktop: Second Chance shows its star');
+  await shot(g, 'desktop-pool-draft');
+  // Second Chance waits in the hand as Ready, in the violet UI colour.
+  await g.click('draft-pick', 0); await g.click('draft-take');
+  await g.waitScreen('week-ready'); await g.click('report-minimize'); await g.waitNoScreen();
+  const r = await g.run(pageReadyLook, false, 'design-secondChance');
+  env.check(r && r.shown && /Ready/.test(r.text) && r.ring === r.brand && r.ring !== r.act && r.labelColor === r.brandLight,
+    'desktop: Second Chance waits in the hand as Ready, drawn in violet with a light violet "Ready" (' + JSON.stringify(r) + ')');
+  await shot(g, 'desktop-ready');
+  // The next draft: Standard Details first (Second Chance is held: not dealt again). The main action reopens the report.
+  const startNext = async () => { await g.click('main-action'); await g.waitScreen('week-ready'); await g.click('report-start'); await g.waitFor(() => window.idlePMState.phase === 'running', [], 5000, 'week running'); };
+  await startNext();
+  const o2 = await designDraft(env, g, 'desktop week 2', ['design-standardDetails']);
+  env.check(o2.indexOf('design-secondChance') < 0, 'desktop: the Ready card is held out of the draft');
+  await g.click('draft-pick', 0); await g.click('draft-take');
+  await g.waitScreen('week-ready'); await g.click('report-minimize'); await g.waitNoScreen();
+  // A week of Design work, then its hover face shows the running count (never the mini card).
+  await startNext();
+  await designDraft(env, g, 'desktop week 3', []);
+  await g.click('draft-pick', 0); await g.click('draft-take');
+  await g.waitScreen('week-ready');
+  // The report's Equipped tab shows the count on the card's face.
+  await g.click('report-equipped'); await sleep(300);
+  const eqc = await g.run(() => { const c = document.querySelector('[data-test="equipped-view"] [data-perk-face="design-standardDetails"] [data-test="card-counter"]'); return c ? c.textContent : null; });
+  env.check(eqc !== null && /^\+\d+% \(\d+ Jobs?\)$/.test(eqc), 'desktop: the Equipped tab shows Standard Details\' count (' + eqc + ')');
+  await g.click('report-back'); await sleep(200);
+  await g.click('report-minimize'); await g.waitNoScreen();
+  const want = await g.run(() => window.IdlePM.engine.cardCounter(window.idlePMState, window.idlePMState.equipped.find((c) => c.familyId === 'design-standardDetails')));
+  env.check(await g.run(() => !document.querySelector('[data-test="perks"] [data-test="card-counter"]')), 'desktop: no count on the mini hand cards');
+  const pp = await g.run(() => { const c = document.querySelector('[data-test="perks"] .chip[data-perk="design-standardDetails"]'); const b = c.getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }; });
+  await g.page.move(pp.x, pp.y);
+  await g.waitFor(() => !!document.querySelector('#perk-tip:not([hidden]) [data-test="tip-card"] [data-test="card-counter"]'), [], 3000, 'the hover face with its count');
+  await sleep(300);
+  const tip = await g.run(() => { const c = document.querySelector('#perk-tip [data-test="card-counter"]'), f = c.closest('[data-test="tip-card"]'), a = c.getBoundingClientRect(), b = f.getBoundingClientRect();
+    return { text: c.textContent, face: f.getAttribute('data-perk-face'), inside: a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom }; });
+  env.note('desktop counter: ' + JSON.stringify(tip) + ' (engine: ' + want + ')');
+  env.check(tip.face === 'design-standardDetails' && tip.text === want && /^\+\d+% \(\d+ Jobs?\)$/.test(tip.text) && tip.inside, 'desktop: Standard Details\' hover face shows its running count "' + tip.text + '"');
+  await shot(g, 'desktop-counter-tip');
+  await g.page.move(5, 5);
+
+  // Phone: the draft, the longest Design text and the Ready row in the Perks sheet.
+  const m = await mobileGame(env, [390, 844], 'seed=8&pool=design&offer=second-chance,redline-party&week=4&issueChance=0');
+  m.touch = true;
+  await m.waitScreen('opening');
+  await m.tap('opening-pick', 0, 'dialog');
+  await m.tap('opening-take');
+  await m.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await m.tap('main-action');
+  await m.phoneSpeed(5);
+  await designDraft(env, m, 'phone', ['design-secondChance', 'design-redlineParty']);
+  await shot(m, 'phone-pool-draft');
+  await m.run(() => document.querySelector('[data-test="dialog"] [data-perk-face="design-redlineParty"]').scrollIntoView({ block: 'center' }));
+  await sleep(400);
+  const f = await m.run(pageFaceText, 'design-redlineParty');
+  env.note('phone longest text: ' + JSON.stringify(f));
+  env.check(f && /^Each of your Follow Ups on a Design Job also follows up/.test(f.text) && f.inside && !f.clipped, 'phone: the longest Design text (Redline Party) is whole inside its card face');
+  await shot(m, 'phone-longest');
+  await m.tap('draft-pick', 0); await m.tap('draft-take');
+  await m.waitScreen('week-ready'); await m.tap('report-minimize'); await m.waitNoScreen();
+  await m.tap('perks-button'); await sleep(400);
+  const pr = await m.run(pageReadyLook, true, 'design-secondChance');
+  env.check(pr && pr.shown && /^Second Chance · ready$/.test(pr.text) && pr.ring === pr.brand && pr.ring !== pr.act,
+    'phone: the Perks sheet lists Second Chance "· ready" with a violet outline (' + JSON.stringify(pr) + ')');
+  await shot(m, 'phone-ready');
+};
+flows['design-cards'].timeout = 180000;
+
+// ---------- 17.0 (cards v2, step 4): Permitting's cards (?pool=permitting, ?offer=), Fax Machine's next jam ----------
+// Desktop: drafts deal only Permitting's cards, the ?offer= one first; Fax Machine, taken, shows its next jam on the hand
+// card's hover face (the engine's words, never on the mini card). Phone: the draft, and Expedite Fee (the Permitting card
+// with the longest text) whole in its face. --flow=permitting-cards; with --screenshots=<prefix> it saves
+// permitting-desktop-pool-draft, permitting-desktop-fax-tip, permitting-phone-pool-draft and permitting-phone-longest.
+async function permitDraft(env, g, where, first) {
+  await g.waitFor(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], 30000, 'the week report with its draft');
+  await g.waitScreen('draft');
+  await sleep(300);
+  const offered = await g.run(() => window.idlePMState.draft.offered.map((c) => c.familyId));
+  env.check(offered.length === 3 && offered.every((id) => /^permit-/.test(id)), where + ': ?pool=permitting deals only Permitting cards (' + offered.join(', ') + ')');
+  env.check(offered.slice(0, first.length).join() === first.join(), where + ': ?offer= deals ' + first.join(', ') + ' first');
+  return offered;
+}
+flows['permitting-cards'] = async function (env) {
+  const shot = async (g, name) => { if (env.shots) await g.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + '-permitting-' + name + '.png')); };
+  const g = await env.game();
+  await g.goto('seed=8&pool=permitting&offer=fax-machine&week=4&issueChance=0');
+  await g.waitScreen('opening');
+  const opening = await g.run(() => window.idlePMState.opening.offered.map((c) => c.familyId));
+  env.check(opening.length === 3 && opening.every((id) => /^permit-/.test(id)), 'desktop: the opening draft deals only Permitting cards (' + opening.join(', ') + ')');
+  await g.choose('opening-pick', 0, 'opening-take');
+  await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await g.click('main-action');
+  await g.speed(5);
+  await permitDraft(env, g, 'desktop', ['permit-fax']);
+  env.check(await g.run(() => !!document.querySelectorAll('[data-test="draft-pick"]')[0].querySelector('[data-test="card-star"]')), 'desktop: Fax Machine shows its star');
+  await shot(g, 'desktop-pool-draft');
+  await g.click('draft-pick', 0); await g.click('draft-take');
+  await g.waitScreen('week-ready'); await g.click('report-minimize'); await g.waitNoScreen();
+  // Fax Machine's hover face says when the next jam is (never the mini card).
+  const want = await g.run(() => window.IdlePM.engine.cardCounter(window.idlePMState, window.idlePMState.equipped.find((c) => c.familyId === 'permit-fax')));
+  env.check(want === 'Next jam: Monday, January Week 4', 'the engine: "' + want + '"');
+  env.check(await g.run(() => !document.querySelector('[data-test="perks"] [data-test="card-counter"]')), 'desktop: no count on the mini hand cards');
+  const pp = await g.run(() => { const c = document.querySelector('[data-test="perks"] .chip[data-perk="permit-fax"]'); const b = c.getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }; });
+  await g.page.move(pp.x, pp.y);
+  await g.waitFor(() => !!document.querySelector('#perk-tip:not([hidden]) [data-test="tip-card"] [data-test="card-counter"]'), [], 3000, 'the hover face with its next jam');
+  await sleep(300);
+  const tip = await g.run(() => { const c = document.querySelector('#perk-tip [data-test="card-counter"]'), f = c.closest('[data-test="tip-card"]'), a = c.getBoundingClientRect(), b = f.getBoundingClientRect();
+    return { text: c.textContent, face: f.getAttribute('data-perk-face'), inside: a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom }; });
+  env.note('desktop next jam: ' + JSON.stringify(tip));
+  env.check(tip.face === 'permit-fax' && tip.text === want && tip.inside, 'desktop: Fax Machine\'s hover face shows "' + tip.text + '" inside the face');
+  await shot(g, 'desktop-fax-tip');
+  await g.page.move(5, 5);
+
+  // Phone: the draft and the longest Permitting text.
+  const m = await mobileGame(env, [390, 844], 'seed=8&pool=permitting&offer=expedite-fee&week=4&issueChance=0');
+  m.touch = true;
+  await m.waitScreen('opening');
+  await m.tap('opening-pick', 0, 'dialog');
+  await m.tap('opening-take');
+  await m.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await m.tap('main-action');
+  await m.phoneSpeed(5);
+  await permitDraft(env, m, 'phone', ['permit-expedite']);
+  await shot(m, 'phone-pool-draft');
+  await m.run(() => document.querySelector('[data-test="dialog"] [data-perk-face="permit-expedite"]').scrollIntoView({ block: 'center' }));
+  await sleep(400);
+  const f = await m.run(pageFaceText, 'permit-expedite');
+  env.note('phone longest text: ' + JSON.stringify(f));
+  env.check(f && /^When next week starts, \d queued Permitting Job/.test(f.text) && f.inside && !f.clipped, 'phone: the longest Permitting text (Expedite Fee) is whole inside its card face');
+  await shot(m, 'phone-longest');
+};
+flows['permitting-cards'].timeout = 150000;
+
+// ---------- 17.0 (cards v2, step 5 fixes): "in effect now" tags ----------
+// Desktop 1440x900, seed 8: Fax Machine and Counter Donuts in the hand, Monday Intake Blitz running, the week set to a
+// month's Week 4. On its Monday: Fax Machine's orange JAMMED tag (and the general note "Fax Machine: Permitting jammed
+// today"), green ON tags on Counter Donuts and the week card, none on an always-on card. Each tag sits on its mini card's
+// top edge, inside the card's width and clear of the name; it pulses once as it switches on, and not with reduced motion.
+// On Tuesday the jam ends. Fix 1: Knows a Guy named on City requests more drawings' Risky loss line, and on the result.
+// Phone 390x844: the same tags in the Perks sheet (minis and the week-card chips). --flow=card-tags; with
+// --screenshots=<prefix>: card-tags-desktop, issue-named-card, card-tags-phone.
+function pageTags() {
+  const out = {};
+  document.querySelectorAll('[data-test="card-tag"]').forEach((t) => {
+    const host = t.closest('[data-perk], [data-perk-key]'), id = host ? (host.dataset.perk || host.dataset.perkKey.split(':')[1]) : '?';
+    const card = t.closest('.mcard'), name = card && card.querySelector('.perk-name');
+    const a = t.getBoundingClientRect(), b = (card || host).getBoundingClientRect(), n = name ? name.getBoundingClientRect() : null;
+    out[id] = { text: t.textContent, kind: t.dataset.tag, pulse: t.classList.contains('pulse'), bg: getComputedStyle(t).backgroundColor,
+      inside: a.left >= b.left - 0.5 && a.right <= b.right + 0.5, clear: !n || a.bottom <= n.top + 0.5, h: t.offsetHeight, w: t.offsetWidth };
+  });
+  return out;
+}
+async function tagSetup(g) {
+  await g.run(() => {
+    const s = window.idlePMState;
+    s.equipped.push({ familyId: 'permit-fax', rarity: 'B' }, { familyId: 'permit-donuts', rarity: 'C' }, { familyId: 'construction-speed', rarity: 'B' });
+    s.nextWeekCards.push({ familyId: 'ce-kickoff', rarity: 'C' });
+    s.week = 4;
+  });
+}
+flows['card-tags'] = async function (env) {
+  const shot = async (g, name) => { if (env.shots) await g.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + '-' + name + '.png')); };
+  const g = await env.game();
+  await g.goto('seed=8&week=120&issueChance=0');
+  await g.waitScreen('opening');
+  await g.choose('opening-pick', 0, 'opening-take');
+  await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await tagSetup(g);
+  await sleep(300);
+  env.check(await g.run(() => !document.querySelector('[data-test="card-tag"]')), 'desktop: no tags before the week runs');
+  await g.click('main-action');
+  await g.waitFor(() => document.querySelectorAll('[data-test="card-tag"]').length >= 3, [], 5000, 'the tags');
+  const t1 = await g.run(pageTags);
+  env.note('desktop Monday: ' + JSON.stringify(t1));
+  env.check(t1['permit-fax'] && t1['permit-fax'].text === 'JAMMED' && t1['permit-fax'].kind === 'warn', 'desktop: Fax Machine shows JAMMED on its Monday');
+  env.check(t1['permit-donuts'] && t1['permit-donuts'].text === 'ON' && t1['ce-kickoff'] && t1['ce-kickoff'].text === 'ON', 'desktop: Counter Donuts and the running week card show ON');
+  env.check(!t1['construction-speed'], 'desktop: no tag on an always-on card (Crew Productivity)');
+  env.check(t1['permit-fax'].bg !== t1['permit-donuts'].bg, 'desktop: the downside tag and the ON tag differ in colour (' + t1['permit-fax'].bg + ' / ' + t1['permit-donuts'].bg + ')');
+  env.check(Object.values(t1).every((t) => t.inside && t.clear && t.h <= 14), 'desktop: every tag is small, inside its card\'s width and clear of the name');
+  env.check(Object.values(t1).every((t) => t.pulse), 'desktop: each tag pulses as it switches on');
+  await sleep(900);
+  env.check(await g.run(() => !document.querySelector('[data-test="card-tag"].pulse')), 'desktop: the pulse is short (gone after 0.9 s)');
+  const note = await g.run(() => [...document.querySelectorAll('[data-test="note"][data-note="cards"]')].map((n) => n.textContent).join('|'));
+  env.check(/FAX MACHINE: PERMITTING JAMMED TODAY\./.test(note), 'desktop: the general note "' + note + '"');
+  await shot(g, 'card-tags-desktop');
+  // Reduced motion: a tag that switches on now does not pulse.
+  await g.run(pageReducedMotion, true);
+  await g.run(() => { window.idlePMState.equipped.push({ familyId: 'permit-calendar', rarity: 'C' }); });
+  await g.waitFor(() => !!document.querySelector('[data-perk="permit-calendar"] [data-test="card-tag"]'), [], 3000, 'Permit Calendar\'s tag');
+  env.check(await g.run(() => !document.querySelector('[data-perk="permit-calendar"] [data-test="card-tag"]').classList.contains('pulse')), 'desktop: no pulse with reduced motion');
+  await g.run(pageReducedMotion, false);
+  // Tuesday: the jam is over.
+  await g.speed(5);
+  await g.waitFor(() => window.idlePMState.simMs > window.IdlePM.engine.dayMs(window.idlePMState) * 1.1, [], 60000, 'Tuesday');
+  await sleep(400);
+  const t2 = await g.run(pageTags);
+  env.check(!t2['permit-fax'] && t2['permit-donuts'] && t2['permit-donuts'].text === 'ON', 'desktop: Tuesday: no JAMMED; Counter Donuts still ON');
+  env.check(await g.run(() => !document.querySelector('[data-test="note"][data-note="cards"]')), 'desktop: Tuesday: no jam note');
+  // Fix 1: Knows a Guy (B) on City requests more drawings (a fixture issue on a Job moved into Permitting): the Risky loss
+  // line says what will happen and names the card, and so does the result after the roll (a loss: its chance set to 0).
+  await g.run(() => {
+    const s = window.idlePMState, E = window.IdlePM.engine;
+    s.equipped.push({ familyId: 'permit-knowsGuy', rarity: 'B' });
+    const job = s.jobs.find((j) => j.stage === 'ce' && j.h === null && j.cur && j.cur.active) || s.jobs.find((j) => j.stage === 'ce');
+    job.stage = 'permit'; job.h = null; job.cur = { work: 3, progress: 1, active: true, issue: 0 };
+    s.issue = E.buildIssue(s, s.config.issues.templates.find((t) => t.id === 'permit-drawings'), job);
+  });
+  await g.waitScreen('issue');
+  await sleep(400);
+  const rows = await g.run(() => [...document.querySelectorAll('[data-test="issue-risky"] .orow')].map((r) => r.textContent.replace(/\s+/g, ' ').trim()));
+  env.note('issue Risky rows: ' + JSON.stringify(rows));
+  env.check(rows.some((r) => /^\d+% ?City rejects: \+1 workday of Permitting work · Knows a Guy$/.test(r)), 'issue: the Risky loss line reads "City rejects: +1 workday of Permitting work · Knows a Guy"');
+  env.check(await g.run(() => !/revise the Design/.test(document.querySelector('[data-test="issue-risky"]').textContent)), 'issue: no send-back wording');
+  await shot(g, 'issue-named-card');
+  await g.run(() => { window.idlePMState.issue.options.find((o) => o.kind === 'risky').chance = 0; });
+  await g.click('issue-risky', 0, 'dialog');
+  await g.click('issue-confirm');
+  await g.waitFor(() => !!document.querySelector('[data-test="issue-risky"][data-result="chosen"]'), [], 5000, 'the result');
+  const res = await g.run(() => document.querySelector('[data-test="issue-risky"][data-result="chosen"] .orow:not(.off)').textContent.replace(/\s+/g, ' ').trim());
+  env.check(/City rejects: \+1 workday of Permitting work · Knows a Guy$/.test(res), 'issue result: "' + res + '"');
+  await g.skipResult();
+  const toast = await g.run(() => { const t = document.querySelector('[data-test="issue-result-text"]'); return t ? t.getAttribute('data-tip') : ''; });
+  env.check(/· Knows a Guy/.test(toast), 'issue result toast names the card: "' + toast + '"');
+
+  const m = await mobileGame(env, [390, 844], 'seed=8&week=120&issueChance=0');
+  m.touch = true;
+  await m.waitScreen('opening');
+  await m.tap('opening-pick', 0, 'dialog');
+  await m.tap('opening-take');
+  await m.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await tagSetup(m);
+  await m.tap('main-action');
+  await m.tap('perks-button');
+  await m.waitFor(() => document.querySelectorAll('[data-test="perk-sheet"] [data-test="card-tag"]').length >= 3, [], 5000, 'the sheet\'s tags');
+  await sleep(900);
+  const t3 = await m.run(pageTags);
+  env.note('phone sheet: ' + JSON.stringify(t3));
+  env.check(t3['permit-fax'] && t3['permit-fax'].text === 'JAMMED' && t3['permit-donuts'] && t3['permit-donuts'].text === 'ON' && t3['ce-kickoff'] && t3['ce-kickoff'].text === 'ON',
+    'phone: the Perks sheet shows JAMMED, ON on Counter Donuts and ON on the week card\'s chip');
+  env.check(Object.values(t3).every((t) => t.inside && t.clear), 'phone: every tag inside its card or chip and clear of the name');
+  await shot(m, 'card-tags-phone');
+};
+flows['card-tags'].timeout = 150000;
+
+// ---------- 17.0 (cards v2, step 5): Construction's cards (?pool=construction, ?offer=) ----------
+// Desktop 1440x900, seed 8, offer=crew-on-standby: the opening draft and the draft deal only Construction cards, Crew on
+// Standby first; taken, it waits in the hand as Ready. Phone 390x844, offer=rain-delay: a Construction-only draft and Rain
+// Delay (the Construction card with the longest text) whole inside its face. --flow=construction-cards; with
+// --screenshots=<prefix>: construction-desktop-pool-draft, construction-phone-pool-draft, construction-phone-longest.
+async function poolDraft(env, g, where, prefix, first) {
+  await g.waitFor(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], 30000, 'the week report with its draft');
+  await g.waitScreen('draft');
+  await sleep(300);
+  const offered = await g.run(() => window.idlePMState.draft.offered.map((c) => c.familyId));
+  env.check(offered.length === 3 && offered.every((id) => id.indexOf(prefix) === 0), where + ': the pool deals only ' + prefix + ' cards (' + offered.join(', ') + ')');
+  env.check(offered.slice(0, first.length).join() === first.join(), where + ': ?offer= deals ' + first.join(', ') + ' first');
+  return offered;
+}
+flows['construction-cards'] = async function (env) {
+  const shot = async (g, name) => { if (env.shots) await g.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + '-construction-' + name + '.png')); };
+  const g = await env.game();
+  await g.goto('seed=8&pool=construction&offer=crew-on-standby&week=4&issueChance=0');
+  await g.waitScreen('opening');
+  const opening = await g.run(() => window.idlePMState.opening.offered.map((c) => c.familyId));
+  env.check(opening.length === 3 && opening.every((id) => /^construction-/.test(id)), 'desktop: the opening draft deals only Construction cards (' + opening.join(', ') + ')');
+  await g.choose('opening-pick', 0, 'opening-take');
+  await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await g.click('main-action');
+  await g.speed(5);
+  await poolDraft(env, g, 'desktop', 'construction-', ['construction-standby']);
+  await shot(g, 'desktop-pool-draft');
+  await g.click('draft-pick', 0); await g.click('draft-take');
+  await g.waitScreen('week-ready'); await g.click('report-minimize'); await g.waitNoScreen();
+  env.check(await g.run(() => !!document.querySelector('[data-test="perks"] .chip[data-perk="construction-standby"][data-slot="ready"]')), 'desktop: Crew on Standby waits in the hand as Ready');
+
+  const m = await mobileGame(env, [390, 844], 'seed=8&pool=construction&offer=rain-delay&week=4&issueChance=0');
+  m.touch = true;
+  await m.waitScreen('opening');
+  await m.tap('opening-pick', 0, 'dialog');
+  await m.tap('opening-take');
+  await m.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await m.tap('main-action');
+  await m.phoneSpeed(5);
+  await poolDraft(env, m, 'phone', 'construction-', ['construction-rain']);
+  env.check(await m.run(() => { const r = document.querySelector('[data-test="dialog"] .report-stack') || document.querySelector('[data-test="dialog"]'); return r.scrollWidth <= r.clientWidth + 1; }), 'phone: the draft does not scroll sideways');
+  await shot(m, 'phone-pool-draft');
+  await m.run(() => document.querySelector('[data-test="dialog"] [data-perk-face="construction-rain"]').scrollIntoView({ block: 'center' }));
+  await sleep(400);
+  const f = await m.run(pageFaceText, 'construction-rain');
+  env.note('phone longest text: ' + JSON.stringify(f));
+  env.check(f && /^No Construction work next Monday and Tuesday/.test(f.text) && f.inside && !f.clipped, 'phone: the longest Construction text (Rain Delay) is whole inside its card face');
+  await shot(m, 'phone-longest');
+};
+flows['construction-cards'].timeout = 150000;
+
+// ---------- 17.0 (cards v2, step 6): Activation's cards (?pool=activation, ?offer=) ----------
+// Desktop 1440x900, seed 8, offer=clean-bill,quiet-night: the opening draft and the drafts deal only Activation cards.
+// Clean Bill first: taken, it waits in the hand as Ready. Quiet Night next week: taken, its week shows the orange QUIET
+// tag and the general note. Phone 390x844, offer=quiet-night: an Activation-only draft that does not scroll sideways, and
+// Quiet Night (the Activation card with the longest text) whole inside its face. --flow=activation-cards; with
+// --screenshots=<prefix>: activation-desktop-pool-draft, activation-quiet-tag, activation-phone-pool-draft,
+// activation-phone-longest.
+flows['activation-cards'] = async function (env) {
+  const shot = async (g, name) => { if (env.shots) await g.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + '-activation-' + name + '.png')); };
+  const g = await env.game();
+  await g.goto('seed=8&pool=activation&offer=clean-bill,quiet-night&week=4&issueChance=0');
+  await g.waitScreen('opening');
+  const opening = await g.run(() => window.idlePMState.opening.offered.map((c) => c.familyId));
+  env.check(opening.length === 3 && opening.every((id) => /^activation-/.test(id)), 'desktop: the opening draft deals only Activation cards (' + opening.join(', ') + ')');
+  await g.choose('opening-pick', 0, 'opening-take');
+  await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await g.click('main-action');
+  await g.speed(5);
+  await poolDraft(env, g, 'desktop', 'activation-', ['activation-cleanBill']);
+  await shot(g, 'desktop-pool-draft');
+  await g.click('draft-pick', 0); await g.click('draft-take');
+  await g.waitScreen('week-ready');
+  env.check(await g.run(() => !!document.querySelector('[data-test="perks"] .chip[data-perk="activation-cleanBill"][data-slot="ready"]')), 'desktop: Clean Bill waits in the hand as Ready');
+  await g.click('report-start'); await g.waitNoScreen();
+  await poolDraft(env, g, 'desktop, week 2', 'activation-', ['activation-quietNight']);
+  await g.click('draft-pick', 0); await g.click('draft-take');
+  await g.waitScreen('week-ready');
+  await g.click('report-start'); await g.waitNoScreen();
+  await g.click('pause'); // pause at once (4-second weeks), so the checks and the shot see the running week
+  await g.waitFor(() => !!document.querySelector('[data-test="perks"] .chip[data-perk="activation-quietNight"] [data-test="card-tag"]'), [], 5000, 'Quiet Night\'s tag');
+  await sleep(900);
+  const tag = await g.run(() => { const t = document.querySelector('[data-test="perks"] .chip[data-perk="activation-quietNight"] [data-test="card-tag"]'); return { text: t.textContent, kind: t.getAttribute('data-tag') }; });
+  const notes = await g.run(() => Array.from(document.querySelectorAll('[data-test="note"]'), (n) => n.textContent.replace(/\s+/g, ' ').trim()));
+  env.check(tag.text === 'QUIET' && tag.kind === 'warn', 'desktop: Quiet Night\'s first week shows the orange QUIET tag (' + JSON.stringify(tag) + ')');
+  env.check(notes.some((n) => /QUIET NIGHT: ACTIVATION QUIET THIS WEEK/i.test(n)), 'desktop: the general notes say "Quiet Night: Activation quiet this week" (' + notes.join(' | ') + ')');
+  await shot(g, 'quiet-tag');
+
+  const m = await mobileGame(env, [390, 844], 'seed=8&pool=activation&offer=quiet-night&week=4&issueChance=0');
+  m.touch = true;
+  await m.waitScreen('opening');
+  await m.tap('opening-pick', 0, 'dialog');
+  await m.tap('opening-take');
+  await m.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await m.tap('main-action');
+  await m.phoneSpeed(5);
+  await poolDraft(env, m, 'phone', 'activation-', ['activation-quietNight']);
+  env.check(await m.run(() => { const r = document.querySelector('[data-test="dialog"] .report-stack') || document.querySelector('[data-test="dialog"]'); return r.scrollWidth <= r.clientWidth + 1; }), 'phone: the draft does not scroll sideways');
+  await shot(m, 'phone-pool-draft');
+  await m.run(() => document.querySelector('[data-test="dialog"] [data-perk-face="activation-quietNight"]').scrollIntoView({ block: 'center' }));
+  await sleep(400);
+  const f = await m.run(pageFaceText, 'activation-quietNight');
+  env.note('phone longest text: ' + JSON.stringify(f));
+  env.check(f && /^Activation does no work next week/.test(f.text) && f.inside && !f.clipped, 'phone: the longest Activation text (Quiet Night) is whole inside its card face');
+  await shot(m, 'phone-longest');
+};
+flows['activation-cards'].timeout = 180000;
+
+// ---------- 17.0 (cards v2, step 7): Fiscal Close's cards ----------
+// The pool=fc drafts (desktop and phone), then a backup at the Q2 close (Week 24; Champion bought at the Q1 close) with six Fiscal Close cards in the hand
+// and Fiscal Close Champion: its month-close draft carries the Champion card (one of the four not held), and its
+// Settlement tab shows the Fiscal Close lines, each naming its card and when it pays.
+const FC_HAND = ['hub-hat-trick', 'big-job-energy', 'clearing-streak', 'quarter-close', 'over-goal', 'audit-proof'];
+function fcBackupFile(dir) {
+  const E = require(path.join(ROOT, 'src/engine.js')), SV = require(path.join(ROOT, 'src/save.js')), H = require(path.join(ROOT, 'src/history.js'));
+  const T = require(path.join(ROOT, 'src/tree.js')), AP = require(path.join(ROOT, 'tests/autoplay.js'));
+  const cfg = JSON.parse(JSON.stringify(require(path.join(ROOT, 'src/config.js')))); cfg.autoWeekReport = true; cfg.testOffer = PLAIN_CARDS.slice();
+  const s = AP.playMonth(E, cfg, { seed: 3, strategy: 'good', months: 3 }).state;
+  if (s.phase === 'recap') E.continueToNextMonth(s);
+  if (s.phase === 'draft') E.pickCard(s, 0, s.equipped.length >= s.config.maxPermanentPerks ? s.equipped[0].familyId : undefined);
+  s.bonusBank = 1e12;
+  const chain = (id) => { const c = []; for (let n = T.node(id); n; n = n.needs ? T.node(n.needs) : null) c.unshift(n.id); return c; };
+  chain('activation-fiscal-close-champion').forEach((nid) => { if (!T.owned(s, nid)) { const r = E.buyUnlock(s, nid); if (!r.ok) throw new Error('fcBackupFile: ' + nid + ': ' + r.reason); } });
+  s.bonusBank = 20000;
+  s.equipped = FC_HAND.map((id) => Object.assign({}, s.equipped[0], { familyId: id, rarity: null }));
+  delete s.config.testOffer; // the Q2 close deals for real (the Champion card comes whatever the deal)
+  for (let w = 13; w <= 24; w++) {
+    let t = 0;
+    E.startWeek(s, t);
+    while (s.phase === 'running') { t += E.dayMs(s) / 10; E.syncClock(s, t); if (s.issue) E.resolveIssue(s, 0, t); }
+    if (s.phase === 'recap') E.continueToNextMonth(s);
+    if (w < 24 && s.phase === 'draft') E.skipDraft(s);
+  }
+  if (s.phase !== 'draft' || !s.draft.rollover || s.week !== 24) throw new Error('fcBackupFile: not at the Q2 close draft (' + s.phase + ', week ' + s.week + ')');
+  const iso = new Date().toISOString();
+  const run = { id: 'fc-flow-' + Date.now(), build: SV.BUILD, seed: 3, seedSource: 'chosen', custom: false, customOptions: [], startedAt: iso };
+  const file = path.join(dir, 'fc-backup-' + Date.now() + '-' + Math.floor(Math.random() * 1e6) + '.json');
+  fs.writeFileSync(file, SV.stringify(SV.makeSave(s, run, {}, iso, [H.entry(s, run, null, iso)])));
+  return { file, state: s };
+}
+const fcOffers = () => window.idlePMState.draft.offered.map((c) => ({ id: c.familyId, kind: window.IdlePM.engine.cardDef(window.idlePMState, c.familyId).kind, champion: !!c.champion }));
+flows['fc-cards'] = async function (env) {
+  const shot = async (g, name) => { if (env.shots) await g.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + '-fc-' + name + '.png')); };
+  const g = await env.game();
+  await g.goto('seed=8&pool=fc&offer=hub-hat-trick,clearing-streak&week=4&issueChance=0');
+  await g.waitScreen('opening');
+  const opening = await g.run(() => window.idlePMState.opening.offered.map((c) => window.IdlePM.engine.cardDef(window.idlePMState, c.familyId).kind + ':' + c.familyId));
+  env.check(opening.length === 3 && opening.every((k) => /^fiscal:/.test(k)) && opening[0] === 'fiscal:hub-hat-trick', 'desktop: the opening draft deals only Fiscal Close cards, Hub Hat Trick first (' + opening.join(', ') + ')');
+  await g.choose('opening-pick', 0, 'opening-take');
+  await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await g.click('main-action');
+  await g.speed(5);
+  await g.waitFor(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], 30000, 'the week report with its draft');
+  await g.waitScreen('draft');
+  await sleep(300);
+  let offers = await g.run(fcOffers);
+  env.check(offers.length === 3 && offers.every((o) => o.kind === 'fiscal') && offers[0].id === 'clearing-streak' && new Set(offers.map((o) => o.id)).size === 3,
+    'desktop: pool=fc deals three Fiscal Close cards, Clearing Streak first (' + offers.map((o) => o.id).join(', ') + ')');
+  const faces = [];
+  for (const o of offers) { const f = await g.run(pageFaceText, o.id); faces.push(!!(f && f.inside && !f.clipped)); if (!faces[faces.length - 1]) env.note('desktop face: ' + o.id + ' ' + JSON.stringify(f)); }
+  env.check(faces.every(Boolean), 'desktop: each Fiscal Close text is whole inside its card face (' + faces.join() + ')');
+  await shot(g, 'desktop-pool-draft');
+  await g.click('draft-pick', 0); await g.click('draft-take');
+  await g.waitScreen('week-ready');
+  env.check(await g.run(() => ['hub-hat-trick', 'clearing-streak'].every((id) => !!document.querySelector('[data-test="perks"] .chip[data-perk="' + id + '"]'))), 'desktop: both cards sit in the perk hand');
+
+  // The phone draft: no sideways scroll, every face whole.
+  const m = await mobileGame(env, [390, 844], 'seed=8&pool=fc&offer=comeback-story,quarter-close&week=4&issueChance=0');
+  m.touch = true;
+  await m.waitScreen('opening');
+  await m.tap('opening-pick', 0, 'dialog');
+  await m.tap('opening-take');
+  await m.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await m.tap('main-action');
+  await m.phoneSpeed(5);
+  await m.waitFor(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], 30000, 'the phone draft');
+  await m.waitScreen('draft');
+  await sleep(300);
+  offers = await m.run(fcOffers);
+  env.check(offers.length === 3 && offers.every((o) => o.kind === 'fiscal') && offers[0].id === 'quarter-close', 'phone: pool=fc deals three Fiscal Close cards, Quarter Close first (' + offers.map((o) => o.id).join(', ') + ')');
+  const side = await m.run(pageSideways);
+  env.check(!side.over.length, 'phone: the draft does not scroll sideways (' + side.over.join('; ') + ')');
+  let whole = true;
+  for (const o of offers) {
+    await m.run((id) => document.querySelector('[data-test="dialog"] [data-perk-face="' + id + '"]').scrollIntoView({ block: 'center' }), o.id);
+    await sleep(300);
+    const f = await m.run(pageFaceText, o.id);
+    if (!(f && f.inside && !f.clipped)) { whole = false; env.note('phone face: ' + o.id + ' ' + JSON.stringify(f)); }
+  }
+  env.check(whole, 'phone: every Fiscal Close text is whole inside its card face');
+  await m.run(() => document.querySelector('[data-test="dialog"] [data-perk-face]').scrollIntoView({ block: 'center' }));
+  await sleep(400);
+  await shot(m, 'phone-pool-draft');
+
+  // The Q2 close with Fiscal Close Champion and six Fiscal Close cards.
+  const b = await env.game();
+  await b.goto('seed=9');
+  await b.waitScreen('opening');
+  await b.choose('opening-pick', 0, 'opening-take');
+  await b.waitNoScreen();
+  const fb = fcBackupFile(path.dirname(b.page.ctx.downloadDir || require('os').tmpdir()));
+  await b.click('menu-button');
+  await b.waitScreen('menu');
+  await b.click('run-panel-toggle');
+  await b.page.setFiles('[data-test="import-file"]', fb.file);
+  await b.waitScreen('confirm-import');
+  await b.click('confirm-replace');
+  await b.waitScreen('draft');
+  await sleep(400);
+  offers = await b.run(fcOffers);
+  const champ = offers.filter((o) => o.champion), fiscal = offers.filter((o) => o.kind === 'fiscal');
+  const faceChamp = await b.run(() => Array.from(document.querySelectorAll('[data-test="dialog"] [data-test="card-champion"]'), (e) => e.closest('[data-perk-face]').getAttribute('data-perk-face')));
+  env.check(champ.length === 1 && fiscal.length === 1 && FC_HAND.indexOf(champ[0].id) < 0 && faceChamp.join() === champ[0].id,
+    'Q2 close: one Fiscal Close card, the Champion card, one not held, marked CHAMPION on its face (' + offers.map((o) => o.id + (o.champion ? '*' : '')).join(', ') + ')');
+  await shot(b, 'champion-draft');
+  await b.click('report-settlement');
+  await b.waitFor(() => !!document.querySelector('[data-test="settlement-view"]'), [], 5000, 'the Settlement tab');
+  await sleep(300);
+  const lines = await b.run(() => Array.from(document.querySelectorAll('[data-test="settlement-view"] [data-test="settlement-card-line"]'), (p) => ({ card: p.getAttribute('data-card'), close: p.getAttribute('data-close'), text: p.textContent })));
+  const jobLabels = await b.run(() => document.querySelector('[data-test="settlement-view"] table') ? document.querySelector('[data-test="settlement-view"] table').textContent : '');
+  env.note('Settlement lines: ' + lines.map((l) => l.text).join(' | '));
+  const byCard = (id) => lines.find((l) => l.card === id);
+  const named = (id, name) => byCard(id) && byCard(id).text.indexOf(name) >= 0;
+  env.check(named('clearing-streak', 'Clearing Streak') && /^Weekly: /.test(byCard('clearing-streak').text), 'Settlement: Clearing Streak\'s weekly line names the card');
+  env.check(named('over-goal', 'Over Goal') && byCard('over-goal').close === 'month' && /^Month close: /.test(byCard('over-goal').text), 'Settlement: Over Goal\'s line says "Month close:"');
+  env.check(named('quarter-close', 'Quarter Close') && byCard('quarter-close').close === 'quarter' && /^Quarter close: Quarter Close \+\d+ - PAID \(5% of Q2's raw passings\)$/.test(byCard('quarter-close').text),
+    'Settlement: Quarter Close pays at the Q2 close, 5% (Champion level 1 adds nothing) (' + (byCard('quarter-close') || {}).text + ')');
+  const st = fb.state.settlements[fb.state.settlements.length - 1];
+  const auditOwed = st.weeklyBonuses.some((x) => x.cardId === 'audit-proof');
+  env.check(!auditOwed || named('audit-proof', 'Audit Proof +'), 'Settlement: Audit Proof\'s line names the card when other cards paid');
+  env.check(lines.length >= 3, 'Settlement: several Fiscal Close lines (' + lines.length + ')');
+  // 17.0 step 8: every card line has its prefix, the "not paid" lines too (Hub Hat Trick, Big Job Energy pay on Job lines).
+  const unprefixed = lines.filter((l) => !/^(Weekly|Month close|Quarter close|Year end): /.test(l.text));
+  env.check(!unprefixed.length, 'Settlement: every card line starts "Weekly:", "Month close:", "Quarter close:" or "Year end:" (' + unprefixed.map((l) => l.text).join(' | ') + ')');
+  env.check(['hub-hat-trick', 'big-job-energy'].every((id) => byCard(id) && /^Weekly: .* - not paid \(/.test(byCard(id).text)), 'Settlement: Hub Hat Trick\'s and Big Job Energy\'s "not paid" lines read "Weekly: … - not paid (…)"');
+  env.note('Job lines: Hub Hat Trick ' + (/Hub Hat Trick \+/.test(jobLabels) ? 'paid' : 'not paid') + ', Big Job Energy ' + (/Big Job Energy \+/.test(jobLabels) ? 'paid' : 'not paid'));
+  await b.run(() => { const v = document.querySelector('[data-test="settlement-view"]'); const p = v.querySelector('[data-test="settlement-card-line"]'); if (p) p.scrollIntoView({ block: 'center' }); });
+  await sleep(300);
+  await shot(b, 'settlement');
+};
+flows['fc-cards'].timeout = 240000;
+
+// ---------- 17.0 (cards v2, step 6): no draft scrolls sideways on a phone ----------
+// A draft at 320, 390 and 430 px wide never scrolls sideways: not the popup body, not the report's tab stack, not the
+// page. Checked with the real deal (?pool=<each milestone> and the whole pool, several seeds, many deals each), then with
+// every card at every tier, three at a time, and with 5 and 6 cards (Capacity Lead 2 and a reserved card, the ends
+// backup). Each over-wide draft is reported with the element that reaches past the edge.
+function pageSideways() {
+  const d = document.querySelector('[data-test="dialog"]');
+  if (!d || d.getAttribute('data-test-screen') !== 'draft') return { screen: d && d.getAttribute('data-test-screen'), over: ['not a draft'] };
+  const over = [], doc = document.scrollingElement;
+  const boxes = [d.querySelector('[data-test="popup-body"]')].concat(Array.from(d.querySelectorAll('.report-stack'))).filter(Boolean);
+  if (doc.scrollWidth > innerWidth + 1) boxes.push(doc);
+  boxes.forEach((b) => {
+    if (b.scrollWidth <= b.clientWidth + 1) return;
+    const edge = b === doc ? innerWidth : b.getBoundingClientRect().left + b.clientWidth;
+    // The deepest elements that reach past the box's edge.
+    const past = Array.from(b.querySelectorAll('*')).filter((e) => e.getBoundingClientRect().right > edge + 1 && !Array.from(e.children).some((c) => c.getBoundingClientRect().right > edge + 1));
+    over.push((b === doc ? 'page' : b.className || b.getAttribute('data-test')) + ' ' + b.scrollWidth + '>' + b.clientWidth + ': ' +
+      past.slice(0, 3).map((e) => (e.getAttribute('data-test') || e.className.baseVal || e.className || e.tagName) + ' "' + (e.textContent || '').trim().slice(0, 30) + '" right ' + Math.round(e.getBoundingClientRect().right)).join(' | '));
+  });
+  return { screen: 'draft', over, offers: window.idlePMState.draft.offered.map((c) => c.familyId + ':' + c.rarity).join(',') };
+}
+// Show these offers (an array of [familyId, rarity]) in the open draft and wait for the redraw.
+async function showOffers(g, offers) {
+  await g.run((o) => { window.idlePMState.draft.offered = o.map((x) => ({ familyId: x[0], rarity: x[1] })); }, offers);
+  await g.waitFor((o) => { const p = Array.from(document.querySelectorAll('[data-test="dialog"] [data-perk-face]'), (e) => e.getAttribute('data-perk-face')); return o.every((x) => p.indexOf(x[0]) >= 0); }, [offers], 5000, 'the draft shows the new offers');
+  await sleep(60);
+}
+const FIT_WIDTHS = [[320, 640], [390, 844], [430, 932]];
+async function sidewaysSweep(env, g, sets, where, bad) {
+  for (const [w, h] of FIT_WIDTHS) {
+    await g.page.mobileViewport(w, h);
+    await sleep(300);
+    for (const set of sets) {
+      await showOffers(g, set);
+      const r = await g.run(pageSideways);
+      if (r.over.length) bad.push(where + ' @' + w + ' [' + r.offers + ']: ' + r.over.join('; '));
+    }
+  }
+}
+flows['draft-fit'] = async function (env) {
+  const bad = [];
+  let seen = 0;
+  for (const [pool, seed] of [['', 3], ['', 11], ['ce', 5], ['design', 6], ['permitting', 7], ['construction', 8], ['activation', 9]]) {
+    const g = await mobileGame(env, [390, 844], 'seed=' + seed + (pool ? '&pool=' + pool : '') + '&week=4&issueChance=0');
+    g.touch = true;
+    await g.waitScreen('opening');
+    await g.tap('opening-pick', 0, 'dialog'); await g.tap('opening-take');
+    await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+    await g.tap('main-action'); await g.phoneSpeed(5);
+    await g.waitFor(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], 30000, 'the draft');
+    await g.waitScreen('draft');
+    // The real deal: 30 deals from this run's own card stream (as later weeks would deal them).
+    const sets = await g.run(() => { const E = window.IdlePM.engine, s = window.idlePMState, out = [s.draft.offered.map((c) => [c.familyId, c.rarity])];
+      for (let i = 0; i < 29; i++) out.push(E.dealCards(s, 3).map((c) => [c.familyId, c.rarity])); return out; });
+    // Every card of the pool at every tier, three at a time (the whole pool: every stage card).
+    const all = await g.run((p) => { const E = window.IdlePM.engine, s = window.idlePMState, out = [];
+      const fams = s.config.cardFamilies.filter((f) => !p || E.cardDef(s, f.id).stage === { ce: 'ce', design: 'design', permitting: 'permit', construction: 'construction', activation: 'activation' }[p]);
+      fams.forEach((f) => (f.kind === 'fiscal' ? [null] : ['C', 'B', 'A', 'S']).forEach((r) => out.push([f.id, r])));
+      const sets = []; for (let i = 0; i < out.length; i += 3) sets.push(out.slice(i, i + 3)); return sets; }, pool);
+    const runSets = pool ? sets.concat(all) : sets;
+    seen += runSets.length;
+    await sidewaysSweep(env, g, runSets, 'pool=' + (pool || 'all') + ' seed ' + seed, bad);
+    if (!pool && seed === 3) await sidewaysSweep(env, g, all, 'every card', bad);
+  }
+  env.note('draft-fit: ' + seen + ' drafts at 320/390/430, ' + bad.length + ' over-wide');
+  bad.slice(0, 12).forEach((b) => env.note('over-wide: ' + b));
+  env.check(!bad.length, 'no 3-card draft scrolls sideways at 320, 390 or 430 px (' + bad.length + ' did)');
+  // 5 and 6 cards: Capacity Lead 2 deals five; with a reserved card, six.
+  const m = await env.touchGame(); m.touch = true;
+  await m.page.mobileViewport(390, 844);
+  await importEndsBackup(env, m);
+  const five = await m.run(() => { const s = window.idlePMState, out = [];
+    s.config.cardFamilies.forEach((f) => (f.kind === 'fiscal' ? [null] : ['C', 'S']).forEach((r) => out.push([f.id, r])));
+    const sets = []; for (let i = 0; i < out.length; i += 5) sets.push(out.slice(i, i + 5).concat(out.slice(0, Math.max(0, i + 5 - out.length)))); return sets; });
+  const bad6 = [];
+  await sidewaysSweep(env, m, five, '6 cards (5 and a reserved one)', bad6);
+  await m.run(() => { window.idlePMState.cardReserve.card = null; });
+  await sidewaysSweep(env, m, five.filter((x, i) => i % 3 === 0), '5 cards', bad6);
+  bad6.slice(0, 8).forEach((b) => env.note('over-wide: ' + b));
+  env.check(!bad6.length, 'no 5- or 6-card draft scrolls sideways at 320, 390 or 430 px (' + bad6.length + ' did)');
+};
+flows['draft-fit'].timeout = 900000;
+
+// ---------- 17.0 (cards v2, step 6): mini-card top lines whole ----------
+// Every mini card's top line shows the tier letter, the star, the ON / warning tag and the rarity word ("THIS WEEK",
+// "NEXT WEEK", "READY") whole: nothing cut or overlapping, nothing past the card, the name below it whole. Every
+// combination: tiers C/B/A/S and Fiscal Close, with and without a star, year / this week / next week / Ready, no tag / ON /
+// the warning words (STOPPED and HOLIDAY are the widest). The tags are forced through E.cardStatus (a fixture) so every
+// combination shows at once. Desktop board 1440x900 (78px minis), the phone Perks sheet at 390x844 (70px) and on short
+// phones at 375x667 and 320x640 (62px).
+function pageMiniLabels() {
+  const bad = [], seen = [];
+  // The fanned hand turns its cards: measure them upright (no transforms, no pulse).
+  const flat = document.createElement('style');
+  flat.textContent = '*, *::before, *::after { transform: none !important; rotate: none !important; animation: none !important; transition: none !important; }';
+  document.head.appendChild(flat);
+  const R = (e) => e.getBoundingClientRect();
+  const over = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+  document.querySelectorAll('[data-test="perks"] [data-test="mini-top"], [data-test="perk-sheet"] [data-test="mini-top"]').forEach((top) => {
+    const c = top.parentElement;
+    if (!c.offsetParent) return;
+    const q = (h) => c.querySelector('[data-test="' + h + '"]');
+    const cr = R(c), name = q('mini-name'), letter = q('mini-tier'), star = q('card-star'), tag = q('card-tag'), label = q('mini-label');
+    const id = (c.getAttribute('data-perk') || c.getAttribute('data-perk-key') || '?') + ' ' + letter.textContent.trim() + (star ? '★' : '') + ' "' + label.textContent + '"' + (tag ? ' [' + tag.textContent + ']' : '');
+    seen.push(id);
+    const parts = [['letter', letter], ['tag', tag], ['label', label]].filter((x) => x[1]);
+    parts.forEach(([k, e]) => {
+      const r = R(e);
+      if (e.scrollWidth > e.clientWidth + 1) bad.push(id + ': the ' + k + ' is cut (' + e.scrollWidth + '>' + e.clientWidth + ')');
+      // The tag sits on the card's top edge (at most its own height above it); everything else inside the card.
+      if (r.left < cr.left - 0.5 || r.right > cr.right + 0.5 || r.top < cr.top - (k === 'tag' ? r.height : 0) - 0.5 || r.bottom > cr.bottom + 0.5) bad.push(id + ': the ' + k + ' reaches past the card');
+      if (getComputedStyle(e).textOverflow === 'ellipsis') bad.push(id + ': the ' + k + ' may end in an ellipsis');
+    });
+    for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) if (over(R(parts[i][1]), R(parts[j][1]))) bad.push(id + ': the ' + parts[i][0] + ' and the ' + parts[j][0] + ' overlap');
+    if (star) {
+      const rg = document.createRange(); rg.selectNodeContents(letter.firstChild);
+      if (R(star).left < rg.getBoundingClientRect().right - 0.5) bad.push(id + ': the star overlaps the letter');
+      if (tag && over(R(star), R(tag))) bad.push(id + ': the star and the tag overlap');
+    }
+    if (R(top).bottom > R(name).top + 0.5) bad.push(id + ': the top line runs into the name');
+    // A hidden line (the clamp's), not a glyph's overhang: more than half a line past the box.
+    if (name.scrollHeight - name.clientHeight > parseFloat(getComputedStyle(name).lineHeight) / 2 || R(name).bottom > cr.bottom + 0.5) bad.push(id + ': the name is cut (' + name.scrollHeight + '/' + name.clientHeight + ')');
+    if (parseFloat(getComputedStyle(label).fontSize) < 7) bad.push(id + ': the label is shrunk');
+  });
+  document.querySelectorAll('[data-test="perk-sheet"] .ps-chip').forEach((c) => { if (c.scrollWidth > c.clientWidth + 1) bad.push('week chip ' + c.textContent.trim() + ' is cut'); });
+  flat.remove();
+  return { bad, seen };
+}
+// The hand for one round: rarity r on every stage card; star and plain year perks, a Fiscal Close card, week cards this
+// week and next, a Ready card; the tags forced as listed.
+// 17.0 step 7: the phone Perks sheet's footer (the This week row and Close). No card chip overlaps Close or another chip,
+// runs past the sheet or the screen, or has its words cut; Close is whole and inside the sheet.
+function pageSheetFoot() {
+  const R = (e) => e.getBoundingClientRect(), bad = [];
+  const sheet = document.querySelector('[data-test="perk-sheet"]'), close = document.querySelector('[data-test="perks-close"]');
+  if (!sheet || !close) return { bad: ['no sheet or no Close'], chips: 0 };
+  const foot = close.parentElement, chips = Array.from(foot.querySelectorAll('[data-test="perk-card"]'));
+  const sr = R(sheet), cr = R(close), over = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+  if (cr.left < sr.left - 0.5 || cr.right > Math.min(sr.right, innerWidth) + 0.5) bad.push('Close past the sheet');
+  chips.forEach((c, i) => {
+    const r = R(c), name = c.textContent.replace(/\s+/g, ' ').trim();
+    if (over(r, cr)) bad.push('"' + name + '" overlaps Close');
+    if (r.left < sr.left - 0.5 || r.right > Math.min(sr.right, innerWidth) + 0.5) bad.push('"' + name + '" past the sheet (' + Math.round(r.left) + '-' + Math.round(r.right) + ' in ' + Math.round(sr.left) + '-' + Math.round(sr.right) + ')');
+    if (c.scrollWidth > c.clientWidth + 1) bad.push('"' + name + '" cut (' + c.scrollWidth + ' in ' + c.clientWidth + ')');
+    const tag = c.querySelector('[data-test="card-tag"]');
+    if (tag && (R(tag).right > r.right + 0.5 || R(tag).left < r.left - 0.5)) bad.push('"' + name + '" tag outside its chip');
+    // Its words clear of its tag (a chip whose name wraps beside a tag ran the two together before 17.0 step 7).
+    if (tag) Array.from(c.childNodes).filter((n) => n.nodeType === 3).forEach((n) => {
+      const rg = document.createRange(); rg.selectNodeContents(n);
+      Array.from(rg.getClientRects()).forEach((t) => { if (over(t, R(tag))) bad.push('"' + name + '" words run into its tag'); });
+    });
+    chips.slice(i + 1).forEach((d) => { if (over(r, R(d))) bad.push('"' + name + '" overlaps "' + d.textContent.trim() + '"'); });
+  });
+  return { bad, chips: chips.length, closeTop: Math.round(cr.top), rowBottom: chips.length ? Math.round(Math.max.apply(null, chips.map((c) => R(c).bottom))) : null };
+}
+// Week and Ready cards for the footer check: a, b, c = this week's, next week's and Ready cards (the longest names, with
+// tags forced through E.cardStatus as in miniRound).
+async function footRound(g, a, b, c) {
+  await g.run((n) => {
+    const s = window.idlePMState, E = window.IdlePM.engine;
+    const wk = ['design-stampDay', 'ce-kickoff', 'design-reviewerPTO', 'design-kickoff'], nx = ['permit-kickoff', 'permit-campOut'], rd = ['permit-tcp', 'design-easement'];
+    s.activeWeekCards = wk.slice(0, n[0]).map((id) => ({ familyId: id, rarity: 'B' }));
+    s.nextWeekCards = nx.slice(0, n[1]).map((id) => ({ familyId: id, rarity: 'A' }));
+    s.readyCards = rd.slice(0, n[2]).map((id) => ({ familyId: id, rarity: 'C' }));
+    window.__forceTags = { 'design-stampDay': { kind: 'on', tag: 'ON', note: '' }, 'ce-kickoff': { kind: 'warn', tag: 'HOLIDAY', note: '' }, 'design-reviewerPTO': { kind: 'warn', tag: 'STOPPED', note: '' } };
+    if (!E.__realStatus) { E.__realStatus = E.cardStatus; E.cardStatus = (st, c) => (window.__forceTags && c && window.__forceTags[c.familyId]) || null; }
+  }, [a, b, c]);
+  await sleep(400);
+}
+const FOOT_ROUNDS = [[0, 0, 0], [1, 0, 0], [2, 1, 0], [3, 1, 0], [3, 1, 2], [4, 2, 2], [0, 0, 2]];
+async function miniRound(g, r) {
+  await g.run((r) => {
+    const s = window.idlePMState, E = window.IdlePM.engine, fams = s.config.cardFamilies;
+    const pick = (f) => fams.filter(f).map((x) => x.id);
+    const starY = pick((f) => f.kind === 'year' && f.star), plainY = pick((f) => f.kind === 'year' && !f.star);
+    const starW = pick((f) => f.kind === 'week' && f.star && !f.ready), plainW = pick((f) => f.kind === 'week' && !f.star && !f.ready), ready = pick((f) => f.ready);
+    const fiscal = pick((f) => f.kind === 'fiscal');
+    const k = 'CBAS'.indexOf(r);
+    s.equipped = [{ familyId: starY[k], rarity: r }, { familyId: starY[k + 4], rarity: r }, { familyId: starY[k + 8], rarity: r }, { familyId: plainY[k], rarity: r }, { familyId: plainY[k + 4], rarity: r }, { familyId: fiscal[k % fiscal.length], rarity: null }];
+    s.activeWeekCards = [{ familyId: starW[k], rarity: r }, { familyId: plainW[k], rarity: r }];
+    s.nextWeekCards = [{ familyId: plainW[k + 4], rarity: r }];
+    s.readyCards = [{ familyId: ready[k % ready.length], rarity: r }];
+    const words = ['ON', 'STOPPED', 'JAMMED', 'HOLIDAY', 'SLOW'];
+    window.__forceTags = {};
+    [s.equipped[0], s.equipped[1], s.equipped[3], s.equipped[5], s.activeWeekCards[0], s.activeWeekCards[1]].forEach((c, i) => {
+      const w = words[(i + k) % words.length]; window.__forceTags[c.familyId] = { kind: w === 'ON' ? 'on' : 'warn', tag: w, note: '' };
+    });
+    if (!E.__realStatus) { E.__realStatus = E.cardStatus; E.cardStatus = (st, c) => (window.__forceTags && c && window.__forceTags[c.familyId]) || null; }
+  }, r);
+  await sleep(500);
+}
+flows['mini-labels'] = async function (env) {
+  const all = new Set(), bad = [];
+  let foot = 0, weekRings = 0;
+  const sweep = async (g, where, shot) => {
+    for (const r of ['C', 'B', 'A', 'S']) {
+      await miniRound(g, r);
+      const m = await g.run(pageMiniLabels);
+      m.seen.forEach((x) => all.add(where + ' ' + x.replace(/^\S+ /, '').toUpperCase()));
+      m.bad.forEach((b) => bad.push(where + ': ' + b));
+      if (shot && r === 'B' && env.shots) await g.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + '-mini-labels-' + shot + '.png'));
+      // 17.0 step 7: the desktop hand's week cards ring in their rarity colour (never Activation's teal); Ready in violet.
+      if (where.indexOf('desktop') === 0) {
+        const rings = await g.run(() => {
+          const root = getComputedStyle(document.documentElement), tok = (n) => root.getPropertyValue(n).trim().toLowerCase();
+          const want = { C: tok('--rarity-common'), B: tok('--rarity-uncommon'), A: tok('--rarity-rare'), S: tok('--rarity-superior') };
+          return Array.from(document.querySelectorAll('[data-test="perks"] .chip.mcard.small')).map((c) => {
+            const ring = getComputedStyle(c).getPropertyValue('--ring').trim().toLowerCase(), ready = c.classList.contains('rdy'), r = (c.className.match(/\br-([CBASF])\b/) || [])[1];
+            return { r, ready, ok: ready ? ring === tok('--brand') : ring === want[r], ring, teal: ring === tok('--crystal') };
+          });
+        });
+        weekRings += rings.length;
+        rings.forEach((x) => { if (!x.ok || x.teal) bad.push(where + ' ' + r + ': a ' + (x.ready ? 'Ready' : 'week') + ' card rings ' + x.ring); });
+      }
+    }
+  };
+  const g = await env.game();
+  await g.goto('seed=8&week=120&issueChance=0');
+  await g.waitScreen('opening');
+  await g.choose('opening-pick', 0, 'opening-take');
+  await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await sweep(g, 'desktop 1440', 'desktop');
+  for (const [w, h] of [[390, 844], [375, 667], [320, 640], [430, 932]]) {
+    const m = await mobileGame(env, [w, h], 'seed=8&week=120&issueChance=0');
+    m.touch = true;
+    await m.waitScreen('opening');
+    await m.tap('opening-pick', 0, 'dialog'); await m.tap('opening-take');
+    await m.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+    await m.tap('perks-button');
+    await m.waitFor(() => { const e = document.querySelector('[data-test="perk-sheet"]'); return !!(e && e.offsetParent); }, [], 3000, 'perk hand open');
+    const mini = await m.run(() => Math.round(document.querySelector('[data-test="perk-sheet"] .chip.mcard').getBoundingClientRect().width));
+    await sweep(m, 'phone ' + w + 'x' + h + ' (' + mini + 'px minis)', w === 430 ? null : 'phone-' + w);
+    // The footer with 0-4 week cards, 0-2 next week and 0-2 Ready (17.0 step 7): it wraps, nothing overlaps.
+    for (const [a, b, c] of FOOT_ROUNDS) {
+      await footRound(m, a, b, c);
+      const f = await m.run(pageSheetFoot);
+      foot++;
+      f.bad.forEach((x) => bad.push('phone ' + w + ' footer ' + [a, b, c].join('/') + ': ' + x));
+      if (f.chips !== Math.max(1, a + b + c) && !(a + b + c === 0 && f.chips === 0)) bad.push('phone ' + w + ' footer ' + [a, b, c].join('/') + ': ' + f.chips + ' chips shown');
+      if (env.shots && a === 3 && b === 1 && c === 0 && (w === 320 || w === 390)) await m.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + '-perks-sheet-' + w + '.png'));
+    }
+  }
+  env.note('mini-labels: ' + foot + ' Perks sheet footers checked (320-430 wide, 0-4 week cards, 0-2 next week, 0-2 Ready)');
+  env.check(weekRings >= 12, 'the desktop hand showed week and Ready cards at every tier (' + weekRings + ')');
+  env.note('mini-labels: ' + all.size + ' mini cards checked, e.g. ' + Array.from(all).filter((x) => /★/.test(x) && /\[/.test(x)).slice(0, 4).join('; '));
+  bad.slice(0, 10).forEach((b) => env.note('bad: ' + b));
+  const kinds = ['"UNCOMMON"', '"THIS WEEK"', '"NEXT WEEK"', '"READY"', '"SCORING"', '★', '[ON]', '[STOPPED]', '[HOLIDAY]', '[JAMMED]', '[SLOW]', '62px'];
+  env.check(kinds.every((k) => Array.from(all).some((x) => x.indexOf(k) >= 0)), 'every kind of top line was shown (' + kinds.filter((k) => !Array.from(all).some((x) => x.indexOf(k) >= 0)).join(', ') + ' missing)');
+  env.check(!bad.length, 'every mini card\'s tier letter, star, tag and label are whole, inside the card and clear of each other and of the name (' + bad.length + ' problems)');
+};
+flows['mini-labels'].timeout = 180000;
+
+// ---------- 17.0 (cards v2, step 7): card names measured for the name-fit unit test (opt-in) ----------
+// Every mini card size (62x81 on a short phone, 375x667; 70x92 on a phone, 390x844; 78x102 on desktop): every card
+// name's word pieces at the name font, the name's line width and height, the card's room and each top line's height
+// (tier letter, star, rarity word: a star card's word may wrap under its letter), written to tests/name-widths.json for
+// tests/namefit.js and the unit test "every card name fits every mini card". Checks the model against the lines Firefox
+// draws for every name at each size. Run it after adding or renaming cards: --flow=name-widths --browser=firefox.
+flows['name-widths'] = async function (env) {
+  const F = require(path.join(ROOT, 'src/feedback.js')), NF = require(path.join(ROOT, 'tests/namefit.js'));
+  const C = require(path.join(ROOT, 'src/config.js'));
+  const names = C.cardDefs.map((d) => d.name).filter((n, i, a) => a.indexOf(n) === i);
+  const strs = NF.strings(names, F);
+  const minis = [];
+  for (const [w, h, size] of [[375, 667, '62x81'], [390, 844, '70x92'], [1440, 900, '78x102']]) {
+  const g = w < 1000 ? await mobileGame(env, [w, h], 'seed=4') : await env.game();
+  if (w >= 1000) await g.goto('seed=4');
+  await g.waitScreen('opening');
+  const m = await g.run(async (arg) => {
+    await document.fonts.ready;
+    const box = document.createElement('div');
+    box.style.cssText = 'position:absolute;left:0;top:0;z-index:99999';
+    box.innerHTML = '<span class="chip mcard r-B" style="transform:none"><span class="mc-top"><span class="ix-l">B</span><span class="rar-label">Uncommon</span></span><span class="perk-name">Name</span></span>';
+    document.body.appendChild(box);
+    const chip = box.firstChild, top = chip.querySelector('.mc-top'), nm = chip.querySelector('.perk-name');
+    const cs = getComputedStyle(chip), ns = getComputedStyle(nm);
+    await document.fonts.load(ns.fontWeight + ' ' + ns.fontSize + ' ' + ns.fontFamily);
+    const out = { size: chip.offsetWidth + 'x' + chip.offsetHeight, font: ns.fontWeight + ' ' + ns.fontSize + ' ' + ns.fontFamily.replace(/"/g, ''),
+      nameWidth: Math.round(nm.getBoundingClientRect().width * 100) / 100, lineHeight: parseFloat(ns.lineHeight),
+      contentHeight: chip.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom), gap: parseFloat(cs.rowGap) || 0,
+      maxLines: parseInt(ns.webkitLineClamp, 10) || 4, tops: {}, widths: {} };
+    const probe = document.createElement('span');
+    probe.style.cssText = 'position:absolute;left:0;top:0;white-space:pre;visibility:hidden';
+    ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch', 'letterSpacing', 'wordSpacing', 'textTransform', 'fontKerning', 'fontFeatureSettings', 'fontVariantLigatures'].forEach((k) => { probe.style[k] = ns[k]; });
+    document.body.appendChild(probe);
+    arg.strs.forEach((s) => { probe.textContent = s; out.widths[s] = Math.round(probe.getBoundingClientRect().width * 100) / 100; });
+    const star = '<span class="ix-star">' + window.IdlePM.feedback.icon('star') + '</span>';
+    const RN = { C: 'Common', B: 'Uncommon', A: 'Rare', S: 'Superior', FC: 'Scoring' };
+    ['C', 'B', 'A', 'S', 'FC'].forEach((l) => [false, true].forEach((st) => {
+      if (l === 'FC' && st) return;
+      chip.className = 'chip mcard r-' + (l === 'FC' ? 'F' : l);
+      top.innerHTML = '<span class="ix-l">' + l + (st ? star : '') + '</span><span class="rar-label">' + RN[l] + '</span>';
+      out.tops[l + (st ? '*' : '')] = Math.round(top.getBoundingClientRect().height * 100) / 100;
+    }));
+    // The lines Firefox draws for each name, fitted as ui.js fitNames fits it (no line clamp while measuring).
+    nm.style.cssText = 'display:block;-webkit-line-clamp:none;overflow:visible';
+    out.real = {};
+    arg.names.forEach((n) => {
+      nm.textContent = window.IdlePM.feedback.fitNameBreaks(window.IdlePM.feedback.nameBreaks(n), (w) => { probe.textContent = w; return probe.getBoundingClientRect().width <= out.nameWidth + 0.25; });
+      out.real[n] = Math.round(nm.getBoundingClientRect().height / out.lineHeight);
+    });
+    box.remove(); probe.remove();
+    return out;
+  }, { strs, names });
+  env.note('mini ' + m.size + ' at ' + w + 'x' + h + ', name ' + m.nameWidth + 'px wide, ' + m.lineHeight + 'px lines, room ' + m.contentHeight + 'px, gap ' + m.gap + ', tops ' + JSON.stringify(m.tops));
+  env.check(m.size === size, 'the mini at ' + w + 'x' + h + ' is ' + size + ' (' + m.size + ')');
+  const off = names.filter((n) => NF.layout(n, F, m).lines !== m.real[n]).map((n) => n + ' (model ' + NF.layout(n, F, m).lines + ', Firefox ' + m.real[n] + ')');
+  env.check(!off.length, m.size + ': the model wraps every name as Firefox does: ' + off.join(', '));
+  const real = m.real; delete m.real;
+  const sorted = {}; Object.keys(m.widths).sort().forEach((k) => { sorted[k] = m.widths[k]; }); m.widths = sorted;
+  m.viewport = w + 'x' + h;
+  minis.push(m);
+  env.note(m.size + ': ' + names.length + ' names, ' + strs.length + ' pieces measured; most lines ' + Math.max.apply(null, names.map((n) => real[n])));
+  }
+  fs.writeFileSync(path.join(ROOT, 'tests/name-widths.json'), JSON.stringify({ note: 'Written by tests/browser/run.js --flow=name-widths --browser=firefox (17.0 step 7). Do not edit by hand.', minis: minis }, null, 1) + '\n');
+};
+
+// ---------- 17.0 (cards v2, step 8): the phone check ----------
+// At 320, 375, 390 and 412 wide: an opening draft, an issue popup, the week report's Settlement tab, the Perks sheet with
+// week and Ready cards, a 6-card draft (the ends backup: Capacity Lead 2 and a reserved card) and the tech tree. Nothing
+// scrolls sideways; each popup passes waitScreen's frame and scroll checks. --screenshots saves each one
+// (PREFIX-phone-<screen>-<width>.png), after any count-up and slide-in has finished.
+const PHONE_CHECK = [[320, 640], [375, 667], [390, 844], [412, 915]];
+function pageSidewaysAny() {
+  const d = document.querySelector('[data-test="dialog"]'), body = d && d.querySelector('[data-test="popup-body"]');
+  return { page: Math.round(document.scrollingElement.scrollWidth - innerWidth), body: body ? Math.round(body.scrollWidth - body.clientWidth) : 0 };
+}
+flows['phone-check'] = async function (env) {
+  const shot = async (g, name) => { if (env.shots) await g.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + '-phone-' + name + '.png')); };
+  for (const [w, h] of PHONE_CHECK) {
+    const side = async (g, what) => { const r = await g.run(pageSidewaysAny); env.check(r.page <= 1 && r.body <= 1, w + ' wide: ' + what + ' does not scroll sideways (' + JSON.stringify(r) + ')'); };
+    // A new run: the opening draft, the week's issue, the week report's Settlement tab, then the Perks sheet.
+    const g = await mobileGame(env, [w, h], 'seed=4&week=6&issueChance=1');
+    g.touch = true;
+    await g.waitScreen('opening');
+    await side(g, 'the opening draft');
+    await shot(g, 'opening-' + w);
+    await g.tap('opening-pick', 0, 'dialog'); await g.tap('opening-take');
+    await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+    await g.tap('main-action');
+    await g.waitFor(() => document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') === 'issue', [], 20000, 'the issue popup');
+    await g.waitScreen('issue');
+    await side(g, 'the issue popup');
+    await shot(g, 'issue-' + w);
+    await g.tap('issue-safe', 0, 'dialog'); await g.tap('issue-confirm');
+    await g.skipResult(true);
+    await g.phoneSpeed(5);
+    await g.waitFor(() => document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') === 'draft', [], 30000, 'the week report');
+    await g.waitScreen('draft');
+    await g.tap('report-settlement');
+    await g.waitFor(() => !!document.querySelector('[data-test="settlement-view"]'), [], 5000, 'the Settlement tab');
+    await side(g, 'the Settlement tab');
+    env.check(await g.run(() => /Settlement: \d+ Jobs? cleared/.test(document.querySelector('[data-test="settlement-view"]').textContent)), w + ' wide: the Settlement tab shows the week');
+    await shot(g, 'settlement-' + w);
+    await g.tap('report-back');
+    await g.tap('report-minimize');
+    await g.waitNoScreen();
+    await footRound(g, 2, 1, 1); // two week cards (ON, HOLIDAY), one for next week, one Ready
+    await g.tap('perks-button');
+    await g.waitFor(() => { const e = document.querySelector('[data-test="perk-sheet"]'); return !!(e && e.offsetParent); }, [], 3000, 'the Perks sheet');
+    const foot = await g.run(pageSheetFoot);
+    env.check(foot && !foot.bad.length, w + ' wide: the Perks sheet\'s This week row: nothing overlaps or is cut (' + (foot ? foot.bad.join('; ') : 'no row') + ')');
+    await side(g, 'the Perks sheet');
+    await shot(g, 'perks-' + w);
+    // The 6-card draft: the ends backup (Capacity Lead 2: five offers, and the reserved card).
+    const e = await env.touchGame();
+    e.touch = true;
+    await e.page.mobileViewport(w, h);
+    await importEndsBackup(env, e);
+    const p = await e.run(pageEndsDraft);
+    env.check(p.offers + p.reserved === 6 && p.reserved === 1 && p.rects.every((r) => !r.spill), w + ' wide: the draft shows six cards (five offers and the reserved one), no text spills (' + p.offers + '+' + p.reserved + ')');
+    await side(e, 'the 6-card draft');
+    await shot(e, 'draft6-' + w);
+    // The tech tree at the Q1 close.
+    const t = await env.touchGame();
+    t.touch = true;
+    await t.page.mobileViewport(w, h);
+    await importTreeBackup(env, t, 'seed=9', 20000);
+    await t.waitScreen('tree');
+    await side(t, 'the tech tree');
+    await shot(t, 'tree-' + w);
+  }
+};
+flows['phone-check'].timeout = 480000;
+
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check'];
+// Opt-in (17.0 step 7; not in the default run): draft-fit (about 7 minutes; run it when card layouts change and once before a
+// release) and name-widths (measures card names for the name-fit unit test; run it after adding or renaming cards).
 
 // ---------- Build 14.0 follow-up: board layout ----------
 // The dock never covers the perk hand (desktop, any width), every column lines up (with and without auto-clickers), the
@@ -4443,4 +5651,4 @@ flows['board-layout'] = async function (env) {
 };
 flows['board-layout'].timeout = 300000;
 
-module.exports = { flows, DEFAULT_ORDER, Game, importEndsBackup, pageBoardSeen };
+module.exports = { flows, DEFAULT_ORDER, Game, importEndsBackup, pageBoardSeen, fcBackupFile, endsBackupFile };

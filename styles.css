@@ -373,9 +373,13 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .r-S { --ring: var(--rarity-superior); --rt: var(--rarity-superior-text); --rg: var(--rarity-superior-glow); }
 .r-F { --ring: var(--rarity-scoring); --rt: var(--rarity-scoring-text); }
 .chip.r-S { background: linear-gradient(160deg, var(--gold-shine), var(--gold-deep)); color: var(--gold); }
-/* One-shots in the hand: smaller, crystal ring (week-only), [FC] keeps the scoring orange. */
-.chip.small { width: 62px; height: 84px; font-size: 11px; --ring: var(--crystal); --rt: var(--crystal-light); --rw: 2px; --rg: 0 0 0 transparent; }
-.chip.small.r-F { --ring: var(--rarity-scoring); --rt: var(--rarity-scoring-text); }
+/* One-shots in the hand: smaller. */
+.chip.small { width: 62px; height: 84px; font-size: 11px; --rw: 2px; }
+/* 17.0 step 7: a week card keeps its rarity colour like every other card (its THIS WEEK / NEXT WEEK word says it is one);
+   until then it was teal, Activation's colour. The rarity classes above give the ring, the letter and the glow. */
+/* Cards v2: a Ready card (waits until used, rule 14) in the violet UI colour, never a milestone's colour: the hand's
+   small card, the phone Perks sheet's row and the report's chips. */
+.chip.small[data-slot="ready"], .chip.mcard.small.rdy, .chip.rdy, .ps-chip.rdy { --ring: var(--brand); --rt: var(--brand-light); }
 /* Hidden-line convention: an empty perk slot is drawn dashed, with square-ish corners. */
 .chip.empty { background: none; box-shadow: none; border: 1px dashed var(--line-300); border-radius: 0; cursor: default; }
 .hand-info { display: flex; flex-direction: column; gap: 6px; padding-bottom: 6px; }
@@ -529,8 +533,17 @@ html:has(#overlay:not([hidden])) { overflow: hidden; }
 .ix2 { left: auto; top: auto; right: 12px; bottom: 11px; transform: rotate(180deg); }
 .ix-l { font: 700 18px/1 var(--font-mono); }
 .r-F .ix-l { font-size: 14px; }
+/* Cards v2: a star card's small star right after its tier letter, raised, in the rarity colour (the letter's own colour). */
+/* Placed off the letter's right edge, so the letter itself does not move. */
+.ix-l:has(.ix-star) { position: relative; }
+.ix-star { position: absolute; left: 100%; top: -.1em; margin-left: 1px; line-height: 0; }
+.ix-star .ic { width: .55em; height: .55em; vertical-align: top; }
+/* 17.0: the milestone label keeps clear of the star (a 4px gap at every width): a star card's label gets the star's room on
+   its left (--star-room; 0 on other cards). */
+.pcard { --star-room: 0px; }
+.pcard:has(.ix-star) { --star-room: 14px; }
 .ix-n { font: 400 8px/1.1 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
-.pc-stage { flex: none; display: block; text-align: center; font-size: 9px; line-height: 11px; padding: 0 40px; height: 22px; overflow: hidden; }
+.pc-stage { flex: none; display: block; text-align: center; font-size: 9px; line-height: 11px; padding: 0 40px 0 calc(40px + var(--star-room, 0px)); height: 22px; overflow: hidden; }
 /* The window: graph paper with a line drawing of the stage, in the ink colour. */
 .pc-win { flex: none; display: block; margin: 0 0 2px; border-top: 1px solid var(--line-100); border-bottom: 1px solid var(--line-100);
   background: repeating-linear-gradient(0deg, transparent 0 7px, rgba(155,123,255,.05) 7px 8px), repeating-linear-gradient(90deg, transparent 0 7px, rgba(155,123,255,.05) 7px 8px); }
@@ -586,10 +599,15 @@ html:has(#overlay:not([hidden])) { overflow: hidden; }
    the tooltip or the details box has the rest. Grids of minis stack from the top: any space left over is below them. */
 :root { --mini-w: 78px; --mini-h: 102px; }
 .chip.mcard { width: var(--mini-w); height: var(--mini-h); flex: none; justify-content: flex-start; gap: 4px; padding: 7px 8px 8px; border-radius: 0; }
-.mcard .mc-top { display: flex; align-items: baseline; gap: 5px; min-width: 0; }
+.mcard .mc-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 5px; min-width: 0; }
 .mcard .ix-l { flex: none; font: 700 14px/1 var(--font-mono); color: var(--rt); }
 .mcard.r-F .ix-l { font-size: 11px; }
-.mcard .rar-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 8px; }
+/* 17.0 step 6: the mini's top line never cuts or shrinks a word: the tier letter, its star in a spot of its own right
+   after it, then the rarity word ("THIS WEEK", "NEXT WEEK", "READY"), which moves whole to a second row where the line is
+   too narrow for it. The ON / warning tag sits on the card's top edge, out of the line. */
+.mcard .rar-label { flex: none; white-space: nowrap; font-size: 8px; }
+.mcard .ix-l:has(.ix-star) { position: static; display: inline-flex; align-items: flex-start; }
+.mcard .ix-star { position: static; margin-left: 1px; line-height: 0; }
 .mcard .perk-name { margin-top: auto; }
 .chip.mcard.empty { align-items: center; justify-content: center; font: 400 9px/1 var(--font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-dim); }
 button.mcard { cursor: pointer; text-align: left; }
@@ -1158,10 +1176,16 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   .ps-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
   .ps-head h2 { margin: 4px 0 0; font: 700 22px/1.1 var(--font-display); }
   :root { --mini-w: 70px; --mini-h: 92px; } /* the phone's mini card (13:17), one step down from the desktop's 78 x 102 */
-  .mcard .rar-label { letter-spacing: 0; }
+  .mcard .rar-label { letter-spacing: 0; font-size: 7px; } /* 17.0 step 7: "B★ UNCOMMON" and "S★ SUPERIOR" on one line, so a */
+  .mcard .mc-top { gap: 1px 4px; }                          /* four-line name (Copy-Paste Engineering) is not cut off; */
+  .mcard .ix-l { font-size: 12px; }                         /* the short-phone mini's top line, one size up */
   .ps-grid { display: grid; grid-template-columns: repeat(3, var(--mini-w)); grid-auto-rows: var(--mini-h); justify-content: center; align-content: start; gap: 16px 14px; padding: 4px 2px 12px; }
-  .ps-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-  .ps-one { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+  /* 17.0 step 7: the This week row takes the line's room first; where its cards and Close do not fit side by side, Close
+     moves to a line of its own under them (right-aligned) and the cards wrap. A card's chip is never wider than the row. */
+  .ps-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+  .ps-one { flex: 1 1 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+  .ps-foot .pf-primary { margin-left: auto; }
+  .ps-chip { max-width: 100%; white-space: normal; text-align: left; }
   .ps-chip { min-height: 30px; padding: 0 10px; font-size: 12px; color: var(--ink); background: var(--bg-400); box-shadow: 0 0 0 1px var(--ring); border-radius: var(--radius-chip); }
   .ps-chip[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--brand-light); }
   .ps-foot .pf-primary { flex: none; min-height: 46px; padding: 0 22px; box-shadow: var(--press), var(--glow-brand); }
@@ -1341,10 +1365,12 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   /* Short phones (an iPhone SE): the mini card one step smaller (still 13:17), a narrower Taking card, and the week
      report's Report tab without its Equipped strip: the Equipped tab, right above it, shows the same minis. */
   :root { --mini-w: 62px; --mini-h: 81px; }
-  .chip.mcard { padding: 5px 6px 6px; gap: 2px; } /* 16.0: room for a four-line name ("Load Study Fast Track") at full size */
+  .chip.mcard { padding: 5px 4px 6px; gap: 2px; } /* 16.0: room for a four-line name ("Load Study Fast Track") at full size;
+     17.0: 4px at the sides, so the widest word in a card name ("Reviewer", 52px) keeps one line at full size */
   .mcard .mc-top { gap: 4px; }
   .mcard .ix-l { font-size: 12px; }
   .mcard .rar-label { font-size: 7px; } /* "UNCOMMON" and "SUPERIOR" fit the 62px card */
+  .chip.mcard > .ctag { top: -8px; } /* 17.0 step 6: clear of the letter under the 5px top padding */
   .ocard { height: auto; padding: 10px 10px; gap: 6px; }
   .pf-head { min-height: 52px; padding: 7px 14px; }
   .strip > span { padding: 4px 10px; row-gap: 2px; }
@@ -1465,6 +1491,8 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
 .pc-name { flex: none; display: block; text-align: center; font: 700 17px/1.15 var(--font-display); hyphens: auto; -webkit-hyphens: auto; overflow-wrap: normal; word-break: normal; }
 .pc-eff { flex: none; display: block; text-align: center; font: 400 12px/1.38 var(--font-display); color: var(--ink-muted); }
 .pc-ft { position: relative; }
+/* A stacking or streak card's running count (cards v2: "3 of 5 Jobs", "+4% (2 weeks)"), under its effect where it is in play. */
+.pc-count { flex: none; display: block; text-align: center; margin-top: 2px; font: 400 10px/12px var(--font-mono); letter-spacing: .06em; color: var(--brand-light); }
 .pc-ft .ix2 { position: absolute; left: auto; top: auto; right: -2px; bottom: -2px; font: 700 18px/1 var(--font-mono); color: var(--rt); transform: rotate(180deg); }
 .pcard.r-F .pc-ft .ix2 { font-size: 14px; }
 /* An empty slot at the face's size (Equipped grids). */
@@ -1523,7 +1551,7 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   .pcard .ix-l { font-size: 15px; }
   .pcard .ix-n { font-size: 7px; }
   .pc-top, .pc-top .pc-stage { min-height: 20px; }
-  .pc-stage { font-size: 8px; line-height: 10px; padding: 0 0 0 34px; text-align: right; overflow-wrap: anywhere; }
+  .pc-stage { font-size: 8px; line-height: 10px; padding: 0 0 0 calc(34px + var(--star-room, 0px)); text-align: right; overflow-wrap: anywhere; }
   .pc-win .art { height: 34px; }
   .pc-name { font-size: 14px; line-height: 1.15; }
   .pc-eff { font-size: 11.5px; line-height: 1.32; }
@@ -1899,8 +1927,8 @@ button:not(.ghost):not(.mini):not(.res-btn):focus-visible { outline-color: var(-
      milestone of two words (.two: Capacity Engineering, Fiscal Close) wraps, and its second line sits beside the rarity
      word, so its room clears that too (UNCOMMON is the widest). A word wider than its room starts at the room's left
      edge and runs on to the right, inside the card, as on desktop. */
-  .pcard .pc-stage { display: flex; justify-content: safe center; font-size: clamp(8px, var(--tw) * 9 / 168, 9px); line-height: 11px; padding: 0 clamp(27px, var(--fw) * 32 / 168, 40px); text-align: center; overflow-wrap: normal; }
-  .pcard .pc-stage.two { padding: 0 clamp(39px, var(--fw) * 47 / 168, 48px); }
+  .pcard .pc-stage { display: flex; justify-content: safe center; font-size: clamp(8px, var(--tw) * 9 / 168, 9px); line-height: 11px; padding: 0 clamp(27px, var(--fw) * 32 / 168, 40px) 0 calc(clamp(27px, var(--fw) * 32 / 168, 40px) + var(--star-room, 0px)); text-align: center; overflow-wrap: normal; }
+  .pcard .pc-stage.two { padding: 0 clamp(39px, var(--fw) * 47 / 168, 48px) 0 calc(clamp(39px, var(--fw) * 47 / 168, 48px) + var(--star-room, 0px)); }
   .pcard .pc-win .art { height: calc(var(--fw) * 72 / 178); }
   .pcard .pc-name { font-size: clamp(14px, var(--tw) * 17 / 168, 17px); }
   .pcard .pc-eff { font-size: clamp(11.5px, var(--tw) * 12 / 168, 12px); line-height: 1.38; }
@@ -1921,3 +1949,15 @@ button:not(.ghost):not(.mini):not(.res-btn):focus-visible { outline-color: var(-
 /* A construction line placeMarks skips (mk-off) is hidden like a skipped mark (16.1 hid only .mk; the line still showed
    and could make a scrolling area scroll sideways). */
 .cf-cons.mk-off { display: none; }
+/* 17.0 step 5: "in effect now" tags (ui cardTag). A small chip hung on a mini hand card's top edge, so the name keeps its
+   room: green ON while a switching card's effect holds, orange with a downside's word (Fax Machine JAMMED). On the phone's
+   week-card chips it follows the name. One short pulse as it switches on; none with reduced motion. */
+.ctag { font: 700 8px/1 var(--font-mono); letter-spacing: .06em; padding: 2px 3px; border-radius: var(--radius-chip); white-space: nowrap;
+  color: var(--bg-000); background: var(--success); pointer-events: none; }
+.ctag.ctag-warn { background: var(--warn); }
+.mcard > .ctag { position: absolute; top: -6px; right: 4px; z-index: 3; }
+.ps-chip > .ctag { margin-left: 6px; vertical-align: 1px; }
+.ctag.pulse { animation: tag-pulse 600ms ease-out 1; }
+@keyframes tag-pulse { 0% { transform: scale(1); box-shadow: 0 0 0 0 currentColor; } 35% { transform: scale(1.3); filter: brightness(1.3); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .ctag.pulse { animation: none; } }
+.balloon.n-cards { color: var(--warn); }

@@ -174,7 +174,7 @@
       return a ? n + (a.status === 'earned' ? 1 : 0) + (a.cityHall === 'earned' ? 1 : 0) + (a.quarterTokens || 0) : n;
     }, 0);
     const oneShots = state.settlements.reduce(function (n, s) {
-      return n + s.cardsInEffect.filter(function (c) { const f = fam(c.familyId); return f && f.duration !== 'permanent'; }).length;
+      return n + s.cardsInEffect.filter(function (c) { const f = fam(c.familyId); return f && (f.kind ? f.kind === 'week' : f.duration !== 'permanent'); }).length;
     }, 0);
 
     return {

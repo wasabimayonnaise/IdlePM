@@ -122,7 +122,7 @@
         const d = res['mixed-queue'].map((r, i) => f(r) - f(res['throughput-queue'][i]));
         html += '<tr><td class="l">' + lbl + '</td><td>' + d.filter(x => x > 0).length + '</td><td>' + d.filter(x => x < 0).length + '</td><td>' + median(d) + '</td></tr>';
       });
-      const fiscalShare = res['mixed-queue'].map(r => r.state.equipped.filter(c => E.family(r.state, c.familyId).category === 'fiscal' || E.family(r.state, c.familyId).mechanic === 'milestoneCredit').length);
+      const fiscalShare = res['mixed-queue'].map(r => r.state.equipped.filter(c => E.family(r.state, c.familyId).kind === 'fiscal' || E.family(r.state, c.familyId).mechanic === 'milestoneCredit').length);
       html += '</table><p>Mixed-queue runs ending with at least one scoring perk (Fiscal Close or sign-off) equipped: ' + fiscalShare.filter(x => x > 0).length + '/' + N + '.</p>';
     } else if (mode === 'diag') {
       const strategy = P.get('strategy') || 'good';
