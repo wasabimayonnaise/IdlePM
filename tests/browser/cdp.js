@@ -56,10 +56,11 @@ class Page {
     await this.send('Emulation.setFocusEmulationEnabled', { enabled: true });
     await this.viewport(1440, 900, false);
   }
-  async goto(url) { await this.send('Page.navigate', { url }); await this.waitLoaded(); }
+  // ms: how long the load may take (default 15 s). tests.html runs every unit test while it loads (over 15 s in Brave at 17.0).
+  async goto(url, ms) { await this.send('Page.navigate', { url }); await this.waitLoaded(ms); }
   async reload() { await this.send('Page.reload', {}); await sleep(200); await this.waitLoaded(); }
-  async waitLoaded() {
-    const end = Date.now() + 15000;
+  async waitLoaded(ms) {
+    const end = Date.now() + (ms || 15000);
     while (Date.now() < end) {
       try { if (await this.js('document.readyState === "complete"')) return; } catch (e) { /* navigating */ }
       await sleep(50);

@@ -1707,7 +1707,12 @@
       html += '<p' + (b.cardId ? ' data-test="settlement-card-line" data-card="' + esc(b.cardId) + '"' + (b.close ? ' data-close="' + b.close + '"' : '') : '') + '>' +
         (when[b.close] || 'Weekly') + ': ' + esc(b.label) + ' - ' + (b.applied ? 'PAID' : 'not paid') + ' (' + esc(b.reason) + ')</p>';
     });
-    s.notApplied.forEach(function (b) { html += '<p>' + esc(b.label) + ' - not paid (' + esc(b.reason) + ')</p>'; });
+    // 17.0 step 8: a card's "not paid" line has its prefix too (the Job-line cards: Same Hub, Same Night, Big Job Energy,
+    // Hub Hat Trick pay in the week).
+    s.notApplied.forEach(function (b) {
+      html += '<p' + (b.cardId ? ' data-test="settlement-card-line" data-card="' + esc(b.cardId) + '"' + (b.close ? ' data-close="' + b.close + '"' : '') : '') + '>' +
+        (when[b.close] || 'Weekly') + ': ' + esc(b.label) + ' - not paid (' + esc(b.reason) + ')</p>';
+    });
     // 17.0 step 4: bonus passings cards spent from the bank this week (Rush Fee, Expedite Fee).
     (s.spent || []).forEach(function (b) { html += '<p data-test="settlement-spent">Spent: ' + esc(b.label) + ' -' + fmt(b.amount) + ' (from the bonus bank)</p>'; });
     if (s.migrated) html += '<p class="meta">Settled before Build 12, before bonus passings existed: this week shows raw passings only.</p>';

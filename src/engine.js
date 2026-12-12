@@ -5,11 +5,10 @@
   const stats = isNode ? require('./stats.js') : root.IdlePM.stats;
   const tree = isNode ? require('./tree.js') : root.IdlePM.tree;
   const abilities = isNode ? require('./abilities.js') : root.IdlePM.abilities;
-  const config = isNode ? require('./config.js') : root.IdlePM.config;
-  const api = factory(scoring, stats, tree, abilities, config);
+  const api = factory(scoring, stats, tree, abilities);
   if (isNode) module.exports = api;
   else { root.IdlePM = root.IdlePM || {}; root.IdlePM.engine = api; }
-})(typeof self !== 'undefined' ? self : this, function (scoring, stats, T, AB, LIVE) {
+})(typeof self !== 'undefined' ? self : this, function (scoring, stats, T, AB) {
   'use strict';
 
   const DAYS = 5;
@@ -195,12 +194,8 @@
   }
   // A run keeps the config it started with, card wording included. Wording that changed since is read from this build's
   // config for the same family and mechanic (15.1: Crew Check-In no longer says "hover"); values stay the run's own.
-  function cardWords(f) {
-    const live = LIVE && LIVE.cardFamilies ? LIVE.cardFamilies.find(function (x) { return x.id === f.id && x.mechanic === f.mechanic; }) : null;
-    return live && f.mechanic === 'hoverFollowUp' ? live : f;
-  }
   function describeCard(state, card) {
-    const f = cardDef(state, card.familyId), words = cardWords(f);
+    const f = cardDef(state, card.familyId), words = f;
     const stageName = f.stage ? stageById(state, f.stage).name : 'Fiscal Close';
     // A word written "word(s)" reads singular when the card's value is 1 ("1 slot", "1 time a second"), plural otherwise.
     const v = cardValue(state, card), fm = f.kind === 'fiscal' ? fiscalMult(state, f) : 1;

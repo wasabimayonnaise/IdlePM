@@ -333,7 +333,7 @@ const flows = {};
 
 flows['unit-tests'] = async function (env) {
   const page = await env.page();
-  await page.goto(fileUrl('tests.html'));
+  await page.goto(fileUrl('tests.html'), 120000); // the unit tests run while the page loads (Firefox's goto has no limit)
   const g = new Game(env, page);
   const text = await g.waitFor(() => { const t = document.getElementById('summary').textContent; return t !== 'running...' && t; }, [], 120000, 'unit test summary');
   const m = /(\d+)\/(\d+) passed/.exec(text);
@@ -4987,6 +4987,10 @@ flows['fc-cards'] = async function (env) {
   const auditOwed = st.weeklyBonuses.some((x) => x.cardId === 'audit-proof');
   env.check(!auditOwed || named('audit-proof', 'Audit Proof +'), 'Settlement: Audit Proof\'s line names the card when other cards paid');
   env.check(lines.length >= 3, 'Settlement: several Fiscal Close lines (' + lines.length + ')');
+  // 17.0 step 8: every card line has its prefix, the "not paid" lines too (Hub Hat Trick, Big Job Energy pay on Job lines).
+  const unprefixed = lines.filter((l) => !/^(Weekly|Month close|Quarter close|Year end): /.test(l.text));
+  env.check(!unprefixed.length, 'Settlement: every card line starts "Weekly:", "Month close:", "Quarter close:" or "Year end:" (' + unprefixed.map((l) => l.text).join(' | ') + ')');
+  env.check(['hub-hat-trick', 'big-job-energy'].every((id) => byCard(id) && /^Weekly: .* - not paid \(/.test(byCard(id).text)), 'Settlement: Hub Hat Trick\'s and Big Job Energy\'s "not paid" lines read "Weekly: … - not paid (…)"');
   env.note('Job lines: Hub Hat Trick ' + (/Hub Hat Trick \+/.test(jobLabels) ? 'paid' : 'not paid') + ', Big Job Energy ' + (/Big Job Energy \+/.test(jobLabels) ? 'paid' : 'not paid'));
   await b.run(() => { const v = document.querySelector('[data-test="settlement-view"]'); const p = v.querySelector('[data-test="settlement-card-line"]'); if (p) p.scrollIntoView({ block: 'center' }); });
   await sleep(300);
@@ -5311,7 +5315,75 @@ flows['name-widths'] = async function (env) {
   fs.writeFileSync(path.join(ROOT, 'tests/name-widths.json'), JSON.stringify({ note: 'Written by tests/browser/run.js --flow=name-widths --browser=firefox (17.0 step 7). Do not edit by hand.', minis: minis }, null, 1) + '\n');
 };
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels'];
+// ---------- 17.0 (cards v2, step 8): the phone check ----------
+// At 320, 375, 390 and 412 wide: an opening draft, an issue popup, the week report's Settlement tab, the Perks sheet with
+// week and Ready cards, a 6-card draft (the ends backup: Capacity Lead 2 and a reserved card) and the tech tree. Nothing
+// scrolls sideways; each popup passes waitScreen's frame and scroll checks. --screenshots saves each one
+// (PREFIX-phone-<screen>-<width>.png), after any count-up and slide-in has finished.
+const PHONE_CHECK = [[320, 640], [375, 667], [390, 844], [412, 915]];
+function pageSidewaysAny() {
+  const d = document.querySelector('[data-test="dialog"]'), body = d && d.querySelector('[data-test="popup-body"]');
+  return { page: Math.round(document.scrollingElement.scrollWidth - innerWidth), body: body ? Math.round(body.scrollWidth - body.clientWidth) : 0 };
+}
+flows['phone-check'] = async function (env) {
+  const shot = async (g, name) => { if (env.shots) await g.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + '-phone-' + name + '.png')); };
+  for (const [w, h] of PHONE_CHECK) {
+    const side = async (g, what) => { const r = await g.run(pageSidewaysAny); env.check(r.page <= 1 && r.body <= 1, w + ' wide: ' + what + ' does not scroll sideways (' + JSON.stringify(r) + ')'); };
+    // A new run: the opening draft, the week's issue, the week report's Settlement tab, then the Perks sheet.
+    const g = await mobileGame(env, [w, h], 'seed=4&week=6&issueChance=1');
+    g.touch = true;
+    await g.waitScreen('opening');
+    await side(g, 'the opening draft');
+    await shot(g, 'opening-' + w);
+    await g.tap('opening-pick', 0, 'dialog'); await g.tap('opening-take');
+    await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+    await g.tap('main-action');
+    await g.waitFor(() => document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') === 'issue', [], 20000, 'the issue popup');
+    await g.waitScreen('issue');
+    await side(g, 'the issue popup');
+    await shot(g, 'issue-' + w);
+    await g.tap('issue-safe', 0, 'dialog'); await g.tap('issue-confirm');
+    await g.skipResult(true);
+    await g.phoneSpeed(5);
+    await g.waitFor(() => document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') === 'draft', [], 30000, 'the week report');
+    await g.waitScreen('draft');
+    await g.tap('report-settlement');
+    await g.waitFor(() => !!document.querySelector('[data-test="settlement-view"]'), [], 5000, 'the Settlement tab');
+    await side(g, 'the Settlement tab');
+    env.check(await g.run(() => /Settlement: \d+ Jobs? cleared/.test(document.querySelector('[data-test="settlement-view"]').textContent)), w + ' wide: the Settlement tab shows the week');
+    await shot(g, 'settlement-' + w);
+    await g.tap('report-back');
+    await g.tap('report-minimize');
+    await g.waitNoScreen();
+    await footRound(g, 2, 1, 1); // two week cards (ON, HOLIDAY), one for next week, one Ready
+    await g.tap('perks-button');
+    await g.waitFor(() => { const e = document.querySelector('[data-test="perk-sheet"]'); return !!(e && e.offsetParent); }, [], 3000, 'the Perks sheet');
+    const foot = await g.run(pageSheetFoot);
+    env.check(foot && !foot.bad.length, w + ' wide: the Perks sheet\'s This week row: nothing overlaps or is cut (' + (foot ? foot.bad.join('; ') : 'no row') + ')');
+    await side(g, 'the Perks sheet');
+    await shot(g, 'perks-' + w);
+    // The 6-card draft: the ends backup (Capacity Lead 2: five offers, and the reserved card).
+    const e = await env.touchGame();
+    e.touch = true;
+    await e.page.mobileViewport(w, h);
+    await importEndsBackup(env, e);
+    const p = await e.run(pageEndsDraft);
+    env.check(p.offers + p.reserved === 6 && p.reserved === 1 && p.rects.every((r) => !r.spill), w + ' wide: the draft shows six cards (five offers and the reserved one), no text spills (' + p.offers + '+' + p.reserved + ')');
+    await side(e, 'the 6-card draft');
+    await shot(e, 'draft6-' + w);
+    // The tech tree at the Q1 close.
+    const t = await env.touchGame();
+    t.touch = true;
+    await t.page.mobileViewport(w, h);
+    await importTreeBackup(env, t, 'seed=9', 20000);
+    await t.waitScreen('tree');
+    await side(t, 'the tech tree');
+    await shot(t, 'tree-' + w);
+  }
+};
+flows['phone-check'].timeout = 480000;
+
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check'];
 // Opt-in (17.0 step 7; not in the default run): draft-fit (about 7 minutes; run it when card layouts change and once before a
 // release) and name-widths (measures card names for the name-fit unit test; run it after adding or renaming cards).
 

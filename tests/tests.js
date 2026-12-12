@@ -1404,7 +1404,7 @@
     eq(E.followUp(s,'J',t).ok,true); eq(j.stage,'cleared'); eq(s.totals.rawPassings,0);
     E.syncClock(s,T0+W(s)); E.endWeek(s); eq(s.totals.rawPassings,180); eq(E.endWeek(s).ok,false);
   });
-  test('Crew Check-In is a Construction-only permanent perk with four auto-click rates; its words say so, even in a run that kept the old hover wording', function () {
+  test('Crew Check-In is a Construction-only permanent perk with four auto-click rates; its words say so', function () {
     const s = E.createGame(threeJobCfg());
     for (const [rarity,hz] of [['C',1],['B',1.25],['A',2],['S',2.5]]) {
       const card = {familyId:'construction-hoverFollowUp',rarity}; s.equipped = [card];
@@ -1412,11 +1412,8 @@
       eq(E.describeCard(s,card).effect, 'Follows up on the oldest Construction Job automatically, ' + hz + (hz === 1 ? ' time' : ' times') + ' a second.'); // 17.0: "1 time a second"
     }
     eq(E.describeCard(s,{familyId:'construction-hoverFollowUp',rarity:'B'}).duration, 'Permanent perk');
-    // A save keeps its config: a Build 15.0 run still holds the hover text. The live wording replaces it; the values stay the run's.
-    const old = E.createGame(threeJobCfg()), f = old.config.cardFamilies.find(function (x) { return x.mechanic === 'hoverFollowUp'; });
-    f.text = '{v} automatic Follow Ups per second in {stage}.'; f.trigger = 'Hover over an active Construction Job to follow up on that Job.'; f.tiers.B = 1.5;
-    const d = E.describeCard(old, {familyId:'construction-hoverFollowUp',rarity:'B'});
-    eq(d.effect, 'Follows up on the oldest Construction Job automatically, 1.5 times a second.'); assert(!/hover/i.test(d.trigger), d.trigger);
+    // (17.0 step 8: a run that kept 15.0's hover wording no longer gets the live words here: the Build 17 save migration
+    // replaces every run's card list, see the v7 to v8 test.)
     eq(PM.config.cardFamilies.filter(function (x) { return /hover/i.test(x.text + ' ' + x.trigger); }).length, 0, 'no card asks for a hover');
   });
   test('job targeting refuses queued Jobs and stale clicks after a milestone move', function () {
@@ -1714,6 +1711,22 @@
     assert(!NF.fits(long.lines, data.tops.C, data), 'six words take ' + long.lines + ' lines: too many');
   });
 
+  // 17.0 step 8: card words never use the plant-map words, nor the old "stage" and "milestone credit".
+  test('17.0: no card name or description uses a plant-map word (tap, amplifier, splitter, fiber node, leg, terminator, end of line, plant map) or "stage" / "milestone credit"', function () {
+    const bad = /\b(taps?|tapped|tapping|amplifiers?|splitters?|fiber[ -]nodes?|legs?|terminators?|end[ -]of[ -]line|plant[ -]maps?|stages?|milestone[ -]credits?)\b/i;
+    const s = E.createGame(PM.config, { seed: 1 }), hits = [];
+    PM.config.cardDefs.forEach(function (d) {
+      // The stored words ({stage} is filled with the milestone's name) and the words shown at every tier.
+      const shown = (d.tiers ? ['C', 'B', 'A', 'S'] : [null]).map(function (r) { const c = E.describeCard(s, { familyId: d.id, rarity: r }); return [c.effect, c.trigger, c.duration].join(' | '); });
+      [d.name, (d.text || '').replace(/\{stage\}/g, ''), (d.trigger || '').replace(/\{stage\}/g, '')].concat(shown).forEach(function (t) {
+        const m = bad.exec(t);
+        if (m && hits.indexOf(d.id + ': ' + m[0]) < 0) hits.push(d.id + ': ' + m[0]);
+      });
+    });
+    eq(hits.join(', '), '', 'card words with a forbidden word');
+    ['Tap the job', 'an amplifier', 'two splitters', 'the fiber node', 'a leg', 'Terminators', 'end of line', 'the plant map', 'this stage', 'Milestone credit'].forEach(function (t) { assert(bad.test(t), 'the check catches "' + t + '"'); });
+    ['Kickoff', 'Legal hold', 'Stamp Day', 'Leading Crew'].forEach(function (t) { assert(!bad.test(t), 'the check leaves "' + t + '" alone'); });
+  });
   test('16.1: a card frame is seeded by the card: the same id always gives the same 8 lines and marks; marks sit outside the face', function () {
     const S = PM.sheet;
     eq(JSON.stringify(S.cardFrameData('design-speed:A')), JSON.stringify(S.cardFrameData('design-speed:A')), 'the same data');
@@ -2822,7 +2835,8 @@
     // 17.0 step 6: the game above (Activation's 27 new cards); with them left out it matches the step 6 fixes' 160bdc58:729512.
     // 17.0 step 7 fixes: only Quiet Night's and Customer Callback's words changed; with step 6's words it is 611fa8da:709764.
     // 17.0 step 7: the game above (Fiscal Close's 8 new cards); with them left out it matches the step 7 fixes' 7ef04111:709838.
-    eq(outcome(control().state), '1538382c:734913', 'scripted year, seed 4 (Build 17 state)');
+    // 17.0 step 8: only Hub Hat Trick's words changed (+5 characters); with step 7's words it is 1538382c:734913.
+    eq(outcome(control().state), '0a30d4a5:734918', 'scripted year, seed 4 (Build 17 state)');
   });
 
   test('stats: counters are identical between an uninterrupted year and the same year with reloads at every checkpoint type', function () {
@@ -6199,7 +6213,7 @@
       'clean-sweep': 'Bonus passings worth 10% of the month\'s raw passings, in a month where every week had 5+ clears.',
       'over-goal': 'At a month close, bonus passings worth 25% of the amount the month beat its goal by, on top of the month-end payout.',
       'big-job-energy': 'Bonus passings worth 15% of the passings of each Job with 4+ housings that clears.',
-      'hub-hat-trick': 'Bonus passings worth 30% of their passings when 3 Jobs from the same hub clear in a week (once a hub each week).',
+      'hub-hat-trick': 'When 3 Jobs from the same hub clear in one week, they pay bonus worth 30% of their passings (once per hub each week).',
       'quarter-close': 'At each quarter close, bonus passings worth 5% of the quarter\'s raw passings, on top of the quarterly budget.',
       'clearing-streak': 'Bonus passings worth 2% of the week\'s passings for each week in a row with 6+ clears, up to 20%.',
       'comeback-story': 'Bonus passings worth 20% of the month\'s raw passings, in a month below 75% of its goal after Week 3 that still beats it.',

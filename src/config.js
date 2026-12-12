@@ -641,7 +641,7 @@
     fiscal('big-job-energy', 'Big Job Energy', [{ hook: 'scoring', type: 'bigJob', minHousings: 4, share: 0.15 }],
       'Bonus passings worth 15% of the passings of each Job with 4+ housings that clears.', 'A Job with 4+ housings clears.'),
     fiscal('hub-hat-trick', 'Hub Hat Trick', [{ hook: 'scoring', type: 'hatTrick', minJobs: 3, share: 0.3 }],
-      'Bonus passings worth 30% of their passings when 3 Jobs from the same hub clear in a week (once a hub each week).',
+      'When 3 Jobs from the same hub clear in one week, they pay bonus worth 30% of their passings (once per hub each week).',
       'A third Job from one hub clears in the week.'),
     fiscal('quarter-close', 'Quarter Close', [{ hook: 'scoring', type: 'quarterClose', share: 0.05 }],
       'At each quarter close, bonus passings worth 5% of the quarter\'s raw passings, on top of the quarterly budget.',
