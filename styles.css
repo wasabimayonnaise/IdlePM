@@ -598,12 +598,15 @@ html:has(#overlay:not([hidden])) { overflow: hidden; }
    the tooltip or the details box has the rest. Grids of minis stack from the top: any space left over is below them. */
 :root { --mini-w: 78px; --mini-h: 102px; }
 .chip.mcard { width: var(--mini-w); height: var(--mini-h); flex: none; justify-content: flex-start; gap: 4px; padding: 7px 8px 8px; border-radius: 0; }
-.mcard .mc-top { display: flex; align-items: baseline; gap: 5px; min-width: 0; }
+.mcard .mc-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 5px; min-width: 0; }
 .mcard .ix-l { flex: none; font: 700 14px/1 var(--font-mono); color: var(--rt); }
 .mcard.r-F .ix-l { font-size: 11px; }
-.mcard .rar-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 8px; }
-/* 17.0: a star card's mini label keeps clear of the star (it sits past the letter: its width plus 4px). */
-.mcard .ix-l:has(.ix-star) + .rar-label { margin-left: calc(.55em + 4px); }
+/* 17.0 step 6: the mini's top line never cuts or shrinks a word: the tier letter, its star in a spot of its own right
+   after it, then the rarity word ("THIS WEEK", "NEXT WEEK", "READY"), which moves whole to a second row where the line is
+   too narrow for it. The ON / warning tag sits on the card's top edge, out of the line. */
+.mcard .rar-label { flex: none; white-space: nowrap; font-size: 8px; }
+.mcard .ix-l:has(.ix-star) { position: static; display: inline-flex; align-items: flex-start; }
+.mcard .ix-star { position: static; margin-left: 1px; line-height: 0; }
 .mcard .perk-name { margin-top: auto; }
 .chip.mcard.empty { align-items: center; justify-content: center; font: 400 9px/1 var(--font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-dim); }
 button.mcard { cursor: pointer; text-align: left; }
@@ -1360,6 +1363,7 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   .mcard .mc-top { gap: 4px; }
   .mcard .ix-l { font-size: 12px; }
   .mcard .rar-label { font-size: 7px; } /* "UNCOMMON" and "SUPERIOR" fit the 62px card */
+  .chip.mcard > .ctag { top: -8px; } /* 17.0 step 6: clear of the letter under the 5px top padding */
   .ocard { height: auto; padding: 10px 10px; gap: 6px; }
   .pf-head { min-height: 52px; padding: 7px 14px; }
   .strip > span { padding: 4px 10px; row-gap: 2px; }
@@ -1944,7 +1948,7 @@ button:not(.ghost):not(.mini):not(.res-btn):focus-visible { outline-color: var(-
 .ctag { font: 700 8px/1 var(--font-mono); letter-spacing: .06em; padding: 2px 3px; border-radius: var(--radius-chip); white-space: nowrap;
   color: var(--bg-000); background: var(--success); pointer-events: none; }
 .ctag.ctag-warn { background: var(--warn); }
-.mcard > .ctag { position: absolute; top: -5px; right: 4px; z-index: 3; }
+.mcard > .ctag { position: absolute; top: -6px; right: 4px; z-index: 3; }
 .ps-chip > .ctag { margin-left: 6px; vertical-align: 1px; }
 .ctag.pulse { animation: tag-pulse 600ms ease-out 1; }
 @keyframes tag-pulse { 0% { transform: scale(1); box-shadow: 0 0 0 0 currentColor; } 35% { transform: scale(1.3); filter: brightness(1.3); } 100% { transform: scale(1); } }

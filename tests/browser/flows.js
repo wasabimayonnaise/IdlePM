@@ -1145,7 +1145,9 @@ flows['sheet'] = async function (env) {
   env.check(sh.border === 8 && sh.reg === 4 && sh.hidden === 'true', 'the sheet has a two-line border (8 strokes) and 4 registration marks, hidden from assistive tech (' + JSON.stringify(sh) + ')');
   env.check(sh.construction === 4 + 2 + 6 && sh.center === 6, 'construction lines: 4 across, 2 margins, 6 stations; 6 centre lines (' + sh.construction + ', ' + sh.center + ')');
   env.check(sh.framed.length === 0, 'clock, score, dock, title block and troughs are drawn as four-stroke frames' + (sh.framed.length ? ' (missing: ' + sh.framed.join(', ') + ')' : ''));
-  env.check(sh.troughRadius === '0px' && sh.tileRadius !== '0px', 'troughs are square, tiles stay rounded (' + sh.troughRadius + ' / ' + sh.tileRadius + ')');
+  // 17.0 step 6: 16.1 squared every corner but true circles and the 2px chips (design-system.md "Nothing is rounded"):
+  // tiles are square too. This check predated 16.1 and still wanted rounded tiles.
+  env.check(sh.troughRadius === '0px' && sh.tileRadius === '0px', 'troughs and tiles are square (16.1) (' + sh.troughRadius + ' / ' + sh.tileRadius + ')');
   const hidden = await g.run(() => {
     const slot = document.querySelector('.slot-open'), empty = document.querySelector('[data-test="perks"] .chip.empty');
     return { slot: slot ? getComputedStyle(slot).borderTopStyle : 'none shown', empty: empty ? getComputedStyle(empty).borderTopStyle : 'none shown' };
@@ -1259,8 +1261,8 @@ function pageRarityContrast() {
   });
   return { tokens, shown };
 }
-// Perk cards (15.1: one card face). Every perk card in a popup is the full face (.pcard): at least 13:17 (taller when
-// its text needs it), every name at one size and every description whole (nothing shrinks or clamps). The hands keep the
+// Perk cards (15.1: one card face). Every perk card in a popup is the full face (.pcard): on desktop at least 13:17
+// (taller when its text needs it; on a phone no ratio, 16.3), every name at one size and every description whole (nothing shrinks or clamps). The hands keep the
 // mini (.mcard), exactly 13:17 at one size. Card grids: two columns on a phone, each card leaning by its own fixed angle
 // (straight when selected); no lean on the desktop; an odd last card on a phone sits centred on its row. Measured
 // untransformed (offset sizes).
@@ -1272,7 +1274,9 @@ function pageCardShapes() {
   const bad = [];
   faces.forEach((c) => {
     const name = (c.querySelector('.pc-name') || {}).textContent || '?';
-    if (c.offsetHeight * 13 < c.offsetWidth * 17 - 13) bad.push(name + ' face ' + c.offsetWidth + 'x' + c.offsetHeight + ' is shorter than 13:17');
+    // 17.0 step 6: at least 13:17 on desktop only. On a phone a face has no ratio (16.3; design-system.md "Perk cards"): it
+    // is as tall as its text, so a short-text card alone on its row (Design Fast Track) is rightly shorter.
+    if (!phone && c.offsetHeight * 13 < c.offsetWidth * 17 - 13) bad.push(name + ' face ' + c.offsetWidth + 'x' + c.offsetHeight + ' is shorter than 13:17');
     // 17.0: a name's box may be passed below by a descender's ink (one line of "Tribal Knowledge" at line-height 1.15: its
     // "g" reaches 2px past the box, drawn whole: the name's overflow is visible), up to a quarter of its font size.
     c.querySelectorAll('.pc-name, .pc-eff').forEach((t) => { const ink = t.classList.contains('pc-name') && getComputedStyle(t).overflowY === 'visible' ? parseFloat(getComputedStyle(t).fontSize) / 4 : 1;
@@ -1890,7 +1894,8 @@ flows['phone-board'].timeout = 150000;
 
 // Phone popups: they fit 390 x 844 with no scrolling; tap selects, the primary confirms; a double tap never takes a card.
 flows['phone-popups'] = async function (env) {
-  const g = await phoneGame(env, 'seed=4&week=4&issueChance=1');
+  // 17.0 step 6: fixed cards: the opening deals these three (Design Fast Track, short text, alone on its row).
+  const g = await phoneGame(env, 'seed=4&week=4&issueChance=1&offer=boring-machine,overbuilt-node,design-fast-track');
   await g.waitScreen('opening'); // waitScreen checks the phone frame (366 x 820) and that nothing scrolls
   // A double tap on a card selects it and takes nothing.
   await g.doubleTap('opening-pick', 1, 'dialog');
@@ -2634,11 +2639,17 @@ flows['phone-shots'].timeout = 400000;
 // A Year 1 save at the Q1 close (week 12 settled, its draft taken, week 13 ready), made in Node by the autoplay "good"
 // player (seed 3), with the bonus bank set to `bank`. Written next to the browser's downloads and loaded through the real
 // Import backup input, as a player would.
+// 17.0 step 6: the tree backup plays its three months with these plain cards dealt first in every draft (config.testOffer,
+// the engine side of ?offer=), so new cards cannot change its hand or its Jobs' progress. (The abilities backup instead
+// fixes the issue it waits for; the ends backup's flows accept any deal.)
+const PLAIN_CARDS = ['ce-speed', 'design-speed', 'permit-speed', 'construction-speed', 'activation-speed', 'ce-slots', 'design-slots', 'permit-slots', 'construction-slots'];
 function treeBackupFile(dir, bank, atRecap, build14) {
   const E = require(path.join(ROOT, 'src/engine.js')), SV = require(path.join(ROOT, 'src/save.js')), H = require(path.join(ROOT, 'src/history.js'));
   const AP = require(path.join(ROOT, 'tests/autoplay.js'));
   const cfg = JSON.parse(JSON.stringify(require(path.join(ROOT, 'src/config.js')))); cfg.autoWeekReport = !atRecap; // atRecap: stop at March's recap
+  cfg.testOffer = PLAIN_CARDS; // 17.0 step 6: fixed cards (see PLAIN_CARDS)
   const s = AP.playMonth(E, cfg, { seed: 3, strategy: 'good', months: 3 }).state;
+  delete s.config.testOffer;
   if (!atRecap && s.phase === 'recap') E.continueToNextMonth(s);
   if (!atRecap && s.phase === 'draft') E.pickCard(s, 0);
   if (bank !== null) s.bonusBank = bank;
@@ -3403,7 +3414,9 @@ function abilityBackupFile(dir, opts) {
   if (opts.perks !== undefined) { s.equipped = s.equipped.slice(0, opts.perks); s.nextWeekCards = []; } // a smaller perk hand (layout checks)
   if (opts.chance !== undefined) s.config.issues.chance = opts.chance;
   if (opts.issueIn || opts.running) {
-    if (opts.issueIn) s.config.issues.chance = 1;
+    // 17.0 step 6: only the asked-for milestones' issues while it plays on, so the cards dealt cannot decide whether one comes.
+    const allIssues = s.config.issues.templates;
+    if (opts.issueIn) { s.config.issues.chance = 1; s.config.issues.templates = allIssues.filter((t) => opts.issueIn.indexOf(t.stage) >= 0); }
     let t = 0;
     for (let w = 0; w < 8 && !(opts.issueIn && s.issue); w++) {
       if (w) { E.endWeek(s); if (s.phase === 'recap') E.continueToNextMonth(s); if (s.phase === 'draft') { const r = E.pickCard(s, 0); if (r.needsReplace) E.skipDraft ? E.skipDraft(s) : null; } }
@@ -3417,6 +3430,7 @@ function abilityBackupFile(dir, opts) {
     }
     Object.keys(opts.cooling || {}).forEach((id) => { s.abilities.readyAt[id] = E.gameWeeks(s) + opts.cooling[id]; });
     if (opts.issueIn && !s.issue) throw new Error('abilityBackupFile: no issue in ' + opts.issueIn.join('/') + ' this week');
+    s.config.issues.templates = allIssues;
     if (!s.issue && s.phase === 'running') E.pause(s, t);
   }
   const iso = new Date().toISOString();
@@ -4337,7 +4351,7 @@ async function ceDraft(env, g, where) {
   const offered = await g.run(() => window.idlePMState.draft.offered.map((c) => ({ id: c.familyId, star: !!window.IdlePM.engine.cardDef(window.idlePMState, c.familyId).star })));
   env.check(offered.length === 3 && offered.every((c) => /^ce-/.test(c.id)), where + ': ?pool=ce deals only Capacity Engineering cards (' + offered.map((c) => c.id).join(', ') + ')');
   const at = offered.findIndex((c) => c.id === 'ce-rubberStamp');
-  env.check(at >= 0 && offered[at].star, where + ': seed 8 offers Rubber Stamp, a star card');
+  env.check(at >= 0 && offered[at].star, where + ': offer= deals Rubber Stamp, a star card');
   const p = await g.run(pageStarFace);
   const st = p.stars[at];
   env.note(where + ' star: ' + JSON.stringify(st));
@@ -4402,10 +4416,10 @@ async function ceDraft(env, g, where) {
 }
 flows['ce-cards'] = async function (env) {
   const g = await env.game();
-  await g.startWeek1('seed=8&pool=ce&week=4&issueChance=0');
+  await g.startWeek1('seed=8&pool=ce&offer=rubber-stamp&week=4&issueChance=0'); // offer=: fixed cards (17.0 step 6)
   await g.speed(5);
   await ceDraft(env, g, 'desktop');
-  const m = await mobileGame(env, [390, 844], 'seed=8&pool=ce&week=4&issueChance=0');
+  const m = await mobileGame(env, [390, 844], 'seed=8&pool=ce&offer=rubber-stamp&week=4&issueChance=0');
   m.touch = true;
   await m.waitScreen('opening');
   const opening = await m.run(() => window.idlePMState.opening.offered.map((c) => c.familyId));
@@ -4417,7 +4431,7 @@ flows['ce-cards'] = async function (env) {
   await m.phoneSpeed(5);
   await ceDraft(env, m, 'phone');
   // The CE card with the longest text (Tribal Knowledge, seed 4) on the phone: its text whole inside its card face.
-  const t = await mobileGame(env, [390, 844], 'seed=4&pool=ce&week=4&issueChance=0');
+  const t = await mobileGame(env, [390, 844], 'seed=4&pool=ce&offer=tribal-knowledge&week=4&issueChance=0'); // offer=: fixed cards (17.0 step 6)
   t.touch = true;
   await t.waitScreen('opening');
   await t.tap('opening-pick', 0, 'dialog');
@@ -4785,7 +4799,194 @@ flows['construction-cards'] = async function (env) {
 };
 flows['construction-cards'].timeout = 150000;
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards'];
+// ---------- 17.0 (cards v2, step 6): no draft scrolls sideways on a phone ----------
+// A draft at 320, 390 and 430 px wide never scrolls sideways: not the popup body, not the report's tab stack, not the
+// page. Checked with the real deal (?pool=<each milestone> and the whole pool, several seeds, many deals each), then with
+// every card at every tier, three at a time, and with 5 and 6 cards (Capacity Lead 2 and a reserved card, the ends
+// backup). Each over-wide draft is reported with the element that reaches past the edge.
+function pageSideways() {
+  const d = document.querySelector('[data-test="dialog"]');
+  if (!d || d.getAttribute('data-test-screen') !== 'draft') return { screen: d && d.getAttribute('data-test-screen'), over: ['not a draft'] };
+  const over = [], doc = document.scrollingElement;
+  const boxes = [d.querySelector('[data-test="popup-body"]')].concat(Array.from(d.querySelectorAll('.report-stack'))).filter(Boolean);
+  if (doc.scrollWidth > innerWidth + 1) boxes.push(doc);
+  boxes.forEach((b) => {
+    if (b.scrollWidth <= b.clientWidth + 1) return;
+    const edge = b === doc ? innerWidth : b.getBoundingClientRect().left + b.clientWidth;
+    // The deepest elements that reach past the box's edge.
+    const past = Array.from(b.querySelectorAll('*')).filter((e) => e.getBoundingClientRect().right > edge + 1 && !Array.from(e.children).some((c) => c.getBoundingClientRect().right > edge + 1));
+    over.push((b === doc ? 'page' : b.className || b.getAttribute('data-test')) + ' ' + b.scrollWidth + '>' + b.clientWidth + ': ' +
+      past.slice(0, 3).map((e) => (e.getAttribute('data-test') || e.className.baseVal || e.className || e.tagName) + ' "' + (e.textContent || '').trim().slice(0, 30) + '" right ' + Math.round(e.getBoundingClientRect().right)).join(' | '));
+  });
+  return { screen: 'draft', over, offers: window.idlePMState.draft.offered.map((c) => c.familyId + ':' + c.rarity).join(',') };
+}
+// Show these offers (an array of [familyId, rarity]) in the open draft and wait for the redraw.
+async function showOffers(g, offers) {
+  await g.run((o) => { window.idlePMState.draft.offered = o.map((x) => ({ familyId: x[0], rarity: x[1] })); }, offers);
+  await g.waitFor((o) => { const p = Array.from(document.querySelectorAll('[data-test="dialog"] [data-perk-face]'), (e) => e.getAttribute('data-perk-face')); return o.every((x) => p.indexOf(x[0]) >= 0); }, [offers], 5000, 'the draft shows the new offers');
+  await sleep(60);
+}
+const FIT_WIDTHS = [[320, 640], [390, 844], [430, 932]];
+async function sidewaysSweep(env, g, sets, where, bad) {
+  for (const [w, h] of FIT_WIDTHS) {
+    await g.page.mobileViewport(w, h);
+    await sleep(300);
+    for (const set of sets) {
+      await showOffers(g, set);
+      const r = await g.run(pageSideways);
+      if (r.over.length) bad.push(where + ' @' + w + ' [' + r.offers + ']: ' + r.over.join('; '));
+    }
+  }
+}
+flows['draft-fit'] = async function (env) {
+  const bad = [];
+  let seen = 0;
+  for (const [pool, seed] of [['', 3], ['', 11], ['ce', 5], ['design', 6], ['permitting', 7], ['construction', 8], ['activation', 9]]) {
+    const g = await mobileGame(env, [390, 844], 'seed=' + seed + (pool ? '&pool=' + pool : '') + '&week=4&issueChance=0');
+    g.touch = true;
+    await g.waitScreen('opening');
+    await g.tap('opening-pick', 0, 'dialog'); await g.tap('opening-take');
+    await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+    await g.tap('main-action'); await g.phoneSpeed(5);
+    await g.waitFor(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], 30000, 'the draft');
+    await g.waitScreen('draft');
+    // The real deal: 30 deals from this run's own card stream (as later weeks would deal them).
+    const sets = await g.run(() => { const E = window.IdlePM.engine, s = window.idlePMState, out = [s.draft.offered.map((c) => [c.familyId, c.rarity])];
+      for (let i = 0; i < 29; i++) out.push(E.dealCards(s, 3).map((c) => [c.familyId, c.rarity])); return out; });
+    // Every card of the pool at every tier, three at a time (the whole pool: every stage card).
+    const all = await g.run((p) => { const E = window.IdlePM.engine, s = window.idlePMState, out = [];
+      const fams = s.config.cardFamilies.filter((f) => !p || E.cardDef(s, f.id).stage === { ce: 'ce', design: 'design', permitting: 'permit', construction: 'construction', activation: 'activation' }[p]);
+      fams.forEach((f) => (f.kind === 'fiscal' ? [null] : ['C', 'B', 'A', 'S']).forEach((r) => out.push([f.id, r])));
+      const sets = []; for (let i = 0; i < out.length; i += 3) sets.push(out.slice(i, i + 3)); return sets; }, pool);
+    const runSets = pool ? sets.concat(all) : sets;
+    seen += runSets.length;
+    await sidewaysSweep(env, g, runSets, 'pool=' + (pool || 'all') + ' seed ' + seed, bad);
+    if (!pool && seed === 3) await sidewaysSweep(env, g, all, 'every card', bad);
+  }
+  env.note('draft-fit: ' + seen + ' drafts at 320/390/430, ' + bad.length + ' over-wide');
+  bad.slice(0, 12).forEach((b) => env.note('over-wide: ' + b));
+  env.check(!bad.length, 'no 3-card draft scrolls sideways at 320, 390 or 430 px (' + bad.length + ' did)');
+  // 5 and 6 cards: Capacity Lead 2 deals five; with a reserved card, six.
+  const m = await env.touchGame(); m.touch = true;
+  await m.page.mobileViewport(390, 844);
+  await importEndsBackup(env, m);
+  const five = await m.run(() => { const s = window.idlePMState, out = [];
+    s.config.cardFamilies.forEach((f) => (f.kind === 'fiscal' ? [null] : ['C', 'S']).forEach((r) => out.push([f.id, r])));
+    const sets = []; for (let i = 0; i < out.length; i += 5) sets.push(out.slice(i, i + 5).concat(out.slice(0, Math.max(0, i + 5 - out.length)))); return sets; });
+  const bad6 = [];
+  await sidewaysSweep(env, m, five, '6 cards (5 and a reserved one)', bad6);
+  await m.run(() => { window.idlePMState.cardReserve.card = null; });
+  await sidewaysSweep(env, m, five.filter((x, i) => i % 3 === 0), '5 cards', bad6);
+  bad6.slice(0, 8).forEach((b) => env.note('over-wide: ' + b));
+  env.check(!bad6.length, 'no 5- or 6-card draft scrolls sideways at 320, 390 or 430 px (' + bad6.length + ' did)');
+};
+flows['draft-fit'].timeout = 900000;
+
+// ---------- 17.0 (cards v2, step 6): mini-card top lines whole ----------
+// Every mini card's top line shows the tier letter, the star, the ON / warning tag and the rarity word ("THIS WEEK",
+// "NEXT WEEK", "READY") whole: nothing cut or overlapping, nothing past the card, the name below it whole. Every
+// combination: tiers C/B/A/S and Fiscal Close, with and without a star, year / this week / next week / Ready, no tag / ON /
+// the warning words (STOPPED and HOLIDAY are the widest). The tags are forced through E.cardStatus (a fixture) so every
+// combination shows at once. Desktop board 1440x900 (78px minis), the phone Perks sheet at 390x844 (70px) and on short
+// phones at 375x667 and 320x640 (62px).
+function pageMiniLabels() {
+  const bad = [], seen = [];
+  // The fanned hand turns its cards: measure them upright (no transforms, no pulse).
+  const flat = document.createElement('style');
+  flat.textContent = '*, *::before, *::after { transform: none !important; rotate: none !important; animation: none !important; transition: none !important; }';
+  document.head.appendChild(flat);
+  const R = (e) => e.getBoundingClientRect();
+  const over = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+  document.querySelectorAll('[data-test="perks"] [data-test="mini-top"], [data-test="perk-sheet"] [data-test="mini-top"]').forEach((top) => {
+    const c = top.parentElement;
+    if (!c.offsetParent) return;
+    const q = (h) => c.querySelector('[data-test="' + h + '"]');
+    const cr = R(c), name = q('mini-name'), letter = q('mini-tier'), star = q('card-star'), tag = q('card-tag'), label = q('mini-label');
+    const id = (c.getAttribute('data-perk') || c.getAttribute('data-perk-key') || '?') + ' ' + letter.textContent.trim() + (star ? '★' : '') + ' "' + label.textContent + '"' + (tag ? ' [' + tag.textContent + ']' : '');
+    seen.push(id);
+    const parts = [['letter', letter], ['tag', tag], ['label', label]].filter((x) => x[1]);
+    parts.forEach(([k, e]) => {
+      const r = R(e);
+      if (e.scrollWidth > e.clientWidth + 1) bad.push(id + ': the ' + k + ' is cut (' + e.scrollWidth + '>' + e.clientWidth + ')');
+      // The tag sits on the card's top edge (at most its own height above it); everything else inside the card.
+      if (r.left < cr.left - 0.5 || r.right > cr.right + 0.5 || r.top < cr.top - (k === 'tag' ? r.height : 0) - 0.5 || r.bottom > cr.bottom + 0.5) bad.push(id + ': the ' + k + ' reaches past the card');
+      if (getComputedStyle(e).textOverflow === 'ellipsis') bad.push(id + ': the ' + k + ' may end in an ellipsis');
+    });
+    for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) if (over(R(parts[i][1]), R(parts[j][1]))) bad.push(id + ': the ' + parts[i][0] + ' and the ' + parts[j][0] + ' overlap');
+    if (star) {
+      const rg = document.createRange(); rg.selectNodeContents(letter.firstChild);
+      if (R(star).left < rg.getBoundingClientRect().right - 0.5) bad.push(id + ': the star overlaps the letter');
+      if (tag && over(R(star), R(tag))) bad.push(id + ': the star and the tag overlap');
+    }
+    if (R(top).bottom > R(name).top + 0.5) bad.push(id + ': the top line runs into the name');
+    // A hidden line (the clamp's), not a glyph's overhang: more than half a line past the box.
+    if (name.scrollHeight - name.clientHeight > parseFloat(getComputedStyle(name).lineHeight) / 2 || R(name).bottom > cr.bottom + 0.5) bad.push(id + ': the name is cut (' + name.scrollHeight + '/' + name.clientHeight + ')');
+    if (parseFloat(getComputedStyle(label).fontSize) < 7) bad.push(id + ': the label is shrunk');
+  });
+  document.querySelectorAll('[data-test="perk-sheet"] .ps-chip').forEach((c) => { if (c.scrollWidth > c.clientWidth + 1) bad.push('week chip ' + c.textContent.trim() + ' is cut'); });
+  flat.remove();
+  return { bad, seen };
+}
+// The hand for one round: rarity r on every stage card; star and plain year perks, a Fiscal Close card, week cards this
+// week and next, a Ready card; the tags forced as listed.
+async function miniRound(g, r) {
+  await g.run((r) => {
+    const s = window.idlePMState, E = window.IdlePM.engine, fams = s.config.cardFamilies;
+    const pick = (f) => fams.filter(f).map((x) => x.id);
+    const starY = pick((f) => f.kind === 'year' && f.star), plainY = pick((f) => f.kind === 'year' && !f.star);
+    const starW = pick((f) => f.kind === 'week' && f.star && !f.ready), plainW = pick((f) => f.kind === 'week' && !f.star && !f.ready), ready = pick((f) => f.ready);
+    const fiscal = pick((f) => f.kind === 'fiscal');
+    const k = 'CBAS'.indexOf(r);
+    s.equipped = [{ familyId: starY[k], rarity: r }, { familyId: starY[k + 4], rarity: r }, { familyId: starY[k + 8], rarity: r }, { familyId: plainY[k], rarity: r }, { familyId: plainY[k + 4], rarity: r }, { familyId: fiscal[k % fiscal.length], rarity: null }];
+    s.activeWeekCards = [{ familyId: starW[k], rarity: r }, { familyId: plainW[k], rarity: r }];
+    s.nextWeekCards = [{ familyId: plainW[k + 4], rarity: r }];
+    s.readyCards = [{ familyId: ready[k % ready.length], rarity: r }];
+    const words = ['ON', 'STOPPED', 'JAMMED', 'HOLIDAY', 'SLOW'];
+    window.__forceTags = {};
+    [s.equipped[0], s.equipped[1], s.equipped[3], s.equipped[5], s.activeWeekCards[0], s.activeWeekCards[1]].forEach((c, i) => {
+      const w = words[(i + k) % words.length]; window.__forceTags[c.familyId] = { kind: w === 'ON' ? 'on' : 'warn', tag: w, note: '' };
+    });
+    if (!E.__realStatus) { E.__realStatus = E.cardStatus; E.cardStatus = (st, c) => (window.__forceTags && c && window.__forceTags[c.familyId]) || null; }
+  }, r);
+  await sleep(500);
+}
+flows['mini-labels'] = async function (env) {
+  const all = new Set(), bad = [];
+  const sweep = async (g, where, shot) => {
+    for (const r of ['C', 'B', 'A', 'S']) {
+      await miniRound(g, r);
+      const m = await g.run(pageMiniLabels);
+      m.seen.forEach((x) => all.add(where + ' ' + x.replace(/^\S+ /, '').toUpperCase()));
+      m.bad.forEach((b) => bad.push(where + ': ' + b));
+      if (shot && r === 'B' && env.shots) await g.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + '-mini-labels-' + shot + '.png'));
+    }
+  };
+  const g = await env.game();
+  await g.goto('seed=8&week=120&issueChance=0');
+  await g.waitScreen('opening');
+  await g.choose('opening-pick', 0, 'opening-take');
+  await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await sweep(g, 'desktop 1440', 'desktop');
+  for (const [w, h] of [[390, 844], [375, 667], [320, 640]]) {
+    const m = await mobileGame(env, [w, h], 'seed=8&week=120&issueChance=0');
+    m.touch = true;
+    await m.waitScreen('opening');
+    await m.tap('opening-pick', 0, 'dialog'); await m.tap('opening-take');
+    await m.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+    await m.tap('perks-button');
+    await m.waitFor(() => { const e = document.querySelector('[data-test="perk-sheet"]'); return !!(e && e.offsetParent); }, [], 3000, 'perk hand open');
+    const mini = await m.run(() => Math.round(document.querySelector('[data-test="perk-sheet"] .chip.mcard').getBoundingClientRect().width));
+    await sweep(m, 'phone ' + w + 'x' + h + ' (' + mini + 'px minis)', 'phone-' + w);
+  }
+  env.note('mini-labels: ' + all.size + ' mini cards checked, e.g. ' + Array.from(all).filter((x) => /★/.test(x) && /\[/.test(x)).slice(0, 4).join('; '));
+  bad.slice(0, 10).forEach((b) => env.note('bad: ' + b));
+  const kinds = ['"UNCOMMON"', '"THIS WEEK"', '"NEXT WEEK"', '"READY"', '"SCORING"', '★', '[ON]', '[STOPPED]', '[HOLIDAY]', '[JAMMED]', '[SLOW]', '62px'];
+  env.check(kinds.every((k) => Array.from(all).some((x) => x.indexOf(k) >= 0)), 'every kind of top line was shown (' + kinds.filter((k) => !Array.from(all).some((x) => x.indexOf(k) >= 0)).join(', ') + ' missing)');
+  env.check(!bad.length, 'every mini card\'s tier letter, star, tag and label are whole, inside the card and clear of each other and of the name (' + bad.length + ' problems)');
+};
+flows['mini-labels'].timeout = 180000;
+
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'mini-labels', 'draft-fit'];
 
 // ---------- Build 14.0 follow-up: board layout ----------
 // The dock never covers the perk hand (desktop, any width), every column lines up (with and without auto-clickers), the

@@ -1751,6 +1751,9 @@
     if (!state.issue && state.simMs >= total - EPS) {
       state.simMs = total;
       weekEndCards(state);
+      // 17.0 step 6: a card's timed slot (Spare Parts Van) keeps the workdays it has left for next week.
+      const end = absNow(state);
+      state.tempMods.forEach(function (m) { if (m.card) m.leftMs = Math.max(0, m.untilAbs - end); });
       state.phase = 'friday';
     }
     return state.simMs - start;
@@ -1831,10 +1834,13 @@
     if (state.phase !== 'ready') return { ok: false, reason: 'Week is not ready to start.' };
     state.activeWeekCards = state.nextWeekCards;
     state.nextWeekCards = [];
+    const carried = state.tempMods.filter(function (m) { return m.card && m.leftMs > EPS; });
     state.tempMods = [];
     state.phase = 'running';
     state.paused = false;
     state.simMs = 0;
+    // 17.0 step 6: issue-bought slots end with the week; a card's slot carries what it had left (from Friday close).
+    carried.forEach(function (m) { state.tempMods.push({ stage: m.stage, add: m.add, untilAbs: absNow(state) + m.leftMs, card: m.card }); });
     state.lastRealMs = nowMs;
     state.arrivalCursor = 0;
     state.reserveCount = 0;
@@ -2652,7 +2658,8 @@
     state.jobs.forEach(j => { j.arrivedAbs -= shift; j.enteredAbs -= shift; j.arrivedWeek -= weeks; });
     Object.assign(state, {
       year: state.year + 1, week: 1, phase: 'ready', paused: false, issue: null, issuePlan: null, simMs: 0, runComplete: false,
-      recap: null, draft: null, settlements: [], monthResults: [], issueLog: [], lastIssueResult: null, tempMods: [],
+      recap: null, draft: null, settlements: [], monthResults: [], issueLog: [], lastIssueResult: null,
+      tempMods: state.tempMods.filter(function (m) { return m.card && m.leftMs > EPS; }), // 17.0 step 6: Spare Parts Van carries over
       totals: { rawPassings: 0, bonusPassings: 0 }, runTotals: { rawPassings: 0, bonusPassings: 0 }, activeWeekCards: [],
       arrivalCursor: 0, reserveCount: 0, reserveCheckMs: Infinity, yearStartTokens: state.tokens,
       equipped: [], nextWeekCards: [], readyCards: [], lastDraft: [], opening: null, openingDealt: false

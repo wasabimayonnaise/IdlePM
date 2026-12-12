@@ -485,8 +485,8 @@
     const label = o.small ? (slot === 'next' ? 'Next week' : slot === 'ready' ? 'Ready' : 'This week') : d.rarity ? d.rarityName : 'Scoring';
     const cls = 'chip mcard r-' + (d.rarity || 'F') + (o.small ? ' small' : '') + (slot === 'ready' ? ' rdy' : '');
     const name = esc(label + ' perk: ' + d.name);
-    const inner = SH.cardFrame(card.familyId + ':' + (card.rarity || 'F'), { mini: true }) + '<span class="mc-top" aria-hidden="true"><span class="ix-l">' + letter + starMark(d, true) + '</span><span class="rar-label">' + esc(label) + '</span></span>' +
-      '<span class="perk-name" aria-hidden="true">' + esc(FB.nameBreaks(d.name)) + '</span>' + cardTag(card, slot);
+    const inner = SH.cardFrame(card.familyId + ':' + (card.rarity || 'F'), { mini: true }) + '<span class="mc-top" aria-hidden="true" data-test="mini-top"><span class="ix-l" data-test="mini-tier">' + letter + starMark(d, true) + '</span><span class="rar-label" data-test="mini-label">' + esc(label) + '</span></span>' +
+      '<span class="perk-name" aria-hidden="true" data-test="mini-name">' + esc(FB.nameBreaks(d.name)) + '</span>' + cardTag(card, slot);
     if (o.as === 'sheet') return '<button type="button" class="' + cls + '" data-test="perk-card" data-perk-key="' + esc(o.key) + '" aria-pressed="' + !!o.on + '" aria-label="' + name + '">' + inner +
       '<span class="selt" aria-hidden="true">Selected</span></button>';
     return '<span class="' + cls + '" tabindex="0" role="img" aria-label="' + name + '"' + perkTipAttrs(card, slot) + '>' + inner + '</span>';
@@ -1403,7 +1403,11 @@
         const cs = getComputedStyle(n);
         if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') {
           const b = R(n), x = b.left + n.clientLeft, y = b.top + n.clientTop; // the visible area: no border, no scrollbar
-          clip = { left: x, top: y, right: x + n.clientWidth, bottom: y + n.clientHeight };
+          // 17.0 step 6: a box that scrolls counts its end padding as more room to scroll to, so a mark there made the
+          // phone draft's report stack scroll sideways by 2-4px (with some cards' marks only): its right edge is the
+          // content's edge.
+          const scrolls = /(auto|scroll)/.test(cs.overflowX + cs.overflowY);
+          clip = { left: x, top: y, right: x + n.clientWidth - (scrolls ? parseFloat(cs.paddingRight) || 0 : 0), bottom: y + n.clientHeight };
           break;
         }
       }

@@ -669,7 +669,7 @@
       eq(new Set(fams.map(function (f) { return f.stage; })).size, 3, 'three milestones');
       fams.forEach(function (f, i) {
         eq(f.kind, 'year', 'no Fiscal Close cards or one-shots'); assert(f.opening, 'an Opening card');
-        assert(['speed', 'hubStreak', 'smallLane', 'queueAging', 'reworkShield', 'pivotTable', 'overbuilt', 'redlineReader', 'poleLoading', 'phoneTag', 'preFiled', 'whistle', 'boring'].indexOf(f.mechanic) >= 0, 'opening-relevant mechanic ' + f.mechanic);
+        // 17.0 step 6: the Opening flag above says it (a list of mechanics here broke with each milestone's new Opening cards).
         assert(offers[i].rarity === 'C' || offers[i].rarity === 'B', 'C or B only, got ' + offers[i].rarity);
       });
     }
@@ -1833,6 +1833,9 @@
         eq(E.upgradePerk(s, E.upgradeOptions(s)[0].familyId).ok, true, 'upgrade');
       } else {
         const full = s.equipped.length >= s.config.maxPermanentPerks;
+        // opts.plain (17.0 step 6): the draft offers plain speed and slot cards (no card that draws from the cards stream or
+        // pays), so a test that compares streams or totals does not depend on which cards a growing pool deals.
+        if (opts.plain) s.draft.offered = PLAIN_SET.filter(function (id) { return E.heldFamilies(s).indexOf(id) < 0; }).slice(0, 3).map(function (id) { return { familyId: id, rarity: 'C' }; });
         const r = E.pickCard(s, w % 3, full ? s.equipped[w % s.equipped.length].familyId : undefined);
         if (!r.ok) eq(E.skipDraft(s).ok, true, 'skip');
       }
@@ -1840,6 +1843,7 @@
     }
     return { state: s, marks: marks, t: t };
   }
+  const PLAIN_SET = ['ce-speed', 'design-speed', 'permit-speed', 'construction-speed', 'activation-speed', 'ce-slots', 'design-slots', 'permit-slots', 'construction-slots'];
   const YEAR_SEED = 4;
   const yearCfg = function (c) { c.rerolls.startTokens = 3; }; // fixture: tokens from the start so reroll and upgrade happen
   let controlYear = null, reloadedYearRun = null, reloadCounts = {};
@@ -2599,7 +2603,7 @@
   });
 
   test('save: a Build 11 (v2) save migrates to Build 12 (v3): progress kept, goal credit dropped, bank 0, Year 1, MET on raw, rules updated', function () {
-    const s = savePlayYear(6, { weeks: 6 }).state;
+    const s = savePlayYear(6, { weeks: 6, plain: true }).state;
     const e = asV2(s);
     const live = e.state.jobs.find(function (j) { return j.stage !== 'cleared'; });
     live.milestoneCredits = [{ label: 'Build Complete Bonus', credit: 25, stage: 'construction' }, { label: 'Design Approval Bonus', credit: 10, stage: 'design' }];
@@ -2644,7 +2648,7 @@
 
   test('save: Build 11 saves made at a month close and at the year-end recap migrate with the recap still linked to its month result', function () {
     let saved = null;
-    savePlayYear(6, { weeks: 8, at: function (label, s) { if (!saved && label === 'month-close') saved = asV2(s); } });
+    savePlayYear(6, { weeks: 8, plain: true, at: function (label, s) { if (!saved && label === 'month-close') saved = asV2(s); } });
     assert(saved && saved.state.recap, 'a month-close checkpoint with its recap');
     const check = function (e, what) {
       eq(e.state.recap.goalCredit, e.state.monthResults[e.state.monthResults.length - 1].goalCredit, what + ': fixture');
@@ -2782,7 +2786,9 @@
     // 17.0 step 5's fixes: the issue log's words (as above), and Fax Machine's and Holiday Week's tag and note words in the
     // run's card list (92 characters); step 4 recorded 422e78b4:679714.
     // 17.0 step 5: the game above (Construction's 26 new cards); with them left out it matches the step 5 fixes' d4524863:680915.
-    eq(outcome(control().state), '9596bb4f:729502', 'scripted year, seed 4 (Build 17 state)');
+    // 17.0 step 6 fixes: 160bdc58:729512, the same game: only Spare Parts Van's words (+17) and Summer Season's tag (SLOW, -7)
+    // changed in the saved card list (with the step 5 words it matches 9596bb4f:729502).
+    eq(outcome(control().state), '160bdc58:729512', 'scripted year, seed 4 (Build 17 state)');
   });
 
   test('stats: counters are identical between an uninterrupted year and the same year with reloads at every checkpoint type', function () {
@@ -5723,12 +5729,22 @@
     eq(E.stageSlots(s, 'construction'), 4, '3 + 1'); eq(conStat(s, 'construction-spareVan'), 'on ON');
     E.resolveIssue(s, 0, T0);
     E.syncClock(s, T0 + 2.1 * D(s)); eq(E.stageSlots(s, 'construction'), 3, 'gone after 2 workdays (B)'); eq(conStat(s, 'construction-spareVan'), 'none');
+     // 17.0 step 6: the slot lasts its full workdays, into next week: an issue at 4.5 workdays with S (4) ends at 3.5 next week.
+    const t = conIssueGame([['construction-spareVan', 'S']], null, null, { issues: { at: 0.9, templates: ['cons-locate-miss'] } });
+    toIssue(t); E.resolveIssue(t, 0, T0);
+    E.syncClock(t, T0 + W(t)); eq(t.phase, 'friday'); eq(E.endWeek(t).ok, true);
+    if (t.phase === 'draft') { t.draft.offered = [PLAIN_PICK[0]]; pickAny(t); }
+    t.config.issues.chance = 0; t.nextIssuePlan = null;
+    E.startWeek(t, T0); E.syncClock(t, T0 + 3.4 * D(t));
+    eq(E.stageSlots(t, 'construction'), 4, 'still +1 at 3.4 workdays next week'); eq(conStat(t, 'construction-spareVan'), 'on ON');
+    E.syncClock(t, T0 + 3.6 * D(t)); eq(E.stageSlots(t, 'construction'), 3, 'gone at 3.5');
+    eq(E.describeCard(t, { familyId: 'construction-spareVan', rarity: 'B' }).effect, 'Each Construction issue gives +1 Construction slot for 2 full workdays, carried into next week if the week ends first.');
   });
 
   test('cards v2 Construction Summer Season: faster June to August, a flat 10% slower in December and January (rule 12), its tags', function () {
     const s = ceGame([cj('A', 40)], {}, [['construction-summer', 'B']]), a = function () { return E.jobById(s, 'A'); };
     E.startWeek(s, T0); E.syncClock(s, T0 + 0.1 * D(s));
-    eq(E.speedBonus(s, a(), 'construction'), -10, 'January: 10% slower'); eq(conStat(s, 'construction-summer'), 'warn SLOW SEASON');
+    eq(E.speedBonus(s, a(), 'construction'), -10, 'January: 10% slower'); eq(conStat(s, 'construction-summer'), 'warn SLOW');
     eq(E.cardWarnings(s).join(), 'Summer Season: Construction slow season, 10% slower');
     s.week = 9; eq(E.speedBonus(s, a(), 'construction'), 0, 'March: none'); eq(conStat(s, 'construction-summer'), 'none');
     s.week = 21; eq(E.speedBonus(s, a(), 'construction'), 35, 'June: +35% (B)'); eq(conStat(s, 'construction-summer'), 'on ON');
