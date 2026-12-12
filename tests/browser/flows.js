@@ -4986,6 +4986,46 @@ function pageMiniLabels() {
 }
 // The hand for one round: rarity r on every stage card; star and plain year perks, a Fiscal Close card, week cards this
 // week and next, a Ready card; the tags forced as listed.
+// 17.0 step 7: the phone Perks sheet's footer (the This week row and Close). No card chip overlaps Close or another chip,
+// runs past the sheet or the screen, or has its words cut; Close is whole and inside the sheet.
+function pageSheetFoot() {
+  const R = (e) => e.getBoundingClientRect(), bad = [];
+  const sheet = document.querySelector('[data-test="perk-sheet"]'), close = document.querySelector('[data-test="perks-close"]');
+  if (!sheet || !close) return { bad: ['no sheet or no Close'], chips: 0 };
+  const foot = close.parentElement, chips = Array.from(foot.querySelectorAll('[data-test="perk-card"]'));
+  const sr = R(sheet), cr = R(close), over = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+  if (cr.left < sr.left - 0.5 || cr.right > Math.min(sr.right, innerWidth) + 0.5) bad.push('Close past the sheet');
+  chips.forEach((c, i) => {
+    const r = R(c), name = c.textContent.replace(/\s+/g, ' ').trim();
+    if (over(r, cr)) bad.push('"' + name + '" overlaps Close');
+    if (r.left < sr.left - 0.5 || r.right > Math.min(sr.right, innerWidth) + 0.5) bad.push('"' + name + '" past the sheet (' + Math.round(r.left) + '-' + Math.round(r.right) + ' in ' + Math.round(sr.left) + '-' + Math.round(sr.right) + ')');
+    if (c.scrollWidth > c.clientWidth + 1) bad.push('"' + name + '" cut (' + c.scrollWidth + ' in ' + c.clientWidth + ')');
+    const tag = c.querySelector('[data-test="card-tag"]');
+    if (tag && (R(tag).right > r.right + 0.5 || R(tag).left < r.left - 0.5)) bad.push('"' + name + '" tag outside its chip');
+    // Its words clear of its tag (a chip whose name wraps beside a tag ran the two together before 17.0 step 7).
+    if (tag) Array.from(c.childNodes).filter((n) => n.nodeType === 3).forEach((n) => {
+      const rg = document.createRange(); rg.selectNodeContents(n);
+      Array.from(rg.getClientRects()).forEach((t) => { if (over(t, R(tag))) bad.push('"' + name + '" words run into its tag'); });
+    });
+    chips.slice(i + 1).forEach((d) => { if (over(r, R(d))) bad.push('"' + name + '" overlaps "' + d.textContent.trim() + '"'); });
+  });
+  return { bad, chips: chips.length, closeTop: Math.round(cr.top), rowBottom: chips.length ? Math.round(Math.max.apply(null, chips.map((c) => R(c).bottom))) : null };
+}
+// Week and Ready cards for the footer check: a, b, c = this week's, next week's and Ready cards (the longest names, with
+// tags forced through E.cardStatus as in miniRound).
+async function footRound(g, a, b, c) {
+  await g.run((n) => {
+    const s = window.idlePMState, E = window.IdlePM.engine;
+    const wk = ['design-stampDay', 'ce-kickoff', 'design-reviewerPTO', 'design-kickoff'], nx = ['permit-kickoff', 'permit-campOut'], rd = ['permit-tcp', 'design-easement'];
+    s.activeWeekCards = wk.slice(0, n[0]).map((id) => ({ familyId: id, rarity: 'B' }));
+    s.nextWeekCards = nx.slice(0, n[1]).map((id) => ({ familyId: id, rarity: 'A' }));
+    s.readyCards = rd.slice(0, n[2]).map((id) => ({ familyId: id, rarity: 'C' }));
+    window.__forceTags = { 'design-stampDay': { kind: 'on', tag: 'ON', note: '' }, 'ce-kickoff': { kind: 'warn', tag: 'HOLIDAY', note: '' }, 'design-reviewerPTO': { kind: 'warn', tag: 'STOPPED', note: '' } };
+    if (!E.__realStatus) { E.__realStatus = E.cardStatus; E.cardStatus = (st, c) => (window.__forceTags && c && window.__forceTags[c.familyId]) || null; }
+  }, [a, b, c]);
+  await sleep(400);
+}
+const FOOT_ROUNDS = [[0, 0, 0], [1, 0, 0], [2, 1, 0], [3, 1, 0], [3, 1, 2], [4, 2, 2], [0, 0, 2]];
 async function miniRound(g, r) {
   await g.run((r) => {
     const s = window.idlePMState, E = window.IdlePM.engine, fams = s.config.cardFamilies;
@@ -5009,6 +5049,7 @@ async function miniRound(g, r) {
 }
 flows['mini-labels'] = async function (env) {
   const all = new Set(), bad = [];
+  let foot = 0, weekRings = 0;
   const sweep = async (g, where, shot) => {
     for (const r of ['C', 'B', 'A', 'S']) {
       await miniRound(g, r);
@@ -5016,6 +5057,19 @@ flows['mini-labels'] = async function (env) {
       m.seen.forEach((x) => all.add(where + ' ' + x.replace(/^\S+ /, '').toUpperCase()));
       m.bad.forEach((b) => bad.push(where + ': ' + b));
       if (shot && r === 'B' && env.shots) await g.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + '-mini-labels-' + shot + '.png'));
+      // 17.0 step 7: the desktop hand's week cards ring in their rarity colour (never Activation's teal); Ready in violet.
+      if (where.indexOf('desktop') === 0) {
+        const rings = await g.run(() => {
+          const root = getComputedStyle(document.documentElement), tok = (n) => root.getPropertyValue(n).trim().toLowerCase();
+          const want = { C: tok('--rarity-common'), B: tok('--rarity-uncommon'), A: tok('--rarity-rare'), S: tok('--rarity-superior') };
+          return Array.from(document.querySelectorAll('[data-test="perks"] .chip.mcard.small')).map((c) => {
+            const ring = getComputedStyle(c).getPropertyValue('--ring').trim().toLowerCase(), ready = c.classList.contains('rdy'), r = (c.className.match(/\br-([CBASF])\b/) || [])[1];
+            return { r, ready, ok: ready ? ring === tok('--brand') : ring === want[r], ring, teal: ring === tok('--crystal') };
+          });
+        });
+        weekRings += rings.length;
+        rings.forEach((x) => { if (!x.ok || x.teal) bad.push(where + ' ' + r + ': a ' + (x.ready ? 'Ready' : 'week') + ' card rings ' + x.ring); });
+      }
     }
   };
   const g = await env.game();
@@ -5024,7 +5078,7 @@ flows['mini-labels'] = async function (env) {
   await g.choose('opening-pick', 0, 'opening-take');
   await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
   await sweep(g, 'desktop 1440', 'desktop');
-  for (const [w, h] of [[390, 844], [375, 667], [320, 640]]) {
+  for (const [w, h] of [[390, 844], [375, 667], [320, 640], [430, 932]]) {
     const m = await mobileGame(env, [w, h], 'seed=8&week=120&issueChance=0');
     m.touch = true;
     await m.waitScreen('opening');
@@ -5033,8 +5087,19 @@ flows['mini-labels'] = async function (env) {
     await m.tap('perks-button');
     await m.waitFor(() => { const e = document.querySelector('[data-test="perk-sheet"]'); return !!(e && e.offsetParent); }, [], 3000, 'perk hand open');
     const mini = await m.run(() => Math.round(document.querySelector('[data-test="perk-sheet"] .chip.mcard').getBoundingClientRect().width));
-    await sweep(m, 'phone ' + w + 'x' + h + ' (' + mini + 'px minis)', 'phone-' + w);
+    await sweep(m, 'phone ' + w + 'x' + h + ' (' + mini + 'px minis)', w === 430 ? null : 'phone-' + w);
+    // The footer with 0-4 week cards, 0-2 next week and 0-2 Ready (17.0 step 7): it wraps, nothing overlaps.
+    for (const [a, b, c] of FOOT_ROUNDS) {
+      await footRound(m, a, b, c);
+      const f = await m.run(pageSheetFoot);
+      foot++;
+      f.bad.forEach((x) => bad.push('phone ' + w + ' footer ' + [a, b, c].join('/') + ': ' + x));
+      if (f.chips !== Math.max(1, a + b + c) && !(a + b + c === 0 && f.chips === 0)) bad.push('phone ' + w + ' footer ' + [a, b, c].join('/') + ': ' + f.chips + ' chips shown');
+      if (env.shots && a === 3 && b === 1 && c === 0 && (w === 320 || w === 390)) await m.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + '-perks-sheet-' + w + '.png'));
+    }
   }
+  env.note('mini-labels: ' + foot + ' Perks sheet footers checked (320-430 wide, 0-4 week cards, 0-2 next week, 0-2 Ready)');
+  env.check(weekRings >= 12, 'the desktop hand showed week and Ready cards at every tier (' + weekRings + ')');
   env.note('mini-labels: ' + all.size + ' mini cards checked, e.g. ' + Array.from(all).filter((x) => /★/.test(x) && /\[/.test(x)).slice(0, 4).join('; '));
   bad.slice(0, 10).forEach((b) => env.note('bad: ' + b));
   const kinds = ['"UNCOMMON"', '"THIS WEEK"', '"NEXT WEEK"', '"READY"', '"SCORING"', '★', '[ON]', '[STOPPED]', '[HOLIDAY]', '[JAMMED]', '[SLOW]', '62px'];
@@ -5043,7 +5108,74 @@ flows['mini-labels'] = async function (env) {
 };
 flows['mini-labels'].timeout = 180000;
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'mini-labels', 'draft-fit'];
+// ---------- 17.0 (cards v2, step 7): card names measured for the name-fit unit test (opt-in) ----------
+// Every mini card size (62x81 on a short phone, 375x667; 70x92 on a phone, 390x844; 78x102 on desktop): every card
+// name's word pieces at the name font, the name's line width and height, the card's room and each top line's height
+// (tier letter, star, rarity word: a star card's word may wrap under its letter), written to tests/name-widths.json for
+// tests/namefit.js and the unit test "every card name fits every mini card". Checks the model against the lines Firefox
+// draws for every name at each size. Run it after adding or renaming cards: --flow=name-widths --browser=firefox.
+flows['name-widths'] = async function (env) {
+  const F = require(path.join(ROOT, 'src/feedback.js')), NF = require(path.join(ROOT, 'tests/namefit.js'));
+  const C = require(path.join(ROOT, 'src/config.js'));
+  const names = C.cardDefs.map((d) => d.name).filter((n, i, a) => a.indexOf(n) === i);
+  const strs = NF.strings(names, F);
+  const minis = [];
+  for (const [w, h, size] of [[375, 667, '62x81'], [390, 844, '70x92'], [1440, 900, '78x102']]) {
+  const g = w < 1000 ? await mobileGame(env, [w, h], 'seed=4') : await env.game();
+  if (w >= 1000) await g.goto('seed=4');
+  await g.waitScreen('opening');
+  const m = await g.run(async (arg) => {
+    await document.fonts.ready;
+    const box = document.createElement('div');
+    box.style.cssText = 'position:absolute;left:0;top:0;z-index:99999';
+    box.innerHTML = '<span class="chip mcard r-B" style="transform:none"><span class="mc-top"><span class="ix-l">B</span><span class="rar-label">Uncommon</span></span><span class="perk-name">Name</span></span>';
+    document.body.appendChild(box);
+    const chip = box.firstChild, top = chip.querySelector('.mc-top'), nm = chip.querySelector('.perk-name');
+    const cs = getComputedStyle(chip), ns = getComputedStyle(nm);
+    await document.fonts.load(ns.fontWeight + ' ' + ns.fontSize + ' ' + ns.fontFamily);
+    const out = { size: chip.offsetWidth + 'x' + chip.offsetHeight, font: ns.fontWeight + ' ' + ns.fontSize + ' ' + ns.fontFamily.replace(/"/g, ''),
+      nameWidth: Math.round(nm.getBoundingClientRect().width * 100) / 100, lineHeight: parseFloat(ns.lineHeight),
+      contentHeight: chip.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom), gap: parseFloat(cs.rowGap) || 0,
+      maxLines: parseInt(ns.webkitLineClamp, 10) || 4, tops: {}, widths: {} };
+    const probe = document.createElement('span');
+    probe.style.cssText = 'position:absolute;left:0;top:0;white-space:pre;visibility:hidden';
+    ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch', 'letterSpacing', 'wordSpacing', 'textTransform', 'fontKerning', 'fontFeatureSettings', 'fontVariantLigatures'].forEach((k) => { probe.style[k] = ns[k]; });
+    document.body.appendChild(probe);
+    arg.strs.forEach((s) => { probe.textContent = s; out.widths[s] = Math.round(probe.getBoundingClientRect().width * 100) / 100; });
+    const star = '<span class="ix-star">' + window.IdlePM.feedback.icon('star') + '</span>';
+    const RN = { C: 'Common', B: 'Uncommon', A: 'Rare', S: 'Superior', FC: 'Scoring' };
+    ['C', 'B', 'A', 'S', 'FC'].forEach((l) => [false, true].forEach((st) => {
+      if (l === 'FC' && st) return;
+      chip.className = 'chip mcard r-' + (l === 'FC' ? 'F' : l);
+      top.innerHTML = '<span class="ix-l">' + l + (st ? star : '') + '</span><span class="rar-label">' + RN[l] + '</span>';
+      out.tops[l + (st ? '*' : '')] = Math.round(top.getBoundingClientRect().height * 100) / 100;
+    }));
+    // The lines Firefox draws for each name, fitted as ui.js fitNames fits it (no line clamp while measuring).
+    nm.style.cssText = 'display:block;-webkit-line-clamp:none;overflow:visible';
+    out.real = {};
+    arg.names.forEach((n) => {
+      nm.textContent = window.IdlePM.feedback.fitNameBreaks(window.IdlePM.feedback.nameBreaks(n), (w) => { probe.textContent = w; return probe.getBoundingClientRect().width <= out.nameWidth + 0.25; });
+      out.real[n] = Math.round(nm.getBoundingClientRect().height / out.lineHeight);
+    });
+    box.remove(); probe.remove();
+    return out;
+  }, { strs, names });
+  env.note('mini ' + m.size + ' at ' + w + 'x' + h + ', name ' + m.nameWidth + 'px wide, ' + m.lineHeight + 'px lines, room ' + m.contentHeight + 'px, gap ' + m.gap + ', tops ' + JSON.stringify(m.tops));
+  env.check(m.size === size, 'the mini at ' + w + 'x' + h + ' is ' + size + ' (' + m.size + ')');
+  const off = names.filter((n) => NF.layout(n, F, m).lines !== m.real[n]).map((n) => n + ' (model ' + NF.layout(n, F, m).lines + ', Firefox ' + m.real[n] + ')');
+  env.check(!off.length, m.size + ': the model wraps every name as Firefox does: ' + off.join(', '));
+  const real = m.real; delete m.real;
+  const sorted = {}; Object.keys(m.widths).sort().forEach((k) => { sorted[k] = m.widths[k]; }); m.widths = sorted;
+  m.viewport = w + 'x' + h;
+  minis.push(m);
+  env.note(m.size + ': ' + names.length + ' names, ' + strs.length + ' pieces measured; most lines ' + Math.max.apply(null, names.map((n) => real[n])));
+  }
+  fs.writeFileSync(path.join(ROOT, 'tests/name-widths.json'), JSON.stringify({ note: 'Written by tests/browser/run.js --flow=name-widths --browser=firefox (17.0 step 7). Do not edit by hand.', minis: minis }, null, 1) + '\n');
+};
+
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'mini-labels'];
+// Opt-in (17.0 step 7; not in the default run): draft-fit (about 7 minutes; run it when card layouts change and once before a
+// release) and name-widths (measures card names for the name-fit unit test; run it after adding or renaming cards).
 
 // ---------- Build 14.0 follow-up: board layout ----------
 // The dock never covers the perk hand (desktop, any width), every column lines up (with and without auto-clickers), the

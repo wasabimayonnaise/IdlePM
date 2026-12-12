@@ -373,9 +373,10 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .r-S { --ring: var(--rarity-superior); --rt: var(--rarity-superior-text); --rg: var(--rarity-superior-glow); }
 .r-F { --ring: var(--rarity-scoring); --rt: var(--rarity-scoring-text); }
 .chip.r-S { background: linear-gradient(160deg, var(--gold-shine), var(--gold-deep)); color: var(--gold); }
-/* One-shots in the hand: smaller, crystal ring (week-only), [FC] keeps the scoring orange. */
-.chip.small { width: 62px; height: 84px; font-size: 11px; --ring: var(--crystal); --rt: var(--crystal-light); --rw: 2px; --rg: 0 0 0 transparent; }
-.chip.small.r-F { --ring: var(--rarity-scoring); --rt: var(--rarity-scoring-text); }
+/* One-shots in the hand: smaller. */
+.chip.small { width: 62px; height: 84px; font-size: 11px; --rw: 2px; }
+/* 17.0 step 7: a week card keeps its rarity colour like every other card (its THIS WEEK / NEXT WEEK word says it is one);
+   until then it was teal, Activation's colour. The rarity classes above give the ring, the letter and the glow. */
 /* Cards v2: a Ready card (waits until used, rule 14) in the violet UI colour, never a milestone's colour: the hand's
    small card, the phone Perks sheet's row and the report's chips. */
 .chip.small[data-slot="ready"], .chip.mcard.small.rdy, .chip.rdy, .ps-chip.rdy { --ring: var(--brand); --rt: var(--brand-light); }
@@ -1175,10 +1176,16 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   .ps-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
   .ps-head h2 { margin: 4px 0 0; font: 700 22px/1.1 var(--font-display); }
   :root { --mini-w: 70px; --mini-h: 92px; } /* the phone's mini card (13:17), one step down from the desktop's 78 x 102 */
-  .mcard .rar-label { letter-spacing: 0; }
+  .mcard .rar-label { letter-spacing: 0; font-size: 7px; } /* 17.0 step 7: "B★ UNCOMMON" and "S★ SUPERIOR" on one line, so a */
+  .mcard .mc-top { gap: 1px 4px; }                          /* four-line name (Copy-Paste Engineering) is not cut off; */
+  .mcard .ix-l { font-size: 12px; }                         /* the short-phone mini's top line, one size up */
   .ps-grid { display: grid; grid-template-columns: repeat(3, var(--mini-w)); grid-auto-rows: var(--mini-h); justify-content: center; align-content: start; gap: 16px 14px; padding: 4px 2px 12px; }
-  .ps-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-  .ps-one { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+  /* 17.0 step 7: the This week row takes the line's room first; where its cards and Close do not fit side by side, Close
+     moves to a line of its own under them (right-aligned) and the cards wrap. A card's chip is never wider than the row. */
+  .ps-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+  .ps-one { flex: 1 1 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+  .ps-foot .pf-primary { margin-left: auto; }
+  .ps-chip { max-width: 100%; white-space: normal; text-align: left; }
   .ps-chip { min-height: 30px; padding: 0 10px; font-size: 12px; color: var(--ink); background: var(--bg-400); box-shadow: 0 0 0 1px var(--ring); border-radius: var(--radius-chip); }
   .ps-chip[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--brand-light); }
   .ps-foot .pf-primary { flex: none; min-height: 46px; padding: 0 22px; box-shadow: var(--press), var(--glow-brand); }

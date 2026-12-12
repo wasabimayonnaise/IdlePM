@@ -17,7 +17,7 @@ const DRIVERS = { brave: require('./cdp').Browser, firefox: require('./bidi').Br
 
 const args = {};
 process.argv.slice(2).forEach((a) => { const m = /^--([^=]+)(?:=(.*))?$/.exec(a); if (m) args[m[1]] = m[2] === undefined ? true : m[2]; });
-if (args.list) { console.log(DEFAULT_ORDER.concat('screenshots', 'popup-shots', 'phone-shots', 'board-shots').join('\n')); process.exit(0); }
+if (args.list) { console.log(DEFAULT_ORDER.concat('screenshots', 'popup-shots', 'phone-shots', 'board-shots', 'draft-fit', 'name-widths').join('\n')); process.exit(0); }
 
 const browsers = args.browser ? String(args.browser).split(',') : ['brave', 'firefox'];
 let names = args.flow ? String(args.flow).split(',') : DEFAULT_ORDER.slice();
@@ -45,12 +45,16 @@ async function runFlow(browser, name) {
     async page(ctx) {
       const p = await (ctx || await env.context()).newPage(); pages.push(p);
       // 17.0: a screenshot waits until no number is counting up (the week report's raw passings, the score panel), so a
-      // report never shows a half-counted value. opts.countUp: true takes it mid count-up on purpose.
+      // report never shows a half-counted value. opts.countUp: true takes it mid count-up on purpose. 17.0 step 7: and
+      // until no animation or transition that ends is still running (the phone Perks sheet's slide-in, a popup's), so a
+      // sheet is never caught half open; looping ones (a pulse that repeats) are not waited for. Up to 4 s each.
       const shoot = p.screenshot.bind(p);
       p.screenshot = async function (file, opts) {
         if (!(opts && opts.countUp)) {
           for (let i = 0; i < 40 && await p.js('!!document.querySelector("[data-counting]")'); i++) await new Promise((r) => setTimeout(r, 100));
         }
+        const moving = '!!(document.getAnimations && document.getAnimations().some((a) => a.playState === "running" && isFinite(a.effect && a.effect.getComputedTiming().endTime)))';
+        for (let i = 0; i < 40 && await p.js(moving); i++) await new Promise((r) => setTimeout(r, 100));
         return shoot(file);
       };
       return p;

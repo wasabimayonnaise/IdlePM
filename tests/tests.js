@@ -1685,6 +1685,33 @@
     eq(F.fitNameBreaks(F.nameBreaks('Same-Municipality Bundle'), fits), 'Same-Munic\u00ADi\u00ADpal\u00ADity Bundle', 'too long for a line by itself: the points stay');
     eq(F.fitNameBreaks(F.nameBreaks('Crew Productivity'), fits), 'Crew Pro\u00ADduc\u00ADtiv\u00ADity', 'a single word too long keeps its points (mini cards)');
   });
+  // 17.0 step 7: a name too long for a mini card would be cut off there (names never shrink). Widths measured in Firefox
+  // by the browser flow name-widths (tests/name-widths.json); tests/namefit.js wraps a name the way the mini does.
+  if (typeof module === 'object' && module.exports) test('17.0: every card name fits every mini card (62px on short phones, 70px on phones, 78px on desktop) without being cut off', function () {
+    const fs = require('fs'), path = require('path'), NF = require('./namefit.js');
+    const file = JSON.parse(fs.readFileSync(path.join(__dirname, 'name-widths.json'), 'utf8')), F = PM.feedback || require('../src/feedback.js');
+    eq((file.minis || []).map(function (m) { return m.size; }).join(), '62x81,70x92,78x102', 'measured on every mini size');
+    const missing = [], bad = [];
+    file.minis.forEach(function (data) {
+      PM.config.cardDefs.forEach(function (d) {
+        const r = NF.layout(d.name, F, data);
+        r.missing.forEach(function (w) { if (missing.indexOf(w) < 0) missing.push(w); });
+        // Its top line: the tier letter (with its star on a star card) and rarity word, at every tier; FC for Fiscal Close.
+        const tops = d.kind === 'fiscal' ? ['FC'] : ['C', 'B', 'A', 'S'].map(function (l) { return l + (d.star ? '*' : ''); });
+        tops.forEach(function (t) {
+          if (data.tops[t] === undefined) { if (missing.indexOf('top ' + t) < 0) missing.push('top ' + t); return; }
+          if (r.cut || !NF.fits(r.lines, data.tops[t], data)) bad.push(data.size + ' ' + d.name + ' (' + t + ': ' + r.lines + ' lines' + (r.cut ? ', a piece wider than a line' : '') + ')');
+        });
+      });
+    });
+    eq(missing.join(', '), '', 'every piece of every name measured (run: node tests/browser/run.js --flow=name-widths --browser=firefox)');
+    eq(bad.join(', '), '', 'names that would be cut off on a mini card');
+    // The check itself: a made-up name that is too long fails it.
+    const data = file.minis[0];
+    const long = NF.layout('Same Hub Same Night Same Hub', F, Object.assign({}, data, { widths: Object.assign({ Same: 33, Hub: 25, Night: 33 }, data.widths) }));
+    assert(!NF.fits(long.lines, data.tops.C, data), 'six words take ' + long.lines + ' lines: too many');
+  });
+
   test('16.1: a card frame is seeded by the card: the same id always gives the same 8 lines and marks; marks sit outside the face', function () {
     const S = PM.sheet;
     eq(JSON.stringify(S.cardFrameData('design-speed:A')), JSON.stringify(S.cardFrameData('design-speed:A')), 'the same data');
@@ -2789,7 +2816,8 @@
     // 17.0 step 6 fixes: 160bdc58:729512, the same game: only Spare Parts Van's words (+17) and Summer Season's tag (SLOW, -7)
     // changed in the saved card list (with the step 5 words it matches 9596bb4f:729502).
     // 17.0 step 6: the game above (Activation's 27 new cards); with them left out it matches the step 6 fixes' 160bdc58:729512.
-    eq(outcome(control().state), '611fa8da:709764', 'scripted year, seed 4 (Build 17 state)');
+    // 17.0 step 7 fixes: only Quiet Night's and Customer Callback's words changed; with step 6's words it is 611fa8da:709764.
+    eq(outcome(control().state), '7ef04111:709838', 'scripted year, seed 4 (Build 17 state)');
   });
 
   test('stats: counters are identical between an uninterrupted year and the same year with reloads at every checkpoint type', function () {
@@ -6070,9 +6098,25 @@
     E.startWeek(s, T0);
     const st = settle(s), sf = st.weeklyBonuses.find(function (b) { return b.cardId === 'strong-finish'; });
     eq(sf.applied, true, '2 clears at 1.5 (B) count as 3'); eq(sf.amount, 90, '20% of 300, at 1.5x'); eq(sf.reason, '2 Jobs cleared (counted as 3)');
+    const t = E.describeCard(s, s.activeWeekCards.find(function (c) { return c.familyId === 'activation-callback'; }) || { familyId: 'activation-callback', rarity: 'B' });
+    eq(t.effect, 'Jobs clearing next week count 1.5\u00D7 for Fiscal Close cards.', 'the face (17.0 step 7)');
+    eq(t.trigger, 'A Job clears next week: it counts as 1.5 clears, and its passings 1.5\u00D7 in their payouts.', 'the details explain clears and passings');
   });
 
-  test('cards v2 Activation Quiet Night (two weeks, rule 5): no Activation work (QUIET), then the first Jobs to reach it clear at once (ON)', function () {
+  // 17.0 step 7: Quiet Night with its card taken after week 1; returns the game at the start of its second week, with
+  // the given Jobs arriving that week (the Jobs A and B were already in Activation, A first).
+  function quietGame(rarity, arrivals) {
+    const s = ceGame([aj('A', 40), aj('B', 40)], { slots: { activation: 1 } });
+    s.config.maxPermanentPerks = 0;
+    runWeek(s, T0); E.endWeek(s);
+    s.draft.offered = [{ familyId: 'activation-quietNight', rarity: rarity }]; eq(E.pickCard(s, 0).ok, true);
+    E.startWeek(s, T0);
+    E.syncClock(s, T0 + W(s)); E.endWeek(s);
+    s.draft.offered = [{ familyId: 'ce-kickoff', rarity: 'C' }]; E.pickCard(s, 0);
+    s.schedule[s.week] = [{ atMs: 0.5 * D(s), jobs: arrivals }];
+    return s;
+  }
+  test('cards v2 Activation Quiet Night (two weeks, rule 5): no Activation work (QUIET), then N Jobs clear at once, the oldest there first (ON)', function () {
     const s = ceGame([aj('A', 40), aj('B', 40)], { slots: { activation: 1 } });
     s.config.maxPermanentPerks = 0;
     runWeek(s, T0); E.endWeek(s);
@@ -6083,19 +6127,26 @@
     E.syncClock(s, T0 + 0.5 * D(s));
     eq(a.h[0].progress, p, 'its first week: no Activation work'); eq(E.clickMult(s, 'activation'), 0, 'Follow Ups too');
     eq(actStat(s, 'activation-quietNight'), 'warn QUIET'); eq(E.cardWarnings(s).join(), 'Quiet Night: Activation quiet this week');
-    E.syncClock(s, T0 + W(s)); E.endWeek(s);
-    s.draft.offered = [{ familyId: 'ce-kickoff', rarity: 'C' }]; E.pickCard(s, 0);
-    s.schedule[s.week] = [{ atMs: 0, jobs: [aj('D', 40), aj('E', 40), aj('F', 40)] }];
-    E.startWeek(s, T0);
-    const card = s.activeWeekCards.find(function (c) { return c.familyId === 'activation-quietNight'; });
-    eq(actStat(s, 'activation-quietNight'), 'on ON', 'its second week');
-    E.syncClock(s, T0 + 0.5 * D(s));
-    const j = function (id) { return E.jobById(s, id).stage; };
-    eq([j('D'), j('E'), j('F')].join(), 'cleared,cleared,activation', 'the first 2 (B) to reach Activation cleared at once, no slot needed');
-    eq(j('A') + ',' + j('B'), 'activation,activation', 'Jobs there already work as usual');
-    eq(E.cardCounter(s, card), '2 of 2 cleared');
-    assert(E.jobById(s, 'D').notes.some(function (n) { return /Quiet Night cleared it at once/.test(n); }));
+    eq(E.describeCard(s, s.activeWeekCards[0]).effect, 'Activation does no work next week, Follow Ups included. The week after, it clears 2 Jobs at once, the oldest there first.');
+    // Its second week (A, 3): A and B, already in Activation, clear at its start (no slot needed); one more count is left,
+    // so D, the first to arrive, clears as it reaches Activation; E does not.
+    const t = quietGame('A', [aj('D', 40), aj('E', 40)]);
+    E.startWeek(t, T0);
+    const card = t.activeWeekCards.find(function (c) { return c.familyId === 'activation-quietNight'; }), j = function (id) { return E.jobById(t, id).stage; };
+    eq(actStat(t, 'activation-quietNight'), 'on ON', 'its second week');
+    eq(j('A') + ',' + j('B'), 'cleared,cleared', 'the Jobs already there cleared at the week\'s start');
+    eq(E.cardCounter(t, card), '2 of 3 cleared');
+    E.syncClock(t, T0 + 0.7 * D(t));
+    eq(j('D') + ',' + j('E'), 'cleared,activation', 'then the first to arrive; not the next');
+    eq(E.cardCounter(t, card), '3 of 3 cleared');
+    assert(E.jobById(t, 'A').notes.some(function (n) { return /Quiet Night cleared it at once/.test(n); }));
+    // C (1): only the oldest Job there clears; the one that arrived later stays, and so do new arrivals.
+    const u = quietGame('C', [aj('F', 40)]);
+    E.jobById(u, 'B').enteredAbs = -1; // B reached Activation first
+    E.startWeek(u, T0); E.syncClock(u, T0 + 0.7 * D(u));
+    eq(['A', 'B', 'F'].map(function (id) { return E.jobById(u, id).stage; }).join(), 'activation,cleared,activation', 'the oldest there (B) only');
   });
+
 
 
   return { run: run };

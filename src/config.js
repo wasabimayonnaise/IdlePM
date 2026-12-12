@@ -516,7 +516,8 @@
   // slot. More effect hooks and types (engine): clear (as a Job clears: rawPct, added to its raw passings, flat when a
   // number, rule 12; firstRaw, the week's first clear only; pay, payPct (of its passings), chancePay (a chance, the cards
   // stream, to pay its passings)); onStart softLaunch (less work, and the Job's raw passings 5% lower when it clears);
-  // onEnter allDone (every housing part done) and quietClear (the first N Jobs to arrive in the card's week clear at once);
+  // onEnter allDone (every housing part done) and quietClear (in the card's second week N Jobs clear at once: at its start the
+  // oldest already there, then the next to arrive; 17.0 step 7);
   // issue oneHousing (a named issue that adds work to every housing adds it to one, and less); weekEnd jobOver (every Job
   // there over the share done clears). Conditions: weekdays (a list), afterClose (the first week of a month after a
   // month close), laterHousing (a Job's housings after its first), noWait (the Job started without waiting in the queue).
@@ -603,13 +604,13 @@
       'Jobs that start {stage} next week need {v}% less {stage} work.', 'A Job starts {stage} next week.'),
     card('activation-callback', 'activation', 'Customer Callback', 'week', { C: 1.25, B: 1.5, A: 1.75, S: 2 },
       [{ hook: 'scoring', type: 'clearWeight', value: 'v' }],
-      'Jobs clearing next week count {v} times for Fiscal Close cards: as {v} clears each, at {v} times their passings.',
-      'A Job clears next week.', { step: 0.25 }),
+      'Jobs clearing next week count {v}\u00D7 for Fiscal Close cards.',
+      'A Job clears next week: it counts as {v} clears, and its passings {v}\u00D7 in their payouts.', { step: 0.25 }),
     card('activation-quietNight', 'activation', 'Quiet Night', 'week', { C: 1, B: 2, A: 3, S: 4 },
       [{ hook: 'stop', type: 'noWork', if: { runWeek: 1 }, tag: 'QUIET', note: '{stage} quiet this week' },
         { hook: 'onEnter', type: 'quietClear', value: 'v', if: { runWeek: 2 } }],
-      '{stage} does no work next week, Follow Ups included; the week after, it clears the first {v} Job(s) to reach it at once.',
-      'Next week and the week after.', { weeks: 2 })
+      '{stage} does no work next week, Follow Ups included. The week after, it clears {v} Job(s) at once, the oldest there first.',
+      'Next week, then the week after: Jobs already in {stage} (oldest first), then new arrivals.', { weeks: 2 })
   );
 
   // Fiscal Close scoring cards: fixed values, no rarity. They pay bonus passings and never change raw passings.

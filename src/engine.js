@@ -740,6 +740,15 @@
   }
   // Quiet Night's second week: the first N Jobs to reach the milestone clear it at once (every housing done, no slot
   // needed), right after they arrive.
+  // 17.0 step 7: and at the start of that week, the Jobs already in the milestone go first, oldest first (the earliest to
+  // arrive there, then the lowest sequence); any count left goes to the next Jobs to arrive (quietClear from completeStage).
+  function quietStart(state) {
+    state.config.stages.forEach(function (st) {
+      if (!cardEffects(state, 'onEnter', 'quietClear', st.id).length) return;
+      stageJobs(state, st.id).slice().sort(function (a, b) { return (a.enteredAbs - b.enteredAbs) || (a.seq - b.seq); })
+        .forEach(function (job) { if (job.stage === st.id) quietClear(state, job); });
+    });
+  }
   function quietClear(state, job) {
     const stageId = job.stage, x = stageId && cardEffects(state, 'onEnter', 'quietClear', stageId, job)[0];
     if (!x) return;
@@ -1946,6 +1955,7 @@
     if (state.abilities) autoState(state).next = AUTO_MS;
     processArrivals(state);
     weekStartCards(state);
+    quietStart(state);
     fillSlots(state);
     state.nextIssuePlan = state.week >= totalWeeks(state) ? planIssue(state, state.year + 1, 1) : planIssue(state, state.year, state.week + 1);
     return { ok: true };

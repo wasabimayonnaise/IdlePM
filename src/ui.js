@@ -461,7 +461,7 @@
   // The mini perk card: the card face's proportion (13:17) at one small size, with only the tier letter, the rarity and the
   // name. Since 15.1 only the hands use it: the desktop board's perk hand and the phone's perk sheet (design-system.md,
   // "Perk cards"); everything else draws the full card face (cardFace). Hover, focus or a tap shows the full face. A
-  // one-shot in the hand says This week or Next week instead of its rarity and keeps the crystal ring. A long name wraps
+  // one-shot in the hand says This week or Next week instead of its rarity (17.0 step 7: in its rarity colour, not teal). A long name wraps
   // (hyphenated) at the same size as every other name: names never shrink to fit.
   // o: { as: 'hand' | 'sheet', slot, small, key, on (sheet) }
   // 17.0 step 5: a card in play whose effect switches on and off carries a small tag while it is in effect (E.cardStatus):
