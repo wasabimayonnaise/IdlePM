@@ -4799,6 +4799,63 @@ flows['construction-cards'] = async function (env) {
 };
 flows['construction-cards'].timeout = 150000;
 
+// ---------- 17.0 (cards v2, step 6): Activation's cards (?pool=activation, ?offer=) ----------
+// Desktop 1440x900, seed 8, offer=clean-bill,quiet-night: the opening draft and the drafts deal only Activation cards.
+// Clean Bill first: taken, it waits in the hand as Ready. Quiet Night next week: taken, its week shows the orange QUIET
+// tag and the general note. Phone 390x844, offer=quiet-night: an Activation-only draft that does not scroll sideways, and
+// Quiet Night (the Activation card with the longest text) whole inside its face. --flow=activation-cards; with
+// --screenshots=<prefix>: activation-desktop-pool-draft, activation-quiet-tag, activation-phone-pool-draft,
+// activation-phone-longest.
+flows['activation-cards'] = async function (env) {
+  const shot = async (g, name) => { if (env.shots) await g.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + '-activation-' + name + '.png')); };
+  const g = await env.game();
+  await g.goto('seed=8&pool=activation&offer=clean-bill,quiet-night&week=4&issueChance=0');
+  await g.waitScreen('opening');
+  const opening = await g.run(() => window.idlePMState.opening.offered.map((c) => c.familyId));
+  env.check(opening.length === 3 && opening.every((id) => /^activation-/.test(id)), 'desktop: the opening draft deals only Activation cards (' + opening.join(', ') + ')');
+  await g.choose('opening-pick', 0, 'opening-take');
+  await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await g.click('main-action');
+  await g.speed(5);
+  await poolDraft(env, g, 'desktop', 'activation-', ['activation-cleanBill']);
+  await shot(g, 'desktop-pool-draft');
+  await g.click('draft-pick', 0); await g.click('draft-take');
+  await g.waitScreen('week-ready');
+  env.check(await g.run(() => !!document.querySelector('[data-test="perks"] .chip[data-perk="activation-cleanBill"][data-slot="ready"]')), 'desktop: Clean Bill waits in the hand as Ready');
+  await g.click('report-start'); await g.waitNoScreen();
+  await poolDraft(env, g, 'desktop, week 2', 'activation-', ['activation-quietNight']);
+  await g.click('draft-pick', 0); await g.click('draft-take');
+  await g.waitScreen('week-ready');
+  await g.click('report-start'); await g.waitNoScreen();
+  await g.click('pause'); // pause at once (4-second weeks), so the checks and the shot see the running week
+  await g.waitFor(() => !!document.querySelector('[data-test="perks"] .chip[data-perk="activation-quietNight"] [data-test="card-tag"]'), [], 5000, 'Quiet Night\'s tag');
+  await sleep(900);
+  const tag = await g.run(() => { const t = document.querySelector('[data-test="perks"] .chip[data-perk="activation-quietNight"] [data-test="card-tag"]'); return { text: t.textContent, kind: t.getAttribute('data-tag') }; });
+  const notes = await g.run(() => Array.from(document.querySelectorAll('[data-test="note"]'), (n) => n.textContent.replace(/\s+/g, ' ').trim()));
+  env.check(tag.text === 'QUIET' && tag.kind === 'warn', 'desktop: Quiet Night\'s first week shows the orange QUIET tag (' + JSON.stringify(tag) + ')');
+  env.check(notes.some((n) => /QUIET NIGHT: ACTIVATION QUIET THIS WEEK/i.test(n)), 'desktop: the general notes say "Quiet Night: Activation quiet this week" (' + notes.join(' | ') + ')');
+  await shot(g, 'quiet-tag');
+
+  const m = await mobileGame(env, [390, 844], 'seed=8&pool=activation&offer=quiet-night&week=4&issueChance=0');
+  m.touch = true;
+  await m.waitScreen('opening');
+  await m.tap('opening-pick', 0, 'dialog');
+  await m.tap('opening-take');
+  await m.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await m.tap('main-action');
+  await m.phoneSpeed(5);
+  await poolDraft(env, m, 'phone', 'activation-', ['activation-quietNight']);
+  env.check(await m.run(() => { const r = document.querySelector('[data-test="dialog"] .report-stack') || document.querySelector('[data-test="dialog"]'); return r.scrollWidth <= r.clientWidth + 1; }), 'phone: the draft does not scroll sideways');
+  await shot(m, 'phone-pool-draft');
+  await m.run(() => document.querySelector('[data-test="dialog"] [data-perk-face="activation-quietNight"]').scrollIntoView({ block: 'center' }));
+  await sleep(400);
+  const f = await m.run(pageFaceText, 'activation-quietNight');
+  env.note('phone longest text: ' + JSON.stringify(f));
+  env.check(f && /^Activation does no work next week/.test(f.text) && f.inside && !f.clipped, 'phone: the longest Activation text (Quiet Night) is whole inside its card face');
+  await shot(m, 'phone-longest');
+};
+flows['activation-cards'].timeout = 180000;
+
 // ---------- 17.0 (cards v2, step 6): no draft scrolls sideways on a phone ----------
 // A draft at 320, 390 and 430 px wide never scrolls sideways: not the popup body, not the report's tab stack, not the
 // page. Checked with the real deal (?pool=<each milestone> and the whole pool, several seeds, many deals each), then with
@@ -4986,7 +5043,7 @@ flows['mini-labels'] = async function (env) {
 };
 flows['mini-labels'].timeout = 180000;
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'mini-labels', 'draft-fit'];
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'mini-labels', 'draft-fit'];
 
 // ---------- Build 14.0 follow-up: board layout ----------
 // The dock never covers the perk hand (desktop, any width), every column lines up (with and without auto-clickers), the

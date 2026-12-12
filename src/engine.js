@@ -113,6 +113,13 @@
     if (c.afterDays !== undefined && !(state.simMs >= c.afterDays * dayMs(state) - EPS)) return false;
     if (c.firstHousing && !(job && unit && job.h && job.h[0] === unit)) return false;
     if (c.byCard && !(job && job.cardFlags && job.cardFlags['by:' + c.byCard])) return false;
+    // Activation's cards (17.0 step 6): days of the week (Night Owl NOC: 2 and 3, Wednesday and Thursday); the first week
+    // of a month after a month close (Cutover Calendar; not the run's first week); a Job's housings after its first (Sweep
+    // & Balance; the unit being worked); a Job that started the milestone without waiting in its queue (Hot Cut).
+    if (c.weekdays && c.weekdays.indexOf(Math.min(DAYS - 1, Math.floor(state.simMs / dayMs(state) + EPS))) < 0) return false;
+    if (c.afterClose && !(weekOfMonth(state) === 1 && (state.week > 1 || state.year > 1))) return false;
+    if (c.laterHousing && !(job && unit && job.h && job.h.indexOf(unit) > 0)) return false;
+    if (c.noWait && !(job && job.noWait && job.noWait[stageId])) return false;
     return true;
   }
   // The cards in effect whose effects of this hook and type act on a milestone now: [{ card, def, effect, value }].
@@ -228,6 +235,12 @@
       // Permitting's (17.0 step 4): Clean Record's month so far, Speed Dial's pay this week, Fax Machine's next jam.
       if (e.type === 'cleanPay') return st && st.hit ? 'This month: not clean' : 'This month: clean so far';
       // Construction's (17.0 step 5): Safety Bonus's week so far, Crew Morale's bonus this week.
+      // Activation's (17.0 step 6): First Light this week; Quiet Night's clears in its second week.
+      if (e.type === 'firstRaw') return weekMarked(state, 'firstClear:' + d.id) ? 'This week: used' : 'This week: ready';
+      if (e.type === 'quietClear' && (d.weeks || 1) - (card.weeks || 1) + 1 === 2) {
+        const k = st && st.wk === state.year + ':' + state.week ? st.n : 0;
+        return k + ' of ' + effectValue(state, card, e) + ' cleared';
+      }
       if (e.type === 'weekCleanPay') return st && st.hit && st.wk === state.year + ':' + state.week ? 'This week: an issue, no pay' : 'This week: clean so far';
       if (e.type === 'perStack' && e.count === 'housing') {
         const k = st && st.wk === state.year + ':' + state.week ? st.n : 0;
@@ -249,7 +262,7 @@
   // its bonus is above 0), or is a two-week card's week. A downside (no work, or a slowdown) that holds gives
   // { kind: 'warn', tag, note } (its effect's tag and note words, e.g. Fax Machine "JAMMED", "{stage} jammed today");
   // an upside { kind: 'on', tag: 'ON' }; otherwise null. Only while the week runs, and only for cards in play.
-  const JOB_IF = ['housings', 'housingsAtLeast', 'aged', 'sameHub', 'lastDoneHub', 'sentBack', 'oldestActive', 'longWait', 'hubPeer', 'firstHousing', 'byCard'];
+  const JOB_IF = ['housings', 'housingsAtLeast', 'aged', 'sameHub', 'lastDoneHub', 'sentBack', 'oldestActive', 'longWait', 'hubPeer', 'firstHousing', 'byCard', 'laterHousing', 'noWait'];
   function cardStatus(state, card) {
     if (state.phase !== 'running' || !card) return null;
     const d = cardDef(state, card.familyId);
@@ -639,6 +652,13 @@
         job.h[0].progress = Math.max(job.h[0].progress, job.h[0].work * pct / 100);
         job.notes.push(st.name + ': ' + fd[0].def.name + ' first housing ' + pct + '% done');
       }
+      // Pre-Provisioned: every housing part done (at most 95%).
+      const ad = cardEffects(state, 'onEnter', 'allDone', stageId, job);
+      if (ad.length) {
+        const pct = Math.min(95, ad.reduce(function (a, x) { return a + x.value; }, 0));
+        job.h.forEach(function (h) { h.progress = Math.max(h.progress, h.work * pct / 100); });
+        job.notes.push(st.name + ': ' + ad[0].def.name + ' started ' + pct + '% done');
+      }
     }
   }
 
@@ -710,6 +730,26 @@
     if (absNow(state) - job.enteredAbs >= dayMs(state) - EPS) job.aged[stageId] = true;
     // Long Wait Payoff reads a wait of 2+ workdays (a mark only when it happened).
     if (absNow(state) - job.enteredAbs >= 2 * dayMs(state) - EPS) (job.waited2 = job.waited2 || {})[stageId] = true;
+    // Hot Cut reads a start the moment the Job arrived (a start at a week's first moment waited over the weekend). Marked
+    // only while a card reads it, so saves without one stay as they were.
+    if (absNow(state) - job.enteredAbs <= EPS && state.simMs > EPS && readsIf(state, stageId, 'noWait')) (job.noWait = job.noWait || {})[stageId] = true;
+  }
+  // A card in play with an effect on the milestone that has this condition.
+  function readsIf(state, stageId, key) {
+    return activeCards(state).some(function (c) { const d = cardDef(state, c.familyId); return (d.effects || []).some(function (e) { return e.if && e.if[key] && (e.stage || d.stage) === stageId; }); });
+  }
+  // Quiet Night's second week: the first N Jobs to reach the milestone clear it at once (every housing done, no slot
+  // needed), right after they arrive.
+  function quietClear(state, job) {
+    const stageId = job.stage, x = stageId && cardEffects(state, 'onEnter', 'quietClear', stageId, job)[0];
+    if (!x) return;
+    const c = state.cardStacks = state.cardStacks || {}, wk = state.year + ':' + state.week;
+    const st = c[x.def.id] = c[x.def.id] && c[x.def.id].wk === wk ? c[x.def.id] : { n: 0, wk: wk };
+    if (st.n >= x.value) return;
+    st.n += 1;
+    (job.cur ? [job.cur] : job.h).forEach(function (u) { u.progress = u.work; u.active = false; if (!job.cur) u.done = true; });
+    job.notes.push(stageById(state, stageId).name + ': ' + x.def.name + ' cleared it at once');
+    completeStage(state, job);
   }
   // Design's start cards (17.0 step 3), after the ones above: Overdesign's extra work (workAdd), Template Sprint's cut
   // (startCut; cuts together at most 90%), then Copy-Paste Engineering's head start (startDone, on the work as it now is;
@@ -727,6 +767,13 @@
       units().forEach(function (u) { cutWork(u, 1 - pct / 100); });
       job.notes.push(name + ': ' + cut[0].def.name + ' -' + pct + '% work');
     }
+    // Soft Launch: the Job clears with that share of its work still left (cut now), and its raw passings are lower (flat,
+    // rule 12: rawPct when it clears).
+    cardEffects(state, 'onStart', 'softLaunch', stageId, job).forEach(function (x) {
+      units().forEach(function (u) { cutWork(u, 1 - Math.min(90, x.value) / 100); });
+      (job.cardFlags = job.cardFlags || {})['soft:' + x.def.id] = x.effect.rawPct;
+      job.notes.push(name + ': ' + x.def.name + ', clears with ' + x.value + '% of the work left');
+    });
     const done = cardEffects(state, 'onStart', 'startDone', stageId, job);
     if (done.length) {
       const pct = Math.min(95, done.reduce(function (a, x) { return a + x.value; }, 0));
@@ -906,6 +953,7 @@
     }
     const next = nextStageId(state, job, stageId);
     if (next === null) {
+      cardsOnClear(state, job, stageId);
       leaveStage(job); job.stage = 'cleared'; job.cur = null;
       job.clearedWeek = state.week;
       // Ability Launch Party: Jobs clearing while it runs deliver more raw passings (added like the tree's).
@@ -921,11 +969,15 @@
       return;
     }
     enterStage(state, job, next);
-    // Cards that act as the Job enters the next milestone (handoff effects naming it in to): Clean Handoff and Stamp Day put
+    handOn(state, job, next, handoff);
+    quietClear(state, job);
+  }
+  // Cards that act as the Job enters the next milestone (handoff effects naming it in to): Clean Handoff and Stamp Day put
     // it at the front of that queue (front; behind Jobs the player moved, rule 4), Clean Handoff and Clean Plot cut its work
     // there (together at most 90%), Stamp Day starts it part done (done; at most 95%). A Job that skips that milestone
     // (no permit needed) is not touched. Jobs handed to the front at the same moment keep the order they finished in (the
     // first to finish goes first).
+  function handOn(state, job, next, handoff) {
     const ho = handoff.filter(function (x) { return x.effect.to === next; });
     if (ho.length) {
       const name = stageById(state, next).name;
@@ -956,6 +1008,22 @@
     }
   }
 
+  // Activation's clear cards (17.0 step 6), as a Job clears: raw passings up or down (Launch Week; Truck Roll Avoidance's
+  // flat -3%; First Light on the week's first clear; Soft Launch's -5% on the Jobs it cut), added like the tree's; bonus
+  // passings (Bonus Turn-Up, Customer Waitlist's share, Five-Star Install's chance on the cards stream), one line a card.
+  function cardsOnClear(state, job, stageId) {
+    const add = function (key, pct) { job.cardRaw = Object.assign({}, job.cardRaw); job.cardRaw[key] = round2((job.cardRaw[key] || 0) + pct); };
+    cardEffects(state, 'clear', 'rawPct', stageId, job).forEach(function (x) { add('clear:' + x.def.id, x.value); });
+    cardEffects(state, 'clear', 'firstRaw', stageId, job).forEach(function (x) {
+      if (!cardWeekFlag(state, 'firstClear:' + x.def.id)) { add('clear:' + x.def.id, x.value); job.notes.push(x.def.name + ' +' + x.value + '% raw passings'); }
+    });
+    Object.keys(job.cardFlags || {}).forEach(function (k) { if (k.indexOf('soft:') === 0) add(k, job.cardFlags[k]); });
+    cardEffects(state, 'clear', 'pay', stageId, job).forEach(function (x) { cardPay(state, x.def, x.value, 'Jobs cleared', true); });
+    cardEffects(state, 'clear', 'payPct', stageId, job).forEach(function (x) { cardPay(state, x.def, Math.round(job.passings * x.value / 100), 'Jobs cleared', true); });
+    cardEffects(state, 'clear', 'chancePay', stageId, job).forEach(function (x) {
+      if (rand(state, 'cards') < x.value / 100) { cardPay(state, x.def, job.passings, 'Five-star Jobs', true); job.notes.push(x.def.name + ' pays ' + job.passings); }
+    });
+  }
   function activeUnits(state) {
     const units = [];
     state.jobs.forEach(function (job) {
@@ -1124,7 +1192,7 @@
     const stamp = readyEffects(state, 'risky', 'autoWin', tpl.stage)[0];
     if (stamp) { issue.stamp = stamp.def.id; adj.notes.push(stamp.def.name + ': the Risky choice wins for sure and pays ' + stamp.value + ' bonus passings.'); }
     // Easement Signed (Ready, rule 14): the named issue costs nothing, whatever the choice, and the card pays when it is chosen.
-    const free = readyEffects(state, 'issue', 'free', tpl.stage).filter(function (x) { return x.effect.template === tpl.id; })[0];
+    const free = readyEffects(state, 'issue', 'free', tpl.stage).filter(function (x) { return !x.effect.template || x.effect.template === tpl.id; })[0];
     if (free) { issue.free = free.def.id; adj.notes.push(free.def.name + ': this issue costs nothing and pays ' + free.value + ' bonus passings.'); }
     // Permitting's cards (17.0 step 4). Knows a Guy: the named issue never sends the Job back to Design, it adds workdays
     // instead. Lucky Stamp (Ready): the Risky loss that would send it back adds workdays instead (used only on that loss).
@@ -1140,6 +1208,13 @@
     const odds = cardEffects(state, 'risky', 'winPct', tpl.stage).filter(function (x) { return x.value > 0; });
     const again = stamp ? null : readyEffects(state, 'risky', 'reroll', tpl.stage)[0];
     const safePay = cardEffects(state, 'issue', 'safePay', tpl.stage);
+    // Spare Optics: the named issue's work on every housing goes to one housing, that much less (named on the line).
+    const optics = cardEffects(state, 'issue', 'oneHousing', tpl.stage).filter(function (x) { return x.effect.template === tpl.id; })[0];
+    const oneHousing = function (raw, names) {
+      if (!optics || !raw.some(function (e) { return e.type === 'addWork' && e.scope === 'allHousings'; })) return raw;
+      names.push(optics.def.name);
+      return raw.map(function (e) { return e.type === 'addWork' && e.scope === 'allHousings' ? Object.assign({}, e, { scope: 'housing', days: round2(e.days * (1 - optics.value / 100)) }) : e; });
+    };
     issue.options = tpl.options.map(function (opt) {
       const use = optionAvailable(state, job, opt) ? opt : opt.fallback;
       const o = { kind: opt.kind, label: use.label, substituted: use !== opt };
@@ -1157,6 +1232,7 @@
             names.push(lucky.def.name); label = label.replace(/;.*$/, '');
             adj.notes.push(lucky.def.name + ': a lost Risky choice adds ' + dayCount(lucky.value) + ' instead of sending the Job back to Design.');
           }
+          raw = oneHousing(raw, names);
           let effects = free ? [] : adj.effects(raw, k);
           if (free) { names.push(free.def.name); more.push(pays(free.value)); }
           if (back.length && k === 'failure' && effects.some(function (e) { return e.type === 'tempSlots'; })) {
@@ -1192,6 +1268,7 @@
         const names = [], more = [];
         let raw = clone(use.effects);
         if (guy && sends(raw)) { raw = noBack(raw, guy); names.push(guy.def.name); }
+        raw = oneHousing(raw, names);
         const effects = free ? [] : adj.effects(raw, 'safe');
         if (free) { names.push(free.def.name); more.push(pays(free.value)); }
         safePay.forEach(function (x) { more.push(pays(x.value)); names.push(x.def.name); });
@@ -1793,6 +1870,20 @@
         if (left.length !== 1 || !(left[0].work > 0 && left[0].progress / left[0].work > over + 1e-9)) return;
         left[0].active = true; left[0].progress = left[0].work; units.push({ job: job, unit: left[0] });
         job.notes.push(st.name + ': ' + fx[0].def.name + ' finished its last housing at the week\'s end');
+      });
+      if (units.length) { completeUnits(state, units); moved = true; }
+    });
+    // Mass Cutover: every Job in the milestone more than the card's share done (all its work, housings together) finishes.
+    state.config.stages.forEach(function (st) {
+      const fx = cardEffects(state, 'weekEnd', 'jobOver', st.id);
+      if (!fx.length) return;
+      const over = Math.min.apply(null, fx.map(function (x) { return x.value; })) / 100, units = [];
+      stageJobs(state, st.id).forEach(function (job) {
+        const list = job.cur ? [job.cur] : job.h;
+        const work = list.reduce(function (a, u) { return a + u.work; }, 0), done = list.reduce(function (a, u) { return a + Math.min(u.work, u.progress); }, 0);
+        if (!(work > 0 && done / work > over + 1e-9)) return;
+        list.filter(function (u) { return !u.done; }).forEach(function (u) { u.active = true; u.progress = u.work; units.push({ job: job, unit: u }); });
+        job.notes.push(st.name + ': ' + fx[0].def.name + ' finished it at the week\'s end');
       });
       if (units.length) { completeUnits(state, units); moved = true; }
     });

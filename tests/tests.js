@@ -77,13 +77,13 @@
   function test(name, fn) { tests.push({ name: name, fn: fn }); }
 
   // ---------- configuration ----------
-  test('config: 148 stage card families with four valid C/B/A/S tiers, no two equal (rising; falling for a threshold)', function () {
+  test('config: 175 stage card families with four valid C/B/A/S tiers, no two equal (rising; falling for a threshold)', function () {
     const stageFams = PM.config.cardFamilies.filter(function (f) { return f.kind !== 'fiscal'; });
-    eq(stageFams.length, 148, 'stage families');
-    eq(new Set(stageFams.map(function (f) { return f.id; })).size, 148, 'unique ids');
+    eq(stageFams.length, 175, 'stage families');
+    eq(new Set(stageFams.map(function (f) { return f.id; })).size, 175, 'unique ids');
     PM.config.stages.forEach(function (st) {
       const mine = stageFams.filter(function (f) { return f.stage === st.id; });
-      eq(mine.length, st.id === 'activation' ? 8 : 35, st.id + ' families');
+      eq(mine.length, 35, st.id + ' families');
       eq(new Set(mine.map(function (f) { return f.mechanic; })).size, mine.length, st.id + ' mechanics distinct');
       assert(mine.some(function (f) { return f.kind === 'year'; }) && mine.some(function (f) { return f.kind === 'week'; }), st.id + ' duration mix');
     });
@@ -94,7 +94,7 @@
       else assert(v[0] < v[1] && v[1] < v[2] && v[2] < v[3], f.id + ' tiers increase: ' + v.join(','));
       assert(f.text.indexOf('{v}') >= 0, f.id + ' text shows the value');
     });
-    eq(stageFams.length * 4, 592, 'variants');
+    eq(stageFams.length * 4, 700, 'variants');
     const fiscal = PM.config.cardFamilies.filter(function (f) { return f.kind === 'fiscal'; }).map(function (f) { return f.id; });
     assert(fiscal.indexOf('same-hub-same-night') >= 0 && fiscal.indexOf('strong-finish') >= 0, 'Fiscal Close category');
     const w = PM.config.rarityWeights;
@@ -103,7 +103,7 @@
 
   test('cards v2 format: today\'s 43 families as definitions (kind, star, opening, tiers, effects, words) with their 16.3 ids, names and numbers', function () {
     const all = PM.config.cardDefs;
-    eq(all.length, 150, 'families (43 of today, 27 new cards each for Capacity Engineering, Design and Permitting, 26 for Construction)'); eq(new Set(all.map(function (d) { return d.id; })).size, 150, 'unique ids');
+    eq(all.length, 177, 'families (43 of today, 27 new cards each for Capacity Engineering, Design, Permitting and Activation, 26 for Construction)'); eq(new Set(all.map(function (d) { return d.id; })).size, 177, 'unique ids');
     const numbers = { speed: '10,20,35,50', slots: '1,2,3,4', hubStreak: '10,20,30,45', reworkShield: '25,40,60,80', milestoneCredit: '20,40,60,100',
       smallLane: '15,30,50,75', kickoff: '25,50,75,100', queueAging: '20,35,50,75', hoverFollowUp: '1,1.25,2,2.5' };
     const defs = all.filter(function (d) { return d.kind === 'fiscal' || numbers[d.mechanic]; });
@@ -121,7 +121,7 @@
       eq(d.opening, opening.indexOf(d.mechanic) >= 0, d.id + ' opening flag');
     });
     eq(defs.filter(function (d) { return d.opening; }).length, 25, 'today\'s opening cards are the 25 the opening draft used');
-    eq(all.filter(function (d) { return d.opening; }).length, 33, 'with Pivot Table Wizard, Overbuilt Node, Redline Reader, Pole Loading Shortcut, Phone Tag Champion, Pre-Filed, Foreman\'s Whistle and Boring Machine: 33');
+    eq(all.filter(function (d) { return d.opening; }).length, 35, 'with Pivot Table Wizard, Overbuilt Node, Redline Reader, Pole Loading Shortcut, Phone Tag Champion, Pre-Filed, Foreman\'s Whistle, Boring Machine, Bridge Line Regular and Cut Sheet: 35');
     // A run's stored list (16.3 shape until Build 17) reads back as the same definition, with the run's own numbers.
     const s = E.newRun(PM.config, { seed: 1 });
     PM.config.cardDefs.forEach(function (d) {
@@ -2762,11 +2762,11 @@
     // Re-recorded in 17.0 step 5's fixes: the issue log's words only (lines say "workday(s)", name the cards that change
     // them, and say what really happens); with the logged words left out all three match step 4's exactly (step 4 recorded
     // dc3e0dda:220353, d92d5c6f:228880, 4a12f3da:223983).
-    // Re-recorded in 17.0 step 5: Construction's 26 new cards; with them left out all three match the step 5 fixes'
-    // (662466f7:221382, 4f982982:229482, cb16c09a:225137).
-    eq(play(control().state), '814fbd6f:237123', 'scripted year, seed 4');
-    eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), 'c8b65baf:232605', 'autoplay mixed-plus, seed 7');
-    eq(play(AP.playRun(E, PM.config, { seed: 3, strategy: 'passive' }).state), '17683946:239369', 'autoplay passive, seed 3');
+    // Re-recorded in 17.0 step 6: Activation's 27 new cards; with them left out all three match step 5's and the step 6 fixes'
+    // (814fbd6f:237123, c8b65baf:232605, 17683946:239369).
+    eq(play(control().state), 'dba2a81f:217866', 'scripted year, seed 4');
+    eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), 'f82bdceb:224491', 'autoplay mixed-plus, seed 7');
+    eq(play(AP.playRun(E, PM.config, { seed: 3, strategy: 'passive' }).state), 'c8858783:246411', 'autoplay passive, seed 3');
     // And the whole state (stats left out) as Build 15 records it, so any later change shows up here. Re-recorded in Build 15:
     // the games are the same (the three above unchanged); the state gains the new tree caps and node levels in its config
     // and the auto-clickers' carried fractions (auto.acc), and nothing else (diffed against Build 14's state). 15.1: the
@@ -2788,7 +2788,8 @@
     // 17.0 step 5: the game above (Construction's 26 new cards); with them left out it matches the step 5 fixes' d4524863:680915.
     // 17.0 step 6 fixes: 160bdc58:729512, the same game: only Spare Parts Van's words (+17) and Summer Season's tag (SLOW, -7)
     // changed in the saved card list (with the step 5 words it matches 9596bb4f:729502).
-    eq(outcome(control().state), '160bdc58:729512', 'scripted year, seed 4 (Build 17 state)');
+    // 17.0 step 6: the game above (Activation's 27 new cards); with them left out it matches the step 6 fixes' 160bdc58:729512.
+    eq(outcome(control().state), '611fa8da:709764', 'scripted year, seed 4 (Build 17 state)');
   });
 
   test('stats: counters are identical between an uninterrupted year and the same year with reloads at every checkpoint type', function () {
@@ -4249,9 +4250,9 @@
     eq(s.lastDraft.length, 3, 'only the previous draft is remembered');
   });
 
-  test('cards v2 opening draft: the pool is the cards marked opening (33: the 25 the opening draft used and two new ones each for CE, Design, Permitting and Construction); no star cards', function () {
+  test('cards v2 opening draft: the pool is the cards marked opening (35: the 25 the opening draft used and two new ones each for CE, Design, Permitting, Construction and Activation); no star cards', function () {
     const s = E.createGame(PM.config, { seed: 2 });
-    eq(s.config.cardFamilies.filter(function (f) { return f.opening; }).length, 33);
+    eq(s.config.cardFamilies.filter(function (f) { return f.opening; }).length, 35);
     s.config.cardFamilies.forEach(function (f) { if (f.stage === 'ce' && f.opening) f.opening = f.id === 'ce-speed'; });
     s.config.cardFamilies.find(function (f) { return f.id === 'design-speed'; }).star = true;
     const seen = new Set();
@@ -4405,13 +4406,19 @@
     const sf = [{ id: 'strong-finish', name: 'Strong Finish', effects: [{ type: 'weeklyBonus', minJobs: 3, share: 0.2 }] }];
     eq(S.scoreWeek(jobs, sf).bonusPassings, 0, '2 clears: no');
     const r = S.scoreWeek(jobs, sf, { clearWeight: 1.5 });
-    eq(r.bonusPassings, 60, '2 at 1.5 count as 3'); eq(r.weeklyBonuses[0].reason, '2 Jobs cleared (counted as 3)');
+    // 17.0 step 6 (Customer Callback): the share is of 1.5x their passings too: 20% of 300 x 1.5.
+    eq(r.bonusPassings, 90, '2 at 1.5 count as 3, at 1.5x their passings'); eq(r.weeklyBonuses[0].reason, '2 Jobs cleared (counted as 3)');
+    const pair = [{ id: 'same-hub-same-night', name: 'Same Hub, Same Night', effects: [{ type: 'pairBonus', share: 0.5 }] }];
+    const two = [{ id: 'A', hub: 'H1', passings: 100, clearedAtMs: 1 }, { id: 'B', hub: 'H1', passings: 200, clearedAtMs: 2 }];
+    eq(S.scoreWeek(two, pair).bonusPassings, 150); eq(S.scoreWeek(two, pair, { clearWeight: 2 }).bonusPassings, 300, 'a pair at 2x: 50% of 600');
     eq(S.scoreWeek(jobs, sf, { clearWeight: 1.25 }).weeklyBonuses[0].reason, 'needs 3+ Jobs, had 2 (counted as 2.5)');
     const s = E.createGame(PM.config, { seed: 1 });
     addCard(s, { id: 'activation-testCallback', stage: 'activation', kind: 'week', tiers: { C: 1.25, B: 1.5, A: 1.75, S: 2 }, effects: [{ hook: 'scoring', type: 'clearWeight', value: 'v' }] });
     eq(E.clearWeight(s), 1);
     s.activeWeekCards = [{ familyId: 'activation-testCallback', rarity: 'B' }];
     eq(E.clearWeight(s), 1.5);
+    s.activeWeekCards = [{ familyId: 'activation-callback', rarity: 'S' }];
+    eq(E.clearWeight(s), 2, 'Customer Callback S');
   });
 
   test('save: a Build 16 (v7) save migrates to Build 17 (v8): the card list replaced with the new pool, an empty previous-draft memory, the cards stream; hands and week cards kept', function () {
@@ -5875,6 +5882,221 @@
     const t = conIssueGame([['construction-standby', 'B']]); toIssue(t); E.resolveIssue(t, 0, T0);
     eq(t.readyCards.length, 1, 'a Locate miss: still ready');
   });
+
+  // ---------- cards v2, step 6: Activation's 27 new cards (ArtBoards/cards-v2.md section 10) ----------
+  // A Job that reaches Activation at once (no permit; CE, Design and Construction take 0.01 workday each). work: per housing.
+  function aj(id, work, more) {
+    more = more || {};
+    return jd(Object.assign({}, more, { id: id, work: Object.assign({ ce: 0.01, design: 0.01, construction: 0.01, activation: work }, more.work) }));
+  }
+  function actIssueGame(cards, tpl, jobs, opts) {
+    return ceGame(jobs || [aj('A', 6), aj('B', 6)], Object.assign({ issues: { at: 0.3, templates: [tpl || 'act-light-levels'] } }, opts), cards);
+  }
+  const actStat = function (s, id) { const c = s.equipped.concat(s.activeWeekCards).find(function (x) { return x.familyId === id; }); const v = E.cardStatus(s, c); return v ? v.kind + ' ' + v.tag : 'none'; };
+  const NEW_ACT = { 'activation-bridgeLine': '25,45,70,100', 'activation-fusionSplicer': '50,65,80,100', 'activation-cutSheet': '10,20,30,40',
+    'activation-remoteTurnUp': '0.5,0.75,1,1.25', 'activation-nightOwl': '20,35,60,80', 'activation-lightMeter': '10,20,30,40', 'activation-firstLight': '5,10,15,20',
+    'activation-softLaunch': '10,15,20,25', 'activation-waitlist': '2,4,6,8', 'activation-sweep': '5,10,15,20', 'activation-hotCut': '25,45,70,100',
+    'activation-doubleBooked': '50,40,30,20', 'activation-cutoverCalendar': '30,55,85,120', 'activation-fiveStar': '5,10,15,20', 'activation-spareOptics': '10,20,30,40',
+    'activation-preProvisioned': '10,20,30,40', 'activation-truckRoll': '25,45,70,100', 'activation-allNight': '50,75,115,150', 'activation-holdMusic': '2,2.5,3,4',
+    'activation-changeFreeze': '5,10,15,20', 'activation-cleanBill': '20,35,60,80', 'activation-launchWeek': '5,10,15,20', 'activation-bonusTurnUp': '30,55,85,120',
+    'activation-massCutover': '85,75,65,55', 'activation-fieldVerification': '10,20,30,40', 'activation-callback': '1.25,1.5,1.75,2', 'activation-quietNight': '1,2,3,4' };
+  // Clear every Job through to the week's end and settle it.
+  function settle(s, t) { E.syncClock(s, (t || T0) + W(s)); eq(s.phase, 'friday'); eq(E.endWeek(s).ok, true); return s.settlements[s.settlements.length - 1]; }
+  const jobRaw = function (st, id) { return st.lines.find(function (l) { return l.jobId === id; }).raw; };
+
+  test('cards v2 Activation: the 27 new cards with their tier values (rule 1), kinds, stars, Opening and Ready flags and words', function () {
+    const ids = Object.keys(NEW_ACT), s = E.createGame(PM.config, { seed: 1 });
+    eq(ids.length, 27);
+    ids.forEach(function (id) {
+      const d = E.cardDef(s, id);
+      assert(d, id + ' exists'); eq(d.stage, 'activation', id);
+      eq(['C', 'B', 'A', 'S'].map(function (r) { return d.tiers[r]; }).join(), NEW_ACT[id], id + ' tiers');
+      ['C', 'S'].forEach(function (r) { const t = E.describeCard(s, { familyId: id, rarity: r }); assert(!/[{}]/.test(t.effect + t.trigger), id + ' words filled: ' + t.effect); });
+    });
+    const kinds = function (k) { return ids.filter(function (id) { return E.cardDef(s, id).kind === k; }).length; };
+    eq(kinds('year'), 17, '17 year perks (cards 7-23)'); eq(kinds('week'), 10, '10 week cards (26-35)');
+    const flag = function (f) { return PM.config.cardDefs.filter(function (d) { return d[f] && d.stage === 'activation'; }).map(function (d) { return d.id; }).sort().join(); };
+    eq(flag('star'), 'activation-firstLight,activation-fiveStar,activation-fusionSplicer,activation-hotCut,activation-launchWeek,activation-massCutover', 'six stars');
+    eq(flag('opening'), 'activation-bridgeLine,activation-cutSheet,activation-hubStreak,activation-queueAging,activation-reworkShield,activation-smallLane,activation-speed', 'seven Opening cards');
+    eq(flag('ready'), 'activation-cleanBill', 'Clean Bill is Ready (rule 14)');
+    eq(E.cardDef(s, 'activation-quietNight').weeks, 2, 'Quiet Night: two weeks (rule 5)');
+    // Thresholds and downsides (rule 12): a boost lowers Mass Cutover's and Double-Booked Window's numbers; the flat ones stay.
+    const g = endsGame({ 'construction-ribbon-cutting': 3 }); // week cards +20%
+    eq(E.cardValue(g, { familyId: 'activation-massCutover', rarity: 'C' }), 70, 'Mass Cutover 85% / 1.2 = 70.8: 70');
+    eq(E.cardValue(g, { familyId: 'activation-massCutover', rarity: 'S' }), 45, '55% / 1.2 = 45.8: 45');
+    eq(E.describeCard(s, { familyId: 'activation-softLaunch', rarity: 'S' }).effect, 'Jobs clear with 25% of their Activation work still left, but deliver 5% fewer raw passings.');
+    eq(E.describeCard(s, { familyId: 'activation-truckRoll', rarity: 'S' }).effect, 'Activation works 100% faster, but clearing Jobs deliver 3% fewer raw passings.');
+    eq(E.describeCard(s, { familyId: 'activation-doubleBooked', rarity: 'S' }).effect, '+1 Activation slot, but Activation issues are 20% more likely.');
+  });
+
+  test('cards v2 Activation Bridge Line Regular, Hold Music and Remote Turn-Up: Follow Ups worth more and counted more; an auto-clicker', function () {
+    const s = ceGame([aj('A', 9)], {}, [['activation-bridgeLine', 'B'], ['activation-holdMusic', 'B'], ['activation-remoteTurnUp', 'A']]);
+    E.startWeek(s, T0);
+    near(E.clickMult(s, 'activation'), 1.45 * 2.5, '+45% (B), then x2.5 (B)', 1e-9);
+    assert(E.autoStages(s).indexOf('activation') >= 0, 'Activation auto-clicks'); eq(E.cardAutoRate(s, 'activation'), 1, 'once a second (A)');
+    E.syncClock(s, T0 + D(s)); assert(s.abilities.auto.count.activation > 0, 'its clicks counted on the stopwatch');
+  });
+
+  test('cards v2 Activation Fusion Splicer, Light Meter Calibration and Change Freeze: issues called off (rule 13)', function () {
+    const s = actIssueGame([['activation-fusionSplicer', 'S']]);
+    E.startWeek(s, T0); E.syncClock(s, T0 + W(s)); eq(s.issue, null, 'Fusion Splicer S: no Light levels failing');
+    const o = actIssueGame([['activation-fusionSplicer', 'S']], 'act-window-missed', null, { slots: { activation: 3 } });
+    E.startWeek(o, T0); E.syncClock(o, T0 + W(o)); assert(o.issue && o.issue.templateId === 'act-window-missed', 'another issue still comes');
+    const f = actIssueGame([['activation-lightMeter', 'S']]);
+    E.startWeek(f, T0);
+    let off = 0;
+    for (let i = 0; i < 400; i++) if (E.planIssue(f, 1, 2).atMs === null) off++;
+    assert(off > 120 && off < 200, 'Light Meter S: about 40% called off: ' + off + ' / 400');
+    const c = actIssueGame([['activation-changeFreeze', 'B']]);
+    E.startWeek(c, T0); E.syncClock(c, T0 + 0.5 * D(c));
+    eq(E.stageSlots(c, 'activation'), 1, '2 - 1'); eq(E.speedBonus(c, E.jobById(c, 'A'), 'activation'), 10, '+10% (B)');
+    E.syncClock(c, T0 + W(c)); eq(c.issue, null, 'no Activation issue this week');
+  });
+
+  test('cards v2 Activation Cut Sheet, Sweep & Balance, Night Owl NOC and Cutover Calendar: multi-housing Jobs, later housings, Wed-Thu, after a month close', function () {
+    const s = ceGame([aj('M', 9, { housings: 3 }), aj('S', 9)], { slots: { activation: 4 } },
+      [['activation-cutSheet', 'B'], ['activation-sweep', 'B'], ['activation-nightOwl', 'B'], ['activation-cutoverCalendar', 'B']]);
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.5 * D(s));
+    const m = E.jobById(s, 'M'), one = E.jobById(s, 'S');
+    eq(E.speedBonus(s, m, 'activation', m.h[0]), 20, 'Cut Sheet +20% (B); first housing'); eq(E.speedBonus(s, m, 'activation', m.h[1]), 30, 'second housing: Sweep & Balance +10% too');
+    eq(E.speedBonus(s, one, 'activation', one.h[0]), 0, 'single housing: none; Year 1 Week 1: no month close yet');
+    eq(actStat(s, 'activation-nightOwl'), 'none'); eq(actStat(s, 'activation-cutoverCalendar'), 'none');
+    E.syncClock(s, T0 + 2.5 * D(s)); eq(E.speedBonus(s, one, 'activation', one.h[0]), 35, 'Wednesday: Night Owl +35% (B)'); eq(actStat(s, 'activation-nightOwl'), 'on ON');
+    E.syncClock(s, T0 + 3.5 * D(s)); eq(E.speedBonus(s, one, 'activation', one.h[0]), 35, 'Thursday');
+    E.syncClock(s, T0 + 4.5 * D(s)); eq(E.speedBonus(s, one, 'activation', one.h[0]), 0, 'Friday');
+    s.week = 5; eq(E.speedBonus(s, one, 'activation', one.h[0]), 55, 'February Week 1: Cutover Calendar +55% (B)'); eq(actStat(s, 'activation-cutoverCalendar'), 'on ON');
+    s.week = 6; eq(E.speedBonus(s, one, 'activation', one.h[0]), 0, 'Week 2');
+  });
+
+  test('cards v2 Activation Hot Cut: a Job that starts without waiting in the queue works faster; one that waited does not', function () {
+    const s = ceGame([aj('A', 9), aj('B', 9)], { slots: { activation: 1 } }, [['activation-hotCut', 'B']]);
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.5 * D(s));
+    const a = E.jobById(s, 'A'), b = E.jobById(s, 'B');
+    eq(E.speedBonus(s, a, 'activation'), 45, 'A walked in: +45% (B)');
+    a.h[0].progress = a.h[0].work; E.syncClock(s, T0 + 0.6 * D(s));
+    eq(b.stage, 'activation'); assert(b.h[0].active, 'B started after waiting');
+    eq(E.speedBonus(s, b, 'activation'), 0, 'B waited: none');
+    const plain = ceGame([aj('A', 9)], {});
+    E.startWeek(plain, T0); E.syncClock(plain, T0 + 0.5 * D(plain));
+    eq(E.jobById(plain, 'A').noWait, undefined, 'no mark without the card (saves stay as they were)');
+  });
+
+  test('cards v2 Activation First Light, Launch Week, Truck Roll Avoidance and Soft Launch: raw passings as Jobs clear', function () {
+    const s = ceGame([aj('A', 0.2, { passings: 100 }), aj('B', 0.6, { passings: 100 })], {}, [['activation-firstLight', 'B'], ['activation-launchWeek', 'B']]);
+    const fl = s.equipped[0];
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.1 * D(s)); eq(E.cardCounter(s, fl), 'This week: ready');
+    const st = settle(s);
+    eq(jobRaw(st, 'A'), 120, 'the first clear: +10% First Light (B) and +10% Launch Week (B)'); eq(jobRaw(st, 'B'), 110, 'the second: Launch Week only');
+    const t = ceGame([aj('A', 0.2, { passings: 200 })], {}, [['activation-truckRoll', 'B']]);
+    E.startWeek(t, T0); E.syncClock(t, T0 + 0.05 * D(t)); eq(E.speedBonus(t, E.jobById(t, 'A'), 'activation'), 45, '+45% (B)');
+    eq(jobRaw(settle(t), 'A'), 194, 'Truck Roll Avoidance: 3% fewer (flat, rule 12)');
+    const u = ceGame([aj('A', 10, { passings: 200 })], {}, [['activation-softLaunch', 'B']]);
+    E.startWeek(u, T0); E.syncClock(u, T0 + 0.1 * D(u));
+    near(E.jobById(u, 'A').h[0].work, 8.5, 'clears with 15% (B) of the work left', 1e-9);
+    assert(E.jobById(u, 'A').notes.some(function (n) { return /Soft Launch, clears with 15% of the work left/.test(n); }));
+    E.jobById(u, 'A').h[0].progress = 8.5;
+    eq(jobRaw(settle(u), 'A'), 190, '5% fewer raw passings (flat)');
+  });
+
+  test('cards v2 Activation Customer Waitlist, Bonus Turn-Up and Five-Star Install: clearing Jobs pay bonus passings', function () {
+    const s = ceGame([aj('A', 0.2, { passings: 100 }), aj('B', 0.3, { passings: 300 })], {}, [['activation-waitlist', 'B'], ['activation-bonusTurnUp', 'B']]);
+    E.startWeek(s, T0); settle(s);
+    eq(wkLine(s, 'activation-waitlist').amount, 16, '4% (B) of 100 and of 300, one line'); eq(wkLine(s, 'activation-bonusTurnUp').amount, 110, '2 x 55 (B)');
+    // Five-Star Install S (20%): a chance on the cards stream for each clearing Job to pay its passings.
+    const jobs = []; for (let i = 0; i < 40; i++) jobs.push(aj('J' + i, 0.01, { passings: 100 }));
+    const f = ceGame(jobs, { slots: { activation: 40, construction: 40, design: 40, ce: 40 } }, [['activation-fiveStar', 'S']]);
+    E.startWeek(f, T0); settle(f);
+    const l = wkLine(f, 'activation-fiveStar'), n = l ? l.amount / 100 : 0;
+    assert(n >= 3 && n <= 15 && n === Math.round(n), 'about 8 of 40 pay their 100 passings: ' + n);
+  });
+
+  test('cards v2 Activation Double-Booked Window: +1 slot, but Activation issues more likely (rule 13; lower is better)', function () {
+    const s = actIssueGame([['activation-doubleBooked', 'B']]);
+    eq(E.stageSlots(s, 'activation'), 3);
+    E.startWeek(s, T0);
+    const rate = function (g) { g.config.issues.chance = 0.4; let n = 0; for (let i = 0; i < 1000; i++) if (E.planIssue(g, 1, 2).atMs !== null) n++; return n / 1000; };
+    const base = actIssueGame([]); E.startWeek(base, T0);
+    const a = rate(base), b = rate(s);
+    assert(a > 0.34 && a < 0.46, 'without it about 40%: ' + a); assert(b > 0.44 && b < 0.56, 'with it 40% + 60% x 40% x 40% = 49.6%: ' + b);
+  });
+
+  test('cards v2 Activation Spare Optics: Light levels failing adds less work to one housing, named on the lines', function () {
+    const s = actIssueGame([['activation-spareOptics', 'B']], null, [aj('A', 6, { housings: 3 }), aj('B', 6)]), issue = toIssue(s);
+    const safe = issue.options.find(function (o) { return o.kind === 'safe'; }), risky = issue.options.find(function (o) { return o.kind === 'risky'; });
+    eq(JSON.stringify(safe.effects.map(function (e) { return [e.type, e.scope, e.days]; })), JSON.stringify([['addWork', 'housing', 0.32]]), 'one housing, 0.4 x 80%');
+    assert(/ · Spare Optics$/.test(safe.consequences.join(' ')), safe.consequences.join(' '));
+    eq(risky.failure.effects[0].scope, 'housing'); near(risky.failure.effects[0].days, 0.8, '1 x 80%', 1e-9);
+    eq(risky.success.consequences.join(' ').indexOf('Spare Optics'), -1, 'no work on a win: not named');
+  });
+
+  test('cards v2 Activation Pre-Provisioned and Field Verification: Jobs arrive part done; Jobs that start need less work', function () {
+    const s = ceGame([aj('A', 10, { housings: 2 })], { slots: { activation: 0 } }, [['activation-preProvisioned', 'B'], ['activation-fieldVerification', 'B']]);
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.2 * D(s));
+    const a = E.jobById(s, 'A');
+    eq(a.stage, 'activation'); eq(a.h.map(function (h) { return h.progress; }).join(), '2,2', 'every housing 20% done (B)');
+    s.config.stages.find(function (st) { return st.id === 'activation'; }).slots = 2;
+    E.syncClock(s, T0 + 0.3 * D(s));
+    near(a.h[0].work, 8, 'starting: 20% (B) less work', 1e-9);
+  });
+
+  test('cards v2 Activation All-Night Cutover: faster, Construction one slot fewer (rule 8)', function () {
+    const s = ceGame([aj('A', 9)], {}, [['activation-allNight', 'B']]);
+    E.startWeek(s, T0); E.syncClock(s, T0 + 0.1 * D(s));
+    eq(E.speedBonus(s, E.jobById(s, 'A'), 'activation'), 75, '+75% (B)'); eq(E.stageSlots(s, 'construction'), 2, 'Construction 3 - 1');
+  });
+
+  test('cards v2 Activation Clean Bill (Ready): the next Activation issue costs nothing and pays, named on its lines', function () {
+    const s = actIssueGame([['activation-cleanBill', 'B']], 'act-window-missed', null, { slots: { activation: 3 } }), issue = toIssue(s);
+    issue.options.forEach(function (o) { (o.kind === 'risky' ? [o.success, o.failure] : [o]).forEach(function (l) { eq(l.consequences.join(' '), 'No delay. Pays 35 bonus passings · Clean Bill'); }); });
+    E.resolveIssue(s, 0, T0);
+    eq(s.readyCards.length, 0, 'used'); E.syncClock(s, T0 + 2 * W(s)); E.endWeek(s);
+    eq(wkLine(s, 'activation-cleanBill').amount, 35);
+    const t = actIssueGame([['activation-cleanBill', 'B']]); toIssue(t); eq(t.issue.free, 'activation-cleanBill', 'Light levels failing too: any Activation issue');
+  });
+
+  test('cards v2 Activation Mass Cutover: at the week\'s end every Activation Job over the share done clears', function () {
+    const s = ceGame([aj('X', [100, 100]), aj('Y', [100, 100]), aj('Z', 100)], { slots: { activation: 5 } }, [['activation-massCutover', 'B']]);
+    E.startWeek(s, T0); E.syncClock(s, T0 + 4.9 * D(s));
+    const j = function (id) { return E.jobById(s, id); };
+    j('X').h[0].progress = 100; j('X').h[1].progress = 52; j('Y').h[0].progress = 90; j('Y').h[1].progress = 55; j('Z').h[0].progress = 74;
+    E.syncClock(s, T0 + W(s));
+    eq(j('X').stage, 'cleared', 'X: 76% done > 75% (B): clears'); eq(j('Y').stage, 'activation', 'Y: 72.5%: not'); eq(j('Z').stage, 'activation', 'Z: 74%: not');
+    assert(j('X').notes.some(function (n) { return /Mass Cutover finished it at the week's end/.test(n); }));
+  });
+
+  test('cards v2 Activation Customer Callback (rule 17): Jobs clearing count more for Fiscal Close cards, clears and payouts', function () {
+    const s = ceGame([aj('A', 0.2, { passings: 100 }), aj('B', 0.3, { passings: 200 })], {}, [['activation-callback', 'B']]);
+    s.equipped.push({ familyId: 'strong-finish', rarity: null });
+    E.startWeek(s, T0);
+    const st = settle(s), sf = st.weeklyBonuses.find(function (b) { return b.cardId === 'strong-finish'; });
+    eq(sf.applied, true, '2 clears at 1.5 (B) count as 3'); eq(sf.amount, 90, '20% of 300, at 1.5x'); eq(sf.reason, '2 Jobs cleared (counted as 3)');
+  });
+
+  test('cards v2 Activation Quiet Night (two weeks, rule 5): no Activation work (QUIET), then the first Jobs to reach it clear at once (ON)', function () {
+    const s = ceGame([aj('A', 40), aj('B', 40)], { slots: { activation: 1 } });
+    s.config.maxPermanentPerks = 0;
+    runWeek(s, T0); E.endWeek(s);
+    s.draft.offered = [{ familyId: 'activation-quietNight', rarity: 'B' }]; eq(E.pickCard(s, 0).ok, true);
+    eq(s.nextWeekCards[0].weeks, 2, 'two weeks');
+    E.startWeek(s, T0);
+    const a = E.jobById(s, 'A'), p = a.h[0].progress;
+    E.syncClock(s, T0 + 0.5 * D(s));
+    eq(a.h[0].progress, p, 'its first week: no Activation work'); eq(E.clickMult(s, 'activation'), 0, 'Follow Ups too');
+    eq(actStat(s, 'activation-quietNight'), 'warn QUIET'); eq(E.cardWarnings(s).join(), 'Quiet Night: Activation quiet this week');
+    E.syncClock(s, T0 + W(s)); E.endWeek(s);
+    s.draft.offered = [{ familyId: 'ce-kickoff', rarity: 'C' }]; E.pickCard(s, 0);
+    s.schedule[s.week] = [{ atMs: 0, jobs: [aj('D', 40), aj('E', 40), aj('F', 40)] }];
+    E.startWeek(s, T0);
+    const card = s.activeWeekCards.find(function (c) { return c.familyId === 'activation-quietNight'; });
+    eq(actStat(s, 'activation-quietNight'), 'on ON', 'its second week');
+    E.syncClock(s, T0 + 0.5 * D(s));
+    const j = function (id) { return E.jobById(s, id).stage; };
+    eq([j('D'), j('E'), j('F')].join(), 'cleared,cleared,activation', 'the first 2 (B) to reach Activation cleared at once, no slot needed');
+    eq(j('A') + ',' + j('B'), 'activation,activation', 'Jobs there already work as usual');
+    eq(E.cardCounter(s, card), '2 of 2 cleared');
+    assert(E.jobById(s, 'D').notes.some(function (n) { return /Quiet Night cleared it at once/.test(n); }));
+  });
+
 
   return { run: run };
 });

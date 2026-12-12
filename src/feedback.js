@@ -69,7 +69,9 @@
     'Cham-pion Traf-fic Con-trol Tem-plates Bill-able Revi-sions Neigh-bor-hood Ma-chine Calen-dar Inspec-tion Coun-cil ' +
     'Expe-dite Blan-ket Holi-day Ap-proved ' +
     // 17.0 step 5: Construction's new cards.
-    'Fore-man Whis-tle Flag-ger Sub-con-trac-tor Ma-te-rial Stock-pile Low-ball Res-to-ra-tion Equip-ment In-spec-tor Stand-by')
+    'Fore-man Whis-tle Flag-ger Sub-con-trac-tor Ma-te-rial Stock-pile Low-ball Res-to-ra-tion Equip-ment In-spec-tor Stand-by ' +
+    // 17.0 step 6: Activation's new cards.
+    'Reg-u-lar Spli-cer Cal-i-bra-tion Cus-tomer Wait-list Bal-ance Cut-over In-stall Pro-vi-sioned Avoid-ance Ver-i-fi-ca-tion Call-back')
     .split(' ').forEach(function (w) { NAME_BREAKS[w.replace(/-/g, '')] = w.replace(/-/g, '\u00AD'); });
   function nameBreaks(name) {
     return String(name).replace(/[A-Za-z]+/g, function (w) { return NAME_BREAKS[w] || w; });

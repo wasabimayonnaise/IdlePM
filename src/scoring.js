@@ -18,7 +18,8 @@
   // clearedJobs: [{id, name, hub, passings, clearedAtMs, extraRaw?, signOffs?: [{label, bonus, tree?}]}]
   // cards: [{id, name, effects: [{type: 'pairBonus', share} | {type: 'weeklyBonus', minJobs, share}]}]
   // Line bonuses: { kind: 'signOff'|'pair', label, amount }. Weekly bonuses: { cardId, label, applied, amount, reason }.
-  // opts.clearWeight (cards v2 rule 17): each cleared Job counts this many clears against "N+ clears" (2 at 1.5 count as 3).
+  // opts.clearWeight (cards v2 rule 17): each cleared Job counts this many clears against "N+ clears" (2 at 1.5 count as 3),
+  // and (17.0 step 6, Customer Callback) its passings count that many times in the cards' percentage payouts.
   function scoreWeek(clearedJobs, cards, opts) {
     const weight = opts && opts.clearWeight > 0 ? opts.clearWeight : 1;
     const ordered = clearedJobs.slice().sort(clearOrder);
@@ -44,8 +45,8 @@
             if (paired.has(k) || lines[k].hub !== lines[i].hub) continue;
             // The pair's bonus is rounded once on its combined passings, then split: the first Job gets its own share
             // rounded, the second the rest, so the two lines add up to the pair's bonus exactly.
-            const total = Math.round((lines[i].raw + lines[k].raw) * eff.share);
-            const first = Math.min(total, Math.round(lines[i].raw * eff.share));
+            const total = Math.round((lines[i].raw + lines[k].raw) * eff.share * weight);
+            const first = Math.min(total, Math.round(lines[i].raw * eff.share * weight));
             [[i, first], [k, total - first]].forEach(function (p) {
               lines[p[0]].bonus += p[1];
               lines[p[0]].bonuses.push({ kind: 'pair', cardId: card.id, label: card.name + ' +' + p[1], amount: p[1] });
@@ -65,7 +66,7 @@
         if (eff.type !== 'weeklyBonus') return;
         const clears = Math.round(lines.length * weight * 100) / 100, counted = weight === 1 ? '' : ' (counted as ' + clears + ')';
         const applied = clears >= eff.minJobs;
-        const amount = applied ? Math.round(rawPassings * eff.share) : 0;
+        const amount = applied ? Math.round(rawPassings * eff.share * weight) : 0;
         weeklyBonuses.push({ cardId: card.id, label: card.name + (applied ? ' +' + amount : ''), applied: applied, amount: amount,
           reason: applied ? lines.length + ' Jobs cleared' + counted : 'needs ' + eff.minJobs + '+ Jobs, had ' + lines.length + counted });
       });
