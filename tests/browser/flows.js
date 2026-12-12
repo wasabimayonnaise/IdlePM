@@ -2865,6 +2865,35 @@ function pageTreeDetailsFit() {
     overflow: getComputedStyle(body).overflowY, detH: Math.round(R(det).height), detScroll: det.scrollHeight - det.clientHeight, mapScrolls: mw.scrollHeight - mw.clientHeight };
   return out;
 }
+// 17.0 step 8: every line of the selected unlock's details can be reached: each one, scrolled into view (nearest; the
+// panel or the popup body scrolls where the screen is short), lies inside every box that clips it and above the footer.
+// Only a box a person can scroll (overflow auto or scroll) may scroll for it. The scroll positions are put back after. rows: lines checked; scrolled: the boxes that had to scroll; bad: lines out of reach.
+function pageTreeDetailsReach() {
+  const d = document.querySelector('[data-test="dialog"]'), det = d.querySelector('[data-test="tree-details"]'), bar = d.querySelector('[data-test="action-bar"]');
+  const R = (e) => e.getBoundingClientRect(), shown = (o) => o !== 'visible';
+  const texts = Array.from(det.querySelectorAll('*')).filter((e) => e.children.length === 0 && e.textContent.trim() && e.offsetParent);
+  const boxes = []; for (let p = det; p && p !== document.documentElement; p = p.parentElement) boxes.push(p);
+  const saved = boxes.map((b) => b.scrollTop), scrolled = new Set(), bad = [];
+  texts.forEach((e) => {
+    e.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    // A box that had to scroll must be one a person can scroll (a script can scroll an overflow: hidden box too).
+    let ok = true;
+    boxes.forEach((b, i) => {
+      if (b.scrollTop === saved[i]) return;
+      scrolled.add(b.getAttribute('data-test') || b.className || b.tagName);
+      if (!/^(auto|scroll)$/.test(getComputedStyle(b).overflowY)) ok = false;
+    });
+    const r = R(e);
+    if (r.bottom > R(bar).top + 1.5) ok = false;
+    for (let p = e.parentElement; p && p !== document.documentElement; p = p.parentElement) {
+      if (!shown(getComputedStyle(p).overflowY)) continue;
+      const pr = R(p); if (r.top < pr.top - 1.5 || r.bottom > pr.bottom + 1.5) { ok = false; break; }
+    }
+    if (!ok) bad.push('"' + e.textContent.trim().slice(0, 24) + '"');
+  });
+  boxes.forEach((b, i) => { b.scrollTop = saved[i]; });
+  return { rows: texts.length, scrolled: Array.from(scrolled), bad: bad };
+}
 flows['phone-tree'] = async function (env) {
   const g = await env.touchGame();
   g.touch = true;
@@ -2907,6 +2936,32 @@ flows['phone-tree'] = async function (env) {
     return out;
   });
   env.check(worst.length === 0, 'every unlock\'s details show in full on the phone (' + (worst.slice(0, 3).join('; ') || 'all 135, 5 tabs') + ')');
+  // 17.0 step 8: at 320, 375, 390 and 412 wide every line of every unlock's details is reachable (by scrolling where the
+  // screen is short: at 320 and 375 the Needs and Cost rows sit below the panel's fold).
+  await g.run((src) => { window.__treeReach = new Function('return (' + src + ')()'); }, pageTreeDetailsReach.toString());
+  for (const [w, h] of PHONE_CHECK) {
+    await g.page.mobileViewport(w, h); await sleep(300);
+    const r = await g.run(async () => {
+      const out = { nodes: 0, rows: 0, scrolled: {}, bad: [] };
+      const tabs = Array.from(document.querySelectorAll('[data-test^="tree-tab-"]'), (t) => t.getAttribute('data-test'));
+      for (const tab of tabs) {
+        document.querySelector('[data-test="' + tab + '"]').click(); await new Promise((res) => setTimeout(res, 30));
+        const ids = Array.from(document.querySelectorAll('[data-test="tree-node"]'), (n) => n.getAttribute('data-tree-node'));
+        for (const id of ids) {
+          document.querySelector('[data-tree-node="' + id + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+          await new Promise((res) => setTimeout(res, 0));
+          const f = window.__treeReach();
+          out.nodes++; out.rows += f.rows;
+          f.scrolled.forEach((b) => { out.scrolled[b] = (out.scrolled[b] || 0) + 1; });
+          if (f.bad.length) out.bad.push(id + ' ' + f.bad.join(', '));
+        }
+      }
+      return out;
+    });
+    env.note('tree details at ' + w + 'x' + h + ': ' + r.nodes + ' unlocks, ' + r.rows + ' lines; scrolled to reach a line: ' + (JSON.stringify(r.scrolled) === '{}' ? 'none' : JSON.stringify(r.scrolled)));
+    env.check(r.nodes === 135 && r.bad.length === 0, w + 'x' + h + ': every line of every unlock\'s details is reachable (' + (r.bad.slice(0, 3).join('; ') || r.nodes + ' unlocks') + ')');
+  }
+  await g.page.mobileViewport(390, 844); await sleep(300);
   await g.tap('tree-tab-ce');
   await g.tap('tree-buy');
   await g.tap('tree-tab-permit');

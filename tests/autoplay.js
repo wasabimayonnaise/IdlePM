@@ -296,6 +296,7 @@
       s.abilities.slots.forEach(function (id) { if (id && E.abilityCheck(s, id).ok) E.fireAbility(s, id); });
     };
     for (let w = 1; w <= weeks; w++) {
+      if (opts.beforeWeek) opts.beforeWeek(s, ctx, w);
       if (pol.queue) manageQueues(E, s);
       E.startWeek(s, ctx.t);
       const step = E.dayMs(s) / 2;
@@ -317,10 +318,32 @@
         }
       }
       E.endWeek(s);
+      if (opts.afterEndWeek) opts.afterEndWeek(s, ctx, w);
       if (s.phase === 'recap' && w < weeks) E.continueToNextMonth(s);
       if (s.phase === 'draft') DRAFTS[pol.cards](E, s);
       if (opts.tree) treeClose(E, s, ctx, opts.tree);
     }
+  }
+  // One week as playWeeks plays it, without abilities or diagnostics: tests/sim-cards.js replays a week with one card
+  // taken out to see whether the card did anything (it checks each run that an empty replay gives the same week).
+  // opts.beforeWeek(s, ctx, w) and opts.afterEndWeek(s, ctx, w), in playWeeks, are its hooks; nothing else uses them.
+  function playOneWeek(E, s, pol, opts, ctx) {
+    const resolve = function () {
+      const o = s.issue.options, ab = opts.abilities && E.issueAbility ? E.issueAbility(s) : null;
+      const choice = ab && ab.ready ? 2 : pol.issues === 'cheap' ? (issueCost(o[1]) < issueCost(o[0]) ? 1 : 0) : 0;
+      const r = E.resolveIssue(s, choice, ctx.t);
+      if (r.pending) { if (opts.abilities) E.useLossAbility(s, ctx.t); else E.acceptResult(s, ctx.t); }
+    };
+    if (pol.queue) manageQueues(E, s);
+    E.startWeek(s, ctx.t);
+    const step = E.dayMs(s) / 2;
+    while (s.phase === 'running') {
+      if (pol.queue) { E.pause(s, ctx.t); manageQueues(E, s); E.resume(s, ctx.t); }
+      ctx.t += step;
+      E.syncClock(s, ctx.t);
+      if (s.issue) resolve();
+    }
+    E.endWeek(s);
   }
   function treeClose(E, s, ctx, mode) {
     const win = E.treeWindow(s);
@@ -355,5 +378,5 @@
     return { state: s, log: ctx.log, closes: ctx.closes, years: years };
   }
 
-  return { playMonth: playMonth, playRun: playRun, playYears: playYears, buyTree: buyTree, manageQueues: manageQueues, remainingWork: remainingWork, PRESETS: PRESETS };
+  return { playOneWeek: playOneWeek, playMonth: playMonth, playRun: playRun, playYears: playYears, buyTree: buyTree, manageQueues: manageQueues, remainingWork: remainingWork, PRESETS: PRESETS };
 });
