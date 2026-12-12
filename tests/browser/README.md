@@ -25,7 +25,8 @@ node tests/browser/run.js --flow=screenshots --browser=brave --screenshots=after
 - **Exit code:** 0 when every flow passes.
 - **Result marks:** each flow is printed as `PASS`, `FAIL`, or `PASS*`. `PASS*` means it passed but lists a "hand check": a part the headless browser cannot test, which a person has to check by hand.
 - **Browser paths:** set `BRAVE_BIN` or `FIREFOX_BIN` if the browsers are not on `PATH` as `brave` / `firefox`.
-- **Run time:** a full run takes about 5 minutes; `year-end` takes about 50 s per browser.
+- **Run time:** the default run takes about 12 minutes per browser at 17.0 (48 flows); `year-end` takes about 55 s, `phone-fit-board` and `phone-fit-popups` about a minute each.
+- **Opt-in flows** (never in the default run; name them with `--flow=`): `draft-fit` (run when card layouts change and once before a release) and `name-widths` (run after adding or renaming cards; it rewrites `tests/name-widths.json`), both `--browser=firefox`; the screenshot flows `popup-shots`, `phone-shots`, `board-shots` and `tree-shots`. `screenshots` runs only with `--screenshots`. The release phone check, `phone-check`, is in the default run; with `--screenshots=<prefix>` it saves `<prefix>-phone-<opening|issue|settlement|perks|draft6|tree>-<width>.png` (320, 375, 390, 412).
 - **Popup frame:** `waitScreen` also measures the popup frame: at 1440×900 (both browsers' default) every popup must be exactly 880×620, and on a phone exactly the screen minus 12px a side (390×844: 366×820; also 360×800, 375×667 and 430×932), or the flow fails.
 - **No scrolling:** at 1440×900 and at the phone sizes, `waitScreen` and `playUntil` also fail the flow when a choice popup (opening, draft, week-ready, upgrade, replace, issue, recap, start, newrun, the confirms, passive) scrolls: its body, or anything inside it. Only Stats, history, the Menu's panels and a report's Settlement / Breakdown views may scroll (in their own panel). So every popup met in every flow is checked, including all the drafts of the `year-end` year. At the end of each browser the run prints which popups were checked (`@390x844` marks the phone checks) and which card texts had to step down a size (`sm`) or clamp (`clamp`) to fit.
 
@@ -150,6 +151,15 @@ The test option `?offer=<card>,<card>,...` deals the named cards first in every 
 | Holiday Week | `holiday-week` | `permit-holiday` |
 | TCP Pre-Approved | `tcp-pre-approved` | `permit-tcp` |
 | Lucky Stamp | `lucky-stamp` | `permit-luckyStamp` |
+| Crew Productivity | `crew-productivity` | `construction-speed` |
+| Second Crew | `second-crew` | `construction-slots` |
+| Hub Staging Yard | `hub-staging-yard` | `construction-hubStreak` |
+| Locate Shield | `locate-shield` | `construction-reworkShield` |
+| Build Complete Bonus | `build-complete-bonus` | `construction-milestoneCredit` |
+| Single-Housing Crew | `single-housing-crew` | `construction-smallLane` |
+| Early Mobilization | `early-mobilization` | `construction-kickoff` |
+| Idle Site Restart | `idle-site-restart` | `construction-queueAging` |
+| Crew Check-In | `crew-check-in` | `construction-hoverFollowUp` |
 | Foreman's Whistle | `foreman-s-whistle` | `construction-whistle` |
 | Hydro-Vac Truck | `hydro-vac-truck` | `construction-hydroVac` |
 | Boring Machine | `boring-machine` | `construction-boring` |
@@ -176,6 +186,14 @@ The test option `?offer=<card>,<card>,...` deals the named cards first in every 
 | Equipment Rental | `equipment-rental` | `construction-equipment` |
 | Inspector On Site | `inspector-on-site` | `construction-inspector` |
 | Crew on Standby | `crew-on-standby` | `construction-standby` |
+| Splice Crew Surge | `splice-crew-surge` | `activation-speed` |
+| Extra Cut Window | `extra-cut-window` | `activation-slots` |
+| Same-Hub Cut Night | `same-hub-cut-night` | `activation-hubStreak` |
+| Light Level Buffer | `light-level-buffer` | `activation-reworkShield` |
+| Activation Credit | `activation-credit` | `activation-milestoneCredit` |
+| Quick Cut Lane | `quick-cut-lane` | `activation-smallLane` |
+| Monday Cut Window | `monday-cut-window` | `activation-kickoff` |
+| Overdue Cut Priority | `overdue-cut-priority` | `activation-queueAging` |
 | Bridge Line Regular | `bridge-line-regular` | `activation-bridgeLine` |
 | Fusion Splicer | `fusion-splicer` | `activation-fusionSplicer` |
 | Cut Sheet | `cut-sheet` | `activation-cutSheet` |
