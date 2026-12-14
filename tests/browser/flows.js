@@ -5507,7 +5507,16 @@ function pageStart() {
     boardInert: document.getElementById('app').inert, dialog: document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen'),
     // 17.1b: the focused button's ring (outline style, width, colour), the backup buttons (none here since 17.1b), and on a
     // phone the gaps between the blocks and the room left under the title block.
-    ring: (() => { const a = document.activeElement; if (!a || !a.closest('#start')) return null; const cs = getComputedStyle(a); return cs.outlineStyle === 'none' ? 'none' : cs.outlineStyle + ' ' + cs.outlineWidth + ' ' + cs.outlineColor; })(),
+    // 17.1c: the glowing primary's ring is its ::after, a band cut to the button's chamfer: "chamfer +<px wider> <colour>".
+    ring: (() => {
+      const a = document.activeElement; if (!a || !a.closest('#start')) return null;
+      const cs = getComputedStyle(a), af = getComputedStyle(a, '::after');
+      if (af.display !== 'none' && af.content !== 'none' && /evenodd/.test(af.clipPath)) {
+        return (cs.outlineStyle === 'none' ? '' : 'outline+') + 'chamfer +' + Math.round(parseFloat(af.width) - a.getBoundingClientRect().width) + ' ' + af.backgroundColor;
+      }
+      return cs.outlineStyle === 'none' ? 'none' : cs.outlineStyle + ' ' + cs.outlineWidth + ' ' + cs.outlineColor;
+    })(),
+    importBtn: !!q('start-import'),
     backups: Array.from(document.querySelectorAll('#start button')).filter((b) => /Export backup|Import backup/.test(b.textContent)).length,
     gaps: (() => {
       const c = document.querySelector('.st-phone .st-content'); if (!c) return null;
@@ -5556,7 +5565,7 @@ flows['start-first'] = async function (env) {
   env.check(s.saved === 'No saved run' && !s.cont, 'Saved run: "No saved run", no Continue (' + s.saved + ')');
   env.check(s.primary === 'start-newrun' && !s.newrunGhost && s.focus === 'start-newrun', 'New run is the glowing primary and has focus after the intro (' + s.primary + ', focus ' + s.focus + ')');
   env.check(s.ring === 'none', '17.1b: no focus ring on it without keyboard use (' + s.ring + ')');
-  env.check(s.backups === 0, '17.1b: no Export or Import backup on the start screen (they are in Menu > Run and backup)');
+  env.check(s.importBtn && s.backups === 1, '17.1c: with nothing saved, Import backup is on the start screen (and no Export backup)');
   env.check(s.seed === '' && s.seedLabel, 'the seed field is blank (random) and labelled');
   env.check(s.lastEmpty === 'No finished runs yet' && s.stamp === null && s.raw === null && !s.playSeed, 'Last run: "No finished runs yet", no numbers');
   env.check(s.release === s.relWant && s.release === '17.1', 'the title block shows the release ' + s.release);
@@ -5573,18 +5582,19 @@ flows['start-first'] = async function (env) {
   }
   await g.page.key('ArrowDown');
   const ringKey = (await g.run(pageStart)).ring, brandLight = await startColor(g, '--brand-light');
-  env.check(ringKey === 'solid 2px ' + brandLight, '17.1b: a key press shows the game\'s focus ring, 2px brand-light (' + ringKey + ')');
+  env.check(ringKey === 'chamfer +10 ' + brandLight, '17.1c: a key press shows the brand-light ring on New run, cut to its chamfer, 3px out and 2px wide (' + ringKey + ')');
   // A smaller window: the sheet scales down to fit, never scrolls.
   await g.page.viewport(1024, 640);
   await sleep(300);
   s = await g.run(pageStart);
   env.check(s.sheet.w < 1120 && s.sheet.w <= 1024 - 24 && s.sheet.h <= 640 - 24 && Math.abs(s.sheet.w / s.sheet.h - 1120 / 740) < 0.01 && !s.scroll, 'at 1024 x 640 the sheet scales down to fit (' + JSON.stringify(s.sheet) + ')');
-  // Phone: full width less 24px, full height less 24px.
+  // Phone: full width less 24px, full height less 24px. (A click beside the sheet first: pointer use, so no focus ring.)
+  await g.page.click(4, 4);
   await g.page.mobileViewport(390, 844);
   await sleep(400);
   s = await g.run(pageStart);
   env.check(s.sheet.x === 12 && s.sheet.y === 12 && s.sheet.w === 366 && s.sheet.h === 820 && !s.scroll, 'phone: the sheet is the screen less 12px each side (' + JSON.stringify(s.sheet) + ')');
-  env.check(s.saved === 'No saved run' && s.primary === 'start-newrun' && s.lastEmpty === 'No finished runs yet', 'phone: the same panels');
+  env.check(s.saved === 'No saved run' && s.primary === 'start-newrun' && s.lastEmpty === 'No finished runs yet' && s.importBtn && s.ring === 'none', 'phone: the same panels, Import backup, no focus ring');
   // 17.1b: no empty band: the spare height is shared between the blocks, nothing is left under the title block but the
   // sheet's margin, at 390 x 844 and on the shorter phones (where the column may scroll a little instead).
   const band = (x) => x && Math.max.apply(null, x.between) <= 60 && x.below <= 20;
@@ -5596,6 +5606,16 @@ flows['start-first'] = async function (env) {
     const p = await g.run(pageStart);
     env.check(band(p.gaps) && p.sheet.w === w - 24 && p.sheet.h === h - 24, 'phone ' + w + ' x ' + h + ', nothing saved: no empty band (gaps ' + JSON.stringify(p.gaps) + ')');
   }
+  // 17.1c: the keyboard ring on the phone: a fresh load at 390 x 844, the intro skipped with Enter.
+  await g.page.mobileViewport(390, 844);
+  await g.page.reload();
+  await g.waitFor(() => document.getElementById('start').dataset.intro === 'running', [], 5000, 'the intro running (phone)');
+  await sleep(400);
+  await g.page.key('Enter');
+  await g.waitFor(() => document.getElementById('start').dataset.intro === 'done', [], 3000, 'the intro skipped (phone)');
+  s = await g.run(pageStart);
+  env.check(s.focus === 'start-newrun' && s.ring === 'chamfer +10 ' + brandLight && !s.loaded, 'phone: skipped with a key, New run has the chamfered brand-light ring (' + s.ring + ')');
+  await startShot(env, g, 'phone-focus-ring');
 };
 
 // Continue a save: the panel reads the real save (month, week, year, seed, Paused), Continue glows and has focus, and
@@ -5622,6 +5642,7 @@ flows['start-continue'] = async function (env) {
   env.check(s.saved === 'January · Week 1' && /^Year 1 · Seed 4 · Paused$/.test(s.meta), 'Saved run reads the save: "' + s.saved + '", "' + s.meta + '"');
   env.check(s.primary === 'start-continue' && s.focus === 'start-continue' && s.newrunGhost && s.ring === 'none', 'Continue is the glowing primary with focus (no ring after a click); New run is plain');
   env.check(s.seed === '', '17.1b: the seed field is empty with a saved run (not the saved seed): "' + s.seed + '"');
+  env.check(!s.importBtn && s.backups === 0, '17.1c: with a save, no Import (or Export) backup on the start screen: they are in Menu > Run and backup');
   env.check(s.stamp === 'MISSED BY 15,690' && s.stampColor === await startColor(g, '--warn'), 'Last run stamp: MISSED BY 15,690 in the warn colour');
   env.check(s.raw === '48,210' && s.goal === '63,900' && s.months === '7 / 12' && s.issues === '31' && s.followUps === '2,480' && s.playSeed,
     'Last run: 48,210 of 63,900 raw, 7 / 12 months met, 31 issues, 2,480 Follow Ups, Play this seed (' + [s.raw, s.goal, s.months, s.issues, s.followUps].join(', ') + ')');
@@ -5735,7 +5756,7 @@ flows['start-skip'] = async function (env) {
   await sleep(300);
   s = await g.run(pageStart);
   env.check(s.intro === 'done' && !s.loaded && !s.dialog && s.focus === 'start-newrun', 'Enter during the intro only skips it (focus on New run, nothing started)');
-  env.check(s.ring === 'solid 2px ' + await startColor(g, '--brand-light'), '17.1b: skipped with a key, the focus ring shows (' + s.ring + ')');
+  env.check(s.ring === 'chamfer +10 ' + await startColor(g, '--brand-light'), '17.1c: skipped with a key, the chamfered focus ring shows (' + s.ring + ')');
   await g.page.key('Enter');
   await g.waitScreen('opening');
   env.check(true, 'after the intro, Enter on New run starts the run');

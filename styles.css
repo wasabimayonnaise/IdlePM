@@ -2085,12 +2085,28 @@ html:has(#start:not([hidden]):not(.st-off)) { overflow: hidden; }
 .st-rev text { font: 400 7px var(--font-mono); fill: var(--warn); }
 /* The primary glows round its cut corners (the 16.1 rule for primaries, below, includes .st-primary). */
 :is(.st-go > .st-primary):not(:disabled) { clip-path: none; background: none; box-shadow: none; position: relative; isolation: isolate; filter: drop-shadow(0 0 14px rgba(155, 123, 255, .55)); }
+/* 17.1c: Import backup under "No saved run" (nothing saved only). */
+.st-import-row { margin-top: 18px; }
+.st-import-row > button { min-height: 40px; padding: 0 18px; font-size: 13px; }
+.st-phone .st-import-row { margin-top: 10px; }
+.st-phone .st-import-row > button { min-height: 40px; }
 /* 17.1b: the focus ring is the design system's (2px brand-light), for keyboard use only. The page focuses the primary after
    the intro quietly (.st-quiet: no ring) unless the last input was a key; a key press then shows it (.st-kbd). The glowing
    primary has no chamfer clip, so its ring sits outside it; the other buttons keep the game's ring inside their cut corners. */
 #start button.st-quiet:focus-visible { outline: none; }
 #start button.st-kbd:focus { outline: 2px solid var(--brand-light); outline-offset: -5px; }
-#start .st-go > .st-primary:focus-visible:not(.st-quiet), #start .st-go > .st-primary.st-kbd:focus { outline: 2px solid var(--brand-light); outline-offset: 3px; }
+/* 17.1c: the glowing primary has no clip of its own (its glow spills out), so an outline would be a plain square. Its ring is
+   a layer of its own instead: a 2px brand-light band 3px outside the button that follows its cut corners (top-left and
+   bottom-right). The band is one polygon, outer edge then inner edge, cut out with evenodd. Offsetting a 45-degree cut by d
+   grows it by d x (2 - sqrt 2): outer (d 5) --cut + 2.93px, inner (d 3) --cut + 1.76px, the inner box 2px in. */
+#start .st-go > .st-primary:focus-visible:not(.st-quiet), #start .st-go > .st-primary.st-kbd:focus { outline: none; }
+#start .st-go > .st-primary::after { content: ""; position: absolute; inset: -5px; pointer-events: none; display: none; background: var(--brand-light);
+  --co: calc(var(--cut) + 2.93px); --ci: calc(var(--cut) + 1.76px);
+  clip-path: polygon(evenodd,
+    var(--co) 0, 100% 0, 100% calc(100% - var(--co)), calc(100% - var(--co)) 100%, 0 100%, 0 var(--co), var(--co) 0,
+    calc(2px + var(--ci)) 2px, 2px calc(2px + var(--ci)), 2px calc(100% - 2px), calc(100% - 2px - var(--ci)) calc(100% - 2px),
+    calc(100% - 2px) calc(100% - 2px - var(--ci)), calc(100% - 2px) 2px, calc(2px + var(--ci)) 2px); }
+#start .st-go > .st-primary:focus-visible:not(.st-quiet)::after, #start .st-go > .st-primary.st-kbd:focus::after { display: block; }
 :is(.st-go > .st-primary):not(:disabled)::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: var(--brand); box-shadow: var(--press);
   clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut)); }
 :is(.st-go > .st-primary):not(:disabled):active::before { box-shadow: var(--pressed); }

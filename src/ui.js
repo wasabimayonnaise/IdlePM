@@ -3438,7 +3438,10 @@
         '<p class="st-meta">A new run replaces it. Download it first to keep it.</p>';
     } else {
       sv += '<h2 id="st-saved-h" data-test="start-saved-label">No saved run</h2><p class="st-meta">Start a new run' + (phone ? ' below' : ' below; it saves as you play') + '.</p>' +
-        (m.storage ? '' : '<p class="st-meta st-warn">This browser does not allow saving here: Export backup (Menu) keeps a run.</p>');
+        (m.storage ? '' : '<p class="st-meta st-warn">This browser does not allow saving here: Export backup (Menu) keeps a run.</p>') +
+        // 17.1c: with nothing saved, a backup can be loaded from here (the same import as Menu > Run and backup, which is
+        // out of reach until a run is open). With a save it lives only in the Menu.
+        '<div class="st-import-row"><button type="button" class="ghost st-btn" data-test="start-import" data-st="import">Import backup</button></div>';
     }
     if (m.owner) sv += '<p class="st-meta st-warn" data-test="owner-warning"><b>' + esc(ownerText(true)) + '</b> Continuing here takes control; the other tab stops and stops saving.</p>';
     if (m.error) sv += '<p class="form-error st-err" role="alert" data-test="start-error">' + esc(m.error) + '</p>';
@@ -3634,7 +3637,7 @@
     if (a === 'continue') { if (state && !passive) closeScreen(); else screenAction('continue'); return; }
     if (a === 'stats') { const sc = startStatsScreen(); if (sc) setScreen(Object.assign(sc, { back: screen })); return; }
     if (a === 'history') { openInfo({ mode: 'history', view: 'games', filter: 'all' }); return; }
-    screenAction(a, btn); // play-seed (New Run with the seed filled in), export-raw (an unreadable save)
+    screenAction(a, btn); // play-seed (New Run with the seed filled in), import (nothing saved), export-raw (an unreadable save)
   }
   // Input during the intro only skips it: the press that skips never reaches a button (its click is swallowed), and a
   // held key does not repeat into the button that gets focus.

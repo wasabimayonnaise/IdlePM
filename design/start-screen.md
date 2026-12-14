@@ -20,7 +20,7 @@ The screen a player sees every time the page opens. It replaces the Continue / N
   - The two-tab lock: the start screen warns when another tab is live, and Continue takes control as before.
   - Every save and seed rule.
   - The replace-your-run confirmation.
-  - Import and export (in **Menu → Run and backup** since 17.1b), and the unreadable-save download (on the start screen, as the only way to keep a damaged save).
+  - Import and export (in **Menu → Run and backup**; with nothing saved, Import backup is also on the start screen, 17.1c), and the unreadable-save download (on the start screen, as the only way to keep a damaged save).
 
 ## Size
 
@@ -45,7 +45,7 @@ The order follows the boards:
 **Skipping.** A click, tap or key during the intro skips straight to the finished sheet.
 - That press does nothing else: its click is swallowed, and a held key's repeats are swallowed until it is released.
 - After the intro (finished or skipped), focus goes to the primary button: **Continue**, or **New run** when nothing is saved.
-- **Focus ring (17.1b):** the design system's 2px brand-light ring, for keyboard use only. After a click or tap (or with no input yet), the button gets focus without a ring; a key press shows it. When the intro was skipped with a key, it shows at once. The glowing primary's ring sits 3px outside it (it has no chamfer clip); the other buttons keep the game's ring inside their cut corners.
+- **Focus ring (17.1b):** the design system's 2px brand-light ring, for keyboard use only. After a click or tap (or with no input yet), the button gets focus without a ring; a key press shows it. When the intro was skipped with a key, it shows at once. The other buttons keep the game's ring inside their cut corners. The glowing primary has no clip of its own (its glow spills out), so an outline would be a plain square: since 17.1c its ring is a layer of its own (`::after`), a 2px brand-light band 3px outside the button cut to the same chamfer (top-left and bottom-right), on desktop and phone.
 
 **Reduced motion** (`prefers-reduced-motion: reduce`):
 - There is no intro and no roll.
@@ -81,7 +81,7 @@ Behind the panels, four made-up neighbourhoods are drawn and erased in turn: one
 - **Saved run.**
   - Shows the month and week, the year, the seed and the status, read from the real save. The status is "Paused", or "Opening pick" before the first pick, or "Year complete" at a finished year's recap.
   - **Continue** is the glowing primary.
-  - **No save:** "No saved run" and "Start a new run below". New run then becomes the glowing primary.
+  - **No save:** "No saved run" and "Start a new run below". New run then becomes the glowing primary. An **Import backup** button sits under it (17.1c): the existing import, which loads the backup's run and merges its history (nothing is replaced, so it does not ask first).
   - **Unreadable save:** "Can't be loaded", the reason, and the unreadable-save download.
   - **Another tab live:** the warning appears under the summary.
 - **New run.**
@@ -118,6 +118,6 @@ The game wins where they disagree:
 - **Buttons:** ghost and primary, as above, instead of outline buttons.
 - **Phone tagline:** the board put it over the route line. The game sets it between the name and the route, on one line (12px; smaller below 390px).
 - **Phone Last run:** the board leaves out months met, issues and Follow Ups and stamps a short "MISSED". The game shows all three and the full stamp text ("MISSED BY 15,690"), as the spec asks. Its heading drops the year to stay on one line.
-- **Import backup and Export backup** are not on the start screen (17.1b): they are in **Menu → Run and backup**, as before. With nothing saved, importing a backup means starting a run first, then using the Menu.
+- **Import backup and Export backup** live in **Menu → Run and backup**. With nothing saved (when the Menu is out of reach), Import backup is also on the start screen, under "No saved run" (17.1c), with the same import behaviour. With a save, neither is on the start screen.
 - **Status words:** the boards only show "Paused". The game also says "Opening pick" and "Year complete" when those are true.
 - **Width dimension:** rounded to 0.1px (69.2, not the board's 69.164).
