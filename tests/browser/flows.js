@@ -5504,7 +5504,19 @@ function pageStart() {
       (q('start-sheet') && q('start-sheet').querySelector('.st-content').scrollHeight > q('start-sheet').querySelector('.st-content').clientHeight + 1),
     mapPaths: map.length, mapRunning: anims.length > 0 && anims.every((a) => a.playState === 'running'), mapPaused: anims.length > 0 && anims.every((a) => a.playState === 'paused'),
     loaded: !!window.idlePMState, saveKey: !!localStorage.getItem('idlepm:run'), boardDrawn: document.querySelectorAll('#app .fr').length > 0,
-    boardInert: document.getElementById('app').inert, dialog: document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') };
+    boardInert: document.getElementById('app').inert, dialog: document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen'),
+    // 17.1b: the focused button's ring (outline style, width, colour), the backup buttons (none here since 17.1b), and on a
+    // phone the gaps between the blocks and the room left under the title block.
+    ring: (() => { const a = document.activeElement; if (!a || !a.closest('#start')) return null; const cs = getComputedStyle(a); return cs.outlineStyle === 'none' ? 'none' : cs.outlineStyle + ' ' + cs.outlineWidth + ' ' + cs.outlineColor; })(),
+    backups: Array.from(document.querySelectorAll('#start button')).filter((b) => /Export backup|Import backup/.test(b.textContent)).length,
+    gaps: (() => {
+      const c = document.querySelector('.st-phone .st-content'); if (!c) return null;
+      const els = ['.st-head', '[data-test="start-saved"]', '[data-test="start-new"]', '[data-test="start-last"]', '.st-row', '.st-tb'].map((x) => c.querySelector(x));
+      if (els.some((e) => !e)) return null;
+      const g = []; for (let i = 1; i < els.length; i++) g.push(Math.round(els[i].offsetTop - (els[i - 1].offsetTop + els[i - 1].offsetHeight)));
+      const tb = els[els.length - 1];
+      return { between: g, below: Math.round(Math.max(c.clientHeight, c.scrollHeight) - (tb.offsetTop + tb.offsetHeight)), scrolls: c.scrollHeight > c.clientHeight + 1 };
+    })() };
   function pageStartStateInline() { const el = document.getElementById('start'); return !!el && !el.hidden && !el.classList.contains('st-off'); }
 }
 const startColor = (g, token) => g.run((v) => { const d = document.createElement('i'); d.style.color = 'var(' + v + ')'; document.body.appendChild(d); const c = getComputedStyle(d).color; d.remove(); return c; }, token);
@@ -5543,6 +5555,8 @@ flows['start-first'] = async function (env) {
   env.check(s.boardDrawn && s.boardInert && !s.dialog, 'the board is drawn behind it and cannot be used; no popup');
   env.check(s.saved === 'No saved run' && !s.cont, 'Saved run: "No saved run", no Continue (' + s.saved + ')');
   env.check(s.primary === 'start-newrun' && !s.newrunGhost && s.focus === 'start-newrun', 'New run is the glowing primary and has focus after the intro (' + s.primary + ', focus ' + s.focus + ')');
+  env.check(s.ring === 'none', '17.1b: no focus ring on it without keyboard use (' + s.ring + ')');
+  env.check(s.backups === 0, '17.1b: no Export or Import backup on the start screen (they are in Menu > Run and backup)');
   env.check(s.seed === '' && s.seedLabel, 'the seed field is blank (random) and labelled');
   env.check(s.lastEmpty === 'No finished runs yet' && s.stamp === null && s.raw === null && !s.playSeed, 'Last run: "No finished runs yet", no numbers');
   env.check(s.release === s.relWant && s.release === '17.1', 'the title block shows the release ' + s.release);
@@ -5550,6 +5564,16 @@ flows['start-first'] = async function (env) {
   env.check(s.sheet.w === 1120 && s.sheet.h === 740 && s.sheet.x === 160 && s.sheet.y === 80 && !s.scroll, 'desktop: the sheet is 1120 x 740, centred, nothing scrolls (' + JSON.stringify(s.sheet) + ')');
   env.check(s.mapPaths === 142 && s.mapRunning, 'the plant map (142 lines and marks) is running');
   await startShot(env, g, 'desktop-nothing-saved');
+  if (env.shots) {
+    // 17.1b: the map at 17 s into its loop (seeked, then let run on): the first neighbourhood fully drawn, its two
+    // cul-de-sacs (left, by the route line; right, behind the Saved run panel) drawn as on the boards.
+    await g.run(() => document.querySelectorAll('[data-test="start-map"] .mp, [data-test="start-map"] .mpf').forEach((e) => e.getAnimations().forEach((a) => { a.pause(); a.currentTime = 17000; })));
+    await startShot(env, g, 'desktop-map-culdesac', { midAnimation: true });
+    await g.run(() => document.querySelectorAll('[data-test="start-map"] .mp, [data-test="start-map"] .mpf').forEach((e) => e.getAnimations().forEach((a) => a.play())));
+  }
+  await g.page.key('ArrowDown');
+  const ringKey = (await g.run(pageStart)).ring, brandLight = await startColor(g, '--brand-light');
+  env.check(ringKey === 'solid 2px ' + brandLight, '17.1b: a key press shows the game\'s focus ring, 2px brand-light (' + ringKey + ')');
   // A smaller window: the sheet scales down to fit, never scrolls.
   await g.page.viewport(1024, 640);
   await sleep(300);
@@ -5561,7 +5585,17 @@ flows['start-first'] = async function (env) {
   s = await g.run(pageStart);
   env.check(s.sheet.x === 12 && s.sheet.y === 12 && s.sheet.w === 366 && s.sheet.h === 820 && !s.scroll, 'phone: the sheet is the screen less 12px each side (' + JSON.stringify(s.sheet) + ')');
   env.check(s.saved === 'No saved run' && s.primary === 'start-newrun' && s.lastEmpty === 'No finished runs yet', 'phone: the same panels');
+  // 17.1b: no empty band: the spare height is shared between the blocks, nothing is left under the title block but the
+  // sheet's margin, at 390 x 844 and on the shorter phones (where the column may scroll a little instead).
+  const band = (x) => x && Math.max.apply(null, x.between) <= 60 && x.below <= 20;
+  env.check(band(s.gaps), 'phone 390 x 844, nothing saved: no empty band (gaps ' + JSON.stringify(s.gaps) + ')');
   await startShot(env, g, 'phone-nothing-saved');
+  for (const [w, h] of [[375, 667], [320, 640]]) {
+    await g.page.mobileViewport(w, h);
+    await sleep(400);
+    const p = await g.run(pageStart);
+    env.check(band(p.gaps) && p.sheet.w === w - 24 && p.sheet.h === h - 24, 'phone ' + w + ' x ' + h + ', nothing saved: no empty band (gaps ' + JSON.stringify(p.gaps) + ')');
+  }
 };
 
 // Continue a save: the panel reads the real save (month, week, year, seed, Paused), Continue glows and has focus, and
@@ -5586,7 +5620,8 @@ flows['start-continue'] = async function (env) {
   let s = await g.run(pageStart);
   env.check(!s.loaded && s.saveKey, 'after a reload the start screen waits; the run is saved, not loaded');
   env.check(s.saved === 'January · Week 1' && /^Year 1 · Seed 4 · Paused$/.test(s.meta), 'Saved run reads the save: "' + s.saved + '", "' + s.meta + '"');
-  env.check(s.primary === 'start-continue' && s.focus === 'start-continue' && s.newrunGhost, 'Continue is the glowing primary with focus; New run is plain');
+  env.check(s.primary === 'start-continue' && s.focus === 'start-continue' && s.newrunGhost && s.ring === 'none', 'Continue is the glowing primary with focus (no ring after a click); New run is plain');
+  env.check(s.seed === '', '17.1b: the seed field is empty with a saved run (not the saved seed): "' + s.seed + '"');
   env.check(s.stamp === 'MISSED BY 15,690' && s.stampColor === await startColor(g, '--warn'), 'Last run stamp: MISSED BY 15,690 in the warn colour');
   env.check(s.raw === '48,210' && s.goal === '63,900' && s.months === '7 / 12' && s.issues === '31' && s.followUps === '2,480' && s.playSeed,
     'Last run: 48,210 of 63,900 raw, 7 / 12 months met, 31 issues, 2,480 Follow Ups, Play this seed (' + [s.raw, s.goal, s.months, s.issues, s.followUps].join(', ') + ')');
@@ -5596,6 +5631,7 @@ flows['start-continue'] = async function (env) {
   await sleep(400);
   s = await g.run(pageStart);
   env.check(s.sheet.w === 366 && s.sheet.h === 820 && s.saved === 'January · Week 1' && s.primary === 'start-continue' && s.stamp === 'MISSED BY 15,690', 'phone: the same run, Continue and the full stamp');
+  env.check(s.seed === '' && s.gaps && !s.gaps.scrolls && Math.max.apply(null, s.gaps.between) <= 60, 'phone: an empty seed field, and everything fits 390 x 844 (gaps ' + JSON.stringify(s.gaps) + ')');
   await startShot(env, g, 'phone-saved');
   await g.page.viewport(1440, 900);
   await sleep(300);
@@ -5699,6 +5735,7 @@ flows['start-skip'] = async function (env) {
   await sleep(300);
   s = await g.run(pageStart);
   env.check(s.intro === 'done' && !s.loaded && !s.dialog && s.focus === 'start-newrun', 'Enter during the intro only skips it (focus on New run, nothing started)');
+  env.check(s.ring === 'solid 2px ' + await startColor(g, '--brand-light'), '17.1b: skipped with a key, the focus ring shows (' + s.ring + ')');
   await g.page.key('Enter');
   await g.waitScreen('opening');
   env.check(true, 'after the intro, Enter on New run starts the run');
@@ -5745,6 +5782,7 @@ flows['start-menu'] = async function (env) {
   env.check(s.shown && !s.dialog && st.paused && st.phase === 'running', 'Menu > Start screen: the start screen, the week paused behind it');
   env.check(await g.run(() => performance.getEntriesByType('navigation').length + ':' + performance.timeOrigin) === before, 'without a reload');
   env.check(s.saved === 'January · Week 1' && /Seed 4/.test(s.meta) && s.primary === 'start-continue' && s.mapRunning, 'it shows the run in play, Continue glowing, the map running');
+  env.check(s.seed === '', '17.1b: the seed field is empty (' + JSON.stringify(s.seed) + ')');
   const t0 = (await g.status()).simMs;
   await sleep(800);
   env.check((await g.status()).simMs === t0, 'no time passes while it shows');

@@ -20,14 +20,15 @@ The screen a player sees every time the page opens. It replaces the Continue / N
   - The two-tab lock: the start screen warns when another tab is live, and Continue takes control as before.
   - Every save and seed rule.
   - The replace-your-run confirmation.
-  - Import and export, and the unreadable-save download.
+  - Import and export (in **Menu → Run and backup** since 17.1b), and the unreadable-save download (on the start screen, as the only way to keep a damaged save).
 
 ## Size
 
 - **Desktop:** a 1120 × 740 sheet, centred. It is scaled down (never up) to fit a smaller window: `min(1, (w − 40) / 1148, (h − 40) / 752)`. Nothing scrolls.
 - **Phone:** the screen less 12px on each side, so full width less 24px and full height less 24px. The phone layout is the game's own rule (`viewport.js`): ≤ 600px, or touch and portrait ≤ 760px.
   - At 390 × 844 the content fits exactly, as on the board.
-  - On shorter phones (375 × 667, 320 × 640), the column scrolls inside the sheet. The page never scrolls.
+  - With less to show (nothing saved, no Last run), the spare height is shared evenly between the blocks (17.1b): the gaps under the route, between the panels and above Stats / History grow together, so no empty band is left.
+  - On shorter phones (375 × 667, 320 × 640), the gaps stay at their minimum and the column scrolls inside the sheet when it must. The page never scrolls.
 
 ## The intro (about 3 seconds)
 
@@ -44,6 +45,7 @@ The order follows the boards:
 **Skipping.** A click, tap or key during the intro skips straight to the finished sheet.
 - That press does nothing else: its click is swallowed, and a held key's repeats are swallowed until it is released.
 - After the intro (finished or skipped), focus goes to the primary button: **Continue**, or **New run** when nothing is saved.
+- **Focus ring (17.1b):** the design system's 2px brand-light ring, for keyboard use only. After a click or tap (or with no input yet), the button gets focus without a ring; a key press shows it. When the intro was skipped with a key, it shows at once. The glowing primary's ring sits 3px outside it (it has no chamfer clip); the other buttons keep the game's ring inside their cut corners.
 
 **Reduced motion** (`prefers-reduced-motion: reduce`):
 - There is no intro and no roll.
@@ -70,20 +72,22 @@ Every number is rounded as the boards wrote it. A unit test checks the result ag
 Behind the panels, four made-up neighbourhoods are drawn and erased in turn: one every 32 s, on a 128 s loop.
 - The lines draw with a stroke dash; the drop marks blink.
 - The group is at .68 opacity, as on the boards.
-- **Data:** the boards' 142 paths per layout, stored relative in `startmap.js`. They decode to the boards' exact geometry (unit-tested).
+- **Cul-de-sacs (17.1b boards):** drawn like real subdivision plans. The road opens into a wide turning circle (radius about 2.6 × the road's half-width), pie-shaped lots fan round its far side with a curved back lot line, and the cable wraps round the circle with taps and drops into the lots.
+- **Data:** the boards' 142 paths per layout, stored relative in `startmap.js` (about 127 KB). The unit test checks that they decode to the boards' exact geometry, and that every path's class, fill, stroke, opacity, width and delay match.
 - **Pausing:** the map's animations pause whenever the start screen is hidden. The screen keeps its map between showings, so the loop never restarts.
 
 ## Panels
 
 - **Saved run.**
   - Shows the month and week, the year, the seed and the status, read from the real save. The status is "Paused", or "Opening pick" before the first pick, or "Year complete" at a finished year's recap.
-  - **Continue** is the glowing primary. **Export backup** sits beside it as a mini button.
+  - **Continue** is the glowing primary.
   - **No save:** "No saved run" and "Start a new run below". New run then becomes the glowing primary.
   - **Unreadable save:** "Can't be loaded", the reason, and the unreadable-save download.
   - **Another tab live:** the warning appears under the summary.
 - **New run.**
-  - A labelled **Seed** field (blank = random; 0 to 4,294,967,295, with the same validation and messages as the New Run popup), prefilled from `?seed=`.
-  - The **New run** button, and **Import backup** as a mini button.
+  - A labelled **Seed** field (blank = random; 0 to 4,294,967,295, with the same validation and messages as the New Run popup). It always starts empty, with the placeholder "Random": on a page load, after a run, and from Menu → Start screen (17.1b). A seed typed before a confirmation or a popup is kept when the start screen comes back.
+  - With the test option `?seed=N` in the address, a blank field means seed N (as a page load without a save used to start it), and the hint says so.
+  - The **New run** button.
   - Over a run that would be lost, New run asks first, with the existing confirmation. Cancel returns to the start screen with the typed seed kept.
 - **Last run.**
   - Shows the most recently played Finished or Abandoned game in History.
@@ -104,7 +108,7 @@ Behind the panels, four made-up neighbourhoods are drawn and erased in turn: one
 The game's own chamfered buttons, not the boards' outline buttons (the game has no outline style):
 - The glowing primary uses `.st-primary` with the 16.1 glow round its cut corners.
 - The other buttons use the ghost style.
-- Export and Import use the mini style.
+- The unreadable-save download uses the mini style.
 
 Every button and the seed field are real elements with labels.
 
@@ -114,6 +118,6 @@ The game wins where they disagree:
 - **Buttons:** ghost and primary, as above, instead of outline buttons.
 - **Phone tagline:** the board put it over the route line. The game sets it between the name and the route, on one line (12px; smaller below 390px).
 - **Phone Last run:** the board leaves out months met, issues and Follow Ups and stamps a short "MISSED". The game shows all three and the full stamp text ("MISSED BY 15,690"), as the spec asks. Its heading drops the year to stay on one line.
-- **Import backup and Export backup** are kept on the start screen, as mini buttons. The old start screen had them, and they are the way to recover a run without the Menu.
+- **Import backup and Export backup** are not on the start screen (17.1b): they are in **Menu → Run and backup**, as before. With nothing saved, importing a backup means starting a run first, then using the Menu.
 - **Status words:** the boards only show "Paused". The game also says "Opening pick" and "Year complete" when those are true.
 - **Width dimension:** rounded to 0.1px (69.2, not the board's 69.164).

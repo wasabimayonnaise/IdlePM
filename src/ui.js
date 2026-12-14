@@ -3369,6 +3369,16 @@
   let startOn = false, startTop = false, startKind = null, startKey = '';
   let startIntro = false, startAt = 0, startTimer = null;
   let startSwallowClick = false, startSwallowKey = null, startFocus = null;
+  let startKeyboard = false; // the last input was a key (true) or a pointer (false): the focus ring follows it
+  // A key shows the ring on a button the page focused quietly (st-kbd: some browsers keep :focus-visible off until focus moves).
+  document.addEventListener('keydown', function () {
+    startKeyboard = true;
+    startEl.querySelectorAll('.st-quiet').forEach(function (el) { el.classList.remove('st-quiet'); if (el === document.activeElement) el.classList.add('st-kbd'); });
+  }, true);
+  document.addEventListener('pointerdown', function () {
+    startKeyboard = false;
+    startEl.querySelectorAll('.st-kbd').forEach(function (el) { el.classList.remove('st-kbd'); });
+  }, true);
   const startSheets = {}; // per layout: the sheet, kept with its plant map so the map's loop is never restarted
   let backdrop = null;    // { state, run } drawn behind the start screen while no run is live (saved: true if from the save)
   function startUnder() { for (let s = screen; s; s = s.back) if (s.mode === 'start') return s; return null; }
@@ -3418,7 +3428,7 @@
     const go = function (inner) { return '<span class="st-go">' + inner + '</span>'; };
     let sv = '<section class="st-panel st-saved" data-st-box="saved" data-test="start-saved" aria-labelledby="st-saved-l st-saved-h"><div class="st-in st-up" style="' + stDelay(1.7) + '">' +
       '<div class="st-hrow"><span class="label" id="st-saved-l">Saved run</span>' +
-      (hasRun ? stMini('data-test="start-export" data-st="export"', 'Export backup') : m.saved.kind === 'unreadable' ? stMini('data-test="start-download-unreadable" data-st="export-raw"', 'Download unreadable save') : '') + '</div>';
+      (m.saved.kind === 'unreadable' ? stMini('data-test="start-download-unreadable" data-st="export-raw"', 'Download unreadable save') : '') + '</div>';
     if (hasRun) {
       const s = m.saved.m;
       sv += '<h2 id="st-saved-h" data-test="start-saved-label">' + esc(s.heading) + '</h2>' +
@@ -3439,11 +3449,14 @@
       ' aria-describedby="' + (m.seedError ? 'st-seed-err ' : '') + 'st-seed-hint"' + (m.seedError ? ' aria-invalid="true"' : '') + '>';
     const nbtn = '<button type="submit" class="' + (hasRun ? 'ghost st-btn"' : 'st-primary" data-test-primary') + ' data-test="start-newrun">New run</button>';
     let nr = '<section class="st-panel st-new" data-st-box="new" data-test="start-new" aria-labelledby="st-new-h"><form class="st-in st-up" data-st-form novalidate style="' + stDelay(1.85) + '">' +
-      '<div class="st-hrow"><h2 class="label" id="st-new-h">New run</h2>' + stMini('data-test="start-import" data-st="import"', 'Import backup') + '</div>';
+      '<div class="st-hrow"><h2 class="label" id="st-new-h">New run</h2></div>';
     if (phone) nr += '<div class="st-seedrow"><div class="st-field"><label for="st-seed">Seed</label>' + field + '</div>' + (hasRun ? nbtn : go(nbtn)) + '</div>';
     else nr += '<label for="st-seed" class="st-seedlabel">Seed</label><div class="st-field"><span aria-hidden="true">#</span>' + field + '</div>';
     if (m.seedError) nr += '<p class="form-error st-err" id="st-seed-err" role="alert" data-test="start-seed-error">' + esc(m.seedError) + '</p>';
-    nr += '<p class="st-hint" id="st-seed-hint">' + (phone ? 'Blank for random.' : 'Leave it blank for a random seed, or type one to replay a run.') +
+    // A blank field means the address's ?seed= when it has one (a test option): said in the hint (short on a phone).
+    const blank = url.seed === undefined ? (phone ? 'Blank for random.' : 'Leave it blank for a random seed, or type one to replay a run.')
+      : (phone ? 'Blank: seed ' + url.seed + ' (address).' : 'Leave it blank for seed ' + url.seed + ' (from the address), or type one.');
+    nr += '<p class="st-hint" id="st-seed-hint">' + blank +
       (m.discard ? (phone ? ' Asks before replacing.' : ' Asks before replacing your ' + (live ? 'run' : 'saved run') + '.') : '') +
       (m.custom.length ? ' Address-bar test options apply: ' + esc(m.custom.join(', ')) + '.' : '') + '</p>';
     if (!phone) nr += hasRun ? nbtn : go(nbtn);
@@ -3474,7 +3487,9 @@
         return '<div><span class="label">' + c[0] + '</span><b' + (i === 3 ? ' data-test="start-release"' : '') + '>' + c[1] + '</b>' + (i === 3 ? rev : '') + '</div>';
       }).join('') + '</div>';
     // Desktop: the panels sit where the board puts them; phone: one column, the saved run first.
-    return h + (phone ? sv + nr + lr : lr + sv + nr) + row + tb;
+    // 17.1b: on a phone, spacers between the blocks share any spare height evenly (no empty band when little is shown).
+    const gap = function (k) { return '<i class="st-fill st-fill-' + k + '" aria-hidden="true"></i>'; };
+    return phone ? h + gap('a') + sv + gap('b') + nr + gap('b') + lr + gap('c') + row + tb : h + lr + sv + nr + row + tb;
   }
   // The sheet for one layout: kept between showings (with its plant map), its other parts rebuilt.
   function startSheet(kind) {
@@ -3535,7 +3550,11 @@
     const id = startFocus || fallback;
     const want = id && s.content.querySelector('[data-test="' + id + '"]:not(:disabled)');
     startFocus = null;
-    (want || s.content.querySelector('.st-primary') || s.sheet).focus();
+    const el = want || s.content.querySelector('.st-primary') || s.sheet;
+    // 17.1b: the focus ring shows for keyboard use only. Focus moved here by the page after a click or a tap (or with no
+    // input yet) shows none until a key is pressed; after a key it shows at once.
+    el.classList.toggle('st-quiet', !startKeyboard);
+    try { el.focus({ focusVisible: startKeyboard }); } catch (e) { el.focus(); }
   }
   // New content part-way through the intro joins the intro where it is (its animations jump to the time already passed).
   function syncIntro(root) {
@@ -3582,6 +3601,8 @@
     s.frame.setAttribute('viewBox', '0 0 ' + pw + ' ' + ph); s.frame.setAttribute('width', pw); s.frame.setAttribute('height', ph);
     s.frame.innerHTML = SS.sheetFrame(startKind, pw, ph);
     const c = s.content, lines = c.querySelector('.st-lines'), box = {};
+    // Measure without the last layout's lines: that SVG's old size would hold the column open (17.1b: a band after a resize).
+    lines.setAttribute('width', 0); lines.setAttribute('height', 0);
     c.querySelectorAll('[data-st-box]').forEach(function (el) { box[el.dataset.stBox] = { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight }; });
     const cw = c.scrollWidth, ch = Math.max(c.clientHeight, c.scrollHeight);
     const P = function (id, o) { const b = box[id]; return b ? Object.assign({ id: id, x: b.x, y: b.y, w: b.w, h: b.h }, o) : null; };
@@ -3613,7 +3634,7 @@
     if (a === 'continue') { if (state && !passive) closeScreen(); else screenAction('continue'); return; }
     if (a === 'stats') { const sc = startStatsScreen(); if (sc) setScreen(Object.assign(sc, { back: screen })); return; }
     if (a === 'history') { openInfo({ mode: 'history', view: 'games', filter: 'all' }); return; }
-    screenAction(a, btn); // play-seed (New Run with the seed filled in), import, export, export-raw
+    screenAction(a, btn); // play-seed (New Run with the seed filled in), export-raw (an unreadable save)
   }
   // Input during the intro only skips it: the press that skips never reaches a button (its click is swallowed), and a
   // held key does not repeat into the button that gets focus.
@@ -3644,10 +3665,13 @@
     startFocus = 'start-newrun';
     const p = SV.parseSeed(value);
     if (!p.ok) { startFocus = 'start-seed'; setScreen(Object.assign({}, screen, { value: value, seedError: p.reason })); return; }
-    const source = p.seed === null ? 'random' : url.seed !== undefined && p.seed === url.seed ? 'url' : 'chosen';
+    // A blank field is random, unless the address gives ?seed= (a test option): then it is that seed, as a page load
+    // without a save used to start it.
+    const seed = p.seed === null && url.seed !== undefined ? url.seed : p.seed;
+    const source = seed === null ? 'random' : url.seed !== undefined && seed === url.seed ? 'url' : 'chosen';
     const here = Object.assign({}, screen, { value: value, seedError: null });
-    if (wouldDiscard()) setScreen({ mode: 'confirm-new', seed: p.seed, source: source, back: here });
-    else beginNewRun(p.seed, source);
+    if (wouldDiscard()) setScreen({ mode: 'confirm-new', seed: seed, source: source, back: here });
+    else beginNewRun(seed, source);
   });
 
   // ---------- tech tree screen (design/tech-tree.md section 2; Build 15: design/tree-v2.md) ----------
@@ -4043,7 +4067,8 @@
     readSaved();
     drawBackdrop();
     const was = screen && screen.mode === 'start' ? screen : null;
-    setScreen({ mode: 'start', owner: ownerWatch ? ownerWatch.owner : null, error: error || null, value: was ? was.value : url.seed !== undefined ? String(url.seed) : '' });
+    // 17.1b: the seed field opens empty ("Random"); a seed already typed survives a refresh from another tab.
+    setScreen({ mode: 'start', owner: ownerWatch ? ownerWatch.owner : null, error: error || null, value: was ? was.value : '' });
     watchOwner();
   }
   function beginNewRun(seed, source) {

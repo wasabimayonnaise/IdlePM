@@ -6376,7 +6376,7 @@
     assert(SS.lettering('desk').body !== SS.lettering('phone').body, 'the phone has its own (smaller) lettering');
   });
   // Node only (it reads the boards in design/boards).
-  if (typeof module === 'object' && module.exports) test('17.1 start screen: the "Idle PM" lettering and the plant map are the boards\' drawings (design/boards, both layouts)', function () {
+  if (typeof module === 'object' && module.exports) test('17.1 start screen: the "Idle PM" lettering and the plant map (17.1b: the redrawn cul-de-sacs; every path\'s look and timing) are the boards\' drawings (design/boards, both layouts)', function () {
     const fs = require('fs'), path = require('path'), SS = PM.start;
     const ds = function (h) { return Array.from(h.matchAll(/ d="([^"]+)"/g), function (m) { return m[1].replace(/9\.899999999999999/g, '9.9'); }); };
     // Absolute points of a path (M, L, l, h, v, Z), to 0.1 px: the map's data is stored relative, the boards' absolute.
@@ -6408,6 +6408,16 @@
       const bm = ds(html.slice(i, j)), mm = ds(SS.map(b[0]));
       eq(mm.length, bm.length, b[0] + ' map: as many paths as the board');
       eq(mm.filter(function (d, k) { return pts(d) !== pts(bm[k]); }).length, 0, b[0] + ' map: every path is the board\'s');
+      // 17.1b: and each path's look and timing: class, fill, stroke, its opacity and width, and its delay in the loop.
+      const look = function (h) {
+        return Array.from(h.matchAll(/<path class="(mpf?)"[^>]*?fill="([^"]+)" stroke="([^"]+)" stroke-opacity="([^"]+)" stroke-width="([^"]+)" style="[^"]*?animation-delay:([0-9.]+)s/g), function (m) {
+          return [m[1], m[2], m[3], +m[4], +m[5], +(+m[6]).toFixed(1)].join(' ');
+        });
+      };
+      const bl = look(html.slice(i, j)), ml = look(SS.map(b[0]));
+      eq(bl.length, bm.length, b[0] + ' map: the board\'s paths read'); eq(ml.length, mm.length, b[0] + ' map: our paths read');
+      const lookOff = ml.filter(function (x, k) { return x !== bl[k]; });
+      eq(lookOff.length, 0, b[0] + ' map: every path looks and times as on the board' + (lookOff.length ? ' (first: ' + lookOff[0] + ')' : ''));
     });
   });
   test('17.1 start screen: the plant map draws four neighbourhoods 32 s apart on a 128 s loop, in both layouts', function () {
