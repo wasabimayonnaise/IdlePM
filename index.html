@@ -9,8 +9,8 @@
     // The release: every file the game loads is fetched as name?v=RELEASE, so after a release no browser keeps using a cached
     // older file. This is the one place it is set. Bump it on every release: BUILD.N, where BUILD is SV.BUILD in src/save.js
     // and N counts the releases of that build (README, "Releasing"; a unit test checks it starts with the build).
-    window.IDLEPM_RELEASE = '17.0';
-    window.IDLEPM_FILES = ['config', 'scoring', 'stats', 'tree', 'abilities', 'engine', 'feedback', 'sheet', 'history', 'statsui', 'save', 'viewport', 'ui'];
+    window.IDLEPM_RELEASE = '17.1';
+    window.IDLEPM_FILES = ['config', 'scoring', 'stats', 'tree', 'abilities', 'engine', 'feedback', 'sheet', 'history', 'statsui', 'save', 'viewport', 'startmap', 'start', 'ui'];
     document.write('<link rel="stylesheet" href="styles.css?v=' + window.IDLEPM_RELEASE + '">');
   </script>
 </head>
@@ -32,6 +32,8 @@
     <!-- Title block: a drafted sheet's label (project, sheet = month and week, scale = speed, build). Everything in it is also shown elsewhere. -->
     <div id="titleblock" class="titleblock framed" data-test="title-block" aria-hidden="true"></div>
   </div>
+  <!-- The start screen (release 17.1, design/start-screen.md): a drafted sheet over the dimmed board, drawn by ui.js. -->
+  <div id="start" class="start" data-test="start-screen" hidden></div>
   <div id="overlay" hidden>
     <div id="dialog" class="popup framed" data-test="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-title" tabindex="-1"></div>
   </div>

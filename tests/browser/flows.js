@@ -16,6 +16,11 @@ function pageStatus() {
   return { loaded: !!s, phase: s && s.phase, week: s && s.week, paused: s && s.paused, issue: !!(s && s.issue), simMs: s && s.simMs,
     speed: s && s.timeSpeed, tokens: s && s.tokens, screen: d ? d.getAttribute('data-test-screen') : null };
 }
+// 17.1: is the start screen showing (and on top, not under a popup)? 'running' while its intro plays, else 'done'.
+function pageStartState() {
+  const el = document.getElementById('start');
+  return el && !el.hidden && !el.classList.contains('st-off') ? el.dataset.intro : null;
+}
 // Scroll a hooked element into view and return a point where a real click lands on it, or why it can't be clicked.
 function pagePoint(hook, index, within) {
   const root = within ? document.querySelector('[data-test="' + within + '"]') : document;
@@ -164,7 +169,7 @@ function pageIssueRows() {
   if (scrolls && !/(auto|scroll)/.test(getComputedStyle(body).overflowY)) problems.push('the body overflows without scrolling');
   return { problems: problems, order: order.join(), scrolls: scrolls, text: ch.textContent, stamps: Array.from(d.querySelectorAll('.istamp-ink'), (e) => e.textContent) };
 }
-const NO_SCROLL = ['opening', 'draft', 'week-ready', 'upgrade', 'replace', 'issue', 'issue-result', 'recap', 'start', 'newrun', 'confirm-new', 'confirm-import', 'confirm-clear', 'passive'];
+const NO_SCROLL = ['opening', 'draft', 'week-ready', 'upgrade', 'replace', 'issue', 'issue-result', 'recap', 'newrun', 'confirm-new', 'confirm-import', 'confirm-clear', 'passive'];
 // Text that had to step down one size (sm) or clamp (clamp) to fit a fixed card, by card name.
 function pageFit() {
   return Array.from(document.querySelectorAll('[data-test="dialog"] [data-fit]'), function (e) {
@@ -191,7 +196,28 @@ class Game {
   constructor(env, page) { this.env = env; this.page = page; }
   run(fn, ...args) { return this.page.js(fnExpr(fn, args)); }
   status() { return this.run(pageStatus); }
-  async goto(query) { await this.page.goto(fileUrl('index.html', query)); await this.waitFor(() => !!window.IdlePM, [], 10000, 'game scripts loaded'); }
+  // 17.1: every page load opens on the start screen. goto skips its intro and, with nothing saved, presses New run (the
+  // seed field holds ?seed=, so the run starts as a page load used to); with a save it stays on the start screen.
+  // { stay: true } stays on it either way; { intro: true } does not skip the intro either.
+  async goto(query, opts) {
+    opts = opts || {};
+    await this.page.goto(fileUrl('index.html', query));
+    await this.waitFor(() => !!window.IdlePM, [], 10000, 'game scripts loaded');
+    if (opts.intro) return;
+    await this.waitStart();
+    if (!opts.stay && !(await this.count('start-continue'))) { await this.press('start-newrun'); await this.waitFor(() => !!window.idlePMState, [], 10000, 'the new run'); }
+  }
+  // 17.1: the start screen is up; its intro is skipped (a press on the dimmed board beside the sheet, which only skips) and
+  // it has finished drawing. A phone flow (this.touch) skips with a tap.
+  async waitStart(timeout) {
+    await this.waitFor(pageStartState, [], timeout || 10000, 'the start screen');
+    if (await this.run(() => document.getElementById('start').dataset.intro === 'running')) {
+      const p = await this.run(() => { const r = document.querySelector('[data-test="start-sheet"]').getBoundingClientRect(); return { x: Math.max(2, Math.round(r.left / 2)), y: Math.max(2, Math.round(r.top / 2)) }; });
+      if (this.touch) await this.page.tap(p.x, p.y); else await this.page.click(p.x, p.y);
+    }
+    await this.waitFor(() => document.getElementById('start').dataset.intro === 'done', [], 5000, 'the start screen\'s intro done');
+  }
+  press(hook, index, within) { return this.touch ? this.tap(hook, index, within) : this.click(hook, index, within); }
   async waitFor(fn, args, timeout, label) {
     const end = Date.now() + (timeout || 10000);
     let last;
@@ -247,7 +273,7 @@ class Game {
     await (tap ? this.tap('issue-result-continue') : this.click('issue-result-continue'));
     await this.waitFor(() => document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') !== 'issue-result', [], 3000, 'the issue result closed');
   }
-  waitNoScreen(timeout) { return this.waitFor(() => !document.querySelector('[data-test="dialog"]').hasAttribute('data-test-screen'), [], timeout, 'no popup'); }
+  waitNoScreen(timeout) { return this.waitFor(() => !document.querySelector('[data-test="dialog"]').hasAttribute('data-test-screen') && (document.getElementById('start').hidden || document.getElementById('start').classList.contains('st-off')), [], timeout, 'no popup'); }
   count(hook, within) { return this.run((h, w) => { const r = w ? document.querySelector('[data-test="' + w + '"]') : document; return r ? r.querySelectorAll('[data-test="' + h + '"]').length : 0; }, hook, within || null); }
   text(hook) { return this.run((h) => { const el = document.querySelector('[data-test="' + h + '"]'); return el ? el.textContent : null; }, hook); }
   // A real mouse click (pointer events from the browser) on a hooked element.
@@ -982,7 +1008,7 @@ flows['autosave'] = async function (env) {
   await g.click('pause');
   const fp = await g.run(pageFingerprint);
   await g.page.reload();
-  await g.waitScreen('start');
+  await g.waitStart();
   env.check(await g.run(() => window.idlePMState === undefined), 'after reload the start screen waits; no run loaded yet');
   await g.click('start-continue');
   await g.waitNoScreen();
@@ -994,7 +1020,7 @@ flows['autosave'] = async function (env) {
   const s0 = await g.status();
   env.check(!s0.paused, 'resumed before the second reload');
   await g.page.reload();
-  await g.waitScreen('start');
+  await g.waitStart();
   await g.click('start-continue');
   await g.waitNoScreen();
   const s1 = await g.status();
@@ -1046,7 +1072,7 @@ flows['two-tab'] = async function (env) {
   await sleep(1200);
   const b = new Game(env, await env.page(ctx));
   await b.goto('seed=4');
-  await b.waitScreen('start');
+  await b.waitStart();
   await b.waitFor(() => !!document.querySelector('[data-test="owner-warning"]'), [], 8000, 'the "open in another tab" warning');
   env.check(await b.run(() => window.idlePMState === undefined), 'the second tab has not loaded or written the run');
   const sa = await a.status();
@@ -1203,7 +1229,7 @@ flows['sheet'] = async function (env) {
   env.note('no-jitter: ' + samples + ' samples over 10 s at 5x (' + day0 + ' to ' + day1 + '), ' + Object.keys(first.frames).length + ' frames + sheet linework, 0 moved');
   // Deterministic per element: a reload draws the very same strokes.
   await g.page.reload();
-  await g.waitScreen('start');
+  await g.waitStart();
   await g.click('start-continue');
   await g.waitNoScreen();
   await g.waitFor(() => !!window.idlePMState && document.querySelectorAll('.fr').length > 8, [], 10000, 'board after reload');
@@ -2480,7 +2506,7 @@ flows['popup-shots'] = async function (env) {
   await g.waitScreen('newrun');
   await shot(g, 'newrun');
   await g.page.reload();
-  await g.waitScreen('start');
+  await g.waitStart();
   await shot(g, 'start');
   // The year-end popup: a whole year of 2-second weeks at 5x.
   const gy = await env.game();
@@ -2808,7 +2834,7 @@ flows['tree'] = async function (env) {
   env.check(hud.open && hud.phase === 'ready', 'back on the board, week 13 ready; the Tech tree button is lit while buying is open');
   // A reload at the same close does not open the tree again.
   await g.page.reload();
-  await g.waitScreen('start');
+  await g.waitStart();
   await g.click('start-continue');
   await sleep(600);
   env.check(!(await g.status()).screen, 'after a reload at the same close the tree stays closed');
@@ -3059,7 +3085,7 @@ flows['tree-migration'] = async function (env) {
   }
   // Saved without the flag: a reload says nothing.
   await g.page.reload();
-  await g.waitScreen('start');
+  await g.waitStart();
   await g.click('start-continue');
   await sleep(600);
   const again = await g.run(() => { const n = document.querySelector('[data-test="save-notice"]'); return { shown: !n.hidden, kind: n.dataset.kind || '' }; });
@@ -4355,7 +4381,7 @@ flows['board-on-screen'] = async function (env) {
   await p.page.mobileViewport(390, 844);
   await p.page.reload();
   await p.waitFor(() => !!window.IdlePM, [], 10000, 'game scripts loaded');
-  await p.waitScreen('start');
+  await p.waitStart();
   await p.tap('start-continue');
   await p.waitFor(() => !document.querySelector('#overlay') || document.querySelector('#overlay').hidden || document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') === 'draft', [], 5000, 'the run back');
   if (await p.run(() => !document.querySelector('#overlay').hidden)) { await p.tap('report-minimize'); await p.waitNoScreen(); }
@@ -5438,7 +5464,365 @@ flows['phone-check'] = async function (env) {
 };
 flows['phone-check'].timeout = 480000;
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check'];
+// ---------- release 17.1: the start screen (design/start-screen.md) ----------
+// The start screen shows on every page load over the dimmed, paused board: Saved run (Continue), New run (a seed, blank
+// for random), Last run (from History), Stats and History, the title block. Checked in Firefox.
+// A History holding one finished game (seed 4021, Year 1: 48,210 raw of 63,900, 7 months met, 31 issues, 2,480 Follow
+// Ups), made in Node from a real entry; the numbers are set so the panel can be checked.
+function startHistoryText() {
+  const E = require(path.join(ROOT, 'src/engine.js')), SV = require(path.join(ROOT, 'src/save.js')), H = require(path.join(ROOT, 'src/history.js'));
+  const s = E.newRun(require(path.join(ROOT, 'src/config.js')), { seed: 4021 });
+  const iso = '2026-03-01T12:00:00.000Z';
+  const e = H.entry(s, { id: 'start-flow-last', build: SV.BUILD, seed: 4021, seedSource: 'chosen', custom: false, customOptions: [], startedAt: iso }, 'finished', iso);
+  Object.assign(e.stats.delivery, { yearRaw: 48210, yearTarget: 63900, monthsMet: 7 });
+  e.stats.issues = Object.assign({}, e.stats.issues, { count: 31 });
+  e.stats.clicks = Object.assign({}, e.stats.clicks, { total: 2480 });
+  const section = H.section([e]);
+  if (!H.parse(section).ok) throw new Error('startHistoryText: the entry does not parse');
+  return JSON.stringify(section);
+}
+// What the start screen shows, read from its hooks.
+function pageStart() {
+  const q = (h) => document.querySelector('[data-test="' + h + '"]');
+  const t = (h) => { const e = q(h); return e ? e.textContent.replace(/\s+/g, ' ').trim() : null; };
+  const sheet = q('start-sheet'), r = sheet ? sheet.getBoundingClientRect() : null;
+  const prim = document.querySelector('#start [data-test-primary]');
+  const map = Array.from(document.querySelectorAll('[data-test="start-map"] .mp, [data-test="start-map"] .mpf'));
+  const anims = map.flatMap((e) => e.getAnimations());
+  return { intro: document.getElementById('start').dataset.intro, shown: pageStartStateInline(),
+    saved: t('start-saved-label'), meta: t('start-saved-meta'), cont: !!q('start-continue'), primary: prim && prim.getAttribute('data-test'),
+    newrunGhost: !!(q('start-newrun') && q('start-newrun').classList.contains('ghost')), focus: document.activeElement && document.activeElement.getAttribute('data-test'),
+    seed: q('start-seed') ? q('start-seed').value : null, seedLabel: q('start-seed') ? !!document.querySelector('label[for="' + q('start-seed').id + '"]') : false,
+    seedError: t('start-seed-error'), lastEmpty: t('start-last-empty'), stamp: t('start-last-stamp'),
+    stampColor: q('start-last-stamp') ? getComputedStyle(q('start-last-stamp')).color : null,
+    raw: t('start-last-raw'), goal: t('start-last-goal'), months: t('start-last-months'), issues: t('start-last-issues'), followUps: t('start-last-followups'),
+    playSeed: !!q('start-play-seed'), release: t('start-release'), relWant: String(window.IDLEPM_RELEASE), statsOff: q('start-stats') ? q('start-stats').disabled : null,
+    sheet: r ? { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) } : null, vw: innerWidth, vh: innerHeight,
+    // Never scrolls: the page is locked while it shows (html overflow hidden, at the top) and the sheet's content fits it
+    // (the phone's column may scroll inside the sheet only when the screen is shorter than it).
+    scroll: getComputedStyle(document.documentElement).overflowY !== 'hidden' || scrollY !== 0 ||
+      (q('start-sheet') && q('start-sheet').querySelector('.st-content').scrollHeight > q('start-sheet').querySelector('.st-content').clientHeight + 1),
+    mapPaths: map.length, mapRunning: anims.length > 0 && anims.every((a) => a.playState === 'running'), mapPaused: anims.length > 0 && anims.every((a) => a.playState === 'paused'),
+    loaded: !!window.idlePMState, saveKey: !!localStorage.getItem('idlepm:run'), boardDrawn: document.querySelectorAll('#app .fr').length > 0,
+    boardInert: document.getElementById('app').inert, dialog: document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen'),
+    // 17.1b: the focused button's ring (outline style, width, colour), the backup buttons (none here since 17.1b), and on a
+    // phone the gaps between the blocks and the room left under the title block.
+    // 17.1c: the glowing primary's ring is its ::after, a band cut to the button's chamfer: "chamfer +<px wider> <colour>".
+    ring: (() => {
+      const a = document.activeElement; if (!a || !a.closest('#start')) return null;
+      const cs = getComputedStyle(a), af = getComputedStyle(a, '::after');
+      if (af.display !== 'none' && af.content !== 'none' && /evenodd/.test(af.clipPath)) {
+        return (cs.outlineStyle === 'none' ? '' : 'outline+') + 'chamfer +' + Math.round(parseFloat(af.width) - a.getBoundingClientRect().width) + ' ' + af.backgroundColor;
+      }
+      return cs.outlineStyle === 'none' ? 'none' : cs.outlineStyle + ' ' + cs.outlineWidth + ' ' + cs.outlineColor;
+    })(),
+    importBtn: !!q('start-import'),
+    backups: Array.from(document.querySelectorAll('#start button')).filter((b) => /Export backup|Import backup/.test(b.textContent)).length,
+    gaps: (() => {
+      const c = document.querySelector('.st-phone .st-content'); if (!c) return null;
+      const els = ['.st-head', '[data-test="start-saved"]', '[data-test="start-new"]', '[data-test="start-last"]', '.st-row', '.st-tb'].map((x) => c.querySelector(x));
+      if (els.some((e) => !e)) return null;
+      const g = []; for (let i = 1; i < els.length; i++) g.push(Math.round(els[i].offsetTop - (els[i - 1].offsetTop + els[i - 1].offsetHeight)));
+      const tb = els[els.length - 1];
+      return { between: g, below: Math.round(Math.max(c.clientHeight, c.scrollHeight) - (tb.offsetTop + tb.offsetHeight)), scrolls: c.scrollHeight > c.clientHeight + 1 };
+    })() };
+  function pageStartStateInline() { const el = document.getElementById('start'); return !!el && !el.hidden && !el.classList.contains('st-off'); }
+}
+const startColor = (g, token) => g.run((v) => { const d = document.createElement('i'); d.style.color = 'var(' + v + ')'; document.body.appendChild(d); const c = getComputedStyle(d).color; d.remove(); return c; }, token);
+// Type into the seed field (as new-run does: headless typing can fail without focus; then the value is set by script).
+async function startTypeSeed(env, g, text) {
+  await g.click('start-seed');
+  await g.run(() => document.querySelector('[data-test="start-seed"]').select());
+  await g.page.type(text);
+  const typed = await g.run(() => document.querySelector('[data-test="start-seed"]').value);
+  if (typed !== text) {
+    if (env.browser.hasFocus) env.check(false, 'typing into the start screen\'s seed field gave "' + typed + '"');
+    env.hand('typing a seed into the start screen (headless typing gave "' + typed + '"; value set by script instead)');
+    await g.run((v) => { const i = document.querySelector('[data-test="start-seed"]'); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); }, text);
+  }
+}
+async function startShot(env, g, name, opts) {
+  if (!env.shots) return;
+  const dir = path.join(ROOT, 'screenshots'); fs.mkdirSync(dir, { recursive: true });
+  const f = env.shotPrefix + '-' + name + '.png';
+  await g.page.screenshot(path.join(dir, f), opts);
+  env.note('saved ' + f);
+}
+
+// First visit: nothing saved, no History. The intro plays and ends by itself (focus on New run); the sheet is 1120 x 740
+// at 1440 x 900, centred, and on a phone the screen less 12px each side; nothing scrolls.
+flows['start-first'] = async function (env) {
+  const g = await env.game();
+  await g.page.viewport(1440, 900);
+  await g.goto('', { intro: true });
+  await g.waitFor(() => document.getElementById('start').dataset.intro === 'running', [], 5000, 'the intro running');
+  await sleep(450);
+  await startShot(env, g, 'desktop-unroll', { midAnimation: true });
+  await g.waitFor(() => document.getElementById('start').dataset.intro === 'done', [], 6000, 'the intro ended by itself');
+  let s = await g.run(pageStart);
+  env.check(s.shown && !s.loaded && !s.saveKey, 'the start screen waits: no run loaded and nothing saved (' + JSON.stringify({ loaded: s.loaded, saved: s.saveKey }) + ')');
+  env.check(s.boardDrawn && s.boardInert && !s.dialog, 'the board is drawn behind it and cannot be used; no popup');
+  env.check(s.saved === 'No saved run' && !s.cont, 'Saved run: "No saved run", no Continue (' + s.saved + ')');
+  env.check(s.primary === 'start-newrun' && !s.newrunGhost && s.focus === 'start-newrun', 'New run is the glowing primary and has focus after the intro (' + s.primary + ', focus ' + s.focus + ')');
+  env.check(s.ring === 'none', '17.1b: no focus ring on it without keyboard use (' + s.ring + ')');
+  env.check(s.importBtn && s.backups === 1, '17.1c: with nothing saved, Import backup is on the start screen (and no Export backup)');
+  env.check(s.seed === '' && s.seedLabel, 'the seed field is blank (random) and labelled');
+  env.check(s.lastEmpty === 'No finished runs yet' && s.stamp === null && s.raw === null && !s.playSeed, 'Last run: "No finished runs yet", no numbers');
+  env.check(s.release === s.relWant && s.release === '17.1', 'the title block shows the release ' + s.release);
+  env.check(s.statsOff === true, 'Stats is off with no run and no History');
+  env.check(s.sheet.w === 1120 && s.sheet.h === 740 && s.sheet.x === 160 && s.sheet.y === 80 && !s.scroll, 'desktop: the sheet is 1120 x 740, centred, nothing scrolls (' + JSON.stringify(s.sheet) + ')');
+  env.check(s.mapPaths === 142 && s.mapRunning, 'the plant map (142 lines and marks) is running');
+  await startShot(env, g, 'desktop-nothing-saved');
+  if (env.shots) {
+    // 17.1b: the map at 17 s into its loop (seeked, then let run on): the first neighbourhood fully drawn, its two
+    // cul-de-sacs (left, by the route line; right, behind the Saved run panel) drawn as on the boards.
+    await g.run(() => document.querySelectorAll('[data-test="start-map"] .mp, [data-test="start-map"] .mpf').forEach((e) => e.getAnimations().forEach((a) => { a.pause(); a.currentTime = 17000; })));
+    await startShot(env, g, 'desktop-map-culdesac', { midAnimation: true });
+    await g.run(() => document.querySelectorAll('[data-test="start-map"] .mp, [data-test="start-map"] .mpf').forEach((e) => e.getAnimations().forEach((a) => a.play())));
+  }
+  await g.page.key('ArrowDown');
+  const ringKey = (await g.run(pageStart)).ring, brandLight = await startColor(g, '--brand-light');
+  env.check(ringKey === 'chamfer +10 ' + brandLight, '17.1c: a key press shows the brand-light ring on New run, cut to its chamfer, 3px out and 2px wide (' + ringKey + ')');
+  // A smaller window: the sheet scales down to fit, never scrolls.
+  await g.page.viewport(1024, 640);
+  await sleep(300);
+  s = await g.run(pageStart);
+  env.check(s.sheet.w < 1120 && s.sheet.w <= 1024 - 24 && s.sheet.h <= 640 - 24 && Math.abs(s.sheet.w / s.sheet.h - 1120 / 740) < 0.01 && !s.scroll, 'at 1024 x 640 the sheet scales down to fit (' + JSON.stringify(s.sheet) + ')');
+  // Phone: full width less 24px, full height less 24px. (A click beside the sheet first: pointer use, so no focus ring.)
+  await g.page.click(4, 4);
+  await g.page.mobileViewport(390, 844);
+  await sleep(400);
+  s = await g.run(pageStart);
+  env.check(s.sheet.x === 12 && s.sheet.y === 12 && s.sheet.w === 366 && s.sheet.h === 820 && !s.scroll, 'phone: the sheet is the screen less 12px each side (' + JSON.stringify(s.sheet) + ')');
+  env.check(s.saved === 'No saved run' && s.primary === 'start-newrun' && s.lastEmpty === 'No finished runs yet' && s.importBtn && s.ring === 'none', 'phone: the same panels, Import backup, no focus ring');
+  // 17.1b: no empty band: the spare height is shared between the blocks, nothing is left under the title block but the
+  // sheet's margin, at 390 x 844 and on the shorter phones (where the column may scroll a little instead).
+  const band = (x) => x && Math.max.apply(null, x.between) <= 60 && x.below <= 20;
+  env.check(band(s.gaps), 'phone 390 x 844, nothing saved: no empty band (gaps ' + JSON.stringify(s.gaps) + ')');
+  await startShot(env, g, 'phone-nothing-saved');
+  for (const [w, h] of [[375, 667], [320, 640]]) {
+    await g.page.mobileViewport(w, h);
+    await sleep(400);
+    const p = await g.run(pageStart);
+    env.check(band(p.gaps) && p.sheet.w === w - 24 && p.sheet.h === h - 24, 'phone ' + w + ' x ' + h + ', nothing saved: no empty band (gaps ' + JSON.stringify(p.gaps) + ')');
+  }
+  // 17.1c: the keyboard ring on the phone: a fresh load at 390 x 844, the intro skipped with Enter.
+  await g.page.mobileViewport(390, 844);
+  await g.page.reload();
+  await g.waitFor(() => document.getElementById('start').dataset.intro === 'running', [], 5000, 'the intro running (phone)');
+  await sleep(400);
+  await g.page.key('Enter');
+  await g.waitFor(() => document.getElementById('start').dataset.intro === 'done', [], 3000, 'the intro skipped (phone)');
+  s = await g.run(pageStart);
+  env.check(s.focus === 'start-newrun' && s.ring === 'chamfer +10 ' + brandLight && !s.loaded, 'phone: skipped with a key, New run has the chamfered brand-light ring (' + s.ring + ')');
+  await startShot(env, g, 'phone-focus-ring');
+};
+
+// Continue a save: the panel reads the real save (month, week, year, seed, Paused), Continue glows and has focus, and
+// Continue brings the run back exactly. The map pauses once the screen is hidden. With a finished game in History.
+flows['start-continue'] = async function (env) {
+  const g = await env.game();
+  await g.page.viewport(1440, 900);
+  await g.goto('seed=4', { stay: true });
+  await g.run((t) => localStorage.setItem('idlepm:history', t), startHistoryText());
+  await g.page.reload();
+  await g.waitStart();
+  await g.press('start-newrun');
+  await g.waitScreen('opening');
+  await g.choose('opening-pick', 0, 'opening-take');
+  await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await g.click('main-action');
+  await sleep(800);
+  await g.click('pause');
+  const fp = await g.run(pageFingerprint);
+  await g.page.reload();
+  await g.waitStart();
+  let s = await g.run(pageStart);
+  env.check(!s.loaded && s.saveKey, 'after a reload the start screen waits; the run is saved, not loaded');
+  env.check(s.saved === 'January · Week 1' && /^Year 1 · Seed 4 · Paused$/.test(s.meta), 'Saved run reads the save: "' + s.saved + '", "' + s.meta + '"');
+  env.check(s.primary === 'start-continue' && s.focus === 'start-continue' && s.newrunGhost && s.ring === 'none', 'Continue is the glowing primary with focus (no ring after a click); New run is plain');
+  env.check(s.seed === '', '17.1b: the seed field is empty with a saved run (not the saved seed): "' + s.seed + '"');
+  env.check(!s.importBtn && s.backups === 0, '17.1c: with a save, no Import (or Export) backup on the start screen: they are in Menu > Run and backup');
+  env.check(s.stamp === 'MISSED BY 15,690' && s.stampColor === await startColor(g, '--warn'), 'Last run stamp: MISSED BY 15,690 in the warn colour');
+  env.check(s.raw === '48,210' && s.goal === '63,900' && s.months === '7 / 12' && s.issues === '31' && s.followUps === '2,480' && s.playSeed,
+    'Last run: 48,210 of 63,900 raw, 7 / 12 months met, 31 issues, 2,480 Follow Ups, Play this seed (' + [s.raw, s.goal, s.months, s.issues, s.followUps].join(', ') + ')');
+  env.check(s.statsOff === false, 'Stats is on');
+  await startShot(env, g, 'desktop-saved');
+  await g.page.mobileViewport(390, 844);
+  await sleep(400);
+  s = await g.run(pageStart);
+  env.check(s.sheet.w === 366 && s.sheet.h === 820 && s.saved === 'January · Week 1' && s.primary === 'start-continue' && s.stamp === 'MISSED BY 15,690', 'phone: the same run, Continue and the full stamp');
+  env.check(s.seed === '' && s.gaps && !s.gaps.scrolls && Math.max.apply(null, s.gaps.between) <= 60, 'phone: an empty seed field, and everything fits 390 x 844 (gaps ' + JSON.stringify(s.gaps) + ')');
+  await startShot(env, g, 'phone-saved');
+  await g.page.viewport(1440, 900);
+  await sleep(300);
+  await g.click('start-continue');
+  await g.waitNoScreen();
+  const d = firstDiff(fp, await g.run(pageFingerprint));
+  env.check(!d, 'Continue restores the paused run exactly' + (d ? ': ' + d : ''));
+  s = await g.run(pageStart);
+  env.check(!s.shown && s.mapPaused && !s.boardInert, 'the start screen is hidden, its map paused, the board in use');
+};
+
+// New run with a blank seed (random) and with a typed seed; a seed out of range is refused with the New Run rule.
+flows['start-newrun'] = async function (env) {
+  const g = await env.game();
+  await g.goto('', { stay: true });
+  await g.press('start-newrun');
+  await g.waitScreen('opening');
+  const r = await g.run(() => ({ seed: window.idlePMState.seeds.arrivals, saved: JSON.parse(localStorage.getItem('idlepm:run') || 'null') }));
+  env.check(Number.isInteger(r.seed) && r.seed >= 0 && r.saved && r.saved.run.seedSource === 'random', 'a blank seed starts a random run (seed ' + r.seed + ', saved as random)');
+  const t = await env.game();
+  await t.goto('', { stay: true });
+  await startTypeSeed(env, t, '4294967296');
+  await t.press('start-newrun');
+  await t.waitFor(() => !!document.querySelector('[data-test="start-seed-error"]'), [], 3000, 'the seed error');
+  let s = await t.run(pageStart);
+  env.check(s.shown && !s.loaded && /4,?294,?967,?295/.test(s.seedError) && s.focus === 'start-seed', 'a seed past 4,294,967,295 is refused, no run started, focus on the field (' + s.seedError + ')');
+  await startTypeSeed(env, t, '4294967295');
+  await t.press('start-newrun');
+  await t.waitScreen('opening');
+  env.check(await t.run(() => window.idlePMState.seeds.arrivals) === 4294967295, 'the largest seed starts its run');
+  const u = await env.game();
+  await u.goto('', { stay: true });
+  await startTypeSeed(env, u, '777');
+  await u.press('start-newrun');
+  await u.waitScreen('opening');
+  env.check(await u.run(() => window.idlePMState.seeds.arrivals) === 777, 'a typed seed (777) starts that run');
+  s = await u.run(pageStart);
+  env.check(!s.shown, 'the start screen is gone');
+};
+
+// New run over a save asks first (the confirmation is New Run's); cancel goes back to the start screen with the seed kept
+// and no intro; confirming starts the run, and the old one is Abandoned in History (the Last run panel after a reload).
+flows['start-replace'] = async function (env) {
+  const g = await env.game();
+  await g.startWeek1('seed=4&week=600');
+  await sleep(600);
+  await g.page.reload();
+  await g.waitStart();
+  await startTypeSeed(env, g, '55');
+  await g.press('start-newrun');
+  await g.waitScreen('confirm-new');
+  let s = await g.run(pageStart);
+  env.check(s.shown === false || s.boardInert, 'the confirmation opens over the start screen');
+  await g.page.key('Escape');
+  await g.waitFor(() => document.getElementById('start').dataset.intro === 'done' && !document.querySelector('[data-test="dialog"]').hasAttribute('data-test-screen'), [], 3000, 'back on the start screen');
+  s = await g.run(pageStart);
+  env.check(s.shown && s.seed === '55' && s.intro === 'done' && !s.loaded, 'cancel: back on the start screen, the seed kept, no intro, nothing replaced');
+  await g.press('start-newrun');
+  await g.waitScreen('confirm-new');
+  await g.click('confirm-replace');
+  await g.waitScreen('opening');
+  env.check(await g.run(() => window.idlePMState.seeds.arrivals) === 55, 'confirmed: the new run has seed 55');
+  await g.page.reload();
+  await g.waitStart();
+  s = await g.run(pageStart);
+  env.check(s.stamp === 'ABANDONED' && s.cont, 'after a reload the replaced run is the Last run, stamped ABANDONED (' + s.stamp + ')');
+};
+
+// Play this seed: New Run opens with the Last run's seed; with no save it starts at once.
+flows['start-play-seed'] = async function (env) {
+  const g = await env.game();
+  await g.goto('', { stay: true });
+  await g.run((t) => localStorage.setItem('idlepm:history', t), startHistoryText());
+  await g.page.reload();
+  await g.waitStart();
+  await g.press('start-play-seed');
+  await g.waitScreen('newrun');
+  env.check(await g.run(() => document.querySelector('[data-test="seed-input"]').value) === '4021', 'New Run opens with the Last run\'s seed (4021)');
+  await g.click('newrun-submit');
+  await g.waitScreen('opening');
+  env.check(await g.run(() => window.idlePMState.seeds.arrivals) === 4021, 'Play this seed starts seed 4021');
+};
+
+// Skipping the intro: a click (on the button that will be there) or a key only skips; neither presses anything.
+flows['start-skip'] = async function (env) {
+  const g = await env.game();
+  await g.page.viewport(1440, 900);
+  await g.goto('', { intro: true });
+  await g.waitFor(() => document.getElementById('start').dataset.intro === 'running', [], 5000, 'the intro running');
+  await sleep(1300);
+  const p = await g.run(() => { const r = document.querySelector('[data-test="start-newrun"]').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; });
+  await g.page.click(p.x, p.y);
+  await sleep(300);
+  let s = await g.run(pageStart);
+  env.check(s.intro === 'done' && s.shown && !s.loaded && !s.dialog, 'a click on New run during the intro only skips it: the finished sheet, no run started');
+  env.check(s.focus === 'start-newrun', 'focus goes to the primary (' + s.focus + ')');
+  await g.page.reload();
+  await g.waitFor(() => document.getElementById('start').dataset.intro === 'running', [], 5000, 'the intro running again');
+  await sleep(1500);
+  await g.page.key('Enter');
+  await sleep(300);
+  s = await g.run(pageStart);
+  env.check(s.intro === 'done' && !s.loaded && !s.dialog && s.focus === 'start-newrun', 'Enter during the intro only skips it (focus on New run, nothing started)');
+  env.check(s.ring === 'chamfer +10 ' + await startColor(g, '--brand-light'), '17.1c: skipped with a key, the chamfered focus ring shows (' + s.ring + ')');
+  await g.page.key('Enter');
+  await g.waitScreen('opening');
+  env.check(true, 'after the intro, Enter on New run starts the run');
+};
+
+// Stats and History open over the start screen and close back to it (focus on the button that opened them).
+flows['start-popups'] = async function (env) {
+  const g = await env.game();
+  await g.startWeek1('seed=4&week=600');
+  await sleep(600);
+  await g.page.reload();
+  await g.waitStart();
+  await g.click('start-history');
+  await g.waitScreen('history');
+  let s = await g.run(pageStart);
+  env.check(s.boardInert && s.dialog === 'history', 'History opens over the start screen');
+  await g.click('dialog-close');
+  await g.waitFor(() => !document.querySelector('[data-test="dialog"]').hasAttribute('data-test-screen'), [], 3000, 'History closed');
+  s = await g.run(pageStart);
+  env.check(s.shown && s.intro === 'done' && s.focus === 'start-history' && !s.loaded, 'closing History returns to the start screen (focus on History, no intro)');
+  await g.click('start-stats');
+  await g.waitScreen('stats');
+  await g.page.key('Escape');
+  await g.waitFor(() => !document.querySelector('[data-test="dialog"]').hasAttribute('data-test-screen'), [], 3000, 'Stats closed');
+  s = await g.run(pageStart);
+  env.check(s.shown && s.focus === 'start-stats' && !s.loaded, 'Stats (the saved run\'s) opens and Escape returns to the start screen');
+  await g.click('start-continue');
+  await g.waitNoScreen();
+  env.check((await g.status()).loaded, 'Continue still works after them');
+};
+
+// Menu > Start screen: back to the start screen without a reload, the game paused behind it; Continue (or Escape) resumes.
+flows['start-menu'] = async function (env) {
+  const g = await env.game();
+  await g.startWeek1('seed=4&week=600');
+  await sleep(600);
+  const before = await g.run(() => performance.getEntriesByType('navigation').length + ':' + performance.timeOrigin);
+  await g.click('menu-button');
+  await g.waitScreen('menu');
+  await g.click('menu-start');
+  await g.waitStart();
+  let s = await g.run(pageStart);
+  const st = await g.status();
+  env.check(s.shown && !s.dialog && st.paused && st.phase === 'running', 'Menu > Start screen: the start screen, the week paused behind it');
+  env.check(await g.run(() => performance.getEntriesByType('navigation').length + ':' + performance.timeOrigin) === before, 'without a reload');
+  env.check(s.saved === 'January · Week 1' && /Seed 4/.test(s.meta) && s.primary === 'start-continue' && s.mapRunning, 'it shows the run in play, Continue glowing, the map running');
+  env.check(s.seed === '', '17.1b: the seed field is empty (' + JSON.stringify(s.seed) + ')');
+  const t0 = (await g.status()).simMs;
+  await sleep(800);
+  env.check((await g.status()).simMs === t0, 'no time passes while it shows');
+  await g.click('start-continue');
+  await g.waitNoScreen();
+  await sleep(500);
+  env.check(!(await g.status()).paused && (await g.status()).simMs > t0, 'Continue goes back to the game, running again');
+  await g.click('menu-button');
+  await g.waitScreen('menu');
+  await g.click('menu-start');
+  await g.waitStart();
+  await g.page.key('Escape');
+  await g.waitNoScreen();
+  s = await g.run(pageStart);
+  env.check(!s.shown && s.mapPaused && !(await g.status()).paused, 'Escape does the same; the map pauses while hidden');
+};
+
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
+  'start-first', 'start-continue', 'start-newrun', 'start-replace', 'start-play-seed', 'start-skip', 'start-popups', 'start-menu'];
 // Opt-in (17.0 step 7; not in the default run): draft-fit (about 7 minutes; run it when card layouts change and once before a
 // release) and name-widths (measures card names for the name-fit unit test; run it after adding or renaming cards).
 

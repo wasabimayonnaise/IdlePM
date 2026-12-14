@@ -1961,3 +1961,205 @@ button:not(.ghost):not(.mini):not(.res-btn):focus-visible { outline-color: var(-
 @keyframes tag-pulse { 0% { transform: scale(1); box-shadow: 0 0 0 0 currentColor; } 35% { transform: scale(1.3); filter: brightness(1.3); } 100% { transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .ctag.pulse { animation: none; } }
 .balloon.n-cards { color: var(--warn); }
+
+/* ---------- 17.1: the start screen (design/start-screen.md; boards design/boards/start-screen-*.dc.html) ----------
+   A drafted sheet over the dimmed, blurred board: desktop .st-desk is the boards' 1120 x 740 sheet, scaled down to fit
+   (ui.js --st-scale, never up); phone .st-phone fills the screen less 12px each side. The layout (phone or not) comes from
+   ui.js isPhone(), the phone rule in viewport.js. Intro classes (st-ln draws a line, st-fade fades in, st-up rises in,
+   st-stn pops a station, st-dashes) run from their inline animation-delay; #start.st-done (the intro ended or was skipped,
+   or reduced motion) shows everything finished. The plant map (.mp lines draw and erase, .mpf marks blink, 128 s loop) is
+   paused while the screen is hidden (#start.st-off). */
+#start { position: fixed; inset: 0; z-index: 9; overflow: hidden; }
+#start[hidden] { display: none; }
+#start.st-off { visibility: hidden; pointer-events: none; }
+#start.st-off .st-map * { animation-play-state: paused; }
+html:has(#start:not([hidden]):not(.st-off)) { overflow: hidden; }
+.st-dim { position: absolute; inset: 0; background: rgba(6, 5, 11, .74); -webkit-backdrop-filter: blur(1.5px) saturate(.8); backdrop-filter: blur(1.5px) saturate(.8);
+  animation: st-fadein .35s ease-out both; }
+.st-sheet { position: absolute; color: var(--ink); font-family: var(--font-display); }
+.st-sheet:focus, .st-sheet:focus-visible { outline: none; } /* focus rests on the sheet during the intro (as on #dialog) */
+.st-sheet.st-desk { left: 50%; top: 50%; width: 1120px; height: 740px; margin: -370px 0 0 -560px; transform: scale(var(--st-scale, 1)); --st-w: 1120px; }
+.st-sheet.st-phone { inset: 12px; }
+.st-shadow { position: absolute; inset: 0; box-shadow: 0 24px 70px rgba(0, 0, 0, .8); pointer-events: none; animation: st-fadein .4s ease-out .6s both; }
+.st-phone .st-shadow { box-shadow: 0 16px 50px rgba(0, 0, 0, .8); }
+/* The paper unrolls from right to left behind a roll that travels to the left edge and stays there. */
+.st-paper { position: absolute; inset: 0; overflow: hidden; background-color: #110E1D;
+  background-image: linear-gradient(rgba(155,123,255,.08) 1px, transparent 1px), linear-gradient(90deg, rgba(155,123,255,.08) 1px, transparent 1px),
+    linear-gradient(rgba(155,123,255,.035) 1px, transparent 1px), linear-gradient(90deg, rgba(155,123,255,.035) 1px, transparent 1px);
+  background-size: 40px 40px, 40px 40px, 8px 8px, 8px 8px; animation: st-unroll .9s cubic-bezier(.3, .7, .3, 1) .25s both; }
+.st-roll { position: absolute; top: -6px; bottom: -6px; right: -14px; width: 28px; z-index: 5; pointer-events: none;
+  background: linear-gradient(90deg, #0E0B18 0%, #2A2346 30%, #4A3F78 48%, #241E3C 70%, #0B0914 100%);
+  box-shadow: -6px 0 14px rgba(0, 0, 0, .6), 2px 0 0 rgba(155, 123, 255, .25);
+  transform: translateX(calc(-1 * var(--st-w, 1120px))); animation: st-roll .9s cubic-bezier(.3, .7, .3, 1) .25s both; }
+.st-roll i { position: absolute; left: 0; right: 0; height: 10px; background: #1A1530; box-shadow: inset 0 0 0 1px var(--line-300); }
+.st-roll i:first-child { top: 0; } .st-roll i:last-child { bottom: 0; }
+@keyframes st-unroll { from { clip-path: inset(0 0 0 100%); } to { clip-path: inset(0 0 0 0); } }
+@keyframes st-roll { 0% { transform: translateX(0); opacity: 0; } 1% { opacity: 1; } 100% { transform: translateX(calc(-1 * var(--st-w, 1120px))); opacity: 1; } }
+@keyframes st-fadein { from { opacity: 0; } to { opacity: 1; } }
+@keyframes st-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes st-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes st-pop { from { opacity: 0; transform: scale(.4); } to { opacity: 1; transform: none; } }
+.st-ln { stroke-dasharray: 1; stroke-dashoffset: 0; animation: st-draw .45s ease-out both; }
+.st-glow { filter: drop-shadow(0 0 6px rgba(155, 123, 255, .5)); }
+.st-fade { animation: st-fadein .4s ease-out both; }
+.st-dashes { animation: st-fadein .5s ease-out both; }
+.st-up { animation: st-rise .45s cubic-bezier(.2, .8, .3, 1) both; }
+.st-stn { transform-box: fill-box; transform-origin: center; animation: st-pop .35s cubic-bezier(.3, 1.6, .5, 1) both; }
+#start.st-done :is(.st-dim, .st-shadow, .st-paper, .st-roll, .st-ln, .st-fade, .st-dashes, .st-up, .st-stn) { animation: none; }
+#start.st-done .st-paper { clip-path: none; }
+/* The plant map: four neighbourhoods drawn and erased in turn (the boards' timing; delays from startmap.js). */
+.st-map { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.st-map .mp { stroke-dasharray: 1 1; stroke-dashoffset: 1; animation: st-drawerase 128s ease-in-out infinite both; }
+.st-map .mpf { opacity: 0; animation: st-blink 128s infinite both; }
+@keyframes st-drawerase { 0% { stroke-dashoffset: 1; } 7.03% { stroke-dashoffset: 0; } 12.5% { stroke-dashoffset: 0; } 20.31%, 100% { stroke-dashoffset: -1; } }
+@keyframes st-blink { 0%, 3.52% { opacity: 0; } 7.03%, 12.5% { opacity: 1; } 16.41%, 100% { opacity: 0; } }
+.st-frame, .st-lines { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.st-back { fill: #110E1D; fill-opacity: .8; }
+.st-gap { fill: #110E1D; }
+.st-dimtext { font: 400 10px var(--font-mono); fill: var(--ink-dim); }
+.st-stname { font: 400 9px var(--font-mono); letter-spacing: 1px; fill: var(--ink-dim); }
+.st-stn text { font-family: var(--font-mono); font-weight: 700; }
+.st-stn.ms-cap { --ms: var(--ms-cap); } .st-stn.ms-des { --ms: var(--ms-des); } .st-stn.ms-per { --ms: var(--ms-per); } .st-stn.ms-con { --ms: var(--ms-con); } .st-stn.ms-act { --ms: var(--ms-act); }
+.st-stn circle { stroke: var(--ms); } .st-stn text { fill: var(--ms); }
+/* Content */
+.st-content { position: absolute; inset: 0; }
+.st-head { position: absolute; left: 0; top: 0; width: 660px; height: 420px; }
+.st-art { display: block; width: 100%; height: 100%; overflow: visible; }
+.st-sheetno { position: absolute; left: 48px; top: 44px; }
+.st-tag { position: absolute; left: 48px; top: 262px; margin: 0; font: 400 16px/1.4 var(--font-display); color: var(--ink-muted); }
+.st-panel { position: absolute; padding: 24px; }
+.st-in { height: 100%; display: flex; flex-direction: column; min-width: 0; }
+.st-hrow { display: flex; align-items: center; gap: 12px; min-height: 26px; }
+.st-hrow > .mini { margin-left: auto; min-height: 26px; font-size: 11px; }
+.st-panel h2 { margin: 0; }
+.st-panel h2.label { font-weight: 400; }
+.st-saved { left: 664px; top: 48px; width: 408px; height: 248px; }
+.st-saved h2 { margin-top: 6px; font: 700 32px/1.05 var(--font-display); }
+.st-meta { margin: 10px 0 0; font: 400 12px/1.4 var(--font-mono); color: var(--ink-dim); }
+.st-meta.st-warn { color: var(--warn); font-family: var(--font-display); }
+.st-err { margin: 8px 0 0; font-size: 12px; line-height: 1.35; }
+.st-go { display: block; margin-top: auto; }
+.st-primary { display: flex; width: 100%; align-items: center; justify-content: center; gap: 8px; min-height: 56px; font-size: 17px; }
+.st-btn { min-height: 48px; font-size: 15px; }
+.st-new { left: 664px; top: 316px; width: 408px; height: 250px; padding-top: 22px; }
+.st-new .st-in { gap: 10px; }
+.st-seedlabel { font: 500 13px/1 var(--font-display); color: var(--ink-muted); margin-top: 2px; }
+.st-field { min-width: 0; display: flex; align-items: center; height: 44px; padding: 0 12px; gap: 10px; background: var(--bg-000); box-shadow: inset 0 0 0 1px var(--line-300);
+  clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px); color: var(--ink-faint); font: 400 13px var(--font-mono); }
+.st-field:focus-within { box-shadow: inset 0 0 0 2px var(--brand-light); }
+.st-field input { flex: 1; min-width: 0; width: 100%; background: transparent; border: 0; outline: 0; color: var(--ink); font: 400 15px/1 var(--font-mono); padding: 0; }
+.st-field input::placeholder { color: var(--ink-faint); opacity: 1; }
+.st-field input[aria-invalid="true"] { color: var(--alert-text); }
+.st-hint { margin: 0; font: 400 12px/1.4 var(--font-display); color: var(--ink-dim); }
+.st-new .st-go, .st-new form > .st-btn { margin-top: auto; }
+.st-new form > .st-btn { width: 100%; }
+.st-last { left: 48px; top: 424px; width: 576px; height: 244px; padding: 22px 24px; }
+.st-last .st-in { gap: 14px; }
+.st-mono, .st-raw b, .st-stat b, .st-tb b { font-family: var(--font-mono); }
+.st-stamp { margin-left: auto; flex: none; font: 700 11px/1 var(--font-mono); letter-spacing: .14em; color: var(--st-c); border: 2px solid var(--st-c); border-radius: 3px; padding: 5px 8px;
+  transform: rotate(-4deg); background: rgba(42, 27, 25, .8); white-space: nowrap; }
+.st-stamp.st-passed { --st-c: var(--success); background: rgba(17, 41, 28, .8); }
+.st-stamp.st-missed { --st-c: var(--warn); }
+.st-stamp.st-abandoned { --st-c: var(--ink-dim); background: rgba(27, 23, 41, .8); }
+.st-raw { margin: 0; display: flex; align-items: baseline; gap: 12px; }
+.st-raw b { font: 700 44px/1 var(--font-mono); }
+.st-raw > span { font: 400 14px/1 var(--font-display); color: var(--ink-muted); }
+.st-gold { font-family: var(--font-mono); color: var(--gold); }
+.st-nt { font: 400 13px var(--font-display); color: var(--ink-dim); }
+.st-bar { position: relative; height: 8px; background: var(--bg-100); box-shadow: inset 0 0 0 1px var(--line-100); }
+.st-bar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--brand); }
+.st-bar b { position: absolute; right: -1px; top: -5px; bottom: -5px; width: 2px; background: var(--gold); }
+.st-stats { display: flex; align-items: center; gap: 26px; margin-top: 4px; }
+.st-stat { display: flex; flex-direction: column; gap: 5px; }
+.st-stat b { font: 700 19px/1 var(--font-mono); }
+.st-play { margin-left: auto; min-height: 40px; font-size: 13px; }
+.st-empty { margin: 14px 0 0; font: 400 16px/1.4 var(--font-display); color: var(--ink-muted); }
+.st-row { position: absolute; left: 664px; top: 586px; width: 408px; display: flex; gap: 12px; }
+.st-row > button { flex: 1; min-height: 40px; font-size: 13px; }
+.st-tb { position: absolute; left: 664px; top: 642px; width: 408px; height: 62px; display: grid; grid-template-columns: repeat(4, 1fr); }
+.st-tb > div { position: relative; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.st-tb .label { font-size: 9px; }
+.st-tb b { font-size: 15px; line-height: 1; }
+.st-rev { position: absolute; right: 8px; bottom: 6px; width: 20px; height: 17px; overflow: visible; }
+.st-rev path { fill: #0C0A14; stroke: var(--warn); stroke-opacity: .8; }
+.st-rev text { font: 400 7px var(--font-mono); fill: var(--warn); }
+/* The primary glows round its cut corners (the 16.1 rule for primaries, below, includes .st-primary). */
+:is(.st-go > .st-primary):not(:disabled) { clip-path: none; background: none; box-shadow: none; position: relative; isolation: isolate; filter: drop-shadow(0 0 14px rgba(155, 123, 255, .55)); }
+/* 17.1c: Import backup under "No saved run" (nothing saved only). */
+.st-import-row { margin-top: 18px; }
+.st-import-row > button { min-height: 40px; padding: 0 18px; font-size: 13px; }
+.st-phone .st-import-row { margin-top: 10px; }
+.st-phone .st-import-row > button { min-height: 40px; }
+/* 17.1b: the focus ring is the design system's (2px brand-light), for keyboard use only. The page focuses the primary after
+   the intro quietly (.st-quiet: no ring) unless the last input was a key; a key press then shows it (.st-kbd). The glowing
+   primary has no chamfer clip, so its ring sits outside it; the other buttons keep the game's ring inside their cut corners. */
+#start button.st-quiet:focus-visible { outline: none; }
+#start button.st-kbd:focus { outline: 2px solid var(--brand-light); outline-offset: -5px; }
+/* 17.1c: the glowing primary has no clip of its own (its glow spills out), so an outline would be a plain square. Its ring is
+   a layer of its own instead: a 2px brand-light band 3px outside the button that follows its cut corners (top-left and
+   bottom-right). The band is one polygon, outer edge then inner edge, cut out with evenodd. Offsetting a 45-degree cut by d
+   grows it by d x (2 - sqrt 2): outer (d 5) --cut + 2.93px, inner (d 3) --cut + 1.76px, the inner box 2px in. */
+#start .st-go > .st-primary:focus-visible:not(.st-quiet), #start .st-go > .st-primary.st-kbd:focus { outline: none; }
+#start .st-go > .st-primary::after { content: ""; position: absolute; inset: -5px; pointer-events: none; display: none; background: var(--brand-light);
+  --co: calc(var(--cut) + 2.93px); --ci: calc(var(--cut) + 1.76px);
+  clip-path: polygon(evenodd,
+    var(--co) 0, 100% 0, 100% calc(100% - var(--co)), calc(100% - var(--co)) 100%, 0 100%, 0 var(--co), var(--co) 0,
+    calc(2px + var(--ci)) 2px, 2px calc(2px + var(--ci)), 2px calc(100% - 2px), calc(100% - 2px - var(--ci)) calc(100% - 2px),
+    calc(100% - 2px) calc(100% - 2px - var(--ci)), calc(100% - 2px) 2px, calc(2px + var(--ci)) 2px); }
+#start .st-go > .st-primary:focus-visible:not(.st-quiet)::after, #start .st-go > .st-primary.st-kbd:focus::after { display: block; }
+:is(.st-go > .st-primary):not(:disabled)::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: var(--brand); box-shadow: var(--press);
+  clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut)); }
+:is(.st-go > .st-primary):not(:disabled):active::before { box-shadow: var(--pressed); }
+/* Phone: one column that scrolls inside the sheet if the screen is too short for it. */
+.st-phone .st-content { display: flex; flex-direction: column; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 18px;
+  scrollbar-width: thin; scrollbar-color: var(--line-300) transparent; }
+.st-phone .st-head { position: relative; width: 100%; height: auto; flex: none; }
+/* 17.1b: the gaps between the phone's blocks grow evenly to fill the sheet (minimums: under the route 4px, between panels
+   14px, above the buttons 8px); when the sheet is too short they stay at their minimum and the column scrolls. */
+.st-phone .st-fill { display: block; flex: 1 0 14px; }
+.st-phone .st-fill-a { flex-basis: 4px; }
+.st-phone .st-fill-c { flex-basis: 8px; }
+.st-phone .st-art { height: auto; aspect-ratio: 366 / 240; }
+.st-phone .st-sheetno { left: 32px; top: 40px; }
+/* The tagline sits between the name and the route (the phone board put it over the route line). */
+.st-phone .st-tag { left: 32px; right: 24px; top: 66%; font-size: min(12px, 3.1vw); line-height: 1.25; white-space: nowrap; }
+.st-phone .st-panel { position: relative; left: auto; top: auto; width: auto; height: auto; flex: none; margin: 0 24px; padding: 14px 16px; }
+.st-phone .st-saved h2 { font-size: 24px; }
+.st-phone .st-meta { margin-top: 6px; font-size: 11px; }
+.st-phone .st-saved .st-go { margin-top: 12px; }
+.st-phone .st-primary { min-height: 56px; }
+.st-phone .st-new .st-in { gap: 8px; }
+.st-phone .st-seedrow { display: flex; gap: 8px; }
+.st-phone .st-seedrow .st-field { flex: 1; }
+.st-phone .st-field label { font: 400 11px var(--font-mono); color: var(--ink-faint); text-transform: uppercase; letter-spacing: .06em; }
+.st-phone .st-seedrow > button, .st-phone .st-seedrow > .st-go { flex: none; margin: 0; }
+.st-phone .st-seedrow button { min-height: 44px; height: 44px; padding: 0 14px; font-size: 15px; width: auto; }
+.st-phone .st-hint { font-size: 11px; line-height: 1.35; }
+.st-phone .st-last .st-in { gap: 7px; }
+.st-phone .st-last .st-hrow { min-height: 22px; }
+.st-phone .st-stamp { font-size: 9px; letter-spacing: .12em; border-width: 1.5px; padding: 3px 6px; }
+.st-phone .st-raw { gap: 8px; }
+.st-phone .st-raw b { font-size: 24px; }
+.st-phone .st-raw > span { font-size: 12px; }
+.st-phone .st-bar { height: 6px; }
+.st-phone .st-bar b { top: -4px; bottom: -4px; }
+.st-phone .st-stats { gap: 12px; margin-top: 1px; }
+.st-phone .st-stat { gap: 3px; }
+.st-phone .st-stat b { font-size: 14px; }
+.st-phone .st-stat .label { font-size: 8px; white-space: nowrap; letter-spacing: .08em; }
+.st-phone .st-play { min-height: 36px; font-size: 12px; padding: 0 10px; white-space: nowrap; }
+.st-phone .st-empty { margin-top: 6px; font-size: 14px; }
+.st-phone .st-row { position: relative; left: auto; top: auto; width: auto; flex: none; margin: 0 24px; gap: 10px; }
+.st-phone .st-row > button { min-height: 44px; }
+.st-phone .st-tb { position: relative; left: auto; top: auto; width: auto; height: 34px; flex: none; margin: 6px 24px 0; display: flex; align-items: center; justify-content: space-between;
+  padding: 0 12px; font: 700 10px/1 var(--font-mono); letter-spacing: .08em; }
+.st-phone .st-tb b { font-size: 10px; }
+.st-phone .st-tb span { color: var(--ink-dim); }
+.st-phone .st-rev { position: static; width: 14px; height: 12px; margin-left: -10px; }
+@media (prefers-reduced-motion: reduce) {
+  #start :is(.st-dim, .st-shadow, .st-paper, .st-roll, .st-ln, .st-fade, .st-dashes, .st-up, .st-stn) { animation: none; }
+  #start .st-paper { clip-path: none; }
+  #start .st-roll { display: none; }
+  .st-map .mp { animation: none; stroke-dashoffset: 0; }
+  .st-map .mpf { animation: none; opacity: 1; }
+}
