@@ -2093,7 +2093,18 @@
   function reserveKeyOf() { const r = state && state.cardReserve; return r ? (r.card ? r.card.familyId + r.card.rarity : '-') + ':' + r.used + ':' + r.key : ''; }
   function renderOverlay() {
     const mode = overlayMode();
-    const key = screen ? 'screen|' + screenRev + '|' + isPhone() : !state ? 'none' : [mode, isPhone(), state.phase, state.week, replaceOffer, upgradeView, reportView, state.issue ? state.issue.id : '', issueHold ? issueHold.id : '', state.tokens,
+    // The start screen (17.1) is its own layer, not a popup: on top, or under a popup opened from it (Stats, History,
+    // New Run, a confirmation), which closes back to it.
+    renderStart(startUnder(), mode === 'start');
+    if (mode === 'start') {
+      $('app').inert = true;
+      if (lastOverlayKey !== 'start') {
+        lastOverlayKey = 'start';
+        $('overlay').hidden = true; $('dialog').innerHTML = ''; $('dialog').removeAttribute('data-test-screen'); choiceKey = ''; choiceSel = null;
+      }
+      return;
+    }
+    const key =screen ? 'screen|' + screenRev + '|' + isPhone() : !state ? 'none' : [mode, isPhone(), state.phase, state.week, replaceOffer, upgradeView, reportView, state.issue ? state.issue.id : '', issueHold ? issueHold.id : '', state.tokens,
       state.draft ? state.draft.offered.map(function (c) { return c.familyId + c.rarity; }).join() + '|' + state.draft.free : '', reserveAsk, reserveKeyOf()].join('|');
     if (key === lastOverlayKey) return;
     lastOverlayKey = key;
@@ -2879,7 +2890,8 @@
   const onLayoutChange = function () {
     lastBoard = ''; lastPerks = ''; lastOverlayKey = ''; lastTabs = ''; lastClockFit = '';
     placeBankBox();
-    if (state) render();
+    if (!state && startUnder()) drawBackdrop(); // the picture behind the start screen, in the other layout
+    render();
   };
   if (phoneMQ.addEventListener) phoneMQ.addEventListener('change', onLayoutChange); else phoneMQ.addListener(onLayoutChange); // older Safari
 
@@ -3046,7 +3058,9 @@
   window.addEventListener('storage', function (ev) {
     if (ev.key === SV.KEYS.ping && state && !passive && !unloading) store.heartbeat(); // a starting tab asks: answer that this tab is alive
     if (ev.key === SV.KEYS.lock && state && !passive) { const other = store.otherOwner(); if (other) loseControl(other); }
-    if (ev.key === SV.KEYS.run && screen && screen.mode === 'start') showStart(); // keep the start screen's summary current
+    // Keep the start screen's Saved run current (17.1: and the board behind it), even with a popup open over it.
+    if (ev.key === SV.KEYS.run && !state && startUnder()) { readSaved(); drawBackdrop(); renderOverlay(); }
+    if (ev.key === SV.KEYS.history && !state && startUnder() && store.isAvailable()) { reloadHistory(); renderOverlay(); } // its Last run
   });
 
   // Another tab took control of the run: stop the clock, stop saving, and say which tab is in control.
@@ -3217,7 +3231,7 @@
       w.at = at;
       const live = !!o && Date.now() - w.changedAt < 3000;
       w.owner = live ? o : null;
-      if (live !== w.live) { w.live = live; if (screen && screen.mode === 'start') setScreen(Object.assign({}, screen, { owner: w.owner })); }
+      if (live !== w.live) { w.live = live; if (startUnder()) renderOverlay(); } // the start screen's warning (17.1: even under a popup)
     };
     read();
     store.ping();
@@ -3228,30 +3242,11 @@
       fmt(sum.rawPassings) + ' raw passings so far &middot; bonus bank ' + fmt(sum.bonusBank) + ' &middot; saved ' + esc(new Date(sum.savedAt).toLocaleString()) + ' &middot; started in Build ' + esc(sum.build) + '</p>' +
       (sum.custom ? '<p class="meta">Custom settings: ' + esc(sum.customOptions.join(', ')) + '</p>' : '') + '</div>';
   }
-  // Start, New Run, confirmations, the other-tab notice, stats, history and the Menu: frame specs for popupHtml().
+  // New Run, confirmations, the other-tab notice, stats, history and the Menu: frame specs for popupHtml(). (The start
+  // screen is its own layer since 17.1: see "the start screen" below.)
   function screenPopup(sc) {
     const err = sc.error ? '<p class="form-error" role="alert">' + esc(sc.error) + '</p>' : '';
     const back = sc.back ? 'Back' : 'Close';
-    if (sc.mode === 'start') {
-      const sum = savedSummary();
-      const head = { id: 'start', label: 'Build ' + esc(SV.BUILD), title: 'Idle PM' };
-      if (sum) {
-        return Object.assign(head, { counter: counter('Saved run', esc(sum.label)),
-          body: err + '<p>You have a saved run.</p>' + summaryHtml(sum) +
-            (sc.owner ? '<p class="warn-line" data-test="owner-warning"><b>' + esc(ownerText(sc.owner)) + '</b> Continuing here takes control; the other tab stops and stops saving.</p>' : '') +
-            (url.custom.length || url.seed !== undefined ? '<p class="meta">Address-bar options apply only to a new run; a continued run keeps its own settings.</p>' : '') +
-            (sum.phase === 'running' ? '<p class="meta">The week comes back paused. Press Play when you are ready.</p>' : ''),
-          secondary: [secBtn('data-test="start-newrun" data-sv="newrun"', 'New Run'), secBtn('data-test="start-history" data-sv="history"', 'Game history')],
-          tools: [secBtn('data-test="start-import" data-sv="import"', 'Import backup'), secBtn('data-test="start-export" data-sv="export"', 'Export backup')],
-          primary: primaryBtn('data-test="start-continue" data-sv="continue" data-autofocus', 'Continue Run') });
-      }
-      return Object.assign(head, {
-        body: err + '<p class="form-error">A saved run was found but cannot be loaded: ' + esc(saved ? saved.parsed.reason : 'unknown') + '</p>' +
-          '<p>Starting a new run replaces it. You can download the unreadable save first.</p>',
-        secondary: [secBtn('data-test="start-history" data-sv="history"', 'Game history')],
-        tools: [secBtn('data-test="start-download-unreadable" data-sv="export-raw"', 'Download unreadable save'), secBtn('data-test="start-import" data-sv="import"', 'Import backup')],
-        primary: primaryBtn('data-test="start-newrun" data-sv="newrun" data-autofocus', 'New Run') });
-    }
     if (sc.mode === 'newrun') {
       return { id: 'newrun', label: 'New run', title: 'New Run',
         body: '<form class="seed-form" id="seed-form" data-newrun novalidate>' +
@@ -3324,6 +3319,8 @@
     if (a === 'year-stats') { openInfo({ mode: 'stats', tab: 'overview', source: 'current' }); return; }
     // From the Menu: Stats takes the Menu's place, so Close goes back to the board as the old top-bar button did.
     if (a === 'menu-stats') { setScreen({ mode: 'stats', tab: 'overview', source: 'current', back: screen.back }); return; }
+    // 17.1: the start screen over the paused game, without a reload; Continue (or Escape) goes back to the game.
+    if (a === 'menu-start') { setScreen({ mode: 'start', owner: null, error: null, value: '', back: null }); return; }
     if (a === 'entry-stats') {
       const e = history.find(function (x) { return x.id === arg; });
       if (e) setScreen({ mode: 'stats', tab: 'overview', source: state && !passive && e.id === run.id ? 'current' : 'entry', entry: e, back: screen });
@@ -3360,6 +3357,299 @@
     if (wouldDiscard()) setScreen({ mode: 'confirm-new', seed: p.seed, source: source, back: screen });
     else beginNewRun(p.seed, source);
   });
+  // ---------- the start screen (release 17.1; design/start-screen.md) ----------
+  // A drafted sheet over the dimmed game board, on every page load and from Menu > Start screen. Behind it is the live run
+  // (from the Menu, paused by the Menu's info pause) or, before a run is live in this tab, a picture of the saved run (or
+  // of a fresh run when there is none): drawn once, never ticking, never saved, never taking the tab lock, so the two-tab
+  // rules and the save are exactly as before. The intro (about 3 s) unrolls the sheet and draws it in; a click, tap or key
+  // during it only skips to the finished sheet. The plant map behind the panels loops while the screen shows and pauses
+  // while it is hidden. Stats, History, New Run and confirmations open as popups over it and close back to it.
+  const SS = PM.start;
+  const startEl = $('start');
+  let startOn = false, startTop = false, startKind = null, startKey = '';
+  let startIntro = false, startAt = 0, startTimer = null;
+  let startSwallowClick = false, startSwallowKey = null, startFocus = null;
+  const startSheets = {}; // per layout: the sheet, kept with its plant map so the map's loop is never restarted
+  let backdrop = null;    // { state, run } drawn behind the start screen while no run is live (saved: true if from the save)
+  function startUnder() { for (let s = screen; s; s = s.back) if (s.mode === 'start') return s; return null; }
+  // The board behind: the run functions draw from `state`, so it is set for this one drawing only, then cleared again.
+  function drawBackdrop() {
+    if (state) return;
+    let p = null;
+    if (saved && saved.parsed.ok) { try { p = SV.loadEnvelope(saved.parsed.envelope, Date.now()); p.saved = true; } catch (e) { p = null; } }
+    if (!p) p = createRun(url.seed !== undefined ? url.seed : SV.randomSeed(), 'random');
+    state = p.state; run = p.run;
+    try {
+      lastBoard = ''; lastPerks = ''; lastTabs = '';
+      const model = boardModel();
+      computeNotes(model);
+      renderHud(); renderAbilities(); renderNotes(); renderPerks(); fitDock(); renderStrip(); renderBoard(model); renderSheet(model);
+    } finally {
+      backdrop = { state: p.state, run: p.run, saved: !!p.saved };
+      state = null; run = null; lastBoard = ''; lastPerks = ''; lastTabs = '';
+    }
+  }
+  // What the panels say (also the key that redraws them; the typed seed is kept out of it, so typing never redraws).
+  function startModel(sc) {
+    const live = !!(state && !passive);
+    let sv;
+    if (live) {
+      const m = E.monthView(state);
+      sv = { kind: 'live', m: SS.savedModel({ month: m.name, weekOfMonth: m.weekOfMonth, year: state.year || 1, seed: run.seed, phase: state.phase, runComplete: !!state.runComplete }) };
+    } else if (saved && saved.parsed.ok) sv = { kind: 'saved', m: SS.savedModel(savedSummary()) };
+    else if (saved) sv = { kind: 'unreadable', reason: saved.parsed.reason };
+    else sv = { kind: 'none' };
+    const last = SS.lastRun(history, fmt);
+    return { saved: sv, last: last, owner: !live && !!(ownerWatch && ownerWatch.owner), error: sc.error || null, seedError: sc.seedError || null, discard: wouldDiscard(),
+      stats: live || sv.kind === 'saved' || !!last, storage: store.isAvailable(), custom: url.custom.slice(), release: String(window.IDLEPM_RELEASE || SV.BUILD) };
+  }
+  const stMini = function (attrs, text) { return '<button type="button" class="mini" ' + attrs + '>' + text + '</button>'; };
+  const stDelay = function (s) { return 'animation-delay:' + s.toFixed(2) + 's'; };
+  function startHtml(sc, m, kind) {
+    const phone = kind === 'phone', live = m.saved.kind === 'live', hasRun = live || m.saved.kind === 'saved';
+    const art = SS.lettering(kind), W = phone ? 366 : 660, Hh = phone ? 240 : 420;
+    const tag = '<p class="st-tag st-up" id="st-tag" data-st-box="tag" style="' + stDelay(phone ? 2.8 : 3.1) + '">Run a network-upgrade project through a fiscal year.</p>';
+    const back = phone ? '<rect class="st-fade st-back" x="24" y="70" width="318" height="88" style="animation-delay:1.30s"/>' : '<rect class="st-fade st-back" x="40" y="58" width="620" height="196" style="animation-delay:1.30s"/>';
+    let h = '<svg class="st-lines" aria-hidden="true" focusable="false"></svg>' +
+      '<header class="st-head" data-st-box="head"><span class="label st-up st-sheetno" style="' + stDelay(1.4) + '">Sheet 00 · Start</span><h1 id="st-title" class="sr-only">Idle PM</h1>' +
+      '<svg class="st-art" viewBox="0 0 ' + W + ' ' + Hh + '" aria-hidden="true" focusable="false"><defs>' + art.defs + '</defs>' + back + SS.route(kind) + art.body + '</svg>' +
+      (phone ? tag + '</header>' : '</header>' + tag);
+    // Saved run: the run to continue (the live run when opened from the Menu), or why there is none.
+    const go = function (inner) { return '<span class="st-go">' + inner + '</span>'; };
+    let sv = '<section class="st-panel st-saved" data-st-box="saved" data-test="start-saved" aria-labelledby="st-saved-l st-saved-h"><div class="st-in st-up" style="' + stDelay(1.7) + '">' +
+      '<div class="st-hrow"><span class="label" id="st-saved-l">Saved run</span>' +
+      (hasRun ? stMini('data-test="start-export" data-st="export"', 'Export backup') : m.saved.kind === 'unreadable' ? stMini('data-test="start-download-unreadable" data-st="export-raw"', 'Download unreadable save') : '') + '</div>';
+    if (hasRun) {
+      const s = m.saved.m;
+      sv += '<h2 id="st-saved-h" data-test="start-saved-label">' + esc(s.heading) + '</h2>' +
+        '<p class="st-meta" data-test="start-saved-meta">Year ' + s.year + ' · Seed ' + esc(String(s.seed)) + ' · ' + esc(s.status) + '</p>';
+    } else if (m.saved.kind === 'unreadable') {
+      sv += '<h2 id="st-saved-h" data-test="start-saved-label">Can\'t be loaded</h2><p class="st-meta st-warn" data-test="start-unreadable">' + esc(m.saved.reason) + '</p>' +
+        '<p class="st-meta">A new run replaces it. Download it first to keep it.</p>';
+    } else {
+      sv += '<h2 id="st-saved-h" data-test="start-saved-label">No saved run</h2><p class="st-meta">Start a new run' + (phone ? ' below' : ' below; it saves as you play') + '.</p>' +
+        (m.storage ? '' : '<p class="st-meta st-warn">This browser does not allow saving here: Export backup (Menu) keeps a run.</p>');
+    }
+    if (m.owner) sv += '<p class="st-meta st-warn" data-test="owner-warning"><b>' + esc(ownerText(true)) + '</b> Continuing here takes control; the other tab stops and stops saving.</p>';
+    if (m.error) sv += '<p class="form-error st-err" role="alert" data-test="start-error">' + esc(m.error) + '</p>';
+    if (hasRun) sv += go('<button type="button" class="st-primary" data-test="start-continue" data-test-primary data-st="continue">Continue <span aria-hidden="true">▶</span></button>');
+    sv += '</div></section>';
+    // New run: the seed (blank = random), the same rules as the New Run popup.
+    const field = '<input id="st-seed" name="seed" data-test="start-seed" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="Random" value="' + esc(sc.value || '') + '"' +
+      ' aria-describedby="' + (m.seedError ? 'st-seed-err ' : '') + 'st-seed-hint"' + (m.seedError ? ' aria-invalid="true"' : '') + '>';
+    const nbtn = '<button type="submit" class="' + (hasRun ? 'ghost st-btn"' : 'st-primary" data-test-primary') + ' data-test="start-newrun">New run</button>';
+    let nr = '<section class="st-panel st-new" data-st-box="new" data-test="start-new" aria-labelledby="st-new-h"><form class="st-in st-up" data-st-form novalidate style="' + stDelay(1.85) + '">' +
+      '<div class="st-hrow"><h2 class="label" id="st-new-h">New run</h2>' + stMini('data-test="start-import" data-st="import"', 'Import backup') + '</div>';
+    if (phone) nr += '<div class="st-seedrow"><div class="st-field"><label for="st-seed">Seed</label>' + field + '</div>' + (hasRun ? nbtn : go(nbtn)) + '</div>';
+    else nr += '<label for="st-seed" class="st-seedlabel">Seed</label><div class="st-field"><span aria-hidden="true">#</span>' + field + '</div>';
+    if (m.seedError) nr += '<p class="form-error st-err" id="st-seed-err" role="alert" data-test="start-seed-error">' + esc(m.seedError) + '</p>';
+    nr += '<p class="st-hint" id="st-seed-hint">' + (phone ? 'Blank for random.' : 'Leave it blank for a random seed, or type one to replay a run.') +
+      (m.discard ? (phone ? ' Asks before replacing.' : ' Asks before replacing your ' + (live ? 'run' : 'saved run') + '.') : '') +
+      (m.custom.length ? ' Address-bar test options apply: ' + esc(m.custom.join(', ')) + '.' : '') + '</p>';
+    if (!phone) nr += hasRun ? nbtn : go(nbtn);
+    nr += '</form></section>';
+    // Last run: the most recent Finished or Abandoned game in the history.
+    const L = m.last;
+    let lr = '<section class="st-panel st-last" data-st-box="last" data-test="start-last" aria-labelledby="st-last-h"><div class="st-in st-up" style="' + stDelay(1.95) + '">';
+    if (!L) lr += '<h2 class="label" id="st-last-h">Last run</h2><p class="st-empty" data-test="start-last-empty">No finished runs yet</p>';
+    else {
+      const nt = function (v) { return v === SS.NOT_TRACKED ? '<span class="st-nt">Not tracked</span>' : fmt(v); };
+      const stat = function (v, label, hook) { return '<span class="st-stat"><b data-test="' + hook + '">' + v + '</b><span class="label">' + label + '</span></span>'; };
+      const play = '<button type="button" class="ghost st-btn st-play" data-test="start-play-seed" data-st="play-seed" data-arg="' + esc(String(L.seed)) + '">Play this seed</button>';
+      lr += '<div class="st-hrow"><h2 class="label" id="st-last-h">Last run' + (phone ? '' : ' · Year ' + L.year) + ' · Seed <span class="st-mono">' + esc(String(L.seed)) + '</span></h2>' +
+        '<span class="st-stamp st-' + L.stamp.kind + '" data-test="start-last-stamp">' + esc(L.stamp.text) + '</span></div>' +
+        '<p class="st-raw"><b data-test="start-last-raw">' + (L.raw === null ? '<span class="st-nt">Not tracked</span>' : fmt(L.raw)) + '</b> <span>of <span class="st-gold" data-test="start-last-goal">' +
+        (L.goal === null ? '?' : fmt(L.goal)) + '</span> raw' + (phone ? '' : ' passings') + '</span></p>' +
+        '<div class="st-bar" aria-hidden="true"><i style="width:' + (L.share * 100).toFixed(1) + '%"></i><b></b></div>' +
+        '<div class="st-stats">' + stat(L.monthsMet === SS.NOT_TRACKED ? nt(L.monthsMet) : L.monthsMet + ' / ' + L.months, 'Months met', 'start-last-months') +
+        stat(nt(L.issues), 'Issues', 'start-last-issues') + stat(nt(L.followUps), 'Follow Ups', 'start-last-followups') + play + '</div>';
+    }
+    lr += '</div></section>';
+    const row = '<div class="st-row st-up" data-st-box="row" style="' + stDelay(2) + '"><button type="button" class="ghost st-btn" data-test="start-stats" data-st="stats"' + (m.stats ? '' : ' disabled') +
+      '>Stats</button><button type="button" class="ghost st-btn" data-test="start-history" data-st="history">History</button></div>';
+    const rev = '<svg class="st-rev" viewBox="0 0 20 17" aria-hidden="true" focusable="false"><path d="M10 1 L19 16 L1 16 Z"/><text x="10" y="14" text-anchor="middle">' + esc(String(SV.BUILD)) + '</text></svg>';
+    const tb = phone
+      ? '<div class="st-tb st-fade" data-st-box="tb" style="' + stDelay(1.7) + '"><b>IDLE PM</b><span>START</span><span>1:1</span><b data-test="start-release">' + esc(m.release) + '</b>' + rev + '</div>'
+      : '<div class="st-tb st-fade" data-st-box="tb" style="' + stDelay(1.7) + '">' + [['Project', 'IDLE PM'], ['Sheet', 'START'], ['Scale', '1 : 1'], ['Release', esc(m.release)]].map(function (c, i) {
+        return '<div><span class="label">' + c[0] + '</span><b' + (i === 3 ? ' data-test="start-release"' : '') + '>' + c[1] + '</b>' + (i === 3 ? rev : '') + '</div>';
+      }).join('') + '</div>';
+    // Desktop: the panels sit where the board puts them; phone: one column, the saved run first.
+    return h + (phone ? sv + nr + lr : lr + sv + nr) + row + tb;
+  }
+  // The sheet for one layout: kept between showings (with its plant map), its other parts rebuilt.
+  function startSheet(kind) {
+    let s = startSheets[kind];
+    if (s) return s;
+    const sheet = document.createElement('div');
+    sheet.className = 'st-sheet st-' + kind;
+    sheet.setAttribute('role', 'dialog'); sheet.setAttribute('aria-modal', 'true'); sheet.setAttribute('aria-labelledby', 'st-title'); sheet.setAttribute('aria-describedby', 'st-tag');
+    sheet.tabIndex = -1;
+    sheet.dataset.test = 'start-sheet';
+    sheet.innerHTML = '<div class="st-shadow" aria-hidden="true"></div><div class="st-paper">' + SS.map(kind) +
+      '<svg class="st-frame" aria-hidden="true" focusable="false"></svg><div class="st-content"></div></div><div class="st-roll" aria-hidden="true"><i></i><i></i></div>';
+    s = startSheets[kind] = { sheet: sheet, paper: sheet.querySelector('.st-paper'), frame: sheet.querySelector('.st-frame'), content: sheet.querySelector('.st-content') };
+    return s;
+  }
+  // Show the layer: the dim, the unroll and the drawing start again; the map carries on where it was.
+  function showStartLayer(kind, intro) {
+    const s = startSheet(kind);
+    startEl.hidden = false;
+    startEl.classList.remove('st-off');
+    if (!startEl.querySelector('.st-dim')) startEl.insertAdjacentHTML('afterbegin', '<div class="st-dim" aria-hidden="true"></div>');
+    Object.keys(startSheets).forEach(function (k) { if (k !== kind && startSheets[k].sheet.parentNode) startSheets[k].sheet.remove(); });
+    if (s.sheet.parentNode !== startEl) startEl.appendChild(s.sheet);
+    clearTimeout(startTimer); startTimer = null;
+    startIntro = intro && !reducedMotion();
+    startEl.classList.toggle('st-done', !startIntro);
+    startEl.dataset.intro = startIntro ? 'running' : 'done';
+    if (startIntro) {
+      [startEl.querySelector('.st-dim'), s.sheet.querySelector('.st-shadow'), s.sheet.querySelector('.st-roll'), s.paper].forEach(function (el) {
+        el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
+      });
+      startAt = performance.now();
+      startTimer = setTimeout(finishIntro, SS.INTRO_MS);
+    }
+  }
+  function hideStart() {
+    startOn = false; startTop = false; startKey = '';
+    clearTimeout(startTimer); startTimer = null; startIntro = false;
+    startEl.classList.add('st-off');
+    startEl.inert = true;
+    // The panels and the dim go (the plant map stays, paused): nothing hidden here answers a query for a button or lies
+    // over the board. The dim is put back when the screen shows again.
+    Object.keys(startSheets).forEach(function (k) { startSheets[k].content.innerHTML = ''; startSheets[k].frame.innerHTML = ''; });
+    const dim = startEl.querySelector('.st-dim'); if (dim) dim.remove();
+    startEl.dataset.intro = 'off';
+  }
+  // The end of the intro (or a skip): everything in its finished place, focus on the main button.
+  function finishIntro() {
+    clearTimeout(startTimer); startTimer = null;
+    startIntro = false;
+    startEl.classList.add('st-done');
+    startEl.dataset.intro = 'done';
+    if (startOn && startTop) focusStart();
+  }
+  function focusStart(fallback) {
+    const s = startSheets[startKind];
+    if (!s) return;
+    const id = startFocus || fallback;
+    const want = id && s.content.querySelector('[data-test="' + id + '"]:not(:disabled)');
+    startFocus = null;
+    (want || s.content.querySelector('.st-primary') || s.sheet).focus();
+  }
+  // New content part-way through the intro joins the intro where it is (its animations jump to the time already passed).
+  function syncIntro(root) {
+    if (!startIntro || !root.getAnimations) return;
+    const t = performance.now() - startAt;
+    root.getAnimations({ subtree: true }).forEach(function (a) { try { a.currentTime = t; } catch (e) { /* not a timed animation */ } });
+  }
+  function renderStart(sc, top) {
+    if (!sc) { if (startOn) hideStart(); return; }
+    const kind = isPhone() ? 'phone' : 'desk';
+    const m = startModel(sc);
+    const key = kind + '|' + JSON.stringify(m);
+    const fresh = !startOn || kind !== startKind;
+    if (fresh) { showStartLayer(kind, !startOn); startKind = kind; }
+    startOn = true;
+    const s = startSheets[kind];
+    let had = null;
+    if (fresh || key !== startKey) {
+      had = document.activeElement && s.content.contains(document.activeElement) ? document.activeElement.getAttribute('data-test') : null;
+      startKey = key;
+      s.content.innerHTML = startHtml(sc, m, kind);
+      layoutStart();
+      syncIntro(s.content);
+    }
+    startEl.inert = !top;
+    if (top && startIntro) { if (fresh) s.sheet.focus(); } // the intro: focus waits on the sheet (finishIntro moves it)
+    // Focus: the primary when the screen appears, else where it was asked to go (back from a popup: the button that opened
+    // it; a refused seed: the field), else where it was before a redraw.
+    else if (top && (fresh || !startTop || startFocus)) focusStart(had);
+    else if (top && had) { const el = s.content.querySelector('[data-test="' + had + '"]'); if (el) el.focus(); }
+    startTop = top;
+  }
+  // Size (desktop: the 1120 x 740 sheet scaled down to fit, never up; phone: the screen less 12px each side) and the
+  // drafted lines for where the panels are.
+  function layoutStart() {
+    const s = startSheets[startKind];
+    if (!startOn || !s) return;
+    const desk = startKind === 'desk';
+    if (desk) {
+      const k = Math.min(1, (window.innerWidth - 40) / (SS.SIZE.desk.w + 28), (window.innerHeight - 40) / (SS.SIZE.desk.h + 12));
+      s.sheet.style.setProperty('--st-scale', Math.max(0.2, k).toFixed(4));
+    } else s.sheet.style.setProperty('--st-w', s.sheet.offsetWidth + 'px');
+    const pw = s.paper.clientWidth, ph = s.paper.clientHeight;
+    s.frame.setAttribute('viewBox', '0 0 ' + pw + ' ' + ph); s.frame.setAttribute('width', pw); s.frame.setAttribute('height', ph);
+    s.frame.innerHTML = SS.sheetFrame(startKind, pw, ph);
+    const c = s.content, lines = c.querySelector('.st-lines'), box = {};
+    c.querySelectorAll('[data-st-box]').forEach(function (el) { box[el.dataset.stBox] = { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight }; });
+    const cw = c.scrollWidth, ch = Math.max(c.clientHeight, c.scrollHeight);
+    const P = function (id, o) { const b = box[id]; return b ? Object.assign({ id: id, x: b.x, y: b.y, w: b.w, h: b.h }, o) : null; };
+    const tb = box.tb;
+    const panels = desk
+      ? [P('saved', { main: true, delay: 1.3 }), P('last', { pencil: true, delay: 1.35 }), P('new', { pencil: true, delay: 1.4 }), P('tb', { delay: 1.45, dividers: tb ? [1, 2, 3].map(function (i) { return tb.x + tb.w * i / 4; }) : [] })]
+      : [P('saved', { main: true, delay: 1.3 }), P('new', { delay: 1.4 }), P('last', { pencil: true, delay: 1.45 }), P('tb', { delay: 1.5 })];
+    const head = box.head, art = c.querySelector('.st-art');
+    // The phone's drawing scales with the sheet's width (no transform on a phone, so its box is in the sheet's px).
+    const routeY = desk ? SS.ROUTE.desk.y : head.y + SS.ROUTE.phone.y * (art ? art.getBoundingClientRect().width / SS.SIZE.phone.w : 1);
+    const inner = desk ? 20 : 13;
+    const spec = { cross: { y: routeY, from: inner + 6, to: cw - inner - 6, xs: desk ? [48, 640] : [28], top: inner + 6, bottom: ch - inner - 6 },
+      backs: ['tag', 'saved', 'new', 'last', 'row', 'tb'].map(function (id) { return box[id]; }).filter(Boolean),
+      panels: panels.filter(Boolean) };
+    lines.setAttribute('viewBox', '0 0 ' + cw + ' ' + ch); lines.setAttribute('width', cw); lines.setAttribute('height', ch);
+    lines.innerHTML = SS.panelLines(startKind, spec);
+    syncIntro(s.frame);
+    syncIntro(lines);
+  }
+  window.addEventListener('resize', function () { if (startOn) layoutStart(); });
+  function startStatsScreen() {
+    if (state && !passive) return { mode: 'stats', tab: 'overview', source: 'current' };
+    if (backdrop && backdrop.saved) return { mode: 'stats', tab: 'overview', source: 'entry', entry: H.entry(backdrop.state, backdrop.run, null, new Date().toISOString()) };
+    const L = SS.lastRun(history), e = L && history.find(function (x) { return x.id === L.id; });
+    return e ? { mode: 'stats', tab: 'overview', source: 'entry', entry: e } : null;
+  }
+  function startAction(a, btn) {
+    startFocus = btn.getAttribute('data-test');
+    if (a === 'continue') { if (state && !passive) closeScreen(); else screenAction('continue'); return; }
+    if (a === 'stats') { const sc = startStatsScreen(); if (sc) setScreen(Object.assign(sc, { back: screen })); return; }
+    if (a === 'history') { openInfo({ mode: 'history', view: 'games', filter: 'all' }); return; }
+    screenAction(a, btn); // play-seed (New Run with the seed filled in), import, export, export-raw
+  }
+  // Input during the intro only skips it: the press that skips never reaches a button (its click is swallowed), and a
+  // held key does not repeat into the button that gets focus.
+  startEl.addEventListener('pointerdown', function (ev) {
+    if (startIntro) { ev.preventDefault(); ev.stopPropagation(); startSwallowClick = true; finishIntro(); return; }
+    startSwallowClick = false;
+  }, true);
+  startEl.addEventListener('click', function (ev) {
+    if (startSwallowClick || startIntro) { startSwallowClick = false; ev.preventDefault(); ev.stopPropagation(); if (startIntro) finishIntro(); return; }
+    const b = ev.target.closest('button[data-st]');
+    if (b && !b.disabled && startOn && startTop) startAction(b.dataset.st, b);
+  }, true);
+  document.addEventListener('keydown', function (ev) {
+    if (!startOn || !startTop) return;
+    if (startIntro) { ev.preventDefault(); ev.stopPropagation(); startSwallowKey = ev.key; finishIntro(); return; }
+    if (startSwallowKey !== null && ev.key === startSwallowKey && ev.repeat) { ev.preventDefault(); ev.stopPropagation(); return; }
+    if (ev.key === 'Escape' && state && !passive) { ev.preventDefault(); ev.stopPropagation(); closeScreen(); } // from the Menu: back to the game
+  }, true);
+  document.addEventListener('keyup', function (ev) { if (ev.key === startSwallowKey) startSwallowKey = null; }, true);
+  startEl.addEventListener('input', function (ev) { if (ev.target.id === 'st-seed' && screen && screen.mode === 'start') screen.value = ev.target.value; });
+  // New run: the seed rules and the replace-your-run confirmation are the New Run popup's.
+  startEl.addEventListener('submit', function (ev) {
+    const form = ev.target.closest('[data-st-form]');
+    if (!form) return;
+    ev.preventDefault();
+    if (startIntro || !startTop) return;
+    const value = form.elements.seed.value;
+    startFocus = 'start-newrun';
+    const p = SV.parseSeed(value);
+    if (!p.ok) { startFocus = 'start-seed'; setScreen(Object.assign({}, screen, { value: value, seedError: p.reason })); return; }
+    const source = p.seed === null ? 'random' : url.seed !== undefined && p.seed === url.seed ? 'url' : 'chosen';
+    const here = Object.assign({}, screen, { value: value, seedError: null });
+    if (wouldDiscard()) setScreen({ mode: 'confirm-new', seed: p.seed, source: source, back: here });
+    else beginNewRun(p.seed, source);
+  });
+
   // ---------- tech tree screen (design/tech-tree.md section 2; Build 15: design/tree-v2.md) ----------
   // A screen popup like Stats: opened by the Tech tree button (and on a phone the Bonus counter), on its own at each quarter
   // close (Q1-Q3 once the next week is ready; Q4 from the won year's result, before Start Year), view-only between closes.
@@ -3729,7 +4019,7 @@
       body: '<div class="menu-body" data-test="menu">' + tabsHtml('Menu sections', MENU_TABS, t[0], 'menu-tab', function (id) { return MENU_TABS.find(function (x) { return x[0] === id; })[2] + '-toggle'; }, 'mtab-', 'menu-panel') +
         '<div role="tabpanel" id="menu-panel" data-test="' + t[2] + '" data-panel="' + t[0] + '" class="tab-panel" tabindex="0" aria-labelledby="mtab-' + t[0] + '">' + panel + '</div></div>',
       // Stats moved here from the top bar in Build 15.0 (the Tech tree button took its place).
-      secondary: [secBtn('data-test="menu-stats" data-sv="menu-stats"', 'Stats')],
+      secondary: [secBtn('data-test="menu-stats" data-sv="menu-stats"', 'Stats'), secBtn('data-test="menu-start" data-sv="menu-start"', 'Start screen')],
       primary: primaryBtn('data-test="menu-close" data-sv="close" data-esc', 'Close') };
   }
   // Clear past games; the current game's entry stays. Only the tab in control writes, so on the start screen this tab
@@ -3747,9 +4037,13 @@
     else if (store.isAvailable()) { const r = store.writeHistory(JSON.stringify(H.section(history))); if (r.ok) historyDirty = false; store.release(); }
     setScreen(Object.assign({}, screen.back, { filter: 'all', error: null }));
   }
+  // The start screen on page load (and again when another tab changes the save meanwhile): the board behind is redrawn
+  // from the save, and a seed already typed is kept.
   function showStart(error) {
     readSaved();
-    setScreen({ mode: 'start', owner: ownerWatch ? ownerWatch.owner : null, error: error || null });
+    drawBackdrop();
+    const was = screen && screen.mode === 'start' ? screen : null;
+    setScreen({ mode: 'start', owner: ownerWatch ? ownerWatch.owner : null, error: error || null, value: was ? was.value : url.seed !== undefined ? String(url.seed) : '' });
     watchOwner();
   }
   function beginNewRun(seed, source) {
@@ -3815,6 +4109,5 @@
     'The game is fully playable, but reloading or closing the tab starts over. Use Export backup (Menu, Run and backup) to keep your progress.');
   else if (url.warnings.length) showSaveNotice('url', url.warnings.join(' '));
   if (store.isAvailable()) reloadHistory();
-  if (store.isAvailable() && readSaved()) showStart();
-  else beginNewRun(url.seed, url.seed !== undefined ? 'url' : 'random');
+  showStart(); // 17.1: every page load starts on the start screen, with or without a save
 })();

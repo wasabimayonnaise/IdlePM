@@ -53,6 +53,8 @@ async function runFlow(browser, name) {
         if (!(opts && opts.countUp)) {
           for (let i = 0; i < 40 && await p.js('!!document.querySelector("[data-counting]")'); i++) await new Promise((r) => setTimeout(r, 100));
         }
+        // 17.1: opts.midAnimation takes it while things still move (the start screen's intro, caught mid-unroll).
+        if (opts && opts.midAnimation) return shoot(file);
         const moving = '!!(document.getAnimations && document.getAnimations().some((a) => a.playState === "running" && isFinite(a.effect && a.effect.getComputedTiming().endTime)))';
         for (let i = 0; i < 40 && await p.js(moving); i++) await new Promise((r) => setTimeout(r, 100));
         return shoot(file);

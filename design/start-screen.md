@@ -1,0 +1,119 @@
+# The start screen (release 17.1)
+
+The screen a player sees every time the page opens. It replaces the Continue / New Run popup of Builds 9 to 17.0.
+
+**Reference boards:** `design/boards/start-screen-desktop.dc.html` and `design/boards/start-screen-phone.dc.html`. They are copied unchanged from the design canvas: plain HTML, SVG and CSS inside the canvas's `<x-dc>`, `<helmet>` and support.js wrapper, which can be ignored. Every number on them is example data; the game shows real state.
+
+**Code:**
+- `src/start.js`: the drawings and the panel models. These are pure functions.
+- `src/startmap.js`: the plant map's data, taken from the boards.
+- `src/ui.js`, section "the start screen": the layer, the intro, the panels and the input.
+- `styles.css`, block "17.1: the start screen".
+
+## What it is
+
+- **When it shows.** On every page load, with or without a saved run, and from **Menu → Start screen** without a reload.
+- **The board behind it.** The real game board renders behind the screen, paused and dimmed: a dark overlay (rgba(6, 5, 11, .74)) with a 1.5px blur and saturation at .8.
+  - **Before a run is live in this tab,** the board is a picture of the saved run, or of a fresh run (the `?seed=` seed, else a random one) when nothing is saved. It is drawn once. It never ticks, is never saved and never takes the tab lock.
+  - **From the Menu,** it is the live run, paused by the Menu's own pause.
+- **Rules kept exactly.**
+  - The two-tab lock: the start screen warns when another tab is live, and Continue takes control as before.
+  - Every save and seed rule.
+  - The replace-your-run confirmation.
+  - Import and export, and the unreadable-save download.
+
+## Size
+
+- **Desktop:** a 1120 × 740 sheet, centred. It is scaled down (never up) to fit a smaller window: `min(1, (w − 40) / 1148, (h − 40) / 752)`. Nothing scrolls.
+- **Phone:** the screen less 12px on each side, so full width less 24px and full height less 24px. The phone layout is the game's own rule (`viewport.js`): ≤ 600px, or touch and portrait ≤ 760px.
+  - At 390 × 844 the content fits exactly, as on the board.
+  - On shorter phones (375 × 667, 320 × 640), the column scrolls inside the sheet. The page never scrolls.
+
+## The intro (about 3 seconds)
+
+The order follows the boards:
+1. The board dims.
+2. A paper roll unrolls the sheet from right to left (0.25 s to 1.15 s). The roll stays at the left edge.
+3. The sheet's double border and registration marks draw in.
+4. The panels' drafted frames, the construction lines and the backings fade in, from 1.3 s.
+5. The "Idle PM" lettering draws in: guides, faces, outlines, hatching, centre marks, then the dimensions.
+6. The route line and its five stations pop in.
+7. The panels rise in.
+8. The tagline appears last (3.1 s on desktop, 2.8 s on a phone).
+
+**Skipping.** A click, tap or key during the intro skips straight to the finished sheet.
+- That press does nothing else: its click is swallowed, and a held key's repeats are swallowed until it is released.
+- After the intro (finished or skipped), focus goes to the primary button: **Continue**, or **New run** when nothing is saved.
+
+**Reduced motion** (`prefers-reduced-motion: reduce`):
+- There is no intro and no roll.
+- The sheet shows finished, and the plant map is still and fully drawn.
+
+## The "Idle PM" name
+
+The name is not a font. It is the boards' drawn 3D block lettering, built in `start.js` from glyph outlines on a unit grid:
+- **Grid unit u:** 12.2px on desktop and 6.1px on a phone.
+- **Extrusion:** (1.86u, −1.38u).
+- **Arcs:** sampled 14 steps a quarter.
+- **Faces:**
+  - A face is drawn when its outward normal faces the extrusion.
+  - It is a top face (#2E2650) if its edge runs more across than up, else a side face (#1A1630 with a shade pattern).
+  - Faces are drawn back to front.
+- **On top of the faces:** the front outlines, section hatching, centre marks, guide lines and (on desktop) the 43.4 and 10 dimensions.
+
+Every number is rounded as the boards wrote it. A unit test checks the result against both boards:
+- All 53 faces match, in the same order, and every outline and mark matches.
+- The one exception is the desktop width dimension. The board drew it at an unrounded y = 69.164; the game draws 69.2.
+
+## The plant map
+
+Behind the panels, four made-up neighbourhoods are drawn and erased in turn: one every 32 s, on a 128 s loop.
+- The lines draw with a stroke dash; the drop marks blink.
+- The group is at .68 opacity, as on the boards.
+- **Data:** the boards' 142 paths per layout, stored relative in `startmap.js`. They decode to the boards' exact geometry (unit-tested).
+- **Pausing:** the map's animations pause whenever the start screen is hidden. The screen keeps its map between showings, so the loop never restarts.
+
+## Panels
+
+- **Saved run.**
+  - Shows the month and week, the year, the seed and the status, read from the real save. The status is "Paused", or "Opening pick" before the first pick, or "Year complete" at a finished year's recap.
+  - **Continue** is the glowing primary. **Export backup** sits beside it as a mini button.
+  - **No save:** "No saved run" and "Start a new run below". New run then becomes the glowing primary.
+  - **Unreadable save:** "Can't be loaded", the reason, and the unreadable-save download.
+  - **Another tab live:** the warning appears under the summary.
+- **New run.**
+  - A labelled **Seed** field (blank = random; 0 to 4,294,967,295, with the same validation and messages as the New Run popup), prefilled from `?seed=`.
+  - The **New run** button, and **Import backup** as a mini button.
+  - Over a run that would be lost, New run asks first, with the existing confirmation. Cancel returns to the start screen with the typed seed kept.
+- **Last run.**
+  - Shows the most recently played Finished or Abandoned game in History.
+  - Raw passings against the annual goal, with a bar. The gold mark is the goal.
+  - A stamp:
+    - "PASSED BY n" in the success colour;
+    - "MISSED BY n" in warn;
+    - "ABANDONED" in grey.
+  - Months met (n / 12), issues and Follow Ups. "Not tracked" appears where the save could not count a value.
+  - **Play this seed** opens New Run with the seed filled in: the History screen's behaviour.
+  - **No ended game in History:** "No finished runs yet" and no numbers.
+- **Stats and History.** They open the existing screens over the start screen, and closing them returns to it (focus back on the button).
+  - **Stats** is the live run's. Without one, it is the saved run's. Without that, it is the Last run's. It is disabled when none exists.
+- **Title block.** IDLE PM · START · 1 : 1 · the release (`IDLEPM_RELEASE`), with the build in a revision triangle.
+
+## Buttons
+
+The game's own chamfered buttons, not the boards' outline buttons (the game has no outline style):
+- The glowing primary uses `.st-primary` with the 16.1 glow round its cut corners.
+- The other buttons use the ghost style.
+- Export and Import use the mini style.
+
+Every button and the seed field are real elements with labels.
+
+## Where the game differs from the boards
+
+The game wins where they disagree:
+- **Buttons:** ghost and primary, as above, instead of outline buttons.
+- **Phone tagline:** the board put it over the route line. The game sets it between the name and the route, on one line (12px; smaller below 390px).
+- **Phone Last run:** the board leaves out months met, issues and Follow Ups and stamps a short "MISSED". The game shows all three and the full stamp text ("MISSED BY 15,690"), as the spec asks. Its heading drops the year to stay on one line.
+- **Import backup and Export backup** are kept on the start screen, as mini buttons. The old start screen had them, and they are the way to recover a run without the Menu.
+- **Status words:** the boards only show "Paused". The game also says "Opening pick" and "Year complete" when those are true.
+- **Width dimension:** rounded to 0.1px (69.2, not the board's 69.164).

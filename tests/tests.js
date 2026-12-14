@@ -3,7 +3,7 @@
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
   const PM = isNode
-    ? { config: require('../src/config.js'), scoring: require('../src/scoring.js'), engine: require('../src/engine.js'), feedback: require('../src/feedback.js'), sheet: require('../src/sheet.js'), save: require('../src/save.js'), stats: require('../src/stats.js'), tree: require('../src/tree.js'), history: require('../src/history.js'), statsui: require('../src/statsui.js') }
+    ? { config: require('../src/config.js'), scoring: require('../src/scoring.js'), engine: require('../src/engine.js'), feedback: require('../src/feedback.js'), sheet: require('../src/sheet.js'), save: require('../src/save.js'), stats: require('../src/stats.js'), tree: require('../src/tree.js'), history: require('../src/history.js'), statsui: require('../src/statsui.js'), start: require('../src/start.js') }
     : root.IdlePM;
   const AP = isNode ? require('./autoplay.js') : root.IdlePMAutoplay;
   const suite = factory(PM, AP);
@@ -6359,6 +6359,105 @@
     const y = fcGame(['big-job-energy', 'audit-proof'], [aj('A', 0.01, { housings: 4, passings: 200 }), aj('B', 0.02, { housings: 2 })], { cards: [['activation-milestoneCredit', 'B']] });
     E.startWeek(y, T0); settle(y);
     eq(lastLine(y, 'audit-proof').reason, '25% of 110 bonus passings from other cards', 'sign-offs 40 + 40, Big Job Energy 30'); eq(lastLine(y, 'audit-proof').amount, 28);
+  });
+
+  // ---------- release 17.1: the start screen (design/start-screen.md) ----------
+  test('17.1 start screen: the lettering, the route and the sheet lines come out the same on every call (fixed ids, no randomness)', function () {
+    const SS = PM.start;
+    ['desk', 'phone'].forEach(function (k) {
+      const a = SS.lettering(k), b = SS.lettering(k);
+      eq(a.body, b.body, k + ' lettering'); eq(a.defs, b.defs, k + ' lettering defs');
+      eq(SS.route(k), SS.route(k), k + ' route');
+      eq(SS.sheetFrame(k, 366, 820), SS.sheetFrame(k, 366, 820), k + ' sheet frame');
+      const spec = { panels: [{ id: 'saved', x: 10, y: 20, w: 300, h: 120, main: true, delay: 1.3 }], backs: [{ x: 10, y: 20, w: 300, h: 120 }], cross: { y: 200, from: 20, to: 340, xs: [28], top: 20, bottom: 800 } };
+      eq(SS.panelLines(k, spec), SS.panelLines(k, spec), k + ' panel lines');
+      assert(!/NaN|undefined/.test(a.body + SS.route(k) + SS.panelLines(k, spec) + SS.sheetFrame(k, 366, 820)), k + ': no NaN or undefined in the drawings');
+    });
+    assert(SS.lettering('desk').body !== SS.lettering('phone').body, 'the phone has its own (smaller) lettering');
+  });
+  // Node only (it reads the boards in design/boards).
+  if (typeof module === 'object' && module.exports) test('17.1 start screen: the "Idle PM" lettering and the plant map are the boards\' drawings (design/boards, both layouts)', function () {
+    const fs = require('fs'), path = require('path'), SS = PM.start;
+    const ds = function (h) { return Array.from(h.matchAll(/ d="([^"]+)"/g), function (m) { return m[1].replace(/9\.899999999999999/g, '9.9'); }); };
+    // Absolute points of a path (M, L, l, h, v, Z), to 0.1 px: the map's data is stored relative, the boards' absolute.
+    const pts = function (d) {
+      const n = []; let cx = 0, cy = 0, sx = 0, sy = 0, cmd; const t = d.match(/[MLlhvZ]|-?[0-9.]+/g);
+      for (let k = 0; k < t.length;) {
+        if (/[A-Za-z]/.test(t[k])) { cmd = t[k++]; if (cmd === 'Z') { cx = sx; cy = sy; } continue; }
+        if (cmd === 'M') { cx = +t[k]; cy = +t[k + 1]; sx = cx; sy = cy; k += 2; cmd = 'L'; } else if (cmd === 'L') { cx = +t[k]; cy = +t[k + 1]; k += 2; }
+        else if (cmd === 'l') { cx += +t[k]; cy += +t[k + 1]; k += 2; } else if (cmd === 'h') cx += +t[k++]; else cy += +t[k++];
+        n.push(cx.toFixed(1) + ',' + cy.toFixed(1));
+      }
+      return n.join(' ');
+    };
+    [['desk', 'start-screen-desktop'], ['phone', 'start-screen-phone']].forEach(function (b) {
+      const html = fs.readFileSync(path.join(__dirname, '..', 'design', 'boards', b[1] + '.dc.html'), 'utf8');
+      const after = html.slice(html.indexOf('hatch3"'));
+      const board = new Set(ds(after.slice(0, after.indexOf('<div'))));
+      const mine = ds(SS.lettering(b[0]).body).filter(function (d) { return d.indexOf('M0 ') !== 0; });
+      assert(mine.length > 25, b[0] + ': the lettering has its outlines and marks (' + mine.length + ' paths)');
+      // The 53 side and top faces: the board's polygons, in the board's order (back to front).
+      const polys = function (h) { return Array.from(h.matchAll(/<polygon [^>]*?points="([^"]+)"/g), function (m) { return m[1]; }); };
+      const bp = polys(after.slice(0, after.indexOf('<div'))), mp = polys(SS.lettering(b[0]).body);
+      eq(mp.length, 53, b[0] + ': 53 faces'); eq(mp.join('|'), bp.join('|'), b[0] + ': the faces are the board\'s, in its order');
+      const off = mine.filter(function (d) { return !board.has(d); });
+      // The desktop width dimension (its line and its arrowheads): the board drew it at an unrounded y of 69.164 and 75.164;
+      // ours is to 0.1 px (69.2, 75.2), 0.04 px lower.
+      assert(off.length <= (b[0] === 'desk' ? 2 : 0) && off.every(function (d) { return /^M70\.0 (69|75)\.2 /.test(d); }), b[0] + ': lettering paths not on the board: ' + off.map(function (d) { return d.slice(0, 60); }).join(' | '));
+      const i = html.indexOf('style="opacity:.68"'), j = html.indexOf('</g>', html.lastIndexOf('class="mpf"'));
+      const bm = ds(html.slice(i, j)), mm = ds(SS.map(b[0]));
+      eq(mm.length, bm.length, b[0] + ' map: as many paths as the board');
+      eq(mm.filter(function (d, k) { return pts(d) !== pts(bm[k]); }).length, 0, b[0] + ' map: every path is the board\'s');
+    });
+  });
+  test('17.1 start screen: the plant map draws four neighbourhoods 32 s apart on a 128 s loop, in both layouts', function () {
+    const SS = PM.start;
+    eq(SS.MAP_CYCLE_S, 128); eq(SS.MAP_STEP_S * SS.MAP_AREAS, SS.MAP_CYCLE_S, 'four 32 s steps fill the loop');
+    ['desk', 'phone'].forEach(function (k) {
+      const st = SS.mapStarts(k);
+      eq(st.length, 4, k + ': four neighbourhoods');
+      for (let i = 1; i < st.length; i++) near(st[i] - st[i - 1], 32, k + ': 32 s apart', 0.05);
+      const m = SS.map(k);
+      assert(/data-test="start-map"/.test(m) && /class="mp"/.test(m) && /class="mpf"/.test(m), k + ': drawn lines and blinking marks');
+      const delays = Array.from(m.matchAll(/animation-delay:(-?[0-9.]+)s/g), function (x) { return +x[1]; });
+      assert(delays.length > 100 && delays.every(function (d) { return d >= 0 && d < 128; }), k + ': every delay inside the loop');
+    });
+  });
+  test('17.1 start screen: the Saved run panel says month, week, year, seed and Paused (or the opening pick, or a finished year)', function () {
+    const SS = PM.start;
+    const m = SS.savedModel({ month: 'March', weekOfMonth: 2, year: 1, seed: 4021, phase: 'ready', runComplete: false });
+    eq(m.heading, 'March · Week 2'); eq(m.year, 1); eq(m.seed, 4021); eq(m.status, 'Paused');
+    eq(SS.savedModel({ month: 'January', weekOfMonth: 1, year: 1, seed: 1, phase: 'opening' }).status, 'Opening pick');
+    eq(SS.savedModel({ month: 'December', weekOfMonth: 4, year: 1, seed: 1, phase: 'recap', runComplete: true }).status, 'Year complete');
+    // From a real save: summarize gives what the panel needs.
+    const s = E.newRun(PM.config, { seed: 77 }), run = { id: 'r', build: PM.save.BUILD, seed: 77, seedSource: 'chosen', custom: false, customOptions: [], startedAt: new Date(0).toISOString() };
+    const env = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, run, {}, new Date(0).toISOString(), [])));
+    assert(env.ok, 'the save parses');
+    const sm = SS.savedModel(PM.save.summarize(env.envelope));
+    eq(sm.heading, 'January · Week 1'); eq(sm.seed, 77); eq(sm.year, 1);
+  });
+  test('17.1 start screen: Last run is the latest Finished or Abandoned game; stamps PASSED BY, MISSED BY, ABANDONED; Not tracked kept', function () {
+    const SS = PM.start, NT = PM.stats.NOT_TRACKED;
+    const stats = function (raw, goal, met, issues, clicks) { return { delivery: { yearRaw: raw, yearTarget: goal, monthsMet: met, met: new Array(12).fill(false) }, issues: { count: issues }, clicks: clicks }; };
+    eq(SS.lastRun([]), null, 'no history: nothing');
+    eq(SS.lastRun([{ id: 'a', status: 'in progress', lastPlayed: '2026-01-02', seed: 1, year: 1, stats: stats(1, 2, 0, 0, { total: 0 }) }]), null, 'a game in progress is not a last run');
+    const h = [
+      { id: 'old', status: 'finished', lastPlayed: '2026-01-01T00:00:00Z', seed: 5, year: 1, stats: stats(70000, 63900, 9, 14, { total: 1200 }) },
+      { id: 'new', status: 'finished', lastPlayed: '2026-03-01T00:00:00Z', seed: 4021, year: 2, stats: stats(48210, 63900, 7, 31, { total: 2480 }) },
+      { id: 'now', status: 'in progress', lastPlayed: '2026-04-01T00:00:00Z', seed: 9, year: 1, stats: stats(1, 1, 0, 0, { total: 0 }) }
+    ];
+    const L = SS.lastRun(h);
+    eq(L.id, 'new', 'the most recently played ended game'); eq(L.seed, 4021); eq(L.year, 2);
+    eq(L.raw, 48210); eq(L.goal, 63900); near(L.share, 48210 / 63900, 'the bar');
+    eq(L.stamp.kind, 'missed'); eq(L.stamp.text, 'MISSED BY 15,690');
+    eq(L.monthsMet, 7); eq(L.months, 12); eq(L.issues, 31); eq(L.followUps, 2480);
+    const P = SS.lastRun([h[0]]);
+    eq(P.stamp.kind + ' ' + P.stamp.text, 'passed PASSED BY 6,100'); eq(P.share, 1, 'the bar stops at the goal');
+    const A = SS.lastRun([{ id: 'x', status: 'abandoned', lastPlayed: '2026-05-01', seed: 3, year: 1, stats: stats(900, 63900, 0, NT, NT) }]);
+    eq(A.stamp.kind + ' ' + A.stamp.text, 'abandoned ABANDONED');
+    eq(A.issues, NT, 'issues not tracked'); eq(A.followUps, NT, 'Follow Ups not tracked'); eq(A.monthsMet, 0);
+    const old = SS.lastRun([{ id: 'y', status: 'finished', lastPlayed: '2026-05-01', seed: 3, year: 1, stats: {} }]);
+    eq(old.raw, null); eq(old.monthsMet, NT); eq(old.issues, NT); eq(old.followUps, NT);
   });
 
   return { run: run };
