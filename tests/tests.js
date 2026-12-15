@@ -6681,6 +6681,9 @@
     eq(JSON.stringify(L.nextIssuePlan), '{"year":1,"week":2,"atMs":9000,"stage":"construction"}', 'the plan made already, kept');
     const f = E.forecastView(L);
     eq(f.stage + ' ' + f.title, 'construction null', 'Forecast still shows its milestone (no issue named)');
+    // Saved in the forecast week itself (no week plan after the migration): the milestone it showed.
+    L.nextIssuePlan = null; L.abilities.forecast = { year: 1, week: L.week, stage: 'ce' };
+    eq(E.forecastView(L).stage + ' ' + E.forecastView(L).current, 'ce true', 'a Build 17 Forecast of the running week');
   });
 
   test('general notes (Build 18): Forecast\'s line on a phone, after the cards\' and before the report', function () {

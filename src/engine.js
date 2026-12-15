@@ -3473,7 +3473,8 @@
     const f = state.abilities && state.abilities.forecast;
     if (!f || gameWeeks(state) >= (f.year - 1) * totalWeeks(state) + f.week - EPS) return null;
     const at = function (p) { return p && p.year === f.year && p.week === f.week ? p : null; };
-    const p = at(state.nextIssuePlan) || at(state.weekPlan) || { atMs: null, stage: f.stage || null, templateId: null };
+    // No plan for it: a Build 17 record from a save made in its week (it kept the milestone it showed).
+    const p = at(state.nextIssuePlan) || at(state.weekPlan) || { atMs: f.stage ? 0 : null, stage: f.stage || null, templateId: null };
     const off = p.off ? Object.assign({}, p.off, { title: issueTitle(state, p.off.templateId) }) : null;
     return { year: f.year, week: f.week, stage: p.atMs === null ? null : p.stage, templateId: p.atMs === null ? null : p.templateId || null,
       title: p.atMs === null ? null : issueTitle(state, p.templateId), off: off,
