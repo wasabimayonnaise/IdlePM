@@ -169,7 +169,8 @@
     // timing kept, as a test option may have set them). An issue plan made already is kept as it was (a milestone, no
     // issue named): it happens as in Build 17, the issue drawn when it fires, so a Forecast shown stays true. The repeat
     // rules start from this year's issue log (and an open issue): each issue seen, and the last one in each milestone.
-    // The fun issues seen start empty.
+    // The fun issues seen start empty. An open issue keeps its options and its held result, its effects translated one to
+    // one into Build 18's kinds (engine upgradeIssueKinds: City requests more drawings keeps its fixed 0.5-day redo).
     8: function (e) {
       e.version = 9;
       const s = e.state, c = s.config, old = c.issues;
@@ -185,6 +186,8 @@
       s.funSeen = []; s.funEver = [];
       s.weekPlan = null;
       if (s.nextIssuePlan === undefined) s.nextIssuePlan = null;
+      // An open issue keeps its options, in Build 18's effect kinds (spec 10.15).
+      E.upgradeIssueKinds(s);
       return e;
     }
   };
@@ -448,6 +451,8 @@
     const hist = H.parse(env.history);
     delete env.history;
     try { env = migrate(env, options.migrations, target); } catch (e) { return { ok: false, reason: e.message }; }
+    // A version 9 save made before Build 18's effect kinds (an unreleased build's) gets them the same way; no change otherwise.
+    if (env.version === 9 && env.state && env.state.config) E.upgradeIssueKinds(env.state);
     try {
       validateRun(env.run);
       validateRawState(env.state);

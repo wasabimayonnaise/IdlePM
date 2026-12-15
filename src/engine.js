@@ -377,7 +377,8 @@
     const less = add.reduce(function (a, x) { return a + Math.min(0, x.value); }, 0);
     if (less) slots = Math.max(Math.min(slots, 1), slots + less);
     const now = absNow(state);
-    state.tempMods.forEach(function (m) { if (m.stage === stageId && m.untilAbs > now + EPS) slots += m.add; });
+    // Issues v2: a slow or stop (speed, no add) never counts here.
+    state.tempMods.forEach(function (m) { if (m.stage === stageId && typeof m.add === 'number' && m.untilAbs > now + EPS) slots += m.add; });
     slots += abilitySlots(state, stageId);
     return Math.max(0, Math.floor(slots));
   }
@@ -407,8 +408,21 @@
     const pct = effectValue(state, card, e) * Math.min(n, e.cap || Infinity);
     return e.capPct !== undefined ? Math.min(e.capPct, pct) : pct;
   }
-  // Planning Offsite: the milestone does no work this week (its rate and its Follow Ups are 0).
-  function stopped(state, stageId) { return cardEffects(state, 'stop', 'noWork', stageId).length > 0; }
+  // Planning Offsite: the milestone does no work this week (its rate and its Follow Ups are 0). Issues v2: so does an issue's
+  // `stop` while it lasts (spec 2.2; it stops Follow Ups and the automatic ones too, a `slow` does not).
+  function stopped(state, stageId) { return !!stopBy(state, stageId); }
+  // What stops the milestone now: the card's name, or the issue's title; null when it works.
+  function stopBy(state, stageId) {
+    const card = cardEffects(state, 'stop', 'noWork', stageId)[0];
+    if (card) return card.def.name;
+    const now = absNow(state), m = state.tempMods.find(function (x) { return x.stage === stageId && x.speed === 0 && x.untilAbs > now + EPS; });
+    return m ? m.title || 'An issue' : null;
+  }
+  // Issues v2: the milestone's speed share from its issues' `slow`s (several multiply; a `stop` is 0).
+  function issueSpeed(state, stageId) {
+    const now = absNow(state);
+    return state.tempMods.reduce(function (f, m) { return m.stage === stageId && typeof m.speed === 'number' && m.untilAbs > now + EPS ? f * m.speed : f; }, 1);
+  }
   // Tech tree speed: the start node and line 1's first upgrade, the housing-count upgrades, the aged-queue upgrade, the
   // closeout upgrades (once a unit is 80% done), Lessons Learned and Mobilized Crew. 0 with an empty tree.
   function treeSpeed(state, job, stageId, unit) {
@@ -423,7 +437,8 @@
   }
   function rate(state, job, stageId, unit) {
     if (stopped(state, stageId)) return 0;
-    return stageById(state, stageId).speed * (1 + speedBonus(state, job, stageId, unit) / 100) * abilityRate(state, stageId) * markedRate(state, job, stageId) * DAYS / weekMs(state);
+    return stageById(state, stageId).speed * (1 + speedBonus(state, job, stageId, unit) / 100) * abilityRate(state, stageId) * markedRate(state, job, stageId) *
+      issueSpeed(state, stageId) * DAYS / weekMs(state);
   }
   // Interns (rule 16): a Job marked as the card's (it started in the card's extra slot) works at the card's share of its
   // speed (at most all of it) until it leaves the milestone. 1 for every other Job.
@@ -651,15 +666,28 @@
   }
 
   // ---------- stage entry, queues, slots ----------
+  // Issues v2: job.redo[stage] (a send-back's work there, instead of the Job's own work), job.parked[stage] (the units a
+  // send-back took it away from, restored as they were: no onEnter cards again) and job.extraOnce[stage] (`later` work
+  // added once, on the first housing) are read and cleared here.
+  function takeMark(job, key, stageId) {
+    const o = job[key];
+    if (!o || o[stageId] === undefined) return undefined;
+    const v = o[stageId];
+    delete o[stageId];
+    if (!Object.keys(o).length) delete job[key];
+    return v;
+  }
   function enterStage(state, job, stageId, opts) {
     opts = opts || {};
     const st = stageById(state, stageId);
     const extra = job.extra[stageId] || 0;
     job.extra[stageId] = 0;
+    const once = takeMark(job, 'extraOnce', stageId) || 0, redo = takeMark(job, 'redo', stageId), parked = takeMark(job, 'parked', stageId);
     leaveStage(job);
     job.stage = stageId;
     job.enteredAbs = absNow(state);
-    if (opts.front) {
+    // A Job coming back to a milestone it was sent back from goes to the front of the queue (it had started there).
+    if (opts.front || parked) {
       const q = stageJobs(state, stageId).filter(function (j) { return j !== job; });
       job.seq = (q.length ? Math.min.apply(null, q.map(function (j) { return j.seq; })) : state.seq) - 1;
     } else {
@@ -673,14 +701,22 @@
       }
       placeByCard(state, job, stageId);
     }
+    if (parked) {
+      job.cur = parked.cur || null;
+      job.h = parked.h || null;
+      const open = job.cur ? [job.cur] : job.h.filter(function (h) { return !h.done; });
+      open.forEach(function (u, i) { const d = extra + (i === 0 ? once : 0); u.work += d; u.issue = (u.issue || 0) + d; });
+      return;
+    }
     if (st.level === 'job') {
-      job.cur = { work: (opts.work !== undefined ? opts.work : job.work[stageId]) + extra, progress: 0, active: false, issue: (opts.issue || 0) + extra };
+      const own = redo !== undefined ? redo : job.work[stageId], add = extra + once;
+      job.cur = { work: (opts.work !== undefined ? opts.work : own) + add, progress: 0, active: false, issue: (opts.issue || (redo !== undefined ? redo : 0)) + add };
       job.h = null;
       if (job.permitKept && stageId === 'permit') { job.cur.progress = Math.min(job.permitKept, job.cur.work * 0.95); delete job.permitKept; }
       if (stageId === 'permit') delete job.permitBack;
     } else {
       job.cur = null;
-      job.h = job.work[stageId].map(function (w) { return { work: w + extra, progress: 0, active: false, done: false, issue: extra }; });
+      job.h = job.work[stageId].map(function (w, i) { const add = extra + (i === 0 ? once : 0); return { work: w + add, progress: 0, active: false, done: false, issue: add }; });
       // Material Stockpile: a Job arriving in the milestone starts its first housing part done (at most 95%).
       const fd = cardEffects(state, 'onEnter', 'firstDone', stageId, job);
       if (fd.length && job.h.length) {
@@ -700,6 +736,8 @@
 
   // A Job leaving its milestone drops that milestone's extra-slot mark (rule 16) and the player's reorder (rule 4).
   function leaveStage(job) {
+    // Issues v2: the mark of a visit a send-back caused ends as the Job leaves that milestone.
+    if (job.backVisit && job.backVisit === job.stage) delete job.backVisit;
     ['slotCard', 'moved'].forEach(function (k) {
       if (!job[k]) return;
       delete job[k][job.stage];
@@ -1169,32 +1207,102 @@
     const r = opt.requires;
     if (!r) return true;
     if (r.minSlots && stageSlots(state, r.stage) < r.minSlots) return false;
-    if (r.otherActive && !otherActiveJob(state, job)) return false;
+    if (r.otherActive && !(job && otherActiveJob(state, job))) return false;
     return true;
   }
   function otherActiveJob(state, job) {
     return stageJobs(state, job.stage).find(function (j) { return j !== job && activeCount(j) > 0; }) || null;
   }
+  // Effects that add work on the issue's milestone (shielded by its shields), and every kind that adds work (Rollback,
+  // Contingency Route).
+  const WORK_HERE = ['delay', 'everyHousing', 'every', 'other'];
+  const isWork = function (e) { return WORK_HERE.indexOf(e.type) >= 0 || e.type === 'later'; };
+  const isBonus = function (e) { return e.type === 'bonus'; };
+
+  // ---------- issue effects (Issues v2, spec 2.2) ----------
+  // The milestone an effect acts on: its own stage (slot, slow, stop, later) or the issue's.
+  function effStage(issue, eff) { return eff.stage || issue.stage; }
+  function issueJob(state, issue) { return issue.jobId ? jobById(state, issue.jobId) || null : null; }
+  function activeJobs(state, stageId) { return stageJobs(state, stageId).filter(function (j) { return activeCount(j) > 0; }); }
+  // An `other` effect's Job: the one named when the issue was built, while it is still active there; else null.
+  function otherJob(state, issue) {
+    const j = issue.otherJobId ? jobById(state, issue.otherJobId) : null;
+    return j && j.stage === issue.stage && activeCount(j) > 0 ? j : null;
+  }
+  function bonusAmount(state, eff) {
+    if (typeof eff.amount === 'number') return eff.amount;
+    const t = state.config.issues.bonus || {};
+    return t[eff.size] || 0;
+  }
+  // A `slow` or `stop`'s end: its workdays from now, or the end of the week ('week').
+  function untilOf(state, eff) {
+    return eff.days === 'week' ? (state.week - 1) * weekMs(state) + weekMs(state) : absNow(state) + eff.days * dayMs(state);
+  }
+  // A send-back's work (spec 4.2): { from, to, design, permit (null: Permitting restarts with its own work), keep } in
+  // workdays. The Design redo is a share of the Job's own Design work (or a fixed redoDays, an open issue from Build 17),
+  // cut by the Design shield and by Paperless Filing's faster redo (spec 10.6: any Design redo). eff.scale: the tree's
+  // cuts (Post-Mortem and the like).
+  function sendBackWork(state, job, eff) {
+    const c = state.config.issues.sendBack || { design: 0.35, permitAfterDesign: 0.4, permit: 0.6 }, scale = eff.scale === undefined ? 1 : eff.scale;
+    const from = job.stage, out = { from: from, to: eff.to, design: null, permit: null, keep: eff.keep || 0 };
+    const permitWork = function (share) { return job.permitRequired === false ? 0 : round2(share * scale * workSum(job.work.permit)); };
+    if (eff.to === 'design') {
+      const base = eff.redoDays !== undefined ? eff.redoDays * scale : c.design * scale * workSum(job.work.design);
+      out.design = round2(base * shieldOf(state, 'design') / (1 + (eff.fast || 0) / 100));
+      if (from !== 'permit') out.permit = permitWork(c.permitAfterDesign);
+    } else out.permit = permitWork(c.permit);
+    return out;
+  }
+  function workSum(w) { return Array.isArray(w) ? w.reduce(function (a, b) { return a + b; }, 0) : w || 0; }
 
   function describeEffect(state, issue, eff) {
     const stageName = function (id) { return stageById(state, id).name; };
+    const st = issue.stage, here = stageName(st), housingLevel = function (id) { return stageById(state, id).level === 'housing'; };
+    const shielded = function (id) { return dayCount(round2(eff.days * shieldOf(state, id))); };
+    const nActive = function () { return activeJobs(state, st).length; };
+    const jobsNow = function (n) { return n + ' Job' + (n === 1 ? '' : 's') + ' active'; };
+    const laterText = function (stageId, perHousing) {
+      return ' of ' + stageName(stageId) + ' work later' + (housingLevel(stageId) ? perHousing ? ' (per housing)' : ', on its first housing' : '');
+    };
     switch (eff.type) {
-      case 'addWork': {
-        const days = round2(eff.days * shieldOf(state, issue.stage));
-        const who = eff.scope === 'allHousings' ? ' on every unfinished housing' : eff.scope === 'housing' ? ' on housing ' + (issue.housing + 1) : '';
-        return '+' + dayCount(days) + ' of ' + stageName(issue.stage) + ' work' + who + '.';
+      case 'delay':
+        return '+' + shielded(st) + ' of ' + here + ' work' + (issue.housing !== null && issue.housing >= 0 && housingLevel(st) ? ' on housing ' + (issue.housing + 1) : '') + '.';
+      case 'everyHousing': return '+' + shielded(st) + ' of ' + here + ' work on every unfinished housing.';
+      case 'every': {
+        const n = nActive();
+        if (eff.carry === 'later') return '+' + shielded(eff.stage) + laterText(eff.stage, eff.perHousing) + ', for every active ' + here + ' Job (' + n + ' now).';
+        return '+' + shielded(st) + (eff.carry === 'everyHousing' ? ' on every unfinished housing of every active ' : ' on every active ') + here + ' Job (' + n + ' now).';
       }
-      case 'addLaterWork': return '+' + dayCount(round2(eff.days * shieldOf(state, eff.stage))) + ' of ' + stageName(eff.stage) + ' work later' +
-        (stageById(state, eff.stage).level === 'housing' ? ' (per housing)' : '') + '.';
-      case 'tempSlots': return (eff.add > 0 ? '+' : '') + eff.add + ' ' + stageName(eff.stage) + ' slot for ' + dayCount(eff.days) + '. Active work is not interrupted.';
-      case 'passingsPct': {
-        const job = jobById(state, issue.jobId);
+      case 'other': {
+        const o = issue.otherJobId;
+        if (eff.raw) return 'No delay here; ' + o + ' takes +' + dayCount(eff.days) + ' on its active housing.';
+        return '+' + shielded(st) + ' on ' + (o ? o + ', another active ' + here + ' Job' : 'this Job (no other ' + here + ' Job is active)') + '.';
+      }
+      case 'later': return '+' + shielded(eff.stage) + laterText(eff.stage, eff.perHousing) + '.';
+      case 'slot': return (eff.add > 0 ? '+' : '') + eff.add + ' ' + stageName(effStage(issue, eff)) + ' slot for ' + dayCount(eff.days) + '. Active work is not interrupted.';
+      case 'slow': {
+        const id = effStage(issue, eff);
+        return stageName(id) + ' works ' + eff.pct + '% slower ' + (eff.days === 'week' ? 'for the rest of the week' : 'for ' + dayCount(eff.days)) + ' (' + jobsNow(activeJobs(state, id).length) + ').';
+      }
+      case 'stop': {
+        const id = effStage(issue, eff);
+        return stageName(id) + ' does no work for ' + dayCount(eff.days) + ' (' + jobsNow(activeJobs(state, id).length) + ').';
+      }
+      case 'passings': {
+        const job = issueJob(state, issue);
+        if (!job) return 'Passings ' + eff.pct + '%.';
         return 'Passings ' + job.passings + ' -> ' + passingChange(state, job, eff.pct).total + ' (' + eff.pct + '%).';
       }
-      case 'reworkTo': return 'Leaves Permitting, re-enters ' + stageName(eff.stage) + ' at the front of the queue for ' + dayCount(eff.days) +
-        ' of rework, then Permitting restarts at ' + Math.round(eff.permitFactor * 100) + '% of its original work' +
-        (eff.keep ? ', keeping ' + (eff.keep >= 1 ? 'all' : Math.round(eff.keep * 100) + '%') + ' of its progress.' : '.');
-      case 'divert': return 'No delay here; ' + issue.divertJobId + ' takes +' + dayCount(eff.days) + ' on its active housing.';
+      case 'sendBack': {
+        const job = issueJob(state, issue);
+        if (!job) return '';
+        const w = sendBackWork(state, job, eff), keep = w.keep ? ', keeping ' + (w.keep >= 1 ? 'all' : Math.round(w.keep * 100) + '%') + ' of its progress' : '';
+        const permit = w.permit ? ', then ' + stageName('permit') + ' (+' + dayCount(w.permit) + ')' : '';
+        if (w.to === 'permit') return 'Goes back to ' + stageName('permit') + ' for a new permit (+' + dayCount(w.permit) + '), then back to ' + stageName(w.from) + ' where it left off.';
+        if (w.from === 'permit') return 'Goes back to ' + stageName('design') + ' at the front of the queue for a redo (+' + dayCount(w.design) + '), then ' + stageName('permit') + ' restarts' + keep + '.';
+        return 'Goes back to ' + stageName('design') + ' for a redo (+' + dayCount(w.design) + ')' + permit + ', then back to ' + stageName(w.from) + ' where it left off.';
+      }
+      case 'bonus': return 'Pays ' + bonusAmount(state, eff) + ' bonus passings.';
       default: return '';
     }
   }
@@ -1208,12 +1316,15 @@
     out[out.length - 1] = out[out.length - 1].replace(/\.$/, '') + ' · ' + u.join(' · ');
     return out;
   }
+  // job: the drawn Job, or null for a milestone-wide issue (spec 2.1: issue.wide, no Job, no housing).
   function buildIssue(state, tpl, job) {
-    const activeIdx = job.h ? job.h.findIndex(function (h) { return h.active; }) : null;
-    const issue = { id: 'ISS-W' + state.week + '-' + (state.issueLog.length + 1), templateId: tpl.id, jobId: job.id, stage: tpl.stage,
-      week: state.week, atMs: state.simMs, title: tpl.title, text: tpl.text, housing: activeIdx, divertJobId: null, options: [] };
-    const other = otherActiveJob(state, job);
-    if (other) issue.divertJobId = other.id;
+    const activeIdx = job && job.h ? job.h.findIndex(function (h) { return h.active; }) : null;
+    const issue = { id: 'ISS-W' + state.week + '-' + (state.issueLog.length + 1), templateId: tpl.id, jobId: job ? job.id : null, stage: tpl.stage,
+      week: state.week, atMs: state.simMs, title: tpl.title, text: tpl.text, housing: activeIdx, otherJobId: null, options: [] };
+    if (!job) issue.wide = true;
+    // An `other` effect's Job is named now (the first other active Job there), so the popup can say which.
+    const other = job ? otherActiveJob(state, job) : null;
+    if (other) issue.otherJobId = other.id;
     const describe = function (effects) {
       return effects.length ? effects.map(function (e) { return describeEffect(state, issue, e); }) : ['No delay.'];
     };
@@ -1224,8 +1335,9 @@
     const shieldNames = function (effects) {
       const out = [];
       effects.forEach(function (e) {
-        const st = e.type === 'addWork' ? tpl.stage : e.type === 'addLaterWork' || e.type === 'reworkTo' ? e.stage : null;
-        if (st && e.days > 0) cardEffects(state, 'issueWork', 'issueWorkCut', st).forEach(function (x) { if (x.value > 0) out.push(x.def.name); });
+        const st = e.type === 'later' || (e.type === 'every' && e.carry === 'later') ? e.stage : WORK_HERE.indexOf(e.type) >= 0 ? tpl.stage
+          : e.type === 'sendBack' && e.to === 'design' ? 'design' : null;
+        if (st && (e.days > 0 || e.type === 'sendBack')) cardEffects(state, 'issueWork', 'issueWorkCut', st).forEach(function (x) { if (x.value > 0) out.push(x.def.name); });
       });
       return out;
     };
@@ -1245,8 +1357,8 @@
     const guy = cardEffects(state, 'issue', 'noSendBack', tpl.stage).filter(function (x) { return x.effect.template === tpl.id; })[0];
     const lucky = guy ? null : readyEffects(state, 'risky', 'noSendBack', tpl.stage)[0];
     const back = cardEffects(state, 'issue', 'slotBack', tpl.stage).filter(function (x) { return x.effect.template === tpl.id; });
-    const sends = function (effects) { return effects.some(function (e) { return e.type === 'reworkTo'; }); };
-    const noBack = function (effects, x) { return effects.map(function (e) { return e.type === 'reworkTo' ? { type: 'addWork', days: x.value } : e; }); };
+    const sends = function (effects) { return effects.some(function (e) { return e.type === 'sendBack'; }); };
+    const noBack = function (effects, x) { return effects.map(function (e) { return e.type === 'sendBack' ? { type: 'delay', days: x.value } : e; }); };
     if (guy && tpl.options.some(function (o) { return o.kind === 'risky' && [o, o.fallback].some(function (u) { return u && ['success', 'failure'].some(function (k) { return sends(u[k].effects); }); }); })) {
       adj.notes.push(guy.def.name + ': no Job goes back to Design; ' + dayCount(guy.value) + ' of ' + stageById(state, tpl.stage).name + ' work instead.');
     }
@@ -1256,9 +1368,9 @@
     // Spare Optics: the named issue's work on every housing goes to one housing, that much less (named on the line).
     const optics = cardEffects(state, 'issue', 'oneHousing', tpl.stage).filter(function (x) { return x.effect.template === tpl.id; })[0];
     const oneHousing = function (raw, names) {
-      if (!optics || !raw.some(function (e) { return e.type === 'addWork' && e.scope === 'allHousings'; })) return raw;
+      if (!optics || !raw.some(function (e) { return e.type === 'everyHousing'; })) return raw;
       names.push(optics.def.name);
-      return raw.map(function (e) { return e.type === 'addWork' && e.scope === 'allHousings' ? Object.assign({}, e, { scope: 'housing', days: round2(e.days * (1 - optics.value / 100)) }) : e; });
+      return raw.map(function (e) { return e.type === 'everyHousing' ? { type: 'delay', days: round2(e.days * (1 - optics.value / 100)) } : e; });
     };
     issue.options = tpl.options.map(function (opt) {
       const use = optionAvailable(state, job, opt) ? opt : opt.fallback;
@@ -1278,19 +1390,20 @@
             adj.notes.push(lucky.def.name + ': a lost Risky choice adds ' + dayCount(lucky.value) + ' instead of sending the Job back to Design.');
           }
           raw = oneHousing(raw, names);
-          let effects = free ? [] : adj.effects(raw, k);
+          let effects = free ? raw.filter(isBonus) : adj.effects(raw, k);
           if (free) { names.push(free.def.name); more.push(pays(free.value)); }
-          if (back.length && k === 'failure' && effects.some(function (e) { return e.type === 'tempSlots'; })) {
+          if (back.length && k === 'failure' && effects.some(function (e) { return e.type === 'slot'; })) {
             const f = Math.max(0, 1 - Math.min(100, back.reduce(function (a, x) { return a + x.value; }, 0)) / 100);
-            effects = effects.filter(function (e) { return !(e.type === 'tempSlots' && f === 0); });
-            effects.forEach(function (e) { if (e.type === 'tempSlots') e.days = round2(e.days * f); });
+            effects = effects.filter(function (e) { return !(e.type === 'slot' && f === 0); });
+            effects.forEach(function (e) { if (e.type === 'slot') e.days = round2(e.days * f); });
             back.forEach(function (x) { names.push(x.def.name); });
           }
           if (k === 'success') {
             if (stamp) { names.push(stamp.def.name); more.push(pays(stamp.value)); }
             else if (o.chance > adj.chanceNoCards(use.chance)) odds.forEach(function (x) { names.push(x.def.name); });
+            // Peer Pressure acts on "that Job": nothing on a milestone-wide issue (spec 2.1), and the line says so.
             cardEffects(state, 'risky', 'winDays', tpl.stage).forEach(function (x) {
-              more.push('-' + dayCount(x.value) + ' of ' + stageName + ' work on this Job.'); names.push(x.def.name);
+              more.push(job ? '-' + dayCount(x.value) + ' of ' + stageName + ' work on this Job.' : 'No Job here, so no workdays off.'); names.push(x.def.name);
             });
           } else {
             cardEffects(state, 'risky', 'lossPay', tpl.stage).forEach(function (x) { more.push(pays(x.value)); names.push(x.def.name); });
@@ -1314,7 +1427,7 @@
         let raw = clone(use.effects);
         if (guy && sends(raw)) { raw = noBack(raw, guy); names.push(guy.def.name); }
         raw = oneHousing(raw, names);
-        const effects = free ? [] : adj.effects(raw, 'safe');
+        const effects = free ? raw.filter(isBonus) : adj.effects(raw, 'safe');
         if (free) { names.push(free.def.name); more.push(pays(free.value)); }
         safePay.forEach(function (x) { more.push(pays(x.value)); names.push(x.def.name); });
         const l = line(use.label, effects, more, names);
@@ -1351,26 +1464,36 @@
     const noLoss = T.ownedOf(state, stage, 'noLossPassings');
     const keepAll = T.ownedOf(state, stage, 'keepAllProgress');
     const keep = keepAll ? 1 : Math.min(1, T.value(state, stage, 'savedProgress') / 100);
-    const lossWork = T.value(state, stage, 'riskyLossWork'), redo = T.value(state, stage, 'redoDesign');
-    const days = function (e, f) { if (typeof e.days === 'number') e.days = round2(e.days * f); };
+    // Spec 10.6: Paperless Filing's faster redo (a Permitting node) applies to any Design redo, whatever sent the Job back.
+    const lossWork = T.value(state, stage, 'riskyLossWork'), redo = T.value(state, 'permit', 'redoDesign');
+    // A send-back's redo has no workdays of its own: the tree's cuts scale it (scale).
+    const days = function (e, f) {
+      if (typeof e.days === 'number') e.days = round2(e.days * f);
+      else if (e.type === 'sendBack') e.scale = round2((e.scale === undefined ? 1 : e.scale) * f);
+    };
     return {
       notes: notes,
       chance: raise(up),
       chanceNoCards: raise(up - cardUp),
       effects: function (effects, branch) {
         let out = effects;
-        if (free) out = out.filter(function (e) { return free.effect.field === 'slots' ? e.type !== 'tempSlots' : false; });
+        if (free) out = out.filter(function (e) { return isBonus(e) || (free.effect.field === 'slots' ? e.type !== 'slot' : false); });
         else if (cut) {
           const f = Math.max(0, 1 - cut.effect.per * T.level(state, cut.id) / 100);
-          out.forEach(function (e) { if (cut.effect.field !== 'slots' || e.type === 'tempSlots') days(e, f); });
+          out.forEach(function (e) { if (cut.effect.field !== 'slots' || e.type === 'slot') days(e, f); });
         }
         if (branch === 'failure') {
-          if (noLoss) out = out.filter(function (e) { return !(e.type === 'passingsPct' && e.pct < 0); });
-          else if (protect) out.forEach(function (e) { if (e.type === 'passingsPct' && e.pct < 0) e.pct = Math.round(e.pct * Math.max(0, 1 - protect / 100) * 100) / 100; });
-          if (lossWork) out.forEach(function (e) { if (e.type === 'addWork' || e.type === 'addLaterWork') days(e, Math.max(0, 1 - lossWork / 100)); });
+          if (noLoss) out = out.filter(function (e) { return !(e.type === 'passings' && e.pct < 0); });
+          else if (protect) out.forEach(function (e) { if (e.type === 'passings' && e.pct < 0) e.pct = Math.round(e.pct * Math.max(0, 1 - protect / 100) * 100) / 100; });
+          if (lossWork) out.forEach(function (e) { if (isWork(e)) days(e, Math.max(0, 1 - lossWork / 100)); });
         }
-        if (keep) out.forEach(function (e) { if (e.type === 'reworkTo') { e.keep = keep; if (redo) e.fast = redo; } });
-        if (half) out.forEach(function (e) { days(e, half); if (e.type === 'passingsPct') e.pct = Math.round(e.pct * half * 100) / 100; });
+        // Saved Progress / Paperless Filing keep Permitting progress (only a Permitting issue's send-back has any).
+        out.forEach(function (e) {
+          if (e.type !== 'sendBack') return;
+          if (keep) e.keep = keep;
+          if (redo && e.to === 'design') e.fast = redo;
+        });
+        if (half) out.forEach(function (e) { days(e, half); if (e.type === 'passings') e.pct = Math.round(e.pct * half * 100) / 100; });
         return out;
       }
     };
@@ -1666,17 +1789,32 @@
     return state.nextIssuePlan;
   }
 
-  // The Jobs a planned issue can land on when it happens: the milestone's active Jobs.
-  function issueJobs(state, tpl) { return stageJobs(state, tpl.stage).filter(function (j) { return activeCount(j) > 0; }); }
+  // The Jobs a planned issue can land on when it happens: the milestone's active Jobs. Spec 10.10: an issue that can send
+  // its Job back to Permitting only lands on a Job that needed a permit.
+  function issueJobs(state, tpl) {
+    const jobs = activeJobs(state, tpl.stage);
+    return tplSendsTo(tpl, 'permit') ? jobs.filter(function (j) { return j.permitRequired === true; }) : jobs;
+  }
+  function tplBranches(tpl) {
+    const out = [];
+    tpl.options.forEach(function (o) {
+      [o, o.fallback].forEach(function (u) { if (!u) return; if (u.effects) out.push(u.effects); ['success', 'failure'].forEach(function (k) { if (u[k]) out.push(u[k].effects); }); });
+    });
+    return out;
+  }
+  function tplSendsTo(tpl, to) { return tplBranches(tpl).some(function (l) { return l.some(function (e) { return e.type === 'sendBack' && e.to === to; }); }); }
+  // A milestone-wide issue (spec 2.1) has no Job.
+  function isWide(tpl) { return tpl.shape === 'wide'; }
   function checkIssue(state) {
     const plan = state.issuePlan;
     if (!plan || state.issue || state.simMs < plan.atMs - EPS) return false;
     const tpl = templateById(state, plan.templateId);
     if (tpl) {
       // Spec 1.1: the planned issue; its Job is drawn now among the active Jobs there, weighted by exposure.
+      // A milestone-wide issue needs an active Job there too (its effects act on them), but draws none.
       const jobs = issueJobs(state, tpl);
       if (!jobs.length) return retryIssue(state, plan);
-      const job = weighted(state, 'issues', jobs, function (j) { return j.exposure; });
+      const job = isWide(tpl) ? null : weighted(state, 'issues', jobs, function (j) { return j.exposure; });
       state.issuePlan = null;
       return fireIssue(state, tpl, job);
     }
@@ -1685,7 +1823,7 @@
     const month = monthOfWeek(state, state.week), candidates = [];
     state.config.issues.templates.forEach(function (t) {
       if ((plan.stage && t.stage !== plan.stage) || tplKind(t) !== 'milestone' || !monthFits(t, month)) return;
-      stageJobs(state, t.stage).forEach(function (job) { if (activeCount(job) > 0) candidates.push({ tpl: t, job: job }); });
+      issueJobs(state, t).forEach(function (job) { candidates.push({ tpl: t, job: job }); });
     });
     if (!candidates.length) return retryIssue(state, plan);
     const c = weighted(state, 'issues', candidates, x => x.job.exposure);
@@ -1694,7 +1832,7 @@
     state.issuePlan = null;
     if (cardCancelsTemplate(state, c.tpl)) return false;
     if (c.tpl.stage === 'permit' && armedCancel(state, { year: state.year, week: state.week, atMs: state.simMs, stage: 'permit', templateId: c.tpl.id })) return false;
-    return fireIssue(state, c.tpl, c.job);
+    return fireIssue(state, c.tpl, isWide(c.tpl) ? null : c.job);
   }
   // No Job to take it yet: try again in retryDays, until lastRetry of the week; then it is called off (Forecast says so).
   function retryIssue(state, plan) {
@@ -1738,50 +1876,133 @@
   function shieldOf(state, stageId) {
     return Math.max(0, 1 - (cardSum(state, 'issueWork', 'issueWorkCut', stageId) + T.value(state, stageId, 'issueWork')) / 100);
   }
-  function applyEffect(state, issue, eff) {
-    const job = jobById(state, issue.jobId);
-    const shield = function (stageId) { return shieldOf(state, stageId); };
-    switch (eff.type) {
-      case 'addWork': {
-        const d = eff.days * shield(issue.stage);
-        const add = function (u) { u.work += d; u.issue = (u.issue || 0) + d; };
-        if (job.cur) add(job.cur);
-        else if (eff.scope === 'allHousings') job.h.forEach(function (h) { if (!h.done) add(h); });
-        else add(job.h[issue.housing] && !job.h[issue.housing].done ? job.h[issue.housing] : job.h.find(function (h) { return !h.done; }));
-        break;
-      }
-      case 'addLaterWork': job.extra[eff.stage] = (job.extra[eff.stage] || 0) + eff.days * shield(eff.stage); break;
-      case 'tempSlots': state.tempMods.push({ stage: eff.stage, add: eff.add, untilAbs: absNow(state) + eff.days * dayMs(state) }); break;
-      case 'passingsPct': setPassings(state, job, eff.pct); break;
+  // Build 17's effect kinds in Build 18's (spec 10.15, Step 0 section 5), one to one: an open issue in an old save keeps
+  // its options (and a held result) and resolves as it said. A send-back keeps its fixed redo (redoDays, not 35%); a divert
+  // stays unshielded (raw), as its text says. Returns the new effect; a new kind is returned as it is.
+  function newEffect(e, open) {
+    switch (e.type) {
+      case 'addWork': return { type: e.scope === 'allHousings' ? 'everyHousing' : 'delay', days: e.days };
+      case 'addLaterWork': return { type: 'later', stage: e.stage, days: e.days, perHousing: true };
+      case 'tempSlots': return { type: 'slot', stage: e.stage, add: e.add, days: e.days };
+      case 'passingsPct': return { type: 'passings', pct: e.pct };
       case 'reworkTo': {
-        // Tech tree Saved Progress / Paperless Filing: part or all of the Permitting progress is kept for the restart.
-        const kept = eff.keep && job.cur ? job.cur.progress * eff.keep : 0;
-        job.work.permit = round2(job.work.permit * eff.permitFactor);
-        if (kept > 0) job.permitKept = kept;
-        // Paperless Filing's further levels: the redo goes faster (its work shrinks by the same factor).
-        const rework = round2(eff.days * shield(eff.stage) / (1 + (eff.fast || 0) / 100));
-        const from = job.stage, had = job.cur ? job.cur.progress : 0;
-        enterStage(state, job, eff.stage, { work: rework, issue: rework, front: true });
-        // The "sent back" mark (cards v2): how many times the Job was sent back to an earlier milestone.
-        job.sentBack = (job.sentBack || 0) + 1;
-        // 17.0 step 4: the Permitting progress it had (Resubmittal Day restores it); Billable Revisions pays; Resubmittal
-        // Day, in play, returns it to Permitting at once.
-        if (from === 'permit') {
-          job.permitBack = had;
-          cardEffects(state, 'sentBack', 'pay', from, job).forEach(function (x) { cardPay(state, x.def, x.value, 'Sent back'); });
-          const re = cardEffects(state, 'sentBack', 'resubmit', from)[0];
-          if (re) resubmit(state, job, re);
-        }
-        break;
+        const out = { type: 'sendBack', to: e.stage, redoDays: e.days };
+        if (e.keep) out.keep = e.keep;
+        if (e.fast) out.fast = e.fast;
+        return out;
       }
-      case 'divert': {
-        const other = jobById(state, issue.divertJobId);
-        const h = other.h.find(function (x) { return x.active; });
-        h.work += eff.days;
-        h.issue = (h.issue || 0) + eff.days;
-        break;
-      }
+      case 'divert': return open ? { type: 'other', days: e.days, raw: true } : { type: 'other', days: e.days };
+      default: return e;
     }
+  }
+  // Every effect list of a template or a built issue (options, Risky branches, fallbacks), in place. open: a built issue.
+  function newEffects(o, open) {
+    if (!o || typeof o !== 'object') return;
+    if (Array.isArray(o.effects)) o.effects = o.effects.map(function (e) { return newEffect(e, open); });
+    ['success', 'failure', 'fallback'].forEach(function (k) { newEffects(o[k], open); });
+  }
+  // The run's issue templates and its open issue, in Build 18's kinds (no change when they already are). The open issue's
+  // divert Job becomes its `other` Job.
+  function upgradeIssueKinds(state) {
+    ((state.config.issues && state.config.issues.templates) || []).forEach(function (t) { (t.options || []).forEach(function (o) { newEffects(o, false); }); });
+    const i = state.issue;
+    if (!i) return state;
+    (i.options || []).forEach(function (o) { newEffects(o, true); });
+    if (i.divertJobId !== undefined) {
+      if (i.otherJobId === undefined) i.otherJobId = i.divertJobId;
+      delete i.divertJobId;
+    }
+    return state;
+  }
+
+  // Issues v2 (spec 2.2). A Job effect on a milestone-wide issue (no Job) does nothing; so do every / everyHousing on a
+  // milestone with no active Job.
+  // win: the result was a Risky win (or Escalate), for the bonus's settlement line.
+  function applyEffect(state, issue, eff, win) {
+    const job = issueJob(state, issue), st = issue.stage;
+    const shield = function (stageId) { return shieldOf(state, stageId); };
+    const add = function (u, d) { u.work += d; u.issue = (u.issue || 0) + d; };
+    // Work on a Job in the issue's milestone: its unit (a job-level milestone), every unfinished housing, or one housing
+    // (the issue's, else the first active, else the first unfinished).
+    const workOn = function (j, d, unit, idx) {
+      if (!j || j.stage !== st) return;
+      if (j.cur) return add(j.cur, d);
+      if (unit === 'everyHousing') return j.h.forEach(function (h) { if (!h.done) add(h, d); });
+      const h = idx !== null && idx >= 0 && j.h[idx] && !j.h[idx].done ? j.h[idx] : j.h.find(function (x) { return x.active; }) || j.h.find(function (x) { return !x.done; });
+      if (h) add(h, d);
+    };
+    const later = function (j, stageId, d, perHousing) {
+      if (!j) return;
+      if (perHousing || stageById(state, stageId).level === 'job') j.extra[stageId] = (j.extra[stageId] || 0) + d;
+      else (j.extraOnce = j.extraOnce || {})[stageId] = (j.extraOnce[stageId] || 0) + d;
+    };
+    const timed = function (fields) {
+      const m = Object.assign({ stage: effStage(issue, eff) }, fields, { untilAbs: untilOf(state, eff), issueId: issue.id, title: issue.title });
+      if (eff.days === 'week') m.week = true;
+      state.tempMods.push(m);
+    };
+    switch (eff.type) {
+      case 'delay': workOn(job, eff.days * shield(st), 'housing', issue.housing); break;
+      case 'everyHousing': workOn(job, eff.days * shield(st), 'everyHousing', null); break;
+      case 'every':
+        activeJobs(state, st).forEach(function (j) {
+          if (eff.carry === 'later') later(j, eff.stage, eff.days * shield(eff.stage), eff.perHousing);
+          else workOn(j, eff.days * shield(st), eff.carry === 'everyHousing' ? 'everyHousing' : 'housing', null);
+        });
+        break;
+      case 'other': {
+        // Shielded (spec 2.2), apart from a Build 17 divert in an open issue (raw). With no other active Job, this Job.
+        const d = eff.raw ? eff.days : eff.days * shield(st);
+        workOn(otherJob(state, issue) || job, d, 'housing', null);
+        break;
+      }
+      case 'later': later(job, eff.stage, eff.days * shield(eff.stage), eff.perHousing); break;
+      case 'slot':
+        // 17.x's issue slots had no mark and ended with the week; Issues v2's carry over (issueId).
+        state.tempMods.push({ stage: effStage(issue, eff), add: eff.add, untilAbs: absNow(state) + eff.days * dayMs(state), issueId: issue.id });
+        break;
+      case 'slow': timed({ speed: Math.max(0, 1 - eff.pct / 100) }); break;
+      case 'stop': timed({ speed: 0 }); break;
+      case 'passings': if (job) setPassings(state, job, eff.pct); break;
+      case 'sendBack': if (job && job.stage === st) sendBack(state, job, eff); break;
+      case 'bonus': issuePay(state, issue, bonusAmount(state, eff), win); break;
+    }
+  }
+  // Spec 4.2: the Job leaves its milestone for Design (a redo) or Permitting (a new permit), at the front of that queue.
+  // From Permitting, Permitting restarts afterwards (Saved Progress / Paperless Filing keep part or all of its progress);
+  // from Construction, its housings are parked as they are and it comes back to them (front of the queue) once Design
+  // and Permitting (its share of new work) are done.
+  function sendBack(state, job, eff) {
+    const w = sendBackWork(state, job, eff), from = job.stage, had = job.cur ? job.cur.progress : 0;
+    if (from === 'permit') {
+      const kept = w.keep && job.cur ? job.cur.progress * w.keep : 0;
+      if (kept > 0) job.permitKept = kept;
+    } else {
+      // Its units wait as they are (no longer active: their slots free up).
+      (job.cur ? [job.cur] : job.h).forEach(function (u) { u.active = false; });
+      (job.parked = job.parked || {})[from] = job.cur ? { cur: job.cur } : { h: job.h };
+    }
+    // From Construction to Design: its share of new Permitting work waits for it (a Job that needed no permit skips it).
+    if (w.to === 'design' && w.permit !== null && job.permitRequired !== false) (job.redo = job.redo || {}).permit = w.permit;
+    enterStage(state, job, w.to, { work: w.to === 'design' ? w.design : w.permit, issue: w.to === 'design' ? w.design : w.permit, front: true });
+    // The "sent back" mark (cards v2), and where it went from and to (Issues v2); backVisit ends as it leaves that milestone.
+    job.sentBack = (job.sentBack || 0) + 1;
+    job.backTo = w.to;
+    job.backFrom = from;
+    job.backVisit = w.to;
+    // Billable Revisions pays on any send-back (its own milestone's card). Resubmittal Day returns a Job sent back from
+    // Permitting (with the Permitting progress it had).
+    cardEffects(state, 'sentBack', 'pay', 'permit', job).forEach(function (x) { cardPay(state, x.def, x.value, 'Sent back'); });
+    if (from === 'permit') {
+      job.permitBack = had;
+      const re = cardEffects(state, 'sentBack', 'resubmit', from)[0];
+      if (re) resubmit(state, job, re);
+    }
+  }
+  // Issues v2: a `bonus` effect's bonus passings, paid at the week's settlement as "<Risky win | Issue> · <title>".
+  function issuePay(state, issue, amount, win) {
+    if (!(amount > 0)) return;
+    (state.issuePay = state.issuePay || []).push({ templateId: issue.templateId, title: issue.title, amount: amount, win: !!win });
   }
 
   // choiceIndex 0 (Safe), 1 (Risky) or 2 (the milestone's Issue ability, when it is equipped and ready: Build 14).
@@ -1838,7 +2059,8 @@
     // Lucky Stamp is used by the Risky loss it changed; Paper Trail pays for a Safe choice.
     if (issue.lucky && outcome.kind === 'risky' && !outcome.success) useReadyCard(state, issue.lucky);
     if (outcome.kind === 'safe') cardEffects(state, 'issue', 'safePay', issue.stage).forEach(function (x) { cardPay(state, x.def, x.value, 'Safe choice'); });
-    effects.forEach(function (e) { applyEffect(state, issue, e); });
+    const win = outcome.kind === 'risky' ? !!outcome.success : outcome.ability === 'escalate';
+    effects.forEach(function (e) { applyEffect(state, issue, e, win); });
     const base = clone(issue);
     delete base.pending;
     const record = Object.assign(base, { choice: choiceIndex, choiceLabel: choiceLabel, outcome: outcome });
@@ -1982,7 +2204,7 @@
   function followUpView(state, jobId) {
     const cfg = state.config.followUp, job = state.jobs.find(j => j.id === jobId);
     if (!cfg || !job || !stageById(state, job.stage)) return { available: false, reason: 'Follow Up unavailable.' };
-    const off = stopped(state, job.stage) ? cardEffects(state, 'stop', 'noWork', job.stage)[0].def.name : null;
+    const off = stopBy(state, job.stage);
     const reason = !canRun(state) ? 'Available while the week is running.' :
       !activeCount(job) ? 'This Job is waiting for a slot.' :
       off ? off + ': ' + stageById(state, job.stage).name + ' does no work now.' : '';
@@ -2093,9 +2315,10 @@
     if (!state.issue && state.simMs >= total - EPS) {
       state.simMs = total;
       weekEndCards(state);
-      // 17.0 step 6: a card's timed slot (Spare Parts Van) keeps the workdays it has left for next week.
+      // 17.0 step 6: a card's timed slot (Spare Parts Van) keeps the workdays it has left for next week. Issues v2 (spec
+      // 10.1): so does an issue's slot, slow or stop, apart from a slow for the rest of the week.
       const end = absNow(state);
-      state.tempMods.forEach(function (m) { if (m.card) m.leftMs = Math.max(0, m.untilAbs - end); });
+      state.tempMods.forEach(function (m) { if (carries(m)) m.leftMs = Math.max(0, m.untilAbs - end); });
       state.phase = 'friday';
     }
     return state.simMs - start;
@@ -2186,17 +2409,25 @@
     return { ok: true };
   }
 
+  // A timed effect that carries over the week's end: a card's (Spare Parts Van) or an issue's, unless it ends with the week.
+  function carries(m) { return !!(m.card || m.issueId) && !m.week; }
+  // The carried effect, re-added at the start of the week with the workdays it had left.
+  function carryMod(state, m) {
+    const out = {};
+    Object.keys(m).forEach(function (k) { if (k !== 'leftMs') out[k] = k === 'untilAbs' ? absNow(state) + m.leftMs : m[k]; });
+    return out;
+  }
   function startWeek(state, nowMs) {
     if (state.phase !== 'ready') return { ok: false, reason: 'Week is not ready to start.' };
     state.activeWeekCards = state.nextWeekCards;
     state.nextWeekCards = [];
-    const carried = state.tempMods.filter(function (m) { return m.card && m.leftMs > EPS; });
+    const carried = state.tempMods.filter(function (m) { return carries(m) && m.leftMs > EPS; });
     state.tempMods = [];
     state.phase = 'running';
     state.paused = false;
     state.simMs = 0;
-    // 17.0 step 6: issue-bought slots end with the week; a card's slot carries what it had left (from Friday close).
-    carried.forEach(function (m) { state.tempMods.push({ stage: m.stage, add: m.add, untilAbs: absNow(state) + m.leftMs, card: m.card }); });
+    // 17.0 step 6: a card's slot carries what it had left (from Friday close); Issues v2: an issue's slot, slow or stop too.
+    carried.forEach(function (m) { state.tempMods.push(carryMod(state, m)); });
     state.lastRealMs = nowMs;
     state.arrivalCursor = 0;
     state.reserveCount = 0;
@@ -2445,11 +2676,16 @@
     return { cardId: audit.id, label: audit.name + ' +' + amount, applied: true, amount: amount, reason: Math.round(share * 100) + '% of ' + Math.round(base) + ' bonus passings from other cards' };
   }
   // Bonus passings the cards earned this week (Rubber Stamp, Near-Miss Reporting), paid at its settlement as weekly lines.
+  // Issues v2: an issue's bonus too ("Risky win · <title>", spec 3), counted with the milestone's bonus passings.
   function cardWeekBonuses(state) {
     const out = (state.cardPay || []).map(function (p) {
       return { cardId: p.card, stage: true, label: p.label + ' +' + p.amount, applied: true, amount: p.amount, reason: p.reason || 'Risky roll' };
-    });
+    }).concat((state.issuePay || []).map(function (p) {
+      return { issue: p.templateId, stage: true, label: (p.win ? 'Risky win' : 'Issue') + ' · ' + p.title + ' +' + p.amount, applied: true, amount: p.amount,
+        reason: p.win ? 'Risky roll won' : 'Issue result' };
+    }));
     delete state.cardPay;
+    delete state.issuePay;
     return out;
   }
   // Tribal Knowledge at the week's end: +1 week (up to its cap) when the week had no issue in its milestone. (Standard
@@ -3119,7 +3355,7 @@
       year: state.year + 1, week: 1, phase: 'ready', paused: false, issue: null, issuePlan: null, weekPlan: null, issueSeenYear: [], issueLast: {},
       simMs: 0, runComplete: false,
       recap: null, draft: null, settlements: [], monthResults: [], issueLog: [], lastIssueResult: null,
-      tempMods: state.tempMods.filter(function (m) { return m.card && m.leftMs > EPS; }), // 17.0 step 6: Spare Parts Van carries over
+      tempMods: state.tempMods.filter(function (m) { return carries(m) && m.leftMs > EPS; }), // Spare Parts Van and issue effects carry over
       totals: { rawPassings: 0, bonusPassings: 0 }, runTotals: { rawPassings: 0, bonusPassings: 0 }, activeWeekCards: [],
       arrivalCursor: 0, reserveCount: 0, reserveCheckMs: Infinity, yearStartTokens: state.tokens,
       equipped: [], nextWeekCards: [], readyCards: [], lastDraft: [], opening: null, openingDealt: false
@@ -3374,6 +3610,8 @@
     return { ok: true, id: id };
   }
 
+  // "on 25012" for a Job's issue; "in Design" for a milestone-wide one (spec 2.1).
+  function issueWhere(state, issue) { return issue.jobId ? 'on ' + issue.jobId : 'in ' + stageById(state, issue.stage).name; }
   // ---------- issue abilities (the third card) ----------
   // The open issue's ability card: the equipped Issue ability of its milestone, ready or cooling; null when none.
   function issueAbility(state) {
@@ -3387,7 +3625,12 @@
     if (a.id === 'escalate') Object.assign(v, { label: risky.success.label, effects: clone(risky.success.effects), consequences: risky.success.consequences.slice() });
     else if (a.id === 'reroute') {
       const share = a.share, eff = clone(safe.effects);
-      eff.forEach(function (e) { if (typeof e.days === 'number') e.days = round2(e.days * share); if (e.type === 'passingsPct') e.pct = Math.round(e.pct * share * 100) / 100; });
+      // Safe's costs at the ability's share: workdays (a send-back's redo by scale), lost passings; a bonus stays whole.
+      eff.forEach(function (e) {
+        if (typeof e.days === 'number') e.days = round2(e.days * share);
+        else if (e.type === 'sendBack') e.scale = round2((e.scale === undefined ? 1 : e.scale) * share);
+        if (e.type === 'passings') e.pct = Math.round(e.pct * share * 100) / 100;
+      });
       Object.assign(v, { label: safe.label, effects: eff, consequences: eff.length ? eff.map(function (e) { return describeEffect(state, issue, e); }) : ['No delay.'] });
     } else Object.assign(v, { label: a.card, effects: [], consequences: [a.card + '.'] });
     return v;
@@ -3398,13 +3641,12 @@
     if (!v.ready) return { ok: false, reason: v.name + ' is cooling down: ready in ' + AB.weeksLong(v.weeksLeft) + '.' };
     const issue = state.issue;
     startCooldown(state, v.id);
-    abilityLog(state, v.id, v.name + ': ' + issue.title + ' on ' + issue.jobId + '. ' + v.consequences.join(' '));
+    abilityLog(state, v.id, v.name + ': ' + issue.title + ' ' + issueWhere(state, issue) + '. ' + v.consequences.join(' '));
     const outcome = { kind: 'ability', ability: v.id, success: v.id === 'escalate' ? true : null, label: v.label, consequences: v.consequences };
     return finishIssue(state, 2, v.name, v.effects, outcome, nowMs);
   }
 
   // ---------- after-a-loss abilities (on the result) ----------
-  const isWork = function (e) { return e.type === 'addWork' || e.type === 'addLaterWork' || e.type === 'divert'; };
   // The ready, equipped After-a-loss ability that covers this result, or null: Second Look a lost Design Risky roll,
   // Rollback a lost Activation Risky roll that adds work, Fast Resubmit a Permitting result that sends the Job to Design.
   function lossCover(state, issue, opt, outcome, branch) {
@@ -3413,7 +3655,8 @@
     let id = null;
     if (issue.stage === 'design' && lost) id = 'second-look';
     else if (issue.stage === 'activation' && lost && effects.some(isWork)) id = 'rollback';
-    else if (issue.stage === 'permit' && effects.some(function (e) { return e.type === 'reworkTo'; })) id = 'fast-resubmit';
+    // Spec 4.2: Fast Resubmit covers any send-back that a lost Risky roll causes (not a Safe choice that sends back).
+    else if (lost && issue.jobId && effects.some(function (e) { return e.type === 'sendBack'; })) id = 'fast-resubmit';
     const slot = id ? slotOf(state, id) : -1;
     if (slot < 0 || cooldownLeft(state, id) > EPS) return null;
     return { id: id, slot: slot };
@@ -3437,12 +3680,12 @@
       const roll = rand(state, 'risk'), success = roll < chance, branch = success ? opt.success : opt.failure;
       const outcome = { kind: 'risky', success: success, roll: roll, chance: chance, label: branch.label, consequences: branch.consequences, ability: a.id,
         first: { roll: p.outcome.roll, label: p.outcome.label, consequences: p.outcome.consequences } };
-      abilityLog(state, a.id, 'Second Look: ' + issue.title + ' on ' + issue.jobId + ' was rolled again and ' + (success ? 'won' : 'lost again') + '.');
+      abilityLog(state, a.id, 'Second Look: ' + issue.title + ' ' + issueWhere(state, issue) + ' was rolled again and ' + (success ? 'won' : 'lost again') + '.');
       return finishIssue(state, p.choice, opt.label, branch.effects, outcome, nowMs);
     }
     const branch = opt.kind === 'risky' ? (p.outcome.success ? opt.success : opt.failure) : opt;
-    const keep = branch.effects.filter(function (e) { return a.id === 'rollback' ? !isWork(e) : e.type !== 'reworkTo'; });
-    const note = a.id === 'rollback' ? 'Rollback: the added work was undone.' : 'Fast Resubmit: ' + issue.jobId + ' stays in Permitting and keeps its progress.';
+    const keep = branch.effects.filter(function (e) { return a.id === 'rollback' ? !isWork(e) : e.type !== 'sendBack'; });
+    const note = a.id === 'rollback' ? 'Rollback: the added work was undone.' : 'Fast Resubmit: ' + issue.jobId + ' stays in ' + stageById(state, issue.stage).name + ' and keeps its progress.';
     const outcome = Object.assign({}, p.outcome, { ability: a.id, consequences: [note].concat(keep.map(function (e) { return describeEffect(state, issue, e); })) });
     abilityLog(state, a.id, note.replace(/^[^:]+: /, a.name + ': ') + ' (' + issue.title + ')');
     return finishIssue(state, p.choice, opt.label, keep, outcome, nowMs);
@@ -3562,10 +3805,11 @@
     bonusBySource: scoring.bonusBySource,
     nextYearGoal: nextYearGoal, scaledMonthTargets: scaledMonthTargets, startNextYear: startNextYear,
     stageJobs: stageJobs, queueOrder: queueOrder, activeCount: activeCount, queuedCount: queuedCount,
-    stageSlots: stageSlots, speedBonus: speedBonus, perk: perk, family: family, cardDef: cardDef, cardEffects: cardEffects, cardSum: cardSum, describeCard: describeCard, cardCounter: cardCounter, cardStatus: cardStatus, cardWarnings: cardWarnings,
+    stageSlots: stageSlots, speedBonus: speedBonus, rate: rate, perk: perk, family: family, cardDef: cardDef, cardEffects: cardEffects, cardSum: cardSum, describeCard: describeCard, cardCounter: cardCounter, cardStatus: cardStatus, cardWarnings: cardWarnings,
     boostedValue: boostedValue, bottleneck: bottleneck, slotCardOf: slotCardOf, useReadyCard: useReadyCard, readyEffects: readyEffects,
     clickMult: clickMult, draftPool: draftPool, activeUnits: activeUnits, offerIds: offerIds, cardSlug: cardSlug,
     cardOdds: cardOdds, heldFamilies: heldFamilies, drawWeight: drawWeight, cardsSeed: cardsSeed, clearWeight: clearWeight,
+    upgradeIssueKinds: upgradeIssueKinds, sendBackWork: sendBackWork, issueSpeed: issueSpeed, stopBy: stopBy, describeEffect: describeEffect,
     jobById: jobById, jobView: jobView, whereIs: whereIs, pushDetail: pushDetail, clockView: clockView, monthView: monthView, fiscalYearView: fiscalYearView, monthMet: monthMet,
     totalWeeks: totalWeeks, dayMs: dayMs, weekMs: weekMs, treeWindow: treeWindow, buyUnlock: buyUnlock, tree: T,
     // Build 14: abilities, auto-clickers, issue planning and issue-added work

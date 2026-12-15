@@ -773,102 +773,116 @@
       repeat: { seen: 0.25, last: 0 }, // an issue seen this year; the last issue in its milestone (spec 1.4)
       calendarWeight: 3, // a calendar issue in its months (spec 10.9)
       fun: { chance: 0.05, clearAt: 0.75, keep: 3 }, // the fun roll, and when the fun pool rotates (spec 1.5)
-      // Each template: kind 'milestone' (default) | 'calendar' | 'weather' | 'fun'; months: [1..12] when only in those months.
+      // A `bonus` effect's sizes in bonus passings (spec 2.2; `size` S/M/L/W, or a plain `amount`).
+      bonus: { S: 60, M: 90, L: 120, W: 250 },
+      // A `sendBack` (spec 4.2): the Design redo is design x the Job's original Design work; Permitting after that redo (a Job
+      // sent back from Construction) is permitAfterDesign x its Permitting work; a new permit (sent back to Permitting) is
+      // permit x its Permitting work.
+      sendBack: { design: 0.35, permitAfterDesign: 0.4, permit: 0.6 },
+      // Each template: kind 'milestone' (default) | 'calendar' | 'weather' | 'fun'; months: [1..12] when only in those months;
+      // shape 'job' (default: the drawn Job) | 'wide' (the milestone as a whole: no Job).
+      // Effects (workdays; spec 2.2): delay {days} (the Job, or its housing); everyHousing {days} (every unfinished housing of
+      // the Job); every {days, carry: delay | everyHousing | later, stage, perHousing} (every active Job in the milestone);
+      // other {days} (another active Job there, or this one if none); later {stage, days, perHousing} (when the Job reaches
+      // that milestone; once, on the first housing, unless perHousing); slot {stage, add, days}; slow {stage, pct, days |
+      // 'week'}; stop {stage, days}; passings {pct}; sendBack {to: design | permit}; bonus {size | amount}. A slot, slow or
+      // stop without a stage acts on the issue's milestone. Work effects are cut by the milestone's shields; slot, slow and
+      // stop carry over the week's end (spec 10.1), apart from a slow for the rest of the week ('week').
       templates: [
         { id: 'ce-survey-gap', stage: 'ce', title: 'Survey data gap',
           text: 'The field survey is missing pole attachment data.',
           options: [
-            { kind: 'safe', label: 'Wait for survey clarification', effects: [{ type: 'addWork', days: 1 }] },
+            { kind: 'safe', label: 'Wait for survey clarification', effects: [{ type: 'delay', days: 1 }] },
             { kind: 'risky', label: 'Put another CE slot on the review', requires: { stage: 'ce', minSlots: 2 }, chance: 0.7,
-              success: { label: 'Review clears it', effects: [{ type: 'tempSlots', stage: 'ce', add: -1, days: 1.5 }] },
-              failure: { label: 'Review finds more gaps', effects: [{ type: 'tempSlots', stage: 'ce', add: -1, days: 1.5 }, { type: 'addWork', days: 1.5 }] },
+              success: { label: 'Review clears it', effects: [{ type: 'slot', stage: 'ce', add: -1, days: 1.5 }] },
+              failure: { label: 'Review finds more gaps', effects: [{ type: 'slot', stage: 'ce', add: -1, days: 1.5 }, { type: 'delay', days: 1.5 }] },
               fallback: { label: 'Escalate to the hub planner', chance: 0.6,
-                success: { label: 'Planner answers today', effects: [{ type: 'addWork', days: 0.25 }] },
-                failure: { label: 'Planner is backlogged', effects: [{ type: 'addWork', days: 2 }] } } }
+                success: { label: 'Planner answers today', effects: [{ type: 'delay', days: 0.25 }] },
+                failure: { label: 'Planner is backlogged', effects: [{ type: 'delay', days: 2 }] } } }
           ] },
         { id: 'ce-node-conflict', stage: 'ce', title: 'Node capacity conflict',
           text: 'An adjacent build already reserved the node capacity this Job needs.',
           options: [
-            { kind: 'safe', label: 'Wait for the node split', effects: [{ type: 'addWork', days: 1.5 }] },
+            { kind: 'safe', label: 'Wait for the node split', effects: [{ type: 'delay', days: 1.5 }] },
             { kind: 'risky', label: 'Re-route to an alternate node', chance: 0.6,
-              success: { label: 'Alternate node has room', effects: [{ type: 'addWork', days: 0.25 }] },
-              failure: { label: 'Alternate node needs a longer build', effects: [{ type: 'addWork', days: 1 }, { type: 'addLaterWork', stage: 'construction', days: 1 }] } }
+              success: { label: 'Alternate node has room', effects: [{ type: 'delay', days: 0.25 }] },
+              failure: { label: 'Alternate node needs a longer build', effects: [{ type: 'delay', days: 1 }, { type: 'later', stage: 'construction', days: 1, perHousing: true }] } }
           ] },
         { id: 'design-row-conflict', stage: 'design', title: 'Right-of-way conflict',
           text: 'The planned route crosses a parcel without an easement.',
           options: [
-            { kind: 'safe', label: 'Redesign the route', effects: [{ type: 'addWork', days: 1 }] },
+            { kind: 'safe', label: 'Redesign the route', effects: [{ type: 'delay', days: 1 }] },
             { kind: 'risky', label: 'Request a temporary easement', chance: 0.6,
               success: { label: 'Easement granted', effects: [] },
-              failure: { label: 'Easement denied; route trimmed', effects: [{ type: 'addWork', days: 1 }, { type: 'passingsPct', pct: -15 }] } }
+              failure: { label: 'Easement denied; route trimmed', effects: [{ type: 'delay', days: 1 }, { type: 'passings', pct: -15 }] } }
           ] },
         { id: 'design-reviewer-out', stage: 'design', title: 'Design reviewer out',
           text: 'The assigned design reviewer is out for two days.',
           options: [
-            { kind: 'safe', label: 'Wait for the reviewer', effects: [{ type: 'addWork', days: 0.75 }] },
+            { kind: 'safe', label: 'Wait for the reviewer', effects: [{ type: 'delay', days: 0.75 }] },
             { kind: 'risky', label: 'Borrow a CE engineer to review', requires: { stage: 'ce', minSlots: 2 }, chance: 0.7,
-              success: { label: 'Borrowed review passes', effects: [{ type: 'tempSlots', stage: 'ce', add: -1, days: 1 }] },
-              failure: { label: 'Borrowed review is sent back', effects: [{ type: 'tempSlots', stage: 'ce', add: -1, days: 1 }, { type: 'addWork', days: 1.25 }] },
+              success: { label: 'Borrowed review passes', effects: [{ type: 'slot', stage: 'ce', add: -1, days: 1 }] },
+              failure: { label: 'Borrowed review is sent back', effects: [{ type: 'slot', stage: 'ce', add: -1, days: 1 }, { type: 'delay', days: 1.25 }] },
               fallback: { label: 'Approve with field notes', chance: 0.6,
-                success: { label: 'Field notes are enough', effects: [{ type: 'addLaterWork', stage: 'construction', days: 0.2 }] },
-                failure: { label: 'Field notes cause rework', effects: [{ type: 'addLaterWork', stage: 'construction', days: 1 }] } } }
+                success: { label: 'Field notes are enough', effects: [{ type: 'later', stage: 'construction', days: 0.2, perHousing: true }] },
+                failure: { label: 'Field notes cause rework', effects: [{ type: 'later', stage: 'construction', days: 1, perHousing: true }] } } }
           ] },
         { id: 'permit-drawings', stage: 'permit', title: 'City requests more drawings',
           text: 'The municipality wants revised plan sheets before issuing.',
           options: [
-            { kind: 'safe', label: 'Accept the permit delay', effects: [{ type: 'addWork', days: 1.5 }] },
+            { kind: 'safe', label: 'Accept the permit delay', effects: [{ type: 'delay', days: 1.5 }] },
             { kind: 'risky', label: 'Push back with the current drawings', chance: 0.5,
               success: { label: 'City accepts the drawings', effects: [] },
-              failure: { label: 'City rejects; revise the Design and resubmit', effects: [{ type: 'reworkTo', stage: 'design', days: 0.5, permitFactor: 1 }] } }
+              failure: { label: 'City rejects; revise the Design and resubmit', effects: [{ type: 'sendBack', to: 'design' }] } }
           ] },
         { id: 'permit-traffic-plan', stage: 'permit', title: 'Traffic control plan rejected',
           text: 'The traffic control plan was returned with comments.',
           options: [
-            { kind: 'safe', label: 'Wait for the city traffic review', effects: [{ type: 'addWork', days: 1 }] },
+            { kind: 'safe', label: 'Wait for the city traffic review', effects: [{ type: 'delay', days: 1 }] },
             { kind: 'risky', label: 'Hire a traffic consultant', requires: { stage: 'permit', minSlots: 2 }, chance: 0.65,
-              success: { label: 'Consultant fixes it', effects: [{ type: 'tempSlots', stage: 'permit', add: -1, days: 1.5 }] },
-              failure: { label: 'Consultant plan also rejected', effects: [{ type: 'tempSlots', stage: 'permit', add: -1, days: 2 }, { type: 'addWork', days: 1.5 }] },
+              success: { label: 'Consultant fixes it', effects: [{ type: 'slot', stage: 'permit', add: -1, days: 1.5 }] },
+              failure: { label: 'Consultant plan also rejected', effects: [{ type: 'slot', stage: 'permit', add: -1, days: 2 }, { type: 'delay', days: 1.5 }] },
               fallback: { label: 'Narrow the work zone', chance: 0.6,
-                success: { label: 'Narrow zone approved', effects: [{ type: 'addWork', days: 0.25 }] },
-                failure: { label: 'Narrow zone rejected', effects: [{ type: 'addWork', days: 1 }, { type: 'passingsPct', pct: -5 }] } } }
+                success: { label: 'Narrow zone approved', effects: [{ type: 'delay', days: 0.25 }] },
+                failure: { label: 'Narrow zone rejected', effects: [{ type: 'delay', days: 1 }, { type: 'passings', pct: -5 }] } } }
           ] },
         { id: 'cons-crew-no-show', stage: 'construction', title: 'Crew no-show',
           text: 'The scheduled crew did not arrive for one housing.',
           options: [
-            { kind: 'safe', label: 'Wait for a crew', effects: [{ type: 'addWork', scope: 'housing', days: 1 }] },
+            { kind: 'safe', label: 'Wait for a crew', effects: [{ type: 'delay', days: 1 }] },
             { kind: 'risky', label: 'Divert a crew from another Construction Job', requires: { otherActive: true }, chance: 0.7,
-              success: { label: 'Diverted crew takes the job now', effects: [{ type: 'divert', days: 1 }] },
-              failure: { label: 'Diverted crew cannot start', effects: [{ type: 'addWork', scope: 'housing', days: 1.5 }] },
+              success: { label: 'Diverted crew takes the job now', effects: [{ type: 'other', days: 1 }] },
+              failure: { label: 'Diverted crew cannot start', effects: [{ type: 'delay', days: 1.5 }] },
               fallback: { label: 'Call a backup contractor', chance: 0.7,
                 success: { label: 'Backup crew takes the job now', effects: [] },
-                failure: { label: 'Backup crew unavailable', effects: [{ type: 'addWork', scope: 'housing', days: 2 }] } } }
+                failure: { label: 'Backup crew unavailable', effects: [{ type: 'delay', days: 2 }] } } }
           ] },
         { id: 'cons-locate-miss', stage: 'construction', title: 'Locate miss',
           text: 'Crews hit an unmarked conduit at one housing.',
           options: [
-            { kind: 'safe', label: 'Repair and continue', effects: [{ type: 'addWork', scope: 'housing', days: 1.5 }] },
+            { kind: 'safe', label: 'Repair and continue', effects: [{ type: 'delay', days: 1.5 }] },
             { kind: 'risky', label: 'Reroute around the strike', chance: 0.55,
-              success: { label: 'Reroute works', effects: [{ type: 'addWork', scope: 'housing', days: 0.25 }] },
-              failure: { label: 'Reroute hits another line', effects: [{ type: 'addWork', scope: 'housing', days: 2.5 }] } }
+              success: { label: 'Reroute works', effects: [{ type: 'delay', days: 0.25 }] },
+              failure: { label: 'Reroute hits another line', effects: [{ type: 'delay', days: 2.5 }] } }
           ] },
         { id: 'act-window-missed', stage: 'activation', title: 'Maintenance window missed',
           text: 'The cut window closed before one housing was spliced.',
           options: [
-            { kind: 'safe', label: 'Wait for the next window', effects: [{ type: 'addWork', scope: 'housing', days: 1 }] },
+            { kind: 'safe', label: 'Wait for the next window', effects: [{ type: 'delay', days: 1 }] },
             { kind: 'risky', label: 'Request an emergency window', requires: { stage: 'activation', minSlots: 2 }, chance: 0.6,
-              success: { label: 'Emergency window approved', effects: [{ type: 'tempSlots', stage: 'activation', add: -1, days: 1 }] },
-              failure: { label: 'Emergency window denied', effects: [{ type: 'tempSlots', stage: 'activation', add: -1, days: 1 }, { type: 'addWork', scope: 'housing', days: 1.5 }] },
+              success: { label: 'Emergency window approved', effects: [{ type: 'slot', stage: 'activation', add: -1, days: 1 }] },
+              failure: { label: 'Emergency window denied', effects: [{ type: 'slot', stage: 'activation', add: -1, days: 1 }, { type: 'delay', days: 1.5 }] },
               fallback: { label: 'Escalate to network ops', chance: 0.5,
                 success: { label: 'Network ops opens a window', effects: [] },
-                failure: { label: 'Escalation stalls', effects: [{ type: 'addWork', scope: 'housing', days: 2 }] } } }
+                failure: { label: 'Escalation stalls', effects: [{ type: 'delay', days: 2 }] } } }
           ] },
         { id: 'act-light-levels', stage: 'activation', title: 'Light levels failing',
           text: 'Optical light levels are out of spec at the node.',
           options: [
-            { kind: 'safe', label: 'Re-splice every housing', effects: [{ type: 'addWork', scope: 'allHousings', days: 0.4 }] },
+            { kind: 'safe', label: 'Re-splice every housing', effects: [{ type: 'everyHousing', days: 0.4 }] },
             { kind: 'risky', label: 'Re-test once and cut over', chance: 0.6,
               success: { label: 'Re-test passes', effects: [] },
-              failure: { label: 'Re-test fails; full re-splice plus cleanup', effects: [{ type: 'addWork', scope: 'allHousings', days: 1 }] } }
+              failure: { label: 'Re-test fails; full re-splice plus cleanup', effects: [{ type: 'everyHousing', days: 1 }] } }
           ] }
       ]
     },

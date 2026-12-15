@@ -433,10 +433,10 @@
   }
   function computeNotes(model) {
     const m = E.monthView(state);
-    const issueJob = state.issue ? state.issue.jobId : null;
+    const iss = state.issue;
     const last = state.settlements[state.settlements.length - 1]; // the week report's week (the draft follows it)
     notes = SH.notes({
-      issue: issueJob ? { jobId: issueJob, title: state.issue.title } : null,
+      issue: iss ? { jobId: iss.jobId, milestone: stageName(iss.stage), title: iss.title } : null,
       neck: model.neck ? { name: model.neck.st.name, queued: model.neck.order.length } : null,
       cards: E.cardWarnings(state),
       forecast: isPhone() && E.forecastView(state) ? forecastLine(E.forecastView(state)).replace(/^Forecast: /, '') : null,
@@ -1921,6 +1921,12 @@
     const last = state.settlements[state.settlements.length - 1];
     const maxPerks = state.config.maxPermanentPerks;
     const issJob = function (iss, job) {
+      // Build 18: a milestone-wide issue has no Job: "Whole milestone · N Jobs active, N waiting" (spec 2.1).
+      if (!job) {
+        const jobs = E.stageJobs(state, iss.stage), act = jobs.filter(function (j) { return E.activeCount(j) > 0; }).length;
+        return '<div class="iss-job"><b class="iss-id">' + esc(stageName(iss.stage)) + '</b><span class="iss-name">Whole milestone · ' + act + ' Job' + (act === 1 ? '' : 's') + ' active, ' +
+          (jobs.length - act) + ' waiting</span><span class="label">' + esc(E.clockView(state).day) + '</span></div>';
+      }
       return '<div class="iss-job"><b class="iss-id">' + esc(job.id) + '</b><span class="iss-name">' + esc(job.name) + ' · ' + esc(job.hub) + '</span><span class="label">' + fmt(job.passings) +
         ' passings · ' + esc(stageName(iss.stage)) + (iss.housing !== null && iss.housing >= 0 ? ' · housing ' + (iss.housing + 1) + ' of ' + job.housings : '') + ' · ' + esc(E.clockView(state).day) + '</span></div>';
     };
@@ -2697,11 +2703,12 @@
     const outcome = abName ? 'ability' : o.kind === 'safe' ? 'safe' : o.success ? 'success' : 'failed';
     const badge = outcome === 'ability' ? esc(abName.toUpperCase()) + ' ' + icon('check') : outcome === 'safe' ? 'SAFE' : outcome === 'success' ? 'RISKY · SUCCESS ' + icon('check') : 'RISKY · FAILED ' + icon('cross');
     const full = head + '.|' + o.label + ': ' + o.consequences.join(' ');
+    const who = r.jobId || stageName(r.stage); // a milestone-wide issue (Build 18) names its milestone
     $('notice').className = 'toast-' + (outcome === 'ability' ? 'success' : outcome);
     $('notice').dataset.outcome = outcome;
     $('notice').innerHTML = '<span class="toast-badge" data-test="issue-result-badge">' + badge + '</span>' +
-      '<span class="toast-text" tabindex="0" aria-describedby="perk-tip" data-test="issue-result-text" data-tip-title="' + esc(r.jobId + ' ' + r.title) + '" data-tip="' + esc(full) + '">' +
-      '<b>' + esc(r.jobId) + '</b> ' + esc(o.label) + '</span><span class="sr-only">' + esc(r.jobId + ' ' + r.title + '. ' + full.replace('|', ' ')) + '</span>' +
+      '<span class="toast-text" tabindex="0" aria-describedby="perk-tip" data-test="issue-result-text" data-tip-title="' + esc(who + ' ' + r.title) + '" data-tip="' + esc(full) + '">' +
+      '<b>' + esc(who) + '</b> ' + esc(o.label) + '</span><span class="sr-only">' + esc(who + ' ' + r.title + '. ' + full.replace('|', ' ')) + '</span>' +
       '<button class="ghost" data-test="issue-result-dismiss" data-dismiss="1" aria-label="Dismiss the issue result">OK</button>';
     $('notice').hidden = false;
     stripAt.notice = Date.now();

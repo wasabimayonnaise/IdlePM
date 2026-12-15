@@ -29,21 +29,43 @@
     });
   }
 
-  function effectsCost(effects) {
+  // An issue's effects in workdays lost (spec 7, Issues v2): work as its days (on every housing or every active Job it
+  // reaches); a slot loss as half its days; a slow or stop as its days x the milestone's active Jobs x the speed lost; lost
+  // passings as |pct|/100 x the Job's passings / 50 (Step 0 Q14); a send-back as its real redo (Design and Permitting
+  // work; from Permitting, the progress lost) plus a day in the queue; a bonus as -amount/100.
+  function effectsCost(E, s, issue, effects) {
+    const job = issue.jobId ? E.jobById(s, issue.jobId) : null;
+    const actives = function (st) { return E.stageJobs(s, st).filter(function (j) { return E.activeCount(j) > 0; }); };
+    const open = function (j) { return j && j.h ? j.h.filter(function (h) { return !h.done; }).length : 1; };
+    const days = function (e) { return e.days === 'week' ? Math.max(0, 5 * (1 - s.simMs / E.weekMs(s))) : e.days; };
     return effects.reduce(function (c, e) {
-      if (e.type === 'addWork') return c + e.days * (e.scope === 'allHousings' ? 2 : 1);
-      if (e.type === 'addLaterWork') return c + e.days;
-      if (e.type === 'tempSlots') return c + e.days * 0.5;
-      if (e.type === 'passingsPct') return c + 5;
-      if (e.type === 'reworkTo') return c + e.days + 0.5;
-      if (e.type === 'divert') return c + e.days * 0.6;
-      return c;
+      switch (e.type) {
+        case 'delay': case 'other': return c + e.days;
+        case 'everyHousing': return c + e.days * open(job);
+        case 'later': return c + e.days * (e.perHousing && job ? job.housings : 1);
+        case 'every': return c + actives(issue.stage).reduce(function (n, j) {
+          return n + e.days * (e.carry === 'everyHousing' ? open(j) : e.carry === 'later' && e.perHousing ? j.housings : 1);
+        }, 0);
+        case 'slot': return c + e.days * 0.5 * Math.abs(e.add);
+        case 'slow': return c + days(e) * actives(e.stage || issue.stage).length * e.pct / 100;
+        case 'stop': return c + days(e) * actives(e.stage || issue.stage).length;
+        case 'passings': return job ? c - e.pct / 100 * job.passings / 50 : c;
+        case 'sendBack': {
+          if (!job) return c;
+          const w = E.sendBackWork(s, job, e);
+          const lost = w.from === 'permit' && job.cur ? job.cur.progress * (1 - (w.keep || 0)) : 0;
+          return c + (w.design || 0) + (w.permit || 0) + lost + 1;
+        }
+        case 'bonus': return c - (typeof e.amount === 'number' ? e.amount : (s.config.issues.bonus || {})[e.size] || 0) / 100;
+        default: return c;
+      }
     }, 0);
   }
   // 'cheap' issue policy: Safe cost vs Risky expected cost (chance-weighted); no peeking at the roll.
-  function issueCost(o) {
-    if (o.kind === 'risky') return o.chance * effectsCost(o.success.effects) + (1 - o.chance) * effectsCost(o.failure.effects);
-    return effectsCost(o.effects);
+  function issueCost(E, s, o) {
+    const i = s.issue;
+    if (o.kind === 'risky') return o.chance * effectsCost(E, s, i, o.success.effects) + (1 - o.chance) * effectsCost(E, s, i, o.failure.effects);
+    return effectsCost(E, s, i, o.effects);
   }
 
   const RANK = { S: 4, A: 3, B: 2, C: 1 };
@@ -284,7 +306,7 @@
     // ability covers) is answered with the ability (opts.abilities) or accepted.
     const resolve = function (w) {
       const o = s.issue.options, ab = opts.abilities && E.issueAbility ? E.issueAbility(s) : null;
-      const choice = ab && ab.ready ? 2 : pol.issues === 'cheap' ? (issueCost(o[1]) < issueCost(o[0]) ? 1 : 0) : 0;
+      const choice = ab && ab.ready ? 2 : pol.issues === 'cheap' ? (issueCost(E, s, o[1]) < issueCost(E, s, o[0]) ? 1 : 0) : 0;
       ctx.log.push('W' + w + ' ' + s.issue.templateId + ' ' + s.issue.jobId + ' -> ' + (choice === 2 ? ab.name : o[choice].label));
       const r = E.resolveIssue(s, choice, ctx.t);
       if (r.pending) { if (opts.abilities) E.useLossAbility(s, ctx.t); else E.acceptResult(s, ctx.t); }
@@ -330,7 +352,7 @@
   function playOneWeek(E, s, pol, opts, ctx) {
     const resolve = function () {
       const o = s.issue.options, ab = opts.abilities && E.issueAbility ? E.issueAbility(s) : null;
-      const choice = ab && ab.ready ? 2 : pol.issues === 'cheap' ? (issueCost(o[1]) < issueCost(o[0]) ? 1 : 0) : 0;
+      const choice = ab && ab.ready ? 2 : pol.issues === 'cheap' ? (issueCost(E, s, o[1]) < issueCost(E, s, o[0]) ? 1 : 0) : 0;
       const r = E.resolveIssue(s, choice, ctx.t);
       if (r.pending) { if (opts.abilities) E.useLossAbility(s, ctx.t); else E.acceptResult(s, ctx.t); }
     };
@@ -378,5 +400,5 @@
     return { state: s, log: ctx.log, closes: ctx.closes, years: years };
   }
 
-  return { playOneWeek: playOneWeek, playMonth: playMonth, playRun: playRun, playYears: playYears, buyTree: buyTree, manageQueues: manageQueues, remainingWork: remainingWork, PRESETS: PRESETS };
+  return { playOneWeek: playOneWeek, playMonth: playMonth, playRun: playRun, playYears: playYears, buyTree: buyTree, manageQueues: manageQueues, remainingWork: remainingWork, effectsCost: effectsCost, PRESETS: PRESETS };
 });

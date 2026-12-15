@@ -46,6 +46,14 @@ for (const name of fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort()
     const f0 = env0.state.abilities && env0.state.abilities.forecast, L0 = SV.loadEnvelope(p.envelope, 0).state, fv = E.forecastView(L0);
     if (f0) ok(fv && fv.week === f0.week && fv.stage === f0.stage, 'Forecast still shows week ' + f0.week + ': ' + (fv ? fv.stage || 'no issue' : 'nothing'));
   }
+  // Build 18 step 2: every template and an open issue use the new effect kinds (a v9 save from step 1 gets them as it loads).
+  const OLD_KINDS = ['addWork', 'addLaterWork', 'tempSlots', 'passingsPct', 'reworkTo', 'divert'];
+  const kinds = [];
+  const walk = (o) => { if (!o || typeof o !== 'object') return; if (Array.isArray(o.effects)) o.effects.forEach((e) => kinds.push(e.type)); ['success', 'failure', 'fallback'].forEach((k) => walk(o[k])); };
+  st.config.issues.templates.forEach((t) => t.options.forEach(walk));
+  if (st.issue) st.issue.options.forEach(walk);
+  ok(!kinds.some((k) => OLD_KINDS.indexOf(k) >= 0) && (!st.issue || !('divertJobId' in st.issue)),
+    'issue effects in Build 18\'s kinds (' + Array.from(new Set(kinds)).join(', ') + ')' + (st.issue ? '; the open issue ' + st.issue.templateId + ' too' : ''));
   const L = SV.loadEnvelope(p.envelope, 0), s = L.state;
   const words = s.equipped.concat(s.activeWeekCards, s.nextWeekCards).map((c) => E.describeCard(s, c));
   ok(words.every((d) => d.effect && !/\{|\(s\)/.test(d.effect)), 'every card in play reads: ' + words.map((d) => d.name).join(', '));
