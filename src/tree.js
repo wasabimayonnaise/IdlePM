@@ -68,7 +68,7 @@
         { name: 'Forecasting', nodes: [
           U('Survey Margin', { type: 'issueWork', per: 8 }),
           U('Data Hygiene', { type: 'issueChance', per: 4 }),
-          U('Utilization Dashboard', ability('Forecast', 2, 'shows which milestone next week\'s issue will hit, if any'))],
+          U('Utilization Dashboard', ability('Forecast', 2, 'names next week\'s issue and the milestone it will hit, if any'))],
           A: [
             U('Calculated Risk', { type: 'risky', per: 3 }),
             U('War Room', ability('Escalate', 6, 'the open Capacity Engineering issue\'s Risky roll is an automatic win')),

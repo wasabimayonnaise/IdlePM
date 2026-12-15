@@ -935,6 +935,8 @@ details summary { cursor: pointer; }
 .ab-chip { font: 700 9px/1 var(--font-mono); letter-spacing: .05em; padding: 4px 6px; border-radius: var(--radius-chip); color: var(--bg-000); background: var(--ms); }
 .ab-flag { font: 700 9px/1 var(--font-mono); letter-spacing: .05em; padding: 4px 6px; border-radius: var(--radius-chip); color: var(--warn); box-shadow: inset 0 0 0 1px var(--warn);
   background: repeating-linear-gradient(45deg, rgba(255,138,92,.16) 0 4px, transparent 4px 8px); }
+.ab-flag { max-width: 100%; text-align: center; line-height: 1.2; }
+.ab-flag.off { color: var(--ink-dim); box-shadow: inset 0 0 0 1px var(--ink-dim); background: none; } /* Build 18: an issue called off */
 .ab-noflag { display: block; margin-top: 2px; font: 700 9px/1 var(--font-mono); letter-spacing: .05em; color: var(--ink-dim); }
 .ab-noflag[hidden] { display: none; }
 .ab-auto { display: inline-flex; width: 18px; height: 18px; align-items: center; justify-content: center; color: var(--ms); }
@@ -1204,6 +1206,7 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   .ab-head, .ab-noflag { display: none !important; } /* the phone shows Forecast on the stage badges; its clock block has no room */
   .stab-n.ab-run { color: var(--ms); }
   .stab-n.ab-fc { color: var(--warn); }
+  .stab-n.ab-fc.off { color: var(--ink-dim); }
   .stab .ab-auto { position: absolute; left: -7px; top: -7px; width: 14px; height: 14px; }
   .stab .ab-auto svg { width: 12px; height: 12px; }
   .choices.three > .ocard { width: auto; }

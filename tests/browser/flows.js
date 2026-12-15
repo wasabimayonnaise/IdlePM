@@ -2808,7 +2808,7 @@ flows['tree'] = async function (env) {
   await g.run(() => document.querySelector('[data-tree-node="ce-utilization-dashboard"]').dispatchEvent(new MouseEvent('click', { bubbles: true })));
   await sleep(100);
   t = await g.run(pageTree);
-  env.check(/^Ability: Forecast \(every 2 weeks\): shows which milestone/.test(t.effect || ''), 'an ability triangle states its ability: "' + t.effect + '"');
+  env.check(/^Ability: Forecast \(every 2 weeks\): names next week's issue/.test(t.effect || ''), 'an ability triangle states its ability: "' + t.effect + '"');
   await g.run(() => document.querySelector('[data-tree-node="ce-capacity-lead"]').dispatchEvent(new MouseEvent('click', { bubbles: true })));
   await sleep(100);
   t = await g.run(pageTree);
@@ -3494,6 +3494,10 @@ function abilityBackupFile(dir, opts) {
   s.abilities.slots = (opts.slots || [null, null, null]).slice();
   if (opts.perks !== undefined) { s.equipped = s.equipped.slice(0, opts.perks); s.nextWeekCards = []; } // a smaller perk hand (layout checks)
   if (opts.chance !== undefined) s.config.issues.chance = opts.chance;
+  // Build 18: the address bar's test options (?issue=, ?offer=), as a new run would record them; a shorter week.
+  if (opts.issue) s.config.testIssue = opts.issue.slice();
+  if (opts.offer) s.config.testOffer = opts.offer.slice();
+  if (opts.weekSeconds) s.config.weekSeconds = opts.weekSeconds;
   if (opts.issueIn || opts.running) {
     // 17.0 step 6: only the asked-for milestones' issues while it plays on, so the cards dealt cannot decide whether one comes.
     const allIssues = s.config.issues.templates;
@@ -3673,15 +3677,15 @@ flows['abilities'] = async function (env) {
   await g.page.move(hp.x, hp.y);
   await sleep(300);
   const tip = await g.run(() => { const t = document.getElementById('perk-tip'); return t.hidden ? '' : t.textContent; });
-  env.check(/^Forecast/.test(tip) && /Shows which milestone/.test(tip) && /Key 2 · every 2 weeks/.test(tip), 'hovering Forecast shows its line: ' + tip);
+  env.check(/^Forecast/.test(tip) && /Names next week's issue/.test(tip) && /Key 2 · every 2 weeks/.test(tip), 'hovering Forecast shows its line: ' + tip);
   // Forecast from a click: it cools, and the flag goes up on next week's issue milestone (no stamp).
   await g.click('ability-slot', 1);
   d = await g.run(pageDock);
   const fc = await g.run(() => window.IdlePM.engine.forecastView(window.idlePMState));
   const flag = await g.run(() => Array.from(document.querySelectorAll('[data-test="forecast-flag"]'), (e) => e.dataset.stage + ' ' + e.textContent));
   env.check(abSlot(d, 'forecast').status === 'fired' || abSlot(d, 'forecast').status === 'cooling', 'Forecast fired from its button (' + abSlot(d, 'forecast').status + ')');
-  env.check(fc && fc.stage && flag.length === 1 && flag[0] === fc.stage + ' FORECAST · ISSUE HERE NEXT WEEK', 'Forecast flags next week\'s issue milestone: ' + flag.join());
-  env.check(!(await g.count('ability-stamp')) && /^Apr · Wk 1 · Mon 08:00 · Forecast: the next issue will hit /.test(d.log) && d.logShown, 'no stamp for Forecast; the log line: ' + d.log);
+  env.check(fc && fc.stage && fc.title && flag.length === 1 && flag[0] === fc.stage + ' FORECAST · ' + fc.title.toUpperCase() + ' · NEXT WEEK', 'Forecast flags next week\'s issue in its milestone, by name: ' + flag.join());
+  env.check(!(await g.count('ability-stamp')) && d.log === 'Apr · Wk 1 · Mon 08:00 · Forecast: ' + fc.title + ' will hit ' + { ce: 'Capacity Engineering', design: 'Design', permit: 'Permitting', construction: 'Construction', activation: 'Activation' }[fc.stage] + '.' && d.logShown, 'no stamp for Forecast; the log line names the issue: ' + d.log);
   await abShot(env, g, saved, 'desktop-forecast-flag');
   await sleep(600);
   d = await g.run(pageDock);
@@ -3836,6 +3840,67 @@ flows['ability-issue'] = async function (env) {
 
 // Phone (390 x 844, taps): the picker (milestone tabs, slots stacked), the ability row above the dock, Night Shift firing, a
 // long press showing the line without firing, the label under the stage badge, the auto-clicker icon on the badge.
+// Build 18 (issues v2): Forecast names next week's issue (?issue= decides it), and when a card picked at the Friday draft
+// calls it off (?offer= deals Paint Marks Week first), the flag says "Called off" and names the card at once. On a phone,
+// where the board's flags are hidden, the stage tab says it and a general note names the issue.
+const FC_OPTS = { own: ['forecast'], slots: ['forecast', null, null], issue: ['cons-locate-miss'], offer: ['construction-paintMarks'], weekSeconds: 10 };
+const fcFlags = () => Array.from(document.querySelectorAll('[data-test="forecast-flag"]'), (e) => ({ stage: e.dataset.stage, issue: e.dataset.issue, off: e.dataset.off === 'true', text: e.textContent, title: e.title }));
+flows['forecast-called-off'] = async function (env) {
+  const saved = [];
+  const g = await env.game();
+  await importAbilityBackup(env, g, FC_OPTS);
+  await g.waitScreen('tree');
+  await g.click('tree-back');
+  await g.waitNoScreen();
+  await abStartWeek(g);
+  await g.click('pause');
+  await g.click('ability-slot', 0);
+  await sleep(300);
+  let f = await g.run(fcFlags);
+  env.check(f.length === 1 && f[0].stage === 'construction' && f[0].issue === 'cons-locate-miss' && !f[0].off && f[0].text === 'FORECAST · LOCATE MISS · NEXT WEEK' &&
+    f[0].title === 'Forecast: Locate miss in Construction next week.', 'Forecast names next week\'s issue in its column: ' + JSON.stringify(f));
+  const d = await g.run(pageDock);
+  env.check(/· Forecast: Locate miss will hit Construction\.$/.test(d.log), 'the log line names it: ' + d.log);
+  await abShot(env, g, saved, 'desktop-forecast-named');
+  await g.click('pause');
+  await g.playUntil(() => window.idlePMState.phase === 'draft', [], { timeout: 60000, label: 'the Friday draft' });
+  await g.waitScreen('draft');
+  const offered = await g.run(() => window.idlePMState.draft.offered.map((c) => c.familyId));
+  env.check(offered[0] === 'construction-paintMarks', '?offer= deals Paint Marks Week first: ' + offered.join());
+  await g.choose('draft-pick', 0, 'draft-take');
+  await g.waitFor(() => window.idlePMState.phase !== 'draft', [], 5000, 'the pick');
+  if ((await g.status()).screen === 'replace') await g.choose('replace-pick', 0, 'replace-confirm');
+  await sleep(300);
+  f = await g.run(fcFlags);
+  const none = await g.run(() => !document.querySelector('[data-test="forecast-none"]').hidden);
+  env.check(f.length === 1 && f[0].stage === 'construction' && f[0].off && f[0].issue === 'cons-locate-miss' && f[0].text === 'FORECAST · CALLED OFF · PAINT MARKS WEEK' &&
+    f[0].title === 'Forecast: Locate miss in Construction next week, called off by Paint Marks Week.' && !none, 'picked, the flag says Called off and names the card at once (no "No issue forecast"): ' + JSON.stringify(f));
+  if ((await g.status()).screen === 'week-ready') { await g.click('report-minimize'); await g.waitNoScreen(); }
+  await abShot(env, g, saved, 'desktop-forecast-called-off');
+  // Phone: the tab and a general note.
+  const m = await env.touchGame();
+  m.touch = true;
+  await m.page.mobileViewport(390, 844);
+  await importAbilityBackup(env, m, FC_OPTS);
+  await m.waitScreen('tree');
+  await m.tap('tree-back');
+  await m.waitNoScreen();
+  await abStartWeek(m);
+  await m.tap('pause');
+  await m.tap('ability-slot', 0);
+  await sleep(300);
+  const ph = await m.run(() => {
+    const tab = document.querySelector('[data-test="stage-tab"][data-stage="construction"]');
+    const note = document.querySelector('[data-test="note"][data-note="forecast"]');
+    return { aria: tab.getAttribute('aria-label'), bang: !!tab.querySelector('[data-test="forecast-flag-phone"]'), label: (tab.querySelector('[data-test="stage-tab-ability"]') || {}).textContent, note: note ? note.textContent : null };
+  });
+  env.check(ph.bang && ph.label === 'next wk' && /forecast: Locate miss here next week/.test(ph.aria), 'phone: the Construction tab has its "!" and "next wk", its label names the issue: ' + ph.aria);
+  env.check(/FORECAST: LOCATE MISS IN CONSTRUCTION NEXT WEEK\.$/.test(ph.note || ''), 'phone: a general note names it: ' + ph.note);
+  await abShot(env, m, saved, 'phone-forecast-named');
+  env.check(g.page.errors.length === 0 && m.page.errors.length === 0, 'no console errors: ' + g.page.errors.concat(m.page.errors).join(' | '));
+  if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
+};
+
 flows['phone-abilities'] = async function (env) {
   const saved = [];
   const g = await env.touchGame();
@@ -5821,7 +5886,7 @@ flows['start-menu'] = async function (env) {
   env.check(!s.shown && s.mapPaused && !(await g.status()).paused, 'Escape does the same; the map pauses while hidden');
 };
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
   'start-first', 'start-continue', 'start-newrun', 'start-replace', 'start-play-seed', 'start-skip', 'start-popups', 'start-menu'];
 // Opt-in (17.0 step 7; not in the default run): draft-fit (about 7 minutes; run it when card layouts change and once before a
 // release) and name-widths (measures card names for the name-fit unit test; run it after adding or renaming cards).

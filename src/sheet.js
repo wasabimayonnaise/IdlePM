@@ -252,13 +252,16 @@
   // nothing to say. v (each field optional): { neck: { name, queued }, issue: { jobId, title }, report: { label },
   // goal: { month, raw, target }, tokens: { n, max } }. Reworks (a planned Job type) will slot in as another kind.
   // cards (17.0 step 5): the cards' downsides in effect now, e.g. ['Fax Machine: Permitting jammed today'].
-  const NOTE_ORDER = ['issue', 'neck', 'cards', 'report', 'goal', 'tokens'];
+  // forecast (Build 18, phone only: the board's flags are hidden there): what Forecast shows, e.g. 'Locate miss in
+  // Construction next week.'
+  const NOTE_ORDER = ['issue', 'neck', 'cards', 'forecast', 'report', 'goal', 'tokens'];
   function fmtN(n) { return Number(n).toLocaleString('en-US'); }
   function notes(v) {
     const text = {
       issue: v.issue && ('OPEN ISSUE ON ' + v.issue.jobId + ': ' + v.issue.title + '. CLOCK STOPPED.'),
       neck: v.neck && (v.neck.name + ' AT CAPACITY, ' + v.neck.queued + ' QUEUED. BOTTLENECK.'),
       cards: v.cards && v.cards.length && (v.cards.join('. ') + '.'),
+      forecast: v.forecast && ('FORECAST: ' + v.forecast),
       report: v.report && (v.report.label + ' REPORT WAITING.'),
       goal: v.goal && (v.goal.month + ' GOAL MET: ' + fmtN(v.goal.raw) + ' / ' + fmtN(v.goal.target) + ' raw.'),
       tokens: v.tokens && ('TOKEN BANK FULL (' + v.tokens.n + '/' + v.tokens.max + '). A NEW TOKEN WOULD BE LOST.')

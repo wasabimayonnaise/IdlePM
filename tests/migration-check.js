@@ -1,7 +1,9 @@
-// Save migration check on the hand-test saves (Build 17, cards v2): node tests/migration-check.js [folder]
+// Save migration check on the hand-test saves (Build 17, cards v2; Build 18, issues v2): node tests/migration-check.js [folder]
 // Reads every .json backup in the folder (default ArtBoards/test-saves, git-ignored), migrates it to this build's format,
-// checks the card list, the previous-draft memory, the cards stream and the hand, plays on for a few steps and saves and
-// loads again. Read only: the files are never written (their md5 is checked before and after).
+// checks the card list, the previous-draft memory, the cards stream and the hand (saves from before Build 17), the issue
+// rules, the repeat rules from the issue log, the plan made already and Forecast (saves from before Build 18), plays on for
+// a few steps and saves and loads again. A save of this build loads unmigrated. Read only: the files are never written
+// (their md5 is checked before and after).
 'use strict';
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const ROOT = path.join(__dirname, '..');
@@ -19,7 +21,9 @@ for (const name of fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort()
   const st = p.envelope.state, oldFams = env0.state.config.cardFamilies;
   const checks = [];
   const ok = (c, m) => { checks.push((c ? 'ok   ' : 'FAIL ') + m); if (!c) failed++; };
-  ok(p.envelope.version === 8 && p.fromVersion === env0.version && p.migrated, 'migrated v' + p.fromVersion + ' -> v' + p.envelope.version);
+  if (env0.version < SV.VERSION) ok(p.envelope.version === SV.VERSION && p.fromVersion === env0.version && p.migrated, 'migrated v' + p.fromVersion + ' -> v' + p.envelope.version);
+  else ok(!p.migrated && p.envelope.version === SV.VERSION, 'this build\'s format (v' + SV.VERSION + '): loads unmigrated');
+  if (env0.version < 8) {
   ok(JSON.stringify(st.config.cardFamilies) === JSON.stringify(C.cardFamilies), 'card list replaced with the new pool (' + oldFams.length + ' old entries, ' + st.config.cardFamilies.length + ' now)');
   ok(oldFams.every((f) => st.config.cardFamilies.some((g) => g.id === f.id)), 'every old family id is in the new pool');
   ok(oldFams.every((f) => { const g = st.config.cardFamilies.find((x) => x.id === f.id); return !f.tiers || JSON.stringify(f.tiers) === JSON.stringify(g.tiers); }), 'every old family keeps its numbers');
@@ -29,6 +33,19 @@ for (const name of fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort()
   ok(JSON.stringify(st.config.openingDraft) === JSON.stringify(C.openingDraft) && JSON.stringify(st.config.dealing) === JSON.stringify(C.dealing), 'opening and draft rules');
   const hand = (s) => JSON.stringify([s.equipped, s.activeWeekCards, s.nextWeekCards, s.cardReserve && s.cardReserve.card]);
   ok(hand(st) === hand(env0.state), 'hand, week cards and reserved card kept: ' + st.equipped.length + ' perks, ' + st.activeWeekCards.length + ' this week, ' + st.nextWeekCards.length + ' next week, reserve ' + (st.cardReserve.card ? st.cardReserve.card.familyId : 'none'));
+  } else ok(JSON.stringify(st.config.cardFamilies) === JSON.stringify(env0.state.config.cardFamilies), 'card list kept (' + st.config.cardFamilies.length + ' cards)');
+  if (env0.version < 9) {
+    const iss = Object.assign({}, st.config.issues), want = Object.assign({}, C.issues);
+    ['chance', 'earliest', 'latest', 'retryDays', 'lastRetry'].forEach((k) => { ok(iss[k] === env0.state.config.issues[k], 'issue ' + k + ' kept (' + iss[k] + ')'); delete iss[k]; delete want[k]; });
+    ok(JSON.stringify(iss) === JSON.stringify(want), 'the issue rules replaced with Build 18\'s (blend ' + iss.blend + ', repeat ' + JSON.stringify(iss.repeat) + ', fun ' + JSON.stringify(iss.fun) + ')');
+    const log = env0.state.issueLog.concat(env0.state.issue ? [env0.state.issue] : []);
+    ok(st.issueSeenYear.length === new Set(log.map((r) => r.templateId)).size && log.every((r) => st.issueSeenYear.indexOf(r.templateId) >= 0),
+      'seen this year from the issue log: ' + (st.issueSeenYear.join(', ') || 'none') + '; last in each milestone ' + JSON.stringify(st.issueLast));
+    ok(st.funSeen.length === 0 && st.funEver.length === 0 && st.weekPlan === null, 'no fun issues seen yet; no week plan');
+    ok(JSON.stringify(st.nextIssuePlan) === JSON.stringify(env0.state.nextIssuePlan === undefined ? null : env0.state.nextIssuePlan), 'the plan made already kept: ' + JSON.stringify(st.nextIssuePlan));
+    const f0 = env0.state.abilities && env0.state.abilities.forecast, L0 = SV.loadEnvelope(p.envelope, 0).state, fv = E.forecastView(L0);
+    if (f0) ok(fv && fv.week === f0.week && fv.stage === f0.stage, 'Forecast still shows week ' + f0.week + ': ' + (fv ? fv.stage || 'no issue' : 'nothing'));
+  }
   const L = SV.loadEnvelope(p.envelope, 0), s = L.state;
   const words = s.equipped.concat(s.activeWeekCards, s.nextWeekCards).map((c) => E.describeCard(s, c));
   ok(words.every((d) => d.effect && !/\{|\(s\)/.test(d.effect)), 'every card in play reads: ' + words.map((d) => d.name).join(', '));
@@ -45,7 +62,7 @@ for (const name of fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort()
   }
   ok(s.lastDraft.length > 0, 'played on (' + steps.join(', ') + '); previous-draft memory now ' + s.lastDraft.length + ' cards');
   const again = SV.parseSave(SV.stringify(SV.makeSave(s, L.run, null, new Date(0).toISOString())));
-  ok(again.ok && !again.migrated, 'saves and loads again as Build 17' + (again.ok ? '' : ': ' + again.reason));
+  ok(again.ok && !again.migrated, 'saves and loads again as Build ' + SV.BUILD + (again.ok ? '' : ': ' + again.reason));
   ok(md5(fs.readFileSync(path.join(dir, name), 'utf8')) === before, 'file unchanged (md5 ' + before + ')');
   console.log(out[0] + '\n  ' + checks.join('\n  '));
 }

@@ -611,8 +611,11 @@
       schedule: null,
       arrivalCursor: 0,
       reserveCount: 0, reserveCheckMs: Infinity,
-      issuePlan: null,
+      issuePlan: null, // this week's issue still to happen: { atMs, stage, templateId }
+      weekPlan: null, // Build 18: this week's plan as made (Forecast reads it; a called-off issue keeps its reason)
       nextIssuePlan: null, // the issue plan of the coming week, decided a week ahead (see planIssue)
+      issueSeenYear: [], issueLast: {}, // Build 18: issues seen this year, the last one in each milestone (repeats, spec 1.4)
+      funSeen: [], funEver: [], // Build 18: fun issues seen since the pool last rotated, and in the whole run (spec 1.5)
       issueLog: [],
       tempMods: [],
       lastHub: {},
@@ -1373,26 +1376,210 @@
     };
   }
 
-  // The issue plan of one week, decided a week ahead (at the start of the week before; Build 14) so that Forecast can show
-  // it truthfully: whether the week has an issue, when, and in which milestone. Always the same draws from the issues
-  // stream (roll, time, milestone), whether or not Forecast is owned, so a seed still decides everything. The milestone
-  // is weighted like the issue itself: each of its templates times the exposure of its active Jobs (on the board when the
-  // plan is made), or by template count alone on an empty board. The tech tree's line 2 second upgrade makes the chosen
-  // milestone's issue less likely: one more draw, only when owned. { year, week, atMs (null: no issue), stage }
+  // ---------- the issue plan (Issues v2, Build 18) ----------
+  // Each week's issue is planned a week ahead (at the start of the week before) so that Forecast can name it truthfully.
+  // A plan: { year, week, atMs, stage, templateId, base, off?, test? }.
+  // - atMs null: no issue that week. A plan that lost its issue keeps what it was in off: { stage, templateId, by, why }
+  //   (by: the card, upgrade or ability that called it off; why 'noJob' when nothing in its milestone could take it).
+  // - base: each eligible milestone's chance of the week's issue before cards ({ stage: p }); a card picked later reads it.
+  // The draws (spec 1.2.4): always PLAN_DRAWS from the issues stream (the milestone roll, the time, the fun roll, the issue
+  // pick and the tech tree's cancel), whatever is owned or held, so buying an upgrade never shifts later issues. Cards
+  // draw from their own cards stream (one draw per card that can act), in card id order, so the hand's order never matters.
+  const PLAN_DRAWS = 5;
+  function monthOfWeek(state, week) { return Math.floor((week - 1) / state.config.weeksPerMonth) + 1; }
+  function tplKind(t) { return t.kind || 'milestone'; }
+  function monthFits(t, month) { return !t.months || t.months.indexOf(month) >= 0; }
+  function templateById(state, id) { return id ? state.config.issues.templates.find(function (t) { return t.id === id; }) || null : null; }
+  function issueTitle(state, id) { const t = templateById(state, id); return t ? t.title : null; }
+  // A plan loses its issue: it keeps what it was (Forecast shows "Called off" with the reason).
+  function callOff(plan, by, why) {
+    if (!plan || plan.atMs === null) return;
+    plan.off = { stage: plan.stage, templateId: plan.templateId || null, by: by || null };
+    if (why) plan.off.why = why;
+    plan.atMs = null; plan.stage = null; plan.templateId = null;
+  }
+  function byFamily(cards) { return cards.slice().sort(function (a, b) { return a.familyId < b.familyId ? -1 : a.familyId > b.familyId ? 1 : 0; }); }
+  // The milestone a Job due to arrive will work in first: Jobs enter the first milestone and pass at once through any
+  // where they have no work (every generated Job has CE work; test Jobs may start later).
+  function arrivalStage(state, def) {
+    const st = state.config.stages.find(function (x) {
+      if (x.skippable && def.permitRequired === false) return false;
+      const w = def.work && def.work[x.id];
+      return Array.isArray(w) ? w.some(function (v) { return v > 0; }) : w > 0;
+    });
+    return st ? st.id : null;
+  }
+  // Milestones that get Jobs due to arrive in the planned week (spec 10.2). This year's arrivals are known; next year's
+  // are built at Start Year, and every week has arrivals (arrivals.minJobsPerWeek), so next year's first week counts CE.
+  function arrivalsDue(state, year, week) {
+    if (year !== state.year || !state.schedule) return (state.config.arrivals.minJobsPerWeek || 0) > 0 ? [state.config.stages[0].id] : [];
+    const out = [];
+    (state.schedule[week] || []).forEach(function (b) { b.jobs.forEach(function (d) { const id = arrivalStage(state, d); if (id && out.indexOf(id) < 0) out.push(id); }); });
+    return out;
+  }
+  // Milestones that can have the week's issue: a Job active or queued there when the plan is made, or Jobs due to arrive.
+  // (issues.eligibleAll, for unit tests whose Jobs move through several milestones in a week: every milestone, as in
+  // Build 17; the issue then waits for a Job there.)
+  function eligibleStages(state, year, week) {
+    const due = arrivalsDue(state, year, week), all = !!state.config.issues.eligibleAll;
+    return state.config.stages.map(function (st) { return st.id; }).filter(function (id) { return all || stageJobs(state, id).length > 0 || due.indexOf(id) >= 0; });
+  }
+  // Each eligible milestone's chance of the week's issue (spec 1.1 and 10.2), among those with issues to pick that month
+  // (fun ones aside). Weight: blend x an even share plus (1 - blend) x its share of the active exposure (even on a board
+  // with no active Job), times its stageWeight; the weights are scaled to sum 1 and times the weekly chance.
+  function planBase(state, year, week) {
+    const iss = state.config.issues, month = monthOfWeek(state, week);
+    const elig = eligibleStages(state, year, week).filter(function (id) {
+      return iss.templates.some(function (t) { return t.stage === id && tplKind(t) !== 'fun' && monthFits(t, month); });
+    });
+    const exp = {};
+    let tot = 0;
+    elig.forEach(function (id) { exp[id] = stageJobs(state, id).reduce(function (a, j) { return a + (activeCount(j) > 0 ? j.exposure : 0); }, 0); tot += exp[id]; });
+    const blend = typeof iss.blend === 'number' ? iss.blend : 0.5, sw = iss.stageWeight || {};
+    const w = {};
+    let wt = 0;
+    elig.forEach(function (id) {
+      w[id] = (blend / elig.length + (1 - blend) * (tot > 0 ? exp[id] / tot : 1 / elig.length)) * (typeof sw[id] === 'number' ? sw[id] : 1);
+      wt += w[id];
+    });
+    const base = {};
+    elig.forEach(function (id) { base[id] = wt > 0 ? iss.chance * w[id] / wt : 0; });
+    return base;
+  }
+  // "More likely" cards (issueOdds addPct) in play: { stage: summed addPct }.
+  function cardAdds(state, cards) {
+    const out = {};
+    cards.forEach(function (card) {
+      const d = cardDef(state, card.familyId);
+      (d.effects || []).forEach(function (e) {
+        if (e.hook !== 'issueOdds' || e.type !== 'addPct' || e.template) return;
+        const st = e.stage || d.stage;
+        out[st] = (out[st] || 0) + effectValue(state, card, e);
+      });
+    });
+    return out;
+  }
+  // Spec 1.2.1 / 10.5, every milestone in one go: a milestone with adds gets min(maxAdd, base x (1 + addPct / 100)) (never
+  // less than its base); the other milestones and "no issue" share what is left in their old proportions.
+  function withAdds(state, base, adds) {
+    const max = typeof state.config.issues.maxAdd === 'number' ? state.config.issues.maxAdd : 0.9, p = Object.assign({}, base);
+    const set = Object.keys(adds).filter(function (id) { return base[id] !== undefined && adds[id] > 0; });
+    if (!set.length) return p;
+    let sumT = 0, sumB = 0;
+    set.forEach(function (id) { p[id] = Math.max(base[id], Math.min(max, base[id] * (1 + adds[id] / 100))); sumT += p[id]; sumB += base[id]; });
+    if (sumT > Math.max(max, sumB)) { const f = Math.max(max, sumB) / sumT; set.forEach(function (id) { p[id] *= f; }); sumT = Math.max(max, sumB); }
+    const f = 1 - sumB > 1e-9 ? (1 - sumT) / (1 - sumB) : 0;
+    Object.keys(p).forEach(function (id) { if (set.indexOf(id) < 0) p[id] = base[id] * f; });
+    return p;
+  }
+  // This week's issue still to come, while next week is planned: it counts as the last issue of its milestone (spec 10.4).
+  function pendingFor(state, year, week) {
+    const p = state.issuePlan;
+    return p && p.templateId && !(year === state.year && week === state.week) ? p : null;
+  }
+  // One issue of a milestone's pool (spec 1.1, 1.4): its milestone issues, plus the calendar and weather issues whose
+  // months include the planned week's (calendar ones at calendarWeight). Repeats: x repeat.seen once it happened this
+  // year, x repeat.last when it was the last to happen there (or is this week's issue still to come), unless that leaves
+  // nothing to pick.
+  function pickTemplate(state, stage, month, roll, pending) {
+    const iss = state.config.issues, rep = iss.repeat || {};
+    const seenW = typeof rep.seen === 'number' ? rep.seen : 0.25, lastW = typeof rep.last === 'number' ? rep.last : 0;
+    const seen = state.issueSeenYear || [], last = Object.assign({}, state.issueLast);
+    if (pending && pending.stage) last[pending.stage] = pending.templateId;
+    const pool = iss.templates.filter(function (t) { return t.stage === stage && tplKind(t) !== 'fun' && monthFits(t, month); });
+    if (!pool.length) return null;
+    const own = function (t) { return (tplKind(t) === 'calendar' ? (iss.calendarWeight || 1) : 1) * (seen.indexOf(t.id) >= 0 ? seenW : 1); };
+    let w = pool.map(function (t) { return own(t) * (last[stage] === t.id ? lastW : 1); });
+    const sum = function (a) { return a.reduce(function (x, y) { return x + y; }, 0); };
+    if (!(sum(w) > 0)) w = pool.map(own);
+    if (!(sum(w) > 0)) w = pool.map(function () { return 1; });
+    let r = roll * sum(w);
+    for (let i = 0; i < pool.length; i++) { r -= w[i]; if (r < 0 && w[i] > 0) return pool[i]; }
+    return pool.filter(function (t, i) { return w[i] > 0; }).pop();
+  }
+  // Spec 1.5: a fun issue whose milestone is eligible and whose months fit, not seen since the pool last rotated.
+  function pickFun(state, elig, month, roll, pending) {
+    const seen = state.funSeen || [];
+    const pool = state.config.issues.templates.filter(function (t) {
+      return tplKind(t) === 'fun' && elig.indexOf(t.stage) >= 0 && monthFits(t, month) && seen.indexOf(t.id) < 0 && !(pending && pending.templateId === t.id);
+    });
+    return pool.length ? pool[Math.min(pool.length - 1, Math.floor(roll * pool.length))] : null;
+  }
+  // Test option ?issue=a,b (config.testIssue): the next plans are those issues, in order, one a week, early in the week,
+  // ignoring months, repeats and the weekly chance. One waits (no issue that week) until its milestone is eligible.
+  const TEST_AT = 0.1;
+  function testIssue(state, year, week) {
+    const list = state.config.testIssue;
+    if (!list || !list.length) return null;
+    let i = state.testIssueNext || 0;
+    while (i < list.length && !templateById(state, list[i])) i++;
+    state.testIssueNext = i;
+    if (i >= list.length) return null;
+    const tpl = templateById(state, list[i]);
+    if (eligibleStages(state, year, week).indexOf(tpl.stage) < 0) return { wait: true };
+    state.testIssueNext = i + 1;
+    return { tpl: tpl };
+  }
   function planIssue(state, year, week) {
-    const iss = state.config.issues;
-    const roll = rand(state, 'issues'), at = rand(state, 'issues'), which = rand(state, 'issues');
-    const ids = state.config.stages.map(function (st) { return st.id; });
-    const count = function (id) { return iss.templates.filter(function (t) { return t.stage === id; }).length; };
-    let w = ids.map(function (id) { return count(id) * stageJobs(state, id).reduce(function (a, j) { return a + (activeCount(j) > 0 ? j.exposure : 0); }, 0); });
-    if (!(w.reduce(function (a, b) { return a + b; }, 0) > 0)) w = ids.map(count);
-    let r = which * w.reduce(function (a, b) { return a + b; }, 0), stage = null;
-    for (let i = 0; i < ids.length && stage === null; i++) { r -= w[i]; if (r < 0 && w[i] > 0) stage = ids[i]; }
-    if (stage === null) stage = ids.filter(function (id, i) { return w[i] > 0; }).pop();
-    let atMs = roll < iss.chance ? (iss.earliest + at * (iss.latest - iss.earliest)) * weekMs(state) : null;
-    const less = atMs === null ? 0 : T.value(state, stage, 'issueChance');
-    if (less > 0 && rand(state, 'issues') < less / 100) atMs = null;
-    return cardOdds(state, { year: year, week: week, atMs: atMs, stage: atMs === null ? null : stage }, cardsInWeek(state, year, week));
+    const iss = state.config.issues, wk = weekMs(state);
+    const roll = rand(state, 'issues'), at = rand(state, 'issues'), funRoll = rand(state, 'issues'), pick = rand(state, 'issues'), treeRoll = rand(state, 'issues');
+    const plan = { year: year, week: week, atMs: null, stage: null, templateId: null };
+    const cards = cardsInWeek(state, year, week), base = planBase(state, year, week), pending = pendingFor(state, year, week);
+    plan.base = base;
+    const test = testIssue(state, year, week);
+    if (test && test.tpl) { plan.atMs = TEST_AT * wk; plan.stage = test.tpl.stage; plan.templateId = test.tpl.id; plan.test = true; }
+    else if (!test) {
+      const p = withAdds(state, base, cardAdds(state, cards));
+      let r = roll, stage = null;
+      state.config.stages.forEach(function (st) { if (stage === null && p[st.id] !== undefined) { if (r < p[st.id]) stage = st.id; else r -= p[st.id]; } });
+      if (stage !== null) {
+        const month = monthOfWeek(state, week);
+        const fun = iss.fun && funRoll < iss.fun.chance ? pickFun(state, Object.keys(base), month, pick, pending) : null;
+        const tpl = fun || pickTemplate(state, stage, month, pick, pending);
+        if (tpl) { plan.atMs = (iss.earliest + at * (iss.latest - iss.earliest)) * wk; plan.stage = tpl.stage; plan.templateId = tpl.id; }
+      }
+    }
+    return planCancels(state, plan, cards, treeRoll);
+  }
+  // Spec 1.2.2, the cancels in a fixed order, each its own draw: the tech tree's "less likely" upgrade, cards that call off
+  // their milestone's issues or the named issue, Field Day's weeks, Rubber Ducky Review, then Pre-Submittal Meeting.
+  function planCancels(state, plan, cards, treeRoll) {
+    if (plan.atMs === null) return plan;
+    const less = T.value(state, plan.stage, 'issueChance');
+    if (less > 0 && treeRoll < less / 100) {
+      const n = T.nodes(plan.stage).filter(function (x) { return T.owned(state, x.id) && (x.effect.type === 'issueChance' || (x.effect.next && x.effect.next.type === 'issueChance' && T.level(state, x.id) > 1)); })[0];
+      callOff(plan, n ? n.name : null);
+      return plan;
+    }
+    cardCancels(state, plan, cards);
+    skipOdds(state, plan);
+    cardWaitOdds(state, plan);
+    armedCancel(state, plan);
+    return plan;
+  }
+  function cardCancels(state, plan, cards) {
+    byFamily(cards).some(function (card) {
+      const d = cardDef(state, card.familyId);
+      return (d.effects || []).some(function (e) {
+        if (plan.atMs === null || e.hook !== 'issueOdds' || e.type !== 'cancelPct') return false;
+        if (e.template ? e.template !== plan.templateId : (e.stage || d.stage) !== plan.stage) return false;
+        if (rand(state, 'cards') < effectValue(state, card, e) / 100) { callOff(plan, d.name); return true; }
+        return false;
+      });
+    });
+  }
+  // Ability Pre-Submittal Meeting, armed (spec 1.2.5): the next Permitting issues planned (its count) are called off; its
+  // cooldown starts when the last skip is used.
+  function armedCancel(state, plan) {
+    if (plan.atMs === null || plan.stage !== 'permit' || !armedLeft(state, 'pre-submittal-meeting')) return false;
+    const left = armedLeft(state, 'pre-submittal-meeting') - 1, title = issueTitle(state, plan.templateId) || 'the Permitting issue';
+    if (left > 0) state.abilities.armed['pre-submittal-meeting'] = left;
+    else { delete state.abilities.armed['pre-submittal-meeting']; startCooldown(state, 'pre-submittal-meeting'); }
+    const when = plan.year === state.year && plan.week === state.week ? 'this week' : 'next week';
+    abilityLog(state, 'pre-submittal-meeting', 'Pre-Submittal Meeting: ' + title + ' (' + when + ') is called off' + (left > 0 ? ' (' + left + ' more to skip).' : '.'));
+    state.abilities.avoided = { jobId: null, title: title, at: gameWeeks(state) };
+    callOff(plan, 'Pre-Submittal Meeting');
+    return true;
   }
   // The cards in play during a week (for its issue plan): the perks, and the week cards that will run that week.
   function cardsInWeek(state, year, week) {
@@ -1400,29 +1587,38 @@
     if (year === state.year && week === state.week) return state.equipped.concat(state.phase === 'ready' ? state.nextWeekCards : state.activeWeekCards);
     return state.equipped.concat(state.phase === 'ready' ? state.nextWeekCards.filter(more) : state.activeWeekCards.filter(more).concat(state.nextWeekCards));
   }
-  // Rule 13, issue odds on one plan (at most one issue a week): an issueOdds effect cancelPct is a chance to cancel a planned
-  // issue of its milestone; addPct, when the week has no issue, is a chance of the base issue chance times addPct / 100 to
-  // add one in its milestone (100: twice as likely), at a time drawn like a planned one. Effects naming one issue (template)
-  // act when it happens (checkIssue). Draws only from the cards stream, and only when such a card is in play.
-  function cardOdds(state, plan, cards) {
-    const iss = state.config.issues;
+  // Cards acting on a plan made already (rule 13; a card picked at Friday's draft, spec 1.2.6). A "more likely" card adds its
+  // share as one draw: the chance the issue moves into its milestone is (after - before) / (1 - before), from the plan's
+  // base and the adds already held; a moved-in issue is picked from that milestone's pool and goes through every cancel.
+  // Then the given cards' cancels. Draws only from the cards stream, and only when such a card can act.
+  function cardOdds(state, plan, cards, held) {
+    const all = held || cards;
+    let moved = false;
     cards.forEach(function (card) {
       const d = cardDef(state, card.familyId);
       (d.effects || []).forEach(function (e) {
-        if (e.hook !== 'issueOdds' || e.template) return;
-        const v = effectValue(state, card, e), st = e.stage || d.stage;
-        if (e.type === 'cancelPct' && plan.atMs !== null && plan.stage === st) {
-          if (rand(state, 'cards') < v / 100) { plan.atMs = null; plan.stage = null; }
-        } else if (e.type === 'addPct' && plan.atMs === null) {
-          if (rand(state, 'cards') < Math.min(1, iss.chance * v / 100)) {
-            plan.atMs = (iss.earliest + rand(state, 'cards') * (iss.latest - iss.earliest)) * weekMs(state);
-            plan.stage = st;
-          }
-        }
+        if (e.hook !== 'issueOdds' || e.type !== 'addPct' || e.template) return;
+        const st = e.stage || d.stage, base = plan.base || planBase(state, plan.year || state.year, plan.week || state.week);
+        if (base[st] === undefined || (plan.atMs !== null && plan.stage === st)) return;
+        // The others held (the card just picked is in the hand already, as its own copy).
+        let i = all.indexOf(card);
+        if (i < 0) i = all.findIndex(function (c) { return c.familyId === card.familyId; });
+        const others = cardAdds(state, all.filter(function (c, k) { return k !== i; }));
+        const before = withAdds(state, base, others)[st];
+        const mine = Object.assign({}, others); mine[st] = (mine[st] || 0) + effectValue(state, card, e);
+        const after = withAdds(state, base, mine)[st];
+        if (!(after > before) || before >= 1) return;
+        if (rand(state, 'cards') >= (after - before) / (1 - before)) return;
+        const tpl = pickTemplate(state, st, monthOfWeek(state, plan.week || state.week), rand(state, 'cards'), pendingFor(state, plan.year, plan.week));
+        if (!tpl) return;
+        const iss = state.config.issues;
+        if (plan.atMs === null) plan.atMs = (iss.earliest + rand(state, 'cards') * (iss.latest - iss.earliest)) * weekMs(state);
+        plan.stage = st; plan.templateId = tpl.id; delete plan.off;
+        moved = true;
       });
     });
-    skipOdds(state, plan);
-    cardWaitOdds(state, plan);
+    if (moved) planCancels(state, plan, all, rand(state, 'cards'));
+    else { cardCancels(state, plan, cards); skipOdds(state, plan); cardWaitOdds(state, plan); }
     return plan;
   }
   // Field Day: a milestone's issues are called off for a number of weeks, counting the card's own (state.issueSkips:
@@ -1432,12 +1628,13 @@
     const list = state.issueSkips;
     if (!list) return;
     const at = weekIndex(state, plan.year, plan.week), now = weekIndex(state, state.year, state.week);
-    if (plan.atMs !== null && list.some(function (x) { return x.stage === plan.stage && x.from <= at && at <= x.to; })) { plan.atMs = null; plan.stage = null; }
+    const hit = plan.atMs !== null && list.filter(function (x) { return x.stage === plan.stage && x.from <= at && at <= x.to; })[0];
+    if (hit) callOff(plan, cardDef(state, hit.card).name);
     state.issueSkips = list.filter(function (x) { return x.to >= now; });
     if (!state.issueSkips.length) delete state.issueSkips;
   }
   // A card just taken acts on the coming week's plan, made already (rule 13): week cards on the week they run, year perks
-  // from now on.
+  // from now on. Forecast reads the plan, so it shows the change at once.
   function cardOddsOnPick(state, card) {
     const p = state.nextIssuePlan;
     const nextW = state.week >= totalWeeks(state) ? { year: state.year + 1, week: 1 } : { year: state.year, week: state.week + 1 };
@@ -1447,9 +1644,10 @@
       const from = weekIndex(state, nextW.year, nextW.week);
       (state.issueSkips = state.issueSkips || []).push({ card: d.id, stage: e.stage || d.stage, from: from, to: from + effectValue(state, card, e) - 1 });
     });
-    if (p && p.year === nextW.year && p.week === nextW.week) cardOdds(state, p, [card]);
+    if (p && p.year === nextW.year && p.week === nextW.week) cardOdds(state, p, [card], cardsInWeek(state, nextW.year, nextW.week));
   }
-  // Rule 13 for one named issue: a card's chance to cancel it as it happens. true when cancelled.
+  // Rule 13 for one named issue as it happens: only for a plan without its issue (a save from before Build 18, a test);
+  // a planned issue met these cards when it was planned.
   function cardCancelsTemplate(state, tpl) {
     return activeCards(state).some(function (card) {
       const d = cardDef(state, card.familyId);
@@ -1459,7 +1657,7 @@
     });
   }
   // The coming week's plan (the one Forecast shows): planned already, or planned now when nothing is (a save from before
-  // Build 14, or January Week 1 of Year 1).
+  // Build 18, or January Week 1 of Year 1).
   function comingPlan(state) {
     const coming = state.phase === 'ready' ? { year: state.year, week: state.week }
       : state.week >= totalWeeks(state) ? { year: state.year + 1, week: 1 } : { year: state.year, week: state.week + 1 };
@@ -1468,41 +1666,66 @@
     return state.nextIssuePlan;
   }
 
+  // The Jobs a planned issue can land on when it happens: the milestone's active Jobs.
+  function issueJobs(state, tpl) { return stageJobs(state, tpl.stage).filter(function (j) { return activeCount(j) > 0; }); }
   function checkIssue(state) {
     const plan = state.issuePlan;
     if (!plan || state.issue || state.simMs < plan.atMs - EPS) return false;
-    const candidates = [];
-    state.config.issues.templates.forEach(function (tpl) {
-      if (plan.stage && tpl.stage !== plan.stage) return;
-      stageJobs(state, tpl.stage).forEach(function (job) { if (activeCount(job) > 0) candidates.push({ tpl: tpl, job: job }); });
-    });
-    if (!candidates.length) {
-      const next = state.simMs + state.config.issues.retryDays * dayMs(state);
-      state.issuePlan = next <= state.config.issues.lastRetry * weekMs(state) ? { atMs: next, stage: plan.stage || null } : null;
-      return false;
+    const tpl = templateById(state, plan.templateId);
+    if (tpl) {
+      // Spec 1.1: the planned issue; its Job is drawn now among the active Jobs there, weighted by exposure.
+      const jobs = issueJobs(state, tpl);
+      if (!jobs.length) return retryIssue(state, plan);
+      const job = weighted(state, 'issues', jobs, function (j) { return j.exposure; });
+      state.issuePlan = null;
+      return fireIssue(state, tpl, job);
     }
+    // A plan without its issue (a save from before Build 18 in mid-week, or a test): the issue and its Job are drawn now,
+    // as in Build 17, among the milestone issues of the planned milestone.
+    const month = monthOfWeek(state, state.week), candidates = [];
+    state.config.issues.templates.forEach(function (t) {
+      if ((plan.stage && t.stage !== plan.stage) || tplKind(t) !== 'milestone' || !monthFits(t, month)) return;
+      stageJobs(state, t.stage).forEach(function (job) { if (activeCount(job) > 0) candidates.push({ tpl: t, job: job }); });
+    });
+    if (!candidates.length) return retryIssue(state, plan);
     const c = weighted(state, 'issues', candidates, x => x.job.exposure);
-    // Tech tree: the line 2 second upgrade makes the milestone's issues less likely. A planned issue drew this already
-    // (planIssue); a plan without a milestone (a test, or a save from before Build 14) draws it here.
     const less = plan.stage ? 0 : T.value(state, c.tpl.stage, 'issueChance');
     if (less > 0 && rand(state, 'issues') < less / 100) { state.issuePlan = null; return false; }
     state.issuePlan = null;
     if (cardCancelsTemplate(state, c.tpl)) return false;
-    // Ability Pre-Submittal Meeting, armed: the next Permitting issues (its count) do not happen; its cooldown starts when the
-    // last skip is used up.
-    if (c.tpl.stage === 'permit' && armedLeft(state, 'pre-submittal-meeting')) {
-      const left = armedLeft(state, 'pre-submittal-meeting') - 1;
-      if (left > 0) state.abilities.armed['pre-submittal-meeting'] = left;
-      else { delete state.abilities.armed['pre-submittal-meeting']; startCooldown(state, 'pre-submittal-meeting'); }
-      abilityLog(state, 'pre-submittal-meeting', 'Pre-Submittal Meeting: the Permitting issue on ' + c.job.id + ' was avoided' +
-        (left > 0 ? ' (' + left + ' more to skip).' : '.'));
-      state.abilities.avoided = { jobId: c.job.id, title: c.tpl.title, at: gameWeeks(state) };
-      return false;
-    }
-    state.issue = buildIssue(state, c.tpl, c.job);
-    cardsOnIssue(state, c.tpl.stage);
-    if (state.issue.postMortem) delete state.tree.flags['postMortem:' + c.tpl.stage];
+    if (c.tpl.stage === 'permit' && armedCancel(state, { year: state.year, week: state.week, atMs: state.simMs, stage: 'permit', templateId: c.tpl.id })) return false;
+    return fireIssue(state, c.tpl, c.job);
+  }
+  // No Job to take it yet: try again in retryDays, until lastRetry of the week; then it is called off (Forecast says so).
+  function retryIssue(state, plan) {
+    const next = state.simMs + state.config.issues.retryDays * dayMs(state);
+    if (next <= state.config.issues.lastRetry * weekMs(state)) { state.issuePlan = Object.assign({}, plan, { atMs: next }); return false; }
+    state.issuePlan = null;
+    const w = state.weekPlan;
+    if (w && w.year === state.year && w.week === state.week && w.atMs !== null) callOff(w, null, 'noJob');
+    return false;
+  }
+  function fireIssue(state, tpl, job) {
+    state.issue = buildIssue(state, tpl, job);
+    issueSeen(state, tpl);
+    cardsOnIssue(state, tpl.stage);
+    if (state.issue.postMortem) delete state.tree.flags['postMortem:' + tpl.stage];
     return true;
+  }
+  // An issue happened (spec 1.4, 1.5): seen this year, the last of its milestone; a fun issue joins the fun-seen list
+  // (kept across years; once clearAt of the fun pool has been seen it clears, apart from the most recent `keep`) and the
+  // run's list of every fun issue seen.
+  function issueSeen(state, tpl) {
+    const seen = state.issueSeenYear = state.issueSeenYear || [];
+    if (seen.indexOf(tpl.id) < 0) seen.push(tpl.id);
+    (state.issueLast = state.issueLast || {})[tpl.stage] = tpl.id;
+    if (tplKind(tpl) !== 'fun') return;
+    const ever = state.funEver = state.funEver || [];
+    if (ever.indexOf(tpl.id) < 0) ever.push(tpl.id);
+    const fun = state.config.issues.fun || {}, pool = state.config.issues.templates.filter(function (t) { return tplKind(t) === 'fun'; }).length;
+    const list = (state.funSeen = state.funSeen || []).filter(function (id) { return id !== tpl.id; });
+    list.push(tpl.id);
+    state.funSeen = list.length >= Math.ceil((fun.clearAt || 0.75) * pool) ? list.slice(-(fun.keep || 3)) : list;
   }
 
   function passingChange(state, job, pct) {
@@ -1731,7 +1954,7 @@
       const card = state.equipped.find(function (c) { return c.familyId === id; });
       if (!card) return;
       const e = cardDef(state, id).effects.filter(function (x) { return x.hook === 'risky' && x.type === 'lossSkip'; })[0];
-      if (rand(state, 'cards') < effectValue(state, card, e) / 100) { plan.atMs = null; plan.stage = null; }
+      if (rand(state, 'cards') < effectValue(state, card, e) / 100) callOff(plan, cardDef(state, id).name);
     });
     if (!Object.keys(w).length) delete state.cardWait;
   }
@@ -1980,11 +2203,13 @@
     if (state.tree) state.tree.week = { designStarts: 0 };
     const reserve = state.config.intakeReserve;
     state.reserveCheckMs = reserve && reserve.enabled ? Math.max(0.01,reserve.intervalDays) * dayMs(state) : Infinity;
-    // This week's issue was planned a week ago (planIssue); the first week of a run, or a save from before Build 14,
-    // plans it now. Then the next week's plan is made, so it is always one week ahead.
+    // This week's issue was planned a week ago (planIssue); the first week of a run, or a save from before Build 18,
+    // plans it now. It stays as the week's plan (weekPlan, for Forecast); issuePlan is what is still to happen.
+    // Then the next week's plan is made, so it is always one week ahead.
     const p = state.nextIssuePlan;
     const plan = p && p.year === state.year && p.week === state.week ? p : planIssue(state, state.year, state.week);
-    state.issuePlan = plan.atMs === null ? null : { atMs: plan.atMs, stage: plan.stage };
+    state.weekPlan = plan;
+    state.issuePlan = plan.atMs === null ? null : { atMs: plan.atMs, stage: plan.stage, templateId: plan.templateId };
     if (state.abilities) autoState(state).next = AUTO_MS;
     processArrivals(state);
     weekStartCards(state);
@@ -2466,6 +2691,18 @@
     });
     return out;
   }
+  // The issues a typed list stands for (?issue=): each by its id ('cons-locate-miss') or its title hyphenated
+  // ('locate-miss'), any case; repeats kept (one a week, in order). { ids, unknown }
+  function issueIds(templates, names) {
+    const out = { ids: [], unknown: [] };
+    (names || []).forEach(function (n) {
+      const k = cardSlug(n);
+      if (!k) return;
+      const t = templates.find(function (x) { return x.id === n; }) || templates.find(function (x) { return x.id === k || cardSlug(x.title) === k; });
+      if (t) out.ids.push(t.id); else out.unknown.push(n);
+    });
+    return out;
+  }
   // A family's draw weight (rules 2 and 4): a star card starWeight, a card shown in the previous draft times previousWeight.
   function drawWeight(state, id) {
     const dl = state.config.dealing, d = cardDef(state, id);
@@ -2879,7 +3116,8 @@
     state.jobs = state.jobs.filter(j => j.stage !== 'cleared');
     state.jobs.forEach(j => { j.arrivedAbs -= shift; j.enteredAbs -= shift; j.arrivedWeek -= weeks; });
     Object.assign(state, {
-      year: state.year + 1, week: 1, phase: 'ready', paused: false, issue: null, issuePlan: null, simMs: 0, runComplete: false,
+      year: state.year + 1, week: 1, phase: 'ready', paused: false, issue: null, issuePlan: null, weekPlan: null, issueSeenYear: [], issueLast: {},
+      simMs: 0, runComplete: false,
       recap: null, draft: null, settlements: [], monthResults: [], issueLog: [], lastIssueResult: null,
       tempMods: state.tempMods.filter(function (m) { return m.card && m.leftMs > EPS; }), // 17.0 step 6: Spare Parts Van carries over
       totals: { rawPassings: 0, bonusPassings: 0 }, runTotals: { rawPassings: 0, bonusPassings: 0 }, activeWeekCards: [],
@@ -2924,7 +3162,7 @@
 
   // ---------- abilities and auto-clickers (Build 14; design/abilities.md, data in abilities.js) ----------
   // state.abilities: { slots: [id|null x3], readyAt: { id: game week it is ready again }, armed: { id: true },
-  //   effects: [{ id, stage, from, until? (game weeks) | count, total, targets: [Job ids] }], forecast: { year, week, stage },
+  //   effects: [{ id, stage, from, until? (game weeks) | count, total, targets: [Job ids] }], forecast: { year, week } (read live: forecastView),
   //   log: [{ id, year, week, simMs, text }], fired: { id, at, seq } (the last one fired, for the dock's flash),
   //   auto: { next (simMs of the next tick), acc: { stage: clicks owed, under 1 }, count: { stage: clicks },
   //   work: { stage: work days } },
@@ -3040,8 +3278,8 @@
     switch (id) {
       case 'forecast': {
         const p = comingPlan(state);
-        ab.forecast = { year: p.year, week: p.week, stage: p.stage };
-        text = p.stage ? 'the next issue will hit ' + STAGE_WORD[p.stage] + '.' : 'no issue is coming next week.';
+        ab.forecast = { year: p.year, week: p.week };
+        text = p.stage ? (issueTitle(state, p.templateId) || 'The next issue') + ' will hit ' + STAGE_WORD[p.stage] + '.' : 'no issue is coming next week.';
         break;
       }
       case 'node-split': fx = { count: a.count, total: a.count }; break;
@@ -3056,7 +3294,15 @@
         text = '+' + a.pct + '% passings: ' + parts.join(', ') + '.';
         break;
       }
-      case 'pre-submittal-meeting': ab.armed[id] = a.count; text = 'the next ' + a.count + ' Permitting issues will be skipped.'; break;
+      case 'pre-submittal-meeting': {
+        ab.armed[id] = a.count; text = 'the next ' + a.count + ' Permitting issues will be skipped.';
+        // Spec 1.2.5: the plans made already meet it now, this week's issue still to come first.
+        const w = state.weekPlan, cur = w && w.year === state.year && w.week === state.week && state.issuePlan && state.phase !== 'ready' ? w : null;
+        if (cur && armedCancel(state, cur)) state.issuePlan = null;
+        const n = state.nextIssuePlan;
+        if (n && n !== cur && armedLeft(state, id)) armedCancel(state, n);
+        break;
+      }
       case 'blanket-permit': {
         const list = blanketQueue(state);
         list.forEach(function (j) { j.blanket = true; });
@@ -3220,11 +3466,18 @@
     return v;
   }
   function round1(n) { return (Math.round(n * 10) / 10).toFixed(1); }
-  // Forecast's flag while it shows (until the forecast week ends): { year, week, stage (null: no issue), current }.
+  // Forecast's flag while it shows (until the forecast week ends), read live from the week's plan (spec 1.3), so a card or
+  // ability that calls the issue off shows at once: { year, week, stage (null: no issue), templateId, title,
+  // off: { stage, templateId, title, by, why } (called off) or null, current }.
   function forecastView(state) {
     const f = state.abilities && state.abilities.forecast;
     if (!f || gameWeeks(state) >= (f.year - 1) * totalWeeks(state) + f.week - EPS) return null;
-    return { year: f.year, week: f.week, stage: f.stage, current: f.year === state.year && f.week === state.week && state.phase !== 'ready' };
+    const at = function (p) { return p && p.year === f.year && p.week === f.week ? p : null; };
+    const p = at(state.nextIssuePlan) || at(state.weekPlan) || { atMs: null, stage: f.stage || null, templateId: null };
+    const off = p.off ? Object.assign({}, p.off, { title: issueTitle(state, p.off.templateId) }) : null;
+    return { year: f.year, week: f.week, stage: p.atMs === null ? null : p.stage, templateId: p.atMs === null ? null : p.templateId || null,
+      title: p.atMs === null ? null : issueTitle(state, p.templateId), off: off,
+      current: f.year === state.year && f.week === state.week && state.phase !== 'ready' };
   }
   // Milestones that auto-click (one stopwatch each): the line D circle opens one, and so does a perk card that auto-clicks
   // (15.1: Crew Check-In, mechanic 'hoverFollowUp', no longer needs a hover). In milestone order.
@@ -3315,7 +3568,7 @@
     jobById: jobById, jobView: jobView, whereIs: whereIs, pushDetail: pushDetail, clockView: clockView, monthView: monthView, fiscalYearView: fiscalYearView, monthMet: monthMet,
     totalWeeks: totalWeeks, dayMs: dayMs, weekMs: weekMs, treeWindow: treeWindow, buyUnlock: buyUnlock, tree: T,
     // Build 14: abilities, auto-clickers, issue planning and issue-added work
-    abilities: AB, newAbilities: newAbilities, gameWeeks: gameWeeks, planIssue: planIssue, comingPlan: comingPlan, issueLeft: issueLeft, jobIssueLeft: jobIssueLeft,
+    abilities: AB, newAbilities: newAbilities, gameWeeks: gameWeeks, planIssue: planIssue, comingPlan: comingPlan, planBase: planBase, withAdds: withAdds, issueTitle: issueTitle, PLAN_DRAWS: PLAN_DRAWS, issueIds: issueIds, issueSeen: issueSeen, issueLeft: issueLeft, jobIssueLeft: jobIssueLeft,
     abilityCheck: abilityCheck, fireAbility: fireAbility, abilitySlotView: abilitySlotView, abilityRunning: abilityRunning, abilityOwned: abilityOwned,
     cooldownLeft: cooldownLeft, slotOf: slotOf, canEquip: canEquip, equipAbility: equipAbility, unequipAbility: unequipAbility,
     issueAbility: issueAbility, lossOffer: lossOffer, acceptResult: acceptResult, useLossAbility: useLossAbility, forecastView: forecastView,

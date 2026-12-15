@@ -30,6 +30,15 @@
     if (named.ids.length) { url.offer = named.ids; url.custom.push('offer=' + named.ids.join(',')); }
     if (named.unknown.length) url.warnings.push('Ignored ?offer= card' + (named.unknown.length === 1 ? ' ' : 's ') + named.unknown.join(', ') + ': not a card (use its name with hyphens, e.g. rubber-stamp).');
   }
+  // ?issue=<issue>,<issue>,... (Build 18): a test option for hand-testing chosen issues; each week's issue plan is the next
+  // one listed (once its milestone has a Job, or Jobs due to arrive), early in the week (10%), whatever the month, the
+  // repeat rules or the weekly chance; then issues come as usual (engine testIssue). An issue is named by its id or its
+  // title with hyphens (locate-miss; the ids are in tests/browser/README.md). Recorded as a custom setting.
+  if (params.get('issue')) {
+    const named = E.issueIds(PM.config.issues.templates, params.get('issue').split(','));
+    if (named.ids.length) { url.issue = named.ids; url.custom.push('issue=' + named.ids.join(',')); }
+    if (named.unknown.length) url.warnings.push('Ignored ?issue= ' + named.unknown.join(', ') + ': not an issue (use its id, e.g. cons-locate-miss).');
+  }
   const urlSeed = function (name, apply) {
     const raw = params.get(name);
     if (!raw) return;
@@ -47,6 +56,7 @@
     if (url.issueChance !== undefined) config.issues.chance = url.issueChance;
     if (url.pool) config.testPool = url.pool;
     if (url.offer) config.testOffer = url.offer.slice();
+    if (url.issue) config.testIssue = url.issue.slice();
     config.autoWeekReport = true;
     const opts = { seed: seed, seeds: Object.assign({}, url.seeds) };
     if (url.weekSeconds) opts.weekSeconds = url.weekSeconds;
@@ -429,6 +439,7 @@
       issue: issueJob ? { jobId: issueJob, title: state.issue.title } : null,
       neck: model.neck ? { name: model.neck.st.name, queued: model.neck.order.length } : null,
       cards: E.cardWarnings(state),
+      forecast: isPhone() && E.forecastView(state) ? forecastLine(E.forecastView(state)).replace(/^Forecast: /, '') : null,
       report: state.phase === 'draft' && last ? { label: state.config.months[Math.floor((last.week - 1) / state.config.weeksPerMonth)].name + ' week ' + ((last.week - 1) % state.config.weeksPerMonth + 1) } : null,
       goal: m.target > 0 && E.monthMet(state.totals.rawPassings, m.target) ? { month: m.name, raw: state.totals.rawPassings, target: m.target } : null,
       tokens: state.tokens >= E.maxTokens(state) ? { n: state.tokens, max: E.maxTokens(state) } : null
@@ -856,10 +867,11 @@
       const on = t.id === phoneStage;
       return '<button type="button" role="tab" class="stab' + (t.id === 'cleared' ? '' : ' ms-' + t.id) + (on ? ' on' : '') + (t.neck ? ' neck' : '') + (t.id === 'cleared' ? ' cleared' : '') + '" id="sttab-' + t.id + '" data-test="stage-tab" data-stage="' + t.id +
         '" aria-selected="' + on + '" aria-controls="col-' + t.id + '" tabindex="' + (on ? 0 : -1) + '" aria-label="' + esc(t.name + ', ' + t.say + (t.neck ? ', bottleneck' : '') +
-          (t.ab && t.ab.flag ? ', forecast: issue here ' + (t.ab.label === 'this wk' ? 'this week' : 'next week') : '') + (t.ab && t.ab.run ? ', ability running' : '') + (t.ab && t.ab.auto ? ', auto-clicking' : '')) + '">' +
+          (t.ab && t.ab.flag ? ', forecast: ' + (t.ab.title || 'issue') + ' here ' + (t.ab.label === 'this wk' ? 'this week' : 'next week') : '') +
+          (t.ab && t.ab.off ? ', forecast: ' + (t.ab.title || 'issue') + ' called off' : '') + (t.ab && t.ab.run ? ', ability running' : '') + (t.ab && t.ab.auto ? ', auto-clicking' : '')) + '">' +
         '<span class="badge' + (t.neck ? ' neck-ring' : '') + '" aria-hidden="true">' + SH.compass('tab-' + t.id) + t.label + (t.neck && neckN ? '<span class="pin balloon n-neck">' + neckN + '</span>' : '') +
           (t.ab && t.ab.flag ? '<span class="ab-bang" data-test="forecast-flag-phone">!</span>' : '') + (t.ab && t.ab.auto ? autoIcon(t.id) : '') + '</span>' +
-        '<span class="stab-n label' + (t.neck ? ' neck-label" data-test="neck-label' : t.ab && t.ab.label ? (t.ab.flag && !t.ab.run ? ' ab-fc' : ' ab-run ms-' + t.id) + '" data-test="stage-tab-ability' : '') + '" aria-hidden="true">' +
+        '<span class="stab-n label' + (t.neck ? ' neck-label" data-test="neck-label' : t.ab && t.ab.label ? ((t.ab.flag || t.ab.off) && !t.ab.run ? ' ab-fc' + (t.ab.off ? ' off' : '') : ' ab-run ms-' + t.id) + '" data-test="stage-tab-ability' : '') + '" aria-hidden="true">' +
           (t.neck ? 'BOTTLENECK' : t.ab && t.ab.label ? esc(t.ab.label) : t.count) + '</span></button>';
     }).join('');
     if (html !== lastTabs) {
@@ -2469,9 +2481,24 @@
       html += '<span class="ab-chip ms-' + stageId + '" data-test="ability-chip" data-ability="' + v.id + '" title="' + esc(v.name + ' running') + '">' + esc(AB_CHIP[v.id] + ' · ' + v.text) + '</span>';
     });
     const f = E.forecastView(state);
-    if (f && f.stage === stageId) html += '<span class="ab-flag" data-test="forecast-flag" data-stage="' + stageId + '">FORECAST · ISSUE HERE ' + (f.current ? 'THIS WEEK' : 'NEXT WEEK') + '</span>';
+    if (f && f.stage === stageId) {
+      html += '<span class="ab-flag" data-test="forecast-flag" data-stage="' + stageId + '" data-issue="' + esc(f.templateId || '') + '" title="' + esc(forecastLine(f)) + '">FORECAST · ' +
+        (f.title ? esc(f.title.toUpperCase()) + ' · ' : 'ISSUE HERE ') + (f.current ? 'THIS WEEK' : 'NEXT WEEK') + '</span>';
+    } else if (f && f.off && f.off.stage === stageId) {
+      // Build 18: an issue called off stays in its column as "Called off", naming the card, upgrade or ability.
+      html += '<span class="ab-flag off" data-test="forecast-flag" data-stage="' + stageId + '" data-issue="' + esc(f.off.templateId || '') + '" data-off="true" title="' + esc(forecastLine(f)) + '">FORECAST · CALLED OFF' +
+        (forecastBy(f) ? ' · ' + esc(forecastBy(f).toUpperCase()) : '') + '</span>';
+    }
     if (E.autoStages(state).indexOf(stageId) >= 0) html += autoIcon(stageId);
     return html;
+  }
+  // Forecast in words (the flag's hover, the phone note): the issue, its milestone, its week, and who called it off.
+  function forecastBy(f) { return f.off ? f.off.by || (f.off.why === 'noJob' ? 'no Job to take it' : '') : ''; }
+  function forecastLine(f) {
+    const when = f.current ? 'this week' : 'next week', ms = function (id) { return state.config.stages.find(function (st) { return st.id === id; }).name; };
+    if (f.stage) return 'Forecast: ' + (f.title || 'an issue') + ' in ' + ms(f.stage) + ' ' + when + '.';
+    if (f.off) return 'Forecast: ' + (f.off.title || 'the issue') + ' in ' + ms(f.off.stage) + ' ' + when + ', called off' + (f.off.by ? ' by ' + f.off.by : f.off.why === 'noJob' ? ': no Job to take it' : '') + '.';
+    return 'Forecast: no issue ' + when + '.';
   }
   // One stopwatch per milestone that auto-clicks: line D, an auto-clicking perk card (Crew Check-In), or both (their rates
   // add up). It pulses with each click (t0 / t1 flip on the click count).
@@ -2497,11 +2524,13 @@
   function abilityTab(stageId) {
     if (!state.abilities) return null;
     const chips = runningChips(stageId), f = E.forecastView(state);
-    return { label: chips.length ? AB_CHIP[chips[0].id] : f && f.stage === stageId ? (f.current ? 'this wk' : 'next wk') : null,
-      flag: !!(f && f.stage === stageId), auto: E.autoStages(state).indexOf(stageId) >= 0, run: chips.length > 0 };
+    const off = !!(f && !f.stage && f.off && f.off.stage === stageId);
+    return { label: chips.length ? AB_CHIP[chips[0].id] : f && f.stage === stageId ? (f.current ? 'this wk' : 'next wk') : off ? 'called off' : null,
+      flag: !!(f && f.stage === stageId), off: off, title: f && f.stage === stageId ? f.title : off ? f.off.title : null,
+      auto: E.autoStages(state).indexOf(stageId) >= 0, run: chips.length > 0 };
   }
-  // "No issue forecast" by the week title.
-  function forecastNone() { const f = state && E.forecastView(state); return !!(f && !f.stage); }
+  // "No issue forecast" by the week title (not when an issue was called off: its column says so).
+  function forecastNone() { const f = state && E.forecastView(state); return !!(f && !f.stage && !f.off); }
 
   // ---------- the issue popup's ability card and a held result ----------
   function abilityIssueCard(v, res) {

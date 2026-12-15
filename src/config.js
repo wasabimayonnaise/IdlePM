@@ -764,6 +764,16 @@
     // otherwise `failure` (worse than Safe). `requires`/`fallback` swap in a valid Risky choice when the board can't support it.
     issues: {
       chance: 0.6, earliest: 0.1, latest: 0.85, retryDays: 0.5, lastRetry: 0.95,
+      // Issues v2 (Build 18): the weekly plan (engine planIssue). Each eligible milestone's share of the weekly chance:
+      // blend x an even share + (1 - blend) x its share of the active exposure, times stageWeight (placeholders until the
+      // tuning step; aimed at CE 4 / Design 6 / Permitting 5 / Construction 7 / Activation 4.5 issues a year).
+      blend: 0.5,
+      stageWeight: { ce: 1, design: 1, permit: 1, construction: 1, activation: 1 },
+      maxAdd: 0.9, // "more likely" cards never take a milestone's chance above this
+      repeat: { seen: 0.25, last: 0 }, // an issue seen this year; the last issue in its milestone (spec 1.4)
+      calendarWeight: 3, // a calendar issue in its months (spec 10.9)
+      fun: { chance: 0.05, clearAt: 0.75, keep: 3 }, // the fun roll, and when the fun pool rotates (spec 1.5)
+      // Each template: kind 'milestone' (default) | 'calendar' | 'weather' | 'fun'; months: [1..12] when only in those months.
       templates: [
         { id: 'ce-survey-gap', stage: 'ce', title: 'Survey data gap',
           text: 'The field survey is missing pole attachment data.',

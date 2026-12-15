@@ -108,9 +108,10 @@ Add these to the address bar after `index.html`, for example `index.html?seed=4&
 | `seed=N` | Seed for a new run, the same as typing it in **New Run** (without it, each new run gets a random seed) |
 | `week=N` | Real seconds per week at 1× (default 60) |
 | `issueChance=0..1` | Chance of an issue each week (job eligibility still applies) |
+| `issue=<id>,<id>,…` | Test option (Build 18): the named issues, one a week in order, early in the week, whatever the month or chance (each waits until its milestone has a Job). Ids are listed in `tests/browser/README.md` |
 | `arrivalsSeed`, `issuesSeed`, `draftSeed`, `openingSeed` | Override one random stream independently |
 
-These options apply to new runs only; a continued run keeps the settings it started with. A run that uses `week`, `issueChance` or a per-stream seed, or whose stage settings were edited, is recorded in its save as using **custom settings**.
+These options apply to new runs only; a continued run keeps the settings it started with. A run that uses `week`, `issueChance`, `issue` or a per-stream seed, or whose stage settings were edited, is recorded in its save as using **custom settings**.
 
 Try `index.html?seed=29&issueChance=0`. Take the first opening perk, pick **Crew Check-In** in the first Friday draft, then watch the oldest active Construction Job in Week 2: the stopwatch by Construction ticks and time-off numbers rise over the Job. If a run is already saved, choose **New Run** first; the seed field is filled in from the address bar.
 

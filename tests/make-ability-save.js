@@ -3,7 +3,12 @@
 // triangles and all 5 auto-clickers (line D's first circles since Build 15) through the engine's own buyUnlock (each line
 // from its node, level 1 of everything before them), leaves the ends unbought, equips Night Shift, Emergency Locate and
 // Second Look, and sets the bonus bank to 50,000. Issues stay on at the normal chance. Not part of the test suite.
-// Usage: node tests/make-ability-save.js [output file]   (default ArtBoards/test-saves/<release>-abilities-test.json)
+// Usage: node tests/make-ability-save.js [options] [output file]   (default ArtBoards/test-saves/<build>.0-abilities-test.json)
+// Options (Build 18, for hand tests of issues and Forecast; the run is then recorded as custom, like the URL options):
+//   --equip=a,b,c       the three abilities in the slots (default night-shift,emergency-locate,second-look)
+//   --issue=a,b         the address bar's ?issue=: from next week's plan on (the one made when week 13 starts), the issues
+//                       listed, one a week (default file <build>.0-issue-test.json)
+//   --offer=a,b         the address bar's ?offer=: these cards dealt first in every draft
 'use strict';
 const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..');
@@ -11,9 +16,16 @@ const E = require(path.join(ROOT, 'src/engine.js')), SV = require(path.join(ROOT
 const T = require(path.join(ROOT, 'src/tree.js')), AB = require(path.join(ROOT, 'src/abilities.js'));
 const AP = require(path.join(ROOT, 'tests/autoplay.js'));
 
-const SEED = 3, BANK = 50000, EQUIP = ['night-shift', 'emergency-locate', 'second-look'];
-const out = process.argv[2] || path.join(ROOT, 'ArtBoards/test-saves/' + SV.BUILD + '.0-abilities-test.json');
 const fail = (m) => { console.error('make-ability-save: ' + m); process.exit(1); };
+const args = process.argv.slice(2), opt = (k) => { const a = args.find((x) => x.startsWith('--' + k + '=')); return a ? a.slice(k.length + 3).split(',').filter(Boolean) : null; };
+const unknown = args.filter((x) => x.startsWith('--') && !/^--(equip|issue|offer)=/.test(x));
+if (unknown.length) fail('unknown option ' + unknown.join(', '));
+const SEED = 3, BANK = 50000, EQUIP = opt('equip') || ['night-shift', 'emergency-locate', 'second-look'];
+const C0 = require(path.join(ROOT, 'src/config.js'));
+const ISSUES = opt('issue') ? E.issueIds(C0.issues.templates, opt('issue')) : null, OFFERS = opt('offer') ? E.offerIds(C0.cardFamilies, opt('offer')) : null;
+if (ISSUES && ISSUES.unknown.length) fail('not an issue: ' + ISSUES.unknown.join(', '));
+if (OFFERS && OFFERS.unknown.length) fail('not a card: ' + OFFERS.unknown.join(', '));
+const out = args.find((x) => !x.startsWith('--')) || path.join(ROOT, 'ArtBoards/test-saves/' + SV.BUILD + '.0-' + (ISSUES || OFFERS ? 'issue' : 'abilities') + '-test.json');
 
 // The game's own new-run config (ui.js createRun): the shipped config with the week report shown automatically.
 const cfg = JSON.parse(JSON.stringify(require(path.join(ROOT, 'src/config.js'))));
@@ -46,16 +58,41 @@ const notOwned = AB.LIST.filter((a) => !T.owned(s, a.node)).map((a) => a.id).con
 if (notOwned.length) fail('not owned: ' + notOwned.join(', '));
 const ends = T.nodes().filter((n) => n.kind === 'end' && T.owned(s, n.id));
 if (ends.length) fail('ends bought: ' + ends.map((n) => n.id).join(', '));
-if (s.config.issues.chance !== require(path.join(ROOT, 'src/config.js')).issues.chance) fail('issue chance changed');
+if (s.config.issues.chance !== C0.issues.chance) fail('issue chance changed');
+
+// The test options, as createRun sets them from the address bar. Week 13's plan was made a week ago and stays.
+const custom = [];
+if (ISSUES) { s.config.testIssue = ISSUES.ids.slice(); custom.push('issue=' + ISSUES.ids.join(',')); }
+if (OFFERS) { s.config.testOffer = OFFERS.ids.slice(); custom.push('offer=' + OFFERS.ids.join(',')); }
 
 const iso = new Date().toISOString();
-const run = { id: 'run-abilities-test-' + Date.now().toString(36), build: SV.BUILD, seed: SEED, seedSource: 'chosen', custom: false, customOptions: [], startedAt: iso };
+const run = { id: 'run-abilities-test-' + Date.now().toString(36), build: SV.BUILD, seed: SEED, seedSource: 'chosen', custom: custom.length > 0, customOptions: custom, startedAt: iso };
 const text = SV.stringify(SV.makeSave(s, run, {}, iso));
 const p = SV.parseSave(text);
 if (!p.ok) fail('the save does not parse: ' + p.reason);
+// With --issue: play a copy on (Safe on every issue, the first card of each draft) to tell when each listed issue is planned
+// (one waits while its milestone has no Job); the weeks are a guide, since other picks move Jobs differently.
+const planned = [];
+if (ISSUES) {
+  const c = SV.loadEnvelope(SV.parseSave(text).envelope, 0).state;
+  let t = 1e6;
+  for (let n = 0; n < 12 && planned.length < ISSUES.ids.length; n++) {
+    if (c.phase === 'recap') { if (c.runComplete) break; E.continueToNextMonth(c); }
+    if (c.phase === 'draft') E.pickCard(c, 0, c.equipped[0] && c.equipped[0].familyId);
+    if (c.phase !== 'ready') break;
+    const before = c.testIssueNext || 0;
+    E.startWeek(c, t);
+    if ((c.testIssueNext || 0) > before) planned.push(c.nextIssuePlan.templateId + ' planned for week ' + c.nextIssuePlan.week + ' (when week ' + c.week + ' starts)');
+    while (c.phase === 'running') { t += E.dayMs(c) / 10; E.syncClock(c, t); if (c.issue) E.resolveIssue(c, 0, t); }
+    E.endWeek(c);
+  }
+}
 fs.mkdirSync(path.dirname(out), { recursive: true });
 fs.writeFileSync(out, text);
 console.log(JSON.stringify({ file: path.relative(ROOT, out), bytes: Buffer.byteLength(text), build: SV.BUILD, version: p.envelope.version,
   year: s.year, week: s.week, phase: s.phase, window: w, nodesBought: buys, treeLevels: Object.keys(s.tree.levels).length,
   abilitiesOwned: AB.LIST.filter((a) => T.owned(s, a.node)).length, autosOwned: AB.AUTOS.filter((a) => T.owned(s, a.node)).length,
-  slots: s.abilities.slots, bonusBank: s.bonusBank, issueChance: s.config.issues.chance, issueOpen: !!s.issue }, null, 1));
+  slots: s.abilities.slots, bonusBank: s.bonusBank, issueChance: s.config.issues.chance, issueOpen: !!s.issue,
+  week13Plan: s.nextIssuePlan && { stage: s.nextIssuePlan.stage, templateId: s.nextIssuePlan.templateId }, testIssue: s.config.testIssue || null, testOffer: s.config.testOffer || null,
+  planned: ISSUES ? planned : undefined,
+  jobsByMilestone: s.config.stages.map((st) => st.id + ' ' + E.stageJobs(s, st.id).length).join(', ') }, null, 1));
