@@ -1557,8 +1557,8 @@
     }
     return '<b class="pd-name">' + esc(card.dataset.fullTitle || '') + '</b>' + String(card.dataset.full || '').split('|').map(function (l) { return '<span class="pd-eff">' + esc(l) + '</span>'; }).join('');
   }
-  // Text that must fit a fixed card: an issue card's outcomes. Too long: one size down (eff-sm); still too long: clamp
-  // (eff-clamp). data-fit records which, for the tests; the card then gets a tooltip (data-tip) with the full text. Perk
+  // Text that must fit a fixed card (issue cards never do: they grow, see below). Too long: one size down (eff-sm); still
+  // too long: clamp (eff-clamp). data-fit records which, for the tests; the card then gets a tooltip (data-tip) with the full text. Perk
   // card faces (15.1) never fit: they grow with their text.
   function fitCards(root) {
     root.querySelectorAll('.ocard').forEach(function (c) {
@@ -1567,14 +1567,9 @@
       c.removeAttribute('data-tip'); c.removeAttribute('data-tip-title'); c.removeAttribute('aria-describedby');
       // The phone's issue rows (Build 15.0) grow with their text: nothing to fit (the stamp's slam would read as overflow).
       if (isPhone() && c.closest('.issue-choices')) return;
-      // 18.0: an issue's cards never cut their text. They grow (min-height, the row stretches every card to the tallest);
-      // text that would grow a card past its minimum steps down one size first, measured at the card's own height.
-      if (c.closest('.issue-choices')) {
-        c.style.alignSelf = 'flex-start';
-        if (c.offsetHeight > (parseFloat(getComputedStyle(c).minHeight) || 0) + 1) texts.forEach(function (t) { t.classList.add('eff-sm'); t.dataset.fit = 'sm'; });
-        c.style.alignSelf = '';
-        return;
-      }
+      // 18.0: an issue's cards never shrink or cut their text. They grow (min-height; the row stretches every card to the
+      // tallest one's height), so there is nothing to fit.
+      if (c.closest('.issue-choices')) return;
       if (c.scrollHeight <= c.clientHeight + 1) return;
       texts.forEach(function (t) { t.classList.add('eff-sm'); t.dataset.fit = 'sm'; });
       if (c.scrollHeight <= c.clientHeight + 1) return;

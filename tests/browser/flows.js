@@ -177,13 +177,14 @@ function pageFit() {
     return (c.querySelector('.pc-name, .otitle, .perk-name').textContent) + (c.classList.contains('mcard') ? ' (mini)' : '') + (c.classList.contains('ocard') ? ' (' + c.getAttribute('data-test') + ')' : ' [' + (c.getAttribute('data-perk') || '') + ' ' + (c.getAttribute('data-rarity') || 'FC') + ']') + ': ' + e.dataset.fit;
   });
 }
-// 18.0: an issue's cards (desktop, before and after choosing) never cut their text: no clamp, nothing overflowing a card,
+// 18.0: an issue's cards (desktop, before and after choosing) never shrink or cut their text: no smaller size, no clamp, nothing overflowing a card,
 // and every card in the row as tall as the tallest.
 function pageIssueCards() {
   const problems = [], cards = Array.from(document.querySelectorAll('[data-test="dialog"] .choices.issue-choices > .ocard'));
   cards.forEach(function (c) {
     const name = c.getAttribute('data-test');
     if (c.querySelector('.eff-clamp')) problems.push(name + ' clamps its text');
+    if (c.querySelector('.eff-sm, [data-fit]')) problems.push(name + ' shrinks its text');
     if (c.scrollHeight > c.clientHeight + 1) problems.push(name + ' overflows (' + c.scrollHeight + ' > ' + c.clientHeight + ')');
     c.querySelectorAll('.otext, .otitle').forEach(function (t) { if (t.scrollHeight > t.clientHeight + 1 || t.scrollWidth > t.clientWidth + 1) problems.push(name + ' cuts "' + t.textContent.slice(0, 40) + '"'); });
   });

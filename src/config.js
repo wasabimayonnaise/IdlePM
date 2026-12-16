@@ -796,13 +796,13 @@
       // A Risky option's `bonus` (S / M / L / W, spec 3) is paid on a win on top of its listed effects (buildIssue adds it).
       // The 84 issues of ArtBoards/issues-v2.md's appendix (Build 18); win chances and numbers are Balance.
       templates: [
-        { id: 'ce-survey-gap', stage: 'ce', title: 'Survey data gap',
-          text: 'The field survey is missing pole attachment data.',
+        { id: 'ce-survey-gap', stage: 'ce', title: 'Stale usage data',
+          text: 'The usage data for this node is months out of date.',
           options: [
-            { kind: 'safe', label: 'Wait for survey clarification', effects: [{ type: 'delay', days: 1 }] },
-            { kind: 'risky', label: 'Estimate from nearby poles', chance: 0.45, bonus: 'S',
-              success: { label: 'The estimate holds', effects: [] },
-              failure: { label: 'The estimate is wrong', effects: [{ type: 'delay', days: 2 }] } }
+            { kind: 'safe', label: 'Wait for fresh data', effects: [{ type: 'delay', days: 1 }] },
+            { kind: 'risky', label: 'Size it from the old numbers', chance: 0.45, bonus: 'S',
+              success: { label: 'The old numbers hold', effects: [] },
+              failure: { label: 'Usage has grown since', effects: [{ type: 'delay', days: 2 }] } }
           ] },
         { id: 'ce-node-conflict', stage: 'ce', title: 'Node capacity conflict',
           text: 'An adjacent build already reserved the node capacity this Job needs.',
@@ -844,14 +844,6 @@
               success: { label: 'The records were right', effects: [] },
               failure: { label: 'The records were wrong', effects: [{ type: 'passings', pct: -10 }] } }
           ] },
-        { id: 'ce-backordered-cable', stage: 'ce', title: 'Backordered cable',
-          text: 'The cable this design calls for is backordered for weeks.',
-          options: [
-            { kind: 'safe', label: 'Redo the design with a cable that\'s in stock', effects: [{ type: 'delay', days: 1 }] },
-            { kind: 'risky', label: 'Wait for the order and hope it ships early', chance: 0.4, bonus: 'M',
-              success: { label: 'It ships early', effects: [] },
-              failure: { label: 'It ships late', effects: [{ type: 'later', stage: 'construction', days: 2 }] } }
-          ] },
         { id: 'design-row-conflict', stage: 'design', title: 'Right-of-way conflict',
           text: 'The planned route crosses a parcel without an easement.',
           options: [
@@ -885,7 +877,7 @@
               failure: { label: 'Nobody takes the overtime', effects: [{ type: 'stop', days: 1.5 }] } }
           ] },
         { id: 'design-old-base-map', stage: 'design', title: 'Out-of-date base map',
-          text: 'The field walkout shows the base map is years out of date.',
+          text: 'Permitting\'s walkout shows the base map is years out of date.',
           options: [
             { kind: 'safe', label: 'Redraw from the walkout', effects: [{ type: 'delay', days: 1.5 }] },
             { kind: 'risky', label: 'Draw from the old map', chance: 0.4, bonus: 'M',
@@ -1111,6 +1103,14 @@
               success: { label: 'They say yes', effects: [] },
               failure: { label: 'They say no, loudly', effects: [{ type: 'delay', days: 1.5 }, { type: 'passings', pct: -5 }] } }
           ] },
+        { id: 'cons-backordered-cable', stage: 'construction', title: 'Backordered cable',
+          text: 'The cable this build calls for is backordered for weeks.',
+          options: [
+            { kind: 'safe', label: 'Swap in a cable that\'s in stock', effects: [{ type: 'delay', days: 1 }] },
+            { kind: 'risky', label: 'Wait for the order and hope it ships early', chance: 0.4, bonus: 'M',
+              success: { label: 'It ships early', effects: [] },
+              failure: { label: 'It ships late', effects: [{ type: 'delay', days: 2.5 }] } }
+          ] },
         { id: 'act-window-missed', stage: 'activation', title: 'Maintenance window missed',
           text: 'The cut window closed before one housing was spliced.',
           options: [
@@ -1264,12 +1264,12 @@
               failure: { label: 'The pole owners hold your permits for a week', effects: [{ type: 'slot', add: -1, days: 5 }, { type: 'stop', days: 1 }] } }
           ] },
         { id: 'wx-snow-day', stage: 'ce', title: 'Snow day', kind: 'weather', shape: 'wide', months: [1, 2],
-          text: 'Snow has closed the roads. Survey crews can\'t go out.',
+          text: 'Snow has closed the roads. Everyone\'s working from home and the VPN can\'t keep up.',
           options: [
-            { kind: 'safe', label: 'Wait for the plows', effects: [{ type: 'slow', pct: 50, days: 2 }] },
-            { kind: 'risky', label: 'Survey from aerial imagery', chance: 0.4, bonus: 'W',
-              success: { label: 'The imagery is good enough', effects: [] },
-              failure: { label: 'Design finds the gaps', effects: [{ type: 'every', days: 1, carry: 'later', stage: 'design' }] } }
+            { kind: 'safe', label: 'Work offline where you can', effects: [{ type: 'slow', pct: 50, days: 2 }] },
+            { kind: 'risky', label: 'Push everyone onto the VPN', chance: 0.4, bonus: 'W',
+              success: { label: 'The VPN holds', effects: [] },
+              failure: { label: 'The VPN goes down', effects: [{ type: 'stop', days: 1.5 }] } }
           ] },
         { id: 'fun-badger', stage: 'construction', title: 'Badger', kind: 'fun',
           text: 'A badger has dug up the freshly placed line. It looks pleased with itself.',
@@ -1335,8 +1335,8 @@
               success: { label: 'The guard works', effects: [] },
               failure: { label: 'They\'re back', effects: [{ type: 'delay', days: 2 }] } }
           ] },
-        { id: 'fun-drone-tree', stage: 'ce', title: 'Drone in a tree', kind: 'fun',
-          text: 'The survey drone is stuck in a tree.',
+        { id: 'fun-drone-tree', stage: 'permit', title: 'Drone in a tree', kind: 'fun',
+          text: 'The drone on this Job\'s pole walkout is stuck in a tree.',
           options: [
             { kind: 'safe', label: 'Wait for a ladder', effects: [{ type: 'delay', days: 1 }] },
             { kind: 'risky', label: 'Throw a shoe at it', chance: 0.4, bonus: 'S',
@@ -1349,7 +1349,7 @@
             { kind: 'safe', label: 'Wait until tomorrow', effects: [{ type: 'stop', days: 1 }] },
             { kind: 'risky', label: 'Bring a card and your permit', chance: 0.45, bonus: 'M',
               success: { label: 'Signed between slices', effects: [] },
-              failure: { label: 'Read the room', effects: [{ type: 'every', days: 0.75 }] } }
+              failure: { label: 'Read the room', effects: [{ type: 'stop', days: 1 }, { type: 'every', days: 0.75 }] } }
           ] },
         { id: 'fun-knocking-vault', stage: 'construction', title: 'The knocking vault', kind: 'fun', months: [10],
           text: 'Crews refuse to open the vault behind the old cemetery. They say they heard knocking.',

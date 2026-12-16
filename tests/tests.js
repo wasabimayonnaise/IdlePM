@@ -1053,10 +1053,6 @@
   }
 
   test('issue data: every template offers Safe then Risky; Risky success beats Safe and failure is worse (fallbacks too)', function () {
-    // Spec numbers where the loss is not dearer than Safe under this model (raised with the designer; Balance):
-    // Retirement party's loss (spec 10.3) is +0.75 day on every Permitting Job against Safe's 1-day stop; Snow day's loss,
-    // +1 day of later Design work on every CE Job, about equals Safe's 2 days at half speed.
-    const NOT_WORSE = ['fun-retirement-party', 'wx-snow-day'];
     eq(PM.config.issues.templates.length, 84, 'the 84 issues of the spec');
     PM.config.issues.templates.forEach(function (t) {
       const safe = t.options[0], risky = t.options[1];
@@ -1065,7 +1061,7 @@
         assert(r.chance >= 0.35 && r.chance <= 0.45, t.id + ' odds 35-45% (spec 3)');
         assert(['S', 'M', 'L', 'W'].indexOf(r.bonus) >= 0 && (r.bonus === 'W') === (t.kind === 'weather'), t.id + ' a win bonus, W for weather');
         assert(delayCost(r.success.effects) < delayCost(safe.effects), t.id + ' success better than Safe');
-        if (NOT_WORSE.indexOf(t.id) < 0) assert(delayCost(r.failure.effects) > delayCost(safe.effects), t.id + ' failure worse than Safe');
+        assert(delayCost(r.failure.effects) > delayCost(safe.effects), t.id + ' failure worse than Safe');
       });
     });
   });
@@ -2865,9 +2861,13 @@
     // wins pay their bonus) and the 1-workday floor on the Design redo. With step 2's 10 templates put back, the floor off,
     // the re-roll cap at 80% and the outcomes' chance left out of the issue log, all three match step 2's exactly
     // (551e0088:221414, 76b0384b:236366, e23eb469:208764).
-    eq(play(control().state), '43deefbe:227047', 'scripted year, seed 4');
-    eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), '5883fc4f:234568', 'autoplay mixed-plus, seed 7');
-    eq(play(AP.playRun(E, PM.config, { seed: 3, strategy: 'passive' }).state), '0046a2c2:207162', 'autoplay passive, seed 3');
+    // Re-recorded in Build 18 step 4a: five issues reworded or moved (Stale usage data, Backordered cable to Construction,
+    // Snow day, Drone in a tree to Permitting, Out-of-date base map), Retirement party's loss and the bore's "when it
+    // returns" line. With step 3's config put back, all three match step 3's (43deefbe:227047, 5883fc4f:234568,
+    // 0046a2c2:207162) once the bore's line is too; it is only words in the issue log.
+    eq(play(control().state), 'c9d4c63c:229010', 'scripted year, seed 4');
+    eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), '1e870ddc:232861', 'autoplay mixed-plus, seed 7');
+    eq(play(AP.playRun(E, PM.config, { seed: 3, strategy: 'passive' }).state), '7dfeaeb8:210506', 'autoplay passive, seed 3');
     // And the whole state (stats left out) as Build 15 records it, so any later change shows up here. Re-recorded in Build 15:
     // the games are the same (the three above unchanged); the state gains the new tree caps and node levels in its config
     // and the auto-clickers' carried fractions (auto.acc), and nothing else (diffed against Build 14's state). 15.1: the
@@ -2901,7 +2901,8 @@
     // Build 18 step 3: the game above (the 84 issues) and the state's config gains rerollCap and sendBack.minDesign; Risky
     // outcomes keep their deciding chance. Step 2 recorded a724f142:725993; with step 2's templates, the old 80% re-roll cap,
     // no redo floor, and rerollCap and the outcomes' chance left out, the state matches it exactly too.
-    eq(outcome(control().state), 'b5c306bf:777360', 'scripted year, seed 4 (Build 18 state)');
+    // Build 18 step 4a: the game above (step 3 recorded b5c306bf:777360, matched with step 3's config and the bore's old line).
+    eq(outcome(control().state), '2b1ab183:770039', 'scripted year, seed 4 (Build 18 state)');
   });
 
   test('stats: counters are identical between an uninterrupted year and the same year with reloads at every checkpoint type', function () {
@@ -3921,8 +3922,8 @@
     eq(E.fireAbility(s, 'forecast', T0 + D(s)).ok, true);
     const f = E.forecastView(s);
     eq(f.week, 14); eq(f.stage, 'ce'); eq(f.current, false);
-    eq(f.templateId, 'ce-survey-gap', 'Build 18: it names the issue'); eq(f.title, 'Survey data gap'); eq(f.off, null);
-    eq(lastLog(s), 'Forecast: Survey data gap will hit Capacity Engineering.');
+    eq(f.templateId, 'ce-survey-gap', 'Build 18: it names the issue'); eq(f.title, 'Stale usage data'); eq(f.off, null);
+    eq(lastLog(s), 'Forecast: Stale usage data will hit Capacity Engineering.');
     let t0 = T0 + D(s);
     while (s.phase === 'running') { t0 += D(s) / 5; E.syncClock(s, t0); if (s.issue) E.resolveIssue(s, 0, t0); }
     s.phase = 'ready'; s.week = 14; s.simMs = 0; E.startWeek(s, T0);
@@ -7017,11 +7018,11 @@
     eq(JSON.stringify(L9.issue.options[0].effects) + ' ' + L9.issue.otherJobId, '[{"type":"other","days":1,"raw":true}] P', 'an open divert stays unshielded');
   });
   // ---------- Issues v2, step 3: the content and the Risky rule ----------
-  const IDS_18 = ['ce-survey-gap', 'ce-node-conflict', 'ce-license-lapsed', 'ce-engineer-pulled', 'ce-file-format', 'ce-address-count', 'ce-backordered-cable',
+  const IDS_18 = ['ce-survey-gap', 'ce-node-conflict', 'ce-license-lapsed', 'ce-engineer-pulled', 'ce-file-format', 'ce-address-count',
     'design-row-conflict', 'design-reviewer-out', 'design-overnight-questions', 'design-holiday-overseas', 'design-old-base-map', 'design-remote-desktop', 'design-three-redlines',
     'permit-drawings', 'permit-traffic-plan', 'permit-missed-permit', 'permit-pole-owner', 'permit-pole-loading', 'permit-new-checklist', 'permit-railroad', 'permit-trees-first', 'permit-wetland', 'permit-work-hours',
     'cons-crew-no-show', 'cons-locate-miss', 'cons-not-my-property', 'cons-property-manager', 'cons-phantom-bore', 'cons-missing-power', 'cons-bad-cable', 'cons-no-entry',
-    'cons-paved-over', 'cons-field-mismatch', 'cons-late-locates', 'cons-cross-bore', 'cons-mud-in-yard', 'cons-collapsed-duct', 'cons-fresh-driveway',
+    'cons-paved-over', 'cons-field-mismatch', 'cons-late-locates', 'cons-cross-bore', 'cons-mud-in-yard', 'cons-collapsed-duct', 'cons-fresh-driveway', 'cons-backordered-cable',
     'act-window-missed', 'act-light-levels', 'act-no-ports', 'act-missing-device', 'act-node-down', 'act-core-router', 'act-provisioning-down', 'act-landscaper', 'act-no-splicers', 'act-labels-missing',
     'cal-holiday-closure', 'cal-budget-freeze', 'cal-summer-vacations', 'cal-weight-limits',
     'wx-ice-storm', 'wx-atmospheric-river', 'wx-heat-wave', 'wx-wildfire-smoke', 'wx-windstorm', 'wx-snow-day',
@@ -7037,7 +7038,7 @@
       .forEach(function (id) { assert(tpl18(id), id + ' kept'); });
     const count = function (f) { return T.filter(f).length; };
     eq([count(function (t) { return t.kind === 'fun'; }), count(function (t) { return t.kind === 'weather'; }), count(function (t) { return t.kind === 'calendar'; }), count(function (t) { return !t.kind; })].join(), '25,6,4,49', 'fun, weather, calendar, milestone');
-    eq(['ce', 'design', 'permit', 'construction', 'activation'].map(function (st) { return count(function (t) { return !t.kind && t.stage === st; }); }).join(), '7,7,10,15,10', 'the milestone issues');
+    eq(['ce', 'design', 'permit', 'construction', 'activation'].map(function (st) { return count(function (t) { return !t.kind && t.stage === st; }); }).join(), '6,7,10,16,10', 'the milestone issues');
     eq(count(function (t) { return t.shape === 'wide'; }), 25, 'milestone-wide: 6 milestone issues, the 4 calendar, the 6 weather, 9 fun');
     T.filter(function (t) { return t.kind === 'weather' || t.kind === 'calendar'; }).forEach(function (t) { eq(t.shape, 'wide', t.id + ' is milestone-wide'); assert(t.months && t.months.length, t.id + ' has months'); });
     eq(JSON.stringify(['wx-ice-storm', 'wx-atmospheric-river', 'wx-heat-wave', 'wx-wildfire-smoke', 'wx-windstorm', 'wx-snow-day', 'cal-holiday-closure', 'cal-budget-freeze', 'cal-summer-vacations', 'cal-weight-limits',
@@ -7046,7 +7047,7 @@
     eq(count(function (t) { return t.months && !(t.kind === 'weather' || t.kind === 'calendar' || t.kind === 'fun'); }), 0, 'no months on a milestone issue');
     eq(T.filter(function (t) { return t.options[1].fallback || t.options[1].requires; }).map(function (t) { return t.id; }).join(), 'cons-crew-no-show', 'one fallback (spec 2.3)');
     eq(JSON.stringify(tpl18('cons-crew-no-show').options[1].requires), '{"otherActive":true}');
-    eq(JSON.stringify(tpl18('fun-retirement-party').options[1].failure.effects), '[{"type":"every","days":0.75}]', 'spec 10.3: +0.75 day on every active Permitting Job');
+    eq(JSON.stringify(tpl18('fun-retirement-party').options[1].failure.effects), '[{"type":"stop","days":1},{"type":"every","days":0.75}]', 'Step 4: Permitting stops 1 day, plus +0.75 day on every active Permitting Job');
     eq(JSON.stringify(tpl18('cons-phantom-bore').options[0].effects), '[{"type":"sendBack","to":"permit"},{"type":"later","stage":"construction","days":1}]', 'The bore that wasn\'t: Safe back to Permitting, +1 day when it returns');
   });
 

@@ -1290,6 +1290,8 @@
       case 'later': {
         const job = issueJob(state, issue);
         if (eff.stage === 'permit' && job && job.permitRequired === false) return 'No ' + stageName('permit') + ' work later: this Job needs no permit.';
+        // Later work in the issue's own milestone only comes with a send-back: it waits for the Job to come back.
+        if (eff.stage === st) return '+' + shielded(eff.stage) + ' of ' + here + ' work when it returns.';
         return '+' + shielded(eff.stage) + laterText(eff.stage, eff.perHousing) + '.';
       }
       case 'slot': return (eff.add > 0 ? '+' : '') + eff.add + ' ' + stageName(effStage(issue, eff)) + ' slot for ' + dayCount(eff.days) + '. Active work is not interrupted.';

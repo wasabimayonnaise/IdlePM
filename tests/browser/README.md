@@ -242,13 +242,12 @@ Build 18 step 3: the 84 issues of the spec (`ArtBoards/issues-v2.md`, appendix),
 
 | Issue | Milestone | Kind | Months | Id |
 |---|---|---|---|---|
-| Survey data gap | Capacity Engineering | milestone |  | `ce-survey-gap` |
+| Stale usage data | Capacity Engineering | milestone |  | `ce-survey-gap` |
 | Node capacity conflict | Capacity Engineering | milestone |  | `ce-node-conflict` |
 | License lapsed | Capacity Engineering | milestone, milestone-wide |  | `ce-license-lapsed` |
 | Pulled to another area | Capacity Engineering | milestone |  | `ce-engineer-pulled` |
 | File format mismatch | Capacity Engineering | milestone |  | `ce-file-format` |
 | Address count mismatch | Capacity Engineering | milestone |  | `ce-address-count` |
-| Backordered cable | Capacity Engineering | milestone |  | `ce-backordered-cable` |
 | Right-of-way conflict | Design | milestone |  | `design-row-conflict` |
 | Design reviewer out | Design | milestone |  | `design-reviewer-out` |
 | Overnight questions | Design | milestone |  | `design-overnight-questions` |
@@ -281,6 +280,7 @@ Build 18 step 3: the 84 issues of the spec (`ArtBoards/issues-v2.md`, appendix),
 | Mud in the yard | Construction | milestone |  | `cons-mud-in-yard` |
 | Collapsed duct | Construction | milestone |  | `cons-collapsed-duct` |
 | Fresh driveway | Construction | milestone |  | `cons-fresh-driveway` |
+| Backordered cable | Construction | milestone |  | `cons-backordered-cable` |
 | Maintenance window missed | Activation | milestone |  | `act-window-missed` |
 | Light levels failing | Activation | milestone |  | `act-light-levels` |
 | No free ports | Activation | milestone |  | `act-no-ports` |
@@ -309,7 +309,7 @@ Build 18 step 3: the 84 issues of the spec (`ArtBoards/issues-v2.md`, appendix),
 | Coffee machine | Capacity Engineering | fun, milestone-wide |  | `fun-coffee-machine` |
 | Reply-all | Permitting | fun, milestone-wide |  | `fun-reply-all` |
 | Squirrels | Activation | fun |  | `fun-squirrels` |
-| Drone in a tree | Capacity Engineering | fun |  | `fun-drone-tree` |
+| Drone in a tree | Permitting | fun |  | `fun-drone-tree` |
 | Retirement party | Permitting | fun, milestone-wide |  | `fun-retirement-party` |
 | The knocking vault | Construction | fun | Oct | `fun-knocking-vault` |
 | Rack spider | Activation | fun |  | `fun-rack-spider` |
