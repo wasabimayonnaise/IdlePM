@@ -2865,7 +2865,11 @@
     // Snow day, Drone in a tree to Permitting, Out-of-date base map), Retirement party's loss and the bore's "when it
     // returns" line. With step 3's config put back, all three match step 3's (43deefbe:227047, 5883fc4f:234568,
     // 0046a2c2:207162) once the bore's line is too; it is only words in the issue log.
-    eq(play(control().state), 'c9d4c63c:229010', 'scripted year, seed 4');
+    // Re-recorded in Build 18 step 4b: the retuned cards (spec 5.2) and covered issues (5.3): the scripted year holds Clean
+    // Bill, whose Activation issue is now covered (no roll). The two autoplay games are unchanged. With step 4a's config,
+    // tree and abilities put back, covered issues and the same-either-way guard off and the card notes' old words, the
+    // scripted year and the state match step 4a's exactly.
+    eq(play(control().state), 'a0f78c20:229064', 'scripted year, seed 4');
     eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), '1e870ddc:232861', 'autoplay mixed-plus, seed 7');
     eq(play(AP.playRun(E, PM.config, { seed: 3, strategy: 'passive' }).state), '7dfeaeb8:210506', 'autoplay passive, seed 3');
     // And the whole state (stats left out) as Build 15 records it, so any later change shows up here. Re-recorded in Build 15:
@@ -2902,7 +2906,8 @@
     // outcomes keep their deciding chance. Step 2 recorded a724f142:725993; with step 2's templates, the old 80% re-roll cap,
     // no redo floor, and rerollCap and the outcomes' chance left out, the state matches it exactly too.
     // Build 18 step 4a: the game above (step 3 recorded b5c306bf:777360, matched with step 3's config and the bore's old line).
-    eq(outcome(control().state), '2b1ab183:770039', 'scripted year, seed 4 (Build 18 state)');
+    // Build 18 step 4b: the game above and the new card list (step 4a recorded 2b1ab183:770039, matched as above).
+    eq(outcome(control().state), '4ce963b7:770405', 'scripted year, seed 4 (Build 18 state)');
   });
 
   test('stats: counters are identical between an uninterrupted year and the same year with reloads at every checkpoint type', function () {
@@ -5418,8 +5423,8 @@
   }
   const lost = function (s, issue) { issue.options[riskyAt(issue)].chance = 0; return E.resolveIssue(s, riskyAt(issue), T0); };
   const wkLine = function (s, id, i) { return (s.settlements[i || 0].weeklyBonuses.find(function (b) { return b.cardId === id; }) || null); };
-  const NEW_PERMIT = { 'permit-phoneTag': '25,45,70,100', 'permit-knowsGuy': '1.5,1,0.75,0.5', 'permit-trafficTemplates': '25,50,75,100',
-    'permit-billable': '30,55,85,120', 'permit-sameDay': '10,20,30,40', 'permit-neighborhood': '10,20,30,40', 'permit-autoDialer': '0.5,0.75,1,1.25',
+  const NEW_PERMIT = { 'permit-phoneTag': '25,45,70,100', 'permit-knowsGuy': '1.5,1,0.75,0.5', 'permit-trafficTemplates': '25,40,60,80',
+    'permit-billable': '60,110,170,240', 'permit-sameDay': '10,20,30,40', 'permit-neighborhood': '10,20,30,40', 'permit-autoDialer': '0.5,0.75,1,1.25',
     'permit-fax': '30,55,85,120', 'permit-calendar': '20,35,60,80', 'permit-longWait': '2,4,6,8', 'permit-preFiled': '10,20,30,40',
     'permit-donuts': '1,2,3,4', 'permit-priorityLane': '5,10,15,20', 'permit-paperTrail': '30,55,85,120', 'permit-cleanRecord': '100,175,290,400',
     'permit-inspectionReady': '5,10,15,20', 'permit-rushFee': '25,45,70,100', 'permit-campOut': '50,75,115,150', 'permit-speedDial': '1,2,3,4',
@@ -5440,9 +5445,9 @@
     const flag = function (f) { return PM.config.cardDefs.filter(function (d) { return d[f] && d.stage === 'permit'; }).map(function (d) { return d.id; }).sort().join(); };
     eq(flag('star'), 'permit-fax,permit-knowsGuy,permit-longWait,permit-luckyStamp,permit-resubmittalDay,permit-sameDay', 'the six stars');
     eq(flag('opening'), 'permit-hubStreak,permit-phoneTag,permit-preFiled,permit-queueAging,permit-reworkShield,permit-smallLane,permit-speed', 'seven Opening cards');
-    eq(flag('ready'), 'permit-luckyStamp,permit-tcp', 'two Ready cards (rule 14)');
+    eq(flag('ready'), 'permit-luckyStamp,permit-resubmittalDay,permit-tcp', 'three Ready cards (rule 14; Resubmittal Day since Issues v2)');
     eq(E.cardDef(s, 'permit-holiday').weeks, 2, 'Holiday Week: a two-week card of its own (rule 5)');
-    eq(E.describeCard(s, { familyId: 'permit-knowsGuy', rarity: 'B' }).effect, 'City requests more drawings never sends a Job back to Design; it adds 1 workday of Permitting work instead.');
+    eq(E.describeCard(s, { familyId: 'permit-knowsGuy', rarity: 'B' }).effect, 'Permitting issues never send a Job back; they add 1 workday of Permitting work instead.');
     eq(E.describeCard(s, { familyId: 'permit-speedDial', rarity: 'C' }).effect, 'Each of your Follow Ups on a Permitting Job pays 1 bonus passing, up to 200 a week (your own clicks only).');
     // Workdays that fall with tier, a slowdown and a threshold: a boost makes them smaller (rule 12), to their step.
     const g = endsGame({ 'construction-ribbon-cutting': 3 }); // week cards +20%
@@ -5473,21 +5478,32 @@
   });
 
   // Build 18: the issue's Risky loss takes no slot now; the card keeps its 17.x issue here until its Step 4 retune (spec 5.2).
-  test('cards v2 Permitting Traffic Control Templates: a lost Risky choice on Traffic control plan rejected gives its slot back sooner', function () {
-    const issue = toIssue(perIssueGame([['permit-trafficTemplates', 'B']], V17['permit-traffic-plan'])), o = issue.options[riskyAt(issue)];
-    eq(o.failure.effects.find(function (e) { return e.type === 'slot'; }).days, 1, 'the slot comes back after 1 day, not 2 (B: 50% sooner)');
-    eq(o.success.effects.find(function (e) { return e.type === 'slot'; }).days, 1.5, 'a win is untouched');
-    const s = toIssue(perIssueGame([['permit-trafficTemplates', 'S']], V17['permit-traffic-plan']));
-    eq(s.options[riskyAt(s)].failure.effects.some(function (e) { return e.type === 'slot'; }), false, 'S: no slot lost');
+  test('cards v2 Permitting Traffic Control Templates (Issues v2, spec 5.2): a lost Risky choice on Traffic control plan rejected costs less', function () {
+    // The loss: +1.5 workdays and -5% passings. B: 40% less; S: 80% less. Safe and the win are untouched; other issues too.
+    const issue = toIssue(perIssueGame([['permit-trafficTemplates', 'B']], 'permit-traffic-plan')), o = issue.options[riskyAt(issue)];
+    eq(JSON.stringify(o.failure.effects), '[{"type":"delay","days":0.9},{"type":"passings","pct":-3}]', 'B: 40% less work and lost passings');
+    assert(/· Traffic Control Templates$/.test(o.failure.consequences[o.failure.consequences.length - 1]), 'named on the loss line: ' + o.failure.consequences.join(' '));
+    eq(JSON.stringify(issue.options[0].effects), '[{"type":"delay","days":1}]', 'Safe untouched');
+    const s = toIssue(perIssueGame([['permit-trafficTemplates', 'S']], 'permit-traffic-plan'));
+    eq(JSON.stringify(s.options[riskyAt(s)].failure.effects), '[{"type":"delay","days":0.3},{"type":"passings","pct":-1}]', 'S: 80% less');
+    const d = toIssue(perIssueGame([['permit-trafficTemplates', 'S']]));
+    eq(JSON.stringify(d.options[riskyAt(d)].failure.effects.map(function (e) { return e.type; })), '["sendBack"]', 'another issue: unchanged');
   });
 
-  test('cards v2 Permitting Billable Revisions: a Job sent back for more drawings pays bonus passings', function () {
+  test('cards v2 Permitting Billable Revisions: any Job sent back pays bonus passings (Issues v2: from any milestone)', function () {
     const s = perIssueGame([['permit-billable', 'B']]), issue = toIssue(s);
     lost(s, issue);
     eq(E.jobById(s, issue.jobId).stage, 'design', 'sent back'); eq(E.jobById(s, issue.jobId).sentBack, 1, 'the "sent back" mark');
     E.syncClock(s, T0 + 2 * W(s)); E.endWeek(s);
     const l = wkLine(s, 'permit-billable');
-    eq(l && l.amount, 55, '55 (B)'); eq(l.reason, 'Sent back');
+    eq(l && l.amount, 110, '110 (B)'); eq(l.reason, 'Sent back');
+    // A Construction send-back (The bore that wasn't, Safe: back to Permitting) pays too.
+    const c = ceGame([pj('A', 4, { work: { permit: 0.2, construction: [4, 4] }, housings: 2 })], { slots: { construction: 3 }, issues: { at: 0.2, templates: ['cons-phantom-bore'] } }, [['permit-billable', 'S']]);
+    const ci = toIssue(c);
+    E.resolveIssue(c, 0, T0);
+    eq(E.jobById(c, ci.jobId).stage, 'permit', 'Construction sent it back to Permitting');
+    E.syncClock(c, T0 + 2 * W(c)); E.endWeek(c);
+    eq((wkLine(c, 'permit-billable') || {}).amount, 240, '240 (S), from Construction');
   });
 
   test('cards v2 Permitting Same-Day Permit: a single-housing Job may finish Permitting the moment it starts (cards stream)', function () {
@@ -5652,21 +5668,32 @@
   });
 
   test('cards v2 Permitting Resubmittal Day: Jobs sent back for more drawings return to Permitting at once, progress restored plus more', function () {
+    // Issues v2 (spec 5.2): a Ready card, used by the next send-back from any milestone.
     const s = perIssueGame([['permit-resubmittalDay', 'B']]), issue = toIssue(s), job = E.jobById(s, issue.jobId), p = job.cur.progress;
+    eq(s.readyCards.map(function (c) { return c.familyId; }).join(), 'permit-resubmittalDay', 'held as Ready');
     assert(p > 0.5, 'some Permitting progress first: ' + p);
     lost(s, issue);
     eq(job.stage, 'permit', 'back in Permitting at once'); eq(job.sentBack, 1, 'still marked sent back');
     near(job.cur.progress, p + 0.2 * job.cur.work, 'progress restored + 20% (B)', 1e-9);
-    // A Job already back in Design when the card's week starts.
-    const t = perIssueGame([]), i2 = toIssue(t), j2 = E.jobById(t, i2.jobId), p2 = j2.cur.progress;
-    lost(t, i2); eq(j2.stage, 'design'); near(j2.permitBack, p2, 'its Permitting progress is kept', 1e-9);
-    j2.cur.work = 50; // a long redo: still in Design when the card's week starts
-    t.issuePlan = null; t.config.issues.chance = 0;
-    E.syncClock(t, T0 + 2 * W(t)); E.endWeek(t);
-    eq(j2.stage, 'design');
-    t.draft.offered = [{ familyId: 'permit-resubmittalDay', rarity: 'C' }]; E.pickCard(t, 0); E.startWeek(t, T0);
-    eq(j2.stage, 'permit', 'returned when the week starts'); near(j2.cur.progress, p2 + 0.1 * j2.cur.work, '+10% (C)', 1e-9);
-    eq(j2.permitBack, undefined, 'the mark is cleared');
+    eq(s.readyCards.length, 0, 'the card is used');
+    assert(job.notes.some(function (n) { return /Resubmittal Day returned it at once/.test(n); }), 'a Job note');
+    // From Construction (Missing power supply, Safe: back to Permitting): its parked housings, each 10% (C) further on.
+    const c = ceGame([pj('A', 4, { work: { permit: 0.2, construction: [4, 4] }, housings: 2 })], { slots: { construction: 3 }, issues: { at: 0.2, templates: ['cons-missing-power'] } }, [['permit-resubmittalDay', 'C']]);
+    const ci = toIssue(c), cj = E.jobById(c, ci.jobId), before = cj.h.map(function (h) { return h.progress; });
+    E.resolveIssue(c, 0, T0);
+    eq(cj.stage, 'construction', 'back in Construction at once'); eq(cj.backFrom, 'construction'); eq(cj.redo, undefined, 'no redo waits for it');
+    eq(cj.h.map(function (h, i) { return Math.round((h.progress - before[i]) * 100) / 100; }).join(), '0.4,0.4', 'each housing 10% of its work further on');
+    eq(c.readyCards.length, 0, 'used');
+    // The bore that wasn't (Safe): its +1 workday "when it returns" lands at once on the first unfinished housing.
+    const b = ceGame([pj('A', 4, { work: { permit: 0.2, construction: [4, 4] }, housings: 2 })], { slots: { construction: 3 }, issues: { at: 0.2, templates: ['cons-phantom-bore'] } }, [['permit-resubmittalDay', 'C']]);
+    const bi = toIssue(b), bj = E.jobById(b, bi.jobId);
+    E.resolveIssue(b, 0, T0);
+    eq(bj.stage, 'construction'); eq(bj.h.map(function (h) { return h.work; }).join(), '5,4', '+1 workday on housing 1');
+    eq(JSON.stringify(bj.extraOnce || {}), '{}', 'nothing left waiting');
+    // Knows a Guy turns the send-back into workdays: Resubmittal Day stays Ready.
+    const g = perIssueGame([['permit-resubmittalDay', 'B'], ['permit-knowsGuy', 'B']]), gi = toIssue(g);
+    lost(g, gi);
+    eq(E.jobById(g, gi.jobId).stage, 'permit'); eq(g.readyCards.length, 1, 'no send-back: still Ready');
   });
 
   test('cards v2 Permitting Blanket Week and Walk-In Window: less work for a Job starting with its hub there / for a single-housing Job', function () {
@@ -5742,8 +5769,8 @@
     assert(line(lr, 'success').indexOf('Lucky Stamp') < 0, 'not on the win');
     lost(l, li); eq(l.lastIssueResult.outcome.consequences.join(' '), '+0.75 workdays of Permitting work · Lucky Stamp');
     // Traffic Control Templates (B) and TCP Pre-Approved (Ready, B) on Traffic control plan rejected; Paper Trail (B) on Safe.
-    const t = toIssue(perIssueGame([['permit-trafficTemplates', 'B'], ['permit-paperTrail', 'B']], V17['permit-traffic-plan'])), tr = t.options[riskyAt(t)];
-    eq(line(tr, 'failure'), '-1 Permitting slot for 1 workday. Active work is not interrupted. +1.5 workdays of Permitting work · Traffic Control Templates');
+    const t = toIssue(perIssueGame([['permit-trafficTemplates', 'B'], ['permit-paperTrail', 'B']], 'permit-traffic-plan')), tr = t.options[riskyAt(t)];
+    eq(line(tr, 'failure'), '+0.9 workdays of Permitting work. Passings 100 -> 97 (-3%) · Traffic Control Templates');
     eq(line(t.options[0]), '+1 workday of Permitting work. Pays 55 bonus passings · Paper Trail');
     const f = toIssue(perIssueGame([['permit-tcp', 'B']], 'permit-traffic-plan'));
     eq(line(f.options[0]), 'No delay. Pays 35 bonus passings · TCP Pre-Approved');
@@ -6965,7 +6992,7 @@
   test('issues v2: a bonus effect pays at the settlement ("Risky win · <issue>"); a free issue keeps it; the autoplay values every kind', function () {
     const s = fxGame();
     s.issue = E.buildIssue(s, fxTpl('construction', [], []), E.jobById(s, 'A'));
-    s.issue.options[1].success.effects = [{ type: 'bonus', size: 'M' }]; s.issue.options[1].chance = 1;
+    s.issue.options[1].success.effects = [{ type: 'bonus', size: 'M' }]; s.issue.options[1].chance = 1; delete s.issue.options[1].same;
     eq(E.describeEffect(s, s.issue, { type: 'bonus', size: 'M' }), 'Pays 90 bonus passings.');
     E.resolveIssue(s, 1, T0);
     E.syncClock(s, T0 + W(s));
@@ -7137,6 +7164,132 @@
     const lossOf = function (id) { r.issue = E.buildIssue(r, tpl18('design-three-redlines'), E.jobById(r, id)); const l = r.issue.options[1].failure.consequences.join(' '); r.issue.options[1].chance = 0; E.resolveIssue(r, 1, T0); return l; };
     eq(lossOf('P'), '+1.5 workdays of Design work. +1 workday of Permitting work later.'); eq(E.jobById(r, 'P').extra.permit, 1, 'a permit Job: +1 later');
     eq(lossOf('N'), '+1.5 workdays of Design work. No Permitting work later: this Job needs no permit.'); eq(E.jobById(r, 'N').extra.permit || 0, 0, 'no permit: none');
+  });
+
+  // ---------- Issues v2, step 4: cards and tree ----------
+  test('issues v2 step 4: a covered issue (Crew on Standby; tree Standby Crew) is one card, no roll, no ability, CLEARED; it pays "Covered · <issue> · <card>" and counts as covered', function () {
+    const s = abGame([jd({ id: 'K', housings: 2, work: { construction: 5 } }), jd({ id: 'L', housings: 2, work: { construction: 5 } })], ['emergency-locate'], { slots: { construction: 4 } });
+    equipAll(s, ['emergency-locate']); place(s, 'K', 'construction', 5); place(s, 'L', 'construction', 5);
+    hold(s, 'construction-standby', 'B');
+    E.startWeek(s, T0);
+    s.issue = E.buildIssue(s, tplOf(s, 'cons-crew-no-show'), E.jobById(s, 'K'));
+    eq(JSON.stringify(s.issue.covered), '{"by":"Crew on Standby","card":"construction-standby","pay":35}');
+    eq(s.issue.options.length, 2, 'the state keeps both options');
+    eq(E.issueAbility(s), null, 'Emergency Locate is not offered on a covered issue (spec 5.3)');
+    const risk = s.rng.risk, before = E.jobById(s, 'K').h.map(function (h) { return h.work; }).join();
+    const r = E.resolveIssue(s, 1, T0);
+    eq(r.outcome.kind, 'covered'); eq(r.outcome.label, 'Covered by Crew on Standby'); eq(r.outcome.consequences.join(' '), 'No delay. Pays 35 bonus passings.');
+    eq(s.rng.risk, risk, 'no roll'); eq(s.readyCards.length, 0, 'the card is used');
+    eq(E.jobById(s, 'K').h.map(function (h) { return h.work; }).join(), before, 'no delay');
+    eq(JSON.stringify(PM.feedback.issueStamp(s.lastIssueResult)), '{"kind":"cleared","word":"CLEARED","say":"Cleared: no delay. Pays 35 bonus passings."}');
+    assert(E.cooldownLeft(s, 'emergency-locate') <= 1e-9, 'Emergency Locate stays ready');
+    E.syncClock(s, T0 + W(s));
+    const set = E.endWeek(s).settlement, b = set.weeklyBonuses.find(function (x) { return x.cardId === 'construction-standby'; });
+    eq(b.label + ' | ' + b.reason, 'Covered · Crew no-show · Crew on Standby +35 | Issue covered');
+    const st = PM.stats.snapshot(s, E);
+    eq([st.issues.covered, st.issues.safe, st.issues.risky].join(), '1,0,0', 'stats: covered, not Safe or Risky');
+    // The tree's Standby Crew covers it too, paying nothing.
+    const t = abGame([jd({ id: 'K', housings: 2, work: { construction: 5 } })], [], {});
+    t.tree.levels['construction-standby-crew'] = 1; place(t, 'K', 'construction', 5); E.startWeek(t, T0);
+    t.issue = E.buildIssue(t, tplOf(t, 'cons-crew-no-show'), E.jobById(t, 'K'));
+    eq(JSON.stringify(t.issue.covered), '{"by":"Standby Crew","card":null,"pay":0}');
+    eq(E.resolveIssue(t, 0, T0).outcome.consequences.join(' '), 'No delay.');
+    // Standing Window takes only the slot: Maintenance window missed is not covered.
+    const w = abGame([jd({ id: 'A', housings: 2, work: { activation: 5 } })], [], {});
+    w.tree.levels['activation-standing-window'] = 1; place(w, 'A', 'activation', 5); E.startWeek(w, T0);
+    w.issue = E.buildIssue(w, tplOf(w, 'act-window-missed'), E.jobById(w, 'A'));
+    eq(w.issue.covered, undefined, 'Standing Window: not covered');
+  });
+
+  test('issues v2 step 4: Safe and Risky that end the same show "Same result either way" and confirm without a roll (FILED); none of the 84 issues does', function () {
+    const sameTpl = { id: 'same-fx', stage: 'ce', title: 'Same', text: 'A test.', options: [{ kind: 'safe', label: 'Wait', effects: [{ type: 'delay', days: 1 }] },
+      { kind: 'risky', label: 'Push', chance: 0.4, success: { label: 'Win', effects: [{ type: 'delay', days: 1 }] }, failure: { label: 'Lose', effects: [{ type: 'delay', days: 1 }] } }] };
+    const s = abGame([jd({ id: 'C', work: { ce: 5 } })], []); place(s, 'C', 'ce', 5); E.startWeek(s, T0);
+    s.issue = E.buildIssue(s, sameTpl, E.jobById(s, 'C'));
+    const rk = s.issue.options[1];
+    eq(rk.same, true); eq(rk.consequences.join(), 'Same result either way: +1 workday of Capacity Engineering work.');
+    const risk = s.rng.risk, out = E.resolveIssue(s, 1, T0).outcome;
+    eq(s.rng.risk, risk, 'no roll'); eq(out.kind + ' ' + out.same, 'safe true'); eq(PM.feedback.issueStamp(s.lastIssueResult).kind, 'filed');
+    near(E.jobById(s, 'C').cur.work, 6, 'the shared result applies', 1e-9);
+    // The 84 issues, with no card: every Risky win pays its bonus, so none is the same either way.
+    const g = abGame([jd({ id: 'A', permit: true, housings: 2, work: { ce: 5, design: 5, permit: 5, construction: 5, activation: 5 } })], []);
+    E.startWeek(g, T0);
+    const same = [];
+    g.config.issues.templates.forEach(function (t) {
+      const j = E.jobById(g, 'A'); place(g, 'A', t.stage, 5);
+      const iss = E.buildIssue(g, t, t.shape === 'wide' ? null : j);
+      if (iss.options[1].same) same.push(t.id);
+    });
+    eq(same.join(), '', 'no issue ends the same either way');
+  });
+
+  test('issues v2 step 4: Knows a Guy covers every Permitting send-back (Safe too); Lucky Stamp acts in any milestone; As-Built Library speeds the visit a send-back caused', function () {
+    // Railroad crossing's Safe sends the Job back to Design: with Knows a Guy (B) it adds 1 workday of Permitting work.
+    const g = perIssueGame([['permit-knowsGuy', 'B']], 'permit-railroad'), gi = toIssue(g);
+    eq(JSON.stringify(gi.options[0].effects), '[{"type":"delay","days":1}]', 'Safe: no send-back');
+    assert(gi.treeNotes.some(function (n) { return /^Knows a Guy: no Job is sent back; 1 workday of Permitting work instead\.$/.test(n); }), gi.treeNotes.join(' | '));
+    E.resolveIssue(g, 0, T0); eq(E.jobById(g, gi.jobId).stage, 'permit', 'stays in Permitting');
+    // Lucky Stamp (Ready, a Permitting card) on Property manager says no, a Construction issue whose loss goes to Design.
+    const c = ceGame([pj('A', 0.2, { work: { construction: [4, 4] }, housings: 2 })], { slots: { construction: 3 }, issues: { at: 0.2, templates: ['cons-property-manager'] } }, [['permit-luckyStamp', 'B']]);
+    const ci = toIssue(c), cf = ci.options[riskyAt(ci)].failure;
+    assert(cf.effects.every(function (e) { return e.type !== 'sendBack'; }) && cf.effects.some(function (e) { return e.type === 'delay' && e.days === 0.75; }), JSON.stringify(cf.effects));
+    assert(/ · Lucky Stamp$/.test(cf.consequences[cf.consequences.length - 1]), cf.consequences.join(' '));
+    lost(c, ci);
+    eq(E.jobById(c, ci.jobId).stage, 'construction', 'not sent back'); eq(c.readyCards.length, 0, 'Lucky Stamp used');
+    // As-Built Library (C): a Job sent back from Construction to Permitting works 25% faster there, for that visit.
+    const a = ceGame([pj('A', 0.2, { work: { construction: [20, 20] }, housings: 2 })], { slots: { construction: 3 }, issues: { at: 0.2, templates: ['cons-missing-power'] } }, [['design-asBuilt', 'C']]);
+    const ai = toIssue(a), aj = E.jobById(a, ai.jobId);
+    E.resolveIssue(a, 0, T0);
+    eq(aj.stage + ' ' + aj.backVisit, 'permit permit');
+    eq(E.speedBonus(a, aj, 'permit'), 25, 'Permitting: 25% faster (C)'); eq(E.speedBonus(a, aj, 'design'), 0, 'not in Design');
+    E.syncClock(a, T0 + W(a));
+    eq(aj.stage, 'construction'); eq(aj.backVisit, undefined, 'the visit is over');
+    eq(E.speedBonus(a, aj, 'construction'), 0, 'and no speed after it');
+    eq(E.describeCard(a, { familyId: 'design-asBuilt', rarity: 'C' }).effect, 'Jobs sent back work 25% faster in the milestone they were sent back to, for that visit.');
+  });
+
+  test('issues v2 step 4: the card and tree words (spec 5.2, Step 0 section 3) and Window Buffer capped at 6 levels', function () {
+    const s = E.createGame(PM.config, { seed: 1 });
+    const w = function (id, r) { return E.describeCard(s, { familyId: id, rarity: r || 'C' }).effect; };
+    eq(w('design-secondChance'), 'The next lost Risky choice on a Design issue is rolled again once, 5% more likely to win (up to a 95% chance).');
+    eq(w('construction-standby', 'B'), 'The next Crew no-show is covered: no delay, no choice, and it pays 35 bonus passings.');
+    eq(w('activation-cleanBill'), 'The next Activation issue is covered: no delay, no choice, and it pays 20 bonus passings.');
+    eq(w('permit-billable', 'S'), 'Each Job sent back pays 240 bonus passings.');
+    eq(w('permit-trafficTemplates', 'A'), 'A lost Risky choice on Traffic control plan rejected costs 60% less.');
+    eq(w('permit-resubmittalDay', 'S'), 'The next Job sent back returns at once to where it came from, its progress restored plus 40% more.');
+    eq(w('permit-luckyStamp', 'S'), 'The next lost Risky choice that would send a Job back, in any milestone, adds 0.25 workdays instead.');
+    eq(w('construction-hydroVac'), 'Locate miss is 50% less likely: a chance to call it off each time it is planned.');
+    eq(w('design-reworkShield'), 'Work that issues add to Design is 25% smaller (not slot losses, slowdowns or stops).');
+    eq(E.cardDef(s, 'permit-resubmittalDay').ready, true, 'Resubmittal Day is a Ready card');
+    eq(TT.effectText(TT.node('permit-saved-progress')), 'A Job sent back from Permitting keeps 10% of its Permitting progress per level.');
+    eq(TT.effectText(TT.node('permit-paperless-filing')), 'Jobs sent back from Permitting keep all their Permitting progress.');
+    eq(TT.node('activation-window-buffer').maxLevel, 6);
+    const t = treeGame([jd({ id: 'J' })], { 'activation-start': 1, 'activation-light-meter': 1 });
+    eq(TT.cap(t, 'activation-window-buffer'), 6, 'its triangle would raise it to 7: capped at 6 (90%)');
+    eq(TT.cap(treeGame([jd({ id: 'J' })], { 'activation-start': 1 }), 'activation-window-buffer'), 4, 'without its triangle: the square\'s 4');
+  });
+
+  test('save (Build 18 step 4): a Build 17 save gets the new card list, a running Resubmittal Day as Ready, and Window Buffer level 7 refunded at its plain price', function () {
+    const s = treeGame([jd({ id: 'J' })], { 'activation-start': 1, 'activation-light-meter': 1, 'activation-window-buffer': 6 }, 1000);
+    const e = JSON.parse(saveText(s));
+    e.version = 8; e.build = '17'; e.run.build = '17';
+    e.state.tree.levels['activation-window-buffer'] = 7;
+    e.state.activeWeekCards = [{ familyId: 'permit-resubmittalDay', rarity: 'B' }, { familyId: 'permit-expedite', rarity: 'C' }];
+    e.state.nextWeekCards = [{ familyId: 'permit-resubmittalDay', rarity: 'A' }];
+    const rd = e.state.config.cardFamilies.find(function (f) { return f.id === 'permit-resubmittalDay'; });
+    delete rd.ready; rd.text = 'Jobs back in Design for more drawings return to {stage} at once.';
+    e.state.config.cardFamilies.find(function (f) { return f.id === 'permit-billable'; }).tiers = { C: 30, B: 55, A: 85, S: 120 };
+    const p = PM.save.parseSave(JSON.stringify(e));
+    eq(p.ok, true, p.reason); eq(p.migrated, true);
+    const L = PM.save.loadEnvelope(p.envelope, 0).state;
+    eq(JSON.stringify(L.config.cardFamilies), JSON.stringify(PM.config.cardFamilies), 'the card list is this build\'s');
+    eq(E.cardDef(L, 'permit-billable').tiers.B, 110, 'retuned values');
+    eq(L.activeWeekCards.map(function (c) { return c.familyId; }).join(), 'permit-expedite', 'the running Resubmittal Day left the week cards');
+    eq(L.nextWeekCards.length, 0);
+    eq(JSON.stringify(L.readyCards), '[{"familyId":"permit-resubmittalDay","rarity":"B"}]', 'held as Ready (one per family)');
+    eq(L.tree.levels['activation-window-buffer'], 6, 'level 7 removed');
+    eq(L.bonusBank, 1000 + TT.price(L, 'activation-window-buffer', 6, true), 'refunded at its plain price');
+    eq(JSON.stringify(L.tree.capRefund), JSON.stringify({ refund: TT.price(L, 'activation-window-buffer', 6, true), levels: 1 }), 'the one-time notice');
   });
 
   return { run: run };

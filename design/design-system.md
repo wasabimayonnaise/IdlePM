@@ -21,7 +21,7 @@ One dark theme. Surfaces climb from `bg-000` (ground) through `bg-100` (panels, 
 
 Reward and alert colors each have a `-deep` ground and a `-light` text partner. Use them as a set, for example a golden tile is `gold-deep` ground, `gold` ring and glow, `gold` number and `gold-light` small text.
 
-Issue results are colored by outcome: `success` / `success-deep` only for Risky rolls that succeed, `warn` / `warn-deep` for rolls that fail, and `brand` for Safe choices. `success` is never used for anything else. The result stamp (since 13.1) is `success`, `deny` and `filed` (see **Result stamp**).
+Issue results are colored by outcome: `success` / `success-deep` only for Risky rolls that succeed, `warn` / `warn-deep` for rolls that fail, and `brand` for Safe choices. `success` is never used for anything else. The result stamp (since 13.1) is `success`, `deny` and `filed` (see **Result stamp**); 18.0's CLEARED, on a covered issue's one card ("Covered by <card>", no roll), is `brand`, the Ready cards' violet.
 
 Status text on tiles: `alert-text` for blockers (No permit, Permits not reviewed), `scope-text` for Scope pending. (Crew Check-In's tile status went with the hover in 15.1: its clicks show on the column's stopwatch.)
 
@@ -246,6 +246,7 @@ Confirming Safe or Risky no longer closes the issue at once: the same popup show
 - **Paused:** the board stays paused until it closes.
 - **Screen readers:** a polite live region in the popup announces the result once ("Approved: no delay.", "Denied: +1.5 day(s) of Construction work."). The toast is no longer a live region.
 - **Build 14:** an Issue ability chosen as the third card stamps its name (**EMERGENCY LOCATE**, 28px) in its milestone colour; a loss an After-a-loss ability covers is held (`feedback.shouldHoldResult`, true for a record with `pending`): see Abilities below.
+- **Covered issues (18.0, issues v2 spec 5.3):** when a card or upgrade makes the issue cost nothing whatever the choice (Crew on Standby, Easement Signed, TCP Pre-Approved, Clean Bill, the tree's Standby Crew), the popup shows **one card**, badge COVERED, "Covered by <card>" and its payout, already selected, with **Continue**: no roll, no Safe or Risky, no Issue ability. The result stamps **CLEARED** in `brand` (the Ready cards' violet), placed in the card's lower half on desktop so it covers no text; the toast badge reads COVERED. A Risky choice that ends exactly like Safe either way shows one row, "Same result either way", and confirms without a roll (FILED).
 
 ## Abilities (Build 14, `abilities.md`)
 

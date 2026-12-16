@@ -71,7 +71,7 @@
           U('Utilization Dashboard', ability('Forecast', 2, 'names next week\'s issue and the milestone it will hit, if any'))],
           A: [
             U('Calculated Risk', { type: 'risky', per: 3 }),
-            U('War Room', ability('Escalate', 6, 'the open Capacity Engineering issue\'s Risky roll is an automatic win')),
+            U('War Room', ability('Escalate', 6, 'the open Capacity Engineering issue\'s Risky choice wins without a roll, bonus included')),
             U('Risk Register', { type: 'riskyWin', amount: RISKY_WIN })],
           B: [
             U('Lessons Learned', { type: 'lessons', per: 10 }),
@@ -102,7 +102,7 @@
           U('Right-of-Way Desk', ability('Reroute', 4, 'the open Design issue\'s Safe cost is cut by 75%'))],
           A: [
             U('Calculated Risk', { type: 'risky', per: 3 }),
-            U('Peer Review', ability('Second Look', 4, 'a failed Design Risky roll is rolled again at +15% odds')),
+            U('Peer Review', ability('Second Look', 4, 'a failed Design Risky roll is rolled again at +15% odds (up to 95%)')),
             U('Design Review Board', { type: 'riskyWin', amount: RISKY_WIN, streak: 3 })],
           B: [
             U('Passing Protection', { type: 'passProtect', per: 3 }),
@@ -130,7 +130,7 @@
         { name: 'Plan Check', nodes: [
           U('Pre-Check', { type: 'issueWork', per: 8 }),
           U('Complete Packets', { type: 'issueChance', per: 4 }),
-          U('Plan Checker Liaison', ability('Pre-Submittal Meeting', 5, 'the next 2 Permitting issues are skipped'))],
+          U('Plan Checker Liaison', ability('Pre-Submittal Meeting', 5, 'the next 2 Permitting issues planned are called off'))],
           A: [
             U('Calculated Risk', { type: 'risky', per: 3 }),
             U('Revision Desk', ability('Fast Resubmit', 5, 'a Job sent back by a lost roll stays put, progress kept')),
@@ -195,10 +195,12 @@
           U('Light Meter', ability('Re-Splice', 5, 'removes all issue-added work from every Activation Job'))],
           A: [
             U('Calculated Risk', { type: 'risky', per: 3 }),
-            U('NOC Liaison', ability('Rollback', 5, 'undoes the added work from the last failed Activation Risky roll')),
+            U('NOC Liaison', ability('Rollback', 5, 'undoes the added work from the last failed Activation Risky roll; slowdowns, stops and slot losses stay')),
             U('Five Nines', { type: 'riskyWin', amount: RISKY_WIN, perfectMonth: true })],
           B: [
-            U('Window Buffer', { type: 'templateCut', template: 'act-window-missed', per: 15, field: 'slots' }),
+            // Issues v2 (spec 5.2, oddity 15): capped at 6 levels (90%), so it never reaches 100%; level 7 in an old save is
+            // refunded at its plain price (save.js migration 8 -> 9).
+            U('Window Buffer', { type: 'templateCut', template: 'act-window-missed', per: 15, field: 'slots' }, { maxLevel: 6 }),
             U('Standing Window', { type: 'templateFree', template: 'act-window-missed', field: 'slots' })] },
         { name: 'Turn-Up', nodes: [
           U('Final Sweep', { type: 'closeout', per: 8 }),
@@ -243,7 +245,7 @@
     'Design Standards': ['Each further level: Design perks are worth 5% more.'],
     'Permit Lead': ['Each further level: +15% chance an upgrade uses no token.'],
     'Resubmittal Record': ['Each further level: payouts +50%.', PAYOUT],
-    'Paperless Filing': ['Each further level: those Jobs redo Design 15% faster.', { type: 'redoDesign', per: 15 }],
+    'Paperless Filing': ['Each further level: any Design redo is 15% faster.', { type: 'redoDesign', per: 15 }],
     'Friends at City Hall': ['Each further level: the goal needs 2% less (8%, then 6%, and so on).'],
     'Construction Manager': ['Level 2: twice a month. After that, each level: +20% chance a reserved card rises a tier.'],
     'Zero Incident Record': ['Each further level: both payouts +50%.', PAYOUT],
@@ -1148,13 +1150,14 @@
   function owned(state, id) { return level(state, id) > 0; }
   // A level cap: the start node's levels (startLevels); 1 for a triangle; an upgrade's or end's shape base, +3 when the
   // triangle before it is owned, or (fed by the start node) +1 for each start level after the first.
+  // An upgrade with a maxLevel (Window Buffer, Issues v2) never goes past it, whatever raises its cap.
   function cap(state, id) {
     const n = BY_ID[id], c = cfg(state);
     if (n.kind === 'tri') return 1;
     if (n.kind === 'start') return c.startLevels || 1;
     const base = c.baseCaps[n.kind === 'end' ? 'end' : n.shape];
-    if (n.amp) return base + (owned(state, n.amp) ? c.capPerTriangle : 0);
-    return base + (c.capPerStartLevel || 0) * Math.max(0, level(state, n.stage + '-start') - 1);
+    const raw = n.amp ? base + (owned(state, n.amp) ? c.capPerTriangle : 0) : base + (c.capPerStartLevel || 0) * Math.max(0, level(state, n.stage + '-start') - 1);
+    return n.maxLevel ? Math.min(n.maxLevel, raw) : raw;
   }
   // What raises an unlock's cap: its triangle, or the start node (for the first upgrades on each line); [] otherwise.
   function raisedBy(id) { const n = BY_ID[id]; return n.kind === 'start' || n.kind === 'tri' ? [] : [BY_ID[n.amp || n.stage + '-start']]; }
@@ -1264,8 +1267,8 @@
         (e.perfectMonth ? ' A month where every ' + S + ' Risky roll won pays its wins again.' : '');
       case 'passProtect': return S + ' Risky losses that cost passings cost ' + e.per + '% less per level.';
       case 'noLossPassings': return S + ' Risky losses never cost passings.';
-      case 'savedProgress': return 'A Job sent back for more drawings keeps ' + e.per + '% of its ' + S + ' progress per level.';
-      case 'keepAllProgress': return 'Jobs sent back for more drawings keep all their ' + S + ' progress.';
+      case 'savedProgress': return 'A Job sent back from ' + S + ' keeps ' + e.per + '% of its ' + S + ' progress per level.';
+      case 'keepAllProgress': return 'Jobs sent back from ' + S + ' keep all their ' + S + ' progress.';
       case 'templateCut': return e.template === 'cons-crew-no-show' ? '"Crew no-show" delays are ' + e.per + '% shorter per level.'
         : 'Slot losses from a missed maintenance window are ' + e.per + '% shorter per level.';
       case 'templateFree': return e.template === 'cons-crew-no-show' ? '"Crew no-show" never costs anything.' : '"Maintenance window missed" never costs a slot.';

@@ -181,8 +181,9 @@
       const said = what.replace(/^(rollback|fast resubmit): /, '');
       return { kind: 'ability', ability: o.ability, ms: record.stage, word: ABILITY_WORDS[o.ability], say: ABILITY_SAY[o.ability] + ': ' + said };
     }
-    const kind = o.kind === 'safe' ? 'filed' : o.success ? 'approved' : 'denied';
-    const word = { approved: 'APPROVED', denied: 'DENIED', filed: 'FILED' }[kind];
+    // Issues v2 (spec 5.3): a covered issue is CLEARED (violet).
+    const kind = o.kind === 'covered' ? 'cleared' : o.kind === 'safe' ? 'filed' : o.success ? 'approved' : 'denied';
+    const word = { approved: 'APPROVED', denied: 'DENIED', filed: 'FILED', cleared: 'CLEARED' }[kind];
     const again = o.ability === 'second-look' ? 'Second Look, ' + (o.success ? 'approved' : 'denied again')
       : o.first ? o.first.card + ', ' + (o.success ? 'approved' : 'denied again') : null;
     return { kind: kind, word: word, say: again ? again + ': ' + what : word.charAt(0) + word.slice(1).toLowerCase() + ': ' + what };

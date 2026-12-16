@@ -94,6 +94,8 @@
     // 16: first in the milestone's order, like the auto-clicks' target); the week's day (Deadline Panic: 3, Thursday).
     if (c.lastDoneHub && !(job && state.lastDoneHub && state.lastDoneHub[stageId] === job.hub)) return false;
     if (c.sentBack && !(job && job.sentBack > 0)) return false;
+    // Issues v2 (As-Built Library): the Job is in the milestone a send-back sent it to, on that visit.
+    if (c.backVisit && !(job && job.backVisit === stageId)) return false;
     if (c.lostRisky && !weekMarked(state, 'lost:' + stageId)) return false;
     if (c.full && freeSlots(state, stageId) > 0) return false;
     if (c.oldestActive && !(job && stageJobs(state, stageId).filter(function (j) { return activeCount(j) > 0; })[0] === job)) return false;
@@ -291,7 +293,7 @@
   // its bonus is above 0), or is a two-week card's week. A downside (no work, or a slowdown) that holds gives
   // { kind: 'warn', tag, note } (its effect's tag and note words, e.g. Fax Machine "JAMMED", "{stage} jammed today");
   // an upside { kind: 'on', tag: 'ON' }; otherwise null. Only while the week runs, and only for cards in play.
-  const JOB_IF = ['housings', 'housingsAtLeast', 'aged', 'sameHub', 'lastDoneHub', 'sentBack', 'oldestActive', 'longWait', 'hubPeer', 'firstHousing', 'byCard', 'laterHousing', 'noWait'];
+  const JOB_IF = ['housings', 'housingsAtLeast', 'aged', 'sameHub', 'lastDoneHub', 'sentBack', 'backVisit', 'oldestActive', 'longWait', 'hubPeer', 'firstHousing', 'byCard', 'laterHousing', 'noWait'];
   function cardStatus(state, card) {
     if (state.phase !== 'running' || !card) return null;
     const d = cardDef(state, card.familyId);
@@ -1366,18 +1368,24 @@
     if (stamp) { issue.stamp = stamp.def.id; adj.notes.push(stamp.def.name + ': the Risky choice wins for sure and pays ' + stamp.value + ' bonus passings.'); }
     // Easement Signed (Ready, rule 14): the named issue costs nothing, whatever the choice, and the card pays when it is chosen.
     const free = readyEffects(state, 'issue', 'free', tpl.stage).filter(function (x) { return !x.effect.template || x.effect.template === tpl.id; })[0];
-    if (free) { issue.free = free.def.id; adj.notes.push(free.def.name + ': this issue costs nothing and pays ' + free.value + ' bonus passings.'); }
-    // Permitting's cards (17.0 step 4). Knows a Guy: the named issue never sends the Job back to Design, it adds workdays
-    // instead. Lucky Stamp (Ready): the Risky loss that would send it back adds workdays instead (used only on that loss).
-    // Traffic Control Templates: a Risky loss on the named issue gives its slot back sooner (100%: no slot taken).
-    const guy = cardEffects(state, 'issue', 'noSendBack', tpl.stage).filter(function (x) { return x.effect.template === tpl.id; })[0];
+    if (free) { issue.free = free.def.id; adj.notes.push(free.def.name + ': this issue is covered and pays ' + free.value + ' bonus passings.'); }
+    // Spec 5.3: a card or upgrade that makes the issue cost nothing whatever the choice covers it: one card, no roll, no
+    // choice (resolveIssue), CLEARED. by: the card's or upgrade's name; pay: what the card pays (an upgrade pays nothing).
+    if (free) issue.covered = { by: free.def.name, card: free.def.id, pay: free.value };
+    else if (adj.free) issue.covered = { by: adj.freeBy, card: null, pay: 0 };
+    // Permitting's cards (17.0 step 4; Issues v2 spec 5.2). Knows a Guy: Permitting's issues never send a Job back, they add
+    // workdays instead (Safe too). Lucky Stamp (Ready, any milestone): the Risky loss that would send a Job back adds
+    // workdays instead (used only on that loss). Traffic Control Templates: a Risky loss on the named issue costs less (its
+    // workdays and its lost passings).
+    const guy = cardEffects(state, 'issue', 'noSendBack', tpl.stage).filter(function (x) { return !x.effect.template || x.effect.template === tpl.id; })[0];
     const lucky = guy ? null : readyEffects(state, 'risky', 'noSendBack', tpl.stage)[0];
-    const back = cardEffects(state, 'issue', 'slotBack', tpl.stage).filter(function (x) { return x.effect.template === tpl.id; });
+    const lossCut = cardEffects(state, 'issue', 'lossCut', tpl.stage).filter(function (x) { return x.effect.template === tpl.id; });
     const sends = function (effects) { return effects.some(function (e) { return e.type === 'sendBack'; }); };
     const noBack = function (effects, x) { return effects.map(function (e) { return e.type === 'sendBack' ? { type: 'delay', days: x.value } : e; }); };
-    if (guy && tpl.options.some(function (o) { return o.kind === 'risky' && [o, o.fallback].some(function (u) { return u && ['success', 'failure'].some(function (k) { return sends(u[k].effects); }); }); })) {
-      adj.notes.push(guy.def.name + ': no Job goes back to Design; ' + dayCount(guy.value) + ' of ' + stageById(state, tpl.stage).name + ' work instead.');
-    }
+    const anySends = tpl.options.some(function (o) {
+      return [o, o.fallback].some(function (u) { return u && (u.effects ? sends(u.effects) : ['success', 'failure'].some(function (k) { return sends(u[k].effects); })); });
+    });
+    if (guy && anySends && !issue.covered) adj.notes.push(guy.def.name + ': no Job is sent back; ' + dayCount(guy.value) + ' of ' + stageById(state, tpl.stage).name + ' work instead.');
     const odds = cardEffects(state, 'risky', 'winPct', tpl.stage).filter(function (x) { return x.value > 0; });
     const again = stamp ? null : readyEffects(state, 'risky', 'reroll', tpl.stage)[0];
     const safePay = cardEffects(state, 'issue', 'safePay', tpl.stage);
@@ -1406,16 +1414,18 @@
             raw = noBack(raw, lucky);
             issue.lucky = lucky.def.id;
             names.push(lucky.def.name); label = label.replace(/;.*$/, '');
-            adj.notes.push(lucky.def.name + ': a lost Risky choice adds ' + dayCount(lucky.value) + ' instead of sending the Job back to Design.');
+            adj.notes.push(lucky.def.name + ': a lost Risky choice adds ' + dayCount(lucky.value) + ' instead of sending the Job back.');
           }
           raw = oneHousing(raw, names);
           let effects = free ? raw.filter(isBonus) : adj.effects(raw, k);
           if (free) { names.push(free.def.name); more.push(pays(free.value)); }
-          if (back.length && k === 'failure' && effects.some(function (e) { return e.type === 'slot'; })) {
-            const f = Math.max(0, 1 - Math.min(100, back.reduce(function (a, x) { return a + x.value; }, 0)) / 100);
-            effects = effects.filter(function (e) { return !(e.type === 'slot' && f === 0); });
-            effects.forEach(function (e) { if (e.type === 'slot') e.days = round2(e.days * f); });
-            back.forEach(function (x) { names.push(x.def.name); });
+          if (lossCut.length && k === 'failure' && !free) {
+            const f = Math.max(0, 1 - Math.min(100, lossCut.reduce(function (a, x) { return a + x.value; }, 0)) / 100);
+            effects.forEach(function (e) {
+              if (typeof e.days === 'number' && isWork(e)) e.days = round2(e.days * f);
+              if (e.type === 'passings' && e.pct < 0) e.pct = round2(e.pct * f);
+            });
+            lossCut.forEach(function (x) { names.push(x.def.name); });
           }
           if (k === 'success') {
             if (stamp) { names.push(stamp.def.name); more.push(pays(stamp.value)); }
@@ -1455,6 +1465,16 @@
       }
       return o;
     });
+    // Spec 5.3: Safe and Risky that end exactly the same (effects and lines, win or lose) show "Same result either way" and
+    // confirm without a roll. Rare after the rework (every Risky win pays its bonus); a covered issue is handled above.
+    const sf = issue.options[0], rk = issue.options[1];
+    if (!issue.covered && !stamp && rk && rk.kind === 'risky' && sf && sf.kind === 'safe') {
+      const js = function (x) { return JSON.stringify(x); };
+      if (js(rk.success.effects) === js(sf.effects) && js(rk.failure.effects) === js(sf.effects) && js(rk.success.consequences) === js(rk.failure.consequences)) {
+        rk.same = true;
+        rk.consequences = ['Same result either way: ' + rk.success.consequences.join(' ')];
+      }
+    }
     if (adj.notes.length) issue.treeNotes = adj.notes;
     return issue;
   }
@@ -1496,6 +1516,7 @@
       chance: raise(up),
       chanceNoCards: raise(up - cardUp),
       free: !!(free && free.effect.field !== 'slots'), // the issue costs nothing at all (Standby Crew; not Standing Window)
+      freeBy: free ? free.name : null,
       effects: function (effects, branch) {
         let out = effects;
         if (free) out = out.filter(function (e) { return isBonus(e) || (free.effect.field === 'slots' ? e.type !== 'slot' : false); });
@@ -1954,6 +1975,12 @@
     };
     const later = function (j, stageId, d, perHousing) {
       if (!j || (stageId === 'permit' && j.permitRequired === false)) return; // a Job with no permit never sees Permitting
+      // Already back there (Resubmittal Day returned it at once): the work lands now, on its first unfinished unit(s).
+      if (j.stage === stageId) {
+        const open = j.cur ? [j.cur] : (j.h || []).filter(function (h) { return !h.done; });
+        (perHousing ? open : open.slice(0, 1)).forEach(function (u) { u.work += d; u.issue = (u.issue || 0) + d; });
+        return;
+      }
       if (perHousing || stageById(state, stageId).level === 'job') j.extra[stageId] = (j.extra[stageId] || 0) + d;
       else (j.extraOnce = j.extraOnce || {})[stageId] = (j.extraOnce[stageId] || 0) + d;
     };
@@ -2012,14 +2039,12 @@
     job.backTo = w.to;
     job.backFrom = from;
     job.backVisit = w.to;
-    // Billable Revisions pays on any send-back (its own milestone's card). Resubmittal Day returns a Job sent back from
-    // Permitting (with the Permitting progress it had).
+    // Billable Revisions pays on any send-back (its own milestone's card). Resubmittal Day (Ready, spec 5.2) is used by the
+    // next send-back from any milestone: the Job returns at once to where it came from.
     cardEffects(state, 'sentBack', 'pay', 'permit', job).forEach(function (x) { cardPay(state, x.def, x.value, 'Sent back'); });
-    if (from === 'permit') {
-      job.permitBack = had;
-      const re = cardEffects(state, 'sentBack', 'resubmit', from)[0];
-      if (re) resubmit(state, job, re);
-    }
+    if (from === 'permit') job.permitBack = had;
+    const re = readyEffects(state, 'sentBack', 'resubmit', from)[0];
+    if (re) { useReadyCard(state, re.def.id); resubmit(state, job, re, from); }
   }
   // Issues v2: a `bonus` effect's bonus passings, paid at the week's settlement as "<Risky win | Issue> · <title>".
   function issuePay(state, issue, amount, win) {
@@ -2035,11 +2060,21 @@
     if (!issue) return { ok: false, reason: 'No issue is waiting for a decision.' };
     if (issue.pending) return { ok: false, reason: 'The result is waiting: accept it or use the ability.' };
     if (choiceIndex === 2) return resolveWithAbility(state, nowMs);
+    // Spec 5.3: a covered issue has one card and no roll; it resolves as covered, whichever option index comes.
+    if (issue.covered) {
+      const cv = issue.covered, safe = issue.options[0];
+      const cons = ['No delay.'].concat(cv.pay > 0 ? ['Pays ' + cv.pay + ' bonus passing' + (cv.pay === 1 ? '' : 's') + '.'] : []);
+      return finishIssue(state, 0, 'Covered by ' + cv.by, [], { kind: 'covered', success: null, by: cv.by, label: 'Covered by ' + cv.by, consequences: cons }, nowMs);
+    }
     const opt = issue.options[choiceIndex];
     if (!opt) return { ok: false, reason: 'Choose one of the two options.' };
     let branch;
     let outcome;
-    if (opt.kind === 'risky') {
+    if (opt.kind === 'risky' && opt.same) {
+      // Spec 5.3: Safe and Risky end the same either way: confirmed without a roll (FILED).
+      branch = opt.success;
+      outcome = { kind: 'safe', same: true, success: null, label: opt.label, consequences: opt.success.consequences };
+    } else if (opt.kind === 'risky') {
       // Only a confirmed Risky choice draws from the risk stream; Safe never does.
       const roll = rand(state, 'risk');
       let success = roll < opt.chance, decided = opt.chance;
@@ -2076,8 +2111,9 @@
     if (outcome.kind === 'risky' || outcome.ability === 'escalate') treeOnRisky(state, issue.stage, !!outcome.success);
     if (outcome.kind === 'risky') cardsOnRisky(state, issue, !!outcome.success);
     if (issue.free) {
+      // The payout line reads "Covered · <issue> · <card>" (spec 5.3).
       const x = readyEffects(state, 'issue', 'free', issue.stage).filter(function (r) { return r.def.id === issue.free; })[0];
-      if (x) { useReadyCard(state, x.def.id); cardPay(state, x.def, x.value); }
+      if (x) { useReadyCard(state, x.def.id); cardPay(state, x.def, x.value, 'Issue covered', false, 'Covered · ' + issue.title + ' · ' + x.def.name); }
     }
     // Lucky Stamp is used by the Risky loss it changed; Paper Trail pays for a Safe choice.
     if (issue.lucky && outcome.kind === 'risky' && !outcome.success) useReadyCard(state, issue.lucky);
@@ -2125,12 +2161,13 @@
   // settlement (state.cardPay, like the tree's Risky payouts).
   // reason: the settlement line's (a Risky roll when not given); merge: add to the card's line this week (Speed Dial pays per
   // click, one line).
-  function cardPay(state, def, amount, reason, merge) {
+  // label: the line's own words in place of the card's name (a covered issue: "Covered · <issue> · <card>").
+  function cardPay(state, def, amount, reason, merge, label) {
     if (!(amount > 0)) return;
     const list = state.cardPay = state.cardPay || [];
     const line = merge && list.find(function (p) { return p.card === def.id; });
     if (line) { line.amount += amount; return; }
-    const p = { card: def.id, label: def.name, amount: amount };
+    const p = { card: def.id, label: label || def.name, amount: amount };
     if (reason) p.reason = reason;
     list.push(p);
   }
@@ -2145,14 +2182,22 @@
     if (line) line.amount += a; else list.push({ card: def.id, label: def.name, amount: a });
     return a;
   }
-  // Resubmittal Day: a Job back in Design for more drawings returns to the front of the Permitting queue at once, with the
-  // Permitting progress it had restored plus the card's share of its work (at most 95% done).
-  function resubmit(state, job, x) {
+  // Resubmittal Day: a Job just sent back returns at once to the front of the queue it came from. From Permitting, with the
+  // Permitting progress it had plus the card's share of its work (at most 95% done); from Construction, to its parked
+  // housings, each unfinished one the card's share of its work further along (at most 95% each). No redo waits for it.
+  function resubmit(state, job, x, from) {
+    from = from || 'permit';
     const back = job.permitBack || 0;
     delete job.permitKept;
-    enterStage(state, job, 'permit', { front: true });
-    job.cur.progress = Math.min(job.cur.work * 0.95, back + job.cur.work * x.value / 100);
-    job.notes.push(stageById(state, 'permit').name + ': ' + x.def.name + ' returned it at once, ' + Math.round(job.cur.progress / job.cur.work * 100) + '% done');
+    if (job.redo) { delete job.redo.design; delete job.redo.permit; if (!Object.keys(job.redo).length) delete job.redo; }
+    enterStage(state, job, from, { front: true });
+    const units = job.cur ? [job.cur] : job.h.filter(function (h) { return !h.done; });
+    units.forEach(function (u, i) {
+      const base = job.cur && from === 'permit' ? back : u.progress;
+      u.progress = Math.min(u.work * 0.95, Math.max(u.progress, base + u.work * x.value / 100));
+    });
+    const u0 = units[0];
+    job.notes.push(stageById(state, from).name + ': ' + x.def.name + ' returned it at once' + (u0 ? ', ' + Math.round(u0.progress / u0.work * 100) + '% done' : ''));
   }
   function cardsOnRisky(state, issue, success) {
     const pay = function (def, amount) { cardPay(state, def, amount); };
@@ -2480,7 +2525,7 @@
   // Bulk Survey Pull makes every Job waiting in its queue that share done (never less done than it was).
   function weekStartCards(state) {
     // Expedite Fee: the first queued Jobs (in queue order) start part done, each for bonus passings, as many as the bank
-    // covers (rule 6). Resubmittal Day: Jobs already back in Design for more drawings return to Permitting at once.
+    // covers (rule 6).
     state.config.stages.forEach(function (st) {
       cardEffects(state, 'weekStart', 'expedite', st.id).forEach(function (x) {
         let n = x.value;
@@ -2492,8 +2537,6 @@
           n--;
         });
       });
-      const re = cardEffects(state, 'sentBack', 'resubmit', st.id)[0];
-      if (re) stageJobs(state, 'design').filter(function (j) { return j.permitBack !== undefined; }).forEach(function (j) { resubmit(state, j, re); });
     });
     const done = [];
     state.config.stages.forEach(function (st) {
@@ -3103,13 +3146,15 @@
     const i = (state.readyCards || []).findIndex(function (c) { return c.familyId === familyId; });
     return i < 0 ? null : state.readyCards.splice(i, 1)[0];
   }
-  // The Ready cards with an effect of this hook and type on a milestone: [{ card, def, effect, value }].
+  // The Ready cards with an effect of this hook and type on a milestone: [{ card, def, effect, value }]. An anyStage effect
+  // (Issues v2: Lucky Stamp, Resubmittal Day) acts on every milestone.
   function readyEffects(state, hook, type, stageId) {
     const out = [];
     (state.readyCards || []).forEach(function (card) {
       const d = cardDef(state, card.familyId);
-      if (d.stage !== stageId) return;
-      d.effects.forEach(function (e) { if (e.hook === hook && e.type === type) out.push({ card: card, def: d, effect: e, value: effectValue(state, card, e) }); });
+      d.effects.forEach(function (e) {
+        if ((d.stage === stageId || e.anyStage) && e.hook === hook && e.type === type) out.push({ card: card, def: d, effect: e, value: effectValue(state, card, e) });
+      });
     });
     return out;
   }
@@ -3642,7 +3687,8 @@
   // The open issue's ability card: the equipped Issue ability of its milestone, ready or cooling; null when none.
   function issueAbility(state) {
     const issue = state.issue;
-    if (!issue || issue.pending || !state.abilities) return null;
+    // Spec 5.3: a covered issue offers no ability (Escalate, Reroute, Emergency Locate would use up a free issue).
+    if (!issue || issue.pending || issue.covered || !state.abilities) return null;
     const a = AB.LIST.find(function (x) { return x.kind === 'issue' && x.stage === issue.stage && slotOf(state, x.id) >= 0; });
     if (!a) return null;
     const left = cooldownLeft(state, a.id), safe = issue.options[0], risky = issue.options[1];

@@ -1497,32 +1497,46 @@
   // steps down one size, then clamps, with the full text in the card's tooltip (fitCards).
   // res (the result view, release 13.1): { chosen, outcome, stamp }. The cards are no longer choices; on the chosen card the
   // outcome that did not happen dims and the stamp lands across it.
+  // Spec 5.3: the one card of a covered issue, "Covered by <card or upgrade>" with its payout (violet, like a Ready card).
+  // res: the result (its CLEARED stamp).
+  function coveredCard(cv, res) {
+    const cons = ['No delay.'].concat(cv.pay > 0 ? ['Pays ' + fmt(cv.pay) + ' bonus passing' + (cv.pay === 1 ? '' : 's') + '.'] : []);
+    const inner = '<span class="ohead"><span class="obadge">COVERED</span><span class="label">' + (res ? 'cleared' : 'no roll') + '</span></span>' +
+      '<span class="otitle">Covered by ' + esc(cv.by) + '</span><span class="odds" aria-hidden="true"><span class="safe"></span></span>' +
+      '<span class="orows"><span class="orow"><span class="opct safe">100%</span><span class="otext">' + esc(cons.join(' ')) + '</span></span></span>';
+    if (res) return '<div class="ocard o-covered res-chosen" data-test="issue-covered" data-result="chosen">' + inner + stampHtml(res.stamp) + '</div>';
+    return '<button type="button" class="ocard o-covered" role="radio" aria-checked="false" tabindex="-1" data-test="issue-covered" data-choice="0" data-action="Continue"' +
+      ' data-full-title="' + esc('Covered by ' + cv.by) + '" data-full="' + esc('100%: ' + cons.join(' ')) + '">' + inner + '</button>'; // the only card: no "Selected" tab
+  }
   function issueCard(o, i, res) {
     const risky = o.kind === 'risky';
-    const pct = risky ? Math.round(o.chance * 100) : 100;
+    // Spec 5.3: a Risky choice that ends the same as Safe either way shows one row and is confirmed without a roll.
+    const same = risky && !!o.same;
+    const pct = risky && !same ? Math.round(o.chance * 100) : 100;
     const won = res && res.chosen && risky ? res.outcome.success : null;
     const row = function (p, cls, label, cons) {
       const off = won !== null && (cls === 'ok') !== won; // the outcome that did not happen
       return '<span class="orow' + (off ? ' off' : '') + '"' + (off ? ' data-test="issue-row-off"' : '') + '><span class="opct ' + cls + '">' + p + '%</span><span class="otext">' + (label ? '<b>' + esc(label) + ':</b> ' : '') + esc(cons.join(' ')) + '</span></span>';
     };
+    const rows = function () {
+      if (same) return row(100, 'safe', 'Same result either way', o.success.consequences);
+      return risky ? row(pct, 'ok', o.success.label, o.success.consequences) + row(100 - pct, 'bad', o.failure.label, o.failure.consequences) : row(100, 'safe', '', o.consequences);
+    };
+    const bar = function (w) {
+      return '<span class="odds" aria-hidden="true">' + (risky && !same ? '<span class="ok' + (w === false ? ' off' : '') + '" style="flex:' + pct + '"></span><span class="bad' + (w === true ? ' off' : '') + '" style="flex:' + (100 - pct) + '"></span>' : '<span class="safe"></span>') + '</span>';
+    };
     if (res) {
       return '<div class="ocard o-' + o.kind + (res.chosen ? ' res-chosen' : ' res-other') + '" data-test="issue-' + o.kind + '" data-result="' + (res.chosen ? 'chosen' : 'other') + '">' +
-        '<span class="ohead"><span class="obadge">' + (risky ? 'RISKY' : 'SAFE') + '</span><span class="label">' + (res.chosen ? (risky ? (res.again && res.reroll ? 'rolled again' : 'rolled') : 'chosen') : 'not chosen') + '</span></span>' +
-        '<span class="otitle">' + esc(o.label) + '</span>' +
-        '<span class="odds" aria-hidden="true">' + (risky ? '<span class="ok' + (won === false ? ' off' : '') + '" style="flex:' + pct + '"></span><span class="bad' + (won === true ? ' off' : '') + '" style="flex:' + (100 - pct) + '"></span>' : '<span class="safe"></span>') + '</span>' +
-        '<span class="orows">' + (risky ? row(pct, 'ok', o.success.label, o.success.consequences) + row(100 - pct, 'bad', o.failure.label, o.failure.consequences)
-          : row(100, 'safe', '', o.consequences)) + '</span>' +
+        '<span class="ohead"><span class="obadge">' + (risky ? 'RISKY' : 'SAFE') + '</span><span class="label">' + (res.chosen ? (risky && !same ? (res.again && res.reroll ? 'rolled again' : 'rolled') : 'chosen') : 'not chosen') + '</span></span>' +
+        '<span class="otitle">' + esc(o.label) + '</span>' + bar(won) + '<span class="orows">' + rows() + '</span>' +
         (res.chosen ? stampHtml(res.stamp) : '') + '</div>';
     }
-    const full = risky ? [pct + '% ' + o.success.label + ': ' + o.success.consequences.join(' '), (100 - pct) + '% ' + o.failure.label + ': ' + o.failure.consequences.join(' ')]
+    const full = same ? ['100% Same result either way: ' + o.success.consequences.join(' ')] : risky ? [pct + '% ' + o.success.label + ': ' + o.success.consequences.join(' '), (100 - pct) + '% ' + o.failure.label + ': ' + o.failure.consequences.join(' ')]
       : ['100%: ' + o.consequences.join(' ')];
     return '<button type="button" class="ocard o-' + o.kind + '" role="radio" aria-checked="false" tabindex="-1" data-test="issue-' + o.kind + '" data-choice="' + i +
-      '" data-action="' + (risky ? 'Choose Risky · roll' : 'Choose Safe') + '" data-full-title="' + esc(o.label) + '" data-full="' + esc(full.join('|')) + '">' +
-      '<span class="ohead"><span class="obadge">' + (risky ? 'RISKY' : 'SAFE') + '</span><span class="label">' + (risky ? 'rolled once on confirm' : 'guaranteed') + '</span></span>' +
-      '<span class="otitle">' + esc(o.label) + '</span>' +
-      '<span class="odds" aria-hidden="true">' + (risky ? '<span class="ok" style="flex:' + pct + '"></span><span class="bad" style="flex:' + (100 - pct) + '"></span>' : '<span class="safe"></span>') + '</span>' +
-      '<span class="orows">' + (risky ? row(pct, 'ok', o.success.label, o.success.consequences) + row(100 - pct, 'bad', o.failure.label, o.failure.consequences)
-        : row(100, 'safe', '', o.consequences)) + '</span>' +
+      '" data-action="' + (same ? 'Choose Risky' : risky ? 'Choose Risky · roll' : 'Choose Safe') + '" data-full-title="' + esc(o.label) + '" data-full="' + esc(full.join('|')) + '">' +
+      '<span class="ohead"><span class="obadge">' + (risky ? 'RISKY' : 'SAFE') + '</span><span class="label">' + (same ? 'no roll' : risky ? 'rolled once on confirm' : 'guaranteed') + '</span></span>' +
+      '<span class="otitle">' + esc(o.label) + '</span>' + bar(null) + '<span class="orows">' + rows() + '</span>' +
       '<span class="selt" data-test="selected-tab" aria-hidden="true">Selected</span></button>';
   }
   // The inked stamp (design-system.md, "Result stamp"): APPROVED, DENIED or FILED across the middle of the chosen card. It
@@ -1936,6 +1950,13 @@
     if (mode === 'issue') {
       const iss = state.issue, abv = E.issueAbility(state); // abv: the milestone's Issue ability as a third card (Build 14)
       const job = E.jobById(state, iss.jobId);
+      // Spec 5.3: a covered issue shows one card, "Covered by <card>", and Continue: no choice, no roll.
+      if (iss.covered) {
+        return { id: 'issue', label: 'Issue · covered · board paused', title: esc(iss.title), counter: '<span class="issue-badge">ISSUE</span>',
+          body: issJob(iss, job) + '<p class="iss-text">' + esc(iss.text) + ' ' + esc(iss.covered.by) + ' covers it: no delay and no choice.</p>' +
+            choicesHtml('Issue choices', coveredCard(iss.covered), 'issue-choices one'),
+          primary: confirmBtn('issue-confirm', 'Continue') };
+      }
       return { id: 'issue', label: 'Issue · board paused', title: esc(iss.title), counter: '<span class="issue-badge">ISSUE</span>',
         body: issJob(iss, job) + '<p class="iss-text">' + esc(iss.text) + ' The whole board is paused until you choose.</p>' +
           choicesHtml('Issue choices', iss.options.map(function (o, i) { return issueCard(o, i); }).join('') + (abv ? abilityIssueCard(abv) : ''), 'issue-choices' + (abv ? ' three' : '')),
@@ -1947,14 +1968,15 @@
       const rec = issueHold.record, job = E.jobById(state, rec.jobId), st = FB.issueStamp(rec), o = rec.outcome;
       const chosen = rec.options[rec.choice], again = issueHold.again, reroll = !!issueHold.reroll, abv = issueHold.abCard;
       const offer = issueHold.pending ? E.lossOffer(state) : null;
+      const covered = o.kind === 'covered';
       const detail = '<div class="choice-detail has-sel iss-result-detail" data-test="choice-detail"><div class="cd-body"><b class="pd-name">' + esc(o.label) + '</b>' +
-        '<span class="pd-eff">' + esc(o.consequences.join(' ')) + '</span>' + (chosen && chosen.kind === 'risky' && !o.ability && !offer ? '<span class="pd-eff off">' + esc(o.success ? chosen.failure.label + ': ' + chosen.failure.consequences.join(' ')
+        '<span class="pd-eff">' + esc(o.consequences.join(' ')) + '</span>' + (chosen && chosen.kind === 'risky' && !chosen.same && !covered && !o.ability && !offer ? '<span class="pd-eff off">' + esc(o.success ? chosen.failure.label + ': ' + chosen.failure.consequences.join(' ')
           : chosen.success.label + ': ' + chosen.success.consequences.join(' ')) + '</span>' : '') +
         (again ? '<span class="pd-eff off">' + (reroll ? 'First roll: ' : 'Roll: ') + esc(again.label) + '</span>' : '') + '</div></div>';
       return { id: 'issue', label: offer ? 'Issue · result · waiting for you' : 'Issue · result · board paused', title: esc(rec.title), counter: '<span class="issue-badge">ISSUE</span>',
         body: issJob(rec, job) + '<p class="iss-text">' + esc(rec.text) + '</p>' +
-          '<div class="choices issue-choices iss-result' + (abv ? ' three' : '') + '" data-test="choices" data-result="' + st.kind + '"' + (again ? ' data-again="1"' : '') + '>' +
-          rec.options.map(function (op, i) { return issueCard(op, i, { chosen: i === rec.choice, outcome: o, stamp: st, again: !!again, reroll: reroll }); }).join('') +
+          '<div class="choices issue-choices iss-result' + (abv ? ' three' : covered ? ' one' : '') + '" data-test="choices" data-result="' + st.kind + '"' + (again ? ' data-again="1"' : '') + '>' +
+          (covered ? coveredCard(rec.covered, { stamp: st }) : rec.options.map(function (op, i) { return issueCard(op, i, { chosen: i === rec.choice, outcome: o, stamp: st, again: !!again, reroll: reroll }); }).join('')) +
           (abv ? abilityIssueCard(abv, { chosen: rec.choice === 2, stamp: st }) : '') + '</div>' +
           detail + (offer ? offerHtml(offer) : '') + '<p class="sr-only" role="status" aria-live="polite" data-test="issue-result-live"></p>',
         secondary: offer ? [secBtn('data-test="issue-accept" data-accept="1"', 'Accept result')] : undefined,
@@ -2156,7 +2178,8 @@
       // A new choice starts with nothing selected and the report's own view (not Equipped / Settlement). The key is
       // rebuilt with that view so the frame is drawn once.
       if (reportView !== 'cards') { reportView = 'cards'; lastOverlayKey = ''; return renderOverlay(); }
-      choiceKey = ck; choiceSel = mode === 'upgrade' ? upgradeSel : null;
+      // A covered issue (spec 5.3) has one card: it starts selected, so Continue is ready at once.
+      choiceKey = ck; choiceSel = mode === 'upgrade' ? upgradeSel : mode === 'issue' && state.issue && state.issue.covered ? '0' : null;
     }
     dlg.innerHTML = popupHtml(gamePopup(mode));
     overlay.hidden = false;
@@ -2706,9 +2729,10 @@
     const abName = r.choice === 2 && o.ability ? AB.get(o.ability).name : null;
     // Step 3 (spec 3): the odds of the roll that decided it (a re-roll's own), and "Certain" under Rubber Stamp.
     const odds = function () { return r.stamp ? 'Certain' : Math.round((typeof o.chance === 'number' ? o.chance : r.options[r.choice].chance) * 100) + '% success odds'; };
-    const head = abName ? abName + ' used' : o.kind === 'safe' ? 'Safe choice' : 'Risky choice: ' + (o.success ? 'SUCCESS' : 'FAILURE') + ' (' + odds() + ')';
-    const outcome = abName ? 'ability' : o.kind === 'safe' ? 'safe' : o.success ? 'success' : 'failed';
-    const badge = outcome === 'ability' ? esc(abName.toUpperCase()) + ' ' + icon('check') : outcome === 'safe' ? 'SAFE' : outcome === 'success' ? 'RISKY · SUCCESS ' + icon('check') : 'RISKY · FAILED ' + icon('cross');
+    // A covered issue (spec 5.3) reads "Covered by <card>", in the Safe colours.
+    const head = abName ? abName + ' used' : o.kind === 'covered' ? o.label : o.kind === 'safe' ? (o.same ? 'Risky choice: same result either way' : 'Safe choice') : 'Risky choice: ' + (o.success ? 'SUCCESS' : 'FAILURE') + ' (' + odds() + ')';
+    const outcome = abName ? 'ability' : o.kind === 'safe' || o.kind === 'covered' ? 'safe' : o.success ? 'success' : 'failed';
+    const badge = outcome === 'ability' ? esc(abName.toUpperCase()) + ' ' + icon('check') : o.kind === 'covered' ? 'COVERED' : outcome === 'safe' ? 'SAFE' : outcome === 'success' ? 'RISKY · SUCCESS ' + icon('check') : 'RISKY · FAILED ' + icon('cross');
     const full = head + '.|' + o.label + ': ' + o.consequences.join(' ');
     const who = r.jobId || stageName(r.stage); // a milestone-wide issue (Build 18) names its milestone
     $('notice').className = 'toast-' + (outcome === 'ability' ? 'success' : outcome);
@@ -4166,6 +4190,12 @@
     if (state.tree && state.tree.redrawn) {
       delete state.tree.redrawn;
       showSaveNotice('redrawn', 'The tech tree was redrawn. Your upgrades carried over; any levels above a new cap were refunded.');
+    }
+    // Build 18 (save.js migration 8 -> 9): Window Buffer tops out at level 6; a 7th level was refunded. Said once.
+    if (state.tree && state.tree.capRefund) {
+      const cr = state.tree.capRefund;
+      delete state.tree.capRefund;
+      showSaveNotice('redrawn', 'Window Buffer now tops out at level 6. Its 7th level was refunded: ' + fmt(cr.refund) + ' bonus passings.');
     }
     store.claim();
     lastSaveKey = null;

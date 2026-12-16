@@ -127,7 +127,7 @@ Level 1 is the end's effect. The ten draft, token and perk ends (*16.0*) were bu
 | | Design Standards *(16.0)* | Design perks +5% (15.1: no longer a perk slot) |
 | Permitting | Permit Lead *(16.0)* | 15% chance an upgrade uses no token |
 | | Resubmittal Record | Payout +50% |
-| | Paperless Filing | Those Jobs redo Design 15% faster |
+| | Paperless Filing | Any Design redo is 15% faster (Issues v2: whatever sent the Job back) |
 | | Friends at City Hall *(16.0)* | The threshold drops 2 points (8%, 6%…) |
 | Construction | Construction Manager *(16.0)* | L2: twice a month; after that 20% chance the reserved card rises a tier |
 | | Zero Incident Record | Both payouts +50% |
@@ -264,7 +264,7 @@ The price of the next step, in bonus passings, with *n* = the levels already own
 | ○ Data Hygiene | CE issues 4% less likely per level |
 | ▷ Utilization Dashboard | **Ability: Forecast** (every 2 weeks): shows which milestone next week's issue will hit, if any |
 | ⬡ Calculated Risk | CE Risky win chance +3% per level |
-| ▷ War Room | **Ability: Escalate** (every 6 weeks): the open CE issue's Risky roll is an automatic win |
+| ▷ War Room | **Ability: Escalate** (every 6 weeks): the open CE issue's Risky choice wins without a roll, bonus included (Issues v2) |
 | ◎ Risk Register | Every CE Risky win pays bonus passings |
 | □ Lessons Learned | After a CE Risky loss, the next CE Job is +10% faster per level |
 | ◎ Post-Mortem | **New in Build 13 (branch 2's own end).** After a CE Risky loss, the next CE issue costs half |
@@ -372,12 +372,12 @@ Design's 35 cards (23 year perks, 12 week cards) and their final values are in [
 | ◎ Permit Lead | Upgrade tokens raise a card two tiers instead of one |
 | □ Pre-Check | Issue-added Permitting work −8% per level |
 | ○ Complete Packets | Permitting issues 4% less likely per level |
-| ▷ Plan Checker Liaison | **Ability: Pre-Submittal Meeting** (every 5 weeks): the next 2 Permitting issues are skipped |
+| ▷ Plan Checker Liaison | **Ability: Pre-Submittal Meeting** (every 5 weeks): the next 2 Permitting issues planned are called off |
 | ⬡ Calculated Risk | Permitting Risky win chance +3% per level |
 | ▷ Revision Desk | **Ability: Fast Resubmit** (every 5 weeks): a Job sent back by a lost roll stays put, progress kept (18.0: any send-back, from Permitting or Construction) |
 | ◎ Resubmittal Record | Permitting Risky wins pay bonus. Losses pay a quarter as much. |
-| □ Saved Progress | A Job sent back for more drawings keeps 10% of its Permitting progress per level |
-| ◎ Paperless Filing | **New in Build 13 (branch 2's own end).** Jobs sent back for more drawings keep all their Permitting progress |
+| □ Saved Progress | A Job sent back from Permitting keeps 10% of its Permitting progress per level |
+| ◎ Paperless Filing | **New in Build 13 (branch 2's own end).** Jobs sent back from Permitting keep all their Permitting progress |
 | ⬡ Final Review | The last 20% of each Job's Permitting work goes +8% faster per level |
 | ○ Issued Pay | Bonus per multi-housing Job finishing Permitting, once per Job |
 | ▷ Standing Permit | Every 3rd Job from the same hub needs 25% less Permitting work |
@@ -488,9 +488,9 @@ Activation is where Jobs clear and are scored, so raw-passing effects here pay o
 | ○ Pre-Sweep | Activation issues 4% less likely per level |
 | ▷ Light Meter | **Ability: Re-Splice** (every 5 weeks): removes all issue-added work from every Activation Job |
 | ⬡ Calculated Risk | Activation Risky win chance +3% per level |
-| ▷ NOC Liaison | **Ability: Rollback** (every 5 weeks): undoes the added work from the last failed Activation Risky roll |
+| ▷ NOC Liaison | **Ability: Rollback** (every 5 weeks): undoes the added work from the last failed Activation Risky roll; slowdowns, stops and slot losses stay |
 | ◎ Five Nines | Activation Risky wins pay bonus. A month where every Activation Risky roll won pays double. |
-| □ Window Buffer | Slot losses from a missed maintenance window are 15% shorter per level |
+| □ Window Buffer | Slot losses from a missed maintenance window are 15% shorter per level (Issues v2: at most 6 levels, 90%; a 7th in an old save is refunded at its plain price) |
 | ◎ Standing Window | **New in Build 13 (branch 2's own end).** "Maintenance window missed" never costs a slot |
 | ⬡ Final Sweep | The last 20% of each Job's Activation work goes +8% faster per level |
 | ○ Turn-Up Pay | Bonus per multi-housing Job finishing Activation, once per Job |

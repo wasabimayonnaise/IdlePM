@@ -38,7 +38,8 @@
       trigger: 'Consecutive same-hub start in {stage}.' },
     reworkShield: { kind: 'year', opening: true, tiers: { C: 25, B: 40, A: 60, S: 80 },
       effects: [{ hook: 'issueWork', type: 'issueWorkCut', value: 'v' }],
-      text: 'Issue-added {stage} work is reduced by {v}%.', trigger: 'An issue adds {stage} work.' },
+      // Issues v2 (spec 5.2): shields cut added work (delay, every, other, later, the Design redo), never slots, slowdowns or stops.
+      text: 'Work that issues add to {stage} is {v}% smaller (not slot losses, slowdowns or stops).', trigger: 'An issue adds {stage} work.' },
     milestoneCredit: { kind: 'year', opening: false, tiers: { C: 20, B: 40, A: 60, S: 100 },
       effects: [{ hook: 'onStageFinish', type: 'signOff', value: 'v', if: { housingsAtLeast: 2 } }],
       text: '+{v} bonus passings once per multi-housing Job that completes {stage}. Paid when the whole Job clears.',
@@ -218,8 +219,9 @@
       'A Job from the same hub as the last Job to finish {stage} starts {stage} {v}% done.', 'A Job starts {stage} after one from its hub finished it.',
       { star: true }),
     card('design-asBuilt', 'design', 'As-Built Library', 'year', curve(25, 100, 5),
-      [{ hook: 'speed', type: 'speedPct', value: 'v', if: { sentBack: true } }],
-      'Jobs sent back to {stage} redo it {v}% faster.', 'A Job is sent back to {stage}.'),
+      // Issues v2 (spec 5.2): faster in whichever milestone the Job was sent back to (Design or Permitting), for that visit.
+      [{ hook: 'speed', type: 'speedPct', value: 'v', if: { backVisit: true } }, { hook: 'speed', type: 'speedPct', value: 'v', stage: 'permit', if: { backVisit: true } }],
+      'Jobs sent back work {v}% faster in the milestone they were sent back to, for that visit.', 'A Job sent back works where it was sent.'),
     card('design-poleLoading', 'design', 'Pole Loading Shortcut', 'year', curve(10, 40, 5),
       [{ hook: 'speed', type: 'speedPct', value: 'v', if: { housingsAtLeast: 2 } }],
       'Multi-housing Jobs work {v}% faster in {stage}.', 'Job has 2+ housings.', { opening: true }),
@@ -231,7 +233,7 @@
       'After a lost Risky choice on a {stage} issue, {stage} works {v}% faster for the rest of the week.', 'A {stage} Risky choice is lost.'),
     card('design-peerPressure', 'design', 'Peer Pressure', 'year', curve(0.5, 2, 0.25),
       [{ hook: 'risky', type: 'winDays', value: 'v' }],
-      'A won Risky choice on a {stage} issue also takes {v} workday(s) off that Job\'s {stage} work.', 'A {stage} Risky choice is won.', { step: 0.25 }),
+      'A won Risky choice on a {stage} issue also takes {v} workday(s) off that Job\'s {stage} work (not on issues that hit all of {stage}).', 'A {stage} Risky choice is won.', { step: 0.25 }),
     card('design-busyBoard', 'design', 'Busy Board', 'year', curve(10, 40, 5),
       [{ hook: 'speed', type: 'speedPct', value: 'v', if: { full: true } }],
       'While every {stage} slot is busy, {stage} works {v}% faster.', 'Every {stage} slot is busy.'),
@@ -256,7 +258,7 @@
       '+1 {stage} slot. A Job that starts in it works at {v}% speed until it finishes {stage}.', 'A Job starts in the extra slot.'),
     card('design-rubberDucky', 'design', 'Rubber Ducky Review', 'year', curve(50, 100, 5),
       [{ hook: 'risky', type: 'lossSkip', value: 'v' }],
-      'After a lost Risky choice on a {stage} issue, the next {stage} issue has a {v}% chance to be called off.', 'A {stage} Risky choice is lost.'),
+      'After a lost Risky choice on a {stage} issue, the next {stage} issue planned has a {v}% chance to be called off.', 'A {stage} Risky choice is lost.'),
     card('design-cleanPlot', 'design', 'Clean Plot', 'year', curve(5, 20, 5),
       [{ hook: 'onStageFinish', type: 'handoff', value: 'v', to: 'permit', front: false }],
       'Jobs finishing {stage} need {v}% less Permitting work.', 'A Job finishes {stage} and needs a permit.'),
@@ -288,11 +290,11 @@
       '{v}% chance that a {stage} issue planned for next week is called off.', 'A {stage} issue is planned for next week.'),
     card('design-secondChance', 'design', 'Second Chance', 'week', curve(5, 20, 5),
       [{ hook: 'risky', type: 'reroll', value: 'v' }],
-      'The next lost Risky choice on a {stage} issue is rolled again once, {v}% more likely to win (up to an 80% chance).',
+      'The next lost Risky choice on a {stage} issue is rolled again once, {v}% more likely to win (up to a 95% chance).',
       'The next {stage} Risky choice that is lost.', { star: true, ready: true }),
     card('design-easement', 'design', 'Easement Signed', 'week', curve(20, 80, 5),
       [{ hook: 'issue', type: 'free', value: 'v', template: 'design-row-conflict' }],
-      'The next Right-of-way conflict costs nothing, whatever you choose, and pays {v} bonus passings.', 'The next Right-of-way conflict.',
+      'The next Right-of-way conflict is covered: no delay, no choice, and it pays {v} bonus passings.', 'The next Right-of-way conflict.',
       { ready: true }),
     card('design-fieldDay', 'design', 'Field Day', 'week', { C: 2, B: 3, A: 4, S: 5 },
       [{ hook: 'stop', type: 'noWork' }, { hook: 'issueOdds', type: 'skipWeeks', value: 'v' }],
@@ -302,10 +304,11 @@
 
   // ---------- Permitting's new cards (ArtBoards/cards-v2.md section 8, cards 7-23 and 26-35) ----------
   // Only about 36% of Jobs need a permit: these cards act on fewer Jobs, with the same numbers (Step 0).
-  // More effect hooks and types (engine): issue noSendBack (the named issue adds workdays instead of sending the Job back to
-  // Design) and slotBack (a lost Risky choice there gives its slot back sooner); risky noSendBack (Ready: the next lost
-  // Risky choice that would send a Job back adds workdays instead); sentBack pay (a Job sent back to Design pays) and
-  // resubmit (Jobs back in Design return at once, progress restored and more); onStart instant (a chance to finish the
+  // More effect hooks and types (engine): issue noSendBack (the milestone's issues add workdays instead of sending the Job
+  // back) and lossCut (a lost Risky choice on the named issue costs less: workdays and lost passings); risky noSendBack
+  // (Ready: the next lost Risky choice that would send a Job back adds workdays instead); sentBack pay (any Job sent back
+  // pays) and resubmit (Ready: the next Job sent back returns at once, progress restored and more). anyStage: a Ready
+  // card's effect acts on every milestone's issues and send-backs, not only its own; onStart instant (a chance to finish the
   // milestone at once); onStageFinish cost (bonus passings spent, never more than the bank holds, rule 6); click pay (the
   // player's Follow Ups pay, up to cap a week, rule 3); issue safePay; month cleanPay (a month with no issue there pays at
   // its close); weekStart expedite (queued Jobs start part done for bonus passings each, as many as the bank covers).
@@ -318,16 +321,20 @@
       [{ hook: 'click', type: 'clickPct', value: 'v' }],
       'Follow Ups on {stage} Jobs are worth {v}% more, automatic ones too.', 'A Follow Up on a {stage} Job.', { opening: true }),
     card('permit-knowsGuy', 'permit', 'Knows a Guy', 'year', { C: 1.5, B: 1, A: 0.75, S: 0.5 },
-      [{ hook: 'issue', type: 'noSendBack', value: 'v', template: 'permit-drawings' }],
-      'City requests more drawings never sends a Job back to Design; it adds {v} workday(s) of {stage} work instead.',
-      'City requests more drawings.', { star: true, step: 0.25, lowerIsBetter: true }),
-    card('permit-trafficTemplates', 'permit', 'Traffic Control Templates', 'year', { C: 25, B: 50, A: 75, S: 100 },
-      [{ hook: 'issue', type: 'slotBack', value: 'v', template: 'permit-traffic-plan' }],
-      'A lost Risky choice on Traffic control plan rejected gives its {stage} slot back {v}% sooner (100%: no slot lost).',
+      // Issues v2 (spec 5.2): every Permitting issue, Safe included (City requests more drawings, Pole owner says no, Poles
+      // fail loading, New checklist, Railroad crossing).
+      [{ hook: 'issue', type: 'noSendBack', value: 'v' }],
+      '{stage} issues never send a Job back; they add {v} workday(s) of {stage} work instead.',
+      'A {stage} issue would send a Job back.', { star: true, step: 0.25, lowerIsBetter: true }),
+    // Issues v2 (spec 5.2): Traffic control plan rejected's loss no longer takes a slot; its workdays and lost passings shrink.
+    card('permit-trafficTemplates', 'permit', 'Traffic Control Templates', 'year', { C: 25, B: 40, A: 60, S: 80 },
+      [{ hook: 'issue', type: 'lossCut', value: 'v', template: 'permit-traffic-plan' }],
+      'A lost Risky choice on Traffic control plan rejected costs {v}% less.',
       'A Risky choice on Traffic control plan rejected is lost.'),
-    card('permit-billable', 'permit', 'Billable Revisions', 'year', curve(30, 120, 5),
+    // Issues v2 (spec 5.2): any send-back, from any milestone.
+    card('permit-billable', 'permit', 'Billable Revisions', 'year', { C: 60, B: 110, A: 170, S: 240 },
       [{ hook: 'sentBack', type: 'pay', value: 'v' }],
-      'Each Job sent back to Design for more drawings pays {v} bonus passings.', 'A {stage} Job is sent back to Design.'),
+      'Each Job sent back pays {v} bonus passings.', 'A Job is sent back.'),
     card('permit-sameDay', 'permit', 'Same-Day Permit', 'year', curve(10, 40, 5),
       [{ hook: 'onStart', type: 'instant', value: 'v', if: { housings: 1 } }],
       'Single-housing Jobs have a {v}% chance to finish {stage} the moment they start it.', 'A single-housing Job starts {stage}.',
@@ -385,10 +392,11 @@
       [{ hook: 'weekStart', type: 'expedite', value: 'v', cost: 50, pct: 50 }],
       'When next week starts, {v} queued {stage} Job(s) start 50% done for 50 bonus passings each, as many as the bank covers.',
       'Start of next week.'),
+    // Issues v2 (spec 5.2): a Ready card, used by the next send-back from any milestone (anyStage).
     card('permit-resubmittalDay', 'permit', 'Resubmittal Day', 'week', curve(10, 40, 5),
-      [{ hook: 'sentBack', type: 'resubmit', value: 'v' }],
-      'Jobs back in Design for more drawings return to {stage} at once, their {stage} progress restored plus {v}% more.',
-      'Next week, and Jobs already back in Design when it starts.', { star: true }),
+      [{ hook: 'sentBack', type: 'resubmit', value: 'v', anyStage: true }],
+      'The next Job sent back returns at once to where it came from, its progress restored plus {v}% more.',
+      'The next Job sent back.', { star: true, ready: true }),
     card('permit-blanket', 'permit', 'Blanket Week', 'week', curve(20, 60, 5),
       [{ hook: 'onStart', type: 'startCut', value: 'v', if: { hubPeer: true } }],
       'A Job that starts {stage} next week while another Job from its hub is there needs {v}% less work.',
@@ -402,12 +410,12 @@
       { weeks: 2 }),
     card('permit-tcp', 'permit', 'TCP Pre-Approved', 'week', curve(20, 80, 5),
       [{ hook: 'issue', type: 'free', value: 'v', template: 'permit-traffic-plan' }],
-      'The next Traffic control plan rejected costs nothing, whatever you choose, and pays {v} bonus passings.',
+      'The next Traffic control plan rejected is covered: no delay, no choice, and it pays {v} bonus passings.',
       'The next Traffic control plan rejected.', { ready: true }),
     card('permit-luckyStamp', 'permit', 'Lucky Stamp', 'week', { C: 1, B: 0.75, A: 0.5, S: 0.25 },
-      [{ hook: 'risky', type: 'noSendBack', value: 'v' }],
-      'The next lost {stage} Risky choice that would send a Job back to Design adds {v} workday(s) instead.',
-      'The next {stage} Risky loss that would send a Job back.', { star: true, ready: true, step: 0.25, lowerIsBetter: true })
+      [{ hook: 'risky', type: 'noSendBack', value: 'v', anyStage: true }],
+      'The next lost Risky choice that would send a Job back, in any milestone, adds {v} workday(s) instead.',
+      'The next Risky loss that would send a Job back.', { star: true, ready: true, step: 0.25, lowerIsBetter: true })
   );
 
   // ---------- Construction's new cards (ArtBoards/cards-v2.md section 9, cards 8-23 and 26-35) ----------
@@ -427,7 +435,7 @@
       'Follow Ups on {stage} Jobs are worth {v}% more, automatic ones too.', 'A Follow Up on a {stage} Job.', { opening: true }),
     card('construction-hydroVac', 'construction', 'Hydro-Vac Truck', 'year', curve(50, 100, 5),
       [{ hook: 'issueOdds', type: 'cancelPct', value: 'v', template: 'cons-locate-miss' }],
-      'Locate miss is {v}% less likely: a chance to call it off when it comes.', 'A Locate miss comes up.', { star: true }),
+      'Locate miss is {v}% less likely: a chance to call it off each time it is planned.', 'A Locate miss is planned.', { star: true }),
     card('construction-boring', 'construction', 'Boring Machine', 'year', curve(10, 40, 5),
       [{ hook: 'speed', type: 'speedPct', value: 'v', if: { housingsAtLeast: 2 } }],
       'Multi-housing Jobs work {v}% faster in {stage}.', 'Job has 2+ housings.', { opening: true }),
@@ -507,7 +515,7 @@
       'A Job finishes {stage} next week.'),
     card('construction-standby', 'construction', 'Crew on Standby', 'week', curve(20, 80, 5),
       [{ hook: 'issue', type: 'free', value: 'v', template: 'cons-crew-no-show' }],
-      'The next Crew no-show costs nothing, whatever you choose, and pays {v} bonus passings.', 'The next Crew no-show.',
+      'The next Crew no-show is covered: no delay, no choice, and it pays {v} bonus passings.', 'The next Crew no-show.',
       { ready: true })
   );
 
@@ -527,7 +535,7 @@
       'Follow Ups on {stage} Jobs are worth {v}% more, automatic ones too.', 'A Follow Up on an {stage} Job.', { opening: true }),
     card('activation-fusionSplicer', 'activation', 'Fusion Splicer', 'year', curve(50, 100, 5),
       [{ hook: 'issueOdds', type: 'cancelPct', value: 'v', template: 'act-light-levels' }],
-      'Light levels failing is {v}% less likely: a chance to call it off when it comes.', 'Light levels failing comes up.', { star: true }),
+      'Light levels failing is {v}% less likely: a chance to call it off each time it is planned.', 'Light levels failing is planned.', { star: true }),
     card('activation-cutSheet', 'activation', 'Cut Sheet', 'year', curve(10, 40, 5),
       [{ hook: 'speed', type: 'speedPct', value: 'v', if: { housingsAtLeast: 2 } }],
       'Multi-housing Jobs work {v}% faster in {stage}.', 'Job has 2+ housings.', { opening: true }),
@@ -587,7 +595,7 @@
       'No {stage} issues next week; {stage} has 1 slot fewer but works {v}% faster.', 'All next week.'),
     card('activation-cleanBill', 'activation', 'Clean Bill', 'week', curve(20, 80, 5),
       [{ hook: 'issue', type: 'free', value: 'v' }],
-      'The next {stage} issue costs nothing, whatever you choose, and pays {v} bonus passings.', 'The next {stage} issue.',
+      'The next {stage} issue is covered: no delay, no choice, and it pays {v} bonus passings.', 'The next {stage} issue.',
       { ready: true }),
     card('activation-launchWeek', 'activation', 'Launch Week', 'week', curve(5, 20, 5),
       [{ hook: 'clear', type: 'rawPct', value: 'v' }],

@@ -136,7 +136,8 @@ function pageIssueRows() {
   d.querySelectorAll('.istamp').forEach((e) => e.getAnimations().forEach((a) => a.finish()));
   const cards = Array.from(ch.children).filter((c) => c.classList.contains('ocard')), cr = ch.getBoundingClientRect(), problems = [];
   const order = cards.map((c) => c.getAttribute('data-test').replace('issue-', ''));
-  if (order.join() !== ['safe', 'risky'].concat(cards.length === 3 ? ['ability'] : []).join()) problems.push('order ' + order.join());
+  // 18.0 step 4: a covered issue has its one card (spec 5.3).
+  if (order.join() !== 'covered' && order.join() !== ['safe', 'risky'].concat(cards.length === 3 ? ['ability'] : []).join()) problems.push('order ' + order.join());
   let prev = -Infinity;
   cards.forEach((c) => {
     const r = c.getBoundingClientRect(), name = c.getAttribute('data-test');
@@ -3511,6 +3512,8 @@ function abilityBackupFile(dir, opts) {
   // months deal differently as cards are added, and since Construction's cards they deal Auto-Dialer, a second stopwatch.
   if (opts.autos || opts.perks !== undefined) s.equipped = s.equipped.filter((c) => !E.cardDef(s, c.familyId).effects.some((e) => e.hook === 'auto'));
   s.abilities.slots = (opts.slots || [null, null, null]).slice();
+  // 18.0 step 4: Ready cards held before it plays on ([[id, rarity]]), so the issue drawn is built with them.
+  (opts.ready || []).forEach((r) => { s.readyCards.push({ familyId: r[0], rarity: r[1] }); });
   if (opts.perks !== undefined) { s.equipped = s.equipped.slice(0, opts.perks); s.nextWeekCards = []; } // a smaller perk hand (layout checks)
   if (opts.chance !== undefined) s.config.issues.chance = opts.chance;
   // Build 18: the address bar's test options (?issue=, ?offer=), as a new run would record them; a shorter week.
@@ -3841,8 +3844,12 @@ flows['ability-issue'] = async function (env) {
   // The auto-clicker's ticking icon in the Design head clicks while the week runs (the loaded backup starts paused).
   if (await g.run(() => window.idlePMState.paused)) await g.click('pause');
   const a0 = await g.run(() => { const i = document.querySelector('[data-test="auto-icon"][data-stage="design"]'); return i ? +i.dataset.clicks : -1; });
-  await sleep(2500);
-  const a1 = await g.run(() => { const i = document.querySelector('#col-design [data-test="auto-icon"]'); return i ? +i.dataset.clicks : -1; });
+  // 18.0 step 4: up to 8 s for a click (2.5 s was too short with other flows running at the same time).
+  let a1 = a0;
+  for (let k = 0; k < 16 && a1 <= a0; k++) {
+    await sleep(500);
+    a1 = await g.run(() => { const i = document.querySelector('#col-design [data-test="auto-icon"]'); return i ? +i.dataset.clicks : -1; });
+  }
   env.check(a0 >= 0 && a1 > a0, 'the Design auto-clicker\'s icon is in its column head and counts clicks (' + a0 + ' → ' + a1 + ')');
   await abShot(env, g, saved, 'desktop-auto-clicker');
   // Accept: Escape takes the loss and Second Look stays ready.
@@ -3901,6 +3908,57 @@ flows['ability-issue'] = async function (env) {
     env.check(!rows.problems.length && !cut.length && lab === 'rolled', w + ' wide, Fast Resubmit: "' + lab + '", every row whole, no text cut' + (rows.problems.length || cut.length ? ' (' + rows.problems.concat(cut).join('; ') + ')' : ''));
     await abShot(env, pg, saved, 'phone-' + w + '-fast-resubmit');
     env.check(pg.page.errors.length === 0, w + ' wide: no console errors: ' + pg.page.errors.join(' | '));
+  }
+  // 18.0 step 4 (spec 5.3): a covered issue. Crew on Standby (Ready, B) held and Emergency Locate equipped: one card,
+  // "Covered by Crew on Standby", no ability card, Continue ready at once; no roll, CLEARED in violet; the toast says COVERED.
+  const covOpts = { own: ['emergency-locate'], slots: ['emergency-locate', null, null], issueIn: ['construction'], templates: ['cons-crew-no-show'], ready: [['construction-standby', 'B']] };
+  const brandColor = () => { const t = document.createElement('span'); t.style.color = 'var(--brand)'; document.body.appendChild(t); const c = getComputedStyle(t).color; t.remove(); return c; };
+  const covIssue = () => { const d = document.querySelector('[data-test="dialog"]'), p = d.querySelector('[data-test="issue-confirm"]');
+    return { cards: Array.from(d.querySelectorAll('[data-test="choices"] > .ocard'), (c) => c.getAttribute('data-test')), text: (d.querySelector('[data-test="issue-covered"]') || {}).textContent || '',
+      primary: p ? p.textContent : null, disabled: p ? p.disabled : null, risk: window.idlePMState.rng.risk }; };
+  const covResult = (brand) => { const d = document.querySelector('[data-test="dialog"]'), st = d.querySelector('[data-test="issue-stamp"]'), r = window.idlePMState.lastIssueResult;
+    return { cards: Array.from(d.querySelectorAll('[data-test="choices"] > .ocard'), (c) => c.getAttribute('data-test')), stamp: st && st.dataset.stamp, word: st && st.dataset.word,
+      violet: !!st && getComputedStyle(st.querySelector('.istamp-ink')).color === brand, kind: r && r.outcome.kind, ready: window.idlePMState.readyCards.length, risk: window.idlePMState.rng.risk,
+      label: (d.querySelector('[data-result="chosen"] .ohead .label') || {}).textContent }; };
+  g = await env.game();
+  await importAbilityBackup(env, g, covOpts);
+  await g.waitScreen('issue');
+  h = await g.run(covIssue);
+  env.check(h.cards.join() === 'issue-covered' && /^COVERED/.test(h.text) && /Covered by Crew on Standby/.test(h.text) && /No delay\. Pays 35 bonus passings\./.test(h.text) && h.primary === 'Continue' && h.disabled === false,
+    'covered: one card (' + h.cards.join() + '), "' + h.text.slice(0, 70) + '", no Emergency Locate card, "' + h.primary + '" ready at once');
+  await abShot(env, g, saved, 'desktop-covered');
+  const risk0 = h.risk;
+  await g.click('issue-confirm');
+  await g.waitScreen('issue-result');
+  await sleep(1500); // the stamp has landed
+  h = await g.run(covResult, await g.run(brandColor));
+  env.check(h.cards.join() === 'issue-covered' && h.stamp === 'cleared' && h.word === 'CLEARED' && h.violet && h.kind === 'covered' && h.ready === 0 && h.risk === risk0 && h.label === 'cleared',
+    'covered result: CLEARED in violet, no roll, the card used (' + JSON.stringify(h) + ')');
+  await abShot(env, g, saved, 'desktop-covered-cleared');
+  await g.click('issue-result-continue');
+  await g.waitNoScreen(3000);
+  const badge = await g.run(() => (document.querySelector('[data-test="issue-result-badge"]') || {}).textContent || '');
+  env.check(badge === 'COVERED', 'the toast says "' + badge + '"');
+  env.check(g.page.errors.length === 0, 'covered: no console errors: ' + g.page.errors.join(' | '));
+  for (const [w, ht] of PHONE_CHECK) {
+    const pg = await env.touchGame();
+    await pg.page.mobileViewport(w, ht);
+    pg.touch = true;
+    await importAbilityBackup(env, pg, covOpts);
+    await pg.waitScreen('issue');
+    let rows = await pg.run(pageIssueRows), cut = await pg.run(cutText);
+    const ci = await pg.run(covIssue);
+    env.check(!rows.problems.length && !cut.length && ci.cards.join() === 'issue-covered' && ci.primary === 'Continue' && ci.disabled === false,
+      w + ' wide, covered: one whole row, Continue ready' + (rows.problems.length || cut.length ? ' (' + rows.problems.concat(cut).join('; ') + ')' : ''));
+    await abShot(env, pg, saved, 'phone-' + w + '-covered');
+    await pg.tap('issue-confirm');
+    await pg.waitScreen('issue-result');
+    await sleep(1500);
+    rows = await pg.run(pageIssueRows); cut = await pg.run(cutText);
+    const cr = await pg.run(covResult, await pg.run(brandColor));
+    env.check(!rows.problems.length && !cut.length && cr.stamp === 'cleared' && cr.violet, w + ' wide, CLEARED in violet, every row whole' + (rows.problems.length || cut.length ? ' (' + rows.problems.concat(cut).join('; ') + ')' : ''));
+    await abShot(env, pg, saved, 'phone-' + w + '-covered-cleared');
+    env.check(pg.page.errors.length === 0, w + ' wide, covered: no console errors: ' + pg.page.errors.join(' | '));
   }
   if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
 };

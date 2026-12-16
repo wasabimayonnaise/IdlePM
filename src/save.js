@@ -188,6 +188,29 @@
       if (s.nextIssuePlan === undefined) s.nextIssuePlan = null;
       // An open issue keeps its options, in Build 18's effect kinds (spec 10.15).
       E.upgradeIssueKinds(s);
+      // Issues v2 step 4 (spec 8): the run's card list is refreshed (the retuned cards' words and effects; every id is
+      // kept, so hands, the reserve and running cards keep working). Resubmittal Day is a Ready card now: a running or
+      // queued one is held as Ready instead (one per family, rule 14).
+      c.cardFamilies = JSON.parse(JSON.stringify(CFG.cardFamilies));
+      ['activeWeekCards', 'nextWeekCards'].forEach(function (k) {
+        if (!Array.isArray(s[k])) return;
+        s[k] = s[k].filter(function (card) {
+          const def = c.cardFamilies.find(function (f) { return f.id === card.familyId; });
+          if (!def || !def.ready) return true;
+          s.readyCards = s.readyCards || [];
+          if (!s.readyCards.some(function (r) { return r.familyId === card.familyId; })) s.readyCards.push({ familyId: card.familyId, rarity: card.rarity });
+          return false;
+        });
+      });
+      // Window Buffer tops out at 6 levels (spec 10.14): a 7th is removed and refunded at its plain price, like the Build 15
+      // redraw, and the board says so once (ui.js startRun).
+      const lv = (s.tree && s.tree.levels) || {};
+      let refund = 0, removed = 0;
+      Object.keys(lv).forEach(function (id) {
+        if (!TR.node(id)) return;
+        while (lv[id] > TR.cap(s, id)) { lv[id]--; removed++; refund += TR.price(s, id, lv[id], true); }
+      });
+      if (removed) { s.bonusBank += refund; s.tree.capRefund = { refund: refund, levels: removed }; }
       return e;
     }
   };

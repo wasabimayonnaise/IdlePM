@@ -33,6 +33,16 @@ for (const name of fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort()
   ok(JSON.stringify(st.config.openingDraft) === JSON.stringify(C.openingDraft) && JSON.stringify(st.config.dealing) === JSON.stringify(C.dealing), 'opening and draft rules');
   const hand = (s) => JSON.stringify([s.equipped, s.activeWeekCards, s.nextWeekCards, s.cardReserve && s.cardReserve.card]);
   ok(hand(st) === hand(env0.state), 'hand, week cards and reserved card kept: ' + st.equipped.length + ' perks, ' + st.activeWeekCards.length + ' this week, ' + st.nextWeekCards.length + ' next week, reserve ' + (st.cardReserve.card ? st.cardReserve.card.familyId : 'none'));
+  } else if (env0.version < 9) {
+    // Build 18 step 4 (issues v2 spec 8): the card list is refreshed (the retuned cards), every id kept; a running or queued
+    // Resubmittal Day is held as Ready; Window Buffer tops out at 6 levels.
+    ok(JSON.stringify(st.config.cardFamilies) === JSON.stringify(C.cardFamilies), 'card list refreshed to this build\'s (' + oldFams.length + ' old entries, ' + st.config.cardFamilies.length + ' now)');
+    ok(oldFams.every((f) => st.config.cardFamilies.some((g) => g.id === f.id)), 'every family id kept');
+    const rd = (l) => (l || []).some((c) => c.familyId === 'permit-resubmittalDay');
+    const had = rd(env0.state.activeWeekCards) || rd(env0.state.nextWeekCards);
+    ok(!rd(st.activeWeekCards) && !rd(st.nextWeekCards) && rd(st.readyCards) === had, 'Resubmittal Day ' + (had ? 'held as Ready' : 'not held: nothing to move'));
+    const wb = (st.tree && st.tree.levels['activation-window-buffer']) || 0, wb0 = (env0.state.tree && env0.state.tree.levels['activation-window-buffer']) || 0;
+    ok(wb <= 6 && (wb0 > 6) === !!(st.tree && st.tree.capRefund), 'Window Buffer at level ' + wb + (wb0 > 6 ? ' (level ' + wb0 + ' refunded)' : ''));
   } else ok(JSON.stringify(st.config.cardFamilies) === JSON.stringify(env0.state.config.cardFamilies), 'card list kept (' + st.config.cardFamilies.length + ' cards)');
   if (env0.version < 9) {
     const iss = Object.assign({}, st.config.issues), want = Object.assign({}, C.issues);

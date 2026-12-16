@@ -18,12 +18,12 @@
   // Jobs a counting effect covers. Balance numbers (pct, slots, share) are the effect's own.
   const EXTRA = {
     'Forecast': { kind: 'instant' },
-    'Escalate': { kind: 'issue', card: 'Risky is an automatic win' },
+    'Escalate': { kind: 'issue', card: 'Risky wins without a roll, bonus included' },
     'Node Split': { kind: 'instant', count: 5, pct: 25, sub: '+25% PASSINGS · NEXT 5 JOBS' },
     'Reroute': { kind: 'issue', card: 'Safe cost cut by 75%', share: 0.25 },
     'Second Look': { kind: 'loss', offer: 'roll again at +15% odds', button: 'roll again', boost: 0.15 },
     'Redesign': { kind: 'instant', count: 2, pct: 30, sub: '+30% PASSINGS · 2 JOBS' },
-    'Pre-Submittal Meeting': { kind: 'armed', count: 2, sub: 'NEXT 2 PERMITTING ISSUES SKIPPED' },
+    'Pre-Submittal Meeting': { kind: 'armed', count: 2, sub: 'NEXT 2 PERMITTING ISSUES CALLED OFF' },
     'Fast Resubmit': { kind: 'loss', offer: 'the Job is not sent back and keeps its progress', button: 'skip the trip' },
     'Blanket Permit': { kind: 'instant', count: 4, share: 0.75, sub: 'NEXT 4 START 75% DONE' },
     'Spare Crew': { kind: 'instant', slots: 3, sub: '+3 SLOTS · THIS WEEK' },
