@@ -374,7 +374,7 @@ Design's 35 cards (23 year perks, 12 week cards) and their final values are in [
 | ○ Complete Packets | Permitting issues 4% less likely per level |
 | ▷ Plan Checker Liaison | **Ability: Pre-Submittal Meeting** (every 5 weeks): the next 2 Permitting issues are skipped |
 | ⬡ Calculated Risk | Permitting Risky win chance +3% per level |
-| ▷ Revision Desk | **Ability: Fast Resubmit** (every 5 weeks): a Job sent back to Design stays in Permitting, progress kept |
+| ▷ Revision Desk | **Ability: Fast Resubmit** (every 5 weeks): a Job sent back by a lost roll stays put, progress kept (18.0: any send-back, from Permitting or Construction) |
 | ◎ Resubmittal Record | Permitting Risky wins pay bonus. Losses pay a quarter as much. |
 | □ Saved Progress | A Job sent back for more drawings keeps 10% of its Permitting progress per level |
 | ◎ Paperless Filing | **New in Build 13 (branch 2's own end).** Jobs sent back for more drawings keep all their Permitting progress |

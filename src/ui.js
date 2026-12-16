@@ -2709,7 +2709,9 @@
     const o = r.outcome;
     // Build 14: an Issue ability chosen as the third card (choice 2) is shown by its name.
     const abName = r.choice === 2 && o.ability ? AB.get(o.ability).name : null;
-    const head = abName ? abName + ' used' : o.kind === 'safe' ? 'Safe choice' : 'Risky choice: ' + (o.success ? 'SUCCESS' : 'FAILURE') + ' (' + Math.round(r.options[r.choice].chance * 100) + '% success odds)';
+    // Step 3 (spec 3): the odds of the roll that decided it (a re-roll's own), and "Certain" under Rubber Stamp.
+    const odds = function () { return r.stamp ? 'Certain' : Math.round((typeof o.chance === 'number' ? o.chance : r.options[r.choice].chance) * 100) + '% success odds'; };
+    const head = abName ? abName + ' used' : o.kind === 'safe' ? 'Safe choice' : 'Risky choice: ' + (o.success ? 'SUCCESS' : 'FAILURE') + ' (' + odds() + ')';
     const outcome = abName ? 'ability' : o.kind === 'safe' ? 'safe' : o.success ? 'success' : 'failed';
     const badge = outcome === 'ability' ? esc(abName.toUpperCase()) + ' ' + icon('check') : outcome === 'safe' ? 'SAFE' : outcome === 'success' ? 'RISKY · SUCCESS ' + icon('check') : 'RISKY · FAILED ' + icon('cross');
     const full = head + '.|' + o.label + ': ' + o.consequences.join(' ');

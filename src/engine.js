@@ -421,7 +421,9 @@
   // Issues v2: the milestone's speed share from its issues' `slow`s (several multiply; a `stop` is 0).
   function issueSpeed(state, stageId) {
     const now = absNow(state);
-    return state.tempMods.reduce(function (f, m) { return m.stage === stageId && typeof m.speed === 'number' && m.untilAbs > now + EPS ? f * m.speed : f; }, 1);
+    return state.tempMods.reduce(function (f, m) {
+      return m.stage === stageId && typeof m.speed === 'number' && m.untilAbs > now + EPS && !(m.fromAbs > now + EPS) ? f * m.speed : f;
+    }, 1);
   }
   // Tech tree speed: the start node and line 1's first upgrade, the housing-count upgrades, the aged-queue upgrade, the
   // closeout upgrades (once a unit is 80% done), Lessons Learned and Mobilized Crew. 0 with an empty tree.
@@ -1234,9 +1236,15 @@
     const t = state.config.issues.bonus || {};
     return t[eff.size] || 0;
   }
-  // A `slow` or `stop`'s end: its workdays from now, or the end of the week ('week').
+  // A re-roll's chance (Second Chance, Second Look; spec 3): the chance plus v, up to one cap (95%), rounded; never lower.
+  function rerollChance(state, c, v) {
+    const cap = state.config.issues.rerollCap || 0.95;
+    return Math.round(Math.max(c, Math.min(cap, c + v)) * 100) / 100;
+  }
+  // A `slow` or `stop`'s end: its workdays from now (after its `after` workdays, when it starts later), or the end of the
+  // week ('week').
   function untilOf(state, eff) {
-    return eff.days === 'week' ? (state.week - 1) * weekMs(state) + weekMs(state) : absNow(state) + eff.days * dayMs(state);
+    return eff.days === 'week' ? (state.week - 1) * weekMs(state) + weekMs(state) : absNow(state) + ((eff.after || 0) + eff.days) * dayMs(state);
   }
   // A send-back's work (spec 4.2): { from, to, design, permit (null: Permitting restarts with its own work), keep } in
   // workdays. The Design redo is a share of the Job's own Design work (or a fixed redoDays, an open issue from Build 17),
@@ -1247,7 +1255,8 @@
     const from = job.stage, out = { from: from, to: eff.to, design: null, permit: null, keep: eff.keep || 0 };
     const permitWork = function (share) { return job.permitRequired === false ? 0 : round2(share * scale * workSum(job.work.permit)); };
     if (eff.to === 'design') {
-      const base = eff.redoDays !== undefined ? eff.redoDays * scale : c.design * scale * workSum(job.work.design);
+      // Step 3 (Balance): the redo is at least minDesign workdays before the shield and the tree's cuts.
+      const base = eff.redoDays !== undefined ? eff.redoDays * scale : Math.max(c.design * workSum(job.work.design), c.minDesign || 0) * scale;
       out.design = round2(base * shieldOf(state, 'design') / (1 + (eff.fast || 0) / 100));
       if (from !== 'permit') out.permit = permitWork(c.permitAfterDesign);
     } else out.permit = permitWork(c.permit);
@@ -1278,10 +1287,15 @@
         if (eff.raw) return 'No delay here; ' + o + ' takes +' + dayCount(eff.days) + ' on its active housing.';
         return '+' + shielded(st) + ' on ' + (o ? o + ', another active ' + here + ' Job' : 'this Job (no other ' + here + ' Job is active)') + '.';
       }
-      case 'later': return '+' + shielded(eff.stage) + laterText(eff.stage, eff.perHousing) + '.';
+      case 'later': {
+        const job = issueJob(state, issue);
+        if (eff.stage === 'permit' && job && job.permitRequired === false) return 'No ' + stageName('permit') + ' work later: this Job needs no permit.';
+        return '+' + shielded(eff.stage) + laterText(eff.stage, eff.perHousing) + '.';
+      }
       case 'slot': return (eff.add > 0 ? '+' : '') + eff.add + ' ' + stageName(effStage(issue, eff)) + ' slot for ' + dayCount(eff.days) + '. Active work is not interrupted.';
       case 'slow': {
         const id = effStage(issue, eff);
+        if (eff.after) return 'Then ' + stageName(id) + ' works ' + eff.pct + '% slower for ' + dayCount(eff.days) + '.';
         return stageName(id) + ' works ' + eff.pct + '% slower ' + (eff.days === 'week' ? 'for the rest of the week' : 'for ' + dayCount(eff.days)) + ' (' + jobsNow(activeJobs(state, id).length) + ').';
       }
       case 'stop': {
@@ -1379,6 +1393,9 @@
         o.chance = adj.chance(use.chance);
         ['success', 'failure'].forEach(function (k) {
           let raw = clone(use[k].effects), label = use[k].label;
+          // Spec 3: a Risky win pays its bonus (S / M / L / W) on top of its listed effects.
+          // A free issue (Easement Signed and the like) pays only its card (spec 5.3: covered, no roll).
+          if (k === 'success' && use.bonus && !free && !adj.free) raw.push({ type: 'bonus', size: use.bonus });
           const names = [], more = [];
           // Knows a Guy / Lucky Stamp: the line no longer says the Job goes back ("City rejects; revise the Design and
           // resubmit" reads "City rejects").
@@ -1412,9 +1429,9 @@
             });
           }
           o[k] = line(label, effects, more, names);
-          // Second Chance (Ready): a loss is rolled again first, at its better chance (capped at 80%, rule 15).
+          // Second Chance (Ready): a loss is rolled again first, at its better chance (the re-roll cap, 95%; spec 3).
           if (k === 'failure' && again && !stamp) {
-            const cap = state.config.tree.riskyCap, c2 = Math.round(Math.min(Math.max(o.chance, cap), o.chance + again.value / 100) * 100);
+            const c2 = Math.round(rerollChance(state, o.chance, again.value / 100) * 100);
             o[k].consequences = tagLine(['Rolled again first at ' + c2 + '% to win; if that loses too:'].concat(o[k].consequences), [again.def.name]);
           }
         });
@@ -1451,7 +1468,8 @@
     // Rule 15: a card's Risky win chance (Second Opinion) adds to the tree's Calculated Risk, up to the same cap (80%).
     const cardUp = cardSum(state, 'risky', 'winPct', stage) / 100;
     const cap = state.config.tree.riskyCap;
-    const raise = function (up) { return function (c) { return up ? Math.round(Math.min(Math.max(c, cap), c + up) * 100) / 100 : c; }; };
+    // Step 3 (spec 3): always rounded, even with nothing raising it.
+    const raise = function (up) { return function (c) { return Math.round(Math.min(Math.max(c, cap), c + up) * 100) / 100; }; };
     if (!state.tree || !T.any(state)) return { chance: raise(cardUp), chanceNoCards: raise(0), effects: function (e) { return e; }, notes: notes };
     const up = T.value(state, stage, 'risky') / 100 + cardUp;
     const pm = state.tree.flags['postMortem:' + stage], half = pm ? (typeof pm === 'number' ? pm : 0.5) : 0;
@@ -1475,6 +1493,7 @@
       notes: notes,
       chance: raise(up),
       chanceNoCards: raise(up - cardUp),
+      free: !!(free && free.effect.field !== 'slots'), // the issue costs nothing at all (Standby Crew; not Standing Window)
       effects: function (effects, branch) {
         let out = effects;
         if (free) out = out.filter(function (e) { return isBonus(e) || (free.effect.field === 'slots' ? e.type !== 'slot' : false); });
@@ -1932,13 +1951,14 @@
       if (h) add(h, d);
     };
     const later = function (j, stageId, d, perHousing) {
-      if (!j) return;
+      if (!j || (stageId === 'permit' && j.permitRequired === false)) return; // a Job with no permit never sees Permitting
       if (perHousing || stageById(state, stageId).level === 'job') j.extra[stageId] = (j.extra[stageId] || 0) + d;
       else (j.extraOnce = j.extraOnce || {})[stageId] = (j.extraOnce[stageId] || 0) + d;
     };
     const timed = function (fields) {
       const m = Object.assign({ stage: effStage(issue, eff) }, fields, { untilAbs: untilOf(state, eff), issueId: issue.id, title: issue.title });
       if (eff.days === 'week') m.week = true;
+      if (eff.after) m.fromAbs = absNow(state) + eff.after * dayMs(state); // starts later ("then 40% slower")
       state.tempMods.push(m);
     };
     switch (eff.type) {
@@ -2020,20 +2040,21 @@
     if (opt.kind === 'risky') {
       // Only a confirmed Risky choice draws from the risk stream; Safe never does.
       const roll = rand(state, 'risk');
-      let success = roll < opt.chance;
+      let success = roll < opt.chance, decided = opt.chance;
       // Second Chance (Ready, rule 14): a lost roll is rolled again once (the cards stream) with a better chance, capped at
       // 80% like every card's Risky chance (rule 15); the card is used. outcome.first: the lost first roll.
       const again = success ? null : readyEffects(state, 'risky', 'reroll', issue.stage)[0];
       let first = null;
       if (again) {
         useReadyCard(state, again.def.id);
-        const cap = state.config.tree.riskyCap, up = again.value / 100;
-        const chance = Math.round(Math.min(Math.max(opt.chance, cap), opt.chance + up) * 100) / 100, r2 = rand(state, 'cards');
-        first = { label: opt.failure.label, roll: roll, card: again.def.name, chance: chance, roll2: r2 };
+        const chance = rerollChance(state, opt.chance, again.value / 100), r2 = rand(state, 'cards');
+        // first.chance: the first roll's chance; outcome.chance: the re-roll's (the roll that decided it).
+        first = { label: opt.failure.label, roll: roll, card: again.def.name, chance: opt.chance, roll2: r2 };
         success = r2 < chance;
+        decided = chance;
       }
       branch = success ? opt.success : opt.failure;
-      outcome = { kind: 'risky', success: success, roll: roll, label: branch.label, consequences: branch.consequences };
+      outcome = { kind: 'risky', success: success, roll: roll, chance: decided, label: branch.label, consequences: branch.consequences };
       if (first) outcome.first = first;
     } else {
       branch = opt;
@@ -2318,7 +2339,7 @@
       // 17.0 step 6: a card's timed slot (Spare Parts Van) keeps the workdays it has left for next week. Issues v2 (spec
       // 10.1): so does an issue's slot, slow or stop, apart from a slow for the rest of the week.
       const end = absNow(state);
-      state.tempMods.forEach(function (m) { if (carries(m)) m.leftMs = Math.max(0, m.untilAbs - end); });
+      state.tempMods.forEach(function (m) { if (carries(m)) { m.leftMs = Math.max(0, m.untilAbs - end); if (m.fromAbs !== undefined) m.fromLeftMs = Math.max(0, m.fromAbs - end); } });
       state.phase = 'friday';
     }
     return state.simMs - start;
@@ -2414,7 +2435,10 @@
   // The carried effect, re-added at the start of the week with the workdays it had left.
   function carryMod(state, m) {
     const out = {};
-    Object.keys(m).forEach(function (k) { if (k !== 'leftMs') out[k] = k === 'untilAbs' ? absNow(state) + m.leftMs : m[k]; });
+    Object.keys(m).forEach(function (k) {
+      if (k === 'leftMs' || k === 'fromLeftMs') return;
+      out[k] = k === 'untilAbs' ? absNow(state) + m.leftMs : k === 'fromAbs' ? absNow(state) + (m.fromLeftMs || 0) : m[k];
+    });
     return out;
   }
   function startWeek(state, nowMs) {
@@ -3676,7 +3700,7 @@
     startCooldown(state, a.id);
     if (a.id === 'second-look') {
       // Rolled again with better odds (capped); the new result stands (no second offer).
-      const chance = Math.max(opt.chance, Math.min(a.maxChance, opt.chance + a.boost));
+      const chance = rerollChance(state, opt.chance, a.boost);
       const roll = rand(state, 'risk'), success = roll < chance, branch = success ? opt.success : opt.failure;
       const outcome = { kind: 'risky', success: success, roll: roll, chance: chance, label: branch.label, consequences: branch.consequences, ability: a.id,
         first: { roll: p.outcome.roll, label: p.outcome.label, consequences: p.outcome.consequences } };

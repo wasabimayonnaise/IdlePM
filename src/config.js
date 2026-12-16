@@ -761,7 +761,8 @@
     // chance: odds a week schedules an issue; at most one decision per week.
     // earliest/latest: fraction of the week; retryDays: re-check delay when no Job is eligible.
     // Each template has options [Safe, Risky]. Safe = one known effect list. Risky = `chance` of `success`,
-    // otherwise `failure` (worse than Safe). `requires`/`fallback` swap in a valid Risky choice when the board can't support it.
+    // otherwise `failure` (worse than Safe). `requires`/`fallback` swap in a valid Risky choice when the board can't support it
+    // (Build 18: only Crew no-show keeps one, spec 2.3).
     issues: {
       chance: 0.6, earliest: 0.1, latest: 0.85, retryDays: 0.5, lastRetry: 0.95,
       // Issues v2 (Build 18): the weekly plan (engine planIssue). Each eligible milestone's share of the weekly chance:
@@ -778,60 +779,140 @@
       // A `sendBack` (spec 4.2): the Design redo is design x the Job's original Design work; Permitting after that redo (a Job
       // sent back from Construction) is permitAfterDesign x its Permitting work; a new permit (sent back to Permitting) is
       // permit x its Permitting work.
-      sendBack: { design: 0.35, permitAfterDesign: 0.4, permit: 0.6 },
+      // minDesign (Step 3, Balance): the Design redo is at least this many workdays, before the shield and the tree's cuts.
+      sendBack: { design: 0.35, minDesign: 1, permitAfterDesign: 0.4, permit: 0.6 },
+      // A re-roll (Second Chance, Second Look) is the chance plus its points, up to this cap (spec 3, Balance).
+      rerollCap: 0.95,
       // Each template: kind 'milestone' (default) | 'calendar' | 'weather' | 'fun'; months: [1..12] when only in those months;
       // shape 'job' (default: the drawn Job) | 'wide' (the milestone as a whole: no Job).
       // Effects (workdays; spec 2.2): delay {days} (the Job, or its housing); everyHousing {days} (every unfinished housing of
       // the Job); every {days, carry: delay | everyHousing | later, stage, perHousing} (every active Job in the milestone);
       // other {days} (another active Job there, or this one if none); later {stage, days, perHousing} (when the Job reaches
       // that milestone; once, on the first housing, unless perHousing); slot {stage, add, days}; slow {stage, pct, days |
-      // 'week'}; stop {stage, days}; passings {pct}; sendBack {to: design | permit}; bonus {size | amount}. A slot, slow or
+      // 'week', after (starts that many workdays later: "then 40% slower")}; stop {stage, days}; passings {pct}; sendBack {to:
+      // design | permit}; bonus {size | amount}. A slot, slow or
       // stop without a stage acts on the issue's milestone. Work effects are cut by the milestone's shields; slot, slow and
       // stop carry over the week's end (spec 10.1), apart from a slow for the rest of the week ('week').
+      // A Risky option's `bonus` (S / M / L / W, spec 3) is paid on a win on top of its listed effects (buildIssue adds it).
+      // The 84 issues of ArtBoards/issues-v2.md's appendix (Build 18); win chances and numbers are Balance.
       templates: [
         { id: 'ce-survey-gap', stage: 'ce', title: 'Survey data gap',
           text: 'The field survey is missing pole attachment data.',
           options: [
             { kind: 'safe', label: 'Wait for survey clarification', effects: [{ type: 'delay', days: 1 }] },
-            { kind: 'risky', label: 'Put another CE slot on the review', requires: { stage: 'ce', minSlots: 2 }, chance: 0.7,
-              success: { label: 'Review clears it', effects: [{ type: 'slot', stage: 'ce', add: -1, days: 1.5 }] },
-              failure: { label: 'Review finds more gaps', effects: [{ type: 'slot', stage: 'ce', add: -1, days: 1.5 }, { type: 'delay', days: 1.5 }] },
-              fallback: { label: 'Escalate to the hub planner', chance: 0.6,
-                success: { label: 'Planner answers today', effects: [{ type: 'delay', days: 0.25 }] },
-                failure: { label: 'Planner is backlogged', effects: [{ type: 'delay', days: 2 }] } } }
+            { kind: 'risky', label: 'Estimate from nearby poles', chance: 0.45, bonus: 'S',
+              success: { label: 'The estimate holds', effects: [] },
+              failure: { label: 'The estimate is wrong', effects: [{ type: 'delay', days: 2 }] } }
           ] },
         { id: 'ce-node-conflict', stage: 'ce', title: 'Node capacity conflict',
           text: 'An adjacent build already reserved the node capacity this Job needs.',
           options: [
             { kind: 'safe', label: 'Wait for the node split', effects: [{ type: 'delay', days: 1.5 }] },
-            { kind: 'risky', label: 'Re-route to an alternate node', chance: 0.6,
-              success: { label: 'Alternate node has room', effects: [{ type: 'delay', days: 0.25 }] },
-              failure: { label: 'Alternate node needs a longer build', effects: [{ type: 'delay', days: 1 }, { type: 'later', stage: 'construction', days: 1, perHousing: true }] } }
+            { kind: 'risky', label: 'Re-route to an alternate node', chance: 0.45, bonus: 'M',
+              success: { label: 'Alternate node has room', effects: [] },
+              failure: { label: 'Alternate node needs a longer build', effects: [{ type: 'delay', days: 1.5 }, { type: 'later', stage: 'construction', days: 1, perHousing: true }] } }
+          ] },
+        { id: 'ce-license-lapsed', stage: 'ce', title: 'License lapsed', shape: 'wide',
+          text: 'The planning software\'s license expired overnight. Nobody got the renewal email.',
+          options: [
+            { kind: 'safe', label: 'Use the old backup tool', effects: [{ type: 'slow', pct: 40, days: 1.5 }] },
+            { kind: 'risky', label: 'Call the vendor\'s emergency line', chance: 0.45, bonus: 'M',
+              success: { label: 'Renewed within the hour', effects: [] },
+              failure: { label: 'On hold all day', effects: [{ type: 'stop', days: 1 }, { type: 'slow', pct: 40, days: 1, after: 1 }] } }
+          ] },
+        { id: 'ce-engineer-pulled', stage: 'ce', title: 'Pulled to another area',
+          text: 'The engineer on this Job was moved to a different area mid-design.',
+          options: [
+            { kind: 'safe', label: 'Write handover notes for the next engineer', effects: [{ type: 'delay', days: 1 }] },
+            { kind: 'risky', label: 'Have them finish it between other Jobs', chance: 0.45, bonus: 'S',
+              success: { label: 'Finished between Jobs', effects: [] },
+              failure: { label: 'Two Jobs half done', effects: [{ type: 'delay', days: 2 }, { type: 'slot', add: -1, days: 1 }] } }
+          ] },
+        { id: 'ce-file-format', stage: 'ce', title: 'File format mismatch',
+          text: 'The new software version saves files the design team can\'t open.',
+          options: [
+            { kind: 'safe', label: 'Convert the files by hand', effects: [{ type: 'delay', days: 0.75 }] },
+            { kind: 'risky', label: 'Send them as they are', chance: 0.45, bonus: 'S',
+              success: { label: 'Design opens them fine', effects: [] },
+              failure: { label: 'Design can\'t open them', effects: [{ type: 'later', stage: 'design', days: 1.5 }] } }
+          ] },
+        { id: 'ce-address-count', stage: 'ce', title: 'Address count mismatch',
+          text: 'The home count in the records doesn\'t match what the survey found.',
+          options: [
+            { kind: 'safe', label: 'Recount from the field data', effects: [{ type: 'delay', days: 1 }] },
+            { kind: 'risky', label: 'Go with the records', chance: 0.4, bonus: 'M',
+              success: { label: 'The records were right', effects: [] },
+              failure: { label: 'The records were wrong', effects: [{ type: 'passings', pct: -10 }] } }
+          ] },
+        { id: 'ce-backordered-cable', stage: 'ce', title: 'Backordered cable',
+          text: 'The cable this design calls for is backordered for weeks.',
+          options: [
+            { kind: 'safe', label: 'Redo the design with a cable that\'s in stock', effects: [{ type: 'delay', days: 1 }] },
+            { kind: 'risky', label: 'Wait for the order and hope it ships early', chance: 0.4, bonus: 'M',
+              success: { label: 'It ships early', effects: [] },
+              failure: { label: 'It ships late', effects: [{ type: 'later', stage: 'construction', days: 2 }] } }
           ] },
         { id: 'design-row-conflict', stage: 'design', title: 'Right-of-way conflict',
           text: 'The planned route crosses a parcel without an easement.',
           options: [
             { kind: 'safe', label: 'Redesign the route', effects: [{ type: 'delay', days: 1 }] },
-            { kind: 'risky', label: 'Request a temporary easement', chance: 0.6,
+            { kind: 'risky', label: 'Request a temporary easement', chance: 0.45, bonus: 'M',
               success: { label: 'Easement granted', effects: [] },
-              failure: { label: 'Easement denied; route trimmed', effects: [{ type: 'delay', days: 1 }, { type: 'passings', pct: -15 }] } }
+              failure: { label: 'Easement denied; route trimmed', effects: [{ type: 'delay', days: 1.5 }, { type: 'passings', pct: -15 }] } }
           ] },
         { id: 'design-reviewer-out', stage: 'design', title: 'Design reviewer out',
           text: 'The assigned design reviewer is out for two days.',
           options: [
             { kind: 'safe', label: 'Wait for the reviewer', effects: [{ type: 'delay', days: 0.75 }] },
-            { kind: 'risky', label: 'Borrow a CE engineer to review', requires: { stage: 'ce', minSlots: 2 }, chance: 0.7,
-              success: { label: 'Borrowed review passes', effects: [{ type: 'slot', stage: 'ce', add: -1, days: 1 }] },
-              failure: { label: 'Borrowed review is sent back', effects: [{ type: 'slot', stage: 'ce', add: -1, days: 1 }, { type: 'delay', days: 1.25 }] },
-              fallback: { label: 'Approve with field notes', chance: 0.6,
-                success: { label: 'Field notes are enough', effects: [{ type: 'later', stage: 'construction', days: 0.2, perHousing: true }] },
-                failure: { label: 'Field notes cause rework', effects: [{ type: 'later', stage: 'construction', days: 1, perHousing: true }] } } }
+            { kind: 'risky', label: 'Approve with field notes', chance: 0.45, bonus: 'S',
+              success: { label: 'Field notes are enough', effects: [] },
+              failure: { label: 'Field notes cause rework', effects: [{ type: 'later', stage: 'construction', days: 1.5 }] } }
+          ] },
+        { id: 'design-overnight-questions', stage: 'design', title: 'Overnight questions',
+          text: 'Your questions reached the design team after they\'d gone home. Their answers will reach you after you\'ve gone home.',
+          options: [
+            { kind: 'safe', label: 'Wait a full round trip', effects: [{ type: 'delay', days: 1 }] },
+            { kind: 'risky', label: 'Make the call yourself and flag it for review', chance: 0.45, bonus: 'S',
+              success: { label: 'The review agrees', effects: [] },
+              failure: { label: 'The review disagrees', effects: [{ type: 'delay', days: 2 }] } }
+          ] },
+        { id: 'design-holiday-overseas', stage: 'design', title: 'Holiday overseas', shape: 'wide',
+          text: 'The design team is off for a public holiday nobody here knew about.',
+          options: [
+            { kind: 'safe', label: 'Wait it out', effects: [{ type: 'slow', pct: 50, days: 2 }] },
+            { kind: 'risky', label: 'Pay for weekend overtime', chance: 0.4, bonus: 'M',
+              success: { label: 'The weekend shift catches up', effects: [] },
+              failure: { label: 'Nobody takes the overtime', effects: [{ type: 'stop', days: 1.5 }] } }
+          ] },
+        { id: 'design-old-base-map', stage: 'design', title: 'Out-of-date base map',
+          text: 'The field walkout shows the base map is years out of date.',
+          options: [
+            { kind: 'safe', label: 'Redraw from the walkout', effects: [{ type: 'delay', days: 1.5 }] },
+            { kind: 'risky', label: 'Draw from the old map', chance: 0.4, bonus: 'M',
+              success: { label: 'The old map was close enough', effects: [] },
+              failure: { label: 'The field finds the changes', effects: [{ type: 'later', stage: 'construction', days: 1, perHousing: true }] } }
+          ] },
+        { id: 'design-remote-desktop', stage: 'design', title: 'Remote desktop down', shape: 'wide',
+          text: 'The remote desktop the design team uses has gone down.',
+          options: [
+            { kind: 'safe', label: 'Wait for IT', effects: [{ type: 'slow', pct: 50, days: 1 }] },
+            { kind: 'risky', label: 'Work from local copies', chance: 0.45, bonus: 'S',
+              success: { label: 'Everything syncs', effects: [] },
+              failure: { label: 'Merge conflicts', effects: [{ type: 'every', days: 1 }] } }
+          ] },
+        { id: 'design-three-redlines', stage: 'design', title: 'Three sets of redlines',
+          text: 'Three reviewers sent back three different sets of redlines. They disagree with each other.',
+          options: [
+            { kind: 'safe', label: 'Get everyone in one meeting', effects: [{ type: 'delay', days: 1 }] },
+            { kind: 'risky', label: 'Merge them yourself', chance: 0.45, bonus: 'S',
+              success: { label: 'Everyone signs off', effects: [] },
+              failure: { label: 'Nobody signs off', effects: [{ type: 'delay', days: 1.5 }, { type: 'later', stage: 'permit', days: 1 }] } }
           ] },
         { id: 'permit-drawings', stage: 'permit', title: 'City requests more drawings',
           text: 'The municipality wants revised plan sheets before issuing.',
           options: [
             { kind: 'safe', label: 'Accept the permit delay', effects: [{ type: 'delay', days: 1.5 }] },
-            { kind: 'risky', label: 'Push back with the current drawings', chance: 0.5,
+            { kind: 'risky', label: 'Push back with the current drawings', chance: 0.4, bonus: 'M',
               success: { label: 'City accepts the drawings', effects: [] },
               failure: { label: 'City rejects; revise the Design and resubmit', effects: [{ type: 'sendBack', to: 'design' }] } }
           ] },
@@ -839,50 +920,556 @@
           text: 'The traffic control plan was returned with comments.',
           options: [
             { kind: 'safe', label: 'Wait for the city traffic review', effects: [{ type: 'delay', days: 1 }] },
-            { kind: 'risky', label: 'Hire a traffic consultant', requires: { stage: 'permit', minSlots: 2 }, chance: 0.65,
-              success: { label: 'Consultant fixes it', effects: [{ type: 'slot', stage: 'permit', add: -1, days: 1.5 }] },
-              failure: { label: 'Consultant plan also rejected', effects: [{ type: 'slot', stage: 'permit', add: -1, days: 2 }, { type: 'delay', days: 1.5 }] },
-              fallback: { label: 'Narrow the work zone', chance: 0.6,
-                success: { label: 'Narrow zone approved', effects: [{ type: 'delay', days: 0.25 }] },
-                failure: { label: 'Narrow zone rejected', effects: [{ type: 'delay', days: 1 }, { type: 'passings', pct: -5 }] } } }
+            { kind: 'risky', label: 'Narrow the work zone', chance: 0.45, bonus: 'S',
+              success: { label: 'Narrow zone approved', effects: [] },
+              failure: { label: 'Narrow zone rejected', effects: [{ type: 'delay', days: 1.5 }, { type: 'passings', pct: -5 }] } }
+          ] },
+        { id: 'permit-missed-permit', stage: 'permit', title: 'Missed permit',
+          text: 'One road crossing on this Job never got a permit.',
+          options: [
+            { kind: 'safe', label: 'File it now', effects: [{ type: 'delay', days: 1.5 }] },
+            { kind: 'risky', label: 'Ask the city to add it to the open permit', chance: 0.4, bonus: 'M',
+              success: { label: 'The city adds it', effects: [] },
+              failure: { label: 'The city says file it', effects: [{ type: 'delay', days: 2.5 }] } }
+          ] },
+        { id: 'permit-pole-owner', stage: 'permit', title: 'Pole owner objects',
+          text: 'The pole owner won\'t allow your new cable or a power supply on their poles without a study.',
+          options: [
+            { kind: 'safe', label: 'Order the engineering study', effects: [{ type: 'delay', days: 2 }] },
+            { kind: 'risky', label: 'Argue the existing agreement covers it', chance: 0.4, bonus: 'M',
+              success: { label: 'The agreement covers it', effects: [] },
+              failure: { label: 'The pole owner says no; route around the poles', effects: [{ type: 'sendBack', to: 'design' }] } }
+          ] },
+        { id: 'permit-pole-loading', stage: 'permit', title: 'Poles fail loading',
+          text: 'The pole owner says three poles fail loading and wants you to pay to replace them. The quote is eye-watering.',
+          options: [
+            { kind: 'safe', label: 'Reroute around them', effects: [{ type: 'sendBack', to: 'design' }] },
+            { kind: 'risky', label: 'Negotiate a shared cost', chance: 0.4, bonus: 'L',
+              success: { label: 'They split the cost', effects: [] },
+              failure: { label: 'They hold out; wait for the new poles', effects: [{ type: 'passings', pct: -15 }, { type: 'delay', days: 2 }] } }
+          ] },
+        { id: 'permit-new-checklist', stage: 'permit', title: 'New checklist',
+          text: 'The jurisdiction changed its submittal checklist last week and told no one.',
+          options: [
+            { kind: 'safe', label: 'Resubmit on the new checklist', effects: [{ type: 'delay', days: 1 }] },
+            { kind: 'risky', label: 'Submit on the old one', chance: 0.45, bonus: 'S',
+              success: { label: 'Nobody notices', effects: [] },
+              failure: { label: 'Rejected; redo the Design to the new checklist', effects: [{ type: 'sendBack', to: 'design' }] } }
+          ] },
+        { id: 'permit-railroad', stage: 'permit', title: 'Railroad crossing',
+          text: 'The route crosses a railroad. The railroad\'s review takes as long as it takes, and the fee is whatever they say it is.',
+          options: [
+            { kind: 'safe', label: 'Reroute to a road crossing', effects: [{ type: 'sendBack', to: 'design' }] },
+            { kind: 'risky', label: 'Apply for the crossing', chance: 0.4, bonus: 'L',
+              success: { label: 'The railroad approves', effects: [] },
+              failure: { label: 'The railroad takes its time and its fee', effects: [{ type: 'delay', days: 3 }, { type: 'passings', pct: -10 }] } }
+          ] },
+        { id: 'permit-trees-first', stage: 'permit', title: 'Trees first',
+          text: 'The pole owner says the trees along the route have to be trimmed before anyone can attach.',
+          options: [
+            { kind: 'safe', label: 'Hire a tree crew', effects: [{ type: 'delay', days: 1.5 }] },
+            { kind: 'risky', label: 'Ask the city\'s tree crew to fit you in', chance: 0.45, bonus: 'S',
+              success: { label: 'They fit you in', effects: [] },
+              failure: { label: 'They fit you in next month', effects: [{ type: 'delay', days: 2.5 }] } }
+          ] },
+        { id: 'permit-wetland', stage: 'permit', title: 'Wetland buffer',
+          text: 'Part of the route is inside a wetland buffer, which means an environmental review.',
+          options: [
+            { kind: 'safe', label: 'File for the review', effects: [{ type: 'delay', days: 2 }] },
+            { kind: 'risky', label: 'Argue the route is outside the buffer', chance: 0.4, bonus: 'M',
+              success: { label: 'The city agrees', effects: [] },
+              failure: { label: 'The review is ordered anyway', effects: [{ type: 'delay', days: 3.5 }] } }
+          ] },
+        { id: 'permit-work-hours', stage: 'permit', title: 'Work-hour limits',
+          text: 'The permit only allows work from 9 to 3 on weekdays, with no lane closures at rush hour.',
+          options: [
+            { kind: 'safe', label: 'Accept the hours', effects: [{ type: 'later', stage: 'construction', days: 1 }] },
+            { kind: 'risky', label: 'Request extended hours', chance: 0.45, bonus: 'S',
+              success: { label: 'Extended hours granted', effects: [] },
+              failure: { label: 'Request denied', effects: [{ type: 'delay', days: 0.5 }, { type: 'later', stage: 'construction', days: 1.5 }] } }
           ] },
         { id: 'cons-crew-no-show', stage: 'construction', title: 'Crew no-show',
           text: 'The scheduled crew did not arrive for one housing.',
           options: [
             { kind: 'safe', label: 'Wait for a crew', effects: [{ type: 'delay', days: 1 }] },
-            { kind: 'risky', label: 'Divert a crew from another Construction Job', requires: { otherActive: true }, chance: 0.7,
-              success: { label: 'Diverted crew takes the job now', effects: [{ type: 'other', days: 1 }] },
-              failure: { label: 'Diverted crew cannot start', effects: [{ type: 'delay', days: 1.5 }] },
-              fallback: { label: 'Call a backup contractor', chance: 0.7,
+            { kind: 'risky', label: 'Divert a crew from another Construction Job', requires: { otherActive: true }, chance: 0.45, bonus: 'M',
+              success: { label: 'Diverted crew takes the job now', effects: [] },
+              failure: { label: 'Diverted crew cannot start; both Jobs wait', effects: [{ type: 'delay', days: 1.5 }, { type: 'other', days: 1 }] },
+              fallback: { label: 'Call a backup contractor', chance: 0.45, bonus: 'M',
                 success: { label: 'Backup crew takes the job now', effects: [] },
-                failure: { label: 'Backup crew unavailable', effects: [{ type: 'delay', days: 2 }] } } }
+                failure: { label: 'Backup crew unavailable', effects: [{ type: 'delay', days: 2.5 }] } } }
           ] },
         { id: 'cons-locate-miss', stage: 'construction', title: 'Locate miss',
           text: 'Crews hit an unmarked conduit at one housing.',
           options: [
             { kind: 'safe', label: 'Repair and continue', effects: [{ type: 'delay', days: 1.5 }] },
-            { kind: 'risky', label: 'Reroute around the strike', chance: 0.55,
-              success: { label: 'Reroute works', effects: [{ type: 'delay', days: 0.25 }] },
-              failure: { label: 'Reroute hits another line', effects: [{ type: 'delay', days: 2.5 }] } }
+            { kind: 'risky', label: 'Reroute around the strike', chance: 0.4, bonus: 'M',
+              success: { label: 'Reroute works', effects: [] },
+              failure: { label: 'Reroute hits another line', effects: [{ type: 'delay', days: 3 }] } }
+          ] },
+        { id: 'cons-not-my-property', stage: 'construction', title: 'Not on my property',
+          text: 'A homeowner came out to say you\'re not allowed on their property.',
+          options: [
+            { kind: 'safe', label: 'Have the easement team talk to them', effects: [{ type: 'delay', days: 1.5 }] },
+            { kind: 'risky', label: 'Show them the easement and keep working', chance: 0.45, bonus: 'S',
+              success: { label: 'They go back inside', effects: [] },
+              failure: { label: 'They call the office', effects: [{ type: 'delay', days: 2 }, { type: 'passings', pct: -5 }] } }
+          ] },
+        { id: 'cons-property-manager', stage: 'construction', title: 'Property manager says no',
+          text: 'The apartment complex won\'t allow the pedestal swap or the bore.',
+          options: [
+            { kind: 'safe', label: 'Find another way in', effects: [{ type: 'sendBack', to: 'design' }] },
+            { kind: 'risky', label: 'Escalate to the property owner', chance: 0.4, bonus: 'M',
+              success: { label: 'The owner says yes', effects: [] },
+              failure: { label: 'The owner says no too', effects: [{ type: 'delay', days: 1.5 }, { type: 'sendBack', to: 'design' }] } }
+          ] },
+        { id: 'cons-phantom-bore', stage: 'construction', title: 'The bore that wasn\'t',
+          text: 'The bore reported finished last month was never drilled. It also never had a permit.',
+          options: [
+            { kind: 'safe', label: 'Get it permitted properly', effects: [{ type: 'sendBack', to: 'permit' }, { type: 'later', stage: 'construction', days: 1 }] },
+            { kind: 'risky', label: 'Drill it under the old permit', chance: 0.4, bonus: 'L',
+              success: { label: 'Nobody checks', effects: [] },
+              failure: { label: 'The city stops the work', effects: [{ type: 'passings', pct: -10 }, { type: 'sendBack', to: 'permit' }] } }
+          ] },
+        { id: 'cons-missing-power', stage: 'construction', title: 'Missing power supply',
+          text: 'The power supply on the drawings isn\'t in the field.',
+          options: [
+            { kind: 'safe', label: 'Permit a new one', effects: [{ type: 'sendBack', to: 'permit' }] },
+            { kind: 'risky', label: 'Re-power from the next supply over', chance: 0.45, bonus: 'M',
+              success: { label: 'The next supply has room', effects: [] },
+              failure: { label: 'It doesn\'t have room', effects: [{ type: 'delay', days: 2 }, { type: 'sendBack', to: 'permit' }] } }
+          ] },
+        { id: 'cons-bad-cable', stage: 'construction', title: 'Bad cable',
+          text: 'The new cable on one run tested bad off the reel.',
+          options: [
+            { kind: 'safe', label: 'Replace the run', effects: [{ type: 'delay', days: 1.5 }] },
+            { kind: 'risky', label: 'Splice around the bad section', chance: 0.45, bonus: 'S',
+              success: { label: 'The splice tests clean', effects: [] },
+              failure: { label: 'The splice fails at cutover', effects: [{ type: 'later', stage: 'activation', days: 1, perHousing: true }] } }
+          ] },
+        { id: 'cons-no-entry', stage: 'construction', title: 'No entry downtown',
+          text: 'Building management won\'t let crews into the equipment room.',
+          options: [
+            { kind: 'safe', label: 'Go through the building\'s approval process', effects: [{ type: 'delay', days: 1.5 }] },
+            { kind: 'risky', label: 'Ask the tenant who wanted service to vouch for you', chance: 0.45, bonus: 'S',
+              success: { label: 'The tenant gets you in', effects: [] },
+              failure: { label: 'The tenant is on vacation', effects: [{ type: 'delay', days: 2.5 }, { type: 'slot', add: -1, days: 1 }] } }
+          ] },
+        { id: 'cons-paved-over', stage: 'construction', title: 'Paved over',
+          text: 'The city repaved the street and paved right over the vault you need.',
+          options: [
+            { kind: 'safe', label: 'Get the city to dig it out', effects: [{ type: 'delay', days: 2 }] },
+            { kind: 'risky', label: 'Core through the pavement yourselves', chance: 0.4, bonus: 'M',
+              success: { label: 'A clean core; nobody minds', effects: [] },
+              failure: { label: 'The city fines you', effects: [{ type: 'delay', days: 2 }, { type: 'passings', pct: -10 }] } }
+          ] },
+        { id: 'cons-field-mismatch', stage: 'construction', title: 'Doesn\'t match the drawings',
+          text: 'What\'s in the field doesn\'t match what\'s on the drawings.',
+          options: [
+            { kind: 'safe', label: 'Send it back for a redesign', effects: [{ type: 'sendBack', to: 'design' }] },
+            { kind: 'risky', label: 'Redline it in the field', chance: 0.45, bonus: 'M',
+              success: { label: 'The redlines hold', effects: [] },
+              failure: { label: 'The redlines miss things', effects: [{ type: 'delay', days: 2 }, { type: 'later', stage: 'activation', days: 1 }] } }
+          ] },
+        { id: 'cons-late-locates', stage: 'construction', title: 'Late locates',
+          text: 'The locate tickets weren\'t marked by the start date. Crews are standing around.',
+          options: [
+            { kind: 'safe', label: 'Wait for the markings', effects: [{ type: 'delay', days: 1 }] },
+            { kind: 'risky', label: 'Pothole and dig carefully', chance: 0.4, bonus: 'M',
+              success: { label: 'Careful digging pays off', effects: [] },
+              failure: { label: 'Careful wasn\'t careful enough', effects: [{ type: 'delay', days: 2.5 }, { type: 'passings', pct: -5 }] } }
+          ] },
+        { id: 'cons-cross-bore', stage: 'construction', title: 'Cross bore',
+          text: 'The drill went straight through a sewer line nobody had mapped.',
+          options: [
+            { kind: 'safe', label: 'Stop and repair it properly', effects: [{ type: 'delay', days: 2 }] },
+            { kind: 'risky', label: 'Patch it and push on', chance: 0.35, bonus: 'M',
+              success: { label: 'The patch holds', effects: [] },
+              failure: { label: 'The homeowner files a claim', effects: [{ type: 'delay', days: 3 }, { type: 'passings', pct: -10 }] } }
+          ] },
+        { id: 'cons-mud-in-yard', stage: 'construction', title: 'Mud in the yard',
+          text: 'Drilling fluid is bubbling up in someone\'s front yard.',
+          options: [
+            { kind: 'safe', label: 'Stop and clean up', effects: [{ type: 'delay', days: 1.5 }] },
+            { kind: 'risky', label: 'Keep drilling and clean up after', chance: 0.4, bonus: 'M',
+              success: { label: 'The bore finishes first', effects: [] },
+              failure: { label: 'The neighbors complain', effects: [{ type: 'delay', days: 2.5 }, { type: 'passings', pct: -5 }] } }
+          ] },
+        { id: 'cons-collapsed-duct', stage: 'construction', title: 'Collapsed duct',
+          text: 'The existing duct you planned to reuse has collapsed halfway along.',
+          options: [
+            { kind: 'safe', label: 'Dig out the collapsed section', effects: [{ type: 'delay', days: 2 }] },
+            { kind: 'risky', label: 'Try to push the cable through anyway', chance: 0.4, bonus: 'M',
+              success: { label: 'It goes through', effects: [] },
+              failure: { label: 'It jams halfway', effects: [{ type: 'delay', days: 3 }] } }
+          ] },
+        { id: 'cons-fresh-driveway', stage: 'construction', title: 'Fresh driveway',
+          text: 'The homeowner paved a new driveway the day before your bore.',
+          options: [
+            { kind: 'safe', label: 'Bore under it', effects: [{ type: 'delay', days: 1 }] },
+            { kind: 'risky', label: 'Ask to cut a narrow slot', chance: 0.45, bonus: 'S',
+              success: { label: 'They say yes', effects: [] },
+              failure: { label: 'They say no, loudly', effects: [{ type: 'delay', days: 1.5 }, { type: 'passings', pct: -5 }] } }
           ] },
         { id: 'act-window-missed', stage: 'activation', title: 'Maintenance window missed',
           text: 'The cut window closed before one housing was spliced.',
           options: [
             { kind: 'safe', label: 'Wait for the next window', effects: [{ type: 'delay', days: 1 }] },
-            { kind: 'risky', label: 'Request an emergency window', requires: { stage: 'activation', minSlots: 2 }, chance: 0.6,
-              success: { label: 'Emergency window approved', effects: [{ type: 'slot', stage: 'activation', add: -1, days: 1 }] },
-              failure: { label: 'Emergency window denied', effects: [{ type: 'slot', stage: 'activation', add: -1, days: 1 }, { type: 'delay', days: 1.5 }] },
-              fallback: { label: 'Escalate to network ops', chance: 0.5,
-                success: { label: 'Network ops opens a window', effects: [] },
-                failure: { label: 'Escalation stalls', effects: [{ type: 'delay', days: 2 }] } } }
+            { kind: 'risky', label: 'Request an emergency window', chance: 0.45, bonus: 'S',
+              success: { label: 'Emergency window approved', effects: [] },
+              failure: { label: 'Emergency window denied', effects: [{ type: 'delay', days: 2 }, { type: 'slot', add: -1, days: 1 }] } }
           ] },
         { id: 'act-light-levels', stage: 'activation', title: 'Light levels failing',
           text: 'Optical light levels are out of spec at the node.',
           options: [
             { kind: 'safe', label: 'Re-splice every housing', effects: [{ type: 'everyHousing', days: 0.4 }] },
-            { kind: 'risky', label: 'Re-test once and cut over', chance: 0.6,
+            { kind: 'risky', label: 'Re-test once and cut over', chance: 0.4, bonus: 'M',
               success: { label: 'Re-test passes', effects: [] },
-              failure: { label: 'Re-test fails; full re-splice plus cleanup', effects: [{ type: 'everyHousing', days: 1 }] } }
+              failure: { label: 'Re-test fails; full re-splice plus cleanup', effects: [{ type: 'everyHousing', days: 1.25 }] } }
+          ] },
+        { id: 'act-no-ports', stage: 'activation', title: 'No free ports',
+          text: 'The hub has no free fiber ports for this Job.',
+          options: [
+            { kind: 'safe', label: 'Wait for a new port card', effects: [{ type: 'delay', days: 1.5 }] },
+            { kind: 'risky', label: 'Borrow ports from a finished Job', chance: 0.45, bonus: 'M',
+              success: { label: 'The ports are free', effects: [] },
+              failure: { label: 'Both Jobs need them back', effects: [{ type: 'delay', days: 1 }, { type: 'other', days: 1 }] } }
+          ] },
+        { id: 'act-missing-device', stage: 'activation', title: 'Nobody can find it',
+          text: 'A device on the drawings can\'t be found in the field. Three people have looked.',
+          options: [
+            { kind: 'safe', label: 'Walk the whole route', effects: [{ type: 'delay', days: 1 }] },
+            { kind: 'risky', label: 'Activate without it', chance: 0.4, bonus: 'M',
+              success: { label: 'It wasn\'t needed', effects: [] },
+              failure: { label: 'It was needed', effects: [{ type: 'delay', days: 2.5 }, { type: 'passings', pct: -5 }] } }
+          ] },
+        { id: 'act-node-down', stage: 'activation', title: 'Node won\'t come up',
+          text: 'The node powers on but won\'t activate.',
+          options: [
+            { kind: 'safe', label: 'Swap the module', effects: [{ type: 'delay', days: 1 }] },
+            { kind: 'risky', label: 'Reboot it and hope', chance: 0.45, bonus: 'S',
+              success: { label: 'It comes up', effects: [] },
+              failure: { label: 'It doesn\'t', effects: [{ type: 'delay', days: 2 }] } }
+          ] },
+        { id: 'act-core-router', stage: 'activation', title: 'Core router fault', shape: 'wide',
+          text: 'The hub\'s core router threw a fault in the middle of a change.',
+          options: [
+            { kind: 'safe', label: 'Roll the change back', effects: [{ type: 'stop', days: 1 }] },
+            { kind: 'risky', label: 'Push the change through', chance: 0.4, bonus: 'L',
+              success: { label: 'The change goes through', effects: [] },
+              failure: { label: 'The fault spreads', effects: [{ type: 'stop', days: 1.5 }, { type: 'every', days: 0.5, carry: 'everyHousing' }] } }
+          ] },
+        { id: 'act-provisioning-down', stage: 'activation', title: 'Provisioning down', shape: 'wide',
+          text: 'The provisioning system is down for an upgrade that was supposed to take an hour.',
+          options: [
+            { kind: 'safe', label: 'Wait for it', effects: [{ type: 'slow', pct: 50, days: 1 }] },
+            { kind: 'risky', label: 'Provision by hand', chance: 0.45, bonus: 'S',
+              success: { label: 'Every entry checks out', effects: [] },
+              failure: { label: 'Typos', effects: [{ type: 'every', days: 1 }] } }
+          ] },
+        { id: 'act-landscaper', stage: 'activation', title: 'Landscaper strike',
+          text: 'A landscaper put a shovel through the new line the day before cutover.',
+          options: [
+            { kind: 'safe', label: 'Re-splice the damaged section', effects: [{ type: 'delay', days: 1.5 }] },
+            { kind: 'risky', label: 'Patch it with what\'s on the truck', chance: 0.45, bonus: 'S',
+              success: { label: 'The patch holds', effects: [] },
+              failure: { label: 'The patch fails', effects: [{ type: 'delay', days: 2 }] } }
+          ] },
+        { id: 'act-no-splicers', stage: 'activation', title: 'No splicers', shape: 'wide',
+          text: 'Every splicing crew in the region is booked.',
+          options: [
+            { kind: 'safe', label: 'Wait for an opening', effects: [{ type: 'slot', add: -1, days: 3 }] },
+            { kind: 'risky', label: 'Hire a crew from another contractor', chance: 0.4, bonus: 'M',
+              success: { label: 'A crew is free', effects: [] },
+              failure: { label: 'Their crew is booked too', effects: [{ type: 'slot', add: -1, days: 4 }] } }
+          ] },
+        { id: 'act-labels-missing', stage: 'activation', title: 'Labels missing',
+          text: 'The closeout inspection flagged missing labels on every housing.',
+          options: [
+            { kind: 'safe', label: 'Label everything', effects: [{ type: 'everyHousing', days: 0.25 }] },
+            { kind: 'risky', label: 'Label only the ones they checked', chance: 0.45, bonus: 'S',
+              success: { label: 'They check the same ones', effects: [] },
+              failure: { label: 'They check different ones', effects: [{ type: 'everyHousing', days: 0.6 }] } }
+          ] },
+        { id: 'cal-holiday-closure', stage: 'permit', title: 'Holiday closure', kind: 'calendar', shape: 'wide', months: [12],
+          text: 'The city\'s permit office is closing for the holidays.',
+          options: [
+            { kind: 'safe', label: 'Wait for the new year', effects: [{ type: 'stop', days: 2 }] },
+            { kind: 'risky', label: 'Get everything stamped before close', chance: 0.4, bonus: 'M',
+              success: { label: 'Stamped before close', effects: [] },
+              failure: { label: 'They closed early', effects: [{ type: 'stop', days: 3 }] } }
+          ] },
+        { id: 'cal-budget-freeze', stage: 'construction', title: 'Budget freeze', kind: 'calendar', shape: 'wide', months: [11, 12],
+          text: 'Finance has frozen new spending until next year.',
+          options: [
+            { kind: 'safe', label: 'Hold new work', effects: [{ type: 'slot', add: -1, days: 3 }] },
+            { kind: 'risky', label: 'Get an exception signed', chance: 0.4, bonus: 'M',
+              success: { label: 'Exception signed', effects: [] },
+              failure: { label: 'Exception denied', effects: [{ type: 'slot', add: -1, days: 5 }] } }
+          ] },
+        { id: 'cal-summer-vacations', stage: 'design', title: 'Summer vacations', kind: 'calendar', shape: 'wide', months: [7, 8],
+          text: 'Half the design team is on vacation at the same time.',
+          options: [
+            { kind: 'safe', label: 'Spread the work out', effects: [{ type: 'slot', add: -1, days: 3 }] },
+            { kind: 'risky', label: 'Ask the rest to cover', chance: 0.45, bonus: 'S',
+              success: { label: 'They cover it', effects: [] },
+              failure: { label: 'They cover it, slowly', effects: [{ type: 'slow', pct: 30, days: 'week' }] } }
+          ] },
+        { id: 'cal-weight-limits', stage: 'construction', title: 'Spring weight limits', kind: 'calendar', shape: 'wide', months: [3, 4],
+          text: 'Spring weight limits keep heavy trucks off the back roads.',
+          options: [
+            { kind: 'safe', label: 'Wait for the limits to lift', effects: [{ type: 'slot', add: -1, days: 4 }] },
+            { kind: 'risky', label: 'Use smaller rigs', chance: 0.45, bonus: 'M',
+              success: { label: 'Smaller rigs do the job', effects: [] },
+              failure: { label: 'Smaller rigs, smaller progress', effects: [{ type: 'slow', pct: 40, days: 2 }] } }
+          ] },
+        { id: 'wx-ice-storm', stage: 'construction', title: 'Ice storm', kind: 'weather', shape: 'wide', months: [12, 1, 2],
+          text: 'An ice storm is forecast for tomorrow.',
+          options: [
+            { kind: 'safe', label: 'Stand the crews down', effects: [{ type: 'stop', days: 2 }] },
+            { kind: 'risky', label: 'Work through it', chance: 0.35, bonus: 'W',
+              success: { label: 'The storm misses', effects: [] },
+              failure: { label: 'Ice damage', effects: [{ type: 'stop', days: 1 }, { type: 'every', days: 1.5 }] } }
+          ] },
+        { id: 'wx-atmospheric-river', stage: 'construction', title: 'Atmospheric river', kind: 'weather', shape: 'wide', months: [10, 11, 12, 1, 2, 3, 4],
+          text: 'Days of heavy rain are on the way. Bore pits will flood.',
+          options: [
+            { kind: 'safe', label: 'Slow down and pump', effects: [{ type: 'slow', pct: 50, days: 3 }] },
+            { kind: 'risky', label: 'Keep drilling', chance: 0.35, bonus: 'W',
+              success: { label: 'The pits hold', effects: [] },
+              failure: { label: 'The pits flood', effects: [{ type: 'every', days: 2 }] } }
+          ] },
+        { id: 'wx-heat-wave', stage: 'activation', title: 'Heat wave', kind: 'weather', shape: 'wide', months: [6, 7, 8],
+          text: 'The hub\'s cooling can\'t keep up with the heat.',
+          options: [
+            { kind: 'safe', label: 'Hold all cutovers', effects: [{ type: 'stop', days: 1.5 }] },
+            { kind: 'risky', label: 'Keep cutting over', chance: 0.35, bonus: 'W',
+              success: { label: 'The cooling holds', effects: [] },
+              failure: { label: 'The equipment overheats', effects: [{ type: 'stop', days: 2 }, { type: 'every', days: 1, carry: 'everyHousing' }] } }
+          ] },
+        { id: 'wx-wildfire-smoke', stage: 'construction', title: 'Wildfire smoke', kind: 'weather', shape: 'wide', months: [7, 8, 9],
+          text: 'Smoke has made outdoor work unsafe.',
+          options: [
+            { kind: 'safe', label: 'Send crews home', effects: [{ type: 'stop', days: 2 }] },
+            { kind: 'risky', label: 'Move crews to indoor work', chance: 0.4, bonus: 'W',
+              success: { label: 'Enough indoor work', effects: [] },
+              failure: { label: 'The indoor work runs out', effects: [{ type: 'stop', days: 3 }] } }
+          ] },
+        { id: 'wx-windstorm', stage: 'construction', title: 'Windstorm', kind: 'weather', shape: 'wide', months: [10, 11, 12, 1, 2, 3],
+          text: 'High winds took lines down across the region. The utilities want every crew for storm repair.',
+          options: [
+            { kind: 'safe', label: 'Lend them your crews', effects: [{ type: 'slow', pct: 50, days: 3 }] },
+            { kind: 'risky', label: 'Keep your contractors on your Jobs', chance: 0.35, bonus: 'W',
+              success: { label: 'Nobody minds', effects: [] },
+              failure: { label: 'The pole owners hold your permits for a week', effects: [{ type: 'slot', add: -1, days: 5 }, { type: 'stop', days: 1 }] } }
+          ] },
+        { id: 'wx-snow-day', stage: 'ce', title: 'Snow day', kind: 'weather', shape: 'wide', months: [1, 2],
+          text: 'Snow has closed the roads. Survey crews can\'t go out.',
+          options: [
+            { kind: 'safe', label: 'Wait for the plows', effects: [{ type: 'slow', pct: 50, days: 2 }] },
+            { kind: 'risky', label: 'Survey from aerial imagery', chance: 0.4, bonus: 'W',
+              success: { label: 'The imagery is good enough', effects: [] },
+              failure: { label: 'Design finds the gaps', effects: [{ type: 'every', days: 1, carry: 'later', stage: 'design' }] } }
+          ] },
+        { id: 'fun-badger', stage: 'construction', title: 'Badger', kind: 'fun',
+          text: 'A badger has dug up the freshly placed line. It looks pleased with itself.',
+          options: [
+            { kind: 'safe', label: 'Call wildlife services', effects: [{ type: 'delay', days: 1.5 }] },
+            { kind: 'risky', label: 'Negotiate with the badger', chance: 0.4, bonus: 'M',
+              success: { label: 'It accepts a granola bar and leaves', effects: [] },
+              failure: { label: 'It brought friends', effects: [{ type: 'delay', days: 2.5 }] } }
+          ] },
+        { id: 'fun-overflow', stage: 'design', title: 'Overflow', kind: 'fun', shape: 'wide',
+          text: 'A toilet on the design floor has overflowed. The carpet is involved.',
+          options: [
+            { kind: 'safe', label: 'Work from the break room', effects: [{ type: 'slow', pct: 50, days: 1 }] },
+            { kind: 'risky', label: 'Hand someone a plunger', chance: 0.45, bonus: 'S',
+              success: { label: 'Hero of the floor', effects: [] },
+              failure: { label: 'It was not a plunger problem', effects: [{ type: 'stop', days: 1.5 }] } }
+          ] },
+        { id: 'fun-november-wave', stage: 'ce', title: 'The November wave', kind: 'fun', shape: 'wide', months: [11],
+          text: 'Four engineers start parental leave the same week. Someone counts back nine months and goes very quiet.',
+          options: [
+            { kind: 'safe', label: 'Spread their Jobs around', effects: [{ type: 'slot', add: -1, days: 4 }] },
+            { kind: 'risky', label: 'Bring in a contractor', chance: 0.4, bonus: 'M',
+              success: { label: 'The contractor starts Monday', effects: [] },
+              failure: { label: 'The contractor\'s baby arrives early', effects: [{ type: 'slot', add: -1, days: 5 }] } }
+          ] },
+        { id: 'fun-goose', stage: 'construction', title: 'Goose', kind: 'fun', months: [3, 4, 5],
+          text: 'A goose has nested on top of the pedestal you need to swap.',
+          options: [
+            { kind: 'safe', label: 'Wait for the goslings', effects: [{ type: 'delay', days: 2 }] },
+            { kind: 'risky', label: 'Approach the goose', chance: 0.35, bonus: 'M',
+              success: { label: 'The goose allows it', effects: [] },
+              failure: { label: 'The goose won', effects: [{ type: 'delay', days: 2 }, { type: 'slot', add: -1, days: 1 }] } }
+          ] },
+        { id: 'fun-fish-friday', stage: 'design', title: 'Fish Friday', kind: 'fun', shape: 'wide',
+          text: 'Someone microwaved fish. The design floor has emptied.',
+          options: [
+            { kind: 'safe', label: 'Wait for it to air out', effects: [{ type: 'slow', pct: 40, days: 1 }] },
+            { kind: 'risky', label: 'Open every window', chance: 0.45, bonus: 'S',
+              success: { label: 'Fresh air', effects: [] },
+              failure: { label: 'It\'s in the carpet now', effects: [{ type: 'slow', pct: 40, days: 2 }] } }
+          ] },
+        { id: 'fun-coffee-machine', stage: 'ce', title: 'Coffee machine', kind: 'fun', shape: 'wide',
+          text: 'The coffee machine is broken. Morale is a concept now.',
+          options: [
+            { kind: 'safe', label: 'Suffer', effects: [{ type: 'slow', pct: 40, days: 1 }] },
+            { kind: 'risky', label: 'Buy a new one on the company card', chance: 0.45, bonus: 'S',
+              success: { label: 'Morale restored', effects: [] },
+              failure: { label: 'Finance noticed', effects: [{ type: 'stop', days: 1 }] } }
+          ] },
+        { id: 'fun-reply-all', stage: 'permit', title: 'Reply-all', kind: 'fun', shape: 'wide',
+          text: 'Someone replied all to the whole company. Then 300 people replied all asking to be removed.',
+          options: [
+            { kind: 'safe', label: 'Mute it and wait', effects: [{ type: 'slow', pct: 50, days: 1 }] },
+            { kind: 'risky', label: 'Reply all asking everyone to stop', chance: 0.45, bonus: 'S',
+              success: { label: 'It worked, somehow', effects: [] },
+              failure: { label: 'You are now part of it', effects: [{ type: 'stop', days: 1 }] } }
+          ] },
+        { id: 'fun-squirrels', stage: 'activation', title: 'Squirrels', kind: 'fun',
+          text: 'Squirrels chewed through the new cable overnight. They left the old one alone.',
+          options: [
+            { kind: 'safe', label: 'Replace it', effects: [{ type: 'delay', days: 1 }] },
+            { kind: 'risky', label: 'Patch it and add a squirrel guard', chance: 0.45, bonus: 'S',
+              success: { label: 'The guard works', effects: [] },
+              failure: { label: 'They\'re back', effects: [{ type: 'delay', days: 2 }] } }
+          ] },
+        { id: 'fun-drone-tree', stage: 'ce', title: 'Drone in a tree', kind: 'fun',
+          text: 'The survey drone is stuck in a tree.',
+          options: [
+            { kind: 'safe', label: 'Wait for a ladder', effects: [{ type: 'delay', days: 1 }] },
+            { kind: 'risky', label: 'Throw a shoe at it', chance: 0.4, bonus: 'S',
+              success: { label: 'Direct hit', effects: [] },
+              failure: { label: 'The shoe is also in the tree', effects: [{ type: 'delay', days: 1.5 }] } }
+          ] },
+        { id: 'fun-retirement-party', stage: 'permit', title: 'Retirement party', kind: 'fun', shape: 'wide',
+          text: 'The permit reviewer\'s retirement party is today. The whole office is there.',
+          options: [
+            { kind: 'safe', label: 'Wait until tomorrow', effects: [{ type: 'stop', days: 1 }] },
+            { kind: 'risky', label: 'Bring a card and your permit', chance: 0.45, bonus: 'M',
+              success: { label: 'Signed between slices', effects: [] },
+              failure: { label: 'Read the room', effects: [{ type: 'every', days: 0.75 }] } }
+          ] },
+        { id: 'fun-knocking-vault', stage: 'construction', title: 'The knocking vault', kind: 'fun', months: [10],
+          text: 'Crews refuse to open the vault behind the old cemetery. They say they heard knocking.',
+          options: [
+            { kind: 'safe', label: 'Wait for a daylight crew', effects: [{ type: 'delay', days: 1 }] },
+            { kind: 'risky', label: 'Open it anyway', chance: 0.4, bonus: 'M',
+              success: { label: 'Just a raccoon', effects: [] },
+              failure: { label: 'Definitely not just a raccoon', effects: [{ type: 'delay', days: 2 }, { type: 'slot', add: -1, days: 1 }] } }
+          ] },
+        { id: 'fun-rack-spider', stage: 'activation', title: 'Rack spider', kind: 'fun',
+          text: 'A very large spider lives in the hub rack now.',
+          options: [
+            { kind: 'safe', label: 'Wait for someone brave', effects: [{ type: 'delay', days: 1 }] },
+            { kind: 'risky', label: 'Relocate it with a cup', chance: 0.45, bonus: 'S',
+              success: { label: 'Relocated', effects: [] },
+              failure: { label: 'There were two', effects: [{ type: 'delay', days: 2 }] } }
+          ] },
+        { id: 'fun-parade', stage: 'construction', title: 'Parade', kind: 'fun', months: [6, 7],
+          text: 'A parade is on your work route today. Your crew is technically in it.',
+          options: [
+            { kind: 'safe', label: 'Pack up until it passes', effects: [{ type: 'delay', days: 1 }] },
+            { kind: 'risky', label: 'Wave and keep working', chance: 0.45, bonus: 'M',
+              success: { label: 'Great photos for the newsletter', effects: [] },
+              failure: { label: 'Very bad photos', effects: [{ type: 'passings', pct: -5 }] } }
+          ] },
+        { id: 'fun-wrong-scale', stage: 'design', title: 'Wrong scale', kind: 'fun',
+          text: 'The plotter printed every sheet at the wrong scale. All 400 of them.',
+          options: [
+            { kind: 'safe', label: 'Reprint everything', effects: [{ type: 'delay', days: 1 }] },
+            { kind: 'risky', label: 'Tell everyone to squint', chance: 0.4, bonus: 'S',
+              success: { label: 'Everyone squints', effects: [] },
+              failure: { label: 'Construction squints too', effects: [{ type: 'later', stage: 'construction', days: 1, perHousing: true }] } }
+          ] },
+        { id: 'fun-wasps', stage: 'activation', title: 'Wasps', kind: 'fun', months: [5, 6, 7, 8, 9],
+          text: 'Wasps have moved into the housing.',
+          options: [
+            { kind: 'safe', label: 'Call pest control', effects: [{ type: 'delay', days: 1.5 }] },
+            { kind: 'risky', label: 'Work fast and quietly', chance: 0.4, bonus: 'M',
+              success: { label: 'In and out', effects: [] },
+              failure: { label: 'The wasps noticed', effects: [{ type: 'delay', days: 2 }, { type: 'slot', add: -1, days: 1 }] } }
+          ] },
+        { id: 'fun-printer-jam', stage: 'permit', title: 'Printer jam', kind: 'fun',
+          text: 'The printer has jammed with the permit application inside it.',
+          options: [
+            { kind: 'safe', label: 'Wait for the repair tech', effects: [{ type: 'delay', days: 1 }] },
+            { kind: 'risky', label: 'Hit it', chance: 0.45, bonus: 'S',
+              success: { label: 'It respects you now', effects: [] },
+              failure: { label: 'It printed 600 blank pages', effects: [{ type: 'delay', days: 1.5 }] } }
+          ] },
+        { id: 'fun-clocks-changed', stage: 'design', title: 'Clocks changed', kind: 'fun', shape: 'wide', months: [3, 11],
+          text: 'The clocks changed here but not where the design team is. Every meeting is an hour off.',
+          options: [
+            { kind: 'safe', label: 'Reschedule everything', effects: [{ type: 'slow', pct: 40, days: 1 }] },
+            { kind: 'risky', label: 'Just show up and see', chance: 0.45, bonus: 'S',
+              success: { label: 'Everyone shows up', effects: [] },
+              failure: { label: 'Nobody showed up, twice', effects: [{ type: 'stop', days: 1 }] } }
+          ] },
+        { id: 'fun-keys-in-truck', stage: 'construction', title: 'Keys in the truck', kind: 'fun',
+          text: 'The crew locked the keys in the bucket truck. With the truck running.',
+          options: [
+            { kind: 'safe', label: 'Call a locksmith', effects: [{ type: 'delay', days: 1 }] },
+            { kind: 'risky', label: 'Coat hanger', chance: 0.45, bonus: 'S',
+              success: { label: 'Like a pro', effects: [] },
+              failure: { label: 'The coat hanger is in the truck too', effects: [{ type: 'delay', days: 1.5 }] } }
+          ] },
+        { id: 'fun-fire-drill', stage: 'ce', title: 'Fire drill', kind: 'fun', shape: 'wide',
+          text: 'Surprise fire drill. Then a second one, because nobody left during the first.',
+          options: [
+            { kind: 'safe', label: 'Go outside like an adult', effects: [{ type: 'stop', days: 0.5 }] },
+            { kind: 'risky', label: 'Stay at your desk', chance: 0.45, bonus: 'S',
+              success: { label: 'Nobody checks', effects: [] },
+              failure: { label: 'The fire marshal took names', effects: [{ type: 'stop', days: 1.5 }] } }
+          ] },
+        { id: 'fun-lost-translation', stage: 'design', title: 'Lost in translation', kind: 'fun',
+          text: 'The design team translated \'pedestal\' as \'statue base\'. The drawings are very fancy now.',
+          options: [
+            { kind: 'safe', label: 'Send corrections', effects: [{ type: 'delay', days: 1 }] },
+            { kind: 'risky', label: 'Let Construction figure it out', chance: 0.45, bonus: 'S',
+              success: { label: 'Construction figures it out', effects: [] },
+              failure: { label: 'Construction builds a statue base', effects: [{ type: 'later', stage: 'construction', days: 1.5 }] } }
+          ] },
+        { id: 'fun-pottery', stage: 'construction', title: 'Very old pottery', kind: 'fun',
+          text: 'Crews dug up what looks like very old pottery.',
+          options: [
+            { kind: 'safe', label: 'Stop and call an archaeologist', effects: [{ type: 'delay', days: 2.5 }] },
+            { kind: 'risky', label: 'It\'s probably just a flowerpot', chance: 0.35, bonus: 'L',
+              success: { label: 'It was a flowerpot', effects: [] },
+              failure: { label: 'It was not a flowerpot', effects: [{ type: 'delay', days: 3 }, { type: 'passings', pct: -10 }] } }
+          ] },
+        { id: 'fun-woodpecker', stage: 'construction', title: 'Woodpecker', kind: 'fun',
+          text: 'A woodpecker is working on the new pole. Diligently.',
+          options: [
+            { kind: 'safe', label: 'Wait it out', effects: [{ type: 'delay', days: 1 }] },
+            { kind: 'risky', label: 'Hang a plastic owl', chance: 0.4, bonus: 'S',
+              success: { label: 'The owl works', effects: [] },
+              failure: { label: 'The woodpecker likes the owl', effects: [{ type: 'delay', days: 1.5 }] } }
+          ] },
+        { id: 'fun-beavers', stage: 'construction', title: 'Beavers', kind: 'fun',
+          text: 'Beavers chewed through a conduit buried three feet down. Nobody knows how.',
+          options: [
+            { kind: 'safe', label: 'Replace the section', effects: [{ type: 'delay', days: 2 }] },
+            { kind: 'risky', label: 'Relocate the beavers', chance: 0.35, bonus: 'M',
+              success: { label: 'The beavers move on', effects: [] },
+              failure: { label: 'The beavers relocated you', effects: [{ type: 'delay', days: 3 }] } }
+          ] },
+        { id: 'fun-back-scratcher', stage: 'activation', title: 'Back scratcher', kind: 'fun',
+          text: 'A herd of cows is using the new pedestal as a back scratcher.',
+          options: [
+            { kind: 'safe', label: 'Put up a fence', effects: [{ type: 'delay', days: 1 }] },
+            { kind: 'risky', label: 'Ask the farmer to move them', chance: 0.45, bonus: 'S',
+              success: { label: 'The farmer was delighted to help', effects: [] },
+              failure: { label: 'The cows were delighted to stay', effects: [{ type: 'delay', days: 1.5 }] } }
+          ] },
+        { id: 'fun-team-building', stage: 'ce', title: 'Team-building day', kind: 'fun', shape: 'wide',
+          text: 'Today is the mandatory team-building day. There will be trust falls.',
+          options: [
+            { kind: 'safe', label: 'Go and fall', effects: [{ type: 'stop', days: 1 }] },
+            { kind: 'risky', label: 'Claim a site visit', chance: 0.45, bonus: 'S',
+              success: { label: 'Nobody checks', effects: [] },
+              failure: { label: 'Your manager saw your car in the lot', effects: [{ type: 'stop', days: 1.5 }] } }
           ] }
       ]
     },

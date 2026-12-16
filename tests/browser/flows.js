@@ -3769,7 +3769,8 @@ flows['abilities'] = async function (env) {
 flows['ability-issue'] = async function (env) {
   const saved = [];
   let g = await env.game();
-  await importAbilityBackup(env, g, { own: ['emergency-locate', 'second-look'], slots: ['emergency-locate', 'second-look', null], issueIn: ['construction'] });
+  // Build 18 step 3: Locate miss (fixed: a Safe that sends the Job back adds no work to a bar here).
+  await importAbilityBackup(env, g, { own: ['emergency-locate', 'second-look'], slots: ['emergency-locate', 'second-look', null], issueIn: ['construction'], templates: ['cons-locate-miss'] });
   await g.waitScreen('issue');
   let c = await g.run(() => { const d = document.querySelector('[data-test="dialog"]'), a = d.querySelector('[data-test="issue-ability"]'), p = d.querySelector('[data-test="issue-confirm"]');
     return { n: d.querySelectorAll('.ocard').length, ready: a && a.dataset.ready, role: a && a.getAttribute('role'), text: a && a.textContent, primary: p.textContent.trim() }; });
@@ -3790,7 +3791,7 @@ flows['ability-issue'] = async function (env) {
   env.check(abSlot(d, 'emergency-locate').status === 'cooling', 'Emergency Locate is cooling');
   // The same issue with Emergency Locate cooling: the third card is hatched, "Ready in", and cannot be chosen.
   g = await env.game();
-  const b = await importAbilityBackup(env, g, { own: ['emergency-locate', 'second-look'], slots: ['emergency-locate', 'second-look', null], issueIn: ['construction'], cooling: { 'emergency-locate': 2.5 } });
+  const b = await importAbilityBackup(env, g, { own: ['emergency-locate', 'second-look'], slots: ['emergency-locate', 'second-look', null], issueIn: ['construction'], templates: ['cons-locate-miss'], cooling: { 'emergency-locate': 2.5 } });
   await g.waitScreen('issue');
   c = await g.run(() => { const a = document.querySelector('[data-test="issue-ability"]'); return { ready: a.dataset.ready, role: a.getAttribute('role'), text: a.textContent, bg: getComputedStyle(a).backgroundImage }; });
   env.check(c.ready === 'false' && c.role !== 'radio' && /Ready in 3w/.test(c.text) && /repeating-linear-gradient/.test(c.bg), 'cooling, the third card is hatched and reads "Ready in 3w"; it is not a choice');
@@ -3833,6 +3834,9 @@ flows['ability-issue'] = async function (env) {
   await g.click('issue-result-continue');
   await g.waitFor(() => !document.querySelector('[data-test="dialog"]').hasAttribute('data-test-screen'), [], 3000, 'the result closes on Continue');
   env.check(abSlot(await g.run(pageDock), 'second-look').status === 'cooling', 'Second Look is cooling');
+  // Build 18 step 3 (spec 3): the toast gives the odds of the roll that decided it (the re-roll's 100%, not the first 0%).
+  const toastTip = await g.run(() => (document.querySelector('[data-test="issue-result-text"]') || {}).dataset.tip || '');
+  env.check(/^Risky choice: SUCCESS \(100% success odds\)/.test(toastTip), 'the toast shows the deciding roll\'s odds: ' + toastTip.split('|')[0]);
   // The auto-clicker's ticking icon in the Design head clicks while the week runs (the loaded backup starts paused).
   if (await g.run(() => window.idlePMState.paused)) await g.click('pause');
   const a0 = await g.run(() => { const i = document.querySelector('[data-test="auto-icon"][data-stage="design"]'); return i ? +i.dataset.clicks : -1; });
@@ -4030,7 +4034,7 @@ flows['phone-abilities'] = async function (env) {
   // The issue popup's third card on a 375 x 667 phone (Build 15.0: full-width rows, Safe, Risky, then the ability; the body
   // scrolls if needed), chosen by tap; after, its stamp (the ability's name) reads in full in its row.
   let h = await env.touchGame(); h.touch = true; await h.page.mobileViewport(375, 667);
-  await importAbilityBackup(env, h, { own: ['emergency-locate'], slots: ['emergency-locate', null, null], issueIn: ['construction'] });
+  await importAbilityBackup(env, h, { own: ['emergency-locate'], slots: ['emergency-locate', null, null], issueIn: ['construction'], templates: ['cons-locate-miss'] });
   await h.waitScreen('issue'); // at 375 x 667 waitScreen checks the rows (pageIssueRows)
   let rows = await h.run(pageIssueRows);
   env.check(rows.order === 'safe,risky,ability' && !rows.problems.length, '375 x 667: Safe, Risky and the ability card are stacked full-width rows with all their text (' + (rows.problems.join('; ') || rows.order + (rows.scrolls ? ', the body scrolls' : '')) + ')');

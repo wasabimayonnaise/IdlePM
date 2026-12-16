@@ -133,7 +133,7 @@
           U('Plan Checker Liaison', ability('Pre-Submittal Meeting', 5, 'the next 2 Permitting issues are skipped'))],
           A: [
             U('Calculated Risk', { type: 'risky', per: 3 }),
-            U('Revision Desk', ability('Fast Resubmit', 5, 'a Job sent back to Design stays in Permitting, progress kept')),
+            U('Revision Desk', ability('Fast Resubmit', 5, 'a Job sent back by a lost roll stays put, progress kept')),
             U('Resubmittal Record', { type: 'riskyWin', amount: RISKY_WIN, lossShare: 0.25 })],
           B: [
             U('Saved Progress', { type: 'savedProgress', per: 10 }),

@@ -42,7 +42,7 @@
       switch (e.type) {
         case 'delay': case 'other': return c + e.days;
         case 'everyHousing': return c + e.days * open(job);
-        case 'later': return c + e.days * (e.perHousing && job ? job.housings : 1);
+        case 'later': return e.stage === 'permit' && job && job.permitRequired === false ? c : c + e.days * (e.perHousing && job ? job.housings : 1); // no permit: never there
         case 'every': return c + actives(issue.stage).reduce(function (n, j) {
           return n + e.days * (e.carry === 'everyHousing' ? open(j) : e.carry === 'later' && e.perHousing ? j.housings : 1);
         }, 0);

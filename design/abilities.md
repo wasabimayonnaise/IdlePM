@@ -75,7 +75,7 @@ Kinds: **Instant** (fire from the dock), **Armed** (fire from the dock, waits fo
 | Second Look | Design | Peer Review | 4w (was 6w) | After a loss | A failed Design Risky roll is rolled again at +15% odds (15 percentage points, up to 95%; was the same odds) |
 | Redesign | Design | Value Engineering | 5w (was 6w) | Instant | The 2 Jobs in Design with the most housings get +30% passings (was 1 Job, +20%) |
 | Pre-Submittal Meeting | Permitting | Plan Checker Liaison | 5w (was 6w) | Armed | The next 2 Permitting issues are skipped (was 1) |
-| Fast Resubmit | Permitting | Revision Desk | 5w (was 8w) | After a loss | A Job sent back to Design stays in Permitting, progress kept |
+| Fast Resubmit | Permitting | Revision Desk | 5w (was 8w) | After a loss | A Job sent back by a lost roll stays put, progress kept |
 | Blanket Permit | Permitting | Master Agreement | 5w (was 6w) | Instant | The 4 Jobs at the front of the Permitting queue start 75% done (was 3, 50%) |
 | Spare Crew | Construction | Spare Crew | 4w (was 6w) | Instant | +3 Construction slots for the rest of the week (was +2) |
 | Emergency Locate | Construction | Utility Coordinator | 6w (was 8w) | Issue | The open Construction issue costs nothing |
@@ -111,7 +111,7 @@ Kinds: **Instant** (fire from the dock), **Armed** (fire from the dock, waits fo
 - When a result is a loss that an equipped, **ready** After-a-loss ability covers, the result popup **holds open** (13.1's hold hook) and shows the offer strip under the cards (`R7-Result-Ability`): "<MILESTONE> ABILITY · SLOT n", the ability name, one line on what it does, and "Starts its N-week cooldown".
   - Second Look: a Design Risky loss. Footer: "Accept result" and primary "Second Look · roll again". Rolling again uses the odds plus 15 percentage points (up to 95%; "at +15% odds"); the stamp lifts, the card rolls again, and the new stamp lands. The new result stands (no second offer).
   - Rollback: an Activation Risky loss. Primary "Rollback · undo the added work". The stamp changes to ROLLBACK in the Activation colour and the added work is removed.
-  - Fast Resubmit: a Permitting result that sends a Job back to Design. Primary "Fast Resubmit · skip the trip". The Job stays in Permitting with its progress kept.
+  - Fast Resubmit: a lost Risky roll that sends a Job back (18.0: from Permitting or Construction, to Design or Permitting). Primary "Fast Resubmit · skip the trip". The Job stays where it is with its progress kept.
 - "Accept result" (or closing) keeps the ability ready for the next time.
 - When no such ability is ready, the result shows with Continue (14.0 follow-up: it no longer closes by itself; see section 14).
 
