@@ -177,6 +177,20 @@ function pageFit() {
     return (c.querySelector('.pc-name, .otitle, .perk-name').textContent) + (c.classList.contains('mcard') ? ' (mini)' : '') + (c.classList.contains('ocard') ? ' (' + c.getAttribute('data-test') + ')' : ' [' + (c.getAttribute('data-perk') || '') + ' ' + (c.getAttribute('data-rarity') || 'FC') + ']') + ': ' + e.dataset.fit;
   });
 }
+// 18.0: an issue's cards (desktop, before and after choosing) never cut their text: no clamp, nothing overflowing a card,
+// and every card in the row as tall as the tallest.
+function pageIssueCards() {
+  const problems = [], cards = Array.from(document.querySelectorAll('[data-test="dialog"] .choices.issue-choices > .ocard'));
+  cards.forEach(function (c) {
+    const name = c.getAttribute('data-test');
+    if (c.querySelector('.eff-clamp')) problems.push(name + ' clamps its text');
+    if (c.scrollHeight > c.clientHeight + 1) problems.push(name + ' overflows (' + c.scrollHeight + ' > ' + c.clientHeight + ')');
+    c.querySelectorAll('.otext, .otitle').forEach(function (t) { if (t.scrollHeight > t.clientHeight + 1 || t.scrollWidth > t.clientWidth + 1) problems.push(name + ' cuts "' + t.textContent.slice(0, 40) + '"'); });
+  });
+  const hs = cards.map(function (c) { return Math.round(c.getBoundingClientRect().height); });
+  if (hs.length && Math.max.apply(null, hs) - Math.min.apply(null, hs) > 1) problems.push('cards of different heights: ' + hs.join(', '));
+  return { problems: problems, heights: hs };
+}
 // The full game state minus fields that keep changing while a page is merely open.
 function pageFingerprint() {
   return JSON.parse(JSON.stringify(window.idlePMState, function (k, v) { return k === 'visibleMs' || k === 'lastRealMs' ? undefined : v; }));
@@ -254,6 +268,10 @@ class Game {
       if (rows.problems.length) throw new Error('phone popup "' + r.screen + '" at ' + size + ': ' + rows.problems.join('; '));
       if (this.env.scrollChecked) this.env.scrollChecked.add(r.screen + ' rows @' + size + (rows.scrolls ? ' (body scrolls)' : ''));
       return;
+    }
+    if (r.screen === 'issue' || r.screen === 'issue-result') {
+      const ic = await this.run(pageIssueCards);
+      if (ic.problems.length) throw new Error('popup "' + r.screen + '" at ' + size + ': ' + ic.problems.join('; '));
     }
     if (r.over.length) throw new Error('popup "' + r.screen + '" scrolls at ' + size + ': ' + r.over.join('; '));
     if (this.env.scrollChecked) this.env.scrollChecked.add(r.screen + (size === '1440x900' ? '' : ' @' + size));
@@ -3501,7 +3519,8 @@ function abilityBackupFile(dir, opts) {
   if (opts.issueIn || opts.running) {
     // 17.0 step 6: only the asked-for milestones' issues while it plays on, so the cards dealt cannot decide whether one comes.
     const allIssues = s.config.issues.templates;
-    if (opts.issueIn) { s.config.issues.chance = 1; s.config.issues.templates = allIssues.filter((t) => opts.issueIn.indexOf(t.stage) >= 0); }
+    // opts.templates (18.0): only these issues among those milestones'.
+    if (opts.issueIn) { s.config.issues.chance = 1; s.config.issues.templates = allIssues.filter((t) => opts.issueIn.indexOf(t.stage) >= 0 && (!opts.templates || opts.templates.indexOf(t.id) >= 0)); }
     let t = 0;
     for (let w = 0; w < 8 && !(opts.issueIn && s.issue); w++) {
       if (w) { E.endWeek(s); if (s.phase === 'recap') E.continueToNextMonth(s); if (s.phase === 'draft') { const r = E.pickCard(s, 0); if (r.needsReplace) E.skipDraft ? E.skipDraft(s) : null; } }
@@ -3834,7 +3853,50 @@ flows['ability-issue'] = async function (env) {
   await g.waitNoScreen(3000);
   h = await g.run(() => ({ issue: !!window.idlePMState.issue, ready: window.IdlePM.engine.cooldownLeft(window.idlePMState, 'second-look'), out: window.idlePMState.lastIssueResult.outcome.success }));
   env.check(!h.issue && h.ready === 0 && h.out === false, 'Escape accepts the loss; Second Look keeps no cooldown');
+  // 18.0 (Step 2 review): Fast Resubmit changes the result without a new roll, so the chosen card says "rolled", not
+  // "rolled again"; and no card cuts its text (waitScreen checks the cards: no clamp, no overflow, one height).
+  g = await env.game();
+  await importAbilityBackup(env, g, { own: ['fast-resubmit'], slots: ['fast-resubmit', null, null], issueIn: ['permit'], templates: ['permit-drawings'] });
+  await g.waitScreen('issue');
+  await g.run(() => { window.idlePMState.issue.options[1].chance = 0; });
+  await g.click('issue-risky', 0, 'dialog');
+  await g.click('issue-confirm');
+  await g.waitScreen('issue-result');
+  await g.click('issue-use-ability');
+  await sleep(1500); // the stamp has landed
+  await g.waitScreen('issue-result');
+  h = await g.run(() => { const d = document.querySelector('[data-test="dialog"]'), ch = d.querySelector('[data-result="chosen"]');
+    return { label: ch && ch.querySelector('.ohead .label').textContent, detail: d.querySelector('.iss-result-detail').textContent, out: window.idlePMState.lastIssueResult.outcome,
+      cut: Array.from(d.querySelectorAll('.ocard .otext')).filter((t) => /…$/.test(t.textContent) || t.classList.contains('eff-clamp')).length }; });
+  env.check(h.out.ability === 'fast-resubmit' && h.label === 'rolled' && /Roll: City rejects/.test(h.detail) && h.cut === 0,
+    'Fast Resubmit: the card says "' + h.label + '" (no new roll), the detail "' + h.detail.slice(0, 80) + '…", no text cut');
+  await abShot(env, g, saved, 'desktop-fast-resubmit-result');
   env.check(g.page.errors.length === 0, 'no console errors: ' + g.page.errors.join(' | '));
+  // The same result on the four phone widths: DENIED (held), then Fast Resubmit's; every row whole, no text cut.
+  const cutText = () => Array.from(document.querySelectorAll('[data-test="dialog"] .ocard .otext, [data-test="dialog"] .ocard .otitle'))
+    .filter((t) => t.classList.contains('eff-clamp') || /…$/.test(t.textContent) || (getComputedStyle(t).webkitLineClamp || 'none') !== 'none' || t.scrollHeight > t.clientHeight + 1).map((t) => t.textContent.slice(0, 30));
+  for (const [w, ht] of PHONE_CHECK) {
+    const pg = await env.touchGame();
+    await pg.page.mobileViewport(w, ht);
+    pg.touch = true;
+    await importAbilityBackup(env, pg, { own: ['fast-resubmit'], slots: ['fast-resubmit', null, null], issueIn: ['permit'], templates: ['permit-drawings'] });
+    await pg.waitScreen('issue');
+    await pg.run(() => { window.idlePMState.issue.options[1].chance = 0; });
+    await pg.tap('issue-risky', 0, 'dialog');
+    await pg.tap('issue-confirm');
+    await pg.waitScreen('issue-result');
+    await sleep(1500);
+    let rows = await pg.run(pageIssueRows), cut = await pg.run(cutText);
+    env.check(!rows.problems.length && !cut.length, w + ' wide, DENIED: every row whole, no text cut' + (rows.problems.length || cut.length ? ' (' + rows.problems.concat(cut).join('; ') + ')' : ''));
+    await abShot(env, pg, saved, 'phone-' + w + '-permit-denied');
+    await pg.tap('issue-use-ability');
+    await sleep(1500);
+    rows = await pg.run(pageIssueRows); cut = await pg.run(cutText);
+    const lab = await pg.run(() => document.querySelector('[data-test="dialog"] [data-result="chosen"] .ohead .label').textContent);
+    env.check(!rows.problems.length && !cut.length && lab === 'rolled', w + ' wide, Fast Resubmit: "' + lab + '", every row whole, no text cut' + (rows.problems.length || cut.length ? ' (' + rows.problems.concat(cut).join('; ') + ')' : ''));
+    await abShot(env, pg, saved, 'phone-' + w + '-fast-resubmit');
+    env.check(pg.page.errors.length === 0, w + ' wide: no console errors: ' + pg.page.errors.join(' | '));
+  }
   if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
 };
 

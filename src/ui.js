@@ -1507,7 +1507,7 @@
     };
     if (res) {
       return '<div class="ocard o-' + o.kind + (res.chosen ? ' res-chosen' : ' res-other') + '" data-test="issue-' + o.kind + '" data-result="' + (res.chosen ? 'chosen' : 'other') + '">' +
-        '<span class="ohead"><span class="obadge">' + (risky ? 'RISKY' : 'SAFE') + '</span><span class="label">' + (res.chosen ? (risky ? (res.again ? 'rolled again' : 'rolled') : 'chosen') : 'not chosen') + '</span></span>' +
+        '<span class="ohead"><span class="obadge">' + (risky ? 'RISKY' : 'SAFE') + '</span><span class="label">' + (res.chosen ? (risky ? (res.again && res.reroll ? 'rolled again' : 'rolled') : 'chosen') : 'not chosen') + '</span></span>' +
         '<span class="otitle">' + esc(o.label) + '</span>' +
         '<span class="odds" aria-hidden="true">' + (risky ? '<span class="ok' + (won === false ? ' off' : '') + '" style="flex:' + pct + '"></span><span class="bad' + (won === true ? ' off' : '') + '" style="flex:' + (100 - pct) + '"></span>' : '<span class="safe"></span>') + '</span>' +
         '<span class="orows">' + (risky ? row(pct, 'ok', o.success.label, o.success.consequences) + row(100 - pct, 'bad', o.failure.label, o.failure.consequences)
@@ -1567,6 +1567,14 @@
       c.removeAttribute('data-tip'); c.removeAttribute('data-tip-title'); c.removeAttribute('aria-describedby');
       // The phone's issue rows (Build 15.0) grow with their text: nothing to fit (the stamp's slam would read as overflow).
       if (isPhone() && c.closest('.issue-choices')) return;
+      // 18.0: an issue's cards never cut their text. They grow (min-height, the row stretches every card to the tallest);
+      // text that would grow a card past its minimum steps down one size first, measured at the card's own height.
+      if (c.closest('.issue-choices')) {
+        c.style.alignSelf = 'flex-start';
+        if (c.offsetHeight > (parseFloat(getComputedStyle(c).minHeight) || 0) + 1) texts.forEach(function (t) { t.classList.add('eff-sm'); t.dataset.fit = 'sm'; });
+        c.style.alignSelf = '';
+        return;
+      }
       if (c.scrollHeight <= c.clientHeight + 1) return;
       texts.forEach(function (t) { t.classList.add('eff-sm'); t.dataset.fit = 'sm'; });
       if (c.scrollHeight <= c.clientHeight + 1) return;
@@ -1942,16 +1950,16 @@
       // The same frame as the issue (its strokes are hashed from 'issue'); the cards stay where they were. A held result
       // (Build 14) adds the offer strip under the cards, Accept result and the ability as the primary.
       const rec = issueHold.record, job = E.jobById(state, rec.jobId), st = FB.issueStamp(rec), o = rec.outcome;
-      const chosen = rec.options[rec.choice], again = issueHold.again, abv = issueHold.abCard;
+      const chosen = rec.options[rec.choice], again = issueHold.again, reroll = !!issueHold.reroll, abv = issueHold.abCard;
       const offer = issueHold.pending ? E.lossOffer(state) : null;
       const detail = '<div class="choice-detail has-sel iss-result-detail" data-test="choice-detail"><div class="cd-body"><b class="pd-name">' + esc(o.label) + '</b>' +
         '<span class="pd-eff">' + esc(o.consequences.join(' ')) + '</span>' + (chosen && chosen.kind === 'risky' && !o.ability && !offer ? '<span class="pd-eff off">' + esc(o.success ? chosen.failure.label + ': ' + chosen.failure.consequences.join(' ')
           : chosen.success.label + ': ' + chosen.success.consequences.join(' ')) + '</span>' : '') +
-        (again ? '<span class="pd-eff off">First roll: ' + esc(again.label) + '</span>' : '') + '</div></div>';
+        (again ? '<span class="pd-eff off">' + (reroll ? 'First roll: ' : 'Roll: ') + esc(again.label) + '</span>' : '') + '</div></div>';
       return { id: 'issue', label: offer ? 'Issue · result · waiting for you' : 'Issue · result · board paused', title: esc(rec.title), counter: '<span class="issue-badge">ISSUE</span>',
         body: issJob(rec, job) + '<p class="iss-text">' + esc(rec.text) + '</p>' +
           '<div class="choices issue-choices iss-result' + (abv ? ' three' : '') + '" data-test="choices" data-result="' + st.kind + '"' + (again ? ' data-again="1"' : '') + '>' +
-          rec.options.map(function (op, i) { return issueCard(op, i, { chosen: i === rec.choice, outcome: o, stamp: st, again: !!again }); }).join('') +
+          rec.options.map(function (op, i) { return issueCard(op, i, { chosen: i === rec.choice, outcome: o, stamp: st, again: !!again, reroll: reroll }); }).join('') +
           (abv ? abilityIssueCard(abv, { chosen: rec.choice === 2, stamp: st }) : '') + '</div>' +
           detail + (offer ? offerHtml(offer) : '') + '<p class="sr-only" role="status" aria-live="polite" data-test="issue-result-live"></p>',
         secondary: offer ? [secBtn('data-test="issue-accept" data-accept="1"', 'Accept result')] : undefined,
@@ -2270,8 +2278,8 @@
     const pending = !!rec.pending;
     issueHold = { id: rec.id + ':' + state.issueLog.length + (pending ? ':held' : ''), record: rec, abCard: abCard || null, pending: pending,
       token: pending ? null : SU.openPause(E, state, Date.now()), ready: false };
-    // Second Chance (cards v2): the lost first roll shows as "First roll", like Second Look's.
-    if (rec.outcome && rec.outcome.first) issueHold.again = rec.outcome.first;
+    // Second Chance (cards v2): the lost first roll shows as "First roll", like Second Look's (both real re-rolls).
+    if (rec.outcome && rec.outcome.first) { issueHold.again = rec.outcome.first; issueHold.reroll = true; }
     const hold = issueHold;
     setTimeout(function () { hold.ready = true; }, 0);
   }
@@ -2576,6 +2584,8 @@
     issueHold = null;
     startResult(state.lastIssueResult, prev.abCard);
     issueHold.again = prev.record.outcome;
+    // "ROLLED AGAIN" only for a real re-roll (Second Look); Fast Resubmit and Rollback change the result without one.
+    issueHold.reroll = state.lastIssueResult.outcome.ability === 'second-look';
     render();
   }
 
