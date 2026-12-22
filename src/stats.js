@@ -23,11 +23,19 @@
   const r2 = function (n) { return Math.round(n * 100) / 100; };
   const r3 = function (n) { return Math.round(n * 1000) / 1000; };
 
+  // The key real running time is counted under: the speed's name. Up to Build 18 it was the speed itself ('1', '1.5', '3',
+  // '5'); those times stay under their old keys and show as "Older speeds" (statsui.js), as those speeds are gone.
+  const SPEED_NAMES = ['slow', 'medium', 'fast'];
+  function speedKey(config, speed) {
+    const i = config.timeSpeeds.length === SPEED_NAMES.length ? config.timeSpeeds.findIndex(function (x) { return Math.abs(x - speed) < 1e-6; }) : -1;
+    return i >= 0 ? SPEED_NAMES[i] : String(speed);
+  }
+
   function create(config) {
     const stages = {};
     config.stages.forEach(function (st) { stages[st.id] = { busy: 0, avail: 0, queue: 0 }; });
     const bySpeed = {};
-    config.timeSpeeds.forEach(function (v) { bySpeed[String(v)] = 0; });
+    config.timeSpeeds.forEach(function (v) { bySpeed[speedKey(config, v)] = 0; });
     return {
       sim: { ms: 0, stages: stages, runMsBySpeed: bySpeed },
       perks: [],
@@ -53,7 +61,7 @@
   function onClock(state, simMs, speed) {
     const sim = state.stats && state.stats.sim;
     if (!live(sim) || !(simMs > 0)) return;
-    const k = String(speed);
+    const k = speedKey(state.config, speed);
     sim.runMsBySpeed[k] = (sim.runMsBySpeed[k] || 0) + simMs / speed;
   }
   // entry: { a: 'opening'|'take'|'replace'|'upgrade'|'skip'|'reroll', f?, r?, x? (replaced), xr?, from? }
@@ -100,10 +108,10 @@
       else if (i === idx) { raw.push(state.totals.rawPassings); bonus.push(state.totals.bonusPassings); }
       else { raw.push(null); bonus.push(null); }
     });
-    const bySource = { signOff: 0, fiscal: 0, payout: 0 };
+    const bySource = { signOff: 0, fiscal: 0, payout: 0, special: 0 };
     state.settlements.forEach(function (s) {
       const b = E.bonusBySource(s);
-      bySource.signOff += b.signOff; bySource.fiscal += b.fiscal;
+      bySource.signOff += b.signOff; bySource.fiscal += b.fiscal; bySource.special += b.special;
     });
     state.monthResults.forEach(function (r) { bySource.payout += r.payout || 0; });
     const year = E.fiscalYearView(state);
@@ -198,6 +206,8 @@
         avgHousings: jobs.length ? r2(jobs.reduce(function (n, j) { return n + j.housings; }, 0) / jobs.length) : null,
         biggest: biggest, cycleDays: { avg: done.length ? r2(cycleSum / done.length) : null, fastest: fastest, slowest: slowest },
         permitShare: known.length ? r3(permits / known.length) : null, permitKnown: known.length, scope: scope },
+      // Build 19: this year's Special Jobs (engine state.special.count).
+      special: Object.assign({}, state.special.count),
       stages: stages,
       clicks: clicks,
       // ability: an Issue ability chosen as the third card (Build 14); Second Look, Rollback and Fast Resubmit stay Risky.
@@ -232,6 +242,6 @@
   // A run's custom settings in the player's words (a save keeps the Settings tab's edits as 'stage settings').
   function optionsText(list) { return list.map(function (o) { return o === 'stage settings' ? 'edited slots or speeds' : o; }).join(', '); }
 
-  return { optionsText: optionsText, NOT_TRACKED: NOT_TRACKED, SOURCES: SOURCES, create: create, notTracked: notTracked, onStep: onStep, onClock: onClock, onPerk: onPerk,
+  return { SPEED_NAMES: SPEED_NAMES, speedKey: speedKey, optionsText: optionsText, NOT_TRACKED: NOT_TRACKED, SOURCES: SOURCES, create: create, notTracked: notTracked, onStep: onStep, onClock: onClock, onPerk: onPerk,
     onFollowUp: onFollowUp, onVisible: onVisible, onPause: onPause, snapshot: snapshot, validate: validate };
 });

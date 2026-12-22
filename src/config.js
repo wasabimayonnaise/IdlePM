@@ -685,12 +685,13 @@
       { name: 'December', target: 3650 }
     ],
     weeksPerMonth: 4,
-    weekSeconds: 60,
+    weekSeconds: 120,
     // Follow Up clicks count in game time. A click credits workDaysPerClickAt1x x the current speed, so clicking at a
-    // steady pace (per real second) credits the same work per game week at every speed. 0.004 workdays (2.4 work
-    // minutes) at 1x is 0.02 at 5x: half of Build 11's 0.04 at 5x. Automatic clicks (line D, Crew Check-In) run in game time
-    // too: their rate is per second of game time and each is worth the 1x value.
-    followUp: { workDaysPerClickAt1x: 0.004 },
+    // steady pace (per real second) credits the same work per game week at every speed. 0.002 workdays (1.2 work
+    // minutes) at slow, 1.6 minutes at medium, 3.2 at fast. Automatic clicks (line D, Crew Check-In) run in game time too:
+    // their rate is per second of game time and each is worth the slow value. Build 19 halved this one constant (it was
+    // 0.004) as the week went from 60 to 120 game seconds, so the work clicks do in a game week stayed the same.
+    followUp: { workDaysPerClickAt1x: 0.002 },
     // After a won year: next goal = last goal x goalGrowth + overshootShare x (raw passings - last goal), rounded to
     // roundTo. The twelve monthly base goals scale by the same factor and keep their shape.
     years: { goalGrowth: 1.3, overshootShare: 0.5, roundTo: 10 },
@@ -708,11 +709,30 @@
     tree: { startCost: 1000, baseCost: 900, posGrowth: 1.5, levelGrowth: 1.6, triangleMult: 4, endMult: 10, ownedGrowth: 1.1, roundTo: 10,
       capPerTriangle: 3, baseCaps: { circle: 2, square: 4, hex: 8, end: 2 }, startLevels: 3, startGrowth: 3, capPerStartLevel: 1, closeWeeks: [12, 24, 36, 48], riskyCap: 0.8, quarterBudget: 0.03 },
     maxPermanentPerks: 6,
-    timeSpeeds: [1, 1.5, 3, 5],
+    // Slow, medium, fast: a week lasts 120 / 90 / 45 real seconds. The player never sees these multipliers (Build 19).
+    // 4/3 and 8/3 are not exact numbers: compare speeds with engine speedIndex, never with ===.
+    timeSpeeds: [1, 4 / 3, 8 / 3],
     cardsPerDraft: 3,
     // Independent seeded streams; changing one does not shift the others.
     seeds: { arrivals: 1101, issues: 2202, draft: 3303, opening: 4404, risk: 5505, reroll: 6606 },
     rarityWeights: { C: 55, B: 30, A: 12, S: 3 },
+
+    // Special Jobs (Build 19; design/special-jobs.md). on: false (?special=0) switches all three off.
+    // hit: what a player's hit is worth at the slow speed (x the speed: 3 / 4 / 8), and what one automatic click does.
+    // count: how many a year, weeks: the weeks they may start in, gap: the least distance between two of a kind.
+    // escalation.clear: the weeks after its own that no other Escalation or Rework may start in. Passings are raw ones.
+    special: {
+      on: true, hit: 3,
+      escalation: { count: [4, 8], weeks: [3, 44], clear: 3, dueDays: 15, bonus: 500, maxHousings: 2,
+        hp: { ce: [270, 370], design: [340, 460], permit: [340, 460], construction: [510, 690], activation: [270, 370] },
+        // (Balance) the drawn HP times this: the first number in the first of `weeks`, the second in the last, a straight line between.
+        hpScale: [0.65, 1.25] },
+      golden: { count: [4, 8], weeks: [1, 46], gap: 3, maxPassings: 240, meter: 800, from: 1.5, to: 3 },
+      // Never in a month's first week (its Job must have cleared earlier in the month and be settled). earliest, latest: when
+      // it starts, as a share of the week; seconds: (Balance) the first number in the first of `weeks`, the second in the last, a
+      // straight line between, in whole seconds; perHousing: its weight is its Construction workdays plus this for each housing.
+      rework: { count: [5, 7], weeks: [14, 44], gap: 1, hits: 20, seconds: [20, 14], riseMs: 550, earliest: 0.05, latest: 0.45, perHousing: 1 }
+    },
 
     // One-time starting perk, dealt before January Week 1: the cards marked opening, one per milestone, C or B.
     openingDraft: { count: 3, rarities: ['C', 'B'] },

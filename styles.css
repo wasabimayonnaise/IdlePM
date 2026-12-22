@@ -12,10 +12,10 @@
   --line-100: #3A3260; --line-200: #4A3F78; --line-300: #5A4C93; --grid: rgba(155,123,255,0.08);
   --ink: #F2EEFF; --ink-muted: #D6CEF5; --ink-dim: #A89CCF; --ink-faint: #8A7FB5;
   --brand: #9B7BFF; --brand-light: #B79BFF; --brand-deep: #7B5CFF; --on-brand: #120F1C;
-  --gold: #FFD54A; --gold-light: #FFE28A; --gold-deep: #3A2F14;
+  --gold: #FFD54A; --gold-light: #FFE28A; --gold-deep: #3A2F14; --gold-well: #1B1408; --gold-line: rgba(255,213,74,.4); --gold-dark: #C99A1E;
   --crystal: #39F2C3; --crystal-light: #8CF7DD; --crystal-deep: #123029;
-  --boss: #FF4D6D; --boss-light: #FFB0BF; --boss-deep: #3A1426;
-  --rework: #FF4FB0; --rework-light: #FF8CCB; --rework-deep: #3A1230;
+  --boss: #FF4D6D; --boss-light: #FFB0BF; --boss-deep: #3A1426; --boss-line: rgba(255,77,109,.45); --boss-done: #5A1C34;
+  --rework-sheet: #000000; --rework-bone: #EFE8D2; --rework-gone: #332B52; --rework-eye: #B79BFF; --rework-late: #FF4D6D;
   --warn: #FF8A5C; --warn-deep: #2E1A22; --success: #5BE38A; --success-deep: #11291C; --alert-text: #FF9AAE; --scope-text: #FFC98A;
   --chip-raw: #5AB8FF; --chip-bonus: #FF6A8A;
   --tree-amber: #FFB547; /* tech tree line 2 (line 1 uses the blue #5AB8FF, line 3 brand-light, the start node brand) */
@@ -33,7 +33,7 @@
   --ink-line: #8A7FB5; --construction: rgba(90,184,255,0.17); --pencil: rgba(90,184,255,0.35);
   --press: inset 0 -4px 0 rgba(0,0,0,0.38); --pressed: inset 0 -1px 0 rgba(0,0,0,0.38); --trough: inset 0 4px 0 rgba(0,0,0,0.25);
   --glow-brand: 0 0 20px rgba(155,123,255,0.5); --glow-gold: 0 0 24px rgba(255,213,74,0.55); --glow-crystal: 0 0 22px rgba(57,242,195,0.35);
-  --glow-boss: 0 0 30px rgba(255,77,109,0.5); --glow-rework: 0 0 34px rgba(255,79,176,0.55); --frame: 0 30px 80px rgba(0,0,0,0.7);
+  --glow-boss: 0 0 30px rgba(255,77,109,0.5); --glow-rework: 0 0 44px 8px rgba(183,155,255,0.6); --frame: 0 30px 80px rgba(0,0,0,0.7);
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px;
   --radius-chip: 2px; --radius-sm: 2px; --radius-md: 0; --radius-lg: 0; --radius-xl: 0; --radius-2xl: 0; --radius-pill: 2px;
   /* 16.1 drafted corners: chamfer cuts (design/design-system.md, "Corners"). */
@@ -110,7 +110,7 @@ code { font-family: var(--font-mono); font-size: 12px; color: var(--ink-muted); 
 .balloon { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; border-radius: 50%; border: 1.2px solid currentColor;
   font: 700 9px/1 var(--font-mono); background: var(--bg-000); color: var(--ink-muted); }
 .balloon.n-neck { color: #fff; } .balloon.n-issue { color: var(--alert-text); } .balloon.n-report { color: var(--brand-light); }
-.balloon.n-goal { color: var(--success); } .balloon.n-tokens { color: var(--gold-light); } .balloon.n-rework { color: var(--rework-light); }
+.balloon.n-goal { color: var(--success); } .balloon.n-tokens { color: var(--gold-light); }
 .balloon[hidden] { display: none; }
 .pin { position: absolute; z-index: 2; pointer-events: none; }
 
@@ -154,13 +154,17 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .score > .fr { --lc: var(--ink-dim); } /* the main panel is drawn a little heavier */
 .score > .pin { right: -8px; top: -8px; }
 .score-head { display: flex; justify-content: space-between; gap: 8px; }
+.score-head > .label { white-space: nowrap; }
+/* Too narrow for one line (ui.js fitScoreHead): both labels break at their dot, which then goes. */
+.score-head.two .sh-dot { display: none; }
+.score-head.two .sh-part { display: block; }
 .score-row { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
 .score-chip { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; }
 .score-chip b { display: block; width: 100%; text-align: center; font: 700 26px/26px var(--font-mono); color: var(--on-brand); border-radius: var(--radius-chip); padding: 8px 4px; box-shadow: inset 0 -4px 0 rgba(0,0,0,.25); overflow: hidden; text-overflow: ellipsis; }
 .score-chip.raw b { background: var(--chip-raw); }
 /* The bonus chip is secondary to raw passings: small and outlined, in the Bonus counter's colours (design/components/Counter,
    the Surplus counter: a `gold` number on the panel's bg-100 inside a 2px line-100 outline, no glow). chip-bonus pink is
-   not used here: pink belongs to rework Jobs. */
+   not used. */
 .score-chip.bonus { flex: 0 0 auto; min-width: 104px; }
 .score-chip.bonus b { background: transparent; box-shadow: none; border: 2px solid var(--line-100); color: var(--gold); font-size: 18px; line-height: 20px; padding: 4px 12px; }
 .score-chip.total { flex: 1.4; }
@@ -235,10 +239,11 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .badge > .compass { position: absolute; inset: -9px; border-radius: 50%; border: 1px solid var(--pencil); transform: translate(var(--cx), var(--cy)); pointer-events: none; }
 .badge > .pin { right: -30px; top: -8px; }
 .col h2 { margin: 0; font: 700 14px/17px var(--font-display); }
-.slots { display: flex; gap: 4px; align-items: center; justify-content: center; flex-wrap: wrap; }
+.slots { min-height: 1lh; display: flex; gap: 4px; align-items: center; justify-content: center; flex-wrap: wrap; }
 .slots > span[aria-hidden] { display: inline-flex; gap: 3px; }
 .pip { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--brand); }
-.pip.free { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ink-dim); }
+/* Empty circles are a border, not an inset shadow: Firefox drops a shadow's edge row when the circle lands between two pixels. */
+.pip.free { background: transparent; border: 1.5px solid var(--ink-dim); }
 .ms-ce { --ms: var(--ms-cap); } .ms-design { --ms: var(--ms-des); } .ms-permit { --ms: var(--ms-per); } .ms-construction { --ms: var(--ms-con); } .ms-activation { --ms: var(--ms-act); }
 /* Milestone colours (release 13.1): the station badge's ring and code in the milestone's colour, its name underlined 3px. */
 .col[class*="ms-"] .badge { border-color: var(--ms); color: var(--ms); }
@@ -298,9 +303,24 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .deck .card-back.b2 { top: 12px; opacity: .5; } .deck .card-back.b1 { top: 6px; opacity: .75; }
 .deck .card-face { position: absolute; left: 0; right: 0; top: 0; height: 34px; border-radius: 0; background: var(--bg-400); box-shadow: inset 0 -3px 0 rgba(0,0,0,.3);
   display: flex; align-items: center; justify-content: center; gap: 6px; }
+/* The pile stays in sight: with more tiles than the trough holds, it stands over them just above the perk hand and dock
+   (--dock-clear), instead of sliding under. */
+.deck-mask { display: none; }
+@media (min-width: 1101px) {
+  .deck { position: sticky; bottom: calc(var(--dock-clear, 0px) + 10px); z-index: 3; background: #1A1627; }
+  .deck.over { box-shadow: 0 -8px 10px 2px #1A1627; }
+  /* What would show below the pile is covered down to the trough's end; scrolling the page brings it up. */
+  .deck-mask { display: block; position: absolute; inset: 0; z-index: 2; overflow: clip; pointer-events: none; }
+  .deck-mask > i { display: block; position: sticky; top: calc(100vh - var(--dock-clear, 0px) - 12px); height: 0; }
+  .deck-mask > i::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 100vh; background: #1A1627; pointer-events: auto; }
+  .trough:has(> .deck) > .fr { z-index: 4; pointer-events: none; }
+}
+.deck .card-face { padding: 0 4px; line-height: 1.1; white-space: normal; text-transform: uppercase; }
+.deck.says .card-face { color: var(--ink); background: var(--bg-300); box-shadow: inset 0 0 0 2px var(--brand-light); }
 .deck:active:not(:disabled) { transform: translateY(2px); }
 .col.bottleneck .deck { color: #fff; }
 .q-divider { display: flex; align-items: center; gap: 8px; min-height: 14px; }
+.q-divider.covered { visibility: hidden; }
 .q-divider::before, .q-divider::after { content: ""; height: 1px; background: var(--ink-line); }
 .q-divider::before { width: 20px; margin-left: -12px; } /* a section line: it runs out past the trough's edges */
 .q-divider::after { margin-right: -14px; }
@@ -317,6 +337,132 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .s-wait { color: var(--scope-text); letter-spacing: 0; } /* the longest status; it must fit beside the grip */
 .seg.idle { opacity: .55; }
 /* Drag grip: a 3 x 3 dot square at a queued tile's left edge, only while the queue can be reordered. */
+/* The Escalation (Build 19 step 3; design/career-design/playable/special-jobs.css): a red ring with corner marks, a red strip,
+   an HP bar in 12 pieces, the work bar's message and the milestones on its way. Hatching (--hatch, set by ui.js) thickens as
+   the HP drops. Every line may wrap: its text is never cut off or shrunk. */
+.job.sp-boss { margin: 4px 3px 6px; }
+.tile.sp-escalation { --bring: 0 0 0 3px var(--boss), var(--glow-boss); position: relative; gap: 7px; padding: 11px 11px 13px; box-shadow: var(--press), var(--bring);
+  background: repeating-linear-gradient(135deg, rgba(255,77,109,var(--hatch,.06)) 0 2px, transparent 2px 9px), var(--boss-deep); }
+.tile.sp-escalation:hover { box-shadow: var(--press), var(--bring); }
+.tile.sp-escalation.fight:active:not([aria-disabled="true"]) { transform: none; box-shadow: var(--pressed), var(--bring); } /* the jolt answers the press */
+.tile.sp-escalation.low { animation: boss-low .5s steps(2) infinite; }
+.tile.sp-escalation.low.calm { animation: none; }
+@keyframes boss-low { 50% { box-shadow: var(--press), 0 0 0 3px #fff, 0 0 34px rgba(255,77,109,.9); } }
+.sp-corner { position: absolute; width: 12px; height: 12px; border: 2px solid var(--boss); }
+.sp-corner.a { left: -7px; top: -7px; border-right: 0; border-bottom: 0; } .sp-corner.b { right: -7px; bottom: -7px; border-left: 0; border-top: 0; }
+.sp-strip { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 3px 6px; margin: -11px -11px 0; padding: 6px 11px; background: var(--boss); color: var(--on-brand); font: 700 11px/1 var(--font-mono); text-transform: uppercase; white-space: nowrap; }
+.sp-strip b { letter-spacing: .1em; }
+.tile.sp-escalation .t-top { flex-wrap: wrap; gap: 2px 6px; }
+.tile.sp-escalation .tile-id, .tile.sp-escalation .sp-lab { color: var(--boss-light); }
+.tile.sp-escalation .tile-number { font-size: 30px; line-height: 30px; color: #fff; }
+.tile.sp-escalation .t-name { color: var(--ink); white-space: normal; overflow: visible; }
+.sp-lab { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 6px; font: 700 10px/1.1 var(--font-mono); letter-spacing: .04em; text-transform: uppercase; }
+.tile.sp-escalation.hold .sp-work { color: var(--gold-light); }
+.sp-hp { display: flex; gap: 2px; height: 16px; }
+.sp-hp span { position: relative; flex: 1; background: var(--bg-500); }
+.sp-hp i { position: absolute; inset: 0 auto 0 0; background: var(--boss); box-shadow: inset 0 3px 0 rgba(255,255,255,.28), inset 0 -3px 0 rgba(0,0,0,.25); }
+.sp-path { display: flex; flex-wrap: wrap; gap: 3px; }
+.sp-path em { flex: 1 0 auto; min-width: 18px; text-align: center; font: 700 9px/16px var(--font-mono); font-style: normal; color: var(--boss-light); box-shadow: inset 0 0 0 1px var(--boss-line); }
+.sp-path em.now { background: var(--boss); color: var(--on-brand); box-shadow: none; }
+.sp-path em.ok { background: var(--boss-done); color: #fff; box-shadow: none; }
+.sp-dots { display: inline-flex; gap: 2px; margin-left: 6px; vertical-align: middle; } .sp-dots .pip { width: 6px; height: 6px; background: var(--boss-light); } .sp-dots .pip.free { background: transparent; border-color: var(--boss-light); }
+.sp-life { display: grid; grid-template-columns: auto auto; justify-content: space-between; gap: 5px 8px; }
+.sp-life > .sp-hp { grid-column: 1 / -1; min-width: 0; }
+.sp-workline { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; }
+.sp-workline > .t-bars { flex: 1 1 56px; }
+/* Waiting in a queue (a milestone with no usable slot): the same red, no HP to hit. */
+.qtile.just-bumped { background: var(--bg-300); color: var(--ink); box-shadow: 0 0 0 2px var(--brand-light), var(--glow-brand); }
+.qtile.just-bumped .t-name, .qtile.just-bumped .tile-id { color: var(--ink); }
+.qtile.sp-escalation { margin: 2px; box-shadow: 0 0 0 2px var(--boss); background: var(--boss-deep); }
+.qtile.sp-escalation .sp-strip { margin: -6px -9px 2px; padding: 5px 9px; }
+.qtile.sp-escalation .q-top { flex-wrap: wrap; } .qtile.sp-escalation .t-name { white-space: normal; overflow: visible; }
+.qtile.sp-escalation :is(.q-num, .tile-id, .q-pass, .q-pass small, .t-name) { color: var(--boss-light); }
+/* A phone tab: where the Escalation is, a red diamond on the badge's lower left, over its rings and clear of the count below. */
+.boss-mark { position: absolute; z-index: 3; left: -1px; bottom: -1px; width: 9px; height: 9px; background: var(--boss); border: 2px solid var(--bg-000); box-sizing: content-box; transform: rotate(45deg); }
+
+/* The Golden Job (Build 19 step 4; the same mockup): gold ring and corner marks, strip, a moving shine, the multiplier, the
+   meter with a mark at each third. --g (0 to 1, set by ui.js) is the meter: glow, shine and multiplier grow with it. */
+.job.sp-gold { margin: 4px 3px 6px; }
+.tile.sp-golden { --gring: 0 0 0 2px var(--gold), 0 0 calc(18px + 30px * var(--g, 0)) rgba(255,213,74, calc(.4 + .45 * var(--g, 0))); position: relative; gap: 6px; padding: 11px 11px 13px; box-shadow: var(--press), var(--gring);
+  background: linear-gradient(100deg, transparent 35%, rgba(255,240,180, calc(.2 + .25 * var(--g, 0))) 48%, transparent 61%) -120% 0 / 220% 100% no-repeat, var(--gold-deep); animation: gold-shine 2.8s linear infinite; }
+.tile.sp-golden:hover { box-shadow: var(--press), var(--gring); }
+.tile.sp-golden.fight:active:not([aria-disabled="true"]) { transform: none; box-shadow: var(--pressed), var(--gring); }
+.tile.sp-golden.max { animation-duration: 1s; }
+.tile.sp-golden.calm { animation: none; }
+@keyframes gold-shine { from { background-position: 160% 0, 0 0; } 60%, to { background-position: -90% 0, 0 0; } }
+.sp-golden .sp-corner { border-color: var(--gold); } .sp-golden .sp-strip { background: var(--gold); }
+.tile.sp-golden .t-top { flex-wrap: wrap; gap: 2px 6px; }
+.tile.sp-golden .tile-id, .tile.sp-golden .sp-lab, .tile.sp-golden .tile-number small { color: var(--gold-light); }
+.tile.sp-golden .tile-number { font-size: 24px; line-height: 26px; color: var(--gold); }
+.tile.sp-golden .t-name { color: var(--ink); white-space: normal; overflow: visible; }
+.tile.sp-golden .sp-dots .pip { background: var(--gold-light); } .tile.sp-golden .sp-dots .pip.free { background: transparent; border-color: var(--gold-light); }
+.tile.sp-golden .seg i { background: var(--gold); }
+.g-mult { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 8px; }
+.g-mult strong { font: 700 calc(24px + 14px * var(--g, 0))/34px var(--font-mono); color: var(--gold); text-shadow: 0 0 calc(6px + 18px * var(--g, 0)) rgba(255,213,74,.7); }
+/* Each third of the meter: it jumps in size for a moment. */
+.g-mult strong { display: inline-block; transform-origin: 0 70%; } .g-mult strong.pop { animation: gold-pop .42s ease-out backwards; }
+@keyframes gold-pop { 0% { transform: none; } 25% { transform: scale(1.5); } 100% { transform: none; } }
+.g-mult span { font: 700 12px/1.2 var(--font-mono); color: var(--gold-light); }
+.g-meter { position: relative; display: block; height: 12px; background: var(--gold-well); box-shadow: inset 0 0 0 1px var(--gold-line); }
+.g-meter i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, var(--gold-dark), var(--gold)); }
+.g-meter u { position: absolute; top: -3px; bottom: -3px; left: 33.3%; width: 2px; background: var(--gold-light); opacity: .65; } .g-meter u.b { left: 66.6%; }
+/* Waiting in a queue: the same gold, nothing to hit. */
+.qtile.sp-golden { margin: 2px; box-shadow: 0 0 0 2px var(--gold); background: var(--gold-deep); }
+.qtile.sp-golden .sp-strip { margin: -6px -9px 2px; padding: 5px 9px; }
+.qtile.sp-golden .q-top { flex-wrap: wrap; } .qtile.sp-golden .t-name { white-space: normal; overflow: visible; }
+.qtile.sp-golden :is(.q-num, .tile-id, .q-pass, .q-pass small, .t-name) { color: var(--gold-light); }
+/* A phone tab: a gold star on the badge's lower right, across from the Escalation's diamond. */
+.gold-mark { position: absolute; z-index: 3; right: -5px; bottom: -4px; width: 19px; height: 19px; }
+.gold-mark svg { display: block; width: 100%; height: 100%; fill: var(--gold); stroke: var(--bg-000); stroke-width: 2; paint-order: stroke; overflow: visible; }
+.ret { margin-left: 5px; font: 700 9px/1 var(--font-mono); letter-spacing: .04em; color: var(--ink); }
+.bin-lost { color: var(--alert-text); margin-top: 4px; }
+.rw-missed td { color: var(--alert-text); }
+/* The Rework (Build 19 step 5; design/career-design/playable): a finished Job back from the dead, over the board. Black sheet,
+   straight-cut bones, lit from behind. ui.js moves it; #rework-area cuts it off at the edge of the board's columns. */
+#rework-area { position: fixed; inset: 0; z-index: 5; pointer-events: none; }
+.rework { --eye: var(--rework-eye); position: fixed; left: 0; top: 0; display: block; width: 236px; min-width: 0; min-height: 0; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; color: #fff; text-align: left; font: 400 12px/16px var(--font-mono);
+  pointer-events: auto; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; will-change: transform; }
+.rework[hidden] { display: none; }
+.rework:hover, .rework:active { background: none; box-shadow: none; color: #fff; }
+.rework[aria-disabled="true"] { cursor: default; }
+.rework::before { content: ""; position: absolute; inset: -14px; } /* a press this near still counts */
+.rework:focus-visible { outline: 3px solid #fff; outline-offset: 5px; }
+.rw-body { display: block; position: relative; }
+.rw-rays { position: absolute; z-index: -1; left: 50%; top: 35%; width: 460px; height: 460px; margin: -230px; pointer-events: none;
+  background: repeating-conic-gradient(from 0deg, rgba(239,232,210,.42) 0 1.2deg, transparent 1.2deg 10deg, rgba(183,155,255,.4) 10deg 13deg, transparent 13deg 22deg);
+  -webkit-mask: radial-gradient(circle, #000 36%, transparent 68%); mask: radial-gradient(circle, #000 36%, transparent 68%); animation: rw-rays 24s linear infinite; }
+@keyframes rw-rays { to { transform: rotate(360deg); } }
+.rw-sheet { display: flex; flex-direction: column; gap: 7px; padding: 0 11px 13px; background: var(--rework-sheet); box-shadow: 0 0 0 3px var(--rework-bone), var(--glow-rework); }
+.rw-tag { display: flex; justify-content: space-between; align-items: center; margin: 0 -11px; padding: 6px 11px; border-bottom: 2px solid var(--rework-bone); color: var(--rework-bone); font: 700 11px/16px var(--font-mono); letter-spacing: .1em; white-space: nowrap; }
+.rw-sec { font-size: 16px; letter-spacing: 0; }
+.rw-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 6px; }
+.rw-id, .rw-left { color: var(--ink-muted); font: 700 10px/12px var(--font-mono); letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
+.rw-num { font: 700 26px/28px var(--font-mono); color: var(--rework-bone); }
+.rw-job { font: 500 12px/15px var(--font-display); }
+.rw-bones { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px 3px; }
+.rw-bones i { height: 20px; background: var(--rework-bone); } .rw-bones i.x { background: var(--rework-gone); }
+.rw-bones i, .sfx-bone, .ret-bone { clip-path: polygon(0 0,38% 8%,50% 0,62% 8%,100% 0,92% 22%,68% 28%,68% 72%,92% 78%,100% 100%,62% 92%,50% 100%,38% 92%,0 100%,8% 78%,32% 72%,32% 28%,8% 22%); }
+.rw-clock { height: 5px; background: var(--bg-300); } .rw-clock i { display: block; height: 100%; background: var(--rework-bone); }
+.rework svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: var(--rework-bone); stroke: var(--rework-sheet); stroke-width: 2; stroke-linejoin: miter; }
+.rw-skull { position: absolute; width: 96px; height: 77px; left: calc(50% - 48px); bottom: calc(100% + 1px); filter: drop-shadow(0 0 10px rgba(183,155,255,.8)); }
+.rw-skull .hole { fill: var(--rework-sheet); } .rw-skull .ln2 { fill: none; stroke-width: 1.6; }
+.rw-skull .eye { fill: var(--eye); stroke: none; filter: drop-shadow(0 0 5px var(--eye)); animation: rw-eye 1.6s steps(2) infinite; }
+.rw-skull .jaw { animation: rw-jaw .7s cubic-bezier(.4,0,.6,1) infinite; }
+@keyframes rw-eye { 50% { opacity: .55; } }
+@keyframes rw-jaw { 0%, 60%, 100% { transform: none; } 75% { transform: translateY(-6px); } }
+.rw-hand { position: absolute; z-index: 1; width: 34px; height: 52px; top: 44%; left: -26px; } .rw-hand.r { left: auto; right: -26px; } .rw-hand.r svg { transform: scaleX(-1); }
+.rework.late { --eye: var(--rework-late); } .rework.late .rw-clock i { background: var(--rework-late); } .rework.late .rw-sec { color: var(--alert-text); } .rework.late .jaw { animation-duration: .25s; }
+.rework.still :is(.rw-rays, .eye, .jaw) { animation-play-state: paused; }
+.rework.calm :is(.rw-rays, .eye, .jaw) { animation: none; }
+/* A low column (a short phone): a small skull and a lower sheet, so it still fits and can move sideways. */
+.rework.short { width: 196px; }
+.rework.short .rw-sheet { gap: 4px; padding-bottom: 8px; } .rework.short .rw-tag { padding: 2px 11px; } .rework.short .rw-num { font-size: 20px; line-height: 20px; } .rework.short .rw-hub { display: none; }
+.rework.short .rw-bones { gap: 3px; } .rework.short .rw-bones i { height: 13px; } .rework.short .rw-clock { height: 4px; }
+.rework.short .rw-skull { width: 48px; height: 38px; left: calc(50% - 24px); } .rework.short .rw-hand { width: 24px; height: 37px; left: -17px; } .rework.short .rw-hand.r { left: auto; right: -17px; }
+/* On the Job that comes back: a small bone beside "returned". */
+/* In a narrow column it goes under the Job's number, so the passings stay whole. */
+.tile-id:has(.ret) { display: flex; flex-wrap: wrap; align-items: center; row-gap: 3px; min-width: 0; flex: 0 1 auto; } .ret { white-space: nowrap; }
+.ret-bone { display: inline-block; width: 6px; height: 13px; margin: -3px 5px -3px 2px; vertical-align: middle; background: var(--rework-bone); transform: rotate(35deg); }
 .qtile.has-grip { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 6px; padding-left: 4px; }
 .qtile.has-grip > .grip { grid-row: 1 / span 2; align-self: center; }
 .grip { flex: none; width: 18px; height: 28px; min-height: 28px; padding: 0; border-radius: 0; color: var(--ink-dim); background: transparent; box-shadow: none;
@@ -328,6 +474,8 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .job.has-grip { position: relative; }
 .job.has-grip > .grip { position: absolute; left: 4px; top: 50%; transform: translateY(-50%); z-index: 1; }
 .tile.has-grip { padding-left: 26px; }
+.qtile.sp-golden.has-grip > .sp-strip { grid-column: 1 / -1; grid-row: 1; margin-left: -4px; } .qtile.sp-golden.has-grip > .grip { grid-row: 2 / span 2; }
+.tile.sp-golden.has-grip { padding-left: 26px; } .tile.sp-golden.has-grip .sp-strip { margin-left: -26px; }
 /* While dragging: the lifted tile follows the pointer; a line shows where it will land; the original waits dimmed. */
 .drag-source { opacity: .35; }
 .drag-ghost { position: fixed; z-index: 35; margin: 0; pointer-events: none; opacity: .95; background: var(--bg-300); box-shadow: var(--press), 0 0 0 2px var(--brand-light), var(--glow-brand); }
@@ -346,6 +494,7 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
   background-color: #1A1627; background-image: repeating-linear-gradient(45deg, rgba(255,213,74,.10) 0 1px, transparent 1px 11px); padding: 14px 10px; text-align: center; }
 .bin > .label { background: var(--bg-100); padding: 2px 6px; }
 .bin-total { font: 700 44px/46px var(--font-mono); color: var(--gold); text-shadow: 0 0 20px rgba(255,213,74,.6); background: var(--bg-100); padding: 4px 10px; }
+.neg { color: var(--deny); } .bin-total.neg { color: var(--deny); text-shadow: 0 0 20px rgba(255,107,122,.5); } /* a week below 0 */
 .bin-total.zero { color: var(--ink-dim); text-shadow: none; }
 .blocks { display: flex; flex-wrap: wrap; gap: 5px; justify-content: center; }
 .cblock { width: 20px; height: 26px; border-radius: 0; background: var(--brand); cursor: help; }
@@ -386,7 +535,7 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .tokens { position: relative; display: flex; gap: 4px; align-items: center; }
 .tokens > .balloon { margin-left: 4px; }
 .tokens .pip { width: 9px; height: 9px; background: var(--gold); }
-.tokens .pip.free { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ink-dim); }
+.tokens .pip.free { background: transparent; }
 .rules { text-decoration: underline dotted; cursor: help; }
 .hand.small-cards { gap: 6px; }
 
@@ -408,9 +557,10 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .dock button { min-height: 46px; min-width: 46px; color: var(--ink); background: var(--bg-400); display: inline-flex; align-items: center; justify-content: center; }
 /* The speed button (14.0 finish, every layout): one button that cycles 1× → 1.5× → 3× → 5× → 1×, its icon over the speed. */
 #h-speed-cycle { display: inline-flex; flex-direction: column; gap: 3px; min-width: 52px; padding: 0 8px; background: var(--brand); color: var(--on-brand); box-shadow: var(--press), var(--glow-brand); }
-#h-speed-cycle svg { width: 23px; height: 12px; fill: currentColor; display: block; flex: none; }
+/* Build 19: three arrows, the speed's number of them filled; no text. */
+#h-speed-cycle svg { width: 34px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.4; display: block; flex: none; }
+#h-speed-cycle svg .on { fill: currentColor; }
 #h-speed-cycle:disabled { background: var(--bg-400); color: var(--ink-dim); box-shadow: none; }
-.cyc-l { font: 700 10px/1 var(--font-mono); }
 #h-pause { min-width: 72px; }
 #h-action { min-width: 190px; color: var(--on-brand); background: var(--brand); box-shadow: var(--press), var(--glow-brand); }
 #h-action:disabled { opacity: 1; color: var(--ink-dim); background: transparent; box-shadow: none; border: 2px dashed var(--line-100); }
@@ -425,6 +575,31 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 #fx-layer { position: fixed; inset: 0; pointer-events: none; z-index: 30; overflow: hidden; }
 .fx-bubble { position: fixed; transform: translate(-50%, -100%); font: 700 18px/18px var(--font-mono); color: var(--brand-light); white-space: nowrap;
   text-shadow: 0 0 10px rgba(155,123,255,.8), 0 1px 0 var(--bg-000); animation: fx-rise .9s ease-out forwards; }
+/* Special Jobs' effects (src/specialfx.js): damage numbers, sparks, pieces, the band and the stamp. */
+.fx-bubble.hit { color: #fff; text-shadow: 2px 2px 0 var(--on-brand), -1px -1px 0 var(--on-brand), 1px -1px 0 var(--on-brand), -1px 1px 0 var(--on-brand); animation: fx-hit .48s ease-out forwards; }
+.fx-bubble.hit.gold { color: var(--gold); }
+.fx-bubble.hit.auto { color: var(--brand-light); font-size: 16px; animation: fx-rise .9s ease-out forwards; }
+.fx-bubble.hit.still { animation: fx-fade .9s linear forwards; }
+@keyframes fx-hit { from { opacity: 1; transform: translate(-50%, -100%) scale(1.5); } 50% { opacity: 1; transform: translate(calc(-50% + var(--dx, 0px) / 2), calc(-100% - 34px)); } to { opacity: 0; transform: translate(calc(-50% + var(--dx, 0px)), calc(-100% - 70px)) scale(.9); } }
+@keyframes fx-fade { from, 50% { opacity: 1; } to { opacity: 0; } }
+.sfx { position: absolute; }
+.sfx-spark { height: 2px; transform-origin: 0 50%; }
+.sfx-chunk { background: var(--boss); box-shadow: inset 0 3px 0 rgba(255,255,255,.28); }
+.sfx-bone { width: 12px; height: 30px; background: var(--rework-bone); }
+.sfx-crack { width: 320px; height: 40px; margin: -20px 0 0 -160px; } .sfx-crack svg { display: block; width: 100%; fill: none; stroke: var(--rework-bone); stroke-width: 3; filter: drop-shadow(0 0 8px var(--rework-eye)); }
+.sfx-sink .rework { pointer-events: none; } .sfx-stamp { z-index: 1; } /* over the bones and the one that drops back */
+.sfx-flash { inset: 0; }
+.sfx-word { font: 700 26px/1 var(--font-mono); white-space: nowrap; text-shadow: 2px 2px 0 var(--on-brand), -1px -1px 0 var(--on-brand), 1px -1px 0 var(--on-brand), -1px 1px 0 var(--on-brand); }
+.sfx-band { left: -6%; right: -6%; top: 46%; padding: 16px 0; text-align: center; font: 700 clamp(24px, 5vw, 62px)/1 var(--font-display); letter-spacing: .04em; color: var(--on-brand); background: var(--boss);
+  border-block: 4px solid var(--on-brand); outline: 3px solid var(--boss); }
+.sfx-band.gold { background: var(--gold); outline-color: var(--gold); }
+.sfx-band.gold small { padding: 0 8%; }
+.sfx-band small { display: block; margin-top: 8px; font: 700 clamp(12px, 1.3vw, 17px)/1.2 var(--font-mono); letter-spacing: .06em; text-transform: uppercase; }
+.sfx-stamp { left: 50%; top: 48%; padding: 20px 30px; text-align: center; background: rgba(18,15,28,.94); border: 6px solid var(--k); color: var(--k); box-shadow: 0 0 0 4px var(--on-brand), 0 0 0 6px var(--k), 0 0 80px -10px var(--k);
+  font: 700 clamp(26px, 4.6vw, 58px)/1.05 var(--font-mono); letter-spacing: .08em; white-space: nowrap; }
+.sfx-stamp small { display: block; margin-top: 10px; font: 700 clamp(15px, 1.9vw, 25px)/1.2 var(--font-mono); letter-spacing: .02em; color: var(--gold); }
+.sfx-ring { outline: 3px solid var(--brand-light); outline-offset: 2px; }
+.sfx-slide > .qtile { background: var(--bg-300); color: var(--ink); box-shadow: 0 0 0 2px var(--brand-light), var(--press); }
 @keyframes fx-rise { from { opacity: 1; transform: translate(-50%, -100%); } to { opacity: 0; transform: translate(-50%, calc(-100% - 36px)); } }
 
 /* ---------- shared tooltip (perks, tiles, goal bar, chart months) ---------- */
@@ -469,7 +644,8 @@ html:has(#overlay:not([hidden])) { overflow: hidden; }
 .pf-hint { font: 400 12px/1.3 var(--font-display); color: var(--ink-dim); white-space: normal; max-width: 220px; }
 .pf-div { flex: none; width: 1px; height: 26px; margin: 0 6px; background: var(--line-300); }
 .pf-bar .pf-primary { flex: none; margin-left: auto; padding: 0 20px; box-shadow: var(--press), var(--glow-brand); max-width: 330px; white-space: normal; line-height: 1.15; }
-.pf-bar .pf-primary:disabled { box-shadow: none; }
+/* A disabled primary: a flat, muted plate with readable words (at least 4.5:1), not a faded copy of the live button. */
+.pf-bar .pf-primary:disabled { opacity: 1; background: var(--line-100); color: var(--ink-muted); box-shadow: none; }
 #dialog p { margin: 0; }
 #dialog h3 { margin: 0; font: 700 16px/1.1 var(--font-display); }
 .pf-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
@@ -577,7 +753,7 @@ html:has(#overlay:not([hidden])) { overflow: hidden; }
 .choices.issue-choices > .ocard { height: auto; min-height: 264px; }
 .otext b { color: var(--ink); }
 /* Select, then confirm: the selected card lifts with a "Selected" tab; the others dim. */
-.choices:not(.has-sel) > :hover { transform: translateY(-3px); }
+/* Hovering a card never lifts it (19.0): the lift is only for the selected one. */
 .pcard[aria-checked="true"] { transform: translateY(-10px); box-shadow: inset 0 -5px 0 rgba(0,0,0,.35), 0 0 0 var(--rw) var(--ring), 0 0 0 4px var(--brand-light), 0 0 30px rgba(155,123,255,.6); }
 .ocard[aria-checked="true"] { transform: translateY(-10px); box-shadow: inset 0 -5px 0 rgba(0,0,0,.35), 0 0 0 2px var(--ring), 0 0 0 4px var(--ink), 0 0 30px color-mix(in srgb, var(--ring) 50%, transparent); }
 .choices.has-sel > [aria-checked="false"] { opacity: .5; filter: saturate(.5); }
@@ -1091,7 +1267,7 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   #notice { position: static; max-width: none; }
   .toast-text { white-space: normal; line-height: 13px; overflow: visible; }
   #save-notice { grid-area: save; margin: 8px 0 0; }
-  #h-msg { position: static; height: 30px; max-width: none; padding: 0 10px; text-align: left; font-size: 12px; line-height: 30px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  #h-msg { position: static; height: 30px; max-width: none; padding: 0 10px; display: flex; align-items: center; text-align: left; font-size: 12px; line-height: 15px; overflow: hidden; /* two lines fit the strip */
     background: var(--bg-100); box-shadow: inset 0 0 0 1px var(--line-200); border-radius: 0; }
   /* General notes as one line: the first note and the other notes' balloons; a tap shows them all. */
   .notes { position: relative; right: auto; top: auto; width: auto; z-index: 5; padding: 0 34px 0 10px; min-height: 30px;
@@ -1131,7 +1307,11 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   .stab.cleared .badge { border-color: var(--gold); color: var(--gold); font-size: 16px; }
   .stab.cleared.on .badge { background: var(--gold); color: var(--on-brand); }
   .stab.cleared.on::after { border-top-color: var(--gold); }
+  .tile.sp { padding: 12px 12px 14px; } .tile.sp .sp-strip { margin: -12px -12px 0; padding: 7px 12px; } .sp-hp { height: 18px; } .sfx-stamp { padding: 16px; } .sfx-stamp[data-test="rework-missed"] small { width: min-content; min-width: 100%; white-space: normal; }
+  .deck.says { position: sticky; bottom: 0; z-index: 3; } /* a bumped Job's name shows even when the pile is below the fold */
+  #h-msg.two { position: relative; inset: auto; z-index: 3; height: 40px; margin: 3px 0 -5px; }
   .stab-n { font-size: 9px; line-height: 10px; white-space: nowrap; }
+  @media (max-width: 359px) { .stab-c { display: none; } } /* a full milestone says just FULL beside BOTTLENECK */
   .stab-n.neck-label { font-size: 8px; letter-spacing: 0; } /* "BOTTLENECK" stays within its tab at 360px */
   /* The open column: its name with slot dots and multiplier, then the column, which scrolls by itself. */
   #board { grid-area: board; display: block; margin: 6px 0 0; padding: 0; overflow: hidden; min-height: 0; }
@@ -1161,6 +1341,7 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
     color: var(--ink-dim); background: #19152a; padding: 2px 4px; }
   .q-hint { display: block; order: 3; font-size: 9px; color: var(--ink-faint); white-space: nowrap; }
   .q-divider::after { order: 2; }
+  .q-divider:has(> .q-hint)::after { margin-right: 0; } /* the line stops before the words */
   .q-divider::before { margin-left: -30px; width: 26px; }
   .qtile { -webkit-touch-callout: none; }
   /* The dock: Pause, one speed button (it cycles), Perks with the equipped count, the phase button. */
@@ -1169,9 +1350,7 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   .dock button { min-height: 46px; padding: 0 12px; }
   #h-pause { min-width: 0; }
   #h-speed-cycle { flex-direction: column; gap: 3px; min-width: 52px; padding: 0 8px; background: var(--brand); color: var(--on-brand); box-shadow: var(--press), var(--glow-brand); }
-  #h-speed-cycle svg { width: 23px; height: 12px; fill: currentColor; }
   #h-speed-cycle:disabled { background: var(--bg-400); color: var(--ink-dim); box-shadow: none; }
-  .cyc-l { font: 700 10px/1 var(--font-mono); }
   #h-perks { gap: 6px; }
   .pk-n { font: 700 10px/1 var(--font-mono); color: var(--ink-dim); }
   #h-action { flex: 1 1 0; min-width: 0; padding: 0 8px; font-size: 12px; line-height: 1.15; white-space: normal; }
@@ -1186,7 +1365,11 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   #perks[data-open] { display: flex; }
   .psheet { width: 100%; max-height: calc(100% - 48px); display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 12px; background: var(--bg-100); animation: sheet-up .2s ease-out; }
   .ps-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
-  .ps-head h2 { margin: 4px 0 0; font: 700 22px/1.1 var(--font-display); }
+  /* Six tokens at 320: the circles go under their word rather than past the sheet's padding. */
+  .ps-head > div { flex: none; }
+  .ps-head > .tokens { flex: 0 1 auto; min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
+  .tk-pips { display: inline-flex; gap: 4px; }
+  .ps-head h2 { white-space: nowrap; margin: 4px 0 0; font: 700 22px/1.1 var(--font-display); }
   :root { --mini-w: 70px; --mini-h: 92px; } /* the phone's mini card (13:17), one step down from the desktop's 78 x 102 */
   .mcard .rar-label { letter-spacing: 0; font-size: 7px; } /* 17.0 step 7: "B★ UNCOMMON" and "S★ SUPERIOR" on one line, so a */
   .mcard .mc-top { gap: 1px 4px; }                          /* four-line name (Copy-Paste Engineering) is not cut off; */
@@ -1377,6 +1560,9 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
 /* Short phone screens (most phones once the browser's own bars are counted): the choice cards are only as tall as their
    content and drop their drawing, and the popup's chrome tightens, so the details box under them has room for the full text. */
 @media (max-width: 760px) and (max-height: 760px) {
+  /* Short phones: the HP numbers beside the bar, so the whole Escalation tile shows without scrolling. */
+  .tile.sp-escalation { gap: 6px; }
+  .sp-life { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; } .sp-life > .sp-hp { grid-column: 2; grid-row: 1; }
   /* Short phones (an iPhone SE): the mini card one step smaller (still 13:17), a narrower Taking card, and the week
      report's Report tab without its Equipped strip: the Equipped tab, right above it, shows the same minis. */
   :root { --mini-w: 62px; --mini-h: 81px; }
@@ -1547,10 +1733,13 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
    against the stack's left edge, so its left ring was cut off. The bleed moves the clipping edge out into the body's own
    padding (padding in, the same negative margin out): the content keeps its exact place, width and height. Top and
    bottom stay inside the tab row's gap and the body's bottom padding. */
-.report-stack { --bleed-x: 24px; --bleed-y: 6px; display: grid; flex: 0 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
-  padding: var(--bleed-y) var(--bleed-x); margin: calc(-1 * var(--bleed-y)) calc(-1 * var(--bleed-x)); }
-.report-stack > * { grid-area: 1 / 1; min-width: 0; }
-.report-panel { flex: none; min-height: 0; }
+/* 19.0: the stack takes the tallest tab's height, as before, but each tab scrolls by itself: a tab whose own content fits has
+   no scrollbar. */
+.report-stack { --bleed-x: 24px; --bleed-y: 6px; display: grid; grid-template-rows: minmax(0, 1fr); flex: 0 1 auto; min-height: 0; overflow: hidden;
+  margin: calc(-1 * var(--bleed-y)) calc(-1 * var(--bleed-x)); }
+.report-stack > * { grid-area: 1 / 1; min-width: 0; min-height: 0; padding: var(--bleed-y) var(--bleed-x); }
+.report-stack > .report-panel { overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+.report-stack > .tab-sizer { overflow: hidden; }
 .report-panel .view-panel { flex: none; overflow: visible; }
 .tab-sizer { visibility: hidden; pointer-events: none; display: flex; flex-direction: column; gap: 10px; }
 .tab-sizer .view-panel, .tab-sizer .tab-panel { flex: none; overflow: visible; } /* measured whole, like the shown tab */
@@ -1730,14 +1919,18 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
 }
 
 /* ---------- 16.0 fixes ---------- */
-/* Scrollbars inside popups and sheets (the dialog, the phone's perk sheet, the hover face): dark like the popup, thin but
-   still a bar to drag. Firefox and current Brave read scrollbar-color; older WebKit engines the ::-webkit-scrollbar rules. */
-#overlay, #overlay *, #perks, #perks *, #perk-tip, #perk-tip * { scrollbar-width: thin; scrollbar-color: var(--line-300) transparent; }
-#overlay ::-webkit-scrollbar, #perks ::-webkit-scrollbar, #perk-tip ::-webkit-scrollbar { width: 10px; height: 10px; }
-#overlay ::-webkit-scrollbar-track, #perks ::-webkit-scrollbar-track, #perk-tip ::-webkit-scrollbar-track { background: transparent; }
-#overlay ::-webkit-scrollbar-thumb, #perks ::-webkit-scrollbar-thumb, #perk-tip ::-webkit-scrollbar-thumb { background: var(--line-300); border-radius: 0; border: 2px solid transparent; background-clip: padding-box; }
-#overlay ::-webkit-scrollbar-thumb:hover, #perks ::-webkit-scrollbar-thumb:hover, #perk-tip ::-webkit-scrollbar-thumb:hover { background-color: var(--ink-faint); }
-#overlay ::-webkit-scrollbar-corner, #perks ::-webkit-scrollbar-corner, #perk-tip ::-webkit-scrollbar-corner { background: transparent; }
+/* Scrollbars inside popups and sheets (19.0): drawn by ui.js (syncBars), the same in every browser: 10px wide with a visible
+   track, a bar to drag. Firefox's own bar can't be given a width, and on Linux it is a hairline over the content. */
+#overlay, #overlay *, #perks, #perks * { scrollbar-width: none; }
+#overlay ::-webkit-scrollbar, #perks ::-webkit-scrollbar { display: none; }
+/* A table too wide for a phone scrolls sideways in its own box and keeps the browser's bar. */
+#overlay .tbl { scrollbar-width: thin; scrollbar-color: var(--ink-faint) var(--bg-000); }
+#overlay .tbl::-webkit-scrollbar { display: block; height: 10px; }
+#perk-tip, #perk-tip * { scrollbar-width: thin; scrollbar-color: var(--line-300) transparent; }
+.sbar { position: fixed; z-index: 30; width: 10px; background: var(--bg-000); box-shadow: inset 0 0 0 1px var(--line-200); cursor: default; touch-action: none; }
+.sbar > span { position: absolute; left: 0; width: 10px; background: var(--ink-faint); }
+.sbar > span:hover, .sbar[data-drag] > span { background: var(--ink-dim); }
+.sbar.phone { pointer-events: none; } /* a finger scrolls the content; the bar only shows the place */
 /* A desktop window too narrow for five or six cards in one row (761-1119px) wraps them, as many a row as fit at their
    full width (at least three), centred, with the reserved card on its own row above a level divider (as on the phone):
    a card never gets too narrow for its text. */
@@ -1904,19 +2097,28 @@ button:not(.ghost):not(.mini):not(.res-btn):focus-visible { outline-color: var(-
 @media (prefers-reduced-motion: reduce) {
   #h-action.cue:not(:disabled) { animation: none; filter: drop-shadow(2px 0 0 var(--gold)) drop-shadow(-2px 0 0 var(--gold)) drop-shadow(0 2px 0 var(--gold)) drop-shadow(0 -2px 0 var(--gold)); }
 }
-/* A draft row lines up top and bottom whatever a card carries: hovering lifts the card only, never its column, so the
-   Reserve buttons stay on one line. */
-.choices:not(.has-sel) > .offer-col:hover { transform: none; }
-.choices:not(.has-sel) > .offer-col > .pcard:hover { transform: translateY(-3px); }
 
-/* 16.2 fix. Up to 1100px wide (narrow desktop windows and the phone) the dock and the title block are static boxes in the
-   page flow, not fixed panels. A static box is no containing block, so the chamfered ::before fill of .framed (absolute,
-   inset 0) escaped to the whole page and covered the board. There they keep the 16.0 square fill instead: no fill layer,
-   no cut strokes, the edges back at the corners. */
+/* Up to 1100px wide (narrow desktop windows and the phone) the dock and the title block are in the page flow, not fixed
+   panels. They must stay positioned (relative, never static): their chamfered fill is an absolute ::before, which escaped
+   to the whole page and covered the board while they were static (16.2 squared them off as a hotfix; cut again in 19.0). */
 @media (max-width: 1100px) {
-  .dock.framed, .titleblock.framed { --ct: 0px; --cb: 0px; background: var(--bg-100); }
-  .dock.framed::before, .titleblock.framed::before { content: none; }
-  :is(.dock, .titleblock).framed > .fr > .ln.c { display: none; }
+  .dock.framed, .titleblock.framed { position: relative; right: auto; bottom: auto; }
+}
+
+/* 19.0: a message never pushes the board. Saving and storage notices lie over the board: on a desktop just above the
+   columns, on a phone at the foot of the open column. Up to 1100px wide the issue result and the HUD message share a strip
+   kept free above the board (ui.js renderStrip shows the later one); the phone has its own strip above the milestones. */
+#save-notice { position: absolute; left: 0; right: 0; z-index: 6; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+@media (min-width: 761px) and (max-width: 1100px) {
+  #board { margin-top: 40px; padding-top: 12px; } /* the padding keeps the badges' rings whole: the board scrolls sideways and clips */
+  #save-notice { margin: 46px 12px 0; }
+  #notice { position: absolute; left: 0; top: auto; margin: 9px 12px 0; max-width: calc(100% - 24px); }
+  #h-msg { position: absolute; top: 100%; left: 0; right: 0; margin-top: 9px; }
+  #app[data-strip="notice"] #h-msg, #app[data-strip="msg"] #notice { display: none; }
+}
+@media (min-width: 1101px) { #save-notice { right: auto; max-width: calc(100% - 440px); } } /* clear of the HUD message on the right */
+@media (max-width: 760px) {
+  #save-notice { position: relative; left: auto; right: auto; grid-area: board; align-self: end; margin: 0 0 6px; }
 }
 
 /* ---------- 16.3: the phone card face is the desktop face ---------- */

@@ -50,7 +50,7 @@ References (plain HTML, open directly in a browser):
 
 **The dock.**
 - Play / Pause, a text button.
-- One speed button that cycles 1× → 1.5× → 3× → 5× → 1× on each tap, showing that speed's triangles and its label.
+- One speed button that cycles slow → medium → fast → slow on each tap: three arrows, one, two or three of them filled.
 - Perks, with the equipped count ("4/6").
 - The phase button (Start week, Open week report and so on, as on desktop).
 
@@ -62,7 +62,7 @@ References (plain HTML, open directly in a browser):
 
 ## Perk hand (phone)
 
-- The Perks button opens a **bottom sheet** over the dimmed board. It does **not** pause the week (the sheet's label says so: "week keeps running").
+- The Perks button opens a **bottom sheet** over the dimmed board. It does **not** pause the week (the sheet's label says so: "Week keeps running", one line at 320 with six token pips too).
 - The six permanent slots as small playing cards in a 3 × 2 grid; empty slots are dashed. Below them, this week's perks.
 - Long names wrap (hyphenated) at the same size as every other name (15.1: names never shrink). Never cut off with "…".
 - Tapping a card shows its **full card face** in the details box under the grid (15.1; design-system.md, "Perk cards").
@@ -84,7 +84,7 @@ References (plain HTML, open directly in a browser):
 ## Unchanged from desktop
 
 - **Rarity:** C Common grey, B Uncommon blue, A Rare violet with glow, S Superior gold with glow, FC scoring orange. Same tokens, same rings.
-- **Placeholder economy items stay hidden:** golden, escalation and rework Jobs, Surplus, Crystals.
+- **Placeholder economy items stay hidden:** Crystals. (Special Jobs are real since 19.0: see `special-jobs.md`, and the tabs' red marker and gold star there.)
 - **Top row (Build 15.0):** the clock block, then **Tech tree** and **Menu**; Stats moved into the Menu (Menu → Stats).
 - **Tech tree (Build 15):** the Tech tree button and the Bonus counter in the score panel both open the tree. The tree popup: header with the Bonus bank only, five badge tabs with "x/27", the map (342 wide, 600–784 tall) scrolling in its own area: the node in the middle with lines A and C running up and B and D down, each milestone with its own phone layout following its desktop idea, full names beside the shapes (two lines where needed) and labels never touching (see `tech-tree.md`), the drafting reduced to centre lines, ring and overshoots; the details below the map (no title block), and the footer's Board / Abilities row over the full-width primary.
 - **Abilities (Build 14; 15.0: name and dot):** a row of three equal ability buttons directly above the dock row (no tray), each the ability's name (ending in "…" if long) and its coloured dot only, down to 360px wide; the state is in the long-press text; a long press shows the line, and the release after it fires nothing. The firing stamp lands on the stage panel if that stage is open, else a small stamp (the name only) sits inside the badge row, centred on that stage's badge. Under a stage badge, a running ability's short label ("×2", "+2 SLOTS") replaces the slot count; Forecast puts a "!" on the badge and "next wk" under it; an auto-clicker's timer sits on the badge's top left. The picker: the slots stacked (each with Unequip, or Swap in), milestone badges as tabs with "x/3 bought" (each ring and code in its milestone's colour), that milestone's three cards as full-width rows, Back and the primary. The issue's ability card shares the row with Safe and Risky (three narrow cards, the details box below as before).

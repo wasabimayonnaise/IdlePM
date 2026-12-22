@@ -1,0 +1,96 @@
+/* Special Jobs mockup: Escalation (boss), Golden, Rework. Uses the game's own tokens and JobTile. */
+html,body{overflow:hidden;height:100%}
+#fx{position:fixed;inset:0;z-index:60;pointer-events:none;overflow:hidden}
+.sj .tile{position:relative;gap:7px;padding:11px 11px 13px;cursor:pointer;overflow:visible}
+.sj .tile:hover{box-shadow:var(--press),var(--ring)}
+.sj .tile:active{transform:none!important;box-shadow:var(--pressed),var(--ring)!important}
+.sj .tag{display:flex;justify-content:space-between;align-items:center;gap:6px;margin:-11px -11px 0;padding:6px 11px;font:700 11px/1 var(--font-mono);letter-spacing:.1em;color:#120F1C;white-space:nowrap}
+.sj .tag b{letter-spacing:0;font-size:11px}
+.sj .t-name{color:var(--ink)}
+.sj .lab{display:flex;justify-content:space-between;gap:6px;font:700 10px/1 var(--font-mono);letter-spacing:.04em;white-space:nowrap}
+.sj .corner{position:absolute;width:12px;height:12px;border:2px solid var(--c);pointer-events:none}
+.sj .corner.a{left:-7px;top:-7px;border-right:0;border-bottom:0}.sj .corner.b{right:-7px;bottom:-7px;border-left:0;border-top:0}
+
+/* Escalation */
+.boss{--c:var(--boss);--ring:0 0 0 3px var(--boss),0 0 30px rgba(255,77,109,.5);margin:4px 3px 6px}
+.boss .tile{background:repeating-linear-gradient(135deg,rgba(255,77,109,var(--hatch,.06)) 0 2px,transparent 2px 9px),var(--boss-deep);box-shadow:var(--press),var(--ring)}
+.boss .tag{background:var(--boss)}
+.boss .tile-id,.boss .lab{color:var(--boss-light)}
+.boss .tile-number{font-size:30px;line-height:30px;color:#fff}
+.hp{display:flex;gap:2px;height:16px}
+.hp span{flex:1;background:var(--bg-500);position:relative}
+.hp i{position:absolute;inset:0 auto 0 0;background:var(--boss);box-shadow:inset 0 3px 0 rgba(255,255,255,.28),inset 0 -3px 0 rgba(0,0,0,.25)}
+.boss .path{display:flex;gap:3px}
+.boss .path em{flex:1;text-align:center;font:700 9px/16px var(--font-mono);font-style:normal;color:var(--boss-light);box-shadow:inset 0 0 0 1px rgba(255,77,109,.45);opacity:.65}
+.boss .path em.now{background:var(--boss);color:#120F1C;opacity:1}
+.boss .path em.ok{background:#5a1c34;color:#fff;opacity:1}
+.boss.hold .lab.work{color:var(--gold-light)}
+.boss.low .tile{animation:lowhp .5s steps(2) infinite}
+@keyframes lowhp{50%{box-shadow:var(--press),0 0 0 3px #fff,0 0 34px rgba(255,77,109,.9)}}
+
+/* Golden */
+.gold{--c:var(--gold);--ring:0 0 0 2px var(--gold),0 0 calc(18px + 30px*var(--g,0)) rgba(255,213,74,calc(.4 + .45*var(--g,0)));margin:4px 2px 6px}
+.gold .tile{background:linear-gradient(100deg,transparent 35%,rgba(255,240,180,.26) 48%,transparent 61%) var(--sx,-120%) 0/220% 100% no-repeat,var(--gold-deep);box-shadow:var(--press),var(--ring);animation:shine 2.8s linear infinite}
+@keyframes shine{from{background-position:160% 0,0 0}60%,to{background-position:-90% 0,0 0}}
+.gold .tag{background:var(--gold)}
+.gold .tile-id,.gold .lab{color:var(--gold-light)}
+.gold .tile-number{color:var(--gold);font-size:24px;line-height:26px}
+.gold .mult{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.gold .mult strong{font:700 calc(26px + 14px*var(--g,0))/40px var(--font-mono);color:var(--gold);text-shadow:0 0 calc(6px + 18px*var(--g,0)) rgba(255,213,74,.7);transform-origin:0 80%;display:inline-block}
+.gold .mult span{font:700 12px/1.2 var(--font-mono);color:var(--gold-light);text-align:right}
+.meter{position:relative;height:12px;background:#1b1408;box-shadow:inset 0 0 0 1px rgba(255,213,74,.4)}
+.meter i{position:absolute;inset:0 auto 0 0;background:linear-gradient(90deg,#C99A1E,var(--gold))}
+.meter u{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--gold-light);opacity:.65}
+.gold.max .tile{animation:shine 1s linear infinite}
+
+/* Rework: a finished Job back from the dead. Black sheet, bone-white straight-cut bones, lit from behind. */
+.rework{position:fixed;z-index:40;width:236px;left:0;top:0;--bone:#EFE8D2;--eye:#B79BFF;--rim:var(--bone);--ring:0 0 0 3px var(--rim),0 0 44px 8px rgba(183,155,255,.6)}
+.rework::before{content:"";position:absolute;inset:-14px}
+.rework .corner{display:none}
+.rework .rays{position:absolute;z-index:-2;left:50%;top:35%;width:460px;height:460px;margin:-230px;pointer-events:none;
+  background:repeating-conic-gradient(from 0deg,rgba(239,232,210,.42) 0 1.2deg,transparent 1.2deg 10deg,rgba(183,155,255,.4) 10deg 13deg,transparent 13deg 22deg);
+  -webkit-mask:radial-gradient(circle,#000 36%,transparent 68%);mask:radial-gradient(circle,#000 36%,transparent 68%);animation:rays 24s linear infinite}
+@keyframes rays{to{transform:rotate(360deg)}}
+.rework .tile{background:#000;color:#fff;box-shadow:var(--ring)}
+.rework .tile:hover,.rework .tile:active{box-shadow:var(--ring)!important}
+.rework .tag{background:#000;color:var(--bone);border-bottom:2px solid var(--rim)}
+.rework .tag b{font-size:16px}
+.rework .tile-id,.rework .lab{color:#D6CEF5}.rework .t-name{color:#fff}
+.rework .tile-number{font-size:26px;line-height:28px;color:var(--bone)}
+.rework svg{position:absolute;overflow:visible;fill:var(--bone);stroke:#000;stroke-width:2;stroke-linejoin:miter}
+.rework .skull{pointer-events:auto!important;width:96px;height:77px;left:50%;margin-left:-48px;bottom:calc(100% + 1px);filter:drop-shadow(0 0 10px rgba(183,155,255,.8))}
+.skull .hole{fill:#000}.skull .ln2{fill:none;stroke-width:1.6}
+.skull .eye{fill:var(--eye);stroke:none;filter:drop-shadow(0 0 5px var(--eye));animation:eye 1.6s steps(2) infinite}
+@keyframes eye{50%{opacity:.55}}
+.skull .jaw{animation:jaw .7s cubic-bezier(.4,0,.6,1) infinite}
+@keyframes jaw{0%,60%,100%{transform:none}75%{transform:translateY(-6px)}}
+.rework .hand{width:34px;height:52px;top:44%;left:-26px;z-index:2}.rework .hand.r{left:auto;right:-26px;transform:scaleX(-1)}
+.hits{display:grid;grid-template-columns:repeat(10,1fr);gap:4px 3px}.hits span{height:20px;background:var(--bone);clip-path:polygon(0 0,38% 8%,50% 0,62% 8%,100% 0,92% 22%,68% 28%,68% 72%,92% 78%,100% 100%,62% 92%,50% 100%,38% 92%,0 100%,8% 78%,32% 72%,32% 28%,8% 22%)}
+.hits span.x{background:#332B52}
+.flybone{position:absolute;width:12px;height:30px;background:#EFE8D2;clip-path:polygon(0 0,38% 8%,50% 0,62% 8%,100% 0,92% 22%,68% 28%,68% 72%,92% 78%,100% 100%,62% 92%,50% 100%,38% 92%,0 100%,8% 78%,32% 72%,32% 28%,8% 22%)}
+.crack{position:absolute;width:320px;height:40px;fill:none;stroke:#EFE8D2;stroke-width:3;filter:drop-shadow(0 0 8px #B79BFF)}
+.clock{height:5px;background:#2A2342}.clock i{display:block;height:100%;background:var(--bone)}
+.rework.late{--eye:#FF4D6D}.rework.late .clock i{background:#FF4D6D}.rework.late .tag b{color:#FF9AAE}.rework.late .jaw{animation-duration:.25s}
+.rework.rm :is(.rays,.eye,.jaw){animation:none}
+
+/* Effects */
+.num{position:absolute;font:700 26px/1 var(--font-mono);white-space:nowrap;text-shadow:0 0 0 #000,2px 2px 0 #120F1C,-1px -1px 0 #120F1C,1px -1px 0 #120F1C,-1px 1px 0 #120F1C}
+.spark{position:absolute;height:2px;transform-origin:0 50%}
+.chunk{position:absolute;background:var(--boss);box-shadow:inset 0 3px 0 rgba(255,255,255,.28)}
+.flash{position:absolute;inset:0}
+.band{position:absolute;left:-6%;right:-6%;top:46%;padding:16px 0;text-align:center;font:700 clamp(24px,5vw,62px)/1 var(--font-display);letter-spacing:.04em;color:#120F1C;background:var(--boss);border-block:4px solid #120F1C;outline:3px solid var(--boss);transform:rotate(-4deg)}
+.band small{display:block;margin-top:8px;font:700 clamp(12px,1.3vw,17px)/1.2 var(--font-mono);letter-spacing:.06em}
+.band.g{background:var(--gold);outline-color:var(--gold)}
+.big{position:absolute;left:50%;top:48%;padding:20px 30px;text-align:center;background:rgba(18,15,28,.94);border:6px solid var(--k);color:var(--k);box-shadow:0 0 0 4px #120F1C,0 0 0 6px var(--k),0 0 80px -10px var(--k);font:700 clamp(26px,4.6vw,58px)/1.05 var(--font-mono);letter-spacing:.08em;white-space:nowrap}
+.big small{display:block;margin-top:10px;font:700 clamp(15px,1.9vw,25px)/1.2 var(--font-mono);letter-spacing:.02em;color:var(--gold)}
+.rm .tile,.rm.boss.low .tile{animation:none!important}
+@media(max-width:760px){.sj .tile{padding:12px 12px 14px}.sj .tag{margin:-12px -12px 0;padding:7px 12px}.rework{width:220px}.rework .rays{width:400px;height:400px;margin:-200px}.rework .rays{width:400px;height:400px;margin:-200px}.hp{height:18px}.big{padding:16px 16px}}
+@media(min-width:761px){[data-test="speed-cycle"]{width:52px!important;min-width:0!important;padding:0!important;display:inline-flex;align-items:center;justify-content:center;flex:none!important}}
+
+/* Crystals */
+#gems{position:fixed;inset:0;width:100%;height:100%;z-index:58;pointer-events:none}
+.gem{position:fixed;left:0;top:0;width:50px;height:50px;z-index:35;background:none;border:0;padding:0;cursor:pointer;touch-action:manipulation}
+.gem:focus-visible{outline:3px solid #fff}
+#gemcount{position:fixed;z-index:20;display:flex;align-items:center;justify-content:space-between;gap:8px;height:32px;padding:0 10px 0 34px;background:var(--bg-900,#171323);box-shadow:inset 0 0 0 1.5px rgba(140,247,221,.5);color:#8CF7DD;font:700 10px/1 var(--font-mono);letter-spacing:.05em}
+#gemcount b{font-size:17px;color:#D9FFF6}
+@media(max-width:760px){#gemcount{height:30px;padding-right:9px}#gemcount span{display:none}}

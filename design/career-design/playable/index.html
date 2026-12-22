@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Idle PM Special Jobs mockup</title>
+<meta name="claude:search" content="Playable mockup of three special Jobs for the browser idle game Idle PM: a red Escalation boss with an HP bar, a Golden Job whose bonus grows as you click, and a skeleton Rework Job that rises from the dead with a countdown. Iridescent 3D Crystals pop out of Jobs and are collected with a click. Shown on a still of the game's dark drafted board, for desktop and phone.">
+<style>
+@font-face{font-family:SG;src:url(fonts/SpaceGrotesk-Variable.woff2);font-weight:300 700}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#0C0A14;color:#F2EEFF;font:16px/1.5 SG,system-ui,sans-serif;overflow-x:clip}
+main{max-width:1500px;margin:auto;padding:16px}
+h1{font-size:26px;line-height:1.1;margin:0 0 12px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;align-items:center}
+button,label{font:600 16px/1.1 SG,sans-serif;min-height:44px;padding:0 16px;border:0;color:#F2EEFF;background:#2C2545;cursor:pointer;display:inline-flex;align-items:center;gap:8px;clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px)}
+.k button{color:#120F1C;flex:1 1 150px;justify-content:center;font-weight:700}
+.k [data-k=escalation]{background:#FF4D6D}.k [data-k=golden]{background:#FFD54A}.k [data-k=rework]{background:#000;color:#fff;box-shadow:inset 0 0 0 3px #fff}
+.k [data-k=crystals]{background:linear-gradient(100deg,#8CF7DD,#9CC8FF,#D9A6FF,#FFB3DC,#FFE6A3)}
+.k [data-k=career]{background:#9B7BFF}
+.k button[aria-pressed=false]{opacity:.62}
+.o [aria-pressed=true]{background:#9B7BFF;color:#120F1C}
+button:focus-visible,label:focus-within{outline:3px solid #fff;outline-offset:-5px}
+input{width:20px;height:20px;accent-color:#9B7BFF}
+#hint{margin:0 0 12px;color:#D6CEF5;min-height:48px;max-width:80ch}
+#frame{position:relative;margin:auto;overflow:hidden;background:#120F1C}
+iframe{border:0;display:block;transform-origin:0 0;position:absolute;left:0;top:0}
+</style></head><body><main>
+<h1>Special Jobs</h1>
+<div class="row k"><button data-k="escalation" aria-pressed="true">Escalation</button><button data-k="golden" aria-pressed="false">Golden</button><button data-k="rework" aria-pressed="false">Rework</button><button data-k="crystals" aria-pressed="false">Crystals</button><button data-k="career" aria-pressed="false">Career tree</button></div>
+<div class="row o"><button id="skip"></button><button id="lose"></button>
+<button data-v="desktop">Desktop</button><button data-v="phone">Phone</button>
+<label><input type="checkbox" id="auto">Auto-clicker</label><label><input type="checkbox" id="calm">Reduced motion</label></div>
+<p id="hint"></p>
+<div id="frame"></div>
+</main><script>{
+const $=s=>document.querySelector(s),$$=s=>document.querySelectorAll(s);
+const T={escalation:['Click the red Job fast. Each milestone has its own HP and its own work time, and both must finish before it moves on. Damage is 8 a click at the fastest speed, 4 at the middle, 3 at the slowest.','Skip to the last hits','Miss the due date'],
+golden:['Click the gold Job to raise its bonus from ×1.5 to ×3. It keeps moving through the milestones by itself, and pays when it clears.','Skip to almost ×3',''],
+rework:['A finished Job is back from the dead. Knock off all 20 bones in 20 seconds. It drifts fast, and dashes away every 4 hits.','Skip to 6 seconds left','Miss it'],
+crystals:['Click any Job on the board to make it drop a Crystal, then click the Crystal to collect it. They wait until you do.','Beat a boss: drop 3','End the week'],
+career:['The permanent tree, bought with Crystals. Strands stay dim until you buy their first unlock. Each purchase reveals the next one on its strand. Select an unlock, then buy it. Scroll down for the looks bundle.','Light every strand','Start empty']};
+let k='escalation',v=innerWidth>=1000?'desktop':'phone',f;
+const say=m=>f&&f.contentWindow.postMessage(m,'*');
+function ui(){$$('[data-k]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===k));$$('[data-v]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===v));$('#hint').textContent=T[k][0];$('#skip').textContent=T[k][1];$('#lose').textContent=T[k][2];$('#lose').hidden=!T[k][2];$('#lose').style.display=T[k][2]?'':'none'}
+function size(){if(!f)return;const W=v==='desktop'?1440:390,H=v==='desktop'?900:844,s=Math.min(1,$('main').clientWidth/W-32/W);f.style.cssText=`width:${W}px;height:${H}px;transform:scale(${s})`;$('#frame').style.cssText=`width:${W*s}px;height:${H*s}px`}
+function load(){$('#frame').innerHTML=`<iframe title="Idle PM board, ${v}" src="${k==='career'?'career':'board-'+v}.html"></iframe>`;f=$('iframe');size();ui()}
+addEventListener('message',e=>{if(!f||e.source!==f.contentWindow)return;if(e.data.ready){say({auto:$('#auto').checked,calm:$('#calm').checked});say({start:k})}});
+$$('[data-k]').forEach(b=>b.onclick=()=>{const was=k;k=b.dataset.k;if((was==='career')!==(k==='career'))load();else{ui();say({start:k})}});
+$$('[data-v]').forEach(b=>b.onclick=()=>{v=b.dataset.v;load()});
+$('#skip').onclick=()=>say(k==='career'?{all:1}:k==='crystals'?{gems:3}:{skip:1});$('#lose').onclick=()=>say(k==='career'?{none:1}:k==='crystals'?{week:1}:{lose:1});
+$('#auto').onchange=e=>say({auto:e.target.checked});$('#calm').onchange=e=>say({calm:e.target.checked});
+$('#calm').checked=matchMedia('(prefers-reduced-motion: reduce)').matches;
+addEventListener('resize',size);load();
+}</script></body></html>

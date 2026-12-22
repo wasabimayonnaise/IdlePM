@@ -14,7 +14,7 @@ const STAGES = ['stage-ce', 'stage-design', 'stage-permit', 'stage-construction'
 function pageStatus() {
   const s = window.idlePMState, d = document.querySelector('[data-test="dialog"]');
   return { loaded: !!s, phase: s && s.phase, week: s && s.week, paused: s && s.paused, issue: !!(s && s.issue), simMs: s && s.simMs,
-    speed: s && s.timeSpeed, tokens: s && s.tokens, screen: d ? d.getAttribute('data-test-screen') : null };
+    speed: s && window.IdlePM.engine.speedName(s), tokens: s && s.tokens, screen: d ? d.getAttribute('data-test-screen') : null };
 }
 // 17.1: is the start screen showing (and on top, not under a popup)? 'running' while its intro plays, else 'done'.
 function pageStartState() {
@@ -57,7 +57,7 @@ function pageFrame() {
     const kids = Array.from(body.children).filter(function (k) { return k.getClientRects().length && getComputedStyle(k).position !== 'absolute'; });
     const bottom = kids.length ? Math.max.apply(null, kids.map(function (k) { return k.getBoundingClientRect().bottom; })) : br.top + parseFloat(cs.paddingTop);
     free = Math.round(br.bottom - parseFloat(cs.paddingBottom) - bottom);
-    const stack = body.querySelector('.report-stack');
+    const stack = body.querySelector('.report-panel');
     scrolls = body.scrollHeight > body.clientHeight + 1 || (!!stack && stack.scrollHeight > stack.clientHeight + 1);
   }
   // Build 16: a draft of 4 or 5 cards (or with a reserved card) is wider, so its cards stay in one row; "Replace your
@@ -71,14 +71,14 @@ function pageFrame() {
 function pageScroll() {
   const b = document.querySelector('[data-test="popup-body"]');
   if (!b) return null;
-  const allowed = '.report-stack, [data-test="stats-panel"], [data-test="history-panel"], #menu-panel';
+  const allowed = '.report-panel, .tab-sizer, [data-test="stats-panel"], [data-test="history-panel"], #menu-panel';
   const over = [];
   if (b.scrollWidth > b.clientWidth + 1) over.push('popup-body scrolls sideways ' + b.scrollWidth + '>' + b.clientWidth);
-  b.querySelectorAll('.report-stack').forEach(function (e) { if (e.scrollWidth > e.clientWidth + 1) over.push('report-stack scrolls sideways'); });
+  b.querySelectorAll(".report-panel").forEach(function (e) { if (e.scrollWidth > e.clientWidth + 1) over.push('report-stack scrolls sideways'); });
   b.querySelectorAll('*').forEach(function (e) {
     if (e.matches(allowed) || e.closest(allowed)) return;
     const cs = getComputedStyle(e);
-    if (/(auto|scroll)/.test(cs.overflowY + cs.overflowX) && (e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1)) over.push((e.getAttribute('data-test') || e.className) + ' ' + e.scrollHeight + '>' + e.clientHeight);
+    if (/(auto|scroll)/.test(cs.overflowY + cs.overflowX) && (e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1)) over.push((e.getAttribute('data-test') || e.className) + ' ' + e.scrollHeight + '>' + e.clientHeight + ', ' + e.scrollWidth + '>' + e.clientWidth);
   });
   return { over: over, vw: innerWidth, vh: innerHeight, screen: document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') };
 }
@@ -232,6 +232,8 @@ class Game {
       if (this.touch) await this.page.tap(p.x, p.y); else await this.page.click(p.x, p.y);
     }
     await this.waitFor(() => document.getElementById('start').dataset.intro === 'done', [], 5000, 'the start screen\'s intro done');
+    // Firefox, for some 40 ms after a reload that restores a scrolled page, finds nothing under the pointer there.
+    await this.waitFor(() => { const a = document.elementFromPoint(innerWidth / 2, innerHeight / 2); return !!a && !!a.closest('#start'); }, [], 2000, 'the start screen under the pointer');
   }
   press(hook, index, within) { return this.touch ? this.tap(hook, index, within) : this.click(hook, index, within); }
   async waitFor(fn, args, timeout, label) {
@@ -309,10 +311,10 @@ class Game {
     await this.page.click(p.x, p.y);
     await sleep(60);
   }
-  // The one speed button (14.0 finish, every layout): click it until the speed is v.
+  // The one speed button (every layout): click it until the speed is v ('slow', 'medium' or 'fast').
   async speed(v) {
     for (let i = 0; i < 5 && (await this.status()).speed !== v; i++) await this.click('speed-cycle');
-    if ((await this.status()).speed !== v) throw new Error('speed-cycle did not reach ' + v + 'x');
+    if ((await this.status()).speed !== v) throw new Error('speed-cycle did not reach ' + v);
   }
   // Touch (phone flows): a tap or a double tap on a hooked element, and a finger pressed at a point.
   async tap(hook, index, within) {
@@ -340,7 +342,7 @@ class Game {
   // Phone: the one speed button cycles; tap it until the speed is v.
   async phoneSpeed(v) {
     for (let i = 0; i < 5 && (await this.status()).speed !== v; i++) await this.tap('speed-cycle');
-    if ((await this.status()).speed !== v) throw new Error('speed-cycle did not reach ' + v + 'x');
+    if ((await this.status()).speed !== v) throw new Error('speed-cycle did not reach ' + v);
   }
   // New game at the opening pick: take the first perk and start Week 1.
   async startWeek1(query) {
@@ -360,6 +362,7 @@ class Game {
       const s = await this.status();
       if (s.screen) await this.noScroll(); // every popup met in play fits its frame
       if (await this.run(done, ...(args || []))) return;
+      if (!s.screen && await this.run(() => { const r = document.querySelector('[data-test="rework"]'); return !!r && !r.hidden; })) for (let i = 0; i < 8 && await this.run(() => !document.querySelector('[data-test="rework"]').hidden); i++) { await this.page.type('rrrr'); await sleep(420); } // 20 hits, a dash after every 4: a week can't end before it
       if (s.screen === 'issue' && !opts.stopAtIssue) await this.choose('issue-safe', 0, 'issue-confirm');
       else if (s.screen === 'issue-result') await this.click('issue-result-continue');
       else if (s.screen === 'opening') await this.choose('opening-pick', 0, 'opening-take');
@@ -455,7 +458,7 @@ flows['new-run'] = async function (env) {
 
 flows['follow-up'] = async function (env) {
   const g = await env.game();
-  await g.startWeek1('seed=4&week=600'); // long week: natural progress in a moment is tiny next to one click
+  await g.startWeek1('seed=4&week=6000'); // long week: natural progress in a moment is tiny next to one click (worth half as much since 19.0)
   // An active Job whose nearest unit has plenty of work left, so one click cannot finish it.
   const pick = await g.waitFor(() => {
     const s = window.idlePMState;
@@ -487,7 +490,7 @@ flows['follow-up'] = async function (env) {
   env.check(after.s.phase === 'running' && !after.s.paused && !after.s.screen && after.s.week === before.s.week && after.s.speed === before.s.speed,
     'nothing else started: still running, no popup, same week and speed');
   env.check(after.s.simMs - before.s.simMs < 2000, 'the clock did not jump (' + (after.s.simMs - before.s.simMs) + ' ms)');
-  env.check(bubble.length > before.bubbles && bubble.indexOf(perLabel) >= 0, 'a time-credited bubble appeared with the click\'s value at ' + after.s.speed + 'x (' + perLabel + '): ' + bubble.join(', '));
+  env.check(bubble.length > before.bubbles && bubble.indexOf(perLabel) >= 0, 'a time-credited bubble appeared with the click\'s value at ' + after.s.speed + ' (' + perLabel + '): ' + bubble.join(', '));
   // Keyboard Follow Up: Space on the focused Job.
   if (!env.browser.hasFocus) { env.hand('keyboard Follow Up (Space/Enter on a focused Job, and a held Enter/Space counting once): headless Firefox gives the page no focus'); return; }
   const k0 = await g.run(() => window.idlePMState.stats.input.keyboard);
@@ -520,37 +523,40 @@ flows['pause-speed'] = async function (env) {
   await sleep(600);
   const s2 = await g.status();
   env.check(!s2.paused && s2.simMs > s.simMs && (await g.text('pause')).trim() === 'Pause', 'Play runs the clock again and the button says Pause');
-  // 14.0 finish: two controls, Play/Pause and one speed button that cycles 1x -> 1.5x -> 3x -> 5x -> 1x and shows its speed.
+  // Two controls, Play/Pause and one speed button that cycles slow -> medium -> fast -> slow: one, two or three arrows filled,
+  // no text and no multiplier (Build 19); its name and tooltip say the speed and how long a week lasts.
   env.check(await g.count('speed-1x') === 0 && await g.count('speed-cycle') === 1, 'one speed button (no row of four)');
   const seen = [];
-  for (const v of [1.5, 3, 5, 1]) {
+  const WEEK = { slow: 600, medium: 450, fast: 225 };
+  for (const v of ['medium', 'fast', 'slow']) {
     await g.click('speed-cycle');
-    const b = await g.run(() => { const e = document.querySelector('[data-test="speed-cycle"]'); return { text: e.textContent.trim(), label: e.getAttribute('aria-label'), tip: e.getAttribute('data-tip-title') }; });
+    const b = await g.run(() => { const e = document.querySelector('[data-test="speed-cycle"]'); return { text: e.textContent.trim(), arrows: e.querySelectorAll('svg path').length, on: e.querySelectorAll('svg path.on').length, label: e.getAttribute('aria-label'), tip: e.getAttribute('data-tip-title') + '|' + e.getAttribute('data-tip') }; });
     seen.push((await g.status()).speed);
-    env.check((await g.status()).speed === v && b.text === v + '×' && b.tip === 'Speed ' + v + '×' && b.label.indexOf('Speed ' + v + '×') === 0, 'a click moves to ' + v + 'x and the button shows it (' + JSON.stringify(b) + ')');
+    env.check((await g.status()).speed === v && b.text === '' && b.arrows === 3 && b.on === Object.keys(WEEK).indexOf(v) + 1 && b.label === 'Speed: ' + v &&
+      b.tip.indexOf('Speed: ' + v + '|A week lasts ' + WEEK[v] + ' seconds') === 0 && !/×/.test(b.tip), 'a click moves to ' + v + ' and the button shows it (' + JSON.stringify(b) + ')');
   }
-  env.check(seen.join() === '1.5,3,5,1', 'the cycle: 1x -> 1.5x -> 3x -> 5x -> 1x (' + seen.join(' -> ') + ')');
+  env.check(seen.join() === 'medium,fast,slow', 'the cycle: ' + seen.join(' -> '));
   if (env.browser.name !== 'firefox') {
     await g.run(() => document.querySelector('[data-test="speed-cycle"]').focus());
     await g.page.key('Enter');
     await sleep(100);
-    env.check((await g.status()).speed === 1.5, 'Enter on the focused speed button cycles too');
+    env.check((await g.status()).speed === 'medium', 'Enter on the focused speed button cycles too');
   } else env.hand('Enter or Space on the focused speed button cycles the speed (headless Firefox gives the page no focus; checked in Brave)');
-  for (const v of [1, 1.5, 3, 5]) {
+  for (const [v, x] of [['slow', 1], ['medium', 4 / 3], ['fast', 8 / 3]]) {
     await g.speed(v);
     env.check((await g.status()).speed === v, 'the speed button sets speed ' + v);
     const a = await g.run(() => [window.idlePMState.simMs, Date.now()]);
     await sleep(1000);
     const b = await g.run(() => [window.idlePMState.simMs, Date.now()]);
     const rate = (b[0] - a[0]) / (b[1] - a[1]);
-    env.check(rate > v * 0.75 && rate < v * 1.25, 'clock runs at about ' + v + 'x (measured ' + rate.toFixed(2) + 'x)');
+    env.check(rate > x * 0.82 && rate < x * 1.18, 'the clock runs at ' + v + ' speed (' + rate.toFixed(2) + ' game seconds a second, ' + x.toFixed(2) + ' expected)');
   }
 };
 
 flows['week-report'] = async function (env) {
   const g = await env.game();
   await g.startWeek1('seed=4&week=4');
-  await g.speed(5);
+  await g.speed('fast');
   await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], { label: 'the week report with its draft' });
   const s = await g.status();
   env.check(s.week === 1 && s.phase === 'draft', 'Week 1 closed and the report with the draft opened by itself');
@@ -588,7 +594,7 @@ flows['week-report'] = async function (env) {
 flows['issue'] = async function (env) {
   const g = await env.game();
   await g.startWeek1('seed=4&week=6&issueChance=1');
-  await g.speed(3);
+  await g.speed('fast');
   const atIssue = () => !!document.querySelector('[data-test="dialog"][data-test-screen="issue"]');
   for (const kind of ['safe', 'risky']) {
     await g.playUntil(atIssue, [], { stopAtIssue: true, timeout: 60000, label: 'an issue (' + kind + ')' });
@@ -617,7 +623,7 @@ flows['month-close'] = async function (env) {
   // (The separate recap popup appears only at year end.)
   const g = await env.game();
   await g.startWeek1('seed=4&week=3');
-  await g.speed(5);
+  await g.speed('fast');
   await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]') && window.idlePMState.draft.rollover, [], { label: 'the January close' });
   const line = await g.text('month-result');
   env.check(/^JANUARY CLOSED · (MET|MISSED)/.test((line || '').trim()), 'the Week 4 report shows the January result: ' + (line || 'none'));
@@ -633,11 +639,11 @@ flows['month-close'] = async function (env) {
   env.check(s.week === 5 && s.phase === 'running' && /February - Week 1/.test(await g.text('hud-week')), 'February Week 1 starts');
 };
 
-// A whole year of 2-second weeks at 5x (Safe issues, first card each draft): the year-end recap popup and its stats.
+// A whole year of 2-second weeks at fast (Safe issues, first card each draft): the year-end recap popup and its stats.
 flows['year-end'] = async function (env) {
   const g = await env.game();
   await g.startWeek1('seed=4&week=2');
-  await g.speed(5);
+  await g.speed('fast');
   await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="recap"]'), [], { timeout: 200000, label: 'the year-end recap' });
   const r = await g.run(() => ({ done: window.idlePMState.runComplete, months: window.idlePMState.monthResults.length, title: document.getElementById('dlg-title').textContent }));
   env.check(r.done && r.months === 12 && /Year 1 closed/.test(r.title), 'December closed the year: ' + r.title + ', ' + r.months + ' months');
@@ -852,12 +858,12 @@ flows['queue'] = async function (env) {
   await g.page.viewport(1440, 900, false);
   // One card per Job: a partly active Job is one tile with its waiting housings as dimmed segments, a status and a grip.
   await g.click('pause'); // resume
-  await g.speed(5);
+  await g.speed('fast');
   const part = await g.waitFor(() => {
     const E = window.IdlePM.engine, s = window.idlePMState;
     const j = s.jobs.find((x) => x.h && E.activeCount(x) > 0 && E.jobView(s, x).queued > 0);
     return j ? j.id : null;
-  }, [], 60000, 'a partly active Job');
+  }, [], 110000, 'a partly active Job'); // up to about half a week: 113 s at fast with these long weeks
   await g.click('pause');
   await sleep(300);
   const pv = await g.run((id) => {
@@ -874,6 +880,7 @@ flows['queue'] = async function (env) {
   env.check(pv.grip, 'while paused it has the grip');
   env.check(!pv.cut, 'its status line fits beside the grip (not cut off)');
 };
+flows['queue'].timeout = 200000;
 
 // Board details the restyle added: tooltips (tile, perk, goal bar), the Menu popup, focus rings, the bottleneck, 390px width.
 flows['board-ui'] = async function (env) {
@@ -906,7 +913,7 @@ flows['board-ui'] = async function (env) {
   env.check(/^(Pause|Play)$/.test((await g.text('pause')).trim()), 'the pause button is a text button');
   const sc = await g.run(() => { const b = document.querySelector('[data-test="speed-cycle"]'), r = b.getBoundingClientRect(), i = b.querySelector('svg').getBoundingClientRect();
     return { dx: Math.abs((i.left + i.width / 2) - (r.left + r.width / 2)), text: b.textContent.trim() }; });
-  env.check(sc.dx <= 0.75 && /^[\d.]+×$/.test(sc.text), 'the speed button: its icon centred, its speed under it (' + sc.text + ', ' + sc.dx.toFixed(1) + ')');
+  env.check(sc.dx <= 0.75 && sc.text === '', 'the speed button: its arrows centred, no text (' + sc.text + ', ' + sc.dx.toFixed(1) + ')');
   // No text selection on the playfield, even after a triple click.
   for (const hk of ['stage-design', 'hud-week', 'dock']) {
     const p = await g.run((h) => { const el = document.querySelector('[data-test="' + h + '"] h2, [data-test="' + h + '"]'); const r = el.getBoundingClientRect(); return { x: Math.round(r.left + 12), y: Math.round(r.top + Math.min(r.height / 2, 60)) }; }, hk);
@@ -984,14 +991,14 @@ flows['board-ui'] = async function (env) {
 };
 
 // Crew Check-In (15.1): an auto-clicker on the oldest active Construction Job, no hover. The column's stopwatch shows
-// it, and each click raises a time-off number over the Job; clicks within 0.3 s merge (fixture: the perk is equipped
+// it, and each click raises a time-off number over the Job; clicks within 0.4 s merge (fixture: the perk is equipped
 // through the dev handle).
 flows['crew'] = async function (env) {
   const g = await env.game();
   await g.startWeek1('seed=4&week=200');
   await g.run(() => { window.idlePMState.equipped.push({ familyId: 'construction-hoverFollowUp', rarity: 'S' }); });
   env.note('Crew Check-In equipped through window.idlePMState (fixture)');
-  await g.speed(5);
+  await g.speed('fast');
   await g.waitFor(() => Array.from(document.querySelectorAll('[data-test="job-follow"]')).some((b) => b.getAttribute('data-follow-stage') === 'construction' && b.getAttribute('aria-disabled') !== 'true'),
     [], 40000, 'an active Construction tile');
   await g.page.move(5, 5);  // the pointer is nowhere near a Job: nothing depends on it any more
@@ -1006,10 +1013,10 @@ flows['crew'] = async function (env) {
     return { crew: window.idlePMState.stats.input.crew, n: i ? +i.getAttribute('data-clicks') : -1, pulse: i ? i.className : '',
       bubbles: b.length, merged: b.some((e) => +e.getAttribute('data-clicks') > 1), text: b.length ? b[0].textContent : '' };
   });
-  env.check(after.crew - c0 >= 10, 'Crew Check-In S auto-clicks with no pointer on any Job (' + (after.crew - c0) + ' in 2 s at 5x)');
+  env.check(after.crew - c0 >= 10, 'Crew Check-In S auto-clicks with no pointer on any Job (' + (after.crew - c0) + ' in 2 s at fast)');
   env.check(after.n > icon.n, 'the stopwatch ticks with each click (' + icon.n + ' -> ' + after.n + ')');
   env.check(after.bubbles >= 1 && /^[-\u2212].* min$/.test(after.text), 'automatic clicks show a time-off number over the Job (' + after.bubbles + ', "' + after.text + '")');
-  env.check(after.merged, 'clicks on one Job within 0.3 s merge into one bigger number (12.5 clicks a second at 5x)');
+  env.check(after.merged, 'clicks on one Job within 0.4 s merge into one bigger number (6.7 clicks a second at fast)');
   env.check(await g.run(() => !Array.from(document.querySelectorAll('[data-test="auto-bubble"]')).some((e) => { const r = e.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth; })), 'the numbers stay on screen');
   const where = await g.run(() => { const c = document.getElementById('col-construction').getBoundingClientRect();
     return Array.from(document.querySelectorAll('[data-test="auto-bubble"]'), (e) => parseFloat(e.style.left)).filter((x) => x < c.left || x > c.right).length; });
@@ -1177,8 +1184,8 @@ function sheetSnapshot() {
 }
 flows['sheet'] = async function (env) {
   const g = await env.game();
-  await g.startWeek1('seed=4&issueChance=0&week=120'); // 24 s weeks at 5x: the whole 10 s check runs inside one week
-  await g.speed(5);
+  await g.startWeek1('seed=4&issueChance=0&week=120'); // 45 s weeks at fast: the whole 10 s check runs inside one week
+  await g.speed('fast');
   await sleep(600);
   // The sheet: border, registration marks and construction lines; frames on the clock, score, troughs, dock and title block.
   const sh = await g.run(() => {
@@ -1205,7 +1212,7 @@ flows['sheet'] = async function (env) {
     const t = (h) => document.querySelector('[data-test="' + h + '"]').textContent;
     const m = window.IdlePM.engine.monthView(window.idlePMState);
     const r = document.querySelector('[data-test="title-block"]').getBoundingClientRect(), d = document.querySelector('[data-test="dock"]').getBoundingClientRect(), p = document.querySelector('[data-test="perks"]').getBoundingClientRect();
-    return { sheet: t('title-sheet'), scale: t('title-scale'), build: t('title-build'), want: m.name.slice(0, 3).toUpperCase() + '·' + m.weekOfMonth, speed: window.idlePMState.timeSpeed + '×',
+    return { sheet: t('title-sheet'), scale: t('title-scale'), build: t('title-build'), want: m.name.slice(0, 3).toUpperCase() + '·' + m.weekOfMonth, speed: '1:1',
       build0: window.IdlePM.save.BUILD, clear: r.right <= d.left && r.left >= p.right, visible: getComputedStyle(document.querySelector('[data-test="title-block"]')).visibility };
   });
   env.check(tb.sheet === tb.want && tb.scale === tb.speed && tb.build === tb.build0, 'title block: sheet ' + tb.sheet + ', scale ' + tb.scale + ', build ' + tb.build);
@@ -1227,7 +1234,7 @@ flows['sheet'] = async function (env) {
     env.check(nb.inNeck && nb.notes.some((n) => /^neck/.test(n)), 'the bottleneck (' + nb.neck + ') has a note and its balloon on the badge');
     env.check(nb.dimFor === 'slots-' + nb.neck && nb.dim === nb.slots + (nb.slots === 1 ? ' SLOT' : ' SLOTS'), 'the bottleneck dimension shows its real slot count: ' + nb.dim);
   } else env.check(!nb.dim && !nb.notes.some((n) => /^neck/.test(n)), 'no bottleneck: no bottleneck note and no dimension');
-  // No jitter: at 5x for 10 seconds, sampled every refresh (~200 ms), no stroke moves or changes.
+  // No jitter: at fast for 10 seconds, sampled every refresh (~200 ms), no stroke moves or changes.
   const first = await g.run(sheetSnapshot);
   const day0 = await g.text('hud-clock');
   let samples = 0, moved = [];
@@ -1245,9 +1252,9 @@ flows['sheet'] = async function (env) {
     });
   }
   const st = await g.status(), day1 = await g.text('hud-clock');
-  env.check(st.phase === 'running' && st.speed === 5, 'the week ran at 5x for the whole check (' + st.phase + ', ' + st.speed + 'x)');
-  env.check(moved.length === 0, 'no frame line or sheet line moved across ' + samples + ' refreshes at 5x (' + Object.keys(first.frames).length + ' frames)' + (moved.length ? ': ' + moved.slice(0, 6).join('; ') : ''));
-  env.note('no-jitter: ' + samples + ' samples over 10 s at 5x (' + day0 + ' to ' + day1 + '), ' + Object.keys(first.frames).length + ' frames + sheet linework, 0 moved');
+  env.check(st.phase === 'running' && st.speed === 'fast', 'the week ran at fast for the whole check (' + st.phase + ', ' + st.speed + ')');
+  env.check(moved.length === 0, 'no frame line or sheet line moved across ' + samples + ' refreshes at fast (' + Object.keys(first.frames).length + ' frames)' + (moved.length ? ': ' + moved.slice(0, 6).join('; ') : ''));
+  env.note('no-jitter: ' + samples + ' samples over 10 s at fast (' + day0 + ' to ' + day1 + '), ' + Object.keys(first.frames).length + ' frames + sheet linework, 0 moved');
   // Deterministic per element: a reload draws the very same strokes.
   await g.page.reload();
   await g.waitStart();
@@ -1401,7 +1408,7 @@ flows['popups'] = async function (env) {
   env.check(await g.run((w) => window.idlePMState.phase === 'ready' && window.idlePMState.equipped[0].familyId === w, want), 'Enter on the selected card takes it (' + want + ')');
   await g.run(pageRecordCount);
   await g.click('main-action');
-  await g.speed(5);
+  await g.speed('fast');
 
   // Issue: Escape does nothing; mouse selection switches; a double click only selects (18.1), the primary takes it.
   await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="issue"]'), [], { stopAtIssue: true, timeout: 60000, label: 'an issue' });
@@ -1692,7 +1699,7 @@ flows['screenshots'] = async function (env) {
     const g = await env.game();
     await g.page.viewport(w, h, mobile);
     await g.startWeek1('seed=4&issueChance=0');
-    await g.speed(5);
+    await g.speed('fast');
     await g.waitFor(() => window.idlePMState.simMs > window.idlePMState.config.weekSeconds * 400, [], 20000, 'mid-week');
     await g.run(() => window.scrollTo(0, 0));
     await shot(g, 'board'); // running mid-week (no grips)
@@ -1710,15 +1717,15 @@ flows['screenshots'] = async function (env) {
       const gq = await env.game();
       await gq.page.viewport(w, h, mobile);
       await gq.startWeek1('seed=4&week=8&issueChance=0');
-      await gq.speed(5);
+      await gq.speed('fast');
       const longQueue = () => window.idlePMState.phase === 'running' && !window.idlePMState.issue && window.idlePMState.simMs > 0 &&
         document.querySelectorAll('[data-test="stage-design"] .queue-tiles [data-test="queue-job"]').length >= 2 && !!document.querySelector('[data-test="stage-design"] [data-queue-toggle]');
-      // Short weeks get there quickly at 5x; then slow to 1x for the pictures. If a week ends in between, play on and retry.
+      // Short weeks get there quickly at fast; then to slow for the pictures. If a week ends in between, play on and retry.
       for (let tries = 0; ; tries++) {
-        await gq.speed(5).catch(() => {});
+        await gq.speed('fast').catch(() => {});
         await gq.playUntil(longQueue, [], { timeout: 120000, label: 'a long Design queue (queued tiles and the deck)' });
         try {
-          await gq.speed(1);
+          await gq.speed('slow');
           await gq.run(() => window.scrollTo(0, 0));
           await shot(gq, 'board-queue'); // running: queued tiles and the deck
           await gq.click('pause');
@@ -1732,7 +1739,7 @@ flows['screenshots'] = async function (env) {
       const gt = await env.game();
       await gt.page.viewport(w, h, mobile);
       await gt.startWeek1('seed=4&week=6&issueChance=1');
-      await gt.speed(3);
+      await gt.speed('fast');
       const got = {};
       for (let n = 0; n < 12 && !(got.success && got.failed); n++) {
         await gt.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="issue"]'), [], { stopAtIssue: true, timeout: 60000, label: 'an issue' });
@@ -1745,7 +1752,7 @@ flows['screenshots'] = async function (env) {
     const gi = await env.game();
     await gi.page.viewport(w, h, mobile);
     await gi.startWeek1('seed=4&issueChance=1');
-    await gi.speed(5);
+    await gi.speed('fast');
     await gi.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="issue"]'), [], { stopAtIssue: true, label: 'an issue' });
     await shot(gi, 'issue');
   }
@@ -1779,12 +1786,18 @@ function pageOpenColumn() {
 // Follow Ups counted so far (a tap counts as 'mouse', like a click).
 const inputCount = () => { const i = window.idlePMState.stats.input; return i.mouse + i.keyboard + i.crew; };
 
+// 19.0: this flow also makes phone-fit-board's fit checks at 390x844 (fit below), in the states it passes through anyway;
+// phone-fit-board plays the other five sizes. Until then both played this board at 390x844.
 flows['phone-board'] = async function (env) {
-  const g = await phoneGame(env, 'seed=4&week=600&issueChance=0');
+  const size = [390, 844], fit = (what) => fitCheck(env, g, size, what);
+  const g = await mobileGame(env, size, 'seed=4&week=600&issueChance=0');
   await g.waitScreen('opening');
+  await fit('at load (starting perk)');
   await g.tap('opening-pick', 0, 'dialog');
+  await fit('starting perk selected');
   await g.tap('opening-take');
   await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await fit('board');
   // The layout: six stage tabs, one stage column, the phone dock and a one-line title block; the page never scrolls.
   const lay = await g.run(() => {
     const vis = (h) => { const e = document.querySelector('[data-test="' + h + '"]'); return !!(e && e.offsetParent); };
@@ -1801,6 +1814,8 @@ flows['phone-board'] = async function (env) {
   env.check(st.cols.length === 1 && st.cols[0] === 'ce' && st.tab === 'ce', 'one column shows, Capacity Engineering, and its tab is selected: ' + JSON.stringify(st));
   await g.tap('main-action');
   await g.waitFor(() => window.idlePMState.phase === 'running', [], 5000, 'week running');
+  for (let i = 0; i < 6; i++) { await g.tap('stage-tab', i); await fit('board, stage tab ' + (i + 1)); }
+  await g.tap('notes-toggle'); await fit('notes open'); await g.tap('notes-toggle');
   // Tab tap switches the stage.
   await g.tap('stage-tab', 3);
   st = await g.run(pagePhoneStage);
@@ -1822,18 +1837,20 @@ flows['phone-board'] = async function (env) {
   await g.swipe(c.x - 110, c.y, c.x + 110, c.y, 8);
   env.check((await g.run(pagePhoneStage)).cols.join() === 'ce', 'swiping right on the first stage stays there');
   await sleep(400); // a tap right after a swipe can be taken as stopping a fling
-  // The one speed button cycles 1x, 1.5x, 3x, 5x, back to 1x.
+  // The one speed button cycles slow, medium, fast, back to slow.
   const speeds = [];
-  for (let i = 0; i < 4; i++) { await g.tap('speed-cycle'); speeds.push((await g.status()).speed); }
-  env.check(speeds.join() === '1.5,3,5,1', 'the speed button cycles 1.5x, 3x, 5x, 1x: ' + speeds.join());
-  env.check(/1×/.test(await g.text('speed-cycle')), 'the speed button shows its speed: ' + await g.text('speed-cycle'));
+  for (let i = 0; i < 3; i++) { await g.tap('speed-cycle'); speeds.push((await g.status()).speed); }
+  env.check(speeds.join() === 'medium,fast,slow', 'the speed button cycles: ' + speeds.join());
+  env.check(await g.run(() => document.querySelectorAll('[data-test="speed-cycle"] svg path.on').length) === 1 && (await g.text('speed-cycle')).trim() === '', 'slow shows one filled arrow and no text');
   // The perk hand opens as a bottom sheet, shows a card's details, closes, and the week keeps running.
   const s0 = await g.status();
   await g.tap('perks-button');
   await g.waitFor(() => { const e = document.querySelector('[data-test="perk-sheet"]'); return !!(e && e.offsetParent); }, [], 3000, 'perk hand open');
   const name = await g.run(() => window.IdlePM.engine.describeCard(window.idlePMState, window.idlePMState.equipped[0]).name);
-  env.check(/Perk hand/.test(await g.text('perk-sheet')) && await g.count('perk-card', 'perk-sheet') >= 1, 'the Perks button opens the perk hand with the equipped card');
+  env.check(/Week keeps running/.test(await g.text('perk-sheet')) && await g.count('perk-card', 'perk-sheet') >= 1, 'the Perks button opens the perk hand with the equipped card');
+  await fit('perk hand');
   await g.tap('perk-card', 0, 'perk-sheet');
+  await fit('perk hand, card details');
   const detail = await g.text('perk-detail');
   const face = await g.run(() => { const f = document.querySelector('[data-test="perk-detail"] [data-test="perk-detail-card"]'); return !!f && f.matches('.pcard[data-perk-face]') && !!f.querySelector('.pc-win svg') && !!f.querySelector('.pc-eff').textContent; });
   env.check(face && detail.indexOf(name) >= 0 && /Lasts/.test(detail), '15.1: tapping a card shows its full card face in the details box (' + detail.slice(0, 90) + ')');
@@ -1938,8 +1955,9 @@ flows['phone-board'] = async function (env) {
       env.check(c2.scrollTop > 0 && c2.stage === 'ce', 'a vertical finger pan scrolls the open column (scrollTop ' + c2.scrollTop + ') and stays on its stage');
     }
   }
+  await fitEdges(env, g, size);
 };
-flows['phone-board'].timeout = 150000;
+flows['phone-board'].timeout = 200000;
 
 // Phone popups: they fit 390 x 844 with no scrolling; tap selects, the primary confirms; a double tap never takes a card.
 // ---------- popup guard and no double-click-to-take (18.1) ----------
@@ -1968,7 +1986,7 @@ async function guardFlow(env, w, h) {
 
   // The issue: a press on the board held until the popup is open and past its guard does nothing when released.
   await g.click('main-action');
-  await g.speed(1);
+  await g.speed('slow');
   const mid = { x: Math.round((w || 1440) / 2), y: Math.round((h || 900) / 2) };
   await g.run(() => window.__presses.splice(0));
   if (touch) await g.page.touchDown(mid.x, mid.y); else await g.page.down(mid.x, mid.y);
@@ -2069,7 +2087,7 @@ flows['phone-popups'] = async function (env) {
   await g.waitFor(() => window.idlePMState.phase === 'ready' && window.idlePMState.equipped.length === 1, [], 5000, 'perk taken by the primary');
   env.check(true, 'the primary confirms the selected card');
   await g.tap('main-action');
-  await g.phoneSpeed(5);
+  await g.phoneSpeed('fast');
   // The issue popup: Safe / Risky cards, no scrolling, tap then confirm.
   await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="issue"]'), [], { stopAtIssue: true, label: 'an issue' });
   await g.doubleTap('issue-risky', 0, 'dialog');
@@ -2160,8 +2178,35 @@ async function fitCheck(env, g, size, what) {
     at + ': phone layout (by ' + rule + ') at the screen width (innerWidth ' + m.innerWidth + ', clientWidth ' + m.clientWidth + ', visualViewport ' + m.visualWidth + ', page ' + m.pageWidth + ', phone ' + m.phone + ' by ' + m.phoneRule + ', pointer ' + m.pointer + ')');
   env.check(!m.wide.length, at + ': nothing past the screen\'s sides, found ' + m.wide.join(', '));
 }
+// The rest of a size's fit checks, from the running board: long-press details, Follow Up floats and a dragged queued tile at the
+// screen's right edge, then the Menu and every Stats tab. Used by phone-board (390x844) and phone-fit-board (the other sizes).
+async function fitEdges(env, g, size) {
+  await g.tap('stage-tab', 0);
+  // Near the right edge: long-press details, Follow Up floats, a dragged queued tile pulled sideways.
+  const edge = await g.run(() => { const b = Array.from(document.querySelectorAll('[data-test="job-follow"]')).filter((e) => e.offsetParent).pop(); const r = b.getBoundingClientRect(); return { x: Math.round(r.right - 6), y: Math.round(r.top + r.height / 2) }; });
+  await g.page.touchDown(edge.x, edge.y); await sleep(700);
+  await fitCheck(env, g, size, 'long-press details');
+  await g.page.touchUp(); await g.tap('stage-tab', 0);
+  for (let i = 0; i < 10; i++) { await g.page.tap(edge.x, edge.y); await sleep(30); }
+  await fitCheck(env, g, size, 'Follow Up floats at the edge');
+  await g.tap('pause');
+  await g.waitFor(() => window.idlePMState.paused, [], 3000, 'paused');
+  if (await g.count('queue-deck', 'stage-ce') && !(await g.run(() => !!document.querySelector('[data-test="stage-ce"] [data-queue-toggle][aria-expanded="true"]')))) await g.tap('queue-deck', 0, 'stage-ce');
+  const q = await g.run(() => { const t = Array.from(document.querySelectorAll('[data-test="stage-ce"] [data-test="queue-job"]')).pop(); t.scrollIntoView({ block: 'center' }); const r = t.getBoundingClientRect(); return { x: Math.round(r.right - 10), y: Math.round(r.top + r.height / 2) }; });
+  await g.page.touchDown(q.x, q.y); await sleep(600);
+  for (let i = 1; i <= 5; i++) { await g.page.touchMove(Math.min(q.x + i * 8, size[0] - 2), q.y - i * 10); await sleep(40); } // to the screen's edge (Firefox refuses a move outside it)
+  env.check(await g.run(() => !!document.querySelector('.drag-ghost')), size.join('x') + ': the held queued tile lifted');
+  await fitCheck(env, g, size, 'dragging a tile pulled to the right');
+  await g.page.touchUp(); await sleep(200);
+  await g.tap('menu-button'); await sleep(300); await fitCheck(env, g, size, 'Menu');
+  await g.tap('menu-close'); await g.waitNoScreen();
+  await openStats(g, true); await sleep(300);
+  const tabs = await g.run(() => document.querySelectorAll('#dialog [role="tab"]').length);
+  await fitCheck(env, g, size, 'Stats');
+  for (let i = 1; i < tabs; i++) { await g.run((n) => document.querySelectorAll('#dialog [role="tab"]')[n].click(), i); await fitCheck(env, g, size, 'Stats tab ' + (i + 1)); }
+}
 flows['phone-fit-board'] = async function (env) {
-  for (const size of FIT_SIZES) {
+  for (const size of FIT_SIZES.filter((x) => x[0] !== 390)) { // 390x844: phone-board makes these checks
     const g = await mobileGame(env, size, 'seed=4&week=600&issueChance=0');
     await g.waitScreen('opening');
     await fitCheck(env, g, size, 'at load (starting perk)');
@@ -2179,28 +2224,7 @@ flows['phone-fit-board'] = async function (env) {
     await fitCheck(env, g, size, 'perk hand');
     await g.tap('perk-card', 0, 'perk-sheet'); await fitCheck(env, g, size, 'perk hand, card details');
     await g.tap('perks-close');
-    // Near the right edge: long-press details, Follow Up floats, a dragged queued tile pulled sideways.
-    const edge = await g.run(() => { const b = Array.from(document.querySelectorAll('[data-test="job-follow"]')).filter((e) => e.offsetParent).pop(); const r = b.getBoundingClientRect(); return { x: Math.round(r.right - 6), y: Math.round(r.top + r.height / 2) }; });
-    await g.page.touchDown(edge.x, edge.y); await sleep(700);
-    await fitCheck(env, g, size, 'long-press details');
-    await g.page.touchUp(); await g.tap('stage-tab', 0);
-    for (let i = 0; i < 10; i++) { await g.page.tap(edge.x, edge.y); await sleep(30); }
-    await fitCheck(env, g, size, 'Follow Up floats at the edge');
-    await g.tap('pause');
-    await g.waitFor(() => window.idlePMState.paused, [], 3000, 'paused');
-    if (await g.count('queue-deck', 'stage-ce')) await g.tap('queue-deck', 0, 'stage-ce');
-    const q = await g.run(() => { const t = Array.from(document.querySelectorAll('[data-test="stage-ce"] [data-test="queue-job"]')).pop(); t.scrollIntoView({ block: 'center' }); const r = t.getBoundingClientRect(); return { x: Math.round(r.right - 10), y: Math.round(r.top + r.height / 2) }; });
-    await g.page.touchDown(q.x, q.y); await sleep(600);
-    for (let i = 1; i <= 5; i++) { await g.page.touchMove(Math.min(q.x + i * 8, size[0] - 2), q.y - i * 10); await sleep(40); } // to the screen's edge (Firefox refuses a move outside it)
-    env.check(await g.run(() => !!document.querySelector('.drag-ghost')), size.join('x') + ': the held queued tile lifted');
-    await fitCheck(env, g, size, 'dragging a tile pulled to the right');
-    await g.page.touchUp(); await sleep(200);
-    await g.tap('menu-button'); await sleep(300); await fitCheck(env, g, size, 'Menu');
-    await g.tap('menu-close'); await g.waitNoScreen();
-    await openStats(g, true); await sleep(300);
-    const tabs = await g.run(() => document.querySelectorAll('#dialog [role="tab"]').length);
-    await fitCheck(env, g, size, 'Stats');
-    for (let i = 1; i < tabs; i++) { await g.run((n) => document.querySelectorAll('#dialog [role="tab"]')[n].click(), i); await fitCheck(env, g, size, 'Stats tab ' + (i + 1)); }
+    await fitEdges(env, g, size);
   }
   if (env.browser.name === 'firefox') env.note('Firefox: size, DPR 3 and a coarse main pointer (prefs); it does not apply the viewport meta headless (Brave does)');
 };
@@ -2221,7 +2245,7 @@ flows['phone-fit-popups'] = async function (env) {
     await g.waitScreen('opening');
     await g.tap('opening-pick', 0, 'dialog'); await g.tap('opening-take');
     await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
-    await g.tap('main-action'); await g.phoneSpeed(5);
+    await g.tap('main-action'); await g.phoneSpeed('fast');
     await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="issue"]'), [], { stopAtIssue: true, label: 'an issue' });
     await fitCheck(env, g, size, 'issue');
     await g.tap('issue-risky', 0, 'dialog'); await fitCheck(env, g, size, 'issue, Risky selected');
@@ -2365,7 +2389,7 @@ flows['phone-details'] = async function (env) {
     await faces(g, size, 'opening', longest);
     await g.tap('opening-pick', 0, 'dialog'); await g.tap('opening-take');
     await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
-    await g.tap('main-action'); await g.phoneSpeed(5);
+    await g.tap('main-action'); await g.phoneSpeed('fast');
     await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="issue"]'), [], { stopAtIssue: true, label: 'an issue' });
     const options = await g.run(pageLongestIssueOptions, 6);
     await sweep(g, size, 'issue', options, pageLoadIssue, (o) => o.id + ' ' + o.kind);
@@ -2539,7 +2563,7 @@ flows['popup-shots'] = async function (env) {
   await shot(g, 'starting-perk');
   await g.choose('opening-pick', 0, 'opening-take');
   await g.click('main-action');
-  await g.speed(5);
+  await g.speed('fast');
   await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="issue"]'), [], { stopAtIssue: true, label: 'an issue' });
   await g.click('issue-risky', 0, 'dialog');
   await shot(g, 'issue');
@@ -2633,10 +2657,10 @@ flows['popup-shots'] = async function (env) {
   await g.page.reload();
   await g.waitStart();
   await shot(g, 'start');
-  // The year-end popup: a whole year of 2-second weeks at 5x.
+  // The year-end popup: a whole year of 2-second weeks at fast.
   const gy = await env.game();
   await gy.startWeek1('seed=4&week=2');
-  await gy.speed(5);
+  await gy.speed('fast');
   await gy.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="recap"]'), [], { timeout: 200000, label: 'the year-end recap' });
   await shot(gy, 'year-closed');
   await gy.click('recap-breakdown');
@@ -2659,10 +2683,10 @@ flows['board-shots'] = async function (env) {
     const more = s.config.cardFamilies.filter((f) => f.kind === 'year' && !s.equipped.some((c) => c.familyId === f.id));
     s.equipped.push({ familyId: more[0].id, rarity: 'A' }, { familyId: more[5].id, rarity: 'B' }); });
   env.note('Crew Check-In S and two more perks equipped through window.idlePMState (fixture)');
-  await g.speed(5);
+  await g.speed('fast');
   await g.waitFor(() => Array.from(document.querySelectorAll('[data-test="job-follow"]')).some((b) => b.getAttribute('data-follow-stage') === 'construction' && b.getAttribute('aria-disabled') !== 'true'),
     [], 40000, 'an active Construction tile');
-  await g.speed(1);
+  await g.speed('slow');
   await g.page.move(5, 5);
   await g.waitFor(() => { const b = document.querySelector('[data-test="auto-bubble"]'); if (!b) return false; const r = b.getBoundingClientRect(); return r.top > 0 && +getComputedStyle(b).opacity > 0.8; }, [], 8000, 'an auto-click number');
   await g.page.screenshot(file('desktop-autoclick-stopwatch'));
@@ -2693,9 +2717,9 @@ flows['phone-shots'] = async function (env) {
   await g.tap('opening-pick', 0, 'dialog');
   await g.tap('opening-take');
   await g.tap('main-action');
-  await g.phoneSpeed(5);
+  await g.phoneSpeed('fast');
   await g.playUntil(() => { const s = window.idlePMState; return s.phase === 'running' && s.week >= 3 && s.simMs > s.config.weekSeconds * 450 && !s.issue; }, [], { timeout: 120000, label: 'mid-week 3' });
-  await g.phoneSpeed(1);
+  await g.phoneSpeed('slow');
   await g.tap('pause');
   const stages = ['ce', 'design', 'permit', 'construction', 'activation', 'cleared'];
   for (let i = 0; i < stages.length; i++) { await g.tap('stage-tab', i); await shot(g, 'board-' + stages[i]); }
@@ -2719,7 +2743,7 @@ flows['phone-shots'] = async function (env) {
   await g.waitNoScreen();
   // The week report and its draft, with fixtures for Upgrade and Replace (six perks, 3 tokens, a permanent card first).
   await g.tap('pause');
-  await g.phoneSpeed(5);
+  await g.phoneSpeed('fast');
   await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], { label: 'a week report', timeout: 90000 });
   await g.run(() => {
     const s = window.idlePMState, E = window.IdlePM.engine;
@@ -2760,23 +2784,23 @@ flows['phone-shots'] = async function (env) {
   await gi.tap('opening-pick', 0, 'dialog');
   await gi.tap('opening-take');
   await gi.tap('main-action');
-  await gi.phoneSpeed(5);
+  await gi.phoneSpeed('fast');
   await gi.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="issue"]'), [], { stopAtIssue: true, label: 'an issue' });
   await gi.tap('issue-risky', 0, 'dialog');
   await shot(gi, 'issue');
   // The desktop, unchanged: the board mid-week at 1440 x 900.
   const gd = await env.game();
   await gd.startWeek1('seed=4&week=8&issueChance=0');
-  await gd.speed(5);
+  await gd.speed('fast');
   await gd.playUntil(() => { const s = window.idlePMState; return s.phase === 'running' && s.week >= 3 && s.simMs > s.config.weekSeconds * 450 && !s.issue; }, [], { timeout: 120000, label: 'mid-week 3 (desktop)' });
-  await gd.speed(1);
+  await gd.speed('slow');
   await gd.click('pause');
   await shot(gd, 'desktop-check');
   // A draft with a card selected, its Selected tab in full: at 1440 x 900 and on the phone.
   for (const [what, phone] of [['selected-desktop', false], ['selected-phone', true]]) {
     const gs = phone ? await phoneGame(env, 'seed=4&week=4&issueChance=0') : await env.game();
-    if (phone) { await gs.waitScreen('opening'); await gs.tap('opening-pick', 0, 'dialog'); await gs.tap('opening-take'); await gs.tap('main-action'); await gs.phoneSpeed(5); }
-    else { await gs.startWeek1('seed=4&week=4&issueChance=0'); await gs.speed(5); }
+    if (phone) { await gs.waitScreen('opening'); await gs.tap('opening-pick', 0, 'dialog'); await gs.tap('opening-take'); await gs.tap('main-action'); await gs.phoneSpeed('fast'); }
+    else { await gs.startWeek1('seed=4&week=4&issueChance=0'); await gs.speed('fast'); }
     await gs.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], { label: 'a week report' });
     await sleep(1500); // the raw count-up
     if (phone) await gs.tap('draft-pick', 1, 'dialog'); else await gs.click('draft-pick', 1, 'dialog');
@@ -2937,7 +2961,7 @@ flows['tree'] = async function (env) {
   await g.run(() => document.querySelector('[data-tree-node="ce-capacity-lead"]').dispatchEvent(new MouseEvent('click', { bubbles: true })));
   await sleep(100);
   t = await g.run(pageTree);
-  env.check(/^Drafts offer 4 cards/.test(t.effect || '') && /5 cards/.test(t.more || '') && t.buyDisabled && /^Locked: /.test(t.buy || '') && !/next update/i.test(t.text),
+  env.check(/^Drafts offer 4 cards/.test(t.effect || '') && /5 cards/.test(t.more || '') && t.buyDisabled && /^Locked · [\d,]+$/.test(t.buy || '') && !/next update/i.test(t.text),
     'an end states its reward and its further levels, and is locked until its line is owned ("' + t.effect + '" / "' + t.buy + '")');
   // Tabs: arrow keys move between milestones.
   await g.run(() => document.querySelector('[data-test="tree-tab-ce"]').focus());
@@ -3417,7 +3441,7 @@ flows['issue-stamp'] = async function (env) {
     const phone = kind === 'phone';
     const g = phone ? await phoneWeek1(env, 'seed=4&week=6&issueChance=1') : await env.game();
     if (!phone) await g.startWeek1('seed=4&week=6&issueChance=1');
-    await (phone ? g.phoneSpeed(3) : g.speed(3));
+    await (phone ? g.phoneSpeed('fast') : g.speed('fast'));
     const press = (hook, i, w) => phone ? g.tap(hook, i, w) : g.click(hook, i, w);
     const atIssue = () => !!document.querySelector('[data-test="dialog"][data-test-screen="issue"]');
     // [the card, Risky odds (null: Safe), the stamp, how it is closed]
@@ -4171,7 +4195,7 @@ async function iuWalk(env, g, at, shot) {
   const fits = async (u, what) => { const wide = phone ? await g.run(() => window.IdlePM.viewport.measure().wide) : []; env.check(!u.cut.length && !wide.length, at + ' ' + what + ': nothing cut or past the sides' + (u.cut.length || wide.length ? ': ' + u.cut.concat(wide).join(' | ') : '')); };
   const untilIssue = (label) => g.waitFor(() => window.idlePMState.issue && document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') === 'issue', [], 45000, label);
   const safe = async () => { await pick('issue-safe', 0, 'issue-confirm'); await g.skipResult(phone); await g.waitFor(() => !window.idlePMState.issue, [], 5000, 'the issue done'); };
-  const toReport = async () => { await (phone ? g.phoneSpeed(5) : g.speed(5)); await g.waitFor(() => window.idlePMState.phase === 'draft' && document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') === 'draft', [], 45000, 'the week report'); };
+  const toReport = async () => { await (phone ? g.phoneSpeed('fast') : g.speed('fast')); await g.waitFor(() => window.idlePMState.phase === 'draft' && document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') === 'draft', [], 45000, 'the week report'); };
   await g.goto(IU_QUERY);
   await g.waitScreen('opening');
   await pick('opening-pick', 0, 'opening-take');
@@ -4204,14 +4228,14 @@ async function iuWalk(env, g, at, shot) {
   await press('report-issues'); await sleep(150);
   u = await see();
   env.check(u.happened.length === 1, at + ': the week-ready popup has the Issues tab too'); await fits(u, 'week-ready Issues tab');
-  await press('report-start'); await (phone ? g.phoneSpeed(1) : g.speed(1));
+  await press('report-start'); await (phone ? g.phoneSpeed('slow') : g.speed('slow'));
   // Week 2: Rubber Stamp's note, under the Risky choice only.
   await untilIssue('Stale usage data');
   u = await see();
   env.check(!u.popup.notes[0].length && u.popup.notes[1].length === 1 && /^Rubber Stamp: the Risky choice wins for sure/.test(u.popup.notes[1][0]) && !u.popup.kind, at + ': Rubber Stamp\'s note is under Risky: ' + JSON.stringify(u.popup.notes));
   await fits(u, 'popup note'); await shot('popup-note');
   await safe();
-  await toReport(); await pick('draft-pick', 0, 'draft-take'); await g.waitScreen('week-ready'); await press('report-start'); await (phone ? g.phoneSpeed(1) : g.speed(1));
+  await toReport(); await pick('draft-pick', 0, 'draft-take'); await g.waitScreen('week-ready'); await press('report-start'); await (phone ? g.phoneSpeed('slow') : g.speed('slow'));
   // Week 3: weather, STOPPED.
   await untilIssue('Ice storm');
   u = await see();
@@ -4227,7 +4251,7 @@ async function iuWalk(env, g, at, shot) {
   await press('pause');
   // Week 4 or 5: the send-back and its Job note.
   const end = Date.now() + 90000;
-  await (phone ? g.phoneSpeed(5) : g.speed(5));
+  await (phone ? g.phoneSpeed('fast') : g.speed('fast'));
   let back = null;
   while (Date.now() < end && !back) {
     const s = await g.status();
@@ -4241,7 +4265,7 @@ async function iuWalk(env, g, at, shot) {
   }
   env.check(!!back, at + ': Property manager says no came');
   // Its details: hovered (desktop, paused), or long-pressed (phone, the week running) with its tab and queue open.
-  if (phone) { await g.phoneSpeed(1); await press('stage-tab', 1); } else await press('pause');
+  if (phone) { await g.phoneSpeed('slow'); await press('stage-tab', 1); } else await press('pause');
   await sleep(200);
   const spot = () => g.run((id) => {
     const t = document.querySelector('#board [data-job="' + id + '"][data-tip], #board [data-job="' + id + '"] [data-tip]'); if (!t || !t.offsetParent) return null;
@@ -4759,8 +4783,8 @@ flows['ends'] = async function (env) {
   await g.page.move(os.at[0], os.at[1]);
   await sleep(250);
   const hov = await g.run(onScreen);
-  env.check(spread(hov.buttons, 0) < 0.5 && hov.cards[hov.champ][0] < os.cards[hov.champ][0] - 2 && spread(hov.cards.filter((c, i) => i !== hov.champ), 0) < 0.5,
-    'hovering the Champion card lifts only that card; every Reserve button stays on its line (' + JSON.stringify(hov.buttons.map((b) => Math.round(b[0]))) + ')');
+  env.check(spread(hov.buttons, 0) < 0.5 && Math.abs(hov.cards[hov.champ][0] - os.cards[hov.champ][0]) < 0.5 && spread(hov.cards, 0) < 0.5,
+    'hovering the Champion card lifts nothing (19.0: only a selected card lifts); every Reserve button stays on its line (' + JSON.stringify(hov.buttons.map((b) => Math.round(b[0]))) + ')');
   await g.page.move(5, 5);
   // Fiscal Close Champion, Design Lead, Permit Lead, Long-Range Plan, Friends at City Hall, Ribbon Cutting.
   env.check(p.champions === 1 && p.championFiscal, 'one CHAMPION tag, on a Fiscal Close card');
@@ -5099,7 +5123,7 @@ async function ceDraft(env, g, where) {
 flows['ce-cards'] = async function (env) {
   const g = await env.game();
   await g.startWeek1('seed=8&pool=ce&offer=rubber-stamp&week=4&issueChance=0'); // offer=: fixed cards (17.0 step 6)
-  await g.speed(5);
+  await g.speed('fast');
   await ceDraft(env, g, 'desktop');
   const m = await mobileGame(env, [390, 844], 'seed=8&pool=ce&offer=rubber-stamp&week=4&issueChance=0');
   m.touch = true;
@@ -5110,7 +5134,7 @@ flows['ce-cards'] = async function (env) {
   await m.tap('opening-take');
   await m.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
   await m.tap('main-action');
-  await m.phoneSpeed(5);
+  await m.phoneSpeed('fast');
   await ceDraft(env, m, 'phone');
   // The CE card with the longest text (Tribal Knowledge, seed 4) on the phone: its text whole inside its card face.
   const t = await mobileGame(env, [390, 844], 'seed=4&pool=ce&offer=tribal-knowledge&week=4&issueChance=0'); // offer=: fixed cards (17.0 step 6)
@@ -5120,7 +5144,7 @@ flows['ce-cards'] = async function (env) {
   await t.tap('opening-take');
   await t.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
   await t.tap('main-action');
-  await t.phoneSpeed(5);
+  await t.phoneSpeed('fast');
   await t.waitFor(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], 30000, 'the draft');
   await t.waitScreen('draft'); // its no-scroll check, with the longest card in it
   await t.run(() => document.querySelector('[data-test="dialog"] [data-perk-face="ce-tribal"]').scrollIntoView({ block: 'center' }));
@@ -5184,7 +5208,7 @@ flows['design-cards'] = async function (env) {
   await g.choose('opening-pick', 0, 'opening-take');
   await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
   await g.click('main-action');
-  await g.speed(5);
+  await g.speed('fast');
   await designDraft(env, g, 'desktop', ['design-secondChance', 'design-standardDetails']);
   const star = await g.run(() => { const c = document.querySelectorAll('[data-test="draft-pick"]')[0]; return !!c.querySelector('[data-test="card-star"]'); });
   env.check(star, 'desktop: Second Chance shows its star');
@@ -5235,7 +5259,7 @@ flows['design-cards'] = async function (env) {
   await m.tap('opening-take');
   await m.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
   await m.tap('main-action');
-  await m.phoneSpeed(5);
+  await m.phoneSpeed('fast');
   await designDraft(env, m, 'phone', ['design-secondChance', 'design-redlineParty']);
   await shot(m, 'phone-pool-draft');
   await m.run(() => document.querySelector('[data-test="dialog"] [data-perk-face="design-redlineParty"]').scrollIntoView({ block: 'center' }));
@@ -5278,7 +5302,7 @@ flows['permitting-cards'] = async function (env) {
   await g.choose('opening-pick', 0, 'opening-take');
   await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
   await g.click('main-action');
-  await g.speed(5);
+  await g.speed('fast');
   await permitDraft(env, g, 'desktop', ['permit-fax']);
   env.check(await g.run(() => !!document.querySelectorAll('[data-test="draft-pick"]')[0].querySelector('[data-test="card-star"]')), 'desktop: Fax Machine shows its star');
   await shot(g, 'desktop-pool-draft');
@@ -5307,7 +5331,7 @@ flows['permitting-cards'] = async function (env) {
   await m.tap('opening-take');
   await m.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
   await m.tap('main-action');
-  await m.phoneSpeed(5);
+  await m.phoneSpeed('fast');
   await permitDraft(env, m, 'phone', ['permit-expedite']);
   await shot(m, 'phone-pool-draft');
   await m.run(() => document.querySelector('[data-test="dialog"] [data-perk-face="permit-expedite"]').scrollIntoView({ block: 'center' }));
@@ -5378,7 +5402,7 @@ flows['card-tags'] = async function (env) {
   env.check(await g.run(() => !document.querySelector('[data-perk="permit-calendar"] [data-test="card-tag"]').classList.contains('pulse')), 'desktop: no pulse with reduced motion');
   await g.run(pageReducedMotion, false);
   // Tuesday: the jam is over.
-  await g.speed(5);
+  await g.speed('fast');
   await g.waitFor(() => window.idlePMState.simMs > window.IdlePM.engine.dayMs(window.idlePMState) * 1.1, [], 60000, 'Tuesday');
   await sleep(400);
   const t2 = await g.run(pageTags);
@@ -5454,7 +5478,7 @@ flows['construction-cards'] = async function (env) {
   await g.choose('opening-pick', 0, 'opening-take');
   await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
   await g.click('main-action');
-  await g.speed(5);
+  await g.speed('fast');
   await poolDraft(env, g, 'desktop', 'construction-', ['construction-standby']);
   await shot(g, 'desktop-pool-draft');
   await g.click('draft-pick', 0); await g.click('draft-take');
@@ -5468,9 +5492,9 @@ flows['construction-cards'] = async function (env) {
   await m.tap('opening-take');
   await m.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
   await m.tap('main-action');
-  await m.phoneSpeed(5);
+  await m.phoneSpeed('fast');
   await poolDraft(env, m, 'phone', 'construction-', ['construction-rain']);
-  env.check(await m.run(() => { const r = document.querySelector('[data-test="dialog"] .report-stack') || document.querySelector('[data-test="dialog"]'); return r.scrollWidth <= r.clientWidth + 1; }), 'phone: the draft does not scroll sideways');
+  env.check(await m.run(() => { const r = document.querySelector('[data-test="dialog"] .report-panel') || document.querySelector('[data-test="dialog"]'); return r.scrollWidth <= r.clientWidth + 1; }), 'phone: the draft does not scroll sideways');
   await shot(m, 'phone-pool-draft');
   await m.run(() => document.querySelector('[data-test="dialog"] [data-perk-face="construction-rain"]').scrollIntoView({ block: 'center' }));
   await sleep(400);
@@ -5498,7 +5522,7 @@ flows['activation-cards'] = async function (env) {
   await g.choose('opening-pick', 0, 'opening-take');
   await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
   await g.click('main-action');
-  await g.speed(5);
+  await g.speed('fast');
   await poolDraft(env, g, 'desktop', 'activation-', ['activation-cleanBill']);
   await shot(g, 'desktop-pool-draft');
   await g.click('draft-pick', 0); await g.click('draft-take');
@@ -5525,9 +5549,9 @@ flows['activation-cards'] = async function (env) {
   await m.tap('opening-take');
   await m.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
   await m.tap('main-action');
-  await m.phoneSpeed(5);
+  await m.phoneSpeed('fast');
   await poolDraft(env, m, 'phone', 'activation-', ['activation-quietNight']);
-  env.check(await m.run(() => { const r = document.querySelector('[data-test="dialog"] .report-stack') || document.querySelector('[data-test="dialog"]'); return r.scrollWidth <= r.clientWidth + 1; }), 'phone: the draft does not scroll sideways');
+  env.check(await m.run(() => { const r = document.querySelector('[data-test="dialog"] .report-panel') || document.querySelector('[data-test="dialog"]'); return r.scrollWidth <= r.clientWidth + 1; }), 'phone: the draft does not scroll sideways');
   await shot(m, 'phone-pool-draft');
   await m.run(() => document.querySelector('[data-test="dialog"] [data-perk-face="activation-quietNight"]').scrollIntoView({ block: 'center' }));
   await sleep(400);
@@ -5546,7 +5570,7 @@ const FC_HAND = ['hub-hat-trick', 'big-job-energy', 'clearing-streak', 'quarter-
 function fcBackupFile(dir) {
   const E = require(path.join(ROOT, 'src/engine.js')), SV = require(path.join(ROOT, 'src/save.js')), H = require(path.join(ROOT, 'src/history.js'));
   const T = require(path.join(ROOT, 'src/tree.js')), AP = require(path.join(ROOT, 'tests/autoplay.js'));
-  const cfg = JSON.parse(JSON.stringify(require(path.join(ROOT, 'src/config.js')))); cfg.autoWeekReport = true; cfg.testOffer = PLAIN_CARDS.slice();
+  const cfg = JSON.parse(JSON.stringify(require(path.join(ROOT, 'src/config.js')))); cfg.autoWeekReport = true; cfg.testOffer = PLAIN_CARDS.slice(); cfg.special.on = false; // fixed weeks: which cards pay is checked
   const s = AP.playMonth(E, cfg, { seed: 3, strategy: 'good', months: 3 }).state;
   if (s.phase === 'recap') E.continueToNextMonth(s);
   if (s.phase === 'draft') E.pickCard(s, 0, s.equipped.length >= s.config.maxPermanentPerks ? s.equipped[0].familyId : undefined);
@@ -5581,7 +5605,7 @@ flows['fc-cards'] = async function (env) {
   await g.choose('opening-pick', 0, 'opening-take');
   await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
   await g.click('main-action');
-  await g.speed(5);
+  await g.speed('fast');
   await g.waitFor(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], 30000, 'the week report with its draft');
   await g.waitScreen('draft');
   await sleep(300);
@@ -5604,7 +5628,7 @@ flows['fc-cards'] = async function (env) {
   await m.tap('opening-take');
   await m.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
   await m.tap('main-action');
-  await m.phoneSpeed(5);
+  await m.phoneSpeed('fast');
   await m.waitFor(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], 30000, 'the phone draft');
   await m.waitScreen('draft');
   await sleep(300);
@@ -5662,8 +5686,8 @@ flows['fc-cards'] = async function (env) {
   env.check(!auditOwed || named('audit-proof', 'Audit Proof +'), 'Settlement: Audit Proof\'s line names the card when other cards paid');
   env.check(lines.length >= 3, 'Settlement: several Fiscal Close lines (' + lines.length + ')');
   // 17.0 step 8: every card line has its prefix, the "not paid" lines too (Hub Hat Trick, Big Job Energy pay on Job lines).
-  const unprefixed = lines.filter((l) => !/^(Weekly|Month close|Quarter close|Year end): /.test(l.text));
-  env.check(!unprefixed.length, 'Settlement: every card line starts "Weekly:", "Month close:", "Quarter close:" or "Year end:" (' + unprefixed.map((l) => l.text).join(' | ') + ')');
+  const unprefixed = lines.filter((l) => !/^(Weekly|Month close|Quarter close|Year end|When other cards pay): /.test(l.text));
+  env.check(!unprefixed.length, 'Settlement: every card line starts "Weekly:", "Month close:", "Quarter close:", "Year end:" or (Audit Proof) "When other cards pay:" (' + unprefixed.map((l) => l.text).join(' | ') + ')');
   // Which of the two paid that week is the game's own settlement: a card that did not has its "not paid" line, one that
   // did is on its Job lines and has none. At least one did not.
   const unpaid = ['hub-hat-trick', 'big-job-energy'].filter((id) => st.notApplied.some((x) => x.cardId === id)), names = { 'hub-hat-trick': 'Hub Hat Trick', 'big-job-energy': 'Big Job Energy' };
@@ -5685,7 +5709,7 @@ function pageSideways() {
   const d = document.querySelector('[data-test="dialog"]');
   if (!d || d.getAttribute('data-test-screen') !== 'draft') return { screen: d && d.getAttribute('data-test-screen'), over: ['not a draft'] };
   const over = [], doc = document.scrollingElement;
-  const boxes = [d.querySelector('[data-test="popup-body"]')].concat(Array.from(d.querySelectorAll('.report-stack'))).filter(Boolean);
+  const boxes = [d.querySelector('[data-test="popup-body"]')].concat(Array.from(d.querySelectorAll('.report-panel'))).filter(Boolean);
   if (doc.scrollWidth > innerWidth + 1) boxes.push(doc);
   boxes.forEach((b) => {
     if (b.scrollWidth <= b.clientWidth + 1) return;
@@ -5724,7 +5748,7 @@ flows['draft-fit'] = async function (env) {
     await g.waitScreen('opening');
     await g.tap('opening-pick', 0, 'dialog'); await g.tap('opening-take');
     await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
-    await g.tap('main-action'); await g.phoneSpeed(5);
+    await g.tap('main-action'); await g.phoneSpeed('fast');
     await g.waitFor(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], 30000, 'the draft');
     await g.waitScreen('draft');
     // The real deal: 30 deals from this run's own card stream (as later weeks would deal them).
@@ -6022,7 +6046,7 @@ flows['phone-check'] = async function (env) {
     await shot(g, 'issue-' + w);
     await g.tap('issue-safe', 0, 'dialog'); await g.tap('issue-confirm');
     await g.skipResult(true);
-    await g.phoneSpeed(5);
+    await g.phoneSpeed('fast');
     await g.waitFor(() => document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') === 'draft', [], 30000, 'the week report');
     await g.waitScreen('draft');
     await g.tap('report-settlement');
@@ -6572,7 +6596,7 @@ flows['issues-old-saves'] = async function (env) {
   await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'ready');
   const seen = [];
   for (let w = 0; w < 5 && seen.length < 2; w++) {
-    await g.click(w ? 'report-start' : 'main-action'); await g.speed(5);
+    await g.click(w ? 'report-start' : 'main-action'); await g.speed('fast');
     await g.waitFor(() => window.idlePMState.issue || window.idlePMState.phase === 'draft', [], 40000, 'an issue or the week\'s end');
     if (await g.run(() => !!window.idlePMState.issue)) {
       await g.waitScreen('issue');
@@ -6595,7 +6619,8 @@ flows['issues-old-saves'] = async function (env) {
   if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
 };
 const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
-  'start-first', 'start-continue', 'start-newrun', 'start-replace', 'start-play-seed', 'start-skip', 'start-popups', 'start-menu', 'start-menu-import'];
+  'start-first', 'start-continue', 'start-newrun', 'start-replace', 'start-play-seed', 'start-skip', 'start-popups', 'start-menu', 'start-menu-import',
+  'cut-corners', 'messages-no-push', 'one-line-labels', 'hover-and-speeds', 'step1-fixes', 'phone-step1-fixes', 'popup-scrollbar', 'special-jobs', 'special-rework', 'phone-special', 'escalation-look', 'escalation-narrow', 'escalation-pile', 'phone-escalation', 'phone-escalation-2', 'golden-look', 'golden-narrow', 'phone-golden', 'phone-golden-2', 'rework-look', 'rework-sizes', 'phone-rework', 'phone-rework-2'];
 // Opt-in (17.0 step 7; not in the default run): draft-fit (about 7 minutes; run it when card layouts change and once before a
 // release) and name-widths (measures card names for the name-fit unit test; run it after adding or renaming cards).
 
@@ -6807,5 +6832,904 @@ flows['board-layout'] = async function (env) {
   if (env.shots) env.note('screenshots: ' + saved.join(', '));
 };
 flows['board-layout'].timeout = 300000;
+
+// ---------- 19.0 step 1: small fixes ----------
+// The dock and the title block have cut corners at every width, up to 1100px too (they were square there from 16.2 to 18.1), and
+// their fill stays inside them (board-on-screen looks for anything over the board).
+function pageCorners() {
+  const out = {};
+  [['dock', '#dock'], ['title block', '#titleblock']].forEach(([name, sel]) => {
+    const e = document.querySelector(sel), b = getComputedStyle(e, '::before'), r = e.getBoundingClientRect(), cs = getComputedStyle(e);
+    const cuts = Array.from(e.querySelectorAll(':scope > .fr > .ln.c')).filter((c) => { const q = c.getBoundingClientRect(); return q.width > 4 && q.height > 4 && q.left > r.left - 8 && q.right < r.right + 8 && q.top > r.top - 8 && q.bottom < r.bottom + 8; });
+    out[name] = { cuts: cuts.length, clip: /polygon/.test(b.clipPath) && parseFloat(b.width) <= r.width + 1 && parseFloat(b.height) <= r.height + 1, positioned: cs.position !== 'static',
+      ct: parseFloat(cs.getPropertyValue('--ct')) || cs.getPropertyValue('--ct'), square: cs.backgroundColor };
+  });
+  return out;
+}
+flows['cut-corners'] = async function (env) {
+  const saved = [];
+  for (const [w, h] of [[1440, 900], [1100, 800], [900, 800], [761, 800]]) {
+    const g = await env.game();
+    await g.page.viewport(w, h);
+    await g.startWeek1('seed=4&week=600&issueChance=0');
+    const c = await g.run(pageCorners);
+    env.check(Object.values(c).every((x) => x.cuts === 4 && x.clip && x.positioned && /rgba\(0, 0, 0, 0\)|transparent/.test(x.square)), w + ': the dock and the title block have four cut corners, no square fill (' + JSON.stringify(c) + ')');
+    await boardSeen(env, g, w + ' wide');
+    await g.run(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await abShot(env, g, saved, 'dock-title-' + w);
+  }
+  for (const [w, h] of [[320, 640], [375, 667], [390, 844], [412, 915]]) {
+    const g = await env.touchGame(); g.touch = true;
+    await g.page.mobileViewport(w, h);
+    await g.goto('seed=4&week=600&issueChance=0'); await g.waitScreen('opening');
+    await g.tap('opening-pick', 0, 'dialog'); await g.tap('opening-take'); await g.waitNoScreen(); await g.tap('main-action');
+    const c = await g.run(pageCorners);
+    env.check(Object.values(c).every((x) => x.cuts === 4 && x.clip && x.positioned), 'phone ' + w + ': the dock and the title block have four cut corners (' + JSON.stringify(c) + ')');
+    await boardSeen(env, g, 'phone ' + w);
+    await abShot(env, g, saved, 'phone-board-' + w);
+  }
+  if (saved.length) env.note('screenshots: ' + saved.join(', '));
+};
+flows['cut-corners'].timeout = 240000;
+
+// Nothing said on the board moves it: the issue result, the HUD message and the saving notice, each alone and all at once, at
+// desktop, narrow and phone widths. A message also shows whole: inside the screen, one line of its own, never under another.
+function pageBoardPlace() {
+  const q = (s) => document.querySelector(s).getBoundingClientRect();
+  const col = Array.from(document.querySelectorAll('[data-test="board"] > .col')).find((c) => c.offsetParent), tr = col.querySelector('.trough, .bin').getBoundingClientRect(), dock = q('#dock');
+  const y = window.scrollY; // places on the page: pressing a button may scroll it
+  return { col: Math.round(col.getBoundingClientRect().top + y), trough: Math.round(tr.top + y), h: Math.round(tr.height), dock: Math.round(dock.top + (getComputedStyle(document.querySelector('#dock')).position === 'fixed' ? 0 : y)), page: document.documentElement.scrollHeight };
+}
+function pageMessages() {
+  const shown = ['notice', 'h-msg', 'save-notice'].map((id) => document.getElementById(id)).filter((e) => !e.hidden && e.textContent && getComputedStyle(e).display !== 'none');
+  const R = (e) => { const g = document.createRange(); g.selectNodeContents(e); const r = e.id === 'h-msg' ? g.getBoundingClientRect() : e.getBoundingClientRect(); return { id: e.id, l: r.left, r: r.right, t: r.top, b: r.bottom }; };
+  const b = shown.map(R), hits = [];
+  for (let i = 0; i < b.length; i++) for (let j = i + 1; j < b.length; j++) if (b[i].l < b[j].r && b[i].r > b[j].l && b[i].t < b[j].b - 1 && b[i].b > b[j].t + 1) hits.push(b[i].id + '/' + b[j].id);
+  return { shown: b.map((x) => x.id), out: b.filter((x) => x.l < 0 || x.r > innerWidth + 1).map((x) => x.id), hits,
+    cut: shown.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.id),
+    over: b.filter((x) => { const c = Array.from(document.querySelectorAll('[data-test="board"] > .col')).find((k) => k.offsetParent); return x.id !== 'save-notice' && x.b > c.getBoundingClientRect().top + 1; }).map((x) => x.id) };
+}
+flows['messages-no-push'] = async function (env) {
+  const saved = [];
+  for (const [w, h, phone] of [[1440, 900], [1100, 800], [900, 800], [800, 900], [761, 800], [320, 640, 1], [375, 667, 1], [390, 844, 1], [412, 915, 1]]) {
+    const at = (phone ? 'phone ' : '') + w + ': ';
+    const g = phone ? await env.touchGame() : await env.game();
+    if (phone) { g.touch = true; await g.page.mobileViewport(w, h); } else await g.page.viewport(w, h);
+    const press = (k, i, d) => phone ? g.tap(k, i, d) : g.click(k, i, d);
+    await g.goto('seed=4&week=30&issue=ce-survey-gap');
+    await g.waitScreen('opening'); await press('opening-pick', 0, 'dialog'); await press('opening-take'); await g.waitNoScreen();
+    await g.run(() => { const s = window.idlePMState; s.tree.levels[window.IdlePM.abilities.get('night-shift').node] = 1; s.abilities.slots[0] = 'night-shift'; }); // so the ability keys work
+    await press('main-action');
+    await g.waitFor(() => window.idlePMState.phase === 'running', [], 5000, 'running');
+    await sleep(200);
+    const none = await g.run(pageBoardPlace);
+    await (phone ? g.phoneSpeed('fast') : g.speed('fast'));
+    await g.waitFor(() => !!window.idlePMState.issue, [], 40000, 'an issue');
+    await g.waitScreen('issue'); await press('issue-safe', 0, 'dialog'); await press('issue-confirm'); await g.skipResult(phone); await g.waitNoScreen();
+    await press('pause'); await sleep(250);
+    const same = (p) => p.col === none.col && p.trough === none.trough && p.h === none.h && p.dock === none.dock && p.page === none.page;
+    const look = async (what, want) => {
+      await sleep(200);
+      const p = await g.run(pageBoardPlace), m = await g.run(pageMessages);
+      env.check(same(p), at + what + ': the board does not move (' + JSON.stringify(none) + ' -> ' + JSON.stringify(p) + ')');
+      const sp = await g.run(() => { const e = document.querySelector('#h-msg'); if (!e.offsetParent || !e.textContent || innerWidth > 760) return null; const r = document.createRange(); r.selectNodeContents(e); const q = r.getBoundingClientRect(), b = e.getBoundingClientRect(); return [q.top - b.top, b.bottom - q.bottom, q.height].map(Math.round); });
+      env.check(!sp || (sp[0] >= 4 && sp[1] >= 4), at + what + ': space above and below the message ' + JSON.stringify(sp));
+      env.check(m.shown.join() === want && !m.out.length && !m.hits.length && !m.cut.length && !m.over.length, at + what + ': shown whole, on nothing else (' + JSON.stringify(m) + ')');
+    };
+    await look('the issue result', 'notice');
+    await abShot(env, g, saved, 'message-' + w);
+    // A HUD message: a refused ability key (an empty slot) on a desktop; on a phone the page's own message line, written here.
+    const say = () => g.run(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: '2', code: 'Digit2', bubbles: true })); });
+    await say(); await sleep(200);
+    const msg = await g.run(() => document.getElementById('h-msg').textContent);
+    env.check(/^Ability slot 2 is empty/.test(msg), at + 'the HUD message: "' + msg + '"');
+    await look('the result and the message', w > 1100 ? 'notice,h-msg' : 'h-msg');
+    // The saving notice, as the page shows it when storage fails.
+    await g.run(() => { const n = document.getElementById('save-notice'); n.innerHTML = '<span>Autosave failed: the browser refused to store the run (quota exceeded). Your progress is only in this tab until saving works again. Export a backup to keep it.</span>' +
+      '<button class="mini">Export backup</button><button class="mini">Dismiss</button>'; n.hidden = false; });
+    await look('all three', w > 1100 ? 'notice,h-msg,save-notice' : 'h-msg,save-notice');
+    await abShot(env, g, saved, 'messages-all-' + w);
+  }
+  if (saved.length) env.note('screenshots: ' + saved.join(', '));
+};
+flows['messages-no-push'].timeout = 400000;
+
+// The tree's buy button when it cannot be pressed (locked, not enough bonus, owned, at its cap, closed) keeps its text on one
+// line, whole and at its normal size, for all 135 unlocks. The Perks sheet's kicker too, with the most tokens there can be.
+function pageBuyLines() {
+  const b = document.querySelector('[data-test="tree-buy"]'), g = document.createRange(); g.selectNodeContents(b);
+  const rows = new Set(Array.from(g.getClientRects(), (r) => Math.round(r.top))).size, r = g.getBoundingClientRect(), q = b.getBoundingClientRect();
+  return { text: b.textContent, disabled: b.disabled, rows, inside: r.left >= q.left && r.right <= q.right && b.scrollWidth <= b.clientWidth, size: parseFloat(getComputedStyle(b).fontSize) };
+}
+flows['one-line-labels'] = async function (env) {
+  const saved = [];
+  for (const [w, h] of [[1440, 900], [320, 640], [375, 667], [390, 844], [412, 915]]) {
+    const phone = w < 760, g = phone ? await env.touchGame() : await env.game();
+    if (phone) { g.touch = true; await g.page.mobileViewport(w, h); } else await g.page.viewport(w, h);
+    await importEndsBackup(env, g);
+    await (phone ? g.tap('report-minimize') : g.click('report-minimize')); await g.waitNoScreen();
+    const sweep = async (what, bank, level, open) => {
+      await g.run((bank, level, open) => {
+        const s = window.idlePMState, T = window.IdlePM.tree, P = window.IdlePM.engine;
+        s.bonusBank = bank; s.tree.levels = {};
+        if (level) T.nodes().forEach((n) => { s.tree.levels[n.id] = level === 'cap' ? 1 : 1; });
+        if (level === 'cap') T.nodes().forEach((n) => { if (n.kind !== 'tri') s.tree.levels[n.id] = T.cap(s, n.id); });
+        window.__win = window.__win || P.treeWindow; P.treeWindow = open ? () => ({ open: true, quarter: 2, yearEnd: false, week: null }) : window.__win;
+      }, bank, level, open);
+      await (phone ? g.tap('bonus-counter') : g.click('tree-button')); await g.waitScreen('tree');
+      const bad = [], texts = new Set(); let off = 0, size = 0;
+      for (const st of ['ce', 'design', 'permit', 'construction', 'activation']) {
+        await g.run((x) => document.querySelector('[data-test="tree-tab-' + x + '"]').click(), st);
+        const ids = await g.run(() => Array.from(document.querySelectorAll('[data-tree-node]'), (e) => e.getAttribute('data-tree-node')));
+        const list = await g.run((ids, fn) => { const f = eval('(' + fn + ')'); return ids.map((id) => { document.querySelector('[data-tree-node="' + id + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true })); return f(); }); }, ids, pageBuyLines.toString());
+        list.forEach((x) => { if (!x.disabled) return; off++; size = x.size; texts.add(x.text.replace(/[\d,]{3,}/, 'N')); if (x.rows !== 1 || !x.inside) bad.push(x.text); });
+      }
+      env.check(off > 100 && !bad.length && size >= (phone ? 15 : 14), w + ' ' + what + ': ' + off + ' disabled buy buttons on one line at ' + size + 'px (' + Array.from(texts).join(' / ') + ')' + (bad.length ? '; ' + bad.length + ' not: ' + bad.slice(0, 5).join(' | ') : ''));
+      if (what === 'locked') await abShot(env, g, saved, 'locked-buy-' + w);
+      await (phone ? g.tap('tree-back') : g.click('tree-back')); await g.waitNoScreen();
+    };
+    await sweep('locked', 10, 0, true);
+    await sweep('not enough bonus', 10, 1, true);
+    await sweep('owned or at its cap', 10, 'cap', true);
+    await sweep('closed', 10, 0, false);
+    if (!phone) continue;
+    await g.run(() => { const s = window.idlePMState; s.tree.levels = { 'ce-long-range-plan': 2 }; s.tokens = window.IdlePM.engine.maxTokens(s); });
+    await g.tap('perks-button');
+    await g.waitFor(() => { const e = document.querySelector('[data-test="perk-sheet"]'); return !!(e && e.offsetParent); }, [], 3000, 'the Perks sheet');
+    const k = await g.run(() => { const e = document.querySelector('.ps-head .label'), r = document.createRange(); r.selectNodeContents(e); const t = document.querySelector('.ps-head .tokens').getBoundingClientRect(), q = r.getBoundingClientRect();
+      return { text: e.textContent, rows: new Set(Array.from(r.getClientRects(), (x) => Math.round(x.top))).size, clear: q.right <= t.left, size: getComputedStyle(e).fontSize, tokens: window.IdlePM.engine.maxTokens(window.idlePMState), right: Math.round(q.right), tl: Math.round(t.left) }; });
+    env.check(k.rows === 1 && k.clear, w + ': the Perks sheet\'s kicker on one line, clear of ' + k.tokens + ' token pips (' + JSON.stringify(k) + ')');
+    await abShot(env, g, saved, 'perks-sheet-' + w);
+  }
+  if (saved.length) env.note('screenshots: ' + saved.join(', '));
+};
+flows['one-line-labels'].timeout = 300000;
+
+// Hovering a draft card does not lift it; only the selected one is lifted. The speed button and the clock at each speed.
+flows['hover-and-speeds'] = async function (env) {
+  const saved = [], g = await env.game();
+  await g.startWeek1('seed=4&week=120&issueChance=0');
+  for (const v of ['slow', 'medium', 'fast']) {
+    await g.speed(v); await sleep(200);
+    const t = await g.run(() => { const s = window.idlePMState; return { left: document.getElementById('h-time').textContent, want: (window.IdlePM.engine.weekMs(s) - s.simMs) / 1000 / s.timeSpeed, mult: Array.from(document.querySelectorAll('#hud, #dock, #titleblock, .col-head')).filter((e) => /\d×|×\d/.test(e.textContent)).map((e) => e.textContent.trim().slice(0, 40)) }; });
+    env.check(Math.abs(parseInt(t.left, 10) - t.want) <= 1.5 && !t.mult.length, v + ': the clock ring counts real seconds (' + t.left + ') and no multiplier shows on the board' + (t.mult.length ? ': ' + t.mult.join(' | ') : ''));
+    await abShot(env, g, saved, 'board-' + v);
+  }
+  // Work speed beside a milestone's slots: nothing at the normal speed, a real change as a percentage.
+  env.check(await g.count('work-speed') === 0, 'no work speed shows while every milestone works at its normal speed');
+  await g.run(() => { window.idlePMState.equipped = [{ familyId: 'design-speed', rarity: 'B' }]; }); await sleep(300);
+  const ws = await g.run(() => Array.from(document.querySelectorAll('[data-test="work-speed"]'), (e) => e.closest('.col').dataset.stage + ' ' + e.firstChild.textContent));
+  const pct = await g.run(() => window.IdlePM.engine.cardSum(window.idlePMState, 'speed', 'speedPct', 'design'));
+  env.check(ws.join() === 'design +' + pct + '%', 'a speed card on Design shows its change there only: ' + ws.join());
+  // The week report's draft.
+  await g.run(() => { const s = window.idlePMState; s.simMs = window.IdlePM.engine.weekMs(s) * 0.98; });
+  await g.waitScreen('draft');
+  const tops = () => Array.from(document.querySelectorAll('[data-test="dialog"] [data-test="draft-pick"]'), (e) => Math.round(e.getBoundingClientRect().top * 2) / 2);
+  await g.page.move(5, 5); await sleep(300);
+  const t0 = await g.run(tops);
+  for (let i = 0; i < t0.length; i++) {
+    const p = await g.run((k) => { const r = document.querySelectorAll('[data-test="dialog"] [data-test="draft-pick"]')[k].getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; }, i);
+    await g.page.move(p.x, p.y); await sleep(350);
+    const t = await g.run(tops);
+    env.check(t.join() === t0.join(), 'hovering draft card ' + (i + 1) + ' does not lift it (' + t.join() + ')');
+  }
+  await g.click('draft-pick', 1, 'dialog'); await g.page.move(5, 5); await sleep(350);
+  const t1 = await g.run(tops);
+  env.check(t1[1] < t0[1] - 5 && t1[0] === t0[0] && t1[2] === t0[2], 'the selected card, and only it, is lifted (' + t0.join() + ' -> ' + t1.join() + ')');
+  await abShot(env, g, saved, 'draft-selected');
+  // A popup taller than its window scrolls inside itself, with its scrollbar in view.
+  await g.page.viewport(1100, 520); await sleep(400);
+  const sb = await g.run(() => Array.from(document.querySelectorAll('#dialog, #dialog *')).filter((e) => e.offsetParent && /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1).map((e) => e.className + ' ' + e.clientHeight + '/' + e.scrollHeight));
+  env.check(sb.length === 1, 'the report in a short window scrolls in one box: ' + sb.join(', '));
+  await abShot(env, g, saved, 'popup-scrollbar');
+  if (saved.length) env.note('screenshots: ' + saved.join(', '));
+};
+
+// ---------- 19.0 step 2: review fixes of step 1 ----------
+// A screenshot's pixels (8-bit RGB or RGBA PNG, no packages): px(x, y) = [r, g, b].
+function readPng(file) {
+  const b = fs.readFileSync(file), zlib = require('zlib'), idat = [];
+  let at = 8, w = 0, h = 0, n = 4;
+  while (at < b.length) {
+    const len = b.readUInt32BE(at), type = b.toString('latin1', at + 4, at + 8), d = b.subarray(at + 8, at + 8 + len);
+    if (type === 'IHDR') { w = d.readUInt32BE(0); h = d.readUInt32BE(4); n = d[9] === 2 ? 3 : 4; } else if (type === 'IDAT') idat.push(d);
+    at += 12 + len;
+  }
+  const raw = zlib.inflateSync(Buffer.concat(idat)), row = w * n, out = Buffer.alloc(row * h);
+  for (let y = 0; y < h; y++) {
+    const f = raw[y * (row + 1)];
+    for (let x = 0; x < row; x++) {
+      const a = x >= n ? out[y * row + x - n] : 0, u = y ? out[(y - 1) * row + x] : 0, c = x >= n && y ? out[(y - 1) * row + x - n] : 0;
+      const p = a + u - c, pa = Math.abs(p - a), pb = Math.abs(p - u), pc = Math.abs(p - c);
+      out[y * row + x] = raw[y * (row + 1) + 1 + x] + (f === 1 ? a : f === 2 ? u : f === 3 ? (a + u) >> 1 : f === 4 ? (pa <= pb && pa <= pc ? a : pb <= pc ? u : c) : 0);
+    }
+  }
+  return { w, h, px: (x, y) => { const i = (y * w + x) * n; return [out[i], out[i + 1], out[i + 2]]; } };
+}
+// Every empty circle on screen is a whole ring: a line is found going out from its middle to the top, right, bottom and left.
+async function wholeRings(env, g, what) {
+  const r = await g.run(() => ({ w: innerWidth, pips: Array.from(document.querySelectorAll('.pip.free')).filter((e) => e.offsetParent).map((e) => { const q = e.getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2, r: q.width / 2 }; }).filter((p) => p.x > 8 && p.y > 8 && p.x < innerWidth - 8 && p.y < innerHeight - 8) }));
+  const file = path.join(require('os').tmpdir(), 'rings-' + process.pid + '.png');
+  await g.page.screenshot(file);
+  const img = readPng(file), k = img.w / r.w, lum = (c) => c[0] * .3 + c[1] * .59 + c[2] * .11, bad = [];
+  r.pips.forEach((p, i) => [['top', 0, -1], ['right', 1, 0], ['bottom', 0, 1], ['left', -1, 0]].forEach(([n, dx, dy]) => {
+    const mid = lum(img.px(Math.floor(p.x * k), Math.floor(p.y * k)));
+    let best = 0;
+    for (let d = 0; d <= (p.r + 1) * k; d++) best = Math.max(best, lum(img.px(Math.floor(p.x * k) + Math.round(dx * d), Math.floor(p.y * k) + Math.round(dy * d))) - mid);
+    if (best < 45) bad.push(i + ' ' + n + ' ' + Math.round(best));
+  }));
+  fs.unlinkSync(file);
+  env.check(r.pips.length >= 2 && !bad.length, what + ': ' + r.pips.length + ' empty circles are whole rings' + (bad.length ? '; broken: ' + bad.slice(0, 8).join(', ') : ''));
+}
+function pageBars() {
+  return Array.from(document.querySelectorAll('[data-test="scrollbar"]'), (b) => { const r = b.getBoundingClientRect(), t = b.firstChild.getBoundingClientRect(), cs = getComputedStyle(b);
+    const words = Array.from(document.querySelectorAll('#dialog *, #perks *')).filter((e) => e.offsetParent && !e.closest('.tab-sizer') && !e.closest('.sr-only') && Array.from(e.childNodes).some((n) => n.nodeType === 3 && n.nodeValue.trim())).filter((e) => {
+      const g = document.createRange(); g.selectNodeContents(e); return Array.from(g.getClientRects()).some((q) => q.width > 1 && q.right > r.left + .5 && q.left < r.right - .5 && q.bottom > r.top && q.top < r.bottom); });
+    return { x: r.left + r.width / 2, w: r.width, top: r.top, h: r.height, tTop: t.top, tH: t.height, tw: t.width, track: cs.backgroundColor, thumb: getComputedStyle(b.firstChild).backgroundColor, words: words.slice(0, 3).map((e) => e.textContent.slice(0, 30)) }; });
+}
+// The scrolling parts of the open popup, by what really overflows.
+function pageOwnScroll() { return Array.from(document.querySelectorAll('#dialog *')).filter((e) => e.offsetParent && !e.closest('.tab-sizer') && /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1 && e.clientHeight > 40).length; }
+flows['step1-fixes'] = async function (env) {
+  const saved = [];
+  // 1: whole circles, desktop and narrow (several scroll places, so they land between pixels in different ways).
+  for (const [w, h] of [[1440, 900], [1100, 800], [900, 800], [800, 900], [761, 800]]) {
+    const g = await env.game(); await g.page.viewport(w, h);
+    await g.startWeek1('seed=4&week=600&issueChance=0');
+    for (const at of [0, .5, 1]) { await g.run((k) => window.scrollTo(0, k * (document.documentElement.scrollHeight - innerHeight)), at); await sleep(80); await wholeRings(env, g, w + ' at ' + at); }
+    if (w === 1100 || w === 800) await abShot(env, g, saved, 'circles-' + w);
+  }
+  // 5: a disabled primary's words have at least 4.5:1 contrast, and it looks unlike the live one.
+  {
+    const g = await env.game(); await importEndsBackup(env, g); await g.click('report-minimize'); await g.waitNoScreen();
+    await g.run(() => { const s = window.idlePMState; s.bonusBank = 10; s.tree.levels = {}; });
+    await g.click('tree-button'); await g.waitScreen('tree');
+    await g.run(() => document.querySelectorAll('[data-tree-node]')[9].dispatchEvent(new MouseEvent('click', { bubbles: true }))); await sleep(200);
+    const c = await g.run(() => { const L = (c) => { const v = c.map((x) => { x /= 255; return x <= .03928 ? x / 12.92 : Math.pow((x + .055) / 1.055, 2.4); }); return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]; };
+      const b = document.querySelector('#dialog .pf-primary'), cs = getComputedStyle(b), rgb = (s) => s.match(/[\d.]+/g).slice(0, 3).map(Number), a = L(rgb(cs.color)), z = L(rgb(cs.backgroundColor));
+      return { text: b.textContent, off: b.disabled, opacity: cs.opacity, ratio: +((Math.max(a, z) + .05) / (Math.min(a, z) + .05)).toFixed(2), bg: cs.backgroundColor }; });
+    env.check(c.off && c.opacity === '1' && c.ratio >= 4.5 && c.bg !== 'rgb(155, 123, 255)', 'the disabled buy button reads at ' + c.ratio + ':1 (' + c.text + ')');
+    await abShot(env, g, saved, 'buy-disabled');
+  }
+  if (saved.length) env.note('screenshots: ' + saved.join(', '));
+};
+flows['step1-fixes'].timeout = 200000;
+flows['phone-step1-fixes'] = async function (env) {
+  const saved = [];
+  for (const [w, h] of [[320, 640], [375, 667], [390, 844], [412, 915]]) {
+    const g = await env.touchGame(); g.touch = true; await g.page.mobileViewport(w, h);
+    await g.goto('seed=4&week=600&issueChance=0'); await g.waitScreen('opening');
+    await g.tap('opening-pick', 0, 'dialog'); await g.tap('opening-take'); await g.waitNoScreen(); await g.tap('main-action');
+    await g.tap('stage-tab', 2); await sleep(250); await wholeRings(env, g, 'phone ' + w); await g.tap('stage-tab', 0); await sleep(250);
+    // 2: the queue's line stops before the words, for each wording.
+    const line = () => g.run(() => { const d = Array.from(document.querySelectorAll('[data-test="queue-divider"]')).find((e) => e.offsetParent), hint = d.querySelector('.q-hint'), l = d.querySelector('.label'), cs = getComputedStyle(d, '::after');
+      const r = document.createRange(); let x1 = d.getBoundingClientRect().right, t = '';
+      if (hint) { r.selectNodeContents(hint); x1 = r.getBoundingClientRect().left; t = hint.textContent; }
+      return { t, start: l.getBoundingClientRect().right + parseFloat(getComputedStyle(d).columnGap), w: parseFloat(cs.width), x1 }; });
+    const look = async (want) => { await sleep(250); const q = await line(); env.check(q.t === want && q.w > 8 && q.start + q.w <= q.x1 - 4, 'phone ' + w + ': the queue line ends before "' + want + '" (' + JSON.stringify(q) + ')'); };
+    await look('pause to reorder');
+    if (w === 390 || w === 320) await abShot(env, g, saved, 'queue-line-' + w);
+    await g.tap('pause'); await look('hold to drag'); await g.tap('pause');
+    // 3: the year panel's top line, with a long month and a long goal too: one line, or two broken at the dots.
+    for (const long of [false, true]) {
+      if (long) await g.run(() => { const s = window.idlePMState; s.week = 33; s.config.months[8].target = 14100; });
+      await sleep(450);
+      const r = await g.run(() => { const p = document.querySelector('.score-head'), box = p.getBoundingClientRect(); const lines = Array.from(p.children, (l) => { const m = new Map(); Array.from(l.querySelectorAll('.sh-part')).forEach((e) => { const q = e.getBoundingClientRect(), k = Math.round(q.top); m.set(k, (m.has(k) ? m.get(k) + ' | ' : '') + e.textContent); }); return Array.from(m.values()); });
+        return { two: p.classList.contains('two'), lines, w: [box.left, box.right, p.children[0].scrollWidth, p.children[1].scrollWidth, p.clientWidth].concat(Array.from(p.querySelectorAll('.sh-part'), (e) => Math.round(e.getBoundingClientRect().right * 10) / 10)), fits: Array.from(p.querySelectorAll('.sh-part')).every((e) => { const q = e.getBoundingClientRect(); return q.left >= box.left - 1 && q.right <= box.right + 1 && q.height < 24; }), clear: p.children[0].getBoundingClientRect().right <= p.children[1].getBoundingClientRect().left + 1 }; });
+      env.check(r.fits && r.clear && r.lines.every((l) => l.length === (r.two ? 2 : 1)), 'phone ' + w + (long ? ', September' : '') + ': the top line ' + JSON.stringify(r));
+      if (w === 320 && !long) { env.check(r.two && r.lines[0].join() === 'Year 1,January' && /^Goal [\d,]+$/.test(r.lines[1][0]) && /^Year [\d,]+$/.test(r.lines[1][1]), '320 breaks at the dots'); await abShot(env, g, saved, 'year-panel-320'); }
+    }
+    // 4: the Perks sheet with six tokens stays inside its padding.
+    await g.run(() => { const s = window.idlePMState; s.week = 1; s.tree.levels['ce-long-range-plan'] = 2; s.tokens = 6; });
+    await g.tap('perks-button'); await sleep(400);
+    const t = await g.run(() => { const h = document.querySelector('.ps-head'), sh = document.querySelector('.psheet'), cs = getComputedStyle(sh), R = sh.getBoundingClientRect(), p = Array.from(h.querySelectorAll('.pip'), (e) => e.getBoundingClientRect());
+      return { n: p.length, right: Math.max(...p.map((q) => q.right)), limit: R.right - parseFloat(cs.paddingRight), rows: new Set(p.map((q) => Math.round(q.top))).size }; });
+    env.check(t.n === 6 && t.right <= t.limit + .5 && t.rows === 1, 'phone ' + w + ': six tokens in one row inside the padding (' + t.right.toFixed(1) + ' of ' + t.limit.toFixed(1) + ')');
+    if (w === 320) await abShot(env, g, saved, 'six-tokens-320');
+  }
+  if (saved.length) env.note('screenshots: ' + saved.join(', '));
+};
+flows['phone-step1-fixes'].timeout = 200000;
+flows['popup-scrollbar'] = async function (env) {
+  const saved = [];
+  // 6: the popup's scrollbar: 10px, a visible track, over no words, only for the tab whose own content scrolls; it drags.
+  for (const [w, h, phone] of [[1100, 520], [1440, 900], [390, 640, 1], [320, 568, 1]]) {
+    const g = phone ? await env.touchGame() : await env.game(); if (phone) { g.touch = true; await g.page.mobileViewport(w, h); } else await g.page.viewport(w, h);
+    const press = (k, i, d) => phone ? g.tap(k, i, d) : g.click(k, i, d);
+    await g.goto('seed=4&week=120&issueChance=0'); await g.waitScreen('opening'); await press('opening-pick', 0, 'dialog'); await press('opening-take'); await g.waitNoScreen(); await press('main-action');
+    await g.run(() => { const s = window.idlePMState; s.simMs = window.IdlePM.engine.weekMs(s) * 0.98; });
+    await g.waitScreen('draft'); await sleep(400);
+    const height = () => g.run(() => document.querySelector('#dialog').getBoundingClientRect().height), size = await height();
+    for (const tab of ['report-tab-report', 'report-equipped', 'report-settlement', 'report-issues']) {
+      await press(tab); await sleep(350);
+      const own = await g.run(pageOwnScroll), b = await g.run(pageBars), now = await height();
+      env.check(b.length === own && b.every((x) => x.w === 10 && x.tw === 10 && x.tH >= 28 && x.tH < x.h && x.track !== x.thumb && !x.words.length) && Math.abs(now - size) <= 1, w + 'x' + h + ' ' + tab + ': ' + own + ' scrolling part, ' + JSON.stringify(b) + ', frame ' + size + ' ' + now);
+      if (w === 1100 && tab === 'report-tab-report') {
+        env.check(own === 1, 'the short window\'s report scrolls');
+        await abShot(env, g, saved, 'scrollbar-report');
+        const y = b[0].tTop + b[0].tH / 2;
+        await g.page.down(b[0].x, y); await g.page.move(b[0].x, y + 60); await g.page.up(); await sleep(150);
+        const c = await g.run(pageBars), top = await g.run(() => document.querySelector('#report-panel').scrollTop);
+        env.check(top > 50 && Math.abs(c[0].tTop - b[0].tTop - 60) < 3, 'dragging the bar 60px scrolls the report (' + Math.round(top) + 'px)');
+      }
+      if (w === 1100 && tab === 'report-settlement') { env.check(own === 0 && !b.length, 'the Settlement tab, whose content fits, shows no scrollbar'); await abShot(env, g, saved, 'scrollbar-settlement'); }
+    }
+  }
+  if (saved.length) env.note('screenshots: ' + saved.join(', '));
+};
+flows['popup-scrollbar'].timeout = 200000;
+
+// ---------- 19.0 step 2: Special Jobs, plain tiles ----------
+// Starts seed 4 with a test option and goes to a moment: state set through the engine in the page, so no long waits.
+const pageSpecial = () => { const s = window.idlePMState, E = window.IdlePM.engine, el = document.querySelector('[data-special]'), j = el && E.jobById(s, el.dataset.followUp);
+  return { tile: el ? el.dataset.special : null, id: el ? el.dataset.followUp : null, text: el ? el.innerText.replace(/\s+/g, ' ') : '', view: j ? E.specialView(s, j) : null, label: el ? el.getAttribute('aria-label') : '',
+    msg: document.querySelector('[data-test="hud-message"]').textContent, rework: E.reworkView(s), count: s.special.count, phase: s.phase, paused: s.paused, week: s.week }; };
+// Text of the visible special tiles that is cut off or outside its tile, and tiles that spill out of their column.
+const pageSpecialFit = () => { const out = []; document.querySelectorAll('.sp, #rework:not([hidden])').forEach((t) => { if (!t.offsetParent && t.id !== 'rework') return; const b = t.getBoundingClientRect();
+  t.querySelectorAll('.sp-head, .sp-head *, .sp-strip *, .sp-lab *, .sp-line, .sp-word, .tile-id, .rw-tag *, .rw-top *, .rw-job, .rw-left').forEach((e) => { const r = e.getBoundingClientRect(); if (r.width && (r.right > b.right + .5 || r.left < b.left - .5 || r.bottom > b.bottom + .5 || e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline')) out.push(e.className + ': ' + e.textContent); });
+  if (b.left < 0 || b.right > innerWidth) out.push('outside the screen'); }); return { out, page: document.documentElement.scrollWidth - innerWidth }; };
+async function specialStart(g, kind, w, h, phone) {
+  if (phone) { g.touch = true; await g.page.mobileViewport(w, h); } else await g.page.viewport(w, h);
+  const press = (k, i, d) => phone ? g.tap(k, i, d) : g.click(k, i, d);
+  await g.goto('seed=' + (kind === 'golden' ? 7 : 4) + '&special=' + kind); await g.waitScreen('opening');
+  // The special Job's arrival comes at the week's start (a Rework: Job-25001 clears in Week 1 and is settled).
+  await g.run((k) => { const s = window.idlePMState; if (k !== 'rework') { s.schedule[1].forEach((b) => { b.atMs = 0; }); s.jobs.forEach((j) => { if (j.stage === 'ce') j.cur.work = 0.01; }); } }, kind); // and a slot is free
+  await press('opening-pick', 0, 'dialog'); await press('opening-take'); await g.waitNoScreen(); await press('main-action'); await sleep(300);
+  for (let i = 0; i < 30 && kind !== 'rework' && !(await g.count('special-head') && await g.run(() => document.querySelector('[data-special]'))); i++) await sleep(100);
+  if (kind === 'rework') {
+    await g.run(() => { const s = window.idlePMState, E = window.IdlePM.engine; for (let i = 0; i < 400 && s.phase === 'running' && s.simMs < 0.99 * E.weekMs(s); i++) { E.advance(s, 400); if (s.issue) E.resolveIssue(s, 0, Date.now()); if (s.issue) E.acceptResult(s, Date.now()); } });
+    await g.waitScreen('draft'); await sleep(300); await g.run(() => window.IdlePM.engine.pickCard(window.idlePMState, 0)); await g.waitScreen('week-ready'); await sleep(200);
+    await press('report-start'); await g.waitNoScreen();
+    for (let i = 0; i < 60 && !(await g.run(() => window.idlePMState.special.rework)); i++) await sleep(150);
+    await sleep(750);
+  }
+  return press;
+}
+flows['special-jobs'] = async function (env) {
+  const saved = [];
+  for (const [w, h] of [[1440, 900], [900, 800]]) {
+    const wide = w === 1440, at = w + ': ';
+    // Escalation: the tile's words, a mouse hit, Enter and Space, a held key, a hit while paused, first in the queue.
+    let g = await env.game(); await specialStart(g, 'escalation', w, h);
+    let v = await g.run(pageSpecial);
+    env.check(v.tile === 'escalation' && /ESCALATION/i.test(v.text) && /DUE 15 DAYS/i.test(v.text) && /HP \d+\/\d+/.test(v.text) && /^Hit Job-/.test(v.label), at + 'the Escalation says what it is: ' + v.text);
+    env.check(/^Escalation: Job-\d+, due in 3 weeks\.$/.test(v.msg), at + 'and the status line announces it: ' + v.msg);
+    let fit = await g.run(pageSpecialFit); env.check(!fit.out.length && fit.page <= 0, at + 'its words fit ' + JSON.stringify(fit));
+    const hp0 = v.view.hp; await g.page.click(...await g.run(() => { const r = document.querySelector('[data-special]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })); await sleep(80);
+    const pop = await g.run(() => Array.from(document.querySelectorAll('.fx-bubble'), (e) => e.textContent).join()); v = await g.run(pageSpecial);
+    env.check(hp0 - v.view.hp === 3 && /−3/.test(pop), at + 'a click takes 3 HP and shows it (' + pop + ')');
+    await g.run(() => document.querySelector('[data-special]').focus()); await g.page.key('Enter'); await g.page.key('Space'); await sleep(80);
+    v = await g.run(pageSpecial); env.check(hp0 - v.view.hp === 9, at + 'Enter and Space hit once each (' + (hp0 - v.view.hp) + ')');
+    if (wide) await abShot(env, g, saved, 'escalation-desktop');
+    await g.click('pause'); await sleep(100); const was = (await g.run(pageSpecial)).view.hp; await g.run(() => document.querySelector('[data-special]').focus()); await g.page.key('Enter'); await g.run(() => document.querySelector('[data-special]').click()); await sleep(80);
+    env.check((await g.run(pageSpecial)).view.hp === was, at + 'no hit while paused');
+    // Saved and reloaded in the middle: the same HP and due date, paused.
+    await g.page.reload(); await g.waitStart(); await g.click('start-continue'); await g.waitNoScreen(); await sleep(250);
+    v = await g.run(pageSpecial); env.check(v.paused && v.tile === 'escalation' && v.view.hp === was && v.view.dueDays === 15, at + 'a reload keeps it, paused: ' + JSON.stringify(v.view));
+    // Its work done, its HP left; then the HP gone.
+    await g.run(() => { const s = window.idlePMState, j = s.jobs.find((x) => x.special); j.cur.progress = j.cur.work; }); await g.click('pause'); await sleep(400);
+    v = await g.run(pageSpecial); env.check(/WORK DONE: HP LEFT/i.test(v.text), at + v.text); fit = await g.run(pageSpecialFit); env.check(!fit.out.length, at + 'fits ' + JSON.stringify(fit.out));
+    await g.run(() => { const s = window.idlePMState, j = s.jobs.find((x) => x.special); j.cur.progress = 0; j.cur.work = 9; j.hp[j.stage].left = 2; }); await g.run(() => document.querySelector('[data-special]').click()); await sleep(300);
+    v = await g.run(pageSpecial); env.check(/HP GONE: CLICK TO SPEED UP/i.test(v.text), at + v.text); fit = await g.run(pageSpecialFit); env.check(!fit.out.length, at + 'fits ' + JSON.stringify(fit.out));
+    // Waiting first in a queue: no grip, a Job dropped above it lands behind it (no "plays next"), and Home says why it can't pass.
+    if (wide) {
+      g = await env.game(); await specialStart(g, 'escalation', w, 1300);
+      await g.click('pause');
+      const st = await g.run(() => { const s = window.idlePMState, j = s.jobs.find((x) => x.special); j.cur.active = false; const E = window.IdlePM.engine; return { on: E.activeCount(j), stage: j.stage, order: E.queueOrder(s, j.stage).map((x) => x.id), id: j.id }; });
+      env.check(st.on === 0 && st.order[0] === st.id, 'the Escalation waits first (' + JSON.stringify(st) + ')');
+      await g.run(() => dispatchEvent(new Event('resize'))); await sleep(400);
+      const q = await g.run(pageQueue, st.stage), last = q.tiles[q.tiles.length - 1];
+      env.check(q.tiles[0] === st.id && q.grips.indexOf(st.id) < 0 && q.tiles.length > 2 && q.grips.length > 1, 'it has no grip, the others have (' + q.grips.length + ')');
+      await dragTo(g, await g.run(pageGripPoint, st.stage, last), await g.run(() => { const r = document.querySelector('.qtile.sp-escalation').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height * 0.2 }; }));
+      const ind = await g.run(() => { const l = document.querySelector('.drop-line'), b = document.querySelector('.qtile.sp-escalation').getBoundingClientRect(); return { shown: !!l && !l.hidden, label: l && l.dataset.label, under: l && l.getBoundingClientRect().top >= b.bottom }; });
+      await g.page.up(); await sleep(150);
+      const o = (await g.run(pageQueue, st.stage)).order;
+      env.check(ind.shown && !ind.label && ind.under && o[0] === st.id && o[1] === last, 'dropped above it, a Job lands right behind it ' + JSON.stringify([ind, o]));
+      await g.run((id) => document.querySelector('[data-grip="' + id + '"]').focus(), last); await g.page.key('Home'); await sleep(150);
+      const hm = await g.run(pageSpecial); env.check((await g.run(pageQueue, st.stage)).order.join() === o.join() && /Nothing goes ahead of an Escalation/.test(hm.msg), 'Home: ' + hm.msg);
+    }
+    // Golden.
+    g = await env.game(); await specialStart(g, 'golden', w, h); v = await g.run(pageSpecial);
+    env.check(v.tile === 'golden' && /GOLDEN CLICK FOR MORE/i.test(v.text) && /×1\.5/.test(v.text) && /\+\d+( est)? bonus/i.test(v.text) && /^Golden Job: Job-/.test(v.msg), at + 'the Golden Job says what it is: ' + v.text + ' | ' + v.msg);
+    for (let i = 0; i < 5; i++) await g.run(() => document.querySelector('[data-special]').click()); await g.run(() => { window.idlePMState.jobs.find((x) => x.special).meter += 385; }); await sleep(300);
+    v = await g.run(pageSpecial); env.check(v.view.meter === 400 && /×2\.25/.test(v.text), at + 'the meter raises the multiplier: ' + v.text); fit = await g.run(pageSpecialFit); env.check(!fit.out.length && fit.page <= 0, at + 'fits ' + JSON.stringify(fit));
+    if (wide) await abShot(env, g, saved, 'golden-desktop');
+  }
+  if (saved.length) env.note('screenshots: ' + saved.join(', '));
+};
+flows['special-jobs'].timeout = 200000;
+flows['special-rework'] = async function (env) {
+  const saved = [];
+  // Kept: announced, no focus taken, the next Tab stop, R (not with Ctrl or a popup open), clicks, 20 hits.
+  let g = await env.game(); await specialStart(g, 'rework', 1440, 900); let v = await g.run(pageSpecial);
+  env.check(!!v.rework && /^Rework: Job-\d+ rises\. 20 hits in 20 seconds \(R key\)\.$/.test(v.msg), 'the status line announces it: ' + v.msg);
+  const box = () => g.run(() => { const e = document.querySelector('[data-test="rework"]'), r = e.getBoundingClientRect(), b = document.querySelector('#board').getBoundingClientRect(), p = document.querySelector('#perks').getBoundingClientRect(), k = document.querySelector('#dock').getBoundingClientRect();
+    const hit = (q) => r.left < q.right && r.right > q.left && r.top < q.bottom && r.bottom > q.top;
+    return { hidden: e.hidden, text: e.innerText.replace(/\s+/g, ' '), focus: document.activeElement === e, inBoard: r.left >= b.left && r.right <= b.right && r.top >= b.top, over: hit(p) || hit(k), x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  let b = await box(); env.check(!b.hidden && !b.focus && b.inBoard && !b.over && /REWORK/.test(b.text) && /20 BONES LEFT/.test(b.text), 'over the board, the focus left alone: ' + JSON.stringify(b));
+  await abShot(env, g, saved, 'rework-desktop');
+  await g.page.key('Tab'); b = await box(); env.check(b.focus, 'the next Tab stop');
+  const on = async () => { b = await box(); await g.page.click(b.x, b.y); }; await g.page.key('Enter'); await g.page.key('Space'); await on(); await g.page.type('r'); await sleep(450); await g.page.type('R'); await sleep(80);
+  v = await g.run(pageSpecial); env.check(v.rework.left === 15, 'Enter, Space, a click, r and R: five hits (' + v.rework.left + ' left)');
+  await g.run(() => { const s = (o) => document.body.dispatchEvent(new KeyboardEvent('keydown', Object.assign({ key: 'r', bubbles: true, cancelable: true }, o))); s({ ctrlKey: true }); s({ metaKey: true }); s({ altKey: true }); s({ repeat: true }); });
+  env.check((await g.run(pageSpecial)).rework.left === 15, 'not with Ctrl, Cmd or Alt, nor by holding the key');
+  await g.click('menu-button'); await sleep(300); await g.page.type('r'); await sleep(80); env.check((await g.run(pageSpecial)).rework.left === 15, 'nor with a popup open'); await g.page.key('Escape'); await sleep(300);
+  // A reload in the middle keeps the hits and the seconds, paused; no hit counts while paused.
+  const sec = (await g.run(pageSpecial)).rework.seconds; await g.page.reload(); await g.waitStart(); await g.click('start-continue'); await g.waitNoScreen(); await sleep(250);
+  v = await g.run(pageSpecial); env.check(v.paused && v.rework && v.rework.left === 15 && Math.abs(v.rework.seconds - sec) <= 1, 'a reload keeps it, paused: ' + JSON.stringify(v.rework)); await g.page.type('r'); env.check((await g.run(pageSpecial)).rework.left === 15, 'no hit while paused');
+  await g.click('pause'); await sleep(100); for (let i = 5; i < 20; i++) { await g.page.type('r'); if (i % 4 === 3) await sleep(420); } await sleep(300);
+  v = await g.run(pageSpecial); env.check(!v.rework && v.count.kept === 1 && /^Rework cleared: Job-\d+ keeps its [\d,]+ passings\.$/.test(v.msg) && (await box()).hidden, '20 hits keep the passings: ' + v.msg);
+  // Missed: the bin, the report's line, the Subtotal, the month.
+  g = await env.game(); await specialStart(g, 'rework', 1440, 900);
+  const miss = async (g) => { await g.run(() => { const r = window.idlePMState.special.rework; r.passings = 700; r.leftMs = 200; }); await sleep(600); }; // more than the week clears
+  await miss(g); v = await g.run(pageSpecial); env.check(v.count.missed === 1 && /^Rework missed: [\d,]+ passings lost\. Job-\d+ returns next month\.$/.test(v.msg) && await g.count('bin-lost') === 1, 'missed: ' + v.msg);
+  const bin = await g.run(() => { const e = document.querySelector('.bin-total'); return [e.textContent, getComputedStyle(e).color]; }); env.check(/^-/.test(bin[0]) && bin[1] === 'rgb(255, 107, 122)', 'a week below 0 is red in the Cleared column ' + bin); await sleep(3400); await abShot(env, g, saved, 'negative-week-desktop');
+  await reworkReport(env, g, false); await abShot(env, g, saved, 'negative-report-desktop');
+  // Stats has the year's numbers.
+  await g.click('report-tab-report'); await sleep(250); await g.click('report-minimize'); await g.waitNoScreen(); await g.click('menu-button'); await sleep(200); await g.click('menu-stats'); await sleep(300); await g.run(() => Array.from(document.querySelectorAll('[role="tab"]')).find((e) => /Issues/.test(e.textContent)).click()); await sleep(250);
+  const st = await g.run(() => document.querySelector('#dialog').innerText.replace(/\s+/g, ' ')); env.check(/Reworks 1 \(0 cleared, 1 missed\)/.test(st) && /Escalations cleared 0 of 0/.test(st) && /Passings lost to Rework \d+/.test(st), 'Stats shows them');
+  if (saved.length) env.note('screenshots: ' + saved.join(', '));
+};
+flows['special-rework'].timeout = 200000;
+// The week report after a missed Rework: its row, and the Subtotal, the week's number and the month as one sum.
+async function reworkReport(env, g, phone, at = '') {
+  await g.run(() => { const s = window.idlePMState, E = window.IdlePM.engine; for (let i = 0; i < 400 && s.phase === 'running' && s.simMs < 0.99 * E.weekMs(s); i++) { E.advance(s, 400); if (s.issue) E.resolveIssue(s, 0, Date.now()); if (s.issue) E.acceptResult(s, Date.now()); } });
+  await g.waitScreen('draft'); await sleep(400); if (phone) await g.tap('report-settlement'); else await g.click('report-settlement'); await sleep(350);
+  const r = await g.run(() => { const p = document.querySelector('[data-test="settlement-view"]'), n = (t) => Number(t.replace('−', '-').replace(/[^\d-]/g, '')), rows = Array.from(p.querySelectorAll('tr')).slice(1), sub = rows.pop(), m = p.querySelector('[data-test="settlement-rework"]');
+    const box = m && m.closest('.tbl'), s = window.idlePMState;
+    return { row: m ? m.innerText.replace(/\s+/g, ' ') : '', sum: rows.reduce((a, x) => a + n(x.children[2].textContent), 0), sub: n(sub.children[1].textContent), week: s.settlements[1].rawPassings, month: s.totals.rawPassings, both: s.settlements[0].rawPassings + s.settlements[1].rawPassings,
+      red: Array.from(document.querySelectorAll('#dialog .neg')).map((e) => getComputedStyle(e).color).filter((c) => c === 'rgb(255, 107, 122)').length, gold: !!document.querySelector('#dialog [data-test="report-strip"] .gold'), page: document.documentElement.scrollWidth - innerWidth, cut: box ? box.scrollWidth - box.clientWidth : 0 }; });
+  env.check(/^Rework missed Job-\d+/.test(r.row) && r.sum === r.sub && r.sub === r.week && r.month === r.both && r.page <= 0 && (r.week >= 0 || (r.red === 3 && !r.gold)), at + 'the report\'s line, Subtotal, week and month agree: ' + JSON.stringify(r));
+}
+flows['phone-special'] = async function (env) {
+  const saved = [];
+  for (const [w, h] of [[320, 640], [375, 667], [390, 844], [412, 915]]) {
+    const at = 'phone ' + w + ': ';
+    const tapTile = async (g) => { const p = await g.run(() => { const r = document.querySelector('.col.on [data-special]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }); await g.page.tap(...p); await sleep(150); };
+    let g = await env.touchGame(); await specialStart(g, 'escalation', w, h, true); let v = await g.run(pageSpecial), hp = v.view.hp;
+    let fit = await g.run(pageSpecialFit); env.check(v.tile === 'escalation' && !fit.out.length && fit.page <= 0, at + 'the Escalation fits: ' + v.text + JSON.stringify(fit));
+    await tapTile(g); await tapTile(g); v = await g.run(pageSpecial); env.check(hp - v.view.hp === 6, at + 'two taps take 6 HP');
+    await sleep(300); if (w === 390) await abShot(env, g, saved, 'escalation-390');
+    g = await env.touchGame(); await specialStart(g, 'golden', w, h, true); await tapTile(g); v = await g.run(pageSpecial); fit = await g.run(pageSpecialFit);
+    env.check(v.tile === 'golden' && v.view.meter === 3 && !fit.out.length && fit.page <= 0, at + 'the Golden Job fits and takes a tap: ' + v.text + JSON.stringify(fit));
+    await sleep(300); if (w === 390) await abShot(env, g, saved, 'golden-390');
+    g = await env.touchGame(); await specialStart(g, 'rework', w, h, true); fit = await g.run(pageSpecialFit);
+    const b = await g.run(() => { const e = document.querySelector('[data-test="rework"]').getBoundingClientRect(), t = document.querySelector('#stage-tabs').getBoundingClientRect(), d = document.querySelector('#dock').getBoundingClientRect(); return { x: e.left + e.width / 2, y: e.top + e.height / 2, clear: e.top >= t.bottom && e.bottom <= d.top, h: e.height, w: e.width }; });
+    env.check(b.clear && !fit.out.length && fit.page <= 0 && b.h >= 44, at + 'the Rework is between the tabs and the dock: ' + JSON.stringify([b, fit]));
+    await g.page.tap(b.x, b.y); await sleep(120); await g.page.tap(b.x, b.y); await sleep(150); v = await g.run(pageSpecial); env.check(v.rework && v.rework.left === 18, at + 'two taps, two hits');
+    await sleep(300); if (w === 390) await abShot(env, g, saved, 'rework-390');
+    await g.run(() => { const r = window.idlePMState.special.rework; r.passings = 700; r.leftMs = 200; }); await sleep(500); await reworkReport(env, g, true, at); if (w === 390) await abShot(env, g, saved, 'negative-report-390');
+  }
+  if (saved.length) env.note('screenshots: ' + saved.join(', '));
+};
+flows['phone-special'].timeout = 280000;
+
+// ---------- the Escalation's look, effects and phone switching (Build 19 step 3) ----------
+// A run whose Escalation arrives a little into Week 1 while Capacity Engineering's slots are all taken by long Jobs.
+async function bossStart(g, w, h, phone, opts) {
+  const o = Object.assign({ full: true, at: 0.25, seed: 4 }, opts), press = (k, i, d) => phone ? g.tap(k, i, d) : g.click(k, i, d);
+  if (phone) { g.touch = true; await g.page.mobileViewport(w, h); } else await g.page.viewport(w, h);
+  await g.goto('seed=' + o.seed + '&special=escalation'); await g.waitScreen('opening');
+  await g.run((o) => { const s = window.idlePMState; s.schedule[1].forEach((b) => { b.atMs = o.at * window.IdlePM.engine.dayMs(s); }); s.config.issues.chance = 0; if (s.issuePlan) s.issuePlan.length = 0;
+    const ce = s.jobs.filter((j) => j.stage === 'ce'); ce.forEach((j) => { j.cur.work = 60; }); if (o.full) s.config.stages[0].slots = 3; }, o);
+  await press('opening-pick', 0, 'dialog'); await press('opening-take'); await g.waitNoScreen(); if (o.calm) await g.run(pageReducedMotion, true);
+  await press('main-action');
+  if (o.tab) { await sleep(150); await g.run((t) => document.querySelector('#sttab-' + t).click(), o.tab); }
+  await g.waitFor(() => window.idlePMState.jobs.some((j) => j.special === 'escalation'), [], 20000, 'the Escalation arrives');
+  return press;
+}
+const pageBoss = () => { const s = window.idlePMState, E = window.IdlePM.engine, j = s.jobs.find((x) => x.special === 'escalation') || s.jobs.find((x) => x.wasEscalation), t = j && document.querySelector('#col-' + j.stage + ' .job[data-job="' + j.id + '"] > .tile'), q = (k) => Array.from(document.querySelectorAll('[data-test="' + k + '"]')), vis = !!t && !!t.offsetParent;
+  const cs = t && getComputedStyle(t), a = document.querySelector('#col-' + (j ? j.stage : 'ce') + ' .trough > .job');
+  return { id: j && j.id, stage: j && j.stage, hp: j && j.hp && j.hp[j.stage] ? j.hp[j.stage].left : 0, progress: j && j.cur ? j.cur.progress : null, vis, top: !!t && a === t.parentNode, text: vis ? t.innerText.replace(/\s+/g, ' ') : '', cls: t ? t.className : '', anim: cs ? cs.animationName : '', hatch: t ? t.style.getPropertyValue('--hatch') : '',
+    full: t ? Array.from(t.querySelectorAll('.sp-hp i')).filter((i) => parseFloat(i.style.width) > 0).length : 0, cells: t ? t.querySelectorAll('.sp-hp i').length : 0, path: t ? Array.from(t.querySelectorAll('.sp-path em'), (e) => e.textContent + (e.className ? ':' + e.className : '')).join(' ') : '', moving: t ? t.getAnimations().filter((x) => !x.animationName).length : 0,
+    band: q('boss-band').map((e) => e.innerText.replace(/\s+/g, ' ')).join(), stamp: q('boss-stamp').map((e) => e.innerText.replace(/\s+/g, ' ')).join(), broken: q('boss-broken').length, missed: q('boss-missed').map((e) => e.textContent).join(), slide: q('bump-slide').length, landX: q('bump-ring').map((e) => e.getBoundingClientRect().left)[0], queueX: (Array.from(document.querySelectorAll('.trough .deck, .trough .qtile')).find((x) => x.offsetParent) || document.body).getBoundingClientRect().left, ring: q('bump-ring').length,
+    sfx: document.querySelectorAll('.sfx').length, sparks: document.querySelectorAll('.sfx-spark').length, chunks: document.querySelectorAll('.sfx-chunk').length, hits: Array.from(document.querySelectorAll('.fx-bubble'), (e) => e.textContent + (e.classList.contains('auto') ? ' auto' : e.classList.contains('hit') ? ' hit' : '')), shake: document.querySelector('#board').getAnimations().length,
+    bumped: s.jobs.filter((x) => x.bumped).map((x) => x.id).join(), queue: j ? E.queueOrder(s, j.stage).map((x) => x.id) : [], status: document.querySelector('#queue-status').textContent, tab: (document.querySelector('.stab.on') || { dataset: {} }).dataset.stage, mark: q('tab-escalation').map((e) => e.closest('.stab').dataset.stage).join(),
+    phase: s.phase, paused: s.paused, pay: s.special.pay.reduce((a, p) => a + p.amount, 0), msg: document.querySelector('[data-test="hud-message"]').textContent, page: document.documentElement.scrollWidth - innerWidth }; };
+// Every word on the visible Escalation tiles: whole, at its full size, inside the tile.
+const pageBossFit = () => { const out = [], sizes = {}; document.querySelectorAll('.sp-escalation, .sp-golden').forEach((t) => { if (!t.offsetParent) return; const b = t.getBoundingClientRect(), col = t.closest('.trough').getBoundingClientRect();
+  if (b.left - 7 < col.left || b.right + 7 > col.right) out.push('outside its column');
+  t.querySelectorAll('.sp-strip > *, .sp-lab, .sp-dots, .g-mult > *, .sp-path em, .tile-id, .tile-number, .t-name, .t-foot, .t-status, .q-pass, .q-num').forEach((e) => { const x = document.createRange(); x.selectNodeContents(e); const r = x.getBoundingClientRect(), cs = getComputedStyle(e);
+    sizes[e.className || e.tagName] = cs.fontSize; if (r.width && (r.right > b.right - 3 || r.left < b.left + 3 || r.bottom > b.bottom + .5 || cs.textOverflow === 'ellipsis' && e.scrollWidth > e.clientWidth)) out.push((e.className || e.parentNode.className) + ': ' + e.textContent); }); }); return { out, page: document.documentElement.scrollWidth - innerWidth }; };
+const pageBossSet = (o) => { const s = window.idlePMState, j = s.jobs.find((x) => x.special === 'escalation'), h = j.hp[j.stage], u = j.cur || j.h.find((x) => !x.done); if (o.share !== undefined) h.left = Math.floor(h.max * o.share); if (o.left !== undefined) h.left = o.left; if (o.due !== undefined) j.dueAbs -= o.due * window.IdlePM.engine.dayMs(s);
+  if (o.work !== undefined) u.progress = u.work * o.work; if (o.long) u.work = 60; if (o.days) j.dueAbs = (s.week - 1) * window.IdlePM.engine.weekMs(s) + s.simMs + o.days * window.IdlePM.engine.dayMs(s); return h.left; };
+const pageBossClick = (n) => { for (let i = 0; i < (n || 1); i++) document.querySelector('.tile.sp-escalation').click(); };
+// A picture of the effects at one moment: a still copy of them is held while the picture is taken (it can take two seconds).
+async function fxShot(env, g, saved, name, ms, hits) { // hits: with this many clicks landing first
+  if (!env.shots) return;
+  await g.run((ms, hits) => { for (let i = 0; i < (hits || 0); i++) { const t = document.querySelector('.tile.sp-escalation'), r = t.getBoundingClientRect(); t.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: r.left + r.width * (.25 + .25 * i), clientY: r.top + r.height * (.75 - .2 * i) })); }
+    const l = document.querySelector('#fx-layer'), c = l.cloneNode(false); c.id = 'fx-still'; c.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:31;overflow:hidden';
+    Array.from(l.children).forEach((e) => { e.getAnimations().forEach((a) => { a.pause(); a.currentTime = Math.min(e.classList.contains('sfx-spark') ? 50 : ms, a.effect.getTiming().duration * .9); }); const cs = getComputedStyle(e), k = e.cloneNode(true); k.style.transform = cs.transform; k.style.opacity = cs.opacity; k.style.animation = 'none'; c.append(k); }); l.style.visibility = 'hidden'; document.body.append(c); }, ms, hits);
+  await abShot(env, g, saved, name); await g.run(() => { document.querySelector('#fx-still').remove(); const l = document.querySelector('#fx-layer'); l.style.visibility = ''; Array.from(l.children).forEach((e) => e.getAnimations().forEach((a) => a.play())); });
+}
+// A picture with the page's clock held still (for what shows only for a moment).
+async function heldShot(env, g, saved, name) {
+  if (!env.shots) return;
+  await g.run(() => { const n = Date.now(); window.__now = Date.now; Date.now = () => n; }); await sleep(1700); await abShot(env, g, saved, name); await g.run(() => { Date.now = window.__now; });
+}
+// Moves the Escalation to the end of its way by finishing what is in front of it, until it stands in `stage`.
+async function bossTo(g, stage) {
+  for (let i = 0; i < 40; i++) { if (await g.run((stage) => { const s = window.idlePMState, j = s.jobs.find((x) => x.special === 'escalation'); if (j.stage === stage) return true; j.hp[j.stage].left = 0; if (j.cur) j.cur.progress = j.cur.work; else j.h.forEach((u) => { if (u.active) u.progress = u.work; }); return false; }, stage)) break; await sleep(150); }
+  await sleep(120);
+}
+// Part A of step 4: the pile above the perk hand, its message, the shorter tile, and a stamp that a popup covers.
+flows['escalation-pile'] = async function (env) {
+  const saved = [];
+  for (const [w, h] of [[1440, 900], [1366, 768], [1280, 720]]) {
+    const at = w + 'x' + h + ': ', g = await env.game(); await bossStart(g, w, h); await sleep(400);
+    const pile = () => g.run(() => { const d = document.querySelector('#col-ce .deck'), r = d.getBoundingClientRect(), p = document.querySelector('#perks').getBoundingClientRect(), f = d.querySelector('.card-face'), x = document.createRange(); x.selectNodeContents(f); const t = x.getBoundingClientRect(), k = f.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + 17);
+      return { text: f.innerText, bottom: Math.round(r.bottom), hand: Math.round(p.top), clear: Array.from(document.querySelectorAll('#perks .pcard, #perks .chip, #dock')).every((e) => { const q = e.getBoundingClientRect(); return !q.width || q.top >= r.bottom || q.left >= r.right || q.right <= r.left; }), whole: t.left >= k.left && t.right <= k.right && t.top >= k.top && t.bottom <= k.bottom, on: !!hit && d.contains(hit), slots: document.querySelectorAll('#col-ce .trough > .job').length }; });
+    let p = await pile(); const b = (await g.run(pageBoss)).bumped;
+    env.check(p.text.toUpperCase() === b.toUpperCase() + ' WAITS FIRST' && p.whole, at + 'the pile names the Job that made room: ' + JSON.stringify(p));
+    env.check(p.clear && p.on && p.slots === 3 && p.bottom <= p.hand, at + 'above the perk hand, on top, with every slot full'); if (w === 1440) await heldShot(env, g, saved, 'pile-message-desktop');
+    await sleep(3000); p = await pile(); const peek = await g.run(() => { const d = document.querySelector('#col-ce .deck').getBoundingClientRect(), e = document.elementFromPoint(d.left + d.width / 2, d.bottom + 8); return !!(e && e.closest('.tile')); }); env.check(!peek, at + 'no tile shows under the pile');
+    const head = await g.run(() => Array.from(document.querySelectorAll('.col .trough')).filter((t) => t.querySelector('.deck')).map((t) => { const q = t.querySelector('.q-divider'), a = q.getBoundingClientRect(), b = t.querySelector('.deck').getBoundingClientRect(); return { hid: getComputedStyle(q).visibility === 'hidden', gap: Math.round(b.top - a.bottom) }; })); env.check(head.length && head.every((x) => x.hid === (x.gap < 6)), at + 'the QUEUE heading shows whole or not at all ' + JSON.stringify(head)); env.check(/^QUEUE \+\d+$/i.test(p.text) && p.clear && p.on, at + 'after 3 seconds its count: ' + p.text); if (w === 1366) await abShot(env, g, saved, 'pile-1366');
+    await g.run(() => window.scrollTo(0, 99999)); await sleep(150); p = await pile(); env.check(p.clear, at + 'and scrolled down: ' + JSON.stringify([p.bottom, p.hand])); await g.run(() => window.scrollTo(0, 0));
+  }
+  // Room for the queue's cards: the bumped Job's own card is marked for the same time.
+  let g = await env.game(); await bossStart(g, 1440, 1500); await sleep(400);
+  const mark = () => g.run(() => Array.from(document.querySelectorAll('#board .qtile.just-bumped'), (e) => e.dataset.job).join()); const b = (await g.run(pageBoss)).bumped;
+  env.check(b && await mark() === b, 'an open queue marks the card of ' + b); await sleep(3000); env.check(await mark() === '', 'for 3 seconds');
+  // The stamp: covered by a popup it starts again after it and plays in full; a pause leaves it; two play one after the other.
+  await g.page.viewport(1440, 900); await bossTo(g, 'activation'); await sleep(200);
+  const win = async () => { for (let i = 0; i < 40 && !(await g.count('boss-stamp')); i++) { await g.run(() => { const j = window.idlePMState.jobs.find((x) => x.special === 'escalation' && x.stage !== 'cleared'); if (j) { j.hp.activation.left = 0; j.h.forEach((u) => { if (u.active) u.progress = u.work; }); } }); await sleep(50); } };
+  await win(); const shown = () => g.run(() => { const e = document.querySelector('[data-test="boss-stamp"]'); return e ? Math.round(e.getAnimations()[0].currentTime) : -1; });
+  await sleep(500); await g.click('pause'); await sleep(200); const still = await shown(); env.check(still > 500, 'a pause leaves the stamp playing (' + still + ' ms in)');
+  await g.click('menu-button'); await sleep(300); env.check(await shown() === -1, 'a popup hides it'); await sleep(500); await g.page.key('Escape'); await g.waitNoScreen(); await sleep(150);
+  const again = await shown(); env.check(again >= 0 && again < 700, 'and it starts again after the popup (' + again + ' ms in)'); await sleep(1900); const late = await shown(); env.check(late > 1800, 'and plays in full (' + late + ')'); await sleep(1000); env.check(await shown() === -1, 'once');
+  if (saved.length) env.note('screenshots: ' + saved.join(', '));
+};
+flows['escalation-pile'].timeout = 200000;
+async function escalationLook(env, sizes, calm) {
+  const saved = [], at1 = async (g, f, ms, what) => g.waitFor(f, [], ms, what);
+  for (const [w, h] of sizes) {
+    const wide = w === 1440, at = w + ': ';
+    let g = await env.game(); await bossStart(g, w, h); await sleep(60);
+    let v = await g.run(pageBoss);
+    env.check(/^ESCALATION JOB-\d+ · DUE IN 3 WEEKS$/i.test(v.band) && v.band.toUpperCase().includes(v.id.toUpperCase()) && v.shake === 1, at + 'the band crosses with the Job and its due date, and the board shakes: ' + v.band);
+    env.check(v.top && v.bumped && v.queue[0] === v.bumped && v.slide === 1 && v.ring === 1 && v.status === v.bumped + ' made room for the Escalation and waits first in the queue.', at + 'it stands at the top; the Job that made room slides into the queue: ' + JSON.stringify([v.bumped, v.queue, v.slide, v.ring, v.status]));
+    if (wide) { await fxShot(env, g, saved, 'arrival-band-desktop', 560); } await sleep(1900);
+    v = await g.run(pageBoss); env.check(!v.band && !v.sfx && v.cells === 12 && v.full === 12 && v.hatch === '0.06' && v.path === 'CAP:now DES PER CON ACT' && /ESCALATION DUE 1[45] DAYS/i.test(v.text) && /HP \d+\/\d+ WORK/i.test(v.text), at + 'the band is gone; 12 pieces, strip, path: ' + v.text);
+    let fit = await g.run(pageBossFit); env.check(!fit.out.length && fit.page <= 0, at + 'every word whole ' + JSON.stringify(fit)); if (wide) { await abShot(env, g, saved, 'bumped-desktop'); await abShot(env, g, saved, 'full-hp-desktop'); }
+    // A hit: number, sparks, jolt; the piece that empties breaks off; the board and the streams are the engine's own.
+    await g.run(pageBossSet, { long: true }); const p = await g.run(() => { const r = document.querySelector('.tile.sp-escalation').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+    const rng = await g.run(() => JSON.stringify(window.idlePMState.rng)); let hp = (await g.run(pageBoss)).hp; await g.page.click(...p); v = await g.run(pageBoss);
+    env.check(hp - v.hp === 3 && v.hits.includes('−3 hit') && v.sparks > 0 && v.sparks <= 5, at + 'a hit: −3 and up to 5 sparks ' + JSON.stringify([hp - v.hp, v.hits, v.sparks]));
+    const j = await g.run(() => { const t = document.querySelector('.tile.sp-escalation'); t.click(); return t.getAnimations().filter((x) => !x.animationName).length; }); env.check(j >= 1, at + 'the tile jolts');
+    await g.run(pageBossSet, { share: 0.5 }); await sleep(200); v = await g.run(pageBoss); env.check(v.full === 6 && v.hatch === '0.21', at + 'half the HP: 6 pieces, thicker hatching (' + v.hatch + ')'); await sleep(900);
+    await g.run(() => { const j = window.idlePMState.jobs.find((x) => x.special === 'escalation'), h = j.hp[j.stage]; h.left = h.max * 5 / 12 + 1; }); await sleep(1000); await g.run(pageBossClick); v = await g.run(pageBoss); env.check(v.chunks === 1 && v.full === 5, at + 'the piece that empties breaks off (' + v.chunks + ')');
+    if (wide) { await g.run(() => { const j = window.idlePMState.jobs.find((x) => x.special === 'escalation'), h = j.hp[j.stage]; h.left = h.max * 5 / 12 + 1; }); await sleep(900); await fxShot(env, g, saved, 'mid-fight-desktop', 130, 3); }
+    env.check(await g.run(() => JSON.stringify(window.idlePMState.rng)) === rng, at + 'no random stream moved');
+    // The cap, and the clean-up at a pause and a popup.
+    const max = await g.run(async () => { let m = 0; for (let i = 0; i < 80; i++) { const j = window.idlePMState.jobs.find((x) => x.special === 'escalation'); if (j.hp[j.stage].left < 60) j.hp[j.stage].left = 200; document.querySelector('.tile.sp-escalation').click(); m = Math.max(m, document.querySelectorAll('.sfx').length + document.querySelectorAll('.fx-bubble').length); } return m; });
+    env.check(max > 40 && max <= 102, at + '80 hits at once stay under the limit (' + max + ')'); await g.click('pause'); v = await g.run(pageBoss); env.check(v.sfx === 0 && !v.hits.length, at + 'a pause clears them');
+    await g.click('pause'); await g.run(pageBossClick, 4); await g.click('menu-button'); v = await g.run(pageBoss); env.check(v.sfx === 0, at + 'a popup clears them'); await g.page.key('Escape'); await g.waitNoScreen(); if ((await g.run(pageBoss)).paused) await g.click('pause');
+    // Under 20%; work done; HP gone.
+    await g.run(pageBossSet, { share: 0.18 }); await sleep(200); v = await g.run(pageBoss); env.check(v.anim === 'boss-low' && /\blow\b/.test(v.cls), at + 'under 20% HP it pulses'); if (wide) { await sleep(800); await abShot(env, g, saved, 'low-hp-desktop'); }
+    await g.run(pageBossSet, { share: 0.4, work: 1 }); await sleep(1100); v = await g.run(pageBoss); fit = await g.run(pageBossFit); env.check(/WORK DONE: HP LEFT/i.test(v.text) && /\bhold\b/.test(v.cls) && !fit.out.length, at + v.text + JSON.stringify(fit.out)); if (wide) await abShot(env, g, saved, 'work-done-desktop');
+    await g.run(pageBossSet, { left: 2, work: 0.3 }); await sleep(900); const before = (await g.run(pageBoss)).progress; await g.run(pageBossClick); v = await g.run(pageBoss);
+    env.check(v.broken === 1 && v.hits.includes('−2 hit') && v.hp === 0 && v.progress - before < 0.03, at + 'the last hit shows what it took, and BROKEN! ' + JSON.stringify(v.hits)); await sleep(1000);
+    await g.run(pageBossClick); v = await g.run(pageBoss); fit = await g.run(pageBossFit); env.check(v.hits.some((x) => /^−[\d.]+ min$/.test(x)) && !v.sparks && /HP GONE: CLICK TO SPEED UP/i.test(v.text) && !fit.out.length, at + 'then a click is a normal Follow Up ' + JSON.stringify([v.hits, fit.out])); if (wide) { await sleep(1000); await abShot(env, g, saved, 'hp-gone-desktop'); }
+    // Automatic clicks: small, violet, no jolt, no sparks.
+    if (wide) {
+      await g.run(() => { const s = window.idlePMState; s.tree.levels[window.IdlePM.abilities.AUTOS.find((a) => a.stage === 'ce').node] = 1; }); await g.run(pageBossSet, { share: 0.95 }); await sleep(300);
+      await at1(g, () => document.querySelector('.fx-bubble.auto.hit'), 12000, 'an automatic hit'); const a = await g.run(() => { const e = document.querySelector('.fx-bubble.auto.hit'), c = getComputedStyle(e); return { size: c.fontSize, colour: c.color, sparks: document.querySelectorAll('.sfx-spark').length, jolt: document.querySelector('.tile.sp-escalation').getAnimations().length }; });
+      env.check(a.size === '16px' && a.colour === 'rgb(183, 155, 255)' && !a.sparks && !a.jolt, 'an automatic hit is small and violet, nothing else moves ' + JSON.stringify(a));
+      await g.run(() => { const s = window.idlePMState; delete s.tree.levels[window.IdlePM.abilities.AUTOS.find((a) => a.stage === 'ce').node]; });
+    }
+    // Moving on, the path without Permitting, by housing, an open wait in a queue; then the win.
+    await bossTo(g, 'design'); v = await g.run(pageBoss); const known = await g.run(() => { const j = window.idlePMState.jobs.find((x) => x.special === 'escalation'); return { need: j.permitRequired, known: !j.scoped || j.scopeRevealed }; });
+    env.check(v.top && v.path === (known.known && known.need === false ? 'CAP:ok DES:now CON ACT' : 'CAP:ok DES:now PER CON ACT'), at + 'the path in Design: ' + v.path + JSON.stringify(known));
+    for (const [need, want] of [[false, 'CAP:ok DES:now CON ACT'], [true, 'CAP:ok DES:now PER CON ACT']]) { await g.run((n) => { const j = window.idlePMState.jobs.find((x) => x.special === 'escalation'); j.permitRequired = n; j.scoped = false; }, need); await sleep(250); v = await g.run(pageBoss); env.check(v.path === want, at + 'a permit ' + (need ? 'needed' : 'not needed') + ': ' + v.path); }
+    await bossTo(g, 'construction'); fit = await g.run(pageBossFit); v = await g.run(pageBoss); env.check(v.vis && !fit.out.length, at + 'by housing ' + v.text + JSON.stringify(fit.out));
+    await g.run(() => { const s = window.idlePMState, j = s.jobs.find((x) => x.special === 'escalation'); window.__slots = s.config.stages[4].slots; s.config.stages[4].slots = 0; }); await bossTo(g, 'activation'); await sleep(200);
+    const q = await g.run(() => { const e = document.querySelector('#col-activation .qtile.sp-escalation'); return e ? e.innerText.replace(/\s+/g, ' ') : ''; }); fit = await g.run(pageBossFit); env.check(/^ESCALATION DUE \d+ DAYS #1 /i.test(q) && !fit.out.length, at + 'waiting first in a queue: ' + q + JSON.stringify(fit.out)); if (wide) await abShot(env, g, saved, 'in-queue-desktop');
+    await g.run(() => { window.idlePMState.config.stages[4].slots = window.__slots; }); await sleep(300); 
+    await g.run(() => { const j = window.idlePMState.jobs.find((x) => x.special === 'escalation'); j.hp.activation.left = 0; j.h.forEach((u) => { if (u.active) u.progress = u.work; }); });
+    for (let i = 0; i < 20 && !(await g.count('boss-stamp')); i++) { await g.run(() => { const j = window.idlePMState.jobs.find((x) => x.special === 'escalation'); if (j && j.h) j.h.forEach((u) => { if (u.active) u.progress = u.work; }); }); await sleep(60); }
+    v = await g.run(pageBoss); env.check(/^BOSS CLEARED \+500 bonus passings$/i.test(v.stamp) && v.pay === 500 && !v.missed, at + 'the stamp: ' + v.stamp + ' (' + v.pay + ')'); await at1(g, () => document.querySelector('.sfx-flash') || document.querySelector('#board').getAnimations().length, 1500, 'it lands with a shake'); if (wide) await fxShot(env, g, saved, 'win-desktop', 330);
+    await sleep(400); env.check((await g.run(pageBoss)).phase !== 'running' || await g.run(async () => { const s = window.idlePMState, a = s.simMs; await new Promise((r) => setTimeout(r, 400)); return s.simMs > a; }), at + 'the week runs on under it');
+    // The miss.
+    g = await env.game(); await bossStart(g, w, h, false, { full: false }); await sleep(1900); await g.run(pageBossSet, { days: 0.02 }); await at1(g, () => document.querySelector('[data-test="boss-missed"]'), 8000, 'the miss');
+    v = await g.run(pageBoss); env.check(v.missed === 'BONUS MISSED' && !v.stamp && !v.shake && /NOW A NORMAL JOB/i.test(v.text) && !/sp-/.test(v.cls), at + 'a miss is quiet, and the tile a normal Job\'s: ' + v.text); if (wide) await fxShot(env, g, saved, 'miss-desktop', 500);
+  }
+  if (!calm) { if (saved.length) env.note('screenshots: ' + saved.join(', ')); return; }
+  // Reduced motion: the band and the stamp fade, numbers and bars stay, nothing else moves.
+  const g = await env.game(); await bossStart(g, 1440, 900, false, { calm: true }); await sleep(120); let v = await g.run(pageBoss);
+  const still = await g.run(() => { const b = document.querySelector('[data-test="boss-band"]'); return b.getAnimations()[0].effect.getKeyframes().every((k, i, a) => k.transform === a[0].transform); });
+  env.check(v.band && still && !v.shake && v.slide === 0 && v.ring === 1, 'reduced motion: the band only fades, the board stands still, the new place in the queue is outlined'); await fxShot(env, g, saved, 'reduced-motion-desktop', 600); await sleep(1800);
+  await g.run(pageBossSet, { share: 0.15, long: true }); await sleep(200); await g.run(pageBossClick, 3); v = await g.run(pageBoss); const num = await g.run(() => getComputedStyle(document.querySelector('.fx-bubble.hit')).animationName);
+  env.check(!v.sfx && !v.moving && v.anim === 'none' && num === 'fx-fade' && v.hits.length === 3 && v.full > 0, 'no sparks, jolt or pulse; the numbers and bars stay ' + JSON.stringify([v.sfx, v.moving, v.anim, num, v.hits]));
+  if (saved.length) env.note('screenshots: ' + saved.join(', '));
+}
+flows['escalation-look'] = async function (env) { await escalationLook(env, [[1440, 900]], false); };
+flows['escalation-look'].timeout = 200000;
+flows['escalation-narrow'] = async function (env) { await escalationLook(env, [[1101, 900]], true); };
+flows['escalation-narrow'].timeout = 200000;
+async function escalationPhone(env, sizes) {
+  const saved = [];
+  for (const [w, h] of sizes) {
+    const at = 'phone ' + w + ': ', shot = w === 390;
+    // From another tab: the board switches; presses and R count for nothing for 300 ms.
+    let g = await env.touchGame(); await g.run(() => 0).catch(() => 0);
+    await bossStart(g, w, h, true, { tab: 'permit' });
+    await g.waitFor(() => document.querySelector('.stab.on').dataset.stage === 'ce', [], 1500, 'the switch');
+    const quick = await g.run(() => { const s = window.idlePMState, j = s.jobs.find((x) => x.special === 'escalation'), a = j.hp.ce.left; document.querySelector('.tile.sp-escalation').click(); return a - j.hp.ce.left; });
+    let v = await g.run(pageBoss); env.check(v.tab === 'ce' && v.mark === 'ce' && v.top && !!v.band && v.page <= 0, at + 'the board opens its milestone, the band crosses, the tab is marked ' + JSON.stringify([v.tab, v.mark, v.band, v.page])); env.check(quick === 0, at + 'a press right after the switch counts for nothing');
+    await sleep(500); const land = await g.run(pageBoss); env.check(!!v.bumped && v.queue[0] === v.bumped && v.ring === 1 && Math.abs(land.landX - land.queueX) <= 3, at + v.status + ' ' + JSON.stringify([land.landX, land.queueX])); const says = await g.run(() => { const f = document.querySelector('.col.on .deck .card-face'), q = document.querySelector('.col.on .qtile.just-bumped'), e = f && / WAITS FIRST/i.test(f.innerText) ? f : q, r = e && e.getBoundingClientRect(), c = document.querySelector('.col.on .trough').getBoundingClientRect(); return e ? { text: e.innerText, seen: r.top >= c.top && r.bottom <= c.bottom + 1 } : null; }); env.check(says && says.seen && says.text.toUpperCase().includes(v.bumped.toUpperCase()), at + 'the queue names it, in view ' + JSON.stringify(says)); if (shot) { await heldShot(env, g, saved, 'pile-message-390'); } await sleep(2700);
+    let fit = await g.run(pageBossFit); v = await g.run(pageBoss); env.check(!fit.out.length && fit.page <= 0 && v.cells === 12, at + 'every word whole: ' + v.text + JSON.stringify(fit)); if (shot) { await abShot(env, g, saved, 'bumped-390'); await abShot(env, g, saved, 'full-hp-390'); } if (w === 320) await abShot(env, g, saved, 'tile-320');
+    const room = () => g.run(() => { const t = document.querySelector('.tile.sp-escalation').getBoundingClientRect(), c = document.querySelector('.col.on .trough').getBoundingClientRect(); return { top: Math.round(t.top - 3 - c.top), bottom: Math.round(c.bottom - t.bottom - 3), tile: Math.round(t.height), col: Math.round(c.height) }; });
+    let rm = await room(); env.check(rm.top >= 0 && rm.bottom >= 0, at + 'the whole tile is in view ' + JSON.stringify(rm));
+    // The marker: whole, over the rings, clear of the count, the note number and the screen's edge.
+    const mk = await g.run(() => { const m = document.querySelector('.boss-mark'), r = m.getBoundingClientRect(), t = m.closest('.stab'), n = t.querySelector('.stab-n').getBoundingClientRect(), pin = t.querySelector('.pin'), p = pin && pin.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2, d = 5; m.style.pointerEvents = 'auto'; const top = [[0, 0], [d, 0], [-d, 0], [0, d], [0, -d]].every(([x, y]) => document.elementFromPoint(cx + x, cy + y) === m); m.style.pointerEvents = '';
+      return { neck: !!t.querySelector('.neck-ring'), top, left: r.left, under: n.top - r.bottom, pin: !p || r.top >= p.bottom || r.right <= p.left || r.left >= p.right }; });
+    env.check(mk.neck && mk.top && mk.left >= 0 && mk.under >= 0 && mk.pin, at + 'the marker shows whole on the bottleneck\'s ring ' + JSON.stringify(mk));
+    const ln = await g.run(() => { const m = document.querySelector('#h-msg'), r = document.createRange(); r.selectNodeContents(m); const q = r.getBoundingClientRect(), b = m.getBoundingClientRect(); return { text: m.textContent, h: q.height, above: q.top - b.top, below: b.bottom - q.bottom, two: m.classList.contains('two') }; });
+    env.check(ln.text === 'Escalation due in 3 weeks' && ln.h < 20 && !ln.two, at + 'one line: ' + JSON.stringify(ln));
+    await g.run(pageBossSet, { long: true }); const tap = async () => { const p = await g.run(() => { const r = document.querySelector('.tile.sp-escalation').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }); await g.page.tap(...p); };
+    const hp = v.hp; await tap(); await tap(); v = await g.run(pageBoss); env.check(hp - v.hp === 6 && v.sparks <= 10, at + 'two taps, 6 HP');
+    if (shot) { await g.run(() => { const j = window.idlePMState.jobs.find((x) => x.special === 'escalation'), h = j.hp.ce; h.left = h.max * 7 / 12 + 1; }); await sleep(900); await fxShot(env, g, saved, 'mid-fight-390', 130, 3); await sleep(500); }
+    const cap = await g.run(() => { let m = 0; for (let i = 0; i < 60; i++) { const j = window.idlePMState.jobs.find((x) => x.special === 'escalation'); if (j.hp.ce.left < 60) j.hp.ce.left = 200; document.querySelector('.tile.sp-escalation').click(); m = Math.max(m, document.querySelectorAll('.sfx, .fx-bubble').length); } return m; }); env.check(cap <= 57, at + 'the limit on a phone (' + cap + ')');
+    for (const [o, name, re] of [[{ share: 0.18 }, 'low-hp', /HP \d+\/\d+/i], [{ share: 0.4, work: 1 }, 'work-done', /WORK DONE: HP LEFT/i], [{ left: 0, work: 0.3 }, 'hp-gone', /HP GONE: CLICK TO SPEED UP/i]]) { await g.run(pageBossSet, o); await sleep(1100); fit = await g.run(pageBossFit); v = await g.run(pageBoss); rm = await room(); env.check(rm.top >= 0 && rm.bottom >= 0, at + name + ', whole in view ' + JSON.stringify(rm)); env.check(re.test(v.text) && !fit.out.length && fit.page <= 0, at + name + ': ' + v.text + JSON.stringify(fit.out)); if (shot) await abShot(env, g, saved, name + '-390'); }
+    // The player may leave; the marker stays; the next move brings the board along, after the perk hand closes.
+    await g.run(pageBossSet, { share: 0.9, long: true }); await g.tap('stage-tab', 3); await sleep(1200); v = await g.run(pageBoss); env.check(v.tab === 'construction' && v.mark === 'ce', at + 'the player can leave; the marker shows where it is'); if (shot) await abShot(env, g, saved, 'tab-marker-390');
+    const label = await g.run(() => document.querySelector('#sttab-ce').getAttribute('aria-label')); env.check(/, Escalation here/.test(label), at + label);
+    await g.tap('perks-button').catch(async () => { await g.run(() => document.querySelector('#h-perks').click()); }); await sleep(250); await bossTo(g, 'design'); await sleep(300); v = await g.run(pageBoss); env.check(v.tab === 'construction' && v.stage === 'design' && !v.sfx, at + 'no switch and no effects while the perk hand is open (' + v.tab + ')');
+    // (A Rework is put up here to try R and its button in the same moment as the switch.)
+    const rw = await g.run(() => { const s = window.idlePMState, j = s.jobs[0]; s.special.rework = { jobId: j.id, name: j.name, hub: j.hub, passings: 100, hits: 0, riseMs: 0, leftMs: 20000 }; document.querySelector('[data-perks-close]').click();
+      const r = () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true, cancelable: true })); r(); document.querySelector('#rework').click(); return { hits: s.special.rework.hits, tab: document.querySelector('.stab.on').dataset.stage, up: !document.querySelector('#rework').hidden }; });
+    await sleep(380); const late = await g.run(() => { const s = window.idlePMState; document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true, cancelable: true })); const n = s.special.rework.hits; s.special.rework = null; return n; });
+    env.check(rw.up && rw.tab === 'design' && rw.hits === 0 && late === 1, at + 'R and the Rework count for nothing right after the switch, then again ' + JSON.stringify([rw, late])); await sleep(150); v = await g.run(pageBoss); env.check(v.tab === 'design' && v.vis && v.top && v.mark === 'design', at + 'it follows once the hand is closed (' + v.tab + ')');
+    await sleep(600); const h2 = (await g.run(pageBoss)).hp; await tap(); v = await g.run(pageBoss); env.check(h2 - v.hp === 3, at + 'and taps count again');
+    // A popup: the same wait. Then a reload: no switch, the marker only.
+    await g.tap('menu-button'); await sleep(250); await g.run(() => { const s = window.idlePMState, E = window.IdlePM.engine, j = s.jobs.find((x) => x.special === 'escalation'); j.hp.design.left = 0; j.cur.progress = j.cur.work; s.paused = false; E.advance(s, 50); }); await sleep(300);
+    v = await g.run(pageBoss); env.check(v.stage !== 'design' && v.tab === 'design', at + 'no switch under a popup'); await g.page.key('Escape'); await g.waitNoScreen(); await sleep(150); v = await g.run(pageBoss); env.check(v.tab === v.stage, at + 'it switches when the popup closes (' + v.tab + ')');
+    await g.run(() => { const s = window.idlePMState; if (s.paused) document.querySelector('#h-pause').click(); });
+    // The win and the miss on a phone.
+    if (w === 390 || w === 320) {
+      await bossTo(g, 'activation'); await sleep(400);
+      for (let i = 0; i < 30 && !(await g.count('boss-stamp')); i++) { await g.run(() => { const j = window.idlePMState.jobs.find((x) => x.special === 'escalation' && x.stage !== 'cleared'); if (j) { j.hp.activation.left = 0; j.h.forEach((u) => { if (u.active) u.progress = u.work; }); } }); await sleep(60); }
+      const st = await g.run(() => { const e = document.querySelector('[data-test="boss-stamp"]'); if (!e) return null; const a = e.getAnimations()[0]; a.pause(); a.currentTime = 400; const r = e.getBoundingClientRect(); a.play(); return [r.left, innerWidth - r.right]; });
+      env.check(!!st && st[0] >= 0 && st[1] >= 0 && (await g.run(pageBoss)).page <= 0, at + 'the stamp is whole on the screen ' + JSON.stringify(st)); if (shot) await fxShot(env, g, saved, 'win-390', 330);
+      g = await env.touchGame(); await bossStart(g, w, h, true, { full: false }); await sleep(1900); await g.run(pageBossSet, { days: 0.02 }); await g.waitFor(() => document.querySelector('[data-test="boss-missed"]'), [], 8000, 'the miss'); v = await g.run(pageBoss); env.check(v.missed === 'BONUS MISSED' && !v.stamp && !v.mark && v.page <= 0, at + 'the miss: no stamp, no marker'); if (shot) await fxShot(env, g, saved, 'miss-390', 500);
+    } else {
+      const s0 = await g.run(pageBoss); await g.tap('stage-tab', 0); await sleep(200); await g.page.reload(); await g.waitStart(); await g.tap('start-continue'); await g.waitNoScreen(); await sleep(400); v = await g.run(pageBoss); env.check(v.mark === s0.stage && v.tab === 'ce', at + 'after a reload the marker shows where it is, and the tab stays (' + [v.mark, v.tab] + ')');
+    }
+  }
+  if (saved.length) env.note('screenshots: ' + saved.join(', '));
+}
+flows['phone-escalation'] = async function (env) { await escalationPhone(env, [[390, 844], [375, 667]]); };
+flows['phone-escalation'].timeout = 200000;
+flows['phone-escalation-2'] = async function (env) { await escalationPhone(env, [[320, 640], [412, 915]]); };
+flows['phone-escalation-2'].timeout = 200000;
+
+// ---------- the Golden Job's look and effects (Build 19 step 4) ----------
+const pageGold = (id) => { const s = window.idlePMState, E = window.IdlePM.engine, j = s.jobs.find((x) => id ? x.id === id : x.special === 'golden'), t = j && document.querySelector('#col-' + j.stage + ' .job[data-job="' + j.id + '"] > .tile'), q = (k) => Array.from(document.querySelectorAll('[data-test="' + k + '"]')), cs = t && getComputedStyle(t);
+  return { id: j && j.id, stage: j && j.stage, meter: j && j.meter, progress: j && j.cur ? j.cur.progress : null, view: j && j.special ? E.specialView(s, j) : null, text: t && t.offsetParent ? t.innerText.replace(/\s+/g, ' ') : '', cls: t ? t.className : '', g: t ? t.style.getPropertyValue('--g') : '', anim: cs ? cs.animationName + ' ' + cs.animationDuration : '', size: t ? parseFloat(getComputedStyle(t.querySelector('.g-mult strong') || t).fontSize) : 0, h: t ? Math.round(t.offsetHeight) : 0, moving: t ? t.getAnimations().filter((x) => !x.animationName).length : 0,
+    band: q('gold-band').map((e) => e.innerText.replace(/\s+/g, ' ')).join(), red: q('boss-band').length, stamp: q('gold-stamp').map((e) => e.innerText.replace(/\s+/g, ' ')).join(), boss: q('boss-stamp').length, third: document.querySelectorAll('.sfx-word').length, pop: t && t.querySelector('.g-mult strong') ? getComputedStyle(t.querySelector('.g-mult strong')).animationName : '', sparks: document.querySelectorAll('.sfx-spark').length, flash: document.querySelectorAll('.sfx-flash').length, sfx: document.querySelectorAll('.sfx').length,
+    hits: Array.from(document.querySelectorAll('.fx-bubble'), (e) => e.textContent + (e.classList.contains('auto') ? ' auto' : '') + (e.classList.contains('gold') ? ' gold' : '')), shake: document.querySelector('#board').getAnimations().length, tab: (document.querySelector('.stab.on') || { dataset: {} }).dataset.stage, mark: q('tab-golden').map((e) => e.closest('.stab').dataset.stage).join(), page: document.documentElement.scrollWidth - innerWidth }; };
+const pageGoldSet = (o) => { const s = window.idlePMState, j = s.jobs.find((x) => x.special === 'golden'); if (o.meter !== undefined) j.meter = o.meter; if (o.long && j.cur) { j.cur.work = 60; j.cur.progress = 0; } };
+const pageGoldClick = (n) => { for (let i = 0; i < (n || 1); i++) document.querySelector('.tile.sp-golden').click(); };
+// Makes a normal Job golden, beside the Escalation of bossStart.
+const pageMakeGold = () => { const s = window.idlePMState, j = s.jobs.find((x) => !x.special && x.stage === 'ce' && x.cur && x.cur.active); j.special = 'golden'; j.meter = 0; j.cur.work = 60; return j.id; };
+async function goldShot(env, g, saved, name, ms, hits) {
+  if (!env.shots) return;
+  if (hits) await g.run((n) => { for (let i = 0; i < n; i++) { const t = document.querySelector('.tile.sp-golden'), r = t.getBoundingClientRect(); t.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: r.left + r.width * (.25 + .25 * i), clientY: r.top + r.height * (.8 - .2 * i) })); } }, hits);
+  await fxShot(env, g, saved, name, ms);
+}
+async function goldTo(g, stage) { for (let i = 0; i < 60; i++) { if (await g.run((stage) => { const j = window.idlePMState.jobs.find((x) => x.special === 'golden'); if (!j || j.stage === stage || j.stage === 'cleared') return true; // Its own work, and while it waits the work of the Jobs in front.
+    window.idlePMState.jobs.filter((x) => x.stage === j.stage && (x === j || !x.special)).forEach((x) => { if (x.cur && x.cur.active) x.cur.progress = x.cur.work; else (x.h || []).forEach((u) => { if (u.active) u.progress = u.work; }); }); return false; }, stage)) break; await sleep(120); } await sleep(150); }
+async function goldenLook(env, sizes) {
+  const saved = [];
+  for (const [w, h] of sizes) {
+    const wide = w === 1440, at = w + ': '; let g = await env.game(); await specialStart(g, 'golden', w, h); let v = await g.run(pageGold);
+    env.check(!v.band && !v.red && !v.stamp, at + 'it arrives without a band'); await g.run(pageGoldSet, { long: true }); await sleep(1200); v = await g.run(pageGold); let fit = await g.run(pageBossFit);
+    env.check(/★ GOLDEN CLICK FOR MORE/i.test(v.text) && /×1\.5 \+\d+( est)? bonus WORK/i.test(v.text) && v.anim === 'gold-shine 2.8s' && !fit.out.length && fit.page <= 0, at + 'every word whole: ' + v.text + JSON.stringify([v.anim, fit])); env.check(v.view.estimate === /est bonus/i.test(v.text), at + 'an estimate says so');
+    if (wide) await abShot(env, g, saved, 'golden-start-desktop'); const size = v.size;
+    const added = await g.run(() => { const j = window.idlePMState.jobs.find((x) => x.special === 'golden'), p = j.cur.progress; document.querySelector('.tile.sp-golden').click(); return j.cur.progress - p; }); v = await g.run(pageGold); const gain = '+' + Math.round(v.view.per * 3 * 10) / 10 + ' gold'; env.check(v.meter === 3 && v.hits.includes(gain) && v.sparks >= 5 && v.moving >= 1 && added < 0.05, at + 'a hit: the bonus gained, sparks, a jolt, no work ' + JSON.stringify([added, v.hits, gain, v.sparks, v.moving]));
+    await sleep(900); await g.run(pageGoldSet, { meter: 265 }); await sleep(250); await g.run(pageGoldClick); v = await g.run(pageGold); env.check(v.pop === 'gold-pop' && !v.third && v.sparks > 20, at + 'a third of the meter: the multiplier jumps, no number over the tile, a bigger burst (' + v.sparks + ')'); await sleep(700); v = await g.run(pageGold); env.check(v.pop === 'none', at + 'for a moment');
+    // The bonus numbers never touch the multiplier, wherever the click lands.
+    const cover = await g.run(async () => { const t = document.querySelector('.tile.sp-golden'), r = t.getBoundingClientRect(); let n = 0, seen = 0; for (const [x, y] of [[.1, .55], [.2, .7], [.15, .9], [.5, .8], [.9, .6]]) { t.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: r.left + r.width * x, clientY: r.top + r.height * y })); for (let i = 0; i < 6; i++) { await new Promise((f) => setTimeout(f, 50)); const m = document.querySelector('.tile.sp-golden .g-mult strong').getBoundingClientRect(); document.querySelectorAll('.fx-bubble.gold').forEach((b) => { const q = b.getBoundingClientRect(); seen++; if (q.left < m.right && q.right > m.left && q.top < m.bottom && q.bottom > m.top) n++; }); } } return [n, seen]; }); env.check(cover[0] === 0 && cover[1] > 10, at + 'the bonus numbers stay off the multiplier ' + cover);
+    await g.run(pageGoldSet, { meter: 480 }); await sleep(900); v = await g.run(pageGold); fit = await g.run(pageBossFit); env.check(v.g === '0.60' && v.size > size && !fit.out.length, at + 'it grows with the meter ' + JSON.stringify([v.g, size, v.size, fit.out])); await g.run(pageGoldSet, { meter: 530 }); await sleep(250); if (wide) await goldShot(env, g, saved, 'golden-mid-desktop', 130, 3); await sleep(700);
+    await g.run(pageGoldSet, { meter: 798 }); await sleep(200); await g.run(pageGoldClick); v = await g.run(pageGold); env.check(/^×3 GOLDEN/i.test(v.band) && v.flash && v.shake === 1 && v.sparks > 20, at + 'x3: ' + v.band); if (wide) await fxShot(env, g, saved, 'golden-x3-desktop', 220); await sleep(1900);
+    v = await g.run(pageGold); fit = await g.run(pageBossFit); env.check(/★ GOLDEN MAXED/i.test(v.text) && /×3 /.test(v.text) && /CLICK TO SPEED UP/i.test(v.text) && v.anim === 'gold-shine 1s' && !fit.out.length, at + v.text + JSON.stringify(fit.out)); const before = v.progress; await g.run(pageGoldClick); v = await g.run(pageGold); env.check(v.progress > before && v.hits.some((x) => /min$/.test(x)) && !v.sparks, at + 'then a click is a normal Follow Up ' + v.hits);
+    if (wide) { // automatic hits
+      await g.run(pageGoldSet, { meter: 100 }); await g.run(() => { const s = window.idlePMState; s.tree.levels[window.IdlePM.abilities.AUTOS.find((a) => a.stage === 'ce').node] = 1; }); await sleep(1000); await g.waitFor(() => document.querySelector('.fx-bubble.auto.gold'), [], 12000, 'an automatic hit');
+      const a = await g.run(() => { const c = getComputedStyle(document.querySelector('.fx-bubble.auto.gold')); return [c.fontSize, c.color, document.querySelectorAll('.sfx-spark').length, document.querySelector('.tile.sp-golden').getAnimations().filter((x) => !x.animationName).length]; }); env.check(a.join() === '16px,rgb(183, 155, 255),0,0', 'an automatic hit is small and violet, nothing else moves ' + a.join()); await g.run(() => { const s = window.idlePMState; delete s.tree.levels[window.IdlePM.abilities.AUTOS.find((a) => a.stage === 'ce').node]; }); }
+    // In a queue, running and paused (with its grip).
+    const slots = await g.run(() => { const s = window.idlePMState, j = s.jobs.find((x) => x.special === 'golden'); const n = s.config.stages[0].slots; s.config.stages[0].slots = 0; j.cur.active = false; return n; }); await sleep(300);
+    const card = () => g.run(() => { const e = document.querySelector('#col-ce .qtile.sp-golden'); return e ? e.innerText.replace(/\s+/g, ' ') : ''; }); let c = await card(); fit = await g.run(pageBossFit); if (c) env.check(/^★ GOLDEN ×[\d.]+ · \+\d+( est)? bonus #\d+ /i.test(c) && !fit.out.length, at + 'waiting in the queue: ' + c + JSON.stringify(fit.out)); else env.note(at + 'its card is in the pile');
+    await g.click('pause'); await sleep(250); c = await card(); fit = await g.run(pageBossFit); if (c) env.check(!fit.out.length, at + 'and with its grip ' + JSON.stringify(fit.out)); if (wide && c) await abShot(env, g, saved, 'golden-queue-desktop'); await g.click('pause'); await g.run((n) => { const s = window.idlePMState; s.config.stages[0].slots = n; s.jobs.find((x) => x.special === 'golden').cur.active = true; }, slots); await sleep(200);
+    // Cleared: the stamp.
+    await g.run(pageGoldSet, { meter: 480 }); await goldTo(g, 'cleared'); await g.waitFor(() => document.querySelector('[data-test="gold-stamp"]'), [], 4000, 'the gold stamp'); v = await g.run(pageGold); const paid = await g.run(() => window.idlePMState.special.pay.find((p) => p.kind === 'golden').amount); env.check(v.stamp.replace(/,/g, '') === '×2.4 GOLDEN +' + paid + ' bonus passings', at + 'the stamp: ' + v.stamp); if (wide) await fxShot(env, g, saved, 'golden-stamp-desktop', 330);
+  }
+  if (saved.length) env.note('screenshots: ' + saved.join(', '));
+}
+flows['golden-look'] = async function (env) { await goldenLook(env, [[1440, 900]]); };
+flows['golden-look'].timeout = 200000;
+flows['golden-narrow'] = async function (env) {
+  await goldenLook(env, [[1101, 900]]); const saved = [];
+  // With an Escalation: both clear together, the stamps play one after the other, each in full.
+  let g = await env.game(); await bossStart(g, 1440, 900); await sleep(2000); await g.run(pageMakeGold); await sleep(200); let fit = await g.run(pageBossFit), a = await g.run(() => [document.querySelector('.tile.sp-escalation').offsetHeight, document.querySelector('.tile.sp-golden').offsetHeight]); env.check(!fit.out.length && a[1] <= a[0] + 2, 'the two tiles side by side in height ' + a);
+  await bossTo(g, 'activation'); await goldTo(g, 'activation'); const seen = []; const step = () => g.run(() => { const s = window.idlePMState; s.jobs.filter((x) => x.special && x.stage === 'activation').forEach((j) => { if (j.hp) j.hp.activation.left = 0; j.h.forEach((u) => { if (u.active) u.progress = u.work; }); }); const e = document.querySelector('.sfx-stamp'); return e ? e.dataset.test + '@' + document.querySelectorAll('.sfx-stamp').length + '@' + e.getAnimations()[0].currentTime : ''; });
+  for (let i = 0; i < 160; i++) { const x = await step(); if (x) { const [k, n, t] = x.split('@'); if (!seen.length || seen[seen.length - 1].k !== k) seen.push({ k, n: 0, t: 0 }); const l = seen[seen.length - 1]; l.n = Math.max(l.n, +n); l.t = Math.max(l.t, +t); } await sleep(50); }
+  env.check(seen.length === 2 && seen.every((x) => x.n === 1 && x.t > 2300), 'two stamps, one after the other, each in full ' + JSON.stringify(seen));
+  // Both bands stand still for about a second.
+  const hold = await g.run(() => { const layer = document.createElement('div'); document.body.append(layer); const F = window.IdlePM.specialfx.create(layer, document.querySelector('#board'), () => false, () => false); return [false, true].map((gold) => { F.band('X', 'y', gold); const a = layer.lastChild.getAnimations()[0]; a.pause(); let n = 0, whole = 0; for (let t = 0; t <= 1750; t += 10) { a.currentTime = t; const m = new DOMMatrix(getComputedStyle(layer.lastChild).transform); if (Math.abs(m.e) < .5) { n += 10; } } layer.lastChild.remove(); return n; }); });
+  env.check(hold.every((x) => x >= 950 && x <= 1300), 'both bands stand still for about a second ' + hold);
+  // Reduced motion.
+  g = await env.game(); await specialStart(g, 'golden', 1440, 900); await g.run(pageReducedMotion, true); await g.run(pageGoldSet, { long: true, meter: 797 }); await sleep(1200); await g.run(pageGoldClick); let v = await g.run(pageGold); env.check(/^none/.test(v.anim) && !v.sparks && !v.moving && v.hits.length === 1 && /calm/.test(v.cls), 'reduced motion: no shine, sparks or jolt; the number stays ' + JSON.stringify([v.anim, v.sparks, v.moving, v.hits]));
+  await g.run(pageGoldClick); await sleep(120); v = await g.run(pageGold); const still = await g.run(() => document.querySelector('[data-test="gold-band"]').getAnimations()[0].effect.getKeyframes().every((k, i, a) => k.transform === a[0].transform)); env.check(v.band && still && !v.shake && !v.flash && !v.sparks, 'the band only fades'); await fxShot(env, g, saved, 'golden-reduced-motion-desktop', 600);
+  if (saved.length) env.note('screenshots: ' + saved.join(', '));
+};
+flows['golden-narrow'].timeout = 200000;
+async function goldenPhone(env, sizes) {
+  const saved = [];
+  for (const [w, h] of sizes) {
+    const at = 'phone ' + w + ': ', shot = w === 390; let g = await env.touchGame(); await specialStart(g, 'golden', w, h, true); await g.run(pageGoldSet, { long: true }); await sleep(1200); let v = await g.run(pageGold), fit = await g.run(pageBossFit);
+    const whole = () => g.run(() => { const t = document.querySelector('.tile.sp-golden'); t.scrollIntoView({ block: 'nearest' }); const r = t.getBoundingClientRect(), c = document.querySelector('.col.on .trough').getBoundingClientRect(); return Math.round(c.height - r.height - 6); });
+    env.check(!fit.out.length && fit.page <= 0 && v.mark === 'ce' && await whole() >= 0, at + 'every word whole, the tab marked: ' + v.text + JSON.stringify(fit)); if (shot) await abShot(env, g, saved, 'golden-start-390'); if (w === 320) await abShot(env, g, saved, 'golden-320');
+    const fl = await g.run(() => { const a = document.querySelector('#sttab-ce .stab-n'), b = document.querySelector('#sttab-design .stab-n'), box = (e) => { const x = document.createRange(); x.selectNodeContents(e); const q = Array.from(x.getClientRects()).filter((r) => r.width); return [Math.min(...q.map((r) => r.left)), Math.max(...q.map((r) => r.right))]; }; return { a: a.innerText.trim().toUpperCase(), b: b.textContent, gap: Math.round(box(b)[0] - box(a)[1]), say: document.querySelector('#sttab-ce').getAttribute('aria-label') }; });
+    env.check(fl.a === (w === 320 ? 'FULL' : '3/3 FULL') && fl.b === 'BOTTLENECK' && fl.gap >= 3 && /3 of 3 slots in use/.test(fl.say), at + 'a full milestone beside the bottleneck ' + JSON.stringify(fl));
+    const nb = await g.run(() => { const s = document.querySelector('#sttab-ce .gold-mark svg').getBoundingClientRect(), t = document.querySelector('#sttab-design'), b = t.querySelector('.badge').getBoundingClientRect(), k = t.querySelector('.neck-ring'), n = document.querySelector('#sttab-ce .stab-n').getBoundingClientRect(), R = (k ? k.getBoundingClientRect() : b), cx = R.left + R.width / 2, cy = R.top + R.height / 2; // the star's points, from its box
+      const pts = [[10, 1], [19, 7.6], [15.6, 18.2], [10, 14.9], [4.4, 18.2], [1, 7.6]].map(([x, y]) => [s.left + x * s.width / 20, s.top + y * s.height / 20]); return { neck: !!k, gap: Math.round(Math.min(...pts.map(([x, y]) => Math.hypot(x - cx, y - cy) - R.width / 2)) * 10) / 10, label: Math.round((n.top - s.bottom) * 10) / 10 }; });
+    env.check(nb.neck && nb.gap >= 0 && nb.label >= -1, at + 'the star clears the next tab\'s bottleneck ring and its own count ' + JSON.stringify(nb));
+    const tap = async () => { const p = await g.run(() => { const r = document.querySelector('.tile.sp-golden').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }); await g.page.tap(...p); }; await tap(); await tap(); v = await g.run(pageGold); env.check(v.meter === 6, at + 'two taps, 6 on the meter');
+    await g.run(pageGoldSet, { meter: 530 }); await sleep(900); fit = await g.run(pageBossFit); env.check(!fit.out.length, at + 'mid-way ' + JSON.stringify(fit.out)); if (shot) { await goldShot(env, g, saved, 'golden-mid-390', 130, 3); await sleep(700); }
+    await g.run(pageGoldSet, { meter: 798 }); await sleep(200); await tap(); await sleep(60); const b = await g.run(() => { const e = document.querySelector('[data-test="gold-band"] small'), x = document.createRange(); x.selectNodeContents(e); const a = e.parentNode.getAnimations()[0]; a.pause(); a.currentTime = 200; const r = x.getBoundingClientRect(); a.play(); return [Math.round(r.left), Math.round(innerWidth - r.right)]; }); v = await g.run(pageGold); env.check(b[0] >= 0 && b[1] >= 0 && v.page <= 0, at + 'the band\'s words are whole on the screen ' + b); if (shot) await fxShot(env, g, saved, 'golden-x3-390', 220); await sleep(1900); fit = await g.run(pageBossFit); v = await g.run(pageGold); env.check(!fit.out.length && /MAXED/i.test(v.text) && /CLICK TO SPEED UP/i.test(v.text) && await whole() >= 0, at + v.text + JSON.stringify(fit.out));
+    // It moves on: the board stays; its stamp is whole.
+    await goldTo(g, 'design'); v = await g.run(pageGold); env.check(v.stage === 'design' && v.tab === 'ce' && v.mark === 'design', at + 'the board does not follow it, the star does ' + [v.tab, v.mark]);
+    await goldTo(g, 'cleared'); await g.waitFor(() => document.querySelector('[data-test="gold-stamp"]'), [], 4000, 'the gold stamp'); const st = await g.run(() => { const e = document.querySelector('[data-test="gold-stamp"]'), a = e.getAnimations()[0]; a.pause(); a.currentTime = 400; const r = e.getBoundingClientRect(); a.play(); return [Math.round(r.left), Math.round(innerWidth - r.right)]; }); env.check(st[0] >= 0 && st[1] >= 0, at + 'the stamp is whole ' + st); if (shot) await fxShot(env, g, saved, 'golden-stamp-390', 330);
+    // Both on one tab: diamond, star, note number and count apart.
+    g = await env.touchGame(); await bossStart(g, w, h, true, {}); await sleep(2200); await g.run(pageMakeGold); await sleep(250); fit = await g.run(pageBossFit); v = await g.run(pageGold);
+    const m = await g.run(() => { const t = document.querySelector('#sttab-ce'), box = (q) => { const e = t.querySelector(q), r = e && e.getBoundingClientRect(); return r && { l: r.left, r: r.right, t: r.top, b: r.bottom }; }, d = box('.boss-mark'), s = box('.gold-mark'), p = box('.pin'), n = t.querySelector('.stab-n').getBoundingClientRect(), nx = document.querySelector('#sttab-design .badge').getBoundingClientRect(), apart = (a, b) => !a || !b || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.b <= a.t; const e = t.querySelector('.gold-mark'); e.style.pointerEvents = 'auto'; const top = !!e.contains(document.elementFromPoint((s.l + s.r) / 2, (s.t + s.b) / 2)); e.style.pointerEvents = '';
+      return { ok: apart(d, s) && apart(d, p) && apart(s, p) && s.b <= n.top + 1 && d.b <= n.top + 1 && s.r <= nx.left + 1 && d.l >= 0, top, pin: !!p, s, d, n: n.top, nx: nx.left, label: t.getAttribute('aria-label') }; });
+    env.check(m.ok && m.top && m.pin && /Escalation here, Golden Job here/.test(m.label) && !fit.out.length && v.page <= 0, at + 'both marks and the note number on one tab, apart ' + JSON.stringify(m)); if (shot || w === 320) await abShot(env, g, saved, 'both-markers-' + w);
+  }
+  if (saved.length) env.note('screenshots: ' + saved.join(', '));
+}
+flows['phone-golden'] = async function (env) { await goldenPhone(env, [[390, 844], [375, 667]]); };
+flows['phone-golden'].timeout = 200000;
+flows['phone-golden-2'] = async function (env) { await goldenPhone(env, [[320, 640], [412, 915]]); };
+flows['phone-golden-2'].timeout = 200000;
+
+// ---------- the Rework's look, movement and effects (Build 19 step 5) ----------
+const pageRw = () => { const s = window.idlePMState, el = document.querySelector('#rework'), v = window.IdlePM.engine.reworkView(s), q = (k) => el.querySelector(k), up = !el.hidden, box = (e) => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
+  const parts = up ? ['.rw-sheet', '.rw-skull', '.rw-hand', '.rw-hand.r'].map((k) => box(q(k))) : [], o = up ? { l: Math.min(...parts.map((p) => p.l)), t: Math.min(...parts.map((p) => p.t)), r: Math.max(...parts.map((p) => p.r)), b: Math.max(...parts.map((p) => p.b)) } : null;
+  const no = Array.from(document.querySelectorAll('#hud > *, #stage-tabs .stab, .col-head, #dock, #dock button, #perks .pcard, #perks .chip, #perks .mcard, #titleblock, #h-msg')).filter((e) => { const x = box(e); return up && x.r > x.l && x.b > x.t && x.l < o.r - 1 && x.r > o.l + 1 && x.t < o.b - 1 && x.b > o.t + 1; }).map((e) => e.id || e.className);
+  const fx = (k) => document.querySelectorAll(k).length, stamp = document.querySelector('.sfx-stamp'), sr = up && box(q('.rw-sheet'));
+  return { up, v, body: o, over: no, off: up ? !(o.l >= 0 && o.t >= 0 && o.r <= innerWidth && o.b <= innerHeight) : false, x: up ? (sr.l + sr.r) / 2 : 0, y: up ? (sr.t + sr.b) / 2 : 0, sheet: sr, cls: el.className, text: up ? el.innerText.replace(/\s+/g, ' ') : '', gone: up ? el.querySelectorAll('.rw-bones .x').length : 0, all: up ? el.querySelectorAll('.rw-bones i').length : 0,
+    eye: up ? getComputedStyle(q('.eye')).fill : '', bar: up ? getComputedStyle(q('.rw-clock i')).backgroundColor : '', sec: up ? getComputedStyle(q('.rw-sec')).color : '', jaw: up ? getComputedStyle(q('.jaw')).animationName + ' ' + getComputedStyle(q('.jaw')).animationDuration + ' ' + getComputedStyle(q('.jaw')).animationPlayState : '', rise: up ? el.getAnimations({ subtree: true }).filter((a) => a.id === 'rw-rise').length : 0, jolt: up ? q('.rw-body').getAnimations().filter((a) => a.id !== 'rw-rise').length : 0,
+    bones: fx('.sfx-bone'), sparks: fx('.sfx-spark'), crack: fx('.sfx-crack'), sink: fx('.sfx-sink'), bubbles: fx('.fx-bubble'), stamp: stamp ? stamp.innerText.replace(/\s+/g, ' ') : '', kind: stamp ? stamp.dataset.test : '', left: s.special.rework ? s.special.rework.leftMs : 0, focus: document.activeElement === el, msg: document.querySelector('[data-test="hud-message"]').textContent, sr: document.querySelector('#queue-status').textContent, scroll: document.documentElement.scrollWidth - innerWidth }; };
+// Another Rework at once (the same Job): from its first moment, or already up.
+const pageRwAgain = () => { const s = window.idlePMState; s.special.rework = null; s.jobs.forEach((j) => { delete j.roseYear; }); s.simMs = Math.min(s.simMs, .3 * window.IdlePM.engine.weekMs(s)); s.special.today.reworkAt = s.simMs + 320 * s.timeSpeed; };
+// Its way for ms milliseconds, a look every frame: how far out of place or over something it ever was, and how it went.
+const pageRwWatch = async (ms) => { const el = document.querySelector('#rework'), out = [], pts = [], end = performance.now() + ms; const place = () => el.style.transform.match(/translate\(([-\d.]+)px, ?([-\d.]+)px/).slice(1).map(Number); await new Promise((done) => { const f = (t) => { if (el.hidden) return done(); const r = window.__rw(); if (r.off || r.over.length) out.push([r.over.join(), JSON.stringify(r.body)]); pts.push([t, ...place()]); if (performance.now() < end) requestAnimationFrame(f); else done(); }; requestAnimationFrame(f); });
+  let far = 0, best = 0; for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2]), dt = pts[i][0] - pts[i - 1][0]; far += d; if (dt > 0) best = Math.max(best, d / dt * 1000); } return { out: out.slice(0, 2), bad: out.length, n: pts.length, far: Math.round(far), speed: Math.round(far / (pts[pts.length - 1][0] - pts[0][0]) * 1000), w: Math.round(Math.max(...pts.map((p) => p[1])) - Math.min(...pts.map((p) => p[1]))), h: Math.round(Math.max(...pts.map((p) => p[2])) - Math.min(...pts.map((p) => p[2]))) }; };
+const rwTools = (g) => g.run('window.__rw = ' + pageRw.toString());
+// A picture of the Rework and the effects at one moment: a still copy of both is held while it is taken.
+async function rwShot(env, g, saved, name, ms) {
+  if (!env.shots) return;
+  await g.run((ms) => { const c = document.createElement('div'); c.id = 'fx-still'; c.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:31;overflow:hidden';
+    const a = document.querySelector('#rework-area'), l = document.querySelector('#fx-layer'), k = a.cloneNode(true), was = [a.querySelector('.rework'), a.querySelector('.rw-body')], now = [k.querySelector('.rework'), k.querySelector('.rw-body')]; was.forEach((e, i) => { if (!e) return; e.getAnimations().forEach((x) => { x.pause(); x.currentTime = Math.min(ms, x.effect.getTiming().duration * .9); }); const cs = getComputedStyle(e); now[i].style.transform = cs.transform; now[i].style.clipPath = cs.clipPath; }); k.style.zIndex = 'auto'; k.querySelectorAll('[id]').forEach((e) => e.removeAttribute('id')); c.append(k);
+    const f = l.cloneNode(false); f.removeAttribute('id'); f.style.cssText = 'position:absolute;inset:0'; Array.from(l.children).forEach((e) => { e.getAnimations().forEach((x) => { x.pause(); x.currentTime = Math.min(e.classList.contains('sfx-spark') ? 60 : ms, x.effect.getTiming().duration * .9); }); const cs = getComputedStyle(e), n = e.cloneNode(true); n.style.transform = cs.transform; n.style.opacity = cs.opacity; f.append(n); const b = e.querySelector('.rw-body'); if (b) { b.getAnimations().forEach((x) => { x.pause(); x.currentTime = ms; }); n.querySelector('.rw-body').style.transform = getComputedStyle(b).transform; } }); c.append(f);
+    a.style.visibility = l.style.visibility = 'hidden'; document.body.append(c); }, ms);
+  await abShot(env, g, saved, name); await g.run(() => { document.querySelector('#fx-still').remove(); document.querySelector('#rework-area').style.visibility = document.querySelector('#fx-layer').style.visibility = ''; document.getAnimations().forEach((a) => { if (a.playState === 'paused') a.play(); }); });
+}
+// Hits it where it is, n times, each at a fresh look, waiting out the dashes.
+async function rwHit(g, n, phone) { for (let i = 0; i < n; i++) { const p = await g.run(() => { const r = window.__rw(); return [r.x, r.y, r.v && r.v.hits]; }); if (p[2] === null || p[2] === undefined) return; if (phone) await g.page.tap(p[0], p[1]); else await g.page.click(p[0], p[1]); if ((p[2] + 1) % 4 === 0) await sleep(420); } }
+const rwUp = async (g) => { await g.run(pageRwAgain); await g.waitFor(() => window.idlePMState.special.rework && !document.querySelector('#rework').hidden, [], 6000, 'a Rework rises'); };
+async function reworkLook(env, sizes, phone) {
+  const saved = [];
+  for (const [w, h] of sizes) {
+    const at = (phone ? 'phone ' : '') + w + 'x' + h + ': ', main = w === (phone ? 390 : 1440), sfx = phone ? '-' + w : '-desktop', shot = main || (phone && w === 320), g = phone ? await env.touchGame() : await env.game(); await specialStart(g, 'rework', w, h, phone); await rwTools(g);
+    let v = await g.run(pageRw), fit = await g.run(pageSpecialFit);
+    env.check(/^REWORK \d+s JOB-\d+ [\d,]+ .+ 20 BONES LEFT$/i.test(v.text) && v.all === 20 && !v.gone && !fit.out.length && fit.page <= 0, at + 'every word whole: ' + v.text + JSON.stringify(fit)); env.check(!v.focus && v.sheet.r - v.sheet.l > 150, at + 'it does not take the focus');
+    // It goes its way: inside its area, over nothing, at its speed.
+    let m = await g.run(pageRwWatch, 1500); env.check(!m.bad && m.n > 20 && m.w > 12 && m.speed > 60 && m.speed <= (phone ? 170 : 270) * 1.06, at + 'it drifts, whole on the board and over nothing: ' + JSON.stringify(m)); if (v.cls.includes('short')) env.note(at + 'small skull, room ' + m.w + 'x' + m.h);
+    // From its first moment: the crack, the climb, a hit counts; no drift until it is up.
+    await rwUp(g); v = await g.run(pageRw); env.check(v.rise === 2 && v.crack === 1 && v.v.rising, at + 'it climbs out of a crack ' + JSON.stringify([v.rise, v.crack, v.v]));
+    env.check(phone ? /Rework: Job-\d+ rises\. 20 hits in 20 seconds \(R key\)\./.test(v.sr) : /\(R key\)/.test(v.msg), at + 'announced with its key: ' + (phone ? v.sr : v.msg)); if (shot && w !== 320) await rwShot(env, g, saved, 'rework-rising' + sfx, 330);
+    await rwUp(g); await g.page.type('r'); v = await g.run(pageRw); env.check(v.v.left === 19, at + 'hit while it rises ' + JSON.stringify(v.v)); await sleep(900);
+    // Hits: a bone off, bones and sparks, a jolt, no number; the 4th sends it off, out of reach on its way.
+    await rwHit(g, 2, phone); v = await g.run(pageRw); env.check(v.v.left === 17 && v.gone === 3 && /17 BONES LEFT/.test(v.text) && v.bones >= 1 && v.sparks >= 4 && !v.bubbles, at + 'a hit knocks a bone off: ' + JSON.stringify([v.v.left, v.gone, v.bones, v.sparks, v.bubbles]));
+    const dash = await g.run(async () => { const el = document.querySelector('#rework'), hit = () => { const r = window.__rw(); el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: r.x, clientY: r.y })); }, key = () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true, cancelable: true })); const a = window.__rw(); hit(); const jolt = window.__rw().jolt; hit(); key(); hit(); const mid = window.__rw().v.left, t = performance.now(); let end = null, hold = 0; while (performance.now() - t < 700) { await new Promise((f) => requestAnimationFrame(f)); if (end === null) { key(); if (window.__rw().v.left < mid) end = performance.now() - t; } } const b = window.__rw(); return { mid, end: Math.round(end), left: b.v.left, jolt, far: Math.round(Math.hypot(b.x - a.x, b.y - a.y)) }; });
+    env.check(dash.mid === 16 && dash.end >= 300 && dash.end < 480 && dash.jolt >= 1, at + 'after the 4th hit it dashes, and nothing hits it for 0.32 s: ' + JSON.stringify(dash));
+    // 14 px around it count; further out the press is the board's.
+    const near = await g.run(() => { const r = document.querySelector('.rw-sheet'), el = document.querySelector('#rework'), w = r.offsetWidth, h = r.offsetHeight, m = new DOMMatrix(getComputedStyle(el).transform), at = (x, y) => { const c = Math.cos(-3 * Math.PI / 180), n = Math.sin(-3 * Math.PI / 180), dx = x - w / 2, dy = y - h / 2, bx = parseFloat(el.style.transform.match(/translate\(([-\d.]+)px/)[1]) + w / 2, by = parseFloat(el.style.transform.match(/, ?([-\d.]+)px\)/)[1]) + h / 2; const e = document.elementFromPoint(bx + dx * c - dy * n, by + dx * n + dy * c); return !!e && !!e.closest('#rework'); }; return [[-11, 20], [w + 11, 20], [w - 20, -11], [-22, 20], [w + 22, 20]].map(([x, y]) => at(x, y)); }); env.check(near.join() === 'true,true,true,false,false', at + 'a press up to 14 px beside it counts, not further ' + near);
+    if (shot) { const n = (await g.run(pageRw)).v.left; for (let i = 0; i < 3; i++) await g.run(() => { const r = window.__rw(); document.querySelector('#rework').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: r.x - 40 + Math.random() * 80, clientY: r.y - 20 })); }); await rwShot(env, g, saved, phone && w === 320 ? 'rework-320' : 'rework-mid-fight' + sfx, 300); }
+    // Paused, or under a popup or the perk sheet: everything stands still, and goes on after it.
+    const frozen = async (what) => { await sleep(120); const a = await g.run(pageRw), pa = await g.run(() => document.querySelector('#rework').style.transform); await sleep(500); const b = await g.run(pageRw), pb = await g.run(() => document.querySelector('#rework').style.transform); env.check(pa === pb && a.left === b.left && /paused$/.test(b.jaw) && b.up, at + what + ': it and its clock stand still ' + JSON.stringify([a.left, b.left, b.jaw])); };
+    const press = (k) => phone ? g.tap(k) : g.click(k);
+    await rwUp(g); await sleep(200); await press('pause'); await frozen('paused while it rises'); await press('pause'); await sleep(800);
+    await press('menu-button'); await frozen('under the Menu'); await g.page.key('Escape'); await g.waitNoScreen(); await sleep(250);
+    if (phone) { await g.run(() => document.querySelector('#h-perks').click()); await sleep(200); const sim = await g.run(() => window.idlePMState.simMs); await frozen('under the perk sheet'); env.check(await g.run(() => window.idlePMState.simMs) > sim, at + 'while the week runs on'); await g.run(() => document.querySelector('[data-perks-close]').click()); await sleep(200); }
+    m = await g.run(pageRwWatch, 500); env.check(m.far > 15 && !m.bad, at + 'and then it goes on ' + JSON.stringify(m));
+    // The last 6 seconds.
+    v = await g.run(pageRw); env.check(v.eye === 'rgb(183, 155, 255)' && / 0\.7s running$/.test(v.jaw) && !/late/.test(v.cls), at + 'violet eyes first'); await g.run(() => { window.idlePMState.special.rework.leftMs = 5600; }); await sleep(300); v = await g.run(pageRw);
+    env.check(v.eye === 'rgb(255, 77, 109)' && v.bar === 'rgb(255, 77, 109)' && v.sec === 'rgb(255, 154, 174)' && / 0\.25s running$/.test(v.jaw), at + 'the last 6 seconds in red, a faster jaw ' + JSON.stringify([v.eye, v.bar, v.sec, v.jaw])); if (main) await rwShot(env, g, saved, 'rework-last-seconds' + sfx, 100);
+    // Kept: it bursts into bones; the stamp.
+    await rwUp(g); await sleep(700); await g.run(() => { window.idlePMState.special.rework.hits = 18; }); await sleep(250); await rwHit(g, 1, phone); await g.page.type('r'); await sleep(60); v = await g.run(pageRw); env.check(!v.up && v.bones > 15 && /^LAID TO REST [\d,]+ passings kept$/.test(v.stamp), at + 'it bursts into bones: ' + v.bones + ', ' + v.stamp);
+    const inScreen = () => g.run(() => { const e = document.querySelector('.sfx-stamp'), a = e.getAnimations()[0]; a.pause(); a.currentTime = 500; const r = e.getBoundingClientRect(); a.play(); return [Math.round(r.left), Math.round(innerWidth - r.right)]; }); let st = await inScreen(); env.check(st[0] >= 0 && st[1] >= 0, at + 'the stamp is whole ' + st); if (main) await rwShot(env, g, saved, 'rework-laid-to-rest' + sfx, 330); await sleep(2600);
+    // Missed: back into a crack; its stamp waits for a popup.
+    const miss = async () => { await rwUp(g); await sleep(1100); return g.run(async () => { window.idlePMState.special.rework.leftMs = 60; while (!document.querySelector('#rework').hidden) await new Promise((f) => setTimeout(f, 10)); await new Promise((f) => setTimeout(f, 30)); return window.__rw(); }); }; if (main) { await miss(); await rwShot(env, g, saved, 'rework-got-away' + sfx, 230); await sleep(2700); }
+    v = await miss(); env.check(v.sink === 1 && v.crack === 1 && !v.stamp, at + 'it drops back into a crack, with no stamp yet'); const gap = await g.run(async () => { const t = performance.now(); let clear = false; while (!document.querySelector('.sfx-stamp') && performance.now() - t < 2000) { clear = !document.querySelector('.sfx-sink'); await new Promise((f) => requestAnimationFrame(f)); } return { ms: Math.round(performance.now() - t), clear }; }); v = await g.run(pageRw); env.check(gap.clear && gap.ms > 300 && gap.ms < 1000 && !v.sink && /^IT GOT AWAY −[\d,]+ passings · rises next month$/.test(v.stamp), at + 'the stamp lands once it is gone: ' + JSON.stringify(gap) + v.stamp); st = await inScreen(); env.check(st[0] >= 0 && st[1] >= 0, at + 'its stamp is whole ' + st);
+    await press('menu-button'); await sleep(300); env.check(!(await g.run(pageRw)).stamp, at + 'a popup hides the stamp'); await g.page.key('Escape'); await g.waitNoScreen(); await sleep(250); env.check((await g.run(pageRw)).kind === 'rework-missed', at + 'and it starts again after it');
+    // The Job that comes back.
+    await g.run(() => { const s = window.idlePMState, l = s.jobs.filter((x) => x.stage === 'ce'); l.forEach((j) => { j.returned = true; }); }); await sleep(400); const ret = await g.run(() => { const e = Array.from(document.querySelectorAll('[data-test="returned"]')).find((x) => x.offsetParent), b = e && e.querySelector('.ret-bone').getBoundingClientRect(), t = e && e.closest('.job, .qtile').getBoundingClientRect(); return e && { text: e.textContent, w: b.width, in: b.left >= t.left && e.getBoundingClientRect().right <= t.right }; }); env.check(ret && ret.text === 'returned' && ret.w > 4 && ret.in, at + 'a bone beside "returned" ' + JSON.stringify(ret)); if (main) { await sleep(2400); await abShot(env, g, saved, 'rework-returned' + sfx); }
+  }
+  if (saved.length) env.note('screenshots: ' + saved.join(', '));
+}
+flows['rework-look'] = async function (env) { await reworkLook(env, [[1440, 900]], false); };
+flows['rework-look'].timeout = 200000;
+flows['rework-sizes'] = async function (env) {
+  const saved = [];
+  // Every window it may meet: whole, over nothing, and with the page scrolled or the window changed under it.
+  let g = await env.game(); await specialStart(g, 'rework', 1366, 768); await rwTools(g);
+  for (const [w, h] of [[1366, 768], [1280, 720], [1101, 900], [1920, 1080], [1024, 768], [800, 900]]) {
+    await g.page.viewport(w, h); await sleep(300); await g.run(pageRwAgain); await sleep(900); const m = await g.run(pageRwWatch, 1200); env.check(!m.bad && m.w > 60, w + 'x' + h + ': whole on the board, over nothing ' + JSON.stringify(m));
+    const y = await g.run(() => { window.scrollTo(0, 160); return window.scrollY; }); await sleep(120); if (y) { const n = await g.run(pageRwWatch, 500); env.check(!n.bad, w + 'x' + h + ': and with the page scrolled ' + JSON.stringify([y, n])); await g.run(() => window.scrollTo(0, 0)); }
+  }
+  // Another browser tab in front: it waits, the week runs on. And the returned mark in the narrowest columns.
+  const hide = (on) => g.run((on) => { if (on) Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); else delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); return [window.idlePMState.special.rework.leftMs, window.idlePMState.simMs]; }, on);
+  await g.page.viewport(1101, 900); await rwUp(g); await sleep(800); const h0 = await hide(true); await sleep(900); const h1 = await hide(false); env.check(Math.abs(h0[0] - h1[0]) < 2 && h1[1] > h0[1], 'in another tab its clock stands still while the week runs ' + JSON.stringify([h0, h1]));
+  await g.run(() => window.idlePMState.jobs.forEach((j) => { j.returned = true; })); await sleep(400); const ret = await g.run(() => Array.from(document.querySelectorAll('[data-test="returned"]')).filter((e) => e.offsetParent).map((e) => { const t = e.closest('.job, .qtile'), a = e.getBoundingClientRect(), b = t.getBoundingClientRect(), n = Array.from(t.querySelectorAll('.tile-number, .q-pass')).some((x) => { const c = x.getBoundingClientRect(); return c.right > b.right || x.scrollWidth > x.clientWidth + 1 && getComputedStyle(x).display !== 'inline' || c.width && c.left < a.right - 1 && c.right > a.left + 1 && c.top < a.bottom - 3 && c.bottom > a.top + 3; }); return a.right <= b.right && a.left >= b.left && !n ? '' : t.innerText.replace(/\s+/g, ' ') + [a.left, a.right, b.left, b.right].map(Math.round); })); await abShot(env, g, saved, 'returned-1101'); env.check(ret.length > 3 && ret.every((x) => !x), '1101x900: "returned", its bone and the passings whole on every tile ' + ret.filter(Boolean).join(' | '));
+  // Reduced motion: in place, still, 20 hits, nothing flies; the stamps fade.
+  g = await env.game(); await specialStart(g, 'rework', 1440, 900); await rwTools(g); await g.run(pageReducedMotion, true); await rwUp(g); let v = await g.run(pageRw); env.check(!v.rise && !v.crack && !v.sparks && /^none/.test(v.jaw), 'reduced motion: it is simply there ' + JSON.stringify([v.rise, v.crack, v.jaw]));
+  let m = await g.run(pageRwWatch, 700); env.check(m.far === 0, 'and stays still'); for (let i = 0; i < 5; i++) await g.page.type('r'); await g.page.click(v.x, v.y); v = await g.run(pageRw); env.check(v.v.left === 14 && !v.bones && !v.sparks && !v.jolt, 'hits count, no dash, nothing flies ' + JSON.stringify([v.v.left, v.bones, v.sparks, v.jolt])); await rwShot(env, g, saved, 'rework-reduced-motion-desktop', 100);
+  for (let i = 0; i < 14; i++) await g.page.type('r'); await sleep(80); v = await g.run(pageRw); const fades = await g.run(() => document.querySelector('.sfx-stamp').getAnimations()[0].effect.getKeyframes().every((k, i, a) => k.transform === a[0].transform)); env.check(!v.up && !v.bones && fades && v.kind === 'rework-kept', '20 hits; the stamp only fades');
+  if (saved.length) env.note('screenshots: ' + saved.join(', '));
+};
+flows['rework-sizes'].timeout = 200000;
+flows['phone-rework'] = async function (env) { await reworkLook(env, [[390, 844], [375, 667]], true); };
+flows['phone-rework'].timeout = 240000;
+flows['phone-rework-2'] = async function (env) { await reworkLook(env, [[320, 640], [412, 915]], true); };
+flows['phone-rework-2'].timeout = 240000;
+
+// ---------- a whole year with Special Jobs on (opt-in: 19.0 step 6) ----------
+// A scripted player clicks the Special Jobs 8 times a second and lets every third Rework go; weeks last 15 seconds. Looks for
+// console errors, weeks that stick, effects left behind, and page size, memory or frame time that keep growing.
+const pageYearPlayer = () => { const w = window.__year = { hits: 0, frames: [], weeks: [], seen: 0, fxMin: 99 }; let last = 0, n = 0;
+  const frame = (t) => { if (last) w.frames.push(t - last); last = t; requestAnimationFrame(frame); }; requestAnimationFrame(frame);
+  setInterval(() => { const s = window.idlePMState, fx = document.querySelector('#fx-layer').childElementCount; w.fxMin = Math.min(w.fxMin, fx); if (!s || s.phase !== 'running' || s.paused) return; n++;
+    const rw = document.querySelector('#rework'), press = (e, type) => { const r = e.getBoundingClientRect(), o = { bubbles: true, cancelable: true, button: 0, detail: 1, clientX: r.left + r.width * (.3 + .4 * Math.random()), clientY: r.top + r.height * (.3 + .4 * Math.random()) }; e.dispatchEvent(type === 'click' ? new MouseEvent('click', o) : new PointerEvent('pointerdown', o)); w.hits++; };
+    if (!rw.hidden) { if (s.special.count.reworks % 3) press(rw, 'pointerdown'); return; }
+    const t = document.querySelector('.col.on .tile.sp-escalation, .tile.sp-escalation') || document.querySelector('.tile.sp-golden'); if (t) press(t, 'click'); }, 125);
+};
+const pageYearWeek = () => { const w = window.__year, a = w.frames.sort((x, y) => x - y), q = (p) => a.length ? +a[Math.min(a.length - 1, Math.floor(a.length * p))].toFixed(1) : 0; const r = { week: window.idlePMState.week, nodes: document.getElementsByTagName('*').length, anims: document.getAnimations().length, fxMin: w.fxMin, heap: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1e5) / 10 : null, p50: q(.5), p95: q(.95), long: a.filter((x) => x > 50).length, frames: a.length, save: Math.round(Object.keys(localStorage).reduce((n, k) => n + localStorage.getItem(k).length, 0) / 1024) }; w.frames = []; w.fxMin = 99; return r; };
+// Memory of every process this run started, in MB.
+function treeMemory() { try { const kids = {}, rss = {}; fs.readdirSync('/proc').filter((d) => /^\d+$/.test(d)).forEach((d) => { try { const st = fs.readFileSync('/proc/' + d + '/stat', 'utf8'), p = st.slice(st.lastIndexOf(')') + 2).split(' '); (kids[p[1]] = kids[p[1]] || []).push(d); rss[d] = +p[21] * 4 / 1024; } catch (e) { /* gone */ } }); let sum = 0; const add = (d) => (kids[d] || []).forEach((k) => { sum += rss[k]; add(k); }); add(String(process.pid)); return Math.round(sum); } catch (e) { return null; } }
+async function yearSpecial(env, phone) {
+  const g = phone ? await env.touchGame() : await env.game(), weeks = [], press = (k, i) => phone ? g.tap(k, i) : g.click(k, i);
+  if (phone) { g.touch = true; await g.page.mobileViewport(390, 844); } else await g.page.viewport(1440, 900);
+  await g.goto('seed=' + (phone ? 11 : 4) + '&week=40'); await g.waitScreen('opening'); await g.choose('opening-pick', 0, 'opening-take'); await g.waitNoScreen(); await g.run(pageYearPlayer);
+  if (phone) await g.phoneSpeed('fast'); else await g.speed('fast');
+  let at = '', since = Date.now(), over = false, moved = 0;
+  while (!over) {
+    const s = await g.status(), k = await g.run(() => window.idlePMState.week + ':' + window.idlePMState.phase); if (k !== at) { at = k; since = Date.now(); } env.check(Date.now() - since < 75000, 'week ' + k + ' is stuck: ' + JSON.stringify(s));
+    if (s.screen === 'issue') { // a covered issue has one card, "Covered by ...", and no Safe
+      const c = await g.run(() => Array.from(document.querySelectorAll('[data-test="choices"] > .ocard'), (e) => e.getAttribute('data-test'))), cov = c.join() === 'issue-covered';
+      env.check(cov || c.indexOf('issue-safe') >= 0, 'week ' + k + ': the issue can be answered: ' + (c.join() || 'no cards')); if (cov) env.note('covered issue in week ' + k);
+      await g.choose(cov ? 'issue-covered' : 'issue-safe', 0, 'issue-confirm');
+    } else if (s.screen === 'issue-result') await press('issue-result-continue');
+    else if (s.screen === 'draft') await g.choose('draft-pick', 0, 'draft-take');
+    else if (s.screen === 'replace') await g.choose('replace-pick', 0, 'replace-confirm');
+    else if (s.screen === 'week-ready') { await sleep(150); weeks.push(Object.assign(await g.run(pageYearWeek), { mb: treeMemory() })); await press('report-start'); }
+    else if (s.screen === 'recap') { if (await g.run(() => window.idlePMState.runComplete)) over = true; else await press('recap-continue'); }
+    else if (s.screen === 'tree') await press('tree-back');
+    else if (!s.screen && s.phase === 'ready') await press('main-action');
+    else if (!s.screen && phone && ++moved % 40 === 0) await g.run((i) => { const t = document.querySelectorAll('#stage-tabs .stab'); t[i % t.length].click(); }, moved / 40);
+    await sleep(120);
+  }
+  await sleep(3500); const end = await g.run(() => ({ fx: document.querySelector('#fx-layer').childElementCount, still: !!document.querySelector('#rework .rw-body'), count: window.idlePMState.special.count, events: window.__year.hits, months: window.idlePMState.monthResults.length }));
+  env.check(end.months === 12 && end.fx === 0 && !end.still, 'the year closed, no effect left behind ' + JSON.stringify(end)); const c = end.count;
+  env.check(c.escalations > 2 && c.golden > 2 && c.reworks > 2 && c.kept > 0 && c.missed > 0 && c.kept + c.missed === c.reworks, 'all three came: ' + JSON.stringify(c)); env.check(weeks.filter((w) => w.fxMin > 0).length === 0, 'the effects clear out every week');
+  const avg = (l, key) => l.reduce((a, w) => a + (w[key] || 0), 0) / l.length, part = (key) => [weeks.slice(4, 14), weeks.slice(18, 28), weeks.slice(-10)].map((l) => +avg(l, key).toFixed(1));
+  const sum = {}; ['nodes', 'anims', 'heap', 'mb', 'p50', 'p95', 'long', 'save'].forEach((key) => { sum[key] = part(key); }); env.note('YEAR ' + JSON.stringify({ count: c, hits: end.events, early_middle_late: sum }));
+  env.check(sum.nodes[2] < sum.nodes[0] * 1.6 && sum.anims[2] < sum.anims[0] + 25 && sum.p50[2] < sum.p50[0] * 1.3 + 1, 'page size, animations and frame time do not keep growing ' + JSON.stringify(sum));
+}
+flows['year-special'] = async function (env) { await yearSpecial(env, false); };
+flows['year-special'].timeout = 2400000;
+flows['phone-year-special'] = async function (env) { await yearSpecial(env, true); };
+flows['phone-year-special'].timeout = 2400000;
 
 module.exports = { flows, DEFAULT_ORDER, Game, importEndsBackup, pageBoardSeen, fcBackupFile, endsBackupFile };

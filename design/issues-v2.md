@@ -10,7 +10,7 @@ Numbers marked *(Balance)* are the ones to tune. The code is in `src/config.js` 
 
 1. **84 issues:** 49 by milestone (Capacity Engineering 6, Design 7, Permitting 10, Construction 16, Activation 10), 4 calendar, 6 weather and 25 fun.
 2. **Four shapes:** Job (one Job or one of its housings), milestone-wide (every Job in a milestone), weather (milestone-wide, seasonal, the big gamble) and fun (a rare pool).
-3. **At most one issue a week,** planned a week ahead, so Forecast can name it.
+3. **At most one issue a week,** planned a week ahead, so Forecast can name it. Since 19.0 a week in which an Escalation or a Rework starts has none (`special-jobs.md`), so a year has about 20 instead of 27.
 4. **The chance is flat:** 0.6 a week all year. Difficulty comes from the passing goals.
 5. **Risky:** a 35–45% base chance. A win means no delay and pays bonus passings. A loss costs more than Safe.
 6. **Send-backs** go to Design or Permitting, from Permitting or Construction, about 3 a year.

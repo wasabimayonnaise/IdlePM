@@ -120,7 +120,7 @@
   // Bonus passings in a settlement by source: sign-off cards, Fiscal Close cards (pair and weekly), the tech tree (sign-off
   // pay lines and its weekly lines, marked tree: true).
   function bonusBySource(settlement) {
-    let signOff = 0, fiscal = 0, tree = 0;
+    let signOff = 0, fiscal = 0, tree = 0, special = 0;
     (settlement.lines || []).forEach(function (l) {
       (l.bonuses || []).forEach(function (b) {
         if (typeof b.amount !== 'number') return;
@@ -128,8 +128,8 @@
       });
     });
     // 17.0: a milestone card's weekly line (stage: Rubber Stamp, Near-Miss Reporting) counts with the milestone cards.
-    (settlement.weeklyBonuses || []).forEach(function (b) { if (typeof b.amount === 'number') { if (b.tree) tree += b.amount; else if (b.stage) signOff += b.amount; else fiscal += b.amount; } });
-    return { signOff: signOff, fiscal: fiscal, tree: tree };
+    (settlement.weeklyBonuses || []).forEach(function (b) { if (typeof b.amount === 'number') { if (b.special) special += b.amount; else if (b.tree) tree += b.amount; else if (b.stage) signOff += b.amount; else fiscal += b.amount; } });
+    return { signOff: signOff, fiscal: fiscal, tree: tree, special: special };
   }
 
   return { scoreWeek: scoreWeek, clearOrder: clearOrder, bonusBySource: bonusBySource };

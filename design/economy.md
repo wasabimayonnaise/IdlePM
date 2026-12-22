@@ -9,7 +9,7 @@ Agreed in design chat, Dec 5, 2026. This is the reference for the economy build 
 | Currency | What it does | Where it comes from |
 |---|---|---|
 | **Raw passings** | Wins or loses the year (goal 53,900 in year 1). Also decides month MET/MISSED, tokens and the catch-up target. | Cleared Jobs, as now. |
-| **Bonus passings** | Spent on the tech tree. **Never** counts towards any goal. | Month-end payout, cards, tree unlocks, Risky wins, later golden Jobs and other special Jobs. |
+| **Bonus passings** | Spent on the tech tree. **Never** counts towards any goal. | Month-end payout, cards, tree unlocks, Risky wins, Escalations cleared in time and Golden Jobs (19.0). |
 
 - "Goal credit" is removed. Everything that used to add goal credit now pays **bonus passings** instead. Month MET/MISSED now uses raw passings, like everything else.
 - The board's reserved **Surplus counter** space becomes the **Bonus counter**.
@@ -18,7 +18,7 @@ Agreed in design chat, Dec 5, 2026. This is the reference for the economy build 
 
 1. **Month-end payout:** raw passings over that month's base goal, 1:1. For example, beat the month by 800 and get 800 bonus. Those raw passings still count towards the year.
 2. **Quarterly budget** (Build 13.0): every quarter close (weeks 12, 24, 36, 48) pays **3% of that quarter's raw passings**, whether or not any goal was met. The recap's month banner shows "Quarterly budget +X". `config.tree.quarterBudget` *(Balance)*. The Fiscal Close card Quarter Close (section 11) pays its 5% on top.
-3. **Drops during play:** cards, tree unlocks and Risky wins (see the milestone sections), plus golden, escalation and rework Jobs when those are designed.
+3. **Drops during play:** cards, tree unlocks and Risky wins (see the milestone sections), plus Special Jobs since 19.0 (`special-jobs.md`): 500 for an Escalation cleared in time, and a Golden Job's passings × (multiplier − 1).
 
 ### Spending: quarter close
 
@@ -101,7 +101,7 @@ After the split on line B, each branch is its own line with its own end.
 
 | Shape | Effect |
 |---|---|
-| ○ | Turns the milestone's auto-clicker on: **0.25 clicks a second per level** at 1× (game time). It clicks the oldest active Job in the milestone, each click worth a player's click (with that milestone's click upgrades). Fractions carry over, so 0.25 is a click every four seconds. |
+| ○ | Turns the milestone's auto-clicker on: **0.25 clicks a second per level** at slow speed (game time). It clicks the oldest active Job in the milestone, each click worth a player's click (with that milestone's click upgrades). Fractions carry over, so 0.25 is a click every four seconds. |
 | □ | Auto-clicks worth **+15% per level** |
 | ▷ | +3 to the caps after it; the auto-clicker **also clicks the second-oldest** active Job |
 | ⬡ | **+0.15 clicks a second per level** |
@@ -109,7 +109,7 @@ After the split on line B, each branch is its own line with its own end.
 
 The ticking icon by the milestone's name shows it is running; its tooltip gives the rate, the weight and which Jobs it clicks. No hover is needed, so it works the same on a phone.
 
-**15.1: Crew Check-In auto-clicks too.** The perk no longer needs a hover (hovering a Job does nothing special any more). It follows up on the oldest active Job in its milestone (Construction) automatically, at its rate (1 / 1.25 / 2 / 2.5 a second at C / B / A / S, game time), with the same stopwatch. With line D owned in that milestone it is still one stopwatch: the rates add up, and the line's weight and targets (second-oldest, every Job) apply to all of its clicks. Every automatic click shows the time-off number over its Job, like a player's click; clicks landing on one Job within about 0.3 s merge into one bigger number.
+**15.1: Crew Check-In auto-clicks too.** The perk no longer needs a hover (hovering a Job does nothing special any more). It follows up on the oldest active Job in its milestone (Construction) automatically, at its rate (1 / 1.25 / 2 / 2.5 a second at C / B / A / S, game time), with the same stopwatch. With line D owned in that milestone it is still one stopwatch: the rates add up, and the line's weight and targets (second-oldest, every Job) apply to all of its clicks. Every automatic click shows the time-off number over its Job, like a player's click; clicks landing on one Job within about 0.4 s merge into one bigger number.
 
 ### End levels *(Balance)*
 
@@ -276,7 +276,7 @@ The price of the next step, in bonus passings, with *n* = the levels already own
 | □ Headroom | Jobs finishing CE deliver +1% raw passings per level |
 | ▷ Node Split Program | **Ability: Node Split** (every 5 weeks): the next 5 Jobs to finish CE get +25% passings |
 | ◎ Long-Range Plan | Token bank holds 5 instead of 3, plus 1 free token at each quarter close |
-| ○ Desk Autopilot | **Line D.** Turns on the Capacity Engineering auto-clicker: 0.25 clicks a second per level at 1× (game time). It clicks the oldest active Capacity Engineering Job, each click worth a full Follow Up. **(Build 15.0; Build 14's auto-clicker triangle)** |
+| ○ Desk Autopilot | **Line D.** Turns on the Capacity Engineering auto-clicker: 0.25 clicks a second per level at slow speed, faster at the faster speeds. It clicks the oldest active Capacity Engineering Job, each click worth a full Follow Up. **(Build 15.0; Build 14's auto-clicker triangle)** |
 | □ Macro Library | Capacity Engineering auto-clicks are worth 15% more per level. **(Build 15.0; new)** |
 | ▷ Second Monitor | The Capacity Engineering auto-clicker also clicks the second-oldest active Job. **(Build 15.0; new)** |
 | ⬡ Batch Queries | The Capacity Engineering auto-clicker clicks 0.15 more times a second per level. **(Build 15.0; new)** |
@@ -331,7 +331,7 @@ Capacity Engineering's 35 cards (23 year perks, 12 week cards) and their final v
 | □ Efficient Route | Jobs finishing Design deliver +1% raw passings per level |
 | ▷ Value Engineering | **Ability: Redesign** (every 5 weeks): the 2 Jobs in Design with the most housings get +30% passings |
 | ◎ Design Standards | Design perks +10%; each further level +5% *(Balance; 15.1: it no longer gives a perk slot; built in 16.0)* |
-| ○ Batch Plot | **Line D.** Turns on the Design auto-clicker: 0.25 clicks a second per level at 1× (game time). It clicks the oldest active Design Job, each click worth a full Follow Up. **(Build 15.0; Build 14's auto-clicker triangle)** |
+| ○ Batch Plot | **Line D.** Turns on the Design auto-clicker: 0.25 clicks a second per level at slow speed, faster at the faster speeds. It clicks the oldest active Design Job, each click worth a full Follow Up. **(Build 15.0; Build 14's auto-clicker triangle)** |
 | □ Script Library | Design auto-clicks are worth 15% more per level. **(Build 15.0; new)** |
 | ▷ Second Plotter | The Design auto-clicker also clicks the second-oldest active Job. **(Build 15.0; new)** |
 | ⬡ Plot Spooler | The Design auto-clicker clicks 0.15 more times a second per level. **(Build 15.0; new)** |
@@ -386,7 +386,7 @@ Design's 35 cards (23 year perks, 12 week cards) and their final values are in [
 | □ Wider Scope | Jobs finishing Permitting deliver +1% raw passings per level |
 | ▷ Master Agreement | **Ability: Blanket Permit** (every 5 weeks): the 4 Jobs at the front of the Permitting queue start 75% done |
 | ◎ Friends at City Hall | +1 extra token at any month close that beat its goal by 10% or more |
-| ○ Status Bot | **Line D.** Turns on the Permitting auto-clicker: 0.25 clicks a second per level at 1× (game time). It clicks the oldest active Permitting Job, each click worth a full Follow Up. **(Build 15.0; Build 14's auto-clicker triangle)** |
+| ○ Status Bot | **Line D.** Turns on the Permitting auto-clicker: 0.25 clicks a second per level at slow speed, faster at the faster speeds. It clicks the oldest active Permitting Job, each click worth a full Follow Up. **(Build 15.0; Build 14's auto-clicker triangle)** |
 | □ Form Autofill | Permitting auto-clicks are worth 15% more per level. **(Build 15.0; new)** |
 | ▷ Second Bot | The Permitting auto-clicker also clicks the second-oldest active Job. **(Build 15.0; new)** |
 | ⬡ Portal Sync | The Permitting auto-clicker clicks 0.15 more times a second per level. **(Build 15.0; new)** |
@@ -443,7 +443,7 @@ Construction works per housing, so many effects act on single housings.
 | □ Extra Drops | Jobs finishing Construction deliver +1% raw passings per level |
 | ▷ Night Shift | **Ability: Night Shift** (every 5 weeks): Construction works at double speed for 3 workdays |
 | ◎ Ribbon Cutting | Week cards last two weeks |
-| ○ Check-In Radio | **Line D.** Turns on the Construction auto-clicker: 0.25 clicks a second per level at 1× (game time). It clicks the oldest active Construction Job, each click worth a full Follow Up. **(Build 15.0; Build 14's auto-clicker triangle)** |
+| ○ Check-In Radio | **Line D.** Turns on the Construction auto-clicker: 0.25 clicks a second per level at slow speed, faster at the faster speeds. It clicks the oldest active Construction Job, each click worth a full Follow Up. **(Build 15.0; Build 14's auto-clicker triangle)** |
 | □ Crew App | Construction auto-clicks are worth 15% more per level. **(Build 15.0; new)** |
 | ▷ Dispatch Board | The Construction auto-clicker also clicks the second-oldest active Job. **(Build 15.0; new)** |
 | ⬡ GPS Tracking | The Construction auto-clicker clicks 0.15 more times a second per level. **(Build 15.0; new)** |
@@ -500,7 +500,7 @@ Activation is where Jobs clear and are scored, so raw-passing effects here pay o
 | □ Subscriber Count | Jobs clearing deliver +1% raw passings per level |
 | ▷ Launch Party | **Ability: Launch Party** (every 5 weeks): Jobs clearing in the next 3 workdays deliver +25% raw passings |
 | ◎ Fiscal Close Champion | Every month-close draft includes one Fiscal Close card |
-| ○ Auto-Provisioning | **Line D.** Turns on the Activation auto-clicker: 0.25 clicks a second per level at 1× (game time). It clicks the oldest active Activation Job, each click worth a full Follow Up. **(Build 15.0; Build 14's auto-clicker triangle)** |
+| ○ Auto-Provisioning | **Line D.** Turns on the Activation auto-clicker: 0.25 clicks a second per level at slow speed, faster at the faster speeds. It clicks the oldest active Activation Job, each click worth a full Follow Up. **(Build 15.0; Build 14's auto-clicker triangle)** |
 | □ Config Templates | Activation auto-clicks are worth 15% more per level. **(Build 15.0; new)** |
 | ▷ Provisioning Server | The Activation auto-clicker also clicks the second-oldest active Job. **(Build 15.0; new)** |
 | ⬡ Bulk Turn-Up | The Activation auto-clicker clicks 0.15 more times a second per level. **(Build 15.0; new)** |

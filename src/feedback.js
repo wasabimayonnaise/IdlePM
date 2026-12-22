@@ -7,7 +7,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  // A simulated workday is 10 work hours: a click at 1x (0.004 workdays) is 2.4 work minutes, at 5x 12 (see config followUp).
+  // A simulated workday is 10 work hours: a click at slow speed (0.002 workdays) is 1.2 work minutes, at fast 3.2 (see config followUp).
   const MINUTES_PER_WORKDAY = 600;
   const MAX_BUBBLES = 12;
   const MINUS = '−'; // real minus sign, not a hyphen
@@ -16,11 +16,44 @@
   // Returns null when nothing was credited (no bubble).
   function creditLabel(workDays) {
     if (!(workDays > 0)) return null;
-    // Under 10 minutes one decimal (2.4, 3.6, 7.2 at 1x, 1.5x, 3x), from 10 up whole minutes (12 at 5x).
+    // Under 10 minutes one decimal (1.2, 1.6, 3.2 at slow, medium, fast), from 10 up whole minutes.
     const minutes = workDays * MINUTES_PER_WORKDAY;
     if (minutes < 0.05) return MINUS + '<0.1 min';
     if (minutes < 9.95) return MINUS + String(Math.round(minutes * 10) / 10) + ' min';
     return MINUS + Math.round(minutes) + ' min';
+  }
+
+  // A hit on a Special Job: HP off ("−4"), or a Golden Job's meter up ("+4"). One decimal when there is one.
+  function hitLabel(n, up) { return n > 0 ? (up ? '+' : MINUS) + String(Math.round(n * 10) / 10) : null; }
+  // The bonus a hit on a Golden Job gained ("+0.7"); two decimals under 0.1.
+  function gainLabel(n) { return n > 0 ? '+' + (n < 0.095 ? Math.max(0.01, n).toFixed(2) : String(Math.round(n * 10) / 10)) : null; }
+  // What happened to a Special Job (engine state.special.events), in words for the status line and screen readers.
+  function specialText(e, num, phone) {
+    const n = function (x) { return num ? num(x) : String(x); };
+    // A phone's message line holds one line of about 38 letters at 320.
+    if (phone) switch (e.what) {
+      case 'escalation': return 'Escalation due in 3 weeks';
+      case 'bossCleared': return 'Boss cleared: +' + n(e.amount) + ' bonus';
+      case 'bossMissed': return 'Escalation missed: now a normal Job';
+      case 'goldenCleared': return 'Golden Job cleared: +' + n(e.amount) + ' bonus';
+      case 'rework': return 'Rework: ' + (e.hits || 20) + ' hits in ' + (e.seconds || 20) + ' seconds';
+      case 'reworkKept': return 'Rework cleared: ' + n(e.passings) + ' passings kept';
+      case 'reworkMissed': return 'Rework missed: ' + n(e.passings) + ' passings lost';
+      case 'returned': return e.jobId + ' is back after a Rework';
+    }
+    switch (e.what) {
+      case 'escalation': return 'Escalation: ' + e.jobId + ', due in 3 weeks.';
+      case 'golden': return 'Golden Job: ' + e.jobId + '.';
+      case 'goldenFull': return e.jobId + ' is at ×3.';
+      case 'bossCleared': return 'Escalation cleared: ' + e.jobId + ' pays +' + n(e.amount) + ' bonus passings.';
+      case 'bossMissed': return e.jobId + ' was not cleared in time: now a normal Job.';
+      case 'goldenCleared': return 'Golden Job cleared: ' + e.jobId + ' pays +' + n(e.amount) + ' bonus passings.';
+      case 'rework': return 'Rework: ' + e.jobId + ' rises. ' + (e.hits || 20) + ' hits in ' + (e.seconds || 20) + ' seconds (R key).';
+      case 'reworkKept': return 'Rework cleared: ' + e.jobId + ' keeps its ' + n(e.passings) + ' passings.';
+      case 'reworkMissed': return 'Rework missed: ' + n(e.passings) + ' passings lost. ' + e.jobId + ' returns next month.';
+      case 'returned': return e.jobId + ' returned after a missed Rework.';
+      default: return '';
+    }
   }
 
   // Adds an item to a list of live bubbles and returns the oldest ones that must be removed
@@ -28,7 +61,7 @@
   // Automatic clicks' time-off numbers (15.1): a landing on a Job whose number was first shown at most windowMs ago adds to
   // that number (one bigger number instead of a stack); older entries drop out. list: [{ jobId, at, workDays, ... }] (kept
   // by the page). Returns { entry, merged }.
-  const AUTO_MERGE_MS = 300;
+  const AUTO_MERGE_MS = 400; // 0.4 s since 19.0: at the fastest speed the automatic clicks land 0.375 s apart
   function mergeAuto(list, jobId, workDays, now, windowMs) {
     const w = windowMs === undefined ? AUTO_MERGE_MS : windowMs;
     for (let i = list.length - 1; i >= 0; i--) if (now - list[i].at > w) list.splice(i, 1);
@@ -158,6 +191,7 @@
   // column's stopwatch, not on each tile: 15.1.)
   function tileStatus(job, hasIssue, waiting) {
     if (hasIssue) return { text: 'Issue', kind: 'alert' };
+    if (job.wasEscalation && job.wasEscalation === job.stage) return { text: 'Now a normal Job', kind: 'plain' };
     if (waiting && waiting.count) return { text: waiting.count + (waiting.count === 1 ? ' housing' : ' housings') + ' waiting · queue #' + waiting.pos, kind: 'wait' };
     if (job.scoped && !job.scopeRevealed) return { text: 'Scope pending', kind: 'scope' };
     if (job.complexity) return { text: job.complexity, kind: 'plain' };
@@ -188,7 +222,7 @@
       : o.first ? o.first.card + ', ' + (o.success ? 'approved' : 'denied again') : null;
     return { kind: kind, word: word, say: again ? again + ': ' + what : word.charAt(0) + word.slice(1).toLowerCase() + ': ' + what };
   }
-  return { MINUTES_PER_WORKDAY: MINUTES_PER_WORKDAY, MAX_BUBBLES: MAX_BUBBLES, creditLabel: creditLabel, pushCapped: pushCapped, AUTO_MERGE_MS: AUTO_MERGE_MS, mergeAuto: mergeAuto,
+  return { MINUTES_PER_WORKDAY: MINUTES_PER_WORKDAY, MAX_BUBBLES: MAX_BUBBLES, creditLabel: creditLabel, hitLabel: hitLabel, gainLabel: gainLabel, specialText: specialText, pushCapped: pushCapped, AUTO_MERGE_MS: AUTO_MERGE_MS, mergeAuto: mergeAuto,
     weekLabel: weekLabel, perkTooltip: perkTooltip, nameBreaks: nameBreaks, fitNameBreaks: fitNameBreaks, NAME_BREAKS: NAME_BREAKS, ICON_NAMES: Object.keys(ICONS), icon: icon, tileStatus: tileStatus,
     issueStamp: issueStamp };
 });

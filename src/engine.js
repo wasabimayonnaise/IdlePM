@@ -603,6 +603,7 @@
       arrivedWeek: state.week, arrivedAbs: absNow(state), clearedWeek: null, clearedAtMs: null, settledWeek: null
     };
     state.jobs.push(job);
+    makeSpecial(state, job, def);
     enterStage(state, job, state.config.stages[0].id);
     return job;
   }
@@ -649,7 +650,7 @@
       seeds: seeds,
       rng: { arrivals: seeds.arrivals >>> 0, issues: seeds.issues >>> 0, draft: seeds.draft >>> 0, opening: seeds.opening >>> 0,
         risk: seeds.risk >>> 0, reroll: seeds.reroll >>> 0, scope: seeds.scope >>> 0,
-        reserve: (seeds.scope ^ 0x5c39a221) >>> 0, reserveBase: (seeds.scope ^ 0x1234bd80) >>> 0, ends: endsSeed(seeds), cards: cardsSeed(seeds) },
+        reserve: (seeds.scope ^ 0x5c39a221) >>> 0, reserveBase: (seeds.scope ^ 0x1234bd80) >>> 0, ends: endsSeed(seeds), cards: cardsSeed(seeds), special: specialSeed(seeds) },
       tokens: cfg.rerolls.startTokens,
       lastIssueResult: null,
       week: 1, // run-wide week number; month and week-of-month are derived
@@ -694,12 +695,14 @@
       stats: stats.create(cfg), // counters only; see stats.js. Never read by the rules.
       tree: T.create(), // the tech tree: kept for the whole Project (see tree.js)
       cardReserve: newCardReserve(), // Build 16: Construction Manager's reserved draft card (kept for the whole Project)
-      abilities: newAbilities() // Build 14: slots, cooldowns and running effects (kept for the whole Project)
+      abilities: newAbilities(), // Build 14: slots, cooldowns and running effects (kept for the whole Project)
+      special: newSpecial() // Build 19: Special Jobs, this year's weeks and what is going on (see "Special Jobs")
     };
     const starterDefs = cfg.starter.jobs ? cfg.starter.jobs.map(clone)
       : Array.from({ length: cfg.starter.count }, function () { return genJob(state, cfg.starter); });
     starterDefs.forEach(function (d) { materializeJob(state, d); });
     state.schedule = buildSchedule(state);
+    planSpecials(state);
     fillSlots(state);
     return state;
   }
@@ -729,11 +732,12 @@
     if (opts.front || parked) {
       const q = stageJobs(state, stageId).filter(function (j) { return j !== job; });
       job.seq = (q.length ? Math.min.apply(null, q.map(function (j) { return j.seq; })) : state.seq) - 1;
+      behindBumped(state, job, stageId);
     } else {
       job.seq = ++state.seq;
       // Tech tree Hub Batching: a Job joins the queue right after the last queued Job from its hub.
       if (state.tree && T.value(state, stageId, 'hubBatch')) {
-        const q = queueOrder(state, stageId).filter(function (j) { return j !== job; });
+        const q = queueOrder(state, stageId).filter(function (j) { return j !== job && !isBoss(j); });
         let last = -1;
         q.forEach(function (j, i) { if (j.hub === job.hub) last = i; });
         if (last >= 0 && last < q.length - 1) job.seq = (q[last].seq + q[last + 1].seq) / 2;
@@ -777,6 +781,7 @@
   function leaveStage(job) {
     // Issues v2: the mark of a visit a send-back caused ends as the Job leaves that milestone.
     if (job.backVisit && job.backVisit === job.stage) delete job.backVisit;
+    delete job.bumped;
     ['slotCard', 'moved'].forEach(function (k) {
       if (!job[k]) return;
       delete job[k][job.stage];
@@ -794,13 +799,13 @@
   function placeByCard(state, job, stageId) {
     const rule = cardEffects(state, 'queueOrder', 'place', stageId).map(function (x) { return QUEUE_RULES[x.effect.rule]; }).filter(Boolean)[0];
     if (!rule) return;
-    const q = queueOrder(state, stageId).filter(function (j) { return j !== job; });
+    const q = queueOrder(state, stageId).filter(function (j) { return j !== job && !isBoss(j); });
     const hubRun = state.tree && T.value(state, stageId, 'hubBatch') && q.some(function (j) { return j.hub === job.hub; });
     const ahead = q.filter(function (j) { return j.seq < job.seq; });
     let at = ahead.length;
     for (let i = ahead.length - 1; i >= 0; i--) {
       const j = ahead[i];
-      if ((j.moved && j.moved[stageId]) || activeCount(j) > 0 || (hubRun && j.hub !== job.hub) || !(rule(job) < rule(j))) break;
+      if ((j.moved && j.moved[stageId]) || j.bumped || activeCount(j) > 0 || (hubRun && j.hub !== job.hub) || !(rule(job) < rule(j))) break;
       at = i;
     }
     if (at === ahead.length) return;
@@ -808,7 +813,8 @@
   }
 
   function stageJobs(state, stageId) {
-    return state.jobs.filter(function (j) { return j.stage === stageId; }).sort(function (a, b) { return a.seq - b.seq || (a.id < b.id ? -1 : 1); });
+    // Special Jobs: an Escalation is first in every queue, whatever moved the others (sending back, cards, dragging).
+    return state.jobs.filter(function (j) { return j.stage === stageId; }).sort(function (a, b) { return isBoss(b) - isBoss(a) || a.seq - b.seq || (a.id < b.id ? -1 : 1); });
   }
   function activeCount(job) {
     if (job.cur) return job.cur.active ? 1 : 0;
@@ -869,6 +875,13 @@
     const st = c[x.def.id] = c[x.def.id] && c[x.def.id].wk === wk ? c[x.def.id] : { n: 0, wk: wk };
     if (st.n >= x.value) return;
     st.n += 1;
+    // An Escalation's work is done at once; it stays (one unit waits for a slot) until its HP is gone.
+    const keep = bossUnit(job);
+    if (keep) {
+      (job.cur ? [job.cur] : job.h).forEach(function (u) { u.progress = u.work; if (u !== keep) { u.active = false; u.done = true; } });
+      jobNote(job, stageById(state, stageId).name + ': ' + x.def.name + ' finished its work');
+      return;
+    }
     (job.cur ? [job.cur] : job.h).forEach(function (u) { u.progress = u.work; u.active = false; if (!job.cur) u.done = true; });
     jobNote(job, stageById(state, stageId).name + ': ' + x.def.name + ' cleared it at once');
     completeStage(state, job);
@@ -961,12 +974,54 @@
   // Slots a milestone has free now.
   function freeSlots(state, stageId) { return stageSlots(state, stageId) - stageJobs(state, stageId).reduce(function (a, j) { return a + activeCount(j); }, 0); }
 
+  // An Escalation takes a slot the moment it reaches a milestone, before anything else: with every slot full, the bottom
+  // active Job makes room (a normal Job before a Golden one; one unit of its work, so a Job with two housings in slots keeps
+  // the other). With no usable slot it waits first in the queue. Its other housings take the next free slots (fillSlots).
+  function seatBoss(state, stageId) {
+    stageJobs(state, stageId).filter(function (j) { return isBoss(j) && !activeCount(j) && queuedCount(j) > 0; }).forEach(function (boss) {
+      if (stageSlots(state, stageId) <= 0) return;
+      if (freeSlots(state, stageId) <= 0) {
+        const on = stageJobs(state, stageId).filter(function (j) { return !isBoss(j) && activeCount(j) > 0; });
+        const out = on.filter(function (j) { return !isSpecial(j); }).pop() || on[on.length - 1];
+        if (!out) return;
+        bumpJob(state, out, boss);
+      }
+      (boss.cur || boss.h.find(function (h) { return !h.active && !h.done; })).active = true;
+      onFirstStart(state, boss, stageId);
+      if (boss.cur) blanketStart(state, boss, stageId);
+    });
+  }
+  // Back to the front of the queue with its work as it is. Not a send-back, and its next start is no new start: nothing that
+  // reads a start runs again (onFirstStart ran; job.bumped keeps the slot cards and Expedite Fee away until it is back).
+  function bumpJob(state, job, boss) {
+    (job.cur || job.h.filter(function (h) { return h.active; }).pop()).active = false;
+    job.bumped = job.stage;
+    const q = queueOrder(state, job.stage).filter(function (j) { return j !== job && !isBoss(j); });
+    if (q.length) job.seq = Math.min(job.seq, Math.min.apply(null, q.map(function (j) { return j.seq; })) - 1);
+    jobNote(job, stageById(state, job.stage).name + ': made room for the Escalation ' + boss.id);
+    happened(state, 'bumped', job, { stage: job.stage });
+  }
+  // A Job sent to the front of a queue goes behind one that made room for an Escalation: that one has the next free slot.
+  function behindBumped(state, job, stageId) {
+    const q = queueOrder(state, stageId).filter(function (j) { return j !== job; });
+    let at = -1;
+    q.forEach(function (j, i) { if (j.bumped) at = i; });
+    if (at >= 0) job.seq = q[at + 1] ? (q[at].seq + q[at + 1].seq) / 2 : q[at].seq + 0.5;
+  }
+
   function fillSlots(state) {
     state.config.stages.forEach(function (st) {
+      seatBoss(state, st.id);
       let free = stageSlots(state, st.id) - stageJobs(state, st.id).reduce(function (s, j) { return s + activeCount(j); }, 0);
       const marks = markingSlots(state, st.id);
       queueOrder(state, st.id).forEach(function (job) {
         if (free <= 0) return;
+        if (job.bumped) { // back in a slot, as it was
+          (job.cur || job.h.find(function (h) { return !h.active && !h.done; })).active = true;
+          free--;
+          delete job.bumped;
+          if (job.cur) return;
+        }
         if (job.cur) { markStart(job, st.id, marks, free); onMarked(state, job, st.id); job.cur.active = true; free--; onFirstStart(state, job, st.id); blanketStart(state, job, st.id); return; }
         job.h.forEach(function (h) {
           if (free > 0 && !h.active && !h.done) { markStart(job, st.id, marks, free); onMarked(state, job, st.id); h.active = true; free--; onFirstStart(state, job, st.id); }
@@ -1076,6 +1131,7 @@
     const next = nextStageId(state, job, stageId);
     if (next === null) {
       cardsOnClear(state, job, stageId);
+      specialOnClear(state, job);
       leaveStage(job); job.stage = 'cleared'; job.cur = null;
       job.clearedWeek = state.week;
       // Ability Launch Party: Jobs clearing while it runs deliver more raw passings (added like the tree's).
@@ -1106,8 +1162,8 @@
       const units = job.cur ? [job.cur] : job.h;
       if (ho.some(function (x) { return x.effect.front !== false; })) {
         const now = absNow(state), mark = 'handoff:' + next;
-        const q = queueOrder(state, next).filter(function (j) { return j !== job; });
-        const i = q.findIndex(function (j) { return !(j.moved && j.moved[next]) && !(j.cardFlags && j.cardFlags[mark] === now); });
+        const q = queueOrder(state, next).filter(function (j) { return j !== job && !isBoss(j); });
+        const i = q.findIndex(function (j) { return !(j.moved && j.moved[next]) && !j.bumped && !(j.cardFlags && j.cardFlags[mark] === now); });
         if (i >= 0) job.seq = i > 0 ? (q[i - 1].seq + q[i].seq) / 2 : q[i].seq - 1;
         (job.cardFlags = job.cardFlags || {})[mark] = now;
       }
@@ -1149,8 +1205,10 @@
   function activeUnits(state) {
     const units = [];
     state.jobs.forEach(function (job) {
-      if (job.cur && job.cur.active) units.push({ job: job, unit: job.cur, rate: rate(state, job, job.stage, job.cur) });
-      else if (job.h) job.h.forEach(function (h) { if (h.active) units.push({ job: job, unit: h, rate: rate(state, job, job.stage, h) }); });
+      // An Escalation whose work is done keeps its slot, without work, until its HP is gone.
+      const speed = function (u) { return bossUnit(job) === u && u.progress >= u.work - WORK_TOL ? 0 : rate(state, job, job.stage, u); };
+      if (job.cur && job.cur.active) units.push({ job: job, unit: job.cur, rate: speed(job.cur) });
+      else if (job.h) job.h.forEach(function (h) { if (h.active) units.push({ job: job, unit: h, rate: speed(h) }); });
     });
     return units.concat(shadowUnits(state));
   }
@@ -1179,6 +1237,8 @@
       .sort(function (a, b) { return stageIndex(state, b.job.stage) - stageIndex(state, a.job.stage) || a.job.seq - b.job.seq; })
       .forEach(function (u) {
         const job = u.job;
+        // Work done, HP left: the Escalation's last unit stays in its slot.
+        if (bossUnit(job) === u.unit && (job.cur || job.h.filter(function (h) { return !h.done; }).length === 1)) { u.unit.progress = u.unit.work; return; }
         u.unit.active = false;
         u.unit.progress = u.unit.work;
         if (job.cur) { completeStage(state, job); return; }
@@ -1218,6 +1278,343 @@
     });
   }
 
+  // ---------- Special Jobs (Build 19; design/special-jobs.md) ----------
+  // state.special: { year, plan: [{ kind, week, at? }] (this year's weeks, fixed at its start), today (this week's special
+  // Jobs: { escalation, golden (Job ids to arrive), reworkAt }), rework (the running one: { jobId, name, hub, passings,
+  // hits, seconds (its time in all), riseMs, leftMs in real time }), missed (this week's, for its settlement), pay (bonus lines for the settlement),
+  // returns ([{ week, jobId }]: Jobs a missed Rework brings back), count (the year's numbers), seq and events (the last few
+  // things that happened: { seq, what, jobId, ... }, for the page's messages) }.
+  // A Job: special ('escalation' | 'golden'), hp ({ milestone: { max, left } }) and dueAbs, or meter.
+  const SPECIAL_COMING = { escalation: 'an Escalation arrives', rework: 'a Rework can rise' };
+  function isSpecial(job) { return !!job.special; }
+  function isBoss(job) { return job.special === 'escalation'; }
+  function specialsOn(state) { return !!(state.config.special && state.config.special.on); }
+  function newSpecial(old) {
+    const s = { year: 0, plan: [], today: null, rework: null, missed: [], pay: [], returns: [], seq: old ? old.seq : 0, events: [],
+      count: { escalations: 0, cleared: 0, golden: 0, goldenBonus: 0, reworks: 0, kept: 0, missed: 0, lost: 0 } };
+    if (old && old.tested) s.tested = true;
+    return s;
+  }
+  // The schedule's Jobs of a week that can be the Escalation (at most maxHousings; the one with the most passings is taken),
+  // or a Golden Job (by the estimate they arrive with; never the Escalation's Job).
+  function weekDefs(state, week) {
+    const out = [];
+    (state.schedule[week] || []).forEach(function (b) { b.jobs.forEach(function (d) { if (d.id) out.push(d); }); });
+    return out;
+  }
+  function escalationDef(state, week) {
+    return weekDefs(state, week).filter(function (d) { return (d.housings || 1) <= state.config.special.escalation.maxHousings; })
+      .reduce(function (a, d) { return !a || d.passings > a.passings ? d : a; }, null);
+  }
+  function goldenDefs(state, week, boss) {
+    return weekDefs(state, week).filter(function (d) { return d !== boss && d.passings <= state.config.special.golden.maxPassings; });
+  }
+  // Up to n of the weeks, at least gap apart, in order: the best of some shuffles.
+  function spreadWeeks(roll, weeks, n, gap) {
+    let best = [];
+    for (let t = 0; t < 80 && best.length < n; t++) {
+      const pool = weeks.slice(), got = [];
+      for (let i = pool.length - 1; i > 0; i--) { const k = Math.floor(rand(roll, 'local') * (i + 1)), x = pool[i]; pool[i] = pool[k]; pool[k] = x; }
+      pool.forEach(function (w) { if (got.length < n && got.every(function (g) { return Math.abs(g - w) >= gap; })) got.push(w); });
+      if (got.length > best.length) best = got;
+    }
+    return best.sort(function (a, b) { return a - b; });
+  }
+  function inWeeks(range) { const out = []; for (let w = range[0]; w <= range[1]; w++) out.push(w); return out; }
+  function firstOfMonth(state, week) { return (week - 1) % state.config.weeksPerMonth === 0; }
+  // An Escalation sets its own week and the clear ones after it aside.
+  function setAside(state, plan, week, but) {
+    return plan.some(function (p) { return p !== but && p.kind === 'escalation' && week >= p.week && week <= p.week + state.config.special.escalation.clear; });
+  }
+  // The year's special weeks, all chosen at its start from the special seed, the year and the year's arrivals, so nothing
+  // the player does changes them. from (a save that had none): only the weeks from there on.
+  // config.testSpecial (?special=<kind>): the first of that kind comes as soon as it can, then the year goes on as planned.
+  function planSpecials(state, from) {
+    const sp = state.special, c = state.config.special;
+    sp.year = state.year; sp.plan = []; sp.today = null;
+    if (!specialsOn(state)) return;
+    const roll = { rng: { local: (state.seeds.special === undefined ? specialSeed(state.seeds) : state.seeds.special) ^ Math.imul(state.year, 0x9e3779b1) } };
+    roll.rng.local = roll.rng.local >>> 0;
+    const start = from || 1, last = totalWeeks(state), test = sp.tested ? null : state.config.testSpecial;
+    const n = { escalation: randInt(roll, 'local', c.escalation.count), golden: randInt(roll, 'local', c.golden.count), rework: randInt(roll, 'local', c.rework.count) };
+    const first = function (ok) { for (let w = start; w <= last; w++) if (ok(w)) return w; return null; };
+    const boss = function (w) { return escalationDef(state, w); };
+    let free = inWeeks(c.escalation.weeks).filter(boss);
+    if (test === 'escalation') {
+      const w = first(boss);
+      if (w) { sp.plan.push({ kind: 'escalation', week: w }); free = free.filter(function (x) { return x > w + c.escalation.clear; }); }
+      sp.tested = true;
+    }
+    // A tested Rework needs a Job settled this month first: nothing else that would hold it back comes before week 9.
+    if (test === 'rework') free = free.filter(function (x) { return x >= start + 8; });
+    spreadWeeks(roll, free, n.escalation, c.escalation.clear + 1).forEach(function (w) { sp.plan.push({ kind: 'escalation', week: w }); });
+    const golden = function (w) { return goldenDefs(state, w, sp.plan.some(function (p) { return p.week === w; }) ? boss(w) : null).length > 0; };
+    let gold = inWeeks(c.golden.weeks).filter(golden);
+    const goldPlan = [];
+    if (test === 'golden') {
+      const w = first(golden);
+      if (w) { goldPlan.push({ kind: 'golden', week: w }); gold = gold.filter(function (x) { return x >= w + c.golden.gap; }); }
+      sp.tested = true;
+    }
+    spreadWeeks(roll, gold, n.golden, c.golden.gap).forEach(function (w) { goldPlan.push({ kind: 'golden', week: w }); });
+    const rise = inWeeks(c.rework.weeks).filter(function (w) { return !firstOfMonth(state, w) && !setAside(state, sp.plan, w); });
+    const back = spreadWeeks(roll, rise, n.rework, c.rework.gap).map(function (w) {
+      return { kind: 'rework', week: w, at: round2(c.rework.earliest + rand(roll, 'local') * (c.rework.latest - c.rework.earliest)) };
+    });
+    sp.plan = sp.plan.concat(goldPlan, back).filter(function (p) { return p.week >= start; }).sort(function (a, b) { return a.week - b.week || (a.kind < b.kind ? -1 : 1); });
+  }
+  // The Escalation or Rework that starts in a week of this year, or null: such a week has no issue.
+  function specialWeek(state, year, week) {
+    const sp = state.special;
+    if (!sp || sp.year !== year || !specialsOn(state)) return null;
+    return sp.plan.find(function (p) { return p.week === week && p.kind !== 'golden'; }) || null;
+  }
+  // The test option ?issue= wins its week: the special Job moves to the next free one (none left: it is dropped).
+  function moveSpecial(state, year, week) {
+    const p = specialWeek(state, year, week), sp = state.special, c = state.config.special;
+    if (!p) return;
+    const ok = function (w) {
+      if (specialWeek(state, year, w) || setAside(state, sp.plan, w, p)) return false;
+      if (p.kind === 'rework') return !firstOfMonth(state, w);
+      return !!escalationDef(state, w) && !sp.plan.some(function (x) { return x !== p && x.kind !== 'golden' && x.week >= w && x.week <= w + c.escalation.clear; });
+    };
+    let to = null;
+    for (let w = week + 1; w <= c[p.kind].weeks[1] && to === null; w++) if (ok(w)) to = w;
+    if (to === null) sp.plan = sp.plan.filter(function (x) { return x !== p; });
+    else p.week = to;
+  }
+  // The start of a week: the Jobs that come back, then which of this week's arrivals are special, and when a Rework rises.
+  function startSpecials(state) {
+    const sp = state.special, wk = state.week;
+    sp.returns.filter(function (r) { return r.week === wk; }).forEach(function (r) { bringBack(state, r.jobId); });
+    sp.returns = sp.returns.filter(function (r) { return r.week !== wk; });
+    sp.today = null;
+    if (!specialsOn(state) || sp.year !== state.year) return;
+    const here = function (kind) { return sp.plan.find(function (p) { return p.week === wk && p.kind === kind; }); };
+    const boss = here('escalation') ? escalationDef(state, wk) : null, rw = here('rework'), t = { escalation: boss ? boss.id : null, golden: null, reworkAt: null };
+    if (here('golden')) { const list = goldenDefs(state, wk, boss); if (list.length) t.golden = pick(state, 'special', list).id; }
+    if (rw) t.reworkAt = rw.at * weekMs(state);
+    if (state.config.testSpecial === 'rework' && !sp.tested && !boss && reworkCandidates(state).length) {
+      t.reworkAt = state.config.special.rework.earliest * weekMs(state);
+      sp.tested = true;
+      if (!rw) sp.plan.push({ kind: 'rework', week: wk, at: state.config.special.rework.earliest });
+      if (state.issuePlan) { state.issuePlan = null; state.weekPlan = { year: state.year, week: wk, atMs: null, stage: null, templateId: null, special: true }; }
+    }
+    sp.today = t;
+  }
+  function happened(state, what, job, more) {
+    const sp = state.special;
+    sp.seq++;
+    sp.events = sp.events.concat([Object.assign({ seq: sp.seq, what: what, jobId: job.id || job.jobId }, more)]).slice(-6);
+  }
+  // A number that changes along the year: s[0] in the first of `weeks`, s[1] in the last, a straight line between.
+  function alongWeeks(state, s, w) {
+    return s[0] + (s[1] - s[0]) * Math.max(0, Math.min(1, (state.week - w[0]) / Math.max(1, w[1] - w[0])));
+  }
+  // How strong an Escalation arriving this week is, and how many whole seconds a Rework rising this week gives.
+  function hpScale(state) { const c = state.config.special.escalation; return alongWeeks(state, c.hpScale, c.weeks); }
+  function reworkSeconds(state) { const c = state.config.special.rework; return Math.round(alongWeeks(state, c.seconds, c.weeks)); }
+  // An arriving Job this week's plan names becomes special, before it joins its first queue.
+  function makeSpecial(state, job, def) {
+    const t = state.special && state.special.today, c = state.config.special;
+    if (!t || !def.id) return;
+    if (def.id === t.escalation) {
+      t.escalation = null;
+      job.special = 'escalation';
+      job.hp = {};
+      const scale = hpScale(state);
+      state.config.stages.forEach(function (st) { const n = Math.round(randInt(state, 'special', c.escalation.hp[st.id]) * scale); job.hp[st.id] = { max: n, left: n }; });
+      job.dueAbs = job.arrivedAbs + c.escalation.dueDays * dayMs(state);
+      state.special.count.escalations++;
+      happened(state, 'escalation', job);
+    } else if (def.id === t.golden) {
+      t.golden = null;
+      job.special = 'golden';
+      job.meter = 0;
+      state.special.count.golden++;
+      happened(state, 'golden', job);
+    }
+  }
+  function hpLeft(job) { const h = isBoss(job) && job.hp[job.stage]; return h ? h.left : 0; }
+  // The unit an Escalation keeps while it has HP in its milestone: its work, or its last housing open there; null without HP.
+  function bossUnit(job) {
+    if (!(hpLeft(job) > 0)) return null;
+    if (job.cur) return job.cur;
+    const open = (job.h || []).filter(function (h) { return !h.done; });
+    return open.length ? open.filter(function (h) { return h.active; }).pop() || open[open.length - 1] : null;
+  }
+  function goldenMult(state, job) {
+    const g = state.config.special.golden;
+    return g.from + (g.to - g.from) * Math.min(1, (job.meter || 0) / g.meter);
+  }
+  // On the Job's own passings, as it arrived: no card or tree unlock raises it.
+  function goldenBonus(state, job) { return Math.round((job.basePassings || job.passings) * (goldenMult(state, job) - 1)); }
+  // A player's hit, before the milestone's own bonuses are rounded in: 3 / 4 / 8 at the three speeds.
+  function hitWorth(state, stageId) { return tenths(state.config.special.hit * state.timeSpeed * clickBonus(state, stageId)); }
+  // Whether a click hits a Special Job: an Escalation with HP in its milestone, a Golden Job below ×3. Otherwise a click is a
+  // Follow Up like on any Job: it adds work.
+  function takesHits(state, job) {
+    if (isBoss(job)) return hpLeft(job) > 0;
+    return isSpecial(job) && job.meter < state.config.special.golden.meter;
+  }
+  // One hit of n: HP off the Escalation, or the Golden Job's meter up. Returns what was applied. The caller completes the units.
+  function specialHit(state, job, n) {
+    if (isBoss(job)) {
+      const h = job.hp[job.stage], a = tenths(Math.min(n, h.left));
+      h.left = tenths(h.left - a);
+      return a;
+    }
+    const full = state.config.special.golden.meter, a = tenths(Math.min(n, full - job.meter));
+    job.meter = tenths(job.meter + a);
+    if (a > 0 && job.meter >= full) happened(state, 'goldenFull', job);
+    return a;
+  }
+  // The Job cleared: the Escalation's reward (it was in time: past its due date it is a normal Job), the Golden Job's bonus.
+  function specialOnClear(state, job) {
+    const sp = state.special;
+    if (isBoss(job)) {
+      const n = state.config.special.escalation.bonus;
+      sp.count.cleared++;
+      sp.pay.push({ kind: 'escalation', jobId: job.id, amount: n });
+      happened(state, 'bossCleared', job, { amount: n });
+    } else if (job.special === 'golden') {
+      const n = goldenBonus(state, job);
+      sp.count.goldenBonus += n;
+      sp.pay.push({ kind: 'golden', jobId: job.id, amount: n, mult: Math.round(goldenMult(state, job) * 100) / 100 });
+      happened(state, 'goldenCleared', job, { amount: n, mult: Math.round(goldenMult(state, job) * 100) / 100 });
+    }
+  }
+  function specialLines(state) {
+    const out = state.special.pay.map(function (p) {
+      return { cardId: null, special: p.kind, jobId: p.jobId, applied: true, amount: p.amount,
+        label: (p.kind === 'escalation' ? 'Escalation cleared' : 'Golden Job') + ' · ' + p.jobId + ' +' + p.amount,
+        reason: p.kind === 'escalation' ? 'cleared before it was due' : '×' + p.mult + ' of its passings' };
+    });
+    state.special.pay = [];
+    return out;
+  }
+  // Past its due date an Escalation becomes a normal Job on the spot: no HP, still at the front of its queue.
+  function bossDue(state, job) {
+    const q = stageJobs(state, job.stage).filter(function (j) { return j !== job; });
+    delete job.special; delete job.hp; delete job.dueAbs;
+    job.wasEscalation = job.stage; // its tile says so until it leaves this milestone
+    if (q.length) job.seq = Math.min.apply(null, q.map(function (j) { return j.seq; })) - 1;
+    jobNote(job, 'Escalation not cleared in time: now a normal Job');
+    happened(state, 'bossMissed', job);
+    completeUnits(state, (job.cur ? [job.cur] : job.h || []).map(function (u) { return { job: job, unit: u }; }));
+  }
+
+  // ---------- Rework ----------
+  // The page holds a Rework back, and stops a running one's clock, while the board can't be seen and the week still runs
+  // (specialHold): the phone's perk sheet, or another browser tab.
+  let specialHold = false;
+  function holdSpecials(on) { specialHold = !!on; }
+  // Jobs that cleared and were settled earlier this month; not an Escalation or a Golden Job, and not one that rose this year.
+  function reworkCandidates(state) {
+    const first = state.week - weekOfMonth(state) + 1;
+    return state.jobs.filter(function (j) {
+      return j.stage === 'cleared' && j.settledWeek !== null && j.settledWeek >= first && j.settledWeek < state.week && j.clearedWeek >= first &&
+        !j.special && !j.wasEscalation && j.roseYear !== state.year;
+    });
+  }
+  function startRework(state) {
+    const c = state.config.special.rework, sp = state.special;
+    sp.today.reworkAt = null;
+    const list = reworkCandidates(state);
+    if (!list.length) return;
+    const job = weighted(state, 'special', list, function (j) { return workSum(j.work.construction) + c.perHousing * j.housings; });
+    const line = state.settlements.reduce(function (a, s) { return a || s.lines.find(function (l) { return l.jobId === job.id && s.week === job.settledWeek; }); }, null);
+    const seconds = reworkSeconds(state);
+    job.roseYear = state.year;
+    sp.rework = { jobId: job.id, name: job.name, hub: job.hub, passings: line ? line.raw : job.passings, hits: 0, riseMs: c.riseMs, seconds: seconds, leftMs: seconds * 1000 };
+    sp.count.reworks++;
+    happened(state, 'rework', job, { passings: sp.rework.passings, hits: c.hits, seconds: seconds });
+  }
+  // ms of real time pass: it rises, then its countdown runs; at 0 it got away. It can be hit from the first moment.
+  function reworkTick(state, ms) {
+    const r = state.special.rework;
+    if (!r || !(ms > 0) || specialHold) return;
+    const up = Math.min(r.riseMs, ms);
+    r.riseMs -= up;
+    r.leftMs -= ms - up;
+    if (r.leftMs <= 1e-6) missRework(state);
+  }
+  function missRework(state) {
+    const sp = state.special, r = sp.rework, next = state.week - weekOfMonth(state) + 1 + state.config.weeksPerMonth;
+    sp.rework = null;
+    sp.count.missed++; sp.count.lost += r.passings;
+    sp.missed.push({ jobId: r.jobId, name: r.name, hub: r.hub, passings: r.passings });
+    if (next <= totalWeeks(state)) sp.returns.push({ week: next, jobId: r.jobId });
+    happened(state, 'reworkMissed', r, { passings: r.passings });
+  }
+  // One hit on the Rework, whatever the speed or the click bonuses. { ok, left, kept } or { ok: false, reason }.
+  function hitRework(state, nowMs) {
+    if (!state.special.rework) return { ok: false, reason: 'No Rework is up.' };
+    if (!canRun(state)) return { ok: false, reason: 'Available while the week is running.' };
+    syncClock(state, nowMs);
+    const sp = state.special, r = sp.rework;
+    if (!r) return { ok: false, reason: 'The Rework got away.' };
+    r.hits++;
+    const left = state.config.special.rework.hits - r.hits;
+    if (left > 0) return { ok: true, jobId: r.jobId, left: left, kept: false };
+    sp.rework = null;
+    sp.count.kept++;
+    happened(state, 'reworkKept', r, { passings: r.passings });
+    return { ok: true, jobId: r.jobId, left: 0, kept: true };
+  }
+  // A Job a missed Rework took back arrives again: same number and passings, all of its work, no permit review or scope to
+  // draw again. It is a normal Job, on top of the week's own arrivals.
+  function bringBack(state, id) {
+    const old = jobById(state, id);
+    if (!old) return;
+    state.jobs = state.jobs.filter(function (j) { return j !== old; });
+    const job = materializeJob(state, { id: old.id, name: old.name, hub: old.hub, passings: old.passings, housings: old.housings,
+      permitRequired: old.permitRequired !== false, work: old.work, housingDetails: old.housingDetails, complexity: old.complexity, exposure: old.exposure, workScale: old.workScale });
+    job.permits = old.permits;
+    job.returned = true;
+    job.roseYear = old.roseYear;
+    jobNote(job, 'Returned after a missed Rework');
+    happened(state, 'returned', job);
+  }
+
+  // ---------- Special Jobs in the clock ----------
+  // The next moment one of them changes something: an Escalation's due date, a Rework's start or its countdown's end.
+  function specialNext(state) {
+    const sp = state.special, t = sp.today, from = (state.week - 1) * weekMs(state);
+    let next = Infinity;
+    if (t && t.reworkAt !== null && !sp.rework) next = Math.max(t.reworkAt, state.simMs);
+    if (sp.rework && !specialHold) next = Math.min(next, state.simMs + (sp.rework.riseMs + sp.rework.leftMs) * state.timeSpeed);
+    state.jobs.forEach(function (j) { if (j.dueAbs !== undefined && isBoss(j) && j.stage !== 'cleared') next = Math.min(next, Math.max(state.simMs, j.dueAbs - from)); });
+    return next;
+  }
+  function specialStep(state, realMs) {
+    const sp = state.special;
+    reworkTick(state, realMs);
+    state.jobs.filter(function (j) { return isBoss(j) && j.stage !== 'cleared' && j.dueAbs <= absNow(state) + EPS; }).forEach(function (j) { bossDue(state, j); });
+    if (sp.today && sp.today.reworkAt !== null && sp.today.reworkAt <= state.simMs + EPS) {
+      // The perk sheet is open: a little later. Near the week's end it rises anyway (the end waits for it), so it can't be dodged.
+      if (specialHold && state.simMs < 0.95 * weekMs(state)) sp.today.reworkAt = Math.min(0.95 * weekMs(state), state.simMs + 0.01 * weekMs(state));
+      else startRework(state);
+    }
+  }
+  // What a tile shows. Escalation: { kind, hp, max, workDone, dueDays }; Golden: { kind, meter, full, mult, bonus, estimate }.
+  function specialView(state, job) {
+    if (isBoss(job)) {
+      const h = job.hp[job.stage], open = job.cur ? [job.cur] : (job.h || []).filter(function (u) { return !u.done; });
+      return { kind: 'escalation', hp: h ? h.left : 0, max: h ? h.max : 0, workDone: open.every(function (u) { return u.progress >= u.work - WORK_TOL; }),
+        dueDays: Math.max(0, Math.ceil((job.dueAbs - absNow(state)) / dayMs(state) - 1e-6)) };
+    }
+    if (job.special === 'golden') return { kind: 'golden', meter: job.meter, full: state.config.special.golden.meter, per: (job.basePassings || job.passings) * (state.config.special.golden.to - state.config.special.golden.from) / state.config.special.golden.meter, mult: goldenMult(state, job), bonus: goldenBonus(state, job),
+      estimate: !!job.scoped && !job.scopeRevealed };
+    return null;
+  }
+  // The running Rework: { jobId, name, hub, passings, left (hits), hits, seconds (left), share (of its time left), rising, riseMs } or null.
+  function reworkView(state) {
+    const r = state.special && state.special.rework;
+    if (!r) return null;
+    return { jobId: r.jobId, name: r.name, hub: r.hub, passings: r.passings, hits: r.hits, left: state.config.special.rework.hits - r.hits, share: r.leftMs / (r.seconds * 1000), riseMs: r.riseMs, seconds: Math.ceil(r.leftMs / 1000 - 1e-6), rising: r.riseMs > 0 };
+  }
+
   function processArrivals(state) {
     const batches = state.schedule[state.week] || [];
     while (state.arrivalCursor < batches.length && batches[state.arrivalCursor].atMs <= state.simMs + EPS) {
@@ -1250,7 +1647,7 @@
     return true;
   }
   function otherActiveJob(state, job) {
-    return stageJobs(state, job.stage).find(function (j) { return j !== job && activeCount(j) > 0; }) || null;
+    return stageJobs(state, job.stage).find(function (j) { return j !== job && activeCount(j) > 0 && !isSpecial(j); }) || null;
   }
   // Effects that add work on the issue's milestone (shielded by its shields), and every kind that adds work (Rollback,
   // Contingency Route).
@@ -1262,11 +1659,12 @@
   // The milestone an effect acts on: its own stage (slot, slow, stop, later) or the issue's.
   function effStage(issue, eff) { return eff.stage || issue.stage; }
   function issueJob(state, issue) { return issue.jobId ? jobById(state, issue.jobId) || null : null; }
-  function activeJobs(state, stageId) { return stageJobs(state, stageId).filter(function (j) { return activeCount(j) > 0; }); }
+  // Special Jobs never get an issue, and an issue's effect on every active Job or another Job passes them by.
+  function activeJobs(state, stageId) { return stageJobs(state, stageId).filter(function (j) { return activeCount(j) > 0 && !isSpecial(j); }); }
   // An `other` effect's Job: the one named when the issue was built, while it is still active there; else null.
   function otherJob(state, issue) {
     const j = issue.otherJobId ? jobById(state, issue.otherJobId) : null;
-    return j && j.stage === issue.stage && activeCount(j) > 0 ? j : null;
+    return j && j.stage === issue.stage && activeCount(j) > 0 && !isSpecial(j) ? j : null;
   }
   function bonusAmount(state, eff) {
     if (typeof eff.amount === 'number') return eff.amount;
@@ -1653,7 +2051,7 @@
   // Build 17; the issue then waits for a Job there.)
   function eligibleStages(state, year, week) {
     const due = arrivalsDue(state, year, week), all = !!state.config.issues.eligibleAll;
-    return state.config.stages.map(function (st) { return st.id; }).filter(function (id) { return all || stageJobs(state, id).length > 0 || due.indexOf(id) >= 0; });
+    return state.config.stages.map(function (st) { return st.id; }).filter(function (id) { return all || stageJobs(state, id).some(function (j) { return !isSpecial(j); }) || due.indexOf(id) >= 0; });
   }
   // Each eligible milestone's chance of the week's issue (spec 1.1 and 10.2), among those with issues to pick that month
   // (fun ones aside). Weight: blend x an even share plus (1 - blend) x its share of the active exposure (even on a board
@@ -1665,7 +2063,7 @@
     });
     const exp = {};
     let tot = 0;
-    elig.forEach(function (id) { exp[id] = stageJobs(state, id).reduce(function (a, j) { return a + (activeCount(j) > 0 ? j.exposure : 0); }, 0); tot += exp[id]; });
+    elig.forEach(function (id) { exp[id] = stageJobs(state, id).reduce(function (a, j) { return a + (activeCount(j) > 0 && !isSpecial(j) ? j.exposure : 0); }, 0); tot += exp[id]; });
     const blend = typeof iss.blend === 'number' ? iss.blend : 0.5, sw = iss.stageWeight || {};
     const w = {};
     let wt = 0;
@@ -1758,7 +2156,9 @@
     const cards = cardsInWeek(state, year, week), base = planBase(state, year, week), pending = pendingFor(state, year, week);
     plan.base = base;
     const test = testIssue(state, year, week);
-    if (test && test.tpl) { plan.atMs = TEST_AT * wk; plan.stage = test.tpl.stage; plan.templateId = test.tpl.id; plan.test = true; }
+    if (test && test.tpl) { moveSpecial(state, year, week); plan.atMs = TEST_AT * wk; plan.stage = test.tpl.stage; plan.templateId = test.tpl.id; plan.test = true; }
+    // A week an Escalation or a Rework starts in has no issue. The draws above are made all the same.
+    else if (specialWeek(state, year, week)) { plan.special = true; return plan; }
     else if (!test) {
       const p = withAdds(state, base, cardAdds(state, cards));
       let r = roll, stage = null;
@@ -1823,6 +2223,7 @@
   // base and the adds already held; a moved-in issue is picked from that milestone's pool and goes through every cancel.
   // Then the given cards' cancels. Draws only from the cards stream, and only when such a card can act.
   function cardOdds(state, plan, cards, held) {
+    if (plan.special) return plan; // a special Job's week keeps clear of issues
     const all = held || cards;
     let moved = false;
     cards.forEach(function (card) {
@@ -2369,10 +2770,11 @@
     const cfg = state.config.followUp, job = state.jobs.find(j => j.id === jobId);
     if (!cfg || !job || !stageById(state, job.stage)) return { available: false, reason: 'Follow Up unavailable.' };
     const off = stopBy(state, job.stage);
+    const special = takesHits(state, job);
     const reason = !canRun(state) ? 'Available while the week is running.' :
       !activeCount(job) ? 'This Job is waiting for a slot.' :
-      off ? off + ': ' + stageById(state, job.stage).name + ' does no work now.' : '';
-    return { stage: job.stage, workDays: clickWorkDays(state) * clickMult(state, job.stage), available: !reason, reason };
+      !special && off ? off + ': ' + stageById(state, job.stage).name + ' does no work now.' : '';
+    return { stage: job.stage, workDays: special ? 0 : clickWorkDays(state) * clickMult(state, job.stage), hit: special ? hitWorth(state, job.stage) : 0, available: !reason, reason };
   }
   // Clicks count in game time: a manual click (per real second) is worth the 1x value times the speed, so a steady clicking
   // pace credits the same work per game week at every speed (see config followUp).
@@ -2380,8 +2782,9 @@
   // Tech tree line 1 second upgrade: Follow Ups on the milestone's Jobs are worth more.
   // Cards v2, rule 3: click cards (clickPct adds to the tree's %, clickTimes multiplies) count for Follow Ups and for the
   // automatic ones alike (runAutos uses this too). A stopped milestone (Planning Offsite) gets no work from either.
-  function clickMult(state, stageId) {
-    if (stopped(state, stageId)) return 0;
+  function clickMult(state, stageId) { return stopped(state, stageId) ? 0 : clickBonus(state, stageId); }
+  // The click bonuses alone: hits on Special Jobs still count in a stopped milestone.
+  function clickBonus(state, stageId) {
     const times = cardEffects(state, 'click', 'clickTimes', stageId).reduce(function (m, x) { return m * x.value; }, 1);
     return (1 + (T.value(state, stageId, 'click') + cardSum(state, 'click', 'clickPct', stageId)) / 100) * times;
   }
@@ -2397,8 +2800,11 @@
     const target = activeUnits(state).filter(u => u.job.id === jobId && !u.shadow)
       .sort((a,b) => (a.unit.work-a.unit.progress)-(b.unit.work-b.unit.progress))[0];
     if (!target) return { ok: false, reason: 'No active work to follow up on.' };
-    const want = fixedClicks > 0 ? state.config.followUp.workDaysPerClickAt1x * fixedClicks * clickMult(state, v.stage) : v.workDays;
-    const work = Math.min(want, target.unit.work - target.unit.progress);
+    const want = (fixedClicks > 0 ? state.config.followUp.workDaysPerClickAt1x * fixedClicks : clickWorkDays(state)) * clickMult(state, v.stage);
+    // A Special Job takes a hit instead of work, and what is left of its last hit is not turned into work.
+    const hits = fixedClicks > 0 ? fixedClicks : 1, own = takesHits(state, target.job);
+    const hit = own ? specialHit(state, target.job, tenths(hitWorth(state, v.stage) * hits)) : 0;
+    const work = own ? 0 : Math.min(want, target.unit.work - target.unit.progress);
     target.unit.progress += work;
     // Redline Party (rule 3: the player's own clicks only): the same click also lands on the next active Jobs of the
     // milestone in line after this one (then from the front), each on its unit nearest done.
@@ -2410,7 +2816,13 @@
         const u = activeUnits(state).filter(function (x) { return x.job === j && !x.shadow; })
           .sort(function (a, b) { return (a.unit.work - a.unit.progress) - (b.unit.work - b.unit.progress); })[0];
         if (!u) return;
+        if (takesHits(state, j)) {
+          const h = specialHit(state, j, tenths(hitWorth(state, v.stage) * hits));
+          if (h) also.push({ jobId: j.id, workDays: 0, hit: h, unit: u });
+          return;
+        }
         const w = Math.min(want, u.unit.work - u.unit.progress);
+        if (!(w > 0)) return;
         u.unit.progress += w;
         also.push({ jobId: j.id, workDays: w, unit: u });
       });
@@ -2427,7 +2839,8 @@
     completeUnits(state, [target].concat(also.map(function (x) { return x.unit; })));
     fillSlots(state);
     const out = { ok: true, jobId: target.job.id, workDays: work };
-    if (also.length) out.also = also.map(function (x) { return { jobId: x.jobId, workDays: x.workDays }; });
+    if (hit) out.hit = hit;
+    if (also.length) out.also = also.map(function (x) { return x.hit ? { jobId: x.jobId, workDays: 0, hit: x.hit } : { jobId: x.jobId, workDays: x.workDays }; });
     return out;
   }
   function advance(state, dtMs) {
@@ -2451,6 +2864,7 @@
       if (batch) next = Math.min(next, Math.max(batch.atMs, state.simMs));
       next = Math.min(next, Math.max(state.reserveCheckMs, state.simMs));
       if (state.issuePlan) next = Math.min(next, Math.max(state.issuePlan.atMs, state.simMs));
+      next = Math.min(next, specialNext(state));
       state.tempMods.forEach(function (m) { const t = m.untilAbs - weekStartAbs; if (t > state.simMs) next = Math.min(next, t); });
       // Abilities: the end of a lasting effect (Night Shift's speed changes there), and the auto-clickers' next click.
       const wk0 = gameWeeks(state) - state.simMs / total;
@@ -2466,6 +2880,7 @@
       units.forEach(function (u) { u.unit.progress += u.rate * step; });
       state.simMs = next;
       completeUnits(state, units);
+      specialStep(state, step / state.timeSpeed);
       const now = absNow(state);
       state.tempMods = state.tempMods.filter(function (m) { return m.untilAbs > now + EPS; });
       endAbilityEffects(state);
@@ -2476,7 +2891,9 @@
       checkReserve(state);
       fillSlots(state);
     }
-    if (!state.issue && state.simMs >= total - EPS) {
+    // The week's end waits for a Rework (a player who speeds up can reach it first): the rest of the time runs its countdown.
+    if (state.special.rework && state.simMs >= total - EPS) reworkTick(state, (dtMs - (state.simMs - start)) / state.timeSpeed);
+    if (!state.issue && !state.special.rework && state.simMs >= total - EPS) {
       state.simMs = total;
       weekEndCards(state);
       // 17.0 step 6: a card's timed slot (Spare Parts Van) keeps the workdays it has left for next week. Issues v2 (spec
@@ -2497,6 +2914,14 @@
   }
   // End-of-Week Flush: when the week ends, every Job of the milestone more than the card's share done (each unit of work,
   // active or waiting) finishes it.
+  // Finishes these units at the week's end (units: the list to complete after). An Escalation's last unit only has its work
+  // done and keeps its place. False when nothing was left to do.
+  function finishUnits(job, list, units) {
+    const keep = bossUnit(job);
+    const todo = list.filter(function (u) { return u !== keep || u.progress < u.work - WORK_TOL; });
+    todo.forEach(function (u) { u.progress = u.work; if (u !== keep) { u.active = true; units.push({ job: job, unit: u }); } });
+    return todo.length > 0;
+  }
   function weekEndCards(state) {
     let moved = false;
     state.config.stages.forEach(function (st) {
@@ -2507,7 +2932,7 @@
       stageJobs(state, st.id).forEach(function (job) {
         const list = job.cur ? [job.cur] : job.h.filter(function (h) { return !h.done; });
         if (!list.length || !list.every(function (u) { return u.work > 0 && u.progress / u.work > over + 1e-9; })) return;
-        list.forEach(function (u) { u.active = true; u.progress = u.work; units.push({ job: job, unit: u }); });
+        if (!finishUnits(job, list, units)) return;
         jobNote(job, st.name + ': ' + fx[0].def.name + ' finished it at the week\'s end');
       });
       if (units.length) { completeUnits(state, units); moved = true; }
@@ -2520,7 +2945,7 @@
       stageJobs(state, st.id).forEach(function (job) {
         const left = job.h ? job.h.filter(function (h) { return !h.done; }) : [];
         if (left.length !== 1 || !(left[0].work > 0 && left[0].progress / left[0].work > over + 1e-9)) return;
-        left[0].active = true; left[0].progress = left[0].work; units.push({ job: job, unit: left[0] });
+        if (!finishUnits(job, left, units)) return;
         jobNote(job, st.name + ': ' + fx[0].def.name + ' finished its last housing at the week\'s end');
       });
       if (units.length) { completeUnits(state, units); moved = true; }
@@ -2534,7 +2959,7 @@
         const list = job.cur ? [job.cur] : job.h;
         const work = list.reduce(function (a, u) { return a + u.work; }, 0), done = list.reduce(function (a, u) { return a + Math.min(u.work, u.progress); }, 0);
         if (!(work > 0 && done / work > over + 1e-9)) return;
-        list.filter(function (u) { return !u.done; }).forEach(function (u) { u.active = true; u.progress = u.work; units.push({ job: job, unit: u }); });
+        if (!finishUnits(job, list.filter(function (u) { return !u.done; }), units)) return;
         jobNote(job, st.name + ': ' + fx[0].def.name + ' finished it at the week\'s end');
       });
       if (units.length) { completeUnits(state, units); moved = true; }
@@ -2565,11 +2990,21 @@
     return advanced;
   }
 
+  // Which of the run's speeds this is (0 = slowest), or -1. Compared with a tolerance: 4/3 and 8/3 are not exact numbers.
+  function speedIndex(state, speed) {
+    const v = speed === undefined ? state.timeSpeed : speed;
+    return state.config.timeSpeeds.findIndex(function (x) { return Math.abs(x - v) < 1e-6; });
+  }
+  // The speed's name for the player and the stats ('slow', 'medium', 'fast'); the player never sees a multiplier.
+  function speedName(state, speed) { return stats.speedKey(state.config, speed === undefined ? state.timeSpeed : speed); }
+  // How long a week lasts at a speed, in real seconds (120 / 90 / 45).
+  function weekRealSeconds(state, speed) { return Math.round(state.config.weekSeconds / (speed === undefined ? state.timeSpeed : speed) * 10) / 10; }
   function setTimeSpeed(state, speed, nowMs) {
-    if (!state.config.timeSpeeds.includes(speed) || state.issue || !['ready', 'running'].includes(state.phase)) return { ok: false };
+    const i = speedIndex(state, speed);
+    if (i < 0 || state.issue || !['ready', 'running'].includes(state.phase)) return { ok: false };
     syncClock(state, nowMs);
     if (state.issue || !['ready', 'running'].includes(state.phase)) return { ok: false };
-    state.timeSpeed = speed;
+    state.timeSpeed = state.config.timeSpeeds[i];
     return { ok: true };
   }
 
@@ -2609,6 +3044,7 @@
     state.weekPlan = plan;
     state.issuePlan = plan.atMs === null ? null : { atMs: plan.atMs, stage: plan.stage, templateId: plan.templateId };
     if (state.abilities) autoState(state).next = AUTO_MS;
+    startSpecials(state);
     processArrivals(state);
     weekStartCards(state);
     quietStart(state);
@@ -2626,7 +3062,7 @@
       cardEffects(state, 'weekStart', 'expedite', st.id).forEach(function (x) {
         let n = x.value;
         queueOrder(state, st.id).forEach(function (job) {
-          if (n <= 0 || !job.cur || job.cur.active || state.bonusBank < x.effect.cost - 1e-9) return;
+          if (n <= 0 || !job.cur || job.cur.active || job.bumped || state.bonusBank < x.effect.cost - 1e-9) return;
           cardSpend(state, x.def, x.effect.cost);
           job.cur.progress = Math.max(job.cur.progress, job.cur.work * x.effect.pct / 100);
           jobNote(job, st.name + ': ' + x.def.name + ' started it ' + x.effect.pct + '% done');
@@ -2674,10 +3110,13 @@
     const order = queueOrder(state, job.stage);
     const idx = order.indexOf(job);
     if (idx < 0) return { ok: false, reason: 'That Job has no queued work to move.' };
+    if (isBoss(job)) return { ok: false, reason: 'An Escalation is always first in its queue.' };
+    const top = order.findIndex(function (j) { return !isBoss(j); });
+    if (idx === top && top > 0 && dir !== 'down') return { ok: false, reason: 'Nothing goes ahead of an Escalation.' };
     let swap = null;
     if (dir === 'up' && idx > 0) swap = order[idx - 1];
     else if (dir === 'down' && idx < order.length - 1) swap = order[idx + 1];
-    else if (dir === 'front' && idx > 0) { job.seq = order[0].seq - 1; playerMoved(job); return { ok: true }; }
+    else if (dir === 'front' && idx > top) { job.seq = order[top].seq - 1; playerMoved(job); return { ok: true }; }
     if (!swap) return { ok: false, reason: 'Already at that end of the queue.' };
     const t = job.seq; job.seq = swap.seq; swap.seq = t;
     playerMoved(job);
@@ -2698,14 +3137,24 @@
     eligible.forEach(function (j) { j.settledWeek = state.week; });
     if (weekOfMonth(state) >= state.config.weeksPerMonth) monthCards(state);
     weekCards(state);
-    const treeBonus = treeWeekBonuses(state, eligible, result).concat(cardWeekBonuses(state), fiscalWeekLines(state, result));
+    // Special Jobs: the passings this week's missed Reworks took back. The month, the year, Over Goal and the quarter budget
+    // read the net number; every other card reads what really cleared (clearedRaw).
+    const missed = state.special.missed, lost = missed.reduce(function (a, m) { return a + m.passings; }, 0);
+    const treeBonus = treeWeekBonuses(state, eligible, result).concat(cardWeekBonuses(state), fiscalWeekLines(state, result, lost));
     const audit = auditLine(state, eligible, result.lines, result.weeklyBonuses.concat(treeBonus));
     if (audit) treeBonus.push(audit);
+    Array.prototype.push.apply(treeBonus, specialLines(state));
     if (treeBonus.length) {
       result.weeklyBonuses = result.weeklyBonuses.concat(treeBonus);
       result.bonusPassings += treeBonus.reduce(function (a, b) { return a + b.amount; }, 0);
     }
 
+    if (missed.length) {
+      result.clearedRaw = result.rawPassings;
+      result.rawPassings -= lost;
+      result.missed = missed;
+      state.special.missed = [];
+    }
     const spent = state.cardSpent;
     delete state.cardSpent;
     const settlement = deepFreeze(Object.assign({ week: state.week, cardsInEffect: clone(activeCards(state)) }, clone(result), spent ? { spent: spent } : {}));
@@ -2770,9 +3219,10 @@
   function weeksOf(state, from, to, now) {
     return state.settlements.filter(function (s) { return s.week >= from && s.week <= to && s.week !== now.week; }).concat(now.week >= from && now.week <= to ? [now] : []);
   }
-  function weightedRaw(state, list) { return list.reduce(function (a, s) { return a + s.rawPassings * weekWeight(state, s); }, 0); }
+  function weightedRaw(state, list) { return list.reduce(function (a, s) { return a + (s.clearedRaw === undefined ? s.rawPassings : s.clearedRaw) * weekWeight(state, s); }, 0); }
   function absWeek(state) { return ((state.year || 1) - 1) * totalWeeks(state) + state.week; }
-  function fiscalWeekLines(state, result) {
+  function fiscalWeekLines(state, result, lost) {
+    const net = result.rawPassings - (lost || 0);
     const out = [], wpm = state.config.weeksPerMonth, now = { week: state.week, lines: result.lines, rawPassings: result.rawPassings, cardsInEffect: activeCards(state) };
     const close = weekOfMonth(state) >= wpm, first = state.week - weekOfMonth(state) + 1;
     const line = function (card, amount, reason, when) {
@@ -2801,11 +3251,11 @@
             short.length ? short.length + ' week' + (short.length === 1 ? '' : 's') + ' had fewer than ' + e.minJobs + ' clears' : 'every week had ' + e.minJobs + '+ clears: ' + pct(e.share) + ' of the month\'s raw passings', 'month');
         }
         if (close && e.type === 'overGoal') {
-          const raw = state.totals.rawPassings + result.rawPassings, target = monthView(state).target;
+          const raw = Math.max(0, state.totals.rawPassings + net), target = monthView(state).target;
           line(card, raw > target ? Math.round((raw - target) * e.share) : 0, raw > target ? 'the month beat its goal by ' + (raw - target) + ': ' + pct(e.share) + ' of that' : 'the month did not beat its goal', 'month');
         }
         if (close && e.type === 'comeback') {
-          const target = monthView(state).target, before = state.totals.rawPassings, raw = before + result.rawPassings, behind = before < e.below * target - 1e-9;
+          const target = monthView(state).target, before = state.totals.rawPassings, raw = Math.max(0, before + net), behind = before < e.below * target - 1e-9;
           line(card, behind && raw > target ? Math.round(weightedRaw(state, weeksOf(state, first, state.week, now)) * e.share) : 0,
             !behind ? 'not behind after Week ' + (wpm - 1) + ' (' + before + ' of ' + target + ')' : raw > target ? 'behind after Week ' + (wpm - 1) + ', then beat the goal: ' + pct(e.share) + ' of the month\'s raw passings' : 'behind after Week ' + (wpm - 1) + ', and the month did not beat its goal', 'month');
         }
@@ -2955,12 +3405,13 @@
     const t = state.config.tree, i = t ? t.closeWeeks.indexOf(state.week) : -1;
     if (i < 0 || !t.quarterBudget) return null;
     const from = i ? t.closeWeeks[i - 1] : 0;
-    const raw = state.settlements.reduce(function (a, s) { return s.week > from && s.week <= state.week ? a + s.rawPassings : a; }, 0);
+    const raw = Math.max(0, state.settlements.reduce(function (a, s) { return s.week > from && s.week <= state.week ? a + s.rawPassings : a; }, 0));
     return { quarter: i + 1, rawPassings: raw, share: t.quarterBudget, budget: Math.round(raw * t.quarterBudget) };
   }
 
   function addBonus(state, raw, bonus) {
-    state.totals.rawPassings += raw; state.runTotals.rawPassings += raw;
+    // A week can be below 0 (a missed Rework); the month and the year never are.
+    state.totals.rawPassings = Math.max(0, state.totals.rawPassings + raw); state.runTotals.rawPassings = Math.max(0, state.runTotals.rawPassings + raw);
     state.totals.bonusPassings += bonus; state.runTotals.bonusPassings += bonus;
     state.bonusBank += bonus;
   }
@@ -3281,6 +3732,8 @@
   function endsSeed(seeds) { return ((seeds.scope ^ 0x2f6e1d3b) >>> 0); }
   // The cards' own random rolls (Build 17: issue odds and the other card chances), so a hand without them draws as before.
   function cardsSeed(seeds) { return ((seeds.scope ^ 0x6a09e667) >>> 0); }
+  // Special Jobs' own rolls (Build 19). The year's weeks come from this seed and the year alone (planSpecials).
+  function specialSeed(seeds) { return ((seeds.scope ^ 0x3c6ef372) >>> 0); }
   // Construction Manager's reserve: card (a draft card, or null), year and week (the draft it was reserved in), month (its
   // index, for "Reserved in August"); used (reserves this month) and key ('year:month index' of that count).
   function newCardReserve() { return { card: null, year: null, week: null, month: null, used: 0, key: null }; }
@@ -3517,7 +3970,7 @@
     // Settled Jobs leave the board; unfinished ones keep going, their times moved back one year so durations stay right.
     const weeks = totalWeeks(state), shift = weeks * weekMs(state);
     state.jobs = state.jobs.filter(j => j.stage !== 'cleared');
-    state.jobs.forEach(j => { j.arrivedAbs -= shift; j.enteredAbs -= shift; j.arrivedWeek -= weeks; });
+    state.jobs.forEach(j => { j.arrivedAbs -= shift; j.enteredAbs -= shift; j.arrivedWeek -= weeks; if (j.dueAbs !== undefined) j.dueAbs -= shift; });
     Object.assign(state, {
       year: state.year + 1, week: 1, phase: 'ready', paused: false, issue: null, issuePlan: null, weekPlan: null, issueSeenYear: [], issueLast: {},
       simMs: 0, runComplete: false,
@@ -3530,6 +3983,8 @@
     // The tech tree is the Project's: every unlock and level carries over (only its weekly counter starts again).
     if (state.tree) state.tree.week = { designStarts: 0 };
     state.schedule = buildSchedule(state);
+    state.special = newSpecial(state.special);
+    planSpecials(state);
     state.stats = stats.create(state.config);
     fillSlots(state);
     dealOpeningDraft(state); // from the opening stream, which continues from Year 1
@@ -3572,7 +4027,7 @@
   //   window: { key, slots } (the slots as a quarter close found them), avoided: { jobId, title, at } (Pre-Submittal) }
   // Cooldowns and lasting effects count game time (gameWeeks), so they run on through quarter closes and into the next
   // year, and stop whenever the board stops.
-  const AUTO_MS = 1000; // auto-clickers: one tick per second of game time at 1x (each adds its clicks per second)
+  const AUTO_MS = 1000; // auto-clickers: one tick per second of game time (each adds its clicks per second)
   function newAbilities() {
     return { slots: [null, null, null], readyAt: {}, armed: {}, effects: [], forecast: null, log: [], fired: null,
       auto: { next: AUTO_MS, acc: {}, count: {}, work: {} }, window: null, avoided: null };
@@ -3682,7 +4137,8 @@
       case 'forecast': {
         const p = comingPlan(state);
         ab.forecast = { year: p.year, week: p.week };
-        text = p.stage ? (issueTitle(state, p.templateId) || 'The next issue') + ' will hit ' + STAGE_WORD[p.stage] + '.' : 'no issue is coming next week.';
+        const sp = specialWeek(state, p.year, p.week);
+        text = p.stage ? (issueTitle(state, p.templateId) || 'The next issue') + ' will hit ' + STAGE_WORD[p.stage] + '.' : sp ? SPECIAL_COMING[sp.kind] + ' next week, and no issue.' : 'no issue is coming next week.';
         break;
       }
       case 'node-split': fx = { count: a.count, total: a.count }; break;
@@ -3889,7 +4345,7 @@
     const p = at(state.nextIssuePlan) || at(state.weekPlan) || { atMs: f.stage ? 0 : null, stage: f.stage || null, templateId: null };
     const off = p.off ? Object.assign({}, p.off, { title: issueTitle(state, p.off.templateId) }) : null;
     return { year: f.year, week: f.week, stage: p.atMs === null ? null : p.stage, templateId: p.atMs === null ? null : p.templateId || null,
-      title: p.atMs === null ? null : issueTitle(state, p.templateId), off: off,
+      title: p.atMs === null ? null : issueTitle(state, p.templateId), off: off, special: (specialWeek(state, f.year, f.week) || {}).kind || null,
       current: f.year === state.year && f.week === state.week && state.phase !== 'ready' };
   }
   // Milestones that auto-click (one stopwatch each): the line D circle opens one, and so does a perk card that auto-clicks
@@ -3909,7 +4365,10 @@
   function autoRate(state, stage) { return T.value(state, stage, 'auto') + T.value(state, stage, 'autoRate') + cardAutoRate(state, stage); }
   function autoWeight(state, stage) { return 1 + T.value(state, stage, 'autoWeight') / 100; }
   function autoTargets(state, stage) {
-    const jobs = stageJobs(state, stage).filter(function (j) { return activeCount(j) > 0; });
+    // An Escalation first, then a Golden Job below ×3, then the rest.
+    const place = function (j) { return isBoss(j) ? 0 : takesHits(state, j) ? 1 : 2; };
+    const jobs = stageJobs(state, stage).filter(function (j) { return activeCount(j) > 0; })
+      .map(function (j, i) { return { j: j, i: i }; }).sort(function (a, b) { return place(a.j) - place(b.j) || a.i - b.i; }).map(function (x) { return x.j; });
     if (T.ownedOf(state, stage, 'autoAll')) return jobs;
     return jobs.slice(0, T.ownedOf(state, stage, 'autoSecond') ? 2 : 1);
   }
@@ -3933,7 +4392,16 @@
       if (!clicks) return;
       const each = state.config.followUp.workDaysPerClickAt1x * clickMult(state, stage) * autoWeight(state, stage);
       let landed = 0;
+      let struck = 0;
       autoTargets(state, stage).forEach(function (job) {
+        if (takesHits(state, job)) {
+          const h = specialHit(state, job, tenths(state.config.special.hit * clickBonus(state, stage) * autoWeight(state, stage) * clicks));
+          au.count[stage] = (au.count[stage] || 0) + clicks;
+          struck += h;
+          (job.cur ? [job.cur] : job.h.filter(function (u) { return u.active; })).forEach(function (u) { done.push({ job: job, unit: u }); });
+          if (autoListener) autoListener({ state: state, jobId: job.id, stage: stage, clicks: clicks, workDays: 0, hit: h });
+          return;
+        }
         const unit = (job.cur ? [job.cur] : job.h.filter(function (h) { return h.active; }))
           .sort(function (a, b) { return (a.work - a.progress) - (b.work - b.progress); })[0];
         const w = Math.max(0, Math.min(each * clicks, unit.work - unit.progress));
@@ -3944,7 +4412,7 @@
         done.push({ job: job, unit: unit });
         if (autoListener) autoListener({ state: state, jobId: job.id, stage: stage, clicks: clicks, workDays: w });
       });
-      if (landed > 0) stats.onFollowUp(state, 'crew', landed, 0, null, clicks);
+      if (landed > 0 || struck > 0) stats.onFollowUp(state, 'crew', landed, 0, null, clicks);
     });
     if (done.length) { completeUnits(state, done); fillSlots(state); }
   }
@@ -3966,7 +4434,7 @@
   return {
     DAYS: DAYS, RARITIES: RARITIES, RARITY_NAMES: RARITY_NAMES,
     createGame: createGame, newRun: newRun, dealOpeningDraft: dealOpeningDraft, pickOpening: pickOpening,
-    startWeek: startWeek, syncClock: syncClock, setTimeSpeed: setTimeSpeed, advance: advance,
+    startWeek: startWeek, syncClock: syncClock, setTimeSpeed: setTimeSpeed, speedIndex: speedIndex, speedName: speedName, weekRealSeconds: weekRealSeconds, advance: advance,
     pause: pause, resume: resume, canReorder: canReorder, reorder: reorder,
     buildIssue: buildIssue, resolveIssue: resolveIssue, endWeek: endWeek, continueToNextMonth: continueToNextMonth, pickCard: pickCard, dealCards: dealCards,
     rerollDraft: rerollDraft, upgradeOptions: upgradeOptions, upgradePerk: upgradePerk, skipDraft: skipDraft, nextRarity: nextRarity,
@@ -3976,7 +4444,7 @@
     stageJobs: stageJobs, queueOrder: queueOrder, activeCount: activeCount, queuedCount: queuedCount,
     stageSlots: stageSlots, speedBonus: speedBonus, rate: rate, perk: perk, family: family, cardDef: cardDef, cardEffects: cardEffects, cardSum: cardSum, describeCard: describeCard, cardCounter: cardCounter, cardStatus: cardStatus, cardWarnings: cardWarnings,
     boostedValue: boostedValue, bottleneck: bottleneck, slotCardOf: slotCardOf, useReadyCard: useReadyCard, readyEffects: readyEffects,
-    clickMult: clickMult, draftPool: draftPool, activeUnits: activeUnits, offerIds: offerIds, cardSlug: cardSlug,
+    clickMult: clickMult, clickBonus: clickBonus, planSpecials: planSpecials, newSpecial: newSpecial, specialSeed: specialSeed, specialWeek: specialWeek, specialView: specialView, reworkView: reworkView, reworkSeconds: reworkSeconds, hitRework: hitRework, holdSpecials: holdSpecials, reworkCandidates: reworkCandidates, draftPool: draftPool, activeUnits: activeUnits, offerIds: offerIds, cardSlug: cardSlug,
     cardOdds: cardOdds, heldFamilies: heldFamilies, drawWeight: drawWeight, cardsSeed: cardsSeed, clearWeight: clearWeight,
     upgradeIssueKinds: upgradeIssueKinds, sendBackWork: sendBackWork, issueSpeed: issueSpeed, issueEffect: issueEffect, issueWarnings: issueWarnings, optionNotes: optionNotes, weekIssues: weekIssues, issueKind: issueKind, NOTES_KEPT: NOTES_KEPT, stopBy: stopBy, describeEffect: describeEffect,
     jobById: jobById, jobView: jobView, whereIs: whereIs, pushDetail: pushDetail, clockView: clockView, monthView: monthView, fiscalYearView: fiscalYearView, monthMet: monthMet,

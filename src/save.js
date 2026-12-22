@@ -25,6 +25,10 @@
 // Ready cards (state.readyCards), the previous draft's families (state.lastDraft), the open draft's shown families
 // (state.draft.shown), and on Jobs: sentBack (times sent back to an earlier milestone), slotCard (the card whose extra slot
 // it started in, by milestone) and moved (milestones where the player reordered it).
+// Version 10 (Build 19, Special Jobs; it stays 10 for all of release 19.0) has the new week: 120 / 90 / 45 real seconds at three
+// speeds, so every stored game time doubled, and real time per speed is counted under the speed's name (stats.speedKey).
+// It also has the Special Jobs: their rules (state.config.special), random stream (rng.special) and state (state.special), and
+// on Jobs: special, hp and dueAbs, or meter; wasEscalation, returned, roseYear, bumped (it made room for an Escalation). A save without them is filled in on load.
 // The gameplay snapshot never holds timers, pointer, focus, hover or Crew Check-In state.
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
@@ -40,15 +44,15 @@
   'use strict';
 
   const FORMAT = 'idlepm-save';
-  const VERSION = 9;
-  const BUILD = '18';                  // game build; also recorded in each run's metadata when it starts
+  const VERSION = 10;
+  const BUILD = '19';                  // game build; also recorded in each run's metadata when it starts
   const KEYS = { run: 'idlepm:run', history: 'idlepm:history', historyDamaged: 'idlepm:history-damaged', lock: 'idlepm:lock', ping: 'idlepm:ping', probe: 'idlepm:probe' };
   const CHECKPOINT_MS = 5000;          // autosave interval while a week is running
   const MAX_IMPORT_CHARS = 20 * 1024 * 1024;
   const SEED_MAX = 4294967295;         // seeds are 32-bit unsigned integers
   const RANDOM_SEED_MAX = 999999999;   // random seeds stay at most 9 digits so they are easy to type
   const PHASES = ['opening', 'ready', 'running', 'friday', 'draft', 'recap'];
-  const RNG_STREAMS = ['arrivals', 'issues', 'draft', 'opening', 'risk', 'reroll', 'scope', 'reserve', 'reserveBase', 'ends', 'cards'];
+  const RNG_STREAMS = ['arrivals', 'issues', 'draft', 'opening', 'risk', 'reroll', 'scope', 'reserve', 'reserveBase', 'ends', 'cards', 'special'];
 
   // Older saves are upgraded one version at a time: MIGRATIONS[n] turns a version-n envelope into version n+1.
   // A later phase that adds fields (stat counters, history) adds a step here that marks them not tracked.
@@ -212,8 +216,44 @@
       });
       if (removed) { s.bonusBank += refund; s.tree.capRefund = { refund: refund, levels: removed }; }
       return e;
+    },
+    // v9 (Build 18) -> v10 (Build 19): the new week length and speeds (Special Jobs spec, section 1). A week went from 60 to
+    // 120 game seconds, so the run's week and every stored game time double (a test run's own week length too): the board
+    // stands at the same day and hour, a running effect and a planned issue keep their workdays. A click is worth half, so
+    // clicks do the same work per game week. The value is this build's, not the old one halved: the step from version 2
+    // already copies it, and it must be halved only once. 1x becomes slow, 1.5x medium, 3x and 5x fast. Real time played at
+    // the old speeds stays as it was, under the old keys ("Older speeds" in the stats).
+    // Not scaled, as they are not in game ms: cooldowns and ability effects (weeks), effects' days, work (workdays).
+    9: function (e) {
+      e.version = 10;
+      const s = e.state, c = s.config, k = WEEK_SCALE_10;
+      E.upgradeIssueKinds(s); // a version 9 save made before Build 18's effect kinds (an unreleased build's); no change otherwise
+      // Numbers only: an unset time is null, missing or the saved form of Infinity.
+      const scale = function (o, keys) { if (o) keys.forEach(function (n) { if (typeof o[n] === 'number') o[n] *= k; }); };
+      const old = c.timeSpeeds.indexOf(s.timeSpeed);
+      c.weekSeconds *= k;
+      c.timeSpeeds = CFG.timeSpeeds.slice();
+      c.followUp = JSON.parse(JSON.stringify(CFG.followUp));
+      s.timeSpeed = c.timeSpeeds[Math.min(Math.max(0, old), c.timeSpeeds.length - 1)];
+      scale(s, ['simMs', 'reserveCheckMs']);
+      Object.keys(s.schedule || {}).forEach(function (w) { (s.schedule[w] || []).forEach(function (b) { scale(b, ['atMs']); }); });
+      s.jobs.forEach(function (j) {
+        scale(j, ['arrivedAbs', 'enteredAbs', 'clearedAtMs']);
+        Object.keys(j.cardFlags || {}).forEach(function (f) { if (f.indexOf('handoff:') === 0) scale(j.cardFlags, [f]); });
+      });
+      s.tempMods.forEach(function (m) { scale(m, ['untilAbs', 'fromAbs', 'leftMs', 'fromLeftMs']); });
+      [s.issuePlan, s.weekPlan, s.nextIssuePlan, s.issue, s.lastIssueResult].concat(s.issueLog).forEach(function (x) { scale(x, ['atMs']); });
+      if (s.abilities) { scale(s.abilities.auto, ['next']); s.abilities.log.forEach(function (x) { scale(x, ['simMs']); }); }
+      const sim = s.stats && s.stats.sim;
+      if (sim && typeof sim === 'object') {
+        scale(sim, ['ms']);
+        Object.keys(sim.stages).forEach(function (id) { scale(sim.stages[id], ['busy', 'avail', 'queue']); });
+        ST.SPEED_NAMES.forEach(function (n) { sim.runMsBySpeed[n] = 0; });
+      }
+      return e;
     }
   };
+  const WEEK_SCALE_10 = 120 / 60; // Build 19's week over Build 18's, in game seconds
   // Build 14's line A second triangles (the auto-clickers) and their Build 15 ids; the old ids are line D's first upgrades.
   const AMP_RENAMES_15 = { 'ce-desk-autopilot': 'ce-capacity-planner', 'design-batch-plot': 'design-cad-station', 'permit-status-bot': 'permit-permit-clerk',
     'construction-check-in-radio': 'construction-crew-dispatch', 'activation-auto-provisioning': 'activation-cutover-desk' };
@@ -382,6 +422,21 @@
     check(Array.isArray(run.customOptions) && run.customOptions.every(function (x) { return typeof x === 'string'; }), 'the custom options list is invalid');
     check(run.build === undefined || typeof run.build === 'string', 'the run build is invalid');
   }
+  // Build 19: a save without Special Jobs (18.x, or 19.0 before they came) gets its rules and the special weeks still to
+  // come: the year's own plan for its seed, from the first week whose issue is not planned yet.
+  function fillSpecial(s) {
+    if (!isObj(s) || !isObj(s.config) || !isObj(s.rng) || !isObj(s.seeds) || !isObj(s.schedule) || !isInt(s.week, 1)) return; // validateRawState says what is wrong
+    if (!s.config.special) s.config.special = JSON.parse(JSON.stringify(CFG.special));
+    if (isObj(s.config.special.rework) && s.config.special.rework.hits === 12) s.config.special.rework.hits = CFG.special.rework.hits; // 12 was only in test builds of 19.0
+    if (isObj(s.config.special.rework) && !Array.isArray(s.config.special.rework.seconds)) s.config.special.rework.seconds = CFG.special.rework.seconds.slice(); // the same; a Rework already up keeps its 20
+    if (isObj(s.special) && isObj(s.special.rework) && s.special.rework.seconds === undefined) s.special.rework.seconds = 20;
+    if (isObj(s.config.special.escalation) && (!Array.isArray(s.config.special.escalation.hpScale) || s.config.special.escalation.hpScale.join() === '0.9,1.2')) s.config.special.escalation.hpScale = CFG.special.escalation.hpScale.slice(); // earlier test builds of 19.0; an Escalation on the board keeps its HP
+    if (s.rng.special === undefined) s.rng.special = E.specialSeed(s.seeds);
+    if (s.special) return;
+    s.special = E.newSpecial();
+    const p = s.nextIssuePlan;
+    E.planSpecials(s, p ? (p.year > s.year ? E.totalWeeks(s) : p.week) + 1 : s.phase === 'ready' || s.phase === 'opening' ? s.week : s.week + 1);
+  }
   function validateRawState(s) {
     check(isObj(s), 'game data is missing');
     const c = s.config;
@@ -395,7 +450,7 @@
     check(PHASES.indexOf(s.phase) >= 0, 'the phase is unknown');
     check(typeof s.paused === 'boolean', 'the pause flag is missing');
     check(typeof s.simMs === 'number' && s.simMs >= 0 && s.simMs <= c.weekSeconds * 1000 + 1e-6, 'the week clock is out of range');
-    check(c.timeSpeeds.indexOf(s.timeSpeed) >= 0, 'the game speed is invalid');
+    check(E.speedIndex(s) >= 0, 'the game speed is invalid');
     check(Array.isArray(s.jobs) && s.jobs.every(function (j) { return isObj(j) && typeof j.id === 'string'; }), 'the Job list is invalid');
     check(new Set(s.jobs.map(function (j) { return j.id; })).size === s.jobs.length, 'the Job list has duplicate IDs');
     check(isInt(s.nextId) && isInt(s.seq) && isInt(s.arrivalCursor, 0) && isInt(s.reserveCount, 0), 'the intake counters are invalid');
@@ -439,6 +494,14 @@
     const ids = function (list) { return Array.isArray(list) && list.every(function (x) { return typeof x === 'string'; }); };
     check(ids(s.issueSeenYear) && isObj(s.issueLast) && ids(s.funSeen) && ids(s.funEver) &&
       (s.testIssueNext === undefined || isInt(s.testIssueNext, 0)), 'the issues seen are invalid');
+    const sp = s.special, kinds = ['escalation', 'golden', 'rework'];
+    check(isObj(c.special) && isObj(c.special.escalation) && isObj(c.special.golden) && isObj(c.special.rework) && isObj(sp) && isInt(sp.year, 0) &&
+      Array.isArray(sp.plan) && sp.plan.every(function (p) { return isObj(p) && kinds.indexOf(p.kind) >= 0 && isInt(p.week, 1, weeks); }) &&
+      (sp.today === null || isObj(sp.today)) && isObj(sp.count) && Array.isArray(sp.missed) && Array.isArray(sp.pay) && Array.isArray(sp.returns) && Array.isArray(sp.events) && isInt(sp.seq, 0) &&
+      (sp.rework === null || (isObj(sp.rework) && typeof sp.rework.leftMs === 'number' && typeof sp.rework.riseMs === 'number' && isInt(sp.rework.hits, 0) && typeof sp.rework.passings === 'number')),
+    'the Special Jobs are invalid');
+    check(s.jobs.every(function (j) { return !j.special || (j.special === 'golden' && typeof j.meter === 'number') || (j.special === 'escalation' && isObj(j.hp) && typeof j.dueAbs === 'number'); }),
+      'a Special Job is invalid');
     check(s.phase !== 'draft' || (isObj(s.draft) && cards(s.draft.offered) && isInt(s.draft.free, 0) &&
       (s.draft.shown === undefined || (Array.isArray(s.draft.shown) && s.draft.shown.every(function (id) { return famIds.indexOf(id) >= 0; })))), 'the draft offers are missing');
     check(s.phase !== 'opening' || (isObj(s.opening) && cards(s.opening.offered)), 'the opening offers are missing');
@@ -474,10 +537,9 @@
     const hist = H.parse(env.history);
     delete env.history;
     try { env = migrate(env, options.migrations, target); } catch (e) { return { ok: false, reason: e.message }; }
-    // A version 9 save made before Build 18's effect kinds (an unreleased build's) gets them the same way; no change otherwise.
-    if (env.version === 9 && env.state && env.state.config) E.upgradeIssueKinds(env.state);
     try {
       validateRun(env.run);
+      if (env.version === VERSION) fillSpecial(env.state);
       validateRawState(env.state);
       dryRun(env.state);
     } catch (e) { return { ok: false, reason: 'The save is damaged or incomplete: ' + e.message + '.' }; }

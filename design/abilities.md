@@ -168,7 +168,7 @@ Keyboard: all of it reachable with Tab, Enter and Space; Unequip, Swap in and th
 
 **Build 15.0** moved the auto-clickers to their own line D (`design/tree-v2.md`, `design/economy.md` section 2, "Line D"): the circle clicks **0.25 times a second per level**; the square makes each click worth +15% a level; the triangle adds the second-oldest Job; the hexagon adds 0.15 clicks a second a level; the end clicks every active Job (+20% a further level). The Build 14 rules below hold otherwise.
 
-- Always on once bought. Each clicks the **oldest active Job** in its milestone (Build 14: about **once a second at 1×**), in game time (so it scales with game speed and stops while paused). A click is worth exactly what a player click on that Job is worth, with every click bonus applied.
+- Always on once bought. Each clicks the **oldest active Job** in its milestone (Build 14: about **once a second at slow speed**), in game time (so it scales with game speed and stops while paused). A click is worth exactly what a player click on that Job is worth, with every click bonus applied.
 - No hover needed; works the same on phone and desktop.
 - It stacks with the Crew Check-In perk (both run). Since 15.1 Crew Check-In is an auto-clicker too (no hover): in the same milestone the two rates add up under one stopwatch (`design/economy.md`, "Line D").
 - A small ticking icon in the milestone's column header (desktop) or under its stage badge (phone) pulses with each click. No pulse under reduced motion.
@@ -220,7 +220,7 @@ Player-facing text follows the existing rules in `design/` (no plant-map words).
 - **Escalate** counts as a Risky win for the tree's Risky upgrades, with no risk draw. **Rollback** undoes the added work of a
   lost Activation roll (added work, later work, a diverted housing); a lost slot stays lost. **Fast Resubmit** keeps the Job in
   Permitting on any Permitting result that would send it back.
-- **Auto-clickers** tick once per second of game time (1000 sim ms at 1x) on the unit nearest done of the oldest active Job in
+- **Auto-clickers** tick once per second of game time (1000 sim ms) on the unit nearest done of the oldest active Job in
   their milestone, each worth `followUp.workDaysPerClickAt1x x` that milestone's click multiplier.
 - **Tree wording** stays "Ability: Night Shift (every 6 weeks): ..." (the tree's and economy.md's wording) rather than "6w".
 - **A held result** (a loss an After-a-loss ability covers) keeps the issue open in the save (`issue.pending`), so a reload
