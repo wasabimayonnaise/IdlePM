@@ -9,7 +9,7 @@ Agreed in design chat, Dec 5, 2026. This is the reference for the economy build 
 | Currency | What it does | Where it comes from |
 |---|---|---|
 | **Raw passings** | Wins or loses the year (goal 53,900 in year 1). Also decides month MET/MISSED, tokens and the catch-up target. | Cleared Jobs, as now. |
-| **Bonus passings** | Spent on the tech tree. **Never** counts towards any goal. | Month-end payout, cards, tree unlocks, Risky wins, later golden Jobs and other special Jobs. |
+| **Bonus passings** | Spent on the tech tree. **Never** counts towards any goal. | Month-end payout, cards, tree unlocks, Risky wins, Escalations cleared in time and Golden Jobs (19.0). |
 
 - "Goal credit" is removed. Everything that used to add goal credit now pays **bonus passings** instead. Month MET/MISSED now uses raw passings, like everything else.
 - The board's reserved **Surplus counter** space becomes the **Bonus counter**.
@@ -18,7 +18,7 @@ Agreed in design chat, Dec 5, 2026. This is the reference for the economy build 
 
 1. **Month-end payout:** raw passings over that month's base goal, 1:1. For example, beat the month by 800 and get 800 bonus. Those raw passings still count towards the year.
 2. **Quarterly budget** (Build 13.0): every quarter close (weeks 12, 24, 36, 48) pays **3% of that quarter's raw passings**, whether or not any goal was met. The recap's month banner shows "Quarterly budget +X". `config.tree.quarterBudget` *(Balance)*. The Fiscal Close card Quarter Close (section 11) pays its 5% on top.
-3. **Drops during play:** cards, tree unlocks and Risky wins (see the milestone sections), plus the special Jobs of Build 19 (`career-design/special-jobs-v3.md`): 500 for an Escalation cleared in time, and a Golden Job's passings × (multiplier − 1).
+3. **Drops during play:** cards, tree unlocks and Risky wins (see the milestone sections), plus Special Jobs since 19.0 (`special-jobs.md`): 500 for an Escalation cleared in time, and a Golden Job's passings × (multiplier − 1).
 
 ### Spending: quarter close
 

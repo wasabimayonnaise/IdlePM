@@ -458,7 +458,7 @@ flows['new-run'] = async function (env) {
 
 flows['follow-up'] = async function (env) {
   const g = await env.game();
-  await g.startWeek1('seed=4&week=1200'); // long week: natural progress in a moment is tiny next to one click
+  await g.startWeek1('seed=4&week=6000'); // long week: natural progress in a moment is tiny next to one click (worth half as much since 19.0)
   // An active Job whose nearest unit has plenty of work left, so one click cannot finish it.
   const pick = await g.waitFor(() => {
     const s = window.idlePMState;
@@ -671,7 +671,7 @@ flows['year-end'] = async function (env) {
   }
   const ny = await g.run(() => { const s = window.idlePMState, y = window.IdlePM.engine.fiscalYearView(s);
     const q = (h) => { const e = document.querySelector('[data-test="' + h + '"]'); return e ? e.textContent.trim() : null; };
-    return { goal: y.nextGoal, pay: s.special.pay.reduce((a, p) => a + p.amount, 0), tokens: s.tokens, perks: s.equipped.length, shown: q('next-year-goal'), button: q('recap-next-year'), text: q('next-year'),
+    return { goal: y.nextGoal, bank: s.bonusBank, tokens: s.tokens, perks: s.equipped.length, shown: q('next-year-goal'), button: q('recap-next-year'), text: q('next-year'),
       stats: !!document.querySelector('[data-test="recap-year-stats"]') }; });
   env.check(ny.button === 'Start Year 2' && ny.shown === ny.goal.toLocaleString('en-US') && ny.stats, 'the won-year recap offers Start Year 2 with its goal ' + ny.shown + ' (Year stats still there)');
   env.check(/Perks reset/.test(ny.text) && /opening draft follows/.test(ny.text), 'the Start Year 2 box says perks reset and an opening draft follows');
@@ -694,7 +694,7 @@ flows['year-end'] = async function (env) {
   const y2 = await g.run(() => { const s = window.idlePMState, E = window.IdlePM.engine;
     const q = (h) => { const e = document.querySelector('[data-test="' + h + '"]'); return e ? e.textContent.trim() : null; };
     const hist = JSON.parse(localStorage.getItem('idlepm:history') || '{"entries":[]}').entries;
-    return { year: s.year, week: s.week, phase: s.phase, pay: s.special.pay.reduce((a, p) => a + p.amount, 0), goal: E.fiscalYearView(s).target, label: q('score-year'), yearGoal: q('year-goal'), counter: q('bonus-bank'),
+    return { year: s.year, week: s.week, phase: s.phase, bank: s.bonusBank, goal: E.fiscalYearView(s).target, label: q('score-year'), yearGoal: q('year-goal'), counter: q('bonus-bank'),
       months: s.monthResults.length, perks: s.equipped.length, hist: hist.map((e) => e.status + ':' + e.year), screen: (document.querySelector('[data-test="dialog"]:not([hidden])') || { getAttribute() { return null; } }).getAttribute('data-test-screen') }; });
   env.note('after Start Year 2 the screen is ' + y2.screen);
   env.check(y2.year === 2 && y2.week === 1 && y2.phase === 'ready' && y2.months === 0 && y2.goal === ny.goal && y2.perks === 1, 'Year 2 starts at week 1 with the new goal ' + y2.goal + ' and the one opening perk (' + y2.phase + ')');
@@ -3211,7 +3211,7 @@ flows['tree-migration'] = async function (env) {
   await g.waitScreen('tree'); // the Q1 close: the tree opens on its own, over the notice
   const r = await g.run(() => {
     const n = document.querySelector('[data-test="save-notice"]'), s = window.idlePMState, T = window.IdlePM.tree;
-    return { shown: !n.hidden, kind: n.dataset.kind, text: n.textContent, flag: s.tree.redrawn === undefined, pay: s.special.pay.reduce((a, p) => a + p.amount, 0),
+    return { shown: !n.hidden, kind: n.dataset.kind, text: n.textContent, flag: s.tree.redrawn === undefined, bank: s.bonusBank,
       lv: ['ce-load-study-templates', 'ce-data-hygiene', 'ce-sign-off-pay', 'ce-desk-follow-ups', 'ce-closeout-push', 'ce-capacity-planner', 'ce-desk-autopilot'].map((id) => T.level(s, id)).join(),
       over: T.nodes().filter((x) => T.level(s, x.id) > T.cap(s, x.id)).length };
   });
@@ -3368,7 +3368,7 @@ flows['quarter-budget'] = async function (env) {
   await g.waitScreen('recap');
   const r = await g.run(() => {
     const s = window.idlePMState, d = document.querySelector('[data-test="dialog"]'), b = d.querySelector('[data-test="quarter-budget"]');
-    return { budget: s.recap.quarter, text: b ? b.textContent : null, tip: b ? b.getAttribute('data-tip') : null, pay: s.special.pay.reduce((a, p) => a + p.amount, 0), payout: s.recap.payout };
+    return { budget: s.recap.quarter, text: b ? b.textContent : null, tip: b ? b.getAttribute('data-tip') : null, bank: s.bonusBank, payout: s.recap.payout };
   });
   const want = r.budget ? 'Quarterly budget +' + r.budget.budget.toLocaleString('en-US') : '(none)';
   env.check(!!r.budget && r.budget.quarter === 1 && r.budget.budget === Math.round(r.budget.rawPassings * 0.03) && r.budget.budget > 0,
@@ -7330,7 +7330,7 @@ const pageBossFit = () => { const out = [], sizes = {}; document.querySelectorAl
   if (b.left - 7 < col.left || b.right + 7 > col.right) out.push('outside its column');
   t.querySelectorAll('.sp-strip > *, .sp-lab, .sp-dots, .g-mult > *, .sp-path em, .tile-id, .tile-number, .t-name, .t-foot, .t-status, .q-pass, .q-num').forEach((e) => { const x = document.createRange(); x.selectNodeContents(e); const r = x.getBoundingClientRect(), cs = getComputedStyle(e);
     sizes[e.className || e.tagName] = cs.fontSize; if (r.width && (r.right > b.right - 3 || r.left < b.left + 3 || r.bottom > b.bottom + .5 || cs.textOverflow === 'ellipsis' && e.scrollWidth > e.clientWidth)) out.push((e.className || e.parentNode.className) + ': ' + e.textContent); }); }); return { out, page: document.documentElement.scrollWidth - innerWidth }; };
-const pageBossSet = (o) => { const s = window.idlePMState, j = s.jobs.find((x) => x.special === 'escalation'), h = j.hp[j.stage], u = j.cur || j.h.find((x) => !x.done); if (o.share !== undefined) h.left = Math.round(h.max * o.share); if (o.left !== undefined) h.left = o.left; if (o.due !== undefined) j.dueAbs -= o.due * window.IdlePM.engine.dayMs(s);
+const pageBossSet = (o) => { const s = window.idlePMState, j = s.jobs.find((x) => x.special === 'escalation'), h = j.hp[j.stage], u = j.cur || j.h.find((x) => !x.done); if (o.share !== undefined) h.left = Math.floor(h.max * o.share); if (o.left !== undefined) h.left = o.left; if (o.due !== undefined) j.dueAbs -= o.due * window.IdlePM.engine.dayMs(s);
   if (o.work !== undefined) u.progress = u.work * o.work; if (o.long) u.work = 60; if (o.days) j.dueAbs = (s.week - 1) * window.IdlePM.engine.weekMs(s) + s.simMs + o.days * window.IdlePM.engine.dayMs(s); return h.left; };
 const pageBossClick = (n) => { for (let i = 0; i < (n || 1); i++) document.querySelector('.tile.sp-escalation').click(); };
 // A picture of the effects at one moment: a still copy of them is held while the picture is taken (it can take two seconds).
@@ -7655,7 +7655,7 @@ async function reworkLook(env, sizes, phone) {
     v = await miss(); env.check(v.sink === 1 && v.crack === 1 && !v.stamp, at + 'it drops back into a crack, with no stamp yet'); const gap = await g.run(async () => { const t = performance.now(); let clear = false; while (!document.querySelector('.sfx-stamp') && performance.now() - t < 2000) { clear = !document.querySelector('.sfx-sink'); await new Promise((f) => requestAnimationFrame(f)); } return { ms: Math.round(performance.now() - t), clear }; }); v = await g.run(pageRw); env.check(gap.clear && gap.ms > 300 && gap.ms < 1000 && !v.sink && /^IT GOT AWAY −[\d,]+ passings · rises next month$/.test(v.stamp), at + 'the stamp lands once it is gone: ' + JSON.stringify(gap) + v.stamp); st = await inScreen(); env.check(st[0] >= 0 && st[1] >= 0, at + 'its stamp is whole ' + st);
     await press('menu-button'); await sleep(300); env.check(!(await g.run(pageRw)).stamp, at + 'a popup hides the stamp'); await g.page.key('Escape'); await g.waitNoScreen(); await sleep(250); env.check((await g.run(pageRw)).kind === 'rework-missed', at + 'and it starts again after it');
     // The Job that comes back.
-    await g.run(() => { const s = window.idlePMState, j = s.jobs.find((x) => x.stage === 'ce'); j.returned = true; }); await sleep(400); const ret = await g.run(() => { const e = Array.from(document.querySelectorAll('[data-test="returned"]')).find((x) => x.offsetParent), b = e && e.querySelector('.ret-bone').getBoundingClientRect(), t = e && e.closest('.job, .qtile').getBoundingClientRect(); return e && { text: e.textContent, w: b.width, in: b.left >= t.left && e.getBoundingClientRect().right <= t.right }; }); env.check(ret && ret.text === 'returned' && ret.w > 4 && ret.in, at + 'a bone beside "returned" ' + JSON.stringify(ret)); if (main) { await sleep(2400); await abShot(env, g, saved, 'rework-returned' + sfx); }
+    await g.run(() => { const s = window.idlePMState, l = s.jobs.filter((x) => x.stage === 'ce'); l.forEach((j) => { j.returned = true; }); }); await sleep(400); const ret = await g.run(() => { const e = Array.from(document.querySelectorAll('[data-test="returned"]')).find((x) => x.offsetParent), b = e && e.querySelector('.ret-bone').getBoundingClientRect(), t = e && e.closest('.job, .qtile').getBoundingClientRect(); return e && { text: e.textContent, w: b.width, in: b.left >= t.left && e.getBoundingClientRect().right <= t.right }; }); env.check(ret && ret.text === 'returned' && ret.w > 4 && ret.in, at + 'a bone beside "returned" ' + JSON.stringify(ret)); if (main) { await sleep(2400); await abShot(env, g, saved, 'rework-returned' + sfx); }
   }
   if (saved.length) env.note('screenshots: ' + saved.join(', '));
 }
@@ -7684,5 +7684,49 @@ flows['phone-rework'] = async function (env) { await reworkLook(env, [[390, 844]
 flows['phone-rework'].timeout = 240000;
 flows['phone-rework-2'] = async function (env) { await reworkLook(env, [[320, 640], [412, 915]], true); };
 flows['phone-rework-2'].timeout = 240000;
+
+// ---------- a whole year with Special Jobs on (opt-in: 19.0 step 6) ----------
+// A scripted player clicks the Special Jobs 8 times a second and lets every third Rework go; weeks last 15 seconds. Looks for
+// console errors, weeks that stick, effects left behind, and page size, memory or frame time that keep growing.
+const pageYearPlayer = () => { const w = window.__year = { hits: 0, frames: [], weeks: [], seen: 0, fxMin: 99 }; let last = 0, n = 0;
+  const frame = (t) => { if (last) w.frames.push(t - last); last = t; requestAnimationFrame(frame); }; requestAnimationFrame(frame);
+  setInterval(() => { const s = window.idlePMState, fx = document.querySelector('#fx-layer').childElementCount; w.fxMin = Math.min(w.fxMin, fx); if (!s || s.phase !== 'running' || s.paused) return; n++;
+    const rw = document.querySelector('#rework'), press = (e, type) => { const r = e.getBoundingClientRect(), o = { bubbles: true, cancelable: true, button: 0, detail: 1, clientX: r.left + r.width * (.3 + .4 * Math.random()), clientY: r.top + r.height * (.3 + .4 * Math.random()) }; e.dispatchEvent(type === 'click' ? new MouseEvent('click', o) : new PointerEvent('pointerdown', o)); w.hits++; };
+    if (!rw.hidden) { if (s.special.count.reworks % 3) press(rw, 'pointerdown'); return; }
+    const t = document.querySelector('.col.on .tile.sp-escalation, .tile.sp-escalation') || document.querySelector('.tile.sp-golden'); if (t) press(t, 'click'); }, 125);
+};
+const pageYearWeek = () => { const w = window.__year, a = w.frames.sort((x, y) => x - y), q = (p) => a.length ? +a[Math.min(a.length - 1, Math.floor(a.length * p))].toFixed(1) : 0; const r = { week: window.idlePMState.week, nodes: document.getElementsByTagName('*').length, anims: document.getAnimations().length, fxMin: w.fxMin, heap: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1e5) / 10 : null, p50: q(.5), p95: q(.95), long: a.filter((x) => x > 50).length, frames: a.length, save: Math.round(Object.keys(localStorage).reduce((n, k) => n + localStorage.getItem(k).length, 0) / 1024) }; w.frames = []; w.fxMin = 99; return r; };
+// Memory of every process this run started, in MB.
+function treeMemory() { try { const kids = {}, rss = {}; fs.readdirSync('/proc').filter((d) => /^\d+$/.test(d)).forEach((d) => { try { const st = fs.readFileSync('/proc/' + d + '/stat', 'utf8'), p = st.slice(st.lastIndexOf(')') + 2).split(' '); (kids[p[1]] = kids[p[1]] || []).push(d); rss[d] = +p[21] * 4 / 1024; } catch (e) { /* gone */ } }); let sum = 0; const add = (d) => (kids[d] || []).forEach((k) => { sum += rss[k]; add(k); }); add(String(process.pid)); return Math.round(sum); } catch (e) { return null; } }
+async function yearSpecial(env, phone) {
+  const g = phone ? await env.touchGame() : await env.game(), weeks = [], press = (k, i) => phone ? g.tap(k, i) : g.click(k, i);
+  if (phone) { g.touch = true; await g.page.mobileViewport(390, 844); } else await g.page.viewport(1440, 900);
+  await g.goto('seed=' + (phone ? 11 : 4) + '&week=40'); await g.waitScreen('opening'); await g.choose('opening-pick', 0, 'opening-take'); await g.waitNoScreen(); await g.run(pageYearPlayer);
+  if (phone) await g.phoneSpeed('fast'); else await g.speed('fast');
+  let at = '', since = Date.now(), over = false, moved = 0;
+  while (!over) {
+    const s = await g.status(), k = await g.run(() => window.idlePMState.week + ':' + window.idlePMState.phase); if (k !== at) { at = k; since = Date.now(); } env.check(Date.now() - since < 75000, 'week ' + k + ' is stuck: ' + JSON.stringify(s));
+    if (s.screen === 'issue') await g.choose('issue-safe', 0, 'issue-confirm');
+    else if (s.screen === 'issue-result') await press('issue-result-continue');
+    else if (s.screen === 'draft') await g.choose('draft-pick', 0, 'draft-take');
+    else if (s.screen === 'replace') await g.choose('replace-pick', 0, 'replace-confirm');
+    else if (s.screen === 'week-ready') { await sleep(150); weeks.push(Object.assign(await g.run(pageYearWeek), { mb: treeMemory() })); await press('report-start'); }
+    else if (s.screen === 'recap') { if (await g.run(() => window.idlePMState.runComplete)) over = true; else await press('recap-continue'); }
+    else if (s.screen === 'tree') await press('tree-back');
+    else if (!s.screen && s.phase === 'ready') await press('main-action');
+    else if (!s.screen && phone && ++moved % 40 === 0) await g.run((i) => { const t = document.querySelectorAll('#stage-tabs .stab'); t[i % t.length].click(); }, moved / 40);
+    await sleep(120);
+  }
+  await sleep(3500); const end = await g.run(() => ({ fx: document.querySelector('#fx-layer').childElementCount, still: !!document.querySelector('#rework .rw-body'), count: window.idlePMState.special.count, events: window.__year.hits, months: window.idlePMState.monthResults.length }));
+  env.check(end.months === 12 && end.fx === 0 && !end.still, 'the year closed, no effect left behind ' + JSON.stringify(end)); const c = end.count;
+  env.check(c.escalations > 2 && c.golden > 2 && c.reworks > 2 && c.kept > 0 && c.missed > 0 && c.kept + c.missed === c.reworks, 'all three came: ' + JSON.stringify(c)); env.check(weeks.filter((w) => w.fxMin > 0).length === 0, 'the effects clear out every week');
+  const avg = (l, key) => l.reduce((a, w) => a + (w[key] || 0), 0) / l.length, part = (key) => [weeks.slice(4, 14), weeks.slice(18, 28), weeks.slice(-10)].map((l) => +avg(l, key).toFixed(1));
+  const sum = {}; ['nodes', 'anims', 'heap', 'mb', 'p50', 'p95', 'long', 'save'].forEach((key) => { sum[key] = part(key); }); env.note('YEAR ' + JSON.stringify({ count: c, hits: end.events, early_middle_late: sum }));
+  env.check(sum.nodes[2] < sum.nodes[0] * 1.6 && sum.anims[2] < sum.anims[0] + 25 && sum.p50[2] < sum.p50[0] * 1.3 + 1, 'page size, animations and frame time do not keep growing ' + JSON.stringify(sum));
+}
+flows['year-special'] = async function (env) { await yearSpecial(env, false); };
+flows['year-special'].timeout = 2400000;
+flows['phone-year-special'] = async function (env) { await yearSpecial(env, true); };
+flows['phone-year-special'].timeout = 2400000;
 
 module.exports = { flows, DEFAULT_ORDER, Game, importEndsBackup, pageBoardSeen, fcBackupFile, endsBackupFile };

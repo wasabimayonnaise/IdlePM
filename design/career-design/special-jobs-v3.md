@@ -1,6 +1,6 @@
 # Special Jobs: spec, version 3 (release 19.0, Build 19)
 
-Status: rules agreed in chat, Dec 21, 2026. Steps 1 to 5 of section 8 are built (Dec 22, 2026): the rules below, and the look and effects of all three. Step 6, the tuning, is left. The answers to the questions raised while planning step 2 are written into the sections they belong to. After the hand check of step 2, an Escalation takes a slot at once, clicks speed up the work once the HP or the golden meter is done, and a Rework needs 20 hits. Version 2 added the answers to Claude Code's first report. Version 3 fixes the weeks at the start of the year (section 2), so ignoring an Escalation can't dodge a Rework. Nothing else changed. Numbers marked *(Balance)* are starting values to tune with the simulations.
+**Replaced by [`design/special-jobs.md`](../special-jobs.md)**, the rules and numbers as released in 19.0. This file is the working spec, kept for its history: rules agreed in chat on Dec 21, 2026, built in the six steps of section 8. Where the two differ, `special-jobs.md` wins.
 
 Three special Jobs, each with its own role:
 
@@ -149,5 +149,5 @@ Each step is hand-checked before the next.
 2. The rules of all three in the engine: planning, saves, stats, test options, unit tests. Plain tiles.
 3. Escalation: the tile, effects, and the phone switch.
 4. Golden: the tile and effects.
-5. Rework: the skeleton, drift, keyboard, reduced motion. *(Done)*
+5. Rework: the skeleton, drift, keyboard, reduced motion.
 6. Simulations, tuning, documents, full tests in Firefox and Brave, release 19.0.

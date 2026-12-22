@@ -3077,7 +3077,7 @@
     if (!board) { if (stampOn) stamps.unshift(stampOn.stamp); stampOn = null; return; }
     if (stampOn || !stamps.length || now < (stamps[0].after || 0)) return;
     const s = stamps.shift();
-    stampOn = { stamp: s, end: now + FXS.stamp(s.text, s.small, s.colour, s.colour2, s.test) };
+    stampOn = { stamp: s, end: now + FXS.stamp(s.text, s.small, s.colour, s.colour2, s.test) + 50 }; // the last one is gone before the next lands
     if (s.box && !state.paused) { const m = middle(s.box); FXS.sparks(m[0], m[1], 50, s.sparks, 300); s.box = null; }
   }
   // The Job that made room goes from the lowest slot in use to its place in the queue (or the deck, when it is not shown).
@@ -3444,7 +3444,11 @@
   // damage: 'hit' (an Escalation's HP coming off, a bigger white number) or 'gold' (a Golden Job's bonus; automatic clicks: small and violet).
   let goldShare = 0; // how full the meter of the Golden Job last hit is
   // Where a Golden Job's multiplier ends: its bonus numbers start right of that and pop off to the side, never over it.
-  function multEdge(tile) { const m = tile.querySelector('.g-mult strong'); return m ? m.getBoundingClientRect().right + 4 : 0; }
+  // The hit itself can make it longer (×2 becomes ×2.01), so there is always room for its longest form, ×2.75.
+  function multEdge(tile) {
+    const m = tile.querySelector('.g-mult strong'), r = m && m.getBoundingClientRect();
+    return m ? r.left + r.width / m.textContent.length * 5 + 4 : 0;
+  }
   function showBubble(text, x, y, auto, damage, edge) {
     if (!text) return null; // nothing credited: no bubble
     const el = document.createElement('div');

@@ -7646,7 +7646,7 @@
     eq(JSON.stringify(L.tree.capRefund), JSON.stringify({ refund: TT.price(L, 'activation-window-buffer', 6, true), levels: 1 }), 'the one-time notice');
   });
 
-  // ---------- Special Jobs (Build 19 step 2; design/career-design/special-jobs-v3.md) ----------
+  // ---------- Special Jobs (Build 19 step 2; design/special-jobs.md) ----------
   // A game whose first week brings the given Jobs at its start, with the given special plan ([{ kind, week, at }]).
   function specialGame(jobs, plan, opts) {
     const c = testCfg((opts && opts.starters) || [], opts);
@@ -7893,6 +7893,15 @@
     eq(PM.feedback.specialText(e, null, true), 'Rework: 20 hits in 14 seconds'); assert(/20 hits in 14 seconds \(R key\)/.test(PM.feedback.specialText(e, null)));
     const o = reworkGame().s; o.special.rework.leftMs = 9000; delete o.special.rework.seconds; o.config.special.rework.seconds = 20; const r = reload(o, T0);
     eq(r.special.rework.leftMs, 9000); near(E.reworkView(r).share, 0.45, 'its own time'); eq(r.config.special.rework.seconds.join(), '20,14');
+  });
+
+  test('special: messages use the game\'s words, never "escalate" or a week\'s or speed\'s old numbers, and a phone\'s fit its line of 38 letters', function () {
+    const bad = /\b(taps?|amplifiers?|splitters?|legs?|stages?|milestone credits?|escalate[sd]?|add(s|ed)? work)\b/i, seen = [];
+    ['escalation', 'golden', 'goldenFull', 'bossCleared', 'bossMissed', 'goldenCleared', 'rework', 'reworkKept', 'reworkMissed', 'returned'].forEach(function (what) {
+      [false, true].forEach(function (phone) { const t = PM.feedback.specialText({ what: what, jobId: 'Job-25001', amount: 1500, mult: 3, passings: 1500, hits: 20, seconds: 14 }, null, phone); seen.push(t);
+        assert(t && !bad.test(t) && !/undefined|NaN/.test(t), what + ': ' + t); if (phone && ['golden', 'goldenFull'].indexOf(what) < 0) assert(t.length <= 38, what + ' is ' + t.length + ' letters: ' + t); });
+    });
+    eq(seen.length, 20);
   });
 
   test('special: the Rework\'s clock stands still while the board can\'t be seen, and the week\'s end waits for it; a save in the middle keeps its hits and time', function () {

@@ -1278,7 +1278,7 @@
     });
   }
 
-  // ---------- Special Jobs (Build 19; design/career-design/special-jobs-v3.md) ----------
+  // ---------- Special Jobs (Build 19; design/special-jobs.md) ----------
   // state.special: { year, plan: [{ kind, week, at? }] (this year's weeks, fixed at its start), today (this week's special
   // Jobs: { escalation, golden (Job ids to arrive), reworkAt }), rework (the running one: { jobId, name, hub, passings,
   // hits, seconds (its time in all), riseMs, leftMs in real time }), missed (this week's, for its settlement), pay (bonus lines for the settlement),

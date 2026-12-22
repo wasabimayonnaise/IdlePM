@@ -717,7 +717,7 @@
     seeds: { arrivals: 1101, issues: 2202, draft: 3303, opening: 4404, risk: 5505, reroll: 6606 },
     rarityWeights: { C: 55, B: 30, A: 12, S: 3 },
 
-    // Special Jobs (Build 19; design/career-design/special-jobs-v3.md). on: false (?special=0) switches all three off.
+    // Special Jobs (Build 19; design/special-jobs.md). on: false (?special=0) switches all three off.
     // hit: what a player's hit is worth at the slow speed (x the speed: 3 / 4 / 8), and what one automatic click does.
     // count: how many a year, weeks: the weeks they may start in, gap: the least distance between two of a kind.
     // escalation.clear: the weeks after its own that no other Escalation or Rework may start in. Passings are raw ones.
