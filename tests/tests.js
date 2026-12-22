@@ -2961,7 +2961,7 @@
     // Build 18 step 4b: the game above and the new card list (step 4a recorded 2b1ab183:770039, matched as above).
     // Build 18 step 5: the words above, a Job's send-back note and only its last 5 notes; without them it matches 4b's.
     // Build 19 step 2: the game above and the Special Jobs' rules and state (without them it is step 1's, checked above).
-    eq(outcome(control().state), 'fbe49bdf:786487', 'scripted year, seed 4 (Build 19 state)');
+    eq(outcome(control().state), '848c53ee:786489', 'scripted year, seed 4 (Build 19 state)');
   });
 
   test('stats: counters are identical between an uninterrupted year and the same year with reloads at every checkpoint type', function () {
@@ -8149,18 +8149,18 @@
     }); });
   });
 
-  test('special: an Escalation\'s HP is what it draws times 0.9 in week 3, up to 1.2 in week 44, in whole numbers; one in an older save keeps its HP', function () {
+  test('special: an Escalation\'s HP is what it draws times 0.65 in week 3, up to 1.25 in week 44, in whole numbers; one in an older save keeps its HP', function () {
     const at = function (week, scale) {
       const c = testCfg([], {}); if (scale) c.special.escalation.hpScale = scale;
       const s = E.createGame(c, { seed: 5 }); s.week = week; s.schedule[week] = [{ atMs: 0, jobs: [jd({ id: 'Job-B' })] }]; s.special.plan = [{ kind: 'escalation', week: week }];
       E.startWeek(s, T0); const b = jobOf(s, 'Job-B'); eq(b.special, 'escalation'); return { s: s, hp: ['ce', 'design', 'permit', 'construction', 'activation'].map(function (k) { return b.hp[k].max; }), rng: s.rng.special };
     };
-    [[3, 0.9], [44, 1.2], [23, 0.9 + 0.3 * 20 / 41], [1, 0.9]].forEach(function (x) {
+    [[3, 0.65], [44, 1.25], [23, 0.65 + 0.6 * 20 / 41], [1, 0.65]].forEach(function (x) {
       const plain = at(x[0], [1, 1]), now = at(x[0]);
       eq(now.hp.join(), plain.hp.map(function (n) { return Math.round(n * x[1]); }).join(), 'week ' + x[0]); eq(now.rng, plain.rng, 'the draw is the same');
     });
     const s = at(10, [1, 1]).s, hp = JSON.stringify(jobOf(s, 'Job-B').hp); delete s.config.special.escalation.hpScale;
-    [undefined, [0.65, 1.25]].forEach(function (old) { if (old) s.config.special.escalation.hpScale = old; const r = reload(s, T0); eq(JSON.stringify(jobOf(r, 'Job-B').hp), hp); eq(r.config.special.escalation.hpScale.join(), '0.9,1.2', 'the ones still to come follow the rule'); });
+    [undefined, [0.9, 1.2]].forEach(function (old) { if (old) s.config.special.escalation.hpScale = old; const r = reload(s, T0); eq(JSON.stringify(jobOf(r, 'Job-B').hp), hp); eq(r.config.special.escalation.hpScale.join(), '0.65,1.25', 'the ones still to come follow the rule'); });
   });
 
   test('special: a save without Special Jobs (18.x, and 19.0 step 1) loads and gets them for the weeks still to come', function () {

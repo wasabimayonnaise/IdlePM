@@ -57,7 +57,7 @@ Three special Jobs, each with its own role:
 
 **HP and work**
 - It does its normal work in each milestone **and** has HP there. It leaves only when both are done.
-- HP is drawn at random per milestone when it arrives *(Balance)*, then multiplied by the week it arrives in: **0.9 in week 3, rising in a straight line to 1.2 in week 44** (0.65 and 1.25 before step 6) *(Balance)*, rounded to whole numbers. One already on the board keeps its HP. The draws:
+- HP is drawn at random per milestone when it arrives *(Balance)*, then multiplied by the week it arrives in: **0.65 in week 3, rising in a straight line to 1.25 in week 44** *(Balance)*, rounded to whole numbers. One already on the board keeps its HP. The draws:
 
 | Milestone | HP |
 | --- | --- |

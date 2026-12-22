@@ -86,7 +86,7 @@ Numbers marked *(Balance)* are the ones to tune. The code is in `src/config.js` 
 | Construction | 510–690 |
 | Activation | 270–370 |
 
-- The draw is multiplied by the week it arrives in: **×0.9 in week 3, rising in a straight line to ×1.2 in week 44** *(Balance)*, in whole numbers.
+- The draw is multiplied by the week it arrives in: **×0.65 in week 3, rising in a straight line to ×1.25 in week 44** *(Balance)*, in whole numbers.
 - HP belongs to the whole Job in that milestone, not to each housing. It can be hit only while the Job is in a slot. What is left never carries over.
 - Work done first: the Job keeps one slot, and its tile says "WORK DONE: HP LEFT". HP gone first: "HP GONE: CLICK TO SPEED UP".
 
@@ -172,16 +172,17 @@ A send-back is an unfinished Job that an issue returns to Design or Permitting. 
 
 | Year 1 | None | None, off | Distracted | Distracted, off | Steady | Steady, off |
 |---|---|---|---|---|---|---|
-| Escalations beaten, weeks 1–16 | 0% | – | 88% | – | 100% | – |
-| weeks 17–32 | 0% | – | 73% | – | 100% | – |
-| weeks 33–48 | 0% | – | 50% | – | 100% | – |
-| Golden Job multiplier when it clears | ×1.51 | – | ×2.19 | – | ×2.77 | – |
+| Escalations beaten, weeks 1–16 | 0% | – | 99% | – | 100% | – |
+| weeks 17–32 | 0% | – | 88% | – | 100% | – |
+| weeks 33–48 | 0% | – | 47% | – | 100% | – |
+| Golden Job multiplier when it clears | ×1.51 | – | ×2.22 | – | ×2.77 | – |
 | Reworks missed | 100% | – | 0% | – | 0% | – |
-| Raw passings | 55,115 | 55,307 | 55,583 | 55,834 | 56,162 | 56,051 |
-| Bonus passings | 15,460 | 15,047 | 18,393 | 15,695 | 19,904 | 15,822 |
-| Years won | 60.0% | 62.5% | 62.5% | 65.5% | 68.5% | 69.0% |
-| Issues | 20.4 | 27.3 | 20.2 | 27.2 | 20.4 | 27.5 |
+| Raw passings | 55,115 | 55,307 | 55,722 | 55,834 | 56,162 | 56,051 |
+| Bonus passings | 15,460 | 15,047 | 18,676 | 15,695 | 19,904 | 15,822 |
+| Years won | 60.0% | 62.5% | 65.3% | 65.5% | 68.5% | 69.0% |
+| Issues | 20.4 | 27.3 | 20.3 | 27.2 | 20.4 | 27.5 |
 
 - A distracted player who also looks away from a Rework half of the time misses 46% of them.
-- The aim for the distracted player was about 85 / 70 / 50% of Escalations.
+- "Distracted" was played with the HP numbers above. "None" and "Steady" were played with a trial of ×0.9 to ×1.2; they beat none and all of the Escalations with it.
+- That trial brought the distracted player to 88 / 73 / 50% of Escalations, but in a play test it was too hard early in the year, so the numbers went back to ×0.65 and ×1.25.
 - The share of years won is left as it is for the Balance pass.
