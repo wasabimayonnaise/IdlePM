@@ -7706,8 +7706,11 @@ async function yearSpecial(env, phone) {
   let at = '', since = Date.now(), over = false, moved = 0;
   while (!over) {
     const s = await g.status(), k = await g.run(() => window.idlePMState.week + ':' + window.idlePMState.phase); if (k !== at) { at = k; since = Date.now(); } env.check(Date.now() - since < 75000, 'week ' + k + ' is stuck: ' + JSON.stringify(s));
-    if (s.screen === 'issue') await g.choose('issue-safe', 0, 'issue-confirm');
-    else if (s.screen === 'issue-result') await press('issue-result-continue');
+    if (s.screen === 'issue') { // a covered issue has one card, "Covered by ...", and no Safe
+      const c = await g.run(() => Array.from(document.querySelectorAll('[data-test="choices"] > .ocard'), (e) => e.getAttribute('data-test'))), cov = c.join() === 'issue-covered';
+      env.check(cov || c.indexOf('issue-safe') >= 0, 'week ' + k + ': the issue can be answered: ' + (c.join() || 'no cards')); if (cov) env.note('covered issue in week ' + k);
+      await g.choose(cov ? 'issue-covered' : 'issue-safe', 0, 'issue-confirm');
+    } else if (s.screen === 'issue-result') await press('issue-result-continue');
     else if (s.screen === 'draft') await g.choose('draft-pick', 0, 'draft-take');
     else if (s.screen === 'replace') await g.choose('replace-pick', 0, 'replace-confirm');
     else if (s.screen === 'week-ready') { await sleep(150); weeks.push(Object.assign(await g.run(pageYearWeek), { mb: treeMemory() })); await press('report-start'); }
