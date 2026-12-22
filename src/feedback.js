@@ -25,6 +25,8 @@
 
   // A hit on a Special Job: HP off ("−4"), or a Golden Job's meter up ("+4"). One decimal when there is one.
   function hitLabel(n, up) { return n > 0 ? (up ? '+' : MINUS) + String(Math.round(n * 10) / 10) : null; }
+  // The bonus a hit on a Golden Job gained ("+0.7"); two decimals under 0.1.
+  function gainLabel(n) { return n > 0 ? '+' + (n < 0.095 ? Math.max(0.01, n).toFixed(2) : String(Math.round(n * 10) / 10)) : null; }
   // What happened to a Special Job (engine state.special.events), in words for the status line and screen readers.
   function specialText(e, num, phone) {
     const n = function (x) { return num ? num(x) : String(x); };
@@ -220,7 +222,7 @@
       : o.first ? o.first.card + ', ' + (o.success ? 'approved' : 'denied again') : null;
     return { kind: kind, word: word, say: again ? again + ': ' + what : word.charAt(0) + word.slice(1).toLowerCase() + ': ' + what };
   }
-  return { MINUTES_PER_WORKDAY: MINUTES_PER_WORKDAY, MAX_BUBBLES: MAX_BUBBLES, creditLabel: creditLabel, hitLabel: hitLabel, specialText: specialText, pushCapped: pushCapped, AUTO_MERGE_MS: AUTO_MERGE_MS, mergeAuto: mergeAuto,
+  return { MINUTES_PER_WORKDAY: MINUTES_PER_WORKDAY, MAX_BUBBLES: MAX_BUBBLES, creditLabel: creditLabel, hitLabel: hitLabel, gainLabel: gainLabel, specialText: specialText, pushCapped: pushCapped, AUTO_MERGE_MS: AUTO_MERGE_MS, mergeAuto: mergeAuto,
     weekLabel: weekLabel, perkTooltip: perkTooltip, nameBreaks: nameBreaks, fitNameBreaks: fitNameBreaks, NAME_BREAKS: NAME_BREAKS, ICON_NAMES: Object.keys(ICONS), icon: icon, tileStatus: tileStatus,
     issueStamp: issueStamp };
 });

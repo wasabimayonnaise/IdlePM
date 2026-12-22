@@ -70,16 +70,16 @@
       const half = e.offsetWidth / 2 + 6, vw = document.documentElement.clientWidth; // whole on screen
       e.style.left = Math.round(Math.max(half, Math.min(vw - half, x))) + 'px';
     }
-    function band(text, small) {
-      const e = make('sfx-band', '', text + '<small>' + small + '</small>'), r = ' rotate(-4deg)';
-      e.dataset.test = 'boss-band';
+    function band(text, small, gold) {
+      const e = make('sfx-band' + (gold ? ' gold' : ''), '', text + '<small>' + small + '</small>'), r = ' rotate(-4deg)';
+      e.dataset.test = gold ? 'gold-band' : 'boss-band';
       play(e, calm() ? [{ transform: r, opacity: 0 }, { transform: r, opacity: 1, offset: 0.1 }, { transform: r, opacity: 1, offset: 0.85 }, { transform: r, opacity: 0 }]
         : [{ transform: 'translateX(-110%)' + r }, { transform: 'translateX(0)' + r, offset: 0.16, easing: 'linear' }, { transform: 'translateX(1.5%)' + r, offset: 0.84, easing: 'ease-in' }, { transform: 'translateX(110%)' + r }], 1700, 'cubic-bezier(.1,.8,.2,1)');
     }
     // Returns how long it plays.
-    function stamp(text, small, colour, colour2) {
+    function stamp(text, small, colour, colour2, test) {
       const e = make('sfx-stamp', '--k:' + colour, text + '<small>' + small + '</small>'), at = 'translate(-50%,-50%) rotate(-7deg)';
-      e.dataset.test = 'boss-stamp';
+      e.dataset.test = test || 'boss-stamp';
       play(e, calm() ? [{ transform: at, opacity: 0 }, { transform: at, opacity: 1, offset: 0.08 }, { transform: at, opacity: 1, offset: 0.9 }, { transform: at, opacity: 0 }]
         : [{ transform: at + ' scale(3.2)', opacity: 0 }, { transform: at + ' scale(.94)', opacity: 1, offset: 0.08 }, { transform: at, offset: 0.12 }, { transform: at, opacity: 1, offset: 0.9 }, { transform: at + ' scale(1.05)', opacity: 0 }], STAMP_MS);
       if (calm()) return STAMP_MS;
@@ -113,7 +113,7 @@
       if (board.getAnimations) board.getAnimations().forEach(function (a) { if (a.id === 'sfx-shake') a.cancel(); });
       shakeUntil = 0;
     }
-    return { sparks: sparks, jolt: jolt, chunk: chunk, shake: shake, word: word, band: band, stamp: stamp, slide: slide, enter: enter, clear: clear,
+    return { sparks: sparks, flash: flash, jolt: jolt, chunk: chunk, shake: shake, word: word, band: band, stamp: stamp, slide: slide, enter: enter, clear: clear,
       // While the board shakes its boxes are off by a few pixels: the page must not measure its layout from them.
       shaking: function () { return Date.now() < shakeUntil; } };
   }

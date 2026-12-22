@@ -1,6 +1,6 @@
 # Special Jobs: spec, version 3 (release 19.0, Build 19)
 
-Status: rules agreed in chat, Dec 21, 2026. Steps 1, 2 and 3 of section 8 are built (Dec 22, 2026): the rules below and the Escalation's look, effects and phone switching. Golden Jobs and Reworks still have plain tiles. The answers to the questions raised while planning step 2 are written into the sections they belong to. After the hand check of step 2, an Escalation takes a slot at once, clicks add work once the HP or the golden meter is done, and a Rework needs 20 hits. Version 2 added the answers to Claude Code's first report. Version 3 fixes the weeks at the start of the year (section 2), so ignoring an Escalation can't dodge a Rework. Nothing else changed. Numbers marked *(Balance)* are starting values to tune with the simulations.
+Status: rules agreed in chat, Dec 21, 2026. Steps 1 to 4 of section 8 are built (Dec 22, 2026): the rules below, and the look and effects of the Escalation and the Golden Job. Reworks still have a plain tile. The answers to the questions raised while planning step 2 are written into the sections they belong to. After the hand check of step 2, an Escalation takes a slot at once, clicks add work once the HP or the golden meter is done, and a Rework needs 20 hits. Version 2 added the answers to Claude Code's first report. Version 3 fixes the weeks at the start of the year (section 2), so ignoring an Escalation can't dodge a Rework. Nothing else changed. Numbers marked *(Balance)* are starting values to tune with the simulations.
 
 Three special Jobs, each with its own role:
 
@@ -94,9 +94,11 @@ Three special Jobs, each with its own role:
 - 4 to 8 a year, chosen by the seed, spread over weeks 1 to 46. It isn't an upgrade or a card.
 - An arriving Job of up to **240 passings**, judged by the estimate shown on arrival, turns golden, so ×3 pays about 480 at most (a little more when the estimate was low) and an Escalation stays the best payout *(Balance)*.
 - It works, queues and moves like a normal Job, and never jumps the queue.
-- It starts at **×1.5**. Hits fill a meter of **800** up to **×3**. The meter carries through every milestone, and can be hit only while the Job is active. At ×3 clicks and auto-clicks add work, exactly like on a normal Job, and its tile says "×3: CLICKS ADD WORK".
+- It starts at **×1.5**. Hits fill a meter of **800** up to **×3**. The meter carries through every milestone, and can be hit only while the Job is active. At ×3 clicks and auto-clicks add work, exactly like on a normal Job, and its tile says "CLICKS ADD WORK".
 - When it clears, it pays its normal raw passings, plus **passings × (multiplier − 1)** as bonus passings, rounded. That extra is its own bonus line: it uses the Job's normal passings before any card, and no card or tree unlock raises it. Cards that use a Job's passings see its normal passings.
-- **Tile:** as in the mockup: gold ground, a moving shine, sparks that grow with the meter, the multiplier, "+N bonus". At ×3, a gold band crosses the board: "3× GOLDEN".
+- **Tile:** as in the mockup: gold ground, a moving shine, sparks that grow with the meter, the multiplier, "+N bonus", a meter with a mark at each third. Glow, shine and the multiplier's size grow with the meter. A hit shows the bonus it gained; passing a third gives a bigger burst with the multiplier. At ×3, a gold band crosses the board: "3× GOLDEN", and the strip says "MAXED". In a queue its card is gold too, with the multiplier and the bonus, and can't be hit.
+- **Arrival:** gold sparks and a soft flash, no band. **Clearing:** a gold stamp, "×N GOLDEN", "+N bonus passings", after the Escalation's when both clear together.
+- **Phone:** the board does not switch for it. A gold star on the tab shows where it is, across from the Escalation's red marker.
 - While its passings are an estimate, the bonus is one too.
 
 ## 5. Rework

@@ -7823,6 +7823,15 @@
     const all = E.tree.nodes('ce').find(function (x) { return x.effect.type === 'autoAll'; }); if (all) { g.meter = 0; s.tree.levels[all.id] = 1; eq(E.autoTargets(s, 'ce').length, 3, 'every Job stays every Job'); }
   });
 
+  test('special: a Golden Job tells what a point of its meter is worth and, when it clears, its final multiplier; a hit shows the bonus it gained', function () {
+    const s = specialGame([jd({ id: 'Job-G', passings: 160, work: { ce: 0.5 } })], [{ kind: 'golden', week: 1 }]);
+    E.startWeek(s, T0); const j = jobOf(s, 'Job-G'), v = E.specialView(s, j);
+    near(v.per, 160 * 1.5 / 800, 'per point'); near(v.per * v.full, 160 * 1.5, 'the whole meter is worth x3 less x1.5');
+    j.meter = 500; const mult = Math.round(E.specialView(s, j).mult * 100) / 100; E.syncClock(s, T0 + W(s));
+    const e = s.special.events.find(function (x) { return x.what === 'goldenCleared'; }); eq(e.mult, mult); eq(e.amount, Math.round(160 * (1.5 + 1.5 * 500 / 800 - 1)));
+    const F = PM.feedback; eq([0.9, 12.34, 0.3, 0.05, 0.001].map(F.gainLabel).join(), '+0.9,+12.3,+0.3,+0.05,+0.01'); eq(F.gainLabel(0), null);
+  });
+
   test('special: a Golden Job pays its passings and round(passings x (multiplier - 1)) as its own line, on its own passings only', function () {
     [[0, 1.5], [400, 2.25], [800, 3]].forEach(function (x) {
       const s = specialGame([jd({ id: 'Job-G', passings: 155, work: { ce: 0.5 } }), jd({ id: 'Job-X', passings: 241 })], [{ kind: 'golden', week: 1 }]);

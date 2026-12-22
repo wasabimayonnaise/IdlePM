@@ -283,8 +283,8 @@ Confirming Safe or Risky no longer closes the issue at once: the same popup show
 | At rest | `bg-300`, `line-200` 1px ring, `press` lip |
 | Hover | `brand-light` ring (since 15.1 hovering a Job does nothing else; Crew Check-In auto-clicks without it) |
 | Pressed | `pressed` lip, translateY(3px) scale(.97), `brand-light` 2px ring + `glow-brand`, a `pop` floats up |
-| Golden | `gold-deep` ground, `gold` 2px ring + `glow-gold`, gold number, "GOLDEN ×3" |
-| Escalation | `boss-deep` ground with diagonal hatching that thickens as HP drops, `boss` 3px ring + `glow-boss` and two corner marks, a `boss` strip (ESCALATION, DUE N DAYS), number 30px, an HP bar in 12 pieces (16px, phone 18px), the work bar with its message, the milestone path (`boss-done`, `boss`, `boss-line`). Under 20% HP the ring pulses white. Its text wraps, and is never cut off or shrunk. `boss` red and `warn` orange are close for red-green colour blindness, so red never stands alone: it always comes with the word, the strip or the corner marks |
+| Golden | `gold-deep` ground with a moving shine, `gold` 2px ring and two corner marks, a `gold` strip (★ GOLDEN, CLICK FOR MORE or MAXED), gold number 24px, the multiplier (24 to 38px) with "+N bonus", a 12px meter (`gold-well`, `gold-line`, filled `gold-dark` to `gold`) with a `gold-light` mark at each third, the work bar with its message. Glow, shine and multiplier grow with the meter. Its text wraps, and is never cut off or shrunk. In a queue: the ring, the strip with multiplier and bonus, no shine |
+| Escalation | `boss-deep` ground with diagonal hatching that thickens as HP drops, `boss` 3px ring + `glow-boss` and two corner marks, a `boss` strip (ESCALATION, DUE N DAYS), number 30px, an HP bar in 12 pieces (16px, phone 18px), the work bar on one line with its message, no bottom row (the housing dots stand by the Job number), the milestone path (`boss-done`, `boss`, `boss-line`). Under 20% HP the ring pulses white. Its text wraps, and is never cut off or shrunk. `boss` red and `warn` orange are close for red-green colour blindness, so red never stands alone: it always comes with the word, the strip or the corner marks |
 | Rework (floats) | `rework-deep` ground, `rework` ring + pulsing `glow-rework`, countdown, a pip per click left |
 | Blocked | normal tile with `alert-text` status line |
 | Queued | not shown as tiles; counted in the deck |
@@ -306,4 +306,4 @@ There's no icon font yet. Use plain text glyphs in the current color: ◆ crysta
 - Text meets 4.5:1 on its ground. `ink-faint` is only for 10px+ labels on `bg-000`/`bg-100`.
 - Tiles, cards and badges are real `<button>`s.
 - Focus shows a 2px `brand-light` ring.
-- Reward states never rely on color alone: golden says "GOLDEN ×3", escalation says "ESCALATION", rework says "REWORK" with a countdown.
+- Reward states never rely on color alone: golden says "GOLDEN" and its multiplier, escalation says "ESCALATION", rework says "REWORK" with a countdown.

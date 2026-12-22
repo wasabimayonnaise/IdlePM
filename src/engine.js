@@ -1479,7 +1479,7 @@
       const n = goldenBonus(state, job);
       sp.count.goldenBonus += n;
       sp.pay.push({ kind: 'golden', jobId: job.id, amount: n, mult: Math.round(goldenMult(state, job) * 100) / 100 });
-      happened(state, 'goldenCleared', job, { amount: n });
+      happened(state, 'goldenCleared', job, { amount: n, mult: Math.round(goldenMult(state, job) * 100) / 100 });
     }
   }
   function specialLines(state) {
@@ -1601,7 +1601,7 @@
       return { kind: 'escalation', hp: h ? h.left : 0, max: h ? h.max : 0, workDone: open.every(function (u) { return u.progress >= u.work - WORK_TOL; }),
         dueDays: Math.max(0, Math.ceil((job.dueAbs - absNow(state)) / dayMs(state) - 1e-6)) };
     }
-    if (job.special === 'golden') return { kind: 'golden', meter: job.meter, full: state.config.special.golden.meter, mult: goldenMult(state, job), bonus: goldenBonus(state, job),
+    if (job.special === 'golden') return { kind: 'golden', meter: job.meter, full: state.config.special.golden.meter, per: (job.basePassings || job.passings) * (state.config.special.golden.to - state.config.special.golden.from) / state.config.special.golden.meter, mult: goldenMult(state, job), bonus: goldenBonus(state, job),
       estimate: !!job.scoped && !job.scopeRevealed };
     return null;
   }

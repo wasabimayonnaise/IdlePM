@@ -12,7 +12,7 @@
   --line-100: #3A3260; --line-200: #4A3F78; --line-300: #5A4C93; --grid: rgba(155,123,255,0.08);
   --ink: #F2EEFF; --ink-muted: #D6CEF5; --ink-dim: #A89CCF; --ink-faint: #8A7FB5;
   --brand: #9B7BFF; --brand-light: #B79BFF; --brand-deep: #7B5CFF; --on-brand: #120F1C;
-  --gold: #FFD54A; --gold-light: #FFE28A; --gold-deep: #3A2F14;
+  --gold: #FFD54A; --gold-light: #FFE28A; --gold-deep: #3A2F14; --gold-well: #1B1408; --gold-line: rgba(255,213,74,.4); --gold-dark: #C99A1E;
   --crystal: #39F2C3; --crystal-light: #8CF7DD; --crystal-deep: #123029;
   --boss: #FF4D6D; --boss-light: #FFB0BF; --boss-deep: #3A1426; --boss-line: rgba(255,77,109,.45); --boss-done: #5A1C34;
   --rework: #FF4FB0; --rework-light: #FF8CCB; --rework-deep: #3A1230;
@@ -378,17 +378,37 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 /* A phone tab: where the Escalation is, a red diamond on the badge's lower left, over its rings and clear of the count below. */
 .boss-mark { position: absolute; z-index: 3; left: -1px; bottom: -1px; width: 9px; height: 9px; background: var(--boss); border: 2px solid var(--bg-000); box-sizing: content-box; transform: rotate(45deg); }
 
-/* The Golden Job (still plain until step 4). */
-.tile.sp-golden { box-shadow: 0 0 0 2px var(--gold); }
-.tile.sp-golden:hover { box-shadow: 0 0 0 3px var(--gold); }
-.sp-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 6px; font: 700 11px/14px var(--font-mono); text-transform: uppercase; }
-.sp-golden .sp-head b, .sp-golden .sp-word { color: var(--gold); }
-.sp-head span { color: var(--ink); white-space: nowrap; }
-.sp-line { font: 700 11px/14px var(--font-mono); color: var(--ink); text-transform: uppercase; }
-.sp-bar { display: block; height: 10px; background: var(--bg-000); box-shadow: inset 0 0 0 1px var(--line-200); }
-.sp-bar i { display: block; height: 100%; background: var(--gold); }
-.qtile .sp-word { font: 700 10px/14px var(--font-mono); text-transform: uppercase; }
-.qtile.sp-golden { box-shadow: 0 0 0 1px var(--gold); }
+/* The Golden Job (Build 19 step 4; the same mockup): gold ring and corner marks, strip, a moving shine, the multiplier, the
+   meter with a mark at each third. --g (0 to 1, set by ui.js) is the meter: glow, shine and multiplier grow with it. */
+.job.sp-gold { margin: 4px 3px 6px; }
+.tile.sp-golden { --gring: 0 0 0 2px var(--gold), 0 0 calc(18px + 30px * var(--g, 0)) rgba(255,213,74, calc(.4 + .45 * var(--g, 0))); position: relative; gap: 6px; padding: 11px 11px 13px; box-shadow: var(--press), var(--gring);
+  background: linear-gradient(100deg, transparent 35%, rgba(255,240,180, calc(.2 + .25 * var(--g, 0))) 48%, transparent 61%) -120% 0 / 220% 100% no-repeat, var(--gold-deep); animation: gold-shine 2.8s linear infinite; }
+.tile.sp-golden:hover { box-shadow: var(--press), var(--gring); }
+.tile.sp-golden.fight:active:not([aria-disabled="true"]) { transform: none; box-shadow: var(--pressed), var(--gring); }
+.tile.sp-golden.max { animation-duration: 1s; }
+.tile.sp-golden.calm { animation: none; }
+@keyframes gold-shine { from { background-position: 160% 0, 0 0; } 60%, to { background-position: -90% 0, 0 0; } }
+.sp-golden .sp-corner { border-color: var(--gold); } .sp-golden .sp-strip { background: var(--gold); }
+.tile.sp-golden .t-top { flex-wrap: wrap; gap: 2px 6px; }
+.tile.sp-golden .tile-id, .tile.sp-golden .sp-lab, .tile.sp-golden .tile-number small { color: var(--gold-light); }
+.tile.sp-golden .tile-number { font-size: 24px; line-height: 26px; color: var(--gold); }
+.tile.sp-golden .t-name { color: var(--ink); white-space: normal; overflow: visible; }
+.tile.sp-golden .sp-dots .pip { background: var(--gold-light); } .tile.sp-golden .sp-dots .pip.free { background: transparent; border-color: var(--gold-light); }
+.tile.sp-golden .seg i { background: var(--gold); }
+.g-mult { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 8px; }
+.g-mult strong { font: 700 calc(24px + 14px * var(--g, 0))/34px var(--font-mono); color: var(--gold); text-shadow: 0 0 calc(6px + 18px * var(--g, 0)) rgba(255,213,74,.7); }
+.g-mult span { font: 700 12px/1.2 var(--font-mono); color: var(--gold-light); }
+.g-meter { position: relative; display: block; height: 12px; background: var(--gold-well); box-shadow: inset 0 0 0 1px var(--gold-line); }
+.g-meter i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, var(--gold-dark), var(--gold)); }
+.g-meter u { position: absolute; top: -3px; bottom: -3px; left: 33.3%; width: 2px; background: var(--gold-light); opacity: .65; } .g-meter u.b { left: 66.6%; }
+/* Waiting in a queue: the same gold, nothing to hit. */
+.qtile.sp-golden { margin: 2px; box-shadow: 0 0 0 2px var(--gold); background: var(--gold-deep); }
+.qtile.sp-golden .sp-strip { margin: -6px -9px 2px; padding: 5px 9px; }
+.qtile.sp-golden .q-top { flex-wrap: wrap; } .qtile.sp-golden .t-name { white-space: normal; overflow: visible; }
+.qtile.sp-golden :is(.q-num, .tile-id, .q-pass, .q-pass small, .t-name) { color: var(--gold-light); }
+/* A phone tab: a gold star on the badge's lower right, across from the Escalation's diamond. */
+.gold-mark { position: absolute; z-index: 3; right: -5px; bottom: -4px; width: 19px; height: 19px; }
+.gold-mark svg { display: block; width: 100%; height: 100%; fill: var(--gold); stroke: var(--bg-000); stroke-width: 2; paint-order: stroke; overflow: visible; }
 .ret { margin-left: 5px; font: 700 9px/1 var(--font-mono); letter-spacing: .04em; color: var(--ink); }
 .bin-lost { color: var(--alert-text); margin-top: 4px; }
 .rw-missed td { color: var(--alert-text); }
@@ -413,6 +433,8 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .job.has-grip { position: relative; }
 .job.has-grip > .grip { position: absolute; left: 4px; top: 50%; transform: translateY(-50%); z-index: 1; }
 .tile.has-grip { padding-left: 26px; }
+.qtile.sp-golden.has-grip > .sp-strip { grid-column: 1 / -1; grid-row: 1; margin-left: -4px; } .qtile.sp-golden.has-grip > .grip { grid-row: 2 / span 2; }
+.tile.sp-golden.has-grip { padding-left: 26px; } .tile.sp-golden.has-grip .sp-strip { margin-left: -26px; }
 /* While dragging: the lifted tile follows the pointer; a line shows where it will land; the original waits dimmed. */
 .drag-source { opacity: .35; }
 .drag-ghost { position: fixed; z-index: 35; margin: 0; pointer-events: none; opacity: .95; background: var(--bg-300); box-shadow: var(--press), 0 0 0 2px var(--brand-light), var(--glow-brand); }
@@ -513,6 +535,7 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
   text-shadow: 0 0 10px rgba(155,123,255,.8), 0 1px 0 var(--bg-000); animation: fx-rise .9s ease-out forwards; }
 /* Special Jobs' effects (src/specialfx.js): damage numbers, sparks, pieces, the band and the stamp. */
 .fx-bubble.hit { color: #fff; text-shadow: 2px 2px 0 var(--on-brand), -1px -1px 0 var(--on-brand), 1px -1px 0 var(--on-brand), -1px 1px 0 var(--on-brand); animation: fx-hit .48s ease-out forwards; }
+.fx-bubble.hit.gold { color: var(--gold); }
 .fx-bubble.hit.auto { color: var(--brand-light); font-size: 16px; animation: fx-rise .9s ease-out forwards; }
 .fx-bubble.hit.still { animation: fx-fade .9s linear forwards; }
 @keyframes fx-hit { from { opacity: 1; transform: translate(-50%, -100%) scale(1.5); } 50% { opacity: 1; transform: translate(calc(-50% + var(--dx, 0px) / 2), calc(-100% - 34px)); } to { opacity: 0; transform: translate(calc(-50% + var(--dx, 0px)), calc(-100% - 70px)) scale(.9); } }
@@ -524,6 +547,8 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .sfx-word { font: 700 26px/1 var(--font-mono); white-space: nowrap; text-shadow: 2px 2px 0 var(--on-brand), -1px -1px 0 var(--on-brand), 1px -1px 0 var(--on-brand), -1px 1px 0 var(--on-brand); }
 .sfx-band { left: -6%; right: -6%; top: 46%; padding: 16px 0; text-align: center; font: 700 clamp(24px, 5vw, 62px)/1 var(--font-display); letter-spacing: .04em; color: var(--on-brand); background: var(--boss);
   border-block: 4px solid var(--on-brand); outline: 3px solid var(--boss); }
+.sfx-band.gold { background: var(--gold); outline-color: var(--gold); }
+.sfx-band.gold small { padding: 0 8%; }
 .sfx-band small { display: block; margin-top: 8px; font: 700 clamp(12px, 1.3vw, 17px)/1.2 var(--font-mono); letter-spacing: .06em; text-transform: uppercase; }
 .sfx-stamp { left: 50%; top: 48%; padding: 20px 30px; text-align: center; background: rgba(18,15,28,.94); border: 6px solid var(--k); color: var(--k); box-shadow: 0 0 0 4px var(--on-brand), 0 0 0 6px var(--k), 0 0 80px -10px var(--k);
   font: 700 clamp(26px, 4.6vw, 58px)/1.05 var(--font-mono); letter-spacing: .08em; white-space: nowrap; }
@@ -1237,7 +1262,7 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   .stab.cleared .badge { border-color: var(--gold); color: var(--gold); font-size: 16px; }
   .stab.cleared.on .badge { background: var(--gold); color: var(--on-brand); }
   .stab.cleared.on::after { border-top-color: var(--gold); }
-  .tile.sp-escalation { padding: 12px 12px 14px; } .tile.sp-escalation .sp-strip { margin: -12px -12px 0; padding: 7px 12px; } .sp-hp { height: 18px; } .sfx-stamp { padding: 16px; }
+  .tile.sp { padding: 12px 12px 14px; } .tile.sp .sp-strip { margin: -12px -12px 0; padding: 7px 12px; } .sp-hp { height: 18px; } .sfx-stamp { padding: 16px; }
   .deck.says { position: sticky; bottom: 0; z-index: 3; } /* a bumped Job's name shows even when the pile is below the fold */
   #h-msg.two { position: relative; inset: auto; z-index: 3; height: 40px; margin: 3px 0 -5px; }
   .stab-n { font-size: 9px; line-height: 10px; white-space: nowrap; }
