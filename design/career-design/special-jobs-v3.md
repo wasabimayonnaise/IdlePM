@@ -1,6 +1,6 @@
 # Special Jobs: spec, version 3 (release 19.0, Build 19)
 
-Status: rules agreed in chat, Dec 21, 2026. Steps 1 to 4 of section 8 are built (Dec 22, 2026): the rules below, and the look and effects of the Escalation and the Golden Job. Reworks still have a plain tile. The answers to the questions raised while planning step 2 are written into the sections they belong to. After the hand check of step 2, an Escalation takes a slot at once, clicks add work once the HP or the golden meter is done, and a Rework needs 20 hits. Version 2 added the answers to Claude Code's first report. Version 3 fixes the weeks at the start of the year (section 2), so ignoring an Escalation can't dodge a Rework. Nothing else changed. Numbers marked *(Balance)* are starting values to tune with the simulations.
+Status: rules agreed in chat, Dec 21, 2026. Steps 1 to 4 of section 8 are built (Dec 22, 2026): the rules below, and the look and effects of the Escalation and the Golden Job. Reworks still have a plain tile. The answers to the questions raised while planning step 2 are written into the sections they belong to. After the hand check of step 2, an Escalation takes a slot at once, clicks speed up the work once the HP or the golden meter is done, and a Rework needs 20 hits. Version 2 added the answers to Claude Code's first report. Version 3 fixes the weeks at the start of the year (section 2), so ignoring an Escalation can't dodge a Rework. Nothing else changed. Numbers marked *(Balance)* are starting values to tune with the simulations.
 
 Three special Jobs, each with its own role:
 
@@ -35,7 +35,7 @@ Three special Jobs, each with its own role:
 - **Pause** stops everything, the Rework's countdown and drift included. Clicks do nothing while paused.
 - **Hits:** a player's hit is worth **3 / 4 / 8** at slow / medium / fast (3 × the speed), so the same clicking pace does the same per game week at every speed. The milestone's click upgrades and click cards multiply it. Round to one decimal, and show the number that is applied.
 - **Auto-clickers** (line D and Crew Check-In) do **3** per click, times the same bonuses and their own weight, at their normal rate. The Escalation takes the first of their places, a Golden Job below ×3 the next, and normal targets the rest; an auto-clicker that works on every Job still works on every Job. They never hit a Rework. Their hits show smaller, in violet.
-- Player hits count as Follow Ups in the stats. Clicks on an Escalation with HP, or on a Golden Job below ×3, never add work, and what is left over from the last hit isn't turned into work. Once the HP is gone in a milestone, or the golden meter is full, clicks and auto-clicks add work exactly like on a normal Job. In a milestone that is stopped, hits still count (added work doesn't), with the click bonuses it would have without the stop.
+- Player hits count as Follow Ups in the stats. Clicks on an Escalation with HP, or on a Golden Job below ×3, never speed up its work, and what is left over from the last hit isn't turned into work. Once the HP is gone in a milestone, or the golden meter is full, clicks and auto-clicks add work exactly like on a normal Job. In a milestone that is stopped, hits still count (added work doesn't), with the click bonuses it would have without the stop.
 - **Queues:** an Escalation is first in every queue, and nothing passes it: not dragging, send-backs, cards or abilities. This belongs in the queue sorting itself.
 - **Cards that finish or shorten work at once** (Same-Day Permit, Mass Cutover, End-of-Week Flush, Punch-List Day, Soft Launch and any like them) act on an Escalation's work, never its HP. It stays until the HP is gone. The same goes for cards that clear Jobs at once, Quiet Night too: they finish the work, and the Job stays until its HP is gone.
 - **A slot held** by an Escalation whose work is done counts as busy, for the bottleneck and for cards about slots.
@@ -69,7 +69,7 @@ Three special Jobs, each with its own role:
 
 - HP belongs to the whole Job in that milestone, not to each housing.
 - HP can only be hit while the Job is active in a slot. HP left over never carries to the next milestone.
-- If the work finishes first, the Job **keeps one slot** until its HP is gone: "WORK DONE: HP LEFT". If the HP goes first: "HP GONE: CLICKS ADD WORK": clicks and auto-clicks then add work, exactly like on a normal Job, until it leaves that milestone.
+- If the work finishes first, the Job **keeps one slot** until its HP is gone: "WORK DONE: HP LEFT". If the HP goes first: "HP GONE: CLICK TO SPEED UP": clicks and auto-clicks then speed its work up, exactly like on a normal Job, until it leaves that milestone.
 - Cards and abilities that finish or speed up work act on the work only.
 
 **Due date**
@@ -79,7 +79,8 @@ Three special Jobs, each with its own role:
 - **Miss:** no penalty. It becomes a normal Job on the spot, with its full passings and no HP. Its tile says "Now a normal Job".
 
 **Tile:** as in the mockup: red ring, HP bar in 12 pieces that break off, a work bar, the milestone path, jolts, damage numbers. It has no bottom row: its housing dots stand by the Job number, and WORK stands on the bar's own line (a longer message may take its own). HP shows as whole numbers, rounded up, so 0 means gone; damage numbers show what was applied. At 320 × 640 the whole tile is in view.
-- When it bumps a Job, the folded queue says "JOB-N WAITS FIRST" for 3 seconds; where the queue's cards show, that Job's card is marked instead. On a desktop the folded queue always stands above the perk hand.
+- When it bumps a Job, the folded queue says "JOB-N WAITS FIRST" for 3 seconds; where the queue's cards show, that Job's card is marked instead. On a desktop the folded queue always stands above the perk hand. Where it covers the QUEUE heading, the heading and its line hide completely.
+- **Bands** (Escalation and Golden) stand still for about a second before they slide out.
 - **Stamps** (Escalation and Golden) are never skipped or cut short: a popup makes one wait, or start again after it. Two play one after the other. A pause leaves a stamp playing. It pulses under 20% HP.
 
 **Phone**
@@ -94,9 +95,9 @@ Three special Jobs, each with its own role:
 - 4 to 8 a year, chosen by the seed, spread over weeks 1 to 46. It isn't an upgrade or a card.
 - An arriving Job of up to **240 passings**, judged by the estimate shown on arrival, turns golden, so ×3 pays about 480 at most (a little more when the estimate was low) and an Escalation stays the best payout *(Balance)*.
 - It works, queues and moves like a normal Job, and never jumps the queue.
-- It starts at **×1.5**. Hits fill a meter of **800** up to **×3**. The meter carries through every milestone, and can be hit only while the Job is active. At ×3 clicks and auto-clicks add work, exactly like on a normal Job, and its tile says "CLICKS ADD WORK".
+- It starts at **×1.5**. Hits fill a meter of **800** up to **×3**. The meter carries through every milestone, and can be hit only while the Job is active. At ×3 clicks and auto-clicks speed its work up, exactly like on a normal Job, and its tile says "CLICK TO SPEED UP".
 - When it clears, it pays its normal raw passings, plus **passings × (multiplier − 1)** as bonus passings, rounded. That extra is its own bonus line: it uses the Job's normal passings before any card, and no card or tree unlock raises it. Cards that use a Job's passings see its normal passings.
-- **Tile:** as in the mockup: gold ground, a moving shine, sparks that grow with the meter, the multiplier, "+N bonus", a meter with a mark at each third. Glow, shine and the multiplier's size grow with the meter. A hit shows the bonus it gained; passing a third gives a bigger burst with the multiplier. At ×3, a gold band crosses the board: "3× GOLDEN", and the strip says "MAXED". In a queue its card is gold too, with the multiplier and the bonus, and can't be hit.
+- **Tile:** as in the mockup: gold ground, a moving shine, sparks that grow with the meter, the multiplier, "+N bonus", a meter with a mark at each third. Glow, shine and the multiplier's size grow with the meter. A hit shows the bonus it gained; the number pops off to the side and never covers the multiplier. Passing a third gives a bigger burst, and the tile's own multiplier jumps in size for a moment. At ×3, a gold band crosses the board: "×3 GOLDEN", and the strip says "MAXED". In a queue its card is gold too, with the multiplier and the bonus, and can't be hit.
 - **Arrival:** gold sparks and a soft flash, no band. **Clearing:** a gold stamp, "×N GOLDEN", "+N bonus passings", after the Escalation's when both clear together.
 - **Phone:** the board does not switch for it. A gold star on the tab shows where it is, across from the Escalation's red marker.
 - While its passings are an estimate, the bonus is one too.

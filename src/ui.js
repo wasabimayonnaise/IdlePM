@@ -636,7 +636,7 @@
     if (sv) {
       if (sv.kind === 'escalation') lines.push('Escalation: clear Activation within ' + E.dayCount(sv.dueDays) + ' for +' + fmt(state.config.special.escalation.bonus) + ' bonus passings. It leaves a milestone when its work and its HP are both done.');
       else lines.push('Golden Job: pays +' + fmt(sv.bonus) + (sv.estimate ? ' estimated' : '') + ' bonus passings when it clears. Hits raise ×' + multText(sv.mult) + ' up to ×3.');
-      lines.push(!fu.available ? fu.reason : 'Click, or press Space or Enter, to ' + (fu.hit ? 'hit it for ' + fu.hit + '.' : 'follow up: clicks add work now.'));
+      lines.push(!fu.available ? fu.reason : 'Click, or press Space or Enter, to ' + (fu.hit ? 'hit it for ' + fu.hit + '.' : 'speed it up.'));
     } else lines.push(fu.available ? 'Click, or press Space or Enter, to follow up.' : 'Follow Up: ' + (fu.reason || 'unavailable.'));
     const est = job.scoped && !job.scopeRevealed;
     lines.push(fmt(job.passings) + (est ? ' estimated passings' : ' passings') + ' · ' + job.housings + (job.housings === 1 ? ' housing' : ' housings') + ' · ' + job.hub);
@@ -673,9 +673,18 @@
     return '<span class="sp-strip" data-test="special-head"><b>★ Golden</b><span>' + (waits ? '×' + multText(sv.mult) + ' · ' + goldBonus(sv) : sv.meter >= sv.full ? 'Maxed' : 'Click for more') + '</span></span>';
   }
   function goldBonus(sv) { return '+' + fmt(sv.bonus) + (sv.estimate ? ' est' : '') + ' bonus'; }
-  function goldLines(sv, segs) {
-    return '<span class="g-mult"><strong data-test="gold-mult">×' + multText(sv.mult) + '</strong><span data-test="gold-bonus">' + goldBonus(sv) + '</span></span>' +
-      '<span class="g-meter" data-test="gold-meter"><i style="width:' + (Math.min(1, sv.meter / sv.full) * 100).toFixed(1) + '%"></i><u></u><u class="b"></u></span>' + workLine(sv.meter >= sv.full ? 'Clicks add work' : 'Work', segs);
+  // Passing a third of the meter: the multiplier jumps in size for a moment. The tile is drawn again and again meanwhile, so
+  // the jump is taken up where it was (a negative delay).
+  const POP_MS = 420;
+  function goldPop(job, sv) {
+    const was = goldSeen[job.id], third = function (m) { return Math.floor(m / sv.full * 3 + 1e-9); };
+    if (was && !reducedMotion() && third(sv.meter) > third(was.meter) && !(was.pop > Date.now() - POP_MS)) was.pop = Date.now();
+    const ms = was && was.pop ? Date.now() - was.pop : POP_MS;
+    return ms < POP_MS ? ' class="pop" style="animation-delay:-' + ms + 'ms"' : '';
+  }
+  function goldLines(job, sv, segs) {
+    return '<span class="g-mult"><strong data-test="gold-mult"' + goldPop(job, sv) + '>×' + multText(sv.mult) + '</strong><span data-test="gold-bonus">' + goldBonus(sv) + '</span></span>' +
+      '<span class="g-meter" data-test="gold-meter"><i style="width:' + (Math.min(1, sv.meter / sv.full) * 100).toFixed(1) + '%"></i><u></u><u class="b"></u></span>' + workLine(sv.meter >= sv.full ? 'Click to speed up' : 'Work', segs);
   }
   // The Escalation's tile (19.0 step 3): the red strip with its due date, the HP bar in 12 pieces, what the work bar says,
   // and the milestones on its way (no Permitting once the Job is known not to need it).
@@ -683,7 +692,7 @@
   function bossHp(sv, segs) {
     let cells = '';
     for (let i = 0; i < FX.CELLS; i++) cells += '<span><i style="width:' + (Math.max(0, Math.min(1, (sv.max ? sv.hp / sv.max : 0) * FX.CELLS - i)) * 100).toFixed(0) + '%"></i></span>';
-    return '<span class="sp-life"><span class="sp-lab">HP</span><span class="sp-lab sp-num" data-test="special-hp">' + fmt(Math.ceil(sv.hp)) + '/' + fmt(sv.max) + '</span><span class="sp-hp" data-test="special-cells">' + cells + '</span></span>' + workLine(!(sv.hp > 0) ? 'HP gone: clicks add work' : sv.workDone ? 'Work done: HP left' : 'Work', segs);
+    return '<span class="sp-life"><span class="sp-lab">HP</span><span class="sp-lab sp-num" data-test="special-hp">' + fmt(Math.ceil(sv.hp)) + '/' + fmt(sv.max) + '</span><span class="sp-hp" data-test="special-cells">' + cells + '</span></span>' + workLine(!(sv.hp > 0) ? 'HP gone: click to speed up' : sv.workDone ? 'Work done: HP left' : 'Work', segs);
   }
   // The work bar behind its word; a longer message takes its own line where the two don't fit side by side.
   function workLine(say, segs) { return '<span class="sp-workline"><span class="sp-lab sp-work" data-test="special-line">' + say + '</span><span class="t-bars">' + segs + '</span></span>'; }
@@ -694,7 +703,7 @@
   }
   function specialSay(sv) {
     if (!sv) return '';
-    return sv.kind === 'escalation' ? ', Escalation, due in ' + E.dayCount(sv.dueDays) + ', ' + (sv.hp > 0 ? Math.ceil(sv.hp) + ' of ' + sv.max + ' HP' + (sv.workDone ? ', work done' : '') : 'HP gone, clicks add work')
+    return sv.kind === 'escalation' ? ', Escalation, due in ' + E.dayCount(sv.dueDays) + ', ' + (sv.hp > 0 ? Math.ceil(sv.hp) + ' of ' + sv.max + ' HP' + (sv.workDone ? ', work done' : '') : 'HP gone, click to speed it up')
       : ', Golden Job, times ' + multText(sv.mult) + ', ' + fmt(sv.bonus) + (sv.estimate ? ' estimated' : '') + ' bonus passings';
   }
   function returnedTag(job) { return job.returned ? '<small class="ret" data-test="returned">returned</small>' : ''; }
@@ -724,7 +733,7 @@
       (sv ? '<span class="sp-corner a"></span><span class="sp-corner b"></span>' + (boss ? bossStrip(sv) : goldStrip(sv)) : '') +
       '<span class="t-top"><span class="tile-id">' + esc(job.id) + returnedTag(job) + (sv ? '<span class="sp-dots">' + pips(job.h ? v.done : job.housings, job.housings) + '</span>' : '') + '</span><span class="tile-number">' + fmt(job.passings) + (est ? '<small>est</small>' : '') + '</span></span>' +
       '<span class="t-name">' + esc(job.name) + ' · ' + esc(job.hub) + '</span>' +
-      (boss ? bossHp(sv, segs) + bossPath(job, stageId) : gold ? goldLines(sv, segs) : '<span class="t-bars">' + segs + '</span>') +
+      (boss ? bossHp(sv, segs) + bossPath(job, stageId) : gold ? goldLines(job, sv, segs) : '<span class="t-bars">' + segs + '</span>') +
       (sv ? '' : '<span class="t-foot">' + left + (st ? '<span class="t-status s-' + st.kind + '">' + esc(st.text) + '</span>' : '') + '</span>') + '</button>' +
       (movable ? grip(job, qpos, order.length) : '') + (state.issue && state.issue.jobId === job.id ? balloon('issue', true) : '') + '</div>';
   }
@@ -956,7 +965,7 @@
   function renderTabs(model, clearedCount) {
     const neckN = noteNumber('neck'), boss = theBoss(), golds = theGolds();
     const items = model.cols.map(function (c) {
-      return { id: c.st.id, label: STATION[c.st.id], name: c.st.name, count: c.used + '/' + c.slots + (c.free === 0 ? ' full' : ''),
+      return { id: c.st.id, label: STATION[c.st.id], name: c.st.name, count: c.used + '/' + c.slots + (c.free === 0 ? ' full' : ''), full: c.free === 0,
         say: c.used + ' of ' + c.slots + ' slots in use', neck: c === model.neck, ab: abilityTab(c.st.id), fx: E.issueEffect(state, c.st.id), wide: wideIssueAt(c.st.id), boss: !!boss && boss.stage === c.st.id, gold: golds.some(function (j) { return j.stage === c.st.id; }) };
     });
     items.push({ id: 'cleared', label: icon('target'), name: 'Cleared this week', count: clearedCount + (clearedCount === 1 ? ' Job' : ' Jobs'), say: clearedCount + ' cleared', neck: false });
@@ -971,7 +980,7 @@
           (t.wide ? '<span class="pin balloon n-issue" data-test="tab-issue-balloon">' + (noteNumber('issue') || '') + '</span>' : '') +
           (t.ab && t.ab.flag ? '<span class="ab-bang" data-test="forecast-flag-phone">!</span>' : '') + (t.ab && t.ab.auto ? autoIcon(t.id) : '') + (t.boss ? '<span class="boss-mark" data-test="tab-escalation"></span>' : '') + (t.gold ? '<span class="gold-mark" data-test="tab-golden"><svg viewBox="0 0 20 20"><path d="M10 1l2.6 6 6.4.6-4.8 4.300 1.400 6.300L10 14.900 4.400 18.200l1.400-6.300L1 7.600 7.400 7z"/></svg></span>' : '') + '</span>' +
         '<span class="stab-n label' + (t.fx ? ' ab-fc" data-test="stage-tab-effect' : t.neck ? ' neck-label" data-test="neck-label' : t.ab && t.ab.label ? ((t.ab.flag || t.ab.off) && !t.ab.run ? ' ab-fc' + (t.ab.off ? ' off' : '') : ' ab-run ms-' + t.id) + '" data-test="stage-tab-ability' : '') + '" aria-hidden="true">' +
-          (t.fx ? effectWord(t.fx) : t.neck ? 'BOTTLENECK' : t.ab && t.ab.label ? esc(t.ab.label) : t.count) + '</span></button>';
+          (t.fx ? effectWord(t.fx) : t.neck ? 'BOTTLENECK' : t.ab && t.ab.label ? esc(t.ab.label) : t.full ? t.count.replace(/^\S+ /, '<span class="stab-c">$&</span>') : t.count) + '</span></button>';
     }).join('');
     if (html !== lastTabs) {
       const had = $('stage-tabs').contains(document.activeElement) ? document.activeElement.dataset.stage : null;
@@ -980,6 +989,21 @@
       if (had) { const again = $('stage-tabs').querySelector('[data-stage="' + had + '"]'); if (again) again.focus(); }
     }
   }
+  // A queue's pile that stands over its column (more tiles than fit) can lie on the QUEUE heading: the heading and its line
+  // then hide completely, so nothing shows above or below the pile.
+  function hideCovered() {
+    if (!state || FXS.shaking()) return;
+    $('board').querySelectorAll('.trough').forEach(function (t) {
+      const q = t.querySelector('.q-divider'), d = t.querySelector('.deck');
+      if (!q) return;
+      const a = d && q.getBoundingClientRect(), b = d && d.getBoundingClientRect();
+      const over = !!d && b.height > 0 && a.bottom > b.top - 6; // apart, the two have the column's gap between them
+      if (q.classList.contains('covered') !== over) q.classList.toggle('covered', over);
+      if (d && d.classList.contains('over') !== over) d.classList.toggle('over', over);
+    });
+  }
+  document.addEventListener('scroll', hideCovered, { capture: true, passive: true });
+  window.addEventListener('resize', hideCovered);
   // Phone, after a board render: place the open column's slot dimension along its active tiles and open slots.
   function phoneLayout() {
     const tr = $('board').querySelector('.col.on .trough');
@@ -1084,7 +1108,7 @@
         // Position before render(): a finished stage can move the card to another column.
         const text = hitText(r), damage = r.hit ? (up(r.jobId) ? 'gold' : 'hit') : '';
         const pop = ev.detail === 0 ? bubbleAtCard(follow, text, false, damage) // keyboard Space/Enter (or a scripted click)
-          : showBubble(text, ev.clientX, ev.clientY, false, damage);
+          : showBubble(text, ev.clientX, ev.clientY, false, damage, multEdge(follow));
         const at = damage && pop && { x: parseFloat(pop.style.left), y: ev.detail === 0 ? parseFloat(pop.style.top) : ev.clientY };
         if (at && damage === 'gold') goldHits[r.jobId] = at; else if (at) bossHit = at;
         also.forEach(function (x) { const el = $('board').querySelector('[data-follow-up="' + x.jobId + '"]'); if (el) bubbleAtCard(el, hitText(x), false, x.hit ? (up(x.jobId) ? 'gold' : 'hit') : ''); });
@@ -2878,7 +2902,7 @@
     bossSeen = boss ? { id: boss.id, stage: boss.stage, hp: boss.hp[boss.stage].left, box: box } : was ? { box: was.box } : {};
     const board = boardFree(), golds = theGolds(), seen = goldSeen, goldHit = goldHits;
     goldHits = {}; goldSeen = {};
-    golds.forEach(function (j) { goldSeen[j.id] = { meter: j.meter, box: boxOf(tileOf(j.id, j.stage)) || (seen[j.id] || {}).box }; });
+    golds.forEach(function (j) { goldSeen[j.id] = { meter: j.meter, pop: (seen[j.id] || {}).pop, box: boxOf(tileOf(j.id, j.stage)) || (seen[j.id] || {}).box }; });
     fxWait = fxWait.filter(function (x) {
       if (x.e.what === 'goldenCleared') {
         stamps.push({ text: '×' + multText(x.e.mult) + ' GOLDEN', small: '+' + fmt(x.e.amount) + ' bonus passings', colour: 'var(--gold)', colour2: 'var(--gold-light)', test: 'gold-stamp', box: (seen[x.e.jobId] || {}).box, sparks: 'var(--gold)' });
@@ -2912,7 +2936,7 @@
       const e = x.e;
       if (e.what === 'golden' || e.what === 'goldenFull') {
         const j = E.jobById(state, e.jobId), at = j && boardBox(j), m = at && middle(at), full = e.what === 'goldenFull';
-        if (full) { FXS.band('3× GOLDEN', 'MAXED: THE BIGGEST BONUS THIS JOB CAN PAY', true); FXS.shake(isPhone() ? 6 : 9); }
+        if (full) { FXS.band('×3 GOLDEN', 'MAXED: THE BIGGEST BONUS THIS JOB CAN PAY', true); FXS.shake(isPhone() ? 6 : 9); }
         FXS.flash('var(--gold)', full ? 0.4 : 0.16);
         if (m) FXS.sparks(m[0], m[1], full ? 60 : 30, 'var(--gold)', !full ? 170 : isPhone() ? 240 : 380);
       } else if (e.what === 'escalation') { FXS.band('ESCALATION', esc(e.jobId) + ' · DUE IN 3 WEEKS'); FXS.shake(8); }
@@ -2926,14 +2950,14 @@
   function boardBox(j) {
     return boxOf(tileOf(j.id, j.stage)) || boxOf($('board').querySelector('.qtile[data-job="' + j.id + '"]')) || boxOf(isPhone() && document.querySelector('#sttab-' + j.stage + ' .badge'));
   }
-  // What the last moment did to a Golden Job: the player's hit, and a bigger burst at each third of its meter.
+  // What the last moment did to a Golden Job: the player's hit, and a bigger burst at each third of its meter (its multiplier
+  // jumps with it: goldPop).
   function goldFx(j, was, hit) {
     const sv = E.specialView(state, j), g = sv.meter / sv.full, tile = tileOf(j.id, j.stage), box = boxOf(tile);
     if (hit) { FXS.sparks(hit.x, hit.y, 6 + Math.round(8 * g), 'var(--gold)', 60 + 70 * g); FXS.jolt(tile, 2.5); }
     if (!was || !box || sv.meter >= sv.full || Math.floor(g * 3 + 1e-9) <= Math.floor(was.meter / sv.full * 3 + 1e-9)) return;
     const m = middle(box);
     FXS.sparks(m[0], m[1], 24, 'var(--gold-light)', 160);
-    FXS.word(m[0], m[1] - 40, '×' + multText(sv.mult), 'var(--gold)', 44, 480, 'gold-third');
   }
   // A stamp waits for the board to be free of popups, and one that a popup covers starts again after it. A pause leaves it be.
   function playStamps(board) {
@@ -3308,11 +3332,13 @@
   }
   // damage: 'hit' (an Escalation's HP coming off, a bigger white number) or 'gold' (a Golden Job's bonus; automatic clicks: small and violet).
   let goldShare = 0; // how full the meter of the Golden Job last hit is
-  function showBubble(text, x, y, auto, damage) {
+  // Where a Golden Job's multiplier ends: its bonus numbers start right of that and pop off to the side, never over it.
+  function multEdge(tile) { const m = tile.querySelector('.g-mult strong'); return m ? m.getBoundingClientRect().right + 4 : 0; }
+  function showBubble(text, x, y, auto, damage, edge) {
     if (!text) return null; // nothing credited: no bubble
     const el = document.createElement('div');
     el.className = 'fx-bubble' + (auto ? ' auto' : '') + (damage ? ' hit' + (damage === 'gold' ? ' gold' : '') + (reducedMotion() ? ' still' : '') : '');
-    if (damage && !auto) { el.style.setProperty('--dx', Math.round(Math.random() * 52 - 26) + 'px'); el.style.fontSize = Math.round(damage === 'gold' ? 16 + 6 * goldShare : 19 + Math.random() * 6) + 'px'; }
+    if (damage && !auto) { el.style.setProperty('--dx', Math.round(damage === 'gold' ? 30 + Math.random() * 30 : Math.random() * 52 - 26) + 'px'); el.style.fontSize = Math.round(damage === 'gold' ? 16 + 6 * goldShare : 19 + Math.random() * 6) + 'px'; }
     if (auto) { el.dataset.test = 'auto-bubble'; el.dataset.clicks = '1'; }
     el.textContent = text;
     el.style.left = x + 'px';
@@ -3321,6 +3347,7 @@
     fxLayer.appendChild(el);
     // Centred on x, but never past the screen's sides (a float near the edge would widen a phone's page).
     const half = el.offsetWidth / 2 + 4, vw = document.documentElement.clientWidth;
+    if (damage === 'gold' && edge) { x = Math.max(x, edge + (auto ? 1 : 1.5) * half); el.style.left = x + 'px'; } // it starts at 1.5 times its size
     if (x - half < 0 || x + half > vw) el.style.left = Math.round(Math.max(half, Math.min(vw - half, x))) + 'px';
     el.addEventListener('animationend', function () { removeBubble(el); });
     setTimeout(function () { removeBubble(el); }, 1200); // fallback if animations never run
@@ -3330,7 +3357,7 @@
   // Math.random is presentation-only; the game's seeded RNG streams are untouched.
   function bubbleAtCard(button, text, auto, damage) {
     const r = (button.closest('.job') || button).getBoundingClientRect();
-    return showBubble(text, r.left + r.width / 2 + (Math.random() * 2 - 1) * Math.min(24, r.width / 4), r.top + 14, auto, damage);
+    return showBubble(text, r.left + r.width / 2 + (Math.random() * 2 - 1) * Math.min(24, r.width / 4), r.top + 14, auto, damage, multEdge(button));
   }
 
   // ---------- perk and chart tooltips ----------
@@ -3455,7 +3482,7 @@
       const model = boardModel();
       computeNotes(model);
       if (state.issue && state.issue.pending && !issueHold && !passive) startResult(pendingRecord(), null); // a held result after a reload
-      renderHud(); renderAbilities(); renderNotes(); renderPerks(); fitDock(); renderNotice(); renderStrip(); renderBoard(model); renderSheet(model); renderRework();
+      renderHud(); renderAbilities(); renderNotes(); renderPerks(); fitDock(); renderNotice(); renderStrip(); renderBoard(model); hideCovered(); renderSheet(model); renderRework();
       specialFx(); // before the column slides in: it measures where things are
       if (slid) slideColumn(phoneStage, slid);
       maybeOpenTree();

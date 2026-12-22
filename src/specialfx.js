@@ -9,7 +9,7 @@
   'use strict';
   const MAX_FX = 90, MAX_FX_PHONE = 45; // effect pieces on screen at once; big words always get in
   const CELLS = 12;                     // pieces of an Escalation's HP bar
-  const SHAKE_MS = 420, STAMP_MS = 2600;
+  const SHAKE_MS = 420, STAMP_MS = 2600, BAND_MS = 1750; // a band stands still for a second (0.15 to 0.74 of it)
   // HP pieces still showing: a piece stays until its last bit of HP is gone.
   function cellsLeft(left, max) { return max > 0 && left > 0 ? Math.min(CELLS, Math.ceil(left / max * CELLS - 1e-9)) : 0; }
   function rnd(a, b) { return a + Math.random() * (b - a); }
@@ -74,7 +74,7 @@
       const e = make('sfx-band' + (gold ? ' gold' : ''), '', text + '<small>' + small + '</small>'), r = ' rotate(-4deg)';
       e.dataset.test = gold ? 'gold-band' : 'boss-band';
       play(e, calm() ? [{ transform: r, opacity: 0 }, { transform: r, opacity: 1, offset: 0.1 }, { transform: r, opacity: 1, offset: 0.85 }, { transform: r, opacity: 0 }]
-        : [{ transform: 'translateX(-110%)' + r }, { transform: 'translateX(0)' + r, offset: 0.16, easing: 'linear' }, { transform: 'translateX(1.5%)' + r, offset: 0.84, easing: 'ease-in' }, { transform: 'translateX(110%)' + r }], 1700, 'cubic-bezier(.1,.8,.2,1)');
+        : [{ transform: 'translateX(-110%)' + r, easing: 'cubic-bezier(.1,.8,.2,1)' }, { transform: 'translateX(0)' + r, offset: 0.15 }, { transform: 'translateX(0)' + r, offset: 0.74, easing: 'ease-in' }, { transform: 'translateX(110%)' + r }], BAND_MS);
     }
     // Returns how long it plays.
     function stamp(text, small, colour, colour2, test) {

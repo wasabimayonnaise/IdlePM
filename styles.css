@@ -307,7 +307,8 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
    (--dock-clear), instead of sliding under. */
 .deck-mask { display: none; }
 @media (min-width: 1101px) {
-  .deck { position: sticky; bottom: calc(var(--dock-clear, 0px) + 10px); z-index: 3; box-shadow: 0 -8px 10px 2px #1A1627; background: #1A1627; }
+  .deck { position: sticky; bottom: calc(var(--dock-clear, 0px) + 10px); z-index: 3; background: #1A1627; }
+  .deck.over { box-shadow: 0 -8px 10px 2px #1A1627; }
   /* What would show below the pile is covered down to the trough's end; scrolling the page brings it up. */
   .deck-mask { display: block; position: absolute; inset: 0; z-index: 2; overflow: clip; pointer-events: none; }
   .deck-mask > i { display: block; position: sticky; top: calc(100vh - var(--dock-clear, 0px) - 12px); height: 0; }
@@ -319,6 +320,7 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .deck:active:not(:disabled) { transform: translateY(2px); }
 .col.bottleneck .deck { color: #fff; }
 .q-divider { display: flex; align-items: center; gap: 8px; min-height: 14px; }
+.q-divider.covered { visibility: hidden; }
 .q-divider::before, .q-divider::after { content: ""; height: 1px; background: var(--ink-line); }
 .q-divider::before { width: 20px; margin-left: -12px; } /* a section line: it runs out past the trough's edges */
 .q-divider::after { margin-right: -14px; }
@@ -397,6 +399,9 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .tile.sp-golden .seg i { background: var(--gold); }
 .g-mult { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 8px; }
 .g-mult strong { font: 700 calc(24px + 14px * var(--g, 0))/34px var(--font-mono); color: var(--gold); text-shadow: 0 0 calc(6px + 18px * var(--g, 0)) rgba(255,213,74,.7); }
+/* Each third of the meter: it jumps in size for a moment. */
+.g-mult strong { display: inline-block; transform-origin: 0 70%; } .g-mult strong.pop { animation: gold-pop .42s ease-out backwards; }
+@keyframes gold-pop { 0% { transform: none; } 25% { transform: scale(1.5); } 100% { transform: none; } }
 .g-mult span { font: 700 12px/1.2 var(--font-mono); color: var(--gold-light); }
 .g-meter { position: relative; display: block; height: 12px; background: var(--gold-well); box-shadow: inset 0 0 0 1px var(--gold-line); }
 .g-meter i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, var(--gold-dark), var(--gold)); }
@@ -1266,6 +1271,7 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   .deck.says { position: sticky; bottom: 0; z-index: 3; } /* a bumped Job's name shows even when the pile is below the fold */
   #h-msg.two { position: relative; inset: auto; z-index: 3; height: 40px; margin: 3px 0 -5px; }
   .stab-n { font-size: 9px; line-height: 10px; white-space: nowrap; }
+  @media (max-width: 359px) { .stab-c { display: none; } } /* a full milestone says just FULL beside BOTTLENECK */
   .stab-n.neck-label { font-size: 8px; letter-spacing: 0; } /* "BOTTLENECK" stays within its tab at 360px */
   /* The open column: its name with slot dots and multiplier, then the column, which scrolls by itself. */
   #board { grid-area: board; display: block; margin: 6px 0 0; padding: 0; overflow: hidden; min-height: 0; }
