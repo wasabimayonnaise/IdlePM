@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Idle PM Career tree</title>
+<link rel="stylesheet" href="styles.css">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#0D0A16;color:#F2EEFF;font-family:var(--font-display,"Space Grotesk",sans-serif)}
+#cview{position:absolute;inset:0;overflow:auto}
+#career{position:relative;width:100%;min-height:100%;background:linear-gradient(rgba(155,123,255,.05) 1px,transparent 1px) 0 0/100% 24px,linear-gradient(90deg,rgba(155,123,255,.05) 1px,transparent 1px) 0 0/24px 100%}
+#cv{position:absolute;left:0;top:0;pointer-events:none}
+header{position:absolute;left:40px;top:26px;right:40px;display:flex;justify-content:space-between;align-items:center;z-index:3}
+h1{font:700 32px/1 var(--font-display);margin:0}
+#bank{font:700 22px/1 var(--font-mono);color:#D9FFF6;padding:10px 14px;background:#171323;box-shadow:inset 0 0 0 1.5px rgba(140,247,221,.5)}
+#bank{display:flex;align-items:center;gap:9px}#bank svg{width:22px;height:27px;stroke:#fff}#bank .cut{fill:none}
+.s-name{position:absolute;font:700 16px/1 var(--font-display);white-space:nowrap;color:#fff;transform:translateY(-100%)}
+.s-name.dim{color:#A79CCB}
+.n{position:absolute;width:44px;height:44px;margin:-22px 0 0 -22px;padding:0;border:0;background:none;cursor:pointer;z-index:2}
+.n svg{width:100%;height:100%;overflow:visible}
+.n .body{fill:#171323;stroke:#5A4C93;stroke-width:2}.n .cut{fill:none;stroke:#5A4C93;stroke-width:1}
+.n.can .body{stroke:var(--k);stroke-width:2.5}.n.can .cut{stroke:var(--k);opacity:.6}
+.n.own .body{fill:url(#pr);stroke:#fff}.n.own .cut{stroke:#fff;opacity:.85}.n.own svg{filter:drop-shadow(0 0 7px var(--k))}
+.n[aria-pressed=true]::after{content:"";position:absolute;inset:-5px;border:2px solid #fff}
+.n:focus-visible{outline:3px solid #fff;outline-offset:6px}
+.t{position:absolute;pointer-events:none;font:600 14px/1.15 var(--font-display);color:#A79CCB}
+.t b{display:block;font:700 13px/1 var(--font-mono);color:#8CF7DD}
+.t.can,.t.own{color:#fff}
+#cinfo{position:fixed;left:0;right:0;bottom:0;z-index:5;display:flex;align-items:center;gap:22px;min-height:92px;padding:14px 40px;background:#171323;border-top:2px solid var(--k,#5A4C93);box-sizing:border-box}
+#cinfo div{flex:1}#cinfo h2{font:700 20px/1.1 var(--font-display);margin:0 0 6px}#cinfo p{margin:0;font:500 16px/1.3 var(--font-display);color:#D6CEF5}
+#cinfo button{font:700 17px/1 var(--font-display);min-height:50px;padding:0 24px;border:0;background:#9B7BFF;color:#120F1C;cursor:pointer;clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px)}
+#cinfo button:disabled{background:#2C2545;color:#A79CCB;cursor:default}
+#looks{position:absolute;z-index:3;left:40px;top:880px;margin:0;font:700 26px/1 var(--font-display)}
+@media(max-width:760px){header{left:92px;right:14px;top:16px}h1{font-size:24px}#bank{font-size:18px;padding:8px 10px}
+.t{font-size:13px;text-align:center;width:98px;margin-left:-49px}.t b{margin-top:4px;font-size:12px}.s-name{font-size:17px}
+#cinfo{padding:12px 16px;gap:12px;min-height:104px}#cinfo h2{font-size:18px}#cinfo p{font-size:15px}#cinfo button{padding:0 14px;font-size:16px}
+#looks{left:92px;top:1616px;font-size:24px}#nodes::after{content:"";display:block}}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="pr" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8CF7FF"/><stop offset=".25" stop-color="#8E9BFF"/><stop offset=".5" stop-color="#FF8AE2"/><stop offset=".75" stop-color="#FFE07A"/><stop offset="1" stop-color="#7DFFB0"/></linearGradient></defs></svg>
+<div id="cview"><div id="career"><canvas id="cv"></canvas><header><h1>Career</h1><div id="bank" aria-live="polite"></div></header><h2 id="looks">Looks</h2><div id="nodes"></div></div></div>
+<div id="cinfo"></div>
+<script>{
+const PHONE=innerWidth<=760,$=s=>document.querySelector(s),dpr=Math.max(1.5,devicePixelRatio||1);
+// Standard fiber colour order. Name, colour, then three unlocks: name, price, effect.
+const S=[
+['Head start','#2F8CFF',['Welcome Kit',5,'The first tech tree unlock on every map is free in each new Project.'],['Deep Pockets',15,'Start every year with 2 extra tokens.'],['Dream Team',40,'Take two opening perks each year instead of one.']],
+['Automation','#FF8A2B',['Night Shift',5,'Start every Project with one auto-clicker running, in a milestone you choose.'],['Full Staff',15,'Start every Project with all five auto-clickers running.'],['Round the Clock',40,'Auto-clickers do double the work.']],
+['Crew','#35C95A',['Extra Desk',5,'+1 slot for good, in Capacity Engineering or Design. You choose.'],['Field Office',15,'+1 slot for good, in Permitting or Activation. You choose.'],['Third Shift',40,'+1 Construction slot for good.']],
+['Boss hunter','#B5794A',['Trophy',5,'Beating an Escalation also pays 1 token.'],['Spoils',15,'Beating an Escalation also lets you pick a Rare card.'],['Weak Points',40,'Your hits do double damage to Escalations.']],
+['Weather Desk','#93A3B8',['Long Forecast',5,'Always see the next two weeks of issues.'],['Rain Check',15,'Cancel one issue each quarter.'],['Clear Skies',40,'Issues happen a quarter less often.']],
+['Memory','#F4F4FF',['Good Notes',5,'From Year 2 on, choose from 5 opening perks.'],['Keepsake',15,'Keep one perk card from year to year.'],['Old Friends',40,'Keep two perk cards from year to year.']],
+['Second chance','#FF4A4A',['Grace Period',10,'Missing the year goal by 5% or less still counts as a pass.'],['Second Wind',25,'Once per Project, a missed year does not end it.'],['Comeback',60,'After a Second Wind, the next goal does not go up.']],
+['Gravedigger','#6E6790',['Steady Hands',5,'Reworks give you 5 more seconds.'],['Grave Goods',15,'A cleared Rework pays its passings again as bonus passings.'],['Helping Hands',40,'Clearing a Rework also finishes your oldest Construction housing.']],
+['Midas','#FFD93B',['Gold Rush',5,'Two more Golden Jobs every year.'],['Fool’s Gold',15,'Golden Jobs can reach ×4.'],['Solid Gold',40,'Golden Jobs can reach ×5.']],
+['New cards','#A56BFF',['Field Notes',5,'Adds 5 new Uncommon cards to the drafts.'],['Trade Secrets',15,'Adds 5 new Rare cards to the drafts.'],['Legends',40,'Adds 3 new Superior cards to the drafts.']],
+['Toolbelt','#FF7DB8',['Quick Hands',5,'Abilities are ready again 15% sooner.'],['Extra Pocket',15,'A 4th ability slot.'],['Encore',40,'Once a quarter, make a used ability ready again at once.']],
+['Prospector','#3FE8E0',['Keen Eye',5,'Normal Jobs drop Crystals a quarter more often.'],['Rich Vein',15,'Escalations drop 5 Crystals instead of 3.'],['Motherlode',40,'Every year you pass pays 10 extra Crystals.']]];
+const LOOKS=S.length; // the second bundle: looks only
+S.push(['Sheath','#2F8CFF',['Safety Orange',3,'An orange cable sheath.'],['Aqua',5,'An aqua cable sheath.'],['Prismatic',15,'A cable sheath that shifts through every colour.']],
+['Board lines','#FF8A2B',['Blueprint',3,'Your board is drawn in blueprint blue.'],['Amber',5,'Your board is drawn in warm amber.'],['Rainbow',15,'Your board’s lines slowly change colour.']],
+['Crystals','#35C95A',['Long Cut',3,'Crystals are cut tall and thin.'],['Star Cut',5,'Crystals are cut like stars.'],['Black Crystal',15,'Dark Crystals that throw even brighter light.']],
+['Hits','#B5794A',['Sawdust',3,'Clicks throw sawdust.'],['Confetti',5,'Clicks throw paper confetti.'],['Lightning',15,'Clicks crackle with lightning.']],
+['Stamps','#93A3B8',['Red Ink',3,'Stamps land in red ink.'],['Gold Foil',5,'Stamps land in gold foil.'],['Neon',15,'Stamps light up like a sign.']],
+['Perk cards','#F4F4FF',['Linen',3,'Perk cards get a woven texture.'],['Foil',5,'Perk cards catch the light.'],['Holographic',15,'Perk cards shimmer in every colour.']]);
+const SK=['#15131c','#D9601A','#148C8C','prism'];
+let own=S.map(()=>0),bank=180,sel=[2,0],use=S.map(()=>-1),calm=matchMedia('(prefers-reduced-motion: reduce)').matches,burst=S.map(()=>0);
+own[LOOKS]=1;use[LOOKS]=-1;own[0]=2;own[8]=3;own[11]=1;
+// ---- layout ----
+const W=innerWidth,H=PHONE?2660:1390,CY=[440,1115],GY=PHONE?1590:0,rowY=i=>i<LOOKS?(PHONE?236+i*112:122+i*58):(PHONE?GY+300+(i-LOOKS)*112:970+(i-LOOKS)*58),nx=j=>PHONE?[124,228,332][j]:[640,890,1140][j];
+$('#career').style.height=H+'px';const cv=$('#cv'),c=cv.getContext('2d');cv.width=W*dpr;cv.height=H*dpr;cv.style.cssText=`width:${W}px;height:${H}px`;
+const bez=(a,b,d,e,n=26)=>Array.from({length:n+1},(_,k)=>{const t=k/n,u=1-t;return[0,1].map(q=>u*u*u*a[q]+3*u*u*t*b[q]+3*u*t*t*d[q]+t*t*t*e[q])});
+const P=S.map((_,i)=>{const y=rowY(i);let p;if(PHONE){const g=i<LOOKS?0:1,x=g?35+(LOOKS+5-i)*3.2:28+(11-i)*2.7;const m=(g?GY+212:148),n=43+(x-43)*(g?.8:.5);p=[...bez([n,m],[n,m+22],[x,m+16],[x,m+(i%LOOKS?44:34)],10),...bez([x,y-46],[x,y-8],[x+14,y],[82,y]),[W-34,y]]}else{const a=i<LOOKS?CY[0]+(i-5.5)*2.5:CY[1]+(i-LOOKS-2.5)*4;p=[...bez([268,a],[372,a],[318,y],[448,y]),[1350,y]]}
+ const L=[0];for(let k=1;k<p.length;k++)L.push(L[k-1]+Math.hypot(p[k][0]-p[k-1][0],p[k][1]-p[k-1][1]));return{p,L,len:L[L.length-1]}});
+const at=(q,d)=>{d=Math.max(0,Math.min(q.len,d));let k=1;while(k<q.L.length-1&&q.L[k]<d)k++;const f=(d-q.L[k-1])/(q.L[k]-q.L[k-1]||1);return[0,1].map(z=>q.p[k-1][z]+(q.p[k][z]-q.p[k-1][z])*f)};
+const line=(q,a=0,b=q.len)=>{c.beginPath();c.moveTo(...at(q,a));q.L.forEach((l,k)=>{if(l>a&&l<b)c.lineTo(...q.p[k])});c.lineTo(...at(q,b));c.stroke()};
+const hsl=(h,a,l=62)=>`hsla(${((h%360)+360)%360},100%,${l}%,${a})`;
+function fan(x,y,a,r,al,spread,now){for(let k=0;k<9;k++){const b=a+(k-4.5)*spread,g=c.createRadialGradient(x,y,2,x,y,r);g.addColorStop(0,hsl(k*38,al));g.addColorStop(1,hsl(k*38,0));c.fillStyle=g;c.beginPath();c.moveTo(x,y);c.lineTo(x+Math.cos(b)*r,y+Math.sin(b)*r);c.lineTo(x+Math.cos(b+spread*1.1)*r,y+Math.sin(b+spread*1.1)*r);c.fill()}}
+const mix=(h,t,a=1)=>{const v=[1,3,5].map(k=>parseInt(h.slice(k,k+2),16));return`rgba(${v.map(x=>Math.round(t<0?x*(1+t):x+(255-x)*t)).join()},${a})`};
+function jacket(now,down){const s=SK[use[LOOKS]+1];if(s!=='prism')return s;const g=down?c.createLinearGradient(0,CY[0],60,CY[1]):c.createLinearGradient(-20,-60,230,60);for(let k=0;k<=8;k++)g.addColorStop(k/8,hsl(k*45,1,55));return g}
+// A round cable along any path: the same line drawn again and again, narrower and lighter towards the lit side.
+function hose(path,w,now,down){c.save();c.lineCap='butt';const st=(lw,col,dx=0,dy=0)=>{c.save();c.translate(dx,dy);c.lineWidth=lw;c.strokeStyle=col;c.beginPath();path();c.stroke();c.restore()};
+ st(w+5,'#A99BD8');st(w,jacket(now,down));st(w,'rgba(0,0,0,.42)');
+ for(let k=1;k<=16;k++){const f=k/16;st(w*(1-f*.86),`rgba(255,255,255,${.012+.014*f})`,-w*.13*f,-w*.17*f)}
+ st(w*.05,'rgba(255,255,255,.3)',-w*.16,-w*.23);c.restore()}
+function cable(now,lit,grp){ // drawn lying along x; the phone turns it to hang from the top
+ c.save();const K=PHONE?.6:1;if(PHONE){c.translate(43,grp?GY+64:0);c.rotate(Math.PI/2);c.scale(K,-K);c.translate(-22,0)}else c.translate(0,CY[grp]);
+ const e=176,R=46,sk=SK[use[LOOKS]+1],out=sk==='prism'?'#7C5CFF':sk,tube=grp?'#E8752A':'#2C6FE0';
+ const rx=15;
+ if(lit){c.globalCompositeOperation='lighter';const x=e+94,q=46+lit*2;const w=c.createRadialGradient(x,0,3,x,0,q);w.addColorStop(0,'rgba(255,255,255,.5)');w.addColorStop(1,'rgba(170,140,255,0)');c.fillStyle=w;c.fillRect(x-q,-q,q*2,q*2);c.globalCompositeOperation='source-over'}
+ // the sheath, up to its cut end
+ c.save();c.beginPath();c.moveTo(-60,-R-6);c.lineTo(e,-R-6);c.lineTo(e,R+6);c.lineTo(-60,R+6);c.closePath();c.clip();
+ if(PHONE)c.scale(1,-1);hose(()=>{c.moveTo(-60,0);c.lineTo(e+16,0)},R*2,now);c.restore();
+ // the cut end faces us: a whole ring of sheath with the dark inside showing
+ const f=c.createLinearGradient(0,-R,0,R);f.addColorStop(0,mix(out,.5));f.addColorStop(1,mix(out,.2));c.fillStyle=f;c.strokeStyle='#A99BD8';c.lineWidth=2;c.beginPath();c.ellipse(e,0,rx,R+1,0,0,7);c.fill();c.stroke();
+ const h=c.createLinearGradient(e-rx,0,e+rx,0);h.addColorStop(0,'#1d1830');h.addColorStop(1,'#050409');c.fillStyle=h;c.beginPath();c.ellipse(e,0,rx-3.2,R-8,0,0,7);c.fill();
+ // yarn and tube run back into the opening: hidden only by its far edge
+ c.save();c.beginPath();c.moveTo(e,-200);c.lineTo(e+300,-200);c.lineTo(e+300,200);c.lineTo(e,200);c.lineTo(e,R-8);c.ellipse(e,0,rx-3.2,R-8,0,Math.PI/2,Math.PI*1.5);c.closePath();c.clip();
+ c.lineCap='round';for(let k=0;k<36;k++){const a=k/36*Math.PI*2,y=Math.sin(a)*30,x=e+Math.cos(a)*8.5,l=46+(k*41%30);if(Math.abs(y)<9)continue;c.strokeStyle=k%3?'#C99F2E':'#F2D877';c.lineWidth=1.5;c.beginPath();c.moveTo(e-rx,y*.9);c.lineTo(x,y);c.quadraticCurveTo(x+l*.55,y*1.1,x+l,y*(1.5+.25*Math.abs(y)/30)+((k*29%9)-4));c.stroke()}
+ // the tube, from the middle of the opening to its own open end
+ const t=c.createLinearGradient(0,-19,0,19);t.addColorStop(0,mix(tube,-.45));t.addColorStop(.3,mix(tube,.55));t.addColorStop(.5,mix(tube,.05));t.addColorStop(1,mix(tube,-.6));c.fillStyle=t;c.beginPath();c.moveTo(e,-19);c.lineTo(e+92,-19);c.ellipse(e+92,0,6,19,0,-Math.PI/2,Math.PI/2);c.lineTo(e-rx,19);c.lineTo(e-rx,-19);c.closePath();c.fill();
+ const sh=c.createLinearGradient(e-rx,0,e+16,0);sh.addColorStop(0,'rgba(0,0,0,.75)');sh.addColorStop(1,'rgba(0,0,0,0)');c.fillStyle=sh;c.fillRect(e-rx,-19,rx+16,38);c.restore();
+ c.fillStyle=mix(tube,-.7);c.strokeStyle=mix(tube,.45);c.lineWidth=2;c.beginPath();c.ellipse(e+92,0,6,18,0,0,7);c.fill();c.stroke();
+ c.restore();
+ if(PHONE&&grp){const f=c.createLinearGradient(0,GY+8,0,GY+70);f.addColorStop(0,'#0D0A16');f.addColorStop(1,'rgba(13,10,22,0)');c.fillStyle=f;c.fillRect(0,GY-20,88,90)}}
+function draw(now){
+ c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,W,H);c.lineJoin='round';c.lineCap='round';
+ const sum=(a,b)=>own.slice(a,b).reduce((x,y)=>x+y,0);
+ cable(now,sum(0,LOOKS),0);cable(now,sum(LOOKS),1);const v0=$('#cview').scrollTop-160,v1=v0+innerHeight+320;S.forEach((s,i)=>{const q=P[i],o=own[i],k=o/3;if(rowY(i)<v0||rowY(i)>v1&&q.p[0][1]>v1)return;offTube(i<LOOKS?0:1);strand(s,i,q,o,k);c.restore()});}
+function offTube(g){c.save();c.beginPath();c.rect(0,0,W,H);if(PHONE){const y=g?GY+211.6:147.6;c.moveTo(31.6,y-64);c.lineTo(31.6,y);c.ellipse(43,y,11.4,3.6,0,Math.PI,0,false);c.lineTo(54.4,y-64);c.closePath()}else{const y=CY[g];c.moveTo(180,y-19);c.lineTo(268,y-19);c.ellipse(268,y,6,19,0,-Math.PI/2,Math.PI/2,true);c.lineTo(180,y+19);c.closePath()}c.clip('evenodd')}
+function strand(s,i,q,o,k){const now=performance.now();{
+  if(!o){c.strokeStyle='#0d0a16';c.lineWidth=7;line(q);c.globalAlpha=.34;c.strokeStyle=s[1];c.lineWidth=3.5;line(q);c.globalAlpha=1;return}
+  c.strokeStyle='#0d0a16';c.lineWidth=7;line(q);c.save();c.globalCompositeOperation='lighter';
+  c.strokeStyle=s[1];c.globalAlpha=(.1+.1*k)*(PHONE?.45:1);c.lineWidth=PHONE?12:20;line(q);c.globalAlpha=(.24+.16*k)*(PHONE?.5:1);c.lineWidth=PHONE?6:10;line(q);c.restore();
+  c.strokeStyle=s[1];c.lineWidth=PHONE?3.2:4.5;line(q);c.strokeStyle='rgba(255,255,255,'+(.4+.45*k)+')';c.lineWidth=PHONE?1:1.5;line(q);
+  c.save();c.globalCompositeOperation='lighter';c.lineCap='butt'; // white light broken into colours, running down the glass
+  const n=PHONE?1:o,gap=q.len/n;for(let a=0;a<n;a++){const d=((calm?gap*.5:now*.16)+i*97+a*gap)%q.len;for(let z=0;z<9;z++){const a0=d-z*9,b0=a0+9;if(b0<=0)continue;c.strokeStyle=hsl(z*36,.95);c.lineWidth=PHONE?4:6.5;line(q,Math.max(0,a0),b0)}}
+  const[x,y]=at(q,q.len);c.globalAlpha=1;fan(x,y,0,(PHONE?30:62)+k*(PHONE?26:60),.34+.45*k,.1);
+  if(burst[i]>0&&!calm){const[bx,by]=[nx(own[i]-1),rowY(i)],u=1-burst[i];for(let z=0;z<6;z++)fan(bx,by,z*1.05+u,40+150*u,.7*burst[i],.1)}
+  c.restore();const g=c.createRadialGradient(x,y,0,x,y,12);g.addColorStop(0,'#fff');g.addColorStop(1,'rgba(255,255,255,0)');c.fillStyle=g;c.fillRect(x-12,y-12,24,24)}}
+// ---- interface ----
+const GEM='<svg viewBox="-20 -24 40 48" aria-hidden="true"><path class="body" d="M0-22L9-11 16 0 9 10 0 21-9 10-16 0-9-11Z"/><path class="cut" d="M0-22L-4-10 0 1 4-10ZM-9-11H9M-16 0L0 1 16 0M-9 10L0 1 9 10M0 1V21"/></svg>';
+function ui(){
+ $('#bank').innerHTML=GEM.replace('class="body"','fill="url(#pr)" stroke="#fff"')+'<span>'+bank+'</span>';let h='';
+ S.forEach((s,i)=>{h+=`<div class="s-name ${own[i]?'':'dim'}" style="${PHONE?`left:84px;top:${rowY(i)-26}px`:`left:474px;top:${rowY(i)-9}px`}">${s[0]}</div>`;
+  for(let j=0;j<=Math.min(2,own[i]);j++){const u=s[j+2],st=own[i]>j?'own':own[i]===j?'can':'';h+=`<button class="n ${st}" style="left:${nx(j)}px;top:${rowY(i)}px;--k:${s[1]}" data-i="${i}" data-j="${j}" aria-pressed="${sel[0]===i&&sel[1]===j}" aria-label="${u[0]}, ${st==='own'?'owned':u[1]+' Crystals'}">${GEM}</button><div class="t ${st}" style="${PHONE?`left:${nx(j)}px;top:${rowY(i)+24}px`:`left:${nx(j)+28}px;top:${rowY(i)-24}px`}">${u[0]}<b style="${PHONE?'':'margin-top:14px'}">${st==='own'?'OWNED':'◆ '+u[1]}</b></div>`}});
+ $('#nodes').innerHTML=h;
+ info()}
+function info(){const[i,j]=sel,u=S[i][j+2],o=own[i],look=i>=LOOKS;let b,dis=false;
+ if(o>j){b=look?(use[i]===j?'Put away':'Use it'):'Owned';dis=!look}else if(o<j){b='Buy '+S[i][o+2][0]+' first';dis=true}else{b='Buy · ◆ '+u[1];dis=bank<u[1]}
+ $('#cinfo').style.setProperty('--k',S[i][1]);$('#cinfo').innerHTML=`<div><h2>${u[0]}</h2><p>${u[2]}${look?' Looks only.':''}</p></div><button ${dis?'disabled':''}>${b}</button>`;$('#cinfo button').onclick=buy}
+function buy(){const[i,j]=sel,look=i>=LOOKS;if(own[i]>j){if(look)use[i]=use[i]===j?-1:j}else if(own[i]===j&&bank>=S[i][j+2][1]){bank-=S[i][j+2][1];own[i]++;burst[i]=1;if(look)use[i]=j;else if(j<2)sel=[i,j+1]}ui()}
+document.addEventListener('click',e=>{const n=e.target.closest('.n');if(n){sel=[+n.dataset.i,+n.dataset.j];ui()}});
+addEventListener('message',e=>{const d=e.data||{};if('calm'in d)calm=d.calm;if(d.all){own=own.map(()=>3);use=use.map((_,i)=>i<LOOKS?-1:2);bank=0;ui()}if(d.none){own=own.map(()=>0);bank=180;use=use.map(()=>-1);sel=[2,0];ui()}});
+let last=0;function tick(now){const dt=(now-last)/1000;last=now;burst=burst.map(b=>Math.max(0,b-dt*1.3));draw(now);requestAnimationFrame(tick)}
+ui();requestAnimationFrame(tick);parent.postMessage({ready:true},'*');
+}</script></body></html>
