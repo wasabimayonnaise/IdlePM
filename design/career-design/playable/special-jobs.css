@@ -64,8 +64,8 @@ html,body{overflow:hidden;height:100%}
 @keyframes eye{50%{opacity:.55}}
 .skull .jaw{animation:jaw .7s cubic-bezier(.4,0,.6,1) infinite}
 @keyframes jaw{0%,60%,100%{transform:none}75%{transform:translateY(-6px)}}
-.rework .hand{width:34px;height:52px;top:44%;left:-20px;z-index:2}.rework .hand.r{left:auto;right:-20px;transform:scaleX(-1)}
-.hits{display:flex;gap:2px;height:24px}.hits span{flex:1;background:var(--bone);clip-path:polygon(0 0,38% 8%,50% 0,62% 8%,100% 0,92% 22%,68% 28%,68% 72%,92% 78%,100% 100%,62% 92%,50% 100%,38% 92%,0 100%,8% 78%,32% 72%,32% 28%,8% 22%)}
+.rework .hand{width:34px;height:52px;top:44%;left:-26px;z-index:2}.rework .hand.r{left:auto;right:-26px;transform:scaleX(-1)}
+.hits{display:grid;grid-template-columns:repeat(10,1fr);gap:4px 3px}.hits span{height:20px;background:var(--bone);clip-path:polygon(0 0,38% 8%,50% 0,62% 8%,100% 0,92% 22%,68% 28%,68% 72%,92% 78%,100% 100%,62% 92%,50% 100%,38% 92%,0 100%,8% 78%,32% 72%,32% 28%,8% 22%)}
 .hits span.x{background:#332B52}
 .flybone{position:absolute;width:12px;height:30px;background:#EFE8D2;clip-path:polygon(0 0,38% 8%,50% 0,62% 8%,100% 0,92% 22%,68% 28%,68% 72%,92% 78%,100% 100%,62% 92%,50% 100%,38% 92%,0 100%,8% 78%,32% 72%,32% 28%,8% 22%)}
 .crack{position:absolute;width:320px;height:40px;fill:none;stroke:#EFE8D2;stroke-width:3;filter:drop-shadow(0 0 8px #B79BFF)}

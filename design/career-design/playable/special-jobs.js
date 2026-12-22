@@ -2,7 +2,7 @@
 (function () {
   const PHONE = !!window.TABS, $ = s => document.querySelector(s);
   const STAGES = [['ce', 'CAP'], ['design', 'DES'], ['permit', 'PER'], ['construction', 'CON'], ['activation', 'ACT']];
-  const DRIFT = PHONE ? 100 : 140; // Rework's drift, px a second
+  const HITS = 20, DASH_EVERY = 4, DRIFT = PHONE ? 170 : 270; // Rework's drift, px a second
   const HP = [320, 400, 400, 600, 320];
   // Week length 120 / 90 / 45 s, so one click is worth 3 / 4 / 8 (the same per game week at every speed).
   const SPEEDS = { slow: 3, medium: 4, fast: 8 }, WEEK = { slow: 120, medium: 90, fast: 45 };
@@ -112,7 +112,7 @@
       const b = bounds(), dir = Math.random() < .5 ? 1 : -1;
       J = { kind: 'rework', hits: 0, t: 20, x: (b.l + b.r) / 2, y: (b.t + b.b) / 2, vx: DRIFT * .82 * dir, vy: DRIFT * .57 };
       el = tile('rework', '<span class="tag"><span>REWORK</span><b class="cd"></b></span>' + head('JOB-25087', 155, 'Copper Creek Loop · 4 housings') +
-        '<span class="lab"><span class="hl"></span></span><span class="hits">' + '<span></span>'.repeat(12) + '</span><span class="clock"><i></i></span>', 'Rework, Job-25087: press 12 times to clear it');
+        '<span class="lab"><span class="hl"></span></span><span class="hits">' + '<span></span>'.repeat(HITS) + '</span><span class="clock"><i></i></span>', 'Rework, Job-25087: press ' + HITS + ' times to clear it');
       el.append(mk('rays')); document.body.append(el); move();
 el.firstChild.insertAdjacentHTML('beforeend', SKULL);
       el.insertAdjacentHTML('beforeend', '<svg class="hand" viewBox="0 0 34 52" aria-hidden="true">' + HAND + '</svg><svg class="hand r" viewBox="0 0 34 52" aria-hidden="true">' + HAND + '</svg>');
@@ -133,7 +133,7 @@ el.firstChild.insertAdjacentHTML('beforeend', SKULL);
   }
   function clear() { if (el) el.remove(); el = J = null; fx.innerHTML = ''; }
   function bounds() { // the board between the milestone badges and the dock: never over a button
-    const r = $('#col-construction .trough').getBoundingClientRect(), d = $('#dock').getBoundingClientRect(), w = PHONE ? 220 : 236, h = 200, p = 22;
+    const r = $('#col-construction .trough').getBoundingClientRect(), d = $('#dock').getBoundingClientRect(), w = PHONE ? 220 : 236, h = 226, p = 22;
     return { l: PHONE ? r.left + p : 40, r: (PHONE ? r.right : innerWidth - 40) - w - p, t: r.top + 88, b: Math.min(r.bottom, d.top) - h };
   }
   function move() { el.style.transform = 'translate(' + J.x + 'px,' + J.y + 'px) rotate(' + (calm ? 0 : -3) + 'deg)'; }
@@ -163,11 +163,18 @@ el.firstChild.insertAdjacentHTML('beforeend', SKULL);
       if (J.pts >= 800) { band('3× GOLDEN', 'MAXED: THE BIGGEST BONUS THIS JOB CAN PAY', 'g'); flash('#FFD54A', .4); quake(9); sparks(m[0], m[1], 60, '#FFD54A', PHONE ? 240 : 380); }
       else if (Math.floor(J.pts / 800 * 3) > step) { sparks(m[0], m[1], 24, '#FFE28A', 160); num(m[0], m[1] - 40, '×' + mult().toFixed(1), '#FFD54A', 44); }
     } else {
+      if (J.dash) return;
       J.hits++; sparks(x, y, 7, '#EFE8D2', 90); bones(x, y, 1, 150); jolt(b, 9);
       const a = Math.atan2(J.vy, J.vx) + R(-.9, .9); J.vx = Math.cos(a) * DRIFT; J.vy = Math.sin(a) * DRIFT;
-      if (J.hits >= 12) end('win');
+      if (J.hits >= HITS) end('win');
+      else if (J.hits % DASH_EVERY === 0 && !calm) dash();
     }
     draw();
+  }
+  function dash() { // it breaks away to a far part of the board, and can't be hit on the way
+    const b = bounds(); let x, y, best = -1;
+    for (let i = 0; i < 12; i++) { const px = R(b.l, b.r), py = R(b.t, b.b), d = Math.hypot(px - J.x, py - J.y); if (d > best) { best = d; x = px; y = py; } }
+    J.dash = { t: 0, x0: J.x, y0: J.y, x: x, y: y }; const m = mid(el); sparks(m[0], m[1], 16, '#EFE8D2', 130);
   }
   const mult = () => 1.5 + 1.5 * J.pts / 800;
 
@@ -198,7 +205,7 @@ el.firstChild.insertAdjacentHTML('beforeend', SKULL);
       txt('.gt', g >= 1 ? 'MAXED' : 'CLICK FOR MORE'); txt('.mult strong', '×' + mult().toFixed(g >= 1 ? 1 : 2)); txt('.gb', '+' + fmt(132 * (mult() - 1)) + ' bonus');
       q('.meter i').style.width = g * 100 + '%'; txt('.wt', STAGES[J.stage][1] + ' WORK'); q('.wk').style.width = Math.min(1, J.work) * 100 + '%';
     } else {
-      txt('.cd', Math.max(0, Math.ceil(J.t)) + 's'); txt('.hl', (12 - J.hits) + (J.hits === 11 ? ' BONE LEFT' : ' BONES LEFT'));
+      txt('.cd', Math.max(0, Math.ceil(J.t)) + 's'); txt('.hl', (HITS - J.hits) + (J.hits === HITS - 1 ? ' BONE LEFT' : ' BONES LEFT'));
       el.querySelectorAll('.hits span').forEach((c, i) => c.className = i < J.hits ? 'x' : ''); q('.clock i').style.width = Math.max(0, J.t / 20) * 100 + '%'; el.classList.toggle('late', J.t < 6);
     }
   }
@@ -209,6 +216,8 @@ el.firstChild.insertAdjacentHTML('beforeend', SKULL);
       if (J.kind === 'rework') {
         if (J.wait > 0) { J.wait -= dt; draw(); requestAnimationFrame(tick); return; }
         J.t -= dt;
+        if (J.dash) { const d = J.dash; d.t = Math.min(1, d.t + dt / .32); const e = 1 - Math.pow(1 - d.t, 3); J.x = d.x0 + (d.x - d.x0) * e; J.y = d.y0 + (d.y - d.y0) * e; if (d.t >= 1) J.dash = null; }
+        else
         if (!calm) { const b = bounds(); J.x += J.vx * dt; J.y += J.vy * dt; if (J.x < b.l || J.x > b.r) { J.x = Math.max(b.l, Math.min(b.r, J.x)); J.vx = J.x <= b.l ? Math.abs(J.vx) : -Math.abs(J.vx); } if (J.y < b.t || J.y > b.b) { J.y = Math.max(b.t, Math.min(b.b, J.y)); J.vy = J.y <= b.t ? Math.abs(J.vy) : -Math.abs(J.vy); } }
         move(); if (J.t <= 0) end('lose');
       } else {
