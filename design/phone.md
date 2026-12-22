@@ -161,7 +161,7 @@ From HANDOFF.md (2026-12-04, after the phase 2 merge `1d4220e`):
 2. **The drafted sheet adapted to narrow screens:** today at ≤ 1100px only the sheet border and registration marks are drawn; the phone needs its own construction and centre lines, frames that fit, the title block and general notes placed for a narrow screen.
 3. **Popups at phone size:** the phase 2 frame at 390 × 844 (today it gets basic ≤ 480px rules only: one-column swap, two-column grids, a scrolling body; the briefing and report tabs stack). Design them properly: header, tabs, cards and action bar sized for a phone, and decide what may scroll there.
 4. **Touch drag** for queue reordering, with **auto-scroll** when the dragged tile nears the top or bottom edge (and the board's sideways edges where it scrolls).
-5. **Tap, then confirm, on touch** instead of double-click: a double tap is not a double click, so touch users select a card with one tap and confirm with the primary; the double-click-to-take shortcut stays for the mouse only.
+5. **Tap, then confirm:** one tap selects a card and the primary confirms. A double tap only selects, as a double click does since 18.1 (the double-click-to-take shortcut is gone). For the first 400 ms after a popup opens, taps in it are ignored (`design-system.md`, Popup guard).
 6. **Long perk names cut off in the board's perk hand** (e.g. "Same-Municipality Bundle" clips at the bottom of its card); the briefing's hand row already wraps them (`overflow-wrap: anywhere; hyphens: auto`). Fix the board hand the same way or give it room.
 7. Hand checks on a real phone.
 8. **Bump to Build 11** (`SV.BUILD` in `src/save.js`, README build history) when phase 3 merges.

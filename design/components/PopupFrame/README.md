@@ -10,7 +10,7 @@ The one frame every popup uses: the week report and draft, Upgrade, Replace, wee
   - Then, after a divider, tools (Reroll · 1 token, Upgrade perk · 2 tokens).
   - Right: the one primary action, named for what it does.
 
-**Choice cards:** playing cards in a row (see `design-system.md`, Popups). Nothing is selected on open and the primary is disabled. Selecting one lifts it 10px with a "Selected" tab and dims the others; the primary names the choice and confirms it. A double click, or Enter on the selected card, takes it at once. A superior card uses the gold set.
+**Choice cards:** playing cards in a row (see `design-system.md`, Popups). Nothing is selected on open and the primary is disabled. Selecting one lifts it 10px with a "Selected" tab and dims the others; the primary names the choice and confirms it. Enter on the selected card takes it at once; a double click only selects. A superior card uses the gold set.
 
 **Escape** triggers Minimize, Back, Cancel or Close where one exists, never during an issue.
 

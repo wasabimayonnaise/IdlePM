@@ -56,6 +56,18 @@ class Page {
     await this.send('input.performActions', { context: this.id, actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' },
       actions: [{ type: 'pointerMove', x: Math.round(x), y: Math.round(y), origin: 'viewport' }].concat(press, press) }] });
   }
+  // Presses with exact pauses between them, in one call: steps are { x, y } (a click or tap; hold: ms before the release)
+  // and { pause: ms }. touch: with a finger.
+  async chain(steps, touch) {
+    const actions = [];
+    steps.forEach((s) => {
+      if (s.pause !== undefined) { actions.push({ type: 'pause', duration: s.pause }); return; }
+      actions.push({ type: 'pointerMove', x: Math.round(s.x), y: Math.round(s.y), origin: 'viewport' }, { type: 'pointerDown', button: 0 });
+      if (s.hold) actions.push({ type: 'pause', duration: s.hold });
+      actions.push({ type: 'pointerUp', button: 0 });
+    });
+    await this.send('input.performActions', { context: this.id, actions: [{ type: 'pointer', id: touch ? 'finger' : 'mouse', parameters: { pointerType: touch ? 'touch' : 'mouse' }, actions }] });
+  }
   async tripleClick(x, y) {
     const press = [{ type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }];
     await this.send('input.performActions', { context: this.id, actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' },

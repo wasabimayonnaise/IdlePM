@@ -1310,7 +1310,7 @@
 
   // ---------- choice cards: perks and Safe / Risky as playing cards ----------
   // Select, then confirm: a click (or Enter / Space) selects a card; it lifts and gets a "Selected" tab, the others dim, and
-  // the primary button names the action. A double click takes a card at once. Arrow keys (and Home / End) move the
+  // the primary button names the action. A double click only selects (18.1). Arrow keys (and Home / End) move the
   // selection; Enter on the selected card confirms it. Nothing is selected when a popup opens. The selection is view state
   // only (the upgrade view keeps it in upgradeSel, which the save already carried).
   let choiceSel = null, choiceKey = '', choiceAction = '', detailInView = '';
@@ -2196,7 +2196,58 @@
 
   // The reserve as it stands (the card and the month's count), for the redraw keys.
   function reserveKeyOf() { const r = state && state.cardReserve; return r ? (r.card ? r.card.familyId + r.card.rarity : '-') + ':' + r.used + ':' + r.key : ''; }
-  function renderOverlay() {
+  // ---------- popup guard (18.1) ----------
+  // For POPUP_GUARD_MS after a popup opens or changes to another screen, presses inside it (mouse, touch, Enter, Space) do
+  // nothing, so fast Follow Up clicking cannot select a card or press a button. A press counts from where it began: one
+  // that began before the popup opened, or during the guard, does nothing when it is released, however late. Times are the
+  // events' own, so a press queued behind a slow drawing still counts as early. Tabs, a selection and new offers are the
+  // same screen. Escape and the arrow keys are not presses. Nothing shows the guard; data-test-guard is a test hook.
+  const POPUP_GUARD_MS = 400;
+  const guard = { key: '', seq: 0, until: 0, timer: null, press: null, keys: {} };
+  function guardPopup() {
+    const mode = overlayMode();
+    const key = !mode || mode === 'start' ? '' : screen ? 'screen|' + mode : [mode, state.year, state.week, state.issue ? state.issue.id : '', issueHold ? issueHold.id : ''].join('|');
+    if (key === guard.key) return;
+    guard.key = key;
+    guard.seq++;
+    clearTimeout(guard.timer);
+    $('dialog').removeAttribute('data-test-guard');
+    if (!key) return;
+    guard.until = performance.now() + POPUP_GUARD_MS;
+    Object.keys(guard.keys).forEach(function (k) { guard.keys[k] = true; }); // a key held since before does nothing here
+    $('dialog').setAttribute('data-test-guard', '');
+    guard.timer = setTimeout(function () { $('dialog').removeAttribute('data-test-guard'); }, POPUP_GUARD_MS + 20);
+  }
+  const guarded = function (ev) { return !!guard.key && Math.min(ev.timeStamp, performance.now()) < guard.until; };
+  const inDialog = function (ev) { return !!guard.key && $('dialog').contains(ev.target); };
+  const dropEvent = function (ev) { ev.preventDefault(); ev.stopImmediatePropagation(); };
+  // On the window, capturing: before every other handler of the page.
+  window.addEventListener('pointerdown', function (ev) {
+    if (ev.isPrimary !== false) guard.press = { ok: !guarded(ev), seq: guard.seq }; // only a primary pointer makes clicks
+  }, true);
+  const pressCounts = function () { return !guard.press || (guard.press.ok && guard.press.seq === guard.seq); };
+  // An ignored press does not move the focus or open a list either.
+  window.addEventListener('mousedown', function (ev) { if (inDialog(ev) && !pressCounts()) dropEvent(ev); }, true);
+  window.addEventListener('click', function (ev) {
+    // A script's own click (Escape's) is not a press. detail 0: a key's click, or an assistive tool's.
+    if (!ev.isTrusted || !inDialog(ev)) return;
+    if (ev.detail > 0 && guard.press ? !pressCounts() : guarded(ev)) dropEvent(ev);
+    if (ev.detail > 0) guard.press = null;
+  }, true);
+  window.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'Enter' && ev.key !== ' ') return;
+    if (!ev.repeat) guard.keys[ev.key] = guarded(ev);
+    if (guard.key && guard.keys[ev.key]) dropEvent(ev);
+  }, true);
+  window.addEventListener('keyup', function (ev) {
+    if (guard.key && guard.keys[ev.key]) ev.preventDefault(); // Space clicks a button when it is released
+    delete guard.keys[ev.key];
+  }, true);
+  window.addEventListener('blur', function () { guard.keys = {}; });
+
+  // Draws the popup, then starts its guard (after the drawing, so a slow one does not use the guard up).
+  function renderOverlay() { drawOverlay(); guardPopup(); }
+  function drawOverlay() {
     const mode = overlayMode();
     // The start screen (17.1) is its own layer, not a popup: on top, or under a popup opened from it (Stats, History,
     // New Run, a confirmation), which closes back to it.
@@ -2239,7 +2290,7 @@
     if (ck !== choiceKey) {
       // A new choice starts with nothing selected and the report's own view (not Equipped / Settlement). The key is
       // rebuilt with that view so the frame is drawn once.
-      if (reportView !== 'cards') { reportView = 'cards'; lastOverlayKey = ''; return renderOverlay(); }
+      if (reportView !== 'cards') { reportView = 'cards'; lastOverlayKey = ''; return drawOverlay(); }
       // A covered issue (spec 5.3) has one card: it starts selected, so Continue is ready at once.
       choiceKey = ck; choiceSel = mode === 'upgrade' ? upgradeSel : mode === 'issue' && state.issue && state.issue.covered ? '0' : null;
     }
@@ -2315,14 +2366,6 @@
   }
   // Card text is fitted for the frame's width; fit it again when the window changes size.
   window.addEventListener('resize', function () { if (!$('overlay').hidden) { fitCards($('dialog')); afterCards($('dialog')); } afterCards($('perks')); afterCards(tipEl); });
-  // A double click on a card takes it at once (a mouse only: on a touch screen a double tap just selects, and the primary
-  // confirms).
-  $('dialog').addEventListener('dblclick', function (ev) {
-    const c = ev.target.closest && ev.target.closest('[data-choice]');
-    if (!c || !state || screen || lastPointerType !== 'mouse') return;
-    selectChoice(c, false);
-    confirmChoice();
-  });
   // Choice cards from the keyboard: arrows / Home / End move the selection, Enter selects (and confirms the selected card);
   // Space selects through the button's own click.
   $('dialog').addEventListener('keydown', function (ev) {

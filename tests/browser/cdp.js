@@ -89,6 +89,15 @@ class Page {
       await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: n });
     }
   }
+  // Presses with pauses between them: steps are { x, y } (a click or tap; hold: ms before the release) and { pause: ms }.
+  async chain(steps, touch) {
+    for (const s of steps) {
+      if (s.pause !== undefined) { await sleep(s.pause); continue; }
+      if (touch) await this.touchDown(s.x, s.y); else await this.down(Math.round(s.x), Math.round(s.y));
+      if (s.hold) await sleep(s.hold);
+      if (touch) await this.touchUp(); else await this.up();
+    }
+  }
   async tripleClick(x, y) {
     for (let n = 1; n <= 3; n++) {
       await this.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: n });
