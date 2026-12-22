@@ -4234,6 +4234,78 @@ async function iuEveryIssue(env, g, at) {
     if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
   };
   flows[name].timeout = 400000;
+  // 18.0 step 6 (review fixes): the ability row, the message strip after an issue, and where the note balloons sit.
+  flows['phone-strip-' + size[0]] = async function (env) {
+    const saved = [], at = size.join('x'), g = await env.touchGame(); g.touch = true;
+    await g.page.mobileViewport(size[0], size[1]);
+    await g.goto('seed=8&week=600&issueChance=0');
+    await g.waitScreen('opening'); await g.tap('opening-pick', 0, 'dialog'); await g.tap('opening-take');
+    await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+    // Every ability, three at a time, and the empty slots: whole names, clear of the dot, inside the dock.
+    const ids = await g.run(() => window.IdlePM.abilities.LIST.map((a) => a.id)), bad = [];
+    for (let i = 0; i <= ids.length; i += 3) {
+      const three = [0, 1, 2].map((k) => ids[i + k] || null);
+      await g.run((list) => { const s = window.idlePMState; list.forEach((id, k) => { if (id) s.tree.levels[window.IdlePM.abilities.get(id).node] = 1; s.abilities.slots[k] = id; }); }, three);
+      await g.waitFor((list) => Array.from(document.querySelectorAll('[data-test="ability-slot"]')).filter((b, k) => (b.dataset.ability || null) === list[k]).length === 3, [three], 3000, 'the abilities shown');
+      bad.push(...await g.run(() => {
+        const dock = document.getElementById('dock').getBoundingClientRect(), out = [];
+        document.querySelectorAll('[data-test="ability-slot"]').forEach((b) => {
+          const r = b.getBoundingClientRect(), n = b.querySelector('.abtn-n'), dot = b.querySelector('.abtn-i').getBoundingClientRect(), name = b.dataset.ability || 'empty';
+          if (r.left < dock.left || r.right > dock.right) out.push(name + ' past the dock');
+          if (parseFloat(getComputedStyle(n).fontSize) < 12) out.push(name + ' shrunk');
+          const rg = document.createRange(); rg.selectNodeContents(n);
+          Array.from(rg.getClientRects()).forEach((q) => {
+            if (q.left < r.left || q.right > r.right - 2 || q.top < r.top || q.bottom > r.bottom) out.push(name + ' text cut');
+            if (q.right > dot.left && q.left < dot.right && q.bottom - 3 > dot.top && q.top + 3 < dot.bottom) out.push(name + ' text under the dot');
+          });
+        });
+        return out;
+      }));
+      if (i === 6) await abShot(env, g, saved, 'phone' + size[0] + '-ability-row');
+    }
+    env.check(!bad.length, at + ': all ' + ids.length + ' ability names and the empty slots show whole inside the dock: ' + bad.join(', '));
+    // Every issue's name with every result word: whole, inside the strip, whose height never changes.
+    const strip = await g.run(async () => {
+      const s = window.idlePMState, ts = s.config.issues.templates, out = [], heights = {}, words = {};
+      const kinds = [['safe', null, null], ['covered', null, null], ['risky', true, null], ['risky', false, null], ['risky', true, 'second-look'], ['ability', null, 'escalate'], ['ability', null, 'reroute'],
+        ['ability', null, 'emergency-locate'], ['risky', false, 'rollback'], ['risky', false, 'fast-resubmit']];
+      const longest = ts.slice().sort((a, b) => b.title.length - a.title.length).slice(0, 12);
+      const wait = (f) => new Promise((done) => { const t0 = Date.now(), k = setInterval(() => { if (f() || Date.now() - t0 > 2000) { clearInterval(k); done(); } }, 15); });
+      for (const t of longest) for (const k of (t === longest[0] ? kinds : kinds.slice(0, 5).concat(kinds.slice(7, 8)))) {
+        const id = 'T' + out.length + t.id + k.join();
+        s.lastIssueResult = { id: id, title: t.title, templateId: t.id, stage: t.stage, jobId: null, choice: k[0] === 'ability' ? 2 : k[0] === 'risky' ? 1 : 0, options: [{ chance: 1 }, { chance: 0.4 }],
+          outcome: { kind: k[0], success: k[1], ability: k[2], label: 'x', chance: 0.4, consequences: ['No delay.'] } };
+        const n = document.getElementById('notice'), key = t.title;
+        n.innerHTML = '';
+        await wait(() => n.textContent.indexOf(key) >= 0);
+        const r = n.getBoundingClientRect(), badge = n.querySelector('[data-test="issue-result-badge"]'), text = n.querySelector('[data-test="issue-result-text"]'), b = n.querySelector('button').getBoundingClientRect();
+        heights[Math.round(r.height)] = 1; words[badge.textContent] = 1;
+        if (text.textContent !== t.title) out.push('says ' + text.textContent);
+        [badge, text].forEach((e) => { const rg = document.createRange(); rg.selectNodeContents(e); Array.from(rg.getClientRects()).forEach((q) => { if (q.left < r.left || q.right > b.left || q.top < r.top || q.bottom > r.bottom) out.push(badge.textContent + ' ' + t.title + ' cut'); }); });
+      }
+      return { out: out, heights: Object.keys(heights), words: Object.keys(words) };
+    });
+    env.check(!strip.out.length && strip.heights.length === 1 && strip.words.length === 9, at + ': the strip names the issue whole with every result word: ' + JSON.stringify(strip));
+    await abShot(env, g, saved, 'phone' + size[0] + '-issue-strip');
+    // A slowed bottleneck: its tab shows the slowdown note's number, as the orange tag does; its own number is by the word.
+    await g.run(() => { const s = window.idlePMState; s.abilities.slots = [null, null, null]; });
+    await g.tap('main-action');
+    await g.run(() => { window.idlePMState.tempMods.push({ stage: 'ce', speed: 0.6, untilAbs: 240000, title: 'License lapsed' }); });
+    await sleep(400); await g.tap('pause'); await sleep(300);
+    const n = await g.run(() => { const t = (q) => { const e = document.querySelector(q); return e && e.offsetParent ? e.textContent : null; }, num = (k) => { const e = document.querySelector('[data-test="note"][data-note="' + k + '"] .balloon'); return e && e.textContent; };
+      return { effects: num('effects'), neck: num('neck'), tab: t('[data-test="stage-tab"][data-stage="ce"] [data-test="tab-effect-balloon"]'), tag: t('.iss-fx .balloon'), word: t('[data-test="neck-number"]') }; });
+    env.check(n.effects && n.tab === n.effects && n.tag === n.effects && n.word === n.neck, at + ': the tab and the tag show the slowdown note\'s number: ' + JSON.stringify(n));
+    await abShot(env, g, saved, 'phone' + size[0] + '-note-numbers');
+    // The week report's note number sits on the dock, not in the page's corner.
+    await g.run(() => { const s = window.idlePMState; s.config.weekSeconds = 5; });
+    await g.tap('pause');
+    await g.waitScreen('draft', 60000);
+    await g.tap('report-minimize'); await g.waitNoScreen(); await sleep(200);
+    const pin = await g.run(() => { const p = document.querySelector('.pin[data-note="report"]'), r = p.getBoundingClientRect(), d = document.getElementById('dock').getBoundingClientRect(); return { shown: !p.hidden && r.width > 0, in: r.left >= d.left - 10 && r.right <= d.right + 10 && r.top >= d.top - 10 && r.bottom <= d.bottom, n: p.textContent }; });
+    env.check(pin.shown && pin.in, at + ': the week report note\'s balloon is on the dock: ' + JSON.stringify(pin));
+    await abShot(env, g, saved, 'phone' + size[0] + '-report-balloon');
+    if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
+  };
   flows['phone-issue-texts-' + size[0]] = async function (env) {
     const g = await env.touchGame(); g.touch = true;
     await g.page.mobileViewport(size[0], size[1]);
@@ -4277,17 +4349,17 @@ flows['phone-abilities'] = async function (env) {
   env.check(d.slots.length === 3 && d.slots.every((s) => s.bottom <= d.pause.top + 0.5) && Math.max(...d.slots.map((s) => s.width)) - Math.min(...d.slots.map((s) => s.width)) <= 1, 'a row of three equal buttons above the dock row (' + d.slots.map((s) => s.width).join(', ') + ')');
   await abShot(env, g, saved, 'phone-ability-row');
   // Build 15.0: name and coloured dot only (no state line, no key), three equal shares of the row at 390 and 360; a long name
-  // ends in an ellipsis; the state is in the long-press text.
+  // is whole on more lines (18.0 step 6); the state is in the long-press text.
   for (const [w, h] of [[390, 844], [360, 800]]) {
     await g.page.mobileViewport(w, h); await sleep(300);
     const rw = await g.run(() => Array.from(document.querySelectorAll('[data-test="ability-slot"]'), (b) => {
       const r = b.getBoundingClientRect(), n = b.querySelector('.abtn-n'), dot = b.querySelector('.abtn-i'), cs = getComputedStyle(n);
       return { w: r.width, top: Math.round(r.top), right: r.right, sub: !!b.querySelector('.abtn-s, .abtn-k, .abtn-pie, .abtn-bar'), dot: !!dot && dot.getBoundingClientRect().width > 0,
-        dotIn: !!dot && dot.getBoundingClientRect().right <= r.right + 0.5, ell: cs.textOverflow === 'ellipsis' && cs.whiteSpace === 'nowrap' && cs.overflow === 'hidden', name: n.textContent };
+        dotIn: !!dot && dot.getBoundingClientRect().right <= r.right + 0.5, whole: cs.whiteSpace === 'normal' && n.scrollWidth <= n.clientWidth + 1 && n.getBoundingClientRect().bottom <= r.bottom, name: n.textContent };
     }));
     const ws = rw.map((x) => x.w);
-    env.check(rw.length === 3 && Math.max(...ws) - Math.min(...ws) <= 1 && new Set(rw.map((x) => x.top)).size === 1 && rw.every((x) => !x.sub && x.dot && x.dotIn && x.ell && x.right <= w),
-      w + ' x ' + h + ': three equal buttons in one row, each the name (ellipsis if long) and its dot only (' + rw.map((x) => x.name + ' ' + Math.round(x.w)).join(', ') + ')');
+    env.check(rw.length === 3 && Math.max(...ws) - Math.min(...ws) <= 1 && new Set(rw.map((x) => x.top)).size === 1 && rw.every((x) => !x.sub && x.dot && x.dotIn && x.whole && x.right <= w),
+      w + ' x ' + h + ': three equal buttons in one row, each the whole name and its dot only (' + rw.map((x) => x.name + ' ' + Math.round(x.w)).join(', ') + ')');
   }
   await g.page.mobileViewport(390, 844); await sleep(300);
   // A long press shows the line and does not fire.
@@ -6226,7 +6298,7 @@ flows['start-menu'] = async function (env) {
   env.check(!s.shown && s.mapPaused && !(await g.status()).paused, 'Escape does the same; the map pauses while hidden');
 };
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
   'start-first', 'start-continue', 'start-newrun', 'start-replace', 'start-play-seed', 'start-skip', 'start-popups', 'start-menu'];
 // Opt-in (17.0 step 7; not in the default run): draft-fit (about 7 minutes; run it when card layouts change and once before a
 // release) and name-widths (measures card names for the name-fit unit test; run it after adding or renaming cards).

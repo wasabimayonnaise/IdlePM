@@ -7382,6 +7382,20 @@
     delete s.funEver; eq(PM.stats.snapshot(s, E).issues.odd.seen, 0, 'a save without the list');
   });
 
+  test('issues v2 step 6: played for real, the stats\' covered and odd counts go up, each once: a fun issue, then a Crew no-show covered by Crew on Standby', function () {
+    const c = clone(PM.config); c.testIssue = ['fun-coffee-machine', 'cons-crew-no-show']; c.testOffer = E.offerIds(c.cardFamilies, ['crew-on-standby']).ids;
+    const s = E.newRun(c, { seed: 8, weekSeconds: 60 }), seen = [];
+    const count = function () { const i = PM.stats.snapshot(s, E).issues; return [i.count, i.covered, i.odd.seen].join(); };
+    eq(count(), '0,0,0');
+    let t = T0; E.pickOpening(s, 0);
+    for (let w = 0; w < 4 && seen.length < 2; w++) {
+      E.startWeek(s, t);
+      while (s.phase === 'running') { t += D(s) / 10; E.syncClock(s, t); if (s.issue) { const id = s.issue.templateId; E.resolveIssue(s, 0, t); seen.push(id + ' ' + count()); } }
+      E.endWeek(s); if (s.phase === 'draft') E.pickCard(s, 0, s.equipped[0].familyId);
+    }
+    eq(seen.join(' / '), 'fun-coffee-machine 1,0,1 / cons-crew-no-show 2,1,1');
+  });
+
   test('issues v2 step 5: a triangle\'s label shows the real raise: Window Buffer +2 (to its 6), every other upgrade +3', function () {
     const base = PM.config.tree.baseCaps;
     eq(TT.raiseOf('activation-window-buffer', base, 3), 2); eq(TT.raiseOf('activation-calculated-risk', base, 3), 3);

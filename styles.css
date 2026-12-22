@@ -1086,6 +1086,7 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   #notice, .notes, #h-msg { grid-area: strip; align-self: start; margin: 8px 0 0; }
   #app:not([data-strip="notice"]) #notice, #app:not([data-strip="notes"]) .notes, #app:not([data-strip="msg"]) #h-msg { display: none; }
   #notice { position: static; max-width: none; }
+  .toast-text { white-space: normal; line-height: 13px; overflow: visible; }
   #save-notice { grid-area: save; margin: 8px 0 0; }
   #h-msg { position: static; height: 30px; max-width: none; padding: 0 10px; text-align: left; font-size: 12px; line-height: 30px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     background: var(--bg-100); box-shadow: inset 0 0 0 1px var(--line-200); border-radius: 0; }
@@ -1160,7 +1161,7 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   .q-divider::before { margin-left: -30px; width: 26px; }
   .qtile { -webkit-touch-callout: none; }
   /* The dock: Pause, one speed button (it cycles), Perks with the equipped count, the phase button. */
-  #dock { grid-area: dock; position: static; margin: 8px 0 0; padding: 7px; gap: 6px; max-width: none; flex-wrap: nowrap; }
+  #dock { grid-area: dock; position: relative; right: auto; bottom: auto; margin: 8px 0 0; padding: 7px; gap: 6px; max-width: none; flex-wrap: nowrap; }
   #h-speed-cycle, #h-perks { display: inline-flex; }
   .dock button { min-height: 46px; padding: 0 12px; }
   #h-pause { min-width: 0; }
@@ -1199,13 +1200,14 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   .ps-foot .pf-primary { flex: none; min-height: 46px; padding: 0 22px; box-shadow: var(--press), var(--glow-brand); }
   /* Build 14: the ability row above the dock (three equal buttons), its log line, and the stage tabs' ability marks. */
   #dock.has-abil { flex-wrap: wrap; }
-  .abil { order: -1; flex: 1 0 100%; }
+  .abil { order: -1; flex: 1 0 100%; min-width: 0; }
   .abil-div { display: none; }
-  /* Build 15.0: name and dot only (ui.js abilityButton), three equal shares of the row down to 360px; a long name ends in
-     an ellipsis. The state is in the long-press text. */
-  #h-abil .abtn { flex: 1 1 0; width: auto; min-width: 0; min-height: 44px; padding: 0 9px 0 10px; gap: 6px; }
+  /* Build 15.0: name and dot only (ui.js abilityButton), three equal shares of the row down to 320px. The state is in the
+     long-press text. 18.0: a name shows whole, on up to three lines, with the dot in the top right corner. */
+  #h-abil .abtn { flex: 1 1 0; width: auto; min-width: 0; min-height: 46px; padding: 3px 4px 3px 8px; gap: 0; }
   #h-abil .abtn .abtn-t { flex: 1 1 auto; min-width: 0; }
-  .abtn-n { font-size: 12px; }
+  #h-abil .abtn .abtn-i { position: absolute; top: 5px; right: 5px; width: 9px; height: 9px; }
+  .abtn-n { font-size: 12px; white-space: normal; overflow: visible; }
   #h-abil .abtn.st-running .abtn-i { background: var(--ms); }
   #h-abil .abtn.st-empty .abtn-i { border-style: dashed; }
   .ab-log { left: 0; right: 0; max-width: none; font-size: 11px; }
@@ -1999,7 +2001,11 @@ button:not(.ghost):not(.mini):not(.res-btn):focus-visible { outline-color: var(-
   .iss-fx { flex: 1 0 100%; justify-content: flex-start; margin-top: 0; }
   .ctag.fx-tag { font-size: 11px; }
   .report-tabs { gap: 4px; }
+  .stab .badge > .pin.n-effects { right: -9px; left: auto; }
 }
+/* The bottleneck's note number beside its word, only on the phone while its tab shows a slowdown's number. */
+.neck-no { display: none; }
+@media (max-width: 760px) { .neck-no { display: inline-flex; width: 14px; height: 14px; font-size: 8px; letter-spacing: 0; vertical-align: 1px; } }
 
 /* ---------- 17.1: the start screen (design/start-screen.md; boards design/boards/start-screen-*.dc.html) ----------
    A drafted sheet over the dimmed, blurred board: desktop .st-desk is the boards' 1120 x 740 sheet, scaled down to fit

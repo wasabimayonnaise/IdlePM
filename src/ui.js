@@ -769,7 +769,7 @@
       const unit = st.level === 'job' ? 'Job' : 'housing';
       html += '<section class="col ms-' + st.id + (c === neck ? ' bottleneck' : '') + (st.id === phoneStage ? ' on' : '') + '" id="col-' + st.id + '" data-test="stage-' + st.id + '" data-stage="' + st.id + '"><div class="col-head">' +
         '<span class="badge' + (c === neck ? ' neck-ring' : '') + '" data-test="station-badge" aria-hidden="true">' + SH.compass(st.id) + STATION[st.id] + (c === neck ? balloon('neck', true) : '') + (wideIssueAt(st.id) ? balloon('issue', true) : '') + '</span><h2>' + esc(st.name) + '</h2>' +
-        '<div class="slots label"><span aria-hidden="true">' + pips(c.used, c.slots) + '</span>' + (c === neck ? ' <b class="neck-label" data-test="neck-label">BOTTLENECK</b>' : c.free === 0 ? ' FULL' : '') + ' · ' + (unit === 'housing' ? 'housing · ' : '') +
+        '<div class="slots label"><span aria-hidden="true">' + pips(c.used, c.slots) + '</span>' + (c === neck ? ' <b class="neck-label" data-test="neck-label">BOTTLENECK</b>' + (E.issueEffect(state, st.id) ? ' <span class="balloon n-neck neck-no" data-test="neck-number" aria-hidden="true">' + (noteNumber('neck') || '') + '</span>' : '') : c.free === 0 ? ' FULL' : '') + ' · ' + (unit === 'housing' ? 'housing · ' : '') +
         '×' + fmt(st.speed) + (speedPct ? (speedPct > 0 ? ' +' : ' −') + Math.abs(speedPct) + '%' : '') +
         '<span class="sr-only">: ' + c.used + ' of ' + c.slots + ' ' + unit + ' slots in use' + (c === neck ? ', bottleneck' : '') + '</span></div>' +
         (state.abilities ? '<div class="ab-head">' + abilityHead(st.id) + '</div>' : '') + effectTag(st.id) + '</div>';
@@ -872,7 +872,8 @@
   // Phone: the station badges as stage tabs on the route line. The open stage is a filled badge with a pointer under it;
   // the bottleneck gets a white outer ring and its numbered note balloon. Under each badge: slots in use ("2/3", "4/4 full";
   // BOTTLENECK under the bottleneck, whose slot count stays in its spoken label; STOPPED or SLOW 50% while an issue does
-  // that, before anything else: the bottleneck keeps its ring and number), and under Cleared the Jobs cleared this week. Rendered on desktop too, where it is not shown.
+  // that, before anything else, with that note's number: the bottleneck keeps its ring, and its own note's number moves
+  // beside the word BOTTLENECK under the tabs), and under Cleared the Jobs cleared this week. Rendered on desktop too, where it is not shown.
   let lastTabs = '';
   function renderTabs(model, clearedCount) {
     const neckN = noteNumber('neck');
@@ -888,7 +889,7 @@
           (t.fx ? (t.fx.kind === 'stop' ? ', stopped' : ', ' + t.fx.pct + '% slower') + ' by an issue' : '') + (t.wide ? ', open issue' : '') +
           (t.ab && t.ab.flag ? ', forecast: ' + (t.ab.title || 'issue') + ' here ' + (t.ab.label === 'this wk' ? 'this week' : 'next week') : '') +
           (t.ab && t.ab.off ? ', forecast: ' + (t.ab.title || 'issue') + ' called off' : '') + (t.ab && t.ab.run ? ', ability running' : '') + (t.ab && t.ab.auto ? ', auto-clicking' : '')) + '">' +
-        '<span class="badge' + (t.neck ? ' neck-ring' : '') + '" aria-hidden="true">' + SH.compass('tab-' + t.id) + t.label + (t.neck && neckN ? '<span class="pin balloon n-neck">' + neckN + '</span>' : '') +
+        '<span class="badge' + (t.neck ? ' neck-ring' : '') + '" aria-hidden="true">' + SH.compass('tab-' + t.id) + t.label + (t.fx ? '<span class="pin balloon n-effects" data-test="tab-effect-balloon">' + (noteNumber('effects') || '') + '</span>' : t.neck && neckN ? '<span class="pin balloon n-neck">' + neckN + '</span>' : '') +
           (t.wide ? '<span class="pin balloon n-issue" data-test="tab-issue-balloon">' + (noteNumber('issue') || '') + '</span>' : '') +
           (t.ab && t.ab.flag ? '<span class="ab-bang" data-test="forecast-flag-phone">!</span>' : '') + (t.ab && t.ab.auto ? autoIcon(t.id) : '') + '</span>' +
         '<span class="stab-n label' + (t.fx ? ' ab-fc" data-test="stage-tab-effect' : t.neck ? ' neck-label" data-test="neck-label' : t.ab && t.ab.label ? ((t.ab.flag || t.ab.off) && !t.ab.run ? ' ab-fc' + (t.ab.off ? ' off' : '') : ' ab-run ms-' + t.id) + '" data-test="stage-tab-ability' : '') + '" aria-hidden="true">' +
@@ -2782,9 +2783,11 @@
   // outcome is in its tooltip (hover and focus) and read out by screen readers. Coloured by outcome: success (green),
   // failure (warn), Safe (brand). It sits in the band between the HUD and the board, clear of the route line and badges.
   function renderNotice() {
-    const r = state.lastIssueResult;
-    if (!r || r.id === lastNoticeId) return;
+    const r = state.lastIssueResult, phone = isPhone(), n = $('notice');
+    if (!r || (r.id === lastNoticeId && (n.hidden || n.dataset.phone === String(phone)))) return;
+    const again = r.id === lastNoticeId; // the same result, redrawn for the other layout
     lastNoticeId = r.id;
+    n.dataset.phone = String(phone);
     const o = r.outcome;
     // Build 14: an Issue ability chosen as the third card (choice 2) is shown by its name.
     const abName = r.choice === 2 && o.ability ? AB.get(o.ability).name : null;
@@ -2794,16 +2797,19 @@
     const head = abName ? abName + ' used' : o.kind === 'covered' ? o.label : o.kind === 'safe' ? (o.same ? 'Risky choice: same result either way' : 'Safe choice') : 'Risky choice: ' + (o.success ? 'SUCCESS' : 'FAILURE') + ' (' + odds() + ')';
     const outcome = abName ? 'ability' : o.kind === 'safe' || o.kind === 'covered' ? 'safe' : o.success ? 'success' : 'failed';
     const badge = outcome === 'ability' ? esc(abName.toUpperCase()) + ' ' + icon('check') : o.kind === 'covered' ? 'COVERED' : outcome === 'safe' ? 'SAFE' : outcome === 'success' ? 'RISKY · SUCCESS ' + icon('check') : 'RISKY · FAILED ' + icon('cross');
+    // The phone's strip is short: the result word (Safe reads SAFE, a covered issue COVERED, the rest the stamp's word) and the
+    // issue's name; on a narrow screen a long pair takes two lines in the same strip.
+    const small = o.kind === 'covered' ? 'COVERED' : outcome === 'safe' ? 'SAFE' : esc(FB.issueStamp(r).word);
     const full = head + '.|' + o.label + ': ' + o.consequences.join(' ');
     const who = r.jobId || stageName(r.stage); // a milestone-wide issue (Build 18) names its milestone
     $('notice').className = 'toast-' + (outcome === 'ability' ? 'success' : outcome);
     $('notice').dataset.outcome = outcome;
-    $('notice').innerHTML = '<span class="toast-badge" data-test="issue-result-badge">' + badge + '</span>' +
+    $('notice').innerHTML = '<span class="toast-badge" data-test="issue-result-badge">' + (phone ? small : badge) + '</span>' +
       '<span class="toast-text" tabindex="0" aria-describedby="perk-tip" data-test="issue-result-text" data-tip-title="' + esc(who + ' ' + r.title) + '" data-tip="' + esc(full) + '">' +
-      '<b>' + esc(who) + '</b> ' + esc(o.label) + '</span><span class="sr-only">' + esc(who + ' ' + r.title + '. ' + full.replace('|', ' ')) + '</span>' +
+      (phone ? '<b>' + esc(r.title) + '</b>' : '<b>' + esc(who) + '</b> ' + esc(o.label)) + '</span><span class="sr-only">' + esc(who + ' ' + r.title + '. ' + full.replace('|', ' ')) + '</span>' +
       '<button class="ghost" data-test="issue-result-dismiss" data-dismiss="1" aria-label="Dismiss the issue result">OK</button>';
     $('notice').hidden = false;
-    stripAt.notice = Date.now();
+    if (!again) stripAt.notice = Date.now();
   }
   // Phone (Build 14.0): the strip above the stage badges shows one thing: the latest of the issue result toast and the HUD
   // message, or else the general notes, or nothing. It is one fixed-height row, so the badges and the column never move.
