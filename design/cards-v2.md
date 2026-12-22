@@ -224,7 +224,7 @@ Only about 36% of Jobs need a permit, so these cards act on far fewer Jobs than 
 | 5 | Aged Permit Escalation | P | Jobs that waited 1+ day in the Permitting queue work 20 / 35 / 50 / 75% faster once started. | Job queued 1+ work day before starting Permitting. | 16.3, Opening |
 | 6 | Over-the-Counter Lane | P | Single-housing Jobs work 15 / 30 / 50 / 75% faster in Permitting. | Job has exactly 1 housing. | 16.3, Opening |
 | 7 | Phone Tag Champion | P | Follow Ups on Permitting Jobs are worth 25 / 45 / 70 / 100% more, automatic ones too. | A Follow Up on a Permitting Job. | Opening |
-| 8 | Knows a Guy | P | Permitting issues never send a Job back; they add 1.5 / 1 / 0.75 / 0.5 workday(s) of Permitting work instead (Issues v2: every Permitting issue, Safe too). | A Permitting issue would send a Job back. | ★ |
+| 8 | Knows a Guy | P | Permitting issues never send a Job back; they add 1.5 / 1 / 0.8 / 0.5 workday(s) of Permitting work instead (Issues v2: every Permitting issue, Safe too). | A Permitting issue would send a Job back. | ★ |
 | 9 | Traffic Control Templates | P | A lost Risky choice on Traffic control plan rejected costs 25 / 40 / 60 / 80% less (Issues v2: its workdays and lost passings). | A Risky choice on Traffic control plan rejected is lost. |  |
 | 10 | Billable Revisions | P | Each Job sent back pays 60 / 110 / 170 / 240 bonus passings (Issues v2: any send-back). | A Job is sent back. |  |
 | 11 | Same-Day Permit | P | Single-housing Jobs have a 10 / 20 / 30 / 40% chance to finish Permitting the moment they start it. | A single-housing Job starts Permitting. | ★ |
@@ -251,7 +251,7 @@ Only about 36% of Jobs need a permit, so these cards act on far fewer Jobs than 
 | 32 | Walk-In Window | W | Single-housing Jobs that start Permitting next week need 30 / 45 / 70 / 90% less Permitting work. | A single-housing Job starts Permitting next week. |  |
 | 33 | Holiday Week | W | Permitting does no work next week, Follow Ups included, then works 100 / 140 / 195 / 250% faster the week after. | Next week and the week after. | 2 weeks, tag HOLIDAY |
 | 34 | TCP Pre-Approved | W | The next Traffic control plan rejected is covered: no delay, no choice, and it pays 20 / 35 / 60 / 80 bonus passings. | The next Traffic control plan rejected. | Ready |
-| 35 | Lucky Stamp | W | The next lost Risky choice that would send a Job back, in any milestone, adds 1 / 0.75 / 0.5 / 0.25 workday(s) instead (Issues v2). | The next Risky loss that would send a Job back. | ★, Ready |
+| 35 | Lucky Stamp | W | The next lost Risky choice that would send a Job back, in any milestone, adds 1 / 0.8 / 0.5 / 0.3 workday(s) instead (Issues v2). | The next Risky loss that would send a Job back. | ★, Ready |
 
 ---
 

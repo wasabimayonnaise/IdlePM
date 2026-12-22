@@ -229,6 +229,9 @@
     return null;
   }
 
-  return { NOT_TRACKED: NOT_TRACKED, SOURCES: SOURCES, create: create, notTracked: notTracked, onStep: onStep, onClock: onClock, onPerk: onPerk,
+  // A run's custom settings in the player's words (a save keeps the Settings tab's edits as 'stage settings').
+  function optionsText(list) { return list.map(function (o) { return o === 'stage settings' ? 'edited slots or speeds' : o; }).join(', '); }
+
+  return { optionsText: optionsText, NOT_TRACKED: NOT_TRACKED, SOURCES: SOURCES, create: create, notTracked: notTracked, onStep: onStep, onClock: onClock, onPerk: onPerk,
     onFollowUp: onFollowUp, onVisible: onVisible, onPause: onPause, snapshot: snapshot, validate: validate };
 });

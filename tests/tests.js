@@ -2880,9 +2880,12 @@
     // Re-recorded in Build 18 step 6b: the rebalanced issues and smaller Risky bonuses. With step 6's issues, weights and
     // bonuses and the autoplay's old costs put back, all three and the state below match step 6's exactly
     // (beb7a9f0:230215, ac35267c:233207, 3e46567c:210106; 7c5687d6:777284).
-    eq(play(control().state), '8800a661:233177', 'scripted year, seed 4');
-    eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), 'f53ad78e:238503', 'autoplay mixed-plus, seed 7');
-    eq(play(AP.playRun(E, PM.config, { seed: 3, strategy: 'passive' }).state), 'c58f9982:202429', 'autoplay passive, seed 3');
+    // Re-recorded in Build 18 step 7: issue amounts to one decimal (and Knows a Guy, Lucky Stamp and Peer Pressure with
+    // them). With the rounding off and the old card values, all three and the state below match step 6b's exactly
+    // (8800a661:233177, f53ad78e:238503, c58f9982:202429; e6f1c8cc:783513).
+    eq(play(control().state), '9485174e:233560', 'scripted year, seed 4');
+    eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), '4110ec2f:238891', 'autoplay mixed-plus, seed 7');
+    eq(play(AP.playRun(E, PM.config, { seed: 3, strategy: 'passive' }).state), '595c49fc:212585', 'autoplay passive, seed 3');
     // And the whole state (stats left out) as Build 15 records it, so any later change shows up here. Re-recorded in Build 15:
     // the games are the same (the three above unchanged); the state gains the new tree caps and node levels in its config
     // and the auto-clickers' carried fractions (auto.acc), and nothing else (diffed against Build 14's state). 15.1: the
@@ -2919,7 +2922,7 @@
     // Build 18 step 4a: the game above (step 3 recorded b5c306bf:777360, matched with step 3's config and the bore's old line).
     // Build 18 step 4b: the game above and the new card list (step 4a recorded 2b1ab183:770039, matched as above).
     // Build 18 step 5: the words above, a Job's send-back note and only its last 5 notes; without them it matches 4b's.
-    eq(outcome(control().state), 'e6f1c8cc:783513', 'scripted year, seed 4 (Build 18 state)');
+    eq(outcome(control().state), 'c96aac71:783899', 'scripted year, seed 4 (Build 18 state)');
   });
 
   test('stats: counters are identical between an uninterrupted year and the same year with reloads at every checkpoint type', function () {
@@ -3613,8 +3616,8 @@
     E.startWeek(d, T0);
     d.issue = E.buildIssue(d, tplOf(d, 'design-row-conflict'), E.jobById(d, 'D'));
     const rr = E.issueAbility(d);
-    eq(rr.id, 'reroute'); eq(rr.consequences.join(), '+0.25 workdays of Design work.,+0.63 workdays of Construction work later, on its first housing.', 'a quarter of the Safe work (+1 and +2.5 workdays)');
-    E.resolveIssue(d, 2, T0); near(E.jobById(d, 'D').cur.work, 5.25); near(E.jobById(d, 'D').cur.issue, 0.25, 'tracked as issue-added work');
+    eq(rr.id, 'reroute'); eq(rr.consequences.join(), '+0.3 workdays of Design work.,+0.6 workdays of Construction work later, on its first housing.', 'a quarter of the Safe work (+1 and +2.5 workdays), to one decimal');
+    E.resolveIssue(d, 2, T0); near(E.jobById(d, 'D').cur.work, 5.3); near(E.jobById(d, 'D').cur.issue, 0.3, 'tracked as issue-added work');
     d.issue = E.buildIssue(d, tplOf(d, 'cons-locate-miss'), E.jobById(d, 'K'));
     eq(E.issueAbility(d).consequences.join(), 'This issue costs nothing.');
     E.resolveIssue(d, 2, T0); eq(E.jobById(d, 'K').h.map(function (h) { return h.work; }).join(), '5,5', 'no work added');
@@ -5435,13 +5438,13 @@
   }
   const lost = function (s, issue) { issue.options[riskyAt(issue)].chance = 0; return E.resolveIssue(s, riskyAt(issue), T0); };
   const wkLine = function (s, id, i) { return (s.settlements[i || 0].weeklyBonuses.find(function (b) { return b.cardId === id; }) || null); };
-  const NEW_PERMIT = { 'permit-phoneTag': '25,45,70,100', 'permit-knowsGuy': '1.5,1,0.75,0.5', 'permit-trafficTemplates': '25,40,60,80',
+  const NEW_PERMIT = { 'permit-phoneTag': '25,45,70,100', 'permit-knowsGuy': '1.5,1,0.8,0.5', 'permit-trafficTemplates': '25,40,60,80',
     'permit-billable': '60,110,170,240', 'permit-sameDay': '10,20,30,40', 'permit-neighborhood': '10,20,30,40', 'permit-autoDialer': '0.5,0.75,1,1.25',
     'permit-fax': '30,55,85,120', 'permit-calendar': '20,35,60,80', 'permit-longWait': '2,4,6,8', 'permit-preFiled': '10,20,30,40',
     'permit-donuts': '1,2,3,4', 'permit-priorityLane': '5,10,15,20', 'permit-paperTrail': '30,55,85,120', 'permit-cleanRecord': '100,175,290,400',
     'permit-inspectionReady': '5,10,15,20', 'permit-rushFee': '25,45,70,100', 'permit-campOut': '50,75,115,150', 'permit-speedDial': '1,2,3,4',
     'permit-councilRecess': '20,15,10,5', 'permit-expedite': '1,2,3,4', 'permit-resubmittalDay': '10,20,30,40', 'permit-blanket': '20,30,45,60',
-    'permit-walkIn': '30,45,70,90', 'permit-holiday': '100,140,195,250', 'permit-tcp': '20,35,60,80', 'permit-luckyStamp': '1,0.75,0.5,0.25' };
+    'permit-walkIn': '30,45,70,90', 'permit-holiday': '100,140,195,250', 'permit-tcp': '20,35,60,80', 'permit-luckyStamp': '1,0.8,0.5,0.3' };
 
   test('cards v2 Permitting: the 27 new cards with their tier values (rule 1), kinds, stars, Opening and Ready flags and words', function () {
     const ids = Object.keys(NEW_PERMIT), s = E.createGame(PM.config, { seed: 1 });
@@ -5464,8 +5467,8 @@
     // Workdays that fall with tier, a slowdown and a threshold: a boost makes them smaller (rule 12), to their step.
     const g = endsGame({ 'construction-ribbon-cutting': 3 }); // week cards +20%
     eq(E.cardValue(g, { familyId: 'permit-councilRecess', rarity: 'C' }), 17, 'Council Recess 20% slower / 1.2: 17%');
-    eq(E.cardValue(g, { familyId: 'permit-luckyStamp', rarity: 'C' }), 0.75, 'Lucky Stamp 1 workday / 1.2 = 0.83: 0.75');
-    eq(E.cardValue(g, { familyId: 'permit-luckyStamp', rarity: 'S' }), 0.25, 'never below one step');
+    eq(E.cardValue(g, { familyId: 'permit-luckyStamp', rarity: 'C' }), 0.8, 'Lucky Stamp 1 workday / 1.2 = 0.83: 0.8');
+    eq(E.cardValue(g, { familyId: 'permit-luckyStamp', rarity: 'S' }), 0.3, 'Lucky Stamp 0.3 / 1.2 = 0.25: 0.3');
   });
 
   test('cards v2 Permitting Phone Tag Champion and Auto-Dialer: Follow Ups on Permitting Jobs worth more; auto-clicks on the oldest', function () {
@@ -5775,11 +5778,11 @@
     eq(line(issue.options[0]).indexOf(' · '), -1, 'Safe: not changed by the card, no name');
     lost(s, issue);
     eq(s.lastIssueResult.outcome.label, 'City rejects'); eq(s.lastIssueResult.outcome.consequences.join(' '), '+1 workday of Permitting work. +2.5 workdays of Construction work later (per housing) · Knows a Guy', 'the result says so too');
-    // Lucky Stamp (Ready, B 0.75): only the line it changes.
+    // Lucky Stamp (Ready, B 0.8): only the line it changes.
     const l = perIssueGame([['permit-luckyStamp', 'B']]), li = toIssue(l), lr = li.options[riskyAt(li)];
-    eq(lr.failure.label, 'City rejects'); eq(line(lr, 'failure'), '+0.75 workdays of Permitting work. +2.5 workdays of Construction work later (per housing) · Lucky Stamp');
+    eq(lr.failure.label, 'City rejects'); eq(line(lr, 'failure'), '+0.8 workdays of Permitting work. +2.5 workdays of Construction work later (per housing) · Lucky Stamp');
     assert(line(lr, 'success').indexOf('Lucky Stamp') < 0, 'not on the win');
-    lost(l, li); eq(l.lastIssueResult.outcome.consequences.join(' '), '+0.75 workdays of Permitting work. +2.5 workdays of Construction work later (per housing) · Lucky Stamp');
+    lost(l, li); eq(l.lastIssueResult.outcome.consequences.join(' '), '+0.8 workdays of Permitting work. +2.5 workdays of Construction work later (per housing) · Lucky Stamp');
     // Traffic Control Templates (B) and TCP Pre-Approved (Ready, B) on Traffic control plan rejected; Paper Trail (B) on Safe.
     const t = toIssue(perIssueGame([['permit-trafficTemplates', 'B'], ['permit-paperTrail', 'B']], 'permit-traffic-plan')), tr = t.options[riskyAt(t)];
     eq(line(tr, 'failure'), '+1.2 workdays of Permitting work. +0.9 workdays of Construction work later (per housing). Passings 100 -> 97 (-3%) · Traffic Control Templates');
@@ -6954,12 +6957,12 @@
     k.tree.flags['postMortem:construction'] = true;
     const half = E.buildIssue(k, tpl, E.jobById(k, 'K')).options[0].effects[0];
     eq(half.scale, 0.5, 'Post-Mortem: half the redo');
-    near(E.sendBackWork(k, E.jobById(k, 'K'), half).design, Math.round(0.35 * 4 * 0.5 * 0.6 / (1 + fast / 100) * 100) / 100, 'half of it', 1e-9);
+    near(E.sendBackWork(k, E.jobById(k, 'K'), half).design, Math.round(0.35 * 4 * 0.5 * 0.6 / (1 + fast / 100) * 10) / 10, 'half of it', 1e-9);
     delete k.tree.flags['postMortem:construction'];
-    near(w.design, Math.round(0.35 * 4 * 0.6 / (1 + fast / 100) * 100) / 100, 'redo: 35% x the Design shield / (1 + Paperless %)', 1e-9);
+    near(w.design, Math.round(0.35 * 4 * 0.6 / (1 + fast / 100) * 10) / 10, 'redo: 35% x the Design shield / (1 + Paperless %)', 1e-9);
     // Step 3 (Balance): the redo is at least 1 workday before the shield and the cuts (35% of 2 = 0.7 -> 1).
     const small = E.jobById(k, 'K'), dw = small.work.design; small.work.design = 2;
-    near(E.sendBackWork(k, small, half).design, Math.round(1 * 0.5 * 0.6 / (1 + fast / 100) * 100) / 100, 'the floor, then half, the shield and Paperless', 1e-9);
+    near(E.sendBackWork(k, small, half).design, Math.round(1 * 0.5 * 0.6 / (1 + fast / 100) * 10) / 10, 'the floor, then half, the shield and Paperless', 1e-9);
     near(E.sendBackWork(k, small, { type: 'sendBack', to: 'design' }).design, 0.6, 'the floor x the shield (60%)', 1e-9);
     small.work.design = dw;
     fxRun(k, 'construction', 'K', [{ type: 'sendBack', to: 'design' }]);
@@ -7081,6 +7084,50 @@
     const L9 = PM.save.loadEnvelope(p9.envelope, 0).state;
     eq(L9.config.issues.templates[0].options[0].effects[0].type, 'everyHousing');
     eq(JSON.stringify(L9.issue.options[0].effects) + ' ' + L9.issue.otherJobId, '[{"type":"other","days":1,"raw":true}] P', 'an open divert stays unshielded');
+  });
+  // 18.0's rounding: every amount an issue shows has at most one decimal, is what is applied, and is never 0.
+  test('issues v2 step 7: issue amounts are shown and applied to one decimal, never 0 unless covered; an issue open in an older save keeps its numbers', function () {
+    const game = function (id, cut) {
+      const t = PM.config.issues.templates.find(function (x) { return x.id === id; }), s = perIssueGame([]), job = E.jobById(s, toIssue(s).jobId);
+      // Every milestone's rework shield, at an awkward share.
+      s.config.stages.forEach(function (st) { hold(s, st.id + '-reworkShield', 'C'); });
+      s.config.cardFamilies.forEach(function (d) { if (/-reworkShield$/.test(d.id)) d.tiers.C = cut; });
+      return { s: s, t: t, job: job };
+    };
+    let amounts = 0;
+    PM.config.issues.templates.filter(function (t) { return t.stage === 'permit'; }).forEach(function (t) {
+      [8, 37, 54, 97].forEach(function (cut) {
+        const g = game(t.id, cut), issue = E.buildIssue(g.s, g.t, t.shape === 'wide' ? null : g.job);
+        eq(issue.tenths, true);
+        issue.options.forEach(function (o) {
+          const lines = (o.kind === 'risky' ? o.success.consequences.concat(o.failure.consequences) : o.consequences).join(' ');
+          (lines.match(/[+-]?\d+(\.\d+)? workdays?/g) || []).forEach(function (m) {
+            const n = Math.abs(parseFloat(m)); amounts++;
+            assert(n >= 0.1 && Math.abs(n * 10 - Math.round(n * 10)) < 1e-9 && !/\.0 /.test(m) && (n === 1) === / workday$/.test(m), t.id + ' at ' + cut + '%: "' + m + '" in ' + lines);
+          });
+        });
+      });
+    });
+    assert(amounts > 100, amounts + ' amounts read');
+    // The work added is the number in the line: 3 workdays, 8% off = 2.76, shown and applied as 2.8. 97% off: 0.09, so 0.1.
+    [[3, 8, 2.8], [4, 8, 3.7], [1, 54, 0.5], [3, 97, 0.1], [3, 100, 0], [2, 50, 1]].forEach(function (c) {
+      const g = game('permit-drawings', c[1]), s = g.s, w = g.job.cur.work;
+      s.config.issues.templates[0].options[0] = { kind: 'safe', label: 'X', effects: [{ type: 'delay', days: c[0] }] };
+      s.issue = E.buildIssue(s, s.config.issues.templates[0], g.job);
+      eq(s.issue.options[0].consequences[0], '+' + E.dayCount(c[2]) + ' of Permitting work · Resubmittal Kit');
+      E.resolveIssue(s, 0, T0);
+      near(g.job.cur.work - w, c[2], c[0] + ' workdays, ' + c[1] + '% off', 1e-9);
+    });
+    // The same issue open in a save from before the rounding (no mark): 2.76 shown, 2.76 applied, through a save and a load.
+    const g = game('permit-drawings', 8), s = g.s, w = g.job.cur.work;
+    s.config.issues.templates[0].options[0] = { kind: 'safe', label: 'X', effects: [{ type: 'delay', days: 3 }] };
+    s.issue = E.buildIssue(s, s.config.issues.templates[0], g.job);
+    delete s.issue.tenths; s.issue.options[0].consequences = ['+2.76 workdays of Permitting work.'];
+    const p = PM.save.parseSave(saveText(s)); eq(p.ok, true, p.reason);
+    const L = PM.save.loadEnvelope(p.envelope, 0).state;
+    eq(L.issue.options[0].consequences[0], E.describeEffect(L, L.issue, L.issue.options[0].effects[0]), 'the old number, still');
+    L.phase = 'running'; L.paused = false; E.resolveIssue(L, 0, 0);
+    near(E.jobById(L, g.job.id).cur.work - w, 2.76, 'and it is what is applied', 1e-9);
   });
   // ---------- Issues v2, step 3: the content and the Risky rule ----------
   const IDS_18 = ['ce-survey-gap', 'ce-node-conflict', 'ce-license-lapsed', 'ce-engineer-pulled', 'ce-file-format', 'ce-address-count',
@@ -7273,7 +7320,7 @@
     // Lucky Stamp (Ready, a Permitting card) on Property manager says no, a Construction issue whose loss goes to Design.
     const c = ceGame([pj('A', 0.2, { work: { construction: [4, 4] }, housings: 2 })], { slots: { construction: 3 }, issues: { at: 0.2, templates: ['cons-property-manager'] } }, [['permit-luckyStamp', 'B']]);
     const ci = toIssue(c), cf = ci.options[riskyAt(ci)].failure;
-    assert(cf.effects.every(function (e) { return e.type !== 'sendBack'; }) && cf.effects.some(function (e) { return e.type === 'delay' && e.days === 0.75; }), JSON.stringify(cf.effects));
+    assert(cf.effects.every(function (e) { return e.type !== 'sendBack'; }) && cf.effects.some(function (e) { return e.type === 'delay' && e.days === 0.8; }), JSON.stringify(cf.effects));
     assert(/ · Lucky Stamp$/.test(cf.consequences[cf.consequences.length - 1]), cf.consequences.join(' '));
     lost(c, ci);
     eq(E.jobById(c, ci.jobId).stage, 'construction', 'not sent back'); eq(c.readyCards.length, 0, 'Lucky Stamp used');
@@ -7298,7 +7345,7 @@
     eq(w('permit-billable', 'S'), 'Each Job sent back pays 240 bonus passings.');
     eq(w('permit-trafficTemplates', 'A'), 'A lost Risky choice on Traffic control plan rejected costs 60% less.');
     eq(w('permit-resubmittalDay', 'S'), 'The next Job sent back returns at once to where it came from, its progress restored plus 40% more.');
-    eq(w('permit-luckyStamp', 'S'), 'The next lost Risky choice that would send a Job back, in any milestone, adds 0.25 workdays instead.');
+    eq(w('permit-luckyStamp', 'S'), 'The next lost Risky choice that would send a Job back, in any milestone, adds 0.3 workdays instead.');
     eq(w('construction-hydroVac'), 'Locate miss is 50% less likely: a chance to call it off each time it is planned.');
     eq(w('design-reworkShield'), 'Work that issues add to Design is 25% smaller (not slot losses, slowdowns or stops).');
     eq(E.cardDef(s, 'permit-resubmittalDay').ready, true, 'Resubmittal Day is a Ready card');

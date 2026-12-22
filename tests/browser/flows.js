@@ -6309,13 +6309,29 @@ function pageStartMenu() {
 }
 function pageStartFit() {
   const c = document.querySelector('.st-phone .st-content'), out = [], box = c.getBoundingClientRect();
-  c.querySelectorAll('.st-row > button, .st-panel button, .st-hint, .st-meta, .st-tag, .st-panel h2').forEach((e) => {
+  c.querySelectorAll('.st-row > button, [data-test="start-menu-button"], .st-panel button, .st-hint, .st-meta, .st-tag, .st-panel h2').forEach((e) => {
     const r = e.getBoundingClientRect(), rg = document.createRange(); rg.selectNodeContents(e);
     if (r.left < box.left || r.right > box.right) out.push(e.textContent.slice(0, 20) + ' past the sheet');
     Array.from(rg.getClientRects()).forEach((t) => { if (t.left < r.left - 1 || t.right > r.right + 1) out.push(e.textContent.slice(0, 20) + ' cut'); });
     if (e.closest('.st-row') && parseFloat(getComputedStyle(e).fontSize) < 13) out.push('row text shrunk');
   });
-  return { bad: out, row: Array.from(document.querySelectorAll('.st-row > button'), (b) => b.textContent), wide: c.scrollWidth > c.clientWidth + 1, scrolls: c.scrollHeight > c.clientHeight + 1 };
+  // Seen on opening, nothing scrolled: the Menu button is whole, at least 44px, on the sheet number's line, over nothing.
+  const R = (e) => e.getBoundingClientRect(), hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  const menu = document.querySelector('[data-test="start-menu-button"]'), m = R(menu), no = R(c.querySelector('.st-sheetno'));
+  const at = document.elementFromPoint(m.left + m.width / 2, m.top + m.height / 2);
+  if (c.scrollTop !== 0 || m.top < box.top || m.bottom > box.bottom || m.right > innerWidth || m.bottom > innerHeight) out.push('Menu out of sight');
+  if (at !== menu || m.height < 44 || m.width < 44 || Math.abs((m.top + m.bottom) / 2 - (no.top + no.bottom) / 2) > 2 || hit(m, no)) out.push('Menu misplaced');
+  // The tagline's text clears the lettering above it and the milestone circles below it.
+  const rg = document.createRange(); rg.selectNodeContents(c.querySelector('.st-tag'));
+  const tag = rg.getBoundingClientRect(), stn = Math.min(...Array.from(c.querySelectorAll('.st-stn circle'), (e) => R(e).top)), art = R(c.querySelector('.st-art'));
+  const room = [Math.round(10 * (tag.top - (art.top + 152 * art.width / 366))) / 10, Math.round(10 * (stn - tag.bottom)) / 10];
+  // The column scrolls by hand to its end: the whole Last run panel, the buttons and the title block come into sight.
+  const last = c.querySelector('[data-test="start-last"]'), cs = getComputedStyle(c).overflowY;
+  c.scrollTop = 1e6;
+  const seen = (e) => R(e).top >= box.top - 0.5 && R(e).bottom <= Math.min(box.bottom, innerHeight) + 0.5;
+  const end = [last].concat(Array.from(last.querySelectorAll('*')), Array.from(c.querySelectorAll('.st-row > button, .st-tb'))).every(seen) && (cs === 'auto' || cs === 'scroll');
+  c.scrollTop = 0;
+  return { room, end, bad: out, row: Array.from(document.querySelectorAll('.st-row > button'), (b) => b.textContent), wide: c.scrollWidth > c.clientWidth + 1, scrolls: c.scrollHeight > c.clientHeight + 1 };
 }
 flows['start-menu-import'] = async function (env) {
   const saved = [], b = abilityBackupFile(require('os').tmpdir(), { own: ['night-shift'], equip: ['night-shift'] }), want = JSON.parse(fs.readFileSync(b.file, 'utf8'));
@@ -6328,7 +6344,7 @@ flows['start-menu-import'] = async function (env) {
   const at0 = await g.run(pageStartMenu);
   await open(g);
   let m = await g.run(pageStartMenu);
-  env.check(m.year && m.settings && m.run === false && m.stats && m.exp && m.imp === false && !m.startBtn && /No saved run/.test(m.text), 'nothing saved: Run and backup with Import on; Year results, Stage settings, Stats and Export off');
+  env.check(m.year && m.settings && m.run === false && m.stats && m.exp && m.imp === false && !m.startBtn && /No saved run/.test(m.text), 'nothing saved: Run and backup with Import on; Year results, Settings, Stats and Export off');
   await abShot(env, g, saved, 'desktop-start-menu-nothing');
   await g.page.key('Escape'); await closed(g);
   m = await g.run(pageStartMenu);
@@ -6379,7 +6395,7 @@ flows['start-menu-import'] = async function (env) {
   env.check(m.year === false && m.settings === false && !m.startBtn, 'with a run open behind the start screen, every tab works');
   await g.click('menu-close'); await closed(g);
   env.check((await g.run(pageStartMenu)).shown, 'Back returns to the start screen');
-  // The phone, with a saved run and a finished one: the row's three buttons and every text whole; no scrolling at 390 x 844.
+  // The phone, with a saved run and a finished one: Menu at the top, every button and text whole; no scrolling at 390 x 844.
   g = await env.touchGame(); g.touch = true;
   await g.page.mobileViewport(390, 844);
   await g.goto('', { stay: true });
@@ -6392,8 +6408,11 @@ flows['start-menu-import'] = async function (env) {
     await g.page.mobileViewport(w, h); await sleep(400);
     await abShot(env, g, saved, 'phone' + w + '-start');
     const f = await g.run(pageStartFit);
-    env.check(!f.bad.length && !f.wide && f.row.join() === 'Stats,History,Menu' && (w < 390 || !f.scrolls), w + ' x ' + h + ': nothing cut or shrunk' + (w < 390 ? '' : ', no scrolling') + ' ' + JSON.stringify(f));
-    await g.run(() => document.querySelector('[data-test="start-menu-button"]').scrollIntoView({ block: 'end' }));
+    env.check(!f.bad.length && !f.wide && f.row.join() === 'Stats,History' && f.end && f.room[0] >= 3 && f.room[1] >= 3 && (w < 390 || !f.scrolls), w + ' x ' + h + ': Menu in sight, the tagline has room, Last run whole at the end of the scroll, nothing cut or shrunk' + (w < 390 ? '' : ', no scrolling') + ' ' + JSON.stringify(f));
+    if (f.scrolls) {
+      await g.run(() => { document.querySelector('.st-phone .st-content').scrollTop = 1e6; }); await abShot(env, g, saved, 'phone' + w + '-start-end');
+      await g.run(() => { document.querySelector('.st-phone .st-content').scrollTop = 0; });
+    }
     await open(g); await sleep(300);
     const wide = await g.run(() => window.IdlePM.viewport.measure().wide.filter((x) => !/st-roll/.test(x))); // the start screen's paper roll behind it is clipped
     env.check(!wide.length, w + ': the Menu fits (' + wide.join() + ')');

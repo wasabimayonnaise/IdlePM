@@ -233,7 +233,7 @@
       'After a lost Risky choice on a {stage} issue, {stage} works {v}% faster for the rest of the week.', 'A {stage} Risky choice is lost.'),
     card('design-peerPressure', 'design', 'Peer Pressure', 'year', curve(0.5, 2, 0.25),
       [{ hook: 'risky', type: 'winDays', value: 'v' }],
-      'A won Risky choice on a {stage} issue also takes {v} workday(s) off that Job\'s {stage} work (not on issues that hit all of {stage}).', 'A {stage} Risky choice is won.', { step: 0.25 }),
+      'A won Risky choice on a {stage} issue also takes {v} workday(s) off that Job\'s {stage} work (not on issues that hit all of {stage}).', 'A {stage} Risky choice is won.', { step: 0.1 }),
     card('design-busyBoard', 'design', 'Busy Board', 'year', curve(10, 40, 5),
       [{ hook: 'speed', type: 'speedPct', value: 'v', if: { full: true } }],
       'While every {stage} slot is busy, {stage} works {v}% faster.', 'Every {stage} slot is busy.'),
@@ -320,12 +320,12 @@
     card('permit-phoneTag', 'permit', 'Phone Tag Champion', 'year', curve(25, 100, 5),
       [{ hook: 'click', type: 'clickPct', value: 'v' }],
       'Follow Ups on {stage} Jobs are worth {v}% more, automatic ones too.', 'A Follow Up on a {stage} Job.', { opening: true }),
-    card('permit-knowsGuy', 'permit', 'Knows a Guy', 'year', { C: 1.5, B: 1, A: 0.75, S: 0.5 },
+    card('permit-knowsGuy', 'permit', 'Knows a Guy', 'year', { C: 1.5, B: 1, A: 0.8, S: 0.5 }, // one decimal, as the issue applies it
       // Issues v2 (spec 5.2): every Permitting issue, Safe included (City requests more drawings, Pole owner says no, Poles
       // fail loading, New checklist, Railroad crossing).
       [{ hook: 'issue', type: 'noSendBack', value: 'v' }],
       '{stage} issues never send a Job back; they add {v} workday(s) of {stage} work instead.',
-      'A {stage} issue would send a Job back.', { star: true, step: 0.25, lowerIsBetter: true }),
+      'A {stage} issue would send a Job back.', { star: true, step: 0.1, lowerIsBetter: true }),
     // Issues v2 (spec 5.2): Traffic control plan rejected's loss no longer takes a slot; its workdays and lost passings shrink.
     card('permit-trafficTemplates', 'permit', 'Traffic Control Templates', 'year', { C: 25, B: 40, A: 60, S: 80 },
       [{ hook: 'issue', type: 'lossCut', value: 'v', template: 'permit-traffic-plan' }],
@@ -412,10 +412,10 @@
       [{ hook: 'issue', type: 'free', value: 'v', template: 'permit-traffic-plan' }],
       'The next Traffic control plan rejected is covered: no delay, no choice, and it pays {v} bonus passings.',
       'The next Traffic control plan rejected.', { ready: true }),
-    card('permit-luckyStamp', 'permit', 'Lucky Stamp', 'week', { C: 1, B: 0.75, A: 0.5, S: 0.25 },
+    card('permit-luckyStamp', 'permit', 'Lucky Stamp', 'week', { C: 1, B: 0.8, A: 0.5, S: 0.3 },
       [{ hook: 'risky', type: 'noSendBack', value: 'v', anyStage: true }],
       'The next lost Risky choice that would send a Job back, in any milestone, adds {v} workday(s) instead.',
-      'The next Risky loss that would send a Job back.', { star: true, ready: true, step: 0.25, lowerIsBetter: true })
+      'The next Risky loss that would send a Job back.', { star: true, ready: true, step: 0.1, lowerIsBetter: true })
   );
 
   // ---------- Construction's new cards (ArtBoards/cards-v2.md section 9, cards 8-23 and 26-35) ----------

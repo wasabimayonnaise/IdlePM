@@ -2166,10 +2166,17 @@ html:has(#start:not([hidden]):not(.st-off)) { overflow: hidden; }
 .st-phone .st-fill-a { flex-basis: 4px; }
 .st-phone .st-fill-c { flex-basis: 8px; }
 .st-phone .st-art { height: auto; aspect-ratio: 366 / 240; }
-.st-phone .st-sheetno { left: 32px; top: 40px; }
+.st-phone .st-sheetno { left: 32px; top: 36px; }
+/* 18.0: the Menu button in the sheet's top right corner, level with the sheet number: 44px tall, for a thumb. */
+.st-phone .st-menu { position: absolute; right: 24px; top: 20px; min-height: 44px; min-width: 76px; padding: 0 14px; font-size: 14px; }
 /* The tagline sits between the name and the route (the phone board put it over the route line). */
 .st-phone .st-tag { left: 32px; right: 24px; top: 66%; font-size: 12px; line-height: 1.25; white-space: nowrap; }
-@media (max-width: 389px) { .st-phone .st-tag { top: 64%; line-height: 1.15; white-space: normal; text-wrap: balance; } } /* two lines, never smaller */
+/* Below 390px: two lines, never smaller. The route moves down with the header's extra space, so they have room. */
+@media (max-width: 389px) {
+  .st-phone .st-head { padding-bottom: 14px; }
+  .st-phone .st-route { transform: translateY(17px); } /* in the drawing's units: 14px at 320 wide */
+  .st-phone .st-tag { top: 62%; line-height: 1.2; white-space: normal; text-wrap: balance; }
+}
 .st-phone .st-panel { position: relative; left: auto; top: auto; width: auto; height: auto; flex: none; margin: 0 24px; padding: 12px 16px; }
 .st-phone .st-saved h2 { font-size: 24px; }
 .st-phone .st-meta { margin-top: 6px; font-size: 11px; }

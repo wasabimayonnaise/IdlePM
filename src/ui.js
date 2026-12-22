@@ -1786,7 +1786,7 @@
     if (!r.pushGroups.length) return '<p>No unfinished Jobs.</p>';
     return '<p class="meta">Grouped by current milestone. A large group is a clue, not proof of a bottleneck.</p>' + r.pushGroups.map(function (g) {
       return '<p><b>' + esc(g.stageName) + ': ' + g.count + (g.count === 1 ? ' Job, ' : ' Jobs, ') + fmt(g.passings) + ' unscored passings</b></p>' +
-        '<div class="tbl"><table><tr><th>Job</th><th class="num">Passings</th><th title="Stage / housing progress">Progress</th><th class="num" title="Stages left">Left</th><th>Readiness</th></tr>' +
+        '<div class="tbl"><table><tr><th>Job</th><th class="num">Passings</th><th title="Milestone / housing progress">Progress</th><th class="num" title="Milestones left">Left</th><th>Readiness</th></tr>' +
         g.jobs.map(function (p) {
           return '<tr><td><span class="nw">' + esc(p.jobId) + '</span> ' + esc(p.name) + '</td><td class="num">' + fmt(p.passings) + '</td><td>' + esc(p.progress) + '</td><td class="num">' +
             p.stagesLeft + '</td><td>' + esc(p.readiness) + '</td></tr>';
@@ -1988,7 +1988,7 @@
       '<span class="label">' + esc(m.name) + ' to date ' + fmt(credit) + ' / ' + fmt(m.target) + '</span></div>' +
       (out && out.note ? row('briefing-pick', out.label + ' this week', esc(E.describeCard(state, out.card).name) + ' · ' + esc(out.note)) : '') +
       row('briefing-neck', 'Bottleneck', model.neck ? '<b>' + esc(model.neck.st.name) + '</b> · ' + model.neck.order.length + ' queued' : 'No bottleneck') +
-      row('briefing-slots', 'Open slots', open.length ? open.map(function (c) { return esc(c.st.name) + ' <b>' + c.free + '</b>'; }).join(' · ') : 'None: every stage is full') +
+      row('briefing-slots', 'Open slots', open.length ? open.map(function (c) { return esc(c.st.name) + ' <b>' + c.free + '</b>'; }).join(' · ') : 'None: every milestone is full') +
       row('briefing-next', 'Next week only', next.length ? next.map(function (c) { return chip(c, '', 'next'); }).join(' ') : 'None') + '</div>' +
       '<div class="brief-hand" data-test="briefing-hand"><span class="label">Equipped ' + state.equipped.length + '/' + state.config.maxPermanentPerks + '</span><div class="face-grid">' + equippedFaces('brief-hand-card') + '</div></div></div>';
   }
@@ -2175,7 +2175,7 @@
           ' + ' + (g.overshootShare * 100) + '% of the ' + fmt(over) + ' you beat it by, rounded to ' + g.roundTo + ')</span></p>' +
           '<p>The twelve monthly goals grow by the same factor. Your bonus bank (<b>' + fmt(state.bonusBank) + '</b>), tokens and unfinished Jobs carry over. ' +
           '<b>Perks reset:</b> every equipped card is cleared, and an opening draft follows, as before Year 1.</p></div>'
-        : '<p data-test="project-ended"><b>A missed year ends the Project.</b> A New Run starts again at Year 1 with the base goals and an empty bonus bank.</p>';
+        : '<p data-test="project-ended"><b>A missed year ends the Project.</b> A new run starts again at Year 1 with the base goals and an empty bonus bank.</p>';
       return tabbed(Object.assign(spec, {
         body: '<div class="month-banner year ' + (year.won ? 'met' : 'missed') + '" data-test="year-result"><div class="mb-row"><span class="mb-badge">' +
           (year.won ? 'ANNUAL GOAL MET ' + icon('check') : 'ANNUAL GOAL MISSED ' + icon('cross')) + '</span><span class="mb-text">' + fmt(year.raw) + ' / ' + fmt(year.target) + ' raw passings' +
@@ -2184,7 +2184,7 @@
           cell('Bonus this year', '<b>' + fmt(state.runTotals.bonusPassings) + '</b>') + cell('Bonus bank', '<b>' + fmt(state.bonusBank) + '</b>') + '</div>' +
           monthBanner(r, index, true) + next +
           '<p class="meta">' + seedLine() + '</p>',
-        secondary: [secBtn('data-test="recap-view-board" data-hide-recap="1" data-esc', 'View board'), secBtn('data-test="recap-newrun" data-sv="newrun"', 'New Run')],
+        secondary: [secBtn('data-test="recap-view-board" data-hide-recap="1" data-esc', 'View board'), secBtn('data-test="recap-newrun" data-sv="newrun"', 'New run')],
         tools: [secBtn('data-test="recap-export" data-sv="export"', 'Export backup')].concat(year.won ? [secBtn('data-test="recap-year-stats" data-sv="year-stats"', 'Year stats'),
           secBtn('data-test="recap-tree" data-sv="tree"', 'Tech tree')] : []),
         primary: year.won ? primaryBtn('data-test="recap-next-year" data-next-year="1"', 'Start Year ' + (year.year + 1))
@@ -2882,6 +2882,7 @@
     if (!isFinite(v) || v < 0) { t.value = state.config.stages[t.dataset.i][t.dataset.k]; return; }
     state.config.stages[t.dataset.i][t.dataset.k] = t.dataset.k === 'slots' ? Math.floor(v) : v;
     // Changed rules: recorded with the run so later stats can tell it apart from a standard run.
+    // (Saved as 'stage settings', as every build has; PM.stats.optionsText says it in the player's words.)
     if (run.customOptions.indexOf('stage settings') < 0) { run.customOptions.push('stage settings'); run.custom = true; }
     render();
   });
@@ -3265,9 +3266,9 @@
   }
 
   // ---------- run panel ----------
-  function seedSourceText(src) { return src === 'chosen' ? 'chosen in New Run' : src === 'url' ? 'from the address bar' : 'random'; }
+  function seedSourceText(src) { return src === 'chosen' ? 'chosen in New run' : src === 'url' ? 'from the address bar' : 'random'; }
   function seedLine() { return 'Run seed <b>' + run.seed + '</b> (' + seedSourceText(run.seedSource) + ').'; }
-  function customText(r) { return r.custom ? 'Custom settings: ' + r.customOptions.join(', ') + '.' : 'Standard settings.'; }
+  function customText(r) { return r.custom ? 'Custom settings: ' + PM.stats.optionsText(r.customOptions) + '.' : 'Standard settings.'; }
   // The Menu's "Run and backup" tab.
   function runPanelHtml() {
     // From the start screen with no run open in this tab: the saved run, if any, and what works without one.
@@ -3276,18 +3277,18 @@
       return '<p>Idle PM <b>Build ' + esc(SV.BUILD) + '</b>. No run is open.</p>' +
         '<p data-test="run-saved">' + (sum ? 'Saved run: <b>' + esc(sum.label) + '</b> (seed ' + sum.seed + '). It is not changed until you continue it, start a new run or load a backup.'
           : saved ? 'The saved run can\'t be loaded.' : 'No saved run in this browser.') + '</p>' +
-        '<p class="meta">Year results and Stage settings belong to a run: press Continue or New run on the start screen first.</p>' +
+        '<p class="meta">Year results and Settings belong to a run: press Continue or New run on the start screen first.</p>' +
         '<div class="row-actions"><button class="ghost" data-test="run-export" data-run="export"' + (sum ? '' : ' disabled') + '>Export backup</button><button class="ghost" data-test="run-import" data-run="import">Import backup</button>' +
-        '<button class="ghost" data-test="run-newrun" data-run="newrun">New Run</button><button class="ghost" data-test="run-history" data-run="history">Game history</button></div>';
+        '<button class="ghost" data-test="run-newrun" data-run="newrun">New run</button><button class="ghost" data-test="run-history" data-run="history">Game history</button></div>';
     }
     return '<p>Idle PM <b>Build ' + esc(SV.BUILD) + '</b>. This run started in Build ' + esc(run.build || 'unknown') + '.</p>' +
-      '<p>' + seedLine() + ' Replay it with the same seed in <b>New Run</b>. ' + esc(customText(run)) + '</p>' +
+      '<p>' + seedLine() + ' Replay it with the same seed in <b>New run</b>. ' + esc(customText(run)) + '</p>' +
       '<p>Autosave: <span id="run-status"></span></p>' +
       '<p class="meta">Saves in this browser at every step (start, pause, issue, report, draft) and every ' + (SV.CHECKPOINT_MS / 1000) + ' s while a week runs. ' +
       'Reloading or closing the tab saves first. If the browser crashes, a running week loses at most its last ' + (SV.CHECKPOINT_MS / 1000) + ' s. ' +
       'A running week always comes back paused.</p>' +
       '<div class="row-actions"><button class="ghost" data-test="run-export" data-run="export">Export backup</button><button class="ghost" data-test="run-import" data-run="import">Import backup</button>' +
-      '<button class="ghost" data-test="run-newrun" data-run="newrun">New Run</button><button class="ghost" data-test="run-history" data-run="history">Game history</button></div>';
+      '<button class="ghost" data-test="run-newrun" data-run="newrun">New run</button><button class="ghost" data-test="run-history" data-run="history">Game history</button></div>';
   }
   function clockText(ms) { return new Date(ms).toLocaleTimeString(); }
   function renderRunStatus() {
@@ -3385,7 +3386,7 @@
   function summaryHtml(sum) {
     return '<div class="save-box"><p><b>' + esc(sum.label) + '</b></p><p>Seed <b>' + sum.seed + '</b> (' + esc(seedSourceText(sum.seedSource)) + ') &middot; ' +
       fmt(sum.rawPassings) + ' raw passings so far &middot; bonus bank ' + fmt(sum.bonusBank) + ' &middot; saved ' + esc(new Date(sum.savedAt).toLocaleString()) + ' &middot; started in Build ' + esc(sum.build) + '</p>' +
-      (sum.custom ? '<p class="meta">Custom settings: ' + esc(sum.customOptions.join(', ')) + '</p>' : '') + '</div>';
+      (sum.custom ? '<p class="meta">Custom settings: ' + esc(PM.stats.optionsText(sum.customOptions)) + '</p>' : '') + '</div>';
   }
   // New Run, confirmations, the other-tab notice, stats, history and the Menu: frame specs for popupHtml(). (The start
   // screen is its own layer since 17.1: see "the start screen" below.)
@@ -3393,7 +3394,7 @@
     const err = sc.error ? '<p class="form-error" role="alert">' + esc(sc.error) + '</p>' : '';
     const back = sc.back ? 'Back' : 'Close';
     if (sc.mode === 'newrun') {
-      return { id: 'newrun', label: 'New run', title: 'New Run',
+      return { id: 'newrun', label: 'New run', title: 'New run',
         body: '<form class="seed-form" id="seed-form" data-newrun novalidate>' +
           '<label for="seed-input">Seed (optional)<input id="seed-input" data-test="seed-input" name="seed" inputmode="numeric" autocomplete="off" spellcheck="false" data-autofocus value="' +
           esc(sc.value || '') + '"' + (sc.error ? ' aria-invalid="true" aria-describedby="seed-error"' : '') + '></label>' +
@@ -3567,10 +3568,13 @@
     const art = SS.lettering(kind), W = phone ? 366 : 660, Hh = phone ? 240 : 420;
     const tag = '<p class="st-tag st-up" id="st-tag" data-st-box="tag" style="' + stDelay(phone ? 2.8 : 3.1) + '">Run a network-upgrade project through a fiscal year.</p>';
     const back = phone ? '<rect class="st-fade st-back" x="24" y="70" width="318" height="88" style="animation-delay:1.30s"/>' : '<rect class="st-fade st-back" x="40" y="58" width="620" height="196" style="animation-delay:1.30s"/>';
+    // The game's own Menu (18.0). A phone has it in the sheet's top right corner, in sight without scrolling; the desktop
+    // sheet, which never scrolls, has it in the row with Stats and History.
+    const menu = '<button type="button" class="ghost st-btn' + (phone ? ' st-menu st-up' : '') + '" data-test="start-menu-button" data-st="menu" aria-haspopup="dialog"' + (phone ? ' style="' + stDelay(1.4) + '"' : '') + '>Menu</button>';
     let h = '<svg class="st-lines" aria-hidden="true" focusable="false"></svg>' +
       '<header class="st-head" data-st-box="head"><span class="label st-up st-sheetno" style="' + stDelay(1.4) + '">Sheet 00 · Start</span><h1 id="st-title" class="sr-only">Idle PM</h1>' +
       '<svg class="st-art" viewBox="0 0 ' + W + ' ' + Hh + '" aria-hidden="true" focusable="false"><defs>' + art.defs + '</defs>' + back + SS.route(kind) + art.body + '</svg>' +
-      (phone ? tag + '</header>' : '</header>' + tag);
+      (phone ? tag + menu + '</header>' : '</header>' + tag);
     // Saved run: the run to continue (the live run when opened from the Menu), or why there is none.
     const go = function (inner) { return '<span class="st-go">' + inner + '</span>'; };
     let sv = '<section class="st-panel st-saved" data-st-box="saved" data-test="start-saved" aria-labelledby="st-saved-l st-saved-h"><div class="st-in st-up" style="' + stDelay(1.7) + '">' +
@@ -3629,8 +3633,7 @@
     }
     lr += '</div></section>';
     const row = '<div class="st-row st-up" data-st-box="row" style="' + stDelay(2) + '"><button type="button" class="ghost st-btn" data-test="start-stats" data-st="stats"' + (m.stats ? '' : ' disabled') +
-      '>Stats</button><button type="button" class="ghost st-btn" data-test="start-history" data-st="history">History</button>' +
-      '<button type="button" class="ghost st-btn" data-test="start-menu-button" data-st="menu" aria-haspopup="dialog">Menu</button></div>';
+      '>Stats</button><button type="button" class="ghost st-btn" data-test="start-history" data-st="history">History</button>' + (phone ? '' : menu) + '</div>';
     const rev = '<svg class="st-rev" viewBox="0 0 20 17" aria-hidden="true" focusable="false"><path d="M10 1 L19 16 L1 16 Z"/><text x="10" y="14" text-anchor="middle">' + esc(String(SV.BUILD)) + '</text></svg>';
     const tb = phone
       ? '<div class="st-tb st-fade" data-st-box="tb" style="' + stDelay(1.7) + '"><b>IDLE PM</b><span>START</span><span>1:1</span><b data-test="start-release">' + esc(m.release) + '</b>' + rev + '</div>'
@@ -3763,7 +3766,8 @@
       : [P('saved', { main: true, delay: 1.3 }), P('new', { delay: 1.4 }), P('last', { pencil: true, delay: 1.45 }), P('tb', { delay: 1.5 })];
     const head = box.head, art = c.querySelector('.st-art');
     // The phone's drawing scales with the sheet's width (no transform on a phone, so its box is in the sheet's px).
-    const routeY = desk ? SS.ROUTE.desk.y : head.y + SS.ROUTE.phone.y * (art ? art.getBoundingClientRect().width / SS.SIZE.phone.w : 1);
+    // On a narrow one the route sits lower, by the space the header adds under it (styles.css .st-route).
+    const routeY = desk ? SS.ROUTE.desk.y : head.y + SS.ROUTE.phone.y * (art ? art.getBoundingClientRect().width / SS.SIZE.phone.w : 1) + parseFloat(getComputedStyle(c.querySelector('.st-head')).paddingBottom);
     const inner = desk ? 20 : 13;
     const spec = { cross: { y: routeY, from: inner + 6, to: cw - inner - 6, xs: desk ? [48, 640] : [28], top: inner + 6, bottom: ch - inner - 6 },
       backs: ['tag', 'saved', 'new', 'last', 'row', 'tb'].map(function (id) { return box[id]; }).filter(Boolean),
@@ -4192,7 +4196,7 @@
   }
   // The Menu: Year results, Run and backup, Stage settings, as tabs. Each tab keeps the old panel's hooks: the tab button is
   // its toggle (year-results-toggle, run-panel-toggle, settings-panel-toggle), the panel its section (year-results, ...).
-  const MENU_TABS = [['year', 'Year results', 'year-results'], ['run', 'Run and backup', 'run-panel'], ['settings', 'Stage settings and seeds', 'settings-panel']];
+  const MENU_TABS = [['year', 'Year results', 'year-results'], ['run', 'Run and backup', 'run-panel'], ['settings', 'Settings and seeds', 'settings-panel']];
   function menuPopup(sc) {
     // 18.0: also opened from the start screen (sc.back). With no run open in this tab, only Run and backup works.
     const fromStart = !!startUnder(), open = !!state;

@@ -198,7 +198,7 @@ The price of the next step, in bonus passings, with *n* = the levels already own
 
 - **At each quarter close** (after weeks 12, 24, 36, 48), after the week report and draft (the next week is ready, not started). At week 48 it opens from the year result of a **passed** year, before Start Year 2.
 - **Between closes**, the Tech tree button opens it **view-only**: the primary button is disabled and reads "Opens at Q<n> close (week <w>)"; the details still work.
-- **Kept:** the tree is the Project's. It carries over between years with the bonus bank. A missed year ends the Project, and a New Run starts with an empty tree and bank.
+- **Kept:** the tree is the Project's. It carries over between years with the bonus bank. A missed year ends the Project, and a New run starts with an empty tree and bank.
 - **Layouts:** each milestone's map has its own drawing, centred on the node: Capacity Engineering four corners, Design a staircase, Permitting a fan, Construction a street grid, Activation a U-turn, each with its own phone layout. See `design/tech-tree.md`.
 - **Saves from Build 14** are redrawn on load: unlocks keep their ids, levels over a new cap are refunded to the bank at the price of buying them back (Build 14 saves don't record what each level cost), and an owned auto-clicker triangle becomes the renamed triangle plus line D's circle at level 2. See `design/tech-tree.md` section 3.
 - **Built in 16.0:** the ten draft, token and perk ends (Capacity Lead, Long-Range Plan, Design Lead, Design Standards, Permit Lead, Friends at City Hall, Construction Manager, Ribbon Cutting, Activation Lead, Fiscal Close Champion), bought like every other end. Before 16.0 they said "Coming in the next update".

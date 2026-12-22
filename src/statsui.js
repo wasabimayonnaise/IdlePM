@@ -257,7 +257,7 @@
       ['Seed', esc(String(meta.seed)) + ' <span class="meta">(' + esc(meta.seedSource === 'chosen' ? 'chosen' : meta.seedSource === 'url' ? 'from the address bar' : 'random') + ')</span>'],
       ['Build', esc(meta.build || 'unknown')],
       ['Year', num(d.year || 1)],
-      ['Settings', meta.custom ? '<b>Custom settings</b>: ' + esc(meta.customOptions.join(', ')) : 'Standard'],
+      ['Settings', meta.custom ? '<b>Custom settings</b>: ' + esc(ST.optionsText(meta.customOptions)) : 'Standard'],
       ['Raw passings', num(d.yearRaw) + ' of ' + num(d.yearTarget) + ' ' + result],
       Array.isArray(d.bonus) ? ['Bonus passings earned', num(second) + (typeof d.bank === 'number' ? ' <span class="meta">(bank now ' + num(d.bank) + ')</span>' : '')] : ['Goal credit', num(second)],
       ['Months met', num(d.monthsMet) + ' of ' + num(d.monthsClosed) + ' closed'],

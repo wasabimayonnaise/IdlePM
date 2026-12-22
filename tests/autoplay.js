@@ -59,7 +59,7 @@
         case 'passings': return job ? c - e.pct / 100 * job.passings / 28 : c;
         case 'sendBack': {
           if (!job) return c;
-          const w = E.sendBackWork(s, job, e);
+          const w = E.sendBackWork(s, job, e, !issue.tenths);
           const lost = w.from === 'permit' && job.cur ? job.cur.progress * (1 - (w.keep || 0)) : 0;
           return c + (w.design || 0) * DAY.design + (w.permit || 0) * DAY.permit + lost * DAY.permit + 0.1;
         }

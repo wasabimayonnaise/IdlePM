@@ -29,7 +29,7 @@ This is a new build: bump `SV.BUILD`, add a save migration from Build 13, releas
 - **Buying an ability's triangle** puts the ability into the first empty slot automatically. If all three are full it stays unequipped (the picker shows it as owned).
 - **Equipping:** tap a card, then confirm ("Equip Forecast · slot 3"). Tapping a filled slot empties it. Equipping into a full set needs a slot emptied first.
 - **Empty slots** show in the dock only once the player owns at least one ability. Before that the dock shows no ability buttons at all.
-- **Years:** equipped abilities carry over between years with the tree. A missed year ends the Project as now; a New Run starts with nothing.
+- **Years:** equipped abilities carry over between years with the tree. A missed year ends the Project as now; a New run starts with nothing.
 
 ## 2. Cooldowns
 

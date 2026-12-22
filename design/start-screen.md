@@ -1,6 +1,6 @@
 # The start screen (release 17.1)
 
-The screen a player sees every time the page opens. It replaces the Continue / New Run popup of Builds 9 to 17.0.
+The screen a player sees every time the page opens. It replaces the Continue / New run popup of Builds 9 to 17.0.
 
 **Reference boards:** `design/boards/start-screen-desktop.dc.html` and `design/boards/start-screen-phone.dc.html`. They are copied unchanged from the design canvas: plain HTML, SVG and CSS inside the canvas's `<x-dc>`, `<helmet>` and support.js wrapper, which can be ignored. Every number on them is example data; the game shows real state.
 
@@ -85,7 +85,7 @@ Behind the panels, four made-up neighbourhoods are drawn and erased in turn: one
   - **Unreadable save:** "Can't be loaded", the reason, and the unreadable-save download.
   - **Another tab live:** the warning appears under the summary.
 - **New run.**
-  - A labelled **Seed** field (blank = random; 0 to 4,294,967,295, with the same validation and messages as the New Run popup). It always starts empty, with the placeholder "Random": on a page load, after a run, and from Menu → Start screen (17.1b). A seed typed before a confirmation or a popup is kept when the start screen comes back.
+  - A labelled **Seed** field (blank = random; 0 to 4,294,967,295, with the same validation and messages as the New run popup). It always starts empty, with the placeholder "Random": on a page load, after a run, and from Menu → Start screen (17.1b). A seed typed before a confirmation or a popup is kept when the start screen comes back.
   - With the test option `?seed=N` in the address, a blank field means seed N (as a page load without a save used to start it), and the hint says so.
   - The **New run** button.
   - Over a run that would be lost, New run asks first, with the existing confirmation. Cancel returns to the start screen with the typed seed kept.
@@ -97,12 +97,12 @@ Behind the panels, four made-up neighbourhoods are drawn and erased in turn: one
     - "MISSED BY n" in warn;
     - "ABANDONED" in grey.
   - Months met (n / 12), issues and Follow Ups. "Not tracked" appears where the save could not count a value.
-  - **Play this seed** opens New Run with the seed filled in: the History screen's behaviour.
+  - **Play this seed** opens New run with the seed filled in: the History screen's behaviour.
   - **No ended game in History:** "No finished runs yet" and no numbers.
 - **Stats and History.** They open the existing screens over the start screen, and closing them returns to it (focus back on the button).
   - **Stats** is the live run's. Without one, it is the saved run's. Without that, it is the Last run's. It is disabled when none exists.
-- **Menu (18.0).** A third button in the row with Stats and History. It opens the game's own Menu over the start screen; closing it returns here with focus back on Menu, and nothing is started or saved.
-  - With no run open in this tab it shows **Run and backup**: Import backup, Export backup (the saved run; off when there is none), New Run and Game history. Year results and Stage settings need a run, so they are greyed out. Stats works as the start screen's own Stats button does.
+- **Menu (18.0).** On a phone it sits in the sheet's top right corner, level with SHEET 00 · START and 44px tall, so it shows without scrolling at every size (that corner has no registration mark). On desktop, where the Saved run panel fills that corner and the sheet never scrolls, it is the third button in the row with Stats and History. It opens the game's own Menu over the start screen; closing it returns here with focus back on Menu, and nothing is started or saved.
+  - With no run open in this tab it shows **Run and backup**: Import backup, Export backup (the saved run; off when there is none), New run and Game history. Year results and Settings need a run, so they are greyed out. Stats works as the start screen's own Stats button does.
   - Import backup over a saved run asks first, with the existing confirmation. A file that cannot be loaded is reported in the Menu.
   - From **Menu → Start screen** (a run open behind it) every tab works.
 - **Title block.** IDLE PM · START · 1 : 1 · the release (`IDLEPM_RELEASE`), with the build in a revision triangle.
@@ -120,7 +120,7 @@ Every button and the seed field are real elements with labels.
 
 The game wins where they disagree:
 - **Buttons:** ghost and primary, as above, instead of outline buttons.
-- **Phone tagline:** the board put it over the route line. The game sets it between the name and the route, on one line (12px; two lines below 390px).
+- **Phone tagline:** the board put it over the route line. The game sets it between the name and the route, on one line (12px; below 390px two lines, with the header 14px taller and the route that much lower to give them room).
 - **Phone Last run:** the board leaves out months met, issues and Follow Ups and stamps a short "MISSED". The game shows all three and the full stamp text ("MISSED BY 15,690"), as the spec asks. Its heading drops the year to stay on one line.
 - **Import backup and Export backup** live in **Menu → Run and backup**. Since 18.0 the start screen has a Menu button that opens it. With nothing saved, Import backup is also on the start screen, under "No saved run" (17.1c), with the same import behaviour. With a save, neither is on the start screen.
 - **Status words:** the boards only show "Paused". The game also says "Opening pick" and "Year complete" when those are true.
