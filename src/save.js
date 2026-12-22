@@ -28,7 +28,7 @@
 // Version 10 (Build 19, Special Jobs; it stays 10 for all of release 19.0) has the new week: 120 / 90 / 45 real seconds at three
 // speeds, so every stored game time doubled, and real time per speed is counted under the speed's name (stats.speedKey).
 // It also has the Special Jobs: their rules (state.config.special), random stream (rng.special) and state (state.special), and
-// on Jobs: special, hp and dueAbs, or meter; wasEscalation, returned, roseYear. A save without them is filled in on load.
+// on Jobs: special, hp and dueAbs, or meter; wasEscalation, returned, roseYear, bumped (it made room for an Escalation). A save without them is filled in on load.
 // The gameplay snapshot never holds timers, pointer, focus, hover or Crew Check-In state.
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
@@ -427,6 +427,7 @@
   function fillSpecial(s) {
     if (!isObj(s) || !isObj(s.config) || !isObj(s.rng) || !isObj(s.seeds) || !isObj(s.schedule) || !isInt(s.week, 1)) return; // validateRawState says what is wrong
     if (!s.config.special) s.config.special = JSON.parse(JSON.stringify(CFG.special));
+    if (isObj(s.config.special.rework) && s.config.special.rework.hits === 12) s.config.special.rework.hits = CFG.special.rework.hits; // 12 was only in test builds of 19.0
     if (s.rng.special === undefined) s.rng.special = E.specialSeed(s.seeds);
     if (s.special) return;
     s.special = E.newSpecial();

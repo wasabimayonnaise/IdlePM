@@ -636,7 +636,7 @@
     if (sv) {
       if (sv.kind === 'escalation') lines.push('Escalation: clear Activation within ' + E.dayCount(sv.dueDays) + ' for +' + fmt(state.config.special.escalation.bonus) + ' bonus passings. It leaves a milestone when its work and its HP are both done.');
       else lines.push('Golden Job: pays +' + fmt(sv.bonus) + (sv.estimate ? ' estimated' : '') + ' bonus passings when it clears. Hits raise ×' + multText(sv.mult) + ' up to ×3.');
-      lines.push(fu.available ? 'Click, or press Space or Enter, to hit it for ' + fu.hit + '.' : fu.reason);
+      lines.push(!fu.available ? fu.reason : 'Click, or press Space or Enter, to ' + (fu.hit ? 'hit it for ' + fu.hit + '.' : 'follow up: clicks add work now.'));
     } else lines.push(fu.available ? 'Click, or press Space or Enter, to follow up.' : 'Follow Up: ' + (fu.reason || 'unavailable.'));
     const est = job.scoped && !job.scopeRevealed;
     lines.push(fmt(job.passings) + (est ? ' estimated passings' : ' passings') + ' · ' + job.housings + (job.housings === 1 ? ' housing' : ' housings') + ' · ' + job.hub);
@@ -674,14 +674,14 @@
     if (sv.kind === 'escalation') {
       const gone = !(sv.hp > 0);
       return '<span class="sp-head" data-test="special-head"><b>Escalation</b><span>' + dueText(sv.dueDays) + '</span></span>' + bar(sv.max ? sv.hp / sv.max : 0) +
-        '<span class="sp-line" data-test="special-line">' + (gone ? 'HP gone: finishing work' : (sv.workDone ? 'Work done: HP left ' : 'HP ') + fmtHit(sv.hp) + '/' + fmt(sv.max)) + '</span>';
+        '<span class="sp-line" data-test="special-line">' + (gone ? 'HP gone: clicks add work' : (sv.workDone ? 'Work done: HP left ' : 'HP ') + fmtHit(sv.hp) + '/' + fmt(sv.max)) + '</span>';
     }
-    return '<span class="sp-head" data-test="special-head"><b>Golden ×' + multText(sv.mult) + '</b><span>+' + fmt(sv.bonus) + (sv.estimate ? ' est' : '') + ' bonus</span></span>' + bar(sv.meter / sv.full);
+    return '<span class="sp-head" data-test="special-head"><b>Golden ×' + multText(sv.mult) + '</b><span>+' + fmt(sv.bonus) + (sv.estimate ? ' est' : '') + ' bonus</span></span>' + bar(sv.meter / sv.full) + (sv.meter >= sv.full ? '<span class="sp-line" data-test="special-line">×3: clicks add work</span>' : '');
   }
   function fmtHit(n) { return n % 1 ? n.toFixed(1) : fmt(n); }
   function specialSay(sv) {
     if (!sv) return '';
-    return sv.kind === 'escalation' ? ', Escalation, due in ' + E.dayCount(sv.dueDays) + ', ' + (sv.hp > 0 ? Math.ceil(sv.hp) + ' of ' + sv.max + ' HP' + (sv.workDone ? ', work done' : '') : 'HP gone, finishing work')
+    return sv.kind === 'escalation' ? ', Escalation, due in ' + E.dayCount(sv.dueDays) + ', ' + (sv.hp > 0 ? Math.ceil(sv.hp) + ' of ' + sv.max + ' HP' + (sv.workDone ? ', work done' : '') : 'HP gone, clicks add work')
       : ', Golden Job, times ' + multText(sv.mult) + ', ' + fmt(sv.bonus) + (sv.estimate ? ' estimated' : '') + ' bonus passings';
   }
   function returnedTag(job) { return job.returned ? '<small class="ret" data-test="returned">returned</small>' : ''; }
@@ -704,7 +704,7 @@
     }).join('');
     const tgt = state.abilities && abilityTargetOf(job, stageId);
     return '<div class="job' + (tgt ? ' ab-target' : '') + (movable ? ' has-grip" data-queue-item="' + esc(job.id) : '') + '" data-test="job" data-job="' + esc(job.id) + '"><button type="button" class="job-follow tile' + (movable ? ' has-grip' : '') + (sv ? ' sp sp-' + sv.kind : '') + '" data-test="job-follow"' + (sv ? ' data-special="' + sv.kind + '"' : '') + ' data-follow-up="' + esc(job.id) +
-      '" data-follow-stage="' + esc(stageId) + '" aria-label="' + (sv ? 'Hit ' : 'Follow Up on ') + esc(job.id + specialSay(sv) + (job.returned ? ', returned' : '') + ', ' + fmt(job.passings) + (est ? ' estimated' : '') + ' passings, ' + job.name + ', ' + job.hub) +
+      '" data-follow-stage="' + esc(stageId) + '" aria-label="' + (sv && (sv.kind === 'escalation' ? sv.hp > 0 : sv.meter < sv.full) ? 'Hit ' : 'Follow Up on ') + esc(job.id + specialSay(sv) + (job.returned ? ', returned' : '') + ', ' + fmt(job.passings) + (est ? ' estimated' : '') + ' passings, ' + job.name + ', ' + job.hub) +
       (st ? ', ' + esc(st.text) : '') + '" aria-describedby="perk-tip"' + (fu.available ? '' : ' aria-disabled="true"') +
       ' data-tip-title="' + esc(job.id + ' · ' + job.name) + '" data-tip="' + jobTip(job, v, fu, stageId) + '">' +
       '<span class="t-top"><span class="tile-id">' + esc(job.id) + returnedTag(job) + '</span><span class="tile-number">' + fmt(job.passings) + (est ? '<small>est</small>' : '') + '</span></span>' +

@@ -1,6 +1,6 @@
 # Special Jobs: spec, version 3 (release 19.0, Build 19)
 
-Status: rules agreed in chat, Dec 21, 2026. Steps 1 and 2 of section 8 are built (Dec 22, 2026): the rules below, with plain tiles. The answers to the questions raised while planning step 2 are written into the sections they belong to. Version 2 added the answers to Claude Code's first report. Version 3 fixes the weeks at the start of the year (section 2), so ignoring an Escalation can't dodge a Rework. Nothing else changed. Numbers marked *(Balance)* are starting values to tune with the simulations.
+Status: rules agreed in chat, Dec 21, 2026. Steps 1 and 2 of section 8 are built (Dec 22, 2026): the rules below, with plain tiles. The answers to the questions raised while planning step 2 are written into the sections they belong to. After the hand check of step 2, an Escalation takes a slot at once, clicks add work once the HP or the golden meter is done, and a Rework needs 20 hits. Version 2 added the answers to Claude Code's first report. Version 3 fixes the weeks at the start of the year (section 2), so ignoring an Escalation can't dodge a Rework. Nothing else changed. Numbers marked *(Balance)* are starting values to tune with the simulations.
 
 Three special Jobs, each with its own role:
 
@@ -8,7 +8,7 @@ Three special Jobs, each with its own role:
 | --- | --- | --- | --- | --- | --- |
 | **Escalation** | Boss | 4–8 | Clicks down an HP bar in every milestone | +500 bonus passings | Becomes a normal Job, no penalty |
 | **Golden** | Reward | 4–8 | Clicks to raise its bonus | ×1.5 up to ×3 passings | None |
-| **Rework** | Interruption | about 6 | 12 hits in 20 real seconds | Keeps its passings | Loses them; the Job returns next month |
+| **Rework** | Interruption | about 6 | 20 hits in 20 real seconds | Keeps its passings | Loses them; the Job returns next month |
 
 **Look and motion:** `special-jobs-mockup-v2.css` and `special-jobs-mockup-v2.js` in `ArtBoards/`, and playable in `playable/index.html`, are the source of truth for the look. They are a mockup over a still board: copy the look, sizes, colours, timing and SVG drawings, not the code structure. Where the mockup's rules differ from this spec, the spec wins.
 
@@ -34,8 +34,8 @@ Three special Jobs, each with its own role:
 - Special Jobs can't be sent back, and an Escalation or Golden Job can't come back as a Rework.
 - **Pause** stops everything, the Rework's countdown and drift included. Clicks do nothing while paused.
 - **Hits:** a player's hit is worth **3 / 4 / 8** at slow / medium / fast (3 × the speed), so the same clicking pace does the same per game week at every speed. The milestone's click upgrades and click cards multiply it. Round to one decimal, and show the number that is applied.
-- **Auto-clickers** (line D and Crew Check-In) do **3** per click, times the same bonuses and their own weight, at their normal rate. The Escalation takes the first of their places, a Golden Job the next, and normal targets the rest; an auto-clicker that works on every Job still works on every Job. They never hit a Rework. Their hits show smaller, in violet.
-- Player hits count as Follow Ups in the stats. Clicks on an Escalation or Golden Job never add work. In a milestone that is stopped, hits still count, with the click bonuses it would have without the stop.
+- **Auto-clickers** (line D and Crew Check-In) do **3** per click, times the same bonuses and their own weight, at their normal rate. The Escalation takes the first of their places, a Golden Job below ×3 the next, and normal targets the rest; an auto-clicker that works on every Job still works on every Job. They never hit a Rework. Their hits show smaller, in violet.
+- Player hits count as Follow Ups in the stats. Clicks on an Escalation with HP, or on a Golden Job below ×3, never add work, and what is left over from the last hit isn't turned into work. Once the HP is gone in a milestone, or the golden meter is full, clicks and auto-clicks add work exactly like on a normal Job. In a milestone that is stopped, hits still count (added work doesn't), with the click bonuses it would have without the stop.
 - **Queues:** an Escalation is first in every queue, and nothing passes it: not dragging, send-backs, cards or abilities. This belongs in the queue sorting itself.
 - **Cards that finish or shorten work at once** (Same-Day Permit, Mass Cutover, End-of-Week Flush, Punch-List Day, Soft Launch and any like them) act on an Escalation's work, never its HP. It stays until the HP is gone. The same goes for cards that clear Jobs at once, Quiet Night too: they finish the work, and the Job stays until its HP is gone.
 - **A slot held** by an Escalation whose work is done counts as busy, for the bottleneck and for cards about slots.
@@ -49,7 +49,11 @@ Three special Jobs, each with its own role:
 - 4 to 8 a year, chosen by the seed, spread over weeks 3 to 44, never overlapping.
 - A Job arriving that week becomes the Escalation: at most 2 housings, and of those the one with the most passings.
 - A red band crosses the board: "ESCALATION", with the Job and "DUE IN 3 WEEKS".
-- It goes to the front of every queue, in every milestone. Queue cards and dragging can't move it.
+- **It takes the top slot at once:** when it arrives, and each time it moves to a new milestone, it goes straight into the first slot and shows at the top.
+  - If every slot is full, the bottom active Job goes back to the front of the queue and takes the next free slot. A normal Job is chosen before a Golden Job.
+  - The bumped Job keeps all the work it has done. Being bumped is not a send-back, and starting again triggers no card, ability or count a second time. A Job sent to the front of the queue goes behind it; the player can still reorder it.
+  - In milestones that work by housing, one of its housings gets a slot this way. Its other housings take the next free slots before anything else. A Job with two housings in slots gives up only one.
+  - If slots were lost while Jobs kept working in them, it still swaps with one of those Jobs. If a milestone has no usable slot at all, it waits first in the queue. Queue cards and dragging can't move it.
 
 **HP and work**
 - It does its normal work in each milestone **and** has HP there. It leaves only when both are done.
@@ -65,7 +69,7 @@ Three special Jobs, each with its own role:
 
 - HP belongs to the whole Job in that milestone, not to each housing.
 - HP can only be hit while the Job is active in a slot. HP left over never carries to the next milestone.
-- If the work finishes first, the Job **keeps one slot** until its HP is gone: "WORK DONE: HP LEFT". If the HP goes first: "HP GONE: FINISHING WORK".
+- If the work finishes first, the Job **keeps one slot** until its HP is gone: "WORK DONE: HP LEFT". If the HP goes first: "HP GONE: CLICKS ADD WORK": clicks and auto-clicks then add work, exactly like on a normal Job, until it leaves that milestone.
 - Cards and abilities that finish or speed up work act on the work only.
 
 **Due date**
@@ -87,8 +91,8 @@ Three special Jobs, each with its own role:
 
 - 4 to 8 a year, chosen by the seed, spread over weeks 1 to 46. It isn't an upgrade or a card.
 - An arriving Job of up to **240 passings**, judged by the estimate shown on arrival, turns golden, so ×3 pays about 480 at most (a little more when the estimate was low) and an Escalation stays the best payout *(Balance)*.
-- It works, queues and moves like a normal Job.
-- It starts at **×1.5**. Hits fill a meter of **800** up to **×3**. The meter carries through every milestone, and can be hit only while the Job is active.
+- It works, queues and moves like a normal Job, and never jumps the queue.
+- It starts at **×1.5**. Hits fill a meter of **800** up to **×3**. The meter carries through every milestone, and can be hit only while the Job is active. At ×3 clicks and auto-clicks add work, exactly like on a normal Job, and its tile says "×3: CLICKS ADD WORK".
 - When it clears, it pays its normal raw passings, plus **passings × (multiplier − 1)** as bonus passings, rounded. That extra is its own bonus line: it uses the Job's normal passings before any card, and no card or tree unlock raises it. Cards that use a Job's passings see its normal passings.
 - **Tile:** as in the mockup: gold ground, a moving shine, sparks that grow with the meter, the multiplier, "+N bonus". At ×3, a gold band crosses the board: "3× GOLDEN".
 - While its passings are an estimate, the bonus is one too.
@@ -103,13 +107,15 @@ Three special Jobs, each with its own role:
 
 **The fight**
 - The finished Job rises out of a crack in the board (550 ms) and drifts in straight lines.
-- It needs **12 hits in 20 real seconds**. Every hit counts as one at every speed, whatever the click upgrades. The countdown starts once it has risen.
+- It needs **20 hits in 20 real seconds**. Every hit counts as one at every speed, whatever the click upgrades. The countdown starts once it has risen.
 - The week keeps running. The Rework starts in the first half of the week, and if it is still going when the week is over, the week's end waits for it.
-- It drifts inside the board area only: never over the milestone tabs, the dock, the perk hand or the top panels. It drifts at 140 px a second on a desktop and 100 on a phone, and turns a random way on each hit.
+- It drifts inside the board area only: never over the milestone tabs, the dock, the perk hand or the top panels. It drifts at **270 px a second on a desktop and 170 on a phone**, and turns a random way on each hit. *(Step 5)*
+- **After every 4th hit it dashes** to a far part of the board in 0.32 seconds, and can't be hit on the way, by mouse, touch or R. *(Step 5)*
+- With reduced motion it stays still and still needs 20 hits.
 - **Clear it:** the passings are kept. Stamp: "LAID TO REST", "N passings kept".
 - **Miss it:** the passings settled for that Job are lost, as their own line in that Friday's settlement ("Rework missed"). Over Goal, the quarter budget and the month and year totals use the net number (a card that asks whether the month's goal was met reads the month total, so the net one). Every other card uses the passings that really cleared that week. A week's total may go below 0 and is shown that way; month and year totals and the budget stay at 0 or more. The Subtotal must match its lines. The Job arrives again in the **first week of the next month** in Capacity Engineering, as a normal Job with the same number, the same passings and full work, on top of that week's normal arrivals. Its tile says "returned". It can't become an Escalation or a Golden Job. Stamp: "IT GOT AWAY", "−N passings · rises next month".
 
-**Look:** as in the mockup: a pure black sheet, bone-white edge, violet light behind it, a skull on top and hands on the sides. All straight cuts. The 12 hits are 12 bones, and each hit knocks one off. In the last 6 seconds the eyes and clock turn red and the jaw speeds up. The tag always says "REWORK". The design system's pink `rework` colours are retired, and new tokens replace them.
+**Look:** as in the mockup: a pure black sheet, bone-white edge, violet light behind it, a skull on top and hands on the sides. All straight cuts. The 20 hits are 20 bones, in two rows of 10, and each hit knocks one off. In the last 6 seconds the eyes and clock turn red and the jaw speeds up. The tag always says "REWORK". The design system's pink `rework` colours are retired, and new tokens replace them.
 
 **Not to be confused with** an issue's send-back. A send-back is an unfinished Job returning to Design or Permitting, and player text never calls that "rework".
 

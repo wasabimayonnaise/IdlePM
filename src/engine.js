@@ -732,6 +732,7 @@
     if (opts.front || parked) {
       const q = stageJobs(state, stageId).filter(function (j) { return j !== job; });
       job.seq = (q.length ? Math.min.apply(null, q.map(function (j) { return j.seq; })) : state.seq) - 1;
+      behindBumped(state, job, stageId);
     } else {
       job.seq = ++state.seq;
       // Tech tree Hub Batching: a Job joins the queue right after the last queued Job from its hub.
@@ -780,6 +781,7 @@
   function leaveStage(job) {
     // Issues v2: the mark of a visit a send-back caused ends as the Job leaves that milestone.
     if (job.backVisit && job.backVisit === job.stage) delete job.backVisit;
+    delete job.bumped;
     ['slotCard', 'moved'].forEach(function (k) {
       if (!job[k]) return;
       delete job[k][job.stage];
@@ -803,7 +805,7 @@
     let at = ahead.length;
     for (let i = ahead.length - 1; i >= 0; i--) {
       const j = ahead[i];
-      if ((j.moved && j.moved[stageId]) || activeCount(j) > 0 || (hubRun && j.hub !== job.hub) || !(rule(job) < rule(j))) break;
+      if ((j.moved && j.moved[stageId]) || j.bumped || activeCount(j) > 0 || (hubRun && j.hub !== job.hub) || !(rule(job) < rule(j))) break;
       at = i;
     }
     if (at === ahead.length) return;
@@ -972,12 +974,54 @@
   // Slots a milestone has free now.
   function freeSlots(state, stageId) { return stageSlots(state, stageId) - stageJobs(state, stageId).reduce(function (a, j) { return a + activeCount(j); }, 0); }
 
+  // An Escalation takes a slot the moment it reaches a milestone, before anything else: with every slot full, the bottom
+  // active Job makes room (a normal Job before a Golden one; one unit of its work, so a Job with two housings in slots keeps
+  // the other). With no usable slot it waits first in the queue. Its other housings take the next free slots (fillSlots).
+  function seatBoss(state, stageId) {
+    stageJobs(state, stageId).filter(function (j) { return isBoss(j) && !activeCount(j) && queuedCount(j) > 0; }).forEach(function (boss) {
+      if (stageSlots(state, stageId) <= 0) return;
+      if (freeSlots(state, stageId) <= 0) {
+        const on = stageJobs(state, stageId).filter(function (j) { return !isBoss(j) && activeCount(j) > 0; });
+        const out = on.filter(function (j) { return !isSpecial(j); }).pop() || on[on.length - 1];
+        if (!out) return;
+        bumpJob(state, out, boss);
+      }
+      (boss.cur || boss.h.find(function (h) { return !h.active && !h.done; })).active = true;
+      onFirstStart(state, boss, stageId);
+      if (boss.cur) blanketStart(state, boss, stageId);
+    });
+  }
+  // Back to the front of the queue with its work as it is. Not a send-back, and its next start is no new start: nothing that
+  // reads a start runs again (onFirstStart ran; job.bumped keeps the slot cards and Expedite Fee away until it is back).
+  function bumpJob(state, job, boss) {
+    (job.cur || job.h.filter(function (h) { return h.active; }).pop()).active = false;
+    job.bumped = job.stage;
+    const q = queueOrder(state, job.stage).filter(function (j) { return j !== job && !isBoss(j); });
+    if (q.length) job.seq = Math.min(job.seq, Math.min.apply(null, q.map(function (j) { return j.seq; })) - 1);
+    jobNote(job, stageById(state, job.stage).name + ': made room for the Escalation ' + boss.id);
+    happened(state, 'bumped', job, { stage: job.stage });
+  }
+  // A Job sent to the front of a queue goes behind one that made room for an Escalation: that one has the next free slot.
+  function behindBumped(state, job, stageId) {
+    const q = queueOrder(state, stageId).filter(function (j) { return j !== job; });
+    let at = -1;
+    q.forEach(function (j, i) { if (j.bumped) at = i; });
+    if (at >= 0) job.seq = q[at + 1] ? (q[at].seq + q[at + 1].seq) / 2 : q[at].seq + 0.5;
+  }
+
   function fillSlots(state) {
     state.config.stages.forEach(function (st) {
+      seatBoss(state, st.id);
       let free = stageSlots(state, st.id) - stageJobs(state, st.id).reduce(function (s, j) { return s + activeCount(j); }, 0);
       const marks = markingSlots(state, st.id);
       queueOrder(state, st.id).forEach(function (job) {
         if (free <= 0) return;
+        if (job.bumped) { // back in a slot, as it was
+          (job.cur || job.h.find(function (h) { return !h.active && !h.done; })).active = true;
+          free--;
+          delete job.bumped;
+          if (job.cur) return;
+        }
         if (job.cur) { markStart(job, st.id, marks, free); onMarked(state, job, st.id); job.cur.active = true; free--; onFirstStart(state, job, st.id); blanketStart(state, job, st.id); return; }
         job.h.forEach(function (h) {
           if (free > 0 && !h.active && !h.done) { markStart(job, st.id, marks, free); onMarked(state, job, st.id); h.active = true; free--; onFirstStart(state, job, st.id); }
@@ -1119,7 +1163,7 @@
       if (ho.some(function (x) { return x.effect.front !== false; })) {
         const now = absNow(state), mark = 'handoff:' + next;
         const q = queueOrder(state, next).filter(function (j) { return j !== job && !isBoss(j); });
-        const i = q.findIndex(function (j) { return !(j.moved && j.moved[next]) && !(j.cardFlags && j.cardFlags[mark] === now); });
+        const i = q.findIndex(function (j) { return !(j.moved && j.moved[next]) && !j.bumped && !(j.cardFlags && j.cardFlags[mark] === now); });
         if (i >= 0) job.seq = i > 0 ? (q[i - 1].seq + q[i].seq) / 2 : q[i].seq - 1;
         (job.cardFlags = job.cardFlags || {})[mark] = now;
       }
@@ -1399,10 +1443,11 @@
   function goldenBonus(state, job) { return Math.round((job.basePassings || job.passings) * (goldenMult(state, job) - 1)); }
   // A player's hit, before the milestone's own bonuses are rounded in: 3 / 4 / 8 at the three speeds.
   function hitWorth(state, stageId) { return tenths(state.config.special.hit * state.timeSpeed * clickBonus(state, stageId)); }
-  // Why a Special Job takes no hit now ('' when it does).
-  function hitDone(state, job) {
-    if (isBoss(job)) return hpLeft(job) > 0 ? '' : 'Its HP is gone here: its work is finishing.';
-    return job.meter < state.config.special.golden.meter ? '' : 'Its bonus is full.';
+  // Whether a click hits a Special Job: an Escalation with HP in its milestone, a Golden Job below ×3. Otherwise a click is a
+  // Follow Up like on any Job: it adds work.
+  function takesHits(state, job) {
+    if (isBoss(job)) return hpLeft(job) > 0;
+    return isSpecial(job) && job.meter < state.config.special.golden.meter;
   }
   // One hit of n: HP off the Escalation, or the Golden Job's meter up. Returns what was applied. The caller completes the units.
   function specialHit(state, job, n) {
@@ -2716,11 +2761,10 @@
     const cfg = state.config.followUp, job = state.jobs.find(j => j.id === jobId);
     if (!cfg || !job || !stageById(state, job.stage)) return { available: false, reason: 'Follow Up unavailable.' };
     const off = stopBy(state, job.stage);
-    const special = isSpecial(job);
+    const special = takesHits(state, job);
     const reason = !canRun(state) ? 'Available while the week is running.' :
       !activeCount(job) ? 'This Job is waiting for a slot.' :
-      special ? hitDone(state, job) :
-      off ? off + ': ' + stageById(state, job.stage).name + ' does no work now.' : '';
+      !special && off ? off + ': ' + stageById(state, job.stage).name + ' does no work now.' : '';
     return { stage: job.stage, workDays: special ? 0 : clickWorkDays(state) * clickMult(state, job.stage), hit: special ? hitWorth(state, job.stage) : 0, available: !reason, reason };
   }
   // Clicks count in game time: a manual click (per real second) is worth the 1x value times the speed, so a steady clicking
@@ -2748,8 +2792,8 @@
       .sort((a,b) => (a.unit.work-a.unit.progress)-(b.unit.work-b.unit.progress))[0];
     if (!target) return { ok: false, reason: 'No active work to follow up on.' };
     const want = (fixedClicks > 0 ? state.config.followUp.workDaysPerClickAt1x * fixedClicks : clickWorkDays(state)) * clickMult(state, v.stage);
-    // A Special Job takes a hit instead of work.
-    const hits = fixedClicks > 0 ? fixedClicks : 1, own = isSpecial(target.job);
+    // A Special Job takes a hit instead of work, and what is left of its last hit is not turned into work.
+    const hits = fixedClicks > 0 ? fixedClicks : 1, own = takesHits(state, target.job);
     const hit = own ? specialHit(state, target.job, tenths(hitWorth(state, v.stage) * hits)) : 0;
     const work = own ? 0 : Math.min(want, target.unit.work - target.unit.progress);
     target.unit.progress += work;
@@ -2763,7 +2807,7 @@
         const u = activeUnits(state).filter(function (x) { return x.job === j && !x.shadow; })
           .sort(function (a, b) { return (a.unit.work - a.unit.progress) - (b.unit.work - b.unit.progress); })[0];
         if (!u) return;
-        if (isSpecial(j)) {
+        if (takesHits(state, j)) {
           const h = specialHit(state, j, tenths(hitWorth(state, v.stage) * hits));
           if (h) also.push({ jobId: j.id, workDays: 0, hit: h, unit: u });
           return;
@@ -3009,7 +3053,7 @@
       cardEffects(state, 'weekStart', 'expedite', st.id).forEach(function (x) {
         let n = x.value;
         queueOrder(state, st.id).forEach(function (job) {
-          if (n <= 0 || !job.cur || job.cur.active || state.bonusBank < x.effect.cost - 1e-9) return;
+          if (n <= 0 || !job.cur || job.cur.active || job.bumped || state.bonusBank < x.effect.cost - 1e-9) return;
           cardSpend(state, x.def, x.effect.cost);
           job.cur.progress = Math.max(job.cur.progress, job.cur.work * x.effect.pct / 100);
           jobNote(job, st.name + ': ' + x.def.name + ' started it ' + x.effect.pct + '% done');
@@ -4312,9 +4356,9 @@
   function autoRate(state, stage) { return T.value(state, stage, 'auto') + T.value(state, stage, 'autoRate') + cardAutoRate(state, stage); }
   function autoWeight(state, stage) { return 1 + T.value(state, stage, 'autoWeight') / 100; }
   function autoTargets(state, stage) {
-    // An Escalation first, then a Golden Job, then the rest; one with nothing left to hit takes no click.
-    const place = function (j) { return isBoss(j) ? 0 : isSpecial(j) ? 1 : 2; };
-    const jobs = stageJobs(state, stage).filter(function (j) { return activeCount(j) > 0 && !(isSpecial(j) && hitDone(state, j)); })
+    // An Escalation first, then a Golden Job below ×3, then the rest.
+    const place = function (j) { return isBoss(j) ? 0 : takesHits(state, j) ? 1 : 2; };
+    const jobs = stageJobs(state, stage).filter(function (j) { return activeCount(j) > 0; })
       .map(function (j, i) { return { j: j, i: i }; }).sort(function (a, b) { return place(a.j) - place(b.j) || a.i - b.i; }).map(function (x) { return x.j; });
     if (T.ownedOf(state, stage, 'autoAll')) return jobs;
     return jobs.slice(0, T.ownedOf(state, stage, 'autoSecond') ? 2 : 1);
@@ -4341,7 +4385,7 @@
       let landed = 0;
       let struck = 0;
       autoTargets(state, stage).forEach(function (job) {
-        if (isSpecial(job)) {
+        if (takesHits(state, job)) {
           const h = specialHit(state, job, tenths(state.config.special.hit * clickBonus(state, stage) * autoWeight(state, stage) * clicks));
           au.count[stage] = (au.count[stage] || 0) + clicks;
           struck += h;

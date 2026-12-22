@@ -728,7 +728,7 @@
       golden: { count: [4, 8], weeks: [1, 46], gap: 3, maxPassings: 240, meter: 800, from: 1.5, to: 3 },
       // Never in a month's first week (its Job must have cleared earlier in the month and be settled). earliest, latest: when
       // it starts, as a share of the week; perHousing: its weight is its Construction workdays plus this for each housing.
-      rework: { count: [5, 7], weeks: [14, 44], gap: 1, hits: 12, seconds: 20, riseMs: 550, earliest: 0.05, latest: 0.45, perHousing: 1 }
+      rework: { count: [5, 7], weeks: [14, 44], gap: 1, hits: 20, seconds: 20, riseMs: 550, earliest: 0.05, latest: 0.45, perHousing: 1 }
     },
 
     // One-time starting perk, dealt before January Week 1: the cards marked opening, one per milestone, C or B.

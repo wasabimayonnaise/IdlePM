@@ -35,7 +35,7 @@
       case 'bossCleared': return 'Escalation cleared: ' + e.jobId + ' pays +' + n(e.amount) + ' bonus passings.';
       case 'bossMissed': return e.jobId + ' was not cleared in time: now a normal Job.';
       case 'goldenCleared': return 'Golden Job cleared: ' + e.jobId + ' pays +' + n(e.amount) + ' bonus passings.';
-      case 'rework': return 'Rework: ' + e.jobId + ' rises. 12 hits in 20 seconds' + (phone ? '.' : ' (R key).');
+      case 'rework': return 'Rework: ' + e.jobId + ' rises. 20 hits in 20 seconds' + (phone ? '.' : ' (R key).');
       case 'reworkKept': return 'Rework cleared: ' + e.jobId + ' keeps its ' + n(e.passings) + ' passings.';
       case 'reworkMissed': return 'Rework missed: ' + n(e.passings) + ' passings lost. ' + e.jobId + ' returns next month.';
       case 'returned': return e.jobId + ' returned after a missed Rework.';

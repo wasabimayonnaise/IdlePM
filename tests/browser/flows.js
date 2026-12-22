@@ -360,7 +360,7 @@ class Game {
       const s = await this.status();
       if (s.screen) await this.noScroll(); // every popup met in play fits its frame
       if (await this.run(done, ...(args || []))) return;
-      if (!s.screen && await this.run(() => { const r = document.querySelector('[data-test="rework"]'); return !!r && !r.hidden; })) await this.page.type('rrrrrrrrrrrr'); // 12 hits: a week can't end before it
+      if (!s.screen && await this.run(() => { const r = document.querySelector('[data-test="rework"]'); return !!r && !r.hidden; })) await this.page.type('rrrrrrrrrrrrrrrrrrrr'); // 20 hits: a week can't end before it
       if (s.screen === 'issue' && !opts.stopAtIssue) await this.choose('issue-safe', 0, 'issue-confirm');
       else if (s.screen === 'issue-result') await this.click('issue-result-continue');
       else if (s.screen === 'opening') await this.choose('opening-pick', 0, 'opening-take');
@@ -7205,7 +7205,7 @@ flows['special-jobs'] = async function (env) {
     await g.run(() => { const s = window.idlePMState, j = s.jobs.find((x) => x.special); j.cur.progress = j.cur.work; }); await g.click('pause'); await sleep(400);
     v = await g.run(pageSpecial); env.check(/WORK DONE: HP LEFT/i.test(v.text), at + v.text); fit = await g.run(pageSpecialFit); env.check(!fit.out.length, at + 'fits ' + JSON.stringify(fit.out));
     await g.run(() => { const s = window.idlePMState, j = s.jobs.find((x) => x.special); j.cur.progress = 0; j.cur.work = 9; j.hp[j.stage].left = 2; }); await g.run(() => document.querySelector('[data-special]').click()); await sleep(300);
-    v = await g.run(pageSpecial); env.check(/HP GONE: FINISHING WORK/i.test(v.text), at + v.text); fit = await g.run(pageSpecialFit); env.check(!fit.out.length, at + 'fits ' + JSON.stringify(fit.out));
+    v = await g.run(pageSpecial); env.check(/HP GONE: CLICKS ADD WORK/i.test(v.text), at + v.text); fit = await g.run(pageSpecialFit); env.check(!fit.out.length, at + 'fits ' + JSON.stringify(fit.out));
     // Waiting first in a queue: no grip, a Job dropped above it lands behind it (no "plays next"), and Home says why it can't pass.
     if (wide) {
       g = await env.game(); await specialStart(g, 'escalation', w, 1300);
@@ -7235,25 +7235,25 @@ flows['special-jobs'] = async function (env) {
 flows['special-jobs'].timeout = 200000;
 flows['special-rework'] = async function (env) {
   const saved = [];
-  // Kept: announced, no focus taken, the next Tab stop, R (not with Ctrl or a popup open), clicks, 12 hits.
+  // Kept: announced, no focus taken, the next Tab stop, R (not with Ctrl or a popup open), clicks, 20 hits.
   let g = await env.game(); await specialStart(g, 'rework', 1440, 900); let v = await g.run(pageSpecial);
-  env.check(!!v.rework && /^Rework: Job-\d+ rises\. 12 hits in 20 seconds \(R key\)\.$/.test(v.msg), 'the status line announces it: ' + v.msg);
+  env.check(!!v.rework && /^Rework: Job-\d+ rises\. 20 hits in 20 seconds \(R key\)\.$/.test(v.msg), 'the status line announces it: ' + v.msg);
   const box = () => g.run(() => { const e = document.querySelector('[data-test="rework"]'), r = e.getBoundingClientRect(), b = document.querySelector('#board').getBoundingClientRect(), p = document.querySelector('#perks').getBoundingClientRect(), k = document.querySelector('#dock').getBoundingClientRect();
     const hit = (q) => r.left < q.right && r.right > q.left && r.top < q.bottom && r.bottom > q.top;
     return { hidden: e.hidden, text: e.innerText.replace(/\s+/g, ' '), focus: document.activeElement === e, inBoard: r.left >= b.left && r.right <= b.right && r.top >= b.top, over: hit(p) || hit(k), x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
-  let b = await box(); env.check(!b.hidden && !b.focus && b.inBoard && !b.over && /REWORK/.test(b.text) && /12 hits left/.test(b.text), 'over the board, the focus left alone: ' + JSON.stringify(b));
+  let b = await box(); env.check(!b.hidden && !b.focus && b.inBoard && !b.over && /REWORK/.test(b.text) && /20 hits left/.test(b.text), 'over the board, the focus left alone: ' + JSON.stringify(b));
   await abShot(env, g, saved, 'rework-desktop');
   await g.page.key('Tab'); b = await box(); env.check(b.focus, 'the next Tab stop');
   await g.page.key('Enter'); await g.page.key('Space'); await g.page.click(b.x, b.y); await g.page.type('r'); await g.page.type('R'); await sleep(80);
-  v = await g.run(pageSpecial); env.check(v.rework.left === 7, 'Enter, Space, a click, r and R: five hits (' + v.rework.left + ' left)');
+  v = await g.run(pageSpecial); env.check(v.rework.left === 15, 'Enter, Space, a click, r and R: five hits (' + v.rework.left + ' left)');
   await g.run(() => { const s = (o) => document.body.dispatchEvent(new KeyboardEvent('keydown', Object.assign({ key: 'r', bubbles: true, cancelable: true }, o))); s({ ctrlKey: true }); s({ metaKey: true }); s({ altKey: true }); s({ repeat: true }); });
-  env.check((await g.run(pageSpecial)).rework.left === 7, 'not with Ctrl, Cmd or Alt, nor by holding the key');
-  await g.click('menu-button'); await sleep(300); await g.page.type('r'); await sleep(80); env.check((await g.run(pageSpecial)).rework.left === 7, 'nor with a popup open'); await g.page.key('Escape'); await sleep(300);
+  env.check((await g.run(pageSpecial)).rework.left === 15, 'not with Ctrl, Cmd or Alt, nor by holding the key');
+  await g.click('menu-button'); await sleep(300); await g.page.type('r'); await sleep(80); env.check((await g.run(pageSpecial)).rework.left === 15, 'nor with a popup open'); await g.page.key('Escape'); await sleep(300);
   // A reload in the middle keeps the hits and the seconds, paused; no hit counts while paused.
   const sec = (await g.run(pageSpecial)).rework.seconds; await g.page.reload(); await g.waitStart(); await g.click('start-continue'); await g.waitNoScreen(); await sleep(250);
-  v = await g.run(pageSpecial); env.check(v.paused && v.rework && v.rework.left === 7 && Math.abs(v.rework.seconds - sec) <= 1, 'a reload keeps it, paused: ' + JSON.stringify(v.rework)); await g.page.type('r'); env.check((await g.run(pageSpecial)).rework.left === 7, 'no hit while paused');
-  await g.click('pause'); for (let i = 0; i < 7; i++) await g.page.type('r'); await sleep(300);
-  v = await g.run(pageSpecial); env.check(!v.rework && v.count.kept === 1 && /^Rework cleared: Job-\d+ keeps its [\d,]+ passings\.$/.test(v.msg) && (await box()).hidden, '12 hits keep the passings: ' + v.msg);
+  v = await g.run(pageSpecial); env.check(v.paused && v.rework && v.rework.left === 15 && Math.abs(v.rework.seconds - sec) <= 1, 'a reload keeps it, paused: ' + JSON.stringify(v.rework)); await g.page.type('r'); env.check((await g.run(pageSpecial)).rework.left === 15, 'no hit while paused');
+  await g.click('pause'); for (let i = 0; i < 15; i++) await g.page.type('r'); await sleep(300);
+  v = await g.run(pageSpecial); env.check(!v.rework && v.count.kept === 1 && /^Rework cleared: Job-\d+ keeps its [\d,]+ passings\.$/.test(v.msg) && (await box()).hidden, '20 hits keep the passings: ' + v.msg);
   // Missed: the bin, the report's line, the Subtotal, the month.
   g = await env.game(); await specialStart(g, 'rework', 1440, 900);
   const miss = async (g) => { await g.run(() => { window.idlePMState.special.rework.leftMs = 200; }); await sleep(600); };
@@ -7290,7 +7290,7 @@ flows['phone-special'] = async function (env) {
     g = await env.touchGame(); await specialStart(g, 'rework', w, h, true); fit = await g.run(pageSpecialFit);
     const b = await g.run(() => { const e = document.querySelector('[data-test="rework"]').getBoundingClientRect(), t = document.querySelector('#stage-tabs').getBoundingClientRect(), d = document.querySelector('#dock').getBoundingClientRect(); return { x: e.left + e.width / 2, y: e.top + e.height / 2, clear: e.top >= t.bottom && e.bottom <= d.top, h: e.height, w: e.width }; });
     env.check(b.clear && !fit.out.length && fit.page <= 0 && b.h >= 44, at + 'the Rework is between the tabs and the dock: ' + JSON.stringify([b, fit]));
-    await g.page.tap(b.x, b.y); await sleep(120); await g.page.tap(b.x, b.y); await sleep(150); v = await g.run(pageSpecial); env.check(v.rework && v.rework.left === 10, at + 'two taps, two hits');
+    await g.page.tap(b.x, b.y); await sleep(120); await g.page.tap(b.x, b.y); await sleep(150); v = await g.run(pageSpecial); env.check(v.rework && v.rework.left === 18, at + 'two taps, two hits');
     await sleep(300); if (w === 390) await abShot(env, g, saved, 'rework-390');
     await g.run(() => { window.idlePMState.special.rework.leftMs = 200; }); await sleep(500); await reworkReport(env, g, true, at); if (w === 390) await abShot(env, g, saved, 'report-missed-rework-390');
   }

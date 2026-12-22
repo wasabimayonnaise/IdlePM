@@ -2961,7 +2961,7 @@
     // Build 18 step 4b: the game above and the new card list (step 4a recorded 2b1ab183:770039, matched as above).
     // Build 18 step 5: the words above, a Job's send-back note and only its last 5 notes; without them it matches 4b's.
     // Build 19 step 2: the game above and the Special Jobs' rules and state (without them it is step 1's, checked above).
-    eq(outcome(control().state), '37016c20:786417', 'scripted year, seed 4 (Build 19 state)');
+    eq(outcome(control().state), 'dfe14c21:786417', 'scripted year, seed 4 (Build 19 state)');
   });
 
   test('stats: counters are identical between an uninterrupted year and the same year with reloads at every checkpoint type', function () {
@@ -7713,7 +7713,7 @@
     eq(E.clickMult(s, 'ce'), 0); eq(hit(s, 'Job-B', T0).hit, want, 'in a stopped milestone');
     // The last hit takes what is left, and says so.
     j.hp.ce.left = 2.5; eq(hit(s, 'Job-B', T0).hit, 2.5); eq(j.hp.ce.left, 0);
-    eq(hit(s, 'Job-B', T0).ok, false, 'nothing left to hit here');
+    eq(hit(s, 'Job-B', T0).ok, false, 'HP gone: a stopped milestone takes no click');
   });
 
   test('special: an Escalation leaves a milestone when its work and its HP are both done, and keeps one slot until then', function () {
@@ -7815,10 +7815,12 @@
     E.syncClock(s, T0 + 10000);
     const n = Math.round((b.hp.ce.max - b.hp.ce.left) * 10) / 10;
     assert(n >= 3 * Math.floor(10 * E.autoRate(s, 'ce') - 1) * E.autoWeight(s, 'ce') && n > 0, 'HP off: ' + n); eq(g.meter, 0);
-    b.hp.ce.left = 0; eq(E.autoTargets(s, 'ce')[0].id, 'Job-G', 'HP gone: the Golden Job');
-    E.syncClock(s, T0 + 15000); assert(g.meter > 0);
-    g.meter = 800; eq(E.autoTargets(s, 'ce')[0].id, 'Job-N', 'nothing left to hit: the rest');
-    const all = E.tree.nodes('ce').find(function (x) { return x.effect.type === 'autoAll'; }); if (all) { g.meter = 0; s.tree.levels[all.id] = 1; eq(E.autoTargets(s, 'ce').length, 2, 'every Job stays every Job (HP gone aside)'); }
+    jobOf(s, 'Job-B').stage = 'design'; eq(E.autoTargets(s, 'ce')[0].id, 'Job-G', 'the Escalation is elsewhere: the Golden Job');
+    E.syncClock(s, T0 + 15000); assert(g.meter > 0); g.meter = 800; eq(E.autoTargets(s, 'ce')[0].id, 'Job-N', 'at ×3 it takes its turn like any Job');
+    b.stage = 'ce';
+    b.hp.ce.left = 0; const was = b.cur.progress; E.syncClock(s, T0 + 20000);
+    assert(b.cur.progress - was > 5000 / D(s) + 0.002, 'HP gone: automatic clicks add work to it, still first');
+    const all = E.tree.nodes('ce').find(function (x) { return x.effect.type === 'autoAll'; }); if (all) { g.meter = 0; s.tree.levels[all.id] = 1; eq(E.autoTargets(s, 'ce').length, 3, 'every Job stays every Job'); }
   });
 
   test('special: a Golden Job pays its passings and round(passings x (multiplier - 1)) as its own line, on its own passings only', function () {
@@ -7857,7 +7859,7 @@
     E.startWeek(s, t); t += W(s) * 0.1 + 1; E.syncClock(s, t);
     return { s: s, t: t };
   }
-  test('special: a Rework takes a Job settled earlier this month, needs 12 hits in 20 real seconds, and keeps its passings', function () {
+  test('special: a Rework takes a Job settled earlier this month, needs 20 hits in 20 real seconds, and keeps its passings', function () {
     [SLOW, MEDIUM, FAST].forEach(function (v) {
       const g = reworkGame(), s = g.s; let t = g.t;
       s.timeSpeed = v;
@@ -7865,7 +7867,7 @@
       t += 600; E.syncClock(s, t); eq(E.reworkView(s).seconds, 20);
       E.pause(s, t); t += 60000; eq(E.hitRework(s, t).ok, false, 'paused'); E.resume(s, t);
       eq(E.reworkView(s).seconds, 20, 'a pause stops the countdown');
-      t += 19000; for (let i = 0; i < 11; i++) eq(E.hitRework(s, t).left, 11 - i, 'one a hit, at every speed');
+      t += 19000; for (let i = 0; i < 19; i++) eq(E.hitRework(s, t).left, 19 - i, 'one a hit, at every speed');
       const r = E.hitRework(s, t); eq(r.kept, true); eq(E.reworkView(s), null);
       E.syncClock(s, t + 200000); const st = E.endWeek(s).settlement;
       eq(st.missed, undefined); eq(s.totals.rawPassings, 300 + st.rawPassings); eq(s.special.count.kept, 1); eq(E.reworkCandidates(s).length, 0, 'not twice a year');
@@ -7943,10 +7945,115 @@
     E.startWeek(g, T0); hit(g, 'Job-G', T0, 50); assert(jobOf(g, 'Job-G').meter === 150);
     same(g, T0, function (x) { hit(x, 'Job-G', T0, 10); });
     const r = reworkGame(), t = r.t + 5000; E.syncClock(r.s, t); for (let i = 0; i < 4; i++) E.hitRework(r.s, t);
-    same(r.s, t, function (x) { for (let i = 0; i < 3; i++) eq(E.hitRework(x, t).left, 7 - i); });
+    same(r.s, t, function (x) { for (let i = 0; i < 3; i++) eq(E.hitRework(x, t).left, 15 - i); });
     // Also between a missed Rework and the Job's return, and while a Special Job is still to arrive.
     const w = specialGame([], [{ kind: 'escalation', week: 1 }]); w.schedule[1] = [{ atMs: 5000, jobs: [jd({ id: 'Job-B', work: LONG })] }];
     E.startWeek(w, T0); same(w, T0, function () {}); eq(jobOf(w, 'Job-B').special, 'escalation');
+  });
+
+  // An Escalation arriving in, or moving on to, a milestone whose slots others hold.
+  const FIVE = ['ce', 'design', 'permit', 'construction', 'activation'];
+  // The others start in that milestone first (the ones before it take them no time); the Escalation arrives half a day in.
+  function atArrival(stage, slots, opts) {
+    const w = { ce: 0.02, design: 0.02, permit: 0.02, construction: 0.02, activation: 0.02 }; w[stage] = 3;
+    const own = opts && opts.jobs || ['Job-1', 'Job-2', 'Job-3'].map(function (id) { return jd({ id: id, permit: true, housings: 1, passings: 90, work: LONG }); });
+    own.forEach(function (d) { d.work = Object.assign({}, d.work); FIVE.slice(0, FIVE.indexOf(stage)).forEach(function (k) { d.work[k] = 0.001; }); });
+    const s = specialGame([jd({ id: 'Job-B', permit: true, passings: 200, housings: (opts && opts.housings) || 1, work: w })], [{ kind: 'escalation', week: 1 }], { starters: own, slots: Object.assign({ ce: 6, design: 6, permit: 6, construction: 6, activation: 6 }, { [stage]: slots }) });
+    s.schedule[1][0].atMs = D(s) / 2;
+    if (opts && opts.before) opts.before(s);
+    let t = T0; E.startWeek(s, t); if (opts && opts.during) opts.during(s); t += D(s) / 2 + 1; E.syncClock(s, t);
+    const b = jobOf(s, 'Job-B');
+    for (let n = 0; n < 400 && b.stage !== stage; n++) { t += D(s) / 100; if (b.hp[b.stage]) b.hp[b.stage].left = 0; E.syncClock(s, t); }
+    eq(b.stage, stage, 'the Escalation reached ' + stage);
+    return { s: s, t: t, b: b };
+  }
+  const waitingIn = function (s, st) { return E.queueOrder(s, st).filter(function (j) { return !E.activeCount(j); }).map(function (j) { return j.id; }).join(); };
+
+  test('special: an Escalation takes a slot at once in every milestone: free slots, full slots, one slot and no slot', function () {
+    FIVE.forEach(function (st) {
+      let g = atArrival(st, 4), n = function (id) { return E.activeCount(jobOf(g.s, id)); };
+      eq(['Job-1', 'Job-2', 'Job-3', 'Job-B'].map(n).join(), '1,1,1,1', st + ', a free slot: nobody moves'); eq(g.s.special.events.some(function (e) { return e.what === 'bumped'; }), false);
+      g = atArrival(st, 2);
+      eq(['Job-1', 'Job-2', 'Job-3', 'Job-B'].map(n).join(), '1,0,0,1', st + ', full: the bottom active Job makes room'); eq(E.stageJobs(g.s, st)[0].id, 'Job-B', 'and it shows at the top');
+      eq(waitingIn(g.s, st), 'Job-2,Job-3', st + ': front of the queue, before the one that waited'); eq(jobOf(g.s, 'Job-2').bumped, st);
+      const u = jobOf(g.s, 'Job-2'); assert((u.cur || u.h[0]).progress > 0.3, st + ': with its work done so far');
+      g = atArrival(st, 1); eq(['Job-1', 'Job-2', 'Job-3', 'Job-B'].map(n).join(), '0,0,0,1', st + ', one slot'); eq(waitingIn(g.s, st), 'Job-1,Job-2,Job-3');
+      g = atArrival(st, 0); eq(['Job-1', 'Job-2', 'Job-3', 'Job-B'].map(n).join(), '0,0,0,0', st + ', no slot: it waits'); eq(waitingIn(g.s, st), 'Job-B,Job-1,Job-2,Job-3', 'first in the queue');
+      g.s.config.stages.find(function (x) { return x.id === st; }).slots = 1; E.syncClock(g.s, g.t + 100); eq(n('Job-B'), 1, 'and takes the first slot there is');
+    });
+    // Slots lost to an issue while Jobs keep working in them: it still gets in, and no more units work than before.
+    const g = atArrival('ce', 3, { during: function (s) { s.tempMods.push({ stage: 'ce', add: -2, untilAbs: 1e9, issueId: 'x', title: 'Crane' }); } }), s = g.s;
+    eq(E.stageSlots(s, 'ce'), 1); eq(E.stageJobs(s, 'ce').map(E.activeCount).join(), '1,1,1,0', 'three still work, the Escalation among them');
+  });
+
+  test('special: the Job that made room keeps its work, comes back first, before a Golden Job is asked, and starts nothing a second time', function () {
+    // A card that acts on every start in Design, one that pays there, and the tree's count of starts.
+    const jobs = [jd({ id: 'Job-1', work: { design: 4 } }), jd({ id: 'Job-2', work: { design: 5 } }), jd({ id: 'Job-3', work: { design: 5 } })];
+    const over = PM.config.cardFamilies.filter(function (f) { return f.stage === 'design' && (f.effects || []).some(function (e) { return e.hook === 'onStart'; }); });
+    assert(over.length >= 3);
+    over.forEach(function (f) {
+      const g = atArrival('design', 2, { jobs: jobs, before: function (s) { s.equipped.push({ familyId: f.id, rarity: 'S' }); s.tree.levels['design-start'] = 1; } }), s = g.s, two = jobOf(s, 'Job-2');
+      eq(two.bumped, 'design', f.name); eq(two.sentBack || 0, 0, 'not a send-back'); assert(two.cur.progress > 0, 'it had work done');
+      const was = { work: two.cur.work, progress: two.cur.progress, cards: s.rng.cards, starts: s.tree.week.designStarts, hub: JSON.stringify(s.tree.hubCount), notes: two.notes.length, last: s.lastHub.design, stacks: JSON.stringify(s.cardStacks) };
+      E.syncClock(s, g.t + D(s) / 2); eq(two.cur.progress, was.progress, 'it waits');
+      const one = jobOf(s, 'Job-1'); one.cur.progress = one.cur.work; E.syncClock(s, g.t + D(s) / 2 + 1);
+      eq(E.activeCount(two), 1, f.name + ': the next free slot is its own'); eq(two.bumped, undefined); eq(E.activeCount(jobOf(s, 'Job-3')), 0);
+      near(two.cur.work, was.work, f.name + ': no card cut or added work'); assert(two.cur.progress - was.progress < 0.01, f.name + ': no head start');
+      eq([s.rng.cards, s.tree.week.designStarts, JSON.stringify(s.tree.hubCount), two.notes.length, s.lastHub.design].join('/'), [was.cards, was.starts, was.hub, was.notes, was.last].join('/'), f.name + ': nothing counted twice');
+    });
+    // Expedite Fee at the next week's start passes it by.
+    const x = atArrival('permit', 2, { jobs: jobs.map(function (j) { return jd({ id: j.id, permit: true, work: { permit: 9 } }); }) }), y = x.s, due = jobOf(y, 'Job-2');
+    x.b.cur.work = 90; E.syncClock(y, x.t + W(y)); E.endWeek(y); pickAny(y); y.equipped = []; y.bonusBank = 1000; y.nextWeekCards = [{ familyId: 'permit-expedite', rarity: 'S', weeks: 1 }];
+    const at = due.cur.progress; eq(due.bumped, 'permit'); E.startWeek(y, x.t + W(y)); eq(due.cur.progress, at, 'Expedite Fee'); assert(y.bonusBank < 1000 && jobOf(y, 'Job-3').cur.progress > 0, 'the next one in line is started');
+    // A Golden Job keeps its slot while a normal Job can make room, and makes room when it is alone.
+    let g = atArrival('ce', 2, { before: function (s) { jobOf(s, 'Job-2').special = 'golden'; jobOf(s, 'Job-2').meter = 0; } });
+    eq(jobOf(g.s, 'Job-1').bumped, 'ce'); eq(E.activeCount(jobOf(g.s, 'Job-2')), 1, 'the Golden Job stays');
+    g = atArrival('ce', 1, { before: function (s) { jobOf(s, 'Job-1').special = 'golden'; jobOf(s, 'Job-1').meter = 40; } });
+    eq(jobOf(g.s, 'Job-1').bumped, 'ce'); eq(jobOf(g.s, 'Job-1').meter, 40); eq(E.followUpView(g.s, 'Job-1').available, false, 'no hits while it waits');
+    // A Job sent to the front of the queue goes behind it.
+    g = atArrival('design', 2, { jobs: [jd({ id: 'Job-9', permit: true, work: { design: 0.001, permit: 4 } })].concat(jobs) }); const s = g.s, late = jobOf(s, 'Job-9');
+    eq(late.stage, 'permit'); eq(waitingIn(s, 'design'), 'Job-2,Job-3');
+    s.issue = E.buildIssue(s, clone(PM.config.issues.templates.find(function (x) { return x.stage === 'permit'; })), late); s.issue.options[0].effects = [{ type: 'sendBack', to: 'design' }];
+    E.resolveIssue(s, 0, g.t); eq(waitingIn(s, 'design'), 'Job-2,Job-9,Job-3');
+  });
+
+  test('special: by housing, one of its housings gets a slot this way and its others take the next free ones', function () {
+    ['construction', 'activation'].forEach(function (st) {
+      const jobs = [jd({ id: 'Job-1', housings: 2, passings: 90, work: LONG }), jd({ id: 'Job-2', housings: 2, passings: 90, work: LONG })];
+      const g = atArrival(st, 3, { jobs: jobs, housings: 2 }), s = g.s, n = function (id) { return E.activeCount(jobOf(s, id)); };
+      eq(['Job-1', 'Job-2', 'Job-B'].map(n).join(), '2,0,1', st + ': one housing made room');
+      const u = jobOf(s, 'Job-1').h[0]; u.progress = u.work; E.syncClock(s, g.t + 1);
+      eq(['Job-1', 'Job-2', 'Job-B'].map(n).join(), '1,0,2', st + ': its other housing is next');
+      const v = jobOf(s, 'Job-1').h[1]; v.progress = v.work; const h = jobOf(s, 'Job-2').h[0].progress; E.syncClock(s, g.t + 2);
+      eq(['Job-2', 'Job-B'].map(n).join(), '1,2', st + ': then the Job that made room'); assert(jobOf(s, 'Job-2').h[0].progress >= h && h > 0, 'with its work');
+      // A Job with two housings in slots gives up one and keeps the other.
+      const k = atArrival(st, 2, { jobs: [jobs[0]], housings: 1 }); eq(E.activeCount(jobOf(k.s, 'Job-1')), 1); eq(E.activeCount(k.b), 1); eq(jobOf(k.s, 'Job-1').bumped, st);
+    });
+  });
+
+  test('special: clicks only take HP while there is some, then add work; a Golden Job at ×3 the same; no rest of a hit becomes work', function () {
+    const s = specialGame([jd({ id: 'Job-B', passings: 300, work: LONG }), jd({ id: 'Job-G', work: LONG })], [{ kind: 'escalation', week: 1 }, { kind: 'golden', week: 1 }]);
+    E.startWeek(s, T0); s.timeSpeed = FAST;
+    const b = jobOf(s, 'Job-B'), g = jobOf(s, 'Job-G'), per = E.clickWorkDays(s);
+    let r = hit(s, 'Job-B', T0); eq(r.hit, 8); eq(r.workDays, 0); eq(b.cur.progress, 0);
+    b.hp.ce.left = 3; r = hit(s, 'Job-B', T0); eq(r.hit, 3, 'the last of it'); eq(r.workDays, 0); eq(b.cur.progress, 0, 'the rest of the hit is gone');
+    eq(b.stage, 'ce', 'its work is still to do'); r = hit(s, 'Job-B', T0); eq(r.hit, undefined); near(r.workDays, per); near(b.cur.progress, per, 'like on a normal Job');
+    b.cur.progress = b.cur.work - per / 2; hit(s, 'Job-B', T0); eq(b.stage, 'design', 'a click finishes the work'); eq(E.activeCount(b), 1); eq(b.cur.progress, 0);
+    r = hit(s, 'Job-B', T0); eq(r.hit, 8, 'new HP in the next milestone');
+    eq(g.special, 'golden'); g.meter = 795; r = hit(s, 'Job-G', T0); eq(r.hit, 5); eq(r.workDays, 0); eq(g.cur.progress, 0);
+    r = hit(s, 'Job-G', T0); eq(r.hit, undefined); near(r.workDays, per); near(g.cur.progress, per); eq(g.meter, 800); near(E.specialView(s, g).mult, 3);
+    // Golden Jobs keep their place in the queue.
+    const q = specialGame([jd({ id: 'Job-1', housings: 3, passings: 700, work: LONG }), jd({ id: 'Job-G', work: LONG })], [{ kind: 'golden', week: 1 }], { slots: { ce: 1 } });
+    E.startWeek(q, T0); eq(jobOf(q, 'Job-G').special, 'golden'); eq(waitingIn(q, 'ce'), 'Job-G'); eq(E.activeCount(jobOf(q, 'Job-1')), 1);
+  });
+
+  test('special: a save and a reload with a Job waiting that made room change nothing', function () {
+    ['design', 'construction'].forEach(function (st) {
+      const g = atArrival(st, 2), s = g.s, r = reload(s, g.t); E.resume(r, g.t);
+      eq(jobOf(r, 'Job-2').bumped, st); eq(waitingIn(r, st), waitingIn(s, st));
+      [s, r].forEach(function (x) { const j = jobOf(x, 'Job-1'), u = j.cur || j.h[0]; u.progress = u.work; E.syncClock(x, g.t + D(x)); });
+      eq(E.activeCount(jobOf(r, 'Job-2')), 1, 'it came back'); eq(JSON.stringify(PM.save.encodeState(r)), JSON.stringify(PM.save.encodeState(s)));
+    });
   });
 
   test('special: a save without Special Jobs (18.x, and 19.0 step 1) loads and gets them for the weeks still to come', function () {
