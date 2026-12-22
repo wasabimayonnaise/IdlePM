@@ -258,6 +258,7 @@ class Game {
     }
     if (this.env.frames) this.env.frames.add(screen + ' ' + f.size + ' @' + f.vw + 'x' + f.vh);
     await this.noScroll();
+    await this.waitFor(() => !document.querySelector('[data-test="dialog"][data-test-guard]'), [], 2000, 'the popup guard over'); // 18.1: presses count from here
     return f;
   }
   // At 1440 x 900 and at 390 x 844 a choice popup must fit its frame: no scrollbar in the body or in anything inside it.
@@ -299,7 +300,7 @@ class Game {
   // A real mouse click (pointer events from the browser) on a hooked element.
   // 15.1: a phone popup slides up as a sheet (0.2 s); a player's finger lands once it has stopped, so the point is taken then.
   async settled() {
-    await this.waitFor(() => { const d = document.getElementById('dialog'); return !d || !d.getAnimations || d.getAnimations().every((a) => a.playState !== 'running'); }, [], 2000, 'the popup settled');
+    await this.waitFor(() => { const d = document.getElementById('dialog'); return !d || (!d.hasAttribute('data-test-guard') && (!d.getAnimations || d.getAnimations().every((a) => a.playState !== 'running'))); }, [], 2000, 'the popup settled');
   }
   async click(hook, index, within) {
     await this.settled();
@@ -1402,7 +1403,7 @@ flows['popups'] = async function (env) {
   await g.click('main-action');
   await g.speed(5);
 
-  // Issue: Escape does nothing; mouse selection switches; a double click takes Safe at once.
+  // Issue: Escape does nothing; mouse selection switches; a double click only selects (18.1), the primary takes it.
   await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="issue"]'), [], { stopAtIssue: true, timeout: 60000, label: 'an issue' });
   await frame('issue');
   c = await choices();
@@ -1419,8 +1420,10 @@ flows['popups'] = async function (env) {
   const n = await g.run(() => window.idlePMState.issueLog.length);
   const sp = await g.run(pagePoint, 'issue-safe', 0, 'dialog');
   await g.page.doubleClick(sp.x, sp.y);
-  await g.waitFor(() => !window.idlePMState.issue, [], 3000, 'issue resolved by double click');
-  env.check(await g.run((k) => window.idlePMState.issueLog.length === k + 1 && window.idlePMState.lastIssueResult.outcome.kind === 'safe', n), 'a double click on Safe takes it at once');
+  c = await choices();
+  env.check(c.checked.join() === 'true,false' && await g.run((k) => !!window.idlePMState.issue && window.idlePMState.issueLog.length === k, n), 'a double click on Safe only selects it');
+  await g.click('issue-confirm');
+  env.check(await g.run((k) => !window.idlePMState.issue && window.idlePMState.issueLog.length === k + 1 && window.idlePMState.lastIssueResult.outcome.kind === 'safe', n), 'the primary takes Safe');
   await g.skipResult();
   // The result toast: one line, clear of the station badges and the route line, full text in its tooltip.
   const toast = await g.run(() => {
@@ -1939,6 +1942,108 @@ flows['phone-board'] = async function (env) {
 flows['phone-board'].timeout = 150000;
 
 // Phone popups: they fit 390 x 844 with no scrolling; tap selects, the primary confirms; a double tap never takes a card.
+// ---------- popup guard and no double-click-to-take (18.1) ----------
+// Every press is logged in the page with whether the guard was on, so a slow machine cannot pass a check by missing it.
+function pageGuardLog() {
+  window.__presses = [];
+  window.addEventListener('pointerdown', () => { const d = document.querySelector('[data-test="dialog"]'); window.__presses.push(d.hasAttribute('data-test-guard') ? 'guard' : d.hasAttribute('data-test-screen') ? 'open' : 'board'); }, true);
+}
+function pageGuardState() {
+  const d = document.querySelector('[data-test="dialog"]'), s = window.idlePMState, p = window.__presses.splice(0);
+  return { screen: d.getAttribute('data-test-screen'), checked: Array.from(d.querySelectorAll('[data-choice]'), (e) => e.getAttribute('aria-checked') === 'true'),
+    phase: s.phase, issue: !!s.issue, log: s.issueLog.length, equipped: s.equipped.length, week: s.week, presses: p.join() };
+}
+async function guardFlow(env, w, h) {
+  const touch = !!w, g = await env.game(), at = w ? ' @' + w : '';
+  if (w) await g.page.viewport(w, h, true);
+  const point = async (hook, i) => { const p = await g.run(pagePoint, hook, i || 0, null); if (p.error) throw new Error(p.error); return { x: p.x, y: p.y }; };
+  const look = async () => { await sleep(150); return g.run(pageGuardState); };
+  const none = (r) => r.checked.every((x) => !x);
+  const press = (hook, i) => (touch ? g.tap(hook, i, 'dialog') : g.click(hook, i, 'dialog'));
+  await g.goto('seed=4&week=3&issueChance=1');
+  await g.run(pageGuardLog);
+  await g.waitScreen('opening');
+  await g.choose('opening-pick', 0, 'opening-take');
+  await g.waitNoScreen();
+
+  // The issue: a press on the board held until the popup is open and past its guard does nothing when released.
+  await g.click('main-action');
+  await g.speed(1);
+  const mid = { x: Math.round((w || 1440) / 2), y: Math.round((h || 900) / 2) };
+  await g.run(() => window.__presses.splice(0));
+  if (touch) await g.page.touchDown(mid.x, mid.y); else await g.page.down(mid.x, mid.y);
+  await g.waitScreen('issue', 60000);
+  await sleep(200);
+  if (touch) await g.page.touchUp(); else await g.page.up();
+  let r = await look();
+  env.check(r.screen === 'issue' && r.presses === 'board' && none(r) && r.issue, 'a press begun on the board and released in the open issue does nothing' + at + ' (' + JSON.stringify(r) + ')');
+  // A double click or tap on Risky, then Safe: only selected, not taken.
+  for (const [i, hook] of [[1, 'issue-risky'], [0, 'issue-safe']]) {
+    const log = r.log, p = await point(hook);
+    await g.settled();
+    if (touch) await g.page.doubleTap(p.x, p.y); else await g.page.doubleClick(p.x, p.y);
+    r = await look();
+    env.check(r.screen === 'issue' && r.issue && r.log === log && r.checked[i] && !r.checked[1 - i], 'a double ' + (touch ? 'tap' : 'click') + ' on ' + hook + ' only selects it' + at);
+  }
+  // Confirm, then a quick press where Continue comes up: the result stays. After the guard it closes.
+  const conf = await point('issue-confirm');
+  await g.page.chain([conf, { pause: 80 }, conf], touch);
+  r = await look();
+  env.check(r.screen === 'issue-result' && r.presses === 'open,guard', 'a second quick press on Confirm does not press Continue on the result' + at + ' (' + r.presses + ', ' + r.screen + ')');
+  await g.waitScreen('issue-result');
+  await press('issue-result-continue');
+  env.check((await look()).screen !== 'issue-result', 'Continue works after the guard' + at);
+
+  // The draft, opened again from the board: its cards' places are known, so the presses can be timed.
+  await g.playUntil(() => window.idlePMState.phase === 'draft', [], { timeout: 60000, label: 'the draft' });
+  await g.waitScreen('draft');
+  await g.settled();
+  const card = await point('draft-pick', 0);
+  await press('report-minimize');
+  await g.waitNoScreen();
+  const open = await point('main-action');
+  await g.run(() => window.__presses.splice(0));
+  const equipped = (await g.run(pageGuardState)).equipped;
+  await g.page.chain([open, { pause: 60 }, card, { pause: 30 }, card], touch);
+  r = await look();
+  env.check(r.screen === 'draft' && r.presses === 'board,guard,guard' && none(r) && r.equipped === equipped, 'two quick presses on a card as the draft opens select nothing' + at + ' (' + r.presses + ')');
+  await press('report-minimize'); await g.waitNoScreen(); await g.run(() => window.__presses.splice(0));
+  await g.page.chain([open, { pause: 60 }, Object.assign({ hold: 700 }, card)], touch);
+  r = await look();
+  env.check(r.screen === 'draft' && r.presses === 'board,guard' && none(r), 'a press begun in the guard and released after it does nothing' + at + ' (' + r.presses + ')');
+  if (touch) await g.page.tap(card.x, card.y); else await g.page.click(card.x, card.y);
+  r = await look();
+  env.check(r.presses === 'open' && r.checked[0] && r.phase === 'draft', 'the same press after the guard selects the card' + at);
+  if (touch) await g.page.doubleTap(card.x, card.y); else await g.page.doubleClick(card.x, card.y);
+  r = await look();
+  env.check(r.screen === 'draft' && r.checked[0] && r.phase === 'draft' && r.equipped === equipped, 'a double ' + (touch ? 'tap' : 'click') + ' on a draft card only selects it' + at);
+
+  // Enter and Space (script key events: headless Firefox gives the page no focus), the popup opened in the same task.
+  await press('report-minimize'); await g.waitNoScreen();
+  const keys = await g.run(async () => {
+    const d = document.querySelector('[data-test="dialog"]'), wait = (ms) => new Promise((f) => setTimeout(f, ms));
+    const key = (el, k, rep) => { const ev = new KeyboardEvent('keydown', { key: k, repeat: !!rep, bubbles: true, cancelable: true }); el.dispatchEvent(ev); return ev.defaultPrevented; };
+    const up = (el, k) => el.dispatchEvent(new KeyboardEvent('keyup', { key: k, bubbles: true, cancelable: true }));
+    const picked = () => Array.from(d.querySelectorAll('[data-choice]')).some((e) => e.getAttribute('aria-checked') === 'true');
+    const act = document.querySelector('[data-test="main-action"]'), out = {};
+    key(act, 'Enter'); act.click();
+    const c = d.querySelector('[data-choice]');
+    out.on = d.hasAttribute('data-test-guard'); out.screen = d.getAttribute('data-test-screen');
+    out.held = key(c, 'Enter', true); out.space = key(c, ' '); up(c, ' ');
+    out.early = picked();
+    await wait(550);
+    out.off = !d.hasAttribute('data-test-guard');
+    key(c, 'Enter', true); out.heldLate = picked(); up(c, 'Enter');
+    key(c, 'Enter'); up(c, 'Enter'); out.after = picked();
+    return out;
+  });
+  env.check(keys.on && keys.screen === 'draft' && keys.space && !keys.early && keys.off && !keys.heldLate && keys.after, 'Enter and Space do nothing in the guard, a held Enter not even after it; a new Enter selects' + at + ' (' + JSON.stringify(keys) + ')');
+  await press('draft-take');
+  env.check((await look()).equipped === equipped + 1, 'the primary takes the card' + at);
+}
+flows['popup-guard'] = (env) => guardFlow(env);
+[[320, 640], [375, 667], [390, 844], [412, 915]].forEach(([w, h]) => { flows['phone-popup-guard-' + w] = (env) => guardFlow(env, w, h); });
+
 flows['phone-popups'] = async function (env) {
   // 17.0 step 6: fixed cards: the opening deals these three (Design Fast Track, short text, alone on its row).
   const g = await phoneGame(env, 'seed=4&week=4&issueChance=1&offer=boring-machine,overbuilt-node,design-fast-track');
@@ -6489,7 +6594,7 @@ flows['issues-old-saves'] = async function (env) {
   await abShot(env, g, saved, 'stats-covered-odd');
   if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
 };
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
   'start-first', 'start-continue', 'start-newrun', 'start-replace', 'start-play-seed', 'start-skip', 'start-popups', 'start-menu', 'start-menu-import'];
 // Opt-in (17.0 step 7; not in the default run): draft-fit (about 7 minutes; run it when card layouts change and once before a
 // release) and name-widths (measures card names for the name-fit unit test; run it after adding or renaming cards).
