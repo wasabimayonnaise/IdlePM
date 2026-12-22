@@ -28,7 +28,7 @@ The screen a player sees every time the page opens. It replaces the Continue / N
 - **Phone:** the screen less 12px on each side, so full width less 24px and full height less 24px. The phone layout is the game's own rule (`viewport.js`): ≤ 600px, or touch and portrait ≤ 760px.
   - At 390 × 844 the content fits exactly, as on the board.
   - With less to show (nothing saved, no Last run), the spare height is shared evenly between the blocks (17.1b): the gaps under the route, between the panels and above Stats / History grow together, so no empty band is left.
-  - On shorter phones (375 × 667, 320 × 640), the gaps stay at their minimum and the column scrolls inside the sheet when it must. The page never scrolls.
+  - On shorter phones (375 × 667, 320 × 640), the gaps stay at their minimum and the column scrolls inside the sheet when it must. The page never scrolls. Below 390px the tagline takes two lines and Play this seed goes under the numbers (18.0).
 
 ## The intro (about 3 seconds)
 
@@ -101,6 +101,10 @@ Behind the panels, four made-up neighbourhoods are drawn and erased in turn: one
   - **No ended game in History:** "No finished runs yet" and no numbers.
 - **Stats and History.** They open the existing screens over the start screen, and closing them returns to it (focus back on the button).
   - **Stats** is the live run's. Without one, it is the saved run's. Without that, it is the Last run's. It is disabled when none exists.
+- **Menu (18.0).** A third button in the row with Stats and History. It opens the game's own Menu over the start screen; closing it returns here with focus back on Menu, and nothing is started or saved.
+  - With no run open in this tab it shows **Run and backup**: Import backup, Export backup (the saved run; off when there is none), New Run and Game history. Year results and Stage settings need a run, so they are greyed out. Stats works as the start screen's own Stats button does.
+  - Import backup over a saved run asks first, with the existing confirmation. A file that cannot be loaded is reported in the Menu.
+  - From **Menu → Start screen** (a run open behind it) every tab works.
 - **Title block.** IDLE PM · START · 1 : 1 · the release (`IDLEPM_RELEASE`), with the build in a revision triangle.
 
 ## Buttons
@@ -116,8 +120,8 @@ Every button and the seed field are real elements with labels.
 
 The game wins where they disagree:
 - **Buttons:** ghost and primary, as above, instead of outline buttons.
-- **Phone tagline:** the board put it over the route line. The game sets it between the name and the route, on one line (12px; smaller below 390px).
+- **Phone tagline:** the board put it over the route line. The game sets it between the name and the route, on one line (12px; two lines below 390px).
 - **Phone Last run:** the board leaves out months met, issues and Follow Ups and stamps a short "MISSED". The game shows all three and the full stamp text ("MISSED BY 15,690"), as the spec asks. Its heading drops the year to stay on one line.
-- **Import backup and Export backup** live in **Menu → Run and backup**. With nothing saved (when the Menu is out of reach), Import backup is also on the start screen, under "No saved run" (17.1c), with the same import behaviour. With a save, neither is on the start screen.
+- **Import backup and Export backup** live in **Menu → Run and backup**. Since 18.0 the start screen has a Menu button that opens it. With nothing saved, Import backup is also on the start screen, under "No saved run" (17.1c), with the same import behaviour. With a save, neither is on the start screen.
 - **Status words:** the boards only show "Paused". The game also says "Opening pick" and "Year complete" when those are true.
 - **Width dimension:** rounded to 0.1px (69.2, not the board's 69.164).

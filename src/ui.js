@@ -2836,7 +2836,7 @@
     // Tabs (stats, history, Menu): arrow keys, Home and End move between tabs and select them.
     const tab = ev.target.closest && ev.target.closest('[role="tab"]');
     if (tab && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].indexOf(ev.key) >= 0) {
-      const all = Array.prototype.slice.call(tab.parentNode.querySelectorAll('[role="tab"]'));
+      const all = Array.prototype.slice.call(tab.parentNode.querySelectorAll('[role="tab"]:not(:disabled)'));
       const i = all.indexOf(tab);
       const next = ev.key === 'Home' ? all[0] : ev.key === 'End' ? all[all.length - 1] : all[(i + (ev.key === 'ArrowRight' ? 1 : all.length - 1)) % all.length];
       ev.preventDefault();
@@ -3270,6 +3270,16 @@
   function customText(r) { return r.custom ? 'Custom settings: ' + r.customOptions.join(', ') + '.' : 'Standard settings.'; }
   // The Menu's "Run and backup" tab.
   function runPanelHtml() {
+    // From the start screen with no run open in this tab: the saved run, if any, and what works without one.
+    if (!state) {
+      const sum = savedSummary();
+      return '<p>Idle PM <b>Build ' + esc(SV.BUILD) + '</b>. No run is open.</p>' +
+        '<p data-test="run-saved">' + (sum ? 'Saved run: <b>' + esc(sum.label) + '</b> (seed ' + sum.seed + '). It is not changed until you continue it, start a new run or load a backup.'
+          : saved ? 'The saved run can\'t be loaded.' : 'No saved run in this browser.') + '</p>' +
+        '<p class="meta">Year results and Stage settings belong to a run: press Continue or New run on the start screen first.</p>' +
+        '<div class="row-actions"><button class="ghost" data-test="run-export" data-run="export"' + (sum ? '' : ' disabled') + '>Export backup</button><button class="ghost" data-test="run-import" data-run="import">Import backup</button>' +
+        '<button class="ghost" data-test="run-newrun" data-run="newrun">New Run</button><button class="ghost" data-test="run-history" data-run="history">Game history</button></div>';
+    }
     return '<p>Idle PM <b>Build ' + esc(SV.BUILD) + '</b>. This run started in Build ' + esc(run.build || 'unknown') + '.</p>' +
       '<p>' + seedLine() + ' Replay it with the same seed in <b>New Run</b>. ' + esc(customText(run)) + '</p>' +
       '<p>Autosave: <span id="run-status"></span></p>' +
@@ -3289,7 +3299,7 @@
           : saveStatus.ok ? 'on, last saved ' + clockText(saveStatus.at) + '.' : 'on.';
   }
   function runAction(a) {
-    if (!state) return;
+    if (!state && !startUnder()) return;
     if (a === 'export') exportBackup();
     else if (a === 'import') $('import-file').click();
     else if (a === 'newrun') screenAction('newrun');
@@ -3331,7 +3341,8 @@
   });
   function importFailed(name, reason) {
     const text = 'Import failed for ' + name + ': ' + reason + ' Your current run was not changed.';
-    if (screen && (screen.mode === 'start' || screen.mode === 'confirm-import')) setScreen(Object.assign({}, screen.mode === 'start' ? screen : screen.back || { mode: 'start' }, { error: text }));
+    const at = screen && screen.mode === 'confirm-import' ? screen.back || { mode: 'start' } : screen;
+    if (at && (at.mode === 'start' || (at.mode === 'menu' && startUnder()))) setScreen(Object.assign({}, at, { error: text }));
     else showSaveNotice('import', text);
   }
 
@@ -3397,7 +3408,8 @@
       const what = cur ? '<b>' + esc(cur.label) + '</b> (seed ' + cur.seed + ')' : 'the unreadable saved run';
       const body = sc.mode === 'confirm-new'
         ? '<p>Starting a new run ' + (sc.seed === null ? 'with a random seed' : 'with seed <b>' + sc.seed + '</b>') + ' replaces ' + what + '. This cannot be undone unless you export a backup first.</p>'
-        : '<p>' + esc(sc.file) + ' contains:</p>' + summaryHtml(SV.summarize(sc.env)) + '<p>Loading it replaces ' + what + '. Export a backup first if you want to keep it.</p>';
+        : '<p>' + esc(sc.file) + ' contains:</p>' + summaryHtml(SV.summarize(sc.env)) + '<p>Loading it replaces ' + what + '. Export a backup first if you want to keep it.</p>' +
+          (!state && ownerWatch && ownerWatch.owner ? '<p class="warn-line">' + esc(ownerText(true)) + ' Loading here takes control; the other tab stops and stops saving.</p>' : '');
       return { id: sc.mode, label: 'Confirm', title: sc.mode === 'confirm-new' ? 'Replace your run?' : 'Load this backup?', body: err + body,
         secondary: [secBtn('data-test="confirm-cancel" data-sv="back" data-autofocus data-esc', 'Cancel')],
         tools: [cur ? secBtn('data-test="confirm-export" data-sv="export"', 'Export backup first') : ''],
@@ -3427,11 +3439,11 @@
     return { id: 'none', label: '', title: '', body: '' };
   }
   // Tabs at the top of the body (role tablist; arrows, Home and End move), then one panel that scrolls by itself.
-  function tabsHtml(label, list, current, sv, hookPrefix, idPrefix, panelId) {
+  function tabsHtml(label, list, current, sv, hookPrefix, idPrefix, panelId, disabled) {
     return '<div role="tablist" class="tabs" aria-label="' + esc(label) + '">' + list.map(function (t) {
-      const on = t[0] === current;
+      const on = t[0] === current, off = !!(disabled && disabled.indexOf(t[0]) >= 0);
       return '<button role="tab" id="' + idPrefix + t[0] + '" data-test="' + (typeof hookPrefix === 'function' ? hookPrefix(t[0]) : hookPrefix + t[0]) + '" aria-selected="' + on + '" aria-controls="' + panelId +
-        '" tabindex="' + (on ? 0 : -1) + '" data-sv="' + sv + '" data-arg="' + t[0] + '"' + (on ? ' data-autofocus' : '') + '>' + esc(t[1]) + '</button>';
+        '" tabindex="' + (on ? 0 : -1) + '" data-sv="' + sv + '" data-arg="' + t[0] + '"' + (off ? ' disabled' : '') + (on ? ' data-autofocus' : '') + '>' + esc(t[1]) + '</button>';
     }).join('') + '</div>';
   }
   // Starting over discards progress only once the opening perk has been picked; a run still at the opening pick has none.
@@ -3448,10 +3460,11 @@
     if (a === 'stats-tab') { setScreen(Object.assign({}, screen, { tab: arg })); return; }
     if (a === 'history-view') { setScreen(Object.assign({}, screen, { view: arg })); return; }
     if (a === 'history-filter') { setScreen(Object.assign({}, screen, { filter: arg })); return; }
-    if (a === 'menu-tab') { setScreen(Object.assign({}, screen, { tab: arg })); return; }
+    if (a === 'menu-tab') { setScreen(Object.assign({}, screen, { tab: arg, error: null })); return; }
     if (a === 'history') { openInfo({ mode: 'history', view: 'games', filter: 'all' }); return; }
     if (a === 'year-stats') { openInfo({ mode: 'stats', tab: 'overview', source: 'current' }); return; }
     // From the Menu: Stats takes the Menu's place, so Close goes back to the board as the old top-bar button did.
+    if (a === 'menu-stats' && (!state || passive)) { const st = startStatsScreen(); if (st) setScreen(Object.assign(st, { back: screen.back })); return; } // from the start screen
     if (a === 'menu-stats') { setScreen({ mode: 'stats', tab: 'overview', source: 'current', back: screen.back }); return; }
     // 17.1: the start screen over the paused game, without a reload; Continue (or Escape) goes back to the game.
     if (a === 'menu-start') { setScreen({ mode: 'start', owner: null, error: null, value: '', back: null }); return; }
@@ -3616,7 +3629,8 @@
     }
     lr += '</div></section>';
     const row = '<div class="st-row st-up" data-st-box="row" style="' + stDelay(2) + '"><button type="button" class="ghost st-btn" data-test="start-stats" data-st="stats"' + (m.stats ? '' : ' disabled') +
-      '>Stats</button><button type="button" class="ghost st-btn" data-test="start-history" data-st="history">History</button></div>';
+      '>Stats</button><button type="button" class="ghost st-btn" data-test="start-history" data-st="history">History</button>' +
+      '<button type="button" class="ghost st-btn" data-test="start-menu-button" data-st="menu" aria-haspopup="dialog">Menu</button></div>';
     const rev = '<svg class="st-rev" viewBox="0 0 20 17" aria-hidden="true" focusable="false"><path d="M10 1 L19 16 L1 16 Z"/><text x="10" y="14" text-anchor="middle">' + esc(String(SV.BUILD)) + '</text></svg>';
     const tb = phone
       ? '<div class="st-tb st-fade" data-st-box="tb" style="' + stDelay(1.7) + '"><b>IDLE PM</b><span>START</span><span>1:1</span><b data-test="start-release">' + esc(m.release) + '</b>' + rev + '</div>'
@@ -3771,6 +3785,8 @@
     if (a === 'continue') { if (state && !passive) closeScreen(); else screenAction('continue'); return; }
     if (a === 'stats') { const sc = startStatsScreen(); if (sc) setScreen(Object.assign(sc, { back: screen })); return; }
     if (a === 'history') { openInfo({ mode: 'history', view: 'games', filter: 'all' }); return; }
+    // 18.0: the game's own Menu. With no run open in this tab it is on Run and backup, and what needs a run is off.
+    if (a === 'menu') { openInfo({ mode: 'menu', tab: state && !passive ? 'year' : 'run' }); return; }
     screenAction(a, btn); // play-seed (New Run with the seed filled in), import (nothing saved), export-raw (an unreadable save)
   }
   // Input during the intro only skips it: the press that skips never reaches a button (its click is swallowed), and a
@@ -4178,14 +4194,16 @@
   // its toggle (year-results-toggle, run-panel-toggle, settings-panel-toggle), the panel its section (year-results, ...).
   const MENU_TABS = [['year', 'Year results', 'year-results'], ['run', 'Run and backup', 'run-panel'], ['settings', 'Stage settings and seeds', 'settings-panel']];
   function menuPopup(sc) {
-    const t = MENU_TABS.find(function (x) { return x[0] === sc.tab; }) || MENU_TABS[0];
+    // 18.0: also opened from the start screen (sc.back). With no run open in this tab, only Run and backup works.
+    const fromStart = !!startUnder(), open = !!state;
+    const t = MENU_TABS.find(function (x) { return x[0] === (open ? sc.tab : 'run'); }) || MENU_TABS[0];
     const panel = t[0] === 'year' ? yearHtml() : t[0] === 'run' ? runPanelHtml() : settingsHtml();
-    return { id: 'menu', label: 'Menu · seed ' + run.seed + ' · Build ' + esc(SV.BUILD), title: 'Menu', fill: true,
-      body: '<div class="menu-body" data-test="menu">' + tabsHtml('Menu sections', MENU_TABS, t[0], 'menu-tab', function (id) { return MENU_TABS.find(function (x) { return x[0] === id; })[2] + '-toggle'; }, 'mtab-', 'menu-panel') +
+    return { id: 'menu', label: 'Menu · ' + (open ? 'seed ' + run.seed + ' · ' : '') + 'Build ' + esc(SV.BUILD), title: 'Menu', fill: true,
+      body: (sc.error ? '<p class="form-error" role="alert" data-test="menu-error">' + esc(sc.error) + '</p>' : '') + '<div class="menu-body" data-test="menu">' + tabsHtml('Menu sections', MENU_TABS, t[0], 'menu-tab', function (id) { return MENU_TABS.find(function (x) { return x[0] === id; })[2] + '-toggle'; }, 'mtab-', 'menu-panel', open ? null : ['year', 'settings']) +
         '<div role="tabpanel" id="menu-panel" data-test="' + t[2] + '" data-panel="' + t[0] + '" class="tab-panel" tabindex="0" aria-labelledby="mtab-' + t[0] + '">' + panel + '</div></div>',
       // Stats moved here from the top bar in Build 15.0 (the Tech tree button took its place).
-      secondary: [secBtn('data-test="menu-stats" data-sv="menu-stats"', 'Stats'), secBtn('data-test="menu-start" data-sv="menu-start"', 'Start screen')],
-      primary: primaryBtn('data-test="menu-close" data-sv="close" data-esc', 'Close') };
+      secondary: [secBtn('data-test="menu-stats" data-sv="menu-stats"' + (open || startStatsScreen() ? '' : ' disabled'), 'Stats'), fromStart ? '' : secBtn('data-test="menu-start" data-sv="menu-start"', 'Start screen')],
+      primary: primaryBtn('data-test="menu-close" data-sv="close" data-esc', fromStart ? 'Back' : 'Close') };
   }
   // Clear past games; the current game's entry stays. Only the tab in control writes, so on the start screen this tab
   // takes the lock first (refused if another tab is live and in control).

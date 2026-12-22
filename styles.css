@@ -741,9 +741,10 @@ details summary { cursor: pointer; }
 .tabs { display: flex; gap: 2px; flex-wrap: wrap; flex: none; border-bottom: 1px solid var(--line-100); }
 .tabs [role="tab"] { min-height: 34px; padding: 0 12px; border-radius: 0; box-shadow: none; background: transparent; color: var(--ink-dim);
   font: 400 11px/1 var(--font-mono); letter-spacing: .1em; text-transform: uppercase; border-bottom: 2px solid transparent; margin-bottom: -1px; }
-.tabs [role="tab"]:hover { color: var(--ink); }
+.tabs [role="tab"]:not(:disabled):hover { color: var(--ink); }
 .tabs [role="tab"][aria-selected="true"] { color: var(--ink); border-bottom-color: var(--brand); }
 .tabs [role="tab"]:active { transform: none; }
+.tabs [role="tab"]:disabled { color: var(--ink-faint); cursor: default; } /* the Menu from the start screen: tabs that need a run */
 .tab-panel { overflow: auto; padding: 4px 2px 14px; }
 .tab-panel:focus-visible { outline: 2px solid var(--brand-light); outline-offset: -2px; }
 
@@ -2160,15 +2161,16 @@ html:has(#start:not([hidden]):not(.st-off)) { overflow: hidden; }
   scrollbar-width: thin; scrollbar-color: var(--line-300) transparent; }
 .st-phone .st-head { position: relative; width: 100%; height: auto; flex: none; }
 /* 17.1b: the gaps between the phone's blocks grow evenly to fill the sheet (minimums: under the route 4px, between panels
-   14px, above the buttons 8px); when the sheet is too short they stay at their minimum and the column scrolls. */
-.st-phone .st-fill { display: block; flex: 1 0 14px; }
+   10px, above the buttons 8px); when the sheet is too short they stay at their minimum and the column scrolls. */
+.st-phone .st-fill { display: block; flex: 1 0 10px; }
 .st-phone .st-fill-a { flex-basis: 4px; }
 .st-phone .st-fill-c { flex-basis: 8px; }
 .st-phone .st-art { height: auto; aspect-ratio: 366 / 240; }
 .st-phone .st-sheetno { left: 32px; top: 40px; }
 /* The tagline sits between the name and the route (the phone board put it over the route line). */
-.st-phone .st-tag { left: 32px; right: 24px; top: 66%; font-size: min(12px, 3.1vw); line-height: 1.25; white-space: nowrap; }
-.st-phone .st-panel { position: relative; left: auto; top: auto; width: auto; height: auto; flex: none; margin: 0 24px; padding: 14px 16px; }
+.st-phone .st-tag { left: 32px; right: 24px; top: 66%; font-size: 12px; line-height: 1.25; white-space: nowrap; }
+@media (max-width: 389px) { .st-phone .st-tag { top: 64%; line-height: 1.15; white-space: normal; text-wrap: balance; } } /* two lines, never smaller */
+.st-phone .st-panel { position: relative; left: auto; top: auto; width: auto; height: auto; flex: none; margin: 0 24px; padding: 12px 16px; }
 .st-phone .st-saved h2 { font-size: 24px; }
 .st-phone .st-meta { margin-top: 6px; font-size: 11px; }
 .st-phone .st-saved .st-go { margin-top: 12px; }
@@ -2188,7 +2190,7 @@ html:has(#start:not([hidden]):not(.st-off)) { overflow: hidden; }
 .st-phone .st-raw > span { font-size: 12px; }
 .st-phone .st-bar { height: 6px; }
 .st-phone .st-bar b { top: -4px; bottom: -4px; }
-.st-phone .st-stats { gap: 12px; margin-top: 1px; }
+.st-phone .st-stats { gap: 8px 12px; margin-top: 1px; flex-wrap: wrap; } /* 320px: Play this seed goes under the numbers */
 .st-phone .st-stat { gap: 3px; }
 .st-phone .st-stat b { font-size: 14px; }
 .st-phone .st-stat .label { font-size: 8px; white-space: nowrap; letter-spacing: .08em; }

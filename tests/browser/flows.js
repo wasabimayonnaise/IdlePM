@@ -4215,7 +4215,7 @@ async function iuEveryIssue(env, g, at) {
     }, id);
     await g.waitFor((t) => document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') === 'issue' && document.getElementById('dlg-title').textContent === t, [r], 3000, r);
     const q = await g.run(pageIssueRows), u = await g.run(pageIssuesUi), title = await g.run(() => { const e = document.getElementById('dlg-title'); return e.scrollWidth <= e.clientWidth + 1; });
-    const wide = await g.run(() => window.IdlePM.viewport.measure().wide);
+    const wide = await g.run(() => window.IdlePM.viewport.measure().wide.filter((x) => !/st-roll/.test(x))); // the start screen's paper roll behind it is clipped
     if (q.problems.length || u.cut.length || wide.length || !title || u.popup.notes.some((n) => n.length !== 2)) bad.push(id + ': ' + q.problems.concat(u.cut, wide, title ? [] : ['title cut']).join('; '));
   }
   env.check(ids.length === 84 && !bad.length, at + ': all ' + ids.length + ' issues with two notes a choice read whole: ' + bad.slice(0, 12).join(' | '));
@@ -6045,7 +6045,7 @@ flows['start-first'] = async function (env) {
   env.check(s.importBtn && s.backups === 1, '17.1c: with nothing saved, Import backup is on the start screen (and no Export backup)');
   env.check(s.seed === '' && s.seedLabel, 'the seed field is blank (random) and labelled');
   env.check(s.lastEmpty === 'No finished runs yet' && s.stamp === null && s.raw === null && !s.playSeed, 'Last run: "No finished runs yet", no numbers');
-  env.check(s.release === s.relWant && s.release === '17.1', 'the title block shows the release ' + s.release);
+  env.check(s.release === s.relWant && /^\d+\.\d+$/.test(s.release), 'the title block shows the release ' + s.release);
   env.check(s.statsOff === true, 'Stats is off with no run and no History');
   env.check(s.sheet.w === 1120 && s.sheet.h === 740 && s.sheet.x === 160 && s.sheet.y === 80 && !s.scroll, 'desktop: the sheet is 1120 x 740, centred, nothing scrolls (' + JSON.stringify(s.sheet) + ')');
   env.check(s.mapPaths === 142 && s.mapRunning, 'the plant map (142 lines and marks) is running');
@@ -6298,6 +6298,112 @@ flows['start-menu'] = async function (env) {
   env.check(!s.shown && s.mapPaused && !(await g.status()).paused, 'Escape does the same; the map pauses while hidden');
 };
 
+// 18.0 step 6b: the start screen's Menu button opens the game's own Menu with no run open. Opening and closing it changes
+// nothing; Import backup works from it with nothing saved and over a saved run (which it asks about first).
+function pageStartMenu() {
+  const q = (h) => document.querySelector('[data-test="' + h + '"]'), off = (h) => (q(h) ? q(h).disabled : null);
+  return { save: localStorage.getItem('idlepm:run'), lock: localStorage.getItem('idlepm:lock'), hist: localStorage.getItem('idlepm:history'), loaded: !!window.idlePMState, dialog: q('dialog').getAttribute('data-test-screen'),
+    shown: !document.getElementById('start').hidden && !document.getElementById('start').classList.contains('st-off'), focus: document.activeElement && document.activeElement.getAttribute('data-test'),
+    year: off('year-results-toggle'), run: off('run-panel-toggle'), settings: off('settings-panel-toggle'), stats: off('menu-stats'), exp: off('run-export'), imp: off('run-import'), startBtn: !!q('menu-start'),
+    text: q('run-saved') ? q('run-saved').textContent : null, error: q('menu-error') ? q('menu-error').textContent : null };
+}
+function pageStartFit() {
+  const c = document.querySelector('.st-phone .st-content'), out = [], box = c.getBoundingClientRect();
+  c.querySelectorAll('.st-row > button, .st-panel button, .st-hint, .st-meta, .st-tag, .st-panel h2').forEach((e) => {
+    const r = e.getBoundingClientRect(), rg = document.createRange(); rg.selectNodeContents(e);
+    if (r.left < box.left || r.right > box.right) out.push(e.textContent.slice(0, 20) + ' past the sheet');
+    Array.from(rg.getClientRects()).forEach((t) => { if (t.left < r.left - 1 || t.right > r.right + 1) out.push(e.textContent.slice(0, 20) + ' cut'); });
+    if (e.closest('.st-row') && parseFloat(getComputedStyle(e).fontSize) < 13) out.push('row text shrunk');
+  });
+  return { bad: out, row: Array.from(document.querySelectorAll('.st-row > button'), (b) => b.textContent), wide: c.scrollWidth > c.clientWidth + 1, scrolls: c.scrollHeight > c.clientHeight + 1 };
+}
+flows['start-menu-import'] = async function (env) {
+  const saved = [], b = abilityBackupFile(require('os').tmpdir(), { own: ['night-shift'], equip: ['night-shift'] }), want = JSON.parse(fs.readFileSync(b.file, 'utf8'));
+  const closed = (g) => g.waitFor(() => !document.querySelector('[data-test="dialog"]').hasAttribute('data-test-screen'), [], 3000, 'the popup closed');
+  const open = async (g) => { await (g.touch ? g.tap('start-menu-button') : g.click('start-menu-button')); await g.waitScreen('menu'); };
+  const same = (a, z) => a.save === z.save && a.hist === z.hist && !z.loaded;
+  // Nothing saved.
+  let g = await env.game();
+  await g.goto('', { stay: true });
+  const at0 = await g.run(pageStartMenu);
+  await open(g);
+  let m = await g.run(pageStartMenu);
+  env.check(m.year && m.settings && m.run === false && m.stats && m.exp && m.imp === false && !m.startBtn && /No saved run/.test(m.text), 'nothing saved: Run and backup with Import on; Year results, Stage settings, Stats and Export off');
+  await abShot(env, g, saved, 'desktop-start-menu-nothing');
+  await g.page.key('Escape'); await closed(g);
+  m = await g.run(pageStartMenu);
+  env.check(m.shown && m.focus === 'start-menu-button' && same(at0, m) && m.save === null, 'Escape returns to the start screen, focus on Menu, still nothing saved');
+  await open(g);
+  const bad = path.join(path.dirname(b.file), 'idlepm-not-a-backup.json'); fs.writeFileSync(bad, '{"x":1}');
+  await g.page.setFiles('[data-test="import-file"]', bad);
+  await g.waitFor(() => !!document.querySelector('[data-test="menu-error"]'), [], 5000, 'the import error');
+  fs.unlinkSync(bad);
+  m = await g.run(pageStartMenu);
+  env.check(m.dialog === 'menu' && /Import failed/.test(m.error) && same(at0, m), 'a file that is no backup: the Menu says so, nothing changes');
+  await g.page.setFiles('[data-test="import-file"]', b.file);
+  await g.waitFor(() => !!window.idlePMState, [], 5000, 'the backup loaded');
+  const L = await g.run(() => ({ week: window.idlePMState.week, bank: window.idlePMState.bonusBank, shown: !document.getElementById('start').classList.contains('st-off'), saved: !!localStorage.getItem('idlepm:run') }));
+  env.check(L.week === want.state.week && L.bank === want.state.bonusBank && !L.shown && L.saved, 'nothing saved: the import goes straight to the backup\'s game (week ' + L.week + ')');
+  // Over a saved run.
+  g = await env.game();
+  await g.startWeek1('seed=4&week=600'); await sleep(600);
+  await g.page.reload(); await g.waitStart();
+  const at1 = await g.run(pageStartMenu);
+  await open(g);
+  m = await g.run(pageStartMenu);
+  env.check(m.year && m.settings && m.stats === false && m.exp === false && m.imp === false && /January.*seed 4/.test(m.text), 'a saved run: Stats, Export and Import on, the saved run named (' + m.text + ')');
+  await abShot(env, g, saved, 'desktop-start-menu-saved');
+  await sleep(2500);
+  await g.click('menu-stats'); await g.waitScreen('stats'); await g.click('dialog-close'); await closed(g);
+  await open(g); await g.click('menu-close'); await closed(g);
+  m = await g.run(pageStartMenu);
+  env.check(m.shown && m.focus === 'start-menu-button' && same(at1, m), 'open and close (and Stats from it): the save is byte for byte the same, no run started, focus on Menu');
+  await open(g);
+  await g.page.setFiles('[data-test="import-file"]', b.file);
+  await g.waitScreen('confirm-import');
+  m = await g.run(pageStartMenu);
+  env.check(same(at1, m), 'it asks before replacing the saved run');
+  await abShot(env, g, saved, 'desktop-start-menu-confirm');
+  await g.click('confirm-cancel'); await g.waitScreen('menu');
+  env.check(same(at1, await g.run(pageStartMenu)), 'Cancel goes back to the Menu, nothing changed');
+  await g.page.setFiles('[data-test="import-file"]', b.file);
+  await g.waitScreen('confirm-import'); await g.click('confirm-replace');
+  await g.waitFor(() => !!window.idlePMState, [], 5000, 'the backup loaded');
+  env.check(await g.run((w) => window.idlePMState.week === w && document.getElementById('start').classList.contains('st-off'), want.state.week), 'Replace loads the backup\'s game');
+  // From the Menu of a run in play: Start screen > Menu is the whole Menu; Back, then Continue.
+  await g.page.reload(); await g.waitStart(); await g.click('start-continue'); await g.waitFor(() => !!window.idlePMState, [], 5000, 'continued');
+  await g.waitNoScreen();
+  await g.click('menu-button'); await g.waitScreen('menu'); await g.click('menu-start'); await g.waitStart();
+  await open(g);
+  m = await g.run(pageStartMenu);
+  env.check(m.year === false && m.settings === false && !m.startBtn, 'with a run open behind the start screen, every tab works');
+  await g.click('menu-close'); await closed(g);
+  env.check((await g.run(pageStartMenu)).shown, 'Back returns to the start screen');
+  // The phone, with a saved run and a finished one: the row's three buttons and every text whole; no scrolling at 390 x 844.
+  g = await env.touchGame(); g.touch = true;
+  await g.page.mobileViewport(390, 844);
+  await g.goto('', { stay: true });
+  await g.run((t) => localStorage.setItem('idlepm:history', t), startHistoryText());
+  await g.page.reload(); await g.waitStart();
+  await g.tap('start-newrun'); await g.waitScreen('opening'); await g.tap('opening-pick', 0, 'dialog'); await g.tap('opening-take');
+  await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'ready');
+  await g.page.reload(); await g.waitStart();
+  for (const [w, h] of [[320, 640], [375, 667], [390, 844], [412, 915]]) {
+    await g.page.mobileViewport(w, h); await sleep(400);
+    await abShot(env, g, saved, 'phone' + w + '-start');
+    const f = await g.run(pageStartFit);
+    env.check(!f.bad.length && !f.wide && f.row.join() === 'Stats,History,Menu' && (w < 390 || !f.scrolls), w + ' x ' + h + ': nothing cut or shrunk' + (w < 390 ? '' : ', no scrolling') + ' ' + JSON.stringify(f));
+    await g.run(() => document.querySelector('[data-test="start-menu-button"]').scrollIntoView({ block: 'end' }));
+    await open(g); await sleep(300);
+    const wide = await g.run(() => window.IdlePM.viewport.measure().wide.filter((x) => !/st-roll/.test(x))); // the start screen's paper roll behind it is clipped
+    env.check(!wide.length, w + ': the Menu fits (' + wide.join() + ')');
+    await abShot(env, g, saved, 'phone' + w + '-start-menu');
+    await g.tap('menu-close'); await closed(g);
+  }
+  if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
+};
+flows['start-menu-import'].timeout = 150000;
+
 // 18.0 step 6: two backups made with Release 17.1 with an issue open (ArtBoards/test-saves, git-ignored: skipped without
 // them) import and are answered; then the hand check that puts the stats' covered and odd counts above 0.
 flows['issues-old-saves'] = async function (env) {
@@ -6350,7 +6456,7 @@ flows['issues-old-saves'] = async function (env) {
   if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
 };
 const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
-  'start-first', 'start-continue', 'start-newrun', 'start-replace', 'start-play-seed', 'start-skip', 'start-popups', 'start-menu'];
+  'start-first', 'start-continue', 'start-newrun', 'start-replace', 'start-play-seed', 'start-skip', 'start-popups', 'start-menu', 'start-menu-import'];
 // Opt-in (17.0 step 7; not in the default run): draft-fit (about 7 minutes; run it when card layouts change and once before a
 // release) and name-widths (measures card names for the name-fit unit test; run it after adding or renaming cards).
 
