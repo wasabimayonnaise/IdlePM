@@ -165,6 +165,15 @@
 
     // Issues, from the issue log.
     const log = state.issueLog;
+    // A send-back: the effects that landed sent the Job back (Fast Resubmit undid its own; 'reworkTo': a Build 17 log).
+    const landed = function (x) {
+      const o = x.outcome, op = x.options || [], sends = function (l) { return (l || []).some(function (e) { return e.type === 'sendBack' || e.type === 'reworkTo'; }); };
+      if (o.kind === 'covered' || o.ability === 'fast-resubmit' || o.ability === 'emergency-locate' || o.ability === 'rollback') return false;
+      if (o.ability === 'escalate') return !!op[1] && !!op[1].success && sends(op[1].success.effects);
+      if (o.ability === 'reroute') return !!op[0] && sends(op[0].effects);
+      const c = op[x.choice];
+      return !!c && sends(c.effects || (o.success === false ? c.failure : c.success || {}).effects);
+    };
     const risky = log.filter(function (x) { return x.outcome.kind === 'risky'; });
 
     // Perks: tokens from month closes and the bank; one-shots from the cards each settled week used.
@@ -194,6 +203,11 @@
       // ability: an Issue ability chosen as the third card (Build 14); Second Look, Rollback and Fast Resubmit stay Risky.
       issues: { count: log.length, safe: log.filter(function (x) { return x.outcome.kind === 'safe'; }).length, risky: risky.length,
         ability: log.filter(function (x) { return x.outcome.kind === 'ability'; }).length,
+        // Issues v2 (spec 5.3): covered by a card or upgrade, neither Safe nor Risky.
+        covered: log.filter(function (x) { return x.outcome.kind === 'covered'; }).length,
+        // Step 5: Jobs sent back by issues this year; odd: the fun issues seen in the whole run, of those there are (spec 1.5).
+        sentBack: log.filter(landed).length,
+        odd: { seen: (state.funEver || []).length, of: cfg.issues.templates.filter(function (t) { return t.kind === 'fun'; }).length },
         riskyBetter: risky.filter(function (x) { return x.outcome.success; }).length, riskyWorse: risky.filter(function (x) { return !x.outcome.success; }).length },
       perks: { log: Array.isArray(stats.perks) ? stats.perks.slice() : NOT_TRACKED, tokensEarned: earned,
         tokensSpent: (typeof state.yearStartTokens === 'number' ? state.yearStartTokens : cfg.rerolls.startTokens) + earned - state.tokens, oneShotsUsed: oneShots,
@@ -215,6 +229,9 @@
     return null;
   }
 
-  return { NOT_TRACKED: NOT_TRACKED, SOURCES: SOURCES, create: create, notTracked: notTracked, onStep: onStep, onClock: onClock, onPerk: onPerk,
+  // A run's custom settings in the player's words (a save keeps the Settings tab's edits as 'stage settings').
+  function optionsText(list) { return list.map(function (o) { return o === 'stage settings' ? 'edited slots or speeds' : o; }).join(', '); }
+
+  return { optionsText: optionsText, NOT_TRACKED: NOT_TRACKED, SOURCES: SOURCES, create: create, notTracked: notTracked, onStep: onStep, onClock: onClock, onPerk: onPerk,
     onFollowUp: onFollowUp, onVisible: onVisible, onPause: onPause, snapshot: snapshot, validate: validate };
 });

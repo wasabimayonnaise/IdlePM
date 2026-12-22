@@ -30,6 +30,15 @@
     if (named.ids.length) { url.offer = named.ids; url.custom.push('offer=' + named.ids.join(',')); }
     if (named.unknown.length) url.warnings.push('Ignored ?offer= card' + (named.unknown.length === 1 ? ' ' : 's ') + named.unknown.join(', ') + ': not a card (use its name with hyphens, e.g. rubber-stamp).');
   }
+  // ?issue=<issue>,<issue>,... (Build 18): a test option for hand-testing chosen issues; each week's issue plan is the next
+  // one listed (once its milestone has a Job, or Jobs due to arrive), early in the week (10%), whatever the month, the
+  // repeat rules or the weekly chance; then issues come as usual (engine testIssue). An issue is named by its id or its
+  // title with hyphens (locate-miss; the ids are in tests/browser/README.md). Recorded as a custom setting.
+  if (params.get('issue')) {
+    const named = E.issueIds(PM.config.issues.templates, params.get('issue').split(','));
+    if (named.ids.length) { url.issue = named.ids; url.custom.push('issue=' + named.ids.join(',')); }
+    if (named.unknown.length) url.warnings.push('Ignored ?issue= ' + named.unknown.join(', ') + ': not an issue (use its id, e.g. cons-locate-miss).');
+  }
   const urlSeed = function (name, apply) {
     const raw = params.get(name);
     if (!raw) return;
@@ -47,6 +56,7 @@
     if (url.issueChance !== undefined) config.issues.chance = url.issueChance;
     if (url.pool) config.testPool = url.pool;
     if (url.offer) config.testOffer = url.offer.slice();
+    if (url.issue) config.testIssue = url.issue.slice();
     config.autoWeekReport = true;
     const opts = { seed: seed, seeds: Object.assign({}, url.seeds) };
     if (url.weekSeconds) opts.weekSeconds = url.weekSeconds;
@@ -423,12 +433,14 @@
   }
   function computeNotes(model) {
     const m = E.monthView(state);
-    const issueJob = state.issue ? state.issue.jobId : null;
+    const iss = state.issue;
     const last = state.settlements[state.settlements.length - 1]; // the week report's week (the draft follows it)
     notes = SH.notes({
-      issue: issueJob ? { jobId: issueJob, title: state.issue.title } : null,
+      issue: iss ? { jobId: iss.jobId, milestone: stageName(iss.stage), title: iss.title } : null,
       neck: model.neck ? { name: model.neck.st.name, queued: model.neck.order.length } : null,
+      effects: E.issueWarnings(state),
       cards: E.cardWarnings(state),
+      forecast: isPhone() && E.forecastView(state) ? forecastLine(E.forecastView(state)).replace(/^Forecast: /, '') : null,
       report: state.phase === 'draft' && last ? { label: state.config.months[Math.floor((last.week - 1) / state.config.weeksPerMonth)].name + ' week ' + ((last.week - 1) % state.config.weeksPerMonth + 1) } : null,
       goal: m.target > 0 && E.monthMet(state.totals.rawPassings, m.target) ? { month: m.name, raw: state.totals.rawPassings, target: m.target } : null,
       tokens: state.tokens >= E.maxTokens(state) ? { n: state.tokens, max: E.maxTokens(state) } : null
@@ -627,7 +639,12 @@
       lines.push((job.permitRequired ? (job.permits ? 'Permits: ' + job.permits.join(', ') : 'Permit required') : 'No permit required') + ' · ' +
         (job.exposure > 1 ? 'elevated issue exposure' : 'standard issue exposure'));
     }
-    return esc(lines.join('|'));
+    return esc(lines.concat(jobNoteLines(job)).join('|'));
+  }
+  // 18.0: what happened to the Job (job.notes, the last E.NOTES_KEPT), newest first, at the end of its details.
+  function jobNoteLines(job) {
+    const n = (job.notes || []).slice(-E.NOTES_KEPT).reverse();
+    return n.length ? ['Job notes' + (n.length > 1 ? ' (newest first)' : '') + ':'].concat(n.map(function (t) { return '• ' + t; })) : [];
   }
   // JobTile: the whole tile is the Follow Up button (aria-disabled, not disabled, so it stays focusable and keeps its tooltip
   // while Follow Up is unavailable). ID and passings, name · hub, one bar segment per unit of work, one status line.
@@ -672,7 +689,7 @@
     return '<div class="qtile' + (canMove ? ' has-grip' : '') + (job.blanket && stageId === 'permit' ? ' ab-target' : '') + '" data-test="queue-job" data-job="' + esc(job.id) + '"' + (canMove ? ' data-queue-item="' + esc(job.id) + '"' : '') +
       ' data-tip-title="' + esc('Queue #' + pos + ': ' + job.id + ' · ' + job.name) +
       '" data-tip="' + esc(fmt(job.passings) + (est ? ' estimated passings' : ' passings') + ' · ' + job.housings + (job.housings === 1 ? ' housing' : ' housings') + ' · ' + job.hub +
-      (est ? '|Scope pending' : job.complexity ? '|' + job.complexity : '')) + '">' + (canMove ? grip(job, pos, len) : '') +
+      (est ? '|Scope pending' : job.complexity ? '|' + job.complexity : '') + jobNoteLines(job).map(function (t) { return '|' + t; }).join('')) + '">' + (canMove ? grip(job, pos, len) : '') +
       '<span class="q-top"><span class="q-num">#' + pos + '</span><span class="tile-id">' + esc(job.id) + '</span><span class="q-pass">' + fmt(job.passings) + (est ? '<small>est</small>' : '') + '</span></span>' +
       '<span class="t-name">' + esc(job.name) + ' · ' + esc(job.hub) + '</span></div>';
   }
@@ -724,6 +741,18 @@
     const at = E.bottleneck(state);
     return { cols: cols, neck: cols.find(function (c) { return c.st.id === at; }) || null };
   }
+  // 18.0: an open milestone-wide issue has no tile, so its balloon sits on its column's badge (the phone: its tab's).
+  function wideIssueAt(stageId) { return !!state.issue && !state.issue.jobId && state.issue.stage === stageId; }
+  // 18.0: the orange warning tag of an issue's running slowdown or stop, under the column's name (the 17.0 warning tag's
+  // colours): "SLOW 50% · 1.5 DAYS", "STOPPED · 1 DAY", with its general note's number beside it.
+  function effectWord(x) { return x.kind === 'stop' ? 'STOPPED' : 'SLOW ' + x.pct + '%'; }
+  function effectTag(stageId) {
+    const x = E.issueEffect(state, stageId);
+    if (!x) return '';
+    const say = stageName(stageId) + (x.kind === 'stop' ? ' does no work' : ' works ' + x.pct + '% slower') + ' for ' + E.dayCount(x.days) + ' more: ' + x.titles.join(', ') + '.';
+    return '<div class="iss-fx"><span class="ctag ctag-warn fx-tag" data-test="effect-tag" data-kind="' + x.kind + '" title="' + esc(say) + '"><span aria-hidden="true">' + effectWord(x) + ' · ' + x.days + (x.days === 1 ? ' DAY' : ' DAYS') +
+      '</span><span class="sr-only">' + esc(say) + '</span></span>' + balloon('effects') + '</div>';
+  }
   function renderBoard(model) {
     if (drag) return;
     const canMove = E.canReorder(state);
@@ -739,11 +768,11 @@
       const speedPct = E.cardSum(state, 'speed', 'speedPct', st.id);
       const unit = st.level === 'job' ? 'Job' : 'housing';
       html += '<section class="col ms-' + st.id + (c === neck ? ' bottleneck' : '') + (st.id === phoneStage ? ' on' : '') + '" id="col-' + st.id + '" data-test="stage-' + st.id + '" data-stage="' + st.id + '"><div class="col-head">' +
-        '<span class="badge' + (c === neck ? ' neck-ring' : '') + '" data-test="station-badge" aria-hidden="true">' + SH.compass(st.id) + STATION[st.id] + (c === neck ? balloon('neck', true) : '') + '</span><h2>' + esc(st.name) + '</h2>' +
-        '<div class="slots label"><span aria-hidden="true">' + pips(c.used, c.slots) + '</span>' + (c === neck ? ' <b class="neck-label" data-test="neck-label">BOTTLENECK</b>' : c.free === 0 ? ' FULL' : '') + ' · ' + (unit === 'housing' ? 'housing · ' : '') +
+        '<span class="badge' + (c === neck ? ' neck-ring' : '') + '" data-test="station-badge" aria-hidden="true">' + SH.compass(st.id) + STATION[st.id] + (c === neck ? balloon('neck', true) : '') + (wideIssueAt(st.id) ? balloon('issue', true) : '') + '</span><h2>' + esc(st.name) + '</h2>' +
+        '<div class="slots label"><span aria-hidden="true">' + pips(c.used, c.slots) + '</span>' + (c === neck ? ' <b class="neck-label" data-test="neck-label">BOTTLENECK</b>' + (E.issueEffect(state, st.id) ? ' <span class="balloon n-neck neck-no" data-test="neck-number" aria-hidden="true">' + (noteNumber('neck') || '') + '</span>' : '') : c.free === 0 ? ' FULL' : '') + ' · ' + (unit === 'housing' ? 'housing · ' : '') +
         '×' + fmt(st.speed) + (speedPct ? (speedPct > 0 ? ' +' : ' −') + Math.abs(speedPct) + '%' : '') +
         '<span class="sr-only">: ' + c.used + ' of ' + c.slots + ' ' + unit + ' slots in use' + (c === neck ? ', bottleneck' : '') + '</span></div>' +
-        (state.abilities ? '<div class="ab-head">' + abilityHead(st.id) + '</div>' : '') + '</div>';
+        (state.abilities ? '<div class="ab-head">' + abilityHead(st.id) + '</div>' : '') + effectTag(st.id) + '</div>';
       // Phone: the column's frame is drawn on a layer over the trough (col-frame), so it stays put while the trough scrolls;
       // slot-dim is the drafted dimension along the active slots (placed by phoneLayout).
       html += '<span class="col-frame" aria-hidden="true">' + SH.frame('col-' + st.id) + '</span><div class="trough stage-work">' + SH.frame('trough-' + st.id) +
@@ -842,25 +871,29 @@
   }
   // Phone: the station badges as stage tabs on the route line. The open stage is a filled badge with a pointer under it;
   // the bottleneck gets a white outer ring and its numbered note balloon. Under each badge: slots in use ("2/3", "4/4 full";
-  // BOTTLENECK under the bottleneck, whose slot count stays in its spoken label),
-  // and under Cleared the Jobs cleared this week. Rendered on desktop too, where it is not shown.
+  // BOTTLENECK under the bottleneck, whose slot count stays in its spoken label; STOPPED or SLOW 50% while an issue does
+  // that, before anything else, with that note's number: the bottleneck keeps its ring, and its own note's number moves
+  // beside the word BOTTLENECK under the tabs), and under Cleared the Jobs cleared this week. Rendered on desktop too, where it is not shown.
   let lastTabs = '';
   function renderTabs(model, clearedCount) {
     const neckN = noteNumber('neck');
     const items = model.cols.map(function (c) {
       return { id: c.st.id, label: STATION[c.st.id], name: c.st.name, count: c.used + '/' + c.slots + (c.free === 0 ? ' full' : ''),
-        say: c.used + ' of ' + c.slots + ' slots in use', neck: c === model.neck, ab: abilityTab(c.st.id) };
+        say: c.used + ' of ' + c.slots + ' slots in use', neck: c === model.neck, ab: abilityTab(c.st.id), fx: E.issueEffect(state, c.st.id), wide: wideIssueAt(c.st.id) };
     });
     items.push({ id: 'cleared', label: icon('target'), name: 'Cleared this week', count: clearedCount + (clearedCount === 1 ? ' Job' : ' Jobs'), say: clearedCount + ' cleared', neck: false });
     const html = items.map(function (t) {
       const on = t.id === phoneStage;
       return '<button type="button" role="tab" class="stab' + (t.id === 'cleared' ? '' : ' ms-' + t.id) + (on ? ' on' : '') + (t.neck ? ' neck' : '') + (t.id === 'cleared' ? ' cleared' : '') + '" id="sttab-' + t.id + '" data-test="stage-tab" data-stage="' + t.id +
         '" aria-selected="' + on + '" aria-controls="col-' + t.id + '" tabindex="' + (on ? 0 : -1) + '" aria-label="' + esc(t.name + ', ' + t.say + (t.neck ? ', bottleneck' : '') +
-          (t.ab && t.ab.flag ? ', forecast: issue here ' + (t.ab.label === 'this wk' ? 'this week' : 'next week') : '') + (t.ab && t.ab.run ? ', ability running' : '') + (t.ab && t.ab.auto ? ', auto-clicking' : '')) + '">' +
-        '<span class="badge' + (t.neck ? ' neck-ring' : '') + '" aria-hidden="true">' + SH.compass('tab-' + t.id) + t.label + (t.neck && neckN ? '<span class="pin balloon n-neck">' + neckN + '</span>' : '') +
+          (t.fx ? (t.fx.kind === 'stop' ? ', stopped' : ', ' + t.fx.pct + '% slower') + ' by an issue' : '') + (t.wide ? ', open issue' : '') +
+          (t.ab && t.ab.flag ? ', forecast: ' + (t.ab.title || 'issue') + ' here ' + (t.ab.label === 'this wk' ? 'this week' : 'next week') : '') +
+          (t.ab && t.ab.off ? ', forecast: ' + (t.ab.title || 'issue') + ' called off' : '') + (t.ab && t.ab.run ? ', ability running' : '') + (t.ab && t.ab.auto ? ', auto-clicking' : '')) + '">' +
+        '<span class="badge' + (t.neck ? ' neck-ring' : '') + '" aria-hidden="true">' + SH.compass('tab-' + t.id) + t.label + (t.fx ? '<span class="pin balloon n-effects" data-test="tab-effect-balloon">' + (noteNumber('effects') || '') + '</span>' : t.neck && neckN ? '<span class="pin balloon n-neck">' + neckN + '</span>' : '') +
+          (t.wide ? '<span class="pin balloon n-issue" data-test="tab-issue-balloon">' + (noteNumber('issue') || '') + '</span>' : '') +
           (t.ab && t.ab.flag ? '<span class="ab-bang" data-test="forecast-flag-phone">!</span>' : '') + (t.ab && t.ab.auto ? autoIcon(t.id) : '') + '</span>' +
-        '<span class="stab-n label' + (t.neck ? ' neck-label" data-test="neck-label' : t.ab && t.ab.label ? (t.ab.flag && !t.ab.run ? ' ab-fc' : ' ab-run ms-' + t.id) + '" data-test="stage-tab-ability' : '') + '" aria-hidden="true">' +
-          (t.neck ? 'BOTTLENECK' : t.ab && t.ab.label ? esc(t.ab.label) : t.count) + '</span></button>';
+        '<span class="stab-n label' + (t.fx ? ' ab-fc" data-test="stage-tab-effect' : t.neck ? ' neck-label" data-test="neck-label' : t.ab && t.ab.label ? ((t.ab.flag || t.ab.off) && !t.ab.run ? ' ab-fc' + (t.ab.off ? ' off' : '') : ' ab-run ms-' + t.id) + '" data-test="stage-tab-ability' : '') + '" aria-hidden="true">' +
+          (t.fx ? effectWord(t.fx) : t.neck ? 'BOTTLENECK' : t.ab && t.ab.label ? esc(t.ab.label) : t.count) + '</span></button>';
     }).join('');
     if (html !== lastTabs) {
       const had = $('stage-tabs').contains(document.activeElement) ? document.activeElement.dataset.stage : null;
@@ -1131,7 +1164,7 @@
   document.addEventListener('touchmove', function (ev) { if (drag) ev.preventDefault(); }, { passive: false });
 
   // ---------- touch gestures on the board (design/phone.md) ----------
-  // Long-press an active tile (LONG_PRESS_MS, cancelled by movement): its details, in place of the hover tooltip; the
+  // Long-press an active tile, or a queued one while the week runs (LONG_PRESS_MS, cancelled by movement): its details, in place of the hover tooltip; the
   // release does not Follow Up. A queued tile, held for HOLD_DRAG_MS while the queue can be reordered (paused or between
   // weeks): it lifts and drags like the grip; near the column's edges the column scrolls. On a phone, a sideways swipe on
   // the column (SWIPE_MIN px, clearly more sideways than down) opens the next or previous stage; up and down stays a scroll.
@@ -1148,7 +1181,9 @@
     const touch = ev.pointerType !== 'mouse';
     if (!touch && !isPhone()) return;
     gesture = { id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY, swipe: false, timer: 0, done: false, pan: null };
-    const tile = touch && ev.target.closest('.job-follow');
+    // 18.0: a queued tile that cannot be dragged now (the week is running) shows its details too: a Job an issue sent back
+    // waits in a queue, and its notes say so.
+    const tile = touch && ev.target.closest('.job-follow, .qtile:not([data-queue-item])');
     const qitem = touch && ev.target.closest('.qtile[data-queue-item]');
     // A draggable queued tile has touch-action none (styles.css), or the browser would take a held finger for a scroll and
     // cancel the drag; so an up-and-down move that is not a hold scrolls the column here instead.
@@ -1167,8 +1202,16 @@
       }, HOLD_DRAG_MS);
     }
   });
-  function longPress(tile) {
-    if (!gesture || !tile.isConnected) return;
+  // A queue is redrawn whole when anything in it changes: the held queued tile is found again by its Job
+  // (its active tile, once it starts).
+  function sameTile(el) {
+    if (!el || el.isConnected || !el.matches('.qtile[data-job]')) return el;
+    const now = $('board').querySelector('.qtile[data-job="' + el.dataset.job + '"], .job[data-job="' + el.dataset.job + '"] > .job-follow');
+    return now && now.offsetParent ? now : null; // null: it moved to a column the phone does not show
+  }
+  function longPress(pressed) {
+    const tile = sameTile(pressed);
+    if (!gesture || !tile || !tile.isConnected) return;
     gesture.done = true;
     tipPress = tile; tipDismissed = null;
     syncTip();
@@ -1271,7 +1314,7 @@
   // selection; Enter on the selected card confirms it. Nothing is selected when a popup opens. The selection is view state
   // only (the upgrade view keeps it in upgradeSel, which the save already carried).
   let choiceSel = null, choiceKey = '', choiceAction = '', detailInView = '';
-  // The report's body view: 'cards' (the report itself), 'equipped', 'settlement' or 'breakdown' (year end). View state only.
+  // The report's body view: 'cards' (the report itself), 'equipped', 'settlement', 'issues' or 'breakdown' (year end). View state only.
   let reportView = 'cards';
   // Attributes that give a perk card the shared perk tooltip (full effect, Trigger, and when a one-shot expires).
   const perkTipAttrs = function (card, slot) {
@@ -1485,32 +1528,49 @@
   // steps down one size, then clamps, with the full text in the card's tooltip (fitCards).
   // res (the result view, release 13.1): { chosen, outcome, stamp }. The cards are no longer choices; on the chosen card the
   // outcome that did not happen dims and the stamp lands across it.
-  function issueCard(o, i, res) {
+  // Spec 5.3: the one card of a covered issue, "Covered by <card or upgrade>" with its payout (violet, like a Ready card).
+  // res: the result (its CLEARED stamp).
+  function coveredCard(cv, res) {
+    const cons = ['No delay.'].concat(cv.pay > 0 ? ['Pays ' + fmt(cv.pay) + ' bonus passing' + (cv.pay === 1 ? '' : 's') + '.'] : []);
+    const inner = '<span class="ohead"><span class="obadge">COVERED</span><span class="label">' + (res ? 'cleared' : 'no roll') + '</span></span>' +
+      '<span class="otitle">Covered by ' + esc(cv.by) + '</span><span class="odds" aria-hidden="true"><span class="safe"></span></span>' +
+      '<span class="orows"><span class="orow"><span class="opct safe">100%</span><span class="otext">' + esc(cons.join(' ')) + '</span></span></span>';
+    if (res) return '<div class="ocard o-covered res-chosen" data-test="issue-covered" data-result="chosen">' + inner + stampHtml(res.stamp) + '</div>';
+    return '<button type="button" class="ocard o-covered" role="radio" aria-checked="false" tabindex="-1" data-test="issue-covered" data-choice="0" data-action="Continue"' +
+      ' data-full-title="' + esc('Covered by ' + cv.by) + '" data-full="' + esc('100%: ' + cons.join(' ')) + '">' + inner + '</button>'; // the only card: no "Selected" tab
+  }
+  // notes (18.0): what cards and upgrades do to this option, under its outcomes (before choosing; E.optionNotes).
+  function issueCard(o, i, res, notes) {
     const risky = o.kind === 'risky';
-    const pct = risky ? Math.round(o.chance * 100) : 100;
+    // Spec 5.3: a Risky choice that ends the same as Safe either way shows one row and is confirmed without a roll.
+    const same = risky && !!o.same;
+    const pct = risky && !same ? Math.round(o.chance * 100) : 100;
     const won = res && res.chosen && risky ? res.outcome.success : null;
     const row = function (p, cls, label, cons) {
       const off = won !== null && (cls === 'ok') !== won; // the outcome that did not happen
       return '<span class="orow' + (off ? ' off' : '') + '"' + (off ? ' data-test="issue-row-off"' : '') + '><span class="opct ' + cls + '">' + p + '%</span><span class="otext">' + (label ? '<b>' + esc(label) + ':</b> ' : '') + esc(cons.join(' ')) + '</span></span>';
     };
+    const rows = function () {
+      if (same) return row(100, 'safe', 'Same result either way', o.success.consequences);
+      return risky ? row(pct, 'ok', o.success.label, o.success.consequences) + row(100 - pct, 'bad', o.failure.label, o.failure.consequences) : row(100, 'safe', '', o.consequences);
+    };
+    const bar = function (w) {
+      return '<span class="odds" aria-hidden="true">' + (risky && !same ? '<span class="ok' + (w === false ? ' off' : '') + '" style="flex:' + pct + '"></span><span class="bad' + (w === true ? ' off' : '') + '" style="flex:' + (100 - pct) + '"></span>' : '<span class="safe"></span>') + '</span>';
+    };
     if (res) {
       return '<div class="ocard o-' + o.kind + (res.chosen ? ' res-chosen' : ' res-other') + '" data-test="issue-' + o.kind + '" data-result="' + (res.chosen ? 'chosen' : 'other') + '">' +
-        '<span class="ohead"><span class="obadge">' + (risky ? 'RISKY' : 'SAFE') + '</span><span class="label">' + (res.chosen ? (risky ? (res.again ? 'rolled again' : 'rolled') : 'chosen') : 'not chosen') + '</span></span>' +
-        '<span class="otitle">' + esc(o.label) + '</span>' +
-        '<span class="odds" aria-hidden="true">' + (risky ? '<span class="ok' + (won === false ? ' off' : '') + '" style="flex:' + pct + '"></span><span class="bad' + (won === true ? ' off' : '') + '" style="flex:' + (100 - pct) + '"></span>' : '<span class="safe"></span>') + '</span>' +
-        '<span class="orows">' + (risky ? row(pct, 'ok', o.success.label, o.success.consequences) + row(100 - pct, 'bad', o.failure.label, o.failure.consequences)
-          : row(100, 'safe', '', o.consequences)) + '</span>' +
+        '<span class="ohead"><span class="obadge">' + (risky ? 'RISKY' : 'SAFE') + '</span><span class="label">' + (res.chosen ? (risky && !same ? (res.again && res.reroll ? 'rolled again' : 'rolled') : 'chosen') : 'not chosen') + '</span></span>' +
+        '<span class="otitle">' + esc(o.label) + '</span>' + bar(won) + '<span class="orows">' + rows() + '</span>' +
         (res.chosen ? stampHtml(res.stamp) : '') + '</div>';
     }
-    const full = risky ? [pct + '% ' + o.success.label + ': ' + o.success.consequences.join(' '), (100 - pct) + '% ' + o.failure.label + ': ' + o.failure.consequences.join(' ')]
+    const list = notes || [];
+    const noteHtml = list.length ? '<span class="onotes">' + list.map(function (n) { return '<span class="onote" data-test="issue-note">' + esc(n) + '</span>'; }).join('') + '</span>' : '';
+    const full = same ? ['100% Same result either way: ' + o.success.consequences.join(' ')] : risky ? [pct + '% ' + o.success.label + ': ' + o.success.consequences.join(' '), (100 - pct) + '% ' + o.failure.label + ': ' + o.failure.consequences.join(' ')]
       : ['100%: ' + o.consequences.join(' ')];
     return '<button type="button" class="ocard o-' + o.kind + '" role="radio" aria-checked="false" tabindex="-1" data-test="issue-' + o.kind + '" data-choice="' + i +
-      '" data-action="' + (risky ? 'Choose Risky · roll' : 'Choose Safe') + '" data-full-title="' + esc(o.label) + '" data-full="' + esc(full.join('|')) + '">' +
-      '<span class="ohead"><span class="obadge">' + (risky ? 'RISKY' : 'SAFE') + '</span><span class="label">' + (risky ? 'rolled once on confirm' : 'guaranteed') + '</span></span>' +
-      '<span class="otitle">' + esc(o.label) + '</span>' +
-      '<span class="odds" aria-hidden="true">' + (risky ? '<span class="ok" style="flex:' + pct + '"></span><span class="bad" style="flex:' + (100 - pct) + '"></span>' : '<span class="safe"></span>') + '</span>' +
-      '<span class="orows">' + (risky ? row(pct, 'ok', o.success.label, o.success.consequences) + row(100 - pct, 'bad', o.failure.label, o.failure.consequences)
-        : row(100, 'safe', '', o.consequences)) + '</span>' +
+      '" data-action="' + (same ? 'Choose Risky' : risky ? 'Choose Risky · roll' : 'Choose Safe') + '" data-full-title="' + esc(o.label) + '" data-full="' + esc(full.concat(list).join('|')) + '">' +
+      '<span class="ohead"><span class="obadge">' + (risky ? 'RISKY' : 'SAFE') + '</span><span class="label">' + (same ? 'no roll' : risky ? 'rolled once on confirm' : 'guaranteed') + '</span></span>' +
+      '<span class="otitle">' + esc(o.label) + '</span>' + bar(null) + '<span class="orows">' + rows() + '</span>' + noteHtml +
       '<span class="selt" data-test="selected-tab" aria-hidden="true">Selected</span></button>';
   }
   // The inked stamp (design-system.md, "Result stamp"): APPROVED, DENIED or FILED across the middle of the chosen card. It
@@ -1545,8 +1605,8 @@
     }
     return '<b class="pd-name">' + esc(card.dataset.fullTitle || '') + '</b>' + String(card.dataset.full || '').split('|').map(function (l) { return '<span class="pd-eff">' + esc(l) + '</span>'; }).join('');
   }
-  // Text that must fit a fixed card: an issue card's outcomes. Too long: one size down (eff-sm); still too long: clamp
-  // (eff-clamp). data-fit records which, for the tests; the card then gets a tooltip (data-tip) with the full text. Perk
+  // Text that must fit a fixed card (issue cards never do: they grow, see below). Too long: one size down (eff-sm); still
+  // too long: clamp (eff-clamp). data-fit records which, for the tests; the card then gets a tooltip (data-tip) with the full text. Perk
   // card faces (15.1) never fit: they grow with their text.
   function fitCards(root) {
     root.querySelectorAll('.ocard').forEach(function (c) {
@@ -1555,6 +1615,9 @@
       c.removeAttribute('data-tip'); c.removeAttribute('data-tip-title'); c.removeAttribute('aria-describedby');
       // The phone's issue rows (Build 15.0) grow with their text: nothing to fit (the stamp's slam would read as overflow).
       if (isPhone() && c.closest('.issue-choices')) return;
+      // 18.0: an issue's cards never shrink or cut their text. They grow (min-height; the row stretches every card to the
+      // tallest one's height), so there is nothing to fit.
+      if (c.closest('.issue-choices')) return;
       if (c.scrollHeight <= c.clientHeight + 1) return;
       texts.forEach(function (t) { t.classList.add('eff-sm'); t.dataset.fit = 'sm'; });
       if (c.scrollHeight <= c.clientHeight + 1) return;
@@ -1723,7 +1786,7 @@
     if (!r.pushGroups.length) return '<p>No unfinished Jobs.</p>';
     return '<p class="meta">Grouped by current milestone. A large group is a clue, not proof of a bottleneck.</p>' + r.pushGroups.map(function (g) {
       return '<p><b>' + esc(g.stageName) + ': ' + g.count + (g.count === 1 ? ' Job, ' : ' Jobs, ') + fmt(g.passings) + ' unscored passings</b></p>' +
-        '<div class="tbl"><table><tr><th>Job</th><th class="num">Passings</th><th title="Stage / housing progress">Progress</th><th class="num" title="Stages left">Left</th><th>Readiness</th></tr>' +
+        '<div class="tbl"><table><tr><th>Job</th><th class="num">Passings</th><th title="Milestone / housing progress">Progress</th><th class="num" title="Milestones left">Left</th><th>Readiness</th></tr>' +
         g.jobs.map(function (p) {
           return '<tr><td><span class="nw">' + esc(p.jobId) + '</span> ' + esc(p.name) + '</td><td class="num">' + fmt(p.passings) + '</td><td>' + esc(p.progress) + '</td><td class="num">' +
             p.stagesLeft + '</td><td>' + esc(p.readiness) + '</td></tr>';
@@ -1761,6 +1824,32 @@
     const index = closed ? state.monthResults.indexOf(closed) : -1;
     return '<div class="view-panel" data-test="settlement-view" tabindex="0">' + (closed && banner ? monthBanner(closed, index) : '') + (closed ? '<p>' + rawPlan(closed, true) + '</p>' : '') + settlementHtml(last) +
       (closed ? '<h3>Pushed Jobs by milestone</h3>' + pushGroupsHtml(closed) : '') + '</div>';
+  }
+  // 18.0, the report's Issues tab: each issue that happened in the week (its Job or milestone, the choice, the stamp's word,
+  // and what it cost or paid in the issue's own words), then the week's issue that was called off, with its reason.
+  function issuesView(last) {
+    const w = E.weekIssues(state, last.week);
+    const item = function (title, weather, stamp, word, rows, off) {
+      return '<li class="ir' + (off ? ' off' : '') + '" data-test="' + (off ? 'report-issue-off' : 'report-issue') + '"><div class="ir-head"><b class="ir-title">' + esc(title) + '</b>' + (weather ? '<span class="kind-tag">WEATHER</span>' : '') +
+        '<span class="ir-word w-' + stamp + '" data-test="report-issue-word">' + esc(word) + '</span></div>' + rows.map(function (r) {
+        return '<div class="ir-row"><span class="label">' + r[0] + '</span><span>' + esc(r[1]) + '</span></div>'; }).join('') + '</li>';
+    };
+    const out = w.issues.map(function (r) {
+      const o = r.outcome, st = FB.issueStamp(r), job = r.jobId ? E.jobById(state, r.jobId) : null, op = r.options[r.choice];
+      const where = r.jobId ? r.jobId + (job ? ' · ' + job.name : '') + ' · ' + stageName(r.stage) : stageName(r.stage) + ' (whole milestone)';
+      const by = o.kind === 'covered' ? 'None needed' : r.choice === 2 && o.ability ? 'Ability: ' + AB.get(o.ability).name
+        : (op && op.kind === 'risky' ? 'Risky: ' : 'Safe: ') + r.choiceLabel + (o.ability ? ', then ' + AB.get(o.ability).name : o.first && o.first.card ? ', rolled again by ' + o.first.card : '');
+      const cons = o.consequences.join(' ');
+      return item(r.title, E.issueKind(state, r.templateId) === 'weather', st.kind, st.word, [['Where', where], ['Choice', by],
+        ['Result', (o.kind === 'risky' || o.kind === 'covered' ? o.label + ': ' : '') + cons]]);
+    });
+    if (w.off) {
+      const x = w.off, ms = stageName(x.stage);
+      out.push(item(x.title || 'An issue', false, 'off', 'CALLED OFF', [['Where', ms],
+        ['Reason', x.by ? 'Called off by ' + x.by + '.' : x.why === 'noJob' ? 'No active ' + ms + ' Job could take it.' : 'It never came up.']], true));
+    }
+    return '<div class="view-panel" data-test="issues-view" tabindex="0"><h3>Issues this week</h3>' +
+      (out.length ? '<ul class="ir-list">' + out.join('') + '</ul>' : '<p>No issues this week.</p>') + '</div>';
   }
   function rawPlan(view, isClose) {
     const target = view.target;
@@ -1829,7 +1918,7 @@
       html: (closed ? monthBanner(closed, index) : '') + weekStrip(last, true) };
   }
   const minimizeBtn = function () { return secBtn('data-test="report-minimize" data-minimize data-esc title="Minimize to reorder queues"', 'Minimize'); };
-  // The report's tabs at the top of the body (Report · Equipped n/6 · Settlement; Report · Breakdown at a month or year
+  // The report's tabs at the top of the body (Report · Equipped n/6 · Settlement · Issues; Report · Breakdown · Issues at a month or year
   // result), drafted like the Menu tabs. A tab swaps the body inside the same frame; while one other than Report shows,
   // the action bar's left side is "Back to report" (also Escape) and the primary stays what it was.
   // tabs: [[view, label, hook], ...], the report's own first; views: { view: html } for the others.
@@ -1851,7 +1940,7 @@
     return '<div class="tab-sizer" aria-hidden="true" inert>' + String(html).replace(/ (?:id|role|tabindex|aria-[\w-]+|data-[\w-]+)(?:="[^"]*")?(?=[ >\/])/g, '') + '</div>';
   }
   const reportTabs = function () {
-    return [['cards', 'Report', 'report-tab-report'], ['equipped', 'Equipped ' + state.equipped.length + '/' + state.config.maxPermanentPerks, 'report-equipped'], ['settlement', 'Settlement', 'report-settlement']];
+    return [['cards', 'Report', 'report-tab-report'], ['equipped', 'Equipped ' + state.equipped.length + '/' + state.config.maxPermanentPerks, 'report-equipped'], ['settlement', 'Settlement', 'report-settlement'], ['issues', 'Issues', 'report-issues']];
   };
   // Switch the report's tab (a tab click, the arrow keys on the tabs, or Back to report); the active tab does nothing.
   function setReportView(v) {
@@ -1899,7 +1988,7 @@
       '<span class="label">' + esc(m.name) + ' to date ' + fmt(credit) + ' / ' + fmt(m.target) + '</span></div>' +
       (out && out.note ? row('briefing-pick', out.label + ' this week', esc(E.describeCard(state, out.card).name) + ' · ' + esc(out.note)) : '') +
       row('briefing-neck', 'Bottleneck', model.neck ? '<b>' + esc(model.neck.st.name) + '</b> · ' + model.neck.order.length + ' queued' : 'No bottleneck') +
-      row('briefing-slots', 'Open slots', open.length ? open.map(function (c) { return esc(c.st.name) + ' <b>' + c.free + '</b>'; }).join(' · ') : 'None: every stage is full') +
+      row('briefing-slots', 'Open slots', open.length ? open.map(function (c) { return esc(c.st.name) + ' <b>' + c.free + '</b>'; }).join(' · ') : 'None: every milestone is full') +
       row('briefing-next', 'Next week only', next.length ? next.map(function (c) { return chip(c, '', 'next'); }).join(' ') : 'None') + '</div>' +
       '<div class="brief-hand" data-test="briefing-hand"><span class="label">Equipped ' + state.equipped.length + '/' + state.config.maxPermanentPerks + '</span><div class="face-grid">' + equippedFaces('brief-hand-card') + '</div></div></div>';
   }
@@ -1908,32 +1997,48 @@
   function gamePopup(mode) {
     const last = state.settlements[state.settlements.length - 1];
     const maxPerks = state.config.maxPermanentPerks;
+    // Spec 2.1: a weather issue has a plain grey tag (fun ones have none, so they stay a surprise).
+    const kindTag = function (iss) { return E.issueKind(state, iss.templateId) === 'weather' ? '<span class="kind-tag" data-test="issue-kind">WEATHER</span>' : ''; };
     const issJob = function (iss, job) {
+      // Build 18: a milestone-wide issue has no Job: "Whole milestone · N Jobs active, N waiting" (spec 2.1).
+      if (!job) {
+        const jobs = E.stageJobs(state, iss.stage), act = jobs.filter(function (j) { return E.activeCount(j) > 0; }).length;
+        return '<div class="iss-job"><b class="iss-id">' + esc(stageName(iss.stage)) + '</b><span class="iss-name">Whole milestone · ' + act + ' Job' + (act === 1 ? '' : 's') + ' active, ' +
+          (jobs.length - act) + ' waiting</span><span class="label">' + esc(E.clockView(state).day) + '</span></div>';
+      }
       return '<div class="iss-job"><b class="iss-id">' + esc(job.id) + '</b><span class="iss-name">' + esc(job.name) + ' · ' + esc(job.hub) + '</span><span class="label">' + fmt(job.passings) +
         ' passings · ' + esc(stageName(iss.stage)) + (iss.housing !== null && iss.housing >= 0 ? ' · housing ' + (iss.housing + 1) + ' of ' + job.housings : '') + ' · ' + esc(E.clockView(state).day) + '</span></div>';
     };
     if (mode === 'issue') {
       const iss = state.issue, abv = E.issueAbility(state); // abv: the milestone's Issue ability as a third card (Build 14)
       const job = E.jobById(state, iss.jobId);
-      return { id: 'issue', label: 'Issue · board paused', title: esc(iss.title), counter: '<span class="issue-badge">ISSUE</span>',
+      // Spec 5.3: a covered issue shows one card, "Covered by <card>", and Continue: no choice, no roll.
+      if (iss.covered) {
+        return { id: 'issue', label: 'Issue · covered · board paused', title: esc(iss.title), counter: kindTag(iss) + '<span class="issue-badge">ISSUE</span>',
+          body: issJob(iss, job) + '<p class="iss-text">' + esc(iss.text) + ' ' + esc(iss.covered.by) + ' covers it: no delay and no choice.</p>' +
+            choicesHtml('Issue choices', coveredCard(iss.covered), 'issue-choices one'),
+          primary: confirmBtn('issue-confirm', 'Continue') };
+      }
+      return { id: 'issue', label: 'Issue · board paused', title: esc(iss.title), counter: kindTag(iss) + '<span class="issue-badge">ISSUE</span>',
         body: issJob(iss, job) + '<p class="iss-text">' + esc(iss.text) + ' The whole board is paused until you choose.</p>' +
-          choicesHtml('Issue choices', iss.options.map(function (o, i) { return issueCard(o, i); }).join('') + (abv ? abilityIssueCard(abv) : ''), 'issue-choices' + (abv ? ' three' : '')),
+          choicesHtml('Issue choices', iss.options.map(function (o, i) { return issueCard(o, i, null, E.optionNotes(iss, i)); }).join('') + (abv ? abilityIssueCard(abv) : ''), 'issue-choices' + (abv ? ' three' : '')),
         primary: confirmBtn('issue-confirm', abv && abv.ready ? 'Select a card' : 'Select Safe or Risky') };
     }
     if (mode === 'issue-result') {
       // The same frame as the issue (its strokes are hashed from 'issue'); the cards stay where they were. A held result
       // (Build 14) adds the offer strip under the cards, Accept result and the ability as the primary.
       const rec = issueHold.record, job = E.jobById(state, rec.jobId), st = FB.issueStamp(rec), o = rec.outcome;
-      const chosen = rec.options[rec.choice], again = issueHold.again, abv = issueHold.abCard;
+      const chosen = rec.options[rec.choice], again = issueHold.again, reroll = !!issueHold.reroll, abv = issueHold.abCard;
       const offer = issueHold.pending ? E.lossOffer(state) : null;
+      const covered = o.kind === 'covered';
       const detail = '<div class="choice-detail has-sel iss-result-detail" data-test="choice-detail"><div class="cd-body"><b class="pd-name">' + esc(o.label) + '</b>' +
-        '<span class="pd-eff">' + esc(o.consequences.join(' ')) + '</span>' + (chosen && chosen.kind === 'risky' && !o.ability && !offer ? '<span class="pd-eff off">' + esc(o.success ? chosen.failure.label + ': ' + chosen.failure.consequences.join(' ')
+        '<span class="pd-eff">' + esc(o.consequences.join(' ')) + '</span>' + (chosen && chosen.kind === 'risky' && !chosen.same && !covered && !o.ability && !offer ? '<span class="pd-eff off">' + esc(o.success ? chosen.failure.label + ': ' + chosen.failure.consequences.join(' ')
           : chosen.success.label + ': ' + chosen.success.consequences.join(' ')) + '</span>' : '') +
-        (again ? '<span class="pd-eff off">First roll: ' + esc(again.label) + '</span>' : '') + '</div></div>';
-      return { id: 'issue', label: offer ? 'Issue · result · waiting for you' : 'Issue · result · board paused', title: esc(rec.title), counter: '<span class="issue-badge">ISSUE</span>',
+        (again ? '<span class="pd-eff off">' + (reroll ? 'First roll: ' : 'Roll: ') + esc(again.label) + '</span>' : '') + '</div></div>';
+      return { id: 'issue', label: offer ? 'Issue · result · waiting for you' : 'Issue · result · board paused', title: esc(rec.title), counter: kindTag(rec) + '<span class="issue-badge">ISSUE</span>',
         body: issJob(rec, job) + '<p class="iss-text">' + esc(rec.text) + '</p>' +
-          '<div class="choices issue-choices iss-result' + (abv ? ' three' : '') + '" data-test="choices" data-result="' + st.kind + '"' + (again ? ' data-again="1"' : '') + '>' +
-          rec.options.map(function (op, i) { return issueCard(op, i, { chosen: i === rec.choice, outcome: o, stamp: st, again: !!again }); }).join('') +
+          '<div class="choices issue-choices iss-result' + (abv ? ' three' : covered ? ' one' : '') + '" data-test="choices" data-result="' + st.kind + '"' + (again ? ' data-again="1"' : '') + '>' +
+          (covered ? coveredCard(rec.covered, { stamp: st }) : rec.options.map(function (op, i) { return issueCard(op, i, { chosen: i === rec.choice, outcome: o, stamp: st, again: !!again, reroll: reroll }); }).join('')) +
           (abv ? abilityIssueCard(abv, { chosen: rec.choice === 2, stamp: st }) : '') + '</div>' +
           detail + (offer ? offerHtml(offer) : '') + '<p class="sr-only" role="status" aria-live="polite" data-test="issue-result-live"></p>',
         secondary: offer ? [secBtn('data-test="issue-accept" data-accept="1"', 'Accept result')] : undefined,
@@ -1955,7 +2060,7 @@
       const m = E.monthView(state);
       const top = reportTop(last);
       const spec = { id: mode, label: mode === 'draft' ? 'Week report · draft' : 'Week report · next week', title: top.title, counter: tokensCounter() };
-      const views = { equipped: equippedView(mode === 'week-ready', last), settlement: settlementView(last, top.closed, mode === 'week-ready') };
+      const views = { equipped: equippedView(mode === 'week-ready', last), settlement: settlementView(last, top.closed, mode === 'week-ready'), issues: issuesView(last) };
       if (mode === 'week-ready') {
         return tabbed(Object.assign(spec, {
           body: briefingHtml(),
@@ -2050,13 +2155,13 @@
       const wk = E.monthView(state).weekOfMonth;
       const weekStats = '<h3>' + esc(r.month) + ' Week ' + wk + '</h3>' + weekStrip(last, false) + settlementHtml(last);
       const pushed = '<h3>' + (state.runComplete ? 'Unfinished Jobs' : 'Pushed Jobs') + ' by milestone</h3>' + pushGroupsHtml(r);
-      const tabs = [['cards', 'Report', 'report-tab-report'], ['breakdown', 'Breakdown', 'recap-breakdown']];
+      const tabs = [['cards', 'Report', 'report-tab-report'], ['breakdown', 'Breakdown', 'recap-breakdown'], ['issues', 'Issues', 'report-issues']];
       if (!state.runComplete) {
         const next = E.monthView(state).nextName;
         return tabbed({ id: 'recap', label: 'Month closed', title: esc(r.month) + ' closed', body: monthBanner(r, index, true) +
             '<p>A miss does not end the run. ' + esc(next) + ' starts with fresh monthly counters. Outstanding raw shortfall and unfinished Jobs carry forward.</p>',
           primary: primaryBtn('data-test="recap-continue" data-continue="1"', 'Continue to ' + esc(next)) }, tabs,
-          { breakdown: '<div class="view-panel" data-test="breakdown-view" tabindex="0">' + weekStats + pushed + '</div>' });
+          { breakdown: '<div class="view-panel" data-test="breakdown-view" tabindex="0">' + weekStats + pushed + '</div>', issues: issuesView(last) });
       }
       const year = E.fiscalYearView(state);
       const met = state.monthResults.filter(function (x) { return x.met; }).length;
@@ -2070,7 +2175,7 @@
           ' + ' + (g.overshootShare * 100) + '% of the ' + fmt(over) + ' you beat it by, rounded to ' + g.roundTo + ')</span></p>' +
           '<p>The twelve monthly goals grow by the same factor. Your bonus bank (<b>' + fmt(state.bonusBank) + '</b>), tokens and unfinished Jobs carry over. ' +
           '<b>Perks reset:</b> every equipped card is cleared, and an opening draft follows, as before Year 1.</p></div>'
-        : '<p data-test="project-ended"><b>A missed year ends the Project.</b> A New Run starts again at Year 1 with the base goals and an empty bonus bank.</p>';
+        : '<p data-test="project-ended"><b>A missed year ends the Project.</b> A new run starts again at Year 1 with the base goals and an empty bonus bank.</p>';
       return tabbed(Object.assign(spec, {
         body: '<div class="month-banner year ' + (year.won ? 'met' : 'missed') + '" data-test="year-result"><div class="mb-row"><span class="mb-badge">' +
           (year.won ? 'ANNUAL GOAL MET ' + icon('check') : 'ANNUAL GOAL MISSED ' + icon('cross')) + '</span><span class="mb-text">' + fmt(year.raw) + ' / ' + fmt(year.target) + ' raw passings' +
@@ -2079,12 +2184,12 @@
           cell('Bonus this year', '<b>' + fmt(state.runTotals.bonusPassings) + '</b>') + cell('Bonus bank', '<b>' + fmt(state.bonusBank) + '</b>') + '</div>' +
           monthBanner(r, index, true) + next +
           '<p class="meta">' + seedLine() + '</p>',
-        secondary: [secBtn('data-test="recap-view-board" data-hide-recap="1" data-esc', 'View board'), secBtn('data-test="recap-newrun" data-sv="newrun"', 'New Run')],
+        secondary: [secBtn('data-test="recap-view-board" data-hide-recap="1" data-esc', 'View board'), secBtn('data-test="recap-newrun" data-sv="newrun"', 'New run')],
         tools: [secBtn('data-test="recap-export" data-sv="export"', 'Export backup')].concat(year.won ? [secBtn('data-test="recap-year-stats" data-sv="year-stats"', 'Year stats'),
           secBtn('data-test="recap-tree" data-sv="tree"', 'Tech tree')] : []),
         primary: year.won ? primaryBtn('data-test="recap-next-year" data-next-year="1"', 'Start Year ' + (year.year + 1))
           : primaryBtn('data-test="recap-year-stats" data-sv="year-stats"', 'View year stats') }), tabs,
-        { breakdown: '<div class="view-panel" data-test="breakdown-view" tabindex="0"><h3>Months</h3>' + monthsTable() + weekStats + pushed + '</div>' });
+        { breakdown: '<div class="view-panel" data-test="breakdown-view" tabindex="0"><h3>Months</h3>' + monthsTable() + weekStats + pushed + '</div>', issues: issuesView(last) });
     }
     return null;
   }
@@ -2135,7 +2240,8 @@
       // A new choice starts with nothing selected and the report's own view (not Equipped / Settlement). The key is
       // rebuilt with that view so the frame is drawn once.
       if (reportView !== 'cards') { reportView = 'cards'; lastOverlayKey = ''; return renderOverlay(); }
-      choiceKey = ck; choiceSel = mode === 'upgrade' ? upgradeSel : null;
+      // A covered issue (spec 5.3) has one card: it starts selected, so Continue is ready at once.
+      choiceKey = ck; choiceSel = mode === 'upgrade' ? upgradeSel : mode === 'issue' && state.issue && state.issue.covered ? '0' : null;
     }
     dlg.innerHTML = popupHtml(gamePopup(mode));
     overlay.hidden = false;
@@ -2252,8 +2358,8 @@
     const pending = !!rec.pending;
     issueHold = { id: rec.id + ':' + state.issueLog.length + (pending ? ':held' : ''), record: rec, abCard: abCard || null, pending: pending,
       token: pending ? null : SU.openPause(E, state, Date.now()), ready: false };
-    // Second Chance (cards v2): the lost first roll shows as "First roll", like Second Look's.
-    if (rec.outcome && rec.outcome.first) issueHold.again = rec.outcome.first;
+    // Second Chance (cards v2): the lost first roll shows as "First roll", like Second Look's (both real re-rolls).
+    if (rec.outcome && rec.outcome.first) { issueHold.again = rec.outcome.first; issueHold.reroll = true; }
     const hold = issueHold;
     setTimeout(function () { hold.ready = true; }, 0);
   }
@@ -2469,9 +2575,24 @@
       html += '<span class="ab-chip ms-' + stageId + '" data-test="ability-chip" data-ability="' + v.id + '" title="' + esc(v.name + ' running') + '">' + esc(AB_CHIP[v.id] + ' · ' + v.text) + '</span>';
     });
     const f = E.forecastView(state);
-    if (f && f.stage === stageId) html += '<span class="ab-flag" data-test="forecast-flag" data-stage="' + stageId + '">FORECAST · ISSUE HERE ' + (f.current ? 'THIS WEEK' : 'NEXT WEEK') + '</span>';
+    if (f && f.stage === stageId) {
+      html += '<span class="ab-flag" data-test="forecast-flag" data-stage="' + stageId + '" data-issue="' + esc(f.templateId || '') + '" title="' + esc(forecastLine(f)) + '">FORECAST · ' +
+        (f.title ? esc(f.title.toUpperCase()) + ' · ' : 'ISSUE HERE ') + (f.current ? 'THIS WEEK' : 'NEXT WEEK') + '</span>';
+    } else if (f && f.off && f.off.stage === stageId) {
+      // Build 18: an issue called off stays in its column as "Called off", naming the card, upgrade or ability.
+      html += '<span class="ab-flag off" data-test="forecast-flag" data-stage="' + stageId + '" data-issue="' + esc(f.off.templateId || '') + '" data-off="true" title="' + esc(forecastLine(f)) + '">FORECAST · CALLED OFF' +
+        (forecastBy(f) ? ' · ' + esc(forecastBy(f).toUpperCase()) : '') + '</span>';
+    }
     if (E.autoStages(state).indexOf(stageId) >= 0) html += autoIcon(stageId);
     return html;
+  }
+  // Forecast in words (the flag's hover, the phone note): the issue, its milestone, its week, and who called it off.
+  function forecastBy(f) { return f.off ? f.off.by || (f.off.why === 'noJob' ? 'no Job to take it' : '') : ''; }
+  function forecastLine(f) {
+    const when = f.current ? 'this week' : 'next week', ms = function (id) { return state.config.stages.find(function (st) { return st.id === id; }).name; };
+    if (f.stage) return 'Forecast: ' + (f.title || 'an issue') + ' in ' + ms(f.stage) + ' ' + when + '.';
+    if (f.off) return 'Forecast: ' + (f.off.title || 'the issue') + ' in ' + ms(f.off.stage) + ' ' + when + ', called off' + (f.off.by ? ' by ' + f.off.by : f.off.why === 'noJob' ? ': no Job to take it' : '') + '.';
+    return 'Forecast: no issue ' + when + '.';
   }
   // One stopwatch per milestone that auto-clicks: line D, an auto-clicking perk card (Crew Check-In), or both (their rates
   // add up). It pulses with each click (t0 / t1 flip on the click count).
@@ -2497,11 +2618,13 @@
   function abilityTab(stageId) {
     if (!state.abilities) return null;
     const chips = runningChips(stageId), f = E.forecastView(state);
-    return { label: chips.length ? AB_CHIP[chips[0].id] : f && f.stage === stageId ? (f.current ? 'this wk' : 'next wk') : null,
-      flag: !!(f && f.stage === stageId), auto: E.autoStages(state).indexOf(stageId) >= 0, run: chips.length > 0 };
+    const off = !!(f && !f.stage && f.off && f.off.stage === stageId);
+    return { label: chips.length ? AB_CHIP[chips[0].id] : f && f.stage === stageId ? (f.current ? 'this wk' : 'next wk') : off ? 'called off' : null,
+      flag: !!(f && f.stage === stageId), off: off, title: f && f.stage === stageId ? f.title : off ? f.off.title : null,
+      auto: E.autoStages(state).indexOf(stageId) >= 0, run: chips.length > 0 };
   }
-  // "No issue forecast" by the week title.
-  function forecastNone() { const f = state && E.forecastView(state); return !!(f && !f.stage); }
+  // "No issue forecast" by the week title (not when an issue was called off: its column says so).
+  function forecastNone() { const f = state && E.forecastView(state); return !!(f && !f.stage && !f.off); }
 
   // ---------- the issue popup's ability card and a held result ----------
   function abilityIssueCard(v, res) {
@@ -2541,6 +2664,8 @@
     issueHold = null;
     startResult(state.lastIssueResult, prev.abCard);
     issueHold.again = prev.record.outcome;
+    // "ROLLED AGAIN" only for a real re-roll (Second Look); Fast Resubmit and Rollback change the result without one.
+    issueHold.reroll = state.lastIssueResult.outcome.ability === 'second-look';
     render();
   }
 
@@ -2658,24 +2783,33 @@
   // outcome is in its tooltip (hover and focus) and read out by screen readers. Coloured by outcome: success (green),
   // failure (warn), Safe (brand). It sits in the band between the HUD and the board, clear of the route line and badges.
   function renderNotice() {
-    const r = state.lastIssueResult;
-    if (!r || r.id === lastNoticeId) return;
+    const r = state.lastIssueResult, phone = isPhone(), n = $('notice');
+    if (!r || (r.id === lastNoticeId && (n.hidden || n.dataset.phone === String(phone)))) return;
+    const again = r.id === lastNoticeId; // the same result, redrawn for the other layout
     lastNoticeId = r.id;
+    n.dataset.phone = String(phone);
     const o = r.outcome;
     // Build 14: an Issue ability chosen as the third card (choice 2) is shown by its name.
     const abName = r.choice === 2 && o.ability ? AB.get(o.ability).name : null;
-    const head = abName ? abName + ' used' : o.kind === 'safe' ? 'Safe choice' : 'Risky choice: ' + (o.success ? 'SUCCESS' : 'FAILURE') + ' (' + Math.round(r.options[r.choice].chance * 100) + '% success odds)';
-    const outcome = abName ? 'ability' : o.kind === 'safe' ? 'safe' : o.success ? 'success' : 'failed';
-    const badge = outcome === 'ability' ? esc(abName.toUpperCase()) + ' ' + icon('check') : outcome === 'safe' ? 'SAFE' : outcome === 'success' ? 'RISKY · SUCCESS ' + icon('check') : 'RISKY · FAILED ' + icon('cross');
+    // Step 3 (spec 3): the odds of the roll that decided it (a re-roll's own), and "Certain" under Rubber Stamp.
+    const odds = function () { return r.stamp ? 'Certain' : Math.round((typeof o.chance === 'number' ? o.chance : r.options[r.choice].chance) * 100) + '% success odds'; };
+    // A covered issue (spec 5.3) reads "Covered by <card>", in the Safe colours.
+    const head = abName ? abName + ' used' : o.kind === 'covered' ? o.label : o.kind === 'safe' ? (o.same ? 'Risky choice: same result either way' : 'Safe choice') : 'Risky choice: ' + (o.success ? 'SUCCESS' : 'FAILURE') + ' (' + odds() + ')';
+    const outcome = abName ? 'ability' : o.kind === 'safe' || o.kind === 'covered' ? 'safe' : o.success ? 'success' : 'failed';
+    const badge = outcome === 'ability' ? esc(abName.toUpperCase()) + ' ' + icon('check') : o.kind === 'covered' ? 'COVERED' : outcome === 'safe' ? 'SAFE' : outcome === 'success' ? 'RISKY · SUCCESS ' + icon('check') : 'RISKY · FAILED ' + icon('cross');
+    // The phone's strip is short: the result word (Safe reads SAFE, a covered issue COVERED, the rest the stamp's word) and the
+    // issue's name; on a narrow screen a long pair takes two lines in the same strip.
+    const small = o.kind === 'covered' ? 'COVERED' : outcome === 'safe' ? 'SAFE' : esc(FB.issueStamp(r).word);
     const full = head + '.|' + o.label + ': ' + o.consequences.join(' ');
+    const who = r.jobId || stageName(r.stage); // a milestone-wide issue (Build 18) names its milestone
     $('notice').className = 'toast-' + (outcome === 'ability' ? 'success' : outcome);
     $('notice').dataset.outcome = outcome;
-    $('notice').innerHTML = '<span class="toast-badge" data-test="issue-result-badge">' + badge + '</span>' +
-      '<span class="toast-text" tabindex="0" aria-describedby="perk-tip" data-test="issue-result-text" data-tip-title="' + esc(r.jobId + ' ' + r.title) + '" data-tip="' + esc(full) + '">' +
-      '<b>' + esc(r.jobId) + '</b> ' + esc(o.label) + '</span><span class="sr-only">' + esc(r.jobId + ' ' + r.title + '. ' + full.replace('|', ' ')) + '</span>' +
+    $('notice').innerHTML = '<span class="toast-badge" data-test="issue-result-badge">' + (phone ? small : badge) + '</span>' +
+      '<span class="toast-text" tabindex="0" aria-describedby="perk-tip" data-test="issue-result-text" data-tip-title="' + esc(who + ' ' + r.title) + '" data-tip="' + esc(full) + '">' +
+      (phone ? '<b>' + esc(r.title) + '</b>' : '<b>' + esc(who) + '</b> ' + esc(o.label)) + '</span><span class="sr-only">' + esc(who + ' ' + r.title + '. ' + full.replace('|', ' ')) + '</span>' +
       '<button class="ghost" data-test="issue-result-dismiss" data-dismiss="1" aria-label="Dismiss the issue result">OK</button>';
     $('notice').hidden = false;
-    stripAt.notice = Date.now();
+    if (!again) stripAt.notice = Date.now();
   }
   // Phone (Build 14.0): the strip above the stage badges shows one thing: the latest of the issue result toast and the HUD
   // message, or else the general notes, or nothing. It is one fixed-height row, so the badges and the column never move.
@@ -2702,7 +2836,7 @@
     // Tabs (stats, history, Menu): arrow keys, Home and End move between tabs and select them.
     const tab = ev.target.closest && ev.target.closest('[role="tab"]');
     if (tab && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].indexOf(ev.key) >= 0) {
-      const all = Array.prototype.slice.call(tab.parentNode.querySelectorAll('[role="tab"]'));
+      const all = Array.prototype.slice.call(tab.parentNode.querySelectorAll('[role="tab"]:not(:disabled)'));
       const i = all.indexOf(tab);
       const next = ev.key === 'Home' ? all[0] : ev.key === 'End' ? all[all.length - 1] : all[(i + (ev.key === 'ArrowRight' ? 1 : all.length - 1)) % all.length];
       ev.preventDefault();
@@ -2748,6 +2882,7 @@
     if (!isFinite(v) || v < 0) { t.value = state.config.stages[t.dataset.i][t.dataset.k]; return; }
     state.config.stages[t.dataset.i][t.dataset.k] = t.dataset.k === 'slots' ? Math.floor(v) : v;
     // Changed rules: recorded with the run so later stats can tell it apart from a standard run.
+    // (Saved as 'stage settings', as every build has; PM.stats.optionsText says it in the player's words.)
     if (run.customOptions.indexOf('stage settings') < 0) { run.customOptions.push('stage settings'); run.custom = true; }
     render();
   });
@@ -2807,7 +2942,7 @@
   }
   function syncTip() {
     const usable = el => el && el.isConnected && !el.closest('[inert]') ? el : null;
-    tipHover = usable(tipHover); tipFocus = usable(tipFocus); tipPress = usable(tipPress);
+    tipHover = usable(tipHover); tipFocus = usable(tipFocus); tipPress = usable(sameTile(tipPress));
     const target = tipPress || tipHover || tipFocus;
     if (!target || target === tipDismissed || drag) { tipEl.hidden = true; tipShown = null; return; }
     const key = target.dataset.perk ? '' : (target.dataset.tipTitle || '') + '|' + (target.dataset.tip || '');
@@ -3131,19 +3266,29 @@
   }
 
   // ---------- run panel ----------
-  function seedSourceText(src) { return src === 'chosen' ? 'chosen in New Run' : src === 'url' ? 'from the address bar' : 'random'; }
+  function seedSourceText(src) { return src === 'chosen' ? 'chosen in New run' : src === 'url' ? 'from the address bar' : 'random'; }
   function seedLine() { return 'Run seed <b>' + run.seed + '</b> (' + seedSourceText(run.seedSource) + ').'; }
-  function customText(r) { return r.custom ? 'Custom settings: ' + r.customOptions.join(', ') + '.' : 'Standard settings.'; }
+  function customText(r) { return r.custom ? 'Custom settings: ' + PM.stats.optionsText(r.customOptions) + '.' : 'Standard settings.'; }
   // The Menu's "Run and backup" tab.
   function runPanelHtml() {
+    // From the start screen with no run open in this tab: the saved run, if any, and what works without one.
+    if (!state) {
+      const sum = savedSummary();
+      return '<p>Idle PM <b>Build ' + esc(SV.BUILD) + '</b>. No run is open.</p>' +
+        '<p data-test="run-saved">' + (sum ? 'Saved run: <b>' + esc(sum.label) + '</b> (seed ' + sum.seed + '). It is not changed until you continue it, start a new run or load a backup.'
+          : saved ? 'The saved run can\'t be loaded.' : 'No saved run in this browser.') + '</p>' +
+        '<p class="meta">Year results and Settings belong to a run: press Continue or New run on the start screen first.</p>' +
+        '<div class="row-actions"><button class="ghost" data-test="run-export" data-run="export"' + (sum ? '' : ' disabled') + '>Export backup</button><button class="ghost" data-test="run-import" data-run="import">Import backup</button>' +
+        '<button class="ghost" data-test="run-newrun" data-run="newrun">New run</button><button class="ghost" data-test="run-history" data-run="history">Game history</button></div>';
+    }
     return '<p>Idle PM <b>Build ' + esc(SV.BUILD) + '</b>. This run started in Build ' + esc(run.build || 'unknown') + '.</p>' +
-      '<p>' + seedLine() + ' Replay it with the same seed in <b>New Run</b>. ' + esc(customText(run)) + '</p>' +
+      '<p>' + seedLine() + ' Replay it with the same seed in <b>New run</b>. ' + esc(customText(run)) + '</p>' +
       '<p>Autosave: <span id="run-status"></span></p>' +
       '<p class="meta">Saves in this browser at every step (start, pause, issue, report, draft) and every ' + (SV.CHECKPOINT_MS / 1000) + ' s while a week runs. ' +
       'Reloading or closing the tab saves first. If the browser crashes, a running week loses at most its last ' + (SV.CHECKPOINT_MS / 1000) + ' s. ' +
       'A running week always comes back paused.</p>' +
       '<div class="row-actions"><button class="ghost" data-test="run-export" data-run="export">Export backup</button><button class="ghost" data-test="run-import" data-run="import">Import backup</button>' +
-      '<button class="ghost" data-test="run-newrun" data-run="newrun">New Run</button><button class="ghost" data-test="run-history" data-run="history">Game history</button></div>';
+      '<button class="ghost" data-test="run-newrun" data-run="newrun">New run</button><button class="ghost" data-test="run-history" data-run="history">Game history</button></div>';
   }
   function clockText(ms) { return new Date(ms).toLocaleTimeString(); }
   function renderRunStatus() {
@@ -3155,7 +3300,7 @@
           : saveStatus.ok ? 'on, last saved ' + clockText(saveStatus.at) + '.' : 'on.';
   }
   function runAction(a) {
-    if (!state) return;
+    if (!state && !startUnder()) return;
     if (a === 'export') exportBackup();
     else if (a === 'import') $('import-file').click();
     else if (a === 'newrun') screenAction('newrun');
@@ -3197,7 +3342,8 @@
   });
   function importFailed(name, reason) {
     const text = 'Import failed for ' + name + ': ' + reason + ' Your current run was not changed.';
-    if (screen && (screen.mode === 'start' || screen.mode === 'confirm-import')) setScreen(Object.assign({}, screen.mode === 'start' ? screen : screen.back || { mode: 'start' }, { error: text }));
+    const at = screen && screen.mode === 'confirm-import' ? screen.back || { mode: 'start' } : screen;
+    if (at && (at.mode === 'start' || (at.mode === 'menu' && startUnder()))) setScreen(Object.assign({}, at, { error: text }));
     else showSaveNotice('import', text);
   }
 
@@ -3240,7 +3386,7 @@
   function summaryHtml(sum) {
     return '<div class="save-box"><p><b>' + esc(sum.label) + '</b></p><p>Seed <b>' + sum.seed + '</b> (' + esc(seedSourceText(sum.seedSource)) + ') &middot; ' +
       fmt(sum.rawPassings) + ' raw passings so far &middot; bonus bank ' + fmt(sum.bonusBank) + ' &middot; saved ' + esc(new Date(sum.savedAt).toLocaleString()) + ' &middot; started in Build ' + esc(sum.build) + '</p>' +
-      (sum.custom ? '<p class="meta">Custom settings: ' + esc(sum.customOptions.join(', ')) + '</p>' : '') + '</div>';
+      (sum.custom ? '<p class="meta">Custom settings: ' + esc(PM.stats.optionsText(sum.customOptions)) + '</p>' : '') + '</div>';
   }
   // New Run, confirmations, the other-tab notice, stats, history and the Menu: frame specs for popupHtml(). (The start
   // screen is its own layer since 17.1: see "the start screen" below.)
@@ -3248,7 +3394,7 @@
     const err = sc.error ? '<p class="form-error" role="alert">' + esc(sc.error) + '</p>' : '';
     const back = sc.back ? 'Back' : 'Close';
     if (sc.mode === 'newrun') {
-      return { id: 'newrun', label: 'New run', title: 'New Run',
+      return { id: 'newrun', label: 'New run', title: 'New run',
         body: '<form class="seed-form" id="seed-form" data-newrun novalidate>' +
           '<label for="seed-input">Seed (optional)<input id="seed-input" data-test="seed-input" name="seed" inputmode="numeric" autocomplete="off" spellcheck="false" data-autofocus value="' +
           esc(sc.value || '') + '"' + (sc.error ? ' aria-invalid="true" aria-describedby="seed-error"' : '') + '></label>' +
@@ -3263,7 +3409,8 @@
       const what = cur ? '<b>' + esc(cur.label) + '</b> (seed ' + cur.seed + ')' : 'the unreadable saved run';
       const body = sc.mode === 'confirm-new'
         ? '<p>Starting a new run ' + (sc.seed === null ? 'with a random seed' : 'with seed <b>' + sc.seed + '</b>') + ' replaces ' + what + '. This cannot be undone unless you export a backup first.</p>'
-        : '<p>' + esc(sc.file) + ' contains:</p>' + summaryHtml(SV.summarize(sc.env)) + '<p>Loading it replaces ' + what + '. Export a backup first if you want to keep it.</p>';
+        : '<p>' + esc(sc.file) + ' contains:</p>' + summaryHtml(SV.summarize(sc.env)) + '<p>Loading it replaces ' + what + '. Export a backup first if you want to keep it.</p>' +
+          (!state && ownerWatch && ownerWatch.owner ? '<p class="warn-line">' + esc(ownerText(true)) + ' Loading here takes control; the other tab stops and stops saving.</p>' : '');
       return { id: sc.mode, label: 'Confirm', title: sc.mode === 'confirm-new' ? 'Replace your run?' : 'Load this backup?', body: err + body,
         secondary: [secBtn('data-test="confirm-cancel" data-sv="back" data-autofocus data-esc', 'Cancel')],
         tools: [cur ? secBtn('data-test="confirm-export" data-sv="export"', 'Export backup first') : ''],
@@ -3293,11 +3440,11 @@
     return { id: 'none', label: '', title: '', body: '' };
   }
   // Tabs at the top of the body (role tablist; arrows, Home and End move), then one panel that scrolls by itself.
-  function tabsHtml(label, list, current, sv, hookPrefix, idPrefix, panelId) {
+  function tabsHtml(label, list, current, sv, hookPrefix, idPrefix, panelId, disabled) {
     return '<div role="tablist" class="tabs" aria-label="' + esc(label) + '">' + list.map(function (t) {
-      const on = t[0] === current;
+      const on = t[0] === current, off = !!(disabled && disabled.indexOf(t[0]) >= 0);
       return '<button role="tab" id="' + idPrefix + t[0] + '" data-test="' + (typeof hookPrefix === 'function' ? hookPrefix(t[0]) : hookPrefix + t[0]) + '" aria-selected="' + on + '" aria-controls="' + panelId +
-        '" tabindex="' + (on ? 0 : -1) + '" data-sv="' + sv + '" data-arg="' + t[0] + '"' + (on ? ' data-autofocus' : '') + '>' + esc(t[1]) + '</button>';
+        '" tabindex="' + (on ? 0 : -1) + '" data-sv="' + sv + '" data-arg="' + t[0] + '"' + (off ? ' disabled' : '') + (on ? ' data-autofocus' : '') + '>' + esc(t[1]) + '</button>';
     }).join('') + '</div>';
   }
   // Starting over discards progress only once the opening perk has been picked; a run still at the opening pick has none.
@@ -3314,10 +3461,11 @@
     if (a === 'stats-tab') { setScreen(Object.assign({}, screen, { tab: arg })); return; }
     if (a === 'history-view') { setScreen(Object.assign({}, screen, { view: arg })); return; }
     if (a === 'history-filter') { setScreen(Object.assign({}, screen, { filter: arg })); return; }
-    if (a === 'menu-tab') { setScreen(Object.assign({}, screen, { tab: arg })); return; }
+    if (a === 'menu-tab') { setScreen(Object.assign({}, screen, { tab: arg, error: null })); return; }
     if (a === 'history') { openInfo({ mode: 'history', view: 'games', filter: 'all' }); return; }
     if (a === 'year-stats') { openInfo({ mode: 'stats', tab: 'overview', source: 'current' }); return; }
     // From the Menu: Stats takes the Menu's place, so Close goes back to the board as the old top-bar button did.
+    if (a === 'menu-stats' && (!state || passive)) { const st = startStatsScreen(); if (st) setScreen(Object.assign(st, { back: screen.back })); return; } // from the start screen
     if (a === 'menu-stats') { setScreen({ mode: 'stats', tab: 'overview', source: 'current', back: screen.back }); return; }
     // 17.1: the start screen over the paused game, without a reload; Continue (or Escape) goes back to the game.
     if (a === 'menu-start') { setScreen({ mode: 'start', owner: null, error: null, value: '', back: null }); return; }
@@ -3420,10 +3568,13 @@
     const art = SS.lettering(kind), W = phone ? 366 : 660, Hh = phone ? 240 : 420;
     const tag = '<p class="st-tag st-up" id="st-tag" data-st-box="tag" style="' + stDelay(phone ? 2.8 : 3.1) + '">Run a network-upgrade project through a fiscal year.</p>';
     const back = phone ? '<rect class="st-fade st-back" x="24" y="70" width="318" height="88" style="animation-delay:1.30s"/>' : '<rect class="st-fade st-back" x="40" y="58" width="620" height="196" style="animation-delay:1.30s"/>';
+    // The game's own Menu (18.0). A phone has it in the sheet's top right corner, in sight without scrolling; the desktop
+    // sheet, which never scrolls, has it in the row with Stats and History.
+    const menu = '<button type="button" class="ghost st-btn' + (phone ? ' st-menu st-up' : '') + '" data-test="start-menu-button" data-st="menu" aria-haspopup="dialog"' + (phone ? ' style="' + stDelay(1.4) + '"' : '') + '>Menu</button>';
     let h = '<svg class="st-lines" aria-hidden="true" focusable="false"></svg>' +
       '<header class="st-head" data-st-box="head"><span class="label st-up st-sheetno" style="' + stDelay(1.4) + '">Sheet 00 · Start</span><h1 id="st-title" class="sr-only">Idle PM</h1>' +
       '<svg class="st-art" viewBox="0 0 ' + W + ' ' + Hh + '" aria-hidden="true" focusable="false"><defs>' + art.defs + '</defs>' + back + SS.route(kind) + art.body + '</svg>' +
-      (phone ? tag + '</header>' : '</header>' + tag);
+      (phone ? tag + menu + '</header>' : '</header>' + tag);
     // Saved run: the run to continue (the live run when opened from the Menu), or why there is none.
     const go = function (inner) { return '<span class="st-go">' + inner + '</span>'; };
     let sv = '<section class="st-panel st-saved" data-st-box="saved" data-test="start-saved" aria-labelledby="st-saved-l st-saved-h"><div class="st-in st-up" style="' + stDelay(1.7) + '">' +
@@ -3482,7 +3633,7 @@
     }
     lr += '</div></section>';
     const row = '<div class="st-row st-up" data-st-box="row" style="' + stDelay(2) + '"><button type="button" class="ghost st-btn" data-test="start-stats" data-st="stats"' + (m.stats ? '' : ' disabled') +
-      '>Stats</button><button type="button" class="ghost st-btn" data-test="start-history" data-st="history">History</button></div>';
+      '>Stats</button><button type="button" class="ghost st-btn" data-test="start-history" data-st="history">History</button>' + (phone ? '' : menu) + '</div>';
     const rev = '<svg class="st-rev" viewBox="0 0 20 17" aria-hidden="true" focusable="false"><path d="M10 1 L19 16 L1 16 Z"/><text x="10" y="14" text-anchor="middle">' + esc(String(SV.BUILD)) + '</text></svg>';
     const tb = phone
       ? '<div class="st-tb st-fade" data-st-box="tb" style="' + stDelay(1.7) + '"><b>IDLE PM</b><span>START</span><span>1:1</span><b data-test="start-release">' + esc(m.release) + '</b>' + rev + '</div>'
@@ -3615,7 +3766,8 @@
       : [P('saved', { main: true, delay: 1.3 }), P('new', { delay: 1.4 }), P('last', { pencil: true, delay: 1.45 }), P('tb', { delay: 1.5 })];
     const head = box.head, art = c.querySelector('.st-art');
     // The phone's drawing scales with the sheet's width (no transform on a phone, so its box is in the sheet's px).
-    const routeY = desk ? SS.ROUTE.desk.y : head.y + SS.ROUTE.phone.y * (art ? art.getBoundingClientRect().width / SS.SIZE.phone.w : 1);
+    // On a narrow one the route sits lower, by the space the header adds under it (styles.css .st-route).
+    const routeY = desk ? SS.ROUTE.desk.y : head.y + SS.ROUTE.phone.y * (art ? art.getBoundingClientRect().width / SS.SIZE.phone.w : 1) + parseFloat(getComputedStyle(c.querySelector('.st-head')).paddingBottom);
     const inner = desk ? 20 : 13;
     const spec = { cross: { y: routeY, from: inner + 6, to: cw - inner - 6, xs: desk ? [48, 640] : [28], top: inner + 6, bottom: ch - inner - 6 },
       backs: ['tag', 'saved', 'new', 'last', 'row', 'tb'].map(function (id) { return box[id]; }).filter(Boolean),
@@ -3637,6 +3789,8 @@
     if (a === 'continue') { if (state && !passive) closeScreen(); else screenAction('continue'); return; }
     if (a === 'stats') { const sc = startStatsScreen(); if (sc) setScreen(Object.assign(sc, { back: screen })); return; }
     if (a === 'history') { openInfo({ mode: 'history', view: 'games', filter: 'all' }); return; }
+    // 18.0: the game's own Menu. With no run open in this tab it is on Run and backup, and what needs a run is off.
+    if (a === 'menu') { openInfo({ mode: 'menu', tab: state && !passive ? 'year' : 'run' }); return; }
     screenAction(a, btn); // play-seed (New Run with the seed filled in), import (nothing saved), export-raw (an unreadable save)
   }
   // Input during the intro only skips it: the press that skips never reaches a button (its click is swallowed), and a
@@ -3792,7 +3946,8 @@
     // Line names in their colours, near where each leg leaves the node.
     L.names.forEach(function (nm) { labels += ttText(nm.x, nm.y, nm.text, 'tt-line', nm.anchor, 0, TR.LINE_COLORS[nm.line]); });
     // A selected triangle: ONE dashed boundary round the stretch it raises (15.3, src/tree.js raisedBounds), unbroken and
-    // with no tag (the details panel lists what is raised), and "CAPS +3" on a short leader beside the triangle. The
+    // with no tag (the details panel lists what is raised), and "CAPS +3" on a short leader beside the triangle ("CAPS +2/+3"
+    // where one has its own limit: Window Buffer). The
     // selected node: one boundary per line round the first upgrades (the ones its levels raise). Behind the lines, shapes
     // and labels.
     (TR.raisedBounds(stage, L.kind, sel) || []).forEach(function (b) {
@@ -3803,7 +3958,7 @@
       if (cp.label) {
         const c = ttColor(TR.node(sel));
         labels += '<path d="M' + cp.leader.map(function (q) { return q.join(' '); }).join(' L') + '" class="tt-leader" stroke="' + c + '" data-test="tree-caps-leader"/>' +
-          '<text x="' + cp.label.x + '" y="' + cp.label.y + '" class="tt-caps" data-test="tree-caps" text-anchor="' + cp.label.anchor + '" fill="' + c + '">CAPS +3</text>';
+          '<text x="' + cp.label.x + '" y="' + cp.label.y + '" class="tt-caps" data-test="tree-caps" text-anchor="' + cp.label.anchor + '" fill="' + c + '">' + cp.label.text + '</text>';
       }
     }
     // The unlocks, in line order (the Tab order): the node, line A, line B (branch A, then branch B), line C, line D.
@@ -3862,11 +4017,14 @@
     }
     if (n.kind === 'tri') {
       const own = TR.owned(state, n.id), add = state.config.tree.capPerTriangle;
+      // Window Buffer stops at its own limit (6 levels), so its raise is smaller (18.0).
+      const by = function (id) { return TR.raiseOf(id, state.config.tree.baseCaps, add); };
+      const adds = n.span.map(by).filter(function (v, i, a) { return a.indexOf(v) === i; }).sort().map(function (v) { return '+' + v; }).join('/');
       html += '<div class="tt-sec" data-test="tree-detail-caps">' + row('Raises', esc(n.span.map(function (id) { return TR.node(id).name; }).join(', ')), '', 'tree-detail-raises') +
-        '<span class="label">' + (own ? 'Level caps raised +' + add : 'Raises level caps +' + add) + '</span>' +
+        '<span class="label">' + (own ? 'Level caps raised ' : 'Raises level caps ') + adds + '</span>' +
         n.span.map(function (id) {
           const u = TR.node(id), l = TR.level(state, id), k = TR.cap(state, id);
-          return row(esc(u.name), own ? l + '/' + k : l + '/' + k + ' → ' + l + '/' + (k + add));
+          return row(esc(u.name), own ? l + '/' + k : l + '/' + k + ' → ' + l + '/' + (k + by(id)));
         }).join('') + '</div>';
     }
     const needs = n.needs ? TR.node(n.needs) : null;
@@ -4038,16 +4196,18 @@
   }
   // The Menu: Year results, Run and backup, Stage settings, as tabs. Each tab keeps the old panel's hooks: the tab button is
   // its toggle (year-results-toggle, run-panel-toggle, settings-panel-toggle), the panel its section (year-results, ...).
-  const MENU_TABS = [['year', 'Year results', 'year-results'], ['run', 'Run and backup', 'run-panel'], ['settings', 'Stage settings and seeds', 'settings-panel']];
+  const MENU_TABS = [['year', 'Year results', 'year-results'], ['run', 'Run and backup', 'run-panel'], ['settings', 'Settings and seeds', 'settings-panel']];
   function menuPopup(sc) {
-    const t = MENU_TABS.find(function (x) { return x[0] === sc.tab; }) || MENU_TABS[0];
+    // 18.0: also opened from the start screen (sc.back). With no run open in this tab, only Run and backup works.
+    const fromStart = !!startUnder(), open = !!state;
+    const t = MENU_TABS.find(function (x) { return x[0] === (open ? sc.tab : 'run'); }) || MENU_TABS[0];
     const panel = t[0] === 'year' ? yearHtml() : t[0] === 'run' ? runPanelHtml() : settingsHtml();
-    return { id: 'menu', label: 'Menu · seed ' + run.seed + ' · Build ' + esc(SV.BUILD), title: 'Menu', fill: true,
-      body: '<div class="menu-body" data-test="menu">' + tabsHtml('Menu sections', MENU_TABS, t[0], 'menu-tab', function (id) { return MENU_TABS.find(function (x) { return x[0] === id; })[2] + '-toggle'; }, 'mtab-', 'menu-panel') +
+    return { id: 'menu', label: 'Menu · ' + (open ? 'seed ' + run.seed + ' · ' : '') + 'Build ' + esc(SV.BUILD), title: 'Menu', fill: true,
+      body: (sc.error ? '<p class="form-error" role="alert" data-test="menu-error">' + esc(sc.error) + '</p>' : '') + '<div class="menu-body" data-test="menu">' + tabsHtml('Menu sections', MENU_TABS, t[0], 'menu-tab', function (id) { return MENU_TABS.find(function (x) { return x[0] === id; })[2] + '-toggle'; }, 'mtab-', 'menu-panel', open ? null : ['year', 'settings']) +
         '<div role="tabpanel" id="menu-panel" data-test="' + t[2] + '" data-panel="' + t[0] + '" class="tab-panel" tabindex="0" aria-labelledby="mtab-' + t[0] + '">' + panel + '</div></div>',
       // Stats moved here from the top bar in Build 15.0 (the Tech tree button took its place).
-      secondary: [secBtn('data-test="menu-stats" data-sv="menu-stats"', 'Stats'), secBtn('data-test="menu-start" data-sv="menu-start"', 'Start screen')],
-      primary: primaryBtn('data-test="menu-close" data-sv="close" data-esc', 'Close') };
+      secondary: [secBtn('data-test="menu-stats" data-sv="menu-stats"' + (open || startStatsScreen() ? '' : ' disabled'), 'Stats'), fromStart ? '' : secBtn('data-test="menu-start" data-sv="menu-start"', 'Start screen')],
+      primary: primaryBtn('data-test="menu-close" data-sv="close" data-esc', fromStart ? 'Back' : 'Close') };
   }
   // Clear past games; the current game's entry stays. Only the tab in control writes, so on the start screen this tab
   // takes the lock first (refused if another tab is live and in control).
@@ -4123,6 +4283,12 @@
     if (state.tree && state.tree.redrawn) {
       delete state.tree.redrawn;
       showSaveNotice('redrawn', 'The tech tree was redrawn. Your upgrades carried over; any levels above a new cap were refunded.');
+    }
+    // Build 18 (save.js migration 8 -> 9): Window Buffer tops out at level 6; a 7th level was refunded. Said once.
+    if (state.tree && state.tree.capRefund) {
+      const cr = state.tree.capRefund;
+      delete state.tree.capRefund;
+      showSaveNotice('redrawn', 'Window Buffer now tops out at level 6. Its 7th level was refunded: ' + fmt(cr.refund) + ' bonus passings.');
     }
     store.claim();
     lastSaveKey = null;

@@ -21,7 +21,7 @@ One dark theme. Surfaces climb from `bg-000` (ground) through `bg-100` (panels, 
 
 Reward and alert colors each have a `-deep` ground and a `-light` text partner. Use them as a set, for example a golden tile is `gold-deep` ground, `gold` ring and glow, `gold` number and `gold-light` small text.
 
-Issue results are colored by outcome: `success` / `success-deep` only for Risky rolls that succeed, `warn` / `warn-deep` for rolls that fail, and `brand` for Safe choices. `success` is never used for anything else. The result stamp (since 13.1) is `success`, `deny` and `filed` (see **Result stamp**).
+Issue results are colored by outcome: `success` / `success-deep` only for Risky rolls that succeed, `warn` / `warn-deep` for rolls that fail, and `brand` for Safe choices. `success` is never used for anything else. The result stamp (since 13.1) is `success`, `deny` and `filed` (see **Result stamp**); 18.0's CLEARED, on a covered issue's one card ("Covered by <card>", no roll), is `brand`, the Ready cards' violet.
 
 Status text on tiles: `alert-text` for blockers (No permit, Permits not reviewed), `scope-text` for Scope pending. (Crew Check-In's tile status went with the hover in 15.1: its clicks show on the column's stopwatch.)
 
@@ -156,7 +156,7 @@ Three textures, each with one job (`boards/R7-Texture.dc.html`). Never on text, 
 - **Widths (Build 16):** every popup is `popup-w` (880) wide except the tech tree and the Abilities picker, a draft of 4 or 5 cards (1040; 1200 with six cards in a row) and "Replace your reserved card?" (560).
 - **Fixed action bar:** `action-bar-h` tall, along the bottom, the same in every popup. Secondary actions sit on the left (Minimize, Skip draft, Back, Cancel). Tools follow after a divider (Reroll · 1 token, Upgrade perk · 2 tokens). The one primary action sits on the right in `brand` with `glow-brand`, named for what it does ("Take Critical Path II", "Continue to April").
 - **Choice cards** are playing cards, the same for the starting perk, the draft, Upgrade and Replace. Every perk card is the one card face (see **Perk cards** below).
-  - **Issue cards:** one fixed height. A SAFE or RISKY badge, the title, an odds bar (Safe one solid bar; Risky split success `success` / failure `warn` by its real odds), and each outcome as a big percentage beside what happens. Outcome text follows the perk rule: step down one size, then clamp with the full text in the card's tooltip.
+  - **Issue cards:** a minimum height, growing with their text; every card in the row takes the tallest card's height (18.0: their text is never cut). A SAFE or RISKY badge, the title, an odds bar (Safe one solid bar; Risky split success `success` / failure `warn` by its real odds), and each outcome as a big percentage beside what happens. Outcome text is never shrunk, clamped or cut: the card grows to fit it.
 - **Select, then confirm.** Nothing is selected when a popup opens and the primary is disabled. A click, Enter or Space selects a card: it lifts 10px with a "Selected" tab, and the others dim (about 50% opacity, desaturated). The arrow keys move the selection. The primary names the action ("Take Crew Productivity", "Choose Risky · roll"). A double click, or Enter on the selected card, takes it at once.
 - **Scrolling (15.1).** Only a popup that has reached the screen's height scrolls, and then only its body (a tabbed report: its tab area, under the tabs), up and down, never sideways. Stats, Game history and the Menu scroll in their own panels. Nothing inside a popup has a scroll box of its own.
 - **The week report** shows one slim strip (about 40px) with the week's numbers on one line: raw passings (week), bonus (week), month raw / goal, and the bonus bank. A tab row at the top of the body, **Report · Equipped n/6 · Settlement**, swaps the body in the same frame; **Back to report** (left of the action bar, or Escape) returns. Settlement holds the cleared Jobs, the bonuses, the raw plan and, at a month close, the pushed Jobs. The year result has **Report · Breakdown** the same way.
@@ -246,6 +246,16 @@ Confirming Safe or Risky no longer closes the issue at once: the same popup show
 - **Paused:** the board stays paused until it closes.
 - **Screen readers:** a polite live region in the popup announces the result once ("Approved: no delay.", "Denied: +1.5 day(s) of Construction work."). The toast is no longer a live region.
 - **Build 14:** an Issue ability chosen as the third card stamps its name (**EMERGENCY LOCATE**, 28px) in its milestone colour; a loss an After-a-loss ability covers is held (`feedback.shouldHoldResult`, true for a record with `pending`): see Abilities below.
+- **Covered issues (18.0, issues v2 spec 5.3):** when a card or upgrade makes the issue cost nothing whatever the choice (Crew on Standby, Easement Signed, TCP Pre-Approved, Clean Bill, the tree's Standby Crew), the popup shows **one card**, badge COVERED, "Covered by <card>" and its payout, already selected, with **Continue**: no roll, no Safe or Risky, no Issue ability. The result stamps **CLEARED** in `brand` (the Ready cards' violet), placed in the card's lower half on desktop so it covers no text; the toast badge reads COVERED. A Risky choice that ends exactly like Safe either way shows one row, "Same result either way", and confirms without a roll (FILED).
+
+## Issues on the board (18.0, `issues-v2.md`)
+
+- **CLEARED stamp:** the result stamp of a covered issue, in `brand` (violet, like the Ready cards). See "Covered issues" above.
+- **SLOW and STOPPED tags:** while an issue slows or stops a milestone, its column has an orange tag under its name, "SLOW 40% · 1.5 DAYS" or "STOPPED · 2 DAYS": the cards' warning tag (`warn`), with what is left of the time. Several slowdowns show as one tag; a stop wins over them. On a phone the milestone's tab says SLOW or STOPPED too.
+- **Milestone balloon:** a general note about a whole milestone (an open milestone-wide issue, a slowdown or a stop) has its numbered balloon on the column's badge, because there is no tile to pin it to. On a phone it is on the milestone's tab. The bottleneck keeps its own balloon beside its word.
+- **WEATHER tag:** a plain grey tag in the popup's header, for weather issues only.
+- **Issue cards never shrink or cut their text.** The card grows, and the other card in the row takes its height.
+- **Start screen Menu button:** a ghost button. On a phone it is 44px tall and sits in the sheet's top right corner, level with SHEET 00 · START, in place of that corner's registration mark. On desktop it is in the row with Stats and History. See `start-screen.md`.
 
 ## Abilities (Build 14, `abilities.md`)
 

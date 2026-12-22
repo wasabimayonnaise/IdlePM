@@ -157,7 +157,6 @@ function category(d) {
 function why(d, queueShare) {
   const e = (d.effects || [])[0] || {}, text = (d.trigger || '') + ' ' + (d.text || '');
   if (e.hook === 'click' || e.hook === 'auto') return 'Follow Ups: the autoplay never clicks';
-  if (d.stage === 'design' && (e.hook === 'risky' || (e.if && e.if.lostRisky))) return 'a Risky choice in Design: the autoplay takes Safe there';
   if (e.hook === 'risky') return 'a Risky choice (passive never takes one)';
   if (e.hook === 'issueOdds' || e.hook === 'issue') return 'issues of one milestone or one named issue';
   if (e.type === 'issueWorkCut') return 'an issue that adds this milestone\'s work';
@@ -226,7 +225,7 @@ function report(cur, cmp, defs, opt) {
   md += '- **Offered:** every card shown in a draft (the opening draft, each weekly and month-close draft, each reroll\'s new cards), per player-year. **Taken:** picked when offered.\n';
   md += replay ? '- **Acts:** each week a card is in effect, the week is replayed without it; if anything differs at the week\'s end, it acted that week (at most once a week). Year perks and Fiscal Close cards: acts per 48 weeks held; week and Ready cards: the share of the weeks they were in effect. Empty replays that differed: ' + cur.emptyDiffer + ' of ' + cur.replayWeeks + ' weeks (must be 0).\n'
     : '- **Acts:** not measured (`--no-replay`).\n';
-  md += '- **Caveats:** the autoplay never clicks, takes Safe on Design issues, and passive never takes Risky; a card\'s effect at the moment it is picked is not counted.' + (cmp ? ' The compared build is not replayed.' : '') + '\n\n';
+  md += '- **Caveats:** the autoplay never clicks, and passive never takes Risky; a card\'s effect at the moment it is picked is not counted.' + (cmp ? ' The compared build is not replayed.' : '') + '\n\n';
   md += '## Difficulty\n\n| Player | Year | Runs reaching it | Won | Avg raw | Avg bonus | Avg beat or miss of the goal | Months met |\n|---|---|---|---|---|---|---|---|\n';
   cur.diff.forEach((a) => {
     const b = cmp && cmp.diff.find((x) => x.st === a.st && x.y === a.y);

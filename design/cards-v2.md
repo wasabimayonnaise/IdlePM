@@ -132,7 +132,7 @@ P = year perk, W = week card. Flags: **16.3** = in the 16.3 game (id and numbers
 | # | Card | Kind | Effect (C / B / A / S) | Trigger | Flags |
 |---:|---|---|---|---|---|
 | 1 | Load Study Fast Track | P | Capacity Engineering works 10 / 20 / 35 / 50% faster. | Always on. | 16.3, Opening |
-| 2 | Survey Buffer | P | Issue-added Capacity Engineering work is reduced by 25 / 40 / 60 / 80%. | An issue adds Capacity Engineering work. | 16.3, Opening |
+| 2 | Survey Buffer | P | Work that issues add to Capacity Engineering is 25 / 40 / 60 / 80% smaller (not slot losses, slowdowns or stops; Issues v2). | An issue adds Capacity Engineering work. | 16.3, Opening |
 | 3 | Capacity Sign-off Bonus | P | +20 / 40 / 60 / 100 bonus passings once per multi-housing Job that completes Capacity Engineering. Paid when the whole Job clears. | A Job with 2+ housings completes Capacity Engineering. | 16.3 |
 | 4 | Hub Batch Review | P | 10 / 20 / 30 / 45% less Capacity Engineering work for a Job that starts Capacity Engineering right after a Job from the same hub. | Consecutive same-hub start in Capacity Engineering. | 16.3, Opening |
 | 5 | Stale Ticket Sweep | P | Jobs that waited 1+ day in the Capacity Engineering queue work 20 / 35 / 50 / 75% faster once started. | Job queued 1+ work day before starting Capacity Engineering. | 16.3, Opening |
@@ -174,18 +174,18 @@ P = year perk, W = week card. Flags: **16.3** = in the 16.3 game (id and numbers
 | # | Card | Kind | Effect (C / B / A / S) | Trigger | Flags |
 |---:|---|---|---|---|---|
 | 1 | Design Fast Track | P | Design works 10 / 20 / 35 / 50% faster. | Always on. | 16.3, Opening |
-| 2 | Redline Shield | P | Issue-added Design work is reduced by 25 / 40 / 60 / 80%. | An issue adds Design work. | 16.3, Opening |
+| 2 | Redline Shield | P | Work that issues add to Design is 25 / 40 / 60 / 80% smaller (not slot losses, slowdowns or stops; Issues v2). | An issue adds Design work. | 16.3, Opening |
 | 3 | Design Approval Bonus | P | +20 / 40 / 60 / 100 bonus passings once per multi-housing Job that completes Design. Paid when the whole Job clears. | A Job with 2+ housings completes Design. | 16.3 |
 | 4 | Hub Template Reuse | P | 10 / 20 / 30 / 45% less Design work for a Job that starts Design right after a Job from the same hub. | Consecutive same-hub start in Design. | 16.3, Opening |
 | 5 | Backlog Triage | P | Jobs that waited 1+ day in the Design queue work 20 / 35 / 50 / 75% faster once started. | Job queued 1+ work day before starting Design. | 16.3, Opening |
 | 6 | Simple Route Lane | P | Single-housing Jobs work 15 / 30 / 50 / 75% faster in Design. | Job has exactly 1 housing. | 16.3, Opening |
 | 7 | Redline Reader | P | Follow Ups on Design Jobs are worth 25 / 45 / 70 / 100% more, automatic ones too. | A Follow Up on a Design Job. | Opening |
 | 8 | Copy-Paste Engineering | P | A Job from the same hub as the last Job to finish Design starts Design 20 / 35 / 60 / 80% done. | A Job starts Design after one from its hub finished it. | ★ |
-| 9 | As-Built Library | P | Jobs sent back to Design redo it 25 / 45 / 70 / 100% faster. | A Job is sent back to Design. |  |
+| 9 | As-Built Library | P | Jobs sent back work 25 / 45 / 70 / 100% faster in the milestone they were sent back to, for that visit (Issues v2). | A Job sent back works where it was sent. |  |
 | 10 | Pole Loading Shortcut | P | Multi-housing Jobs work 10 / 20 / 30 / 40% faster in Design. | Job has 2+ housings. | Opening |
 | 11 | Satellite Walkout | P | Design issues are 10 / 20 / 30 / 40% less likely. | A Design issue is planned. |  |
 | 12 | Plan B Route | P | After a lost Risky choice on a Design issue, Design works 10 / 20 / 30 / 40% faster for the rest of the week. | A Design Risky choice is lost. |  |
-| 13 | Peer Pressure | P | A won Risky choice on a Design issue also takes 0.5 / 1 / 1.5 / 2 workday(s) off that Job's Design work. | A Design Risky choice is won. |  |
+| 13 | Peer Pressure | P | A won Risky choice on a Design issue also takes 0.5 / 1 / 1.5 / 2 workday(s) off that Job's Design work (not on issues that hit all of Design). | A Design Risky choice is won. |  |
 | 14 | Busy Board | P | While every Design slot is busy, Design works 10 / 20 / 30 / 40% faster. | Every Design slot is busy. |  |
 | 15 | Sheet Set Standards | P | Your Design week cards are 20 / 35 / 60 / 80% stronger. | A Design week card is in play. |  |
 | 16 | Senior Drafter | P | The oldest active Design Job works 50 / 90 / 145 / 200% faster. | Always on. | ★ |
@@ -193,7 +193,7 @@ P = year perk, W = week card. Flags: **16.3** = in the 16.3 game (id and numbers
 | 18 | Standard Details | P | Design works 2 / 4 / 6 / 8% faster for each Job that finished it this month (up to 5 Jobs). The count resets at each month's end. | A Job finishes Design. |  |
 | 19 | Deadline Panic | P | Design works 20 / 35 / 60 / 80% faster on Thursdays. | Thursday. |  |
 | 20 | Interns | P | +1 Design slot. A Job that starts in it works at 25 / 40 / 55 / 75% speed until it finishes Design. | A Job starts in the extra slot. |  |
-| 21 | Rubber Ducky Review | P | After a lost Risky choice on a Design issue, the next Design issue has a 50 / 65 / 80 / 100% chance to be called off. | A Design Risky choice is lost. |  |
+| 21 | Rubber Ducky Review | P | After a lost Risky choice on a Design issue, the next Design issue planned has a 50 / 65 / 80 / 100% chance to be called off. | A Design Risky choice is lost. |  |
 | 22 | Clean Plot | P | Jobs finishing Design need 5 / 10 / 15 / 20% less Permitting work. | A Job finishes Design and needs a permit. |  |
 | 23 | Macro Drafter | P | Follows up on the oldest Design Job automatically, 0.5 / 0.75 / 1 / 1.25 time(s) a second. | Always on while the week runs. |  |
 | 24 | Contract Drafters | W | +1 / 2 / 3 / 4 Design slot(s). | Always on during next week. | 16.3 |
@@ -205,8 +205,8 @@ P = year perk, W = week card. Flags: **16.3** = in the 16.3 game (id and numbers
 | 30 | Template Sprint | W | Jobs that start Design next week need 10 / 20 / 30 / 40% less Design work. | A Job starts Design next week. |  |
 | 31 | Stamp Day | W | Jobs finishing Design go to the front of the Permitting queue and start Permitting 10 / 20 / 30 / 40% done. | A Job finishes Design next week and needs a permit. | ★ |
 | 32 | Reviewer Back From PTO | W | 50 / 65 / 80 / 100% chance that a Design issue planned for next week is called off. | A Design issue is planned for next week. |  |
-| 33 | Second Chance | W | The next lost Risky choice on a Design issue is rolled again once, 5 / 10 / 15 / 20% more likely to win (up to an 80% chance). | The next Design Risky choice that is lost. | ★, Ready |
-| 34 | Easement Signed | W | The next Right-of-way conflict costs nothing, whatever you choose, and pays 20 / 35 / 60 / 80 bonus passings. | The next Right-of-way conflict. | Ready |
+| 33 | Second Chance | W | The next lost Risky choice on a Design issue is rolled again once, 5 / 10 / 15 / 20% more likely to win (up to a 95% chance; Issues v2). | The next Design Risky choice that is lost. | ★, Ready |
+| 34 | Easement Signed | W | The next Right-of-way conflict is covered: no delay, no choice, and it pays 20 / 35 / 60 / 80 bonus passings. | The next Right-of-way conflict. | Ready |
 | 35 | Field Day | W | Design does no work next week, Follow Ups included. Design issues are called off for 2 / 3 / 4 / 5 week(s), counting that one. | All next week, and the weeks after it. |  |
 
 ---
@@ -218,15 +218,15 @@ Only about 36% of Jobs need a permit, so these cards act on far fewer Jobs than 
 | # | Card | Kind | Effect (C / B / A / S) | Trigger | Flags |
 |---:|---|---|---|---|---|
 | 1 | Permit Expediter | P | Permitting works 10 / 20 / 35 / 50% faster. | Always on. | 16.3, Opening |
-| 2 | Resubmittal Kit | P | Issue-added Permitting work is reduced by 25 / 40 / 60 / 80%. | An issue adds Permitting work. | 16.3, Opening |
+| 2 | Resubmittal Kit | P | Work that issues add to Permitting is 25 / 40 / 60 / 80% smaller (not slot losses, slowdowns or stops; Issues v2). | An issue adds Permitting work. | 16.3, Opening |
 | 3 | Permit Issued Bonus | P | +20 / 40 / 60 / 100 bonus passings once per multi-housing Job that completes Permitting. Paid when the whole Job clears. | A Job with 2+ housings completes Permitting. | 16.3 |
 | 4 | Same-Municipality Bundle | P | 10 / 20 / 30 / 45% less Permitting work for a Job that starts Permitting right after a Job from the same hub. | Consecutive same-hub start in Permitting. | 16.3, Opening |
 | 5 | Aged Permit Escalation | P | Jobs that waited 1+ day in the Permitting queue work 20 / 35 / 50 / 75% faster once started. | Job queued 1+ work day before starting Permitting. | 16.3, Opening |
 | 6 | Over-the-Counter Lane | P | Single-housing Jobs work 15 / 30 / 50 / 75% faster in Permitting. | Job has exactly 1 housing. | 16.3, Opening |
 | 7 | Phone Tag Champion | P | Follow Ups on Permitting Jobs are worth 25 / 45 / 70 / 100% more, automatic ones too. | A Follow Up on a Permitting Job. | Opening |
-| 8 | Knows a Guy | P | City requests more drawings never sends a Job back to Design; it adds 1.5 / 1 / 0.75 / 0.5 workday(s) of Permitting work instead. | City requests more drawings. | ★ |
-| 9 | Traffic Control Templates | P | A lost Risky choice on Traffic control plan rejected gives its Permitting slot back 25 / 50 / 75 / 100% sooner (100%: no slot lost). | A Risky choice on Traffic control plan rejected is lost. |  |
-| 10 | Billable Revisions | P | Each Job sent back to Design for more drawings pays 30 / 55 / 85 / 120 bonus passings. | A Permitting Job is sent back to Design. |  |
+| 8 | Knows a Guy | P | Permitting issues never send a Job back; they add 1.5 / 1 / 0.8 / 0.5 workday(s) of Permitting work instead (Issues v2: every Permitting issue, Safe too). | A Permitting issue would send a Job back. | ★ |
+| 9 | Traffic Control Templates | P | A lost Risky choice on Traffic control plan rejected costs 25 / 40 / 60 / 80% less (Issues v2: its workdays and lost passings). | A Risky choice on Traffic control plan rejected is lost. |  |
+| 10 | Billable Revisions | P | Each Job sent back pays 60 / 110 / 170 / 240 bonus passings (Issues v2: any send-back). | A Job is sent back. |  |
 | 11 | Same-Day Permit | P | Single-housing Jobs have a 10 / 20 / 30 / 40% chance to finish Permitting the moment they start it. | A single-housing Job starts Permitting. | ★ |
 | 12 | Neighborhood Batch | P | While 2+ Jobs from the same hub are in Permitting, they work 10 / 20 / 30 / 40% faster. | 2+ Jobs from one hub are in Permitting. |  |
 | 13 | Auto-Dialer | P | Follows up on the oldest Permitting Job automatically, 0.5 / 0.75 / 1 / 1.25 time(s) a second. | Always on while the week runs. |  |
@@ -246,12 +246,12 @@ Only about 36% of Jobs need a permit, so these cards act on far fewer Jobs than 
 | 27 | Speed Dial | W | Each of your Follow Ups on a Permitting Job pays 1 / 2 / 3 / 4 bonus passing(s), up to 200 a week (your own clicks only). | Your Follow Up on a Permitting Job next week. |  |
 | 28 | Council Recess | W | No Permitting issues next week, but Permitting works 20 / 15 / 10 / 5% slower. | All next week. |  |
 | 29 | Expedite Fee | W | When next week starts, 1 / 2 / 3 / 4 queued Permitting Job(s) start 50% done for 50 bonus passings each, as many as the bank covers. | Start of next week. |  |
-| 30 | Resubmittal Day | W | Jobs back in Design for more drawings return to Permitting at once, their Permitting progress restored plus 10 / 20 / 30 / 40% more. | Next week, and Jobs already back in Design when it starts. | ★ |
+| 30 | Resubmittal Day | W | The next Job sent back returns at once to where it came from, its progress restored plus 10 / 20 / 30 / 40% more (Issues v2). | The next Job sent back. | ★, Ready |
 | 31 | Blanket Week | W | A Job that starts Permitting next week while another Job from its hub is there needs 20 / 30 / 45 / 60% less work. | A Job starts Permitting next week. |  |
 | 32 | Walk-In Window | W | Single-housing Jobs that start Permitting next week need 30 / 45 / 70 / 90% less Permitting work. | A single-housing Job starts Permitting next week. |  |
 | 33 | Holiday Week | W | Permitting does no work next week, Follow Ups included, then works 100 / 140 / 195 / 250% faster the week after. | Next week and the week after. | 2 weeks, tag HOLIDAY |
-| 34 | TCP Pre-Approved | W | The next Traffic control plan rejected costs nothing, whatever you choose, and pays 20 / 35 / 60 / 80 bonus passings. | The next Traffic control plan rejected. | Ready |
-| 35 | Lucky Stamp | W | The next lost Permitting Risky choice that would send a Job back to Design adds 1 / 0.75 / 0.5 / 0.25 workday(s) instead. | The next Permitting Risky loss that would send a Job back. | ★, Ready |
+| 34 | TCP Pre-Approved | W | The next Traffic control plan rejected is covered: no delay, no choice, and it pays 20 / 35 / 60 / 80 bonus passings. | The next Traffic control plan rejected. | Ready |
+| 35 | Lucky Stamp | W | The next lost Risky choice that would send a Job back, in any milestone, adds 1 / 0.8 / 0.5 / 0.3 workday(s) instead (Issues v2). | The next Risky loss that would send a Job back. | ★, Ready |
 
 ---
 
@@ -262,14 +262,14 @@ Construction works one housing at a time.
 | # | Card | Kind | Effect (C / B / A / S) | Trigger | Flags |
 |---:|---|---|---|---|---|
 | 1 | Crew Productivity | P | Construction works 10 / 20 / 35 / 50% faster. | Always on. | 16.3, Opening |
-| 2 | Locate Shield | P | Issue-added Construction work is reduced by 25 / 40 / 60 / 80%. | An issue adds Construction work. | 16.3, Opening |
+| 2 | Locate Shield | P | Work that issues add to Construction is 25 / 40 / 60 / 80% smaller (not slot losses, slowdowns or stops; Issues v2). | An issue adds Construction work. | 16.3, Opening |
 | 3 | Build Complete Bonus | P | +20 / 40 / 60 / 100 bonus passings once per multi-housing Job that completes Construction. Paid when the whole Job clears. | A Job with 2+ housings completes Construction. | 16.3 |
 | 4 | Crew Check-In | P | Follows up on the oldest Construction Job automatically, 1 / 1.25 / 2 / 2.5 time(s) a second. | Always on while the week runs. | 16.3 |
 | 5 | Hub Staging Yard | P | 10 / 20 / 30 / 45% less Construction work for a Job that starts Construction right after a Job from the same hub. | Consecutive same-hub start in Construction. | 16.3, Opening |
 | 6 | Idle Site Restart | P | Jobs that waited 1+ day in the Construction queue work 20 / 35 / 50 / 75% faster once started. | Job queued 1+ work day before starting Construction. | 16.3, Opening |
 | 7 | Single-Housing Crew | P | Single-housing Jobs work 15 / 30 / 50 / 75% faster in Construction. | Job has exactly 1 housing. | 16.3, Opening |
 | 8 | Foreman's Whistle | P | Follow Ups on Construction Jobs are worth 25 / 45 / 70 / 100% more, automatic ones too. | A Follow Up on a Construction Job. | Opening |
-| 9 | Hydro-Vac Truck | P | Locate miss is 50 / 65 / 80 / 100% less likely: a chance to call it off when it comes. | A Locate miss comes up. | ★ |
+| 9 | Hydro-Vac Truck | P | Locate miss is 50 / 65 / 80 / 100% less likely: a chance to call it off each time it is planned. | A Locate miss is planned. | ★ |
 | 10 | Boring Machine | P | Multi-housing Jobs work 10 / 20 / 30 / 40% faster in Construction. | Job has 2+ housings. | Opening |
 | 11 | Aerial Strand Crew | P | Each Job's first housing builds 20 / 35 / 60 / 80% faster. | A Job's first housing is built. |  |
 | 12 | Crew Morale | P | Each housing built this week makes Construction 1 / 1.5 / 2.5 / 3% faster for the rest of the week, up to 15%. | A housing is built. |  |
@@ -295,7 +295,7 @@ Construction works one housing at a time.
 | 32 | Punch-List Day | W | When next week ends, every Job with one housing left to build finishes it, if that housing is over 60 / 45 / 30 / 15% built. | The end of next week. | ★ |
 | 33 | Equipment Rental | W | Jobs with 3+ housings work 30 / 45 / 70 / 90% faster in Construction next week. | A Job with 3+ housings, next week. |  |
 | 34 | Inspector On Site | W | Jobs finishing Construction next week jump to the front of the Activation queue, and Activation works 10 / 20 / 30 / 40% faster on them. | A Job finishes Construction next week. |  |
-| 35 | Crew on Standby | W | The next Crew no-show costs nothing, whatever you choose, and pays 20 / 35 / 60 / 80 bonus passings. | The next Crew no-show. | Ready |
+| 35 | Crew on Standby | W | The next Crew no-show is covered: no delay, no choice, and it pays 20 / 35 / 60 / 80 bonus passings. | The next Crew no-show. | Ready |
 
 ---
 
@@ -306,13 +306,13 @@ Jobs clear and are scored here, so raw-passing effects pay out at once.
 | # | Card | Kind | Effect (C / B / A / S) | Trigger | Flags |
 |---:|---|---|---|---|---|
 | 1 | Splice Crew Surge | P | Activation works 10 / 20 / 35 / 50% faster. | Always on. | 16.3, Opening |
-| 2 | Light Level Buffer | P | Issue-added Activation work is reduced by 25 / 40 / 60 / 80%. | An issue adds Activation work. | 16.3, Opening |
+| 2 | Light Level Buffer | P | Work that issues add to Activation is 25 / 40 / 60 / 80% smaller (not slot losses, slowdowns or stops; Issues v2). | An issue adds Activation work. | 16.3, Opening |
 | 3 | Activation Credit | P | +20 / 40 / 60 / 100 bonus passings once per multi-housing Job that completes Activation. Paid when the whole Job clears. | A Job with 2+ housings completes Activation. | 16.3 |
 | 4 | Same-Hub Cut Night | P | 10 / 20 / 30 / 45% less Activation work for a Job that starts Activation right after a Job from the same hub. | Consecutive same-hub start in Activation. | 16.3, Opening |
 | 5 | Overdue Cut Priority | P | Jobs that waited 1+ day in the Activation queue work 20 / 35 / 50 / 75% faster once started. | Job queued 1+ work day before starting Activation. | 16.3, Opening |
 | 6 | Quick Cut Lane | P | Single-housing Jobs work 15 / 30 / 50 / 75% faster in Activation. | Job has exactly 1 housing. | 16.3, Opening |
 | 7 | Bridge Line Regular | P | Follow Ups on Activation Jobs are worth 25 / 45 / 70 / 100% more, automatic ones too. | A Follow Up on an Activation Job. | Opening |
-| 8 | Fusion Splicer | P | Light levels failing is 50 / 65 / 80 / 100% less likely: a chance to call it off when it comes. | Light levels failing comes up. | ★ |
+| 8 | Fusion Splicer | P | Light levels failing is 50 / 65 / 80 / 100% less likely: a chance to call it off each time it is planned. | Light levels failing is planned. | ★ |
 | 9 | Cut Sheet | P | Multi-housing Jobs work 10 / 20 / 30 / 40% faster in Activation. | Job has 2+ housings. | Opening |
 | 10 | Remote Turn-Up | P | Follows up on the oldest Activation Job automatically, 0.5 / 0.75 / 1 / 1.25 time(s) a second. | Always on while the week runs. |  |
 | 11 | Night Owl NOC | P | Activation works 20 / 35 / 60 / 80% faster on Wednesdays and Thursdays. | Wednesday and Thursday. |  |
@@ -333,7 +333,7 @@ Jobs clear and are scored here, so raw-passing effects pay out at once.
 | 26 | All-Night Cutover | W | Activation works 50 / 75 / 115 / 150% faster, but Construction has 1 slot fewer. | All next week. |  |
 | 27 | Hold Music | W | Follow Ups on Activation Jobs do 2 / 2.5 / 3 / 4 times the work, automatic ones too. | A Follow Up on an Activation Job next week. |  |
 | 28 | Change Freeze | W | No Activation issues next week; Activation has 1 slot fewer but works 5 / 10 / 15 / 20% faster. | All next week. |  |
-| 29 | Clean Bill | W | The next Activation issue costs nothing, whatever you choose, and pays 20 / 35 / 60 / 80 bonus passings. | The next Activation issue. | Ready |
+| 29 | Clean Bill | W | The next Activation issue is covered: no delay, no choice, and it pays 20 / 35 / 60 / 80 bonus passings. | The next Activation issue. | Ready |
 | 30 | Launch Week | W | Jobs clearing next week deliver 5 / 10 / 15 / 20% more raw passings. | A Job clears next week. | ★ |
 | 31 | Bonus Turn-Up | W | Each Job clearing next week pays 30 / 55 / 85 / 120 bonus passings. | A Job clears next week. |  |
 | 32 | Mass Cutover | W | When next week ends, every Activation Job over 85 / 75 / 65 / 55% done clears. | The end of next week. | ★ |

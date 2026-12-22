@@ -572,6 +572,9 @@ html:has(#overlay:not([hidden])) { overflow: hidden; }
 /* Outcome text follows the same rule as perk effects: step down one size, then clamp (full text in the card's tooltip). */
 .otext.eff-sm { font-size: 12px; line-height: 1.32; }
 .otext.eff-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+/* 18.0: an issue's cards (before and after choosing) never cut their text: each card is at least its old fixed height and
+   grows with its text, and the row's cards all take the tallest card's height (the flex row stretches them). */
+.choices.issue-choices > .ocard { height: auto; min-height: 264px; }
 .otext b { color: var(--ink); }
 /* Select, then confirm: the selected card lifts with a "Selected" tab; the others dim. */
 .choices:not(.has-sel) > :hover { transform: translateY(-3px); }
@@ -688,6 +691,11 @@ button.mcard { cursor: pointer; text-align: left; }
   box-shadow: 0 0 30px color-mix(in srgb, var(--sc) 40%, transparent); pointer-events: none; }
 .istamp.ist-approved { --sc: var(--success); }
 .istamp.ist-denied { --sc: var(--deny); }
+/* Issues v2 (spec 5.3): a covered issue's CLEARED stamp and its one card, in the Ready cards' violet. */
+.istamp.ist-cleared { --sc: var(--brand); }
+.ocard.o-covered > .istamp { top: 73%; } /* below the card's one line, in its empty lower half */
+/* Desktop: a taller card, so the stamp clears that line. */
+@media (min-width: 761px) { .choices.iss-result > .ocard.o-covered { min-height: 258px; } .choices.iss-result > .ocard.o-covered > .istamp { top: calc(100% - 66px); } }
 .istamp-ink { display: block; border: 4px solid var(--sc); border-radius: var(--radius-chip); padding: 10px 4px 10px 18px; padding-right: calc(18px - .14em); background: rgba(18,15,28,.9);
   font: 700 40px/1 var(--font-mono); letter-spacing: .14em; color: var(--sc); white-space: nowrap;
   -webkit-mask: var(--ink-mask) 0 0 / 64px 64px repeat; mask: var(--ink-mask) 0 0 / 64px 64px repeat; }
@@ -735,9 +743,10 @@ details summary { cursor: pointer; }
 .tabs { display: flex; gap: 2px; flex-wrap: wrap; flex: none; border-bottom: 1px solid var(--line-100); }
 .tabs [role="tab"] { min-height: 34px; padding: 0 12px; border-radius: 0; box-shadow: none; background: transparent; color: var(--ink-dim);
   font: 400 11px/1 var(--font-mono); letter-spacing: .1em; text-transform: uppercase; border-bottom: 2px solid transparent; margin-bottom: -1px; }
-.tabs [role="tab"]:hover { color: var(--ink); }
+.tabs [role="tab"]:not(:disabled):hover { color: var(--ink); }
 .tabs [role="tab"][aria-selected="true"] { color: var(--ink); border-bottom-color: var(--brand); }
 .tabs [role="tab"]:active { transform: none; }
+.tabs [role="tab"]:disabled { color: var(--ink-faint); cursor: default; } /* the Menu from the start screen: tabs that need a run */
 .tab-panel { overflow: auto; padding: 4px 2px 14px; }
 .tab-panel:focus-visible { outline: 2px solid var(--brand-light); outline-offset: -2px; }
 
@@ -935,6 +944,8 @@ details summary { cursor: pointer; }
 .ab-chip { font: 700 9px/1 var(--font-mono); letter-spacing: .05em; padding: 4px 6px; border-radius: var(--radius-chip); color: var(--bg-000); background: var(--ms); }
 .ab-flag { font: 700 9px/1 var(--font-mono); letter-spacing: .05em; padding: 4px 6px; border-radius: var(--radius-chip); color: var(--warn); box-shadow: inset 0 0 0 1px var(--warn);
   background: repeating-linear-gradient(45deg, rgba(255,138,92,.16) 0 4px, transparent 4px 8px); }
+.ab-flag { max-width: 100%; text-align: center; line-height: 1.2; }
+.ab-flag.off { color: var(--ink-dim); box-shadow: inset 0 0 0 1px var(--ink-dim); background: none; } /* Build 18: an issue called off */
 .ab-noflag { display: block; margin-top: 2px; font: 700 9px/1 var(--font-mono); letter-spacing: .05em; color: var(--ink-dim); }
 .ab-noflag[hidden] { display: none; }
 .ab-auto { display: inline-flex; width: 18px; height: 18px; align-items: center; justify-content: center; color: var(--ms); }
@@ -949,7 +960,7 @@ details summary { cursor: pointer; }
 .seg .iss { position: absolute; right: 0; top: 0; bottom: 0; background: repeating-linear-gradient(45deg, var(--warn) 0 2px, rgba(255,138,92,.35) 2px 4px); }
 /* The result popup at 1440 x 900 holds two consequence lines on the outcome and the offer strip (a held result). */
 .choices.iss-result { padding: 6px 0 8px; }
-.choices.iss-result > .ocard { height: 232px; }
+.choices.iss-result > .ocard { height: auto; min-height: 232px; }
 .choice-detail.iss-result-detail { padding: 9px 16px; gap: 2px; }
 .iss-result-detail .pd-eff { font-size: 13px; line-height: 1.35; }
 /* The issue popup's third card (an Issue ability) and the held result's offer strip. */
@@ -1078,6 +1089,7 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   #notice, .notes, #h-msg { grid-area: strip; align-self: start; margin: 8px 0 0; }
   #app:not([data-strip="notice"]) #notice, #app:not([data-strip="notes"]) .notes, #app:not([data-strip="msg"]) #h-msg { display: none; }
   #notice { position: static; max-width: none; }
+  .toast-text { white-space: normal; line-height: 13px; overflow: visible; }
   #save-notice { grid-area: save; margin: 8px 0 0; }
   #h-msg { position: static; height: 30px; max-width: none; padding: 0 10px; text-align: left; font-size: 12px; line-height: 30px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     background: var(--bg-100); box-shadow: inset 0 0 0 1px var(--line-200); border-radius: 0; }
@@ -1152,7 +1164,7 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   .q-divider::before { margin-left: -30px; width: 26px; }
   .qtile { -webkit-touch-callout: none; }
   /* The dock: Pause, one speed button (it cycles), Perks with the equipped count, the phase button. */
-  #dock { grid-area: dock; position: static; margin: 8px 0 0; padding: 7px; gap: 6px; max-width: none; flex-wrap: nowrap; }
+  #dock { grid-area: dock; position: relative; right: auto; bottom: auto; margin: 8px 0 0; padding: 7px; gap: 6px; max-width: none; flex-wrap: nowrap; }
   #h-speed-cycle, #h-perks { display: inline-flex; }
   .dock button { min-height: 46px; padding: 0 12px; }
   #h-pause { min-width: 0; }
@@ -1191,24 +1203,26 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   .ps-foot .pf-primary { flex: none; min-height: 46px; padding: 0 22px; box-shadow: var(--press), var(--glow-brand); }
   /* Build 14: the ability row above the dock (three equal buttons), its log line, and the stage tabs' ability marks. */
   #dock.has-abil { flex-wrap: wrap; }
-  .abil { order: -1; flex: 1 0 100%; }
+  .abil { order: -1; flex: 1 0 100%; min-width: 0; }
   .abil-div { display: none; }
-  /* Build 15.0: name and dot only (ui.js abilityButton), three equal shares of the row down to 360px; a long name ends in
-     an ellipsis. The state is in the long-press text. */
-  #h-abil .abtn { flex: 1 1 0; width: auto; min-width: 0; min-height: 44px; padding: 0 9px 0 10px; gap: 6px; }
+  /* Build 15.0: name and dot only (ui.js abilityButton), three equal shares of the row down to 320px. The state is in the
+     long-press text. 18.0: a name shows whole, on up to three lines, with the dot in the top right corner. */
+  #h-abil .abtn { flex: 1 1 0; width: auto; min-width: 0; min-height: 46px; padding: 3px 4px 3px 8px; gap: 0; }
   #h-abil .abtn .abtn-t { flex: 1 1 auto; min-width: 0; }
-  .abtn-n { font-size: 12px; }
+  #h-abil .abtn .abtn-i { position: absolute; top: 5px; right: 5px; width: 9px; height: 9px; }
+  .abtn-n { font-size: 12px; white-space: normal; overflow: visible; }
   #h-abil .abtn.st-running .abtn-i { background: var(--ms); }
   #h-abil .abtn.st-empty .abtn-i { border-style: dashed; }
   .ab-log { left: 0; right: 0; max-width: none; font-size: 11px; }
   .ab-head, .ab-noflag { display: none !important; } /* the phone shows Forecast on the stage badges; its clock block has no room */
   .stab-n.ab-run { color: var(--ms); }
   .stab-n.ab-fc { color: var(--warn); }
+  .stab-n.ab-fc.off { color: var(--ink-dim); }
   .stab .ab-auto { position: absolute; left: -7px; top: -7px; width: 14px; height: 14px; }
   .stab .ab-auto svg { width: 12px; height: 12px; }
   .choices.three > .ocard { width: auto; }
   .choices.iss-result { padding: 12px 0 14px; }
-  .choices.iss-result > .ocard { height: 156px; }
+  .choices.iss-result > .ocard { height: auto; min-height: 156px; }
   .choice-detail.iss-result-detail { padding: 12px 16px; }
   .ocard.o-ability .ofoot { font-size: 8px; }
   .ab-offer { margin-top: 6px; padding: 8px 10px; }
@@ -1307,6 +1321,7 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   .choices > .ocard { flex: 1 1 0; min-width: 0; width: auto; }
   .selt { bottom: -11px; font-size: 9px; padding: 4px 7px; }
   .ocard { height: 156px; padding: 12px 10px; gap: 8px; }
+  .choices.issue-choices > .ocard { height: auto; min-height: 156px; }
   .ocard[aria-checked="true"] { transform: translateY(-8px); }
   .choices.iss-result > .res-chosen, .choices.iss-result > .res-chosen:hover { transform: translateY(-8px); }
   .istamp, .istamp-ink { border-radius: var(--radius-chip); }
@@ -1385,7 +1400,7 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
    outcome box right under them. Shorter phones keep the layout above (it fits 375 x 667 without scrolling). */
 @media (max-width: 760px) and (min-height: 820px) { /* as the short-phone block: only phone-layout rules are named in it */
   .choices.issue-choices { padding-bottom: 4px; }
-  .choices.issue-choices > .ocard, .choices.iss-result > .ocard { height: 204px; padding: 14px 12px; gap: 10px; }
+  .choices.issue-choices > .ocard, .choices.iss-result > .ocard { height: auto; min-height: 204px; padding: 14px 12px; gap: 10px; }
   .choices.issue-choices .otitle { font-size: 16.5px; -webkit-line-clamp: 4; }
   .choices.issue-choices .opct { font-size: 21px; }
   .choices.issue-choices .obadge { font-size: 11px; }
@@ -1962,6 +1977,39 @@ button:not(.ghost):not(.mini):not(.res-btn):focus-visible { outline-color: var(-
 @media (prefers-reduced-motion: reduce) { .ctag.pulse { animation: none; } }
 .balloon.n-cards { color: var(--warn); }
 
+/* ---------- Build 18 step 5: issues on the board, in the popup and in the week report ---------- */
+.balloon.n-effects { color: var(--warn); }
+.badge > .pin.n-issue { right: auto; left: -30px; } /* a milestone-wide issue; the bottleneck's balloon is on the right */
+.stab .badge > .pin.n-issue { right: auto; left: -9px; }
+/* The warning tag of an issue's slowdown or stop, under the column's name. */
+.iss-fx { display: flex; align-items: center; justify-content: center; gap: 5px; margin-top: 2px; }
+.ctag.fx-tag { font-size: 10px; padding: 4px 6px; pointer-events: auto; }
+.kind-tag { flex: none; font: 700 11px/1 var(--font-mono); letter-spacing: .08em; color: var(--ink); background: var(--bg-400); border-radius: var(--radius-chip); padding: 5px 8px; }
+/* What cards and upgrades do to a choice, under its outcomes: whole text always. */
+.onotes { display: flex; flex-direction: column; gap: 4px; padding-top: 6px; border-top: 1px dashed var(--line-100); }
+.onote { font: 400 12px/1.35 var(--font-display); color: var(--brand-light); overflow-wrap: anywhere; }
+/* The week report's Issues tab. */
+.ir-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.ir { display: flex; flex-direction: column; gap: 4px; padding: 10px 14px; background: var(--bg-100); border-left: 4px solid var(--line-300); }
+.ir-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.ir-title { font: 700 15px/1.2 var(--font-display); }
+.ir-word { margin-left: auto; font: 700 11px/1 var(--font-mono); letter-spacing: .06em; padding: 4px 6px; color: var(--iw, var(--filed)); box-shadow: inset 0 0 0 1px currentColor; border-radius: var(--radius-chip); }
+.ir-word.w-approved, .ir-word.w-cleared { --iw: var(--success); }
+.ir-word.w-denied { --iw: var(--deny); }
+.ir-word.w-off { --iw: var(--ink-muted); }
+.ir-row { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 8px; align-items: baseline; font-size: 13px; line-height: 1.4; }
+.ir-row > span:last-child { overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .col-head:has(.iss-fx) { flex-wrap: wrap; row-gap: 4px; }
+  .iss-fx { flex: 1 0 100%; justify-content: flex-start; margin-top: 0; }
+  .ctag.fx-tag { font-size: 11px; }
+  .report-tabs { gap: 4px; }
+  .stab .badge > .pin.n-effects { right: -9px; left: auto; }
+}
+/* The bottleneck's note number beside its word, only on the phone while its tab shows a slowdown's number. */
+.neck-no { display: none; }
+@media (max-width: 760px) { .neck-no { display: inline-flex; width: 14px; height: 14px; font-size: 8px; letter-spacing: 0; vertical-align: 1px; } }
+
 /* ---------- 17.1: the start screen (design/start-screen.md; boards design/boards/start-screen-*.dc.html) ----------
    A drafted sheet over the dimmed, blurred board: desktop .st-desk is the boards' 1120 x 740 sheet, scaled down to fit
    (ui.js --st-scale, never up); phone .st-phone fills the screen less 12px each side. The layout (phone or not) comes from
@@ -2115,15 +2163,23 @@ html:has(#start:not([hidden]):not(.st-off)) { overflow: hidden; }
   scrollbar-width: thin; scrollbar-color: var(--line-300) transparent; }
 .st-phone .st-head { position: relative; width: 100%; height: auto; flex: none; }
 /* 17.1b: the gaps between the phone's blocks grow evenly to fill the sheet (minimums: under the route 4px, between panels
-   14px, above the buttons 8px); when the sheet is too short they stay at their minimum and the column scrolls. */
-.st-phone .st-fill { display: block; flex: 1 0 14px; }
+   10px, above the buttons 8px); when the sheet is too short they stay at their minimum and the column scrolls. */
+.st-phone .st-fill { display: block; flex: 1 0 10px; }
 .st-phone .st-fill-a { flex-basis: 4px; }
 .st-phone .st-fill-c { flex-basis: 8px; }
 .st-phone .st-art { height: auto; aspect-ratio: 366 / 240; }
-.st-phone .st-sheetno { left: 32px; top: 40px; }
+.st-phone .st-sheetno { left: 32px; top: 36px; }
+/* 18.0: the Menu button in the sheet's top right corner, level with the sheet number: 44px tall, for a thumb. */
+.st-phone .st-menu { position: absolute; right: 24px; top: 20px; min-height: 44px; min-width: 76px; padding: 0 14px; font-size: 14px; }
 /* The tagline sits between the name and the route (the phone board put it over the route line). */
-.st-phone .st-tag { left: 32px; right: 24px; top: 66%; font-size: min(12px, 3.1vw); line-height: 1.25; white-space: nowrap; }
-.st-phone .st-panel { position: relative; left: auto; top: auto; width: auto; height: auto; flex: none; margin: 0 24px; padding: 14px 16px; }
+.st-phone .st-tag { left: 32px; right: 24px; top: 66%; font-size: 12px; line-height: 1.25; white-space: nowrap; }
+/* Below 390px: two lines, never smaller. The route moves down with the header's extra space, so they have room. */
+@media (max-width: 389px) {
+  .st-phone .st-head { padding-bottom: 14px; }
+  .st-phone .st-route { transform: translateY(17px); } /* in the drawing's units: 14px at 320 wide */
+  .st-phone .st-tag { top: 62%; line-height: 1.2; white-space: normal; text-wrap: balance; }
+}
+.st-phone .st-panel { position: relative; left: auto; top: auto; width: auto; height: auto; flex: none; margin: 0 24px; padding: 12px 16px; }
 .st-phone .st-saved h2 { font-size: 24px; }
 .st-phone .st-meta { margin-top: 6px; font-size: 11px; }
 .st-phone .st-saved .st-go { margin-top: 12px; }
@@ -2143,7 +2199,7 @@ html:has(#start:not([hidden]):not(.st-off)) { overflow: hidden; }
 .st-phone .st-raw > span { font-size: 12px; }
 .st-phone .st-bar { height: 6px; }
 .st-phone .st-bar b { top: -4px; bottom: -4px; }
-.st-phone .st-stats { gap: 12px; margin-top: 1px; }
+.st-phone .st-stats { gap: 8px 12px; margin-top: 1px; flex-wrap: wrap; } /* 320px: Play this seed goes under the numbers */
 .st-phone .st-stat { gap: 3px; }
 .st-phone .st-stat b { font-size: 14px; }
 .st-phone .st-stat .label { font-size: 8px; white-space: nowrap; letter-spacing: .08em; }

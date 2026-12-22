@@ -29,7 +29,7 @@ This is a new build: bump `SV.BUILD`, add a save migration from Build 13, releas
 - **Buying an ability's triangle** puts the ability into the first empty slot automatically. If all three are full it stays unequipped (the picker shows it as owned).
 - **Equipping:** tap a card, then confirm ("Equip Forecast · slot 3"). Tapping a filled slot empties it. Equipping into a full set needs a slot emptied first.
 - **Empty slots** show in the dock only once the player owns at least one ability. Before that the dock shows no ability buttons at all.
-- **Years:** equipped abilities carry over between years with the tree. A missed year ends the Project as now; a New Run starts with nothing.
+- **Years:** equipped abilities carry over between years with the tree. A missed year ends the Project as now; a New run starts with nothing.
 
 ## 2. Cooldowns
 
@@ -69,19 +69,19 @@ Kinds: **Instant** (fire from the dock), **Armed** (fire from the dock, waits fo
 | Ability | Milestone | Triangle | Cooldown | Kind | Effect |
 |---|---|---|---|---|---|
 | Forecast | CE | Utilization Dashboard | 2w (was 4w) | Instant | Shows which milestone(s) next week's issue(s) will hit, if any |
-| Escalate | CE | War Room | 6w (was 8w) | Issue | The open CE issue's Risky roll is an automatic win |
+| Escalate | CE | War Room | 6w (was 8w) | Issue | The open CE issue's Risky choice wins without a roll, bonus included (Issues v2; not offered on a covered issue) |
 | Node Split | CE | Node Split Program | 5w (was 6w) | Instant | The next 5 Jobs to finish CE get +25% passings (was 3, +15%) |
 | Reroute | Design | Right-of-Way Desk | 4w (was 6w) | Issue | The open Design issue's Safe cost is cut by 75% (was halved) |
 | Second Look | Design | Peer Review | 4w (was 6w) | After a loss | A failed Design Risky roll is rolled again at +15% odds (15 percentage points, up to 95%; was the same odds) |
 | Redesign | Design | Value Engineering | 5w (was 6w) | Instant | The 2 Jobs in Design with the most housings get +30% passings (was 1 Job, +20%) |
-| Pre-Submittal Meeting | Permitting | Plan Checker Liaison | 5w (was 6w) | Armed | The next 2 Permitting issues are skipped (was 1) |
-| Fast Resubmit | Permitting | Revision Desk | 5w (was 8w) | After a loss | A Job sent back to Design stays in Permitting, progress kept |
+| Pre-Submittal Meeting | Permitting | Plan Checker Liaison | 5w (was 6w) | Armed | The next 2 Permitting issues planned are called off (was 1) |
+| Fast Resubmit | Permitting | Revision Desk | 5w (was 8w) | After a loss | A Job sent back by a lost roll stays put, progress kept |
 | Blanket Permit | Permitting | Master Agreement | 5w (was 6w) | Instant | The 4 Jobs at the front of the Permitting queue start 75% done (was 3, 50%) |
 | Spare Crew | Construction | Spare Crew | 4w (was 6w) | Instant | +3 Construction slots for the rest of the week (was +2) |
 | Emergency Locate | Construction | Utility Coordinator | 6w (was 8w) | Issue | The open Construction issue costs nothing |
 | Night Shift | Construction | Night Shift | 5w (was 6w) | Instant | Construction works at double speed for 3 workdays (was 2) |
 | Re-Splice | Activation | Light Meter | 5w (was 6w) | Instant | Removes all issue-added work from every Activation Job (was one Job) |
-| Rollback | Activation | NOC Liaison | 5w (was 8w) | After a loss | Undoes the added work from a failed Activation Risky roll |
+| Rollback | Activation | NOC Liaison | 5w (was 8w) | After a loss | Undoes the added work from a failed Activation Risky roll; slowdowns, stops and slot losses stay |
 | Launch Party | Activation | Launch Party | 5w (was 6w) | Instant | Jobs clearing in the next 3 workdays deliver +25% raw passings (was 2 workdays, +10%) |
 
 ### Details and targets
@@ -99,7 +99,7 @@ Kinds: **Instant** (fire from the dock), **Armed** (fire from the dock, waits fo
 ### Issue abilities (third card)
 
 - When an issue opens in a milestone, and an equipped Issue ability for that milestone is **ready**, the popup shows a third card beside Safe and Risky (`R7-Issue-Ability`): a "<MILESTONE> ABILITY" tag in the milestone colour, the ability name, a 100% bar, the outcome, and "Starts its N-week cooldown".
-  - Escalate: "Risky is an automatic win" and the Risky win outcome.
+  - Escalate: "Risky wins without a roll, bonus included" and the Risky win outcome. Issues v2: Escalate, Reroute and Emergency Locate are not offered on a covered issue (spec 5.3).
   - Reroute: the Safe outcome at a quarter of its cost.
   - Emergency Locate: "This issue costs nothing".
 - If that ability is **cooling**, the third card shows greyed with the 13.1 hatch and "Ready in Nw", and can't be picked.
@@ -111,7 +111,7 @@ Kinds: **Instant** (fire from the dock), **Armed** (fire from the dock, waits fo
 - When a result is a loss that an equipped, **ready** After-a-loss ability covers, the result popup **holds open** (13.1's hold hook) and shows the offer strip under the cards (`R7-Result-Ability`): "<MILESTONE> ABILITY · SLOT n", the ability name, one line on what it does, and "Starts its N-week cooldown".
   - Second Look: a Design Risky loss. Footer: "Accept result" and primary "Second Look · roll again". Rolling again uses the odds plus 15 percentage points (up to 95%; "at +15% odds"); the stamp lifts, the card rolls again, and the new stamp lands. The new result stands (no second offer).
   - Rollback: an Activation Risky loss. Primary "Rollback · undo the added work". The stamp changes to ROLLBACK in the Activation colour and the added work is removed.
-  - Fast Resubmit: a Permitting result that sends a Job back to Design. Primary "Fast Resubmit · skip the trip". The Job stays in Permitting with its progress kept.
+  - Fast Resubmit: a lost Risky roll that sends a Job back (18.0: from Permitting or Construction, to Design or Permitting). Primary "Fast Resubmit · skip the trip". The Job stays where it is with its progress kept.
 - "Accept result" (or closing) keeps the ability ready for the next time.
 - When no such ability is ready, the result shows with Continue (14.0 follow-up: it no longer closes by itself; see section 14).
 

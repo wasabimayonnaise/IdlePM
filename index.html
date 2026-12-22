@@ -9,7 +9,7 @@
     // The release: every file the game loads is fetched as name?v=RELEASE, so after a release no browser keeps using a cached
     // older file. This is the one place it is set. Bump it on every release: BUILD.N, where BUILD is SV.BUILD in src/save.js
     // and N counts the releases of that build (README, "Releasing"; a unit test checks it starts with the build).
-    window.IDLEPM_RELEASE = '17.1';
+    window.IDLEPM_RELEASE = '18.0';
     window.IDLEPM_FILES = ['config', 'scoring', 'stats', 'tree', 'abilities', 'engine', 'feedback', 'sheet', 'history', 'statsui', 'save', 'viewport', 'startmap', 'start', 'ui'];
     document.write('<link rel="stylesheet" href="styles.css?v=' + window.IDLEPM_RELEASE + '">');
   </script>
@@ -25,7 +25,7 @@
     <div id="queue-status" class="sr-only" data-test="queue-status" role="status" aria-live="polite"></div>
     <p id="queue-help" class="sr-only">Drag to a new place in the queue, or press the Up and Down arrows to move one place and Home to move to the top. Only while paused or between weeks.</p>
     <!-- Phone only (design/phone.md): the station badges as stage tabs on the route line; one stage column shows at a time. -->
-    <nav id="stage-tabs" class="stage-tabs" data-test="stage-tabs" role="tablist" aria-label="Stages"></nav>
+    <nav id="stage-tabs" class="stage-tabs" data-test="stage-tabs" role="tablist" aria-label="Milestones"></nav>
     <main id="board" data-test="board" aria-label="Board"></main>
     <section id="perks" data-test="perks" aria-label="Perks"></section>
     <div id="dock" class="dock framed" data-test="dock"></div>

@@ -192,7 +192,8 @@
   };
   function route(kind) {
     const R = ROUTE[kind];
-    let s = '<path class="st-ln" pathLength="1" d="M' + R.from + ' ' + R.y + ' H' + R.to + '" stroke="#2C2545" stroke-width="14" stroke-linecap="round" fill="none" style="animation-delay:1.45s;animation-duration:.7s"/>' +
+    // One group, so a narrow phone can move the whole route down (styles.css .st-route) and give the tagline its two lines.
+    let s = '<g class="st-route"><path class="st-ln" pathLength="1" d="M' + R.from + ' ' + R.y + ' H' + R.to + '" stroke="#2C2545" stroke-width="14" stroke-linecap="round" fill="none" style="animation-delay:1.45s;animation-duration:.7s"/>' +
       '<path class="st-dashes" d="M' + R.from + ' ' + R.y + ' H' + R.to + '" stroke="#6E58C8" stroke-width="3" stroke-dasharray="2 10" stroke-linecap="round" fill="none" style="animation-delay:2.05s"/>';
     STATIONS.forEach(function (st, i) {
       const x = Math.round(R.x + R.step * i), at = sec(1.6 + 0.1 * i);
@@ -206,10 +207,10 @@
       const a = R.x, b = Math.round(R.x + R.step * 4), y = R.y + 64, mid = (a + b) / 2;
       s += '<g class="st-fade" style="animation-delay:2.00s" stroke="#8A7FB5" stroke-opacity=".6" fill="none"><path d="M' + a + ' ' + (y - 10) + ' V' + (y + 5) + ' M' + b + ' ' + (y - 10) + ' V' + (y + 5) +
         ' M' + a + ' ' + y + ' H' + b + '"/><path d="M' + a + ' ' + y + ' l7 -3 M' + a + ' ' + y + ' l7 3 M' + b + ' ' + y + ' l-7 -3 M' + b + ' ' + y + ' l-7 3"/></g>' +
-        '<rect class="st-fade st-gap" x="' + (mid - 34) + '" y="' + (y - 7) + '" width="68" height="14" style="animation-delay:2.00s"/>' +
-        '<text class="st-fade st-dimtext" x="' + mid + '" y="' + (y + 4) + '" text-anchor="middle" letter-spacing="1" style="animation-delay:2.00s">' + STATIONS.length + ' STAGES</text>';
+        '<rect class="st-fade st-gap" x="' + (mid - 46) + '" y="' + (y - 7) + '" width="92" height="14" style="animation-delay:2.00s"/>' +
+        '<text class="st-fade st-dimtext" x="' + mid + '" y="' + (y + 4) + '" text-anchor="middle" letter-spacing="1" style="animation-delay:2.00s">' + STATIONS.length + ' MILESTONES</text>';
     }
-    return s;
+    return s + '</g>';
   }
 
   // ---------- the plant map ----------
@@ -278,11 +279,12 @@
       ' M' + x + ' ' + (y - 10) + ' V' + (y + 10) + '"/></g>';
   }
   // The sheet's border (an outer and an inner frame, both drawn in) and registration marks in its corners, for a w x h sheet.
+  // A phone's top right corner holds the Menu button instead of a mark (18.0).
   function sheetFrame(kind, w, h) {
     const desk = kind === 'desk', outer = desk ? 12 : 8, inner = desk ? 20 : 13, mark = desk ? 36 : 26;
     return boxLines(kind + ':outer', { x: outer, y: outer, w: w - 2 * outer, h: h - 2 * outer }, { color: '#6E58C8', width: desk ? 2.2 : 1.8, delay: 0.95, pencil: true }) +
       boxLines(kind + ':inner', { x: inner, y: inner, w: w - 2 * inner, h: h - 2 * inner }, { color: '#5A4C93', width: desk ? 1 : 0.9, delay: 1.05 }) +
-      regMark(mark, mark) + regMark(w - mark, mark) + regMark(mark, h - mark) + regMark(w - mark, h - mark);
+      regMark(mark, mark) + (desk ? regMark(w - mark, mark) : '') + regMark(mark, h - mark) + regMark(w - mark, h - mark);
   }
   // What lies on the sheet under the panels' text, for boxes measured by ui.js (px on the sheet): faint construction lines
   // (spec.cross: { y, from, to, xs, top, bottom }), a backing behind each box that keeps the plant map out from behind text

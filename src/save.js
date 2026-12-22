@@ -40,8 +40,8 @@
   'use strict';
 
   const FORMAT = 'idlepm-save';
-  const VERSION = 8;
-  const BUILD = '17';                  // game build; also recorded in each run's metadata when it starts
+  const VERSION = 9;
+  const BUILD = '18';                  // game build; also recorded in each run's metadata when it starts
   const KEYS = { run: 'idlepm:run', history: 'idlepm:history', historyDamaged: 'idlepm:history-damaged', lock: 'idlepm:lock', ping: 'idlepm:ping', probe: 'idlepm:probe' };
   const CHECKPOINT_MS = 5000;          // autosave interval while a week is running
   const MAX_IMPORT_CHARS = 20 * 1024 * 1024;
@@ -163,6 +163,54 @@
         (s.draft.offered || []).forEach(function (x) { if (shown.indexOf(x.familyId) < 0) shown.push(x.familyId); });
         s.draft.shown = shown;
       }
+      return e;
+    },
+    // v8 (Build 17) -> v9 (Build 18): issues v2. The run's issue rules are replaced with this build's (its weekly chance and
+    // timing kept, as a test option may have set them). An issue plan made already is kept as it was (a milestone, no
+    // issue named): it happens as in Build 17, the issue drawn when it fires, so a Forecast shown stays true. The repeat
+    // rules start from this year's issue log (and an open issue): each issue seen, and the last one in each milestone.
+    // The fun issues seen start empty. An open issue keeps its options and its held result, its effects translated one to
+    // one into Build 18's kinds (engine upgradeIssueKinds: City requests more drawings keeps its fixed 0.5-day redo).
+    8: function (e) {
+      e.version = 9;
+      const s = e.state, c = s.config, old = c.issues;
+      c.issues = JSON.parse(JSON.stringify(CFG.issues));
+      ['chance', 'earliest', 'latest', 'retryDays', 'lastRetry'].forEach(function (k) { if (typeof old[k] === 'number') c.issues[k] = old[k]; });
+      const seen = [], last = {};
+      s.issueLog.concat(s.issue ? [s.issue] : []).forEach(function (r) {
+        if (!r || typeof r.templateId !== 'string') return;
+        if (seen.indexOf(r.templateId) < 0) seen.push(r.templateId);
+        if (typeof r.stage === 'string') last[r.stage] = r.templateId;
+      });
+      s.issueSeenYear = seen; s.issueLast = last;
+      s.funSeen = []; s.funEver = [];
+      s.weekPlan = null;
+      if (s.nextIssuePlan === undefined) s.nextIssuePlan = null;
+      // An open issue keeps its options, in Build 18's effect kinds (spec 10.15).
+      E.upgradeIssueKinds(s);
+      // Issues v2 step 4 (spec 8): the run's card list is refreshed (the retuned cards' words and effects; every id is
+      // kept, so hands, the reserve and running cards keep working). Resubmittal Day is a Ready card now: a running or
+      // queued one is held as Ready instead (one per family, rule 14).
+      c.cardFamilies = JSON.parse(JSON.stringify(CFG.cardFamilies));
+      ['activeWeekCards', 'nextWeekCards'].forEach(function (k) {
+        if (!Array.isArray(s[k])) return;
+        s[k] = s[k].filter(function (card) {
+          const def = c.cardFamilies.find(function (f) { return f.id === card.familyId; });
+          if (!def || !def.ready) return true;
+          s.readyCards = s.readyCards || [];
+          if (!s.readyCards.some(function (r) { return r.familyId === card.familyId; })) s.readyCards.push({ familyId: card.familyId, rarity: card.rarity });
+          return false;
+        });
+      });
+      // Window Buffer tops out at 6 levels (spec 10.14): a 7th is removed and refunded at its plain price, like the Build 15
+      // redraw, and the board says so once (ui.js startRun).
+      const lv = (s.tree && s.tree.levels) || {};
+      let refund = 0, removed = 0;
+      Object.keys(lv).forEach(function (id) {
+        if (!TR.node(id)) return;
+        while (lv[id] > TR.cap(s, id)) { lv[id]--; removed++; refund += TR.price(s, id, lv[id], true); }
+      });
+      if (removed) { s.bonusBank += refund; s.tree.capRefund = { refund: refund, levels: removed }; }
       return e;
     }
   };
@@ -386,7 +434,11 @@
       ab.slots.filter(Boolean).length === new Set(ab.slots.filter(Boolean)).size && isObj(ab.readyAt) && Object.keys(ab.readyAt).every(known) &&
       isObj(ab.armed) && Object.keys(ab.armed).every(known) && Array.isArray(ab.effects) && ab.effects.every(function (fx) { return isObj(fx) && known(fx.id) && Array.isArray(fx.targets); }) &&
       Array.isArray(ab.log) && isObj(ab.auto) && typeof ab.auto.next === 'number' && isObj(ab.auto.count), 'the abilities are invalid');
-    check(s.nextIssuePlan === null || s.nextIssuePlan === undefined || (isObj(s.nextIssuePlan) && isInt(s.nextIssuePlan.week, 1) && isInt(s.nextIssuePlan.year, 1)), 'the issue plan is invalid');
+    const plan = function (p) { return p === null || (isObj(p) && isInt(p.week, 1) && isInt(p.year, 1) && (p.atMs === null || typeof p.atMs === 'number')); };
+    check(plan(s.nextIssuePlan) && plan(s.weekPlan) && (s.issuePlan === null || (isObj(s.issuePlan) && typeof s.issuePlan.atMs === 'number')), 'the issue plan is invalid');
+    const ids = function (list) { return Array.isArray(list) && list.every(function (x) { return typeof x === 'string'; }); };
+    check(ids(s.issueSeenYear) && isObj(s.issueLast) && ids(s.funSeen) && ids(s.funEver) &&
+      (s.testIssueNext === undefined || isInt(s.testIssueNext, 0)), 'the issues seen are invalid');
     check(s.phase !== 'draft' || (isObj(s.draft) && cards(s.draft.offered) && isInt(s.draft.free, 0) &&
       (s.draft.shown === undefined || (Array.isArray(s.draft.shown) && s.draft.shown.every(function (id) { return famIds.indexOf(id) >= 0; })))), 'the draft offers are missing');
     check(s.phase !== 'opening' || (isObj(s.opening) && cards(s.opening.offered)), 'the opening offers are missing');
@@ -422,6 +474,8 @@
     const hist = H.parse(env.history);
     delete env.history;
     try { env = migrate(env, options.migrations, target); } catch (e) { return { ok: false, reason: e.message }; }
+    // A version 9 save made before Build 18's effect kinds (an unreleased build's) gets them the same way; no change otherwise.
+    if (env.version === 9 && env.state && env.state.config) E.upgradeIssueKinds(env.state);
     try {
       validateRun(env.run);
       validateRawState(env.state);

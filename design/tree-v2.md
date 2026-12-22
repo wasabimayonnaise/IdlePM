@@ -101,7 +101,7 @@ Level 1 is today's effect. "Each further level" is the step. *(Balance)*
 | Design | Design Standards *(16.0)* | Design perks +10% *(15.1: no longer a perk slot)* | Design perks +5% |
 | PER | Permit Lead *(16.0)* | Upgrade tokens raise a card two tiers | 15% chance an upgrade uses no token |
 | PER | Resubmittal Record | Permitting Risky wins pay bonus; losses pay a quarter as much | Payout +50% |
-| PER | Paperless Filing | Jobs sent back for more drawings keep all Permitting progress | They redo Design 15% faster |
+| PER | Paperless Filing | Jobs sent back from Permitting keep all Permitting progress | Any Design redo is 15% faster |
 | PER | Friends at City Hall *(16.0)* | +1 token at a month close beaten by 10%+ | The threshold drops 2 points (8%, 6%…) |
 | CON | Construction Manager *(16.0)* | Once a month, keep one draft card in reserve | L2: twice a month; after that 20% chance the reserved card rises a tier |
 | CON | Zero Incident Record | Construction Risky wins pay bonus; a month with no Construction issue pays a large bonus | Both payouts +50% |
