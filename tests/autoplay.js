@@ -29,32 +29,39 @@
     });
   }
 
-  // An issue's effects in workdays lost (spec 7, Issues v2): work as its days (on every housing or every active Job it
-  // reaches); a slot loss as half its days; a slow or stop as its days x the milestone's active Jobs x the speed lost; lost
-  // passings as |pct|/100 x the Job's passings / 50 (Step 0 Q14); a send-back as its real redo (Design and Permitting
-  // work; from Permitting, the progress lost) plus a day in the queue; a bonus as -amount/100.
+  // What a workday is worth in each milestone, in Construction workdays (Issues v2, step 6b). Measured in Year 1 by giving
+  // one milestone the same delay in every issue: Construction is the bottleneck (a day costs about 28 raw passings); a day
+  // lost elsewhere is mostly made up while Jobs wait in the queues before Design and Construction.
+  const DAY = { ce: 0.1, design: 0.25, permit: 0.1, construction: 1, activation: 0.1 };
+  // An issue's effects in Construction workdays lost (spec 7, Issues v2): work as its days (on every housing or every active
+  // Job it reaches) x its milestone's DAY; a slot loss as 0.9 of its days; a slow or stop as its days x the units being
+  // worked on x 1.5 x the speed lost; lost passings as |pct|/100 x the Job's passings / 28; a send-back as its real redo
+  // (Design and Permitting work; from Permitting, the progress lost) plus a short wait; a bonus as -amount/100.
   function effectsCost(E, s, issue, effects) {
     const job = issue.jobId ? E.jobById(s, issue.jobId) : null;
     const actives = function (st) { return E.stageJobs(s, st).filter(function (j) { return E.activeCount(j) > 0; }); };
+    const units = function (st) { return actives(st).reduce(function (n, j) { return n + E.activeCount(j); }, 0); };
+    const w8 = function (st) { return DAY[st] === undefined ? 1 : DAY[st]; }, here = w8(issue.stage);
+    const later = function (st) { return w8(st) * 0.7; }; // further down the line: partly absorbed on the way there
     const open = function (j) { return j && j.h ? j.h.filter(function (h) { return !h.done; }).length : 1; };
     const days = function (e) { return e.days === 'week' ? Math.max(0, 5 * (1 - s.simMs / E.weekMs(s))) : e.days; };
     return effects.reduce(function (c, e) {
       switch (e.type) {
-        case 'delay': case 'other': return c + e.days;
-        case 'everyHousing': return c + e.days * open(job);
-        case 'later': return e.stage === 'permit' && job && job.permitRequired === false ? c : c + e.days * (e.perHousing && job ? job.housings : 1); // no permit: never there
+        case 'delay': case 'other': return c + e.days * here;
+        case 'everyHousing': return c + e.days * open(job) * here;
+        case 'later': return e.stage === 'permit' && job && job.permitRequired === false ? c : c + e.days * (e.perHousing && job ? (e.stage === issue.stage ? open(job) : job.housings) : 1) * later(e.stage); // no permit: never there
         case 'every': return c + actives(issue.stage).reduce(function (n, j) {
           return n + e.days * (e.carry === 'everyHousing' ? open(j) : e.carry === 'later' && e.perHousing ? j.housings : 1);
-        }, 0);
-        case 'slot': return c + e.days * 0.5 * Math.abs(e.add);
-        case 'slow': return c + days(e) * actives(e.stage || issue.stage).length * e.pct / 100;
-        case 'stop': return c + days(e) * actives(e.stage || issue.stage).length;
-        case 'passings': return job ? c - e.pct / 100 * job.passings / 50 : c;
+        }, 0) * (e.carry === 'later' ? later(e.stage) : here);
+        case 'slot': return c + e.days * 0.9 * Math.abs(e.add) * (e.stage && e.stage !== issue.stage ? later(e.stage) : here);
+        case 'slow': return c + days(e) * units(e.stage || issue.stage) * 1.5 * e.pct / 100 * w8(e.stage || issue.stage);
+        case 'stop': return c + days(e) * units(e.stage || issue.stage) * 1.5 * w8(e.stage || issue.stage);
+        case 'passings': return job ? c - e.pct / 100 * job.passings / 28 : c;
         case 'sendBack': {
           if (!job) return c;
           const w = E.sendBackWork(s, job, e);
           const lost = w.from === 'permit' && job.cur ? job.cur.progress * (1 - (w.keep || 0)) : 0;
-          return c + (w.design || 0) + (w.permit || 0) + lost + 1;
+          return c + (w.design || 0) * DAY.design + (w.permit || 0) * DAY.permit + lost * DAY.permit + 0.1;
         }
         case 'bonus': return c - (typeof e.amount === 'number' ? e.amount : (s.config.issues.bonus || {})[e.size] || 0) / 100;
         default: return c;
