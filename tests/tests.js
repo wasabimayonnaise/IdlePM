@@ -8056,6 +8056,12 @@
     });
   });
 
+  if (typeof module === 'object' && module.exports) test('special: a piece of the HP bar stays until the last of its HP is gone', function () {
+    const F = require('../src/specialfx.js'), left = [[320, 12], [319.9, 12], [293.4, 12], [293.3, 11], [160, 6], [26.7, 2], [26.6, 1], [0.1, 1], [0, 0], [-1, 0]];
+    left.forEach(function (x) { eq(F.cellsLeft(x[0], 320), x[1], x[0] + ' of 320'); });
+    eq(F.cellsLeft(0, 0), 0); assert(F.MAX_FX_PHONE < F.MAX_FX && F.MAX_FX <= 100);
+  });
+
   test('special: a save without Special Jobs (18.x, and 19.0 step 1) loads and gets them for the weeks still to come', function () {
     const plan = E.newRun(uiCfg(), { seed: 77 }).special.plan;
     [10, 9].forEach(function (version) {

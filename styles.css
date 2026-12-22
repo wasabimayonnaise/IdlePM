@@ -14,7 +14,7 @@
   --brand: #9B7BFF; --brand-light: #B79BFF; --brand-deep: #7B5CFF; --on-brand: #120F1C;
   --gold: #FFD54A; --gold-light: #FFE28A; --gold-deep: #3A2F14;
   --crystal: #39F2C3; --crystal-light: #8CF7DD; --crystal-deep: #123029;
-  --boss: #FF4D6D; --boss-light: #FFB0BF; --boss-deep: #3A1426;
+  --boss: #FF4D6D; --boss-light: #FFB0BF; --boss-deep: #3A1426; --boss-line: rgba(255,77,109,.45); --boss-done: #5A1C34;
   --rework: #FF4FB0; --rework-light: #FF8CCB; --rework-deep: #3A1230;
   --warn: #FF8A5C; --warn-deep: #2E1A22; --success: #5BE38A; --success-deep: #11291C; --alert-text: #FF9AAE; --scope-text: #FFC98A;
   --chip-raw: #5AB8FF; --chip-bonus: #FF6A8A;
@@ -322,17 +322,54 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .s-wait { color: var(--scope-text); letter-spacing: 0; } /* the longest status; it must fit beside the grip */
 .seg.idle { opacity: .55; }
 /* Drag grip: a 3 x 3 dot square at a queued tile's left edge, only while the queue can be reordered. */
-/* Special Jobs (Build 19 step 2): plain, readable tiles; their full look comes with steps 3 to 5. */
-.tile.sp-escalation { box-shadow: 0 0 0 2px var(--boss); } .tile.sp-golden { box-shadow: 0 0 0 2px var(--gold); }
-.tile.sp-escalation:hover { box-shadow: 0 0 0 3px var(--boss); } .tile.sp-golden:hover { box-shadow: 0 0 0 3px var(--gold); }
+/* The Escalation (Build 19 step 3; design/career-design/playable/special-jobs.css): a red ring with corner marks, a red strip,
+   an HP bar in 12 pieces, the work bar's message and the milestones on its way. Hatching (--hatch, set by ui.js) thickens as
+   the HP drops. Every line may wrap: its text is never cut off or shrunk. */
+.job.sp-boss { margin: 4px 3px 6px; }
+.tile.sp-escalation { --bring: 0 0 0 3px var(--boss), var(--glow-boss); position: relative; gap: 7px; padding: 11px 11px 13px; box-shadow: var(--press), var(--bring);
+  background: repeating-linear-gradient(135deg, rgba(255,77,109,var(--hatch,.06)) 0 2px, transparent 2px 9px), var(--boss-deep); }
+.tile.sp-escalation:hover { box-shadow: var(--press), var(--bring); }
+.tile.sp-escalation.fight:active:not([aria-disabled="true"]) { transform: none; box-shadow: var(--pressed), var(--bring); } /* the jolt answers the press */
+.tile.sp-escalation.low { animation: boss-low .5s steps(2) infinite; }
+.tile.sp-escalation.low.calm { animation: none; }
+@keyframes boss-low { 50% { box-shadow: var(--press), 0 0 0 3px #fff, 0 0 34px rgba(255,77,109,.9); } }
+.sp-corner { position: absolute; width: 12px; height: 12px; border: 2px solid var(--boss); }
+.sp-corner.a { left: -7px; top: -7px; border-right: 0; border-bottom: 0; } .sp-corner.b { right: -7px; bottom: -7px; border-left: 0; border-top: 0; }
+.sp-strip { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 3px 6px; margin: -11px -11px 0; padding: 6px 11px; background: var(--boss); color: var(--on-brand); font: 700 11px/1 var(--font-mono); text-transform: uppercase; white-space: nowrap; }
+.sp-strip b { letter-spacing: .1em; }
+.tile.sp-escalation .t-top { flex-wrap: wrap; gap: 2px 6px; }
+.tile.sp-escalation .tile-id, .tile.sp-escalation .sp-lab { color: var(--boss-light); }
+.tile.sp-escalation .tile-number { font-size: 30px; line-height: 30px; color: #fff; }
+.tile.sp-escalation .t-name { color: var(--ink); white-space: normal; overflow: visible; }
+.sp-lab { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 6px; font: 700 10px/1.1 var(--font-mono); letter-spacing: .04em; text-transform: uppercase; }
+.tile.sp-escalation.hold .sp-work { color: var(--gold-light); }
+.sp-hp { display: flex; gap: 2px; height: 16px; }
+.sp-hp span { position: relative; flex: 1; background: var(--bg-500); }
+.sp-hp i { position: absolute; inset: 0 auto 0 0; background: var(--boss); box-shadow: inset 0 3px 0 rgba(255,255,255,.28), inset 0 -3px 0 rgba(0,0,0,.25); }
+.sp-path { display: flex; flex-wrap: wrap; gap: 3px; }
+.sp-path em { flex: 1 0 auto; min-width: 18px; text-align: center; font: 700 9px/16px var(--font-mono); font-style: normal; color: var(--boss-light); box-shadow: inset 0 0 0 1px var(--boss-line); }
+.sp-path em.now { background: var(--boss); color: var(--on-brand); box-shadow: none; }
+.sp-path em.ok { background: var(--boss-done); color: #fff; box-shadow: none; }
+.tile.sp-escalation .t-foot, .tile.sp-escalation .t-status { flex-wrap: wrap; white-space: normal; overflow: visible; color: var(--boss-light); }
+/* Waiting in a queue (a milestone with no usable slot): the same red, no HP to hit. */
+.qtile.sp-escalation { margin: 2px; box-shadow: 0 0 0 2px var(--boss); background: var(--boss-deep); }
+.qtile.sp-escalation .sp-strip { margin: -6px -9px 2px; padding: 5px 9px; }
+.qtile.sp-escalation .q-top { flex-wrap: wrap; } .qtile.sp-escalation .t-name { white-space: normal; overflow: visible; }
+.qtile.sp-escalation :is(.q-num, .tile-id, .q-pass, .q-pass small, .t-name) { color: var(--boss-light); }
+/* A phone tab: where the Escalation is, a red diamond at the badge's foot. */
+.boss-mark { position: absolute; left: 50%; bottom: -8px; width: 11px; height: 11px; margin-left: -6px; background: var(--boss); border: 2px solid var(--bg-000); box-sizing: content-box; transform: rotate(45deg); }
+
+/* The Golden Job (still plain until step 4). */
+.tile.sp-golden { box-shadow: 0 0 0 2px var(--gold); }
+.tile.sp-golden:hover { box-shadow: 0 0 0 3px var(--gold); }
 .sp-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 6px; font: 700 11px/14px var(--font-mono); text-transform: uppercase; }
-.sp-escalation .sp-head b, .sp-escalation .sp-word { color: var(--alert-text); } .sp-golden .sp-head b, .sp-golden .sp-word { color: var(--gold); }
+.sp-golden .sp-head b, .sp-golden .sp-word { color: var(--gold); }
 .sp-head span { color: var(--ink); white-space: nowrap; }
 .sp-line { font: 700 11px/14px var(--font-mono); color: var(--ink); text-transform: uppercase; }
 .sp-bar { display: block; height: 10px; background: var(--bg-000); box-shadow: inset 0 0 0 1px var(--line-200); }
-.sp-bar i { display: block; height: 100%; background: var(--gold); } .sp-escalation .sp-bar i { background: var(--boss); }
+.sp-bar i { display: block; height: 100%; background: var(--gold); }
 .qtile .sp-word { font: 700 10px/14px var(--font-mono); text-transform: uppercase; }
-.qtile.sp-escalation { box-shadow: 0 0 0 1px var(--boss); } .qtile.sp-golden { box-shadow: 0 0 0 1px var(--gold); }
+.qtile.sp-golden { box-shadow: 0 0 0 1px var(--gold); }
 .ret { margin-left: 5px; font: 700 9px/1 var(--font-mono); letter-spacing: .04em; color: var(--ink); }
 .bin-lost { color: var(--alert-text); margin-top: 4px; }
 .rw-missed td { color: var(--alert-text); }
@@ -455,6 +492,25 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 #fx-layer { position: fixed; inset: 0; pointer-events: none; z-index: 30; overflow: hidden; }
 .fx-bubble { position: fixed; transform: translate(-50%, -100%); font: 700 18px/18px var(--font-mono); color: var(--brand-light); white-space: nowrap;
   text-shadow: 0 0 10px rgba(155,123,255,.8), 0 1px 0 var(--bg-000); animation: fx-rise .9s ease-out forwards; }
+/* Special Jobs' effects (src/specialfx.js): damage numbers, sparks, pieces, the band and the stamp. */
+.fx-bubble.hit { color: #fff; text-shadow: 2px 2px 0 var(--on-brand), -1px -1px 0 var(--on-brand), 1px -1px 0 var(--on-brand), -1px 1px 0 var(--on-brand); animation: fx-hit .48s ease-out forwards; }
+.fx-bubble.hit.auto { color: var(--brand-light); font-size: 16px; animation: fx-rise .9s ease-out forwards; }
+.fx-bubble.hit.still { animation: fx-fade .9s linear forwards; }
+@keyframes fx-hit { from { opacity: 1; transform: translate(-50%, -100%) scale(1.5); } 50% { opacity: 1; transform: translate(calc(-50% + var(--dx, 0px) / 2), calc(-100% - 34px)); } to { opacity: 0; transform: translate(calc(-50% + var(--dx, 0px)), calc(-100% - 70px)) scale(.9); } }
+@keyframes fx-fade { from, 50% { opacity: 1; } to { opacity: 0; } }
+.sfx { position: absolute; }
+.sfx-spark { height: 2px; transform-origin: 0 50%; }
+.sfx-chunk { background: var(--boss); box-shadow: inset 0 3px 0 rgba(255,255,255,.28); }
+.sfx-flash { inset: 0; }
+.sfx-word { font: 700 26px/1 var(--font-mono); white-space: nowrap; text-shadow: 2px 2px 0 var(--on-brand), -1px -1px 0 var(--on-brand), 1px -1px 0 var(--on-brand), -1px 1px 0 var(--on-brand); }
+.sfx-band { left: -6%; right: -6%; top: 46%; padding: 16px 0; text-align: center; font: 700 clamp(24px, 5vw, 62px)/1 var(--font-display); letter-spacing: .04em; color: var(--on-brand); background: var(--boss);
+  border-block: 4px solid var(--on-brand); outline: 3px solid var(--boss); }
+.sfx-band small { display: block; margin-top: 8px; font: 700 clamp(12px, 1.3vw, 17px)/1.2 var(--font-mono); letter-spacing: .06em; text-transform: uppercase; }
+.sfx-stamp { left: 50%; top: 48%; padding: 20px 30px; text-align: center; background: rgba(18,15,28,.94); border: 6px solid var(--k); color: var(--k); box-shadow: 0 0 0 4px var(--on-brand), 0 0 0 6px var(--k), 0 0 80px -10px var(--k);
+  font: 700 clamp(26px, 4.6vw, 58px)/1.05 var(--font-mono); letter-spacing: .08em; white-space: nowrap; }
+.sfx-stamp small { display: block; margin-top: 10px; font: 700 clamp(15px, 1.9vw, 25px)/1.2 var(--font-mono); letter-spacing: .02em; color: var(--gold); }
+.sfx-ring { outline: 3px solid var(--brand-light); outline-offset: 2px; }
+.sfx-slide > .qtile { background: var(--bg-300); color: var(--ink); box-shadow: 0 0 0 2px var(--brand-light), var(--press); }
 @keyframes fx-rise { from { opacity: 1; transform: translate(-50%, -100%); } to { opacity: 0; transform: translate(-50%, calc(-100% - 36px)); } }
 
 /* ---------- shared tooltip (perks, tiles, goal bar, chart months) ---------- */
@@ -1162,6 +1218,7 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   .stab.cleared .badge { border-color: var(--gold); color: var(--gold); font-size: 16px; }
   .stab.cleared.on .badge { background: var(--gold); color: var(--on-brand); }
   .stab.cleared.on::after { border-top-color: var(--gold); }
+  .tile.sp-escalation { padding: 12px 12px 14px; } .tile.sp-escalation .sp-strip { margin: -12px -12px 0; padding: 7px 12px; } .sp-hp { height: 18px; } .sfx-stamp { padding: 16px; }
   .stab-n { font-size: 9px; line-height: 10px; white-space: nowrap; }
   .stab-n.neck-label { font-size: 8px; letter-spacing: 0; } /* "BOTTLENECK" stays within its tab at 360px */
   /* The open column: its name with slot dots and multiplier, then the column, which scrolls by itself. */

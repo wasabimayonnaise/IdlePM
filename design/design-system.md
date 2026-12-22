@@ -284,7 +284,7 @@ Confirming Safe or Risky no longer closes the issue at once: the same popup show
 | Hover | `brand-light` ring (since 15.1 hovering a Job does nothing else; Crew Check-In auto-clicks without it) |
 | Pressed | `pressed` lip, translateY(3px) scale(.97), `brand-light` 2px ring + `glow-brand`, a `pop` floats up |
 | Golden | `gold-deep` ground, `gold` 2px ring + `glow-gold`, gold number, "GOLDEN ×3" |
-| Escalation | `boss-deep` ground, `boss` 3px ring + `glow-boss`, ESCALATION badge, bigger number, HP bar (12px) |
+| Escalation | `boss-deep` ground with diagonal hatching that thickens as HP drops, `boss` 3px ring + `glow-boss` and two corner marks, a `boss` strip (ESCALATION, DUE N DAYS), number 30px, an HP bar in 12 pieces (16px, phone 18px), the work bar with its message, the milestone path (`boss-done`, `boss`, `boss-line`). Under 20% HP the ring pulses white. Its text wraps, and is never cut off or shrunk. `boss` red and `warn` orange are close for red-green colour blindness, so red never stands alone: it always comes with the word, the strip or the corner marks |
 | Rework (floats) | `rework-deep` ground, `rework` ring + pulsing `glow-rework`, countdown, a pip per click left |
 | Blocked | normal tile with `alert-text` status line |
 | Queued | not shown as tiles; counted in the deck |

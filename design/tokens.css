@@ -28,6 +28,8 @@
   --boss: #FF4D6D;
   --boss-light: #FFB0BF;
   --boss-deep: #3A1426;
+  --boss-line: rgba(255,77,109,0.45);
+  --boss-done: #5A1C34;
   --rework: #FF4FB0;
   --rework-light: #FF8CCB;
   --rework-deep: #3A1230;

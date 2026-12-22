@@ -3,7 +3,7 @@
   'use strict';
   const PM = window.IdlePM;
   const E = PM.engine;
-  const FB = PM.feedback;
+  const FB = PM.feedback, FX = PM.specialfx;
   const SH = PM.sheet;
   const SV = PM.save;
   const ST = PM.stats, H = PM.history, SU = PM.statsui;
@@ -671,12 +671,21 @@
   function specialLines(sv) {
     if (!sv) return '';
     const bar = function (share) { return '<span class="sp-bar"><i style="width:' + (Math.max(0, Math.min(1, share)) * 100).toFixed(1) + '%"></i></span>'; };
-    if (sv.kind === 'escalation') {
-      const gone = !(sv.hp > 0);
-      return '<span class="sp-head" data-test="special-head"><b>Escalation</b><span>' + dueText(sv.dueDays) + '</span></span>' + bar(sv.max ? sv.hp / sv.max : 0) +
-        '<span class="sp-line" data-test="special-line">' + (gone ? 'HP gone: clicks add work' : (sv.workDone ? 'Work done: HP left ' : 'HP ') + fmtHit(sv.hp) + '/' + fmt(sv.max)) + '</span>';
-    }
     return '<span class="sp-head" data-test="special-head"><b>Golden ×' + multText(sv.mult) + '</b><span>+' + fmt(sv.bonus) + (sv.estimate ? ' est' : '') + ' bonus</span></span>' + bar(sv.meter / sv.full) + (sv.meter >= sv.full ? '<span class="sp-line" data-test="special-line">×3: clicks add work</span>' : '');
+  }
+  // The Escalation's tile (19.0 step 3): the red strip with its due date, the HP bar in 12 pieces, what the work bar says,
+  // and the milestones on its way (no Permitting once the Job is known not to need it).
+  function bossStrip(sv) { return '<span class="sp-strip" data-test="special-head"><b>Escalation</b><span>' + dueText(sv.dueDays) + '</span></span>'; }
+  function bossHp(sv) {
+    let cells = '';
+    for (let i = 0; i < FX.CELLS; i++) cells += '<span><i style="width:' + (Math.max(0, Math.min(1, (sv.max ? sv.hp / sv.max : 0) * FX.CELLS - i)) * 100).toFixed(0) + '%"></i></span>';
+    return '<span class="sp-lab"><span>HP</span><span data-test="special-hp">' + fmtHit(sv.hp) + '/' + fmt(sv.max) + '</span></span><span class="sp-hp" data-test="special-cells">' + cells + '</span>' +
+      '<span class="sp-lab sp-work" data-test="special-line">' + (!(sv.hp > 0) ? 'HP gone: clicks add work' : sv.workDone ? 'Work done: HP left' : 'Work') + '</span>';
+  }
+  function bossPath(job, stageId) {
+    const known = !job.scoped || job.scopeRevealed;
+    const way = state.config.stages.filter(function (s) { return s.id !== 'permit' || !known || job.permitRequired !== false; }), at = way.findIndex(function (s) { return s.id === stageId; });
+    return '<span class="sp-path" data-test="special-path">' + way.map(function (s, i) { return '<em' + (i < at ? ' class="ok"' : i === at ? ' class="now"' : '') + '>' + STATION[s.id] + '</em>'; }).join('') + '</span>';
   }
   function fmtHit(n) { return n % 1 ? n.toFixed(1) : fmt(n); }
   function specialSay(sv) {
@@ -703,14 +712,16 @@
       return '<span class="seg' + (u.done ? ' done' : u.active ? '' : ' idle') + '"><i style="width:' + pct.toFixed(1) + '%"></i>' + iss + '</span>';
     }).join('');
     const tgt = state.abilities && abilityTargetOf(job, stageId);
-    return '<div class="job' + (tgt ? ' ab-target' : '') + (movable ? ' has-grip" data-queue-item="' + esc(job.id) : '') + '" data-test="job" data-job="' + esc(job.id) + '"><button type="button" class="job-follow tile' + (movable ? ' has-grip' : '') + (sv ? ' sp sp-' + sv.kind : '') + '" data-test="job-follow"' + (sv ? ' data-special="' + sv.kind + '"' : '') + ' data-follow-up="' + esc(job.id) +
+    const left01 = boss && sv.max ? sv.hp / sv.max : 0;
+    return '<div class="job' + (boss ? ' sp-boss' : '') + (tgt ? ' ab-target' : '') + (movable ? ' has-grip" data-queue-item="' + esc(job.id) : '') + '" data-test="job" data-job="' + esc(job.id) + '"><button type="button" class="job-follow tile' + (movable ? ' has-grip' : '') + (sv ? ' sp sp-' + sv.kind : '') + (boss ? (sv.hp > 0 ? ' fight' + (left01 < 0.2 ? ' low' : '') + (sv.workDone ? ' hold' : '') : '') + (reducedMotion() ? ' calm' : '') + '" style="--hatch:' + (0.06 + 0.3 * (1 - left01)).toFixed(2) : '') + '" data-test="job-follow"' + (sv ? ' data-special="' + sv.kind + '"' : '') + ' data-follow-up="' + esc(job.id) +
       '" data-follow-stage="' + esc(stageId) + '" aria-label="' + (sv && (sv.kind === 'escalation' ? sv.hp > 0 : sv.meter < sv.full) ? 'Hit ' : 'Follow Up on ') + esc(job.id + specialSay(sv) + (job.returned ? ', returned' : '') + ', ' + fmt(job.passings) + (est ? ' estimated' : '') + ' passings, ' + job.name + ', ' + job.hub) +
       (st ? ', ' + esc(st.text) : '') + '" aria-describedby="perk-tip"' + (fu.available ? '' : ' aria-disabled="true"') +
       ' data-tip-title="' + esc(job.id + ' · ' + job.name) + '" data-tip="' + jobTip(job, v, fu, stageId) + '">' +
+      (boss ? '<span class="sp-corner a"></span><span class="sp-corner b"></span>' + bossStrip(sv) : '') +
       '<span class="t-top"><span class="tile-id">' + esc(job.id) + returnedTag(job) + '</span><span class="tile-number">' + fmt(job.passings) + (est ? '<small>est</small>' : '') + '</span></span>' +
       '<span class="t-name">' + esc(job.name) + ' · ' + esc(job.hub) + '</span>' +
-      specialLines(sv) + '<span class="t-bars">' + segs + '</span>' +
-      '<span class="t-foot">' + left + (st ? '<span class="t-status s-' + st.kind + '">' + esc(st.text) + '</span>' : '') + '</span></button>' +
+      (boss ? bossHp(sv) : specialLines(sv)) + '<span class="t-bars">' + segs + '</span>' + (boss ? bossPath(job, stageId) : '') +
+      (boss && !st && !job.h ? '' : '<span class="t-foot">' + left + (st ? '<span class="t-status s-' + st.kind + '">' + esc(st.text) + '</span>' : '') + '</span>') + '</button>' +
       (movable ? grip(job, qpos, order.length) : '') + (state.issue && state.issue.jobId === job.id ? balloon('issue', true) : '') + '</div>';
   }
   // The drag grip (a 3 x 3 dot square): drag it to move the Job in its stage's queue, or focus it and use Up, Down and Home.
@@ -727,23 +738,29 @@
     return '<div class="qtile' + (canMove ? ' has-grip' : '') + (sv ? ' sp sp-' + sv.kind : '') + (job.blanket && stageId === 'permit' ? ' ab-target' : '') + '" data-test="queue-job" data-job="' + esc(job.id) + '"' + (canMove ? ' data-queue-item="' + esc(job.id) + '"' : '') +
       ' data-tip-title="' + esc('Queue #' + pos + ': ' + job.id + ' · ' + job.name) +
       '" data-tip="' + esc(fmt(job.passings) + (est ? ' estimated passings' : ' passings') + ' · ' + job.housings + (job.housings === 1 ? ' housing' : ' housings') + ' · ' + job.hub +
-      (est ? '|Scope pending' : job.complexity ? '|' + job.complexity : '') + jobNoteLines(job).map(function (t) { return '|' + t; }).join('')) + '">' + (canMove ? grip(job, pos, len) : '') +
+      (est ? '|Scope pending' : job.complexity ? '|' + job.complexity : '') + jobNoteLines(job).map(function (t) { return '|' + t; }).join('')) + '">' + (canMove ? grip(job, pos, len) : '') + (sv && sv.kind === 'escalation' ? bossStrip(sv) : '') +
       '<span class="q-top"><span class="q-num">#' + pos + '</span><span class="tile-id">' + esc(job.id) + returnedTag(job) + '</span><span class="q-pass">' + fmt(job.passings) + (est ? '<small>est</small>' : '') + '</span></span>' +
-      '<span class="t-name">' + (sv ? '<b class="sp-word" data-test="special-head">' + (sv.kind === 'escalation' ? 'Escalation · ' + dueText(sv.dueDays) : 'Golden ×' + multText(sv.mult) + ' · +' + fmt(sv.bonus) + (sv.estimate ? ' est' : '')) + '</b>'
+      '<span class="t-name">' + (sv && sv.kind === 'golden' ? '<b class="sp-word" data-test="special-head">Golden ×' + multText(sv.mult) + ' · +' + fmt(sv.bonus) + (sv.estimate ? ' est' : '') + '</b>'
         : job.wasEscalation === stageId ? 'Now a normal Job' : esc(job.name) + ' · ' + esc(job.hub)) + '</span></div>';
   }
   // How tall the troughs are: from their top down to just above the perk hand and dock (or the window's bottom when those
   // sit in the page flow on narrow screens). Measured from the last render; element heights are cached by kind.
-  const sizes = { special: 124, tile: 90, slot: 38, deck: 46, q: 46, divider: 14 };
+  const sizes = { boss: 214, qboss: 74, special: 124, tile: 90, slot: 38, deck: 46, q: 46, divider: 14 };
+  let lastTrough = null;
   function troughHeight() {
+    if (!FXS.shaking()) lastTrough = measureTrough(); // a shaking board is measured when it stands still again
+    return lastTrough;
+  }
+  function measureTrough() {
     if (isPhone()) {
       // Phone: the open column fills the space between the stage tabs and the dock and scrolls by itself.
       const open = $('board').querySelector('.col.on .trough, .col.on .bin');
       if (!open || !open.clientHeight) return null;
       if ($('app').style.getPropertyValue('--dock-clear') !== '0px') $('app').style.setProperty('--dock-clear', '0px');
-      const sp = $('board').querySelector('.col.on .tile.sp');
+      const sp = $('board').querySelector('.col.on .tile.sp-golden');
       if (sp) sizes.special = sp.offsetHeight;
-      const t = $('board').querySelector('.col.on .tile:not(.sp)'), q = $('board').querySelector('.col.on .qtile'), dv = $('board').querySelector('.col.on .q-divider');
+      measureBoss('.col.on ');
+      const t = $('board').querySelector('.col.on .tile:not(.sp)'), q = $('board').querySelector('.col.on .qtile:not(.sp-escalation)'), dv = $('board').querySelector('.col.on .q-divider');
       if (t) sizes.tile = Math.max(t.offsetHeight, 40);
       if (q) sizes.q = q.offsetHeight;
       if (dv) sizes.divider = dv.offsetHeight;
@@ -759,12 +776,19 @@
     // one can still scroll its last row clear of the fixed perk hand and dock.
     const clear = Math.max(16, Math.round(window.innerHeight - bottom)) + 'px';
     if ($('app').style.getPropertyValue('--dock-clear') !== clear) $('app').style.setProperty('--dock-clear', clear);
-    $('board').querySelectorAll('.tile.sp').forEach(function (t) { sizes.special = t.offsetHeight; });
+    $('board').querySelectorAll('.tile.sp-golden').forEach(function (t) { sizes.special = t.offsetHeight; });
     $('board').querySelectorAll('.tile:not(.sp)').forEach(function (t) { sizes.tile = Math.max(t.offsetHeight, 40); });
-    const q = $('board').querySelector('.qtile'), dv = $('board').querySelector('.q-divider');
+    measureBoss('');
+    const q = $('board').querySelector('.qtile:not(.sp-escalation)'), dv = $('board').querySelector('.q-divider');
     if (q) sizes.q = q.offsetHeight;
     if (dv) sizes.divider = dv.offsetHeight;
     return Math.max(0, Math.round(bottom - top));
+  }
+
+  function measureBoss(at) { // with the 10px its ring and corner marks need around it
+    const t = $('board').querySelector(at + '.tile.sp-escalation'), q = $('board').querySelector(at + '.qtile.sp-escalation');
+    if (t) sizes.boss = t.offsetHeight + 10;
+    if (q) sizes.qboss = q.offsetHeight + 4;
   }
 
   let drag = null; // a grip drag in progress (see below); the board is not re-rendered under it
@@ -839,7 +863,7 @@
       if (n) {
         // Queued tiles in queue order, as many as fit; the rest go into the deck (N = the hidden count).
         const gap = 8, budget = H - 20 + gap;
-        const fixedH = c.active.reduce(function (h, j) { return h + (j.special ? sizes.special : sizes.tile) + gap; }, 0) + slotsShown * (sizes.slot + gap) + sizes.divider + gap;
+        const fixedH = c.active.reduce(function (h, j) { return h + (j.special === 'escalation' ? sizes.boss : j.special ? sizes.special : sizes.tile) + gap; }, 0) + (waitingOnly[0].special === 'escalation' ? sizes.qboss - sizes.q : 0) + slotsShown * (sizes.slot + gap) + sizes.divider + gap;
         const qh = sizes.q + gap;
         let shown = fixedH + n * qh <= budget ? n : Math.max(0, Math.floor((budget - fixedH - (sizes.deck + gap)) / qh));
         const hidden = n - shown;
@@ -899,7 +923,7 @@
             freshChildren.forEach(function (child, i) {
               const old = oldChildren[i];
               if (old?.classList.contains('job-follow') && child.classList.contains('job-follow')) {
-                ['class', 'aria-disabled', 'aria-label', 'data-tip', 'data-tip-title', 'data-follow-stage'].forEach(function (a) {
+                ['class', 'style', 'aria-disabled', 'aria-label', 'data-tip', 'data-tip-title', 'data-follow-stage'].forEach(function (a) {
                   const v = child.getAttribute(a);
                   if (v === null) old.removeAttribute(a); else if (old.getAttribute(a) !== v) old.setAttribute(a, v);
                 });
@@ -927,22 +951,22 @@
   // beside the word BOTTLENECK under the tabs), and under Cleared the Jobs cleared this week. Rendered on desktop too, where it is not shown.
   let lastTabs = '';
   function renderTabs(model, clearedCount) {
-    const neckN = noteNumber('neck');
+    const neckN = noteNumber('neck'), boss = theBoss();
     const items = model.cols.map(function (c) {
       return { id: c.st.id, label: STATION[c.st.id], name: c.st.name, count: c.used + '/' + c.slots + (c.free === 0 ? ' full' : ''),
-        say: c.used + ' of ' + c.slots + ' slots in use', neck: c === model.neck, ab: abilityTab(c.st.id), fx: E.issueEffect(state, c.st.id), wide: wideIssueAt(c.st.id) };
+        say: c.used + ' of ' + c.slots + ' slots in use', neck: c === model.neck, ab: abilityTab(c.st.id), fx: E.issueEffect(state, c.st.id), wide: wideIssueAt(c.st.id), boss: !!boss && boss.stage === c.st.id };
     });
     items.push({ id: 'cleared', label: icon('target'), name: 'Cleared this week', count: clearedCount + (clearedCount === 1 ? ' Job' : ' Jobs'), say: clearedCount + ' cleared', neck: false });
     const html = items.map(function (t) {
       const on = t.id === phoneStage;
       return '<button type="button" role="tab" class="stab' + (t.id === 'cleared' ? '' : ' ms-' + t.id) + (on ? ' on' : '') + (t.neck ? ' neck' : '') + (t.id === 'cleared' ? ' cleared' : '') + '" id="sttab-' + t.id + '" data-test="stage-tab" data-stage="' + t.id +
         '" aria-selected="' + on + '" aria-controls="col-' + t.id + '" tabindex="' + (on ? 0 : -1) + '" aria-label="' + esc(t.name + ', ' + t.say + (t.neck ? ', bottleneck' : '') +
-          (t.fx ? (t.fx.kind === 'stop' ? ', stopped' : ', ' + t.fx.pct + '% slower') + ' by an issue' : '') + (t.wide ? ', open issue' : '') +
+          (t.fx ? (t.fx.kind === 'stop' ? ', stopped' : ', ' + t.fx.pct + '% slower') + ' by an issue' : '') + (t.wide ? ', open issue' : '') + (t.boss ? ', Escalation here' : '') +
           (t.ab && t.ab.flag ? ', forecast: ' + (t.ab.title || 'issue') + ' here ' + (t.ab.label === 'this wk' ? 'this week' : 'next week') : '') +
           (t.ab && t.ab.off ? ', forecast: ' + (t.ab.title || 'issue') + ' called off' : '') + (t.ab && t.ab.run ? ', ability running' : '') + (t.ab && t.ab.auto ? ', auto-clicking' : '')) + '">' +
         '<span class="badge' + (t.neck ? ' neck-ring' : '') + '" aria-hidden="true">' + SH.compass('tab-' + t.id) + t.label + (t.fx ? '<span class="pin balloon n-effects" data-test="tab-effect-balloon">' + (noteNumber('effects') || '') + '</span>' : t.neck && neckN ? '<span class="pin balloon n-neck">' + neckN + '</span>' : '') +
           (t.wide ? '<span class="pin balloon n-issue" data-test="tab-issue-balloon">' + (noteNumber('issue') || '') + '</span>' : '') +
-          (t.ab && t.ab.flag ? '<span class="ab-bang" data-test="forecast-flag-phone">!</span>' : '') + (t.ab && t.ab.auto ? autoIcon(t.id) : '') + '</span>' +
+          (t.ab && t.ab.flag ? '<span class="ab-bang" data-test="forecast-flag-phone">!</span>' : '') + (t.ab && t.ab.auto ? autoIcon(t.id) : '') + (t.boss ? '<span class="boss-mark" data-test="tab-escalation"></span>' : '') + '</span>' +
         '<span class="stab-n label' + (t.fx ? ' ab-fc" data-test="stage-tab-effect' : t.neck ? ' neck-label" data-test="neck-label' : t.ab && t.ab.label ? ((t.ab.flag || t.ab.off) && !t.ab.run ? ' ab-fc' + (t.ab.off ? ' off' : '') : ' ab-run ms-' + t.id) + '" data-test="stage-tab-ability' : '') + '" aria-hidden="true">' +
           (t.fx ? effectWord(t.fx) : t.neck ? 'BOTTLENECK' : t.ab && t.ab.label ? esc(t.ab.label) : t.count) + '</span></button>';
     }).join('');
@@ -970,12 +994,15 @@
     if (!state || id === phoneStage || PHONE_STAGES().indexOf(id) < 0) return;
     phoneStage = id;
     render();
+    slideColumn(id, dir);
+    if (focus) { const t = $('stage-tabs').querySelector('[data-stage="' + id + '"]'); if (t) t.focus(); }
+  }
+  function slideColumn(id, dir) {
     const col = $('col-' + id);
     if (col && dir && !reducedMotion()) {
       col.dataset.slide = dir > 0 ? 'next' : 'prev';
       col.addEventListener('animationend', function done() { delete col.dataset.slide; col.removeEventListener('animationend', done); });
     }
-    if (focus) { const t = $('stage-tabs').querySelector('[data-stage="' + id + '"]'); if (t) t.focus(); }
   }
   $('stage-tabs').addEventListener('click', function (ev) {
     const t = ev.target.closest('[data-stage]');
@@ -998,6 +1025,7 @@
   // Construction lines, centre lines and the dimension follow the desktop board; narrow screens keep only the border and marks.
   let lastSheet = '';
   function renderSheet(model) {
+    if (FXS.shaking()) return;
     const app = $('app'), a = app.getBoundingClientRect();
     const g = { w: app.offsetWidth, h: app.offsetHeight };
     const badges = Array.from($('board').querySelectorAll('.col .badge'));
@@ -1051,10 +1079,11 @@
         const up = function (id) { const j = E.jobById(state, id); return !!j && j.special === 'golden'; };
         ST.onFollowUp(state, ev.detail === 0 ? 'keyboard' : 'mouse', also.reduce(function (a, x) { return a + x.workDays; }, r.workDays), Date.now(), clickWindow); // detail 0: Space/Enter
         // Position before render(): a finished stage can move the card to another column.
-        const text = r.hit ? FB.hitLabel(r.hit, up(r.jobId)) : FB.creditLabel(r.workDays);
-        if (ev.detail === 0) bubbleAtCard(follow, text); // keyboard Space/Enter (or a scripted click)
-        else showBubble(text, ev.clientX, ev.clientY);
-        also.forEach(function (x) { const el = $('board').querySelector('[data-follow-up="' + x.jobId + '"]'); if (el) bubbleAtCard(el, x.hit ? FB.hitLabel(x.hit, up(x.jobId)) : FB.creditLabel(x.workDays)); });
+        const text = r.hit ? FB.hitLabel(r.hit, up(r.jobId)) : FB.creditLabel(r.workDays), damage = !!r.hit && !up(r.jobId);
+        const pop = ev.detail === 0 ? bubbleAtCard(follow, text, false, damage) // keyboard Space/Enter (or a scripted click)
+          : showBubble(text, ev.clientX, ev.clientY, false, damage);
+        if (damage && pop) bossHit = { x: parseFloat(pop.style.left), y: ev.detail === 0 ? parseFloat(pop.style.top) : ev.clientY };
+        also.forEach(function (x) { const el = $('board').querySelector('[data-follow-up="' + x.jobId + '"]'); if (el) bubbleAtCard(el, x.hit ? FB.hitLabel(x.hit, up(x.jobId)) : FB.creditLabel(x.workDays), false, !!x.hit && !up(x.jobId)); });
       }
       render();
       return;
@@ -2742,6 +2771,7 @@
   // hit. It does not take the focus when it rises: the status line announces it, and it is the next Tab stop.
   let reworkTab = null, lastRework = '';
   function renderRework() {
+    if (FXS.shaking() && !$('rework').hidden) return;
     const el = $('rework'), r = state && !screen ? E.reworkView(state) : null;
     if (!r) {
       if (!el.hidden) { if (document.activeElement === el) $('h-pause').focus(); el.hidden = true; el.innerHTML = lastRework = ''; }
@@ -2766,7 +2796,7 @@
     if (r.ok) { message = ''; ST.onFollowUp(state, source, 0, Date.now(), clickWindow); bubbleAtCard($('rework'), FB.hitLabel(1)); }
     render();
   }
-  $('rework').addEventListener('click', function (ev) { if (state && $('overlay').hidden) hitRework(ev.detail === 0 ? 'keyboard' : 'mouse'); });
+  $('rework').addEventListener('click', function (ev) { if (state && $('overlay').hidden && !pressGuarded(ev)) hitRework(ev.detail === 0 ? 'keyboard' : 'mouse'); });
   $('rework').addEventListener('keydown', function (ev) { if (ev.repeat && (ev.key === 'Enter' || ev.key === ' ')) ev.preventDefault(); });
   document.addEventListener('keydown', function (ev) {
     if (!state || screen || !$('overlay').hidden || perkSheet || $('rework').hidden) return;
@@ -2775,17 +2805,112 @@
     if ((ev.key !== 'r' && ev.key !== 'R') || ev.ctrlKey || ev.altKey || ev.metaKey || ev.repeat) return;
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
     ev.preventDefault();
+    if (Date.now() < boardGuardUntil) return;
     hitRework('keyboard');
   });
   // What happened to the Special Jobs since the last look, in the status line (read to screen readers too).
   let specialSeen = null;
   function specialNews() {
     const sp = state.special;
-    if (specialSeen === null || specialSeen.state !== state) { specialSeen = { state: state, seq: sp.seq }; return; }
+    if (specialSeen === null || specialSeen.state !== state) { specialSeen = { state: state, seq: sp.seq }; fxWait = []; bossSeen = null; bossAt = null; bossTab = null; clearFx(); return; }
     if (sp.seq === specialSeen.seq) return;
-    const news = sp.events.filter(function (e) { return e.seq > specialSeen.seq; }).map(function (e) { return FB.specialText(e, fmt, isPhone()); }).filter(Boolean);
+    const fresh = sp.events.filter(function (e) { return e.seq > specialSeen.seq; });
+    fresh.forEach(function (e) {
+      if (['escalation', 'bumped', 'bossCleared', 'bossMissed'].indexOf(e.what) >= 0) fxWait.push({ e: e, week: state.week });
+      if (e.what === 'bumped') $('queue-status').textContent = e.jobId + ' made room for the Escalation and waits first in the queue.';
+    });
+    const news = fresh.map(function (e) { return FB.specialText(e, fmt, isPhone()); }).filter(Boolean);
     specialSeen.seq = sp.seq;
     if (news.length) message = news.join(' ');
+  }
+
+  // ---------- the Escalation on the board: phone switching and effects (Build 19 step 3) ----------
+  // Presentation only: read from the state after the engine moved, never written to it or saved.
+  function theBoss() { return state.jobs.find(function (j) { return j.special === 'escalation' && j.stage !== 'cleared'; }) || null; }
+  // The board can be seen and used: no popup, no open perk hand on a phone, no Job being dragged.
+  function boardFree() { return !document.hidden && !passive && !drag && !(perkSheet && isPhone()) && overlayMode() === null; }
+  const SWITCH_GUARD_MS = 300;
+  let bossSeen = null;     // { id, stage, hp, box }: the Escalation as last drawn
+  let bossAt = null;       // { id, stage } at the last look, {} without one, null in a game just opened
+  let bossTab = null;      // the milestone a phone still has to switch to
+  let bossEnters = false;  // it took a new slot since the last draw
+  let bossHit = null;      // where the player's own hit landed, until the board is redrawn
+  let boardGuardUntil = 0, guardedPress = false; // board presses and R count for nothing until then
+  let fxWait = [], fxOff = true;
+  function clearFx() { FXS.clear(); for (let i = bubbles.length - 1; i >= 0; i--) if (!bubbles[i].isConnected) bubbles.splice(i, 1); }
+  // Before the board is drawn: has it arrived or moved on? A phone then opens its milestone, once nothing is in the way.
+  // Returns the slide's direction, or null when the tab stays.
+  function followBoss() {
+    const b = theBoss(), was = bossAt;
+    bossAt = b ? { id: b.id, stage: b.stage } : {};
+    if (!b) bossTab = null;
+    else if (was && (was.id !== b.id || was.stage !== b.stage)) { bossTab = b.stage; bossEnters = true; } // (was null: a game just opened; the marker shows where it is)
+    if (!isPhone()) bossTab = null;
+    if (!bossTab || !boardFree()) return null;
+    const to = bossTab, list = PHONE_STAGES(), dir = Math.sign(list.indexOf(to) - list.indexOf(phoneStage));
+    bossTab = null;
+    if (!dir) return null;
+    phoneStage = to;
+    boardGuardUntil = Date.now() + SWITCH_GUARD_MS;
+    if (gesture) { clearTimeout(gesture.timer); gesture = null; } // a swipe or a hold that began on the other column
+    return dir;
+  }
+  // A press that starts or ends inside the guard counts for nothing.
+  function pressGuarded(ev) { return Date.now() < boardGuardUntil || (ev.detail > 0 && guardedPress); }
+  document.addEventListener('pointerdown', function () { guardedPress = Date.now() < boardGuardUntil; }, true);
+  $('board').addEventListener('click', function (ev) { if (pressGuarded(ev)) { ev.preventDefault(); ev.stopImmediatePropagation(); } }, true);
+  function boxOf(el) { const r = el && el.getBoundingClientRect(); return r && r.width ? { left: r.left, top: r.top, width: r.width, height: r.height } : null; }
+  function middle(b) { return [b.left + b.width / 2, b.top + b.height / 2]; }
+  function tileOf(id, stage) { return $('board').querySelector('#col-' + stage + ' .job[data-job="' + id + '"] > .tile'); }
+  // After the board is drawn: what the last moment did to the Escalation.
+  function specialFx() {
+    const free = boardFree() && !state.paused, boss = theBoss(), was = bossSeen, hit = bossHit, entered = bossEnters;
+    bossHit = null; bossEnters = false;
+    const tile = boss && tileOf(boss.id, boss.stage), box = boxOf(tile);
+    bossSeen = boss ? { id: boss.id, stage: boss.stage, hp: boss.hp[boss.stage].left, box: box } : was ? { box: was.box } : {};
+    if (!free) { if (!fxOff) clearFx(); fxOff = true; return; }
+    fxOff = false;
+    const red = 'var(--boss)';
+    const news = fxWait.filter(function (x) { return x.week === state.week; }); // a week later nobody needs the news
+    fxWait = [];
+    news.forEach(function (x) { if (x.e.what === 'bumped') bumpFx(x.e); }); // first: measured while everything stands still
+    if (entered && tile) FXS.enter(tile.parentNode);
+    const same = !!boss && !!was && was.id === boss.id && !!was.stage, h = same && boss.hp[was.stage];
+    let broke = 0;
+    if (h && h.left < was.hp) {
+      const from = FX.cellsLeft(h.left, h.max), to = FX.cellsLeft(was.hp, h.max);
+      if (boss.stage === was.stage && box) {
+        const cells = tile.querySelectorAll('.sp-hp > span');
+        for (let i = from; i < to; i++, broke++) FXS.chunk(cells[i].getBoundingClientRect());
+      }
+      const at = was.box || box;
+      if (!(h.left > 0) && at) { const m = middle(at); FXS.word(m[0], m[1], 'BROKEN!', 'var(--boss-light)', 34, 480, 'boss-broken'); FXS.sparks(m[0], m[1], 26, red, 170); FXS.shake(7); }
+    }
+    if (hit) { FXS.sparks(hit.x, hit.y, 5, red, 60); FXS.jolt(tile, broke ? 11 : 5); }
+    news.forEach(function (x) {
+      const e = x.e;
+      if (e.what === 'escalation') { FXS.band('ESCALATION', esc(e.jobId) + ' · DUE IN 3 WEEKS'); FXS.shake(8); }
+      else if (e.what === 'bossCleared') {
+        FXS.stamp('BOSS CLEARED', '+' + fmt(e.amount) + ' bonus passings', 'var(--success)', 'var(--gold)');
+        if (was && was.box) { const m = middle(was.box); FXS.sparks(m[0], m[1], 50, red, 300); }
+      } else if (e.what === 'bossMissed') {
+        const j = E.jobById(state, e.jobId), at = boxOf(j && tileOf(j.id, j.stage)) || boxOf(j && $('board').querySelector('.qtile[data-job="' + j.id + '"]')) || boxOf(j && isPhone() && document.querySelector('#sttab-' + j.stage + ' .badge'));
+        if (at) { const m = middle(at); FXS.word(m[0], m[1], 'BONUS MISSED', 'var(--ink-muted)', 24, 1600, 'boss-missed'); }
+      }
+    });
+  }
+  // The Job that made room goes from the lowest slot in use to its place in the queue (or the deck, when it is not shown).
+  function bumpFx(e) {
+    const j = E.jobById(state, e.jobId), col = $('col-' + e.stage), q = col.querySelector('.qtile[data-job="' + e.jobId + '"]');
+    if (!j || j.stage !== e.stage || !j.bumped) return;
+    const partly = E.activeCount(j) > 0, slots = col.querySelectorAll('.trough > .job'), to = boxOf(partly ? tileOf(j.id, j.stage) : q || col.querySelector('.deck'));
+    if (!to || !slots.length) return;
+    const work = boxOf(col.querySelector('.trough')), from = boxOf(slots[slots.length - 1]);
+    if (isPhone()) to.top = Math.min(to.top, work.top + work.height - Math.min(to.height, 46)); // below the fold: it slides towards it
+    const t = document.createElement('template');
+    t.innerHTML = queueTile(j, e.stage, 1, false, 1);
+    Array.from(t.content.firstChild.attributes).forEach(function (a) { if (a.name !== 'class') t.content.firstChild.removeAttribute(a.name); });
+    FXS.slide(partly ? '' : t.innerHTML, from, to);
   }
 
   // The column head's ability marks (desktop): running chips, Forecast's flag, the auto-clicker's ticking icon.
@@ -3114,11 +3239,14 @@
   // bubbles and the stable card/button DOM is unchanged.
   const fxLayer = $('fx-layer');
   const bubbles = [];
+  const FXS = FX.create(fxLayer, $('board'), reducedMotion, isPhone);
   function removeBubble(el) { const i = bubbles.indexOf(el); if (i >= 0) bubbles.splice(i, 1); el.remove(); }
-  function showBubble(text, x, y, auto) {
+  // damage: an Escalation's HP coming off, a bigger white number (automatic clicks: small and violet).
+  function showBubble(text, x, y, auto, damage) {
     if (!text) return null; // nothing credited: no bubble
     const el = document.createElement('div');
-    el.className = 'fx-bubble' + (auto ? ' auto' : '');
+    el.className = 'fx-bubble' + (auto ? ' auto' : '') + (damage ? ' hit' + (reducedMotion() ? ' still' : '') : '');
+    if (damage && !auto) { el.style.setProperty('--dx', Math.round(Math.random() * 52 - 26) + 'px'); el.style.fontSize = Math.round(19 + Math.random() * 6) + 'px'; }
     if (auto) { el.dataset.test = 'auto-bubble'; el.dataset.clicks = '1'; }
     el.textContent = text;
     el.style.left = x + 'px';
@@ -3134,9 +3262,9 @@
   }
   // Keyboard clicks and automatic clicks: near the top-center of the card, with a small random sideways offset.
   // Math.random is presentation-only; the game's seeded RNG streams are untouched.
-  function bubbleAtCard(button, text, auto) {
+  function bubbleAtCard(button, text, auto, damage) {
     const r = (button.closest('.job') || button).getBoundingClientRect();
-    return showBubble(text, r.left + r.width / 2 + (Math.random() * 2 - 1) * Math.min(24, r.width / 4), r.top + 14, auto);
+    return showBubble(text, r.left + r.width / 2 + (Math.random() * 2 - 1) * Math.min(24, r.width / 4), r.top + 14, auto, damage);
   }
 
   // ---------- perk and chart tooltips ----------
@@ -3257,10 +3385,13 @@
     if (state) {
       E.holdSpecials(perkSheet && isPhone()); // the one layer that does not pause the week
       specialNews();
+      const slid = followBoss();
       const model = boardModel();
       computeNotes(model);
       if (state.issue && state.issue.pending && !issueHold && !passive) startResult(pendingRecord(), null); // a held result after a reload
       renderHud(); renderAbilities(); renderNotes(); renderPerks(); fitDock(); renderNotice(); renderStrip(); renderBoard(model); renderSheet(model); renderRework();
+      specialFx(); // before the column slides in: it measures where things are
+      if (slid) slideColumn(phoneStage, slid);
       maybeOpenTree();
     }
     renderOverlay();
@@ -3286,7 +3417,7 @@
     const card = col && col.querySelector('.job[data-job="' + ev.jobId + '"]');
     if (!card) { r.entry.el = null; return; }
     const box = card && card.getBoundingClientRect();
-    r.entry.el = box && box.width > 0 ? bubbleAtCard(card, text, true) : null;
+    r.entry.el = box && box.width > 0 ? bubbleAtCard(card, text, true, !!hitJob && hitJob.special === 'escalation') : null;
   });
   let lastBeat = 0;
   function tick() {
