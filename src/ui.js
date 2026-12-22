@@ -125,7 +125,7 @@
     // Score panel: this month's raw passings (the gold total) against the month's base goal, and the bonus passings earned
     // this month beside it (they never count towards a goal). The head names the year and its goal.
     '<div class="score framed" id="h-score">' + SH.frame('score', { cut: true }) + balloonPin('goal') + '<div class="score-head"><span class="label" id="h-target-label" data-test="score-year"></span>' +
-    '<span class="label">Goal <span id="h-target"></span><span class="yr-goal"> · Year <span id="h-year-goal" data-test="year-goal"></span></span></span></div>' +
+    '<span class="label"><span class="sh-part">Goal <span id="h-target"></span></span><span class="yr-goal"><span class="sh-dot"> · </span><span class="sh-part">Year <span id="h-year-goal" data-test="year-goal"></span></span></span></span></div>' +
     '<div class="score-row"><div class="score-chip total"><b id="h-raw" data-test="score-raw"></b><span class="label">Raw passings</span></div>' +
     '<div class="score-chip bonus"><b id="h-bonus" data-test="score-bonus"></b><span class="label">Bonus this month</span></div></div>' +
     '<div class="goalbar" id="h-goalbar" data-test="goal-bar" tabindex="0" role="progressbar" aria-valuemin="0" aria-describedby="perk-tip"><span id="h-bar"></span></div></div>' +
@@ -289,9 +289,10 @@
     // year with its goal. Bonus passings go to the bank (the Bonus counter) and never count towards a goal.
     const raw = state.totals.rawPassings, bonus = state.totals.bonusPassings, year = E.fiscalYearView(state);
     const yearLabel = 'Year ' + year.year + ' · ' + m.name;
-    if ($('h-target-label').textContent !== yearLabel) $('h-target-label').textContent = yearLabel;
+    if ($('h-target-label').textContent !== yearLabel) $('h-target-label').innerHTML = '<span class="sh-part">Year ' + year.year + '</span><span class="sh-dot"> · </span><span class="sh-part">' + esc(m.name) + '</span>';
     $('h-target').textContent = fmt(m.target);
     $('h-year-goal').textContent = fmt(year.target);
+    fitScoreHead();
     scoreCount(raw, bonus);
     const pct = m.target > 0 ? Math.min(100, 100 * raw / m.target) : 0;
     $('h-bar').style.width = pct.toFixed(1) + '%';
@@ -541,7 +542,7 @@
     const detail = perkSel ? perkDetailHtml(perkSel) : '<span class="pd-hint">Tap a card for its details.</span><span class="pd-eff">' + STACKING.join(' ') + '</span>';
     return '<div class="psheet framed" role="dialog" aria-modal="false" aria-labelledby="psheet-title" data-test="perk-sheet">' + SH.frame('perk-sheet', { pencil: true, cut: true }) +
       '<header class="ps-head"><div><span class="label">Week keeps running</span><h2 id="psheet-title">Equipped ' + state.equipped.length + ' / ' + max + '</h2></div>' +
-      '<span class="label tokens" role="img" aria-label="Tokens ' + state.tokens + ' of ' + maxTokens + '">Tokens ' + pips(state.tokens, maxTokens) + '</span></header>' +
+      '<span class="label tokens" role="img" aria-label="Tokens ' + state.tokens + ' of ' + maxTokens + '">Tokens <span class="tk-pips">' + pips(state.tokens, maxTokens) + '</span></span></header>' +
       (endLv('reserve') ? '<div class="ps-reserve" data-test="reserve-sheet"><span class="label">Reserved · take it at any draft</span><div class="res-slot">' +
         (state.cardReserve.card ? sheetCard(state.cardReserve.card, 'reserved') + '<span class="cstamp res" aria-hidden="true">RESERVED</span>' : '<span class="chip mcard empty" aria-hidden="true">Reserve</span>') +
         '</div>' + (state.cardReserve.card ? '' : '<span class="meta">Empty: reserve a card at a draft.</span>') + '</div>' : '') +
@@ -2257,8 +2258,66 @@
   }, true);
   window.addEventListener('blur', function () { guard.keys = {}; });
 
+  // The score panel's top line: one line, or two broken at the dots when it does not fit (a phone at 320).
+  let scoreHeadKey = '';
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { scoreHeadKey = ''; }); // measured again in the game's own letters
+  function fitScoreHead() {
+    const e = $('h-target-label').parentNode, key = e.textContent + '|' + e.clientWidth;
+    if (key === scoreHeadKey) return;
+    scoreHeadKey = key;
+    e.classList.remove('two');
+    e.classList.toggle('two', e.children[0].scrollWidth + e.children[1].scrollWidth + 8 > e.clientWidth);
+  }
+
+  // ---------- popup scrollbars (19.0) ----------
+  // One bar beside every part of a popup or of the phone's perk sheet that scrolls (styles.css .sbar hides the browser's
+  // own). Drawn over the page and placed from the scrolling part's box: in its right padding, or in the space beside it.
+  const BAR_W = 10, BAR_PARTS = '.pf-body, .report-panel, .view-panel, .tab-panel, .tt-details, .tt-mapwrap, .abp-grid, .abp-rows, .cd-body, .ps-detail, .psheet';
+  let bars = [];
+  function syncBars() {
+    const over = !$('overlay').hidden, root = over ? $('overlay') : perkSheet && isPhone() ? $('perks') : null;
+    const parts = !root ? [] : Array.from(root.querySelectorAll(BAR_PARTS)).filter(function (e) {
+      return e.scrollHeight > e.clientHeight + 1 && e.clientHeight > 40 && !e.closest('.tab-sizer') && /auto|scroll/.test(getComputedStyle(e).overflowY);
+    });
+    bars = bars.filter(function (b) { if (parts.indexOf(b.of) >= 0) return true; b.el.remove(); return false; });
+    parts.forEach(function (e) {
+      let b = bars.find(function (x) { return x.of === e; });
+      if (!b) {
+        b = { of: e, el: document.createElement('div') };
+        b.el.className = 'sbar'; b.el.setAttribute('aria-hidden', 'true'); b.el.setAttribute('data-test', 'scrollbar'); b.el.innerHTML = '<span></span>';
+        b.el.addEventListener('pointerdown', function (ev) { barDown(b, ev); });
+        document.body.appendChild(b.el); bars.push(b);
+      }
+      const r = e.getBoundingClientRect(), frame = (e.closest('#dialog, .psheet') || e).getBoundingClientRect();
+      const inside = parseFloat(getComputedStyle(e).paddingRight) >= BAR_W + 2, beside = frame.right - r.right >= BAR_W + 2;
+      const x = inside ? r.right - BAR_W - 1 : beside ? r.right + 1 : r.right - BAR_W;
+      const h = r.height, t = Math.max(28, h * e.clientHeight / e.scrollHeight), top = (h - t) * e.scrollTop / (e.scrollHeight - e.clientHeight);
+      b.h = h; b.t = t;
+      b.el.classList.toggle('phone', isPhone());
+      b.el.style.cssText = 'left:' + x.toFixed(1) + 'px;top:' + r.top.toFixed(1) + 'px;height:' + h.toFixed(1) + 'px';
+      b.el.firstChild.style.cssText = 'top:' + top.toFixed(1) + 'px;height:' + t.toFixed(1) + 'px';
+    });
+  }
+  // Drag the thumb, or press the track to move one screen towards the press.
+  function barDown(b, ev) {
+    if (ev.button) return;
+    ev.preventDefault();
+    const e = b.of, per = (e.scrollHeight - e.clientHeight) / Math.max(1, b.h - b.t), y0 = ev.clientY, from = e.scrollTop;
+    if (ev.target === b.el) { e.scrollTop += (ev.clientY < b.el.firstChild.getBoundingClientRect().top ? -1 : 1) * e.clientHeight * 0.9; return; }
+    b.el.setPointerCapture(ev.pointerId); b.el.dataset.drag = '1';
+    const move = function (m) { e.scrollTop = from + (m.clientY - y0) * per; };
+    const end = function () { delete b.el.dataset.drag; b.el.removeEventListener('pointermove', move); };
+    b.el.addEventListener('pointermove', move);
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (n) { b.el.addEventListener(n, end, { once: true }); });
+  }
+  document.addEventListener('scroll', syncBars, { capture: true, passive: true });
+  window.addEventListener('resize', syncBars);
+  $('overlay').addEventListener('animationend', syncBars);
+  $('perks').addEventListener('animationend', syncBars);
+  setInterval(syncBars, 250); // a part that grew, shrank or slid without a scroll
+
   // Draws the popup, then starts its guard (after the drawing, so a slow one does not use the guard up).
-  function renderOverlay() { drawOverlay(); guardPopup(); }
+  function renderOverlay() { drawOverlay(); guardPopup(); syncBars(); }
   function drawOverlay() {
     const mode = overlayMode();
     // The start screen (17.1) is its own layer, not a popup: on top, or under a popup opened from it (Stats, History,

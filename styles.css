@@ -154,6 +154,10 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .score > .fr { --lc: var(--ink-dim); } /* the main panel is drawn a little heavier */
 .score > .pin { right: -8px; top: -8px; }
 .score-head { display: flex; justify-content: space-between; gap: 8px; }
+.score-head > .label { white-space: nowrap; }
+/* Too narrow for one line (ui.js fitScoreHead): both labels break at their dot, which then goes. */
+.score-head.two .sh-dot { display: none; }
+.score-head.two .sh-part { display: block; }
 .score-row { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
 .score-chip { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; }
 .score-chip b { display: block; width: 100%; text-align: center; font: 700 26px/26px var(--font-mono); color: var(--on-brand); border-radius: var(--radius-chip); padding: 8px 4px; box-shadow: inset 0 -4px 0 rgba(0,0,0,.25); overflow: hidden; text-overflow: ellipsis; }
@@ -238,7 +242,8 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .slots { min-height: 1lh; display: flex; gap: 4px; align-items: center; justify-content: center; flex-wrap: wrap; }
 .slots > span[aria-hidden] { display: inline-flex; gap: 3px; }
 .pip { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--brand); }
-.pip.free { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ink-dim); }
+/* Empty circles are a border, not an inset shadow: Firefox drops a shadow's edge row when the circle lands between two pixels. */
+.pip.free { background: transparent; border: 1.5px solid var(--ink-dim); }
 .ms-ce { --ms: var(--ms-cap); } .ms-design { --ms: var(--ms-des); } .ms-permit { --ms: var(--ms-per); } .ms-construction { --ms: var(--ms-con); } .ms-activation { --ms: var(--ms-act); }
 /* Milestone colours (release 13.1): the station badge's ring and code in the milestone's colour, its name underlined 3px. */
 .col[class*="ms-"] .badge { border-color: var(--ms); color: var(--ms); }
@@ -386,7 +391,7 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .tokens { position: relative; display: flex; gap: 4px; align-items: center; }
 .tokens > .balloon { margin-left: 4px; }
 .tokens .pip { width: 9px; height: 9px; background: var(--gold); }
-.tokens .pip.free { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ink-dim); }
+.tokens .pip.free { background: transparent; }
 .rules { text-decoration: underline dotted; cursor: help; }
 .hand.small-cards { gap: 6px; }
 
@@ -470,7 +475,8 @@ html:has(#overlay:not([hidden])) { overflow: hidden; }
 .pf-hint { font: 400 12px/1.3 var(--font-display); color: var(--ink-dim); white-space: normal; max-width: 220px; }
 .pf-div { flex: none; width: 1px; height: 26px; margin: 0 6px; background: var(--line-300); }
 .pf-bar .pf-primary { flex: none; margin-left: auto; padding: 0 20px; box-shadow: var(--press), var(--glow-brand); max-width: 330px; white-space: normal; line-height: 1.15; }
-.pf-bar .pf-primary:disabled { box-shadow: none; }
+/* A disabled primary: a flat, muted plate with readable words (at least 4.5:1), not a faded copy of the live button. */
+.pf-bar .pf-primary:disabled { opacity: 1; background: var(--line-100); color: var(--ink-muted); box-shadow: none; }
 #dialog p { margin: 0; }
 #dialog h3 { margin: 0; font: 700 16px/1.1 var(--font-display); }
 .pf-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
@@ -1162,6 +1168,7 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
     color: var(--ink-dim); background: #19152a; padding: 2px 4px; }
   .q-hint { display: block; order: 3; font-size: 9px; color: var(--ink-faint); white-space: nowrap; }
   .q-divider::after { order: 2; }
+  .q-divider:has(> .q-hint)::after { margin-right: 0; } /* the line stops before the words */
   .q-divider::before { margin-left: -30px; width: 26px; }
   .qtile { -webkit-touch-callout: none; }
   /* The dock: Pause, one speed button (it cycles), Perks with the equipped count, the phase button. */
@@ -1185,6 +1192,10 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   #perks[data-open] { display: flex; }
   .psheet { width: 100%; max-height: calc(100% - 48px); display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 12px; background: var(--bg-100); animation: sheet-up .2s ease-out; }
   .ps-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+  /* Six tokens at 320: the circles go under their word rather than past the sheet's padding. */
+  .ps-head > div { flex: none; }
+  .ps-head > .tokens { flex: 0 1 auto; min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
+  .tk-pips { display: inline-flex; gap: 4px; }
   .ps-head h2 { white-space: nowrap; margin: 4px 0 0; font: 700 22px/1.1 var(--font-display); }
   :root { --mini-w: 70px; --mini-h: 92px; } /* the phone's mini card (13:17), one step down from the desktop's 78 x 102 */
   .mcard .rar-label { letter-spacing: 0; font-size: 7px; } /* 17.0 step 7: "B★ UNCOMMON" and "S★ SUPERIOR" on one line, so a */
@@ -1546,10 +1557,13 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
    against the stack's left edge, so its left ring was cut off. The bleed moves the clipping edge out into the body's own
    padding (padding in, the same negative margin out): the content keeps its exact place, width and height. Top and
    bottom stay inside the tab row's gap and the body's bottom padding. */
-.report-stack { --bleed-x: 24px; --bleed-y: 6px; display: grid; flex: 0 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
-  padding: var(--bleed-y) var(--bleed-x); margin: calc(-1 * var(--bleed-y)) calc(-1 * var(--bleed-x)); }
-.report-stack > * { grid-area: 1 / 1; min-width: 0; }
-.report-panel { flex: none; min-height: 0; }
+/* 19.0: the stack takes the tallest tab's height, as before, but each tab scrolls by itself: a tab whose own content fits has
+   no scrollbar. */
+.report-stack { --bleed-x: 24px; --bleed-y: 6px; display: grid; grid-template-rows: minmax(0, 1fr); flex: 0 1 auto; min-height: 0; overflow: hidden;
+  margin: calc(-1 * var(--bleed-y)) calc(-1 * var(--bleed-x)); }
+.report-stack > * { grid-area: 1 / 1; min-width: 0; min-height: 0; padding: var(--bleed-y) var(--bleed-x); }
+.report-stack > .report-panel { overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+.report-stack > .tab-sizer { overflow: hidden; }
 .report-panel .view-panel { flex: none; overflow: visible; }
 .tab-sizer { visibility: hidden; pointer-events: none; display: flex; flex-direction: column; gap: 10px; }
 .tab-sizer .view-panel, .tab-sizer .tab-panel { flex: none; overflow: visible; } /* measured whole, like the shown tab */
@@ -1729,14 +1743,15 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
 }
 
 /* ---------- 16.0 fixes ---------- */
-/* Scrollbars inside popups and sheets (the dialog, the phone's perk sheet, the hover face): dark like the popup, thin but
-   still a bar to drag. Firefox and current Brave read scrollbar-color; older WebKit engines the ::-webkit-scrollbar rules. */
-#overlay, #overlay *, #perks, #perks *, #perk-tip, #perk-tip * { scrollbar-width: thin; scrollbar-color: var(--line-300) transparent; }
-#overlay ::-webkit-scrollbar, #perks ::-webkit-scrollbar, #perk-tip ::-webkit-scrollbar { width: 10px; height: 10px; }
-#overlay ::-webkit-scrollbar-track, #perks ::-webkit-scrollbar-track, #perk-tip ::-webkit-scrollbar-track { background: transparent; }
-#overlay ::-webkit-scrollbar-thumb, #perks ::-webkit-scrollbar-thumb, #perk-tip ::-webkit-scrollbar-thumb { background: var(--line-300); border-radius: 0; border: 2px solid transparent; background-clip: padding-box; }
-#overlay ::-webkit-scrollbar-thumb:hover, #perks ::-webkit-scrollbar-thumb:hover, #perk-tip ::-webkit-scrollbar-thumb:hover { background-color: var(--ink-faint); }
-#overlay ::-webkit-scrollbar-corner, #perks ::-webkit-scrollbar-corner, #perk-tip ::-webkit-scrollbar-corner { background: transparent; }
+/* Scrollbars inside popups and sheets (19.0): drawn by ui.js (syncBars), the same in every browser: 10px wide with a visible
+   track, a bar to drag. Firefox's own bar can't be given a width, and on Linux it is a hairline over the content. */
+#overlay, #overlay *, #perks, #perks * { scrollbar-width: none; }
+#overlay ::-webkit-scrollbar, #perks ::-webkit-scrollbar { display: none; }
+#perk-tip, #perk-tip * { scrollbar-width: thin; scrollbar-color: var(--line-300) transparent; }
+.sbar { position: fixed; z-index: 30; width: 10px; background: var(--bg-000); box-shadow: inset 0 0 0 1px var(--line-200); cursor: default; touch-action: none; }
+.sbar > span { position: absolute; left: 0; width: 10px; background: var(--ink-faint); }
+.sbar > span:hover, .sbar[data-drag] > span { background: var(--ink-dim); }
+.sbar.phone { pointer-events: none; } /* a finger scrolls the content; the bar only shows the place */
 /* A desktop window too narrow for five or six cards in one row (761-1119px) wraps them, as many a row as fit at their
    full width (at least three), centred, with the reserved card on its own row above a level divider (as on the phone):
    a card never gets too narrow for its text. */

@@ -57,7 +57,7 @@ function pageFrame() {
     const kids = Array.from(body.children).filter(function (k) { return k.getClientRects().length && getComputedStyle(k).position !== 'absolute'; });
     const bottom = kids.length ? Math.max.apply(null, kids.map(function (k) { return k.getBoundingClientRect().bottom; })) : br.top + parseFloat(cs.paddingTop);
     free = Math.round(br.bottom - parseFloat(cs.paddingBottom) - bottom);
-    const stack = body.querySelector('.report-stack');
+    const stack = body.querySelector('.report-panel');
     scrolls = body.scrollHeight > body.clientHeight + 1 || (!!stack && stack.scrollHeight > stack.clientHeight + 1);
   }
   // Build 16: a draft of 4 or 5 cards (or with a reserved card) is wider, so its cards stay in one row; "Replace your
@@ -71,10 +71,10 @@ function pageFrame() {
 function pageScroll() {
   const b = document.querySelector('[data-test="popup-body"]');
   if (!b) return null;
-  const allowed = '.report-stack, [data-test="stats-panel"], [data-test="history-panel"], #menu-panel';
+  const allowed = '.report-panel, [data-test="stats-panel"], [data-test="history-panel"], #menu-panel';
   const over = [];
   if (b.scrollWidth > b.clientWidth + 1) over.push('popup-body scrolls sideways ' + b.scrollWidth + '>' + b.clientWidth);
-  b.querySelectorAll('.report-stack').forEach(function (e) { if (e.scrollWidth > e.clientWidth + 1) over.push('report-stack scrolls sideways'); });
+  b.querySelectorAll(".report-panel").forEach(function (e) { if (e.scrollWidth > e.clientWidth + 1) over.push('report-stack scrolls sideways'); });
   b.querySelectorAll('*').forEach(function (e) {
     if (e.matches(allowed) || e.closest(allowed)) return;
     const cs = getComputedStyle(e);
@@ -5491,7 +5491,7 @@ flows['construction-cards'] = async function (env) {
   await m.tap('main-action');
   await m.phoneSpeed('fast');
   await poolDraft(env, m, 'phone', 'construction-', ['construction-rain']);
-  env.check(await m.run(() => { const r = document.querySelector('[data-test="dialog"] .report-stack') || document.querySelector('[data-test="dialog"]'); return r.scrollWidth <= r.clientWidth + 1; }), 'phone: the draft does not scroll sideways');
+  env.check(await m.run(() => { const r = document.querySelector('[data-test="dialog"] .report-panel') || document.querySelector('[data-test="dialog"]'); return r.scrollWidth <= r.clientWidth + 1; }), 'phone: the draft does not scroll sideways');
   await shot(m, 'phone-pool-draft');
   await m.run(() => document.querySelector('[data-test="dialog"] [data-perk-face="construction-rain"]').scrollIntoView({ block: 'center' }));
   await sleep(400);
@@ -5548,7 +5548,7 @@ flows['activation-cards'] = async function (env) {
   await m.tap('main-action');
   await m.phoneSpeed('fast');
   await poolDraft(env, m, 'phone', 'activation-', ['activation-quietNight']);
-  env.check(await m.run(() => { const r = document.querySelector('[data-test="dialog"] .report-stack') || document.querySelector('[data-test="dialog"]'); return r.scrollWidth <= r.clientWidth + 1; }), 'phone: the draft does not scroll sideways');
+  env.check(await m.run(() => { const r = document.querySelector('[data-test="dialog"] .report-panel') || document.querySelector('[data-test="dialog"]'); return r.scrollWidth <= r.clientWidth + 1; }), 'phone: the draft does not scroll sideways');
   await shot(m, 'phone-pool-draft');
   await m.run(() => document.querySelector('[data-test="dialog"] [data-perk-face="activation-quietNight"]').scrollIntoView({ block: 'center' }));
   await sleep(400);
@@ -5706,7 +5706,7 @@ function pageSideways() {
   const d = document.querySelector('[data-test="dialog"]');
   if (!d || d.getAttribute('data-test-screen') !== 'draft') return { screen: d && d.getAttribute('data-test-screen'), over: ['not a draft'] };
   const over = [], doc = document.scrollingElement;
-  const boxes = [d.querySelector('[data-test="popup-body"]')].concat(Array.from(d.querySelectorAll('.report-stack'))).filter(Boolean);
+  const boxes = [d.querySelector('[data-test="popup-body"]')].concat(Array.from(d.querySelectorAll('.report-panel'))).filter(Boolean);
   if (doc.scrollWidth > innerWidth + 1) boxes.push(doc);
   boxes.forEach((b) => {
     if (b.scrollWidth <= b.clientWidth + 1) return;
@@ -6617,7 +6617,7 @@ flows['issues-old-saves'] = async function (env) {
 };
 const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
   'start-first', 'start-continue', 'start-newrun', 'start-replace', 'start-play-seed', 'start-skip', 'start-popups', 'start-menu', 'start-menu-import',
-  'cut-corners', 'messages-no-push', 'one-line-labels', 'hover-and-speeds'];
+  'cut-corners', 'messages-no-push', 'one-line-labels', 'hover-and-speeds', 'step1-fixes', 'phone-step1-fixes', 'popup-scrollbar'];
 // Opt-in (17.0 step 7; not in the default run): draft-fit (about 7 minutes; run it when card layouts change and once before a
 // release) and name-widths (measures card names for the name-fit unit test; run it after adding or renaming cards).
 
@@ -7014,12 +7014,143 @@ flows['hover-and-speeds'] = async function (env) {
   await abShot(env, g, saved, 'draft-selected');
   // A popup taller than its window scrolls inside itself, with its scrollbar in view.
   await g.page.viewport(1100, 520); await sleep(400);
-  await g.run(() => { const t = Array.from(document.querySelectorAll('#dialog [role="tab"]')).find((x) => /Settlement/.test(x.textContent)); t.click(); });
-  await sleep(300);
   const sb = await g.run(() => Array.from(document.querySelectorAll('#dialog, #dialog *')).filter((e) => e.offsetParent && /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1).map((e) => e.className + ' ' + e.clientHeight + '/' + e.scrollHeight));
-  env.check(sb.length === 1, 'the Settlement tab in a short window scrolls in one box: ' + sb.join(', '));
+  env.check(sb.length === 1, 'the report in a short window scrolls in one box: ' + sb.join(', '));
   await abShot(env, g, saved, 'popup-scrollbar');
   if (saved.length) env.note('screenshots: ' + saved.join(', '));
 };
+
+// ---------- 19.0 step 2: review fixes of step 1 ----------
+// A screenshot's pixels (8-bit RGB or RGBA PNG, no packages): px(x, y) = [r, g, b].
+function readPng(file) {
+  const b = fs.readFileSync(file), zlib = require('zlib'), idat = [];
+  let at = 8, w = 0, h = 0, n = 4;
+  while (at < b.length) {
+    const len = b.readUInt32BE(at), type = b.toString('latin1', at + 4, at + 8), d = b.subarray(at + 8, at + 8 + len);
+    if (type === 'IHDR') { w = d.readUInt32BE(0); h = d.readUInt32BE(4); n = d[9] === 2 ? 3 : 4; } else if (type === 'IDAT') idat.push(d);
+    at += 12 + len;
+  }
+  const raw = zlib.inflateSync(Buffer.concat(idat)), row = w * n, out = Buffer.alloc(row * h);
+  for (let y = 0; y < h; y++) {
+    const f = raw[y * (row + 1)];
+    for (let x = 0; x < row; x++) {
+      const a = x >= n ? out[y * row + x - n] : 0, u = y ? out[(y - 1) * row + x] : 0, c = x >= n && y ? out[(y - 1) * row + x - n] : 0;
+      const p = a + u - c, pa = Math.abs(p - a), pb = Math.abs(p - u), pc = Math.abs(p - c);
+      out[y * row + x] = raw[y * (row + 1) + 1 + x] + (f === 1 ? a : f === 2 ? u : f === 3 ? (a + u) >> 1 : f === 4 ? (pa <= pb && pa <= pc ? a : pb <= pc ? u : c) : 0);
+    }
+  }
+  return { w, h, px: (x, y) => { const i = (y * w + x) * n; return [out[i], out[i + 1], out[i + 2]]; } };
+}
+// Every empty circle on screen is a whole ring: a line is found going out from its middle to the top, right, bottom and left.
+async function wholeRings(env, g, what) {
+  const r = await g.run(() => ({ w: innerWidth, pips: Array.from(document.querySelectorAll('.pip.free')).filter((e) => e.offsetParent).map((e) => { const q = e.getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2, r: q.width / 2 }; }).filter((p) => p.x > 8 && p.y > 8 && p.x < innerWidth - 8 && p.y < innerHeight - 8) }));
+  const file = path.join(require('os').tmpdir(), 'rings-' + process.pid + '.png');
+  await g.page.screenshot(file);
+  const img = readPng(file), k = img.w / r.w, lum = (c) => c[0] * .3 + c[1] * .59 + c[2] * .11, bad = [];
+  r.pips.forEach((p, i) => [['top', 0, -1], ['right', 1, 0], ['bottom', 0, 1], ['left', -1, 0]].forEach(([n, dx, dy]) => {
+    const mid = lum(img.px(Math.floor(p.x * k), Math.floor(p.y * k)));
+    let best = 0;
+    for (let d = 0; d <= (p.r + 1) * k; d++) best = Math.max(best, lum(img.px(Math.floor(p.x * k) + Math.round(dx * d), Math.floor(p.y * k) + Math.round(dy * d))) - mid);
+    if (best < 45) bad.push(i + ' ' + n + ' ' + Math.round(best));
+  }));
+  fs.unlinkSync(file);
+  env.check(r.pips.length >= 2 && !bad.length, what + ': ' + r.pips.length + ' empty circles are whole rings' + (bad.length ? '; broken: ' + bad.slice(0, 8).join(', ') : ''));
+}
+function pageBars() {
+  return Array.from(document.querySelectorAll('[data-test="scrollbar"]'), (b) => { const r = b.getBoundingClientRect(), t = b.firstChild.getBoundingClientRect(), cs = getComputedStyle(b);
+    const words = Array.from(document.querySelectorAll('#dialog *, #perks *')).filter((e) => e.offsetParent && !e.closest('.tab-sizer') && !e.closest('.sr-only') && Array.from(e.childNodes).some((n) => n.nodeType === 3 && n.nodeValue.trim())).filter((e) => {
+      const g = document.createRange(); g.selectNodeContents(e); return Array.from(g.getClientRects()).some((q) => q.width > 1 && q.right > r.left + .5 && q.left < r.right - .5 && q.bottom > r.top && q.top < r.bottom); });
+    return { x: r.left + r.width / 2, w: r.width, top: r.top, h: r.height, tTop: t.top, tH: t.height, tw: t.width, track: cs.backgroundColor, thumb: getComputedStyle(b.firstChild).backgroundColor, words: words.slice(0, 3).map((e) => e.textContent.slice(0, 30)) }; });
+}
+// The scrolling parts of the open popup, by what really overflows.
+function pageOwnScroll() { return Array.from(document.querySelectorAll('#dialog *')).filter((e) => e.offsetParent && !e.closest('.tab-sizer') && /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1 && e.clientHeight > 40).length; }
+flows['step1-fixes'] = async function (env) {
+  const saved = [];
+  // 1: whole circles, desktop and narrow (several scroll places, so they land between pixels in different ways).
+  for (const [w, h] of [[1440, 900], [1100, 800], [900, 800], [800, 900], [761, 800]]) {
+    const g = await env.game(); await g.page.viewport(w, h);
+    await g.startWeek1('seed=4&week=600&issueChance=0');
+    for (const at of [0, .5, 1]) { await g.run((k) => window.scrollTo(0, k * (document.documentElement.scrollHeight - innerHeight)), at); await sleep(80); await wholeRings(env, g, w + ' at ' + at); }
+    if (w === 1100 || w === 800) await abShot(env, g, saved, 'circles-' + w);
+  }
+  // 5: a disabled primary's words have at least 4.5:1 contrast, and it looks unlike the live one.
+  {
+    const g = await env.game(); await importEndsBackup(env, g); await g.click('report-minimize'); await g.waitNoScreen();
+    await g.run(() => { const s = window.idlePMState; s.bonusBank = 10; s.tree.levels = {}; });
+    await g.click('tree-button'); await g.waitScreen('tree');
+    await g.run(() => document.querySelectorAll('[data-tree-node]')[9].dispatchEvent(new MouseEvent('click', { bubbles: true }))); await sleep(200);
+    const c = await g.run(() => { const L = (c) => { const v = c.map((x) => { x /= 255; return x <= .03928 ? x / 12.92 : Math.pow((x + .055) / 1.055, 2.4); }); return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]; };
+      const b = document.querySelector('#dialog .pf-primary'), cs = getComputedStyle(b), rgb = (s) => s.match(/[\d.]+/g).slice(0, 3).map(Number), a = L(rgb(cs.color)), z = L(rgb(cs.backgroundColor));
+      return { text: b.textContent, off: b.disabled, opacity: cs.opacity, ratio: +((Math.max(a, z) + .05) / (Math.min(a, z) + .05)).toFixed(2), bg: cs.backgroundColor }; });
+    env.check(c.off && c.opacity === '1' && c.ratio >= 4.5 && c.bg !== 'rgb(155, 123, 255)', 'the disabled buy button reads at ' + c.ratio + ':1 (' + c.text + ')');
+    await abShot(env, g, saved, 'buy-disabled');
+  }
+  if (saved.length) env.note('screenshots: ' + saved.join(', '));
+};
+flows['step1-fixes'].timeout = 200000;
+flows['phone-step1-fixes'] = async function (env) {
+  const saved = [];
+  for (const [w, h] of [[320, 640], [375, 667], [390, 844], [412, 915]]) {
+    const g = await env.touchGame(); g.touch = true; await g.page.mobileViewport(w, h);
+    await g.goto('seed=4&week=600&issueChance=0'); await g.waitScreen('opening');
+    await g.tap('opening-pick', 0, 'dialog'); await g.tap('opening-take'); await g.waitNoScreen(); await g.tap('main-action');
+    await g.tap('stage-tab', 2); await sleep(250); await wholeRings(env, g, 'phone ' + w); await g.tap('stage-tab', 0); await sleep(250);
+    // 2: the queue's line stops before the words, for each wording.
+    const line = () => g.run(() => { const d = Array.from(document.querySelectorAll('[data-test="queue-divider"]')).find((e) => e.offsetParent), hint = d.querySelector('.q-hint'), l = d.querySelector('.label'), cs = getComputedStyle(d, '::after');
+      const r = document.createRange(); let x1 = d.getBoundingClientRect().right, t = '';
+      if (hint) { r.selectNodeContents(hint); x1 = r.getBoundingClientRect().left; t = hint.textContent; }
+      return { t, start: l.getBoundingClientRect().right + parseFloat(getComputedStyle(d).columnGap), w: parseFloat(cs.width), x1 }; });
+    const look = async (want) => { await sleep(250); const q = await line(); env.check(q.t === want && q.w > 8 && q.start + q.w <= q.x1 - 4, 'phone ' + w + ': the queue line ends before "' + want + '" (' + JSON.stringify(q) + ')'); };
+    await look('pause to reorder');
+    if (w === 390 || w === 320) await abShot(env, g, saved, 'queue-line-' + w);
+    await g.tap('pause'); await look('hold to drag'); await g.tap('pause');
+    // 3: the year panel's top line, with a long month and a long goal too: one line, or two broken at the dots.
+    for (const long of [false, true]) {
+      if (long) await g.run(() => { const s = window.idlePMState; s.week = 33; s.config.months[8].target = 14100; });
+      await sleep(450);
+      const r = await g.run(() => { const p = document.querySelector('.score-head'), box = p.getBoundingClientRect(); const lines = Array.from(p.children, (l) => { const m = new Map(); Array.from(l.querySelectorAll('.sh-part')).forEach((e) => { const q = e.getBoundingClientRect(), k = Math.round(q.top); m.set(k, (m.has(k) ? m.get(k) + ' | ' : '') + e.textContent); }); return Array.from(m.values()); });
+        return { two: p.classList.contains('two'), lines, w: [box.left, box.right, p.children[0].scrollWidth, p.children[1].scrollWidth, p.clientWidth].concat(Array.from(p.querySelectorAll('.sh-part'), (e) => Math.round(e.getBoundingClientRect().right * 10) / 10)), fits: Array.from(p.querySelectorAll('.sh-part')).every((e) => { const q = e.getBoundingClientRect(); return q.left >= box.left - 1 && q.right <= box.right + 1 && q.height < 24; }), clear: p.children[0].getBoundingClientRect().right <= p.children[1].getBoundingClientRect().left + 1 }; });
+      env.check(r.fits && r.clear && r.lines.every((l) => l.length === (r.two ? 2 : 1)), 'phone ' + w + (long ? ', September' : '') + ': the top line ' + JSON.stringify(r));
+      if (w === 320 && !long) { env.check(r.two && r.lines[0].join() === 'Year 1,January' && /^Goal [\d,]+$/.test(r.lines[1][0]) && /^Year [\d,]+$/.test(r.lines[1][1]), '320 breaks at the dots'); await abShot(env, g, saved, 'year-panel-320'); }
+    }
+    // 4: the Perks sheet with six tokens stays inside its padding.
+    await g.run(() => { const s = window.idlePMState; s.week = 1; s.tree.levels['ce-long-range-plan'] = 2; s.tokens = 6; });
+    await g.tap('perks-button'); await sleep(400);
+    const t = await g.run(() => { const h = document.querySelector('.ps-head'), sh = document.querySelector('.psheet'), cs = getComputedStyle(sh), R = sh.getBoundingClientRect(), p = Array.from(h.querySelectorAll('.pip'), (e) => e.getBoundingClientRect());
+      return { n: p.length, right: Math.max(...p.map((q) => q.right)), limit: R.right - parseFloat(cs.paddingRight), rows: new Set(p.map((q) => Math.round(q.top))).size }; });
+    env.check(t.n === 6 && t.right <= t.limit + .5 && t.rows === 1, 'phone ' + w + ': six tokens in one row inside the padding (' + t.right.toFixed(1) + ' of ' + t.limit.toFixed(1) + ')');
+    if (w === 320) await abShot(env, g, saved, 'six-tokens-320');
+  }
+  if (saved.length) env.note('screenshots: ' + saved.join(', '));
+};
+flows['phone-step1-fixes'].timeout = 200000;
+flows['popup-scrollbar'] = async function (env) {
+  const saved = [];
+  // 6: the popup's scrollbar: 10px, a visible track, over no words, only for the tab whose own content scrolls; it drags.
+  for (const [w, h, phone] of [[1100, 520], [1440, 900], [390, 640, 1], [320, 568, 1]]) {
+    const g = phone ? await env.touchGame() : await env.game(); if (phone) { g.touch = true; await g.page.mobileViewport(w, h); } else await g.page.viewport(w, h);
+    const press = (k, i, d) => phone ? g.tap(k, i, d) : g.click(k, i, d);
+    await g.goto('seed=4&week=120&issueChance=0'); await g.waitScreen('opening'); await press('opening-pick', 0, 'dialog'); await press('opening-take'); await g.waitNoScreen(); await press('main-action');
+    await g.run(() => { const s = window.idlePMState; s.simMs = window.IdlePM.engine.weekMs(s) * 0.98; });
+    await g.waitScreen('draft'); await sleep(400);
+    const height = () => g.run(() => document.querySelector('#dialog').getBoundingClientRect().height), size = await height();
+    for (const tab of ['report-tab-report', 'report-equipped', 'report-settlement', 'report-issues']) {
+      await press(tab); await sleep(350);
+      const own = await g.run(pageOwnScroll), b = await g.run(pageBars), now = await height();
+      env.check(b.length === own && b.every((x) => x.w === 10 && x.tw === 10 && x.tH >= 28 && x.tH < x.h && x.track !== x.thumb && !x.words.length) && Math.abs(now - size) <= 1, w + 'x' + h + ' ' + tab + ': ' + own + ' scrolling part, ' + JSON.stringify(b) + ', frame ' + size + ' ' + now);
+      if (w === 1100 && tab === 'report-tab-report') {
+        env.check(own === 1, 'the short window\'s report scrolls');
+        await abShot(env, g, saved, 'scrollbar-report');
+        const y = b[0].tTop + b[0].tH / 2;
+        await g.page.down(b[0].x, y); await g.page.move(b[0].x, y + 60); await g.page.up(); await sleep(150);
+        const c = await g.run(pageBars), top = await g.run(() => document.querySelector('#report-panel').scrollTop);
+        env.check(top > 50 && Math.abs(c[0].tTop - b[0].tTop - 60) < 3, 'dragging the bar 60px scrolls the report (' + Math.round(top) + 'px)');
+      }
+      if (w === 1100 && tab === 'report-settlement') { env.check(own === 0 && !b.length, 'the Settlement tab, whose content fits, shows no scrollbar'); await abShot(env, g, saved, 'scrollbar-settlement'); }
+    }
+  }
+  if (saved.length) env.note('screenshots: ' + saved.join(', '));
+};
+flows['popup-scrollbar'].timeout = 200000;
 
 module.exports = { flows, DEFAULT_ORDER, Game, importEndsBackup, pageBoardSeen, fcBackupFile, endsBackupFile };
