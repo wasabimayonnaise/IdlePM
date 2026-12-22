@@ -1,7 +1,8 @@
 // Save migration check on the hand-test saves (Build 17, cards v2; Build 18, issues v2): node tests/migration-check.js [folder]
 // Reads every .json backup in the folder (default ArtBoards/test-saves, git-ignored), migrates it to this build's format,
 // checks the card list, the previous-draft memory, the cards stream and the hand (saves from before Build 17), the issue
-// rules, the repeat rules from the issue log, the plan made already and Forecast (saves from before Build 18), plays on for
+// rules, the repeat rules from the issue log, the plan made already and Forecast (saves from before Build 18), the longer week,
+// the speed and the time in the week (saves from before Build 19), plays on for
 // a few steps and saves and loads again. A save of this build loads unmigrated. Read only: the files are never written
 // (their md5 is checked before and after).
 'use strict';
@@ -52,9 +53,20 @@ for (const name of fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort()
     ok(st.issueSeenYear.length === new Set(log.map((r) => r.templateId)).size && log.every((r) => st.issueSeenYear.indexOf(r.templateId) >= 0),
       'seen this year from the issue log: ' + (st.issueSeenYear.join(', ') || 'none') + '; last in each milestone ' + JSON.stringify(st.issueLast));
     ok(st.funSeen.length === 0 && st.funEver.length === 0 && st.weekPlan === null, 'no fun issues seen yet; no week plan');
-    ok(JSON.stringify(st.nextIssuePlan) === JSON.stringify(env0.state.nextIssuePlan === undefined ? null : env0.state.nextIssuePlan), 'the plan made already kept: ' + JSON.stringify(st.nextIssuePlan));
+    const was = env0.state.nextIssuePlan ? Object.assign({}, env0.state.nextIssuePlan) : null;
+    if (was && was.atMs != null) was.atMs *= 2; // the same time of the week, in Build 19's longer week
+    ok(JSON.stringify(st.nextIssuePlan) === JSON.stringify(was), 'the plan made already kept: ' + JSON.stringify(st.nextIssuePlan));
     const f0 = env0.state.abilities && env0.state.abilities.forecast, L0 = SV.loadEnvelope(p.envelope, 0).state, fv = E.forecastView(L0);
     if (f0) ok(fv && fv.week === f0.week && fv.stage === f0.stage, 'Forecast still shows week ' + f0.week + ': ' + (fv ? fv.stage || 'no issue' : 'nothing'));
+  }
+  if (env0.version < 10) {
+    const a = env0.state, near = (x, y) => Math.abs(x - y) < 1e-6 * Math.max(1, Math.abs(y));
+    const want = a.timeSpeed <= 1 ? 0 : a.timeSpeed <= 1.5 ? 1 : 2, first = E.weekMs(a);
+    ok(st.config.weekSeconds === 2 * a.config.weekSeconds && JSON.stringify(st.config.timeSpeeds) === JSON.stringify(C.timeSpeeds), 'the week is twice as long (' + a.config.weekSeconds + ' -> ' + st.config.weekSeconds + ' s at slow), with the three speeds');
+    ok(E.speedIndex(st) === want, 'speed ' + a.timeSpeed + ' -> ' + ['slow', 'medium', 'fast'][want]);
+    ok(near(E.weekMs(st), 2 * first) && near(st.simMs, 2 * a.simMs), 'the same moment of the week: ' + (100 * a.simMs / first).toFixed(1) + '% -> ' + (100 * st.simMs / E.weekMs(st)).toFixed(1) + '%');
+    ok(near(st.config.followUp.workDaysPerClickAt1x, C.followUp.workDaysPerClickAt1x), 'a click does this build\'s work (' + st.config.followUp.workDaysPerClickAt1x + ')');
+    ok(st.jobs.length === a.jobs.length && st.jobs.every((j, i) => j.id === a.jobs[i].id && j.stage === a.jobs[i].stage), 'every Job in its place (' + st.jobs.length + ')');
   }
   // Build 18 step 2: every template and an open issue use the new effect kinds (a v9 save from step 1 gets them as it loads).
   const OLD_KINDS = ['addWork', 'addLaterWork', 'tempSlots', 'passingsPct', 'reworkTo', 'divert'];

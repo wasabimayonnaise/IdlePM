@@ -685,12 +685,13 @@
       { name: 'December', target: 3650 }
     ],
     weeksPerMonth: 4,
-    weekSeconds: 60,
+    weekSeconds: 120,
     // Follow Up clicks count in game time. A click credits workDaysPerClickAt1x x the current speed, so clicking at a
-    // steady pace (per real second) credits the same work per game week at every speed. 0.004 workdays (2.4 work
-    // minutes) at 1x is 0.02 at 5x: half of Build 11's 0.04 at 5x. Automatic clicks (line D, Crew Check-In) run in game time
-    // too: their rate is per second of game time and each is worth the 1x value.
-    followUp: { workDaysPerClickAt1x: 0.004 },
+    // steady pace (per real second) credits the same work per game week at every speed. 0.002 workdays (1.2 work
+    // minutes) at slow, 1.6 minutes at medium, 3.2 at fast. Automatic clicks (line D, Crew Check-In) run in game time too:
+    // their rate is per second of game time and each is worth the slow value. Build 19 halved this one constant (it was
+    // 0.004) as the week went from 60 to 120 game seconds, so the work clicks do in a game week stayed the same.
+    followUp: { workDaysPerClickAt1x: 0.002 },
     // After a won year: next goal = last goal x goalGrowth + overshootShare x (raw passings - last goal), rounded to
     // roundTo. The twelve monthly base goals scale by the same factor and keep their shape.
     years: { goalGrowth: 1.3, overshootShare: 0.5, roundTo: 10 },
@@ -708,7 +709,9 @@
     tree: { startCost: 1000, baseCost: 900, posGrowth: 1.5, levelGrowth: 1.6, triangleMult: 4, endMult: 10, ownedGrowth: 1.1, roundTo: 10,
       capPerTriangle: 3, baseCaps: { circle: 2, square: 4, hex: 8, end: 2 }, startLevels: 3, startGrowth: 3, capPerStartLevel: 1, closeWeeks: [12, 24, 36, 48], riskyCap: 0.8, quarterBudget: 0.03 },
     maxPermanentPerks: 6,
-    timeSpeeds: [1, 1.5, 3, 5],
+    // Slow, medium, fast: a week lasts 120 / 90 / 45 real seconds. The player never sees these multipliers (Build 19).
+    // 4/3 and 8/3 are not exact numbers: compare speeds with engine speedIndex, never with ===.
+    timeSpeeds: [1, 4 / 3, 8 / 3],
     cardsPerDraft: 3,
     // Independent seeded streams; changing one does not shift the others.
     seeds: { arrivals: 1101, issues: 2202, draft: 3303, opening: 4404, risk: 5505, reroll: 6606 },

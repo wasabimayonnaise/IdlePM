@@ -7,7 +7,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  // A simulated workday is 10 work hours: a click at 1x (0.004 workdays) is 2.4 work minutes, at 5x 12 (see config followUp).
+  // A simulated workday is 10 work hours: a click at slow speed (0.002 workdays) is 1.2 work minutes, at fast 3.2 (see config followUp).
   const MINUTES_PER_WORKDAY = 600;
   const MAX_BUBBLES = 12;
   const MINUS = '−'; // real minus sign, not a hyphen
@@ -16,7 +16,7 @@
   // Returns null when nothing was credited (no bubble).
   function creditLabel(workDays) {
     if (!(workDays > 0)) return null;
-    // Under 10 minutes one decimal (2.4, 3.6, 7.2 at 1x, 1.5x, 3x), from 10 up whole minutes (12 at 5x).
+    // Under 10 minutes one decimal (1.2, 1.6, 3.2 at slow, medium, fast), from 10 up whole minutes.
     const minutes = workDays * MINUTES_PER_WORKDAY;
     if (minutes < 0.05) return MINUS + '<0.1 min';
     if (minutes < 9.95) return MINUS + String(Math.round(minutes * 10) / 10) + ' min';
@@ -28,7 +28,7 @@
   // Automatic clicks' time-off numbers (15.1): a landing on a Job whose number was first shown at most windowMs ago adds to
   // that number (one bigger number instead of a stack); older entries drop out. list: [{ jobId, at, workDays, ... }] (kept
   // by the page). Returns { entry, merged }.
-  const AUTO_MERGE_MS = 300;
+  const AUTO_MERGE_MS = 400; // 0.4 s since 19.0: at the fastest speed the automatic clicks land 0.375 s apart
   function mergeAuto(list, jobId, workDays, now, windowMs) {
     const w = windowMs === undefined ? AUTO_MERGE_MS : windowMs;
     for (let i = list.length - 1; i >= 0; i--) if (now - list[i].at > w) list.splice(i, 1);

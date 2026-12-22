@@ -235,7 +235,7 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .badge > .compass { position: absolute; inset: -9px; border-radius: 50%; border: 1px solid var(--pencil); transform: translate(var(--cx), var(--cy)); pointer-events: none; }
 .badge > .pin { right: -30px; top: -8px; }
 .col h2 { margin: 0; font: 700 14px/17px var(--font-display); }
-.slots { display: flex; gap: 4px; align-items: center; justify-content: center; flex-wrap: wrap; }
+.slots { min-height: 1lh; display: flex; gap: 4px; align-items: center; justify-content: center; flex-wrap: wrap; }
 .slots > span[aria-hidden] { display: inline-flex; gap: 3px; }
 .pip { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--brand); }
 .pip.free { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ink-dim); }
@@ -408,9 +408,10 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .dock button { min-height: 46px; min-width: 46px; color: var(--ink); background: var(--bg-400); display: inline-flex; align-items: center; justify-content: center; }
 /* The speed button (14.0 finish, every layout): one button that cycles 1× → 1.5× → 3× → 5× → 1×, its icon over the speed. */
 #h-speed-cycle { display: inline-flex; flex-direction: column; gap: 3px; min-width: 52px; padding: 0 8px; background: var(--brand); color: var(--on-brand); box-shadow: var(--press), var(--glow-brand); }
-#h-speed-cycle svg { width: 23px; height: 12px; fill: currentColor; display: block; flex: none; }
+/* Build 19: three arrows, the speed's number of them filled; no text. */
+#h-speed-cycle svg { width: 34px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.4; display: block; flex: none; }
+#h-speed-cycle svg .on { fill: currentColor; }
 #h-speed-cycle:disabled { background: var(--bg-400); color: var(--ink-dim); box-shadow: none; }
-.cyc-l { font: 700 10px/1 var(--font-mono); }
 #h-pause { min-width: 72px; }
 #h-action { min-width: 190px; color: var(--on-brand); background: var(--brand); box-shadow: var(--press), var(--glow-brand); }
 #h-action:disabled { opacity: 1; color: var(--ink-dim); background: transparent; box-shadow: none; border: 2px dashed var(--line-100); }
@@ -1169,9 +1170,7 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   .dock button { min-height: 46px; padding: 0 12px; }
   #h-pause { min-width: 0; }
   #h-speed-cycle { flex-direction: column; gap: 3px; min-width: 52px; padding: 0 8px; background: var(--brand); color: var(--on-brand); box-shadow: var(--press), var(--glow-brand); }
-  #h-speed-cycle svg { width: 23px; height: 12px; fill: currentColor; }
   #h-speed-cycle:disabled { background: var(--bg-400); color: var(--ink-dim); box-shadow: none; }
-  .cyc-l { font: 700 10px/1 var(--font-mono); }
   #h-perks { gap: 6px; }
   .pk-n { font: 700 10px/1 var(--font-mono); color: var(--ink-dim); }
   #h-action { flex: 1 1 0; min-width: 0; padding: 0 8px; font-size: 12px; line-height: 1.15; white-space: normal; }

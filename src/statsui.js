@@ -335,11 +335,15 @@
   }
   function time(snap, meta, config) {
     const t = snap.time;
-    // Slowest to fastest (1x, 1.5x, 3x, 5x). Object.keys alone would list 1, 3, 5 before 1.5 (integer-like keys come first).
-    const speeds = t.runSecBySpeed === NT ? null : Object.keys(t.runSecBySpeed).sort(function (a, b) { return Number(a) - Number(b); });
-    const total = speeds ? speeds.reduce(function (n, k) { return n + t.runSecBySpeed[k]; }, 0) : null;
+    // Slow, medium, fast, then the time played at the speeds of Build 18 and before (keys '1', '1.5', '3', '5') as one line.
+    const by = t.runSecBySpeed === NT ? null : t.runSecBySpeed;
+    const speeds = by ? ST.SPEED_NAMES.filter(function (k) { return by[k] !== undefined; }).map(function (k) { return [k.charAt(0).toUpperCase() + k.slice(1) + ' speed', by[k]]; }) : null;
+    const total = by ? Object.keys(by).reduce(function (n, k) { return n + by[k]; }, 0) : null;
+    const older = by ? Object.keys(by).filter(function (k) { return ST.SPEED_NAMES.indexOf(k) < 0; }) : [];
+    const olderSec = older.reduce(function (n, k) { return n + by[k]; }, 0);
+    if (speeds && older.length && (olderSec > 0 || !speeds.length)) speeds.push(['Older speeds', olderSec]);
     return rows([['Time played (game open and visible)', show(t.visibleSec, duration)], ['Clock running, all speeds', speeds ? duration(total) : ntHtml]]
-      .concat(speeds ? speeds.map(function (k) { return ['At ' + k + '×', duration(t.runSecBySpeed[k])]; }) : [])
+      .concat(speeds ? speeds.map(function (x) { return [x[0], duration(x[1])]; }) : [])
       .concat([['Manual pauses', show(t.pauses, num)]])) +
       '<p class="meta">Running time counts only while the week clock runs (not while paused, at an issue, in a report or with this screen open), for the whole game so far.</p>';
   }

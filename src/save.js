@@ -25,6 +25,8 @@
 // Ready cards (state.readyCards), the previous draft's families (state.lastDraft), the open draft's shown families
 // (state.draft.shown), and on Jobs: sentBack (times sent back to an earlier milestone), slotCard (the card whose extra slot
 // it started in, by milestone) and moved (milestones where the player reordered it).
+// Version 10 (Build 19, Special Jobs; it stays 10 for all of release 19.0) has the new week: 120 / 90 / 45 real seconds at three
+// speeds, so every stored game time doubled, and real time per speed is counted under the speed's name (stats.speedKey).
 // The gameplay snapshot never holds timers, pointer, focus, hover or Crew Check-In state.
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
@@ -40,8 +42,8 @@
   'use strict';
 
   const FORMAT = 'idlepm-save';
-  const VERSION = 9;
-  const BUILD = '18';                  // game build; also recorded in each run's metadata when it starts
+  const VERSION = 10;
+  const BUILD = '19';                  // game build; also recorded in each run's metadata when it starts
   const KEYS = { run: 'idlepm:run', history: 'idlepm:history', historyDamaged: 'idlepm:history-damaged', lock: 'idlepm:lock', ping: 'idlepm:ping', probe: 'idlepm:probe' };
   const CHECKPOINT_MS = 5000;          // autosave interval while a week is running
   const MAX_IMPORT_CHARS = 20 * 1024 * 1024;
@@ -212,8 +214,44 @@
       });
       if (removed) { s.bonusBank += refund; s.tree.capRefund = { refund: refund, levels: removed }; }
       return e;
+    },
+    // v9 (Build 18) -> v10 (Build 19): the new week length and speeds (Special Jobs spec, section 1). A week went from 60 to
+    // 120 game seconds, so the run's week and every stored game time double (a test run's own week length too): the board
+    // stands at the same day and hour, a running effect and a planned issue keep their workdays. A click is worth half, so
+    // clicks do the same work per game week. The value is this build's, not the old one halved: the step from version 2
+    // already copies it, and it must be halved only once. 1x becomes slow, 1.5x medium, 3x and 5x fast. Real time played at
+    // the old speeds stays as it was, under the old keys ("Older speeds" in the stats).
+    // Not scaled, as they are not in game ms: cooldowns and ability effects (weeks), effects' days, work (workdays).
+    9: function (e) {
+      e.version = 10;
+      const s = e.state, c = s.config, k = WEEK_SCALE_10;
+      E.upgradeIssueKinds(s); // a version 9 save made before Build 18's effect kinds (an unreleased build's); no change otherwise
+      // Numbers only: an unset time is null, missing or the saved form of Infinity.
+      const scale = function (o, keys) { if (o) keys.forEach(function (n) { if (typeof o[n] === 'number') o[n] *= k; }); };
+      const old = c.timeSpeeds.indexOf(s.timeSpeed);
+      c.weekSeconds *= k;
+      c.timeSpeeds = CFG.timeSpeeds.slice();
+      c.followUp = JSON.parse(JSON.stringify(CFG.followUp));
+      s.timeSpeed = c.timeSpeeds[Math.min(Math.max(0, old), c.timeSpeeds.length - 1)];
+      scale(s, ['simMs', 'reserveCheckMs']);
+      Object.keys(s.schedule || {}).forEach(function (w) { (s.schedule[w] || []).forEach(function (b) { scale(b, ['atMs']); }); });
+      s.jobs.forEach(function (j) {
+        scale(j, ['arrivedAbs', 'enteredAbs', 'clearedAtMs']);
+        Object.keys(j.cardFlags || {}).forEach(function (f) { if (f.indexOf('handoff:') === 0) scale(j.cardFlags, [f]); });
+      });
+      s.tempMods.forEach(function (m) { scale(m, ['untilAbs', 'fromAbs', 'leftMs', 'fromLeftMs']); });
+      [s.issuePlan, s.weekPlan, s.nextIssuePlan, s.issue, s.lastIssueResult].concat(s.issueLog).forEach(function (x) { scale(x, ['atMs']); });
+      if (s.abilities) { scale(s.abilities.auto, ['next']); s.abilities.log.forEach(function (x) { scale(x, ['simMs']); }); }
+      const sim = s.stats && s.stats.sim;
+      if (sim && typeof sim === 'object') {
+        scale(sim, ['ms']);
+        Object.keys(sim.stages).forEach(function (id) { scale(sim.stages[id], ['busy', 'avail', 'queue']); });
+        ST.SPEED_NAMES.forEach(function (n) { sim.runMsBySpeed[n] = 0; });
+      }
+      return e;
     }
   };
+  const WEEK_SCALE_10 = 120 / 60; // Build 19's week over Build 18's, in game seconds
   // Build 14's line A second triangles (the auto-clickers) and their Build 15 ids; the old ids are line D's first upgrades.
   const AMP_RENAMES_15 = { 'ce-desk-autopilot': 'ce-capacity-planner', 'design-batch-plot': 'design-cad-station', 'permit-status-bot': 'permit-permit-clerk',
     'construction-check-in-radio': 'construction-crew-dispatch', 'activation-auto-provisioning': 'activation-cutover-desk' };
@@ -395,7 +433,7 @@
     check(PHASES.indexOf(s.phase) >= 0, 'the phase is unknown');
     check(typeof s.paused === 'boolean', 'the pause flag is missing');
     check(typeof s.simMs === 'number' && s.simMs >= 0 && s.simMs <= c.weekSeconds * 1000 + 1e-6, 'the week clock is out of range');
-    check(c.timeSpeeds.indexOf(s.timeSpeed) >= 0, 'the game speed is invalid');
+    check(E.speedIndex(s) >= 0, 'the game speed is invalid');
     check(Array.isArray(s.jobs) && s.jobs.every(function (j) { return isObj(j) && typeof j.id === 'string'; }), 'the Job list is invalid');
     check(new Set(s.jobs.map(function (j) { return j.id; })).size === s.jobs.length, 'the Job list has duplicate IDs');
     check(isInt(s.nextId) && isInt(s.seq) && isInt(s.arrivalCursor, 0) && isInt(s.reserveCount, 0), 'the intake counters are invalid');
@@ -474,8 +512,6 @@
     const hist = H.parse(env.history);
     delete env.history;
     try { env = migrate(env, options.migrations, target); } catch (e) { return { ok: false, reason: e.message }; }
-    // A version 9 save made before Build 18's effect kinds (an unreleased build's) gets them the same way; no change otherwise.
-    if (env.version === 9 && env.state && env.state.config) E.upgradeIssueKinds(env.state);
     try {
       validateRun(env.run);
       validateRawState(env.state);

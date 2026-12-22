@@ -23,11 +23,19 @@
   const r2 = function (n) { return Math.round(n * 100) / 100; };
   const r3 = function (n) { return Math.round(n * 1000) / 1000; };
 
+  // The key real running time is counted under: the speed's name. Up to Build 18 it was the speed itself ('1', '1.5', '3',
+  // '5'); those times stay under their old keys and show as "Older speeds" (statsui.js), as those speeds are gone.
+  const SPEED_NAMES = ['slow', 'medium', 'fast'];
+  function speedKey(config, speed) {
+    const i = config.timeSpeeds.length === SPEED_NAMES.length ? config.timeSpeeds.findIndex(function (x) { return Math.abs(x - speed) < 1e-6; }) : -1;
+    return i >= 0 ? SPEED_NAMES[i] : String(speed);
+  }
+
   function create(config) {
     const stages = {};
     config.stages.forEach(function (st) { stages[st.id] = { busy: 0, avail: 0, queue: 0 }; });
     const bySpeed = {};
-    config.timeSpeeds.forEach(function (v) { bySpeed[String(v)] = 0; });
+    config.timeSpeeds.forEach(function (v) { bySpeed[speedKey(config, v)] = 0; });
     return {
       sim: { ms: 0, stages: stages, runMsBySpeed: bySpeed },
       perks: [],
@@ -53,7 +61,7 @@
   function onClock(state, simMs, speed) {
     const sim = state.stats && state.stats.sim;
     if (!live(sim) || !(simMs > 0)) return;
-    const k = String(speed);
+    const k = speedKey(state.config, speed);
     sim.runMsBySpeed[k] = (sim.runMsBySpeed[k] || 0) + simMs / speed;
   }
   // entry: { a: 'opening'|'take'|'replace'|'upgrade'|'skip'|'reroll', f?, r?, x? (replaced), xr?, from? }
@@ -232,6 +240,6 @@
   // A run's custom settings in the player's words (a save keeps the Settings tab's edits as 'stage settings').
   function optionsText(list) { return list.map(function (o) { return o === 'stage settings' ? 'edited slots or speeds' : o; }).join(', '); }
 
-  return { optionsText: optionsText, NOT_TRACKED: NOT_TRACKED, SOURCES: SOURCES, create: create, notTracked: notTracked, onStep: onStep, onClock: onClock, onPerk: onPerk,
+  return { SPEED_NAMES: SPEED_NAMES, speedKey: speedKey, optionsText: optionsText, NOT_TRACKED: NOT_TRACKED, SOURCES: SOURCES, create: create, notTracked: notTracked, onStep: onStep, onClock: onClock, onPerk: onPerk,
     onFollowUp: onFollowUp, onVisible: onVisible, onPause: onPause, snapshot: snapshot, validate: validate };
 });

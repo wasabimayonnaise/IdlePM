@@ -57,7 +57,7 @@ It no longer holds the auto-clicker (that moves to line D). It becomes a plain a
 
 | Shape | CE | Design | Permitting | Construction | Activation | Effect |
 |---|---|---|---|---|---|---|
-| ○ | Desk Autopilot | Batch Plot | Status Bot | Check-In Radio | Auto-Provisioning | Turns the milestone's auto-clicker on: **0.25 clicks a second per level** at 1× (game time; it clicks the oldest active Job; a click is worth a player click) |
+| ○ | Desk Autopilot | Batch Plot | Status Bot | Check-In Radio | Auto-Provisioning | Turns the milestone's auto-clicker on: **0.25 clicks a second per level** at slow speed (game time; it clicks the oldest active Job; a click is worth a player click) |
 | □ | Macro Library | Script Library | Form Autofill | Crew App | Config Templates | Auto-clicks worth **+15% per level** |
 | ▷ | Second Monitor | Second Plotter | Second Bot | Dispatch Board | Provisioning Server | +3 caps after it; the auto-clicker **also clicks the second-oldest** active Job |
 | ⬡ | Batch Queries | Plot Spooler | Portal Sync | GPS Tracking | Bulk Turn-Up | **+0.15 clicks a second per level** |

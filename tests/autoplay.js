@@ -392,7 +392,7 @@
   }
   function playMonth(E, config, opts) {
     const pol = opts.policy || PRESETS[opts.strategy || 'passive'];
-    const s = E.newRun(config, { seed: opts.seed, seeds: opts.seeds, weekSeconds: 60 });
+    const s = E.newRun(config, { seed: opts.seed, seeds: opts.seeds });
     openingPick(E, s, pol.opening);
     if (opts.setup) opts.setup(s);
     const ctx = { t: 0, log: [], closes: [], diag: opts.diagnostics ? makeDiagnostics(s) : null };
@@ -403,7 +403,7 @@
   // Whole years of one Project: after a won year, the tree's Q4 close (opts.tree), Start Year N+1 and its opening pick.
   function playYears(E, config, opts) {
     const pol = opts.policy || PRESETS[opts.strategy || 'passive'];
-    const s = E.newRun(config, { seed: opts.seed, seeds: opts.seeds, weekSeconds: 60 });
+    const s = E.newRun(config, { seed: opts.seed, seeds: opts.seeds });
     if (opts.setup) opts.setup(s); // a test's own starting state (e.g. abilities owned from the start)
     const ctx = { t: 0, log: [], closes: [], diag: null }, years = [];
     for (let y = 1; y <= (opts.years || 1); y++) {

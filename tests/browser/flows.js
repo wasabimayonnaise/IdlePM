@@ -14,7 +14,7 @@ const STAGES = ['stage-ce', 'stage-design', 'stage-permit', 'stage-construction'
 function pageStatus() {
   const s = window.idlePMState, d = document.querySelector('[data-test="dialog"]');
   return { loaded: !!s, phase: s && s.phase, week: s && s.week, paused: s && s.paused, issue: !!(s && s.issue), simMs: s && s.simMs,
-    speed: s && s.timeSpeed, tokens: s && s.tokens, screen: d ? d.getAttribute('data-test-screen') : null };
+    speed: s && window.IdlePM.engine.speedName(s), tokens: s && s.tokens, screen: d ? d.getAttribute('data-test-screen') : null };
 }
 // 17.1: is the start screen showing (and on top, not under a popup)? 'running' while its intro plays, else 'done'.
 function pageStartState() {
@@ -309,10 +309,10 @@ class Game {
     await this.page.click(p.x, p.y);
     await sleep(60);
   }
-  // The one speed button (14.0 finish, every layout): click it until the speed is v.
+  // The one speed button (every layout): click it until the speed is v ('slow', 'medium' or 'fast').
   async speed(v) {
     for (let i = 0; i < 5 && (await this.status()).speed !== v; i++) await this.click('speed-cycle');
-    if ((await this.status()).speed !== v) throw new Error('speed-cycle did not reach ' + v + 'x');
+    if ((await this.status()).speed !== v) throw new Error('speed-cycle did not reach ' + v);
   }
   // Touch (phone flows): a tap or a double tap on a hooked element, and a finger pressed at a point.
   async tap(hook, index, within) {
@@ -340,7 +340,7 @@ class Game {
   // Phone: the one speed button cycles; tap it until the speed is v.
   async phoneSpeed(v) {
     for (let i = 0; i < 5 && (await this.status()).speed !== v; i++) await this.tap('speed-cycle');
-    if ((await this.status()).speed !== v) throw new Error('speed-cycle did not reach ' + v + 'x');
+    if ((await this.status()).speed !== v) throw new Error('speed-cycle did not reach ' + v);
   }
   // New game at the opening pick: take the first perk and start Week 1.
   async startWeek1(query) {
@@ -455,7 +455,7 @@ flows['new-run'] = async function (env) {
 
 flows['follow-up'] = async function (env) {
   const g = await env.game();
-  await g.startWeek1('seed=4&week=600'); // long week: natural progress in a moment is tiny next to one click
+  await g.startWeek1('seed=4&week=1200'); // long week: natural progress in a moment is tiny next to one click
   // An active Job whose nearest unit has plenty of work left, so one click cannot finish it.
   const pick = await g.waitFor(() => {
     const s = window.idlePMState;
@@ -487,7 +487,7 @@ flows['follow-up'] = async function (env) {
   env.check(after.s.phase === 'running' && !after.s.paused && !after.s.screen && after.s.week === before.s.week && after.s.speed === before.s.speed,
     'nothing else started: still running, no popup, same week and speed');
   env.check(after.s.simMs - before.s.simMs < 2000, 'the clock did not jump (' + (after.s.simMs - before.s.simMs) + ' ms)');
-  env.check(bubble.length > before.bubbles && bubble.indexOf(perLabel) >= 0, 'a time-credited bubble appeared with the click\'s value at ' + after.s.speed + 'x (' + perLabel + '): ' + bubble.join(', '));
+  env.check(bubble.length > before.bubbles && bubble.indexOf(perLabel) >= 0, 'a time-credited bubble appeared with the click\'s value at ' + after.s.speed + ' (' + perLabel + '): ' + bubble.join(', '));
   // Keyboard Follow Up: Space on the focused Job.
   if (!env.browser.hasFocus) { env.hand('keyboard Follow Up (Space/Enter on a focused Job, and a held Enter/Space counting once): headless Firefox gives the page no focus'); return; }
   const k0 = await g.run(() => window.idlePMState.stats.input.keyboard);
@@ -520,37 +520,40 @@ flows['pause-speed'] = async function (env) {
   await sleep(600);
   const s2 = await g.status();
   env.check(!s2.paused && s2.simMs > s.simMs && (await g.text('pause')).trim() === 'Pause', 'Play runs the clock again and the button says Pause');
-  // 14.0 finish: two controls, Play/Pause and one speed button that cycles 1x -> 1.5x -> 3x -> 5x -> 1x and shows its speed.
+  // Two controls, Play/Pause and one speed button that cycles slow -> medium -> fast -> slow: one, two or three arrows filled,
+  // no text and no multiplier (Build 19); its name and tooltip say the speed and how long a week lasts.
   env.check(await g.count('speed-1x') === 0 && await g.count('speed-cycle') === 1, 'one speed button (no row of four)');
   const seen = [];
-  for (const v of [1.5, 3, 5, 1]) {
+  const WEEK = { slow: 600, medium: 450, fast: 225 };
+  for (const v of ['medium', 'fast', 'slow']) {
     await g.click('speed-cycle');
-    const b = await g.run(() => { const e = document.querySelector('[data-test="speed-cycle"]'); return { text: e.textContent.trim(), label: e.getAttribute('aria-label'), tip: e.getAttribute('data-tip-title') }; });
+    const b = await g.run(() => { const e = document.querySelector('[data-test="speed-cycle"]'); return { text: e.textContent.trim(), arrows: e.querySelectorAll('svg path').length, on: e.querySelectorAll('svg path.on').length, label: e.getAttribute('aria-label'), tip: e.getAttribute('data-tip-title') + '|' + e.getAttribute('data-tip') }; });
     seen.push((await g.status()).speed);
-    env.check((await g.status()).speed === v && b.text === v + '×' && b.tip === 'Speed ' + v + '×' && b.label.indexOf('Speed ' + v + '×') === 0, 'a click moves to ' + v + 'x and the button shows it (' + JSON.stringify(b) + ')');
+    env.check((await g.status()).speed === v && b.text === '' && b.arrows === 3 && b.on === Object.keys(WEEK).indexOf(v) + 1 && b.label === 'Speed: ' + v &&
+      b.tip.indexOf('Speed: ' + v + '|A week lasts ' + WEEK[v] + ' seconds') === 0 && !/×/.test(b.tip), 'a click moves to ' + v + ' and the button shows it (' + JSON.stringify(b) + ')');
   }
-  env.check(seen.join() === '1.5,3,5,1', 'the cycle: 1x -> 1.5x -> 3x -> 5x -> 1x (' + seen.join(' -> ') + ')');
+  env.check(seen.join() === 'medium,fast,slow', 'the cycle: ' + seen.join(' -> '));
   if (env.browser.name !== 'firefox') {
     await g.run(() => document.querySelector('[data-test="speed-cycle"]').focus());
     await g.page.key('Enter');
     await sleep(100);
-    env.check((await g.status()).speed === 1.5, 'Enter on the focused speed button cycles too');
+    env.check((await g.status()).speed === 'medium', 'Enter on the focused speed button cycles too');
   } else env.hand('Enter or Space on the focused speed button cycles the speed (headless Firefox gives the page no focus; checked in Brave)');
-  for (const v of [1, 1.5, 3, 5]) {
+  for (const [v, x] of [['slow', 1], ['medium', 4 / 3], ['fast', 8 / 3]]) {
     await g.speed(v);
     env.check((await g.status()).speed === v, 'the speed button sets speed ' + v);
     const a = await g.run(() => [window.idlePMState.simMs, Date.now()]);
     await sleep(1000);
     const b = await g.run(() => [window.idlePMState.simMs, Date.now()]);
     const rate = (b[0] - a[0]) / (b[1] - a[1]);
-    env.check(rate > v * 0.75 && rate < v * 1.25, 'clock runs at about ' + v + 'x (measured ' + rate.toFixed(2) + 'x)');
+    env.check(rate > x * 0.82 && rate < x * 1.18, 'the clock runs at ' + v + ' speed (' + rate.toFixed(2) + ' game seconds a second, ' + x.toFixed(2) + ' expected)');
   }
 };
 
 flows['week-report'] = async function (env) {
   const g = await env.game();
   await g.startWeek1('seed=4&week=4');
-  await g.speed(5);
+  await g.speed('fast');
   await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], { label: 'the week report with its draft' });
   const s = await g.status();
   env.check(s.week === 1 && s.phase === 'draft', 'Week 1 closed and the report with the draft opened by itself');
@@ -588,7 +591,7 @@ flows['week-report'] = async function (env) {
 flows['issue'] = async function (env) {
   const g = await env.game();
   await g.startWeek1('seed=4&week=6&issueChance=1');
-  await g.speed(3);
+  await g.speed('fast');
   const atIssue = () => !!document.querySelector('[data-test="dialog"][data-test-screen="issue"]');
   for (const kind of ['safe', 'risky']) {
     await g.playUntil(atIssue, [], { stopAtIssue: true, timeout: 60000, label: 'an issue (' + kind + ')' });
@@ -617,7 +620,7 @@ flows['month-close'] = async function (env) {
   // (The separate recap popup appears only at year end.)
   const g = await env.game();
   await g.startWeek1('seed=4&week=3');
-  await g.speed(5);
+  await g.speed('fast');
   await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]') && window.idlePMState.draft.rollover, [], { label: 'the January close' });
   const line = await g.text('month-result');
   env.check(/^JANUARY CLOSED · (MET|MISSED)/.test((line || '').trim()), 'the Week 4 report shows the January result: ' + (line || 'none'));
@@ -633,11 +636,11 @@ flows['month-close'] = async function (env) {
   env.check(s.week === 5 && s.phase === 'running' && /February - Week 1/.test(await g.text('hud-week')), 'February Week 1 starts');
 };
 
-// A whole year of 2-second weeks at 5x (Safe issues, first card each draft): the year-end recap popup and its stats.
+// A whole year of 2-second weeks at fast (Safe issues, first card each draft): the year-end recap popup and its stats.
 flows['year-end'] = async function (env) {
   const g = await env.game();
   await g.startWeek1('seed=4&week=2');
-  await g.speed(5);
+  await g.speed('fast');
   await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="recap"]'), [], { timeout: 200000, label: 'the year-end recap' });
   const r = await g.run(() => ({ done: window.idlePMState.runComplete, months: window.idlePMState.monthResults.length, title: document.getElementById('dlg-title').textContent }));
   env.check(r.done && r.months === 12 && /Year 1 closed/.test(r.title), 'December closed the year: ' + r.title + ', ' + r.months + ' months');
@@ -852,12 +855,12 @@ flows['queue'] = async function (env) {
   await g.page.viewport(1440, 900, false);
   // One card per Job: a partly active Job is one tile with its waiting housings as dimmed segments, a status and a grip.
   await g.click('pause'); // resume
-  await g.speed(5);
+  await g.speed('fast');
   const part = await g.waitFor(() => {
     const E = window.IdlePM.engine, s = window.idlePMState;
     const j = s.jobs.find((x) => x.h && E.activeCount(x) > 0 && E.jobView(s, x).queued > 0);
     return j ? j.id : null;
-  }, [], 60000, 'a partly active Job');
+  }, [], 110000, 'a partly active Job'); // up to about half a week: 113 s at fast with these long weeks
   await g.click('pause');
   await sleep(300);
   const pv = await g.run((id) => {
@@ -874,6 +877,7 @@ flows['queue'] = async function (env) {
   env.check(pv.grip, 'while paused it has the grip');
   env.check(!pv.cut, 'its status line fits beside the grip (not cut off)');
 };
+flows['queue'].timeout = 200000;
 
 // Board details the restyle added: tooltips (tile, perk, goal bar), the Menu popup, focus rings, the bottleneck, 390px width.
 flows['board-ui'] = async function (env) {
@@ -906,7 +910,7 @@ flows['board-ui'] = async function (env) {
   env.check(/^(Pause|Play)$/.test((await g.text('pause')).trim()), 'the pause button is a text button');
   const sc = await g.run(() => { const b = document.querySelector('[data-test="speed-cycle"]'), r = b.getBoundingClientRect(), i = b.querySelector('svg').getBoundingClientRect();
     return { dx: Math.abs((i.left + i.width / 2) - (r.left + r.width / 2)), text: b.textContent.trim() }; });
-  env.check(sc.dx <= 0.75 && /^[\d.]+×$/.test(sc.text), 'the speed button: its icon centred, its speed under it (' + sc.text + ', ' + sc.dx.toFixed(1) + ')');
+  env.check(sc.dx <= 0.75 && sc.text === '', 'the speed button: its arrows centred, no text (' + sc.text + ', ' + sc.dx.toFixed(1) + ')');
   // No text selection on the playfield, even after a triple click.
   for (const hk of ['stage-design', 'hud-week', 'dock']) {
     const p = await g.run((h) => { const el = document.querySelector('[data-test="' + h + '"] h2, [data-test="' + h + '"]'); const r = el.getBoundingClientRect(); return { x: Math.round(r.left + 12), y: Math.round(r.top + Math.min(r.height / 2, 60)) }; }, hk);
@@ -984,14 +988,14 @@ flows['board-ui'] = async function (env) {
 };
 
 // Crew Check-In (15.1): an auto-clicker on the oldest active Construction Job, no hover. The column's stopwatch shows
-// it, and each click raises a time-off number over the Job; clicks within 0.3 s merge (fixture: the perk is equipped
+// it, and each click raises a time-off number over the Job; clicks within 0.4 s merge (fixture: the perk is equipped
 // through the dev handle).
 flows['crew'] = async function (env) {
   const g = await env.game();
   await g.startWeek1('seed=4&week=200');
   await g.run(() => { window.idlePMState.equipped.push({ familyId: 'construction-hoverFollowUp', rarity: 'S' }); });
   env.note('Crew Check-In equipped through window.idlePMState (fixture)');
-  await g.speed(5);
+  await g.speed('fast');
   await g.waitFor(() => Array.from(document.querySelectorAll('[data-test="job-follow"]')).some((b) => b.getAttribute('data-follow-stage') === 'construction' && b.getAttribute('aria-disabled') !== 'true'),
     [], 40000, 'an active Construction tile');
   await g.page.move(5, 5);  // the pointer is nowhere near a Job: nothing depends on it any more
@@ -1006,10 +1010,10 @@ flows['crew'] = async function (env) {
     return { crew: window.idlePMState.stats.input.crew, n: i ? +i.getAttribute('data-clicks') : -1, pulse: i ? i.className : '',
       bubbles: b.length, merged: b.some((e) => +e.getAttribute('data-clicks') > 1), text: b.length ? b[0].textContent : '' };
   });
-  env.check(after.crew - c0 >= 10, 'Crew Check-In S auto-clicks with no pointer on any Job (' + (after.crew - c0) + ' in 2 s at 5x)');
+  env.check(after.crew - c0 >= 10, 'Crew Check-In S auto-clicks with no pointer on any Job (' + (after.crew - c0) + ' in 2 s at fast)');
   env.check(after.n > icon.n, 'the stopwatch ticks with each click (' + icon.n + ' -> ' + after.n + ')');
   env.check(after.bubbles >= 1 && /^[-\u2212].* min$/.test(after.text), 'automatic clicks show a time-off number over the Job (' + after.bubbles + ', "' + after.text + '")');
-  env.check(after.merged, 'clicks on one Job within 0.3 s merge into one bigger number (12.5 clicks a second at 5x)');
+  env.check(after.merged, 'clicks on one Job within 0.4 s merge into one bigger number (6.7 clicks a second at fast)');
   env.check(await g.run(() => !Array.from(document.querySelectorAll('[data-test="auto-bubble"]')).some((e) => { const r = e.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth; })), 'the numbers stay on screen');
   const where = await g.run(() => { const c = document.getElementById('col-construction').getBoundingClientRect();
     return Array.from(document.querySelectorAll('[data-test="auto-bubble"]'), (e) => parseFloat(e.style.left)).filter((x) => x < c.left || x > c.right).length; });
@@ -1177,8 +1181,8 @@ function sheetSnapshot() {
 }
 flows['sheet'] = async function (env) {
   const g = await env.game();
-  await g.startWeek1('seed=4&issueChance=0&week=120'); // 24 s weeks at 5x: the whole 10 s check runs inside one week
-  await g.speed(5);
+  await g.startWeek1('seed=4&issueChance=0&week=120'); // 45 s weeks at fast: the whole 10 s check runs inside one week
+  await g.speed('fast');
   await sleep(600);
   // The sheet: border, registration marks and construction lines; frames on the clock, score, troughs, dock and title block.
   const sh = await g.run(() => {
@@ -1205,7 +1209,7 @@ flows['sheet'] = async function (env) {
     const t = (h) => document.querySelector('[data-test="' + h + '"]').textContent;
     const m = window.IdlePM.engine.monthView(window.idlePMState);
     const r = document.querySelector('[data-test="title-block"]').getBoundingClientRect(), d = document.querySelector('[data-test="dock"]').getBoundingClientRect(), p = document.querySelector('[data-test="perks"]').getBoundingClientRect();
-    return { sheet: t('title-sheet'), scale: t('title-scale'), build: t('title-build'), want: m.name.slice(0, 3).toUpperCase() + '·' + m.weekOfMonth, speed: window.idlePMState.timeSpeed + '×',
+    return { sheet: t('title-sheet'), scale: t('title-scale'), build: t('title-build'), want: m.name.slice(0, 3).toUpperCase() + '·' + m.weekOfMonth, speed: '1:1',
       build0: window.IdlePM.save.BUILD, clear: r.right <= d.left && r.left >= p.right, visible: getComputedStyle(document.querySelector('[data-test="title-block"]')).visibility };
   });
   env.check(tb.sheet === tb.want && tb.scale === tb.speed && tb.build === tb.build0, 'title block: sheet ' + tb.sheet + ', scale ' + tb.scale + ', build ' + tb.build);
@@ -1227,7 +1231,7 @@ flows['sheet'] = async function (env) {
     env.check(nb.inNeck && nb.notes.some((n) => /^neck/.test(n)), 'the bottleneck (' + nb.neck + ') has a note and its balloon on the badge');
     env.check(nb.dimFor === 'slots-' + nb.neck && nb.dim === nb.slots + (nb.slots === 1 ? ' SLOT' : ' SLOTS'), 'the bottleneck dimension shows its real slot count: ' + nb.dim);
   } else env.check(!nb.dim && !nb.notes.some((n) => /^neck/.test(n)), 'no bottleneck: no bottleneck note and no dimension');
-  // No jitter: at 5x for 10 seconds, sampled every refresh (~200 ms), no stroke moves or changes.
+  // No jitter: at fast for 10 seconds, sampled every refresh (~200 ms), no stroke moves or changes.
   const first = await g.run(sheetSnapshot);
   const day0 = await g.text('hud-clock');
   let samples = 0, moved = [];
@@ -1245,9 +1249,9 @@ flows['sheet'] = async function (env) {
     });
   }
   const st = await g.status(), day1 = await g.text('hud-clock');
-  env.check(st.phase === 'running' && st.speed === 5, 'the week ran at 5x for the whole check (' + st.phase + ', ' + st.speed + 'x)');
-  env.check(moved.length === 0, 'no frame line or sheet line moved across ' + samples + ' refreshes at 5x (' + Object.keys(first.frames).length + ' frames)' + (moved.length ? ': ' + moved.slice(0, 6).join('; ') : ''));
-  env.note('no-jitter: ' + samples + ' samples over 10 s at 5x (' + day0 + ' to ' + day1 + '), ' + Object.keys(first.frames).length + ' frames + sheet linework, 0 moved');
+  env.check(st.phase === 'running' && st.speed === 'fast', 'the week ran at fast for the whole check (' + st.phase + ', ' + st.speed + ')');
+  env.check(moved.length === 0, 'no frame line or sheet line moved across ' + samples + ' refreshes at fast (' + Object.keys(first.frames).length + ' frames)' + (moved.length ? ': ' + moved.slice(0, 6).join('; ') : ''));
+  env.note('no-jitter: ' + samples + ' samples over 10 s at fast (' + day0 + ' to ' + day1 + '), ' + Object.keys(first.frames).length + ' frames + sheet linework, 0 moved');
   // Deterministic per element: a reload draws the very same strokes.
   await g.page.reload();
   await g.waitStart();
@@ -1401,7 +1405,7 @@ flows['popups'] = async function (env) {
   env.check(await g.run((w) => window.idlePMState.phase === 'ready' && window.idlePMState.equipped[0].familyId === w, want), 'Enter on the selected card takes it (' + want + ')');
   await g.run(pageRecordCount);
   await g.click('main-action');
-  await g.speed(5);
+  await g.speed('fast');
 
   // Issue: Escape does nothing; mouse selection switches; a double click only selects (18.1), the primary takes it.
   await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="issue"]'), [], { stopAtIssue: true, timeout: 60000, label: 'an issue' });
@@ -1692,7 +1696,7 @@ flows['screenshots'] = async function (env) {
     const g = await env.game();
     await g.page.viewport(w, h, mobile);
     await g.startWeek1('seed=4&issueChance=0');
-    await g.speed(5);
+    await g.speed('fast');
     await g.waitFor(() => window.idlePMState.simMs > window.idlePMState.config.weekSeconds * 400, [], 20000, 'mid-week');
     await g.run(() => window.scrollTo(0, 0));
     await shot(g, 'board'); // running mid-week (no grips)
@@ -1710,15 +1714,15 @@ flows['screenshots'] = async function (env) {
       const gq = await env.game();
       await gq.page.viewport(w, h, mobile);
       await gq.startWeek1('seed=4&week=8&issueChance=0');
-      await gq.speed(5);
+      await gq.speed('fast');
       const longQueue = () => window.idlePMState.phase === 'running' && !window.idlePMState.issue && window.idlePMState.simMs > 0 &&
         document.querySelectorAll('[data-test="stage-design"] .queue-tiles [data-test="queue-job"]').length >= 2 && !!document.querySelector('[data-test="stage-design"] [data-queue-toggle]');
-      // Short weeks get there quickly at 5x; then slow to 1x for the pictures. If a week ends in between, play on and retry.
+      // Short weeks get there quickly at fast; then to slow for the pictures. If a week ends in between, play on and retry.
       for (let tries = 0; ; tries++) {
-        await gq.speed(5).catch(() => {});
+        await gq.speed('fast').catch(() => {});
         await gq.playUntil(longQueue, [], { timeout: 120000, label: 'a long Design queue (queued tiles and the deck)' });
         try {
-          await gq.speed(1);
+          await gq.speed('slow');
           await gq.run(() => window.scrollTo(0, 0));
           await shot(gq, 'board-queue'); // running: queued tiles and the deck
           await gq.click('pause');
@@ -1732,7 +1736,7 @@ flows['screenshots'] = async function (env) {
       const gt = await env.game();
       await gt.page.viewport(w, h, mobile);
       await gt.startWeek1('seed=4&week=6&issueChance=1');
-      await gt.speed(3);
+      await gt.speed('fast');
       const got = {};
       for (let n = 0; n < 12 && !(got.success && got.failed); n++) {
         await gt.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="issue"]'), [], { stopAtIssue: true, timeout: 60000, label: 'an issue' });
@@ -1745,7 +1749,7 @@ flows['screenshots'] = async function (env) {
     const gi = await env.game();
     await gi.page.viewport(w, h, mobile);
     await gi.startWeek1('seed=4&issueChance=1');
-    await gi.speed(5);
+    await gi.speed('fast');
     await gi.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="issue"]'), [], { stopAtIssue: true, label: 'an issue' });
     await shot(gi, 'issue');
   }
@@ -1822,11 +1826,11 @@ flows['phone-board'] = async function (env) {
   await g.swipe(c.x - 110, c.y, c.x + 110, c.y, 8);
   env.check((await g.run(pagePhoneStage)).cols.join() === 'ce', 'swiping right on the first stage stays there');
   await sleep(400); // a tap right after a swipe can be taken as stopping a fling
-  // The one speed button cycles 1x, 1.5x, 3x, 5x, back to 1x.
+  // The one speed button cycles slow, medium, fast, back to slow.
   const speeds = [];
-  for (let i = 0; i < 4; i++) { await g.tap('speed-cycle'); speeds.push((await g.status()).speed); }
-  env.check(speeds.join() === '1.5,3,5,1', 'the speed button cycles 1.5x, 3x, 5x, 1x: ' + speeds.join());
-  env.check(/1×/.test(await g.text('speed-cycle')), 'the speed button shows its speed: ' + await g.text('speed-cycle'));
+  for (let i = 0; i < 3; i++) { await g.tap('speed-cycle'); speeds.push((await g.status()).speed); }
+  env.check(speeds.join() === 'medium,fast,slow', 'the speed button cycles: ' + speeds.join());
+  env.check(await g.run(() => document.querySelectorAll('[data-test="speed-cycle"] svg path.on').length) === 1 && (await g.text('speed-cycle')).trim() === '', 'slow shows one filled arrow and no text');
   // The perk hand opens as a bottom sheet, shows a card's details, closes, and the week keeps running.
   const s0 = await g.status();
   await g.tap('perks-button');
@@ -1968,7 +1972,7 @@ async function guardFlow(env, w, h) {
 
   // The issue: a press on the board held until the popup is open and past its guard does nothing when released.
   await g.click('main-action');
-  await g.speed(1);
+  await g.speed('slow');
   const mid = { x: Math.round((w || 1440) / 2), y: Math.round((h || 900) / 2) };
   await g.run(() => window.__presses.splice(0));
   if (touch) await g.page.touchDown(mid.x, mid.y); else await g.page.down(mid.x, mid.y);
@@ -2069,7 +2073,7 @@ flows['phone-popups'] = async function (env) {
   await g.waitFor(() => window.idlePMState.phase === 'ready' && window.idlePMState.equipped.length === 1, [], 5000, 'perk taken by the primary');
   env.check(true, 'the primary confirms the selected card');
   await g.tap('main-action');
-  await g.phoneSpeed(5);
+  await g.phoneSpeed('fast');
   // The issue popup: Safe / Risky cards, no scrolling, tap then confirm.
   await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="issue"]'), [], { stopAtIssue: true, label: 'an issue' });
   await g.doubleTap('issue-risky', 0, 'dialog');
@@ -2221,7 +2225,7 @@ flows['phone-fit-popups'] = async function (env) {
     await g.waitScreen('opening');
     await g.tap('opening-pick', 0, 'dialog'); await g.tap('opening-take');
     await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
-    await g.tap('main-action'); await g.phoneSpeed(5);
+    await g.tap('main-action'); await g.phoneSpeed('fast');
     await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="issue"]'), [], { stopAtIssue: true, label: 'an issue' });
     await fitCheck(env, g, size, 'issue');
     await g.tap('issue-risky', 0, 'dialog'); await fitCheck(env, g, size, 'issue, Risky selected');
@@ -2365,7 +2369,7 @@ flows['phone-details'] = async function (env) {
     await faces(g, size, 'opening', longest);
     await g.tap('opening-pick', 0, 'dialog'); await g.tap('opening-take');
     await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
-    await g.tap('main-action'); await g.phoneSpeed(5);
+    await g.tap('main-action'); await g.phoneSpeed('fast');
     await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="issue"]'), [], { stopAtIssue: true, label: 'an issue' });
     const options = await g.run(pageLongestIssueOptions, 6);
     await sweep(g, size, 'issue', options, pageLoadIssue, (o) => o.id + ' ' + o.kind);
@@ -2539,7 +2543,7 @@ flows['popup-shots'] = async function (env) {
   await shot(g, 'starting-perk');
   await g.choose('opening-pick', 0, 'opening-take');
   await g.click('main-action');
-  await g.speed(5);
+  await g.speed('fast');
   await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="issue"]'), [], { stopAtIssue: true, label: 'an issue' });
   await g.click('issue-risky', 0, 'dialog');
   await shot(g, 'issue');
@@ -2633,10 +2637,10 @@ flows['popup-shots'] = async function (env) {
   await g.page.reload();
   await g.waitStart();
   await shot(g, 'start');
-  // The year-end popup: a whole year of 2-second weeks at 5x.
+  // The year-end popup: a whole year of 2-second weeks at fast.
   const gy = await env.game();
   await gy.startWeek1('seed=4&week=2');
-  await gy.speed(5);
+  await gy.speed('fast');
   await gy.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="recap"]'), [], { timeout: 200000, label: 'the year-end recap' });
   await shot(gy, 'year-closed');
   await gy.click('recap-breakdown');
@@ -2659,10 +2663,10 @@ flows['board-shots'] = async function (env) {
     const more = s.config.cardFamilies.filter((f) => f.kind === 'year' && !s.equipped.some((c) => c.familyId === f.id));
     s.equipped.push({ familyId: more[0].id, rarity: 'A' }, { familyId: more[5].id, rarity: 'B' }); });
   env.note('Crew Check-In S and two more perks equipped through window.idlePMState (fixture)');
-  await g.speed(5);
+  await g.speed('fast');
   await g.waitFor(() => Array.from(document.querySelectorAll('[data-test="job-follow"]')).some((b) => b.getAttribute('data-follow-stage') === 'construction' && b.getAttribute('aria-disabled') !== 'true'),
     [], 40000, 'an active Construction tile');
-  await g.speed(1);
+  await g.speed('slow');
   await g.page.move(5, 5);
   await g.waitFor(() => { const b = document.querySelector('[data-test="auto-bubble"]'); if (!b) return false; const r = b.getBoundingClientRect(); return r.top > 0 && +getComputedStyle(b).opacity > 0.8; }, [], 8000, 'an auto-click number');
   await g.page.screenshot(file('desktop-autoclick-stopwatch'));
@@ -2693,9 +2697,9 @@ flows['phone-shots'] = async function (env) {
   await g.tap('opening-pick', 0, 'dialog');
   await g.tap('opening-take');
   await g.tap('main-action');
-  await g.phoneSpeed(5);
+  await g.phoneSpeed('fast');
   await g.playUntil(() => { const s = window.idlePMState; return s.phase === 'running' && s.week >= 3 && s.simMs > s.config.weekSeconds * 450 && !s.issue; }, [], { timeout: 120000, label: 'mid-week 3' });
-  await g.phoneSpeed(1);
+  await g.phoneSpeed('slow');
   await g.tap('pause');
   const stages = ['ce', 'design', 'permit', 'construction', 'activation', 'cleared'];
   for (let i = 0; i < stages.length; i++) { await g.tap('stage-tab', i); await shot(g, 'board-' + stages[i]); }
@@ -2719,7 +2723,7 @@ flows['phone-shots'] = async function (env) {
   await g.waitNoScreen();
   // The week report and its draft, with fixtures for Upgrade and Replace (six perks, 3 tokens, a permanent card first).
   await g.tap('pause');
-  await g.phoneSpeed(5);
+  await g.phoneSpeed('fast');
   await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], { label: 'a week report', timeout: 90000 });
   await g.run(() => {
     const s = window.idlePMState, E = window.IdlePM.engine;
@@ -2760,23 +2764,23 @@ flows['phone-shots'] = async function (env) {
   await gi.tap('opening-pick', 0, 'dialog');
   await gi.tap('opening-take');
   await gi.tap('main-action');
-  await gi.phoneSpeed(5);
+  await gi.phoneSpeed('fast');
   await gi.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="issue"]'), [], { stopAtIssue: true, label: 'an issue' });
   await gi.tap('issue-risky', 0, 'dialog');
   await shot(gi, 'issue');
   // The desktop, unchanged: the board mid-week at 1440 x 900.
   const gd = await env.game();
   await gd.startWeek1('seed=4&week=8&issueChance=0');
-  await gd.speed(5);
+  await gd.speed('fast');
   await gd.playUntil(() => { const s = window.idlePMState; return s.phase === 'running' && s.week >= 3 && s.simMs > s.config.weekSeconds * 450 && !s.issue; }, [], { timeout: 120000, label: 'mid-week 3 (desktop)' });
-  await gd.speed(1);
+  await gd.speed('slow');
   await gd.click('pause');
   await shot(gd, 'desktop-check');
   // A draft with a card selected, its Selected tab in full: at 1440 x 900 and on the phone.
   for (const [what, phone] of [['selected-desktop', false], ['selected-phone', true]]) {
     const gs = phone ? await phoneGame(env, 'seed=4&week=4&issueChance=0') : await env.game();
-    if (phone) { await gs.waitScreen('opening'); await gs.tap('opening-pick', 0, 'dialog'); await gs.tap('opening-take'); await gs.tap('main-action'); await gs.phoneSpeed(5); }
-    else { await gs.startWeek1('seed=4&week=4&issueChance=0'); await gs.speed(5); }
+    if (phone) { await gs.waitScreen('opening'); await gs.tap('opening-pick', 0, 'dialog'); await gs.tap('opening-take'); await gs.tap('main-action'); await gs.phoneSpeed('fast'); }
+    else { await gs.startWeek1('seed=4&week=4&issueChance=0'); await gs.speed('fast'); }
     await gs.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], { label: 'a week report' });
     await sleep(1500); // the raw count-up
     if (phone) await gs.tap('draft-pick', 1, 'dialog'); else await gs.click('draft-pick', 1, 'dialog');
@@ -3417,7 +3421,7 @@ flows['issue-stamp'] = async function (env) {
     const phone = kind === 'phone';
     const g = phone ? await phoneWeek1(env, 'seed=4&week=6&issueChance=1') : await env.game();
     if (!phone) await g.startWeek1('seed=4&week=6&issueChance=1');
-    await (phone ? g.phoneSpeed(3) : g.speed(3));
+    await (phone ? g.phoneSpeed('fast') : g.speed('fast'));
     const press = (hook, i, w) => phone ? g.tap(hook, i, w) : g.click(hook, i, w);
     const atIssue = () => !!document.querySelector('[data-test="dialog"][data-test-screen="issue"]');
     // [the card, Risky odds (null: Safe), the stamp, how it is closed]
@@ -4171,7 +4175,7 @@ async function iuWalk(env, g, at, shot) {
   const fits = async (u, what) => { const wide = phone ? await g.run(() => window.IdlePM.viewport.measure().wide) : []; env.check(!u.cut.length && !wide.length, at + ' ' + what + ': nothing cut or past the sides' + (u.cut.length || wide.length ? ': ' + u.cut.concat(wide).join(' | ') : '')); };
   const untilIssue = (label) => g.waitFor(() => window.idlePMState.issue && document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') === 'issue', [], 45000, label);
   const safe = async () => { await pick('issue-safe', 0, 'issue-confirm'); await g.skipResult(phone); await g.waitFor(() => !window.idlePMState.issue, [], 5000, 'the issue done'); };
-  const toReport = async () => { await (phone ? g.phoneSpeed(5) : g.speed(5)); await g.waitFor(() => window.idlePMState.phase === 'draft' && document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') === 'draft', [], 45000, 'the week report'); };
+  const toReport = async () => { await (phone ? g.phoneSpeed('fast') : g.speed('fast')); await g.waitFor(() => window.idlePMState.phase === 'draft' && document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') === 'draft', [], 45000, 'the week report'); };
   await g.goto(IU_QUERY);
   await g.waitScreen('opening');
   await pick('opening-pick', 0, 'opening-take');
@@ -4204,14 +4208,14 @@ async function iuWalk(env, g, at, shot) {
   await press('report-issues'); await sleep(150);
   u = await see();
   env.check(u.happened.length === 1, at + ': the week-ready popup has the Issues tab too'); await fits(u, 'week-ready Issues tab');
-  await press('report-start'); await (phone ? g.phoneSpeed(1) : g.speed(1));
+  await press('report-start'); await (phone ? g.phoneSpeed('slow') : g.speed('slow'));
   // Week 2: Rubber Stamp's note, under the Risky choice only.
   await untilIssue('Stale usage data');
   u = await see();
   env.check(!u.popup.notes[0].length && u.popup.notes[1].length === 1 && /^Rubber Stamp: the Risky choice wins for sure/.test(u.popup.notes[1][0]) && !u.popup.kind, at + ': Rubber Stamp\'s note is under Risky: ' + JSON.stringify(u.popup.notes));
   await fits(u, 'popup note'); await shot('popup-note');
   await safe();
-  await toReport(); await pick('draft-pick', 0, 'draft-take'); await g.waitScreen('week-ready'); await press('report-start'); await (phone ? g.phoneSpeed(1) : g.speed(1));
+  await toReport(); await pick('draft-pick', 0, 'draft-take'); await g.waitScreen('week-ready'); await press('report-start'); await (phone ? g.phoneSpeed('slow') : g.speed('slow'));
   // Week 3: weather, STOPPED.
   await untilIssue('Ice storm');
   u = await see();
@@ -4227,7 +4231,7 @@ async function iuWalk(env, g, at, shot) {
   await press('pause');
   // Week 4 or 5: the send-back and its Job note.
   const end = Date.now() + 90000;
-  await (phone ? g.phoneSpeed(5) : g.speed(5));
+  await (phone ? g.phoneSpeed('fast') : g.speed('fast'));
   let back = null;
   while (Date.now() < end && !back) {
     const s = await g.status();
@@ -4241,7 +4245,7 @@ async function iuWalk(env, g, at, shot) {
   }
   env.check(!!back, at + ': Property manager says no came');
   // Its details: hovered (desktop, paused), or long-pressed (phone, the week running) with its tab and queue open.
-  if (phone) { await g.phoneSpeed(1); await press('stage-tab', 1); } else await press('pause');
+  if (phone) { await g.phoneSpeed('slow'); await press('stage-tab', 1); } else await press('pause');
   await sleep(200);
   const spot = () => g.run((id) => {
     const t = document.querySelector('#board [data-job="' + id + '"][data-tip], #board [data-job="' + id + '"] [data-tip]'); if (!t || !t.offsetParent) return null;
@@ -5099,7 +5103,7 @@ async function ceDraft(env, g, where) {
 flows['ce-cards'] = async function (env) {
   const g = await env.game();
   await g.startWeek1('seed=8&pool=ce&offer=rubber-stamp&week=4&issueChance=0'); // offer=: fixed cards (17.0 step 6)
-  await g.speed(5);
+  await g.speed('fast');
   await ceDraft(env, g, 'desktop');
   const m = await mobileGame(env, [390, 844], 'seed=8&pool=ce&offer=rubber-stamp&week=4&issueChance=0');
   m.touch = true;
@@ -5110,7 +5114,7 @@ flows['ce-cards'] = async function (env) {
   await m.tap('opening-take');
   await m.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
   await m.tap('main-action');
-  await m.phoneSpeed(5);
+  await m.phoneSpeed('fast');
   await ceDraft(env, m, 'phone');
   // The CE card with the longest text (Tribal Knowledge, seed 4) on the phone: its text whole inside its card face.
   const t = await mobileGame(env, [390, 844], 'seed=4&pool=ce&offer=tribal-knowledge&week=4&issueChance=0'); // offer=: fixed cards (17.0 step 6)
@@ -5120,7 +5124,7 @@ flows['ce-cards'] = async function (env) {
   await t.tap('opening-take');
   await t.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
   await t.tap('main-action');
-  await t.phoneSpeed(5);
+  await t.phoneSpeed('fast');
   await t.waitFor(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], 30000, 'the draft');
   await t.waitScreen('draft'); // its no-scroll check, with the longest card in it
   await t.run(() => document.querySelector('[data-test="dialog"] [data-perk-face="ce-tribal"]').scrollIntoView({ block: 'center' }));
@@ -5184,7 +5188,7 @@ flows['design-cards'] = async function (env) {
   await g.choose('opening-pick', 0, 'opening-take');
   await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
   await g.click('main-action');
-  await g.speed(5);
+  await g.speed('fast');
   await designDraft(env, g, 'desktop', ['design-secondChance', 'design-standardDetails']);
   const star = await g.run(() => { const c = document.querySelectorAll('[data-test="draft-pick"]')[0]; return !!c.querySelector('[data-test="card-star"]'); });
   env.check(star, 'desktop: Second Chance shows its star');
@@ -5235,7 +5239,7 @@ flows['design-cards'] = async function (env) {
   await m.tap('opening-take');
   await m.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
   await m.tap('main-action');
-  await m.phoneSpeed(5);
+  await m.phoneSpeed('fast');
   await designDraft(env, m, 'phone', ['design-secondChance', 'design-redlineParty']);
   await shot(m, 'phone-pool-draft');
   await m.run(() => document.querySelector('[data-test="dialog"] [data-perk-face="design-redlineParty"]').scrollIntoView({ block: 'center' }));
@@ -5278,7 +5282,7 @@ flows['permitting-cards'] = async function (env) {
   await g.choose('opening-pick', 0, 'opening-take');
   await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
   await g.click('main-action');
-  await g.speed(5);
+  await g.speed('fast');
   await permitDraft(env, g, 'desktop', ['permit-fax']);
   env.check(await g.run(() => !!document.querySelectorAll('[data-test="draft-pick"]')[0].querySelector('[data-test="card-star"]')), 'desktop: Fax Machine shows its star');
   await shot(g, 'desktop-pool-draft');
@@ -5307,7 +5311,7 @@ flows['permitting-cards'] = async function (env) {
   await m.tap('opening-take');
   await m.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
   await m.tap('main-action');
-  await m.phoneSpeed(5);
+  await m.phoneSpeed('fast');
   await permitDraft(env, m, 'phone', ['permit-expedite']);
   await shot(m, 'phone-pool-draft');
   await m.run(() => document.querySelector('[data-test="dialog"] [data-perk-face="permit-expedite"]').scrollIntoView({ block: 'center' }));
@@ -5378,7 +5382,7 @@ flows['card-tags'] = async function (env) {
   env.check(await g.run(() => !document.querySelector('[data-perk="permit-calendar"] [data-test="card-tag"]').classList.contains('pulse')), 'desktop: no pulse with reduced motion');
   await g.run(pageReducedMotion, false);
   // Tuesday: the jam is over.
-  await g.speed(5);
+  await g.speed('fast');
   await g.waitFor(() => window.idlePMState.simMs > window.IdlePM.engine.dayMs(window.idlePMState) * 1.1, [], 60000, 'Tuesday');
   await sleep(400);
   const t2 = await g.run(pageTags);
@@ -5454,7 +5458,7 @@ flows['construction-cards'] = async function (env) {
   await g.choose('opening-pick', 0, 'opening-take');
   await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
   await g.click('main-action');
-  await g.speed(5);
+  await g.speed('fast');
   await poolDraft(env, g, 'desktop', 'construction-', ['construction-standby']);
   await shot(g, 'desktop-pool-draft');
   await g.click('draft-pick', 0); await g.click('draft-take');
@@ -5468,7 +5472,7 @@ flows['construction-cards'] = async function (env) {
   await m.tap('opening-take');
   await m.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
   await m.tap('main-action');
-  await m.phoneSpeed(5);
+  await m.phoneSpeed('fast');
   await poolDraft(env, m, 'phone', 'construction-', ['construction-rain']);
   env.check(await m.run(() => { const r = document.querySelector('[data-test="dialog"] .report-stack') || document.querySelector('[data-test="dialog"]'); return r.scrollWidth <= r.clientWidth + 1; }), 'phone: the draft does not scroll sideways');
   await shot(m, 'phone-pool-draft');
@@ -5498,7 +5502,7 @@ flows['activation-cards'] = async function (env) {
   await g.choose('opening-pick', 0, 'opening-take');
   await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
   await g.click('main-action');
-  await g.speed(5);
+  await g.speed('fast');
   await poolDraft(env, g, 'desktop', 'activation-', ['activation-cleanBill']);
   await shot(g, 'desktop-pool-draft');
   await g.click('draft-pick', 0); await g.click('draft-take');
@@ -5525,7 +5529,7 @@ flows['activation-cards'] = async function (env) {
   await m.tap('opening-take');
   await m.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
   await m.tap('main-action');
-  await m.phoneSpeed(5);
+  await m.phoneSpeed('fast');
   await poolDraft(env, m, 'phone', 'activation-', ['activation-quietNight']);
   env.check(await m.run(() => { const r = document.querySelector('[data-test="dialog"] .report-stack') || document.querySelector('[data-test="dialog"]'); return r.scrollWidth <= r.clientWidth + 1; }), 'phone: the draft does not scroll sideways');
   await shot(m, 'phone-pool-draft');
@@ -5581,7 +5585,7 @@ flows['fc-cards'] = async function (env) {
   await g.choose('opening-pick', 0, 'opening-take');
   await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
   await g.click('main-action');
-  await g.speed(5);
+  await g.speed('fast');
   await g.waitFor(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], 30000, 'the week report with its draft');
   await g.waitScreen('draft');
   await sleep(300);
@@ -5604,7 +5608,7 @@ flows['fc-cards'] = async function (env) {
   await m.tap('opening-take');
   await m.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
   await m.tap('main-action');
-  await m.phoneSpeed(5);
+  await m.phoneSpeed('fast');
   await m.waitFor(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], 30000, 'the phone draft');
   await m.waitScreen('draft');
   await sleep(300);
@@ -5724,7 +5728,7 @@ flows['draft-fit'] = async function (env) {
     await g.waitScreen('opening');
     await g.tap('opening-pick', 0, 'dialog'); await g.tap('opening-take');
     await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
-    await g.tap('main-action'); await g.phoneSpeed(5);
+    await g.tap('main-action'); await g.phoneSpeed('fast');
     await g.waitFor(() => !!document.querySelector('[data-test="dialog"][data-test-screen="draft"]'), [], 30000, 'the draft');
     await g.waitScreen('draft');
     // The real deal: 30 deals from this run's own card stream (as later weeks would deal them).
@@ -6022,7 +6026,7 @@ flows['phone-check'] = async function (env) {
     await shot(g, 'issue-' + w);
     await g.tap('issue-safe', 0, 'dialog'); await g.tap('issue-confirm');
     await g.skipResult(true);
-    await g.phoneSpeed(5);
+    await g.phoneSpeed('fast');
     await g.waitFor(() => document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') === 'draft', [], 30000, 'the week report');
     await g.waitScreen('draft');
     await g.tap('report-settlement');
@@ -6572,7 +6576,7 @@ flows['issues-old-saves'] = async function (env) {
   await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'ready');
   const seen = [];
   for (let w = 0; w < 5 && seen.length < 2; w++) {
-    await g.click(w ? 'report-start' : 'main-action'); await g.speed(5);
+    await g.click(w ? 'report-start' : 'main-action'); await g.speed('fast');
     await g.waitFor(() => window.idlePMState.issue || window.idlePMState.phase === 'draft', [], 40000, 'an issue or the week\'s end');
     if (await g.run(() => !!window.idlePMState.issue)) {
       await g.waitScreen('issue');

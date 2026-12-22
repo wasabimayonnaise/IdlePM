@@ -106,9 +106,9 @@
   // ---------- HUD and dock (static skeletons; text updated in place) ----------
   const icon = FB.icon;
   // Every speed icon uses the same 23 x 16 box with its 1 to 4 triangles centred in it, so all four draw at one size.
-  function speedIcon(i) {
-    const x0 = (23 - 5 * (i + 1)) / 2;
-    return '<svg viewBox="0 0 23 16" aria-hidden="true">' + Array.from({length: i + 1}, (_, j) => '<path d="M' + (x0 + 5 * j) + ' 3v10l5-5z"/>').join('') + '</svg>';
+  function speedIcon(i) { // three arrows, one, two or three of them filled (the Special Jobs mockup's button)
+    return '<svg viewBox="0 0 34 13" aria-hidden="true">' + [0, 1, 2].map(function (n) {
+      return '<path d="M' + (1.5 + n * 11) + ' 1l8 5.5l-8 5.5z"' + (n <= i ? ' class="on"' : '') + '/>'; }).join('') + '</svg>';
   }
   // Top-left: the clock ring (seconds left in the week) with the month and week. Top-center: the score panel.
   // Top-right: the Bonus counter (the bonus passings bank), then Tech tree, Stats and Menu. On a phone the Tech tree button
@@ -138,7 +138,7 @@
     '<span class="label">Bonus</span><b id="h-bank" data-test="bonus-bank"></b></div><button id="h-tree" class="ghost" data-test="tree-button" aria-haspopup="dialog">Tech tree</button>' +
     '<button id="h-menu" class="ghost" data-test="menu-button" aria-haspopup="dialog">Menu</button></div><div id="h-msg" data-test="hud-message" role="status"></div></div>';
   // Bottom-right dock (since the 14.0 finish, on every layout): one Play/Pause toggle, one speed button that cycles through
-  // the speeds (1× → 1.5× → 3× → 5× → 1×, showing the current one) and the phase button. On a phone also the Perks button
+  // the speeds (slow, medium, fast: one, two or three arrows; never a multiplier, Build 19) and the phase button. On a phone also the Perks button
   // (opens the perk hand).
   // Build 14: the ability buttons (left of Pause on a desktop, a row above the dock on a phone), the ability log line and
   // its announcement.
@@ -171,11 +171,11 @@
     else if (state.phase === 'ready') E.startWeek(state, Date.now());
     render();
   });
-  // One speed button; each click or tap moves to the next speed (1× → 1.5× → 3× → 5× → 1×).
+  // One speed button; each click or tap moves to the next speed (slow, medium, fast, slow).
   $('h-speed-cycle').addEventListener('click', function () {
     if (!state) return;
     const list = state.config.timeSpeeds;
-    E.setTimeSpeed(state, list[(list.indexOf(state.timeSpeed) + 1) % list.length], Date.now());
+    E.setTimeSpeed(state, list[(E.speedIndex(state) + 1) % list.length], Date.now());
     render();
   });
   $('h-perks').addEventListener('click', function () {
@@ -253,14 +253,14 @@
     scoreWrite(scoreShown);
   }
   function renderHud() {
-    const cyc = $('h-speed-cycle'), si = state.config.timeSpeeds.indexOf(state.timeSpeed);
-    const cycHtml = speedIcon(Math.max(0, si)) + '<span class="cyc-l">' + state.timeSpeed + '×</span>';
-    if (cyc.innerHTML !== cycHtml) {
+    const cyc = $('h-speed-cycle'), si = Math.max(0, E.speedIndex(state)), cycKey = si + '/' + state.config.weekSeconds;
+    if (cyc.dataset.speed !== cycKey) {
       const next = state.config.timeSpeeds[(si + 1) % state.config.timeSpeeds.length];
-      cyc.innerHTML = cycHtml;
-      cyc.setAttribute('aria-label', 'Speed ' + state.timeSpeed + '×. Next: ' + next + '×');
-      cyc.dataset.tipTitle = 'Speed ' + state.timeSpeed + '×';
-      cyc.dataset.tip = 'A week lasts ' + fmt(state.config.weekSeconds / state.timeSpeed) + ' real seconds at this speed.|Click for ' + next + '× (1× → 1.5× → 3× → 5× → 1×).';
+      cyc.dataset.speed = cycKey;
+      cyc.innerHTML = speedIcon(si);
+      cyc.setAttribute('aria-label', 'Speed: ' + E.speedName(state));
+      cyc.dataset.tipTitle = 'Speed: ' + E.speedName(state);
+      cyc.dataset.tip = 'A week lasts ' + E.weekRealSeconds(state) + ' seconds at this speed.|Click for ' + E.speedName(state, next) + ': ' + E.weekRealSeconds(state, next) + ' seconds.';
     }
     cyc.disabled = !!state.issue || !['ready','running'].includes(state.phase);
     const perksHtml = 'Perks<span class="pk-n">' + state.equipped.length + '/' + state.config.maxPermanentPerks + '</span>';
@@ -282,7 +282,7 @@
     ring.classList.toggle('paused', !!state.paused);
     ring.classList.toggle('issue', !!state.issue && !state.paused);
     $('h-ring-fill').setAttribute('stroke-dashoffset', (c.fraction * 100).toFixed(2));
-    const secs = Math.ceil(c.remainingMs / (1000 * state.timeSpeed)) + 's';
+    const secs = Math.ceil(c.remainingMs / (1000 * state.timeSpeed) - 1e-6) + 's';
     const center = state.paused ? icon('pause') + '<span class="sr-only">Paused, ' + secs + ' left</span>' : esc(secs);
     if ($('h-time').innerHTML !== center) $('h-time').innerHTML = center;
     // Score panel: this month's raw passings against the month's base goal, the bonus passings earned this month, and the
@@ -353,9 +353,9 @@
     }
     btn.disabled = !(hasReport() || state.phase === 'ready' || (state.phase === 'recap' && recapHidden));
     btn.classList.toggle('cue', hasReport() && reportMinimized);
-    // Title block: Sheet = month · week of month, Scale = the current speed. It sits left of the dock and steps aside
+    // Title block: Sheet = month · week of month, Scale = 1:1 (it showed the speed until Build 19). It sits left of the dock and steps aside
     // (hidden) when the perk hand reaches it.
-    const sheetText = m.name.slice(0, 3).toUpperCase() + '·' + m.weekOfMonth, scaleText = state.timeSpeed + '×';
+    const sheetText = m.name.slice(0, 3).toUpperCase() + '·' + m.weekOfMonth, scaleText = '1:1';
     if ($('tb-sheet').textContent !== sheetText) $('tb-sheet').textContent = sheetText;
     if ($('tb-scale').textContent !== scaleText) $('tb-scale').textContent = scaleText;
   }
@@ -753,6 +753,13 @@
     return '<div class="iss-fx"><span class="ctag ctag-warn fx-tag" data-test="effect-tag" data-kind="' + x.kind + '" title="' + esc(say) + '"><span aria-hidden="true">' + effectWord(x) + ' · ' + x.days + (x.days === 1 ? ' DAY' : ' DAYS') +
       '</span><span class="sr-only">' + esc(say) + '</span></span>' + balloon('effects') + '</div>';
   }
+  // The milestone's work speed beside its slots, only when it differs from the normal one ("+10%"): the cards' speed effects,
+  // and the stage settings' own speed on a test run. Nothing at the normal speed (Build 19: "×1" read as the game speed).
+  function workSpeedText(st, cardPct) {
+    const normal = PM.config.stages.find(function (x) { return x.id === st.id; }).speed;
+    const pct = Math.round((st.speed / normal * (1 + cardPct / 100) - 1) * 100);
+    return pct ? ' · <span class="ws" data-test="work-speed">' + (pct > 0 ? '+' : '−') + Math.abs(pct) + '%<span class="sr-only"> work speed</span></span>' : '';
+  }
   function renderBoard(model) {
     if (drag) return;
     const canMove = E.canReorder(state);
@@ -769,8 +776,8 @@
       const unit = st.level === 'job' ? 'Job' : 'housing';
       html += '<section class="col ms-' + st.id + (c === neck ? ' bottleneck' : '') + (st.id === phoneStage ? ' on' : '') + '" id="col-' + st.id + '" data-test="stage-' + st.id + '" data-stage="' + st.id + '"><div class="col-head">' +
         '<span class="badge' + (c === neck ? ' neck-ring' : '') + '" data-test="station-badge" aria-hidden="true">' + SH.compass(st.id) + STATION[st.id] + (c === neck ? balloon('neck', true) : '') + (wideIssueAt(st.id) ? balloon('issue', true) : '') + '</span><h2>' + esc(st.name) + '</h2>' +
-        '<div class="slots label"><span aria-hidden="true">' + pips(c.used, c.slots) + '</span>' + (c === neck ? ' <b class="neck-label" data-test="neck-label">BOTTLENECK</b>' + (E.issueEffect(state, st.id) ? ' <span class="balloon n-neck neck-no" data-test="neck-number" aria-hidden="true">' + (noteNumber('neck') || '') + '</span>' : '') : c.free === 0 ? ' FULL' : '') + ' · ' + (unit === 'housing' ? 'housing · ' : '') +
-        '×' + fmt(st.speed) + (speedPct ? (speedPct > 0 ? ' +' : ' −') + Math.abs(speedPct) + '%' : '') +
+        '<div class="slots label"><span aria-hidden="true">' + pips(c.used, c.slots) + '</span>' + (c === neck ? ' <b class="neck-label" data-test="neck-label">BOTTLENECK</b>' + (E.issueEffect(state, st.id) ? ' <span class="balloon n-neck neck-no" data-test="neck-number" aria-hidden="true">' + (noteNumber('neck') || '') + '</span>' : '') : c.free === 0 ? ' FULL' : '') + (unit === 'housing' ? ' · housing' : '') +
+        workSpeedText(st, speedPct) +
         '<span class="sr-only">: ' + c.used + ' of ' + c.slots + ' ' + unit + ' slots in use' + (c === neck ? ', bottleneck' : '') + '</span></div>' +
         (state.abilities ? '<div class="ab-head">' + abilityHead(st.id) + '</div>' : '') + effectTag(st.id) + '</div>';
       // Phone: the column's frame is drawn on a layer over the trough (col-frame), so it stays put while the trough scrolls;

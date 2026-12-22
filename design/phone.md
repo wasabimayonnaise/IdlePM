@@ -50,7 +50,7 @@ References (plain HTML, open directly in a browser):
 
 **The dock.**
 - Play / Pause, a text button.
-- One speed button that cycles 1× → 1.5× → 3× → 5× → 1× on each tap, showing that speed's triangles and its label.
+- One speed button that cycles slow → medium → fast → slow on each tap: three arrows, one, two or three of them filled.
 - Perks, with the equipped count ("4/6").
 - The phase button (Start week, Open week report and so on, as on desktop).
 

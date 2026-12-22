@@ -2565,11 +2565,21 @@
     return advanced;
   }
 
+  // Which of the run's speeds this is (0 = slowest), or -1. Compared with a tolerance: 4/3 and 8/3 are not exact numbers.
+  function speedIndex(state, speed) {
+    const v = speed === undefined ? state.timeSpeed : speed;
+    return state.config.timeSpeeds.findIndex(function (x) { return Math.abs(x - v) < 1e-6; });
+  }
+  // The speed's name for the player and the stats ('slow', 'medium', 'fast'); the player never sees a multiplier.
+  function speedName(state, speed) { return stats.speedKey(state.config, speed === undefined ? state.timeSpeed : speed); }
+  // How long a week lasts at a speed, in real seconds (120 / 90 / 45).
+  function weekRealSeconds(state, speed) { return Math.round(state.config.weekSeconds / (speed === undefined ? state.timeSpeed : speed) * 10) / 10; }
   function setTimeSpeed(state, speed, nowMs) {
-    if (!state.config.timeSpeeds.includes(speed) || state.issue || !['ready', 'running'].includes(state.phase)) return { ok: false };
+    const i = speedIndex(state, speed);
+    if (i < 0 || state.issue || !['ready', 'running'].includes(state.phase)) return { ok: false };
     syncClock(state, nowMs);
     if (state.issue || !['ready', 'running'].includes(state.phase)) return { ok: false };
-    state.timeSpeed = speed;
+    state.timeSpeed = state.config.timeSpeeds[i];
     return { ok: true };
   }
 
@@ -3572,7 +3582,7 @@
   //   window: { key, slots } (the slots as a quarter close found them), avoided: { jobId, title, at } (Pre-Submittal) }
   // Cooldowns and lasting effects count game time (gameWeeks), so they run on through quarter closes and into the next
   // year, and stop whenever the board stops.
-  const AUTO_MS = 1000; // auto-clickers: one tick per second of game time at 1x (each adds its clicks per second)
+  const AUTO_MS = 1000; // auto-clickers: one tick per second of game time (each adds its clicks per second)
   function newAbilities() {
     return { slots: [null, null, null], readyAt: {}, armed: {}, effects: [], forecast: null, log: [], fired: null,
       auto: { next: AUTO_MS, acc: {}, count: {}, work: {} }, window: null, avoided: null };
@@ -3966,7 +3976,7 @@
   return {
     DAYS: DAYS, RARITIES: RARITIES, RARITY_NAMES: RARITY_NAMES,
     createGame: createGame, newRun: newRun, dealOpeningDraft: dealOpeningDraft, pickOpening: pickOpening,
-    startWeek: startWeek, syncClock: syncClock, setTimeSpeed: setTimeSpeed, advance: advance,
+    startWeek: startWeek, syncClock: syncClock, setTimeSpeed: setTimeSpeed, speedIndex: speedIndex, speedName: speedName, weekRealSeconds: weekRealSeconds, advance: advance,
     pause: pause, resume: resume, canReorder: canReorder, reorder: reorder,
     buildIssue: buildIssue, resolveIssue: resolveIssue, endWeek: endWeek, continueToNextMonth: continueToNextMonth, pickCard: pickCard, dealCards: dealCards,
     rerollDraft: rerollDraft, upgradeOptions: upgradeOptions, upgradePerk: upgradePerk, skipDraft: skipDraft, nextRarity: nextRarity,

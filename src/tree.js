@@ -1290,7 +1290,7 @@
       case 'mobilized': return 'When a housing finishes, the same Job\'s other housings build ' + e.pct + '% faster.';
       case 'cutover': return 'When 2+ Jobs clear on the same workday, each pays bonus passings worth ' + e.pct + '% of its passings.';
       case 'ability': return 'Ability: ' + e.ability + ' (every ' + e.every + ' weeks): ' + e.text + '.';
-      case 'auto': return 'Turns on the ' + S + ' auto-clicker: ' + e.per + ' clicks a second per level at 1× (game time). It clicks the oldest active ' + S + ' Job, each click worth a full Follow Up.';
+      case 'auto': return 'Turns on the ' + S + ' auto-clicker: ' + e.per + ' clicks a second per level at slow speed, faster at the faster speeds. It clicks the oldest active ' + S + ' Job, each click worth a full Follow Up.';
       case 'autoWeight': return S + ' auto-clicks are worth ' + e.per + '% more per level.';
       case 'autoSecond': return 'The ' + S + ' auto-clicker also clicks the second-oldest active Job.';
       case 'autoRate': return 'The ' + S + ' auto-clicker clicks ' + e.per + ' more times a second per level.';
