@@ -2961,7 +2961,7 @@
     // Build 18 step 4b: the game above and the new card list (step 4a recorded 2b1ab183:770039, matched as above).
     // Build 18 step 5: the words above, a Job's send-back note and only its last 5 notes; without them it matches 4b's.
     // Build 19 step 2: the game above and the Special Jobs' rules and state (without them it is step 1's, checked above).
-    eq(outcome(control().state), 'dfe14c21:786417', 'scripted year, seed 4 (Build 19 state)');
+    eq(outcome(control().state), '09cdf7d4:786439', 'scripted year, seed 4 (Build 19 state)');
   });
 
   test('stats: counters are identical between an uninterrupted year and the same year with reloads at every checkpoint type', function () {
@@ -8060,6 +8060,37 @@
     const F = require('../src/specialfx.js'), left = [[320, 12], [319.9, 12], [293.4, 12], [293.3, 11], [160, 6], [26.7, 2], [26.6, 1], [0.1, 1], [0, 0], [-1, 0]];
     left.forEach(function (x) { eq(F.cellsLeft(x[0], 320), x[1], x[0] + ' of 320'); });
     eq(F.cellsLeft(0, 0), 0); assert(F.MAX_FX_PHONE < F.MAX_FX && F.MAX_FX <= 100);
+  });
+
+  test('special: an Escalation neither adds nor leaves a slot in any milestone, on arrival, at each move, when it clears and when it is missed', function () {
+    [false, true].forEach(function (miss) { [1, 2, 4].forEach(function (n) {
+      const s = specialGame([jd({ id: 'Job-B', permit: true, passings: 200, housings: 2, work: { ce: 0.2, design: 0.2, permit: 0.2, construction: 0.2, activation: 0.2 } })], [{ kind: 'escalation', week: 1 }],
+        { starters: ['Job-1', 'Job-2', 'Job-3', 'Job-4', 'Job-5'].map(function (id) { return jd({ id: id, permit: true, work: { ce: 0.3, design: 0.3, permit: 0.3, construction: 0.3, activation: 0.3 } }); }), slots: { ce: n, design: n, permit: n, construction: n, activation: n } });
+      s.schedule[1][0].atMs = D(s) / 10;
+      const base = s.config.stages.map(function (x) { return x.slots; }).join(), seen = {}; let t = T0; E.startWeek(s, t);
+      for (let i = 0; i < 480 && s.phase === 'running'; i++) {
+        t += D(s) / 100; const b = s.jobs.find(function (j) { return j.id === 'Job-B'; });
+        if (b && b.special && b.hp[b.stage]) { b.hp[b.stage].left = 0; if (miss && b.stage === 'design') b.dueAbs = 0; }
+        E.syncClock(s, t); if (b) seen[b.stage] = 1;
+        s.config.stages.forEach(function (x) { eq(E.stageSlots(s, x.id), n, x.id); assert(E.stageJobs(s, x.id).reduce(function (a, j) { return a + E.activeCount(j); }, 0) <= n, x.id + ': no more at work than slots'); });
+      }
+      eq(s.config.stages.map(function (x) { return x.slots; }).join(), base); assert(seen.activation || seen.cleared, 'it went all the way');
+      eq(s.special.count.cleared, miss ? 0 : 1);
+    }); });
+  });
+
+  test('special: an Escalation\'s HP is what it draws times 0.65 in week 3, up to 1.25 in week 44, in whole numbers; one in an older save keeps its HP', function () {
+    const at = function (week, scale) {
+      const c = testCfg([], {}); if (scale) c.special.escalation.hpScale = scale;
+      const s = E.createGame(c, { seed: 5 }); s.week = week; s.schedule[week] = [{ atMs: 0, jobs: [jd({ id: 'Job-B' })] }]; s.special.plan = [{ kind: 'escalation', week: week }];
+      E.startWeek(s, T0); const b = jobOf(s, 'Job-B'); eq(b.special, 'escalation'); return { s: s, hp: ['ce', 'design', 'permit', 'construction', 'activation'].map(function (k) { return b.hp[k].max; }), rng: s.rng.special };
+    };
+    [[3, 0.65], [44, 1.25], [23, 0.65 + 0.6 * 20 / 41], [1, 0.65]].forEach(function (x) {
+      const plain = at(x[0], [1, 1]), now = at(x[0]);
+      eq(now.hp.join(), plain.hp.map(function (n) { return Math.round(n * x[1]); }).join(), 'week ' + x[0]); eq(now.rng, plain.rng, 'the draw is the same');
+    });
+    const s = at(10, [1, 1]).s, hp = JSON.stringify(jobOf(s, 'Job-B').hp); delete s.config.special.escalation.hpScale;
+    const r = reload(s, T0); eq(JSON.stringify(jobOf(r, 'Job-B').hp), hp); eq(r.config.special.escalation.hpScale.join(), '0.65,1.25', 'the ones still to come follow the rule');
   });
 
   test('special: a save without Special Jobs (18.x, and 19.0 step 1) loads and gets them for the weeks still to come', function () {

@@ -9,7 +9,7 @@
   'use strict';
   const MAX_FX = 90, MAX_FX_PHONE = 45; // effect pieces on screen at once; big words always get in
   const CELLS = 12;                     // pieces of an Escalation's HP bar
-  const SHAKE_MS = 420;
+  const SHAKE_MS = 420, STAMP_MS = 2600;
   // HP pieces still showing: a piece stays until its last bit of HP is gone.
   function cellsLeft(left, max) { return max > 0 && left > 0 ? Math.min(CELLS, Math.ceil(left / max * CELLS - 1e-9)) : 0; }
   function rnd(a, b) { return a + Math.random() * (b - a); }
@@ -76,16 +76,18 @@
       play(e, calm() ? [{ transform: r, opacity: 0 }, { transform: r, opacity: 1, offset: 0.1 }, { transform: r, opacity: 1, offset: 0.85 }, { transform: r, opacity: 0 }]
         : [{ transform: 'translateX(-110%)' + r }, { transform: 'translateX(0)' + r, offset: 0.16, easing: 'linear' }, { transform: 'translateX(1.5%)' + r, offset: 0.84, easing: 'ease-in' }, { transform: 'translateX(110%)' + r }], 1700, 'cubic-bezier(.1,.8,.2,1)');
     }
+    // Returns how long it plays.
     function stamp(text, small, colour, colour2) {
       const e = make('sfx-stamp', '--k:' + colour, text + '<small>' + small + '</small>'), at = 'translate(-50%,-50%) rotate(-7deg)';
       e.dataset.test = 'boss-stamp';
       play(e, calm() ? [{ transform: at, opacity: 0 }, { transform: at, opacity: 1, offset: 0.08 }, { transform: at, opacity: 1, offset: 0.9 }, { transform: at, opacity: 0 }]
-        : [{ transform: at + ' scale(3.2)', opacity: 0 }, { transform: at + ' scale(.94)', opacity: 1, offset: 0.08 }, { transform: at, offset: 0.12 }, { transform: at, opacity: 1, offset: 0.9 }, { transform: at + ' scale(1.05)', opacity: 0 }], 2600);
-      if (calm()) return;
+        : [{ transform: at + ' scale(3.2)', opacity: 0 }, { transform: at + ' scale(.94)', opacity: 1, offset: 0.08 }, { transform: at, offset: 0.12 }, { transform: at, opacity: 1, offset: 0.9 }, { transform: at + ' scale(1.05)', opacity: 0 }], STAMP_MS);
+      if (calm()) return STAMP_MS;
       timers.push(setTimeout(function () { // it lands
         shake(phone() ? 8 : 16); flash(colour, 0.35);
         for (let i = 0; i < 4; i++) sparks(window.innerWidth / 2 + rnd(-200, 200) * (phone() ? 0.5 : 1), window.innerHeight * 0.48, 14, i % 2 ? colour : colour2, phone() ? 220 : 420);
       }, 200));
+      return STAMP_MS;
     }
     // The Job that made room: a copy of its queue tile slides from its slot to its new place, which is outlined for a
     // moment. Reduced motion: the outline only.
@@ -104,10 +106,10 @@
       if (calm() || !el || !el.animate) return;
       el.animate([{ transform: 'translateX(-60px) scale(.9)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.2,1.4,.4,1)' });
     }
-    // Everything off the screen at once (a popup, a pause, the end of the run).
-    function clear() {
+    // Everything off the screen at once (a popup, the end of the run). keepStamp: a pause leaves a stamp playing.
+    function clear(keepStamp) {
       timers.forEach(clearTimeout); timers = [];
-      layer.querySelectorAll('.sfx, .fx-bubble.hit').forEach(function (e) { e.remove(); });
+      layer.querySelectorAll('.sfx, .fx-bubble.hit').forEach(function (e) { if (!keepStamp || !e.classList.contains('sfx-stamp')) e.remove(); });
       if (board.getAnimations) board.getAnimations().forEach(function (a) { if (a.id === 'sfx-shake') a.cancel(); });
       shakeUntil = 0;
     }

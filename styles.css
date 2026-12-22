@@ -303,6 +303,19 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .deck .card-back.b2 { top: 12px; opacity: .5; } .deck .card-back.b1 { top: 6px; opacity: .75; }
 .deck .card-face { position: absolute; left: 0; right: 0; top: 0; height: 34px; border-radius: 0; background: var(--bg-400); box-shadow: inset 0 -3px 0 rgba(0,0,0,.3);
   display: flex; align-items: center; justify-content: center; gap: 6px; }
+/* The pile stays in sight: with more tiles than the trough holds, it stands over them just above the perk hand and dock
+   (--dock-clear), instead of sliding under. */
+.deck-mask { display: none; }
+@media (min-width: 1101px) {
+  .deck { position: sticky; bottom: calc(var(--dock-clear, 0px) + 10px); z-index: 3; box-shadow: 0 -8px 10px 2px #1A1627; background: #1A1627; }
+  /* What would show below the pile is covered down to the trough's end; scrolling the page brings it up. */
+  .deck-mask { display: block; position: absolute; inset: 0; z-index: 2; overflow: clip; pointer-events: none; }
+  .deck-mask > i { display: block; position: sticky; top: calc(100vh - var(--dock-clear, 0px) - 12px); height: 0; }
+  .deck-mask > i::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 100vh; background: #1A1627; pointer-events: auto; }
+  .trough:has(> .deck) > .fr { z-index: 4; pointer-events: none; }
+}
+.deck .card-face { padding: 0 4px; line-height: 1.1; white-space: normal; text-transform: uppercase; }
+.deck.says .card-face { color: var(--ink); background: var(--bg-300); box-shadow: inset 0 0 0 2px var(--brand-light); }
 .deck:active:not(:disabled) { transform: translateY(2px); }
 .col.bottleneck .deck { color: #fff; }
 .q-divider { display: flex; align-items: center; gap: 8px; min-height: 14px; }
@@ -350,14 +363,20 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .sp-path em { flex: 1 0 auto; min-width: 18px; text-align: center; font: 700 9px/16px var(--font-mono); font-style: normal; color: var(--boss-light); box-shadow: inset 0 0 0 1px var(--boss-line); }
 .sp-path em.now { background: var(--boss); color: var(--on-brand); box-shadow: none; }
 .sp-path em.ok { background: var(--boss-done); color: #fff; box-shadow: none; }
-.tile.sp-escalation .t-foot, .tile.sp-escalation .t-status { flex-wrap: wrap; white-space: normal; overflow: visible; color: var(--boss-light); }
+.sp-dots { display: inline-flex; gap: 2px; margin-left: 6px; vertical-align: middle; } .sp-dots .pip { width: 6px; height: 6px; background: var(--boss-light); } .sp-dots .pip.free { background: transparent; border-color: var(--boss-light); }
+.sp-life { display: grid; grid-template-columns: auto auto; justify-content: space-between; gap: 5px 8px; }
+.sp-life > .sp-hp { grid-column: 1 / -1; min-width: 0; }
+.sp-workline { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; }
+.sp-workline > .t-bars { flex: 1 1 56px; }
 /* Waiting in a queue (a milestone with no usable slot): the same red, no HP to hit. */
+.qtile.just-bumped { background: var(--bg-300); color: var(--ink); box-shadow: 0 0 0 2px var(--brand-light), var(--glow-brand); }
+.qtile.just-bumped .t-name, .qtile.just-bumped .tile-id { color: var(--ink); }
 .qtile.sp-escalation { margin: 2px; box-shadow: 0 0 0 2px var(--boss); background: var(--boss-deep); }
 .qtile.sp-escalation .sp-strip { margin: -6px -9px 2px; padding: 5px 9px; }
 .qtile.sp-escalation .q-top { flex-wrap: wrap; } .qtile.sp-escalation .t-name { white-space: normal; overflow: visible; }
 .qtile.sp-escalation :is(.q-num, .tile-id, .q-pass, .q-pass small, .t-name) { color: var(--boss-light); }
-/* A phone tab: where the Escalation is, a red diamond at the badge's foot. */
-.boss-mark { position: absolute; left: 50%; bottom: -8px; width: 11px; height: 11px; margin-left: -6px; background: var(--boss); border: 2px solid var(--bg-000); box-sizing: content-box; transform: rotate(45deg); }
+/* A phone tab: where the Escalation is, a red diamond on the badge's lower left, over its rings and clear of the count below. */
+.boss-mark { position: absolute; z-index: 3; left: -1px; bottom: -1px; width: 9px; height: 9px; background: var(--boss); border: 2px solid var(--bg-000); box-sizing: content-box; transform: rotate(45deg); }
 
 /* The Golden Job (still plain until step 4). */
 .tile.sp-golden { box-shadow: 0 0 0 2px var(--gold); }
@@ -1219,6 +1238,8 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   .stab.cleared.on .badge { background: var(--gold); color: var(--on-brand); }
   .stab.cleared.on::after { border-top-color: var(--gold); }
   .tile.sp-escalation { padding: 12px 12px 14px; } .tile.sp-escalation .sp-strip { margin: -12px -12px 0; padding: 7px 12px; } .sp-hp { height: 18px; } .sfx-stamp { padding: 16px; }
+  .deck.says { position: sticky; bottom: 0; z-index: 3; } /* a bumped Job's name shows even when the pile is below the fold */
+  #h-msg.two { position: relative; inset: auto; z-index: 3; height: 40px; margin: 3px 0 -5px; }
   .stab-n { font-size: 9px; line-height: 10px; white-space: nowrap; }
   .stab-n.neck-label { font-size: 8px; letter-spacing: 0; } /* "BOTTLENECK" stays within its tab at 360px */
   /* The open column: its name with slot dots and multiplier, then the column, which scrolls by itself. */
@@ -1468,6 +1489,9 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
 /* Short phone screens (most phones once the browser's own bars are counted): the choice cards are only as tall as their
    content and drop their drawing, and the popup's chrome tightens, so the details box under them has room for the full text. */
 @media (max-width: 760px) and (max-height: 760px) {
+  /* Short phones: the HP numbers beside the bar, so the whole Escalation tile shows without scrolling. */
+  .tile.sp-escalation { gap: 6px; }
+  .sp-life { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; } .sp-life > .sp-hp { grid-column: 2; grid-row: 1; }
   /* Short phones (an iPhone SE): the mini card one step smaller (still 13:17), a narrower Taking card, and the week
      report's Report tab without its Equipped strip: the Equipped tab, right above it, shows the same minis. */
   :root { --mini-w: 62px; --mini-h: 81px; }

@@ -6620,7 +6620,7 @@ flows['issues-old-saves'] = async function (env) {
 };
 const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
   'start-first', 'start-continue', 'start-newrun', 'start-replace', 'start-play-seed', 'start-skip', 'start-popups', 'start-menu', 'start-menu-import',
-  'cut-corners', 'messages-no-push', 'one-line-labels', 'hover-and-speeds', 'step1-fixes', 'phone-step1-fixes', 'popup-scrollbar', 'special-jobs', 'special-rework', 'phone-special', 'escalation-look', 'escalation-narrow', 'phone-escalation', 'phone-escalation-2'];
+  'cut-corners', 'messages-no-push', 'one-line-labels', 'hover-and-speeds', 'step1-fixes', 'phone-step1-fixes', 'popup-scrollbar', 'special-jobs', 'special-rework', 'phone-special', 'escalation-look', 'escalation-narrow', 'escalation-pile', 'phone-escalation', 'phone-escalation-2'];
 // Opt-in (17.0 step 7; not in the default run): draft-fit (about 7 minutes; run it when card layouts change and once before a
 // release) and name-widths (measures card names for the name-fit unit test; run it after adding or renaming cards).
 
@@ -6912,6 +6912,8 @@ flows['messages-no-push'] = async function (env) {
       await sleep(200);
       const p = await g.run(pageBoardPlace), m = await g.run(pageMessages);
       env.check(same(p), at + what + ': the board does not move (' + JSON.stringify(none) + ' -> ' + JSON.stringify(p) + ')');
+      const sp = await g.run(() => { const e = document.querySelector('#h-msg'); if (!e.offsetParent || !e.textContent || innerWidth > 760) return null; const r = document.createRange(); r.selectNodeContents(e); const q = r.getBoundingClientRect(), b = e.getBoundingClientRect(); return [q.top - b.top, b.bottom - q.bottom, q.height].map(Math.round); });
+      env.check(!sp || (sp[0] >= 4 && sp[1] >= 4), at + what + ': space above and below the message ' + JSON.stringify(sp));
       env.check(m.shown.join() === want && !m.out.length && !m.hits.length && !m.cut.length && !m.over.length, at + what + ': shown whole, on nothing else (' + JSON.stringify(m) + ')');
     };
     await look('the issue result', 'notice');
@@ -7325,7 +7327,7 @@ const pageBoss = () => { const s = window.idlePMState, E = window.IdlePM.engine,
 // Every word on the visible Escalation tiles: whole, at its full size, inside the tile.
 const pageBossFit = () => { const out = [], sizes = {}; document.querySelectorAll('.sp-escalation').forEach((t) => { if (!t.offsetParent) return; const b = t.getBoundingClientRect(), col = t.closest('.trough').getBoundingClientRect();
   if (b.left - 7 < col.left || b.right + 7 > col.right) out.push('outside its column');
-  t.querySelectorAll('.sp-strip > *, .sp-lab, .sp-lab > *, .sp-path em, .tile-id, .tile-number, .t-name, .t-foot, .t-status, .q-pass, .q-num').forEach((e) => { const x = document.createRange(); x.selectNodeContents(e); const r = x.getBoundingClientRect(), cs = getComputedStyle(e);
+  t.querySelectorAll('.sp-strip > *, .sp-lab, .sp-dots, .sp-path em, .tile-id, .tile-number, .t-name, .t-foot, .t-status, .q-pass, .q-num').forEach((e) => { const x = document.createRange(); x.selectNodeContents(e); const r = x.getBoundingClientRect(), cs = getComputedStyle(e);
     sizes[e.className || e.tagName] = cs.fontSize; if (r.width && (r.right > b.right - 3 || r.left < b.left + 3 || r.bottom > b.bottom + .5 || cs.textOverflow === 'ellipsis' && e.scrollWidth > e.clientWidth)) out.push((e.className || e.parentNode.className) + ': ' + e.textContent); }); }); return { out, page: document.documentElement.scrollWidth - innerWidth }; };
 const pageBossSet = (o) => { const s = window.idlePMState, j = s.jobs.find((x) => x.special === 'escalation'), h = j.hp[j.stage], u = j.cur || j.h.find((x) => !x.done); if (o.share !== undefined) h.left = Math.round(h.max * o.share); if (o.left !== undefined) h.left = o.left; if (o.due !== undefined) j.dueAbs -= o.due * window.IdlePM.engine.dayMs(s);
   if (o.work !== undefined) u.progress = u.work * o.work; if (o.long) u.work = 60; if (o.days) j.dueAbs = (s.week - 1) * window.IdlePM.engine.weekMs(s) + s.simMs + o.days * window.IdlePM.engine.dayMs(s); return h.left; };
@@ -7338,11 +7340,43 @@ async function fxShot(env, g, saved, name, ms, hits) { // hits: with this many c
     Array.from(l.children).forEach((e) => { e.getAnimations().forEach((a) => { a.pause(); a.currentTime = Math.min(e.classList.contains('sfx-spark') ? 50 : ms, a.effect.getTiming().duration * .9); }); const cs = getComputedStyle(e), k = e.cloneNode(true); k.style.transform = cs.transform; k.style.opacity = cs.opacity; k.style.animation = 'none'; c.append(k); }); l.style.visibility = 'hidden'; document.body.append(c); }, ms, hits);
   await abShot(env, g, saved, name); await g.run(() => { document.querySelector('#fx-still').remove(); const l = document.querySelector('#fx-layer'); l.style.visibility = ''; Array.from(l.children).forEach((e) => e.getAnimations().forEach((a) => a.play())); });
 }
+// A picture with the page's clock held still (for what shows only for a moment).
+async function heldShot(env, g, saved, name) {
+  if (!env.shots) return;
+  await g.run(() => { const n = Date.now(); window.__now = Date.now; Date.now = () => n; }); await sleep(1700); await abShot(env, g, saved, name); await g.run(() => { Date.now = window.__now; });
+}
 // Moves the Escalation to the end of its way by finishing what is in front of it, until it stands in `stage`.
 async function bossTo(g, stage) {
   for (let i = 0; i < 40; i++) { if (await g.run((stage) => { const s = window.idlePMState, j = s.jobs.find((x) => x.special === 'escalation'); if (j.stage === stage) return true; j.hp[j.stage].left = 0; if (j.cur) j.cur.progress = j.cur.work; else j.h.forEach((u) => { if (u.active) u.progress = u.work; }); return false; }, stage)) break; await sleep(150); }
   await sleep(120);
 }
+// Part A of step 4: the pile above the perk hand, its message, the shorter tile, and a stamp that a popup covers.
+flows['escalation-pile'] = async function (env) {
+  const saved = [];
+  for (const [w, h] of [[1440, 900], [1366, 768], [1280, 720]]) {
+    const at = w + 'x' + h + ': ', g = await env.game(); await bossStart(g, w, h); await sleep(400);
+    const pile = () => g.run(() => { const d = document.querySelector('#col-ce .deck'), r = d.getBoundingClientRect(), p = document.querySelector('#perks').getBoundingClientRect(), f = d.querySelector('.card-face'), x = document.createRange(); x.selectNodeContents(f); const t = x.getBoundingClientRect(), k = f.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + 17);
+      return { text: f.innerText, bottom: Math.round(r.bottom), hand: Math.round(p.top), clear: Array.from(document.querySelectorAll('#perks .pcard, #perks .chip, #dock')).every((e) => { const q = e.getBoundingClientRect(); return !q.width || q.top >= r.bottom || q.left >= r.right || q.right <= r.left; }), whole: t.left >= k.left && t.right <= k.right && t.top >= k.top && t.bottom <= k.bottom, on: !!hit && d.contains(hit), slots: document.querySelectorAll('#col-ce .trough > .job').length }; });
+    let p = await pile(); const b = (await g.run(pageBoss)).bumped;
+    env.check(p.text.toUpperCase() === b.toUpperCase() + ' WAITS FIRST' && p.whole, at + 'the pile names the Job that made room: ' + JSON.stringify(p));
+    env.check(p.clear && p.on && p.slots === 3 && p.bottom <= p.hand, at + 'above the perk hand, on top, with every slot full'); if (w === 1440) await heldShot(env, g, saved, 'pile-message-desktop');
+    await sleep(3000); p = await pile(); const peek = await g.run(() => { const d = document.querySelector('#col-ce .deck').getBoundingClientRect(), e = document.elementFromPoint(d.left + d.width / 2, d.bottom + 8); return !!(e && e.closest('.tile')); }); env.check(!peek, at + 'no tile shows under the pile'); env.check(/^QUEUE \+\d+$/i.test(p.text) && p.clear && p.on, at + 'after 3 seconds its count: ' + p.text); if (w === 1366) await abShot(env, g, saved, 'pile-1366');
+    await g.run(() => window.scrollTo(0, 99999)); await sleep(150); p = await pile(); env.check(p.clear, at + 'and scrolled down: ' + JSON.stringify([p.bottom, p.hand])); await g.run(() => window.scrollTo(0, 0));
+  }
+  // Room for the queue's cards: the bumped Job's own card is marked for the same time.
+  let g = await env.game(); await bossStart(g, 1440, 1500); await sleep(400);
+  const mark = () => g.run(() => Array.from(document.querySelectorAll('#board .qtile.just-bumped'), (e) => e.dataset.job).join()); const b = (await g.run(pageBoss)).bumped;
+  env.check(b && await mark() === b, 'an open queue marks the card of ' + b); await sleep(3000); env.check(await mark() === '', 'for 3 seconds');
+  // The stamp: covered by a popup it starts again after it and plays in full; a pause leaves it; two play one after the other.
+  await g.page.viewport(1440, 900); await bossTo(g, 'activation'); await sleep(200);
+  const win = async () => { for (let i = 0; i < 40 && !(await g.count('boss-stamp')); i++) { await g.run(() => { const j = window.idlePMState.jobs.find((x) => x.special === 'escalation' && x.stage !== 'cleared'); if (j) { j.hp.activation.left = 0; j.h.forEach((u) => { if (u.active) u.progress = u.work; }); } }); await sleep(50); } };
+  await win(); const shown = () => g.run(() => { const e = document.querySelector('[data-test="boss-stamp"]'); return e ? Math.round(e.getAnimations()[0].currentTime) : -1; });
+  await sleep(500); await g.click('pause'); await sleep(200); const still = await shown(); env.check(still > 500, 'a pause leaves the stamp playing (' + still + ' ms in)');
+  await g.click('menu-button'); await sleep(300); env.check(await shown() === -1, 'a popup hides it'); await sleep(500); await g.page.key('Escape'); await g.waitNoScreen(); await sleep(150);
+  const again = await shown(); env.check(again >= 0 && again < 700, 'and it starts again after the popup (' + again + ' ms in)'); await sleep(1900); const late = await shown(); env.check(late > 1800, 'and plays in full (' + late + ')'); await sleep(1000); env.check(await shown() === -1, 'once');
+  if (saved.length) env.note('screenshots: ' + saved.join(', '));
+};
+flows['escalation-pile'].timeout = 200000;
 async function escalationLook(env, sizes, calm) {
   const saved = [], at1 = async (g, f, ms, what) => g.waitFor(f, [], ms, what);
   for (const [w, h] of sizes) {
@@ -7385,9 +7419,9 @@ async function escalationLook(env, sizes, calm) {
     env.check(v.top && v.path === (known.known && known.need === false ? 'CAP:ok DES:now CON ACT' : 'CAP:ok DES:now PER CON ACT'), at + 'the path in Design: ' + v.path + JSON.stringify(known));
     for (const [need, want] of [[false, 'CAP:ok DES:now CON ACT'], [true, 'CAP:ok DES:now PER CON ACT']]) { await g.run((n) => { const j = window.idlePMState.jobs.find((x) => x.special === 'escalation'); j.permitRequired = n; j.scoped = false; }, need); await sleep(250); v = await g.run(pageBoss); env.check(v.path === want, at + 'a permit ' + (need ? 'needed' : 'not needed') + ': ' + v.path); }
     await bossTo(g, 'construction'); fit = await g.run(pageBossFit); v = await g.run(pageBoss); env.check(v.vis && !fit.out.length, at + 'by housing ' + v.text + JSON.stringify(fit.out));
-    await g.run(() => { const s = window.idlePMState, j = s.jobs.find((x) => x.special === 'escalation'); s.config.stages[4].slots = 0; }); await bossTo(g, 'activation'); await sleep(200);
+    await g.run(() => { const s = window.idlePMState, j = s.jobs.find((x) => x.special === 'escalation'); window.__slots = s.config.stages[4].slots; s.config.stages[4].slots = 0; }); await bossTo(g, 'activation'); await sleep(200);
     const q = await g.run(() => { const e = document.querySelector('#col-activation .qtile.sp-escalation'); return e ? e.innerText.replace(/\s+/g, ' ') : ''; }); fit = await g.run(pageBossFit); env.check(/^ESCALATION DUE \d+ DAYS #1 /i.test(q) && !fit.out.length, at + 'waiting first in a queue: ' + q + JSON.stringify(fit.out)); if (wide) await abShot(env, g, saved, 'in-queue-desktop');
-    await g.run(() => { window.idlePMState.config.stages[4].slots = 4; }); await sleep(300); 
+    await g.run(() => { window.idlePMState.config.stages[4].slots = window.__slots; }); await sleep(300); 
     await g.run(() => { const j = window.idlePMState.jobs.find((x) => x.special === 'escalation'); j.hp.activation.left = 0; j.h.forEach((u) => { if (u.active) u.progress = u.work; }); });
     for (let i = 0; i < 20 && !(await g.count('boss-stamp')); i++) { await g.run(() => { const j = window.idlePMState.jobs.find((x) => x.special === 'escalation'); if (j && j.h) j.h.forEach((u) => { if (u.active) u.progress = u.work; }); }); await sleep(60); }
     v = await g.run(pageBoss); env.check(/^BOSS CLEARED \+500 bonus passings$/i.test(v.stamp) && v.pay === 500 && !v.missed, at + 'the stamp: ' + v.stamp + ' (' + v.pay + ')'); await at1(g, () => document.querySelector('.sfx-flash') || document.querySelector('#board').getAnimations().length, 1500, 'it lands with a shake'); if (wide) await fxShot(env, g, saved, 'win-desktop', 330);
@@ -7419,13 +7453,21 @@ async function escalationPhone(env, sizes) {
     await g.waitFor(() => document.querySelector('.stab.on').dataset.stage === 'ce', [], 1500, 'the switch');
     const quick = await g.run(() => { const s = window.idlePMState, j = s.jobs.find((x) => x.special === 'escalation'), a = j.hp.ce.left; document.querySelector('.tile.sp-escalation').click(); return a - j.hp.ce.left; });
     let v = await g.run(pageBoss); env.check(v.tab === 'ce' && v.mark === 'ce' && v.top && !!v.band && v.page <= 0, at + 'the board opens its milestone, the band crosses, the tab is marked ' + JSON.stringify([v.tab, v.mark, v.band, v.page])); env.check(quick === 0, at + 'a press right after the switch counts for nothing');
-    await sleep(500); const land = await g.run(pageBoss); env.check(!!v.bumped && v.queue[0] === v.bumped && v.ring === 1 && Math.abs(land.landX - land.queueX) <= 3, at + v.status + ' ' + JSON.stringify([land.landX, land.queueX])); if (shot) await fxShot(env, g, saved, 'arrival-band-390', 560); await sleep(1900);
+    await sleep(500); const land = await g.run(pageBoss); env.check(!!v.bumped && v.queue[0] === v.bumped && v.ring === 1 && Math.abs(land.landX - land.queueX) <= 3, at + v.status + ' ' + JSON.stringify([land.landX, land.queueX])); const says = await g.run(() => { const f = document.querySelector('.col.on .deck .card-face'), q = document.querySelector('.col.on .qtile.just-bumped'), e = f && / WAITS FIRST/i.test(f.innerText) ? f : q, r = e && e.getBoundingClientRect(), c = document.querySelector('.col.on .trough').getBoundingClientRect(); return e ? { text: e.innerText, seen: r.top >= c.top && r.bottom <= c.bottom + 1 } : null; }); env.check(says && says.seen && says.text.toUpperCase().includes(v.bumped.toUpperCase()), at + 'the queue names it, in view ' + JSON.stringify(says)); if (shot) { await heldShot(env, g, saved, 'pile-message-390'); } await sleep(2700);
     let fit = await g.run(pageBossFit); v = await g.run(pageBoss); env.check(!fit.out.length && fit.page <= 0 && v.cells === 12, at + 'every word whole: ' + v.text + JSON.stringify(fit)); if (shot) { await abShot(env, g, saved, 'bumped-390'); await abShot(env, g, saved, 'full-hp-390'); } if (w === 320) await abShot(env, g, saved, 'tile-320');
+    const room = () => g.run(() => { const t = document.querySelector('.tile.sp-escalation').getBoundingClientRect(), c = document.querySelector('.col.on .trough').getBoundingClientRect(); return { top: Math.round(t.top - 3 - c.top), bottom: Math.round(c.bottom - t.bottom - 3), tile: Math.round(t.height), col: Math.round(c.height) }; });
+    let rm = await room(); env.check(rm.top >= 0 && rm.bottom >= 0, at + 'the whole tile is in view ' + JSON.stringify(rm));
+    // The marker: whole, over the rings, clear of the count, the note number and the screen's edge.
+    const mk = await g.run(() => { const m = document.querySelector('.boss-mark'), r = m.getBoundingClientRect(), t = m.closest('.stab'), n = t.querySelector('.stab-n').getBoundingClientRect(), pin = t.querySelector('.pin'), p = pin && pin.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2, d = 5; m.style.pointerEvents = 'auto'; const top = [[0, 0], [d, 0], [-d, 0], [0, d], [0, -d]].every(([x, y]) => document.elementFromPoint(cx + x, cy + y) === m); m.style.pointerEvents = '';
+      return { neck: !!t.querySelector('.neck-ring'), top, left: r.left, under: n.top - r.bottom, pin: !p || r.top >= p.bottom || r.right <= p.left || r.left >= p.right }; });
+    env.check(mk.neck && mk.top && mk.left >= 0 && mk.under >= 0 && mk.pin, at + 'the marker shows whole on the bottleneck\'s ring ' + JSON.stringify(mk));
+    const ln = await g.run(() => { const m = document.querySelector('#h-msg'), r = document.createRange(); r.selectNodeContents(m); const q = r.getBoundingClientRect(), b = m.getBoundingClientRect(); return { text: m.textContent, h: q.height, above: q.top - b.top, below: b.bottom - q.bottom, two: m.classList.contains('two') }; });
+    env.check(ln.text === 'Escalation due in 3 weeks' && ln.h < 20 && !ln.two, at + 'one line: ' + JSON.stringify(ln));
     await g.run(pageBossSet, { long: true }); const tap = async () => { const p = await g.run(() => { const r = document.querySelector('.tile.sp-escalation').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }); await g.page.tap(...p); };
     const hp = v.hp; await tap(); await tap(); v = await g.run(pageBoss); env.check(hp - v.hp === 6 && v.sparks <= 10, at + 'two taps, 6 HP');
     if (shot) { await g.run(() => { const j = window.idlePMState.jobs.find((x) => x.special === 'escalation'), h = j.hp.ce; h.left = h.max * 7 / 12 + 1; }); await sleep(900); await fxShot(env, g, saved, 'mid-fight-390', 130, 3); await sleep(500); }
     const cap = await g.run(() => { let m = 0; for (let i = 0; i < 60; i++) { const j = window.idlePMState.jobs.find((x) => x.special === 'escalation'); if (j.hp.ce.left < 60) j.hp.ce.left = 200; document.querySelector('.tile.sp-escalation').click(); m = Math.max(m, document.querySelectorAll('.sfx, .fx-bubble').length); } return m; }); env.check(cap <= 57, at + 'the limit on a phone (' + cap + ')');
-    for (const [o, name, re] of [[{ share: 0.18 }, 'low-hp', /HP \d+\/\d+/i], [{ share: 0.4, work: 1 }, 'work-done', /WORK DONE: HP LEFT/i], [{ left: 0, work: 0.3 }, 'hp-gone', /HP GONE: CLICKS ADD WORK/i]]) { await g.run(pageBossSet, o); await sleep(1100); fit = await g.run(pageBossFit); v = await g.run(pageBoss); env.check(re.test(v.text) && !fit.out.length && fit.page <= 0, at + name + ': ' + v.text + JSON.stringify(fit.out)); if (shot) await abShot(env, g, saved, name + '-390'); }
+    for (const [o, name, re] of [[{ share: 0.18 }, 'low-hp', /HP \d+\/\d+/i], [{ share: 0.4, work: 1 }, 'work-done', /WORK DONE: HP LEFT/i], [{ left: 0, work: 0.3 }, 'hp-gone', /HP GONE: CLICKS ADD WORK/i]]) { await g.run(pageBossSet, o); await sleep(1100); fit = await g.run(pageBossFit); v = await g.run(pageBoss); rm = await room(); env.check(rm.top >= 0 && rm.bottom >= 0, at + name + ', whole in view ' + JSON.stringify(rm)); env.check(re.test(v.text) && !fit.out.length && fit.page <= 0, at + name + ': ' + v.text + JSON.stringify(fit.out)); if (shot) await abShot(env, g, saved, name + '-390'); }
     // The player may leave; the marker stays; the next move brings the board along, after the perk hand closes.
     await g.run(pageBossSet, { share: 0.9, long: true }); await g.tap('stage-tab', 3); await sleep(1200); v = await g.run(pageBoss); env.check(v.tab === 'construction' && v.mark === 'ce', at + 'the player can leave; the marker shows where it is'); if (shot) await abShot(env, g, saved, 'tab-marker-390');
     const label = await g.run(() => document.querySelector('#sttab-ce').getAttribute('aria-label')); env.check(/, Escalation here/.test(label), at + label);

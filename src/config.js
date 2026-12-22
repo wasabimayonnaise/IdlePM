@@ -724,7 +724,9 @@
     special: {
       on: true, hit: 3,
       escalation: { count: [4, 8], weeks: [3, 44], clear: 3, dueDays: 15, bonus: 500, maxHousings: 2,
-        hp: { ce: [270, 370], design: [340, 460], permit: [340, 460], construction: [510, 690], activation: [270, 370] } },
+        hp: { ce: [270, 370], design: [340, 460], permit: [340, 460], construction: [510, 690], activation: [270, 370] },
+        // (Balance) the drawn HP times this: the first number in the first of `weeks`, the second in the last, a straight line between.
+        hpScale: [0.65, 1.25] },
       golden: { count: [4, 8], weeks: [1, 46], gap: 3, maxPassings: 240, meter: 800, from: 1.5, to: 3 },
       // Never in a month's first week (its Job must have cleared earlier in the month and be settled). earliest, latest: when
       // it starts, as a share of the week; perHousing: its weight is its Construction workdays plus this for each housing.

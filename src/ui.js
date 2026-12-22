@@ -676,18 +676,18 @@
   // The Escalation's tile (19.0 step 3): the red strip with its due date, the HP bar in 12 pieces, what the work bar says,
   // and the milestones on its way (no Permitting once the Job is known not to need it).
   function bossStrip(sv) { return '<span class="sp-strip" data-test="special-head"><b>Escalation</b><span>' + dueText(sv.dueDays) + '</span></span>'; }
-  function bossHp(sv) {
+  function bossHp(sv, segs) {
     let cells = '';
     for (let i = 0; i < FX.CELLS; i++) cells += '<span><i style="width:' + (Math.max(0, Math.min(1, (sv.max ? sv.hp / sv.max : 0) * FX.CELLS - i)) * 100).toFixed(0) + '%"></i></span>';
-    return '<span class="sp-lab"><span>HP</span><span data-test="special-hp">' + fmtHit(sv.hp) + '/' + fmt(sv.max) + '</span></span><span class="sp-hp" data-test="special-cells">' + cells + '</span>' +
-      '<span class="sp-lab sp-work" data-test="special-line">' + (!(sv.hp > 0) ? 'HP gone: clicks add work' : sv.workDone ? 'Work done: HP left' : 'Work') + '</span>';
+    return '<span class="sp-life"><span class="sp-lab">HP</span><span class="sp-lab sp-num" data-test="special-hp">' + fmt(Math.ceil(sv.hp)) + '/' + fmt(sv.max) + '</span><span class="sp-hp" data-test="special-cells">' + cells + '</span></span>' + workLine(!(sv.hp > 0) ? 'HP gone: clicks add work' : sv.workDone ? 'Work done: HP left' : 'Work', segs);
   }
+  // The work bar behind its word; a longer message takes its own line where the two don't fit side by side.
+  function workLine(say, segs) { return '<span class="sp-workline"><span class="sp-lab sp-work" data-test="special-line">' + say + '</span><span class="t-bars">' + segs + '</span></span>'; }
   function bossPath(job, stageId) {
     const known = !job.scoped || job.scopeRevealed;
     const way = state.config.stages.filter(function (s) { return s.id !== 'permit' || !known || job.permitRequired !== false; }), at = way.findIndex(function (s) { return s.id === stageId; });
     return '<span class="sp-path" data-test="special-path">' + way.map(function (s, i) { return '<em' + (i < at ? ' class="ok"' : i === at ? ' class="now"' : '') + '>' + STATION[s.id] + '</em>'; }).join('') + '</span>';
   }
-  function fmtHit(n) { return n % 1 ? n.toFixed(1) : fmt(n); }
   function specialSay(sv) {
     if (!sv) return '';
     return sv.kind === 'escalation' ? ', Escalation, due in ' + E.dayCount(sv.dueDays) + ', ' + (sv.hp > 0 ? Math.ceil(sv.hp) + ' of ' + sv.max + ' HP' + (sv.workDone ? ', work done' : '') : 'HP gone, clicks add work')
@@ -718,10 +718,10 @@
       (st ? ', ' + esc(st.text) : '') + '" aria-describedby="perk-tip"' + (fu.available ? '' : ' aria-disabled="true"') +
       ' data-tip-title="' + esc(job.id + ' · ' + job.name) + '" data-tip="' + jobTip(job, v, fu, stageId) + '">' +
       (boss ? '<span class="sp-corner a"></span><span class="sp-corner b"></span>' + bossStrip(sv) : '') +
-      '<span class="t-top"><span class="tile-id">' + esc(job.id) + returnedTag(job) + '</span><span class="tile-number">' + fmt(job.passings) + (est ? '<small>est</small>' : '') + '</span></span>' +
+      '<span class="t-top"><span class="tile-id">' + esc(job.id) + returnedTag(job) + (boss ? '<span class="sp-dots">' + pips(job.h ? v.done : job.housings, job.housings) + '</span>' : '') + '</span><span class="tile-number">' + fmt(job.passings) + (est ? '<small>est</small>' : '') + '</span></span>' +
       '<span class="t-name">' + esc(job.name) + ' · ' + esc(job.hub) + '</span>' +
-      (boss ? bossHp(sv) : specialLines(sv)) + '<span class="t-bars">' + segs + '</span>' + (boss ? bossPath(job, stageId) : '') +
-      (boss && !st && !job.h ? '' : '<span class="t-foot">' + left + (st ? '<span class="t-status s-' + st.kind + '">' + esc(st.text) + '</span>' : '') + '</span>') + '</button>' +
+      (boss ? bossHp(sv, segs) + bossPath(job, stageId) : specialLines(sv) + '<span class="t-bars">' + segs + '</span>') +
+      (boss ? '' : '<span class="t-foot">' + left + (st ? '<span class="t-status s-' + st.kind + '">' + esc(st.text) + '</span>' : '') + '</span>') + '</button>' +
       (movable ? grip(job, qpos, order.length) : '') + (state.issue && state.issue.jobId === job.id ? balloon('issue', true) : '') + '</div>';
   }
   // The drag grip (a 3 x 3 dot square): drag it to move the Job in its stage's queue, or focus it and use Up, Down and Home.
@@ -735,7 +735,7 @@
     const sv = E.specialView(state, job);
     if (sv && sv.kind === 'escalation') canMove = false; // always first
     const est = job.scoped && !job.scopeRevealed;
-    return '<div class="qtile' + (canMove ? ' has-grip' : '') + (sv ? ' sp sp-' + sv.kind : '') + (job.blanket && stageId === 'permit' ? ' ab-target' : '') + '" data-test="queue-job" data-job="' + esc(job.id) + '"' + (canMove ? ' data-queue-item="' + esc(job.id) + '"' : '') +
+    return '<div class="qtile' + (justBumped(stageId) === job.id ? ' just-bumped' : '') + (canMove ? ' has-grip' : '') + (sv ? ' sp sp-' + sv.kind : '') + (job.blanket && stageId === 'permit' ? ' ab-target' : '') + '" data-test="queue-job" data-job="' + esc(job.id) + '"' + (canMove ? ' data-queue-item="' + esc(job.id) + '"' : '') +
       ' data-tip-title="' + esc('Queue #' + pos + ': ' + job.id + ' · ' + job.name) +
       '" data-tip="' + esc(fmt(job.passings) + (est ? ' estimated passings' : ' passings') + ' · ' + job.housings + (job.housings === 1 ? ' housing' : ' housings') + ' · ' + job.hub +
       (est ? '|Scope pending' : job.complexity ? '|' + job.complexity : '') + jobNoteLines(job).map(function (t) { return '|' + t; }).join('')) + '">' + (canMove ? grip(job, pos, len) : '') + (sv && sv.kind === 'escalation' ? bossStrip(sv) : '') +
@@ -866,14 +866,14 @@
         const fixedH = c.active.reduce(function (h, j) { return h + (j.special === 'escalation' ? sizes.boss : j.special ? sizes.special : sizes.tile) + gap; }, 0) + (waitingOnly[0].special === 'escalation' ? sizes.qboss - sizes.q : 0) + slotsShown * (sizes.slot + gap) + sizes.divider + gap;
         const qh = sizes.q + gap;
         let shown = fixedH + n * qh <= budget ? n : Math.max(0, Math.floor((budget - fixedH - (sizes.deck + gap)) / qh));
-        const hidden = n - shown;
+        const hidden = n - shown, first = justBumped(st.id);
         if (shown) html += '<div class="queue-tiles">' + waitingOnly.slice(0, shown).map(function (j) { return queueTile(j, st.id, pos(j), canMove, c.order.length); }).join('') + '</div>';
         if (hidden) {
-          const open = openQueues.has(st.id);
-          html += '<button type="button" class="deck" data-test="queue-deck" data-queue-toggle="' + st.id + '" aria-expanded="' + open + '" aria-label="Queue: ' + hidden + ' more waiting. ' +
+          const open = openQueues.has(st.id), says = first && waitingOnly.slice(shown).some(function (j) { return j.id === first; }) ? first : '';
+          html += '<span class="deck-mask" aria-hidden="true"><i></i></span><button type="button" class="deck' + (says ? ' says' : '') + '" data-test="queue-deck" data-queue-toggle="' + st.id + '" aria-expanded="' + open + '" aria-label="Queue: ' + hidden + ' more waiting. ' +
             (open ? 'Hide them' : 'Show them' + (canMove ? ' to reorder' : '')) + '">' +
             (hidden > 2 ? '<span class="card-back b2"></span>' : '') + (hidden > 1 ? '<span class="card-back b1"></span>' : '') +
-            '<span class="card-face">QUEUE +' + hidden + '</span></button>';
+            '<span class="card-face" data-test="deck-face">' + (says ? esc(says) + ' waits first' : 'QUEUE +' + hidden) + '</span></button>';
           if (open) {
             html += '<div class="queue-list">' + waitingOnly.slice(shown).map(function (j) { return queueTile(j, st.id, pos(j), canMove, c.order.length); }).join('') +
               (!canMove && c.order.length > 1 ? (state.phase === 'running' && !state.issue ? '<button class="mini" data-test="queue-pause" data-queue-pause="' + st.id + '">Pause to reorder</button>'
@@ -2812,7 +2812,7 @@
   let specialSeen = null;
   function specialNews() {
     const sp = state.special;
-    if (specialSeen === null || specialSeen.state !== state) { specialSeen = { state: state, seq: sp.seq }; fxWait = []; bossSeen = null; bossAt = null; bossTab = null; clearFx(); return; }
+    if (specialSeen === null || specialSeen.state !== state) { specialSeen = { state: state, seq: sp.seq }; fxWait = []; stamps = []; stampOn = null; bumpSaid = null; bossSeen = null; bossAt = null; bossTab = null; clearFx(); return; }
     if (sp.seq === specialSeen.seq) return;
     const fresh = sp.events.filter(function (e) { return e.seq > specialSeen.seq; });
     fresh.forEach(function (e) {
@@ -2837,7 +2837,8 @@
   let bossHit = null;      // where the player's own hit landed, until the board is redrawn
   let boardGuardUntil = 0, guardedPress = false; // board presses and R count for nothing until then
   let fxWait = [], fxOff = true;
-  function clearFx() { FXS.clear(); for (let i = bubbles.length - 1; i >= 0; i--) if (!bubbles[i].isConnected) bubbles.splice(i, 1); }
+  let stamps = [], stampOn = null; // stamps still to play, and the one playing { stamp, end }: each plays in full, one after the other
+  function clearFx(keepStamp) { FXS.clear(keepStamp); for (let i = bubbles.length - 1; i >= 0; i--) if (!bubbles[i].isConnected) bubbles.splice(i, 1); }
   // Before the board is drawn: has it arrived or moved on? A phone then opens its milestone, once nothing is in the way.
   // Returns the slide's direction, or null when the tab stays.
   function followBoss() {
@@ -2866,11 +2867,18 @@
   function specialFx() {
     const free = boardFree() && !state.paused, boss = theBoss(), was = bossSeen, hit = bossHit, entered = bossEnters;
     bossHit = null; bossEnters = false;
+    const red = 'var(--boss)';
     const tile = boss && tileOf(boss.id, boss.stage), box = boxOf(tile);
     bossSeen = boss ? { id: boss.id, stage: boss.stage, hp: boss.hp[boss.stage].left, box: box } : was ? { box: was.box } : {};
-    if (!free) { if (!fxOff) clearFx(); fxOff = true; return; }
+    const board = boardFree();
+    fxWait = fxWait.filter(function (x) {
+      if (x.e.what !== 'bossCleared') return true;
+      stamps.push({ text: 'BOSS CLEARED', small: '+' + fmt(x.e.amount) + ' bonus passings', colour: 'var(--success)', colour2: 'var(--gold)', box: was && was.box, sparks: red });
+      return false;
+    });
+    playStamps(board);
+    if (!free) { if (!fxOff || !board) clearFx(board); fxOff = true; return; }
     fxOff = false;
-    const red = 'var(--boss)';
     const news = fxWait.filter(function (x) { return x.week === state.week; }); // a week later nobody needs the news
     fxWait = [];
     news.forEach(function (x) { if (x.e.what === 'bumped') bumpFx(x.e); }); // first: measured while everything stands still
@@ -2890,19 +2898,31 @@
     news.forEach(function (x) {
       const e = x.e;
       if (e.what === 'escalation') { FXS.band('ESCALATION', esc(e.jobId) + ' · DUE IN 3 WEEKS'); FXS.shake(8); }
-      else if (e.what === 'bossCleared') {
-        FXS.stamp('BOSS CLEARED', '+' + fmt(e.amount) + ' bonus passings', 'var(--success)', 'var(--gold)');
-        if (was && was.box) { const m = middle(was.box); FXS.sparks(m[0], m[1], 50, red, 300); }
-      } else if (e.what === 'bossMissed') {
+      else if (e.what === 'bossMissed') {
         const j = E.jobById(state, e.jobId), at = boxOf(j && tileOf(j.id, j.stage)) || boxOf(j && $('board').querySelector('.qtile[data-job="' + j.id + '"]')) || boxOf(j && isPhone() && document.querySelector('#sttab-' + j.stage + ' .badge'));
         if (at) { const m = middle(at); FXS.word(m[0], m[1], 'BONUS MISSED', 'var(--ink-muted)', 24, 1600, 'boss-missed'); }
       }
     });
   }
+  // A stamp waits for the board to be free of popups, and one that a popup covers starts again after it. A pause leaves it be.
+  function playStamps(board) {
+    const now = Date.now();
+    if (stampOn && now >= stampOn.end) stampOn = null;
+    if (!board) { if (stampOn) stamps.unshift(stampOn.stamp); stampOn = null; return; }
+    if (stampOn || !stamps.length) return;
+    const s = stamps.shift();
+    stampOn = { stamp: s, end: now + FXS.stamp(s.text, s.small, s.colour, s.colour2) };
+    if (s.box && !state.paused) { const m = middle(s.box); FXS.sparks(m[0], m[1], 50, s.sparks, 300); s.box = null; }
+  }
   // The Job that made room goes from the lowest slot in use to its place in the queue (or the deck, when it is not shown).
+  const BUMP_SAY_MS = 3000;
+  let bumpSaid = null; // { id, stage, until }: its card is marked, or the pile names it
+  function justBumped(stageId) { return bumpSaid && bumpSaid.stage === stageId && Date.now() < bumpSaid.until ? bumpSaid.id : null; }
   function bumpFx(e) {
     const j = E.jobById(state, e.jobId), col = $('col-' + e.stage), q = col.querySelector('.qtile[data-job="' + e.jobId + '"]');
     if (!j || j.stage !== e.stage || !j.bumped) return;
+    bumpSaid = { id: j.id, stage: e.stage, until: Date.now() + BUMP_SAY_MS };
+    lastBoard = ''; // its next redraw shows it
     const partly = E.activeCount(j) > 0, slots = col.querySelectorAll('.trough > .job'), to = boxOf(partly ? tileOf(j.id, j.stage) : q || col.querySelector('.deck'));
     if (!to || !slots.length) return;
     const work = boxOf(col.querySelector('.trough')), from = boxOf(slots[slots.length - 1]);
@@ -3161,12 +3181,19 @@
   // Phone (Build 14.0): the strip above the stage badges shows one thing: the latest of the issue result toast and the HUD
   // message, or else the general notes, or nothing. It is one fixed-height row, so the badges and the column never move.
   const stripAt = { notice: 0, msg: 0 };
+  let twoLines = { text: null };
   function renderStrip() {
     let pick = '';
     if (isPhone()) {
       const notice = !$('notice').hidden, msg = !!$('h-msg').textContent;
       pick = notice && msg ? (stripAt.msg > stripAt.notice ? 'msg' : 'notice') : notice ? 'notice' : msg ? 'msg' : !$('notes').hidden ? 'notes' : 'none';
     } else if (!$('notice').hidden && $('h-msg').textContent) pick = stripAt.msg > stripAt.notice ? 'msg' : 'notice'; // up to 1100px both use one strip (styles.css)
+    // A message of two lines gets a taller strip, which grows into the gaps around it: nothing below moves.
+    const m = $('h-msg');
+    if (isPhone() && pick === 'msg' && m.textContent !== twoLines.text) {
+      const r = document.createRange(); r.selectNodeContents(m); $('app').dataset.strip = pick;
+      twoLines = { text: m.textContent }; m.classList.toggle('two', r.getBoundingClientRect().height > 22);
+    }
     if (($('app').dataset.strip || '') !== pick) { if (pick) $('app').dataset.strip = pick; else delete $('app').dataset.strip; }
   }
   $('notice').addEventListener('click', function (ev) { if (ev.target.closest('[data-dismiss]')) { $('notice').hidden = true; renderStrip(); } });
@@ -3373,7 +3400,7 @@
   // an open popup and the perk sheet are kept: on the wider board the hand shows on the board, and a sheet that was open
   // opens again when the phone layout returns (turned sideways and back).
   const onLayoutChange = function () {
-    lastBoard = ''; lastPerks = ''; lastOverlayKey = ''; lastTabs = ''; lastClockFit = '';
+    lastBoard = ''; lastPerks = ''; lastOverlayKey = ''; lastTabs = ''; lastClockFit = ''; twoLines.text = null;
     placeBankBox();
     if (!state && startUnder()) drawBackdrop(); // the picture behind the start screen, in the other layout
     render();

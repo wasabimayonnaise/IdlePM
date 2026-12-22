@@ -1407,6 +1407,11 @@
     sp.seq++;
     sp.events = sp.events.concat([Object.assign({ seq: sp.seq, what: what, jobId: job.id || job.jobId }, more)]).slice(-6);
   }
+  // How strong an Escalation arriving this week is: config.special.escalation.hpScale, along its weeks.
+  function hpScale(state) {
+    const c = state.config.special.escalation, s = c.hpScale, w = c.weeks;
+    return s[0] + (s[1] - s[0]) * Math.max(0, Math.min(1, (state.week - w[0]) / Math.max(1, w[1] - w[0])));
+  }
   // An arriving Job this week's plan names becomes special, before it joins its first queue.
   function makeSpecial(state, job, def) {
     const t = state.special && state.special.today, c = state.config.special;
@@ -1415,7 +1420,8 @@
       t.escalation = null;
       job.special = 'escalation';
       job.hp = {};
-      state.config.stages.forEach(function (st) { const n = randInt(state, 'special', c.escalation.hp[st.id]); job.hp[st.id] = { max: n, left: n }; });
+      const scale = hpScale(state);
+      state.config.stages.forEach(function (st) { const n = Math.round(randInt(state, 'special', c.escalation.hp[st.id]) * scale); job.hp[st.id] = { max: n, left: n }; });
       job.dueAbs = job.arrivedAbs + c.escalation.dueDays * dayMs(state);
       state.special.count.escalations++;
       happened(state, 'escalation', job);

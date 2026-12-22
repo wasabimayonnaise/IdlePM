@@ -428,6 +428,7 @@
     if (!isObj(s) || !isObj(s.config) || !isObj(s.rng) || !isObj(s.seeds) || !isObj(s.schedule) || !isInt(s.week, 1)) return; // validateRawState says what is wrong
     if (!s.config.special) s.config.special = JSON.parse(JSON.stringify(CFG.special));
     if (isObj(s.config.special.rework) && s.config.special.rework.hits === 12) s.config.special.rework.hits = CFG.special.rework.hits; // 12 was only in test builds of 19.0
+    if (isObj(s.config.special.escalation) && !Array.isArray(s.config.special.escalation.hpScale)) s.config.special.escalation.hpScale = CFG.special.escalation.hpScale.slice(); // earlier test builds of 19.0; an Escalation on the board keeps its HP
     if (s.rng.special === undefined) s.rng.special = E.specialSeed(s.seeds);
     if (s.special) return;
     s.special = E.newSpecial();

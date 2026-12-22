@@ -57,7 +57,7 @@ Three special Jobs, each with its own role:
 
 **HP and work**
 - It does its normal work in each milestone **and** has HP there. It leaves only when both are done.
-- HP is drawn at random per milestone when it arrives *(Balance)*:
+- HP is drawn at random per milestone when it arrives *(Balance)*, then multiplied by the week it arrives in: **0.65 in week 3, rising in a straight line to 1.25 in week 44** *(Balance)*, rounded to whole numbers. One already on the board keeps its HP. The draws:
 
 | Milestone | HP |
 | --- | --- |
@@ -78,7 +78,9 @@ Three special Jobs, each with its own role:
 - **Win:** it clears Activation in time. +500 bonus passings *(Balance)*, plus its normal passings. Stamp: "BOSS CLEARED".
 - **Miss:** no penalty. It becomes a normal Job on the spot, with its full passings and no HP. Its tile says "Now a normal Job".
 
-**Tile:** as in the mockup: red ring, HP bar in 12 pieces that break off, a work bar, the milestone path, jolts, damage numbers. It pulses under 20% HP.
+**Tile:** as in the mockup: red ring, HP bar in 12 pieces that break off, a work bar, the milestone path, jolts, damage numbers. It has no bottom row: its housing dots stand by the Job number, and WORK stands on the bar's own line (a longer message may take its own). HP shows as whole numbers, rounded up, so 0 means gone; damage numbers show what was applied. At 320 × 640 the whole tile is in view.
+- When it bumps a Job, the folded queue says "JOB-N WAITS FIRST" for 3 seconds; where the queue's cards show, that Job's card is marked instead. On a desktop the folded queue always stands above the perk hand.
+- **Stamps** (Escalation and Golden) are never skipped or cut short: a popup makes one wait, or start again after it. Two play one after the other. A pause leaves a stamp playing. It pulses under 20% HP.
 
 **Phone**
 - When an Escalation arrives, and each time it moves to another milestone, the board switches to that milestone's tab.

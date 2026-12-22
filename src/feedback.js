@@ -28,6 +28,17 @@
   // What happened to a Special Job (engine state.special.events), in words for the status line and screen readers.
   function specialText(e, num, phone) {
     const n = function (x) { return num ? num(x) : String(x); };
+    // A phone's message line holds one line of about 38 letters at 320.
+    if (phone) switch (e.what) {
+      case 'escalation': return 'Escalation due in 3 weeks';
+      case 'bossCleared': return 'Boss cleared: +' + n(e.amount) + ' bonus';
+      case 'bossMissed': return 'Escalation missed: now a normal Job';
+      case 'goldenCleared': return 'Golden Job cleared: +' + n(e.amount) + ' bonus';
+      case 'rework': return 'Rework: 20 hits in 20 seconds';
+      case 'reworkKept': return 'Rework cleared: ' + n(e.passings) + ' passings kept';
+      case 'reworkMissed': return 'Rework missed: ' + n(e.passings) + ' passings lost';
+      case 'returned': return e.jobId + ' is back after a Rework';
+    }
     switch (e.what) {
       case 'escalation': return 'Escalation: ' + e.jobId + ', due in 3 weeks.';
       case 'golden': return 'Golden Job: ' + e.jobId + '.';
@@ -35,7 +46,7 @@
       case 'bossCleared': return 'Escalation cleared: ' + e.jobId + ' pays +' + n(e.amount) + ' bonus passings.';
       case 'bossMissed': return e.jobId + ' was not cleared in time: now a normal Job.';
       case 'goldenCleared': return 'Golden Job cleared: ' + e.jobId + ' pays +' + n(e.amount) + ' bonus passings.';
-      case 'rework': return 'Rework: ' + e.jobId + ' rises. 20 hits in 20 seconds' + (phone ? '.' : ' (R key).');
+      case 'rework': return 'Rework: ' + e.jobId + ' rises. 20 hits in 20 seconds (R key).';
       case 'reworkKept': return 'Rework cleared: ' + e.jobId + ' keeps its ' + n(e.passings) + ' passings.';
       case 'reworkMissed': return 'Rework missed: ' + n(e.passings) + ' passings lost. ' + e.jobId + ' returns next month.';
       case 'returned': return e.jobId + ' returned after a missed Rework.';
