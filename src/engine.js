@@ -1281,7 +1281,7 @@
   // ---------- Special Jobs (Build 19; design/career-design/special-jobs-v3.md) ----------
   // state.special: { year, plan: [{ kind, week, at? }] (this year's weeks, fixed at its start), today (this week's special
   // Jobs: { escalation, golden (Job ids to arrive), reworkAt }), rework (the running one: { jobId, name, hub, passings,
-  // hits, riseMs, leftMs in real time }), missed (this week's, for its settlement), pay (bonus lines for the settlement),
+  // hits, seconds (its time in all), riseMs, leftMs in real time }), missed (this week's, for its settlement), pay (bonus lines for the settlement),
   // returns ([{ week, jobId }]: Jobs a missed Rework brings back), count (the year's numbers), seq and events (the last few
   // things that happened: { seq, what, jobId, ... }, for the page's messages) }.
   // A Job: special ('escalation' | 'golden'), hp ({ milestone: { max, left } }) and dueAbs, or meter.
@@ -1407,11 +1407,13 @@
     sp.seq++;
     sp.events = sp.events.concat([Object.assign({ seq: sp.seq, what: what, jobId: job.id || job.jobId }, more)]).slice(-6);
   }
-  // How strong an Escalation arriving this week is: config.special.escalation.hpScale, along its weeks.
-  function hpScale(state) {
-    const c = state.config.special.escalation, s = c.hpScale, w = c.weeks;
+  // A number that changes along the year: s[0] in the first of `weeks`, s[1] in the last, a straight line between.
+  function alongWeeks(state, s, w) {
     return s[0] + (s[1] - s[0]) * Math.max(0, Math.min(1, (state.week - w[0]) / Math.max(1, w[1] - w[0])));
   }
+  // How strong an Escalation arriving this week is, and how many whole seconds a Rework rising this week gives.
+  function hpScale(state) { const c = state.config.special.escalation; return alongWeeks(state, c.hpScale, c.weeks); }
+  function reworkSeconds(state) { const c = state.config.special.rework; return Math.round(alongWeeks(state, c.seconds, c.weeks)); }
   // An arriving Job this week's plan names becomes special, before it joins its first queue.
   function makeSpecial(state, job, def) {
     const t = state.special && state.special.today, c = state.config.special;
@@ -1522,10 +1524,11 @@
     if (!list.length) return;
     const job = weighted(state, 'special', list, function (j) { return workSum(j.work.construction) + c.perHousing * j.housings; });
     const line = state.settlements.reduce(function (a, s) { return a || s.lines.find(function (l) { return l.jobId === job.id && s.week === job.settledWeek; }); }, null);
+    const seconds = reworkSeconds(state);
     job.roseYear = state.year;
-    sp.rework = { jobId: job.id, name: job.name, hub: job.hub, passings: line ? line.raw : job.passings, hits: 0, riseMs: c.riseMs, leftMs: c.seconds * 1000 };
+    sp.rework = { jobId: job.id, name: job.name, hub: job.hub, passings: line ? line.raw : job.passings, hits: 0, riseMs: c.riseMs, seconds: seconds, leftMs: seconds * 1000 };
     sp.count.reworks++;
-    happened(state, 'rework', job, { passings: sp.rework.passings });
+    happened(state, 'rework', job, { passings: sp.rework.passings, hits: c.hits, seconds: seconds });
   }
   // ms of real time pass: it rises, then its countdown runs; at 0 it got away. It can be hit from the first moment.
   function reworkTick(state, ms) {
@@ -1609,7 +1612,7 @@
   function reworkView(state) {
     const r = state.special && state.special.rework;
     if (!r) return null;
-    return { jobId: r.jobId, name: r.name, hub: r.hub, passings: r.passings, hits: r.hits, left: state.config.special.rework.hits - r.hits, share: r.leftMs / (state.config.special.rework.seconds * 1000), riseMs: r.riseMs, seconds: Math.ceil(r.leftMs / 1000 - 1e-6), rising: r.riseMs > 0 };
+    return { jobId: r.jobId, name: r.name, hub: r.hub, passings: r.passings, hits: r.hits, left: state.config.special.rework.hits - r.hits, share: r.leftMs / (r.seconds * 1000), riseMs: r.riseMs, seconds: Math.ceil(r.leftMs / 1000 - 1e-6), rising: r.riseMs > 0 };
   }
 
   function processArrivals(state) {
@@ -4441,7 +4444,7 @@
     stageJobs: stageJobs, queueOrder: queueOrder, activeCount: activeCount, queuedCount: queuedCount,
     stageSlots: stageSlots, speedBonus: speedBonus, rate: rate, perk: perk, family: family, cardDef: cardDef, cardEffects: cardEffects, cardSum: cardSum, describeCard: describeCard, cardCounter: cardCounter, cardStatus: cardStatus, cardWarnings: cardWarnings,
     boostedValue: boostedValue, bottleneck: bottleneck, slotCardOf: slotCardOf, useReadyCard: useReadyCard, readyEffects: readyEffects,
-    clickMult: clickMult, clickBonus: clickBonus, planSpecials: planSpecials, newSpecial: newSpecial, specialSeed: specialSeed, specialWeek: specialWeek, specialView: specialView, reworkView: reworkView, hitRework: hitRework, holdSpecials: holdSpecials, reworkCandidates: reworkCandidates, draftPool: draftPool, activeUnits: activeUnits, offerIds: offerIds, cardSlug: cardSlug,
+    clickMult: clickMult, clickBonus: clickBonus, planSpecials: planSpecials, newSpecial: newSpecial, specialSeed: specialSeed, specialWeek: specialWeek, specialView: specialView, reworkView: reworkView, reworkSeconds: reworkSeconds, hitRework: hitRework, holdSpecials: holdSpecials, reworkCandidates: reworkCandidates, draftPool: draftPool, activeUnits: activeUnits, offerIds: offerIds, cardSlug: cardSlug,
     cardOdds: cardOdds, heldFamilies: heldFamilies, drawWeight: drawWeight, cardsSeed: cardsSeed, clearWeight: clearWeight,
     upgradeIssueKinds: upgradeIssueKinds, sendBackWork: sendBackWork, issueSpeed: issueSpeed, issueEffect: issueEffect, issueWarnings: issueWarnings, optionNotes: optionNotes, weekIssues: weekIssues, issueKind: issueKind, NOTES_KEPT: NOTES_KEPT, stopBy: stopBy, describeEffect: describeEffect,
     jobById: jobById, jobView: jobView, whereIs: whereIs, pushDetail: pushDetail, clockView: clockView, monthView: monthView, fiscalYearView: fiscalYearView, monthMet: monthMet,

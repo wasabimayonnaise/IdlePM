@@ -726,11 +726,12 @@
       escalation: { count: [4, 8], weeks: [3, 44], clear: 3, dueDays: 15, bonus: 500, maxHousings: 2,
         hp: { ce: [270, 370], design: [340, 460], permit: [340, 460], construction: [510, 690], activation: [270, 370] },
         // (Balance) the drawn HP times this: the first number in the first of `weeks`, the second in the last, a straight line between.
-        hpScale: [0.65, 1.25] },
+        hpScale: [0.9, 1.2] },
       golden: { count: [4, 8], weeks: [1, 46], gap: 3, maxPassings: 240, meter: 800, from: 1.5, to: 3 },
       // Never in a month's first week (its Job must have cleared earlier in the month and be settled). earliest, latest: when
-      // it starts, as a share of the week; perHousing: its weight is its Construction workdays plus this for each housing.
-      rework: { count: [5, 7], weeks: [14, 44], gap: 1, hits: 20, seconds: 20, riseMs: 550, earliest: 0.05, latest: 0.45, perHousing: 1 }
+      // it starts, as a share of the week; seconds: (Balance) the first number in the first of `weeks`, the second in the last, a
+      // straight line between, in whole seconds; perHousing: its weight is its Construction workdays plus this for each housing.
+      rework: { count: [5, 7], weeks: [14, 44], gap: 1, hits: 20, seconds: [20, 14], riseMs: 550, earliest: 0.05, latest: 0.45, perHousing: 1 }
     },
 
     // One-time starting perk, dealt before January Week 1: the cards marked opening, one per milestone, C or B.

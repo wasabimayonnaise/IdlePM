@@ -334,6 +334,43 @@
       }
     }
   }
+  // 19.0 step 6, opts.clicker: a name in CLICKERS (or such an object): a player who clicks all year, Special Jobs or not, so runs
+  // with and without them compare. rate: clicks a second. special: the share of the time spent on the Special Jobs (an
+  // Escalation first, then a Golden Job; without one, on a normal Job); other: the share spent on normal Jobs only; the rest
+  // of the time they don't click. The time goes in spells of 2 to 6 seconds. A Rework gets every click until it is over
+  // (away: true: only in the time for Special Jobs), once found: `find` ms after it is up and after each dash.
+  const CLICKERS = {
+    steady: { rate: 4, special: 1, other: 0, find: 400 },
+    distracted: { rate: 4, special: 0.5, other: 0.25, find: 600 }
+  };
+  const DASH = { every: 4, ms: 320 }; // src/rework.js
+  function clickFor(E, s, ctx, ms, who) {
+    const step = 1000 / who.rate, r = ctx.clicker = ctx.clicker || { seed: (ctx.seed * 7919 + 17) % 2147483647 || 1, until: 0, on: 'special', rework: 0, at: 0, owed: 0 };
+    const rand = function () { r.seed = (r.seed * 16807) % 2147483647; return r.seed / 2147483647; };
+    for (r.owed += ms; r.owed >= step - 1e-6 && s.phase === 'running' && !s.issue; r.owed -= step) {
+      ctx.t += step;
+      E.syncClock(s, ctx.t);
+      if (s.phase !== 'running' || s.issue) return;
+      if (ctx.t >= r.until) { const x = rand(); r.on = x < who.special ? 'special' : x < who.special + who.other ? 'other' : 'none'; r.until = ctx.t + 2000 + 4000 * rand(); }
+      const w = E.reworkView(s);
+      if (w) {
+        if (r.rework !== s.special.count.reworks) { r.rework = s.special.count.reworks; r.at = ctx.t + w.riseMs + who.find; }
+        if (ctx.t < r.at || (who.away && r.on !== 'special')) continue;
+        const h = E.hitRework(s, ctx.t);
+        if (h.ok && h.left % DASH.every === 0) r.at = ctx.t + DASH.ms + who.find;
+        continue;
+      }
+      if (r.on === 'none') continue;
+      // A Special Job while it can be clicked; else the normal Job of the last click, or a new one: the most passings.
+      const can = function (j) { return j.stage !== 'cleared' && E.followUpView(s, j.id).available; };
+      let job = null;
+      if (r.on === 'special') { const sp = s.jobs.filter(function (j) { return j.special && can(j); }); job = sp.find(function (j) { return j.special === 'escalation'; }) || sp[0]; }
+      if (!job && r.last) { job = E.jobById(s, r.last); if (!job || job.special || !can(job)) job = null; }
+      if (!job) job = s.jobs.filter(function (j) { return !j.special && can(j); }).sort(function (a, b) { return b.passings - a.passings || (a.id < b.id ? -1 : 1); })[0];
+      r.last = job && !job.special ? job.id : r.last;
+      if (job) E.followUp(s, job.id, ctx.t, job.stage);
+    }
+  }
   function playWeeks(E, s, pol, opts, weeks, ctx) {
     const diag = ctx.diag;
     // Build 14: an equipped Issue ability that is ready is taken (opts.abilities); a held result (a Risky loss an After-a-loss
@@ -360,7 +397,8 @@
         if (pol.queue) { E.pause(s, ctx.t); manageQueues(E, s); E.resume(s, ctx.t); }
         if (!diag) {
           fire();
-          if (opts.clicks) hitFor(E, s, ctx, step, opts.clicks);
+          if (opts.clicker) clickFor(E, s, ctx, step, CLICKERS[opts.clicker] || opts.clicker);
+          else if (opts.clicks) hitFor(E, s, ctx, step, opts.clicks);
           else { ctx.t += step; E.syncClock(s, ctx.t); }
           if (s.issue) resolve(w);
           continue;
@@ -412,7 +450,7 @@
     const s = E.newRun(config, { seed: opts.seed, seeds: opts.seeds });
     openingPick(E, s, pol.opening);
     if (opts.setup) opts.setup(s);
-    const ctx = { t: 0, log: [], closes: [], diag: opts.diagnostics ? makeDiagnostics(s) : null };
+    const ctx = { t: 0, log: [], closes: [], seed: opts.seed || 1, diag: opts.diagnostics ? makeDiagnostics(s) : null };
     playWeeks(E, s, pol, opts, (opts.months || 1) * s.config.weeksPerMonth, ctx);
     return { state: s, log: ctx.log, diagnostics: ctx.diag, closes: ctx.closes };
   }
@@ -422,7 +460,7 @@
     const pol = opts.policy || PRESETS[opts.strategy || 'passive'];
     const s = E.newRun(config, { seed: opts.seed, seeds: opts.seeds });
     if (opts.setup) opts.setup(s); // a test's own starting state (e.g. abilities owned from the start)
-    const ctx = { t: 0, log: [], closes: [], diag: null }, years = [];
+    const ctx = { t: 0, log: [], closes: [], diag: null, seed: opts.seed || 1 }, years = [];
     for (let y = 1; y <= (opts.years || 1); y++) {
       openingPick(E, s, pol.opening);
       playWeeks(E, s, pol, opts, config.months.length * s.config.weeksPerMonth, ctx);
@@ -434,5 +472,5 @@
     return { state: s, log: ctx.log, closes: ctx.closes, years: years };
   }
 
-  return { playOneWeek: playOneWeek, playMonth: playMonth, playRun: playRun, playYears: playYears, buyTree: buyTree, manageQueues: manageQueues, remainingWork: remainingWork, effectsCost: effectsCost, issueCost: issueCost, issueChoice: issueChoice, PRESETS: PRESETS };
+  return { CLICKERS: CLICKERS, playOneWeek: playOneWeek, playMonth: playMonth, playRun: playRun, playYears: playYears, buyTree: buyTree, manageQueues: manageQueues, remainingWork: remainingWork, effectsCost: effectsCost, issueCost: issueCost, issueChoice: issueChoice, PRESETS: PRESETS };
 });

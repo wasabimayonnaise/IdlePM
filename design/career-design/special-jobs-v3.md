@@ -8,7 +8,7 @@ Three special Jobs, each with its own role:
 | --- | --- | --- | --- | --- | --- |
 | **Escalation** | Boss | 4–8 | Clicks down an HP bar in every milestone | +500 bonus passings | Becomes a normal Job, no penalty |
 | **Golden** | Reward | 4–8 | Clicks to raise its bonus | ×1.5 up to ×3 passings | None |
-| **Rework** | Interruption | about 6 | 20 hits in 20 real seconds | Keeps its passings | Loses them; the Job returns next month |
+| **Rework** | Interruption | about 6 | 20 hits in 20 real seconds, down to 14 late in the year | Keeps its passings | Loses them; the Job returns next month |
 
 **Look and motion:** `special-jobs-mockup-v2.css` and `special-jobs-mockup-v2.js` in `ArtBoards/`, and playable in `playable/index.html`, are the source of truth for the look. They are a mockup over a still board: copy the look, sizes, colours, timing and SVG drawings, not the code structure. Where the mockup's rules differ from this spec, the spec wins.
 
@@ -57,7 +57,7 @@ Three special Jobs, each with its own role:
 
 **HP and work**
 - It does its normal work in each milestone **and** has HP there. It leaves only when both are done.
-- HP is drawn at random per milestone when it arrives *(Balance)*, then multiplied by the week it arrives in: **0.65 in week 3, rising in a straight line to 1.25 in week 44** *(Balance)*, rounded to whole numbers. One already on the board keeps its HP. The draws:
+- HP is drawn at random per milestone when it arrives *(Balance)*, then multiplied by the week it arrives in: **0.9 in week 3, rising in a straight line to 1.2 in week 44** (0.65 and 1.25 before step 6) *(Balance)*, rounded to whole numbers. One already on the board keeps its HP. The draws:
 
 | Milestone | HP |
 | --- | --- |
@@ -112,7 +112,7 @@ Three special Jobs, each with its own role:
 
 **The fight**
 - The finished Job rises out of a crack in the board (550 ms) and drifts in straight lines.
-- It needs **20 hits in 20 real seconds**. Every hit counts as one at every speed, whatever the click upgrades. The countdown starts once it has risen; it can be hit while it rises.
+- It needs **20 hits in 20 real seconds** in week 14, going down in a straight line to **14 seconds in week 44**, in whole seconds *(Balance)*. Every hit counts as one at every speed, whatever the click upgrades. The countdown starts once it has risen; it can be hit while it rises.
 - The week keeps running. The Rework starts in the first half of the week, and if it is still going when the week is over, the week's end waits for it.
 - **When the board can't be seen, the fight stands still:** pause, a popup, the phone's perk sheet, or another browser tab. Its clock and movement go on when the board is back, and the week's end waits. A reload brings it back paused, with the same hits and time.
 - About 14 px around its edge also count as a hit. A click that misses it does what it always does on the board.
