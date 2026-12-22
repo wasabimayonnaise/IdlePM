@@ -213,6 +213,8 @@ The price of the next step, in bonus passings, with *n* = the levels already own
 
 ## 4. Issues and Risky
 
+**Since release 18.0 the rules and the 84 issues are in `issues-v2.md`.** Where this section differs, that file is right.
+
 - **Risky odds go down, rewards go up:**
   - The better result's chance drops from ~62% to about **40–45%** *(Balance)*.
   - A Risky **win** is bigger than now and also **pays bonus passings**.
@@ -539,6 +541,6 @@ Scoring cards that turn good weeks and months into bonus passings; no tier, a pe
 4. **Build 14.0, abilities:** the 15 abilities, the 3-slot picker, dock buttons and keys 1-3, the ability card on an issue and the offer on a lost roll, per-Job tracking of issue-added work, the 5 auto-clickers, and each week's issue planned a week ahead (so Forecast is exact); save migration from Build 13 (`design/abilities.md`).
 5. **Build 15.0, tech tree rework** (done; `design/tree-v2.md`, `design/tech-tree.md`): four lines from a centred node, line D auto-clickers, caps by shape, node and end levels; save migration from Build 14. **Next:** the ten draft, token and perk ends (Round 9 mockups first; levels in `design/tree-v2.md` section 3).
 6. **Release 17.0, cards v2** (done; `design/cards-v2.md`): the 185-card pool, the new draft rules, Ready cards and "in effect now" tags; save migration from Build 16 (Build 17).
-7. **Issues:** new Risky odds and rewards, Crew no-show fix, permit-stamp animation.
+7. **Issues (done, release 18.0):** 84 issues, new Risky odds and bonus passings, send-backs, covered issues (`issues-v2.md`).
 
 Then roadmap step 5, Balance, tunes everything marked *(Balance)*.

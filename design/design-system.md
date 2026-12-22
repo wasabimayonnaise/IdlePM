@@ -248,6 +248,15 @@ Confirming Safe or Risky no longer closes the issue at once: the same popup show
 - **Build 14:** an Issue ability chosen as the third card stamps its name (**EMERGENCY LOCATE**, 28px) in its milestone colour; a loss an After-a-loss ability covers is held (`feedback.shouldHoldResult`, true for a record with `pending`): see Abilities below.
 - **Covered issues (18.0, issues v2 spec 5.3):** when a card or upgrade makes the issue cost nothing whatever the choice (Crew on Standby, Easement Signed, TCP Pre-Approved, Clean Bill, the tree's Standby Crew), the popup shows **one card**, badge COVERED, "Covered by <card>" and its payout, already selected, with **Continue**: no roll, no Safe or Risky, no Issue ability. The result stamps **CLEARED** in `brand` (the Ready cards' violet), placed in the card's lower half on desktop so it covers no text; the toast badge reads COVERED. A Risky choice that ends exactly like Safe either way shows one row, "Same result either way", and confirms without a roll (FILED).
 
+## Issues on the board (18.0, `issues-v2.md`)
+
+- **CLEARED stamp:** the result stamp of a covered issue, in `brand` (violet, like the Ready cards). See "Covered issues" above.
+- **SLOW and STOPPED tags:** while an issue slows or stops a milestone, its column has an orange tag under its name, "SLOW 40% · 1.5 DAYS" or "STOPPED · 2 DAYS": the cards' warning tag (`warn`), with what is left of the time. Several slowdowns show as one tag; a stop wins over them. On a phone the milestone's tab says SLOW or STOPPED too.
+- **Milestone balloon:** a general note about a whole milestone (an open milestone-wide issue, a slowdown or a stop) has its numbered balloon on the column's badge, because there is no tile to pin it to. On a phone it is on the milestone's tab. The bottleneck keeps its own balloon beside its word.
+- **WEATHER tag:** a plain grey tag in the popup's header, for weather issues only.
+- **Issue cards never shrink or cut their text.** The card grows, and the other card in the row takes its height.
+- **Start screen Menu button:** a ghost button. On a phone it is 44px tall and sits in the sheet's top right corner, level with SHEET 00 · START, in place of that corner's registration mark. On desktop it is in the row with Stats and History. See `start-screen.md`.
+
 ## Abilities (Build 14, `abilities.md`)
 
 - **Colour:** each ability takes its milestone's colour token (`--ms` from the `.ms-<stage>` class); nothing new is added to the palette. Issue-added work is `warn`, hatched.

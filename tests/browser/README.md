@@ -238,7 +238,7 @@ The test option `?issue=<issue>,<issue>,...` (Build 18, issues v2) plans the nam
 
 ### Issue ids for `?issue=`
 
-Build 18 step 3: the 84 issues of the spec (`ArtBoards/issues-v2.md`, appendix), the 10 from before keeping their ids. Weather and calendar issues, and fun issues with months, come only in their months in play; `?issue=` plans them whatever the month. A milestone-wide issue needs only a Job in its milestone (active or queued, or due to arrive); The bore that wasn't and Missing power supply need a Construction Job that had a permit.
+Build 18 step 3: the 84 issues of the spec (`design/issues-v2.md`, appendix), the 10 from before keeping their ids. Weather and calendar issues, and fun issues with months, come only in their months in play; `?issue=` plans them whatever the month. A milestone-wide issue needs only a Job in its milestone (active or queued, or due to arrive); The bore that wasn't and Missing power supply need a Construction Job that had a permit.
 
 | Issue | Milestone | Kind | Months | Id |
 |---|---|---|---|---|

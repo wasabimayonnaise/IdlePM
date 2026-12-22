@@ -3934,6 +3934,17 @@ flows['ability-issue'] = async function (env) {
   h = await g.run(covResult, await g.run(brandColor));
   env.check(h.cards.join() === 'issue-covered' && h.stamp === 'cleared' && h.word === 'CLEARED' && h.violet && h.kind === 'covered' && h.ready === 0 && h.risk === risk0 && h.label === 'cleared',
     'covered result: CLEARED in violet, no roll, the card used (' + JSON.stringify(h) + ')');
+  const over = await g.run(() => {
+    const c = document.querySelector('[data-test="issue-covered"]'), s = c.querySelector('.istamp').getBoundingClientRect(), b = c.getBoundingClientRect(), out = [];
+    const w = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
+    while (w.nextNode()) {
+      if (!w.currentNode.data.trim() || w.currentNode.parentElement.closest('.istamp, .sr-only')) continue;
+      const r = document.createRange(); r.selectNodeContents(w.currentNode);
+      if (Array.from(r.getClientRects()).some((t) => t.left < s.right && t.right > s.left && t.top < s.bottom && t.bottom > s.top)) out.push(w.currentNode.data);
+    }
+    return s.bottom > b.bottom ? out.concat('past the card') : out;
+  });
+  env.check(!over.length, 'covered result: the stamp covers none of the card\'s text (' + over.join(' | ') + ')');
   await abShot(env, g, saved, 'desktop-covered-cleared');
   await g.click('issue-result-continue');
   await g.waitNoScreen(3000);
@@ -5281,7 +5292,7 @@ flows['card-tags'] = async function (env) {
   await sleep(400);
   const rows = await g.run(() => [...document.querySelectorAll('[data-test="issue-risky"] .orow')].map((r) => r.textContent.replace(/\s+/g, ' ').trim()));
   env.note('issue Risky rows: ' + JSON.stringify(rows));
-  env.check(rows.some((r) => /^\d+% ?City rejects: \+1 workday of Permitting work · Knows a Guy$/.test(r)), 'issue: the Risky loss line reads "City rejects: +1 workday of Permitting work · Knows a Guy"');
+  env.check(rows.some((r) => /^\d+% ?City rejects: \+1 workday of Permitting work\. \+2\.5 workdays of Construction work later \(per housing\) · Knows a Guy$/.test(r)), 'issue: the Risky loss line reads "City rejects: +1 workday of Permitting work. +2.5 workdays of Construction work later (per housing) · Knows a Guy"');
   env.check(await g.run(() => !/revise the Design/.test(document.querySelector('[data-test="issue-risky"]').textContent)), 'issue: no send-back wording');
   await shot(g, 'issue-named-card');
   await g.run(() => { window.idlePMState.issue.options.find((o) => o.kind === 'risky').chance = 0; });
@@ -5289,7 +5300,7 @@ flows['card-tags'] = async function (env) {
   await g.click('issue-confirm');
   await g.waitFor(() => !!document.querySelector('[data-test="issue-risky"][data-result="chosen"]'), [], 5000, 'the result');
   const res = await g.run(() => document.querySelector('[data-test="issue-risky"][data-result="chosen"] .orow:not(.off)').textContent.replace(/\s+/g, ' ').trim());
-  env.check(/City rejects: \+1 workday of Permitting work · Knows a Guy$/.test(res), 'issue result: "' + res + '"');
+  env.check(/City rejects: \+1 workday of Permitting work\. \+2\.5 workdays of Construction work later \(per housing\) · Knows a Guy$/.test(res), 'issue result: "' + res + '"');
   await g.skipResult();
   const toast = await g.run(() => { const t = document.querySelector('[data-test="issue-result-text"]'); return t ? t.getAttribute('data-tip') : ''; });
   env.check(/· Knows a Guy/.test(toast), 'issue result toast names the card: "' + toast + '"');
@@ -5548,7 +5559,11 @@ flows['fc-cards'] = async function (env) {
   // 17.0 step 8: every card line has its prefix, the "not paid" lines too (Hub Hat Trick, Big Job Energy pay on Job lines).
   const unprefixed = lines.filter((l) => !/^(Weekly|Month close|Quarter close|Year end): /.test(l.text));
   env.check(!unprefixed.length, 'Settlement: every card line starts "Weekly:", "Month close:", "Quarter close:" or "Year end:" (' + unprefixed.map((l) => l.text).join(' | ') + ')');
-  env.check(['hub-hat-trick', 'big-job-energy'].every((id) => byCard(id) && /^Weekly: .* - not paid \(/.test(byCard(id).text)), 'Settlement: Hub Hat Trick\'s and Big Job Energy\'s "not paid" lines read "Weekly: … - not paid (…)"');
+  // Which of the two paid that week is the game's own settlement: a card that did not has its "not paid" line, one that
+  // did is on its Job lines and has none. At least one did not.
+  const unpaid = ['hub-hat-trick', 'big-job-energy'].filter((id) => st.notApplied.some((x) => x.cardId === id)), names = { 'hub-hat-trick': 'Hub Hat Trick', 'big-job-energy': 'Big Job Energy' };
+  env.check(unpaid.length && Object.keys(names).every((id) => (unpaid.indexOf(id) >= 0 ? byCard(id) && /^Weekly: .* - not paid \(/.test(byCard(id).text) : !byCard(id) && jobLabels.indexOf(names[id] + ' +') >= 0)),
+    'Settlement: Hub Hat Trick and Big Job Energy: "Weekly: … - not paid (…)" when not paid (' + unpaid.join(', ') + '), else named on their Job lines');
   env.note('Job lines: Hub Hat Trick ' + (/Hub Hat Trick \+/.test(jobLabels) ? 'paid' : 'not paid') + ', Big Job Energy ' + (/Big Job Energy \+/.test(jobLabels) ? 'paid' : 'not paid'));
   await b.run(() => { const v = document.querySelector('[data-test="settlement-view"]'); const p = v.querySelector('[data-test="settlement-card-line"]'); if (p) p.scrollIntoView({ block: 'center' }); });
   await sleep(300);

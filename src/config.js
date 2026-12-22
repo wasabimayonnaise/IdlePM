@@ -804,7 +804,7 @@
       // stop without a stage acts on the issue's milestone. Work effects are cut by the milestone's shields; slot, slow and
       // stop carry over the week's end (spec 10.1), apart from a slow for the rest of the week ('week').
       // A Risky option's `bonus` (S / M / L / W, spec 3) is paid on a win on top of its listed effects (buildIssue adds it).
-      // The 84 issues of ArtBoards/issues-v2.md's appendix (Build 18); win chances and numbers are Balance.
+      // The 84 issues of design/issues-v2.md's appendix (Build 18); win chances and numbers are Balance.
       templates: [
         { id: 'ce-survey-gap', stage: 'ce', title: 'Stale usage data',
           text: 'The usage data for this node is months out of date.',

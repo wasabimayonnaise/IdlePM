@@ -6609,7 +6609,7 @@
   });
 
 
-  // ---------- issues v2, step 1: the weekly plan (ArtBoards/issues-v2.md sections 1 and 10) ----------
+  // ---------- issues v2, step 1: the weekly plan (design/issues-v2.md sections 1 and 10) ----------
   // A board at week 13 (ready) with Jobs placed in milestones; active: true makes a Job active there.
   function planGame(jobs, cfg) {
     const s = treeGame(jobs.map(function (x) { return jd({ id: x[0], work: { ce: 5, design: 5, permit: 5, construction: 5, activation: 5 } }); }), {}, 1e6,
