@@ -717,6 +717,20 @@
     seeds: { arrivals: 1101, issues: 2202, draft: 3303, opening: 4404, risk: 5505, reroll: 6606 },
     rarityWeights: { C: 55, B: 30, A: 12, S: 3 },
 
+    // Special Jobs (Build 19; design/career-design/special-jobs-v3.md). on: false (?special=0) switches all three off.
+    // hit: what a player's hit is worth at the slow speed (x the speed: 3 / 4 / 8), and what one automatic click does.
+    // count: how many a year, weeks: the weeks they may start in, gap: the least distance between two of a kind.
+    // escalation.clear: the weeks after its own that no other Escalation or Rework may start in. Passings are raw ones.
+    special: {
+      on: true, hit: 3,
+      escalation: { count: [4, 8], weeks: [3, 44], clear: 3, dueDays: 15, bonus: 500, maxHousings: 2,
+        hp: { ce: [270, 370], design: [340, 460], permit: [340, 460], construction: [510, 690], activation: [270, 370] } },
+      golden: { count: [4, 8], weeks: [1, 46], gap: 3, maxPassings: 240, meter: 800, from: 1.5, to: 3 },
+      // Never in a month's first week (its Job must have cleared earlier in the month and be settled). earliest, latest: when
+      // it starts, as a share of the week; perHousing: its weight is its Construction workdays plus this for each housing.
+      rework: { count: [5, 7], weeks: [14, 44], gap: 1, hits: 12, seconds: 20, riseMs: 550, earliest: 0.05, latest: 0.45, perHousing: 1 }
+    },
+
     // One-time starting perk, dealt before January Week 1: the cards marked opening, one per milestone, C or B.
     openingDraft: { count: 3, rarities: ['C', 'B'] },
     // Regular drafts (cards v2, ArtBoards/cards-v2.md section 4): each family is drawn by weight without replacement; a star

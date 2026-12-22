@@ -27,6 +27,8 @@
 // it started in, by milestone) and moved (milestones where the player reordered it).
 // Version 10 (Build 19, Special Jobs; it stays 10 for all of release 19.0) has the new week: 120 / 90 / 45 real seconds at three
 // speeds, so every stored game time doubled, and real time per speed is counted under the speed's name (stats.speedKey).
+// It also has the Special Jobs: their rules (state.config.special), random stream (rng.special) and state (state.special), and
+// on Jobs: special, hp and dueAbs, or meter; wasEscalation, returned, roseYear. A save without them is filled in on load.
 // The gameplay snapshot never holds timers, pointer, focus, hover or Crew Check-In state.
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
@@ -50,7 +52,7 @@
   const SEED_MAX = 4294967295;         // seeds are 32-bit unsigned integers
   const RANDOM_SEED_MAX = 999999999;   // random seeds stay at most 9 digits so they are easy to type
   const PHASES = ['opening', 'ready', 'running', 'friday', 'draft', 'recap'];
-  const RNG_STREAMS = ['arrivals', 'issues', 'draft', 'opening', 'risk', 'reroll', 'scope', 'reserve', 'reserveBase', 'ends', 'cards'];
+  const RNG_STREAMS = ['arrivals', 'issues', 'draft', 'opening', 'risk', 'reroll', 'scope', 'reserve', 'reserveBase', 'ends', 'cards', 'special'];
 
   // Older saves are upgraded one version at a time: MIGRATIONS[n] turns a version-n envelope into version n+1.
   // A later phase that adds fields (stat counters, history) adds a step here that marks them not tracked.
@@ -420,6 +422,17 @@
     check(Array.isArray(run.customOptions) && run.customOptions.every(function (x) { return typeof x === 'string'; }), 'the custom options list is invalid');
     check(run.build === undefined || typeof run.build === 'string', 'the run build is invalid');
   }
+  // Build 19: a save without Special Jobs (18.x, or 19.0 before they came) gets its rules and the special weeks still to
+  // come: the year's own plan for its seed, from the first week whose issue is not planned yet.
+  function fillSpecial(s) {
+    if (!isObj(s) || !isObj(s.config) || !isObj(s.rng) || !isObj(s.seeds) || !isObj(s.schedule) || !isInt(s.week, 1)) return; // validateRawState says what is wrong
+    if (!s.config.special) s.config.special = JSON.parse(JSON.stringify(CFG.special));
+    if (s.rng.special === undefined) s.rng.special = E.specialSeed(s.seeds);
+    if (s.special) return;
+    s.special = E.newSpecial();
+    const p = s.nextIssuePlan;
+    E.planSpecials(s, p ? (p.year > s.year ? E.totalWeeks(s) : p.week) + 1 : s.phase === 'ready' || s.phase === 'opening' ? s.week : s.week + 1);
+  }
   function validateRawState(s) {
     check(isObj(s), 'game data is missing');
     const c = s.config;
@@ -477,6 +490,14 @@
     const ids = function (list) { return Array.isArray(list) && list.every(function (x) { return typeof x === 'string'; }); };
     check(ids(s.issueSeenYear) && isObj(s.issueLast) && ids(s.funSeen) && ids(s.funEver) &&
       (s.testIssueNext === undefined || isInt(s.testIssueNext, 0)), 'the issues seen are invalid');
+    const sp = s.special, kinds = ['escalation', 'golden', 'rework'];
+    check(isObj(c.special) && isObj(c.special.escalation) && isObj(c.special.golden) && isObj(c.special.rework) && isObj(sp) && isInt(sp.year, 0) &&
+      Array.isArray(sp.plan) && sp.plan.every(function (p) { return isObj(p) && kinds.indexOf(p.kind) >= 0 && isInt(p.week, 1, weeks); }) &&
+      (sp.today === null || isObj(sp.today)) && isObj(sp.count) && Array.isArray(sp.missed) && Array.isArray(sp.pay) && Array.isArray(sp.returns) && Array.isArray(sp.events) && isInt(sp.seq, 0) &&
+      (sp.rework === null || (isObj(sp.rework) && typeof sp.rework.leftMs === 'number' && typeof sp.rework.riseMs === 'number' && isInt(sp.rework.hits, 0) && typeof sp.rework.passings === 'number')),
+    'the Special Jobs are invalid');
+    check(s.jobs.every(function (j) { return !j.special || (j.special === 'golden' && typeof j.meter === 'number') || (j.special === 'escalation' && isObj(j.hp) && typeof j.dueAbs === 'number'); }),
+      'a Special Job is invalid');
     check(s.phase !== 'draft' || (isObj(s.draft) && cards(s.draft.offered) && isInt(s.draft.free, 0) &&
       (s.draft.shown === undefined || (Array.isArray(s.draft.shown) && s.draft.shown.every(function (id) { return famIds.indexOf(id) >= 0; })))), 'the draft offers are missing');
     check(s.phase !== 'opening' || (isObj(s.opening) && cards(s.opening.offered)), 'the opening offers are missing');
@@ -514,6 +535,7 @@
     try { env = migrate(env, options.migrations, target); } catch (e) { return { ok: false, reason: e.message }; }
     try {
       validateRun(env.run);
+      if (env.version === VERSION) fillSpecial(env.state);
       validateRawState(env.state);
       dryRun(env.state);
     } catch (e) { return { ok: false, reason: 'The save is damaged or incomplete: ' + e.message + '.' }; }

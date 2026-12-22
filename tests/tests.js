@@ -8,7 +8,9 @@
   const AP = isNode ? require('./autoplay.js') : root.IdlePMAutoplay;
   const suite = factory(PM, AP);
   if (isNode) {
-    const results = suite.run();
+    // node tests/tests.js [text]: only the tests whose name has the text; a leading ! leaves those out (two halves can run
+    // side by side: "special:" and "!special:").
+    const results = suite.run(process.argv[2]);
     results.forEach(function (r) { console.log((r.ok ? 'PASS ' : 'FAIL ') + r.name + (r.ok ? '' : '\n     ' + r.error)); });
     const failed = results.filter(function (r) { return !r.ok; }).length;
     console.log(results.length - failed + '/' + results.length + ' passed');
@@ -26,6 +28,8 @@
   // 17.0 step 7: and today's two Fiscal Close cards only (fixed cards: the 8 new ones would change the deal).
   legacy.cardFamilies = legacy.cardFamilies.filter(f => (f.kind === 'fiscal' && ['same-hub-same-night', 'strong-finish'].indexOf(f.id) >= 0) || SHARED.indexOf(f.mechanic) >= 0);
   legacy.scopedJobs.enabled = false; legacy.intakeReserve.enabled = false;
+  // Build 19: and without Special Jobs (their own tests are under "special").
+  legacy.special.on = false;
   legacy.months[0].target = 2100; legacy.months[1].target = 2600;
   const S = PM.scoring;
   const T0 = 1000000;
@@ -2833,8 +2837,10 @@
   const outcome = function (s) { const e = PM.save.encodeState(s); delete e.stats; return fnv(JSON.stringify(e)); };
   const iso = function (t) { return new Date(t).toISOString(); };
 
-  const play = function (s) {
-    return fnv(JSON.stringify([s.phase, s.week, s.simMs, s.tokens, s.rng, s.schedule, s.nextId, s.arrivalCursor, s.reserveCount, s.equipped, s.nextWeekCards, s.issueLog,
+  // bare: without the special stream, for a run with Special Jobs off (every other stream must be as recorded before them).
+  const play = function (s, bare) {
+    const rng = Object.assign({}, s.rng); if (bare) delete rng.special;
+    return fnv(JSON.stringify([s.phase, s.week, s.simMs, s.tokens, rng, s.schedule, s.nextId, s.arrivalCursor, s.reserveCount, s.equipped, s.nextWeekCards, s.issueLog,
       s.jobs.map(function (j) { return [j.id, j.stage, j.passings, j.housings, j.hub, j.arrivedWeek, j.arrivedAbs, j.cur, j.h, j.seq, j.extra]; }),
       s.settlements.map(function (x) { return [x.week, x.rawPassings, x.lines.map(function (l) { return [l.jobId, l.raw]; })]; }),
       s.monthResults.map(function (r) { return [r.month, r.target, r.rawPassings, r.carryOut, r.catchUpTarget, r.pushes.length, r.tokenAward]; }),
@@ -2907,9 +2913,17 @@
     // the scripted year steps 5 s of game time (2.5 s before). With weekSeconds 60, the four old speeds, 0.004 a click and the old
     // steps put back, all three and the state below match Build 18's exactly (9485174e:233560, 4110ec2f:238891,
     // 595c49fc:212585; c96aac71:783899), so nothing else in the games changed.
-    eq(play(control().state), '9c97ca98:233101', 'scripted year, seed 4');
-    eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), '2179a96e:238978', 'autoplay mixed-plus, seed 7');
-    eq(play(AP.playRun(E, PM.config, { seed: 3, strategy: 'passive' }).state), '63ad4413:212671', 'autoplay passive, seed 3');
+    // Build 19 step 2 (Special Jobs): with them off (?special=0) all three match step 1's exactly, every random stream too (the
+    // new special stream left out); with them on the games change, and are recorded below.
+    const off = clone(PM.config); off.special.on = false;
+    const plain = savePlayYear(YEAR_SEED, { cfg: function (c) { yearCfg(c); c.special.on = false; } }).state;
+    eq(play(plain, true), '9c97ca98:233101', 'scripted year, seed 4, special=0');
+    eq(play(AP.playRun(E, off, { seed: 7, strategy: 'mixed-plus' }).state, true), '2179a96e:238978', 'autoplay mixed-plus, seed 7, special=0');
+    eq(play(AP.playRun(E, off, { seed: 3, strategy: 'passive' }).state, true), '63ad4413:212671', 'autoplay passive, seed 3, special=0');
+    const bare = PM.save.encodeState(plain); delete bare.stats; delete bare.special; delete bare.config.special; delete bare.rng.special;
+    eq(fnv(JSON.stringify(bare)), '31be0662:783324', 'the whole state, special=0, without the new fields');
+    eq(play(control().state), '7e23ea7b:220463', 'scripted year, seed 4');
+    eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), '901549ce:230793', 'autoplay mixed-plus, seed 7');
     // And the whole state (stats left out) as Build 15 records it, so any later change shows up here. Re-recorded in Build 15:
     // the games are the same (the three above unchanged); the state gains the new tree caps and node levels in its config
     // and the auto-clickers' carried fractions (auto.acc), and nothing else (diffed against Build 14's state). 15.1: the
@@ -2946,7 +2960,8 @@
     // Build 18 step 4a: the game above (step 3 recorded b5c306bf:777360, matched with step 3's config and the bore's old line).
     // Build 18 step 4b: the game above and the new card list (step 4a recorded 2b1ab183:770039, matched as above).
     // Build 18 step 5: the words above, a Job's send-back note and only its last 5 notes; without them it matches 4b's.
-    eq(outcome(control().state), '31be0662:783324', 'scripted year, seed 4 (Build 19 state)');
+    // Build 19 step 2: the game above and the Special Jobs' rules and state (without them it is step 1's, checked above).
+    eq(outcome(control().state), '37016c20:786417', 'scripted year, seed 4 (Build 19 state)');
   });
 
   test('stats: counters are identical between an uninterrupted year and the same year with reloads at every checkpoint type', function () {
@@ -3476,8 +3491,9 @@
     eq(SH.notes({ goal: { month: 'March', raw: 4510, target: 4500 } })[0].text, 'MARCH GOAL MET: 4,510 / 4,500 RAW.');
   });
 
-  function run() {
-    return tests.map(function (t) {
+  function run(text) {
+    const not = !!text && text.charAt(0) === '!', key = not ? text.slice(1) : text || '';
+    return tests.filter(function (t) { return (t.name.indexOf(key) >= 0) !== not; }).map(function (t) {
       try { t.fn(); return { name: t.name, ok: true }; } catch (e) { return { name: t.name, ok: false, error: e && e.message }; }
     });
   }
@@ -7628,6 +7644,346 @@
     eq(L.tree.levels['activation-window-buffer'], 6, 'level 7 removed');
     eq(L.bonusBank, 1000 + TT.price(L, 'activation-window-buffer', 6, true), 'refunded at its plain price');
     eq(JSON.stringify(L.tree.capRefund), JSON.stringify({ refund: TT.price(L, 'activation-window-buffer', 6, true), levels: 1 }), 'the one-time notice');
+  });
+
+  // ---------- Special Jobs (Build 19 step 2; design/career-design/special-jobs-v3.md) ----------
+  // A game whose first week brings the given Jobs at its start, with the given special plan ([{ kind, week, at }]).
+  function specialGame(jobs, plan, opts) {
+    const c = testCfg((opts && opts.starters) || [], opts);
+    if (opts && opts.cfg) opts.cfg(c);
+    const s = E.createGame(c, { seed: 5 });
+    s.schedule[1] = [{ atMs: 0, jobs: jobs }];
+    s.special.plan = plan;
+    return s;
+  }
+  const LONG = { ce: 3, design: 3, permit: 3, construction: 3, activation: 3 };
+  const jobOf = function (s, id) { return E.jobById(s, id); };
+  const hit = function (s, id, t, n) { return E.followUp(s, id, t, jobOf(s, id).stage, n); };
+  const planText = function (s) { return JSON.stringify(s.special.plan); };
+  // Plays a year: whoever ignores the Special Jobs, or hits them (hits a second), with a card and queue policy of its own.
+  const specialYear = function (seed, strategy, clicks, cfg) { return AP.playRun(E, cfg || PM.config, { seed: seed, strategy: strategy, clicks: clicks }).state; };
+  let specialRuns = null;
+  function runsOf() { return specialRuns || (specialRuns = [[4, 'passive', 0], [4, 'good', 6], [9, 'passive', 0], [9, 'good', 6]].map(function (x) {
+    const s = E.newRun(PM.config, { seed: x[0] }), start = planText(s);
+    return { seed: x[0], start: start, end: specialYear(x[0], x[1], x[2]) };
+  })); }
+
+  test('special: the year\'s weeks are fixed by the seed, whether the player fights or ignores every Escalation', function () {
+    const r = runsOf();
+    r.forEach(function (x) { eq(planText(x.end), x.start, 'seed ' + x.seed + ': the plan at the year\'s end is the one at its start'); });
+    eq(r[0].start, r[1].start); eq(r[2].start, r[3].start); assert(r[0].start !== r[2].start, 'another seed, other weeks');
+    assert(r[1].end.special.count.cleared > 0 && r[0].end.special.count.cleared === 0, 'one fought, the other did not: ' + JSON.stringify([r[0].end.special.count, r[1].end.special.count]));
+    eq(r[0].end.special.count.escalations, r[1].end.special.count.escalations, 'as many Escalations came');
+    // Year 2 too: its weeks come from the seed and the year, not from what was played in Year 1.
+    const year2 = function (x) { const s = clone(PM.save.encodeState(x.end)); const e = PM.save.parseSave(PM.save.stringify({ format: 'idlepm-save', version: 10, run: RUN_META, ui: {}, state: s })); assert(e.ok, e.reason);
+      const l = PM.save.loadEnvelope(e.envelope, 0).state; l.runTotals.rawPassings = 1e6; eq(E.startNextYear(l).ok, true); return planText(l); };
+    eq(year2(r[0]), year2(r[1]), 'Year 2, same weeks'); assert(year2(r[0]) !== r[0].start, 'not Year 1\'s');
+  });
+
+  test('special: 60 years of plans keep the counts, the weeks, three clear weeks after each Escalation and no Rework in a month\'s first week', function () {
+    const c = PM.config.special;
+    for (let seed = 1; seed <= 60; seed++) {
+      const s = E.createGame(PM.config, { seed: seed }), of = function (k) { return s.special.plan.filter(function (p) { return p.kind === k; }).map(function (p) { return p.week; }); };
+      const e = of('escalation'), g = of('golden'), r = of('rework');
+      assert(e.length >= 4 && e.length <= 8 && g.length >= 4 && g.length <= 8 && r.length <= 7, 'seed ' + seed + ' ' + planText(s));
+      assert(e.every(function (w, i) { return w >= 3 && w <= 44 && (!i || w - e[i - 1] >= 4); }), 'Escalations: ' + e);
+      assert(g.every(function (w) { return w >= 1 && w <= 46; }), 'Golden Jobs: ' + g);
+      assert(r.every(function (w) { return w >= 14 && w <= 44 && (w - 1) % 4 !== 0 && !e.some(function (x) { return w >= x && w <= x + 3; }); }), 'Reworks: ' + r + ' beside ' + e);
+      e.forEach(function (w) { assert(s.schedule[w].some(function (b) { return b.jobs.some(function (d) { return d.housings <= c.escalation.maxHousings; }); }), 'a Job that fits arrives'); });
+    }
+  });
+
+  test('special: a hit is 3, 4 and 8 at the three speeds, times the click bonuses, to one decimal', function () {
+    const s = specialGame([jd({ id: 'Job-B', work: LONG })], [{ kind: 'escalation', week: 1 }]);
+    E.startWeek(s, T0);
+    const j = jobOf(s, 'Job-B');
+    eq(j.special, 'escalation');
+    [[SLOW, 3], [MEDIUM, 4], [FAST, 8]].forEach(function (x) {
+      s.timeSpeed = x[0];
+      const was = j.hp.ce.left, work = j.cur.progress, r = hit(s, 'Job-B', T0);
+      eq(r.ok, true); eq(r.hit, x[1], 'shown'); near(was - j.hp.ce.left, x[1], 'applied'); eq(r.workDays, 0); eq(j.cur.progress, work, 'no work added');
+    });
+    s.tree.levels['ce-quick-check'] = 0;
+    const node = E.tree.nodes('ce').find(function (n) { return n.effect.type === 'click'; });
+    s.tree.levels[node.id] = 1;
+    const want = Math.round(8 * E.clickBonus(s, 'ce') * 10) / 10;
+    assert(want > 8, 'a click upgrade: ' + want); eq(hit(s, 'Job-B', T0).hit, want);
+    // A stopped milestone: a hit counts, with the bonuses, and no work is done.
+    s.tempMods.push({ stage: 'ce', speed: 0, untilAbs: 1e9, issueId: 'x', title: 'Stop' });
+    eq(E.clickMult(s, 'ce'), 0); eq(hit(s, 'Job-B', T0).hit, want, 'in a stopped milestone');
+    // The last hit takes what is left, and says so.
+    j.hp.ce.left = 2.5; eq(hit(s, 'Job-B', T0).hit, 2.5); eq(j.hp.ce.left, 0);
+    eq(hit(s, 'Job-B', T0).ok, false, 'nothing left to hit here');
+  });
+
+  test('special: an Escalation leaves a milestone when its work and its HP are both done, and keeps one slot until then', function () {
+    const s = specialGame([jd({ id: 'Job-B', housings: 2, work: { ce: 0.2, design: 0.1, construction: [0.6, 1.2], activation: 0.1 } }), jd({ id: 'Job-N', work: { ce: 5 } })], [{ kind: 'escalation', week: 1 }], { slots: { ce: 1 } });
+    // Job-N has more passings but comes with 3 housings: too big for an Escalation.
+    s.schedule[1][0].jobs[1].housings = 3; s.schedule[1][0].jobs[1].passings = 900;
+    let t = T0; E.startWeek(s, t);
+    const j = jobOf(s, 'Job-B');
+    eq(j.special, 'escalation'); eq(jobOf(s, 'Job-N').special, undefined);
+    t += D(s) * 0.5; E.syncClock(s, t);
+    eq(j.stage, 'ce'); eq(E.activeCount(j), 1); eq(E.specialView(s, j).workDone, true, 'work done: HP left');
+    eq(E.stageJobs(s, 'ce')[0].id, 'Job-B'); eq(E.activeCount(jobOf(s, 'Job-N')), 0, 'its slot is still taken'); eq(E.bottleneck(s), 'ce', 'and counts as busy');
+    hit(s, 'Job-B', t, 1000);
+    eq(j.stage, 'design', 'HP gone too: it moves on'); assert(j.hp.design.left === j.hp.design.max, 'the next milestone has its own HP');
+    eq(E.activeCount(jobOf(s, 'Job-N')), 1);
+    hit(s, 'Job-B', t, 1000); eq(j.stage, 'design', 'HP gone, work left'); eq(E.specialView(s, j).hp, 0);
+    t += D(s) * 0.2; E.syncClock(s, t); eq(j.stage, 'construction', 'then the work'); eq(j.hp.permit.left, j.hp.permit.max, 'Permitting skipped');
+    eq(E.activeCount(j), 2);
+    t += D(s) * 0.6; E.syncClock(s, t); eq(E.activeCount(j), 1, 'a finished housing frees its slot');
+    t += D(s) * 0.8; E.syncClock(s, t); eq(E.activeCount(j), 1, 'the last one is kept'); eq(j.h.filter(function (h) { return h.done; }).length, 1);
+    hit(s, 'Job-B', t, 1000); eq(j.stage, 'activation');
+    hit(s, 'Job-B', t, 1000); t += D(s); E.syncClock(s, t);
+    eq(j.stage, 'cleared');
+    E.syncClock(s, T0 + W(s)); const st = E.endWeek(s).settlement;
+    const b = st.weeklyBonuses.filter(function (x) { return x.special; });
+    eq(b.length, 1); eq(b[0].amount, 500); eq(st.bonusPassings, 500); eq(E.bonusBySource(st).special, 500); eq(st.rawPassings, 100, 'and its normal passings');
+  });
+
+  test('special: an Escalation past its 15 workdays becomes a normal Job on the spot; a stop does not hold the due date', function () {
+    const s = specialGame([jd({ id: 'Job-B', work: { ce: 0.2, design: 9 } })], [{ kind: 'escalation', week: 1 }]);
+    let t = T0;
+    for (let w = 1; w <= 3; w++) {
+      E.startWeek(s, t); s.tempMods.push({ stage: 'ce', speed: 0, untilAbs: 1e12, issueId: 'x', title: 'Stop', week: true });
+      eq(jobOf(s, 'Job-B').special, 'escalation', 'week ' + w);
+      t += W(s); E.syncClock(s, t); E.endWeek(s); if (s.phase === 'draft') pickAny(s);
+    }
+    const j = jobOf(s, 'Job-B');
+    eq(j.special, undefined, 'due at the end of the third week'); eq(j.hp, undefined); eq(j.wasEscalation, 'ce'); eq(j.passings, 100, 'full passings');
+    eq(s.runTotals.bonusPassings, 0, 'no reward, no penalty'); eq(s.special.count.cleared, 0);
+  });
+
+  test('special: nothing passes an Escalation in a queue: dragging, sending back, queue cards, hub batching or a front card', function () {
+    const jobs = [jd({ id: 'Job-A', hub: 'Hub A', work: LONG }), jd({ id: 'Job-C', hub: 'Hub B', work: LONG }), jd({ id: 'Job-D', hub: 'Hub A', work: LONG }), jd({ id: 'Job-B', hub: 'Hub A', housings: 2, passings: 700, work: LONG })];
+    const s = specialGame(jobs, [{ kind: 'escalation', week: 1 }], { slots: { ce: 0, design: 0 } });
+    E.startWeek(s, T0); E.pause(s, T0);
+    const order = function (st) { return E.queueOrder(s, st).map(function (j) { return j.id; }).join(); };
+    eq(order('ce'), 'Job-B,Job-A,Job-C,Job-D', 'it arrived last and is first');
+    eq(E.reorder(s, 'Job-A', 'up').ok, false); eq(E.reorder(s, 'Job-A', 'front').ok, false); eq(E.reorder(s, 'Job-B', 'down').ok, false);
+    eq(E.reorder(s, 'Job-D', 'front').ok, true); eq(order('ce'), 'Job-B,Job-D,Job-A,Job-C', 'to the front, behind it');
+    eq(E.reorder(s, 'Job-A', 'up').ok, true); eq(order('ce'), 'Job-B,Job-A,Job-D,Job-C');
+    // Any place a Job is given (a send-back or a front card sets seq below every other): still behind.
+    jobOf(s, 'Job-C').seq = -1e9; eq(order('ce'), 'Job-B,Job-C,Job-A,Job-D');
+    // A queue card (fewest housings first) and Hub Batching place the next arrival among the others only.
+    const rule = PM.config.cardFamilies.find(function (f) { return (f.effects || []).some(function (e) { return e.type === 'place' && f.stage === 'ce'; }); });
+    if (rule) s.equipped.push({ familyId: rule.id, rarity: 'C' });
+    s.schedule[1].push({ atMs: 1, jobs: [jd({ id: 'Job-E', hub: 'Hub A', work: LONG })] });
+    E.resume(s, T0); E.syncClock(s, T0 + 10); eq(order('ce').indexOf('Job-B,'), 0, order('ce'));
+  });
+
+  test('special: no card or ability takes HP off an Escalation: finishing cards do its work, and it stays', function () {
+    // Every card that finishes or shortens work, one at a time, beside an Escalation with a normal Job as the control.
+    const types = ['instant', 'startCut', 'softLaunch', 'startDone', 'headStart', 'workCut', 'finishOver', 'lastOver', 'jobOver', 'quietClear', 'progressDays', 'queuedPct', 'expedite', 'allDone', 'firstDone', 'swap', 'queuedRate'];
+    let tried = 0;
+    PM.config.cardFamilies.forEach(function (f) {
+      const fx = (f.effects || []).filter(function (e) { return types.indexOf(e.type) >= 0; });
+      if (!fx.length) return;
+      const st = fx[0].stage || f.stage;
+      const w = { ce: 0.01, design: 0.01, permit: 0.01, construction: 0.01, activation: 0.01 }; w[st] = 0.6;
+      const s = specialGame([jd({ id: 'Job-B', permit: true, work: w })], [{ kind: 'escalation', week: 1 }]);
+      s.bonusBank = 1000;
+      (f.kind === 'week' ? s.nextWeekCards : s.equipped).push(f.kind === 'week' ? { familyId: f.id, rarity: 'S', weeks: 1 } : { familyId: f.id, rarity: 'S' });
+      let t = T0; E.startWeek(s, t);
+      const j = jobOf(s, 'Job-B'), total = Object.keys(j.hp).reduce(function (a, k) { return a + j.hp[k].max; }, 0);
+      // Take it to the card's milestone by HP, never touching it there.
+      for (let n = 0; n < 400 && s.phase === 'running' && j.stage !== st; n++) { t += D(s) / 100; E.syncClock(s, t); if (j.stage !== st && E.followUpView(s, 'Job-B').available) hit(s, 'Job-B', t, 1000); }
+      eq(j.stage, st, f.id);
+      E.syncClock(s, T0 + W(s)); eq(s.phase, 'friday', f.id);
+      eq(j.stage, st, f.name + ': it stays in ' + st); eq(j.hp[st].left, j.hp[st].max, f.name + ' took no HP'); assert(total > 0);
+      eq(E.specialView(s, j).workDone, true, f.name + ': its work is done');
+      tried++;
+    });
+    assert(tried >= 12, 'cards tried: ' + tried);
+    // The abilities, fired beside one.
+    const s = specialGame([jd({ id: 'Job-B', permit: true, work: LONG })], [{ kind: 'escalation', week: 1 }]);
+    E.startWeek(s, T0);
+    const j = jobOf(s, 'Job-B'), hp = JSON.stringify(j.hp);
+    E.abilities.LIST.forEach(function (a) { s.tree.levels[a.node] = 1; s.abilities.slots[0] = a.id; ['ce', 'design', 'permit', 'activation'].forEach(function () { E.fireAbility(s, a.id, T0); }); delete s.abilities.readyAt[a.id]; });
+    eq(JSON.stringify(j.hp), hp, 'abilities took no HP'); eq(j.stage, 'ce');
+  });
+
+  test('special: automatic clicks go to the Escalation, then a Golden Job, then the rest; never to a Rework', function () {
+    const s = specialGame([jd({ id: 'Job-N', work: LONG, housings: 3, passings: 700 }), jd({ id: 'Job-G', work: LONG }), jd({ id: 'Job-B', work: LONG, passings: 600 })], [{ kind: 'escalation', week: 1 }, { kind: 'golden', week: 1 }], { slots: { ce: 5 } });
+    E.startWeek(s, T0);
+    const g = jobOf(s, 'Job-G'), b = jobOf(s, 'Job-B');
+    eq(b.special, 'escalation'); eq(g.special, 'golden');
+    const line = E.tree.nodes('ce').find(function (n) { return n.effect.type === 'auto'; });
+    s.tree.levels[line.id] = 4; // one click a second
+    eq(E.autoTargets(s, 'ce').map(function (j) { return j.id; }).join(), 'Job-B');
+    E.syncClock(s, T0 + 10000);
+    const n = Math.round((b.hp.ce.max - b.hp.ce.left) * 10) / 10;
+    assert(n >= 3 * Math.floor(10 * E.autoRate(s, 'ce') - 1) * E.autoWeight(s, 'ce') && n > 0, 'HP off: ' + n); eq(g.meter, 0);
+    b.hp.ce.left = 0; eq(E.autoTargets(s, 'ce')[0].id, 'Job-G', 'HP gone: the Golden Job');
+    E.syncClock(s, T0 + 15000); assert(g.meter > 0);
+    g.meter = 800; eq(E.autoTargets(s, 'ce')[0].id, 'Job-N', 'nothing left to hit: the rest');
+    const all = E.tree.nodes('ce').find(function (x) { return x.effect.type === 'autoAll'; }); if (all) { g.meter = 0; s.tree.levels[all.id] = 1; eq(E.autoTargets(s, 'ce').length, 2, 'every Job stays every Job (HP gone aside)'); }
+  });
+
+  test('special: a Golden Job pays its passings and round(passings x (multiplier - 1)) as its own line, on its own passings only', function () {
+    [[0, 1.5], [400, 2.25], [800, 3]].forEach(function (x) {
+      const s = specialGame([jd({ id: 'Job-G', passings: 155, work: { ce: 0.5 } }), jd({ id: 'Job-X', passings: 241 })], [{ kind: 'golden', week: 1 }]);
+      E.startWeek(s, T0);
+      const j = jobOf(s, 'Job-G');
+      eq(j.special, 'golden'); eq(jobOf(s, 'Job-X').special, undefined, 'over 240');
+      if (x[0]) { hit(s, 'Job-G', T0, x[0] / 3 + 1); if (x[0] < 800) j.meter = x[0]; }
+      near(E.specialView(s, j).mult, x[1], 'multiplier'); eq(j.cur.progress, 0, 'hits add no work');
+      j.passings = 200; // Redesign and the like raise the Job's passings, never the Golden bonus
+      E.syncClock(s, T0 + W(s)); const st = E.endWeek(s).settlement, b = st.weeklyBonuses.filter(function (l) { return l.special === 'golden'; });
+      eq(b.length, 1); eq(b[0].amount, Math.round(155 * (x[1] - 1)), '×' + x[1]); eq(st.rawPassings, 441); eq(s.special.count.goldenBonus, b[0].amount);
+    });
+  });
+
+  test('special: special Jobs never get an issue, and an issue on every active Job passes them by; the special weeks have none', function () {
+    const s = specialGame([jd({ id: 'Job-B', work: LONG }), jd({ id: 'Job-N', work: LONG, housings: 3 })], [{ kind: 'escalation', week: 1 }], { slots: { ce: 5 } });
+    s.config.issues.chance = 1; s.nextIssuePlan = null;
+    E.startWeek(s, T0);
+    eq(s.issuePlan, null, 'no issue in its week'); eq(s.weekPlan.special, true);
+    const tpl = clone(PM.config.issues.templates.find(function (t) { return t.stage === 'ce'; }));
+    s.issue = E.buildIssue(s, tpl, jobOf(s, 'Job-N')); eq(s.issue.otherJobId, null, 'never the other Job');
+    s.issue.options[0].effects = [{ type: 'every', days: 1 }];
+    E.resolveIssue(s, 0, T0);
+    eq(jobOf(s, 'Job-B').cur.issue || 0, 0, 'no work added'); assert(jobOf(s, 'Job-N').cur.issue > 0);
+    runsOf().forEach(function (x) { x.end.special.plan.filter(function (p) { return p.kind !== 'golden'; }).forEach(function (p) { assert(!x.end.issueLog.some(function (i) { return i.week === p.week; }), 'week ' + p.week); }); });
+  });
+
+  // A January with two settled Jobs, at the start of Week 2, a Rework planned in it.
+  function reworkGame(opts) {
+    const s = E.createGame(testCfg([jd({ id: 'Job-1', passings: 300, housings: 2 }), jd({ id: 'Job-2', passings: 80, work: { ce: 7 } })].concat((opts && opts.more) || [])), { seed: 5 });
+    let t = runWeek(s, T0); E.endWeek(s); pickAny(s);
+    s.special.plan = [{ kind: 'rework', week: 2, at: 0.1 }];
+    s.equipped = []; s.nextWeekCards = [];
+    E.startWeek(s, t); t += W(s) * 0.1 + 1; E.syncClock(s, t);
+    return { s: s, t: t };
+  }
+  test('special: a Rework takes a Job settled earlier this month, needs 12 hits in 20 real seconds, and keeps its passings', function () {
+    [SLOW, MEDIUM, FAST].forEach(function (v) {
+      const g = reworkGame(), s = g.s; let t = g.t;
+      s.timeSpeed = v;
+      eq(E.reworkView(s).jobId, 'Job-1'); eq(E.reworkView(s).passings, 300); eq(E.hitRework(s, t).ok, false, 'still rising');
+      t += 600; E.syncClock(s, t); eq(E.reworkView(s).seconds, 20);
+      E.pause(s, t); t += 60000; eq(E.hitRework(s, t).ok, false, 'paused'); E.resume(s, t);
+      eq(E.reworkView(s).seconds, 20, 'a pause stops the countdown');
+      t += 19000; for (let i = 0; i < 11; i++) eq(E.hitRework(s, t).left, 11 - i, 'one a hit, at every speed');
+      const r = E.hitRework(s, t); eq(r.kept, true); eq(E.reworkView(s), null);
+      E.syncClock(s, t + 200000); const st = E.endWeek(s).settlement;
+      eq(st.missed, undefined); eq(s.totals.rawPassings, 300 + st.rawPassings); eq(s.special.count.kept, 1); eq(E.reworkCandidates(s).length, 0, 'not twice a year');
+    });
+    // Left alone, it is gone after 20 seconds of its own, whatever the speed.
+    [SLOW, FAST].forEach(function (v) { const g = reworkGame(), s = g.s; s.timeSpeed = v; E.syncClock(s, g.t + 20400); assert(E.reworkView(s), 'up'); E.syncClock(s, g.t + 20700); eq(E.reworkView(s), null); eq(s.special.count.missed, 1); });
+  });
+
+  test('special: a missed Rework: its line, the Subtotal, and the month and year totals agree; the Job returns next month', function () {
+    const g = reworkGame({ more: [jd({ id: 'Job-3', passings: 50, work: { ce: 6.5 } })] }), s = g.s; let t = g.t;
+    E.syncClock(s, t += W(s)); eq(s.phase, 'friday');
+    const st = E.endWeek(s).settlement;
+    eq(st.missed.length, 1); eq(st.missed[0].jobId, 'Job-1'); eq(st.missed[0].passings, 300);
+    const lines = st.lines.reduce(function (a, l) { return a + l.raw; }, 0);
+    eq(st.clearedRaw, lines, 'what really cleared'); eq(st.rawPassings, lines - 300, 'the net number'); assert(st.rawPassings < 0, 'a week can be below 0: ' + st.rawPassings);
+    const sum = function () { return s.settlements.reduce(function (a, x) { return a + x.rawPassings; }, 0); };
+    eq(s.totals.rawPassings, sum()); eq(s.runTotals.rawPassings, sum()); assert(sum() >= 0);
+    for (let w = 3; w <= 4; w++) { pickAny(s); s.equipped = []; s.nextWeekCards = []; t = runWeek(s, t); E.endWeek(s); }
+    eq(s.monthResults[0].rawPassings, sum(), 'the month\'s result'); eq(jobOf(s, 'Job-1').stage, 'cleared', 'not back before the next month');
+    E.continueToNextMonth(s); pickAny(s); E.startWeek(s, t);
+    const j = jobOf(s, 'Job-1');
+    eq(j.stage, 'ce'); eq(j.returned, true); eq(j.special, undefined); eq(j.passings, 300); eq(j.clearedWeek, null); eq(j.signOffs.length, 0);
+    eq(s.jobs.filter(function (x) { return x.id === 'Job-1'; }).length, 1, 'the same number, once');
+    t += W(s); E.syncClock(s, t); eq(E.endWeek(s).settlement.lines.filter(function (l) { return l.jobId === 'Job-1'; })[0].raw, 300, 'and pays again');
+  });
+
+  test('special: after a missed Rework Over Goal and the quarter budget use the net number, other cards what really cleared', function () {
+    const g = reworkGame({ more: [jd({ id: 'Job-3', passings: 200, work: { ce: 6.5 } })] }), s = g.s;
+    s.config.months[0].target = 100;
+    s.config.tree.closeWeeks = [2, 24, 36, 48]; s.config.weeksPerMonth = 2; // Week 2 closes the month and the quarter
+    ['over-goal', 'quarter-close'].forEach(function (n) { const f = s.config.cardFamilies.find(function (x) { return x.kind === 'fiscal' && (x.effects || []).some(function (e) { return e.type === (n === 'over-goal' ? 'overGoal' : 'quarterClose'); }); }); s.equipped.push({ familyId: f.id, rarity: null }); });
+    s.special.returns = [];
+    E.syncClock(s, g.t + W(s) * 2);
+    const st = E.endWeek(s).settlement, line = function (type) { const f = s.config.cardFamilies.find(function (x) { return (x.effects || []).some(function (e) { return e.type === type; }); }); return { f: f.effects.find(function (e) { return e.type === type; }), l: st.weeklyBonuses.find(function (b) { return b.cardId === f.id; }) }; };
+    const net = s.settlements[0].rawPassings + st.rawPassings, real = s.settlements[0].rawPassings + st.clearedRaw;
+    eq(real - net, 300); assert(st.clearedRaw > 0);
+    eq(line('overGoal').l.amount, Math.round(Math.max(0, net - 100) * line('overGoal').f.share), 'Over Goal: net');
+    eq(line('quarterClose').l.amount, Math.round(real * line('quarterClose').f.share), 'Quarter Close: really cleared');
+    eq(s.monthResults[0].quarter.rawPassings, net, 'the quarter budget: net');
+  });
+
+  test('special: a year that ignores every Rework adds up: each week is its lines less its missed ones, each month and the year their weeks', function () {
+    runsOf().forEach(function (x) {
+      const s = x.end;
+      s.settlements.forEach(function (w) { eq(w.rawPassings, w.lines.reduce(function (a, l) { return a + l.raw; }, 0) - (w.missed || []).reduce(function (a, m) { return a + m.passings; }, 0), 'week ' + w.week); });
+      s.monthResults.forEach(function (m, i) { eq(m.rawPassings, s.settlements.slice(i * 4, i * 4 + 4).reduce(function (a, w) { return a + w.rawPassings; }, 0), m.month); assert(m.rawPassings >= 0); });
+      eq(s.runTotals.rawPassings, s.monthResults.reduce(function (a, m) { return a + m.rawPassings; }, 0));
+      const c = s.special.count; eq(c.reworks, c.kept + c.missed); eq(c.lost, s.settlements.reduce(function (a, w) { return a + (w.missed || []).reduce(function (b, m) { return b + m.passings; }, 0); }, 0));
+    });
+    assert(runsOf()[0].end.special.count.missed > 0 && runsOf()[1].end.special.count.kept > 0);
+  });
+
+  test('special: the week\'s end waits for a Rework the player sped up to; the perk sheet holds one back but does not dodge it', function () {
+    const g = reworkGame(), s = g.s; let t = g.t;
+    s.simMs = W(s) - 1000; s.timeSpeed = FAST;
+    t += 5000; E.syncClock(s, t); eq(s.phase, 'running', 'the week waits'); eq(s.simMs, W(s)); assert(E.reworkView(s).seconds < 20 && E.reworkView(s).seconds > 10);
+    t += 30000; E.syncClock(s, t); eq(s.phase, 'friday', 'then it ends'); eq(E.endWeek(s).settlement.missed.length, 1);
+    const h = E.createGame(testCfg([jd({ id: 'Job-1', passings: 300 })]), { seed: 5 });
+    t = runWeek(h, T0); E.endWeek(h); pickAny(h); h.special.plan = [{ kind: 'rework', week: 2, at: 0.1 }];
+    E.startWeek(h, t); E.holdSpecials(true);
+    try { E.syncClock(h, t + W(h) * 0.5); eq(E.reworkView(h), null, 'held back'); E.syncClock(h, t + W(h) * 0.96); assert(E.reworkView(h), 'near the week\'s end it rises'); } finally { E.holdSpecials(false); }
+  });
+
+  test('special: a save and a reload in the middle of each special Job change nothing', function () {
+    const same = function (s, t, more) {
+      const r = reload(s, t); if (s.phase === 'running' && !s.paused) E.resume(r, t);
+      [s, r].forEach(function (x) { more(x); E.syncClock(x, t + W(x) * 1.5); if (x.phase === 'friday') E.endWeek(x); });
+      const strip = function (x) { const e = PM.save.encodeState(x); return JSON.stringify(e); };
+      eq(strip(r), strip(s));
+    };
+    const e = specialGame([jd({ id: 'Job-B', work: { ce: 0.2, design: 0.4, activation: 0.2 } })], [{ kind: 'escalation', week: 1 }]);
+    E.startWeek(e, T0); E.syncClock(e, T0 + D(e)); hit(e, 'Job-B', T0 + D(e), 20); assert(E.specialView(e, jobOf(e, 'Job-B')).workDone);
+    same(e, T0 + D(e), function (x) { hit(x, 'Job-B', T0 + D(x), 1000); });
+    const g = specialGame([jd({ id: 'Job-G', work: { ce: 2 } })], [{ kind: 'golden', week: 1 }]);
+    E.startWeek(g, T0); hit(g, 'Job-G', T0, 50); assert(jobOf(g, 'Job-G').meter === 150);
+    same(g, T0, function (x) { hit(x, 'Job-G', T0, 10); });
+    const r = reworkGame(), t = r.t + 5000; E.syncClock(r.s, t); for (let i = 0; i < 4; i++) E.hitRework(r.s, t);
+    same(r.s, t, function (x) { for (let i = 0; i < 3; i++) eq(E.hitRework(x, t).left, 7 - i); });
+    // Also between a missed Rework and the Job's return, and while a Special Job is still to arrive.
+    const w = specialGame([], [{ kind: 'escalation', week: 1 }]); w.schedule[1] = [{ atMs: 5000, jobs: [jd({ id: 'Job-B', work: LONG })] }];
+    E.startWeek(w, T0); same(w, T0, function () {}); eq(jobOf(w, 'Job-B').special, 'escalation');
+  });
+
+  test('special: a save without Special Jobs (18.x, and 19.0 step 1) loads and gets them for the weeks still to come', function () {
+    const plan = E.newRun(uiCfg(), { seed: 77 }).special.plan;
+    [10, 9].forEach(function (version) {
+      const s = AP.playMonth(E, uiCfg(function (c) { c.special.on = false; }), { seed: 77, months: 3 }).state;
+      const env = clone(JSON.parse(saveText(s))), x = env.state;
+      delete x.special; delete x.config.special; delete x.rng.special;
+      if (version === 9) { env.version = 9; x.config.weekSeconds /= 2; x.config.timeSpeeds = [1, 1.5, 3, 5]; x.timeSpeed = 1; x.config.followUp.workDaysPerClickAt1x *= 2;
+        x.jobs.forEach(function (j) { j.arrivedAbs /= 2; j.enteredAbs /= 2; if (j.clearedAtMs) j.clearedAtMs /= 2; }); Object.keys(x.schedule).forEach(function (w) { x.schedule[w].forEach(function (b) { b.atMs /= 2; }); }); x.simMs /= 2; }
+      const p = PM.save.parseSave(JSON.stringify(env)); assert(p.ok, 'version ' + version + ': ' + p.reason);
+      const l = PM.save.loadEnvelope(p.envelope, T0).state, from = l.nextIssuePlan.week + 1;
+      eq(l.special.year, 1); eq(planText(l), JSON.stringify(plan.filter(function (q) { return q.week >= from; })), 'the seed\'s own weeks from week ' + from + ' on');
+      assert(l.special.plan.length >= 5, 'weeks to come: ' + l.special.plan.length); eq(l.config.special.on, true);
+      AP.playOneWeek; let t = T0; // it plays on, with them
+      if (l.phase === 'recap') E.continueToNextMonth(l);
+      for (let w = 0; w < 24; w++) { if (l.phase === 'draft') pickAny(l); E.startWeek(l, t); while (l.phase === 'running') { t += 10000; E.syncClock(l, t); if (l.issue) E.resolveIssue(l, 0, t); if (l.issue) E.acceptResult(l, t); } E.endWeek(l); if (l.phase === 'recap') E.continueToNextMonth(l); }
+      assert(l.special.count.escalations + l.special.count.golden + l.special.count.reworks >= 3, JSON.stringify(l.special.count));
+    });
+  });
+
+  test('special: the test options start one as soon as they can; ?issue= wins its week and the special Job moves on', function () {
+    const run = function (kind, weeks) { const c = clone(PM.config); c.testSpecial = kind; const s = E.newRun(c, { seed: 4 }), r = AP.playMonth(E, c, { seed: 4, months: weeks / 4 }).state; return { plan: s.special.plan, end: r }; };
+    const e = run('escalation', 4), g = run('golden', 4), r = run('rework', 4);
+    eq(e.plan.filter(function (p) { return p.kind === 'escalation'; })[0].week, 1); eq(e.end.special.count.escalations, 1);
+    eq(g.plan.filter(function (p) { return p.kind === 'golden'; })[0].week, 1); assert(g.end.special.count.golden >= 1);
+    eq(r.end.special.count.reworks, 1, 'a Rework in January'); assert(r.end.special.plan.some(function (p) { return p.kind === 'rework' && p.week <= 4; }));
+    const c = clone(PM.config); c.testSpecial = 'escalation'; c.testIssue = ['ce-survey-gap'];
+    const s = E.newRun(c, { seed: 4 }); E.pickOpening(s, 0); E.startWeek(s, T0);
+    eq(s.weekPlan.test, true, 'the issue has its week'); const w = s.special.plan.filter(function (p) { return p.kind === 'escalation'; })[0].week; assert(w > 1, 'moved to week ' + w);
+    const off = clone(PM.config); off.special.on = false; eq(E.newRun(off, { seed: 4 }).special.plan.length, 0);
+  });
+
+  test('special: Forecast tells of an Escalation or a Rework, not of a Golden Job', function () {
+    const c = clone(PM.config), s = E.newRun(c, { seed: 4 }); E.pickOpening(s, 0);
+    const see = function (kind) { s.special.plan = [{ kind: kind, week: 1, at: 0.1 }]; s.nextIssuePlan = null; E.comingPlan(s); s.abilities.forecast = { year: 1, week: 1 }; return E.forecastView(s); };
+    eq(see('escalation').special, 'escalation'); eq(see('escalation').stage, null, 'and no issue'); eq(see('rework').special, 'rework'); eq(see('golden').special, null);
   });
 
   return { run: run };

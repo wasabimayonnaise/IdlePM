@@ -71,14 +71,14 @@ function pageFrame() {
 function pageScroll() {
   const b = document.querySelector('[data-test="popup-body"]');
   if (!b) return null;
-  const allowed = '.report-panel, [data-test="stats-panel"], [data-test="history-panel"], #menu-panel';
+  const allowed = '.report-panel, .tab-sizer, [data-test="stats-panel"], [data-test="history-panel"], #menu-panel';
   const over = [];
   if (b.scrollWidth > b.clientWidth + 1) over.push('popup-body scrolls sideways ' + b.scrollWidth + '>' + b.clientWidth);
   b.querySelectorAll(".report-panel").forEach(function (e) { if (e.scrollWidth > e.clientWidth + 1) over.push('report-stack scrolls sideways'); });
   b.querySelectorAll('*').forEach(function (e) {
     if (e.matches(allowed) || e.closest(allowed)) return;
     const cs = getComputedStyle(e);
-    if (/(auto|scroll)/.test(cs.overflowY + cs.overflowX) && (e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1)) over.push((e.getAttribute('data-test') || e.className) + ' ' + e.scrollHeight + '>' + e.clientHeight);
+    if (/(auto|scroll)/.test(cs.overflowY + cs.overflowX) && (e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1)) over.push((e.getAttribute('data-test') || e.className) + ' ' + e.scrollHeight + '>' + e.clientHeight + ', ' + e.scrollWidth + '>' + e.clientWidth);
   });
   return { over: over, vw: innerWidth, vh: innerHeight, screen: document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') };
 }
@@ -360,6 +360,7 @@ class Game {
       const s = await this.status();
       if (s.screen) await this.noScroll(); // every popup met in play fits its frame
       if (await this.run(done, ...(args || []))) return;
+      if (!s.screen && await this.run(() => { const r = document.querySelector('[data-test="rework"]'); return !!r && !r.hidden; })) await this.page.type('rrrrrrrrrrrr'); // 12 hits: a week can't end before it
       if (s.screen === 'issue' && !opts.stopAtIssue) await this.choose('issue-safe', 0, 'issue-confirm');
       else if (s.screen === 'issue-result') await this.click('issue-result-continue');
       else if (s.screen === 'opening') await this.choose('opening-pick', 0, 'opening-take');
@@ -5567,7 +5568,7 @@ const FC_HAND = ['hub-hat-trick', 'big-job-energy', 'clearing-streak', 'quarter-
 function fcBackupFile(dir) {
   const E = require(path.join(ROOT, 'src/engine.js')), SV = require(path.join(ROOT, 'src/save.js')), H = require(path.join(ROOT, 'src/history.js'));
   const T = require(path.join(ROOT, 'src/tree.js')), AP = require(path.join(ROOT, 'tests/autoplay.js'));
-  const cfg = JSON.parse(JSON.stringify(require(path.join(ROOT, 'src/config.js')))); cfg.autoWeekReport = true; cfg.testOffer = PLAIN_CARDS.slice();
+  const cfg = JSON.parse(JSON.stringify(require(path.join(ROOT, 'src/config.js')))); cfg.autoWeekReport = true; cfg.testOffer = PLAIN_CARDS.slice(); cfg.special.on = false; // fixed weeks: which cards pay is checked
   const s = AP.playMonth(E, cfg, { seed: 3, strategy: 'good', months: 3 }).state;
   if (s.phase === 'recap') E.continueToNextMonth(s);
   if (s.phase === 'draft') E.pickCard(s, 0, s.equipped.length >= s.config.maxPermanentPerks ? s.equipped[0].familyId : undefined);
@@ -6617,7 +6618,7 @@ flows['issues-old-saves'] = async function (env) {
 };
 const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
   'start-first', 'start-continue', 'start-newrun', 'start-replace', 'start-play-seed', 'start-skip', 'start-popups', 'start-menu', 'start-menu-import',
-  'cut-corners', 'messages-no-push', 'one-line-labels', 'hover-and-speeds', 'step1-fixes', 'phone-step1-fixes', 'popup-scrollbar'];
+  'cut-corners', 'messages-no-push', 'one-line-labels', 'hover-and-speeds', 'step1-fixes', 'phone-step1-fixes', 'popup-scrollbar', 'special-jobs', 'special-rework', 'phone-special'];
 // Opt-in (17.0 step 7; not in the default run): draft-fit (about 7 minutes; run it when card layouts change and once before a
 // release) and name-widths (measures card names for the name-fit unit test; run it after adding or renaming cards).
 
@@ -7152,5 +7153,149 @@ flows['popup-scrollbar'] = async function (env) {
   if (saved.length) env.note('screenshots: ' + saved.join(', '));
 };
 flows['popup-scrollbar'].timeout = 200000;
+
+// ---------- 19.0 step 2: Special Jobs, plain tiles ----------
+// Starts seed 4 with a test option and goes to a moment: state set through the engine in the page, so no long waits.
+const pageSpecial = () => { const s = window.idlePMState, E = window.IdlePM.engine, el = document.querySelector('[data-special]'), j = el && E.jobById(s, el.dataset.followUp);
+  return { tile: el ? el.dataset.special : null, id: el ? el.dataset.followUp : null, text: el ? el.innerText.replace(/\s+/g, ' ') : '', view: j ? E.specialView(s, j) : null, label: el ? el.getAttribute('aria-label') : '',
+    msg: document.querySelector('[data-test="hud-message"]').textContent, rework: E.reworkView(s), count: s.special.count, phase: s.phase, paused: s.paused, week: s.week }; };
+// Text of the visible special tiles that is cut off or outside its tile, and tiles that spill out of their column.
+const pageSpecialFit = () => { const out = []; document.querySelectorAll('.sp, #rework:not([hidden])').forEach((t) => { if (!t.offsetParent && t.id !== 'rework') return; const b = t.getBoundingClientRect();
+  t.querySelectorAll('.sp-head, .sp-head *, .sp-line, .sp-word, .tile-id, .rw-top *, .rw-job, .rw-hits, .rw-risk').forEach((e) => { const r = e.getBoundingClientRect(); if (r.width && (r.right > b.right + .5 || r.left < b.left - .5 || r.bottom > b.bottom + .5 || e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline')) out.push(e.className + ': ' + e.textContent); });
+  if (b.left < 0 || b.right > innerWidth) out.push('outside the screen'); }); return { out, page: document.documentElement.scrollWidth - innerWidth }; };
+async function specialStart(g, kind, w, h, phone) {
+  if (phone) { g.touch = true; await g.page.mobileViewport(w, h); } else await g.page.viewport(w, h);
+  const press = (k, i, d) => phone ? g.tap(k, i, d) : g.click(k, i, d);
+  await g.goto('seed=' + (kind === 'golden' ? 7 : 4) + '&special=' + kind); await g.waitScreen('opening');
+  // The special Job's arrival comes at the week's start (a Rework: Job-25001 clears in Week 1 and is settled).
+  await g.run((k) => { const s = window.idlePMState; if (k !== 'rework') { s.schedule[1].forEach((b) => { b.atMs = 0; }); s.jobs.forEach((j) => { if (j.stage === 'ce') j.cur.work = 0.01; }); } }, kind); // and a slot is free
+  await press('opening-pick', 0, 'dialog'); await press('opening-take'); await g.waitNoScreen(); await press('main-action'); await sleep(300);
+  for (let i = 0; i < 30 && kind !== 'rework' && !(await g.count('special-head') && await g.run(() => document.querySelector('[data-special]'))); i++) await sleep(100);
+  if (kind === 'rework') {
+    await g.run(() => { const s = window.idlePMState, E = window.IdlePM.engine; for (let i = 0; i < 400 && s.phase === 'running' && s.simMs < 0.99 * E.weekMs(s); i++) { E.advance(s, 400); if (s.issue) E.resolveIssue(s, 0, Date.now()); if (s.issue) E.acceptResult(s, Date.now()); } });
+    await g.waitScreen('draft'); await sleep(300); await g.run(() => window.IdlePM.engine.pickCard(window.idlePMState, 0)); await g.waitScreen('week-ready'); await sleep(200);
+    await press('report-start'); await g.waitNoScreen();
+    for (let i = 0; i < 60 && !(await g.run(() => window.idlePMState.special.rework)); i++) await sleep(150);
+    await sleep(750);
+  }
+  return press;
+}
+flows['special-jobs'] = async function (env) {
+  const saved = [];
+  for (const [w, h] of [[1440, 900], [900, 800]]) {
+    const wide = w === 1440, at = w + ': ';
+    // Escalation: the tile's words, a mouse hit, Enter and Space, a held key, a hit while paused, first in the queue.
+    let g = await env.game(); await specialStart(g, 'escalation', w, h);
+    let v = await g.run(pageSpecial);
+    env.check(v.tile === 'escalation' && /ESCALATION/i.test(v.text) && /DUE 15 DAYS/i.test(v.text) && /HP \d+\/\d+/.test(v.text) && /^Hit Job-/.test(v.label), at + 'the Escalation says what it is: ' + v.text);
+    env.check(/^Escalation: Job-\d+, due in 3 weeks\.$/.test(v.msg), at + 'and the status line announces it: ' + v.msg);
+    let fit = await g.run(pageSpecialFit); env.check(!fit.out.length && fit.page <= 0, at + 'its words fit ' + JSON.stringify(fit));
+    const hp0 = v.view.hp; await g.page.click(...await g.run(() => { const r = document.querySelector('[data-special]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })); await sleep(80);
+    const pop = await g.run(() => Array.from(document.querySelectorAll('.fx-bubble'), (e) => e.textContent).join()); v = await g.run(pageSpecial);
+    env.check(hp0 - v.view.hp === 3 && /−3/.test(pop), at + 'a click takes 3 HP and shows it (' + pop + ')');
+    await g.run(() => document.querySelector('[data-special]').focus()); await g.page.key('Enter'); await g.page.key('Space'); await sleep(80);
+    v = await g.run(pageSpecial); env.check(hp0 - v.view.hp === 9, at + 'Enter and Space hit once each (' + (hp0 - v.view.hp) + ')');
+    if (wide) await abShot(env, g, saved, 'escalation-desktop');
+    await g.click('pause'); await sleep(100); const was = (await g.run(pageSpecial)).view.hp; await g.run(() => document.querySelector('[data-special]').focus()); await g.page.key('Enter'); await g.run(() => document.querySelector('[data-special]').click()); await sleep(80);
+    env.check((await g.run(pageSpecial)).view.hp === was, at + 'no hit while paused');
+    // Saved and reloaded in the middle: the same HP and due date, paused.
+    await g.page.reload(); await g.waitStart(); await g.click('start-continue'); await g.waitNoScreen(); await sleep(250);
+    v = await g.run(pageSpecial); env.check(v.paused && v.tile === 'escalation' && v.view.hp === was && v.view.dueDays === 15, at + 'a reload keeps it, paused: ' + JSON.stringify(v.view));
+    // Its work done, its HP left; then the HP gone.
+    await g.run(() => { const s = window.idlePMState, j = s.jobs.find((x) => x.special); j.cur.progress = j.cur.work; }); await g.click('pause'); await sleep(400);
+    v = await g.run(pageSpecial); env.check(/WORK DONE: HP LEFT/i.test(v.text), at + v.text); fit = await g.run(pageSpecialFit); env.check(!fit.out.length, at + 'fits ' + JSON.stringify(fit.out));
+    await g.run(() => { const s = window.idlePMState, j = s.jobs.find((x) => x.special); j.cur.progress = 0; j.cur.work = 9; j.hp[j.stage].left = 2; }); await g.run(() => document.querySelector('[data-special]').click()); await sleep(300);
+    v = await g.run(pageSpecial); env.check(/HP GONE: FINISHING WORK/i.test(v.text), at + v.text); fit = await g.run(pageSpecialFit); env.check(!fit.out.length, at + 'fits ' + JSON.stringify(fit.out));
+    // Waiting first in a queue: no grip, a Job dropped above it lands behind it (no "plays next"), and Home says why it can't pass.
+    if (wide) {
+      g = await env.game(); await specialStart(g, 'escalation', w, 1300);
+      await g.click('pause');
+      const st = await g.run(() => { const s = window.idlePMState, j = s.jobs.find((x) => x.special); j.cur.active = false; const E = window.IdlePM.engine; return { on: E.activeCount(j), stage: j.stage, order: E.queueOrder(s, j.stage).map((x) => x.id), id: j.id }; });
+      env.check(st.on === 0 && st.order[0] === st.id, 'the Escalation waits first (' + JSON.stringify(st) + ')');
+      await g.run(() => dispatchEvent(new Event('resize'))); await sleep(400);
+      const q = await g.run(pageQueue, st.stage), last = q.tiles[q.tiles.length - 1];
+      env.check(q.tiles[0] === st.id && q.grips.indexOf(st.id) < 0 && q.tiles.length > 2 && q.grips.length > 1, 'it has no grip, the others have (' + q.grips.length + ')');
+      await dragTo(g, await g.run(pageGripPoint, st.stage, last), await g.run(() => { const r = document.querySelector('.qtile.sp-escalation').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height * 0.2 }; }));
+      const ind = await g.run(() => { const l = document.querySelector('.drop-line'), b = document.querySelector('.qtile.sp-escalation').getBoundingClientRect(); return { shown: !!l && !l.hidden, label: l && l.dataset.label, under: l && l.getBoundingClientRect().top >= b.bottom }; });
+      await g.page.up(); await sleep(150);
+      const o = (await g.run(pageQueue, st.stage)).order;
+      env.check(ind.shown && !ind.label && ind.under && o[0] === st.id && o[1] === last, 'dropped above it, a Job lands right behind it ' + JSON.stringify([ind, o]));
+      await g.run((id) => document.querySelector('[data-grip="' + id + '"]').focus(), last); await g.page.key('Home'); await sleep(150);
+      const hm = await g.run(pageSpecial); env.check((await g.run(pageQueue, st.stage)).order.join() === o.join() && /Nothing goes ahead of an Escalation/.test(hm.msg), 'Home: ' + hm.msg);
+    }
+    // Golden.
+    g = await env.game(); await specialStart(g, 'golden', w, h); v = await g.run(pageSpecial);
+    env.check(v.tile === 'golden' && /GOLDEN ×1\.5/i.test(v.text) && /\+\d+( est)? bonus/i.test(v.text) && /^Golden Job: Job-/.test(v.msg), at + 'the Golden Job says what it is: ' + v.text + ' | ' + v.msg);
+    for (let i = 0; i < 5; i++) await g.run(() => document.querySelector('[data-special]').click()); await g.run(() => { window.idlePMState.jobs.find((x) => x.special).meter += 385; }); await sleep(300);
+    v = await g.run(pageSpecial); env.check(v.view.meter === 400 && /×2\.25/.test(v.text), at + 'the meter raises the multiplier: ' + v.text); fit = await g.run(pageSpecialFit); env.check(!fit.out.length && fit.page <= 0, at + 'fits ' + JSON.stringify(fit));
+    if (wide) await abShot(env, g, saved, 'golden-desktop');
+  }
+  if (saved.length) env.note('screenshots: ' + saved.join(', '));
+};
+flows['special-jobs'].timeout = 200000;
+flows['special-rework'] = async function (env) {
+  const saved = [];
+  // Kept: announced, no focus taken, the next Tab stop, R (not with Ctrl or a popup open), clicks, 12 hits.
+  let g = await env.game(); await specialStart(g, 'rework', 1440, 900); let v = await g.run(pageSpecial);
+  env.check(!!v.rework && /^Rework: Job-\d+ rises\. 12 hits in 20 seconds \(R key\)\.$/.test(v.msg), 'the status line announces it: ' + v.msg);
+  const box = () => g.run(() => { const e = document.querySelector('[data-test="rework"]'), r = e.getBoundingClientRect(), b = document.querySelector('#board').getBoundingClientRect(), p = document.querySelector('#perks').getBoundingClientRect(), k = document.querySelector('#dock').getBoundingClientRect();
+    const hit = (q) => r.left < q.right && r.right > q.left && r.top < q.bottom && r.bottom > q.top;
+    return { hidden: e.hidden, text: e.innerText.replace(/\s+/g, ' '), focus: document.activeElement === e, inBoard: r.left >= b.left && r.right <= b.right && r.top >= b.top, over: hit(p) || hit(k), x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  let b = await box(); env.check(!b.hidden && !b.focus && b.inBoard && !b.over && /REWORK/.test(b.text) && /12 hits left/.test(b.text), 'over the board, the focus left alone: ' + JSON.stringify(b));
+  await abShot(env, g, saved, 'rework-desktop');
+  await g.page.key('Tab'); b = await box(); env.check(b.focus, 'the next Tab stop');
+  await g.page.key('Enter'); await g.page.key('Space'); await g.page.click(b.x, b.y); await g.page.type('r'); await g.page.type('R'); await sleep(80);
+  v = await g.run(pageSpecial); env.check(v.rework.left === 7, 'Enter, Space, a click, r and R: five hits (' + v.rework.left + ' left)');
+  await g.run(() => { const s = (o) => document.body.dispatchEvent(new KeyboardEvent('keydown', Object.assign({ key: 'r', bubbles: true, cancelable: true }, o))); s({ ctrlKey: true }); s({ metaKey: true }); s({ altKey: true }); s({ repeat: true }); });
+  env.check((await g.run(pageSpecial)).rework.left === 7, 'not with Ctrl, Cmd or Alt, nor by holding the key');
+  await g.click('menu-button'); await sleep(300); await g.page.type('r'); await sleep(80); env.check((await g.run(pageSpecial)).rework.left === 7, 'nor with a popup open'); await g.page.key('Escape'); await sleep(300);
+  // A reload in the middle keeps the hits and the seconds, paused; no hit counts while paused.
+  const sec = (await g.run(pageSpecial)).rework.seconds; await g.page.reload(); await g.waitStart(); await g.click('start-continue'); await g.waitNoScreen(); await sleep(250);
+  v = await g.run(pageSpecial); env.check(v.paused && v.rework && v.rework.left === 7 && Math.abs(v.rework.seconds - sec) <= 1, 'a reload keeps it, paused: ' + JSON.stringify(v.rework)); await g.page.type('r'); env.check((await g.run(pageSpecial)).rework.left === 7, 'no hit while paused');
+  await g.click('pause'); for (let i = 0; i < 7; i++) await g.page.type('r'); await sleep(300);
+  v = await g.run(pageSpecial); env.check(!v.rework && v.count.kept === 1 && /^Rework cleared: Job-\d+ keeps its [\d,]+ passings\.$/.test(v.msg) && (await box()).hidden, '12 hits keep the passings: ' + v.msg);
+  // Missed: the bin, the report's line, the Subtotal, the month.
+  g = await env.game(); await specialStart(g, 'rework', 1440, 900);
+  const miss = async (g) => { await g.run(() => { window.idlePMState.special.rework.leftMs = 200; }); await sleep(600); };
+  await miss(g); v = await g.run(pageSpecial); env.check(v.count.missed === 1 && /^Rework missed: [\d,]+ passings lost\. Job-\d+ returns next month\.$/.test(v.msg) && await g.count('bin-lost') === 1, 'missed: ' + v.msg);
+  await reworkReport(env, g, false); await abShot(env, g, saved, 'report-missed-rework-desktop');
+  // Stats has the year's numbers.
+  await g.click('report-tab-report'); await sleep(250); await g.click('report-minimize'); await g.waitNoScreen(); await g.click('menu-button'); await sleep(200); await g.click('menu-stats'); await sleep(300); await g.run(() => Array.from(document.querySelectorAll('[role="tab"]')).find((e) => /Issues/.test(e.textContent)).click()); await sleep(250);
+  const st = await g.run(() => document.querySelector('#dialog').innerText.replace(/\s+/g, ' ')); env.check(/Reworks 1 \(0 cleared, 1 missed\)/.test(st) && /Escalations cleared 0 of 0/.test(st) && /Passings lost to Rework \d+/.test(st), 'Stats shows them');
+  if (saved.length) env.note('screenshots: ' + saved.join(', '));
+};
+flows['special-rework'].timeout = 200000;
+// The week report after a missed Rework: its row, and the Subtotal, the week's number and the month as one sum.
+async function reworkReport(env, g, phone, at = '') {
+  await g.run(() => { const s = window.idlePMState, E = window.IdlePM.engine; for (let i = 0; i < 400 && s.phase === 'running' && s.simMs < 0.99 * E.weekMs(s); i++) { E.advance(s, 400); if (s.issue) E.resolveIssue(s, 0, Date.now()); if (s.issue) E.acceptResult(s, Date.now()); } });
+  await g.waitScreen('draft'); await sleep(400); if (phone) await g.tap('report-settlement'); else await g.click('report-settlement'); await sleep(350);
+  const r = await g.run(() => { const p = document.querySelector('[data-test="settlement-view"]'), n = (t) => Number(t.replace('−', '-').replace(/[^\d-]/g, '')), rows = Array.from(p.querySelectorAll('tr')).slice(1), sub = rows.pop(), m = p.querySelector('[data-test="settlement-rework"]');
+    const box = m && m.closest('.tbl'), s = window.idlePMState;
+    return { row: m ? m.innerText.replace(/\s+/g, ' ') : '', sum: rows.reduce((a, x) => a + n(x.children[2].textContent), 0), sub: n(sub.children[1].textContent), week: s.settlements[1].rawPassings, month: s.totals.rawPassings, both: s.settlements[0].rawPassings + s.settlements[1].rawPassings,
+      page: document.documentElement.scrollWidth - innerWidth, cut: box ? box.scrollWidth - box.clientWidth : 0 }; });
+  env.check(/^Rework missed Job-\d+/.test(r.row) && r.sum === r.sub && r.sub === r.week && r.month === r.both && r.page <= 0, at + 'the report\'s line, Subtotal, week and month agree: ' + JSON.stringify(r));
+}
+flows['phone-special'] = async function (env) {
+  const saved = [];
+  for (const [w, h] of [[320, 640], [375, 667], [390, 844], [412, 915]]) {
+    const at = 'phone ' + w + ': ';
+    const tapTile = async (g) => { const p = await g.run(() => { const r = document.querySelector('.col.on [data-special]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }); await g.page.tap(...p); await sleep(150); };
+    let g = await env.touchGame(); await specialStart(g, 'escalation', w, h, true); let v = await g.run(pageSpecial), hp = v.view.hp;
+    let fit = await g.run(pageSpecialFit); env.check(v.tile === 'escalation' && !fit.out.length && fit.page <= 0, at + 'the Escalation fits: ' + v.text + JSON.stringify(fit));
+    await tapTile(g); await tapTile(g); v = await g.run(pageSpecial); env.check(hp - v.view.hp === 6, at + 'two taps take 6 HP');
+    await sleep(300); if (w === 390) await abShot(env, g, saved, 'escalation-390');
+    g = await env.touchGame(); await specialStart(g, 'golden', w, h, true); await tapTile(g); v = await g.run(pageSpecial); fit = await g.run(pageSpecialFit);
+    env.check(v.tile === 'golden' && v.view.meter === 3 && !fit.out.length && fit.page <= 0, at + 'the Golden Job fits and takes a tap: ' + v.text + JSON.stringify(fit));
+    await sleep(300); if (w === 390) await abShot(env, g, saved, 'golden-390');
+    g = await env.touchGame(); await specialStart(g, 'rework', w, h, true); fit = await g.run(pageSpecialFit);
+    const b = await g.run(() => { const e = document.querySelector('[data-test="rework"]').getBoundingClientRect(), t = document.querySelector('#stage-tabs').getBoundingClientRect(), d = document.querySelector('#dock').getBoundingClientRect(); return { x: e.left + e.width / 2, y: e.top + e.height / 2, clear: e.top >= t.bottom && e.bottom <= d.top, h: e.height, w: e.width }; });
+    env.check(b.clear && !fit.out.length && fit.page <= 0 && b.h >= 44, at + 'the Rework is between the tabs and the dock: ' + JSON.stringify([b, fit]));
+    await g.page.tap(b.x, b.y); await sleep(120); await g.page.tap(b.x, b.y); await sleep(150); v = await g.run(pageSpecial); env.check(v.rework && v.rework.left === 10, at + 'two taps, two hits');
+    await sleep(300); if (w === 390) await abShot(env, g, saved, 'rework-390');
+    await g.run(() => { window.idlePMState.special.rework.leftMs = 200; }); await sleep(500); await reworkReport(env, g, true, at); if (w === 390) await abShot(env, g, saved, 'report-missed-rework-390');
+  }
+  if (saved.length) env.note('screenshots: ' + saved.join(', '));
+};
+flows['phone-special'].timeout = 280000;
 
 module.exports = { flows, DEFAULT_ORDER, Game, importEndsBackup, pageBoardSeen, fcBackupFile, endsBackupFile };

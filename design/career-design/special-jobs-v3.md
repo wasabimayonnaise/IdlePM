@@ -1,6 +1,6 @@
 # Special Jobs: spec, version 3 (release 19.0, Build 19)
 
-Status: rules agreed in chat, Dec 21, 2026. Nothing is built. Version 2 added the answers to Claude Code's first report. Version 3 fixes the weeks at the start of the year (section 2), so ignoring an Escalation can't dodge a Rework. Nothing else changed. Numbers marked *(Balance)* are starting values to tune with the simulations.
+Status: rules agreed in chat, Dec 21, 2026. Steps 1 and 2 of section 8 are built (Dec 22, 2026): the rules below, with plain tiles. The answers to the questions raised while planning step 2 are written into the sections they belong to. Version 2 added the answers to Claude Code's first report. Version 3 fixes the weeks at the start of the year (section 2), so ignoring an Escalation can't dodge a Rework. Nothing else changed. Numbers marked *(Balance)* are starting values to tune with the simulations.
 
 Three special Jobs, each with its own role:
 
@@ -25,19 +25,20 @@ Three special Jobs, each with its own role:
 ## 2. Rules for all three
 
 - **Planned from the seed**, in their own random stream, so the same seed gives the same special Jobs and existing streams don't shift.
-- **The weeks are fixed at the start of the year, and nothing the player does changes them.** Each Escalation has its full 3 weeks set aside. Reworks are only planned outside those weeks. Ignoring an Escalation never cancels or delays a Rework, and beating one early never brings a Rework sooner. A year with 7 or 8 Escalations may have fewer Reworks, because there is less room.
+- **The weeks are fixed at the start of the year, and nothing the player does changes them.** Each Escalation keeps its arrival week and the 3 weeks after it clear of Reworks and of other Escalations (its due date falls in the third). The plan holds the weeks; which Job is chosen when its week comes. Reworks are only planned outside those weeks. Ignoring an Escalation never cancels or delays a Rework, and beating one early never brings a Rework sooner. A year with 7 or 8 Escalations may have fewer Reworks, because there is less room. A Rework week in which no Job qualifies passes without one, and still has no issue.
 - **One at a time:** only one Escalation or Rework is active at once. A Golden Job can be on the board beside either.
-- **Special weeks:** a week in which an Escalation or a Rework starts has no issue. These weeks are planned first and the issue plan skips them, so issues drop from about 27 to about 20 a year *(Balance)*. That is intended: fewer stops. A week in which a Golden Job arrives can have an issue.
-- **Nothing starts while an issue or any popup is open.**
+- **Special weeks:** a week in which an Escalation or a Rework starts has no issue. These weeks are planned first and the issue plan skips them, so issues drop from about 27 to about 20 a year *(Balance)*. That is intended: fewer stops. A week in which a Golden Job arrives can have an issue. The test option `issue=` wins over this: its issue keeps its week, and the special Job moves to the next free week.
+- **Nothing starts while an issue or any popup is open.** The phone's perk sheet is the one layer that doesn't pause the game: a Rework waits until it is closed, or until 95% of the week has passed.
 - **Special Jobs never get issues.** Issues that hit "every active Job", or add work to other Jobs, skip them. A milestone-wide slow, stop or lost slot still affects their work time. It never affects HP, the golden meter or the Rework.
 - An issue can still hit another Job while an Escalation is on the board. Everything pauses during the issue, as always.
 - Special Jobs can't be sent back, and an Escalation or Golden Job can't come back as a Rework.
 - **Pause** stops everything, the Rework's countdown and drift included. Clicks do nothing while paused.
 - **Hits:** a player's hit is worth **3 / 4 / 8** at slow / medium / fast (3 × the speed), so the same clicking pace does the same per game week at every speed. The milestone's click upgrades and click cards multiply it. Round to one decimal, and show the number that is applied.
-- **Auto-clickers** (line D and Crew Check-In) do **3** per click, times the same bonuses and their own weight, at their normal rate. They go for an Escalation first, then a Golden Job, then normal targets. They never hit a Rework. Their hits show smaller, in violet.
-- Player hits count as Follow Ups in the stats. Clicks on an Escalation or Golden Job never add work.
+- **Auto-clickers** (line D and Crew Check-In) do **3** per click, times the same bonuses and their own weight, at their normal rate. The Escalation takes the first of their places, a Golden Job the next, and normal targets the rest; an auto-clicker that works on every Job still works on every Job. They never hit a Rework. Their hits show smaller, in violet.
+- Player hits count as Follow Ups in the stats. Clicks on an Escalation or Golden Job never add work. In a milestone that is stopped, hits still count, with the click bonuses it would have without the stop.
 - **Queues:** an Escalation is first in every queue, and nothing passes it: not dragging, send-backs, cards or abilities. This belongs in the queue sorting itself.
-- **Cards that finish or shorten work at once** (Same-Day Permit, Mass Cutover, End-of-Week Flush, Punch-List Day, Soft Launch and any like them) act on an Escalation's work, never its HP. It stays until the HP is gone.
+- **Cards that finish or shorten work at once** (Same-Day Permit, Mass Cutover, End-of-Week Flush, Punch-List Day, Soft Launch and any like them) act on an Escalation's work, never its HP. It stays until the HP is gone. The same goes for cards that clear Jobs at once, Quiet Night too: they finish the work, and the Job stays until its HP is gone.
+- **A slot held** by an Escalation whose work is done counts as busy, for the bottleneck and for cards about slots.
 - **Cards that stop a milestone** still do, and an Escalation's due date keeps running.
 - **Counting:** Escalations and Golden Jobs count as ordinary Jobs for cards that count Jobs or clears. A Rework never counts, whether it is cleared or missed, and no card or ability can target it or spend a charge on it.
 - Leave room for Crystals from Escalations, Reworks and Golden Jobs (roadmap step 6, see `career.md`). Don't build them.
@@ -46,7 +47,7 @@ Three special Jobs, each with its own role:
 
 **Arrival**
 - 4 to 8 a year, chosen by the seed, spread over weeks 3 to 44, never overlapping.
-- A Job arriving that week becomes the Escalation: at most 2 housings, and the largest that fits.
+- A Job arriving that week becomes the Escalation: at most 2 housings, and of those the one with the most passings.
 - A red band crosses the board: "ESCALATION", with the Job and "DUE IN 3 WEEKS".
 - It goes to the front of every queue, in every milestone. Queue cards and dragging can't move it.
 
@@ -69,7 +70,7 @@ Three special Jobs, each with its own role:
 
 **Due date**
 - **15 workdays (3 weeks)** from arrival, shown on the tile as "DUE N DAYS" *(Balance)*. The work alone takes about 4.5 workdays when first in every queue, and 8 or more for the slowest tenth. The HP adds to that: about 5 workdays of steady fast clicking at any speed, or 9 to 10 at half that pace.
-- If it is still active at a year change, the due date moves with it.
+- If it is still active at a year change, the due date moves with it. This is only a safeguard: the last can arrive in week 44 and is due in week 47.
 - **Win:** it clears Activation in time. +500 bonus passings *(Balance)*, plus its normal passings. Stamp: "BOSS CLEARED".
 - **Miss:** no penalty. It becomes a normal Job on the spot, with its full passings and no HP. Its tile says "Now a normal Job".
 
@@ -85,7 +86,7 @@ Three special Jobs, each with its own role:
 ## 4. Golden
 
 - 4 to 8 a year, chosen by the seed, spread over weeks 1 to 46. It isn't an upgrade or a card.
-- An arriving Job of up to **240 passings** turns golden, so ×3 pays at most 480 and an Escalation stays the best payout *(Balance)*.
+- An arriving Job of up to **240 passings**, judged by the estimate shown on arrival, turns golden, so ×3 pays about 480 at most (a little more when the estimate was low) and an Escalation stays the best payout *(Balance)*.
 - It works, queues and moves like a normal Job.
 - It starts at **×1.5**. Hits fill a meter of **800** up to **×3**. The meter carries through every milestone, and can be hit only while the Job is active.
 - When it clears, it pays its normal raw passings, plus **passings × (multiplier − 1)** as bonus passings, rounded. That extra is its own bonus line: it uses the Job's normal passings before any card, and no card or tree unlock raises it. Cards that use a Job's passings see its normal passings.
@@ -95,7 +96,7 @@ Three special Jobs, each with its own role:
 ## 5. Rework
 
 **Which Job, and when**
-- About 6 a year (5 to 7 by seed), from April to November (weeks 13 to 44). None in December, because there's no next month to win the passings back.
+- About 6 a year (5 to 7 by seed), from April to November (weeks 14 to 44, never a month's first week). None in December, because there's no next month to win the passings back.
 - It takes a Job that cleared **earlier in the current month and has already been settled on a Friday**, so a closed month never changes. It therefore can't happen in a month's first week. If no Job qualifies, it is skipped.
 - **More work means better odds.** Weight = the Job's total Construction workdays + 1 per housing *(Balance)*. Tiny Jobs come back rarely.
 - The same Job can't come back twice in one year.
@@ -103,10 +104,10 @@ Three special Jobs, each with its own role:
 **The fight**
 - The finished Job rises out of a crack in the board (550 ms) and drifts in straight lines.
 - It needs **12 hits in 20 real seconds**. Every hit counts as one at every speed, whatever the click upgrades. The countdown starts once it has risen.
-- The week keeps running. The Rework starts early enough that the week can't end first at any speed, and if the player speeds up, the week's end waits for it.
+- The week keeps running. The Rework starts in the first half of the week, and if it is still going when the week is over, the week's end waits for it.
 - It drifts inside the board area only: never over the milestone tabs, the dock, the perk hand or the top panels. It drifts at 140 px a second on a desktop and 100 on a phone, and turns a random way on each hit.
 - **Clear it:** the passings are kept. Stamp: "LAID TO REST", "N passings kept".
-- **Miss it:** the passings are lost, as their own line in that Friday's settlement ("Rework missed"). Month and year totals, Over Goal and the quarter budget use the net number, never below 0. Every other card uses the passings that really cleared that week. The Subtotal must match its lines. The Job arrives again in the **first week of the next month** in Capacity Engineering, as a normal Job with the same passings and full work. Stamp: "IT GOT AWAY", "−N passings · rises next month".
+- **Miss it:** the passings settled for that Job are lost, as their own line in that Friday's settlement ("Rework missed"). Over Goal, the quarter budget and the month and year totals use the net number (a card that asks whether the month's goal was met reads the month total, so the net one). Every other card uses the passings that really cleared that week. A week's total may go below 0 and is shown that way; month and year totals and the budget stay at 0 or more. The Subtotal must match its lines. The Job arrives again in the **first week of the next month** in Capacity Engineering, as a normal Job with the same number, the same passings and full work, on top of that week's normal arrivals. Its tile says "returned". It can't become an Escalation or a Golden Job. Stamp: "IT GOT AWAY", "−N passings · rises next month".
 
 **Look:** as in the mockup: a pure black sheet, bone-white edge, violet light behind it, a skull on top and hands on the sides. All straight cuts. The 12 hits are 12 bones, and each hit knocks one off. In the last 6 seconds the eyes and clock turn red and the jaw speeds up. The tag always says "REWORK". The design system's pink `rework` colours are retired, and new tokens replace them.
 
@@ -115,16 +116,16 @@ Three special Jobs, each with its own role:
 ## 6. Keyboard and reduced motion
 
 - Escalation and Golden tiles are buttons, like every Job tile: Enter or Space hits, and holding the key doesn't repeat.
-- A Rework is announced to screen readers when it rises, doesn't take the focus, and is the next Tab stop. **R** hits it from anywhere on the board, one hit per press. R does nothing with Ctrl, Cmd or Alt, in a text field, or while a popup is open.
+- A Rework is announced to screen readers when it rises, doesn't take the focus, and is the next Tab stop. **R** hits it from anywhere on the board, one hit per press. R does nothing with Ctrl, Cmd or Alt, in a text field, while a popup is open, or for 300 ms after a phone's tab switch, the same as taps.
 - **Reduced motion:** no shaking, sparks, flying pieces, shine, drift or crack. The Rework appears in place and stays still. Bands and stamps fade in and out. Colours, numbers and bars stay.
 
 ## 7. Everything else
 
-- **Forecast** cards and abilities show a coming Escalation or Rework for the week they cover, but not a Golden Job. The special week is planned just before that week's issue, so one week's notice is enough.
+- **Forecast** cards and abilities show a coming Escalation or Rework for the week they cover, but not a Golden Job. The special weeks are known from the start of the year, but Forecast still looks no further ahead than it does for issues.
 - **Stats:** Escalations met and cleared, Golden Jobs and their bonus, Reworks met, cleared and missed, passings lost to Rework.
 - **Week report:** its own lines for the Escalation bonus, the Golden bonus and a missed Rework.
-- **Saves:** version 10. A special Job survives a reload in the state it was in, paused. An 18.0 save gets special Jobs for the weeks still to come.
-- **Test options:** `special=<escalation|golden|rework>` starts one as soon as it can, and `special=0` switches all three off.
+- **Saves:** version 10. A special Job survives a reload in the state it was in, paused. A save without a plan (18.x, or 19.0 from before step 2) gets special Jobs for the weeks still to come.
+- **Test options:** `special=<escalation|golden|rework>` starts one as soon as it can (an Escalation or a Golden Job in week 1, a Rework in week 2), and `special=0` switches all three off.
 - **Simulated players** need a clicking pace, so the simulations can report win rates for bosses, average Golden multipliers and Reworks missed.
 
 ## 8. Build order

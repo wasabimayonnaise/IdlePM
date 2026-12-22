@@ -317,6 +317,23 @@
   //   { year, quarter, bankBefore, bankAfter, bought }. opts.years (playYears): years to play while each is won.
   // opts.abilities (Build 14): use the abilities the tree equips (Instants as soon as they can fire, Issue abilities when
   // ready, After-a-loss abilities on every held loss); without it held losses are accepted.
+  // Build 19, opts.clicks: hits a second (real seconds; the scripts play at the slow speed, and a steady pace does the same per
+  // game week at every speed). They go to a running Rework, else to the active Escalation, else to the active Golden Job;
+  // normal Jobs get none, so a run differs from one without clicks only through its Special Jobs.
+  function hitFor(E, s, ctx, ms, clicks) {
+    for (let left = ms; left > 1e-6 && s.phase === 'running' && !s.issue; left -= 1000) {
+      ctx.t += Math.min(1000, left);
+      E.syncClock(s, ctx.t);
+      ctx.owed = (ctx.owed || 0) + clicks * Math.min(1000, left) / 1000;
+      for (; ctx.owed >= 1; ctx.owed--) {
+        if (s.phase !== 'running' || s.issue) return;
+        if (E.reworkView(s)) { E.hitRework(s, ctx.t); continue; }
+        const up = s.jobs.filter(function (j) { return j.special && j.stage !== 'cleared' && E.followUpView(s, j.id).available; });
+        const j = up.find(function (x) { return x.special === 'escalation'; }) || up[0];
+        if (j) E.followUp(s, j.id, ctx.t, j.stage);
+      }
+    }
+  }
   function playWeeks(E, s, pol, opts, weeks, ctx) {
     const diag = ctx.diag;
     // Build 14: an equipped Issue ability that is ready is taken (opts.abilities); a held result (a Risky loss an After-a-loss
@@ -343,8 +360,8 @@
         if (pol.queue) { E.pause(s, ctx.t); manageQueues(E, s); E.resume(s, ctx.t); }
         if (!diag) {
           fire();
-          ctx.t += step;
-          E.syncClock(s, ctx.t);
+          if (opts.clicks) hitFor(E, s, ctx, step, opts.clicks);
+          else { ctx.t += step; E.syncClock(s, ctx.t); }
           if (s.issue) resolve(w);
           continue;
         }

@@ -23,6 +23,26 @@
     return MINUS + Math.round(minutes) + ' min';
   }
 
+  // A hit on a Special Job: HP off ("−4"), or a Golden Job's meter up ("+4"). One decimal when there is one.
+  function hitLabel(n, up) { return n > 0 ? (up ? '+' : MINUS) + String(Math.round(n * 10) / 10) : null; }
+  // What happened to a Special Job (engine state.special.events), in words for the status line and screen readers.
+  function specialText(e, num, phone) {
+    const n = function (x) { return num ? num(x) : String(x); };
+    switch (e.what) {
+      case 'escalation': return 'Escalation: ' + e.jobId + ', due in 3 weeks.';
+      case 'golden': return 'Golden Job: ' + e.jobId + '.';
+      case 'goldenFull': return e.jobId + ' is at ×3.';
+      case 'bossCleared': return 'Escalation cleared: ' + e.jobId + ' pays +' + n(e.amount) + ' bonus passings.';
+      case 'bossMissed': return e.jobId + ' was not cleared in time: now a normal Job.';
+      case 'goldenCleared': return 'Golden Job cleared: ' + e.jobId + ' pays +' + n(e.amount) + ' bonus passings.';
+      case 'rework': return 'Rework: ' + e.jobId + ' rises. 12 hits in 20 seconds' + (phone ? '.' : ' (R key).');
+      case 'reworkKept': return 'Rework cleared: ' + e.jobId + ' keeps its ' + n(e.passings) + ' passings.';
+      case 'reworkMissed': return 'Rework missed: ' + n(e.passings) + ' passings lost. ' + e.jobId + ' returns next month.';
+      case 'returned': return e.jobId + ' returned after a missed Rework.';
+      default: return '';
+    }
+  }
+
   // Adds an item to a list of live bubbles and returns the oldest ones that must be removed
   // so that at most `max` stay on screen.
   // Automatic clicks' time-off numbers (15.1): a landing on a Job whose number was first shown at most windowMs ago adds to
@@ -158,6 +178,7 @@
   // column's stopwatch, not on each tile: 15.1.)
   function tileStatus(job, hasIssue, waiting) {
     if (hasIssue) return { text: 'Issue', kind: 'alert' };
+    if (job.wasEscalation && job.wasEscalation === job.stage) return { text: 'Now a normal Job', kind: 'plain' };
     if (waiting && waiting.count) return { text: waiting.count + (waiting.count === 1 ? ' housing' : ' housings') + ' waiting · queue #' + waiting.pos, kind: 'wait' };
     if (job.scoped && !job.scopeRevealed) return { text: 'Scope pending', kind: 'scope' };
     if (job.complexity) return { text: job.complexity, kind: 'plain' };
@@ -188,7 +209,7 @@
       : o.first ? o.first.card + ', ' + (o.success ? 'approved' : 'denied again') : null;
     return { kind: kind, word: word, say: again ? again + ': ' + what : word.charAt(0) + word.slice(1).toLowerCase() + ': ' + what };
   }
-  return { MINUTES_PER_WORKDAY: MINUTES_PER_WORKDAY, MAX_BUBBLES: MAX_BUBBLES, creditLabel: creditLabel, pushCapped: pushCapped, AUTO_MERGE_MS: AUTO_MERGE_MS, mergeAuto: mergeAuto,
+  return { MINUTES_PER_WORKDAY: MINUTES_PER_WORKDAY, MAX_BUBBLES: MAX_BUBBLES, creditLabel: creditLabel, hitLabel: hitLabel, specialText: specialText, pushCapped: pushCapped, AUTO_MERGE_MS: AUTO_MERGE_MS, mergeAuto: mergeAuto,
     weekLabel: weekLabel, perkTooltip: perkTooltip, nameBreaks: nameBreaks, fitNameBreaks: fitNameBreaks, NAME_BREAKS: NAME_BREAKS, ICON_NAMES: Object.keys(ICONS), icon: icon, tileStatus: tileStatus,
     issueStamp: issueStamp };
 });

@@ -108,10 +108,10 @@
       else if (i === idx) { raw.push(state.totals.rawPassings); bonus.push(state.totals.bonusPassings); }
       else { raw.push(null); bonus.push(null); }
     });
-    const bySource = { signOff: 0, fiscal: 0, payout: 0 };
+    const bySource = { signOff: 0, fiscal: 0, payout: 0, special: 0 };
     state.settlements.forEach(function (s) {
       const b = E.bonusBySource(s);
-      bySource.signOff += b.signOff; bySource.fiscal += b.fiscal;
+      bySource.signOff += b.signOff; bySource.fiscal += b.fiscal; bySource.special += b.special;
     });
     state.monthResults.forEach(function (r) { bySource.payout += r.payout || 0; });
     const year = E.fiscalYearView(state);
@@ -206,6 +206,8 @@
         avgHousings: jobs.length ? r2(jobs.reduce(function (n, j) { return n + j.housings; }, 0) / jobs.length) : null,
         biggest: biggest, cycleDays: { avg: done.length ? r2(cycleSum / done.length) : null, fastest: fastest, slowest: slowest },
         permitShare: known.length ? r3(permits / known.length) : null, permitKnown: known.length, scope: scope },
+      // Build 19: this year's Special Jobs (engine state.special.count).
+      special: Object.assign({}, state.special.count),
       stages: stages,
       clicks: clicks,
       // ability: an Issue ability chosen as the third card (Build 14); Second Look, Rollback and Fast Resubmit stay Risky.

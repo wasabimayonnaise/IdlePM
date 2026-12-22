@@ -324,11 +324,16 @@
       // 18.0; a game played before then has none of these in its history entry.
       i.covered !== undefined ? ['Covered by a card or upgrade', num(i.covered)] : null, i.sentBack !== undefined ? ['Jobs sent back', num(i.sentBack)] : null,
       i.odd ? ['Odd issues seen', num(i.odd.seen) + ' of ' + num(i.odd.of) + ' <span class="meta">(all years of this run)</span>'] : null,
+      // Build 19; an entry from before has none.
+      snap.special ? ['Escalations cleared', num(snap.special.cleared) + ' of ' + num(snap.special.escalations)] : null,
+      snap.special ? ['Golden Jobs', num(snap.special.golden) + ' <span class="meta">(+' + num(snap.special.goldenBonus) + ' bonus passings)</span>'] : null,
+      snap.special ? ['Reworks', num(snap.special.reworks) + ' <span class="meta">(' + num(snap.special.kept) + ' cleared, ' + num(snap.special.missed) + ' missed)</span>'] : null,
+      snap.special ? ['Passings lost to Rework', num(snap.special.lost)] : null,
       ['Tokens earned / spent', num(p.tokensEarned) + ' earned, ' + num(p.tokensSpent) + ' spent'],
       ['One-shot cards used', num(p.oneShotsUsed)],
       snap.delivery.bonusBySource
         ? ['Bonus passings by source', num(snap.delivery.bonusBySource.signOff) + ' from milestone cards, ' + num(snap.delivery.bonusBySource.fiscal) + ' from Fiscal Close cards, ' +
-          num(snap.delivery.bonusBySource.payout) + ' from month-end payouts']
+          num(snap.delivery.bonusBySource.payout) + ' from month-end payouts' + (snap.delivery.bonusBySource.special === undefined ? '' : ', ' + num(snap.delivery.bonusBySource.special) + ' from Special Jobs')]
         : ['Scoring-card bonus credit', signed(snap.delivery.scoringCardBonus) + (snap.delivery.milestoneBonus ? ' <span class="meta">(plus ' + num(snap.delivery.milestoneBonus) + ' milestone credit from perks)</span>' : '')],
       ['Final loadout', p.loadout.length ? p.loadout.map(function (c) { return esc(cardName(config, c.f, c.r)); }).join('<br>') : none]
     ]) + '<h3>Perk timeline</h3>' + (p.log === NT ? '<p>' + ntHtml + '</p>' : p.log.length ? '<ol class="timeline">' + p.log.map(function (x) { return perkLine(config, x); }).join('') + '</ol>' : '<p>' + none + '</p>');
