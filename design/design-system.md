@@ -8,7 +8,7 @@ Reference boards: the "Round 2 · Game columns" desktop and phone artboards on t
 
 1. **A playfield, not a form.** The board is the screen. Stats, settings and history live behind buttons and popups, never as panels on the board. Testing panels (Run, autosave and backup; Stage settings) are not part of the game look.
 2. **The whole thing is the button.** A Job tile is pressed directly: there is no separate Follow Up button. Anything pressable has the `press` lip and collapses to `pressed` while held.
-3. **Color is a reward.** The ground is dark violet. Saturated color is saved for moments that pay out: `gold` (golden Jobs, big totals, raw passings, bonus passings), `crystal` (crystals), `boss` (escalations), `rework` (reworks), `warn` (issues and failed rolls), `success` (Risky rolls that succeed). If something is gold and isn't worth something, it's wrong.
+3. **Color is a reward.** The ground is dark violet. Saturated color is saved for moments that pay out: `gold` (golden Jobs, big totals, raw passings, bonus passings), `crystal` (crystals), `boss` (escalations), `rework-late` (a Rework's last seconds), `warn` (issues and failed rolls), `success` (Risky rolls that succeed). If something is gold and isn't worth something, it's wrong.
 4. **Numbers are the hero.** Passings, totals and score chips are big Space Mono numerals. Labels are small, uppercase and quiet.
 5. **Drafting-table details.** A faint grid on the ground, a dashed route line joining the stages, station badges like CAD nodes, dashed outlines for empty slots. Keep them as texture; they never compete with the numbers.
 6. **Juice on every payoff.** Pops (`−24 min`, `+224`), glows and a quick press are what make clicking feel good. Effects stay readable: a pop lasts under a second and never covers the tile it came from for long.
@@ -25,7 +25,7 @@ Issue results are colored by outcome: `success` / `success-deep` only for Risky 
 
 Status text on tiles: `alert-text` for blockers (No permit, Permits not reviewed), `scope-text` for Scope pending. (Crew Check-In's tile status went with the hover in 15.1: its clicks show on the column's stopwatch.)
 
-Score panel (since Build 12): the month's raw passings are the big `gold` total with a glow; the month's bonus passings sit beside them as a small outlined chip, a `gold` number inside a 2px `line-100` outline, the same colours as the Bonus counter. There is no chip arithmetic: bonus never counts towards a goal. `chip-raw` and `chip-bonus` are unused; pink (`chip-bonus`, `rework`) is reserved for rework Jobs.
+Score panel (since Build 12): the month's raw passings are the big `gold` total with a glow; the month's bonus passings sit beside them as a small outlined chip, a `gold` number inside a 2px `line-100` outline, the same colours as the Bonus counter. There is no chip arithmetic: bonus never counts towards a goal. `chip-raw` and `chip-bonus` are unused.
 
 **Rarity** has its own tokens, used everywhere a perk's rarity shows (draft and opening cards, corner indexes, the perk hand, Upgrade / Replace, Equipped, tooltips, the pills in reports). Each rarity has a ring color and a text color for its corner letter and label; they differ in hue and in lightness:
 
@@ -105,7 +105,7 @@ The corners are drafted, not rounded: each is cut at 45°, and each edge is a se
 - **Bottom-right:** the control dock. The ability buttons (once owned), Play/Pause, one speed button that cycles slow → medium → fast (three arrows, one, two or three of them filled; never a multiplier: Build 19) and the primary phase button ("Start March Week 3", or dashed "Week running…" while the week runs).
 - **Bottom row fit (14.0 finish):** the perk hand and the dock always share the bottom row and never overlap; the troughs keep their full height. When it is tight they give way in this order: the ability buttons show only name, dot and key number (the state moves into the hover text); the perk cards fan out (more overlap, the one-shots tucked in after the perks; a hovered or focused card lifts 18px); the phase button takes a short label ("Week report", "Start week"; the full one is its title). Only below 1180px wide do the ability names shorten with "…". The top bar keeps the General Notes' 234px beside the buttons, so the score panel narrows instead of being covered.
 - **Year result tables:** the Result column shows MET (green) or the shortfall as "−1,418" (red; "Missed by 1,418" for screen readers and as the title).
-- **Floating:** rework Jobs float over the board, tilted, with a pulsing `rework` glow.
+- **Floating:** a Rework drifts over the board's columns, tilted: a black sheet with a bone edge and violet light behind it, cut off at the edge of the columns.
 
 ## Drafted sheet
 
@@ -285,7 +285,7 @@ Confirming Safe or Risky no longer closes the issue at once: the same popup show
 | Pressed | `pressed` lip, translateY(3px) scale(.97), `brand-light` 2px ring + `glow-brand`, a `pop` floats up |
 | Golden | `gold-deep` ground with a moving shine, `gold` 2px ring and two corner marks, a `gold` strip (★ GOLDEN, CLICK FOR MORE or MAXED), gold number 24px, the multiplier (24 to 38px) with "+N bonus", a 12px meter (`gold-well`, `gold-line`, filled `gold-dark` to `gold`) with a `gold-light` mark at each third, the work bar with its message. Glow, shine and multiplier grow with the meter. Its text wraps, and is never cut off or shrunk. In a queue: the ring, the strip with multiplier and bonus, no shine |
 | Escalation | `boss-deep` ground with diagonal hatching that thickens as HP drops, `boss` 3px ring + `glow-boss` and two corner marks, a `boss` strip (ESCALATION, DUE N DAYS), number 30px, an HP bar in 12 pieces (16px, phone 18px), the work bar on one line with its message, no bottom row (the housing dots stand by the Job number), the milestone path (`boss-done`, `boss`, `boss-line`). Under 20% HP the ring pulses white. Its text wraps, and is never cut off or shrunk. `boss` red and `warn` orange are close for red-green colour blindness, so red never stands alone: it always comes with the word, the strip or the corner marks |
-| Rework (floats) | `rework-deep` ground, `rework` ring + pulsing `glow-rework`, countdown, a pip per click left |
+| Rework (floats) | `rework-sheet` ground, `rework-bone` 3px edge, `glow-rework` and turning rays behind; a skull with `rework-eye` eyes on top, hands at the sides, 20 bones (a hit one turns `rework-gone`), seconds and a clock bar; the last 6 seconds in `rework-late` |
 | Blocked | normal tile with `alert-text` status line |
 | Queued | not shown as tiles; counted in the deck |
 

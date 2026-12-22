@@ -1,6 +1,6 @@
 # Special Jobs: spec, version 3 (release 19.0, Build 19)
 
-Status: rules agreed in chat, Dec 21, 2026. Steps 1 to 4 of section 8 are built (Dec 22, 2026): the rules below, and the look and effects of the Escalation and the Golden Job. Reworks still have a plain tile. The answers to the questions raised while planning step 2 are written into the sections they belong to. After the hand check of step 2, an Escalation takes a slot at once, clicks speed up the work once the HP or the golden meter is done, and a Rework needs 20 hits. Version 2 added the answers to Claude Code's first report. Version 3 fixes the weeks at the start of the year (section 2), so ignoring an Escalation can't dodge a Rework. Nothing else changed. Numbers marked *(Balance)* are starting values to tune with the simulations.
+Status: rules agreed in chat, Dec 21, 2026. Steps 1 to 5 of section 8 are built (Dec 22, 2026): the rules below, and the look and effects of all three. Step 6, the tuning, is left. The answers to the questions raised while planning step 2 are written into the sections they belong to. After the hand check of step 2, an Escalation takes a slot at once, clicks speed up the work once the HP or the golden meter is done, and a Rework needs 20 hits. Version 2 added the answers to Claude Code's first report. Version 3 fixes the weeks at the start of the year (section 2), so ignoring an Escalation can't dodge a Rework. Nothing else changed. Numbers marked *(Balance)* are starting values to tune with the simulations.
 
 Three special Jobs, each with its own role:
 
@@ -112,15 +112,17 @@ Three special Jobs, each with its own role:
 
 **The fight**
 - The finished Job rises out of a crack in the board (550 ms) and drifts in straight lines.
-- It needs **20 hits in 20 real seconds**. Every hit counts as one at every speed, whatever the click upgrades. The countdown starts once it has risen.
+- It needs **20 hits in 20 real seconds**. Every hit counts as one at every speed, whatever the click upgrades. The countdown starts once it has risen; it can be hit while it rises.
 - The week keeps running. The Rework starts in the first half of the week, and if it is still going when the week is over, the week's end waits for it.
-- It drifts inside the board area only: never over the milestone tabs, the dock, the perk hand or the top panels. It drifts at **270 px a second on a desktop and 170 on a phone**, and turns a random way on each hit. *(Step 5)*
-- **After every 4th hit it dashes** to a far part of the board in 0.32 seconds, and can't be hit on the way, by mouse, touch or R. *(Step 5)*
+- **When the board can't be seen, the fight stands still:** pause, a popup, the phone's perk sheet, or another browser tab. Its clock and movement go on when the board is back, and the week's end waits. A reload brings it back paused, with the same hits and time.
+- About 14 px around its edge also count as a hit. A click that misses it does what it always does on the board.
+- It drifts inside the board's columns only: never over the milestone tabs or badges, the dock, the perk hand or the top panels, and always whole, skull and hands included, also when the page is scrolled or resized. In a low column (a phone of 320x640) it has a small skull and a lower sheet, and moves sideways. It drifts at **270 px a second on a desktop and 170 on a phone**, and turns a random way on each hit.
+- **After every 4th hit it dashes** to a far part of the board in 0.32 seconds, and can't be hit on the way, by mouse, touch or R.
 - With reduced motion it stays still and still needs 20 hits.
 - **Clear it:** the passings are kept. Stamp: "LAID TO REST", "N passings kept".
 - **Miss it:** the passings settled for that Job are lost, as their own line in that Friday's settlement ("Rework missed"). Over Goal, the quarter budget and the month and year totals use the net number (a card that asks whether the month's goal was met reads the month total, so the net one). Every other card uses the passings that really cleared that week. A week's total may go below 0 and is shown that way; month and year totals and the budget stay at 0 or more. The Subtotal must match its lines. The Job arrives again in the **first week of the next month** in Capacity Engineering, as a normal Job with the same number, the same passings and full work, on top of that week's normal arrivals. Its tile says "returned". It can't become an Escalation or a Golden Job. Stamp: "IT GOT AWAY", "−N passings · rises next month".
 
-**Look:** as in the mockup: a pure black sheet, bone-white edge, violet light behind it, a skull on top and hands on the sides. All straight cuts. The 20 hits are 20 bones, in two rows of 10, and each hit knocks one off. In the last 6 seconds the eyes and clock turn red and the jaw speeds up. The tag always says "REWORK". The design system's pink `rework` colours are retired, and new tokens replace them.
+**Look:** as in the mockup: a pure black sheet, bone-white edge, violet light behind it, a skull on top and hands on the sides. All straight cuts. The 20 hits are 20 bones, in two rows of 10, and each hit knocks one off. In the last 6 seconds the eyes and clock turn red and the jaw speeds up. The tag always says "REWORK". A hit gives a jolt, a few bone-coloured sparks and one bone knocked flying, with no "-1". Cleared, it bursts into bones; missed, it drops back into a crack. The Job that returns carries a small bone beside "returned". The old pink `rework` colours are retired; the tokens are `rework-sheet`, `-bone`, `-gone`, `-eye`, `-late` and `glow-rework`.
 
 **Not to be confused with** an issue's send-back. A send-back is an unfinished Job returning to Design or Permitting, and player text never calls that "rework".
 
@@ -147,5 +149,5 @@ Each step is hand-checked before the next.
 2. The rules of all three in the engine: planning, saves, stats, test options, unit tests. Plain tiles.
 3. Escalation: the tile, effects, and the phone switch.
 4. Golden: the tile and effects.
-5. Rework: the skeleton, drift, keyboard, reduced motion.
+5. Rework: the skeleton, drift, keyboard, reduced motion. *(Done)*
 6. Simulations, tuning, documents, full tests in Firefox and Brave, release 19.0.

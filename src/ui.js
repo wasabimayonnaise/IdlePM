@@ -3,7 +3,7 @@
   'use strict';
   const PM = window.IdlePM;
   const E = PM.engine;
-  const FB = PM.feedback, FX = PM.specialfx;
+  const FB = PM.feedback, FX = PM.specialfx, RW = PM.rework;
   const SH = PM.sheet;
   const SV = PM.save;
   const ST = PM.stats, H = PM.history, SU = PM.statsui;
@@ -706,7 +706,7 @@
     return sv.kind === 'escalation' ? ', Escalation, due in ' + E.dayCount(sv.dueDays) + ', ' + (sv.hp > 0 ? Math.ceil(sv.hp) + ' of ' + sv.max + ' HP' + (sv.workDone ? ', work done' : '') : 'HP gone, click to speed it up')
       : ', Golden Job, times ' + multText(sv.mult) + ', ' + fmt(sv.bonus) + (sv.estimate ? ' estimated' : '') + ' bonus passings';
   }
-  function returnedTag(job) { return job.returned ? '<small class="ret" data-test="returned">returned</small>' : ''; }
+  function returnedTag(job) { return job.returned ? '<small class="ret" data-test="returned"><i class="ret-bone" aria-hidden="true"></i>returned</small>' : ''; }
   function jobCard(job, stageId, order, canMove) {
     const sv = E.specialView(state, job), boss = !!sv && sv.kind === 'escalation', gold = !!sv && !boss, g01 = gold ? Math.min(1, sv.meter / sv.full) : 0;
     const v = E.jobView(state, job);
@@ -2794,38 +2794,142 @@
     fireSlot(Number(ev.key) - 1);
   });
 
-  // ---------- Rework (Build 19 step 2: a plain tile) ----------
-  // One button over the middle of the board: a click, a tap, Enter or Space on it, or R from anywhere on the board, is one
-  // hit. It does not take the focus when it rises: the status line announces it, and it is the next Tab stop.
-  let reworkTab = null, lastRework = '';
+  // ---------- Rework (Build 19 step 5: its look, its way over the board; design/career-design/playable) ----------
+  // One button that moves over the board (src/rework.js says where): a press on it, Enter or Space on it, or R from anywhere
+  // on the board, is one hit. It never takes the focus by itself: the status line announces it, and it is the next Tab stop.
+  const RW_SKULL = '<svg viewBox="0 0 120 96" aria-hidden="true"><path d="M22 40L30 16L48 5L74 5L92 17L99 40L94 58L84 63L82 77L38 77L36 63L26 58Z"/>' +
+    '<path class="ln2" d="M66 5L60 15L68 21L63 30M88 22L95 40M84 21L90 38M80 20L84 32M44 67V77M52 67V77M60 67V77M68 67V77M76 67V77"/><path class="hole" d="M33 34L55 40L52 55L38 55ZM88 34L66 40L69 55L83 55ZM60.5 54L66 64L55 64Z"/>' +
+    '<path class="eye" d="M42 43h7v7h-7zM72 43h7v7h-7z"/><g class="jaw"><path d="M39 82L81 82L76 96L45 96Z"/><path class="ln2" d="M48 82V89M56 82V89M64 82V89M72 82V89"/></g></svg>';
+  const RW_HAND = '<svg viewBox="0 0 34 52" aria-hidden="true">' + '<path d="M1 3h13v9H1zM16 4h15v7H16zM0 15h15v9H0zM17 16h17v7H17zM1 27h14v9H1zM17 28h15v7H17zM3 39h11v8H3zM16 40h12v6H16z"/>' + '</svg>';
+  const RW_TILT = -3, RW_LATE = 6; // degrees; its last seconds, in red
+  let reworkTab = null;
+  let rw = null;     // the one on screen: { state, id, m (its way), range, wait (ms until it is up), last (frame), raf }
+  let rwGone = null; // how it last looked, for the moment it ends
+  function reworkHtml(r) {
+    return '<span class="rw-body"><span class="rw-rays"></span><span class="rw-sheet"><span class="rw-tag"><b>REWORK</b><span class="rw-sec" data-test="rework-time"></span></span>' +
+      '<span class="rw-top"><span class="rw-id">' + esc(r.jobId) + '</span><span class="rw-num">' + fmt(r.passings) + '</span></span><span class="rw-job">' + esc(r.name) + '<span class="rw-hub"> · ' + esc(r.hub) + '</span></span>' +
+      '<span class="rw-left" data-test="rework-left"></span><span class="rw-bones" aria-hidden="true">' + '<i></i>'.repeat(r.left + r.hits) + '</span><span class="rw-clock" aria-hidden="true"><i></i></span></span>' +
+      '<span class="rw-skull">' + RW_SKULL + '</span><span class="rw-hand">' + RW_HAND + '</span><span class="rw-hand r">' + RW_HAND + '</span></span>';
+  }
+  // The board's columns on screen: under the milestone heads or tabs, above the perk hand and the dock.
+  function reworkArea() {
+    const b = $('board').getBoundingClientRect(), t = $('board').querySelector(isPhone() ? '.col.on .trough, .col.on .bin' : '.trough').getBoundingClientRect(), vh = window.innerHeight;
+    const a = { l: Math.max(b.left, 0) + 2, r: Math.min(b.right, document.documentElement.clientWidth) - 2, t: Math.max(t.top, 0) + 2, b: Math.min(isPhone() ? t.bottom : b.bottom, vh) - 2 };
+    if (!isPhone()) [$('perks'), $('dock')].forEach(function (e) { const top = e.getBoundingClientRect().top; if (top > a.t) a.b = Math.min(a.b, top - 10); });
+    return a;
+  }
+  // Measures the area and the body, and keeps it inside. Too low a column for the full size: the short one, with a small skull.
+  function reworkFit() {
+    if (!rw || (rw.range && FXS.shaking())) return; // a shaking board is measured when it stands still again
+    const el = $('rework'), a = reworkArea(), body = el.firstChild;
+    const reach = function () {
+      const at = function (e, p) { const x = body.contains(e) && e !== body ? e.offsetLeft : 0, y = e !== body ? e.offsetTop : 0; return { l: x - p, t: y - p, r: x + e.offsetWidth + p, b: y + e.offsetHeight + p }; };
+      return RW.extents([at(body, 3)].concat(Array.from(body.querySelectorAll('.rw-skull, .rw-hand'), function (e) { return at(e, 1); })), RW_TILT);
+    };
+    el.classList.remove('short');
+    let ext = reach();
+    if (a.b - a.t < ext.b - ext.t + 24) { el.classList.add('short'); ext = reach(); }
+    // Not even that fits (the board is scrolled away, or a very low window): whole on the screen, as near to the board as it goes.
+    const h = Math.ceil(ext.b - ext.t);
+    if (a.b - a.t < h) { a.t = Math.max(0, Math.min(a.t, window.innerHeight - h)); a.b = a.t + h; }
+    rw.range = RW.range(a, ext);
+    $('rework-area').style.clipPath = 'inset(' + Math.floor(a.t) + 'px ' + Math.floor(document.documentElement.clientWidth - a.r) + 'px ' + Math.floor(window.innerHeight - a.b) + 'px ' + Math.floor(a.l) + 'px)';
+    if (rw.m) rw.m.keep(rw.range);
+  }
+  function placeRework() { $('rework').style.transform = 'translate(' + rw.m.x.toFixed(1) + 'px,' + rw.m.y.toFixed(1) + 'px) rotate(' + RW_TILT + 'deg)'; }
+  function reworkStill() { return state.paused || !boardFree(); } // its clock stands still then, and so does it
+  function reworkFrame(now) {
+    if (!rw) return;
+    rw.raf = 0;
+    if (!state || rw.state !== state || reworkStill()) { rw.last = 0; return; } // the next redraw starts it again
+    const ms = rw.last ? Math.min(100, now - rw.last) : 0;
+    rw.last = now;
+    if (rw.wait > 0) rw.wait -= ms;
+    else if (!reducedMotion()) { rw.m.step(ms, rw.range, isPhone() ? RW.DRIFT_PHONE : RW.DRIFT); placeRework(); }
+    rw.raf = requestAnimationFrame(reworkFrame);
+  }
+  function reworkMoved() { if (rw) { reworkFit(); placeRework(); } }
+  document.addEventListener('scroll', reworkMoved, { capture: true, passive: true });
+  window.addEventListener('resize', reworkMoved);
   function renderRework() {
-    if (FXS.shaking() && !$('rework').hidden) return;
-    const el = $('rework'), r = state && !screen ? E.reworkView(state) : null;
+    const el = $('rework'), r = state ? E.reworkView(state) : null;
+    if (rw && (!r || rw.state !== state || rw.id !== r.jobId)) {
+      rwGone = { html: el.innerHTML.replace(/ data-test="[^"]*"/g, ''), cls: el.className, css: el.style.cssText, h: el.offsetHeight, box: boxOf(el) };
+      cancelAnimationFrame(rw.raf);
+      if (document.activeElement === el) $('h-pause').focus();
+      el.hidden = true; el.innerHTML = ''; el.className = 'rework'; rw = reworkTab = null;
+    }
     if (!r) {
-      if (!el.hidden) { if (document.activeElement === el) $('h-pause').focus(); el.hidden = true; el.innerHTML = lastRework = ''; }
-      reworkTab = null;
+      // It rises at its own moment, not at the next look a little later.
+      const t = state && state.phase === 'running' && !state.paused && state.special.today, ms = t && t.reworkAt !== null ? (t.reworkAt - state.simMs) / state.timeSpeed : -1;
+      if (ms > 0 && ms < 210) setTimeout(tick, ms + 2);
       return;
     }
-    const stopped = state.paused, html = '<span class="rw-top"><b>REWORK</b><span data-test="rework-time">' + (stopped ? 'Paused' : r.seconds + ' s') + '</span></span>' +
-      '<span class="rw-job">' + esc(r.jobId + ' · ' + r.name) + '</span><span class="rw-hits" data-test="rework-left">' + r.left + (r.left === 1 ? ' hit left' : ' hits left') + '</span>' +
-      '<span class="rw-pips" aria-hidden="true">' + pips(r.left, r.left + r.hits) + '</span><span class="rw-risk">' + fmt(r.passings) + ' passings at risk</span>';
-    if (html !== lastRework) { el.innerHTML = html; lastRework = html; }
-    el.setAttribute('aria-label', 'Rework: hit ' + r.jobId + ', ' + r.left + (r.left === 1 ? ' hit left' : ' hits left') + ', ' + fmt(r.passings) + ' passings at risk');
-    if (stopped) el.setAttribute('aria-disabled', 'true'); else el.removeAttribute('aria-disabled');
-    if (el.hidden) { el.hidden = false; reworkTab = r.jobId; }
-    // The middle of the part of the board on screen (a phone: of the open column), so it never covers the tabs or the dock.
-    const b = $('board').getBoundingClientRect(), low = isPhone() ? b.bottom : Math.min(b.bottom, $('perks').getBoundingClientRect().top || b.bottom);
-    const top = Math.max(b.top, 0), y = Math.round(Math.max(top + 4, (top + Math.max(low, top + el.offsetHeight)) / 2 - el.offsetHeight / 2)), x = Math.round(b.left + (b.width - el.offsetWidth) / 2);
-    if (el.style.left !== x + 'px') el.style.left = x + 'px';
-    if (el.style.top !== y + 'px') el.style.top = y + 'px';
+    const still = reworkStill(), calm = reducedMotion(), fresh = !rw;
+    if (fresh) {
+      el.innerHTML = reworkHtml(r); el.hidden = false; reworkTab = r.jobId;
+      rw = { state: state, id: r.jobId, m: null, range: null, wait: r.riseMs, last: 0, raf: 0 };
+    }
+    const put = function (q, t) { const e = el.querySelector(q); if (e.textContent !== t) e.textContent = t; };
+    put('.rw-sec', r.seconds + 's'); put('.rw-left', r.left + (r.left === 1 ? ' BONE LEFT' : ' BONES LEFT'));
+    el.querySelectorAll('.rw-bones i').forEach(function (e, i) { e.className = i < r.hits ? 'x' : ''; });
+    el.querySelector('.rw-clock i').style.width = (Math.max(0, r.share) * 100).toFixed(1) + '%';
+    [['late', r.seconds <= RW_LATE], ['calm', calm], ['still', still]].forEach(function (c) { if (el.classList.contains(c[0]) !== c[1]) el.classList.toggle(c[0], c[1]); });
+    el.setAttribute('aria-label', 'Rework: hit ' + r.jobId + ', ' + r.left + (r.left === 1 ? ' hit left' : ' hits left') + ', ' + fmt(r.passings) + ' passings at risk. R key.');
+    if (state.paused) el.setAttribute('aria-disabled', 'true'); else el.removeAttribute('aria-disabled');
+    reworkFit();
+    if (fresh) rw.m = RW.create(rw.range, Math.random);
+    placeRework();
+    if (fresh && r.rising && !still && !calm) reworkRise(r.riseMs);
+    el.getAnimations({ subtree: true }).forEach(function (a) { if (a.id === 'rw-rise') { if (still) a.pause(); else if (a.playState === 'paused') a.play(); } });
+    if (!still && !rw.raf) { rw.last = 0; rw.raf = requestAnimationFrame(reworkFrame); }
   }
-  function hitRework(source) {
-    const r = E.hitRework(state, Date.now());
-    if (r.ok) { message = ''; ST.onFollowUp(state, source, 0, Date.now(), clickWindow); bubbleAtCard($('rework'), FB.hitLabel(1)); }
+  // It claws its way up through a crack in the board: it comes out from behind the line at its feet.
+  function reworkRise(left) {
+    const el = $('rework'), h = el.offsetHeight + 110, up = function (k) { return 'translateY(' + h * k + 'px)'; }, b = boxOf(el), x = b.left + b.width / 2, y = b.top + b.height;
+    const opts = { duration: 550, id: 'rw-rise', easing: 'linear' };
+    [el.animate([{ clipPath: 'inset(-130px -260px 0)' }, { clipPath: 'inset(-130px -260px 0)' }], opts),
+      el.firstChild.animate([{ transform: up(1) }, { transform: up(0.62), offset: 0.3 }, { transform: up(0.66), offset: 0.42 }, { transform: up(0.25), offset: 0.68 }, { transform: up(0.29), offset: 0.76 }, { transform: up(0) }], opts)
+    ].forEach(function (a) { a.currentTime = Math.max(0, 550 - left); });
+    FXS.crack(x, y); FXS.shake(6);
+    for (let i = 0; i < 3; i++) FXS.sparks(b.left + b.width * (0.1 + 0.8 * Math.random()), y, 9, 'var(--rework-bone)', 90);
+  }
+  // x, y: where the press landed (without one, its middle).
+  function hitRework(source, x, y) {
+    if (!rw || rw.m.dashing() || !boardFree()) return; // on its way through a dash nothing can hit it
+    const el = $('rework'), r = E.hitRework(state, Date.now());
+    if (r.ok) {
+      message = ''; ST.onFollowUp(state, source, 0, Date.now(), clickWindow);
+      if (r.left && rw && !reducedMotion()) {
+        const m = middle(boxOf(el)), dash = rw.m.hit(state.special.rework.hits, rw.range);
+        FXS.sparks(x || m[0], y || m[1], 7, 'var(--rework-bone)', 90); FXS.bones(x || m[0], y || m[1], 1, 150);
+        if (dash) { // (one that is still rising is up at once)
+          if (rw.wait > 0) { rw.wait = 0; el.getAnimations({ subtree: true }).forEach(function (a) { if (a.id === 'rw-rise') a.finish(); }); }
+          FXS.sparks(m[0], m[1], 16, 'var(--rework-bone)', 130);
+        }
+        if (!(rw.wait > 0)) FXS.jolt(el.firstChild, 9);
+      }
+    }
     render();
   }
-  $('rework').addEventListener('click', function (ev) { if (state && $('overlay').hidden && !pressGuarded(ev)) hitRework(ev.detail === 0 ? 'keyboard' : 'mouse'); });
-  $('rework').addEventListener('keydown', function (ev) { if (ev.repeat && (ev.key === 'Enter' || ev.key === ' ')) ev.preventDefault(); });
+  // It counts from the press: it may have moved on before the button is let go. The click that follows is the same press.
+  let rwPress = 0;
+  $('rework').addEventListener('pointerdown', function (ev) {
+    if (ev.button !== 0) return;
+    rwPress = Date.now();
+    if (state && $('overlay').hidden && Date.now() >= boardGuardUntil) hitRework('mouse', ev.clientX, ev.clientY);
+  });
+  $('rework').addEventListener('mousedown', function (ev) { ev.preventDefault(); }); // no focus from a press
+  $('rework').addEventListener('contextmenu', function (ev) { if (lastPointerType !== 'mouse') ev.preventDefault(); });
+  $('rework').addEventListener('click', function (ev) {
+    if (!state || !$('overlay').hidden || pressGuarded(ev) || (ev.detail > 0 && Date.now() - rwPress < 900)) return;
+    hitRework(ev.detail === 0 ? 'keyboard' : 'mouse');
+  });
+  $('rework').addEventListener('keydown', function (ev) {
+    if ((ev.key !== 'Enter' && ev.key !== ' ') || ev.ctrlKey || ev.altKey || ev.metaKey) return;
+    ev.preventDefault();
+    if (!ev.repeat && state && $('overlay').hidden && Date.now() >= boardGuardUntil) hitRework('keyboard');
+  });
   document.addEventListener('keydown', function (ev) {
     if (!state || screen || !$('overlay').hidden || perkSheet || $('rework').hidden) return;
     const t = ev.target;
@@ -2844,7 +2948,8 @@
     if (sp.seq === specialSeen.seq) return;
     const fresh = sp.events.filter(function (e) { return e.seq > specialSeen.seq; });
     fresh.forEach(function (e) {
-      if (['escalation', 'bumped', 'bossCleared', 'bossMissed', 'golden', 'goldenFull', 'goldenCleared'].indexOf(e.what) >= 0) fxWait.push({ e: e, week: state.week });
+      if (['escalation', 'bumped', 'bossCleared', 'bossMissed', 'golden', 'goldenFull', 'goldenCleared', 'reworkKept', 'reworkMissed'].indexOf(e.what) >= 0) fxWait.push({ e: e, week: state.week });
+      if (e.what === 'rework' && isPhone()) $('queue-status').textContent = FB.specialText(e, fmt); // the phone's short line leaves out the key
       if (e.what === 'bumped') $('queue-status').textContent = e.jobId + ' made room for the Escalation and waits first in the queue.';
     });
     const news = fresh.map(function (e) { return FB.specialText(e, fmt, isPhone()); }).filter(Boolean);
@@ -2908,11 +3013,14 @@
         stamps.push({ text: '×' + multText(x.e.mult) + ' GOLDEN', small: '+' + fmt(x.e.amount) + ' bonus passings', colour: 'var(--gold)', colour2: 'var(--gold-light)', test: 'gold-stamp', box: (seen[x.e.jobId] || {}).box, sparks: 'var(--gold)' });
         return false;
       }
+      if (x.e.what === 'reworkKept') stamps.push({ text: 'LAID TO REST', small: fmt(x.e.passings) + ' passings kept', colour: 'var(--success)', colour2: 'var(--rework-bone)', test: 'rework-kept' });
+      if (x.e.what === 'reworkMissed') stamps.push({ text: 'IT GOT AWAY', small: '<span class="nw">−' + fmt(x.e.passings) + ' passings ·</span> <span class="nw">rises next month</span>', colour: 'var(--deny)', colour2: 'var(--rework-bone)', test: 'rework-missed' });
       if (x.e.what !== 'bossCleared') return true;
       stamps.push({ text: 'BOSS CLEARED', small: '+' + fmt(x.e.amount) + ' bonus passings', colour: 'var(--success)', colour2: 'var(--gold)', box: was && was.box, sparks: red });
       return false;
     });
     playStamps(board);
+    const gone = rwGone; rwGone = null;
     if (!free) { if (!fxOff || !board) clearFx(board); fxOff = true; return; }
     fxOff = false;
     const news = fxWait.filter(function (x) { return x.week === state.week; }); // a week later nobody needs the news
@@ -2940,6 +3048,8 @@
         FXS.flash('var(--gold)', full ? 0.4 : 0.16);
         if (m) FXS.sparks(m[0], m[1], full ? 60 : 30, 'var(--gold)', !full ? 170 : isPhone() ? 240 : 380);
       } else if (e.what === 'escalation') { FXS.band('ESCALATION', esc(e.jobId) + ' · DUE IN 3 WEEKS'); FXS.shake(8); }
+      else if (e.what === 'reworkKept' && gone && gone.box) { const m = middle(gone.box); FXS.bones(m[0], m[1], 26, isPhone() ? 200 : 420); }
+      else if (e.what === 'reworkMissed' && gone && gone.box) { FXS.crack(gone.box.left + gone.box.width / 2, gone.box.top + gone.box.height); FXS.sink(gone); }
       else if (e.what === 'bossMissed') {
         const j = E.jobById(state, e.jobId), at = j && boardBox(j);
         if (at) { const m = middle(at); FXS.word(m[0], m[1], 'BONUS MISSED', 'var(--ink-muted)', 24, 1600, 'boss-missed'); }
@@ -3474,9 +3584,18 @@
   if (phoneMQ.addEventListener) phoneMQ.addEventListener('change', onLayoutChange); else phoneMQ.addListener(onLayoutChange); // older Safari
 
   // ---------- loop ----------
+  // The board can't be seen, but the week runs on: under the phone's perk sheet, or in another browser tab. A Rework's clock
+  // stands still meanwhile (the time up to this moment still counts).
+  let held = false;
+  function holdSpecials() {
+    const on = (perkSheet && isPhone()) || document.hidden;
+    if (on !== held && state.phase === 'running' && !passive) E.syncClock(state, Date.now());
+    held = on;
+    E.holdSpecials(on);
+  }
   function render() {
     if (state) {
-      E.holdSpecials(perkSheet && isPhone()); // the one layer that does not pause the week
+      holdSpecials();
       specialNews();
       const slid = followBoss();
       const model = boardModel();
@@ -3525,6 +3644,7 @@
     render();
   }
   document.addEventListener('visibilitychange', function () {
+    if (state && !passive) holdSpecials();
     if (document.hidden) saveNow(Date.now(), null, true); // switching tabs or closing on mobile: save (and history) before the tab is frozen
     else tick();
   });

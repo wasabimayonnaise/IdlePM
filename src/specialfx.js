@@ -51,6 +51,32 @@
       play(make('sfx-chunk', 'left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px'), [{ transform: 'none', opacity: 1 },
         { transform: 'translate(' + rnd(10, 40) + 'px,-26px) rotate(60deg)', offset: 0.3 }, { transform: 'translate(' + rnd(30, 90) + 'px,190px) rotate(300deg)', opacity: 0 }], 750, 'ease-in');
     }
+    // A Rework's bones: knocked off at a point, or all of them when it is laid to rest.
+    function bones(x, y, n, far) {
+      if (calm()) return;
+      n = Math.min(n, (phone() ? MAX_FX_PHONE : MAX_FX) - live());
+      for (let i = 0; i < n; i++) {
+        const dx = rnd(-far, far);
+        play(make('sfx-bone', 'left:' + (x - 6) + 'px;top:' + (y - 15) + 'px'), [{ transform: 'none' }, { transform: 'translate(' + dx * 0.6 + 'px,' + -rnd(40, 130) + 'px) rotate(' + rnd(120, 300) + 'deg)', offset: 0.4, easing: 'ease-in' },
+          { transform: 'translate(' + dx + 'px,260px) rotate(' + rnd(400, 800) + 'deg)', opacity: 0 }], rnd(700, 1100), 'ease-out');
+      }
+    }
+    // The crack in the board a Rework comes out of and drops back into (x, y: its middle).
+    function crack(x, y) {
+      if (calm()) return;
+      const e = make('sfx-crack', 'left:' + x + 'px;top:' + y + 'px', '<svg viewBox="0 0 320 40"><path d="M0 22L38 16L62 27L104 12L140 25L178 14L214 28L252 15L284 24L320 18M104 12L92 0M214 28L228 40M62 27L50 38"/></svg>');
+      e.dataset.test = 'rework-crack';
+      play(e, [{ opacity: 0 }, { opacity: 1, offset: 0.1 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }], 900);
+    }
+    // A missed Rework drops back: a still copy of it (g: { html, cls, css, h }) sinks behind the line at its feet.
+    function sink(g) {
+      if (calm()) return;
+      const e = make('sfx-sink', '', '<div class="' + g.cls + '" style="' + g.css + ';clip-path:inset(-130px -260px 0)">' + g.html + '</div>');
+      e.dataset.test = 'rework-sink';
+      play(e, [{ opacity: 1 }, { opacity: 1 }], 480);
+      const body = e.querySelector('.rw-body');
+      if (body.animate) body.animate([{ transform: 'none' }, { transform: 'translateY(-14px)', offset: 0.2, easing: 'ease-in' }, { transform: 'translateY(' + (g.h + 110) + 'px)' }], { duration: 480, fill: 'forwards' });
+    }
     // Only the board moves: the dock and the perk hand are fixed, and stay where they are.
     function shake(p) {
       if (calm() || !board.animate) return;
@@ -113,7 +139,7 @@
       if (board.getAnimations) board.getAnimations().forEach(function (a) { if (a.id === 'sfx-shake') a.cancel(); });
       shakeUntil = 0;
     }
-    return { sparks: sparks, flash: flash, jolt: jolt, chunk: chunk, shake: shake, word: word, band: band, stamp: stamp, slide: slide, enter: enter, clear: clear,
+    return { sparks: sparks, flash: flash, jolt: jolt, chunk: chunk, bones: bones, crack: crack, sink: sink, shake: shake, word: word, band: band, stamp: stamp, slide: slide, enter: enter, clear: clear,
       // While the board shakes its boxes are off by a few pixels: the page must not measure its layout from them.
       shaking: function () { return Date.now() < shakeUntil; } };
   }

@@ -3,7 +3,7 @@
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
   const PM = isNode
-    ? { config: require('../src/config.js'), scoring: require('../src/scoring.js'), engine: require('../src/engine.js'), feedback: require('../src/feedback.js'), sheet: require('../src/sheet.js'), save: require('../src/save.js'), stats: require('../src/stats.js'), tree: require('../src/tree.js'), history: require('../src/history.js'), statsui: require('../src/statsui.js'), start: require('../src/start.js') }
+    ? { config: require('../src/config.js'), scoring: require('../src/scoring.js'), engine: require('../src/engine.js'), feedback: require('../src/feedback.js'), rework: require('../src/rework.js'), sheet: require('../src/sheet.js'), save: require('../src/save.js'), stats: require('../src/stats.js'), tree: require('../src/tree.js'), history: require('../src/history.js'), statsui: require('../src/statsui.js'), start: require('../src/start.js') }
     : root.IdlePM;
   const AP = isNode ? require('./autoplay.js') : root.IdlePMAutoplay;
   const suite = factory(PM, AP);
@@ -7872,7 +7872,7 @@
     [SLOW, MEDIUM, FAST].forEach(function (v) {
       const g = reworkGame(), s = g.s; let t = g.t;
       s.timeSpeed = v;
-      eq(E.reworkView(s).jobId, 'Job-1'); eq(E.reworkView(s).passings, 300); eq(E.hitRework(s, t).ok, false, 'still rising');
+      eq(E.reworkView(s).jobId, 'Job-1'); eq(E.reworkView(s).passings, 300); eq(E.reworkView(s).rising, true); eq(E.hitRework(s, t).left, 19, 'it can be hit while it rises'); s.special.rework.hits = 0;
       t += 600; E.syncClock(s, t); eq(E.reworkView(s).seconds, 20);
       E.pause(s, t); t += 60000; eq(E.hitRework(s, t).ok, false, 'paused'); E.resume(s, t);
       eq(E.reworkView(s).seconds, 20, 'a pause stops the countdown');
@@ -7883,6 +7883,48 @@
     });
     // Left alone, it is gone after 20 seconds of its own, whatever the speed.
     [SLOW, FAST].forEach(function (v) { const g = reworkGame(), s = g.s; s.timeSpeed = v; E.syncClock(s, g.t + 20400); assert(E.reworkView(s), 'up'); E.syncClock(s, g.t + 20700); eq(E.reworkView(s), null); eq(s.special.count.missed, 1); });
+  });
+
+  test('special: the Rework\'s clock stands still while the board can\'t be seen, and the week\'s end waits for it; a save in the middle keeps its hits and time', function () {
+    const g = reworkGame(), s = g.s; let t = g.t + 550 + 5000; E.syncClock(s, t); for (let i = 0; i < 7; i++) E.hitRework(s, t);
+    const left = s.special.rework.leftMs, sim = s.simMs; near(left, 15000, 'time left', 5);
+    E.holdSpecials(true);
+    try { t += 40000; E.syncClock(s, t); eq(s.special.rework.leftMs, left, 'its clock stood still'); assert(s.simMs > sim, 'the week ran on'); t += W(s) * 2; E.syncClock(s, t); eq(s.phase, 'running', 'the week waits'); eq(s.special.rework.leftMs, left); } finally { E.holdSpecials(false); }
+    const r = reload(s, t); eq(r.paused, true, 'back paused'); eq(r.special.rework.hits, 7); eq(r.special.rework.leftMs, left);
+    E.syncClock(r, t + 90000); eq(r.special.rework.leftMs, left, 'and it waits'); E.resume(r, t + 90000); for (let i = 0; i < 13; i++) E.hitRework(r, t + 90000); eq(r.special.count.kept, 1);
+    t += 15100; E.syncClock(s, t); eq(s.special.count.missed, 1); eq(s.phase, 'friday', 'then the week ends');
+  });
+
+  test('special: the Rework\'s way over the board: always whole inside its area, at its own speed, a turn on each hit and a dash after every 4th', function () {
+    const R = PM.rework; let seed = 7; const rand = function () { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    const bodies = [[{ l: -3, t: -3, r: 239, b: 193 }, { l: 70, t: -78, r: 166, b: 0 }, { l: -26, t: 84, r: 8, b: 136 }, { l: 228, t: 84, r: 262, b: 136 }], [{ l: -3, t: -3, r: 199, b: 127 }, { l: 74, t: -39, r: 122, b: 0 }, { l: -17, t: 55, r: 7, b: 92 }, { l: 189, t: 55, r: 213, b: 92 }]];
+    [[1392, 560, 0, R.DRIFT], [1053, 420, 0, R.DRIFT], [362, 380, 0, R.DRIFT_PHONE], [292, 190, 1, R.DRIFT_PHONE], [347, 230, 1, R.DRIFT_PHONE], [260, 178, 1, R.DRIFT_PHONE]].forEach(function (x) {
+      const at = x[0] + 'x' + x[1] + ': ', a = { l: 20, t: 100, r: 20 + x[0], b: 100 + x[1] }, e = R.extents(bodies[x[2]], -3), rg = R.range(a, e), flat = rg.b - rg.t < 40;
+      const inside = function (m, r, to) { assert(m.x + e.l >= to.l - 1e-6 && m.x + e.r <= to.r + 1e-6 && m.y + e.t >= to.t - 1e-6 && m.y + e.b <= to.b + 1e-6, at + 'whole inside: ' + [m.x, m.y]); };
+      assert(rg.r - rg.l > 15, at + 'room to move sideways: ' + (rg.r - rg.l));
+      for (let n = 0; n < 40; n++) {
+        const m = R.create(rg, rand); let dashes = 0, went = 0, cur = rg, area = a;
+        for (let hits = 1; hits <= 20; hits++) {
+          for (let i = 0; i < 25; i++) {
+            const x0 = m.x, y0 = m.y, was = m.dashing(), ms = 8 + rand() * 40; m.step(ms, cur, x[3]); inside(m, cur, area);
+            const d = Math.hypot(m.x - x0, m.y - y0); if (!was) { assert(d <= x[3] * ms / 1000 + 1e-6, at + 'never faster than its speed'); went = Math.max(went, d / ms * 1000); }
+          }
+          eq(m.hit(hits, cur), hits % 4 === 0, at + 'a dash after every 4th hit'); if (m.dashing()) { dashes++; let ms = 0; while (m.dashing()) { m.step(10, cur, x[3]); inside(m, cur, area); ms += 10; } eq(ms, 320); }
+          if (hits === 10) { area = { l: a.l + 5, t: a.t - 30, r: a.r - 5, b: a.b - 30 }; cur = R.range(area, e); m.keep(cur); inside(m, cur, area); } // the page was scrolled
+        }
+        eq(dashes, 5); near(went, x[3], at + 'its speed', 1);
+      }
+    });
+    const none = R.range({ l: 0, t: 0, r: 100, b: 50 }, { l: -20, t: -40, r: 220, b: 130 }), still = R.create(none, rand); still.step(100, none, 270); eq(still.x, none.l, 'no room at all: it stays in the middle');
+  });
+
+  test('special: the Rework\'s way over the board changes no rule and draws from no seeded stream', function () {
+    const play = function (moves) {
+      const g = reworkGame(), s = g.s, R = PM.rework, rg = { l: 0, t: 0, r: 900, b: 300 }, m = moves && R.create(rg, Math.random); let t = g.t + 600; E.syncClock(s, t);
+      for (let i = 1; i <= 20; i++) { t += 330; if (m) { for (let k = 0; k < 20; k++) m.step(16.5, rg, R.DRIFT); m.hit(i, rg); } E.syncClock(s, t); eq(E.hitRework(s, t).left, 20 - i); }
+      E.syncClock(s, t + W(s)); E.endWeek(s); return JSON.stringify(PM.save.encodeState(s));
+    };
+    eq(play(true), play(false)); eq(play(true), play(true));
   });
 
   test('special: a missed Rework: its line, the Subtotal, and the month and year totals agree; the Job returns next month', function () {

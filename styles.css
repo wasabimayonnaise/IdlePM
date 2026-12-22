@@ -15,7 +15,7 @@
   --gold: #FFD54A; --gold-light: #FFE28A; --gold-deep: #3A2F14; --gold-well: #1B1408; --gold-line: rgba(255,213,74,.4); --gold-dark: #C99A1E;
   --crystal: #39F2C3; --crystal-light: #8CF7DD; --crystal-deep: #123029;
   --boss: #FF4D6D; --boss-light: #FFB0BF; --boss-deep: #3A1426; --boss-line: rgba(255,77,109,.45); --boss-done: #5A1C34;
-  --rework: #FF4FB0; --rework-light: #FF8CCB; --rework-deep: #3A1230;
+  --rework-sheet: #000000; --rework-bone: #EFE8D2; --rework-gone: #332B52; --rework-eye: #B79BFF; --rework-late: #FF4D6D;
   --warn: #FF8A5C; --warn-deep: #2E1A22; --success: #5BE38A; --success-deep: #11291C; --alert-text: #FF9AAE; --scope-text: #FFC98A;
   --chip-raw: #5AB8FF; --chip-bonus: #FF6A8A;
   --tree-amber: #FFB547; /* tech tree line 2 (line 1 uses the blue #5AB8FF, line 3 brand-light, the start node brand) */
@@ -33,7 +33,7 @@
   --ink-line: #8A7FB5; --construction: rgba(90,184,255,0.17); --pencil: rgba(90,184,255,0.35);
   --press: inset 0 -4px 0 rgba(0,0,0,0.38); --pressed: inset 0 -1px 0 rgba(0,0,0,0.38); --trough: inset 0 4px 0 rgba(0,0,0,0.25);
   --glow-brand: 0 0 20px rgba(155,123,255,0.5); --glow-gold: 0 0 24px rgba(255,213,74,0.55); --glow-crystal: 0 0 22px rgba(57,242,195,0.35);
-  --glow-boss: 0 0 30px rgba(255,77,109,0.5); --glow-rework: 0 0 34px rgba(255,79,176,0.55); --frame: 0 30px 80px rgba(0,0,0,0.7);
+  --glow-boss: 0 0 30px rgba(255,77,109,0.5); --glow-rework: 0 0 44px 8px rgba(183,155,255,0.6); --frame: 0 30px 80px rgba(0,0,0,0.7);
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px;
   --radius-chip: 2px; --radius-sm: 2px; --radius-md: 0; --radius-lg: 0; --radius-xl: 0; --radius-2xl: 0; --radius-pill: 2px;
   /* 16.1 drafted corners: chamfer cuts (design/design-system.md, "Corners"). */
@@ -110,7 +110,7 @@ code { font-family: var(--font-mono); font-size: 12px; color: var(--ink-muted); 
 .balloon { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; border-radius: 50%; border: 1.2px solid currentColor;
   font: 700 9px/1 var(--font-mono); background: var(--bg-000); color: var(--ink-muted); }
 .balloon.n-neck { color: #fff; } .balloon.n-issue { color: var(--alert-text); } .balloon.n-report { color: var(--brand-light); }
-.balloon.n-goal { color: var(--success); } .balloon.n-tokens { color: var(--gold-light); } .balloon.n-rework { color: var(--rework-light); }
+.balloon.n-goal { color: var(--success); } .balloon.n-tokens { color: var(--gold-light); }
 .balloon[hidden] { display: none; }
 .pin { position: absolute; z-index: 2; pointer-events: none; }
 
@@ -164,7 +164,7 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .score-chip.raw b { background: var(--chip-raw); }
 /* The bonus chip is secondary to raw passings: small and outlined, in the Bonus counter's colours (design/components/Counter,
    the Surplus counter: a `gold` number on the panel's bg-100 inside a 2px line-100 outline, no glow). chip-bonus pink is
-   not used here: pink belongs to rework Jobs. */
+   not used. */
 .score-chip.bonus { flex: 0 0 auto; min-width: 104px; }
 .score-chip.bonus b { background: transparent; box-shadow: none; border: 2px solid var(--line-100); color: var(--gold); font-size: 18px; line-height: 20px; padding: 4px 12px; }
 .score-chip.total { flex: 1.4; }
@@ -417,16 +417,52 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .ret { margin-left: 5px; font: 700 9px/1 var(--font-mono); letter-spacing: .04em; color: var(--ink); }
 .bin-lost { color: var(--alert-text); margin-top: 4px; }
 .rw-missed td { color: var(--alert-text); }
-.rework { position: fixed; z-index: 5; display: flex; flex-direction: column; gap: 7px; width: 236px; padding: 12px 14px 14px; text-align: left; border: 3px solid var(--ink); border-radius: 0; background: #000; color: var(--ink);
-  font: 400 12px/16px var(--font-mono); touch-action: manipulation; cursor: pointer; user-select: none; -webkit-user-select: none; box-shadow: 0 8px 30px #000; }
+/* The Rework (Build 19 step 5; design/career-design/playable): a finished Job back from the dead, over the board. Black sheet,
+   straight-cut bones, lit from behind. ui.js moves it; #rework-area cuts it off at the edge of the board's columns. */
+#rework-area { position: fixed; inset: 0; z-index: 5; pointer-events: none; }
+.rework { --eye: var(--rework-eye); position: fixed; left: 0; top: 0; display: block; width: 236px; min-width: 0; min-height: 0; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; color: #fff; text-align: left; font: 400 12px/16px var(--font-mono);
+  pointer-events: auto; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; will-change: transform; }
 .rework[hidden] { display: none; }
-.rework > * { pointer-events: none; }
-.rework:hover, .rework:active { background: #000; color: var(--ink); transform: none; }
+.rework:hover, .rework:active { background: none; box-shadow: none; color: #fff; }
 .rework[aria-disabled="true"] { cursor: default; }
-.rw-top { display: flex; justify-content: space-between; font: 700 16px/18px var(--font-mono); }
-.rw-hits { font: 700 20px/22px var(--font-mono); }
-.rw-pips { display: flex; gap: 4px; flex-wrap: wrap; }
-.rw-risk { color: var(--ink-muted); }
+.rework::before { content: ""; position: absolute; inset: -14px; } /* a press this near still counts */
+.rework:focus-visible { outline: 3px solid #fff; outline-offset: 5px; }
+.rw-body { display: block; position: relative; }
+.rw-rays { position: absolute; z-index: -1; left: 50%; top: 35%; width: 460px; height: 460px; margin: -230px; pointer-events: none;
+  background: repeating-conic-gradient(from 0deg, rgba(239,232,210,.42) 0 1.2deg, transparent 1.2deg 10deg, rgba(183,155,255,.4) 10deg 13deg, transparent 13deg 22deg);
+  -webkit-mask: radial-gradient(circle, #000 36%, transparent 68%); mask: radial-gradient(circle, #000 36%, transparent 68%); animation: rw-rays 24s linear infinite; }
+@keyframes rw-rays { to { transform: rotate(360deg); } }
+.rw-sheet { display: flex; flex-direction: column; gap: 7px; padding: 0 11px 13px; background: var(--rework-sheet); box-shadow: 0 0 0 3px var(--rework-bone), var(--glow-rework); }
+.rw-tag { display: flex; justify-content: space-between; align-items: center; margin: 0 -11px; padding: 6px 11px; border-bottom: 2px solid var(--rework-bone); color: var(--rework-bone); font: 700 11px/16px var(--font-mono); letter-spacing: .1em; white-space: nowrap; }
+.rw-sec { font-size: 16px; letter-spacing: 0; }
+.rw-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 6px; }
+.rw-id, .rw-left { color: var(--ink-muted); font: 700 10px/12px var(--font-mono); letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
+.rw-num { font: 700 26px/28px var(--font-mono); color: var(--rework-bone); }
+.rw-job { font: 500 12px/15px var(--font-display); }
+.rw-bones { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px 3px; }
+.rw-bones i { height: 20px; background: var(--rework-bone); } .rw-bones i.x { background: var(--rework-gone); }
+.rw-bones i, .sfx-bone, .ret-bone { clip-path: polygon(0 0,38% 8%,50% 0,62% 8%,100% 0,92% 22%,68% 28%,68% 72%,92% 78%,100% 100%,62% 92%,50% 100%,38% 92%,0 100%,8% 78%,32% 72%,32% 28%,8% 22%); }
+.rw-clock { height: 5px; background: var(--bg-300); } .rw-clock i { display: block; height: 100%; background: var(--rework-bone); }
+.rework svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: var(--rework-bone); stroke: var(--rework-sheet); stroke-width: 2; stroke-linejoin: miter; }
+.rw-skull { position: absolute; width: 96px; height: 77px; left: calc(50% - 48px); bottom: calc(100% + 1px); filter: drop-shadow(0 0 10px rgba(183,155,255,.8)); }
+.rw-skull .hole { fill: var(--rework-sheet); } .rw-skull .ln2 { fill: none; stroke-width: 1.6; }
+.rw-skull .eye { fill: var(--eye); stroke: none; filter: drop-shadow(0 0 5px var(--eye)); animation: rw-eye 1.6s steps(2) infinite; }
+.rw-skull .jaw { animation: rw-jaw .7s cubic-bezier(.4,0,.6,1) infinite; }
+@keyframes rw-eye { 50% { opacity: .55; } }
+@keyframes rw-jaw { 0%, 60%, 100% { transform: none; } 75% { transform: translateY(-6px); } }
+.rw-hand { position: absolute; z-index: 1; width: 34px; height: 52px; top: 44%; left: -26px; } .rw-hand.r { left: auto; right: -26px; } .rw-hand.r svg { transform: scaleX(-1); }
+.rework.late { --eye: var(--rework-late); } .rework.late .rw-clock i { background: var(--rework-late); } .rework.late .rw-sec { color: var(--alert-text); } .rework.late .jaw { animation-duration: .25s; }
+.rework.still :is(.rw-rays, .eye, .jaw) { animation-play-state: paused; }
+.rework.calm :is(.rw-rays, .eye, .jaw) { animation: none; }
+/* A low column (a short phone): a small skull and a lower sheet, so it still fits and can move sideways. */
+.rework.short { width: 196px; }
+.rework.short .rw-sheet { gap: 4px; padding-bottom: 8px; } .rework.short .rw-tag { padding: 2px 11px; } .rework.short .rw-num { font-size: 20px; line-height: 20px; } .rework.short .rw-hub { display: none; }
+.rework.short .rw-bones { gap: 3px; } .rework.short .rw-bones i { height: 13px; } .rework.short .rw-clock { height: 4px; }
+.rework.short .rw-skull { width: 48px; height: 38px; left: calc(50% - 24px); } .rework.short .rw-hand { width: 24px; height: 37px; left: -17px; } .rework.short .rw-hand.r { left: auto; right: -17px; }
+/* On the Job that comes back: a small bone beside "returned". */
+/* In a narrow column it goes under the Job's number, so the passings stay whole. */
+.tile-id:has(.ret) { display: flex; flex-wrap: wrap; align-items: center; row-gap: 3px; min-width: 0; flex: 0 1 auto; } .ret { white-space: nowrap; }
+.ret-bone { display: inline-block; width: 6px; height: 13px; margin: -3px 5px -3px 2px; vertical-align: middle; background: var(--rework-bone); transform: rotate(35deg); }
 .qtile.has-grip { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 6px; padding-left: 4px; }
 .qtile.has-grip > .grip { grid-row: 1 / span 2; align-self: center; }
 .grip { flex: none; width: 18px; height: 28px; min-height: 28px; padding: 0; border-radius: 0; color: var(--ink-dim); background: transparent; box-shadow: none;
@@ -548,6 +584,9 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .sfx { position: absolute; }
 .sfx-spark { height: 2px; transform-origin: 0 50%; }
 .sfx-chunk { background: var(--boss); box-shadow: inset 0 3px 0 rgba(255,255,255,.28); }
+.sfx-bone { width: 12px; height: 30px; background: var(--rework-bone); }
+.sfx-crack { width: 320px; height: 40px; margin: -20px 0 0 -160px; } .sfx-crack svg { display: block; width: 100%; fill: none; stroke: var(--rework-bone); stroke-width: 3; filter: drop-shadow(0 0 8px var(--rework-eye)); }
+.sfx-sink .rework { pointer-events: none; } .sfx-stamp { z-index: 1; } /* over the bones and the one that drops back */
 .sfx-flash { inset: 0; }
 .sfx-word { font: 700 26px/1 var(--font-mono); white-space: nowrap; text-shadow: 2px 2px 0 var(--on-brand), -1px -1px 0 var(--on-brand), 1px -1px 0 var(--on-brand), -1px 1px 0 var(--on-brand); }
 .sfx-band { left: -6%; right: -6%; top: 46%; padding: 16px 0; text-align: center; font: 700 clamp(24px, 5vw, 62px)/1 var(--font-display); letter-spacing: .04em; color: var(--on-brand); background: var(--boss);
@@ -1267,7 +1306,7 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   .stab.cleared .badge { border-color: var(--gold); color: var(--gold); font-size: 16px; }
   .stab.cleared.on .badge { background: var(--gold); color: var(--on-brand); }
   .stab.cleared.on::after { border-top-color: var(--gold); }
-  .tile.sp { padding: 12px 12px 14px; } .tile.sp .sp-strip { margin: -12px -12px 0; padding: 7px 12px; } .sp-hp { height: 18px; } .sfx-stamp { padding: 16px; }
+  .tile.sp { padding: 12px 12px 14px; } .tile.sp .sp-strip { margin: -12px -12px 0; padding: 7px 12px; } .sp-hp { height: 18px; } .sfx-stamp { padding: 16px; } .sfx-stamp[data-test="rework-missed"] small { width: min-content; min-width: 100%; white-space: normal; }
   .deck.says { position: sticky; bottom: 0; z-index: 3; } /* a bumped Job's name shows even when the pile is below the fold */
   #h-msg.two { position: relative; inset: auto; z-index: 3; height: 40px; margin: 3px 0 -5px; }
   .stab-n { font-size: 9px; line-height: 10px; white-space: nowrap; }

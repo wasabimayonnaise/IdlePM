@@ -362,7 +362,7 @@ class Game {
       const s = await this.status();
       if (s.screen) await this.noScroll(); // every popup met in play fits its frame
       if (await this.run(done, ...(args || []))) return;
-      if (!s.screen && await this.run(() => { const r = document.querySelector('[data-test="rework"]'); return !!r && !r.hidden; })) await this.page.type('rrrrrrrrrrrrrrrrrrrr'); // 20 hits: a week can't end before it
+      if (!s.screen && await this.run(() => { const r = document.querySelector('[data-test="rework"]'); return !!r && !r.hidden; })) for (let i = 0; i < 8 && await this.run(() => !document.querySelector('[data-test="rework"]').hidden); i++) { await this.page.type('rrrr'); await sleep(420); } // 20 hits, a dash after every 4: a week can't end before it
       if (s.screen === 'issue' && !opts.stopAtIssue) await this.choose('issue-safe', 0, 'issue-confirm');
       else if (s.screen === 'issue-result') await this.click('issue-result-continue');
       else if (s.screen === 'opening') await this.choose('opening-pick', 0, 'opening-take');
@@ -6620,7 +6620,7 @@ flows['issues-old-saves'] = async function (env) {
 };
 const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
   'start-first', 'start-continue', 'start-newrun', 'start-replace', 'start-play-seed', 'start-skip', 'start-popups', 'start-menu', 'start-menu-import',
-  'cut-corners', 'messages-no-push', 'one-line-labels', 'hover-and-speeds', 'step1-fixes', 'phone-step1-fixes', 'popup-scrollbar', 'special-jobs', 'special-rework', 'phone-special', 'escalation-look', 'escalation-narrow', 'escalation-pile', 'phone-escalation', 'phone-escalation-2', 'golden-look', 'golden-narrow', 'phone-golden', 'phone-golden-2'];
+  'cut-corners', 'messages-no-push', 'one-line-labels', 'hover-and-speeds', 'step1-fixes', 'phone-step1-fixes', 'popup-scrollbar', 'special-jobs', 'special-rework', 'phone-special', 'escalation-look', 'escalation-narrow', 'escalation-pile', 'phone-escalation', 'phone-escalation-2', 'golden-look', 'golden-narrow', 'phone-golden', 'phone-golden-2', 'rework-look', 'rework-sizes', 'phone-rework', 'phone-rework-2'];
 // Opt-in (17.0 step 7; not in the default run): draft-fit (about 7 minutes; run it when card layouts change and once before a
 // release) and name-widths (measures card names for the name-fit unit test; run it after adding or renaming cards).
 
@@ -7165,7 +7165,7 @@ const pageSpecial = () => { const s = window.idlePMState, E = window.IdlePM.engi
     msg: document.querySelector('[data-test="hud-message"]').textContent, rework: E.reworkView(s), count: s.special.count, phase: s.phase, paused: s.paused, week: s.week }; };
 // Text of the visible special tiles that is cut off or outside its tile, and tiles that spill out of their column.
 const pageSpecialFit = () => { const out = []; document.querySelectorAll('.sp, #rework:not([hidden])').forEach((t) => { if (!t.offsetParent && t.id !== 'rework') return; const b = t.getBoundingClientRect();
-  t.querySelectorAll('.sp-head, .sp-head *, .sp-strip *, .sp-lab *, .sp-line, .sp-word, .tile-id, .rw-top *, .rw-job, .rw-hits, .rw-risk').forEach((e) => { const r = e.getBoundingClientRect(); if (r.width && (r.right > b.right + .5 || r.left < b.left - .5 || r.bottom > b.bottom + .5 || e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline')) out.push(e.className + ': ' + e.textContent); });
+  t.querySelectorAll('.sp-head, .sp-head *, .sp-strip *, .sp-lab *, .sp-line, .sp-word, .tile-id, .rw-tag *, .rw-top *, .rw-job, .rw-left').forEach((e) => { const r = e.getBoundingClientRect(); if (r.width && (r.right > b.right + .5 || r.left < b.left - .5 || r.bottom > b.bottom + .5 || e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline')) out.push(e.className + ': ' + e.textContent); });
   if (b.left < 0 || b.right > innerWidth) out.push('outside the screen'); }); return { out, page: document.documentElement.scrollWidth - innerWidth }; };
 async function specialStart(g, kind, w, h, phone) {
   if (phone) { g.touch = true; await g.page.mobileViewport(w, h); } else await g.page.viewport(w, h);
@@ -7245,10 +7245,10 @@ flows['special-rework'] = async function (env) {
   const box = () => g.run(() => { const e = document.querySelector('[data-test="rework"]'), r = e.getBoundingClientRect(), b = document.querySelector('#board').getBoundingClientRect(), p = document.querySelector('#perks').getBoundingClientRect(), k = document.querySelector('#dock').getBoundingClientRect();
     const hit = (q) => r.left < q.right && r.right > q.left && r.top < q.bottom && r.bottom > q.top;
     return { hidden: e.hidden, text: e.innerText.replace(/\s+/g, ' '), focus: document.activeElement === e, inBoard: r.left >= b.left && r.right <= b.right && r.top >= b.top, over: hit(p) || hit(k), x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
-  let b = await box(); env.check(!b.hidden && !b.focus && b.inBoard && !b.over && /REWORK/.test(b.text) && /20 hits left/.test(b.text), 'over the board, the focus left alone: ' + JSON.stringify(b));
+  let b = await box(); env.check(!b.hidden && !b.focus && b.inBoard && !b.over && /REWORK/.test(b.text) && /20 BONES LEFT/.test(b.text), 'over the board, the focus left alone: ' + JSON.stringify(b));
   await abShot(env, g, saved, 'rework-desktop');
   await g.page.key('Tab'); b = await box(); env.check(b.focus, 'the next Tab stop');
-  await g.page.key('Enter'); await g.page.key('Space'); await g.page.click(b.x, b.y); await g.page.type('r'); await g.page.type('R'); await sleep(80);
+  const on = async () => { b = await box(); await g.page.click(b.x, b.y); }; await g.page.key('Enter'); await g.page.key('Space'); await on(); await g.page.type('r'); await sleep(450); await g.page.type('R'); await sleep(80);
   v = await g.run(pageSpecial); env.check(v.rework.left === 15, 'Enter, Space, a click, r and R: five hits (' + v.rework.left + ' left)');
   await g.run(() => { const s = (o) => document.body.dispatchEvent(new KeyboardEvent('keydown', Object.assign({ key: 'r', bubbles: true, cancelable: true }, o))); s({ ctrlKey: true }); s({ metaKey: true }); s({ altKey: true }); s({ repeat: true }); });
   env.check((await g.run(pageSpecial)).rework.left === 15, 'not with Ctrl, Cmd or Alt, nor by holding the key');
@@ -7256,7 +7256,7 @@ flows['special-rework'] = async function (env) {
   // A reload in the middle keeps the hits and the seconds, paused; no hit counts while paused.
   const sec = (await g.run(pageSpecial)).rework.seconds; await g.page.reload(); await g.waitStart(); await g.click('start-continue'); await g.waitNoScreen(); await sleep(250);
   v = await g.run(pageSpecial); env.check(v.paused && v.rework && v.rework.left === 15 && Math.abs(v.rework.seconds - sec) <= 1, 'a reload keeps it, paused: ' + JSON.stringify(v.rework)); await g.page.type('r'); env.check((await g.run(pageSpecial)).rework.left === 15, 'no hit while paused');
-  await g.click('pause'); for (let i = 0; i < 15; i++) await g.page.type('r'); await sleep(300);
+  await g.click('pause'); await sleep(100); for (let i = 5; i < 20; i++) { await g.page.type('r'); if (i % 4 === 3) await sleep(420); } await sleep(300);
   v = await g.run(pageSpecial); env.check(!v.rework && v.count.kept === 1 && /^Rework cleared: Job-\d+ keeps its [\d,]+ passings\.$/.test(v.msg) && (await box()).hidden, '20 hits keep the passings: ' + v.msg);
   // Missed: the bin, the report's line, the Subtotal, the month.
   g = await env.game(); await specialStart(g, 'rework', 1440, 900);
@@ -7590,5 +7590,98 @@ flows['phone-golden'] = async function (env) { await goldenPhone(env, [[390, 844
 flows['phone-golden'].timeout = 200000;
 flows['phone-golden-2'] = async function (env) { await goldenPhone(env, [[320, 640], [412, 915]]); };
 flows['phone-golden-2'].timeout = 200000;
+
+// ---------- the Rework's look, movement and effects (Build 19 step 5) ----------
+const pageRw = () => { const s = window.idlePMState, el = document.querySelector('#rework'), v = window.IdlePM.engine.reworkView(s), q = (k) => el.querySelector(k), up = !el.hidden, box = (e) => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
+  const parts = up ? ['.rw-sheet', '.rw-skull', '.rw-hand', '.rw-hand.r'].map((k) => box(q(k))) : [], o = up ? { l: Math.min(...parts.map((p) => p.l)), t: Math.min(...parts.map((p) => p.t)), r: Math.max(...parts.map((p) => p.r)), b: Math.max(...parts.map((p) => p.b)) } : null;
+  const no = Array.from(document.querySelectorAll('#hud > *, #stage-tabs .stab, .col-head, #dock, #dock button, #perks .pcard, #perks .chip, #perks .mcard, #titleblock, #h-msg')).filter((e) => { const x = box(e); return up && x.r > x.l && x.b > x.t && x.l < o.r - 1 && x.r > o.l + 1 && x.t < o.b - 1 && x.b > o.t + 1; }).map((e) => e.id || e.className);
+  const fx = (k) => document.querySelectorAll(k).length, stamp = document.querySelector('.sfx-stamp'), sr = up && box(q('.rw-sheet'));
+  return { up, v, body: o, over: no, off: up ? !(o.l >= 0 && o.t >= 0 && o.r <= innerWidth && o.b <= innerHeight) : false, x: up ? (sr.l + sr.r) / 2 : 0, y: up ? (sr.t + sr.b) / 2 : 0, sheet: sr, cls: el.className, text: up ? el.innerText.replace(/\s+/g, ' ') : '', gone: up ? el.querySelectorAll('.rw-bones .x').length : 0, all: up ? el.querySelectorAll('.rw-bones i').length : 0,
+    eye: up ? getComputedStyle(q('.eye')).fill : '', bar: up ? getComputedStyle(q('.rw-clock i')).backgroundColor : '', sec: up ? getComputedStyle(q('.rw-sec')).color : '', jaw: up ? getComputedStyle(q('.jaw')).animationName + ' ' + getComputedStyle(q('.jaw')).animationDuration + ' ' + getComputedStyle(q('.jaw')).animationPlayState : '', rise: up ? el.getAnimations({ subtree: true }).filter((a) => a.id === 'rw-rise').length : 0, jolt: up ? q('.rw-body').getAnimations().filter((a) => a.id !== 'rw-rise').length : 0,
+    bones: fx('.sfx-bone'), sparks: fx('.sfx-spark'), crack: fx('.sfx-crack'), sink: fx('.sfx-sink'), bubbles: fx('.fx-bubble'), stamp: stamp ? stamp.innerText.replace(/\s+/g, ' ') : '', kind: stamp ? stamp.dataset.test : '', left: s.special.rework ? s.special.rework.leftMs : 0, focus: document.activeElement === el, msg: document.querySelector('[data-test="hud-message"]').textContent, sr: document.querySelector('#queue-status').textContent, scroll: document.documentElement.scrollWidth - innerWidth }; };
+// Another Rework at once (the same Job): from its first moment, or already up.
+const pageRwAgain = () => { const s = window.idlePMState; s.special.rework = null; s.jobs.forEach((j) => { delete j.roseYear; }); s.simMs = Math.min(s.simMs, .3 * window.IdlePM.engine.weekMs(s)); s.special.today.reworkAt = s.simMs + 320 * s.timeSpeed; };
+// Its way for ms milliseconds, a look every frame: how far out of place or over something it ever was, and how it went.
+const pageRwWatch = async (ms) => { const el = document.querySelector('#rework'), out = [], pts = [], end = performance.now() + ms; const place = () => el.style.transform.match(/translate\(([-\d.]+)px, ?([-\d.]+)px/).slice(1).map(Number); await new Promise((done) => { const f = (t) => { if (el.hidden) return done(); const r = window.__rw(); if (r.off || r.over.length) out.push([r.over.join(), JSON.stringify(r.body)]); pts.push([t, ...place()]); if (performance.now() < end) requestAnimationFrame(f); else done(); }; requestAnimationFrame(f); });
+  let far = 0, best = 0; for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2]), dt = pts[i][0] - pts[i - 1][0]; far += d; if (dt > 0) best = Math.max(best, d / dt * 1000); } return { out: out.slice(0, 2), bad: out.length, n: pts.length, far: Math.round(far), speed: Math.round(far / (pts[pts.length - 1][0] - pts[0][0]) * 1000), w: Math.round(Math.max(...pts.map((p) => p[1])) - Math.min(...pts.map((p) => p[1]))), h: Math.round(Math.max(...pts.map((p) => p[2])) - Math.min(...pts.map((p) => p[2]))) }; };
+const rwTools = (g) => g.run('window.__rw = ' + pageRw.toString());
+// A picture of the Rework and the effects at one moment: a still copy of both is held while it is taken.
+async function rwShot(env, g, saved, name, ms) {
+  if (!env.shots) return;
+  await g.run((ms) => { const c = document.createElement('div'); c.id = 'fx-still'; c.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:31;overflow:hidden';
+    const a = document.querySelector('#rework-area'), l = document.querySelector('#fx-layer'), k = a.cloneNode(true), was = [a.querySelector('.rework'), a.querySelector('.rw-body')], now = [k.querySelector('.rework'), k.querySelector('.rw-body')]; was.forEach((e, i) => { if (!e) return; e.getAnimations().forEach((x) => { x.pause(); x.currentTime = Math.min(ms, x.effect.getTiming().duration * .9); }); const cs = getComputedStyle(e); now[i].style.transform = cs.transform; now[i].style.clipPath = cs.clipPath; }); k.style.zIndex = 'auto'; k.querySelectorAll('[id]').forEach((e) => e.removeAttribute('id')); c.append(k);
+    const f = l.cloneNode(false); f.removeAttribute('id'); f.style.cssText = 'position:absolute;inset:0'; Array.from(l.children).forEach((e) => { e.getAnimations().forEach((x) => { x.pause(); x.currentTime = Math.min(e.classList.contains('sfx-spark') ? 60 : ms, x.effect.getTiming().duration * .9); }); const cs = getComputedStyle(e), n = e.cloneNode(true); n.style.transform = cs.transform; n.style.opacity = cs.opacity; f.append(n); const b = e.querySelector('.rw-body'); if (b) { b.getAnimations().forEach((x) => { x.pause(); x.currentTime = ms; }); n.querySelector('.rw-body').style.transform = getComputedStyle(b).transform; } }); c.append(f);
+    a.style.visibility = l.style.visibility = 'hidden'; document.body.append(c); }, ms);
+  await abShot(env, g, saved, name); await g.run(() => { document.querySelector('#fx-still').remove(); document.querySelector('#rework-area').style.visibility = document.querySelector('#fx-layer').style.visibility = ''; document.getAnimations().forEach((a) => { if (a.playState === 'paused') a.play(); }); });
+}
+// Hits it where it is, n times, each at a fresh look, waiting out the dashes.
+async function rwHit(g, n, phone) { for (let i = 0; i < n; i++) { const p = await g.run(() => { const r = window.__rw(); return [r.x, r.y, r.v && r.v.hits]; }); if (p[2] === null || p[2] === undefined) return; if (phone) await g.page.tap(p[0], p[1]); else await g.page.click(p[0], p[1]); if ((p[2] + 1) % 4 === 0) await sleep(420); } }
+const rwUp = async (g) => { await g.run(pageRwAgain); await g.waitFor(() => window.idlePMState.special.rework && !document.querySelector('#rework').hidden, [], 6000, 'a Rework rises'); };
+async function reworkLook(env, sizes, phone) {
+  const saved = [];
+  for (const [w, h] of sizes) {
+    const at = (phone ? 'phone ' : '') + w + 'x' + h + ': ', main = w === (phone ? 390 : 1440), sfx = phone ? '-' + w : '-desktop', shot = main || (phone && w === 320), g = phone ? await env.touchGame() : await env.game(); await specialStart(g, 'rework', w, h, phone); await rwTools(g);
+    let v = await g.run(pageRw), fit = await g.run(pageSpecialFit);
+    env.check(/^REWORK \d+s JOB-\d+ [\d,]+ .+ 20 BONES LEFT$/i.test(v.text) && v.all === 20 && !v.gone && !fit.out.length && fit.page <= 0, at + 'every word whole: ' + v.text + JSON.stringify(fit)); env.check(!v.focus && v.sheet.r - v.sheet.l > 150, at + 'it does not take the focus');
+    // It goes its way: inside its area, over nothing, at its speed.
+    let m = await g.run(pageRwWatch, 1500); env.check(!m.bad && m.n > 20 && m.w > 12 && m.speed > 60 && m.speed <= (phone ? 170 : 270) * 1.06, at + 'it drifts, whole on the board and over nothing: ' + JSON.stringify(m)); if (v.cls.includes('short')) env.note(at + 'small skull, room ' + m.w + 'x' + m.h);
+    // From its first moment: the crack, the climb, a hit counts; no drift until it is up.
+    await rwUp(g); v = await g.run(pageRw); env.check(v.rise === 2 && v.crack === 1 && v.v.rising, at + 'it climbs out of a crack ' + JSON.stringify([v.rise, v.crack, v.v]));
+    env.check(phone ? /Rework: Job-\d+ rises\. 20 hits in 20 seconds \(R key\)\./.test(v.sr) : /\(R key\)/.test(v.msg), at + 'announced with its key: ' + (phone ? v.sr : v.msg)); if (shot && w !== 320) await rwShot(env, g, saved, 'rework-rising' + sfx, 330);
+    await rwUp(g); await g.page.type('r'); v = await g.run(pageRw); env.check(v.v.left === 19, at + 'hit while it rises ' + JSON.stringify(v.v)); await sleep(900);
+    // Hits: a bone off, bones and sparks, a jolt, no number; the 4th sends it off, out of reach on its way.
+    await rwHit(g, 2, phone); v = await g.run(pageRw); env.check(v.v.left === 17 && v.gone === 3 && /17 BONES LEFT/.test(v.text) && v.bones >= 1 && v.sparks >= 4 && !v.bubbles, at + 'a hit knocks a bone off: ' + JSON.stringify([v.v.left, v.gone, v.bones, v.sparks, v.bubbles]));
+    const dash = await g.run(async () => { const el = document.querySelector('#rework'), hit = () => { const r = window.__rw(); el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: r.x, clientY: r.y })); }, key = () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true, cancelable: true })); const a = window.__rw(); hit(); const jolt = window.__rw().jolt; hit(); key(); hit(); const mid = window.__rw().v.left, t = performance.now(); let end = null, hold = 0; while (performance.now() - t < 700) { await new Promise((f) => requestAnimationFrame(f)); if (end === null) { key(); if (window.__rw().v.left < mid) end = performance.now() - t; } } const b = window.__rw(); return { mid, end: Math.round(end), left: b.v.left, jolt, far: Math.round(Math.hypot(b.x - a.x, b.y - a.y)) }; });
+    env.check(dash.mid === 16 && dash.end >= 300 && dash.end < 480 && dash.jolt >= 1, at + 'after the 4th hit it dashes, and nothing hits it for 0.32 s: ' + JSON.stringify(dash));
+    // 14 px around it count; further out the press is the board's.
+    const near = await g.run(() => { const r = document.querySelector('.rw-sheet'), el = document.querySelector('#rework'), w = r.offsetWidth, h = r.offsetHeight, m = new DOMMatrix(getComputedStyle(el).transform), at = (x, y) => { const c = Math.cos(-3 * Math.PI / 180), n = Math.sin(-3 * Math.PI / 180), dx = x - w / 2, dy = y - h / 2, bx = parseFloat(el.style.transform.match(/translate\(([-\d.]+)px/)[1]) + w / 2, by = parseFloat(el.style.transform.match(/, ?([-\d.]+)px\)/)[1]) + h / 2; const e = document.elementFromPoint(bx + dx * c - dy * n, by + dx * n + dy * c); return !!e && !!e.closest('#rework'); }; return [[-11, 20], [w + 11, 20], [w - 20, -11], [-22, 20], [w + 22, 20]].map(([x, y]) => at(x, y)); }); env.check(near.join() === 'true,true,true,false,false', at + 'a press up to 14 px beside it counts, not further ' + near);
+    if (shot) { const n = (await g.run(pageRw)).v.left; for (let i = 0; i < 3; i++) await g.run(() => { const r = window.__rw(); document.querySelector('#rework').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: r.x - 40 + Math.random() * 80, clientY: r.y - 20 })); }); await rwShot(env, g, saved, phone && w === 320 ? 'rework-320' : 'rework-mid-fight' + sfx, 300); }
+    // Paused, or under a popup or the perk sheet: everything stands still, and goes on after it.
+    const frozen = async (what) => { await sleep(120); const a = await g.run(pageRw), pa = await g.run(() => document.querySelector('#rework').style.transform); await sleep(500); const b = await g.run(pageRw), pb = await g.run(() => document.querySelector('#rework').style.transform); env.check(pa === pb && a.left === b.left && /paused$/.test(b.jaw) && b.up, at + what + ': it and its clock stand still ' + JSON.stringify([a.left, b.left, b.jaw])); };
+    const press = (k) => phone ? g.tap(k) : g.click(k);
+    await rwUp(g); await sleep(200); await press('pause'); await frozen('paused while it rises'); await press('pause'); await sleep(800);
+    await press('menu-button'); await frozen('under the Menu'); await g.page.key('Escape'); await g.waitNoScreen(); await sleep(250);
+    if (phone) { await g.run(() => document.querySelector('#h-perks').click()); await sleep(200); const sim = await g.run(() => window.idlePMState.simMs); await frozen('under the perk sheet'); env.check(await g.run(() => window.idlePMState.simMs) > sim, at + 'while the week runs on'); await g.run(() => document.querySelector('[data-perks-close]').click()); await sleep(200); }
+    m = await g.run(pageRwWatch, 500); env.check(m.far > 15 && !m.bad, at + 'and then it goes on ' + JSON.stringify(m));
+    // The last 6 seconds.
+    v = await g.run(pageRw); env.check(v.eye === 'rgb(183, 155, 255)' && / 0\.7s running$/.test(v.jaw) && !/late/.test(v.cls), at + 'violet eyes first'); await g.run(() => { window.idlePMState.special.rework.leftMs = 5600; }); await sleep(300); v = await g.run(pageRw);
+    env.check(v.eye === 'rgb(255, 77, 109)' && v.bar === 'rgb(255, 77, 109)' && v.sec === 'rgb(255, 154, 174)' && / 0\.25s running$/.test(v.jaw), at + 'the last 6 seconds in red, a faster jaw ' + JSON.stringify([v.eye, v.bar, v.sec, v.jaw])); if (main) await rwShot(env, g, saved, 'rework-last-seconds' + sfx, 100);
+    // Kept: it bursts into bones; the stamp.
+    await rwUp(g); await sleep(700); await g.run(() => { window.idlePMState.special.rework.hits = 18; }); await sleep(250); await rwHit(g, 1, phone); await g.page.type('r'); await sleep(60); v = await g.run(pageRw); env.check(!v.up && v.bones > 15 && /^LAID TO REST [\d,]+ passings kept$/.test(v.stamp), at + 'it bursts into bones: ' + v.bones + ', ' + v.stamp);
+    const inScreen = () => g.run(() => { const e = document.querySelector('.sfx-stamp'), a = e.getAnimations()[0]; a.pause(); a.currentTime = 500; const r = e.getBoundingClientRect(); a.play(); return [Math.round(r.left), Math.round(innerWidth - r.right)]; }); let st = await inScreen(); env.check(st[0] >= 0 && st[1] >= 0, at + 'the stamp is whole ' + st); if (main) await rwShot(env, g, saved, 'rework-laid-to-rest' + sfx, 330); await sleep(2600);
+    // Missed: back into a crack; its stamp waits for a popup.
+    const miss = async () => { await rwUp(g); await sleep(1100); return g.run(async () => { window.idlePMState.special.rework.leftMs = 60; while (!document.querySelector('#rework').hidden) await new Promise((f) => setTimeout(f, 10)); await new Promise((f) => setTimeout(f, 30)); return window.__rw(); }); }; if (main) { await miss(); await rwShot(env, g, saved, 'rework-got-away' + sfx, 230); await sleep(2700); }
+    v = await miss(); env.check(v.sink === 1 && v.crack === 1 && /^IT GOT AWAY −[\d,]+ passings · rises next month$/.test(v.stamp), at + 'it drops back: ' + v.stamp); st = await inScreen(); env.check(st[0] >= 0 && st[1] >= 0, at + 'its stamp is whole ' + st);
+    await press('menu-button'); await sleep(300); env.check(!(await g.run(pageRw)).stamp, at + 'a popup hides the stamp'); await g.page.key('Escape'); await g.waitNoScreen(); await sleep(250); env.check((await g.run(pageRw)).kind === 'rework-missed', at + 'and it starts again after it');
+    // The Job that comes back.
+    await g.run(() => { const s = window.idlePMState, j = s.jobs.find((x) => x.stage === 'ce'); j.returned = true; }); await sleep(400); const ret = await g.run(() => { const e = Array.from(document.querySelectorAll('[data-test="returned"]')).find((x) => x.offsetParent), b = e && e.querySelector('.ret-bone').getBoundingClientRect(), t = e && e.closest('.job, .qtile').getBoundingClientRect(); return e && { text: e.textContent, w: b.width, in: b.left >= t.left && e.getBoundingClientRect().right <= t.right }; }); env.check(ret && ret.text === 'returned' && ret.w > 4 && ret.in, at + 'a bone beside "returned" ' + JSON.stringify(ret)); if (main) { await sleep(2400); await abShot(env, g, saved, 'rework-returned' + sfx); }
+  }
+  if (saved.length) env.note('screenshots: ' + saved.join(', '));
+}
+flows['rework-look'] = async function (env) { await reworkLook(env, [[1440, 900]], false); };
+flows['rework-look'].timeout = 200000;
+flows['rework-sizes'] = async function (env) {
+  const saved = [];
+  // Every window it may meet: whole, over nothing, and with the page scrolled or the window changed under it.
+  let g = await env.game(); await specialStart(g, 'rework', 1366, 768); await rwTools(g);
+  for (const [w, h] of [[1366, 768], [1280, 720], [1101, 900], [1920, 1080], [1024, 768], [800, 900]]) {
+    await g.page.viewport(w, h); await sleep(300); await g.run(pageRwAgain); await sleep(900); const m = await g.run(pageRwWatch, 1200); env.check(!m.bad && m.w > 60, w + 'x' + h + ': whole on the board, over nothing ' + JSON.stringify(m));
+    const y = await g.run(() => { window.scrollTo(0, 160); return window.scrollY; }); await sleep(120); if (y) { const n = await g.run(pageRwWatch, 500); env.check(!n.bad, w + 'x' + h + ': and with the page scrolled ' + JSON.stringify([y, n])); await g.run(() => window.scrollTo(0, 0)); }
+  }
+  // Another browser tab in front: it waits, the week runs on. And the returned mark in the narrowest columns.
+  const hide = (on) => g.run((on) => { if (on) Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); else delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); return [window.idlePMState.special.rework.leftMs, window.idlePMState.simMs]; }, on);
+  await g.page.viewport(1101, 900); await rwUp(g); await sleep(800); const h0 = await hide(true); await sleep(900); const h1 = await hide(false); env.check(Math.abs(h0[0] - h1[0]) < 2 && h1[1] > h0[1], 'in another tab its clock stands still while the week runs ' + JSON.stringify([h0, h1]));
+  await g.run(() => window.idlePMState.jobs.forEach((j) => { j.returned = true; })); await sleep(400); const ret = await g.run(() => Array.from(document.querySelectorAll('[data-test="returned"]')).filter((e) => e.offsetParent).map((e) => { const t = e.closest('.job, .qtile'), a = e.getBoundingClientRect(), b = t.getBoundingClientRect(), n = Array.from(t.querySelectorAll('.tile-number, .q-pass')).some((x) => { const c = x.getBoundingClientRect(); return c.right > b.right || x.scrollWidth > x.clientWidth + 1 && getComputedStyle(x).display !== 'inline' || c.width && c.left < a.right - 1 && c.right > a.left + 1 && c.top < a.bottom - 3 && c.bottom > a.top + 3; }); return a.right <= b.right && a.left >= b.left && !n ? '' : t.innerText.replace(/\s+/g, ' ') + [a.left, a.right, b.left, b.right].map(Math.round); })); await abShot(env, g, saved, 'returned-1101'); env.check(ret.length > 3 && ret.every((x) => !x), '1101x900: "returned", its bone and the passings whole on every tile ' + ret.filter(Boolean).join(' | '));
+  // Reduced motion: in place, still, 20 hits, nothing flies; the stamps fade.
+  g = await env.game(); await specialStart(g, 'rework', 1440, 900); await rwTools(g); await g.run(pageReducedMotion, true); await rwUp(g); let v = await g.run(pageRw); env.check(!v.rise && !v.crack && !v.sparks && /^none/.test(v.jaw), 'reduced motion: it is simply there ' + JSON.stringify([v.rise, v.crack, v.jaw]));
+  let m = await g.run(pageRwWatch, 700); env.check(m.far === 0, 'and stays still'); for (let i = 0; i < 5; i++) await g.page.type('r'); await g.page.click(v.x, v.y); v = await g.run(pageRw); env.check(v.v.left === 14 && !v.bones && !v.sparks && !v.jolt, 'hits count, no dash, nothing flies ' + JSON.stringify([v.v.left, v.bones, v.sparks, v.jolt])); await rwShot(env, g, saved, 'rework-reduced-motion-desktop', 100);
+  for (let i = 0; i < 14; i++) await g.page.type('r'); await sleep(80); v = await g.run(pageRw); const fades = await g.run(() => document.querySelector('.sfx-stamp').getAnimations()[0].effect.getKeyframes().every((k, i, a) => k.transform === a[0].transform)); env.check(!v.up && !v.bones && fades && v.kind === 'rework-kept', '20 hits; the stamp only fades');
+  if (saved.length) env.note('screenshots: ' + saved.join(', '));
+};
+flows['rework-sizes'].timeout = 200000;
+flows['phone-rework'] = async function (env) { await reworkLook(env, [[390, 844], [375, 667]], true); };
+flows['phone-rework'].timeout = 240000;
+flows['phone-rework-2'] = async function (env) { await reworkLook(env, [[320, 640], [412, 915]], true); };
+flows['phone-rework-2'].timeout = 240000;
 
 module.exports = { flows, DEFAULT_ORDER, Game, importEndsBackup, pageBoardSeen, fcBackupFile, endsBackupFile };

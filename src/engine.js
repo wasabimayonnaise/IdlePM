@@ -1503,7 +1503,8 @@
   }
 
   // ---------- Rework ----------
-  // The page holds a Rework back while the phone's perk sheet is open (specialHold): the one layer that does not pause.
+  // The page holds a Rework back, and stops a running one's clock, while the board can't be seen and the week still runs
+  // (specialHold): the phone's perk sheet, or another browser tab.
   let specialHold = false;
   function holdSpecials(on) { specialHold = !!on; }
   // Jobs that cleared and were settled earlier this month; not an Escalation or a Golden Job, and not one that rose this year.
@@ -1526,10 +1527,10 @@
     sp.count.reworks++;
     happened(state, 'rework', job, { passings: sp.rework.passings });
   }
-  // ms of real time pass: it rises, then its countdown runs; at 0 it got away.
+  // ms of real time pass: it rises, then its countdown runs; at 0 it got away. It can be hit from the first moment.
   function reworkTick(state, ms) {
     const r = state.special.rework;
-    if (!r || !(ms > 0)) return;
+    if (!r || !(ms > 0) || specialHold) return;
     const up = Math.min(r.riseMs, ms);
     r.riseMs -= up;
     r.leftMs -= ms - up;
@@ -1550,7 +1551,6 @@
     syncClock(state, nowMs);
     const sp = state.special, r = sp.rework;
     if (!r) return { ok: false, reason: 'The Rework got away.' };
-    if (r.riseMs > 0) return { ok: false, reason: 'The Rework is still rising.' };
     r.hits++;
     const left = state.config.special.rework.hits - r.hits;
     if (left > 0) return { ok: true, jobId: r.jobId, left: left, kept: false };
@@ -1580,7 +1580,7 @@
     const sp = state.special, t = sp.today, from = (state.week - 1) * weekMs(state);
     let next = Infinity;
     if (t && t.reworkAt !== null && !sp.rework) next = Math.max(t.reworkAt, state.simMs);
-    if (sp.rework) next = Math.min(next, state.simMs + (sp.rework.riseMs + sp.rework.leftMs) * state.timeSpeed);
+    if (sp.rework && !specialHold) next = Math.min(next, state.simMs + (sp.rework.riseMs + sp.rework.leftMs) * state.timeSpeed);
     state.jobs.forEach(function (j) { if (j.dueAbs !== undefined && isBoss(j) && j.stage !== 'cleared') next = Math.min(next, Math.max(state.simMs, j.dueAbs - from)); });
     return next;
   }
@@ -1605,11 +1605,11 @@
       estimate: !!job.scoped && !job.scopeRevealed };
     return null;
   }
-  // The running Rework: { jobId, name, hub, passings, left (hits), hits, seconds (left), rising } or null.
+  // The running Rework: { jobId, name, hub, passings, left (hits), hits, seconds (left), share (of its time left), rising, riseMs } or null.
   function reworkView(state) {
     const r = state.special && state.special.rework;
     if (!r) return null;
-    return { jobId: r.jobId, name: r.name, hub: r.hub, passings: r.passings, hits: r.hits, left: state.config.special.rework.hits - r.hits, seconds: Math.ceil(r.leftMs / 1000 - 1e-6), rising: r.riseMs > 0 };
+    return { jobId: r.jobId, name: r.name, hub: r.hub, passings: r.passings, hits: r.hits, left: state.config.special.rework.hits - r.hits, share: r.leftMs / (state.config.special.rework.seconds * 1000), riseMs: r.riseMs, seconds: Math.ceil(r.leftMs / 1000 - 1e-6), rising: r.riseMs > 0 };
   }
 
   function processArrivals(state) {
