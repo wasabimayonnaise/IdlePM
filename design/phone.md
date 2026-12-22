@@ -62,7 +62,7 @@ References (plain HTML, open directly in a browser):
 
 ## Perk hand (phone)
 
-- The Perks button opens a **bottom sheet** over the dimmed board. It does **not** pause the week (the sheet's label says so: "week keeps running").
+- The Perks button opens a **bottom sheet** over the dimmed board. It does **not** pause the week (the sheet's label says so: "Week keeps running", one line at 320 with six token pips too).
 - The six permanent slots as small playing cards in a 3 × 2 grid; empty slots are dashed. Below them, this week's perks.
 - Long names wrap (hyphenated) at the same size as every other name (15.1: names never shrink). Never cut off with "…".
 - Tapping a card shows its **full card face** in the details box under the grid (15.1; design-system.md, "Perk cards").

@@ -1783,12 +1783,18 @@ function pageOpenColumn() {
 // Follow Ups counted so far (a tap counts as 'mouse', like a click).
 const inputCount = () => { const i = window.idlePMState.stats.input; return i.mouse + i.keyboard + i.crew; };
 
+// 19.0: this flow also makes phone-fit-board's fit checks at 390x844 (fit below), in the states it passes through anyway;
+// phone-fit-board plays the other five sizes. Until then both played this board at 390x844.
 flows['phone-board'] = async function (env) {
-  const g = await phoneGame(env, 'seed=4&week=600&issueChance=0');
+  const size = [390, 844], fit = (what) => fitCheck(env, g, size, what);
+  const g = await mobileGame(env, size, 'seed=4&week=600&issueChance=0');
   await g.waitScreen('opening');
+  await fit('at load (starting perk)');
   await g.tap('opening-pick', 0, 'dialog');
+  await fit('starting perk selected');
   await g.tap('opening-take');
   await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await fit('board');
   // The layout: six stage tabs, one stage column, the phone dock and a one-line title block; the page never scrolls.
   const lay = await g.run(() => {
     const vis = (h) => { const e = document.querySelector('[data-test="' + h + '"]'); return !!(e && e.offsetParent); };
@@ -1805,6 +1811,8 @@ flows['phone-board'] = async function (env) {
   env.check(st.cols.length === 1 && st.cols[0] === 'ce' && st.tab === 'ce', 'one column shows, Capacity Engineering, and its tab is selected: ' + JSON.stringify(st));
   await g.tap('main-action');
   await g.waitFor(() => window.idlePMState.phase === 'running', [], 5000, 'week running');
+  for (let i = 0; i < 6; i++) { await g.tap('stage-tab', i); await fit('board, stage tab ' + (i + 1)); }
+  await g.tap('notes-toggle'); await fit('notes open'); await g.tap('notes-toggle');
   // Tab tap switches the stage.
   await g.tap('stage-tab', 3);
   st = await g.run(pagePhoneStage);
@@ -1836,8 +1844,10 @@ flows['phone-board'] = async function (env) {
   await g.tap('perks-button');
   await g.waitFor(() => { const e = document.querySelector('[data-test="perk-sheet"]'); return !!(e && e.offsetParent); }, [], 3000, 'perk hand open');
   const name = await g.run(() => window.IdlePM.engine.describeCard(window.idlePMState, window.idlePMState.equipped[0]).name);
-  env.check(/Perk hand/.test(await g.text('perk-sheet')) && await g.count('perk-card', 'perk-sheet') >= 1, 'the Perks button opens the perk hand with the equipped card');
+  env.check(/Week keeps running/.test(await g.text('perk-sheet')) && await g.count('perk-card', 'perk-sheet') >= 1, 'the Perks button opens the perk hand with the equipped card');
+  await fit('perk hand');
   await g.tap('perk-card', 0, 'perk-sheet');
+  await fit('perk hand, card details');
   const detail = await g.text('perk-detail');
   const face = await g.run(() => { const f = document.querySelector('[data-test="perk-detail"] [data-test="perk-detail-card"]'); return !!f && f.matches('.pcard[data-perk-face]') && !!f.querySelector('.pc-win svg') && !!f.querySelector('.pc-eff').textContent; });
   env.check(face && detail.indexOf(name) >= 0 && /Lasts/.test(detail), '15.1: tapping a card shows its full card face in the details box (' + detail.slice(0, 90) + ')');
@@ -1942,8 +1952,9 @@ flows['phone-board'] = async function (env) {
       env.check(c2.scrollTop > 0 && c2.stage === 'ce', 'a vertical finger pan scrolls the open column (scrollTop ' + c2.scrollTop + ') and stays on its stage');
     }
   }
+  await fitEdges(env, g, size);
 };
-flows['phone-board'].timeout = 150000;
+flows['phone-board'].timeout = 200000;
 
 // Phone popups: they fit 390 x 844 with no scrolling; tap selects, the primary confirms; a double tap never takes a card.
 // ---------- popup guard and no double-click-to-take (18.1) ----------
@@ -2164,8 +2175,35 @@ async function fitCheck(env, g, size, what) {
     at + ': phone layout (by ' + rule + ') at the screen width (innerWidth ' + m.innerWidth + ', clientWidth ' + m.clientWidth + ', visualViewport ' + m.visualWidth + ', page ' + m.pageWidth + ', phone ' + m.phone + ' by ' + m.phoneRule + ', pointer ' + m.pointer + ')');
   env.check(!m.wide.length, at + ': nothing past the screen\'s sides, found ' + m.wide.join(', '));
 }
+// The rest of a size's fit checks, from the running board: long-press details, Follow Up floats and a dragged queued tile at the
+// screen's right edge, then the Menu and every Stats tab. Used by phone-board (390x844) and phone-fit-board (the other sizes).
+async function fitEdges(env, g, size) {
+  await g.tap('stage-tab', 0);
+  // Near the right edge: long-press details, Follow Up floats, a dragged queued tile pulled sideways.
+  const edge = await g.run(() => { const b = Array.from(document.querySelectorAll('[data-test="job-follow"]')).filter((e) => e.offsetParent).pop(); const r = b.getBoundingClientRect(); return { x: Math.round(r.right - 6), y: Math.round(r.top + r.height / 2) }; });
+  await g.page.touchDown(edge.x, edge.y); await sleep(700);
+  await fitCheck(env, g, size, 'long-press details');
+  await g.page.touchUp(); await g.tap('stage-tab', 0);
+  for (let i = 0; i < 10; i++) { await g.page.tap(edge.x, edge.y); await sleep(30); }
+  await fitCheck(env, g, size, 'Follow Up floats at the edge');
+  await g.tap('pause');
+  await g.waitFor(() => window.idlePMState.paused, [], 3000, 'paused');
+  if (await g.count('queue-deck', 'stage-ce') && !(await g.run(() => !!document.querySelector('[data-test="stage-ce"] [data-queue-toggle][aria-expanded="true"]')))) await g.tap('queue-deck', 0, 'stage-ce');
+  const q = await g.run(() => { const t = Array.from(document.querySelectorAll('[data-test="stage-ce"] [data-test="queue-job"]')).pop(); t.scrollIntoView({ block: 'center' }); const r = t.getBoundingClientRect(); return { x: Math.round(r.right - 10), y: Math.round(r.top + r.height / 2) }; });
+  await g.page.touchDown(q.x, q.y); await sleep(600);
+  for (let i = 1; i <= 5; i++) { await g.page.touchMove(Math.min(q.x + i * 8, size[0] - 2), q.y - i * 10); await sleep(40); } // to the screen's edge (Firefox refuses a move outside it)
+  env.check(await g.run(() => !!document.querySelector('.drag-ghost')), size.join('x') + ': the held queued tile lifted');
+  await fitCheck(env, g, size, 'dragging a tile pulled to the right');
+  await g.page.touchUp(); await sleep(200);
+  await g.tap('menu-button'); await sleep(300); await fitCheck(env, g, size, 'Menu');
+  await g.tap('menu-close'); await g.waitNoScreen();
+  await openStats(g, true); await sleep(300);
+  const tabs = await g.run(() => document.querySelectorAll('#dialog [role="tab"]').length);
+  await fitCheck(env, g, size, 'Stats');
+  for (let i = 1; i < tabs; i++) { await g.run((n) => document.querySelectorAll('#dialog [role="tab"]')[n].click(), i); await fitCheck(env, g, size, 'Stats tab ' + (i + 1)); }
+}
 flows['phone-fit-board'] = async function (env) {
-  for (const size of FIT_SIZES) {
+  for (const size of FIT_SIZES.filter((x) => x[0] !== 390)) { // 390x844: phone-board makes these checks
     const g = await mobileGame(env, size, 'seed=4&week=600&issueChance=0');
     await g.waitScreen('opening');
     await fitCheck(env, g, size, 'at load (starting perk)');
@@ -2183,28 +2221,7 @@ flows['phone-fit-board'] = async function (env) {
     await fitCheck(env, g, size, 'perk hand');
     await g.tap('perk-card', 0, 'perk-sheet'); await fitCheck(env, g, size, 'perk hand, card details');
     await g.tap('perks-close');
-    // Near the right edge: long-press details, Follow Up floats, a dragged queued tile pulled sideways.
-    const edge = await g.run(() => { const b = Array.from(document.querySelectorAll('[data-test="job-follow"]')).filter((e) => e.offsetParent).pop(); const r = b.getBoundingClientRect(); return { x: Math.round(r.right - 6), y: Math.round(r.top + r.height / 2) }; });
-    await g.page.touchDown(edge.x, edge.y); await sleep(700);
-    await fitCheck(env, g, size, 'long-press details');
-    await g.page.touchUp(); await g.tap('stage-tab', 0);
-    for (let i = 0; i < 10; i++) { await g.page.tap(edge.x, edge.y); await sleep(30); }
-    await fitCheck(env, g, size, 'Follow Up floats at the edge');
-    await g.tap('pause');
-    await g.waitFor(() => window.idlePMState.paused, [], 3000, 'paused');
-    if (await g.count('queue-deck', 'stage-ce')) await g.tap('queue-deck', 0, 'stage-ce');
-    const q = await g.run(() => { const t = Array.from(document.querySelectorAll('[data-test="stage-ce"] [data-test="queue-job"]')).pop(); t.scrollIntoView({ block: 'center' }); const r = t.getBoundingClientRect(); return { x: Math.round(r.right - 10), y: Math.round(r.top + r.height / 2) }; });
-    await g.page.touchDown(q.x, q.y); await sleep(600);
-    for (let i = 1; i <= 5; i++) { await g.page.touchMove(Math.min(q.x + i * 8, size[0] - 2), q.y - i * 10); await sleep(40); } // to the screen's edge (Firefox refuses a move outside it)
-    env.check(await g.run(() => !!document.querySelector('.drag-ghost')), size.join('x') + ': the held queued tile lifted');
-    await fitCheck(env, g, size, 'dragging a tile pulled to the right');
-    await g.page.touchUp(); await sleep(200);
-    await g.tap('menu-button'); await sleep(300); await fitCheck(env, g, size, 'Menu');
-    await g.tap('menu-close'); await g.waitNoScreen();
-    await openStats(g, true); await sleep(300);
-    const tabs = await g.run(() => document.querySelectorAll('#dialog [role="tab"]').length);
-    await fitCheck(env, g, size, 'Stats');
-    for (let i = 1; i < tabs; i++) { await g.run((n) => document.querySelectorAll('#dialog [role="tab"]')[n].click(), i); await fitCheck(env, g, size, 'Stats tab ' + (i + 1)); }
+    await fitEdges(env, g, size);
   }
   if (env.browser.name === 'firefox') env.note('Firefox: size, DPR 3 and a coarse main pointer (prefs); it does not apply the viewport meta headless (Brave does)');
 };
@@ -2941,7 +2958,7 @@ flows['tree'] = async function (env) {
   await g.run(() => document.querySelector('[data-tree-node="ce-capacity-lead"]').dispatchEvent(new MouseEvent('click', { bubbles: true })));
   await sleep(100);
   t = await g.run(pageTree);
-  env.check(/^Drafts offer 4 cards/.test(t.effect || '') && /5 cards/.test(t.more || '') && t.buyDisabled && /^Locked: /.test(t.buy || '') && !/next update/i.test(t.text),
+  env.check(/^Drafts offer 4 cards/.test(t.effect || '') && /5 cards/.test(t.more || '') && t.buyDisabled && /^Locked · [\d,]+$/.test(t.buy || '') && !/next update/i.test(t.text),
     'an end states its reward and its further levels, and is locked until its line is owned ("' + t.effect + '" / "' + t.buy + '")');
   // Tabs: arrow keys move between milestones.
   await g.run(() => document.querySelector('[data-test="tree-tab-ce"]').focus());
@@ -4763,8 +4780,8 @@ flows['ends'] = async function (env) {
   await g.page.move(os.at[0], os.at[1]);
   await sleep(250);
   const hov = await g.run(onScreen);
-  env.check(spread(hov.buttons, 0) < 0.5 && hov.cards[hov.champ][0] < os.cards[hov.champ][0] - 2 && spread(hov.cards.filter((c, i) => i !== hov.champ), 0) < 0.5,
-    'hovering the Champion card lifts only that card; every Reserve button stays on its line (' + JSON.stringify(hov.buttons.map((b) => Math.round(b[0]))) + ')');
+  env.check(spread(hov.buttons, 0) < 0.5 && Math.abs(hov.cards[hov.champ][0] - os.cards[hov.champ][0]) < 0.5 && spread(hov.cards, 0) < 0.5,
+    'hovering the Champion card lifts nothing (19.0: only a selected card lifts); every Reserve button stays on its line (' + JSON.stringify(hov.buttons.map((b) => Math.round(b[0]))) + ')');
   await g.page.move(5, 5);
   // Fiscal Close Champion, Design Lead, Permit Lead, Long-Range Plan, Friends at City Hall, Ribbon Cutting.
   env.check(p.champions === 1 && p.championFiscal, 'one CHAMPION tag, on a Fiscal Close card');
@@ -5666,8 +5683,8 @@ flows['fc-cards'] = async function (env) {
   env.check(!auditOwed || named('audit-proof', 'Audit Proof +'), 'Settlement: Audit Proof\'s line names the card when other cards paid');
   env.check(lines.length >= 3, 'Settlement: several Fiscal Close lines (' + lines.length + ')');
   // 17.0 step 8: every card line has its prefix, the "not paid" lines too (Hub Hat Trick, Big Job Energy pay on Job lines).
-  const unprefixed = lines.filter((l) => !/^(Weekly|Month close|Quarter close|Year end): /.test(l.text));
-  env.check(!unprefixed.length, 'Settlement: every card line starts "Weekly:", "Month close:", "Quarter close:" or "Year end:" (' + unprefixed.map((l) => l.text).join(' | ') + ')');
+  const unprefixed = lines.filter((l) => !/^(Weekly|Month close|Quarter close|Year end|When other cards pay): /.test(l.text));
+  env.check(!unprefixed.length, 'Settlement: every card line starts "Weekly:", "Month close:", "Quarter close:", "Year end:" or (Audit Proof) "When other cards pay:" (' + unprefixed.map((l) => l.text).join(' | ') + ')');
   // Which of the two paid that week is the game's own settlement: a card that did not has its "not paid" line, one that
   // did is on its Job lines and has none. At least one did not.
   const unpaid = ['hub-hat-trick', 'big-job-energy'].filter((id) => st.notApplied.some((x) => x.cardId === id)), names = { 'hub-hat-trick': 'Hub Hat Trick', 'big-job-energy': 'Big Job Energy' };
@@ -6599,7 +6616,8 @@ flows['issues-old-saves'] = async function (env) {
   if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
 };
 const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
-  'start-first', 'start-continue', 'start-newrun', 'start-replace', 'start-play-seed', 'start-skip', 'start-popups', 'start-menu', 'start-menu-import'];
+  'start-first', 'start-continue', 'start-newrun', 'start-replace', 'start-play-seed', 'start-skip', 'start-popups', 'start-menu', 'start-menu-import',
+  'cut-corners', 'messages-no-push', 'one-line-labels', 'hover-and-speeds'];
 // Opt-in (17.0 step 7; not in the default run): draft-fit (about 7 minutes; run it when card layouts change and once before a
 // release) and name-widths (measures card names for the name-fit unit test; run it after adding or renaming cards).
 
@@ -6811,5 +6829,197 @@ flows['board-layout'] = async function (env) {
   if (env.shots) env.note('screenshots: ' + saved.join(', '));
 };
 flows['board-layout'].timeout = 300000;
+
+// ---------- 19.0 step 1: small fixes ----------
+// The dock and the title block have cut corners at every width, up to 1100px too (they were square there from 16.2 to 18.1), and
+// their fill stays inside them (board-on-screen looks for anything over the board).
+function pageCorners() {
+  const out = {};
+  [['dock', '#dock'], ['title block', '#titleblock']].forEach(([name, sel]) => {
+    const e = document.querySelector(sel), b = getComputedStyle(e, '::before'), r = e.getBoundingClientRect(), cs = getComputedStyle(e);
+    const cuts = Array.from(e.querySelectorAll(':scope > .fr > .ln.c')).filter((c) => { const q = c.getBoundingClientRect(); return q.width > 4 && q.height > 4 && q.left > r.left - 8 && q.right < r.right + 8 && q.top > r.top - 8 && q.bottom < r.bottom + 8; });
+    out[name] = { cuts: cuts.length, clip: /polygon/.test(b.clipPath) && parseFloat(b.width) <= r.width + 1 && parseFloat(b.height) <= r.height + 1, positioned: cs.position !== 'static',
+      ct: parseFloat(cs.getPropertyValue('--ct')) || cs.getPropertyValue('--ct'), square: cs.backgroundColor };
+  });
+  return out;
+}
+flows['cut-corners'] = async function (env) {
+  const saved = [];
+  for (const [w, h] of [[1440, 900], [1100, 800], [900, 800], [761, 800]]) {
+    const g = await env.game();
+    await g.page.viewport(w, h);
+    await g.startWeek1('seed=4&week=600&issueChance=0');
+    const c = await g.run(pageCorners);
+    env.check(Object.values(c).every((x) => x.cuts === 4 && x.clip && x.positioned && /rgba\(0, 0, 0, 0\)|transparent/.test(x.square)), w + ': the dock and the title block have four cut corners, no square fill (' + JSON.stringify(c) + ')');
+    await boardSeen(env, g, w + ' wide');
+    await g.run(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await abShot(env, g, saved, 'dock-title-' + w);
+  }
+  for (const [w, h] of [[320, 640], [375, 667], [390, 844], [412, 915]]) {
+    const g = await env.touchGame(); g.touch = true;
+    await g.page.mobileViewport(w, h);
+    await g.goto('seed=4&week=600&issueChance=0'); await g.waitScreen('opening');
+    await g.tap('opening-pick', 0, 'dialog'); await g.tap('opening-take'); await g.waitNoScreen(); await g.tap('main-action');
+    const c = await g.run(pageCorners);
+    env.check(Object.values(c).every((x) => x.cuts === 4 && x.clip && x.positioned), 'phone ' + w + ': the dock and the title block have four cut corners (' + JSON.stringify(c) + ')');
+    await boardSeen(env, g, 'phone ' + w);
+    await abShot(env, g, saved, 'phone-board-' + w);
+  }
+  if (saved.length) env.note('screenshots: ' + saved.join(', '));
+};
+flows['cut-corners'].timeout = 240000;
+
+// Nothing said on the board moves it: the issue result, the HUD message and the saving notice, each alone and all at once, at
+// desktop, narrow and phone widths. A message also shows whole: inside the screen, one line of its own, never under another.
+function pageBoardPlace() {
+  const q = (s) => document.querySelector(s).getBoundingClientRect();
+  const col = Array.from(document.querySelectorAll('[data-test="board"] > .col')).find((c) => c.offsetParent), tr = col.querySelector('.trough, .bin').getBoundingClientRect(), dock = q('#dock');
+  const y = window.scrollY; // places on the page: pressing a button may scroll it
+  return { col: Math.round(col.getBoundingClientRect().top + y), trough: Math.round(tr.top + y), h: Math.round(tr.height), dock: Math.round(dock.top + (getComputedStyle(document.querySelector('#dock')).position === 'fixed' ? 0 : y)), page: document.documentElement.scrollHeight };
+}
+function pageMessages() {
+  const shown = ['notice', 'h-msg', 'save-notice'].map((id) => document.getElementById(id)).filter((e) => !e.hidden && e.textContent && getComputedStyle(e).display !== 'none');
+  const R = (e) => { const g = document.createRange(); g.selectNodeContents(e); const r = e.id === 'h-msg' ? g.getBoundingClientRect() : e.getBoundingClientRect(); return { id: e.id, l: r.left, r: r.right, t: r.top, b: r.bottom }; };
+  const b = shown.map(R), hits = [];
+  for (let i = 0; i < b.length; i++) for (let j = i + 1; j < b.length; j++) if (b[i].l < b[j].r && b[i].r > b[j].l && b[i].t < b[j].b - 1 && b[i].b > b[j].t + 1) hits.push(b[i].id + '/' + b[j].id);
+  return { shown: b.map((x) => x.id), out: b.filter((x) => x.l < 0 || x.r > innerWidth + 1).map((x) => x.id), hits,
+    cut: shown.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.id),
+    over: b.filter((x) => { const c = Array.from(document.querySelectorAll('[data-test="board"] > .col')).find((k) => k.offsetParent); return x.id !== 'save-notice' && x.b > c.getBoundingClientRect().top + 1; }).map((x) => x.id) };
+}
+flows['messages-no-push'] = async function (env) {
+  const saved = [];
+  for (const [w, h, phone] of [[1440, 900], [1100, 800], [900, 800], [800, 900], [761, 800], [320, 640, 1], [375, 667, 1], [390, 844, 1], [412, 915, 1]]) {
+    const at = (phone ? 'phone ' : '') + w + ': ';
+    const g = phone ? await env.touchGame() : await env.game();
+    if (phone) { g.touch = true; await g.page.mobileViewport(w, h); } else await g.page.viewport(w, h);
+    const press = (k, i, d) => phone ? g.tap(k, i, d) : g.click(k, i, d);
+    await g.goto('seed=4&week=30&issue=ce-survey-gap');
+    await g.waitScreen('opening'); await press('opening-pick', 0, 'dialog'); await press('opening-take'); await g.waitNoScreen();
+    await g.run(() => { const s = window.idlePMState; s.tree.levels[window.IdlePM.abilities.get('night-shift').node] = 1; s.abilities.slots[0] = 'night-shift'; }); // so the ability keys work
+    await press('main-action');
+    await g.waitFor(() => window.idlePMState.phase === 'running', [], 5000, 'running');
+    await sleep(200);
+    const none = await g.run(pageBoardPlace);
+    await (phone ? g.phoneSpeed('fast') : g.speed('fast'));
+    await g.waitFor(() => !!window.idlePMState.issue, [], 40000, 'an issue');
+    await g.waitScreen('issue'); await press('issue-safe', 0, 'dialog'); await press('issue-confirm'); await g.skipResult(phone); await g.waitNoScreen();
+    await press('pause'); await sleep(250);
+    const same = (p) => p.col === none.col && p.trough === none.trough && p.h === none.h && p.dock === none.dock && p.page === none.page;
+    const look = async (what, want) => {
+      await sleep(200);
+      const p = await g.run(pageBoardPlace), m = await g.run(pageMessages);
+      env.check(same(p), at + what + ': the board does not move (' + JSON.stringify(none) + ' -> ' + JSON.stringify(p) + ')');
+      env.check(m.shown.join() === want && !m.out.length && !m.hits.length && !m.cut.length && !m.over.length, at + what + ': shown whole, on nothing else (' + JSON.stringify(m) + ')');
+    };
+    await look('the issue result', 'notice');
+    await abShot(env, g, saved, 'message-' + w);
+    // A HUD message: a refused ability key (an empty slot) on a desktop; on a phone the page's own message line, written here.
+    const say = () => g.run(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: '2', code: 'Digit2', bubbles: true })); });
+    await say(); await sleep(200);
+    const msg = await g.run(() => document.getElementById('h-msg').textContent);
+    env.check(/^Ability slot 2 is empty/.test(msg), at + 'the HUD message: "' + msg + '"');
+    await look('the result and the message', w > 1100 ? 'notice,h-msg' : 'h-msg');
+    // The saving notice, as the page shows it when storage fails.
+    await g.run(() => { const n = document.getElementById('save-notice'); n.innerHTML = '<span>Autosave failed: the browser refused to store the run (quota exceeded). Your progress is only in this tab until saving works again. Export a backup to keep it.</span>' +
+      '<button class="mini">Export backup</button><button class="mini">Dismiss</button>'; n.hidden = false; });
+    await look('all three', w > 1100 ? 'notice,h-msg,save-notice' : 'h-msg,save-notice');
+    await abShot(env, g, saved, 'messages-all-' + w);
+  }
+  if (saved.length) env.note('screenshots: ' + saved.join(', '));
+};
+flows['messages-no-push'].timeout = 400000;
+
+// The tree's buy button when it cannot be pressed (locked, not enough bonus, owned, at its cap, closed) keeps its text on one
+// line, whole and at its normal size, for all 135 unlocks. The Perks sheet's kicker too, with the most tokens there can be.
+function pageBuyLines() {
+  const b = document.querySelector('[data-test="tree-buy"]'), g = document.createRange(); g.selectNodeContents(b);
+  const rows = new Set(Array.from(g.getClientRects(), (r) => Math.round(r.top))).size, r = g.getBoundingClientRect(), q = b.getBoundingClientRect();
+  return { text: b.textContent, disabled: b.disabled, rows, inside: r.left >= q.left && r.right <= q.right && b.scrollWidth <= b.clientWidth, size: parseFloat(getComputedStyle(b).fontSize) };
+}
+flows['one-line-labels'] = async function (env) {
+  const saved = [];
+  for (const [w, h] of [[1440, 900], [320, 640], [375, 667], [390, 844], [412, 915]]) {
+    const phone = w < 760, g = phone ? await env.touchGame() : await env.game();
+    if (phone) { g.touch = true; await g.page.mobileViewport(w, h); } else await g.page.viewport(w, h);
+    await importEndsBackup(env, g);
+    await (phone ? g.tap('report-minimize') : g.click('report-minimize')); await g.waitNoScreen();
+    const sweep = async (what, bank, level, open) => {
+      await g.run((bank, level, open) => {
+        const s = window.idlePMState, T = window.IdlePM.tree, P = window.IdlePM.engine;
+        s.bonusBank = bank; s.tree.levels = {};
+        if (level) T.nodes().forEach((n) => { s.tree.levels[n.id] = level === 'cap' ? 1 : 1; });
+        if (level === 'cap') T.nodes().forEach((n) => { if (n.kind !== 'tri') s.tree.levels[n.id] = T.cap(s, n.id); });
+        window.__win = window.__win || P.treeWindow; P.treeWindow = open ? () => ({ open: true, quarter: 2, yearEnd: false, week: null }) : window.__win;
+      }, bank, level, open);
+      await (phone ? g.tap('bonus-counter') : g.click('tree-button')); await g.waitScreen('tree');
+      const bad = [], texts = new Set(); let off = 0, size = 0;
+      for (const st of ['ce', 'design', 'permit', 'construction', 'activation']) {
+        await g.run((x) => document.querySelector('[data-test="tree-tab-' + x + '"]').click(), st);
+        const ids = await g.run(() => Array.from(document.querySelectorAll('[data-tree-node]'), (e) => e.getAttribute('data-tree-node')));
+        const list = await g.run((ids, fn) => { const f = eval('(' + fn + ')'); return ids.map((id) => { document.querySelector('[data-tree-node="' + id + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true })); return f(); }); }, ids, pageBuyLines.toString());
+        list.forEach((x) => { if (!x.disabled) return; off++; size = x.size; texts.add(x.text.replace(/[\d,]{3,}/, 'N')); if (x.rows !== 1 || !x.inside) bad.push(x.text); });
+      }
+      env.check(off > 100 && !bad.length && size >= (phone ? 15 : 14), w + ' ' + what + ': ' + off + ' disabled buy buttons on one line at ' + size + 'px (' + Array.from(texts).join(' / ') + ')' + (bad.length ? '; ' + bad.length + ' not: ' + bad.slice(0, 5).join(' | ') : ''));
+      if (what === 'locked') await abShot(env, g, saved, 'locked-buy-' + w);
+      await (phone ? g.tap('tree-back') : g.click('tree-back')); await g.waitNoScreen();
+    };
+    await sweep('locked', 10, 0, true);
+    await sweep('not enough bonus', 10, 1, true);
+    await sweep('owned or at its cap', 10, 'cap', true);
+    await sweep('closed', 10, 0, false);
+    if (!phone) continue;
+    await g.run(() => { const s = window.idlePMState; s.tree.levels = { 'ce-long-range-plan': 2 }; s.tokens = window.IdlePM.engine.maxTokens(s); });
+    await g.tap('perks-button');
+    await g.waitFor(() => { const e = document.querySelector('[data-test="perk-sheet"]'); return !!(e && e.offsetParent); }, [], 3000, 'the Perks sheet');
+    const k = await g.run(() => { const e = document.querySelector('.ps-head .label'), r = document.createRange(); r.selectNodeContents(e); const t = document.querySelector('.ps-head .tokens').getBoundingClientRect(), q = r.getBoundingClientRect();
+      return { text: e.textContent, rows: new Set(Array.from(r.getClientRects(), (x) => Math.round(x.top))).size, clear: q.right <= t.left, size: getComputedStyle(e).fontSize, tokens: window.IdlePM.engine.maxTokens(window.idlePMState), right: Math.round(q.right), tl: Math.round(t.left) }; });
+    env.check(k.rows === 1 && k.clear, w + ': the Perks sheet\'s kicker on one line, clear of ' + k.tokens + ' token pips (' + JSON.stringify(k) + ')');
+    await abShot(env, g, saved, 'perks-sheet-' + w);
+  }
+  if (saved.length) env.note('screenshots: ' + saved.join(', '));
+};
+flows['one-line-labels'].timeout = 300000;
+
+// Hovering a draft card does not lift it; only the selected one is lifted. The speed button and the clock at each speed.
+flows['hover-and-speeds'] = async function (env) {
+  const saved = [], g = await env.game();
+  await g.startWeek1('seed=4&week=120&issueChance=0');
+  for (const v of ['slow', 'medium', 'fast']) {
+    await g.speed(v); await sleep(200);
+    const t = await g.run(() => { const s = window.idlePMState; return { left: document.getElementById('h-time').textContent, want: (window.IdlePM.engine.weekMs(s) - s.simMs) / 1000 / s.timeSpeed, mult: Array.from(document.querySelectorAll('#hud, #dock, #titleblock, .col-head')).filter((e) => /\d×|×\d/.test(e.textContent)).map((e) => e.textContent.trim().slice(0, 40)) }; });
+    env.check(Math.abs(parseInt(t.left, 10) - t.want) <= 1.5 && !t.mult.length, v + ': the clock ring counts real seconds (' + t.left + ') and no multiplier shows on the board' + (t.mult.length ? ': ' + t.mult.join(' | ') : ''));
+    await abShot(env, g, saved, 'board-' + v);
+  }
+  // Work speed beside a milestone's slots: nothing at the normal speed, a real change as a percentage.
+  env.check(await g.count('work-speed') === 0, 'no work speed shows while every milestone works at its normal speed');
+  await g.run(() => { window.idlePMState.equipped = [{ familyId: 'design-speed', rarity: 'B' }]; }); await sleep(300);
+  const ws = await g.run(() => Array.from(document.querySelectorAll('[data-test="work-speed"]'), (e) => e.closest('.col').dataset.stage + ' ' + e.firstChild.textContent));
+  const pct = await g.run(() => window.IdlePM.engine.cardSum(window.idlePMState, 'speed', 'speedPct', 'design'));
+  env.check(ws.join() === 'design +' + pct + '%', 'a speed card on Design shows its change there only: ' + ws.join());
+  // The week report's draft.
+  await g.run(() => { const s = window.idlePMState; s.simMs = window.IdlePM.engine.weekMs(s) * 0.98; });
+  await g.waitScreen('draft');
+  const tops = () => Array.from(document.querySelectorAll('[data-test="dialog"] [data-test="draft-pick"]'), (e) => Math.round(e.getBoundingClientRect().top * 2) / 2);
+  await g.page.move(5, 5); await sleep(300);
+  const t0 = await g.run(tops);
+  for (let i = 0; i < t0.length; i++) {
+    const p = await g.run((k) => { const r = document.querySelectorAll('[data-test="dialog"] [data-test="draft-pick"]')[k].getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; }, i);
+    await g.page.move(p.x, p.y); await sleep(350);
+    const t = await g.run(tops);
+    env.check(t.join() === t0.join(), 'hovering draft card ' + (i + 1) + ' does not lift it (' + t.join() + ')');
+  }
+  await g.click('draft-pick', 1, 'dialog'); await g.page.move(5, 5); await sleep(350);
+  const t1 = await g.run(tops);
+  env.check(t1[1] < t0[1] - 5 && t1[0] === t0[0] && t1[2] === t0[2], 'the selected card, and only it, is lifted (' + t0.join() + ' -> ' + t1.join() + ')');
+  await abShot(env, g, saved, 'draft-selected');
+  // A popup taller than its window scrolls inside itself, with its scrollbar in view.
+  await g.page.viewport(1100, 520); await sleep(400);
+  await g.run(() => { const t = Array.from(document.querySelectorAll('#dialog [role="tab"]')).find((x) => /Settlement/.test(x.textContent)); t.click(); });
+  await sleep(300);
+  const sb = await g.run(() => Array.from(document.querySelectorAll('#dialog, #dialog *')).filter((e) => e.offsetParent && /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1).map((e) => e.className + ' ' + e.clientHeight + '/' + e.scrollHeight));
+  env.check(sb.length === 1, 'the Settlement tab in a short window scrolls in one box: ' + sb.join(', '));
+  await abShot(env, g, saved, 'popup-scrollbar');
+  if (saved.length) env.note('screenshots: ' + saved.join(', '));
+};
 
 module.exports = { flows, DEFAULT_ORDER, Game, importEndsBackup, pageBoardSeen, fcBackupFile, endsBackupFile };

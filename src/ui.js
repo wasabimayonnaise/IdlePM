@@ -540,7 +540,7 @@
     if (perkSel && !perkDetailHtml(perkSel)) perkSel = null;
     const detail = perkSel ? perkDetailHtml(perkSel) : '<span class="pd-hint">Tap a card for its details.</span><span class="pd-eff">' + STACKING.join(' ') + '</span>';
     return '<div class="psheet framed" role="dialog" aria-modal="false" aria-labelledby="psheet-title" data-test="perk-sheet">' + SH.frame('perk-sheet', { pencil: true, cut: true }) +
-      '<header class="ps-head"><div><span class="label">Perk hand · week keeps running</span><h2 id="psheet-title">Equipped ' + state.equipped.length + ' / ' + max + '</h2></div>' +
+      '<header class="ps-head"><div><span class="label">Week keeps running</span><h2 id="psheet-title">Equipped ' + state.equipped.length + ' / ' + max + '</h2></div>' +
       '<span class="label tokens" role="img" aria-label="Tokens ' + state.tokens + ' of ' + maxTokens + '">Tokens ' + pips(state.tokens, maxTokens) + '</span></header>' +
       (endLv('reserve') ? '<div class="ps-reserve" data-test="reserve-sheet"><span class="label">Reserved · take it at any draft</span><div class="res-slot">' +
         (state.cardReserve.card ? sheetCard(state.cardReserve.card, 'reserved') + '<span class="cstamp res" aria-hidden="true">RESERVED</span>' : '<span class="chip mcard empty" aria-hidden="true">Reserve</span>') +
@@ -1773,15 +1773,20 @@
     }
     // 17.0 step 7: a card's line names when it pays (Fiscal Close cards at a month or quarter close, or the year's end).
     const when = { month: 'Month close', quarter: 'Quarter close', year: 'Year end' };
+    // Audit Proof acts whenever other cards pay, in the week or at a month, quarter or year close (19.0; it said "Weekly").
+    const whenOf = function (b) {
+      const f = b.cardId && state.config.cardFamilies.find(function (x) { return x.id === b.cardId; });
+      return f && (f.effects || []).some(function (e) { return e.type === 'payouts'; }) ? 'When other cards pay' : when[b.close] || 'Weekly';
+    };
     s.weeklyBonuses.forEach(function (b) {
       html += '<p' + (b.cardId ? ' data-test="settlement-card-line" data-card="' + esc(b.cardId) + '"' + (b.close ? ' data-close="' + b.close + '"' : '') : '') + '>' +
-        (when[b.close] || 'Weekly') + ': ' + esc(b.label) + ' - ' + (b.applied ? 'PAID' : 'not paid') + ' (' + esc(b.reason) + ')</p>';
+        whenOf(b) + ': ' + esc(b.label) + ' - ' + (b.applied ? 'PAID' : 'not paid') + ' (' + esc(b.reason) + ')</p>';
     });
     // 17.0 step 8: a card's "not paid" line has its prefix too (the Job-line cards: Same Hub, Same Night, Big Job Energy,
     // Hub Hat Trick pay in the week).
     s.notApplied.forEach(function (b) {
       html += '<p' + (b.cardId ? ' data-test="settlement-card-line" data-card="' + esc(b.cardId) + '"' + (b.close ? ' data-close="' + b.close + '"' : '') : '') + '>' +
-        (when[b.close] || 'Weekly') + ': ' + esc(b.label) + ' - not paid (' + esc(b.reason) + ')</p>';
+        whenOf(b) + ': ' + esc(b.label) + ' - not paid (' + esc(b.reason) + ')</p>';
     });
     // 17.0 step 4: bonus passings cards spent from the bank this week (Rush Fee, Expedite Fee).
     (s.spent || []).forEach(function (b) { html += '<p data-test="settlement-spent">Spent: ' + esc(b.label) + ' -' + fmt(b.amount) + ' (from the bonus bank)</p>'; });
@@ -2869,7 +2874,7 @@
     if (isPhone()) {
       const notice = !$('notice').hidden, msg = !!$('h-msg').textContent;
       pick = notice && msg ? (stripAt.msg > stripAt.notice ? 'msg' : 'notice') : notice ? 'notice' : msg ? 'msg' : !$('notes').hidden ? 'notes' : 'none';
-    }
+    } else if (!$('notice').hidden && $('h-msg').textContent) pick = stripAt.msg > stripAt.notice ? 'msg' : 'notice'; // up to 1100px both use one strip (styles.css)
     if (($('app').dataset.strip || '') !== pick) { if (pick) $('app').dataset.strip = pick; else delete $('app').dataset.strip; }
   }
   $('notice').addEventListener('click', function (ev) { if (ev.target.closest('[data-dismiss]')) { $('notice').hidden = true; renderStrip(); } });
@@ -4114,9 +4119,10 @@
     const chk = TR.canBuy(state, sel), price = TR.cost(state, sel);
     let primary;
     if (!w.open) primary = primaryBtn('data-test="tree-buy" disabled', w.week ? 'Opens at Q' + w.quarter + ' close (week ' + w.week + ')' : w.missed ? 'Closed: the year was missed' : 'Opens at the next quarter close');
-    else if (price === null) primary = primaryBtn('data-test="tree-buy" disabled', n.kind === 'tri' ? esc(n.name) + ' is unlocked' : esc(n.name) + ' is at its level cap');
-    else primary = primaryBtn('data-test="tree-buy" data-sv="tree-buy" data-arg="' + sel + '"' + (chk.ok ? '' : ' disabled'), (chk.ok ? 'Buy ' : !TR.needsMet(state, sel) ? 'Locked: ' : 'Not enough bonus: ') + esc(n.name) +
-      (n.kind !== 'tri' && TR.level(state, sel) > 0 ? ' level ' + (TR.level(state, sel) + 1) : '') + ' · ' + fmt(price));
+    else if (price === null) primary = primaryBtn('data-test="tree-buy" disabled', n.kind === 'tri' ? 'Unlocked' : 'At its level cap');
+    else primary = primaryBtn('data-test="tree-buy" data-sv="tree-buy" data-arg="' + sel + '"' + (chk.ok ? '' : ' disabled'), chk.ok ? 'Buy ' + esc(n.name) + (n.kind !== 'tri' && TR.level(state, sel) > 0 ? ' level ' + (TR.level(state, sel) + 1) : '') + ' · ' + fmt(price)
+      // 19.0: one line at every width; the unlock's name, level and what it needs are in the details panel beside it.
+      : (!TR.needsMet(state, sel) ? 'Locked · ' : 'Not enough bonus · ') + fmt(price));
     const backText = state.phase === 'recap' && !recapHidden ? ['Back to year result', 'Year result'] : ['Back to board', 'Board'];
     return { id: 'tree', label: label, title: 'Tech tree', fill: true,
       counter: '<div class="tt-counters"><div class="tt-abil"><span class="label">Abilities</span><b data-test="tree-abilities-count">' + equippedCount() + ' / ' + AB.SLOTS + '</b></div>' +

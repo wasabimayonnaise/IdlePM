@@ -578,7 +578,7 @@ html:has(#overlay:not([hidden])) { overflow: hidden; }
 .choices.issue-choices > .ocard { height: auto; min-height: 264px; }
 .otext b { color: var(--ink); }
 /* Select, then confirm: the selected card lifts with a "Selected" tab; the others dim. */
-.choices:not(.has-sel) > :hover { transform: translateY(-3px); }
+/* Hovering a card never lifts it (19.0): the lift is only for the selected one. */
 .pcard[aria-checked="true"] { transform: translateY(-10px); box-shadow: inset 0 -5px 0 rgba(0,0,0,.35), 0 0 0 var(--rw) var(--ring), 0 0 0 4px var(--brand-light), 0 0 30px rgba(155,123,255,.6); }
 .ocard[aria-checked="true"] { transform: translateY(-10px); box-shadow: inset 0 -5px 0 rgba(0,0,0,.35), 0 0 0 2px var(--ring), 0 0 0 4px var(--ink), 0 0 30px color-mix(in srgb, var(--ring) 50%, transparent); }
 .choices.has-sel > [aria-checked="false"] { opacity: .5; filter: saturate(.5); }
@@ -1092,7 +1092,7 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   #notice { position: static; max-width: none; }
   .toast-text { white-space: normal; line-height: 13px; overflow: visible; }
   #save-notice { grid-area: save; margin: 8px 0 0; }
-  #h-msg { position: static; height: 30px; max-width: none; padding: 0 10px; text-align: left; font-size: 12px; line-height: 30px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  #h-msg { position: static; height: 30px; max-width: none; padding: 0 10px; display: flex; align-items: center; text-align: left; font-size: 12px; line-height: 15px; overflow: hidden; /* two lines fit the strip */
     background: var(--bg-100); box-shadow: inset 0 0 0 1px var(--line-200); border-radius: 0; }
   /* General notes as one line: the first note and the other notes' balloons; a tap shows them all. */
   .notes { position: relative; right: auto; top: auto; width: auto; z-index: 5; padding: 0 34px 0 10px; min-height: 30px;
@@ -1185,7 +1185,7 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   #perks[data-open] { display: flex; }
   .psheet { width: 100%; max-height: calc(100% - 48px); display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 12px; background: var(--bg-100); animation: sheet-up .2s ease-out; }
   .ps-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
-  .ps-head h2 { margin: 4px 0 0; font: 700 22px/1.1 var(--font-display); }
+  .ps-head h2 { white-space: nowrap; margin: 4px 0 0; font: 700 22px/1.1 var(--font-display); }
   :root { --mini-w: 70px; --mini-h: 92px; } /* the phone's mini card (13:17), one step down from the desktop's 78 x 102 */
   .mcard .rar-label { letter-spacing: 0; font-size: 7px; } /* 17.0 step 7: "B★ UNCOMMON" and "S★ SUPERIOR" on one line, so a */
   .mcard .mc-top { gap: 1px 4px; }                          /* four-line name (Copy-Paste Engineering) is not cut off; */
@@ -1903,19 +1903,28 @@ button:not(.ghost):not(.mini):not(.res-btn):focus-visible { outline-color: var(-
 @media (prefers-reduced-motion: reduce) {
   #h-action.cue:not(:disabled) { animation: none; filter: drop-shadow(2px 0 0 var(--gold)) drop-shadow(-2px 0 0 var(--gold)) drop-shadow(0 2px 0 var(--gold)) drop-shadow(0 -2px 0 var(--gold)); }
 }
-/* A draft row lines up top and bottom whatever a card carries: hovering lifts the card only, never its column, so the
-   Reserve buttons stay on one line. */
-.choices:not(.has-sel) > .offer-col:hover { transform: none; }
-.choices:not(.has-sel) > .offer-col > .pcard:hover { transform: translateY(-3px); }
 
-/* 16.2 fix. Up to 1100px wide (narrow desktop windows and the phone) the dock and the title block are static boxes in the
-   page flow, not fixed panels. A static box is no containing block, so the chamfered ::before fill of .framed (absolute,
-   inset 0) escaped to the whole page and covered the board. There they keep the 16.0 square fill instead: no fill layer,
-   no cut strokes, the edges back at the corners. */
+/* Up to 1100px wide (narrow desktop windows and the phone) the dock and the title block are in the page flow, not fixed
+   panels. They must stay positioned (relative, never static): their chamfered fill is an absolute ::before, which escaped
+   to the whole page and covered the board while they were static (16.2 squared them off as a hotfix; cut again in 19.0). */
 @media (max-width: 1100px) {
-  .dock.framed, .titleblock.framed { --ct: 0px; --cb: 0px; background: var(--bg-100); }
-  .dock.framed::before, .titleblock.framed::before { content: none; }
-  :is(.dock, .titleblock).framed > .fr > .ln.c { display: none; }
+  .dock.framed, .titleblock.framed { position: relative; right: auto; bottom: auto; }
+}
+
+/* 19.0: a message never pushes the board. Saving and storage notices lie over the board: on a desktop just above the
+   columns, on a phone at the foot of the open column. Up to 1100px wide the issue result and the HUD message share a strip
+   kept free above the board (ui.js renderStrip shows the later one); the phone has its own strip above the milestones. */
+#save-notice { position: absolute; left: 0; right: 0; z-index: 6; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+@media (min-width: 761px) and (max-width: 1100px) {
+  #board { margin-top: 40px; padding-top: 12px; } /* the padding keeps the badges' rings whole: the board scrolls sideways and clips */
+  #save-notice { margin: 46px 12px 0; }
+  #notice { position: absolute; left: 0; top: auto; margin: 9px 12px 0; max-width: calc(100% - 24px); }
+  #h-msg { position: absolute; top: 100%; left: 0; right: 0; margin-top: 9px; }
+  #app[data-strip="notice"] #h-msg, #app[data-strip="msg"] #notice { display: none; }
+}
+@media (min-width: 1101px) { #save-notice { right: auto; max-width: calc(100% - 440px); } } /* clear of the HUD message on the right */
+@media (max-width: 760px) {
+  #save-notice { position: relative; left: auto; right: auto; grid-area: board; align-self: end; margin: 0 0 6px; }
 }
 
 /* ---------- 16.3: the phone card face is the desktop face ---------- */
