@@ -901,7 +901,7 @@
     const total = cleared.reduce(function (s, j) { return s + j.passings; }, 0) - lost;
     html += '<section class="col cleared' + (phoneStage === 'cleared' ? ' on' : '') + '" id="col-cleared" data-test="stage-cleared" data-stage="cleared"><div class="col-head"><span class="badge" data-test="station-badge" aria-hidden="true">' + SH.compass('cleared') + icon('target') + '</span>' +
       '<h2>Cleared this week</h2><div class="label">Settles Friday</div></div>';
-    html += '<span class="col-frame" aria-hidden="true">' + SH.frame('col-cleared') + '</span><div class="bin">' + SH.frame('trough-cleared') + '<div class="bin-total' + (total ? '' : ' zero') + '">' + fmt(total) + '</div><div class="label">week raw · ' + cleared.length + (cleared.length === 1 ? ' Job' : ' Jobs') + '</div>' +
+    html += '<span class="col-frame" aria-hidden="true">' + SH.frame('col-cleared') + '</span><div class="bin">' + SH.frame('trough-cleared') + '<div class="bin-total' + (total ? total < 0 ? ' neg' : '' : ' zero') + '">' + fmt(total) + '</div><div class="label">week raw · ' + cleared.length + (cleared.length === 1 ? ' Job' : ' Jobs') + '</div>' +
       (lost ? '<div class="label bin-lost" data-test="bin-lost">Rework missed −' + fmt(lost) + '</div>' : '') +
       '<div class="blocks">' + cleared.map(function (j) {
         return '<span class="job cblock" data-test="job" data-job="' + esc(j.id) + '" tabindex="0" role="img" aria-label="' + esc(j.id + ', ' + fmt(j.passings) + ' passings, ' + j.name) +
@@ -1854,6 +1854,7 @@
   }
 
   // ---------- week report parts ----------
+  function neg(raw) { return raw < 0 ? ' class="neg"' : ''; } // a week below 0 (a missed Rework) is red
   // The week's four numbers on one slim strip (raw passings, bonus passings, month raw to date / goal, the bonus bank).
   function weekStrip(s, count) {
     const i = Math.floor((s.week - 1) / state.config.weeksPerMonth);
@@ -1862,7 +1863,7 @@
     const raw = closed ? closed.rawPassings : state.totals.rawPassings;
     const cell = function (label, value) { return '<span><span class="label">' + label + '</span>' + value + '</span>'; };
     return '<div class="strip" data-test="report-strip">' +
-      cell('Raw (wk ' + ((s.week - 1) % state.config.weeksPerMonth + 1) + ')', '<b class="gold"' + (count ? ' data-test="report-raw" data-count="' + s.rawPassings + '"' : '') + '>' + fmt(s.rawPassings) + '</b>') +
+      cell('Raw (wk ' + ((s.week - 1) % state.config.weeksPerMonth + 1) + ')', '<b' + (neg(s.rawPassings) || ' class="gold"') + (count ? ' data-test="report-raw" data-count="' + s.rawPassings + '"' : '') + '>' + fmt(s.rawPassings) + '</b>') +
       cell('Bonus (wk)', '<b data-test="report-bonus">+' + fmt(s.bonusPassings) + '</b>') +
       cell(esc(m.name) + ' raw', '<b>' + fmt(raw) + '</b><small>/ ' + fmt(m.target) + '</small>') +
       cell('Bonus bank', '<b>' + fmt(closed ? closed.bankAfter : state.bonusBank) + '</b>') + '</div>';
@@ -1882,7 +1883,7 @@
         html += '<tr class="rw-missed" data-test="settlement-rework"><td><b>Rework missed</b> <span class="nw">' + esc(m.jobId) + '</span> ' + esc(m.name) + '</td><td>' + esc(m.hub) + '</td><td class="num">−' + fmt(m.passings) + '</td><td>Returns next month</td><td class="num">-</td></tr>';
       });
       const jobBonus = s.lines.reduce(function (n, l) { return n + l.bonus; }, 0);
-      html += '<tr><td colspan="2"><b>Subtotal</b></td><td class="num">' + fmt(s.rawPassings) + '</td><td></td><td class="num">+' + fmt(jobBonus) + '</td></tr></table></div>';
+      html += '<tr><td colspan="2"><b>Subtotal</b></td><td class="num"><span' + neg(s.rawPassings) + '>' + fmt(s.rawPassings) + '</span></td><td></td><td class="num">+' + fmt(jobBonus) + '</td></tr></table></div>';
     }
     // 17.0 step 7: a card's line names when it pays (Fiscal Close cards at a month or quarter close, or the year's end).
     const when = { month: 'Month close', quarter: 'Quarter close', year: 'Year end' };
@@ -1905,7 +1906,7 @@
     // 17.0 step 4: bonus passings cards spent from the bank this week (Rush Fee, Expedite Fee).
     (s.spent || []).forEach(function (b) { html += '<p data-test="settlement-spent">Spent: ' + esc(b.label) + ' -' + fmt(b.amount) + ' (from the bonus bank)</p>'; });
     if (s.migrated) html += '<p class="meta">Settled before Build 12, before bonus passings existed: this week shows raw passings only.</p>';
-    return html + '<p>Raw passings this week: <b>' + fmt(s.rawPassings) + '</b>. Bonus passings paid into the bank: <b>+' + fmt(s.bonusPassings) + '</b> (they never change raw passings).</p>';
+    return html + '<p>Raw passings this week: <b' + neg(s.rawPassings) + '>' + fmt(s.rawPassings) + '</b>. Bonus passings paid into the bank: <b>+' + fmt(s.bonusPassings) + '</b> (they never change raw passings).</p>';
   }
   // Unfinished Jobs at a month close, grouped by milestone (one small table per group).
   function pushGroupsHtml(r) {
@@ -3014,7 +3015,7 @@
         return false;
       }
       if (x.e.what === 'reworkKept') stamps.push({ text: 'LAID TO REST', small: fmt(x.e.passings) + ' passings kept', colour: 'var(--success)', colour2: 'var(--rework-bone)', test: 'rework-kept' });
-      if (x.e.what === 'reworkMissed') stamps.push({ text: 'IT GOT AWAY', small: '<span class="nw">−' + fmt(x.e.passings) + ' passings ·</span> <span class="nw">rises next month</span>', colour: 'var(--deny)', colour2: 'var(--rework-bone)', test: 'rework-missed' });
+      if (x.e.what === 'reworkMissed') stamps.push({ text: 'IT GOT AWAY', small: '<span class="nw">−' + fmt(x.e.passings) + ' passings ·</span> <span class="nw">rises next month</span>', colour: 'var(--deny)', colour2: 'var(--rework-bone)', test: 'rework-missed', after: reducedMotion() ? 0 : Date.now() + FX.SINK_MS }); // once it is back in its crack
       if (x.e.what !== 'bossCleared') return true;
       stamps.push({ text: 'BOSS CLEARED', small: '+' + fmt(x.e.amount) + ' bonus passings', colour: 'var(--success)', colour2: 'var(--gold)', box: was && was.box, sparks: red });
       return false;
@@ -3074,7 +3075,7 @@
     const now = Date.now();
     if (stampOn && now >= stampOn.end) stampOn = null;
     if (!board) { if (stampOn) stamps.unshift(stampOn.stamp); stampOn = null; return; }
-    if (stampOn || !stamps.length) return;
+    if (stampOn || !stamps.length || now < (stamps[0].after || 0)) return;
     const s = stamps.shift();
     stampOn = { stamp: s, end: now + FXS.stamp(s.text, s.small, s.colour, s.colour2, s.test) };
     if (s.box && !state.paused) { const m = middle(s.box); FXS.sparks(m[0], m[1], 50, s.sparks, 300); s.box = null; }

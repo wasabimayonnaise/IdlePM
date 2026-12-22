@@ -7260,9 +7260,10 @@ flows['special-rework'] = async function (env) {
   v = await g.run(pageSpecial); env.check(!v.rework && v.count.kept === 1 && /^Rework cleared: Job-\d+ keeps its [\d,]+ passings\.$/.test(v.msg) && (await box()).hidden, '20 hits keep the passings: ' + v.msg);
   // Missed: the bin, the report's line, the Subtotal, the month.
   g = await env.game(); await specialStart(g, 'rework', 1440, 900);
-  const miss = async (g) => { await g.run(() => { window.idlePMState.special.rework.leftMs = 200; }); await sleep(600); };
+  const miss = async (g) => { await g.run(() => { const r = window.idlePMState.special.rework; r.passings = 700; r.leftMs = 200; }); await sleep(600); }; // more than the week clears
   await miss(g); v = await g.run(pageSpecial); env.check(v.count.missed === 1 && /^Rework missed: [\d,]+ passings lost\. Job-\d+ returns next month\.$/.test(v.msg) && await g.count('bin-lost') === 1, 'missed: ' + v.msg);
-  await reworkReport(env, g, false); await abShot(env, g, saved, 'report-missed-rework-desktop');
+  const bin = await g.run(() => { const e = document.querySelector('.bin-total'); return [e.textContent, getComputedStyle(e).color]; }); env.check(/^-/.test(bin[0]) && bin[1] === 'rgb(255, 107, 122)', 'a week below 0 is red in the Cleared column ' + bin); await sleep(3400); await abShot(env, g, saved, 'negative-week-desktop');
+  await reworkReport(env, g, false); await abShot(env, g, saved, 'negative-report-desktop');
   // Stats has the year's numbers.
   await g.click('report-tab-report'); await sleep(250); await g.click('report-minimize'); await g.waitNoScreen(); await g.click('menu-button'); await sleep(200); await g.click('menu-stats'); await sleep(300); await g.run(() => Array.from(document.querySelectorAll('[role="tab"]')).find((e) => /Issues/.test(e.textContent)).click()); await sleep(250);
   const st = await g.run(() => document.querySelector('#dialog').innerText.replace(/\s+/g, ' ')); env.check(/Reworks 1 \(0 cleared, 1 missed\)/.test(st) && /Escalations cleared 0 of 0/.test(st) && /Passings lost to Rework \d+/.test(st), 'Stats shows them');
@@ -7276,8 +7277,8 @@ async function reworkReport(env, g, phone, at = '') {
   const r = await g.run(() => { const p = document.querySelector('[data-test="settlement-view"]'), n = (t) => Number(t.replace('−', '-').replace(/[^\d-]/g, '')), rows = Array.from(p.querySelectorAll('tr')).slice(1), sub = rows.pop(), m = p.querySelector('[data-test="settlement-rework"]');
     const box = m && m.closest('.tbl'), s = window.idlePMState;
     return { row: m ? m.innerText.replace(/\s+/g, ' ') : '', sum: rows.reduce((a, x) => a + n(x.children[2].textContent), 0), sub: n(sub.children[1].textContent), week: s.settlements[1].rawPassings, month: s.totals.rawPassings, both: s.settlements[0].rawPassings + s.settlements[1].rawPassings,
-      page: document.documentElement.scrollWidth - innerWidth, cut: box ? box.scrollWidth - box.clientWidth : 0 }; });
-  env.check(/^Rework missed Job-\d+/.test(r.row) && r.sum === r.sub && r.sub === r.week && r.month === r.both && r.page <= 0, at + 'the report\'s line, Subtotal, week and month agree: ' + JSON.stringify(r));
+      red: Array.from(document.querySelectorAll('#dialog .neg')).map((e) => getComputedStyle(e).color).filter((c) => c === 'rgb(255, 107, 122)').length, gold: !!document.querySelector('#dialog [data-test="report-strip"] .gold'), page: document.documentElement.scrollWidth - innerWidth, cut: box ? box.scrollWidth - box.clientWidth : 0 }; });
+  env.check(/^Rework missed Job-\d+/.test(r.row) && r.sum === r.sub && r.sub === r.week && r.month === r.both && r.page <= 0 && (r.week >= 0 || (r.red === 3 && !r.gold)), at + 'the report\'s line, Subtotal, week and month agree: ' + JSON.stringify(r));
 }
 flows['phone-special'] = async function (env) {
   const saved = [];
@@ -7296,7 +7297,7 @@ flows['phone-special'] = async function (env) {
     env.check(b.clear && !fit.out.length && fit.page <= 0 && b.h >= 44, at + 'the Rework is between the tabs and the dock: ' + JSON.stringify([b, fit]));
     await g.page.tap(b.x, b.y); await sleep(120); await g.page.tap(b.x, b.y); await sleep(150); v = await g.run(pageSpecial); env.check(v.rework && v.rework.left === 18, at + 'two taps, two hits');
     await sleep(300); if (w === 390) await abShot(env, g, saved, 'rework-390');
-    await g.run(() => { window.idlePMState.special.rework.leftMs = 200; }); await sleep(500); await reworkReport(env, g, true, at); if (w === 390) await abShot(env, g, saved, 'report-missed-rework-390');
+    await g.run(() => { const r = window.idlePMState.special.rework; r.passings = 700; r.leftMs = 200; }); await sleep(500); await reworkReport(env, g, true, at); if (w === 390) await abShot(env, g, saved, 'negative-report-390');
   }
   if (saved.length) env.note('screenshots: ' + saved.join(', '));
 };
@@ -7651,7 +7652,7 @@ async function reworkLook(env, sizes, phone) {
     const inScreen = () => g.run(() => { const e = document.querySelector('.sfx-stamp'), a = e.getAnimations()[0]; a.pause(); a.currentTime = 500; const r = e.getBoundingClientRect(); a.play(); return [Math.round(r.left), Math.round(innerWidth - r.right)]; }); let st = await inScreen(); env.check(st[0] >= 0 && st[1] >= 0, at + 'the stamp is whole ' + st); if (main) await rwShot(env, g, saved, 'rework-laid-to-rest' + sfx, 330); await sleep(2600);
     // Missed: back into a crack; its stamp waits for a popup.
     const miss = async () => { await rwUp(g); await sleep(1100); return g.run(async () => { window.idlePMState.special.rework.leftMs = 60; while (!document.querySelector('#rework').hidden) await new Promise((f) => setTimeout(f, 10)); await new Promise((f) => setTimeout(f, 30)); return window.__rw(); }); }; if (main) { await miss(); await rwShot(env, g, saved, 'rework-got-away' + sfx, 230); await sleep(2700); }
-    v = await miss(); env.check(v.sink === 1 && v.crack === 1 && /^IT GOT AWAY −[\d,]+ passings · rises next month$/.test(v.stamp), at + 'it drops back: ' + v.stamp); st = await inScreen(); env.check(st[0] >= 0 && st[1] >= 0, at + 'its stamp is whole ' + st);
+    v = await miss(); env.check(v.sink === 1 && v.crack === 1 && !v.stamp, at + 'it drops back into a crack, with no stamp yet'); const gap = await g.run(async () => { const t = performance.now(); let clear = false; while (!document.querySelector('.sfx-stamp') && performance.now() - t < 2000) { clear = !document.querySelector('.sfx-sink'); await new Promise((f) => requestAnimationFrame(f)); } return { ms: Math.round(performance.now() - t), clear }; }); v = await g.run(pageRw); env.check(gap.clear && gap.ms > 300 && gap.ms < 1000 && !v.sink && /^IT GOT AWAY −[\d,]+ passings · rises next month$/.test(v.stamp), at + 'the stamp lands once it is gone: ' + JSON.stringify(gap) + v.stamp); st = await inScreen(); env.check(st[0] >= 0 && st[1] >= 0, at + 'its stamp is whole ' + st);
     await press('menu-button'); await sleep(300); env.check(!(await g.run(pageRw)).stamp, at + 'a popup hides the stamp'); await g.page.key('Escape'); await g.waitNoScreen(); await sleep(250); env.check((await g.run(pageRw)).kind === 'rework-missed', at + 'and it starts again after it');
     // The Job that comes back.
     await g.run(() => { const s = window.idlePMState, j = s.jobs.find((x) => x.stage === 'ce'); j.returned = true; }); await sleep(400); const ret = await g.run(() => { const e = Array.from(document.querySelectorAll('[data-test="returned"]')).find((x) => x.offsetParent), b = e && e.querySelector('.ret-bone').getBoundingClientRect(), t = e && e.closest('.job, .qtile').getBoundingClientRect(); return e && { text: e.textContent, w: b.width, in: b.left >= t.left && e.getBoundingClientRect().right <= t.right }; }); env.check(ret && ret.text === 'returned' && ret.w > 4 && ret.in, at + 'a bone beside "returned" ' + JSON.stringify(ret)); if (main) { await sleep(2400); await abShot(env, g, saved, 'rework-returned' + sfx); }

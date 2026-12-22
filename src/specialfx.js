@@ -9,7 +9,7 @@
   'use strict';
   const MAX_FX = 90, MAX_FX_PHONE = 45; // effect pieces on screen at once; big words always get in
   const CELLS = 12;                     // pieces of an Escalation's HP bar
-  const SHAKE_MS = 420, STAMP_MS = 2600, BAND_MS = 1750; // a band stands still for a second (0.15 to 0.74 of it)
+  const SHAKE_MS = 420, STAMP_MS = 2600, SINK_MS = 480, BAND_MS = 1750; // a band stands still for a second (0.15 to 0.74 of it)
   // HP pieces still showing: a piece stays until its last bit of HP is gone.
   function cellsLeft(left, max) { return max > 0 && left > 0 ? Math.min(CELLS, Math.ceil(left / max * CELLS - 1e-9)) : 0; }
   function rnd(a, b) { return a + Math.random() * (b - a); }
@@ -73,9 +73,9 @@
       if (calm()) return;
       const e = make('sfx-sink', '', '<div class="' + g.cls + '" style="' + g.css + ';clip-path:inset(-130px -260px 0)">' + g.html + '</div>');
       e.dataset.test = 'rework-sink';
-      play(e, [{ opacity: 1 }, { opacity: 1 }], 480);
+      play(e, [{ opacity: 1 }, { opacity: 1 }], SINK_MS);
       const body = e.querySelector('.rw-body');
-      if (body.animate) body.animate([{ transform: 'none' }, { transform: 'translateY(-14px)', offset: 0.2, easing: 'ease-in' }, { transform: 'translateY(' + (g.h + 110) + 'px)' }], { duration: 480, fill: 'forwards' });
+      if (body.animate) body.animate([{ transform: 'none' }, { transform: 'translateY(-14px)', offset: 0.2, easing: 'ease-in' }, { transform: 'translateY(' + (g.h + 110) + 'px)' }], { duration: SINK_MS, fill: 'forwards' });
     }
     // Only the board moves: the dock and the perk hand are fixed, and stay where they are.
     function shake(p) {
@@ -143,5 +143,5 @@
       // While the board shakes its boxes are off by a few pixels: the page must not measure its layout from them.
       shaking: function () { return Date.now() < shakeUntil; } };
   }
-  return { create: create, cellsLeft: cellsLeft, CELLS: CELLS, MAX_FX: MAX_FX, MAX_FX_PHONE: MAX_FX_PHONE };
+  return { create: create, cellsLeft: cellsLeft, CELLS: CELLS, SINK_MS: SINK_MS, MAX_FX: MAX_FX, MAX_FX_PHONE: MAX_FX_PHONE };
 });

@@ -494,6 +494,7 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
   background-color: #1A1627; background-image: repeating-linear-gradient(45deg, rgba(255,213,74,.10) 0 1px, transparent 1px 11px); padding: 14px 10px; text-align: center; }
 .bin > .label { background: var(--bg-100); padding: 2px 6px; }
 .bin-total { font: 700 44px/46px var(--font-mono); color: var(--gold); text-shadow: 0 0 20px rgba(255,213,74,.6); background: var(--bg-100); padding: 4px 10px; }
+.neg { color: var(--deny); } .bin-total.neg { color: var(--deny); text-shadow: 0 0 20px rgba(255,107,122,.5); } /* a week below 0 */
 .bin-total.zero { color: var(--ink-dim); text-shadow: none; }
 .blocks { display: flex; flex-wrap: wrap; gap: 5px; justify-content: center; }
 .cblock { width: 20px; height: 26px; border-radius: 0; background: var(--brand); cursor: help; }
