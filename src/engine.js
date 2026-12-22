@@ -30,6 +30,14 @@
   // Issue and card text count workdays (17.0 step 5: issue lines say "workday(s)", as the cards do).
   function dayCount(n) { return n + (n === 1 ? ' workday' : ' workdays'); }
 
+  // A Job's note (Issues v2 step 5: shown in its tooltip and the phone's details): only the last NOTES_KEPT are kept.
+  const NOTES_KEPT = 5;
+  function jobNote(job, text) {
+    job.notes.push(text);
+    if (job.notes.length > NOTES_KEPT) job.notes.splice(0, job.notes.length - NOTES_KEPT);
+  }
+  function passingCount(n) { return n + ' bonus passing' + (n === 1 ? '' : 's'); }
+
   // ---------- seeded random streams (mulberry32, state kept as integers) ----------
   function rand(state, stream) {
     let t = (state.rng[stream] = (state.rng[stream] + 0x6D2B79F5) >>> 0);
@@ -427,6 +435,30 @@
       return m.stage === stageId && typeof m.speed === 'number' && m.untilAbs > now + EPS && !(m.fromAbs > now + EPS) ? f * m.speed : f;
     }, 1);
   }
+  // Step 5: the milestone's running issue slowdown for the board's tag and the general notes: { stage, kind ('stop' | 'slow'),
+  // pct (slower by; 100 for a stop), days (workdays until it ends or changes, to 0.1, rounded up), titles } or null. A stop
+  // wins over a slow; several slows multiply. Between weeks an effect that carries over keeps what it had left (leftMs).
+  function issueEffect(state, stageId) {
+    const now = absNow(state), run = state.phase === 'running';
+    const left = function (m) { return !run && typeof m.leftMs === 'number' ? m.leftMs : m.untilAbs - now; };
+    const wait = function (m) { return m.fromAbs === undefined ? 0 : !run && typeof m.fromLeftMs === 'number' ? m.fromLeftMs : m.fromAbs - now; };
+    const all = state.tempMods.filter(function (m) { return m.stage === stageId && typeof m.speed === 'number' && left(m) > EPS; });
+    const on = all.filter(function (m) { return !(wait(m) > EPS); }), stops = on.filter(function (m) { return m.speed === 0; });
+    if (!on.length) return null;
+    const list = stops.length ? stops : on;
+    const ms = stops.length ? Math.max.apply(null, stops.map(left))
+      : Math.min.apply(null, on.map(left).concat(all.filter(function (m) { return wait(m) > EPS; }).map(wait)));
+    return { stage: stageId, kind: stops.length ? 'stop' : 'slow', pct: Math.round((1 - list.reduce(function (f, m) { return f * m.speed; }, 1)) * 100),
+      days: Math.ceil(ms / dayMs(state) * 10 - 1e-6) / 10,
+      titles: list.map(function (m) { return m.title || 'An issue'; }).filter(function (t, i, a) { return a.indexOf(t) === i; }) };
+  }
+  // The same as lines for the general notes: "Design 50% slower: Fish Friday", "Construction stopped: Ice storm".
+  function issueWarnings(state) {
+    return state.config.stages.map(function (st) {
+      const x = issueEffect(state, st.id);
+      return x && st.name + (x.kind === 'stop' ? ' stopped: ' : ' ' + x.pct + '% slower: ') + x.titles.join(', ');
+    }).filter(Boolean);
+  }
   // Tech tree speed: the start node and line 1's first upgrade, the housing-count upgrades, the aged-queue upgrade, the
   // closeout upgrades (once a unit is 80% done), Lessons Learned and Mobilized Crew. 0 with an empty tree.
   function treeSpeed(state, job, stageId, unit) {
@@ -726,14 +758,14 @@
       if (fd.length && job.h.length) {
         const pct = Math.min(95, fd.reduce(function (a, x) { return a + x.value; }, 0));
         job.h[0].progress = Math.max(job.h[0].progress, job.h[0].work * pct / 100);
-        job.notes.push(st.name + ': ' + fd[0].def.name + ' first housing ' + pct + '% done');
+        jobNote(job, st.name + ': ' + fd[0].def.name + ' first housing ' + pct + '% done');
       }
       // Pre-Provisioned: every housing part done (at most 95%).
       const ad = cardEffects(state, 'onEnter', 'allDone', stageId, job);
       if (ad.length) {
         const pct = Math.min(95, ad.reduce(function (a, x) { return a + x.value; }, 0));
         job.h.forEach(function (h) { h.progress = Math.max(h.progress, h.work * pct / 100); });
-        job.notes.push(st.name + ': ' + ad[0].def.name + ' started ' + pct + '% done');
+        jobNote(job, st.name + ': ' + ad[0].def.name + ' started ' + pct + '% done');
       }
     }
   }
@@ -793,14 +825,14 @@
     if (head.length && !cardWeekFlag(state, 'headStart:' + stageId)) {
       const pct = Math.min(95, head.reduce(function (a, x) { return a + x.value; }, 0));
       (job.cur ? [job.cur] : job.h.filter(function (h) { return !h.done; })).forEach(function (u) { u.progress = Math.max(u.progress, u.work * pct / 100); });
-      job.notes.push(stageById(state, stageId).name + ': ' + head[0].def.name + ' started ' + pct + '% done');
+      jobNote(job, stageById(state, stageId).name + ': ' + head[0].def.name + ' started ' + pct + '% done');
     }
     const streak = cardSum(state, 'onStart', 'workCut', stageId, job);
     if (streak) {
       const f = 1 - streak / 100;
       if (job.cur) cutWork(job.cur, f);
       else job.h.forEach(function (h) { if (!h.done) cutWork(h, f); });
-      job.notes.push(stageById(state, stageId).name + ': same-hub streak -' + streak + '% work');
+      jobNote(job, stageById(state, stageId).name + ': same-hub streak -' + streak + '% work');
     }
     cardsOnStart(state, job, stageId);
     treeOnStart(state, job, stageId, state.lastHub[stageId] === job.hub);
@@ -835,7 +867,7 @@
     if (st.n >= x.value) return;
     st.n += 1;
     (job.cur ? [job.cur] : job.h).forEach(function (u) { u.progress = u.work; u.active = false; if (!job.cur) u.done = true; });
-    job.notes.push(stageById(state, stageId).name + ': ' + x.def.name + ' cleared it at once');
+    jobNote(job, stageById(state, stageId).name + ': ' + x.def.name + ' cleared it at once');
     completeStage(state, job);
   }
   // Design's start cards (17.0 step 3), after the ones above: Overdesign's extra work (workAdd), Template Sprint's cut
@@ -846,32 +878,32 @@
     const units = function () { return job.cur ? [job.cur] : job.h.filter(function (h) { return !h.done; }); };
     cardEffects(state, 'onStart', 'workAdd', stageId, job).forEach(function (x) {
       units().forEach(function (u) { u.work *= 1 + x.value / 100; });
-      job.notes.push(name + ': ' + x.def.name + ' +' + x.value + '% work');
+      jobNote(job, name + ': ' + x.def.name + ' +' + x.value + '% work');
     });
     const cut = cardEffects(state, 'onStart', 'startCut', stageId, job);
     if (cut.length) {
       const pct = Math.min(90, cut.reduce(function (a, x) { return a + x.value; }, 0));
       units().forEach(function (u) { cutWork(u, 1 - pct / 100); });
-      job.notes.push(name + ': ' + cut[0].def.name + ' -' + pct + '% work');
+      jobNote(job, name + ': ' + cut[0].def.name + ' -' + pct + '% work');
     }
     // Soft Launch: the Job clears with that share of its work still left (cut now), and its raw passings are lower (flat,
     // rule 12: rawPct when it clears).
     cardEffects(state, 'onStart', 'softLaunch', stageId, job).forEach(function (x) {
       units().forEach(function (u) { cutWork(u, 1 - Math.min(90, x.value) / 100); });
       (job.cardFlags = job.cardFlags || {})['soft:' + x.def.id] = x.effect.rawPct;
-      job.notes.push(name + ': ' + x.def.name + ', clears with ' + x.value + '% of the work left');
+      jobNote(job, name + ': ' + x.def.name + ', clears with ' + x.value + '% of the work left');
     });
     const done = cardEffects(state, 'onStart', 'startDone', stageId, job);
     if (done.length) {
       const pct = Math.min(95, done.reduce(function (a, x) { return a + x.value; }, 0));
       units().forEach(function (u) { u.progress = Math.max(u.progress, u.work * pct / 100); });
-      job.notes.push(name + ': ' + done[0].def.name + ' started ' + pct + '% done');
+      jobNote(job, name + ': ' + done[0].def.name + ' started ' + pct + '% done');
     }
     // Same-Day Permit: a chance (the cards stream) to finish the milestone the moment the Job starts it.
     cardEffects(state, 'onStart', 'instant', stageId, job).some(function (x) {
       if (!(rand(state, 'cards') < x.value / 100)) return false;
       units().forEach(function (u) { u.progress = u.work; });
-      job.notes.push(name + ': ' + x.def.name + ' finished it at once');
+      jobNote(job, name + ': ' + x.def.name + ' finished it at once');
       return true;
     });
   }
@@ -901,14 +933,14 @@
       const f = 1 - Math.min(cut, 60) / 100;
       if (job.cur) cutWork(job.cur, f);
       else job.h.forEach(function (h) { if (!h.done) cutWork(h, f); });
-      job.notes.push(stageById(state, stageId).name + ': tech tree ' + notes.join(', ') + ' work');
+      jobNote(job, stageById(state, stageId).name + ': tech tree ' + notes.join(', ') + ' work');
     }
     const boost = t.flags['lessons:' + stageId];
     if (boost) {
       job.treeBoost = Object.assign({}, job.treeBoost);
       job.treeBoost[stageId] = boost;
       delete t.flags['lessons:' + stageId];
-      job.notes.push(stageById(state, stageId).name + ': Lessons Learned +' + boost + '% speed');
+      jobNote(job, stageById(state, stageId).name + ': Lessons Learned +' + boost + '% speed');
     }
   }
 
@@ -962,7 +994,7 @@
     cardEffects(state, 'onMark', 'workAdd', stageId, job).filter(function (x) { return x.def.id === id; }).forEach(function (x) {
       (job.cardFlags = job.cardFlags || {})[key] = true;
       (job.cur ? [job.cur] : job.h.filter(function (h) { return !h.done; })).forEach(function (u) { u.work *= 1 + x.value / 100; });
-      job.notes.push(stageById(state, stageId).name + ': ' + x.def.name + ' slot, +' + x.value + '% work');
+      jobNote(job, stageById(state, stageId).name + ': ' + x.def.name + ' slot, +' + x.value + '% work');
     });
   }
   // The card whose extra slot a Job started in at a milestone (rule 16), or null.
@@ -1045,7 +1077,7 @@
       job.clearedWeek = state.week;
       // Ability Launch Party: Jobs clearing while it runs deliver more raw passings (added like the tree's).
       const party = abilityRunning(state, 'launch-party');
-      if (party) { job.launchParty = AB.get('launch-party').pct; party.targets.push(job.id); job.notes.push('Launch Party +' + job.launchParty + '% raw passings'); }
+      if (party) { job.launchParty = AB.get('launch-party').pct; party.targets.push(job.id); jobNote(job, 'Launch Party +' + job.launchParty + '% raw passings'); }
       if (job.treeRaw || job.launchParty || job.cardRaw) {
         const sum = function (o) { return Object.keys(o || {}).reduce(function (a, k) { return a + o[k]; }, 0); };
         const pct = sum(job.treeRaw) + sum(job.cardRaw) + (job.launchParty || 0);
@@ -1079,18 +1111,18 @@
       // Inspector On Site: front of the queue only (noCut), and the Job is marked as the card's (mark: the byCard condition).
       ho.filter(function (x) { return x.effect.mark; }).forEach(function (x) {
         (job.cardFlags = job.cardFlags || {})['by:' + x.def.id] = true;
-        job.notes.push(name + ': ' + x.def.name + ', front of the queue');
+        jobNote(job, name + ': ' + x.def.name + ', front of the queue');
       });
       const cuts = ho.filter(function (x) { return !x.effect.done && !x.effect.noCut; }), dones = ho.filter(function (x) { return x.effect.done; });
       if (cuts.length) {
         const pct = Math.min(90, cuts.reduce(function (a, x) { return a + x.value; }, 0));
         units.forEach(function (u) { cutWork(u, 1 - pct / 100); u.progress = Math.min(u.progress, u.work); });
-        job.notes.push(name + ': ' + cuts[0].def.name + ' -' + pct + '% work' + (cuts.some(function (x) { return x.effect.front !== false; }) ? ', front of the queue' : ''));
+        jobNote(job, name + ': ' + cuts[0].def.name + ' -' + pct + '% work' + (cuts.some(function (x) { return x.effect.front !== false; }) ? ', front of the queue' : ''));
       }
       if (dones.length) {
         const pct = Math.min(95, dones.reduce(function (a, x) { return a + x.value; }, 0));
         units.forEach(function (u) { u.progress = Math.max(u.progress, u.work * pct / 100); });
-        job.notes.push(name + ': ' + dones[0].def.name + ' started ' + pct + '% done, front of the queue');
+        jobNote(job, name + ': ' + dones[0].def.name + ' started ' + pct + '% done, front of the queue');
       }
     }
   }
@@ -1102,13 +1134,13 @@
     const add = function (key, pct) { job.cardRaw = Object.assign({}, job.cardRaw); job.cardRaw[key] = round2((job.cardRaw[key] || 0) + pct); };
     cardEffects(state, 'clear', 'rawPct', stageId, job).forEach(function (x) { add('clear:' + x.def.id, x.value); });
     cardEffects(state, 'clear', 'firstRaw', stageId, job).forEach(function (x) {
-      if (!cardWeekFlag(state, 'firstClear:' + x.def.id)) { add('clear:' + x.def.id, x.value); job.notes.push(x.def.name + ' +' + x.value + '% raw passings'); }
+      if (!cardWeekFlag(state, 'firstClear:' + x.def.id)) { add('clear:' + x.def.id, x.value); jobNote(job, x.def.name + ' +' + x.value + '% raw passings'); }
     });
     Object.keys(job.cardFlags || {}).forEach(function (k) { if (k.indexOf('soft:') === 0) add(k, job.cardFlags[k]); });
     cardEffects(state, 'clear', 'pay', stageId, job).forEach(function (x) { cardPay(state, x.def, x.value, 'Jobs cleared', true); });
     cardEffects(state, 'clear', 'payPct', stageId, job).forEach(function (x) { cardPay(state, x.def, Math.round(job.passings * x.value / 100), 'Jobs cleared', true); });
     cardEffects(state, 'clear', 'chancePay', stageId, job).forEach(function (x) {
-      if (rand(state, 'cards') < x.value / 100) { cardPay(state, x.def, job.passings, 'Five-star Jobs', true); job.notes.push(x.def.name + ' pays ' + job.passings); }
+      if (rand(state, 'cards') < x.value / 100) { cardPay(state, x.def, job.passings, 'Five-star Jobs', true); jobNote(job, x.def.name + ' pays ' + job.passings); }
     });
   }
   function activeUnits(state) {
@@ -1178,7 +1210,7 @@
       if (!other) return;
       const u = other.h.filter(function (h) { return h.active && !h.done; }).sort(function (a, b) { return (a.work - a.progress) - (b.work - b.progress); })[0];
       u.progress = Math.min(u.work, u.progress + x.value);
-      other.notes.push(name + ': ' + x.def.name + ' +' + dayCount(x.value) + ' from ' + job.id);
+      jobNote(other, name + ': ' + x.def.name + ' +' + dayCount(x.value) + ' from ' + job.id);
       swaps.push({ job: other, unit: u });
     });
   }
@@ -1296,7 +1328,12 @@
         if (eff.stage === st) return '+' + shielded(eff.stage) + ' of ' + here + ' work when it returns.';
         return '+' + shielded(eff.stage) + laterText(eff.stage, eff.perHousing) + '.';
       }
-      case 'slot': return (eff.add > 0 ? '+' : '') + eff.add + ' ' + stageName(effStage(issue, eff)) + ' slot for ' + dayCount(eff.days) + '. Active work is not interrupted.';
+      case 'slot': {
+        // Step 5: a slot loss says how many Jobs wait there (none active), the popup's own "N waiting".
+        const id = effStage(issue, eff), wait = stageJobs(state, id).length - activeJobs(state, id).length;
+        return (eff.add > 0 ? '+' : '') + eff.add + ' ' + stageName(id) + ' slot' + (Math.abs(eff.add) === 1 ? '' : 's') + ' for ' + dayCount(eff.days) + '. ' +
+          (eff.add < 0 ? wait + ' Job' + (wait === 1 ? '' : 's') + ' waiting in ' + stageName(id) + '. ' : '') + 'Active work is not interrupted.';
+      }
       case 'slow': {
         const id = effStage(issue, eff);
         if (eff.after) return 'Then ' + stageName(id) + ' works ' + eff.pct + '% slower for ' + dayCount(eff.days) + '.';
@@ -1320,7 +1357,7 @@
         if (w.from === 'permit') return 'Goes back to ' + stageName('design') + ' at the front of the queue for a redo (+' + dayCount(w.design) + '), then ' + stageName('permit') + ' restarts' + keep + '.';
         return 'Goes back to ' + stageName('design') + ' for a redo (+' + dayCount(w.design) + ')' + permit + ', then back to ' + stageName(w.from) + ' where it left off.';
       }
-      case 'bonus': return 'Pays ' + bonusAmount(state, eff) + ' bonus passings.';
+      case 'bonus': return 'Pays ' + passingCount(bonusAmount(state, eff)) + '.';
       default: return '';
     }
   }
@@ -1349,7 +1386,7 @@
     // 17.0 step 5: each line of an option says what will really happen and names, after " · ", every card that changes it
     // (its odds, cost or outcome). more: sentences a card adds (what it pays); names: the cards.
     const stageName = stageById(state, tpl.stage).name;
-    const pays = function (n) { return 'Pays ' + n + ' bonus passing' + (n === 1 ? '' : 's') + '.'; };
+    const pays = function (n) { return 'Pays ' + passingCount(n) + '.'; };
     const shieldNames = function (effects) {
       const out = [];
       effects.forEach(function (e) {
@@ -1363,12 +1400,15 @@
       return { label: label, effects: effects, consequences: tagLine(describe(effects).concat(more), names.concat(shieldNames(effects))) };
     };
     const adj = treeIssueAdjust(state, tpl, issue);
+    // on: which options a note is about ('risky'; or the options with that kind of effect, with any timed effect, or any
+    // cost); none given: both.
+    const note = function (text, on) { adj.notes.push(text); if (on) adj.on[text] = on; };
     // Rubber Stamp (Ready, rule 14): the Risky choice wins for sure; the card is used only if Risky is chosen.
     const stamp = readyEffects(state, 'risky', 'autoWin', tpl.stage)[0];
-    if (stamp) { issue.stamp = stamp.def.id; adj.notes.push(stamp.def.name + ': the Risky choice wins for sure and pays ' + stamp.value + ' bonus passings.'); }
+    if (stamp) { issue.stamp = stamp.def.id; note(stamp.def.name + ': the Risky choice wins for sure and pays ' + passingCount(stamp.value) + '.', 'risky'); }
     // Easement Signed (Ready, rule 14): the named issue costs nothing, whatever the choice, and the card pays when it is chosen.
     const free = readyEffects(state, 'issue', 'free', tpl.stage).filter(function (x) { return !x.effect.template || x.effect.template === tpl.id; })[0];
-    if (free) { issue.free = free.def.id; adj.notes.push(free.def.name + ': this issue is covered and pays ' + free.value + ' bonus passings.'); }
+    if (free) { issue.free = free.def.id; note(free.def.name + ': this issue is covered and pays ' + passingCount(free.value) + '.'); }
     // Spec 5.3: a card or upgrade that makes the issue cost nothing whatever the choice covers it: one card, no roll, no
     // choice (resolveIssue), CLEARED. by: the card's or upgrade's name; pay: what the card pays (an upgrade pays nothing).
     if (free) issue.covered = { by: free.def.name, card: free.def.id, pay: free.value };
@@ -1385,7 +1425,7 @@
     const anySends = tpl.options.some(function (o) {
       return [o, o.fallback].some(function (u) { return u && (u.effects ? sends(u.effects) : ['success', 'failure'].some(function (k) { return sends(u[k].effects); })); });
     });
-    if (guy && anySends && !issue.covered) adj.notes.push(guy.def.name + ': no Job is sent back; ' + dayCount(guy.value) + ' of ' + stageById(state, tpl.stage).name + ' work instead.');
+    if (guy && anySends && !issue.covered) note(guy.def.name + ': no Job is sent back; ' + dayCount(guy.value) + ' of ' + stageById(state, tpl.stage).name + ' work instead.', 'sendBack');
     const odds = cardEffects(state, 'risky', 'winPct', tpl.stage).filter(function (x) { return x.value > 0; });
     const again = stamp ? null : readyEffects(state, 'risky', 'reroll', tpl.stage)[0];
     const safePay = cardEffects(state, 'issue', 'safePay', tpl.stage);
@@ -1414,7 +1454,7 @@
             raw = noBack(raw, lucky);
             issue.lucky = lucky.def.id;
             names.push(lucky.def.name); label = label.replace(/;.*$/, '');
-            adj.notes.push(lucky.def.name + ': a lost Risky choice adds ' + dayCount(lucky.value) + ' instead of sending the Job back.');
+            note(lucky.def.name + ': a lost Risky choice adds ' + dayCount(lucky.value) + ' instead of sending the Job back.', 'risky');
           }
           raw = oneHousing(raw, names);
           let effects = free ? raw.filter(isBonus) : adj.effects(raw, k);
@@ -1476,7 +1516,24 @@
       }
     }
     if (adj.notes.length) issue.treeNotes = adj.notes;
+    // Step 5: each option keeps the notes that change it (the popup shows them under it). A covered issue has one card.
+    if (adj.notes.length && !issue.covered) issue.options.forEach(function (o, i) {
+      const use = o.substituted ? tpl.options[i].fallback : tpl.options[i];
+      const fits = { timed: function (e) { return typeof e.days === 'number' || e.type === 'sendBack'; }, cost: function (e) { return !isBonus(e); } };
+      const has = function (kind) { const f = fits[kind] || function (e) { return e.type === kind; };
+        return [use, use.success, use.failure].some(function (u) { return u && (u.effects || []).some(f); }); };
+      const list = adj.notes.filter(function (n) { const on = adj.on[n]; return !on || (on === 'risky' ? o.kind === 'risky' : has(on)); });
+      if (list.length) o.notes = list;
+    });
     return issue;
+  }
+  // The notes under option i in the popup. An issue opened before step 5 (a saved one) has only the whole list: a note
+  // about the Risky choice shows under Risky, any other under both.
+  function optionNotes(issue, i) {
+    const o = issue.options[i];
+    if (!o || issue.covered) return [];
+    if (o.notes || issue.options.some(function (x) { return x.notes; })) return o.notes || [];
+    return (issue.treeNotes || []).filter(function (n) { return o.kind === 'risky' || !/Risky choice/.test(n); });
   }
   // Tech tree changes to an issue's options, decided when the issue appears so its text shows them:
   // Calculated Risk raises the Risky chance (up to the Risky cap, never below the card's own); Post-Mortem halves every cost
@@ -1486,20 +1543,22 @@
   // Progress / Paperless Filing keep Permitting progress when a Job is sent back for more drawings (Paperless Filing's
   // further levels: that Design redo goes 15% faster each).
   function treeIssueAdjust(state, tpl, issue) {
-    const stage = tpl.stage, notes = [];
+    const stage = tpl.stage, notes = [], on = {};
     // Rule 15: a card's Risky win chance (Second Opinion) adds to the tree's Calculated Risk, up to the same cap (80%).
     const cardUp = cardSum(state, 'risky', 'winPct', stage) / 100;
     const cap = state.config.tree.riskyCap;
     // Step 3 (spec 3): always rounded, even with nothing raising it.
     const raise = function (up) { return function (c) { return Math.round(Math.min(Math.max(c, cap), c + up) * 100) / 100; }; };
-    if (!state.tree || !T.any(state)) return { chance: raise(cardUp), chanceNoCards: raise(0), effects: function (e) { return e; }, notes: notes };
+    if (!state.tree || !T.any(state)) return { chance: raise(cardUp), chanceNoCards: raise(0), effects: function (e) { return e; }, notes: notes, on: on };
     const up = T.value(state, stage, 'risky') / 100 + cardUp;
     const pm = state.tree.flags['postMortem:' + stage], half = pm ? (typeof pm === 'number' ? pm : 0.5) : 0;
-    if (half) { issue.postMortem = true; notes.push('Post-Mortem: this issue costs ' + (half === 0.5 ? 'half' : Math.round(half * 100) + '%') + '.'); }
+    if (half) { issue.postMortem = true; notes.push('Post-Mortem: this issue costs ' + (half === 0.5 ? 'half' : Math.round(half * 100) + '%') + '.'); on[notes[0]] = 'cost'; }
     const cut = T.nodes(stage).filter(function (n) { return n.effect.type === 'templateCut' && n.effect.template === tpl.id && T.owned(state, n.id); })[0];
     const free = T.nodes(stage).filter(function (n) { return n.effect.type === 'templateFree' && n.effect.template === tpl.id && T.owned(state, n.id); })[0];
     if (free) notes.push(free.name + ': ' + T.effectText(free));
-    else if (cut) notes.push(cut.name + ': delays ' + cut.effect.per * T.level(state, cut.id) + '% shorter.');
+    else if (cut) notes.push(cut.name + ': ' + (cut.effect.field === 'slots' ? 'slot loss ' : 'delays ') + Math.min(100, cut.effect.per * T.level(state, cut.id)) + '% shorter.');
+    // A slot upgrade (Window Buffer, Standing Window) only changes the options that take a slot.
+    if (free || cut) on[notes[notes.length - 1]] = (free || cut).effect.field === 'slots' ? 'slot' : 'timed';
     const protect = T.value(state, stage, 'passProtect');
     const noLoss = T.ownedOf(state, stage, 'noLossPassings');
     const keepAll = T.ownedOf(state, stage, 'keepAllProgress');
@@ -1513,6 +1572,7 @@
     };
     return {
       notes: notes,
+      on: on,
       chance: raise(up),
       chanceNoCards: raise(up - cardUp),
       free: !!(free && free.effect.field !== 'slots'), // the issue costs nothing at all (Standby Crew; not Standing Window)
@@ -1908,6 +1968,16 @@
     state.funSeen = list.length >= Math.ceil((fun.clearAt || 0.75) * pool) ? list.slice(-(fun.keep || 3)) : list;
   }
 
+  // Step 5, the week report's Issues list: what happened in a settled week of this year ({ issues: the log's records, off:
+  // the week's planned issue when it was called off ({ stage, templateId, title, by, why }) or null }).
+  function weekIssues(state, week) {
+    const p = state.weekPlan, off = p && p.year === state.year && p.week === week && p.atMs === null && p.off;
+    return { issues: state.issueLog.filter(function (r) { return r.week === week; }),
+      off: off ? Object.assign({}, off, { title: issueTitle(state, off.templateId) }) : null };
+  }
+  // A template's kind ('milestone', 'calendar', 'weather', 'fun'); an issue no longer in the list is a milestone one.
+  function issueKind(state, id) { const t = templateById(state, id); return t ? tplKind(t) : 'milestone'; }
+
   function passingChange(state, job, pct) {
     const factor = 1 + pct / 100;
     if (!job.housingDetails) return {total: Math.max(1, Math.round(job.passings * factor))};
@@ -1959,7 +2029,8 @@
 
   // Issues v2 (spec 2.2). A Job effect on a milestone-wide issue (no Job) does nothing; so do every / everyHousing on a
   // milestone with no active Job.
-  // win: the result was a Risky win (or Escalate), for the bonus's settlement line.
+  // win: the result was a Risky win (or Escalate), for the bonus's settlement line. Returns a function to call once every
+  // effect has landed (Resubmittal Day's note), or nothing.
   function applyEffect(state, issue, eff, win) {
     const job = issueJob(state, issue), st = issue.stage;
     const shield = function (stageId) { return shieldOf(state, stageId); };
@@ -2013,7 +2084,7 @@
       case 'slow': timed({ speed: Math.max(0, 1 - eff.pct / 100) }); break;
       case 'stop': timed({ speed: 0 }); break;
       case 'passings': if (job) setPassings(state, job, eff.pct); break;
-      case 'sendBack': if (job && job.stage === st) sendBack(state, job, eff); break;
+      case 'sendBack': if (job && job.stage === st) return sendBack(state, job, eff, issue.title); break;
       case 'bonus': issuePay(state, issue, bonusAmount(state, eff), win); break;
     }
   }
@@ -2021,7 +2092,8 @@
   // From Permitting, Permitting restarts afterwards (Saved Progress / Paperless Filing keep part or all of its progress);
   // from Construction, its housings are parked as they are and it comes back to them (front of the queue) once Design
   // and Permitting (its share of new work) are done.
-  function sendBack(state, job, eff) {
+  // Returns what Resubmittal Day has left to do (see resubmit), or nothing. title: the issue's, for the Job's note.
+  function sendBack(state, job, eff, title) {
     const w = sendBackWork(state, job, eff), from = job.stage, had = job.cur ? job.cur.progress : 0;
     if (from === 'permit') {
       const kept = w.keep && job.cur ? job.cur.progress * w.keep : 0;
@@ -2039,12 +2111,13 @@
     job.backTo = w.to;
     job.backFrom = from;
     job.backVisit = w.to;
+    jobNote(job, stageById(state, from).name + ': sent back to ' + stageById(state, w.to).name + (title ? ' (' + title + ')' : ''));
     // Billable Revisions pays on any send-back (its own milestone's card). Resubmittal Day (Ready, spec 5.2) is used by the
     // next send-back from any milestone: the Job returns at once to where it came from.
     cardEffects(state, 'sentBack', 'pay', 'permit', job).forEach(function (x) { cardPay(state, x.def, x.value, 'Sent back'); });
     if (from === 'permit') job.permitBack = had;
     const re = readyEffects(state, 'sentBack', 'resubmit', from)[0];
-    if (re) { useReadyCard(state, re.def.id); resubmit(state, job, re, from); }
+    if (re) { useReadyCard(state, re.def.id); return resubmit(state, job, re, from); }
   }
   // Issues v2: a `bonus` effect's bonus passings, paid at the week's settlement as "<Risky win | Issue> · <title>".
   function issuePay(state, issue, amount, win) {
@@ -2063,7 +2136,7 @@
     // Spec 5.3: a covered issue has one card and no roll; it resolves as covered, whichever option index comes.
     if (issue.covered) {
       const cv = issue.covered, safe = issue.options[0];
-      const cons = ['No delay.'].concat(cv.pay > 0 ? ['Pays ' + cv.pay + ' bonus passing' + (cv.pay === 1 ? '' : 's') + '.'] : []);
+      const cons = ['No delay.'].concat(cv.pay > 0 ? ['Pays ' + passingCount(cv.pay) + '.'] : []);
       return finishIssue(state, 0, 'Covered by ' + cv.by, [], { kind: 'covered', success: null, by: cv.by, label: 'Covered by ' + cv.by, consequences: cons }, nowMs);
     }
     const opt = issue.options[choiceIndex];
@@ -2119,7 +2192,7 @@
     if (issue.lucky && outcome.kind === 'risky' && !outcome.success) useReadyCard(state, issue.lucky);
     if (outcome.kind === 'safe') cardEffects(state, 'issue', 'safePay', issue.stage).forEach(function (x) { cardPay(state, x.def, x.value, 'Safe choice'); });
     const win = outcome.kind === 'risky' ? !!outcome.success : outcome.ability === 'escalate';
-    effects.forEach(function (e) { applyEffect(state, issue, e, win); });
+    effects.map(function (e) { return applyEffect(state, issue, e, win); }).forEach(function (after) { if (after) after(); });
     const base = clone(issue);
     delete base.pending;
     const record = Object.assign(base, { choice: choiceIndex, choiceLabel: choiceLabel, outcome: outcome });
@@ -2196,8 +2269,12 @@
       const base = job.cur && from === 'permit' ? back : u.progress;
       u.progress = Math.min(u.work * 0.95, Math.max(u.progress, base + u.work * x.value / 100));
     });
-    const u0 = units[0];
-    job.notes.push(stageById(state, from).name + ': ' + x.def.name + ' returned it at once' + (u0 ? ', ' + Math.round(u0.progress / u0.work * 100) + '% done' : ''));
+    // The note waits until every effect of the issue has landed (The bore that wasn't adds Construction work after its
+    // send-back), so its progress is the Job's own.
+    return function () {
+      const u0 = job.cur || job.h.find(function (h) { return !h.done; });
+      jobNote(job, stageById(state, from).name + ': ' + x.def.name + ' returned it at once' + (u0 ? ', ' + Math.round(u0.progress / u0.work * 100) + '% done' : ''));
+    };
   }
   function cardsOnRisky(state, issue, success) {
     const pay = function (def, amount) { cardPay(state, def, amount); };
@@ -2213,7 +2290,7 @@
         const u = job.cur ? job.cur : job.h[issue.housing] && !job.h[issue.housing].done ? job.h[issue.housing] : job.h.find(function (h) { return h.active; });
         if (u) {
           u.progress = Math.min(u.work, u.progress + days);
-          job.notes.push(stageById(state, issue.stage).name + ': ' + cardEffects(state, 'risky', 'winDays', issue.stage)[0].def.name + ' -' + dayCount(days));
+          jobNote(job, stageById(state, issue.stage).name + ': ' + cardEffects(state, 'risky', 'winDays', issue.stage)[0].def.name + ' -' + dayCount(days));
         }
       }
     }
@@ -2412,7 +2489,7 @@
         const list = job.cur ? [job.cur] : job.h.filter(function (h) { return !h.done; });
         if (!list.length || !list.every(function (u) { return u.work > 0 && u.progress / u.work > over + 1e-9; })) return;
         list.forEach(function (u) { u.active = true; u.progress = u.work; units.push({ job: job, unit: u }); });
-        job.notes.push(st.name + ': ' + fx[0].def.name + ' finished it at the week\'s end');
+        jobNote(job, st.name + ': ' + fx[0].def.name + ' finished it at the week\'s end');
       });
       if (units.length) { completeUnits(state, units); moved = true; }
     });
@@ -2425,7 +2502,7 @@
         const left = job.h ? job.h.filter(function (h) { return !h.done; }) : [];
         if (left.length !== 1 || !(left[0].work > 0 && left[0].progress / left[0].work > over + 1e-9)) return;
         left[0].active = true; left[0].progress = left[0].work; units.push({ job: job, unit: left[0] });
-        job.notes.push(st.name + ': ' + fx[0].def.name + ' finished its last housing at the week\'s end');
+        jobNote(job, st.name + ': ' + fx[0].def.name + ' finished its last housing at the week\'s end');
       });
       if (units.length) { completeUnits(state, units); moved = true; }
     });
@@ -2439,7 +2516,7 @@
         const work = list.reduce(function (a, u) { return a + u.work; }, 0), done = list.reduce(function (a, u) { return a + Math.min(u.work, u.progress); }, 0);
         if (!(work > 0 && done / work > over + 1e-9)) return;
         list.filter(function (u) { return !u.done; }).forEach(function (u) { u.active = true; u.progress = u.work; units.push({ job: job, unit: u }); });
-        job.notes.push(st.name + ': ' + fx[0].def.name + ' finished it at the week\'s end');
+        jobNote(job, st.name + ': ' + fx[0].def.name + ' finished it at the week\'s end');
       });
       if (units.length) { completeUnits(state, units); moved = true; }
     });
@@ -2533,7 +2610,7 @@
           if (n <= 0 || !job.cur || job.cur.active || state.bonusBank < x.effect.cost - 1e-9) return;
           cardSpend(state, x.def, x.effect.cost);
           job.cur.progress = Math.max(job.cur.progress, job.cur.work * x.effect.pct / 100);
-          job.notes.push(st.name + ': ' + x.def.name + ' started it ' + x.effect.pct + '% done');
+          jobNote(job, st.name + ': ' + x.def.name + ' started it ' + x.effect.pct + '% done');
           n--;
         });
       });
@@ -3535,7 +3612,7 @@
     job.cur.progress = Math.max(job.cur.progress, job.cur.work * AB.get('blanket-permit').share);
     const fx = state.abilities && state.abilities.effects.find(function (x) { return x.id === 'blanket-permit' && x.count > 0; });
     if (fx) fx.count -= 1;
-    job.notes.push('Blanket Permit: started Permitting ' + pctOf(AB.get('blanket-permit').share) + '% done');
+    jobNote(job, 'Blanket Permit: started Permitting ' + pctOf(AB.get('blanket-permit').share) + '% done');
   }
   function nodeSplitOn(state, job) {
     const fx = abilityRunning(state, 'node-split');
@@ -3544,7 +3621,7 @@
     setPassings(state, job, a.pct);
     fx.count -= 1;
     fx.targets.push(job.id);
-    job.notes.push('Node Split +' + a.pct + '% passings');
+    jobNote(job, 'Node Split +' + a.pct + '% passings');
   }
   const pctOf = function (share) { return Math.round(share * 100); };
   // Pre-Submittal Meeting: the Permitting issues it still skips while armed (a save from before the count holds true: one).
@@ -3594,7 +3671,7 @@
         const parts = redesignTargets(state).map(function (j) {
           const before = j.passings;
           setPassings(state, j, a.pct);
-          j.notes.push('Redesign +' + a.pct + '% passings');
+          jobNote(j, 'Redesign +' + a.pct + '% passings');
           targets.push(j.id);
           return j.id + ' (' + j.housings + ' housing' + (j.housings === 1 ? '' : 's') + ') ' + before + ' to ' + j.passings;
         });
@@ -3881,7 +3958,7 @@
     boostedValue: boostedValue, bottleneck: bottleneck, slotCardOf: slotCardOf, useReadyCard: useReadyCard, readyEffects: readyEffects,
     clickMult: clickMult, draftPool: draftPool, activeUnits: activeUnits, offerIds: offerIds, cardSlug: cardSlug,
     cardOdds: cardOdds, heldFamilies: heldFamilies, drawWeight: drawWeight, cardsSeed: cardsSeed, clearWeight: clearWeight,
-    upgradeIssueKinds: upgradeIssueKinds, sendBackWork: sendBackWork, issueSpeed: issueSpeed, stopBy: stopBy, describeEffect: describeEffect,
+    upgradeIssueKinds: upgradeIssueKinds, sendBackWork: sendBackWork, issueSpeed: issueSpeed, issueEffect: issueEffect, issueWarnings: issueWarnings, optionNotes: optionNotes, weekIssues: weekIssues, issueKind: issueKind, NOTES_KEPT: NOTES_KEPT, stopBy: stopBy, describeEffect: describeEffect,
     jobById: jobById, jobView: jobView, whereIs: whereIs, pushDetail: pushDetail, clockView: clockView, monthView: monthView, fiscalYearView: fiscalYearView, monthMet: monthMet,
     totalWeeks: totalWeeks, dayMs: dayMs, weekMs: weekMs, treeWindow: treeWindow, buyUnlock: buyUnlock, tree: T,
     // Build 14: abilities, auto-clickers, issue planning and issue-added work

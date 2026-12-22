@@ -663,6 +663,18 @@
     segmentsOf(L).concat(L.decor.segs).forEach(function (s) { take([s.a[0], s.a[1], s.a[0], s.a[1]]); take([s.b[0], s.b[1], s.b[0], s.b[1]]); });
     return bb;
   }
+  // What a triangle adds to the cap of an upgrade after it: add (capPerTriangle), less where the upgrade has its own limit
+  // (Window Buffer, a square's 4 levels up to its 6: +2). base: the shape caps (config.tree.baseCaps).
+  function raiseOf(id, base, add) {
+    const n = BY_ID[id], b = base[n.kind === 'end' ? 'end' : n.shape];
+    return n.maxLevel ? Math.max(0, Math.min(n.maxLevel, b + add) - b) : add;
+  }
+  // The map's label beside a selected triangle: "CAPS +3", or both raises where they differ ("CAPS +2/+3").
+  const LABEL_CAPS = { circle: 2, square: 4, hex: 8, end: 2 };
+  function capsText(id) {
+    const r = BY_ID[id].span.map(function (u) { return raiseOf(u, LABEL_CAPS, 3); }).filter(function (v, i, a) { return a.indexOf(v) === i; }).sort();
+    return 'CAPS ' + (r.length ? r : [3]).map(function (v) { return '+' + v; }).join('/');
+  }
   // A selected unlock's raise: a triangle's span (the upgrades after it) with "CAPS +3" on a short leader line beside it;
   // the start node's first upgrades on every line (no label). null for anything else.
   function caps(stage, kind, id) {
@@ -670,7 +682,7 @@
     if (!n || n.stage !== stage) return null;
     if (n.kind === 'start') return { ids: FEEDS[stage].slice(), label: null, leader: null };
     if (n.kind !== 'tri') return null;
-    const nd = L.nodes[id], k = L.k, lw = textWidth('CAPS +3', 'band', k), x = nd.x, y = nd.y, wide = kind === 'wide';
+    const nd = L.nodes[id], k = L.k, text = capsText(id), lw = textWidth(text, 'band', k), x = nd.x, y = nd.y, wide = kind === 'wide';
     const lg = wide ? LABEL_GAP_PX / L.scale + LABEL_SAFE : 2;
     const segs = segmentsOf(L).concat(L.decor.segs), sh = shapesOf(L), boxes = sh.map(function (s) { return s.box; }), labels = [];
     const selIdx = sh.findIndex(function (s) { return s.id === id; });
@@ -714,7 +726,7 @@
       const run = tr.run || 0, p1 = tr.diag ? [p0[0] + d[0] * tr.len, p0[1] + d[1] * tr.len] : [p0[0] + d[0] * tr.len, y], p2 = [p1[0] + t * (lw + 5 + run), p1[1]];
       const tx = p1[0] + t * (3 + run), by = tr.under ? p1[1] + 3 + 10 * k : p1[1] - 3;
       const box = t > 0 ? [tx, by - 10 * k, tx + lw, by + 3 * k] : [tx - lw, by - 10 * k, tx, by + 3 * k];
-      const c = { ids: n.span.slice(), label: { x: r3(tx), y: r3(by), anchor: t > 0 ? 'start' : 'end', box: box },
+      const c = { ids: n.span.slice(), label: { x: r3(tx), y: r3(by), anchor: t > 0 ? 'start' : 'end', box: box, text: text },
         leader: (tr.diag ? [p0, p1, p2] : [p0, p2]).map(function (p) { return [r3(p[0]), r3(p[1])]; }) };
       if (!first) first = c;
       const lead = tr.diag ? [[p0, p1], [p1, p2]] : [[p0, p2]], all = [Math.min(box[0], p2[0], p0[0], p1[0]), Math.min(box[1], p0[1], p1[1]), Math.max(box[2], p2[0], p0[0], p1[0]), Math.max(box[3], p1[1], p0[1])];
@@ -1292,7 +1304,8 @@
   function detailsText(n) {
     const parts = [], t = effectText(n);
     if (t) parts.push(t);
-    if (n.kind === 'tri') parts.push('Raises the level cap of the ' + (n.span.length === 1 ? 'upgrade' : n.span.length + ' upgrades') + ' after it by 3.');
+    if (n.kind === 'tri') parts.push('Raises the level cap of the ' + (n.span.length === 1 ? 'upgrade' : n.span.length + ' upgrades') + ' after it by 3' +
+      n.span.filter(function (u) { return raiseOf(u, LABEL_CAPS, 3) < 3; }).map(function (u) { return ' (' + BY_ID[u].name + ' by ' + raiseOf(u, LABEL_CAPS, 3) + ', to its limit of ' + BY_ID[u].maxLevel + ')'; }).join('') + '.');
     if (n.more) parts.push(n.more);
     return parts;
   }
@@ -1306,7 +1319,7 @@
     create: create, level: level, owned: owned, cap: cap, cost: cost, price: price, status: status, canBuy: canBuy, buy: buy, count: count,
     needsMet: needsMet, bought: bought, levelText: levelText,
     value: value, ownedOf: ownedOf, any: any, effectText: effectText, detailsText: detailsText, endLevel: endLevel, END_OF: END_OF,
-    ROUTES: ROUTES, layout: layout, caps: caps, raisedBounds: raisedBounds, BAND: BAND, SEL_RING: SEL_RING, FOCUS_RING: FOCUS_RING, splitter: splitter, segmentsOf: segmentsOf, shapesOf: shapesOf, checkDrawing: checkDrawing, drawingOf: drawingOf,
+    ROUTES: ROUTES, layout: layout, caps: caps, raiseOf: raiseOf, capsText: capsText, raisedBounds: raisedBounds, BAND: BAND, SEL_RING: SEL_RING, FOCUS_RING: FOCUS_RING, splitter: splitter, segmentsOf: segmentsOf, shapesOf: shapesOf, checkDrawing: checkDrawing, drawingOf: drawingOf,
     textWidth: textWidth, wrapName: wrapName, routeOf: function (stage) { return ROUTES[stage].route; }, WIDE_AREA: WIDE_AREA, NAME_PX: NAME_PX, NODE: NODE
   };
 });

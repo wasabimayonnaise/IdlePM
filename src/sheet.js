@@ -253,14 +253,16 @@
   // issue: no jobId, Build 18) }, report: { label },
   // goal: { month, raw, target }, tokens: { n, max } }. Reworks (a planned Job type) will slot in as another kind.
   // cards (17.0 step 5): the cards' downsides in effect now, e.g. ['Fax Machine: Permitting jammed today'].
+  // effects (Build 18): issues' running slowdowns and stops, e.g. ['Construction stopped: Ice storm'].
   // forecast (Build 18, phone only: the board's flags are hidden there): what Forecast shows, e.g. 'Locate miss in
   // Construction next week.'
-  const NOTE_ORDER = ['issue', 'neck', 'cards', 'forecast', 'report', 'goal', 'tokens'];
+  const NOTE_ORDER = ['issue', 'effects', 'neck', 'cards', 'forecast', 'report', 'goal', 'tokens'];
   function fmtN(n) { return Number(n).toLocaleString('en-US'); }
   function notes(v) {
     const text = {
       issue: v.issue && ((v.issue.jobId ? 'OPEN ISSUE ON ' + v.issue.jobId : 'OPEN ISSUE IN ' + String(v.issue.milestone).toUpperCase()) + ': ' + v.issue.title + '. CLOCK STOPPED.'),
       neck: v.neck && (v.neck.name + ' AT CAPACITY, ' + v.neck.queued + ' QUEUED. BOTTLENECK.'),
+      effects: v.effects && v.effects.length && (v.effects.join('. ') + '.'),
       cards: v.cards && v.cards.length && (v.cards.join('. ') + '.'),
       forecast: v.forecast && ('FORECAST: ' + v.forecast),
       report: v.report && (v.report.label + ' REPORT WAITING.'),

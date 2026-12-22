@@ -1512,7 +1512,7 @@ flows['popups'] = async function (env) {
   const grd = await g.run(pageGrainOnly);
   env.check(grd.withGrain.join() === 'body,#dialog' && grd.seeThrough.length === 0, 'draft: the grain stops at the cards, the stat strip, the details box and the buttons (nothing on the popup is see-through' + (grd.seeThrough.length ? ': ' + grd.seeThrough.join(', ') : '') + ')');
   const tabs0 = await g.run(() => Array.from(document.querySelectorAll('[data-test="report-tabs"] [role="tab"]'), (t) => t.getAttribute('data-test') + (t.getAttribute('aria-selected') === 'true' ? '*' : '')));
-  env.check(tabs0.join() === 'report-tab-report*,report-equipped,report-settlement', 'the report has a tab row: Report (active), Equipped, Settlement (' + tabs0.join(', ') + ')');
+  env.check(tabs0.join() === 'report-tab-report*,report-equipped,report-settlement,report-issues', 'the report has a tab row: Report (active), Equipped, Settlement, Issues (' + tabs0.join(', ') + ')');
   await g.click('report-equipped');
   const eq = await g.run(() => ({ view: !!document.querySelector('[data-test="equipped-view"]'), cards: document.querySelectorAll('[data-test="equipped-view"] [data-test="equipped-card"]').length,
     choices: !!document.querySelector('[data-test="choices"]'), selected: document.querySelector('[data-test="report-equipped"]').getAttribute('aria-selected'),
@@ -4026,6 +4026,221 @@ flows['forecast-called-off'] = async function (env) {
   if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
 };
 
+// ---------- Build 18 step 5: issues on the board, in the popup, in the week report and in the stats ----------
+// One run (seed 8, `?issue=` and `?offer=`): License lapsed (CE slower) in Week 1, Rubber Stamp drafted, Stale usage data in
+// Week 2 (Rubber Stamp's note), Ice storm in Week 3 (Construction stopped), Property manager says no (a send-back). Then
+// a called-off issue in a week report (the Q1-close backup of forecast-called-off).
+const IU_QUERY = 'seed=8&week=20&offer=rubber-stamp&issue=ce-license-lapsed,ce-survey-gap,wx-ice-storm,cons-property-manager';
+function pageIssuesUi() {
+  const q = (s, r) => (r || document).querySelector(s), all = (s, r) => Array.from((r || document).querySelectorAll(s)), vis = (e) => !!(e && e.offsetParent);
+  const box = (e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)]; };
+  // Text cut inside its own box, or past the screen's sides.
+  const cut = all('[data-test="effect-tag"], [data-test="stage-tab-effect"], [data-test="issue-note"], .kind-tag, [data-test="report-issue"] *, [data-test="report-issue-off"] *, .report-tabs [role="tab"], .notes[data-open] [data-test="note"]')
+    .filter(vis).filter((e) => !e.closest('.tab-sizer') && !e.classList.contains('sr-only')).filter((e) => { const r = e.getBoundingClientRect(); return e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0 || r.left < -1 || r.right > innerWidth + 1; }).map((e) => (e.dataset.test || e.className) + ':' + e.textContent.slice(0, 30));
+  const item = (e) => ({ title: q('.ir-title', e).textContent, word: q('[data-test="report-issue-word"]', e).textContent, rows: all('.ir-row', e).map((r) => r.children[0].textContent + ' ' + r.children[1].textContent), size: parseFloat(getComputedStyle(q('.ir-row', e)).fontSize) });
+  const live = (h) => all('[data-test="' + h + '"]').filter((e) => !e.closest('.tab-sizer'));
+  return { cut,
+    tags: all('[data-test="effect-tag"]').map((e) => ({ stage: e.closest('[data-stage]').dataset.stage, kind: e.dataset.kind, text: q('[aria-hidden]', e).textContent, title: e.title, shown: vis(e), size: parseFloat(getComputedStyle(e).fontSize), box: box(e) })),
+    tabs: all('[data-test="stage-tab"]').map((e) => ({ stage: e.dataset.stage, fx: (q('[data-test="stage-tab-effect"]', e) || {}).textContent || null, balloon: (q('[data-test="tab-issue-balloon"]', e) || {}).textContent || null, say: e.getAttribute('aria-label'), box: box(e) })),
+    notes: all('[data-test="note"]').map((e) => e.dataset.note + ': ' + e.textContent),
+    pins: all('.badge [data-test="note-balloon"][data-note="issue"]').map((e) => e.closest('[data-stage]').dataset.stage), tilePins: all('.tile [data-test="note-balloon"][data-note="issue"]').length,
+    popup: { screen: (q('[data-test="dialog"]') || { getAttribute() {} }).getAttribute('data-test-screen'), kind: live('issue-kind').map((e) => e.textContent).join(), text: (q('[data-test="dialog"]') || {}).textContent,
+      notes: ['safe', 'risky'].map((k) => all('[data-test="issue-' + k + '"] [data-test="issue-note"]').map((e) => e.textContent)) },
+    happened: live('report-issue').map(item), off: live('report-issue-off').map(item), panel: live('issues-view').map((e) => e.textContent).join() };
+}
+async function iuWalk(env, g, at, shot) {
+  const press = (h, i, w) => (g.touch ? g.tap(h, i, w) : g.click(h, i, w));
+  const phone = !!g.touch, see = () => g.run(pageIssuesUi);
+  const pick = async (card, i, confirm) => { await press(card, i, 'dialog'); await press(confirm); };
+  const fits = async (u, what) => { const wide = phone ? await g.run(() => window.IdlePM.viewport.measure().wide) : []; env.check(!u.cut.length && !wide.length, at + ' ' + what + ': nothing cut or past the sides' + (u.cut.length || wide.length ? ': ' + u.cut.concat(wide).join(' | ') : '')); };
+  const untilIssue = (label) => g.waitFor(() => window.idlePMState.issue && document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') === 'issue', [], 45000, label);
+  const safe = async () => { await pick('issue-safe', 0, 'issue-confirm'); await g.skipResult(phone); await g.waitFor(() => !window.idlePMState.issue, [], 5000, 'the issue done'); };
+  const toReport = async () => { await (phone ? g.phoneSpeed(5) : g.speed(5)); await g.waitFor(() => window.idlePMState.phase === 'draft' && document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') === 'draft', [], 45000, 'the week report'); };
+  await g.goto(IU_QUERY);
+  await g.waitScreen('opening');
+  await pick('opening-pick', 0, 'opening-take');
+  await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await press('main-action');
+  // Week 1: a milestone-wide issue; its balloon is on the column's badge, no tile.
+  await untilIssue('License lapsed');
+  let u = await see();
+  env.check(phone ? u.tabs[0].balloon === '1' && u.tabs.filter((t) => t.balloon).length === 1 && /open issue/.test(u.tabs[0].say) : u.pins.join() === 'ce' && !u.tilePins, at + ': the milestone-wide issue\'s balloon is on Capacity Engineering\'s badge: ' + JSON.stringify(phone ? u.tabs[0] : u.pins));
+  env.check(/\(\d+ Jobs? active\)/.test(u.popup.text) && /Whole milestone · \d+ Jobs? active/.test(u.popup.text), at + ': the popup names the whole milestone and how many Jobs the slowdown affects');
+  await fits(u, 'milestone-wide popup'); await shot('wide-popup');
+  await safe();
+  await press('pause'); await sleep(200);
+  u = await see();
+  const slow = u.tags[0] || {};
+  env.check(u.tags.length === 1 && slow.stage === 'ce' && slow.shown && slow.size >= 10 && /^SLOW 40% · (1|1\.\d) DAYS?$/.test(slow.text), at + ': the SLOW tag: ' + JSON.stringify(u.tags));
+  env.check(u.notes.some((n) => /^effects: .*CAPACITY ENGINEERING 40% SLOWER: LICENSE LAPSED\.$/i.test(n)), at + ': the general note names the issue: ' + u.notes.join(' / '));
+  if (phone) env.check(u.tabs[0].fx === 'SLOW 40%' && /40% slower by an issue/.test(u.tabs[0].say), at + ': the tab says SLOW 40%');
+  await fits(u, 'SLOW tag'); await shot('slow-tag');
+  await press('pause');
+  await toReport();
+  await press('report-issues'); await sleep(150);
+  u = await see();
+  env.check(u.happened.length === 1 && u.happened[0].title === 'License lapsed' && u.happened[0].word === 'FILED' && !u.off.length && /^Where Capacity Engineering \(whole milestone\)$/.test(u.happened[0].rows[0]) && /^Choice Safe: Use the old backup tool$/.test(u.happened[0].rows[1]) &&
+    /^Result .*40% slower/.test(u.happened[0].rows[2]) && u.happened[0].size >= 13, at + ': the report\'s Issues tab: ' + JSON.stringify(u.happened));
+  await fits(u, 'Issues tab'); await shot('report-issues');
+  await press('report-tab-report');
+  await pick('draft-pick', 0, 'draft-take');
+  await g.waitScreen('week-ready');
+  await press('report-issues'); await sleep(150);
+  u = await see();
+  env.check(u.happened.length === 1, at + ': the week-ready popup has the Issues tab too'); await fits(u, 'week-ready Issues tab');
+  await press('report-start'); await (phone ? g.phoneSpeed(1) : g.speed(1));
+  // Week 2: Rubber Stamp's note, under the Risky choice only.
+  await untilIssue('Stale usage data');
+  u = await see();
+  env.check(!u.popup.notes[0].length && u.popup.notes[1].length === 1 && /^Rubber Stamp: the Risky choice wins for sure/.test(u.popup.notes[1][0]) && !u.popup.kind, at + ': Rubber Stamp\'s note is under Risky: ' + JSON.stringify(u.popup.notes));
+  await fits(u, 'popup note'); await shot('popup-note');
+  await safe();
+  await toReport(); await pick('draft-pick', 0, 'draft-take'); await g.waitScreen('week-ready'); await press('report-start'); await (phone ? g.phoneSpeed(1) : g.speed(1));
+  // Week 3: weather, STOPPED.
+  await untilIssue('Ice storm');
+  u = await see();
+  env.check(u.popup.kind === 'WEATHER', at + ': the grey WEATHER tag'); await fits(u, 'weather popup'); await shot('weather-popup');
+  await safe();
+  await press('pause');
+  if (phone) await press('stage-tab', 3);
+  await sleep(300);
+  u = await see();
+  env.check(u.tags.length === 1 && u.tags[0].stage === 'construction' && u.tags[0].shown && /^STOPPED · (1|2|1\.\d) DAYS?$/.test(u.tags[0].text) && u.notes.some((n) => /CONSTRUCTION STOPPED: ICE STORM/i.test(n)), at + ': the STOPPED tag: ' + JSON.stringify(u.tags));
+  if (phone) env.check(u.tabs[3].fx === 'STOPPED', at + ': the tab says STOPPED');
+  await fits(u, 'STOPPED tag'); await shot('stopped-tag');
+  await press('pause');
+  // Week 4 or 5: the send-back and its Job note.
+  const end = Date.now() + 90000;
+  await (phone ? g.phoneSpeed(5) : g.speed(5));
+  let back = null;
+  while (Date.now() < end && !back) {
+    const s = await g.status();
+    if (s.screen === 'issue') { const id = await g.run(() => window.idlePMState.issue.templateId === 'cons-property-manager' && window.idlePMState.issue.jobId); await safe(); if (id) back = id; }
+    else if (s.screen === 'draft') await pick('draft-pick', 0, 'draft-take');
+    else if (s.screen === 'replace') await pick('replace-pick', 0, 'replace-confirm');
+    else if (s.screen === 'week-ready') await press('report-start');
+    else if (s.screen === 'recap') await press('recap-continue');
+    else if (!s.screen && s.phase === 'ready') await press('main-action');
+    await sleep(80);
+  }
+  env.check(!!back, at + ': Property manager says no came');
+  // Its details: hovered (desktop, paused), or long-pressed (phone, the week running) with its tab and queue open.
+  if (phone) { await g.phoneSpeed(1); await press('stage-tab', 1); } else await press('pause');
+  await sleep(200);
+  const spot = () => g.run((id) => {
+    const t = document.querySelector('#board [data-job="' + id + '"][data-tip], #board [data-job="' + id + '"] [data-tip]'); if (!t || !t.offsetParent) return null;
+    // Only the column itself scrolls, as under a finger (scrollIntoView would move the clipped board too).
+    const tr = t.closest('.trough'), below = t.getBoundingClientRect().bottom + 12 - tr.getBoundingClientRect().bottom;
+    if (below > 0) tr.scrollTop += below;
+    const r = t.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; }, back);
+  // The test's own taps scroll the clipped board (pagePoint); a finger cannot.
+  const unscroll = () => g.run(() => { const b = document.getElementById('board'); b.scrollLeft = 0; b.scrollTop = 0; });
+  await unscroll();
+  let at1 = await spot();
+  if (!at1 && await g.count('queue-deck', 'stage-design')) { await press('queue-deck', 0, 'stage-design'); await unscroll(); at1 = await spot(); }
+  env.check(!!at1, at + ': the sent-back Job is on the board');
+  if (phone) await g.page.touchDown(at1.x, at1.y); else await g.page.move(at1.x, at1.y);
+  await sleep(phone ? 600 : 900);
+  if (phone) await g.run(() => { window.IdlePM.engine.pause(window.idlePMState, Date.now()); }); // the clock held, so the Job stays while it is looked at
+  await sleep(300);
+  const tip = await g.run((id) => { const t = document.getElementById('perk-tip'), r = t.getBoundingClientRect(); return { notes: window.idlePMState.jobs.find((x) => x.id === id).notes, shown: !t.hidden, text: t.textContent, ok: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight }; }, back);
+  env.check(tip.shown && tip.ok && tip.notes.length <= 5 && /Job notes.*• Construction: sent back to Design \(Property manager says no\)/.test(tip.text), at + ': the details show the send-back note, inside the screen: ' + JSON.stringify(tip));
+  await shot('job-note');
+  const still = await g.run((id) => { const t = document.querySelector('#board [data-job="' + id + '"]'), tr = document.querySelector('#col-design .trough'); return { shown: !document.getElementById('perk-tip').hidden, job: t ? t.className : null, scroll: tr.scrollTop, stage: window.idlePMState.jobs.find((x) => x.id === id).stage }; }, back);
+  env.check(still.shown, at + ': the details stay up while held: ' + JSON.stringify(still));
+  if (phone) await g.page.touchUp();
+  // Stats.
+  await openStats(g, phone); await sleep(200);
+  const tabs = await g.run(() => Array.from(document.querySelectorAll('[data-test="dialog"] [role="tab"]'), (t) => t.textContent));
+  const idx = tabs.findIndex((t) => /Issues/.test(t));
+  await g.run((i) => document.querySelectorAll('[data-test="dialog"] [role="tab"]')[i].click(), idx); await sleep(200);
+  const st = await g.run(() => Array.from(document.querySelectorAll('[data-test="dialog"] .st-table tr')).filter((r) => r.offsetParent).map((r) => r.textContent));
+  env.check(st.some((r) => /^Covered by a card or upgrade\d/.test(r)) && st.some((r) => /^Jobs sent back1$/.test(r)) && st.some((r) => /^Odd issues seen\d+ of 25/.test(r)), at + ': the stats lines: ' + st.join(' / '));
+  if (phone) env.check(!(await g.run(() => window.IdlePM.viewport.measure().wide)).length, at + ' stats: nothing past the sides');
+  await shot('stats');
+}
+async function iuCalledOff(env, g, at, shot) {
+  const press = (h, i, w) => (g.touch ? g.tap(h, i, w) : g.click(h, i, w));
+  await importAbilityBackup(env, g, FC_OPTS);
+  await g.waitScreen('tree'); await press('tree-back'); await g.waitNoScreen();
+  await abStartWeek(g);
+  // Forecast's named flag, at this size: the column's (desktop), or the tab's "!" and the general note, opened (phone).
+  await press('pause'); await press('ability-slot', 0); await sleep(300);
+  if (g.touch) { await press('stage-tab', 3); await press('notes-toggle'); await sleep(250); }
+  const fc = await g.run(pageIssuesUi), flag = await g.run(() => ({ bang: !!document.querySelector('[data-test="stage-tab"][data-stage="construction"] [data-test="forecast-flag-phone"]'), wide: window.IdlePM.viewport.measure().wide }));
+  env.check(!fc.cut.length && (!g.touch || flag.bang && !flag.wide.length && fc.notes.some((n) => /^forecast: .*LOCATE MISS IN CONSTRUCTION NEXT WEEK\.$/i.test(n))), at + ': Forecast names Locate miss, whole: ' + JSON.stringify([flag, fc.cut, fc.notes]));
+  await shot('forecast');
+  if (g.touch) await press('notes-toggle');
+  await press('pause');
+  const issues = async () => { while (await g.run(() => window.idlePMState.phase !== 'draft')) { if ((await g.status()).screen === 'issue') { await press('issue-safe', 0, 'dialog'); await press('issue-confirm'); await g.skipResult(!!g.touch); } await sleep(100); } };
+  await issues();
+  await g.waitFor(() => document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') === 'draft' || (window.idlePMState.phase === 'draft' && !document.querySelector('[data-test="dialog"]').hasAttribute('data-test-screen')), [], 5000, 'the draft');
+  if (!(await g.status()).screen) await press('main-action');
+  await press('draft-pick', 0, 'dialog'); await press('draft-take');
+  await g.waitFor(() => window.idlePMState.phase !== 'draft', [], 5000, 'the pick');
+  if ((await g.status()).screen === 'replace') { await press('replace-pick', 0, 'dialog'); await press('replace-confirm'); }
+  await sleep(300);
+  if ((await g.status()).screen === 'week-ready') await press('report-start'); else await abStartWeek(g);
+  await issues();
+  await sleep(400);
+  if (!(await g.status()).screen) await press('main-action');
+  await press('report-issues'); await sleep(150);
+  const u = await g.run(pageIssuesUi);
+  env.check(u.off.length === 1 && u.off[0].title === 'Locate miss' && u.off[0].word === 'CALLED OFF' && u.off[0].rows.join(' / ') === 'Where Construction / Reason Called off by Paint Marks Week.' && !u.cut.length, at + ': the called-off issue and its reason: ' + JSON.stringify(u.off) + u.cut.join());
+  await shot('report-called-off');
+}
+flows['issues-ui'] = async function (env) {
+  const saved = [], g = await env.game(), shot = (n) => abShot(env, g, saved, 'desktop-issues-' + n);
+  await iuWalk(env, g, 'desktop', shot);
+  const h = await env.game();
+  await iuCalledOff(env, h, 'desktop', (n) => abShot(env, h, saved, 'desktop-issues-' + n));
+  if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
+};
+flows['issues-ui'].timeout = 400000;
+// Every issue of the game in the phone popup, with two notes a choice (a card's and Post-Mortem's), and the week report's
+// Issues tab: nothing cut or past the sides at this width.
+async function iuEveryIssue(env, g, at) {
+  await g.goto('seed=8&week=600&issueChance=0');
+  await g.waitScreen('opening');
+  await g.tap('opening-pick', 0, 'dialog'); await g.tap('opening-take');
+  await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await g.tap('main-action'); await sleep(200); await g.tap('pause');
+  const ids = await g.run(() => window.idlePMState.config.issues.templates.map((t) => t.id)), bad = [];
+  for (const id of ids) {
+    const r = await g.run((x) => {
+      const s = window.idlePMState, E = window.IdlePM.engine, tpl = s.config.issues.templates.find((t) => t.id === x);
+      const job = E.stageJobs(s, 'ce')[0], iss = E.buildIssue(s, tpl, tpl.shape === 'wide' ? null : job);
+      iss.options.forEach((o) => { o.notes = ['Knows a Guy: no Job is sent back; 0.75 workdays of Capacity Engineering work instead.', 'Post-Mortem: this issue costs half.']; });
+      iss.id += '-' + x; s.issue = iss; return iss.title;
+    }, id);
+    await g.waitFor((t) => document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') === 'issue' && document.getElementById('dlg-title').textContent === t, [r], 3000, r);
+    const q = await g.run(pageIssueRows), u = await g.run(pageIssuesUi), title = await g.run(() => { const e = document.getElementById('dlg-title'); return e.scrollWidth <= e.clientWidth + 1; });
+    const wide = await g.run(() => window.IdlePM.viewport.measure().wide);
+    if (q.problems.length || u.cut.length || wide.length || !title || u.popup.notes.some((n) => n.length !== 2)) bad.push(id + ': ' + q.problems.concat(u.cut, wide, title ? [] : ['title cut']).join('; '));
+  }
+  env.check(ids.length === 84 && !bad.length, at + ': all ' + ids.length + ' issues with two notes a choice read whole: ' + bad.slice(0, 12).join(' | '));
+}
+// One flow a width, so they can run side by side.
+[[320, 700], [375, 667], [390, 844], [412, 915]].forEach((size) => {
+  const name = 'phone-issues-ui-' + size[0];
+  flows[name] = async function (env) {
+    const saved = [], at = size.join('x'), pre = 'phone' + size[0] + '-issues-';
+    const g = await env.touchGame(); g.touch = true;
+    await g.page.mobileViewport(size[0], size[1]);
+    await iuWalk(env, g, at, (n) => abShot(env, g, saved, pre + n));
+    const h = await env.touchGame(); h.touch = true;
+    await h.page.mobileViewport(size[0], size[1]);
+    await iuCalledOff(env, h, at, (n) => abShot(env, h, saved, pre + n));
+    if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
+  };
+  flows[name].timeout = 400000;
+  flows['phone-issue-texts-' + size[0]] = async function (env) {
+    const g = await env.touchGame(); g.touch = true;
+    await g.page.mobileViewport(size[0], size[1]);
+    await iuEveryIssue(env, g, size.join('x'));
+  };
+});
+
 flows['phone-abilities'] = async function (env) {
   const saved = [];
   const g = await env.touchGame();
@@ -6011,7 +6226,7 @@ flows['start-menu'] = async function (env) {
   env.check(!s.shown && s.mapPaused && !(await g.status()).paused, 'Escape does the same; the map pauses while hidden');
 };
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
   'start-first', 'start-continue', 'start-newrun', 'start-replace', 'start-play-seed', 'start-skip', 'start-popups', 'start-menu'];
 // Opt-in (17.0 step 7; not in the default run): draft-fit (about 7 minutes; run it when card layouts change and once before a
 // release) and name-widths (measures card names for the name-fit unit test; run it after adding or renaming cards).

@@ -1972,6 +1972,35 @@ button:not(.ghost):not(.mini):not(.res-btn):focus-visible { outline-color: var(-
 @media (prefers-reduced-motion: reduce) { .ctag.pulse { animation: none; } }
 .balloon.n-cards { color: var(--warn); }
 
+/* ---------- Build 18 step 5: issues on the board, in the popup and in the week report ---------- */
+.balloon.n-effects { color: var(--warn); }
+.badge > .pin.n-issue { right: auto; left: -30px; } /* a milestone-wide issue; the bottleneck's balloon is on the right */
+.stab .badge > .pin.n-issue { right: auto; left: -9px; }
+/* The warning tag of an issue's slowdown or stop, under the column's name. */
+.iss-fx { display: flex; align-items: center; justify-content: center; gap: 5px; margin-top: 2px; }
+.ctag.fx-tag { font-size: 10px; padding: 4px 6px; pointer-events: auto; }
+.kind-tag { flex: none; font: 700 11px/1 var(--font-mono); letter-spacing: .08em; color: var(--ink); background: var(--bg-400); border-radius: var(--radius-chip); padding: 5px 8px; }
+/* What cards and upgrades do to a choice, under its outcomes: whole text always. */
+.onotes { display: flex; flex-direction: column; gap: 4px; padding-top: 6px; border-top: 1px dashed var(--line-100); }
+.onote { font: 400 12px/1.35 var(--font-display); color: var(--brand-light); overflow-wrap: anywhere; }
+/* The week report's Issues tab. */
+.ir-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.ir { display: flex; flex-direction: column; gap: 4px; padding: 10px 14px; background: var(--bg-100); border-left: 4px solid var(--line-300); }
+.ir-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.ir-title { font: 700 15px/1.2 var(--font-display); }
+.ir-word { margin-left: auto; font: 700 11px/1 var(--font-mono); letter-spacing: .06em; padding: 4px 6px; color: var(--iw, var(--filed)); box-shadow: inset 0 0 0 1px currentColor; border-radius: var(--radius-chip); }
+.ir-word.w-approved, .ir-word.w-cleared { --iw: var(--success); }
+.ir-word.w-denied { --iw: var(--deny); }
+.ir-word.w-off { --iw: var(--ink-muted); }
+.ir-row { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 8px; align-items: baseline; font-size: 13px; line-height: 1.4; }
+.ir-row > span:last-child { overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .col-head:has(.iss-fx) { flex-wrap: wrap; row-gap: 4px; }
+  .iss-fx { flex: 1 0 100%; justify-content: flex-start; margin-top: 0; }
+  .ctag.fx-tag { font-size: 11px; }
+  .report-tabs { gap: 4px; }
+}
+
 /* ---------- 17.1: the start screen (design/start-screen.md; boards design/boards/start-screen-*.dc.html) ----------
    A drafted sheet over the dimmed, blurred board: desktop .st-desk is the boards' 1120 x 740 sheet, scaled down to fit
    (ui.js --st-scale, never up); phone .st-phone fills the screen less 12px each side. The layout (phone or not) comes from

@@ -321,6 +321,9 @@
     const i = snap.issues, p = snap.perks;
     return rows([
       ['Issues', num(i.count)], ['Safe choices', num(i.safe)], i.ability ? ['Abilities used on issues', num(i.ability)] : null, ['Risky choices', num(i.risky) + ' <span class="meta">(' + num(i.riskyBetter) + ' paid off, ' + num(i.riskyWorse) + ' went worse)</span>'],
+      // 18.0; a game played before then has none of these in its history entry.
+      i.covered !== undefined ? ['Covered by a card or upgrade', num(i.covered)] : null, i.sentBack !== undefined ? ['Jobs sent back', num(i.sentBack)] : null,
+      i.odd ? ['Odd issues seen', num(i.odd.seen) + ' of ' + num(i.odd.of) + ' <span class="meta">(all years of this run)</span>'] : null,
       ['Tokens earned / spent', num(p.tokensEarned) + ' earned, ' + num(p.tokensSpent) + ' spent'],
       ['One-shot cards used', num(p.oneShotsUsed)],
       snap.delivery.bonusBySource
