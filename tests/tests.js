@@ -2871,9 +2871,12 @@
     // scripted year and the state match step 4a's exactly.
     // Re-recorded in Build 18 step 5: the issue log's words only (a slot loss says how many Jobs wait; an option keeps its
     // notes); with both left out all three match step 4b's exactly (a0f78c20:229064, 1e870ddc:232861, 7dfeaeb8:210506).
-    eq(play(control().state), 'cb07e60c:229280', 'scripted year, seed 4');
-    eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), 'fff625e4:233209', 'autoplay mixed-plus, seed 7');
-    eq(play(AP.playRun(E, PM.config, { seed: 3, strategy: 'passive' }).state), '7e397b54:210562', 'autoplay passive, seed 3');
+    // Re-recorded in Build 18 step 6: the tuned milestone weights (issues.stageWeight; the weekly plan draws other issues).
+    // With every weight back at 1 all three, and the state below, match step 5's exactly (cb07e60c:229280, fff625e4:233209,
+    // 7e397b54:210562; 4f960780:770733), so the autoplay's shared choice function changed none of its choices.
+    eq(play(control().state), 'beb7a9f0:230215', 'scripted year, seed 4');
+    eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), 'ac35267c:233207', 'autoplay mixed-plus, seed 7');
+    eq(play(AP.playRun(E, PM.config, { seed: 3, strategy: 'passive' }).state), '3e46567c:210106', 'autoplay passive, seed 3');
     // And the whole state (stats left out) as Build 15 records it, so any later change shows up here. Re-recorded in Build 15:
     // the games are the same (the three above unchanged); the state gains the new tree caps and node levels in its config
     // and the auto-clickers' carried fractions (auto.acc), and nothing else (diffed against Build 14's state). 15.1: the
@@ -2910,7 +2913,7 @@
     // Build 18 step 4a: the game above (step 3 recorded b5c306bf:777360, matched with step 3's config and the bore's old line).
     // Build 18 step 4b: the game above and the new card list (step 4a recorded 2b1ab183:770039, matched as above).
     // Build 18 step 5: the words above, a Job's send-back note and only its last 5 notes; without them it matches 4b's.
-    eq(outcome(control().state), '4f960780:770733', 'scripted year, seed 4 (Build 18 state)');
+    eq(outcome(control().state), '7c5687d6:777284', 'scripted year, seed 4 (Build 18 state)');
   });
 
   test('stats: counters are identical between an uninterrupted year and the same year with reloads at every checkpoint type', function () {
@@ -6641,6 +6644,7 @@
 
   test('issues v2: a milestone can have the week\'s issue with a Job there (active or queued) or Jobs due to arrive; its share blends an even share with its active exposure, times its weight', function () {
     const s = planGame([['A', 'ce', true], ['C', 'construction', true, 3], ['P', 'permit']]);
+    Object.keys(s.config.issues.stageWeight).forEach(function (id) { s.config.issues.stageWeight[id] = 1; }); // even weights first
     const b = E.planBase(s, 1, 14);
     eq(Object.keys(b).join(), 'ce,permit,construction', 'Design and Activation: no Job, none due');
     near(b.ce, 0.6 * (0.5 / 3 + 0.5 * 1 / 4), 'CE: an even third, a quarter of the exposure');
@@ -7012,6 +7016,31 @@
     const w = E.sendBackWork(t, A, { type: 'sendBack', to: 'design' });
     eq(w.permit, 0, 'no permit: no Permitting work');
     eq(c({ type: 'sendBack', to: 'design' }), Math.round((w.design + 1) * 1000) / 1000, 'a send-back: its real redo plus a day');
+  });
+
+  test('issues v2 step 6: the autoplay weighs Risky against Safe on every issue of all five milestones; always Safe, always Risky and a covered issue', function () {
+    const seen = {};
+    PM.config.issues.templates.forEach(function (t) {
+      const g = atStage(t.stage), s = g.s || g;
+      const job = E.stageJobs(s, t.stage)[0];
+      s.issue = E.buildIssue(s, t, t.shape === 'wide' ? null : job);
+      const o = s.issue.options, set = function (safe, chance, win, loss) { o[0].effects = safe; o[1].chance = chance; o[1].success.effects = win; o[1].failure.effects = loss; return AP.issueChoice(E, s, 'cheap'); };
+      eq(AP.issueChoice(E, s, 'cheap'), AP.issueCost(E, s, o[1]) < AP.issueCost(E, s, o[0]) ? 1 : 0, t.id + ': its own choice is the lower cost');
+      eq(AP.issueChoice(E, s, 'A') + ' ' + AP.issueChoice(E, s, 'risky'), '0 1', t.id);
+      if (seen[t.stage]) return;
+      seen[t.stage] = 1;
+      const d = function (n) { return [{ type: 'delay', days: n }]; };
+      eq(set(d(1), 0.5, [], d(1.5)), 1, t.stage + ': a good bet is taken');
+      eq(set(d(0.5), 0.5, [], d(1.5)), 0, t.stage + ': a bad one is not');
+      eq(set(d(0.5), 0.5, [{ type: 'bonus', size: 'W' }], d(1.5)), 1, t.stage + ': unless the Risky bonus makes up for it');
+      eq(set(d(1), 0.5, [], [{ type: 'stop', days: 3 }]), 0, t.stage + ': a stopped milestone counts');
+      eq(set(d(1), 0.5, [], [{ type: 'slow', pct: 100, days: 3 }]), 0, t.stage + ': a slowed one too');
+      eq(set(d(0.5), 0.5, [], [{ type: 'slot', add: -1, days: 4 }]), 0, t.stage + ': and a lost slot');
+      if (job && ['permit', 'construction'].indexOf(t.stage) >= 0 && t.shape !== 'wide') eq(set(d(0.5), 0.5, [], [{ type: 'sendBack', to: 'design' }]), 0, t.stage + ': and a send-back (its redo and a day)');
+      s.issue.covered = { by: 'x', card: null, pay: 0 };
+      eq(AP.issueChoice(E, s, 'risky') + ' ' + AP.issueChoice(E, s, 'cheap'), '0 0', 'a covered issue has nothing to weigh');
+    });
+    eq(Object.keys(seen).length, 5, 'all five milestones');
   });
 
   test('save (Build 18 step 2): an open issue in a Build 17 save keeps its options in the new effect kinds and resolves as it said; a Step 1 save\'s templates get them too', function () {

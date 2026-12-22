@@ -67,6 +67,15 @@
     if (o.kind === 'risky') return o.chance * effectsCost(E, s, i, o.success.effects) + (1 - o.chance) * effectsCost(E, s, i, o.failure.effects);
     return effectsCost(E, s, i, o.effects);
   }
+  // The choice on the open issue, in every milestone alike: 'cheap' weighs Risky (its chance x a win's cost, bonus
+  // included, plus the rest x a loss's cost) against Safe and takes the lower; 'risky' always Risky; anything else always
+  // Safe. A covered issue has one card, so there is nothing to weigh.
+  function issueChoice(E, s, how) {
+    const o = s.issue.options;
+    if (s.issue.covered || !o[1]) return 0;
+    if (how === 'risky') return 1;
+    return how === 'cheap' && issueCost(E, s, o[1]) < issueCost(E, s, o[0]) ? 1 : 0;
+  }
 
   const RANK = { S: 4, A: 3, B: 2, C: 1 };
   function draftGood(E, s) {
@@ -235,7 +244,8 @@
 
   // ---------- policies ----------
   // queue: re-sort every queue by value density every half day (paused); cards: 'throughput' | 'first' | 'mixed';
-  // issues: 'cheap' (lower estimated delay) | 'A'; opening: same names as cards.
+  // issues: 'cheap' (lower estimated delay) | 'A' (always Safe) | 'risky' (always Risky), or opts.issues for one run; opening:
+  // same names as cards.
   const PRESETS = {
     good: { queue: true, cards: 'throughput', issues: 'cheap', opening: 'throughput' },
     passive: { queue: false, cards: 'first', issues: 'A', opening: 'first' },
@@ -306,7 +316,7 @@
     // ability covers) is answered with the ability (opts.abilities) or accepted.
     const resolve = function (w) {
       const o = s.issue.options, ab = opts.abilities && E.issueAbility ? E.issueAbility(s) : null;
-      const choice = ab && ab.ready ? 2 : pol.issues === 'cheap' ? (issueCost(E, s, o[1]) < issueCost(E, s, o[0]) ? 1 : 0) : 0;
+      const choice = ab && ab.ready ? 2 : issueChoice(E, s, opts.issues || pol.issues);
       ctx.log.push('W' + w + ' ' + s.issue.templateId + ' ' + s.issue.jobId + ' -> ' + (choice === 2 ? ab.name : o[choice].label));
       const r = E.resolveIssue(s, choice, ctx.t);
       if (r.pending) { if (opts.abilities) E.useLossAbility(s, ctx.t); else E.acceptResult(s, ctx.t); }
@@ -352,7 +362,7 @@
   function playOneWeek(E, s, pol, opts, ctx) {
     const resolve = function () {
       const o = s.issue.options, ab = opts.abilities && E.issueAbility ? E.issueAbility(s) : null;
-      const choice = ab && ab.ready ? 2 : pol.issues === 'cheap' ? (issueCost(E, s, o[1]) < issueCost(E, s, o[0]) ? 1 : 0) : 0;
+      const choice = ab && ab.ready ? 2 : issueChoice(E, s, opts.issues || pol.issues);
       const r = E.resolveIssue(s, choice, ctx.t);
       if (r.pending) { if (opts.abilities) E.useLossAbility(s, ctx.t); else E.acceptResult(s, ctx.t); }
     };
@@ -400,5 +410,5 @@
     return { state: s, log: ctx.log, closes: ctx.closes, years: years };
   }
 
-  return { playOneWeek: playOneWeek, playMonth: playMonth, playRun: playRun, playYears: playYears, buyTree: buyTree, manageQueues: manageQueues, remainingWork: remainingWork, effectsCost: effectsCost, PRESETS: PRESETS };
+  return { playOneWeek: playOneWeek, playMonth: playMonth, playRun: playRun, playYears: playYears, buyTree: buyTree, manageQueues: manageQueues, remainingWork: remainingWork, effectsCost: effectsCost, issueCost: issueCost, issueChoice: issueChoice, PRESETS: PRESETS };
 });

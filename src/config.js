@@ -774,10 +774,10 @@
     issues: {
       chance: 0.6, earliest: 0.1, latest: 0.85, retryDays: 0.5, lastRetry: 0.95,
       // Issues v2 (Build 18): the weekly plan (engine planIssue). Each eligible milestone's share of the weekly chance:
-      // blend x an even share + (1 - blend) x its share of the active exposure, times stageWeight (placeholders until the
-      // tuning step; aimed at CE 4 / Design 6 / Permitting 5 / Construction 7 / Activation 4.5 issues a year).
+      // blend x an even share + (1 - blend) x its share of the active exposure, times stageWeight (tuned in step 6 with
+      // tests/sim-issues.js; aimed at CE 4 / Design 6 / Permitting 5 / Construction 7 / Activation 4.5 issues a year).
       blend: 0.5,
-      stageWeight: { ce: 1, design: 1, permit: 1, construction: 1, activation: 1 },
+      stageWeight: { ce: 0.7, design: 1, permit: 1.2, construction: 0.85, activation: 1.35 },
       maxAdd: 0.9, // "more likely" cards never take a milestone's chance above this
       repeat: { seen: 0.25, last: 0 }, // an issue seen this year; the last issue in its milestone (spec 1.4)
       calendarWeight: 3, // a calendar issue in its months (spec 10.9)

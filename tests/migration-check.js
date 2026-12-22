@@ -67,6 +67,18 @@ for (const name of fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort()
   const L = SV.loadEnvelope(p.envelope, 0), s = L.state;
   const words = s.equipped.concat(s.activeWeekCards, s.nextWeekCards).map((c) => E.describeCard(s, c));
   ok(words.every((d) => d.effect && !/\{|\(s\)/.test(d.effect)), 'every card in play reads: ' + words.map((d) => d.name).join(', '));
+  // Issues v2 step 6: a save with an open issue. Each choice, and a Risky win and a Risky loss, resolves on its own copy.
+  if (env0.state.issue) {
+    const id = env0.state.issue.templateId, job = env0.state.issue.jobId;
+    [['Safe', 0, null], ['Risky, a win', 1, 1], ['Risky, a loss', 1, 0]].forEach(([n, c, chance]) => {
+      const q = SV.loadEnvelope(SV.parseSave(text).envelope, 0).state, at = q.issueLog.length;
+      const opt = q.issue.options[c], b = chance === null ? opt : chance ? opt.success : opt.failure, back = b.effects.find((e) => e.type === 'sendBack');
+      if (chance !== null) opt.chance = chance;
+      const r = E.resolveIssue(q, c, 1000);
+      if (r.pending) E.acceptResult(q, 1000); // a loss held for an After-a-loss ability
+      ok(r.ok && !q.issue && q.issueLog.length === at + 1 && (!back || E.jobById(q, job).stage === back.to), 'the open issue ' + id + ' resolves (' + n + '): ' + b.consequences.join(' ') + (back ? ' ' + job + ' is in ' + E.jobById(q, job).stage : ''));
+    });
+  }
   // Play on: the open draft (pick), or the week (run it to Friday, settle, draft), then save and load again.
   let t = 1e6, steps = [];
   for (let i = 0; i < 6; i++) {

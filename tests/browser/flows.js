@@ -6298,7 +6298,58 @@ flows['start-menu'] = async function (env) {
   env.check(!s.shown && s.mapPaused && !(await g.status()).paused, 'Escape does the same; the map pauses while hidden');
 };
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
+// 18.0 step 6: two backups made with Release 17.1 with an issue open (ArtBoards/test-saves, git-ignored: skipped without
+// them) import and are answered; then the hand check that puts the stats' covered and odd counts above 0.
+flows['issues-old-saves'] = async function (env) {
+  const saved = [], dir = path.join(ROOT, 'ArtBoards/test-saves');
+  let g = null;
+  for (const [file, title, card, at, word] of [['17.1-open-issue-job.json', 'Right-of-way conflict', 'issue-safe', 'design', 'FILED'], ['17.1-open-issue-sent-back.json', 'City requests more drawings', 'issue-risky', 'design', 'DENIED']]) {
+    if (!fs.existsSync(path.join(dir, file))) { env.note('no ' + file + ' here: skipped'); continue; }
+    g = await env.game();
+    await g.goto('seed=9'); await g.waitScreen('opening'); await g.choose('opening-pick', 0, 'opening-take'); await g.waitNoScreen();
+    await g.click('menu-button'); await g.waitScreen('menu'); await g.click('run-panel-toggle');
+    await g.page.setFiles('[data-test="import-file"]', path.join(dir, file));
+    await g.waitScreen('confirm-import'); await g.click('confirm-replace');
+    await g.waitScreen('issue');
+    const i = await g.run(() => ({ title: window.idlePMState.issue.title, job: window.idlePMState.issue.jobId, text: document.querySelector('[data-test="dialog"]').textContent }));
+    env.check(i.title === title && i.text.indexOf(title) >= 0 && i.text.indexOf(i.job) >= 0, file + ': the open issue shows: ' + i.title + ' on ' + i.job);
+    await abShot(env, g, saved, file.replace('.json', '-popup'));
+    await g.click(card, 0, 'dialog'); await g.click('issue-confirm');
+    await g.waitScreen('issue-result'); await sleep(900);
+    const r = await g.run((job) => { const s = window.idlePMState, x = s.issueLog[s.issueLog.length - 1]; return { open: !!s.issue, title: x.title, at: s.jobs.find((j) => j.id === job).stage, text: document.querySelector('[data-test="dialog"]').textContent }; }, i.job);
+    env.check(!r.open && r.title === title && r.at === at && r.text.indexOf(word) >= 0, file + ': answered (' + word + '), the Job is in ' + r.at);
+    await abShot(env, g, saved, file.replace('.json', '-result'));
+    await g.click('issue-result-continue');
+  }
+  g = await env.game();
+  await g.goto('seed=8&week=40&issue=fun-coffee-machine,cons-crew-no-show&offer=crew-on-standby');
+  await g.waitScreen('opening'); await g.choose('opening-pick', 0, 'opening-take');
+  await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'ready');
+  const seen = [];
+  for (let w = 0; w < 5 && seen.length < 2; w++) {
+    await g.click(w ? 'report-start' : 'main-action'); await g.speed(5);
+    await g.waitFor(() => window.idlePMState.issue || window.idlePMState.phase === 'draft', [], 40000, 'an issue or the week\'s end');
+    if (await g.run(() => !!window.idlePMState.issue)) {
+      await g.waitScreen('issue');
+      seen.push(await g.run(() => window.idlePMState.issue.templateId + (window.idlePMState.issue.covered ? ' covered' : '')));
+      if (seen.length === 2) await abShot(env, g, saved, 'covered-popup');
+      await g.click(seen.length === 2 ? 'issue-covered' : 'issue-safe', 0, 'dialog'); await g.click('issue-confirm'); await g.skipResult();
+      if (seen.length === 2) break;
+      await g.waitFor(() => window.idlePMState.phase === 'draft', [], 40000, 'the week\'s end');
+    }
+    await g.waitScreen('draft');
+    const at = await g.run(() => Math.max(0, window.idlePMState.draft.offered.findIndex((c) => c.familyId === 'construction-standby')));
+    await g.choose('draft-pick', at, 'draft-take'); await g.waitScreen('week-ready');
+  }
+  env.check(seen.join() === 'fun-coffee-machine,cons-crew-no-show covered', 'a fun issue, then a covered one: ' + seen.join());
+  await openStats(g); await g.waitScreen('stats'); await g.click('stats-tab-issues'); await sleep(200);
+  const t = await g.run(() => document.querySelector('[data-test="dialog"]').textContent.replace(/\s+/g, ' '));
+  const m = /Covered[^0-9]{0,40}(\d+)/i.exec(t), o = /Odd issues seen ?(\d+) of 25/.exec(t);
+  env.check(m && m[1] === '1' && o && o[1] === '1', 'Stats, Issues: one covered, one odd issue (' + (m && m[0]) + ' / ' + (o && o[0]) + ')');
+  await abShot(env, g, saved, 'stats-covered-odd');
+  if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
+};
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
   'start-first', 'start-continue', 'start-newrun', 'start-replace', 'start-play-seed', 'start-skip', 'start-popups', 'start-menu'];
 // Opt-in (17.0 step 7; not in the default run): draft-fit (about 7 minutes; run it when card layouts change and once before a
 // release) and name-widths (measures card names for the name-fit unit test; run it after adding or renaming cards).
