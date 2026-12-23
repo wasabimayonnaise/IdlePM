@@ -305,14 +305,15 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .seg i { display: block; height: 100%; background: var(--brand); border-radius: 0; }
 .seg.done i { background: var(--brand-light); }
 .seg.idle i { background: var(--line-300); }
-.t-foot { display: flex; gap: 4px; justify-content: space-between; min-height: 10px; font: 400 10px/1.2 var(--font-mono); color: var(--ink-muted); text-transform: uppercase; white-space: nowrap; }
+.t-foot { display: flex; gap: 1px; justify-content: space-between; min-height: 10px; font: 400 10px/1.2 var(--font-mono); color: var(--ink-muted); text-transform: uppercase; white-space: nowrap; }
 .t-hub { color: var(--ink-dim); }
 .t-status { margin-left: auto; }
 /* Every tile is the same height: where a column is too narrow for the longest name, or for hub and status side by side, every
-   tile there keeps the second line, needed or not. */
+   tile there keeps the second line, needed or not. A 1366px window has them side by side even beside a page scrollbar (187.2px
+   a tile): taller tiles there would need the scrollbar that made them taller. */
 .job { container-type: inline-size; }
 .queue-tiles, .queue-list { container-type: inline-size; }
-@container (max-width: 189px) { .tile:not(.sp) .t-foot { flex-direction: column; } }
+@container (max-width: 187px) { .tile:not(.sp) .t-foot { flex-direction: column; } }
 @container (max-width: 179px) { .tile:not(.sp) .t-name { min-height: 30px; } }
 .s-crew { color: var(--crystal-light); }
 .s-scope { color: var(--scope-text); }

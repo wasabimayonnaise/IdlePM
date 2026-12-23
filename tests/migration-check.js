@@ -1,5 +1,6 @@
 // Save migration check on the hand-test saves (Build 17, cards v2; Build 18, issues v2): node tests/migration-check.js [folder]
-// Reads every .json backup in the folder (default ArtBoards/test-saves, git-ignored), migrates it to this build's format,
+// Reads every .json backup in the folder (default: tests/saves, and the hand-test saves in ArtBoards/test-saves, which
+// are not in git), migrates it to this build's format,
 // checks the card list, the previous-draft memory, the cards stream and the hand (saves from before Build 17), the issue
 // rules, the repeat rules from the issue log, the plan made already and Forecast (saves from before Build 18), the longer week,
 // the speed and the time in the week (saves from before Build 19), the click value, the old Job rules to the year's end and the
@@ -10,11 +11,10 @@
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const ROOT = path.join(__dirname, '..');
 const SV = require(path.join(ROOT, 'src/save.js')), E = require(path.join(ROOT, 'src/engine.js')), C = require(path.join(ROOT, 'src/config.js'));
-const dir = path.resolve(process.argv[2] || path.join(ROOT, 'ArtBoards/test-saves'));
-if (!fs.existsSync(dir)) { console.log('No folder ' + dir + ' (the hand-test saves are not in git).'); process.exit(0); }
+const dirs = (process.argv[2] ? [process.argv[2]] : [path.join(ROOT, 'tests/saves'), path.join(ROOT, 'ArtBoards/test-saves')]).map((d) => path.resolve(d)).filter((d) => fs.existsSync(d));
 let failed = 0;
 const md5 = (t) => crypto.createHash('md5').update(t).digest('hex');
-for (const name of fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort()) {
+for (const [dir, name] of [].concat(...dirs.map((d) => fs.readdirSync(d).filter((f) => f.endsWith('.json')).sort().map((f) => [d, f])))) {
   const text = fs.readFileSync(path.join(dir, name), 'utf8'), before = md5(text);
   const env0 = JSON.parse(text);
   const out = [name + ': version ' + env0.version + ', build ' + env0.build + ', run build ' + (env0.run && env0.run.build)];

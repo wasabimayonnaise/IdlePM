@@ -832,6 +832,7 @@
   }
   // The heights of these queued Jobs' tiles. A tile is as tall as its words (the name in full, on one line or two), so each
   // is laid out once in a trough, out of sight and gone before the page is painted, and remembered by what decides its height.
+  // The box around them takes no height: a page that grew past the window would get a scrollbar, and narrower columns.
   const queuedH = new Map();
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { queuedH.clear(); }); // measured again in the game's own letters
   function queuedHeights(jobs, stageId, canMove) {
@@ -840,12 +841,14 @@
     const todo = width ? jobs.filter(function (j) { return !queuedH.has(key(j)); }) : [];
     if (todo.length) {
       if (queuedH.size > 2000) queuedH.clear();
-      const box = document.createElement('div');
+      const hold = document.createElement('div'), box = document.createElement('div');
+      hold.style.cssText = 'height:0;flex:none;overflow:hidden';
       box.className = 'queue-tiles';
+      hold.appendChild(box);
       box.innerHTML = todo.map(function (j) { return queueTile(j, stageId, 10, canMove, 10); }).join('');
-      trough.appendChild(box);
+      trough.appendChild(hold);
       todo.forEach(function (j, i) { const el = box.children[i]; queuedH.set(key(j), el.offsetHeight + (el.classList.contains('sp') ? 4 : 0)); }); // 4: a special tile's ring
-      box.remove();
+      hold.remove();
     }
     return jobs.map(function (j) { return queuedH.get(key(j)) || sizes.q; });
   }

@@ -383,13 +383,14 @@ const flows = {};
 
 flows['unit-tests'] = async function (env) {
   const page = await env.page();
-  await page.goto(fileUrl('tests.html'), 120000); // the unit tests run while the page loads (Firefox's goto has no limit)
+  await page.goto(fileUrl('tests.html'), 280000); // the unit tests run while the page loads (Firefox's goto has no limit)
   const g = new Game(env, page);
-  const text = await g.waitFor(() => { const t = document.getElementById('summary').textContent; return t !== 'running...' && t; }, [], 120000, 'unit test summary');
+  const text = await g.waitFor(() => { const t = document.getElementById('summary').textContent; return t !== 'running...' && t; }, [], 280000, 'unit test summary');
   const m = /(\d+)\/(\d+) passed/.exec(text);
   env.check(m && m[1] === m[2], 'tests.html reports ' + text);
   env.note(text);
 };
+flows['unit-tests'].timeout = 300000; // 400 tests, among them whole years: 93 s in Firefox on a quiet machine
 
 flows['load'] = async function (env) {
   const g = await env.game();
@@ -971,11 +972,10 @@ flows['save-week-close'] = async function (env) {
   env.check(await g2.run(() => window.idlePMState.settlements.length === 1 && /January Week 1 report/.test(document.getElementById('dlg-title').textContent)), 'a saved run stuck on Friday recovers on Continue');
 };
 
-// A save of the real 19.0 page (ArtBoards/test-saves, git-ignored: skipped without it), played on through the page with a quick
+// A save of the real 19.0 page (tests/saves, made by tests/make-19-save.js), played on through the page with a quick
 // wall clock: Week 22 to the June and Q2 close, the year's end and into Year 2, where the new Jobs start.
 flows['save-19-year'] = async function (env) {
-  const file = path.join(ROOT, 'ArtBoards/test-saves/19.0-mid-year.json');
-  if (!fs.existsSync(file)) { env.note('no 19.0-mid-year.json here: skipped'); return; }
+  const file = path.join(ROOT, 'tests/saves/19.0-mid-year.json');
   const g = await env.game(); await importSave(g, file); await g.waitNoScreen();
   const a = await g.run(() => { const s = window.idlePMState; return { week: s.week, paused: s.paused, months: s.monthResults.length, next: !!s.config.nextYear, rules: !!s.config.jobRules, dots: document.querySelectorAll('[data-test="job"] .t-dots').length, tiles: document.querySelectorAll('[data-test="job"] [data-test="job-drawing"]').length }; });
   env.check(a.week === 22 && a.paused && a.months === 5 && a.next && !a.rules && a.dots > 0 && a.dots === a.tiles, 'Week 22, paused, on the old Job rules, its Jobs with their dots ' + JSON.stringify(a));
@@ -4745,10 +4745,11 @@ function endsBackupFile(dir) {
   const inPlay = s.equipped.concat(s.nextWeekCards).map((c) => c.familyId);
   const kept = ['design-speed', 'permit-speed', 'activation-speed', 'construction-speed', 'ce-speed'].find((id) => inPlay.indexOf(id) < 0);
   Object.assign(s.cardReserve, { card: { familyId: kept, rarity: 'A' }, year: 1, week: 12, month: 2, used: 1, key: '1:2' });
+  s.config.months[3].target = 3000; // Build 20: April's own goal (4,600) is beaten by less than 10% with the new Jobs
   for (let w = 13; w <= 16; w++) {
     let t = 0;
     if (w === 16) delete s.config.testOffer;
-    if (w === 16) s.tokens = 2; // April's close pays its token and Friends at City Hall's (seed 3 beats it by far more than 10%)
+    if (w === 16) s.tokens = 2; // April's close pays its token and Friends at City Hall's (its goal, above, is beaten by far more than 10%)
     E.startWeek(s, t);
     while (s.phase === 'running') { t += E.dayMs(s) / 10; E.syncClock(s, t); if (s.issue) E.resolveIssue(s, 0, t); }
     if (s.phase === 'recap') E.continueToNextMonth(s);
@@ -6965,7 +6966,7 @@ async function jobSpecial(env, kind, w, h) {
   for (const stage of TABS5) {
     if (stage !== 'ce') { await g.run((s) => { const j = window.idlePMState.jobs.find((x) => x.special); if (j && j.made && !j.made.permits.length) { j.made.permits = ['Bore', 'Traffic plan']; j.made.noPermit = null; j.made.permit = 1; } }); await (esc ? bossTo : goldTo)(g, stage);
       for (let i = 0; i < 40 && !(await g.run((stage) => { const s = window.idlePMState, j = s.jobs.find((x) => x.special); if (window.IdlePM.engine.activeCount(j)) return true; s.jobs.forEach((x) => { if (x.stage !== stage || x === j) return; if (x.cur && x.cur.active) x.cur.progress = x.cur.work; (x.h || []).forEach((u) => { if (u.active) u.progress = u.work; }); }); return false; }, stage)); i++) await sleep(100); } // it waits for its slot
-    await g.run((k) => { const s = window.idlePMState, j = s.jobs.find((x) => x.special === k); if (j.cur) j.cur.work = Math.max(j.cur.work, 60); else j.h.forEach((u) => { if (!u.done) u.work = 60; }); }, kind);
+    await g.run((k) => { const s = window.idlePMState, j = s.jobs.find((x) => x.special === k); if (j.cur) j.cur.work = Math.max(j.cur.work, 60); else j.h.forEach((u, i) => { if (!u.done) { u.work = 60; u.progress = [36, 21, 0][i] || 0; } }); }, kind);
     if (phone) { await g.tap('stage-tab', TABS5.indexOf(stage)); } await sleep(phone ? 1300 : 900);
     if (!esc) { await g.run(() => { const t = document.querySelector('.tile.sp-golden'); if (t) t.scrollIntoView({ block: 'center' }); }); await sleep(150); } // the Escalation is always first; a Golden Job may stand lower
     const v = await g.run(pageTiles), fit = await g.run(pageBossFit), r = await g.run((k) => { const t = document.querySelector('.tile.sp-' + k); if (!t || !t.offsetParent) { const s = window.idlePMState, j = s.jobs.find((x) => x.special === k); return { none: [s.phase, s.paused, !!s.issue, j && j.stage, j && j.cur, !!t] }; } const d = t.querySelector('[data-test="job-drawing"]'), n = t.querySelector('.t-name').getBoundingClientRect(), a = d.getBoundingClientRect(), x = t.querySelector('.sp-life, .g-mult').getBoundingClientRect(), hp = t.querySelector('.sp-life, .g-meter').getBoundingClientRect(), at = [[.1, .5], [.5, .9], [.9, .5]].map(([p, q]) => document.elementFromPoint(hp.left + hp.width * p, hp.top + hp.height * q)); return { order: n.bottom <= a.top + 1 && a.bottom <= x.top + 1, dots: t.querySelectorAll('.pip').length, free: at.every((e) => !!e && t.contains(e)), hp: [Math.round(hp.top), Math.round(hp.bottom)], known: d.dataset.known }; }, kind);
@@ -8060,7 +8061,7 @@ const pageYearPlayer = () => { const w = window.__year = { hits: 0, frames: [], 
   setInterval(() => { const s = window.idlePMState, fx = document.querySelector('#fx-layer').childElementCount; w.fxMin = Math.min(w.fxMin, fx); if (!s || s.phase !== 'running' || s.paused) return; n++;
     const rw = document.querySelector('#rework'), press = (e, type) => { const r = e.getBoundingClientRect(), o = { bubbles: true, cancelable: true, button: 0, detail: 1, clientX: r.left + r.width * (.3 + .4 * Math.random()), clientY: r.top + r.height * (.3 + .4 * Math.random()) }; e.dispatchEvent(type === 'click' ? new MouseEvent('click', o) : new PointerEvent('pointerdown', o)); w.hits++; };
     if (!rw.hidden) { if (s.special.count.reworks % 3) press(rw, 'pointerdown'); return; }
-    const t = document.querySelector('.col.on .tile.sp-escalation, .tile.sp-escalation') || document.querySelector('.tile.sp-golden'); if (t) press(t, 'click'); }, 125);
+    const t = document.querySelector('.col.on .tile.sp-escalation, .tile.sp-escalation') || document.querySelector('.tile.sp-golden'); if (t) press(t, 'pointerdown'); }, 125); // 20.0: a press counts when it lands
 };
 const pageYearWeek = () => { const w = window.__year, a = w.frames.sort((x, y) => x - y), q = (p) => a.length ? +a[Math.min(a.length - 1, Math.floor(a.length * p))].toFixed(1) : 0; const r = { week: window.idlePMState.week, nodes: document.getElementsByTagName('*').length, anims: document.getAnimations().length, fxMin: w.fxMin, heap: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1e5) / 10 : null, p50: q(.5), p95: q(.95), long: a.filter((x) => x > 50).length, frames: a.length, save: Math.round(Object.keys(localStorage).reduce((n, k) => n + localStorage.getItem(k).length, 0) / 1024) }; w.frames = []; w.fxMin = 99; return r; };
 // Memory of every process this run started, in MB.

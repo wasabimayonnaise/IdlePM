@@ -121,3 +121,5 @@ A way to bring in a Job when Capacity Engineering is empty: it becomes a tech tr
 Year 1, goal unchanged at 53,900: a player who clicks some of the time wins about 75%, one who never clicks about 45%. No seed should be lost before it starts.
 
 Measured on seeds 1 to 200 with the good player and the factor at 0.938 (`node tests/sim-jobs.js`): 81.5% of the years won clicking distracted, 41.5% without clicks. The two aims pull against each other: 0.94 gives 79.0% and 38.0%, 0.93 gives 84.0% and 46.0% (chance alone moves each by about 3 points).
+
+**Decided for 20.0:** the factor stays 0.938. Year 2 keeps the same 46,500 scheduled passings and its goal as it is; both wait for the next step (Year 2 and the tech tree).
