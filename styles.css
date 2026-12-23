@@ -311,7 +311,6 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .queue-tiles, .queue-list { container-type: inline-size; }
 @container (max-width: 189px) { .tile:not(.sp) .t-foot { flex-direction: column; } }
 @container (max-width: 179px) { .tile:not(.sp) .t-name { min-height: 30px; } }
-@container (max-width: 279px) { .qtile:not(.sp) .t-name { min-height: 28px; } }
 .s-crew { color: var(--crystal-light); }
 .s-scope { color: var(--scope-text); }
 .s-alert { color: var(--alert-text); }
@@ -354,6 +353,7 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .q-pass { margin-left: auto; color: var(--ink-muted); }
 .q-pass small { font-weight: 400; font-size: 9px; color: var(--ink-dim); margin-left: 2px; }
 .qtile .t-name { font-size: 11px; line-height: 14px; color: var(--ink-dim); }
+.qtile:not(.has-grip, .sp-escalation) .t-name { padding-right: 19px; } /* the grip's room: the name breaks at the same word with and without it, so pausing moves nothing */
 .s-wait { color: var(--scope-text); letter-spacing: 0; }
 .seg.idle { opacity: .55; }
 /* Drag grip: a 3 x 3 dot square at a queued tile's left edge, only while the queue can be reordered. */

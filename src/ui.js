@@ -65,7 +65,6 @@
     if (url.offer) config.testOffer = url.offer.slice();
     if (url.issue) config.testIssue = url.issue.slice();
     if (url.special === '0') config.special.on = false; else if (url.special) config.testSpecial = url.special;
-    config.autoWeekReport = true;
     const opts = { seed: seed, seeds: Object.assign({}, url.seeds) };
     if (url.weekSeconds) opts.weekSeconds = url.weekSeconds;
     return { state: E.newRun(config, opts), run: { id: 'run-' + Date.now().toString(36) + '-' + SV.randomSeed().toString(36), build: SV.BUILD, seed: seed,
@@ -806,7 +805,7 @@
   }
   // How tall the troughs are: from their top down to just above the perk hand and dock (or the window's bottom when those
   // sit in the page flow on narrow screens). Measured from the last render; element heights are cached by kind.
-  const sizes = { boss: 214, qboss: 74, special: 180, qgold: 74, tile: 90, slot: 38, deck: 46, q: 46, divider: 14 };
+  const sizes = { boss: 214, special: 180, tile: 90, slot: 38, deck: 46, q: 46, divider: 14 }; // q: a queued tile that cannot be measured yet
   let lastTrough = null;
   function troughHeight() {
     if (!FXS.shaking()) lastTrough = measureTrough(); // a shaking board is measured when it stands still again
@@ -819,9 +818,8 @@
       if (!open || !open.clientHeight) return null;
       if ($('app').style.getPropertyValue('--dock-clear') !== '0px') $('app').style.setProperty('--dock-clear', '0px');
       measureBoss('.col.on ');
-      const t = $('board').querySelector('.col.on .tile:not(.sp)'), q = $('board').querySelector('.col.on .qtile:not(.sp)'), dv = $('board').querySelector('.col.on .q-divider');
+      const t = $('board').querySelector('.col.on .tile:not(.sp)'), dv = $('board').querySelector('.col.on .q-divider');
       if (t) sizes.tile = Math.max(t.offsetHeight, 40);
-      if (q) sizes.q = q.offsetHeight;
       if (dv) sizes.divider = dv.offsetHeight;
       return open.clientHeight;
     }
@@ -837,19 +835,34 @@
     if ($('app').style.getPropertyValue('--dock-clear') !== clear) $('app').style.setProperty('--dock-clear', clear);
     $('board').querySelectorAll('.tile:not(.sp)').forEach(function (t) { sizes.tile = Math.max(t.offsetHeight, 40); });
     measureBoss('');
-    const q = $('board').querySelector('.qtile:not(.sp)'), dv = $('board').querySelector('.q-divider');
-    if (q) sizes.q = q.offsetHeight;
+    const dv = $('board').querySelector('.q-divider');
     if (dv) sizes.divider = dv.offsetHeight;
     return Math.max(0, Math.round(bottom - top));
   }
 
   function measureBoss(at) { // with the 10px its ring and corner marks need around it
-    const t = $('board').querySelector(at + '.tile.sp-escalation'), q = $('board').querySelector(at + '.qtile.sp-escalation');
+    const t = $('board').querySelector(at + '.tile.sp-escalation'), g = $('board').querySelector(at + '.tile.sp-golden');
     if (t) sizes.boss = t.offsetHeight + 10;
-    if (q) sizes.qboss = q.offsetHeight + 4;
-    const g = $('board').querySelector(at + '.tile.sp-golden'), qg = $('board').querySelector(at + '.qtile.sp-golden');
     if (g) sizes.special = g.offsetHeight + 10;
-    if (qg) sizes.qgold = qg.offsetHeight + 4;
+  }
+  // The heights of these queued Jobs' tiles. A tile is as tall as its words (the name in full, on one line or two), so each
+  // is laid out once in a trough, out of sight and gone before the page is painted, and remembered by what decides its height.
+  const queuedH = new Map();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { queuedH.clear(); }); // measured again in the game's own letters
+  function queuedHeights(jobs, stageId, canMove) {
+    const trough = $('board').querySelector(isPhone() ? '.col.on .trough' : '.trough'), width = trough ? trough.clientWidth : 0;
+    const key = function (j) { return [width, canMove, j.special, j.id, j.name, j.hub, j.passings, j.returned, j.wasEscalation === stageId, estimated(j)].join('|'); };
+    const todo = width ? jobs.filter(function (j) { return !queuedH.has(key(j)); }) : [];
+    if (todo.length) {
+      if (queuedH.size > 2000) queuedH.clear();
+      const box = document.createElement('div');
+      box.className = 'queue-tiles';
+      box.innerHTML = todo.map(function (j) { return queueTile(j, stageId, 10, canMove, 10); }).join('');
+      trough.appendChild(box);
+      todo.forEach(function (j, i) { const el = box.children[i]; queuedH.set(key(j), el.offsetHeight + (el.classList.contains('sp') ? 4 : 0)); }); // 4: a special tile's ring
+      box.remove();
+    }
+    return jobs.map(function (j) { return queuedH.get(key(j)) || sizes.q; });
   }
 
   let drag = null; // a grip drag in progress (see below); the board is not re-rendered under it
@@ -924,9 +937,13 @@
       if (n) {
         // Queued tiles in queue order, as many as fit; the rest go into the deck (N = the hidden count).
         const gap = 8, budget = H - 20 + gap;
-        const fixedH = c.active.reduce(function (h, j) { return h + (j.special === 'escalation' ? sizes.boss : j.special ? sizes.special : sizes.tile) + gap; }, 0) + waitingOnly.reduce(function (h, j) { return h + (j.special === 'escalation' ? sizes.qboss - sizes.q : j.special === 'golden' ? sizes.qgold - sizes.q : 0); }, 0) + slotsShown * (sizes.slot + gap) + sizes.divider + gap;
-        const qh = sizes.q + gap;
-        let shown = fixedH + n * qh <= budget ? n : Math.max(0, Math.floor((budget - fixedH - (sizes.deck + gap)) / qh));
+        const fixedH = c.active.reduce(function (h, j) { return h + (j.special === 'escalation' ? sizes.boss : j.special ? sizes.special : sizes.tile) + gap; }, 0) + slotsShown * (sizes.slot + gap) + sizes.divider + gap;
+        const qh = queuedHeights(waitingOnly, st.id, canMove).map(function (h) { return h + gap; });
+        let room = budget - fixedH, shown = n;
+        if (qh.reduce(function (a, h) { return a + h; }, 0) > room) {
+          room -= sizes.deck + gap;
+          for (shown = 0; shown < n && qh[shown] <= room; shown++) room -= qh[shown];
+        }
         const hidden = n - shown, first = justBumped(st.id);
         if (shown) html += '<div class="queue-tiles">' + waitingOnly.slice(0, shown).map(function (j) { return queueTile(j, st.id, pos(j), canMove, c.order.length); }).join('') + '</div>';
         if (hidden) {
@@ -4895,6 +4912,8 @@
   let ticking = null;
   function startRun(newState, meta, ui, note) {
     ui = ui || {};
+    // The page closes every week by itself, whatever the save says (one made outside the page may lack the setting).
+    newState.config.autoWeekReport = true;
     state = newState; run = meta; window.idlePMState = state; // handy for the dev console
     passive = false; unloading = false; screen = null; screenRev++;
     message = note || '';
@@ -4910,7 +4929,7 @@
     clickWindow = []; lastTickAt = Date.now(); lastHistoryKey = null; infoPause = null;
     if (issueHold) issueHold = null;
     // A save can only stop on an unsettled Friday if the page closed mid-settlement: settle it once now.
-    if (state.phase === 'friday' && state.config.autoWeekReport) {
+    if (state.phase === 'friday') {
       E.endWeek(state);
       if (state.phase === 'recap' && !state.runComplete) E.continueToNextMonth(state);
     }

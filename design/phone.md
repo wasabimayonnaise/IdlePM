@@ -39,7 +39,7 @@ References (plain HTML, open directly in a browser):
 
 **The column.**
 - The same Job tiles as on desktop, at full width, one card per Job.
-- The QUEUE divider, then compact, dimmed queued tiles, then a "QUEUE +N" deck for the rest.
+- The QUEUE divider, then compact, dimmed queued tiles (each as tall as its words: the name and hub in full, on one line or two), then a "QUEUE +N" deck for the rest.
 - A drafted dimension line along the active slots shows the real slot count ("4 SLOTS").
 
 **Touch.**

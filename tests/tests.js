@@ -8354,7 +8354,7 @@
     const before = clone(snap); delete before.jobs.lines; delete before.jobs.permits; const text = page(before); assert(!/with and without permits|undefined|NaN/.test(text) && /Needed permits/.test(text), 'without them');
   });
   test('save: a mid-year 19.0 (v10) save migrates to Build 20 (v11): clicks at the new value at once, its Jobs and the rest of its year on the old rules, the new rules from the next year', function () {
-    const cfg = rules19(); cfg.special.on = false; cfg.months.forEach(function (m) { m.target = 10; }); cfg.starter.count = 4;
+    const cfg = rules19(); cfg.special.on = false; cfg.months.forEach(function (m) { m.target = 10; }); cfg.starter.count = 4; cfg.autoWeekReport = true; // as the page starts a run
     const make = function () { const s = E.newRun(cfg, { seed: 31 }); let t = T0; E.pickOpening(s, 0); E.startWeek(s, t); return { s: s, t: t }; };
     const run = function (s, t, until) { // passes the time with Safe choices and the first card, until (week, share) or the year's end
       while (!(s.week > until[0] || s.week === until[0] && s.phase === 'running' && s.simMs >= until[1] * W(s))) {
@@ -8364,8 +8364,10 @@
     const a = make(); let t = run(a.s, a.t, [10, 0.4]); E.pause(a.s, t);
     const e = JSON.parse(saveText(a.s)); e.version = 10; e.build = '19'; e.run.build = '19'; e.state.config.followUp.workDaysPerClickAt1x = 0.002;
     const p = PM.save.parseSave(JSON.stringify(e)); eq(p.ok, true, p.reason); eq(p.fromVersion, 10); eq(p.envelope.version, 11); eq(p.envelope.run.build, '19', 'the run keeps its build');
+    // Nothing else of the run changes: not one setting is lost (the page's own autoWeekReport among them), added or replaced.
+    const was = clone(e.state), now = clone(p.envelope.state); eq(was.config.autoWeekReport, true); delete now.config.nextYear; now.config.followUp.workDaysPerClickAt1x = 0.002; eq(JSON.stringify(now), JSON.stringify(was), 'the rest of the run as it was');
     const L = PM.save.loadEnvelope(p.envelope, t).state;
-    eq(L.config.followUp.workDaysPerClickAt1x, 0.01, 'the new click value'); eq(L.config.jobRules, undefined, 'the old Job rules'); assert(L.config.nextYear, 'the new ones wait');
+    eq(L.config.autoWeekReport, true); eq(L.config.followUp.workDaysPerClickAt1x, 0.01, 'the new click value'); eq(L.config.jobRules, undefined, 'the old Job rules'); assert(L.config.nextYear, 'the new ones wait');
     eq(JSON.stringify(PM.save.encodeState(L).jobs), JSON.stringify(e.state.jobs), 'every Job as it was'); eq(JSON.stringify(L.schedule), JSON.stringify(a.s.schedule), 'and every Job to come');
     const old = L.jobs.find(function (j) { return j.stage === 'ce' || j.stage === 'design'; }) || L.jobs[0]; eq(JSON.stringify(E.jobKnown(old)), JSON.stringify({ housings: true, scope: old.scopeRevealed, lines: null }), 'an old Job shows its housings (its row of dots)');
     assert(/multi-housing/i.test(E.describeCard(L, { familyId: 'ce-milestoneCredit', rarity: 'C' }).effect), 'the cards keep their words');
