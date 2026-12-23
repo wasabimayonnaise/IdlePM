@@ -96,11 +96,14 @@ This covers cards, tree upgrades, sign-off pay, queue rules and all their wordin
 - **The drawing** is 26 px high with one cell per housing. In Construction and Activation each cell sits exactly over that housing's bar.
   - Not known: a ground line and one dashed "?" box.
   - Housings known: one dashed box per housing on the ground line.
-  - Aerial: a line on two poles with the box on it. Underground: a dashed line below the ground with the box on it. Both: both.
+  - Aerial: a line on two poles with the box on it. Underground: a dashed line below the ground with the box on it.
+  - Both: one box, on the pole line. The dashed line below the ground stays, and a thin line runs from the pole line down the right-hand pole, through the ground line, to the dashed line. No box below the ground.
+  - **One box per housing, always**, so the boxes can be counted.
+  - The gap between two housings is 6 px, the same gap as between their work bars and right above it, and no line crosses it. In a narrow cell the poles stand closer together.
   - Construction and Activation: the box fills while worked on and again when done; Activation's done colour is the Activation colour.
 - Status words: Not designed / Drawing / 3 housings / the first permit and how many more ("Bore +2") / Aerial, Underground or Mixed / Queue #1. Issue still comes first.
 - A small float marks each reveal, centred on the tile: "3 housings", then "Mixed, 2 permits" or "Aerial, no permit".
-- Escalation and Golden tiles get the drawing too, between the name and the HP or multiplier, in their own colours. It replaces their row of dots.
+- Escalation and Golden tiles get the drawing too, between the name and the HP or multiplier, in their own colours. It replaces their row of dots. With two housings or more in Construction or Activation, their work bars take the full width under the word WORK, so each stands under its housing.
 - All normal tiles are the same height in every milestone. Nothing is cut off, truncated or shrunk, down to 320 px wide.
 - On short phones the queue pile must not cover an Escalation's HP.
 - Tooltips and screen reader labels never give away what is not known yet.

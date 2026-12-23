@@ -506,7 +506,7 @@ The hooks are plain attributes: nothing styles them, and the game's code never r
 | `stage-ce`, `stage-design`, `stage-permit`, `stage-construction`, `stage-activation`, `stage-cleared` | The six columns, in board order. |
 | `job` | A Job on the board: an active Job tile's wrapper, or a block in Cleared this week. Its `data-job` attribute holds the Job id (e.g. `Job-25001`). A Job with some housings active and others waiting is this one tile (with `data-queue-item` and a grip while the queue can be reordered). Jobs with nothing active are `queue-job` instead; a Job is never both. |
 | `job-follow` | The JobTile: the whole tile is the Follow Up `<button>`. When Follow Up is unavailable it has `aria-disabled="true"` (not `disabled`), so it stays focusable and keeps its tooltip. |
-| `job-drawing` | Build 20: the drawing on a Job's tile; `data-known` is `none`, `housings` or `lines`. |
+| `job-drawing` | Build 20: the drawing on a Job's tile; `data-known` is `none`, `housings` or `lines`. One box (`rect`) per housing once they are known. |
 | `reveal` | Build 20: the float over a tile when Design shows the housings, then the lines and permits. |
 | `queue-deck` | A stage's QUEUE +N deck, holding only the queued Jobs that don't fit as tiles (N = that hidden count). It is a button (`data-queue-toggle`, `aria-expanded`) that lists them, and is absent when every queued Job fits. |
 | `queue-divider` | The line labelled QUEUE between a stage's active area (active tiles, open slots) and its queued tiles. It is always present, and nothing sits under it when the queue is empty. A dragged Job dropped above it plays next (front of the queue). |

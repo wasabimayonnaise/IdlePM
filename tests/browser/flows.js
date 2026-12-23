@@ -6868,8 +6868,19 @@ function pageTiles() {
     if (Math.abs(d.getBoundingClientRect().height - 26) > .1) out.bad.push(at + 'drawing ' + d.getBoundingClientRect().height + ' high');
     if (!j.load) { if (cells.length || d.querySelectorAll('.pip').length !== j.housings) out.bad.push(at + 'no row of dots'); return; }
     if (cells.length !== (k.housings ? j.housings : 1) || !k.housings !== !!d.querySelector('text') || k.scope !== !d.querySelector('.q')) out.leaks.push(at + 'drawing of ' + cells.length + ' cells, known ' + JSON.stringify(k));
+    // One box per housing, always: on the pole line, or below the ground for one that is only underground. No part leaves its cell, so the gap stays clear.
+    const boxes = d.querySelectorAll('rect'); if (k.housings && boxes.length !== j.housings) out.bad.push(at + boxes.length + ' boxes for ' + j.housings + ' housings');
+    cells.forEach((c, i) => {
+      const a = c.getBoundingClientRect(), next = cells[i + 1], g = next ? next.getBoundingClientRect().left - a.right : 6, r = c.querySelector('rect').getBoundingClientRect(), down = c.querySelector('.down');
+      if (Math.abs(g - 6) > .1) out.bad.push(at + 'a gap of ' + g + 'px');
+      const end = (e) => { const q = e.getPointAtLength(e.getTotalLength()).matrixTransform(e.getScreenCTM()); return { left: q.x - .5, right: q.x + .5, y: q.y - a.top }; }; // a line's own end: its box is padded in Firefox
+      c.querySelectorAll('rect, path').forEach((e) => { const x = e.matches('path') ? end(e) : e.getBoundingClientRect(); if (x.left < a.left - .1 || x.right > a.right + .1) out.bad.push(at + 'cell ' + i + ': its drawing runs into the gap'); });
+      if (!k.scope) return;
+      const both = j.lines[i] === 'both', y = r.top - a.top; if (j.lines[i] === 'underground' ? y < 15 : y > 8) out.bad.push(at + 'cell ' + i + ': its box is not on its line');
+      if (both !== !!down || both && (Math.abs(end(down).y - 21.5) > .1 || Math.abs(end(down).left - end(c.querySelectorAll('.pole')[1]).left) > .1)) out.bad.push(at + 'cell ' + i + ': the line down the right-hand pole');
+    });
     if (k.scope) cells.forEach((c, i) => { if (c.classList.contains('aerial') !== (j.lines[i] !== 'underground') || c.classList.contains('underground') !== (j.lines[i] !== 'aerial')) out.bad.push(at + 'cell ' + i + ' is not ' + j.lines[i]); });
-    if (j.h && !sp) cells.forEach((c, i) => { const a = c.getBoundingClientRect(), g = segs[i].getBoundingClientRect(); if (Math.abs(a.left - g.left) > .6 || Math.abs(a.right - g.right) > .6) out.bad.push(at + 'cell ' + i + ' is not over its bar'); if (c.classList.contains('done') !== j.h[i].done || c.classList.contains('busy') !== (j.h[i].active && !j.h[i].done)) out.bad.push(at + 'cell ' + i + ' is not filled as its housing is'); });
+    if (j.h && cells.length > 1 || j.h && !sp) cells.forEach((c, i) => { const a = c.getBoundingClientRect(), g = segs[i].getBoundingClientRect(); if (Math.abs(a.left - g.left) > .6 || Math.abs(a.right - g.right) > .6) out.bad.push(at + 'cell ' + i + ' is not over its bar'); if (c.classList.contains('done') !== j.h[i].done || c.classList.contains('busy') !== (j.h[i].active && !j.h[i].done)) out.bad.push(at + 'cell ' + i + ' is not filled as its housing is'); });
   });
   out.page = document.documentElement.scrollWidth - innerWidth;
   return out;
@@ -6905,6 +6916,15 @@ async function jobTiles(env, w, h) {
   const v = await look('mid-week'), short = v.known;
   env.check(short.none && short.housings && short.lines, at + 'tiles of all three kinds: not known, housings, lines ' + JSON.stringify(short));
   if (w === 1440 || w === 390 && env.shots) { if (phone) await g.tap('stage-tab', 3); await sleep(400); await abShot(env, g, saved, phone ? 'phone-390' : 'desktop-midweek'); }
+  // Close up (fixture: a Construction Job's two housings become one of both kinds and one aerial), at three pixels to one.
+  if (w === 1440 && env.shots) {
+    const [id, was] = await g.run(() => { const s = window.idlePMState, j = s.jobs.find((x) => x.stage === 'construction' && x.load && x.housings === 2 && window.IdlePM.engine.activeCount(x)); const was = j && j.lines; if (j) j.lines = ['both', 'aerial']; return j ? [j.id, was] : [null]; });
+    env.check(!!id, at + 'a Job with two housings in Construction');
+    await g.page.mobileViewport(w, h); await g.page.move(5, 5); await sleep(700);
+    const b = await g.run((id) => { const r = document.querySelector('[data-follow-up="' + id + '"]').getBoundingClientRect(); return { x: r.left - 6, y: r.top - 6, width: r.width + 12, height: r.height + 12 }; }, id);
+    const f = env.shotPrefix + '-both.png'; await g.page.screenshot(path.join(ROOT, 'screenshots', f), { clip: b }); saved.push(f);
+    await g.run(([id, was]) => { window.idlePMState.jobs.find((x) => x.id === id).lines = was; }, [id, was]); await g.page.viewport(w, h); await sleep(500);
+  }
   if (w === 1440) { // the two single tiles, close up
     for (const [name, stage] of [['design-halfway', 'design'], ['mixed-construction', 'construction']]) {
       const r = await g.run((stage) => { const s = window.idlePMState, E = window.IdlePM.engine, j = s.jobs.filter((x) => x.stage === stage && E.activeCount(x) && x.housings > (stage === 'design' ? 1 : 2)).find((x) => { const k = E.jobKnown(x); return stage === 'design' ? k.housings && !k.scope : k.lines === 'mixed' && x.h.some((y) => y.done); }); const t = j && document.querySelector('[data-follow-up="' + j.id + '"]'); return t && { id: j.id, status: t.querySelector('.t-status').textContent, tip: t.dataset.tip, label: t.getAttribute('aria-label') }; }, stage);
@@ -6938,6 +6958,10 @@ async function jobSpecial(env, kind, w, h) {
   const saved = [], phone = w <= 600, at = kind + ' ' + w + 'x' + h + ': ', g = phone ? await env.touchGame() : await env.game(), esc = kind === 'escalation';
   if (esc) await bossStart(g, w, h, phone); else { await specialStart(g, 'golden', w, h, phone); await g.run(() => { const s = window.idlePMState; s.config.stages.forEach((x) => { x.slots += 2; }); s.config.issues.chance = 0; s.issuePlan = null; }); } // a free slot wherever it goes
   await sleep(1900);
+  // Fixture: it has three housings, one of each kind (its boxes, bars and gaps are checked in pageTiles).
+  await g.run((k) => { const s = window.idlePMState, j = s.jobs.find((x) => x.special === k), n = Math.floor(j.passings / 3), each = (v) => [0, 1, 2].map(() => v);
+    j.housings = 3; j.lines = ['both', 'aerial', 'underground']; j.load = each(12); j.housingDetails = [0, 1, 2].map((i) => ({ scope: null, passings: i ? n : j.passings - 2 * n }));
+    j.made = { scope: each([]), construction: each(1), permits: ['Bore', 'Traffic plan'], noPermit: null, permit: 1 }; j.work.construction = each(null); j.work.activation = each(0.2); }, kind);
   for (const stage of TABS5) {
     if (stage !== 'ce') { await g.run((s) => { const j = window.idlePMState.jobs.find((x) => x.special); if (j && j.made && !j.made.permits.length) { j.made.permits = ['Bore', 'Traffic plan']; j.made.noPermit = null; j.made.permit = 1; } }); await (esc ? bossTo : goldTo)(g, stage);
       for (let i = 0; i < 40 && !(await g.run((stage) => { const s = window.idlePMState, j = s.jobs.find((x) => x.special); if (window.IdlePM.engine.activeCount(j)) return true; s.jobs.forEach((x) => { if (x.stage !== stage || x === j) return; if (x.cur && x.cur.active) x.cur.progress = x.cur.work; (x.h || []).forEach((u) => { if (u.active) u.progress = u.work; }); }); return false; }, stage)); i++) await sleep(100); } // it waits for its slot

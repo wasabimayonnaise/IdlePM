@@ -284,20 +284,23 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .tile-number { font: 700 20px/20px var(--font-mono); white-space: nowrap; }
 .tile-number small { font: 400 10px/1 var(--font-mono); color: var(--ink-dim); margin-left: 3px; letter-spacing: .05em; }
 .t-name { font: 500 12px/15px var(--font-display); color: var(--ink-muted); } /* in full: it wraps */
-/* The drawing (Build 20): one cell per housing, with the bars' own gap, so each cell stands over its housing's bar. */
-.t-draw { display: flex; gap: 3px; height: 26px; }
-.cell { position: relative; flex: 1; min-width: 0; --ground: linear-gradient(var(--ink-faint), var(--ink-faint)) 0 15px / 100% 1px no-repeat;
-  --strand: linear-gradient(var(--ink-dim), var(--ink-dim)) 0 4px / 100% 1px no-repeat; --buried: repeating-linear-gradient(90deg, var(--ink-dim) 0 4px, transparent 4px 7px) 0 21px / 100% 1px no-repeat; background: var(--ground); }
-.cell.aerial { background: var(--strand), var(--ground); } .cell.underground { background: var(--ground), var(--buried); } .cell.aerial.underground { background: var(--strand), var(--ground), var(--buried); }
+/* The drawing (Build 20): one cell per housing, with the bars' own gap, so each cell stands over its housing's bar and the gap
+   between two housings runs through both. Nothing leaves its cell: in a narrow one the poles stand closer together. */
+.t-draw, .t-bars { display: flex; gap: 6px; }
+.t-draw { height: 26px; }
+.cell { position: relative; flex: 1; min-width: 0; container-type: inline-size; }
+.cell::before { content: ""; position: absolute; inset: 0; --pole: min(13.5px, 50cqw - 1px); --ground: linear-gradient(var(--ink-faint), var(--ink-faint)) 0 15px / 100% 1px no-repeat;
+  --strand: linear-gradient(var(--ink-dim), var(--ink-dim)) 0 4px / 100% 1px no-repeat; background: var(--ground); }
+.cell.underground::before { --buried: linear-gradient(90deg, var(--ink-dim) 4px, transparent 4px) calc(50% + 1.5px + var(--pole)) 21px / 7px 1px repeat-x; background: var(--ground), var(--buried); } /* a dash stands under the right-hand pole */
+.cell.aerial::before { background: var(--strand), var(--ground); } .cell.aerial.underground::before { background: var(--strand), var(--ground), var(--buried); }
 .cell svg { position: absolute; left: 50%; top: 0; width: 40px; height: 26px; margin-left: -20px; overflow: visible; }
 .cell .q { fill: var(--bg-300); stroke: var(--scope-text); stroke-dasharray: 2.5 2; } .cell text { font: 700 11px var(--font-mono); fill: var(--scope-text); text-anchor: middle; }
-.cell .pole { stroke: var(--ink-dim); fill: none; }
+.cell .pole { stroke: var(--ink-dim); fill: none; transform: translateX(min(13.5px, 50cqw - 1px)); } .cell .pole.left { transform: translateX(max(-13.5px, 1px - 50cqw)); }
 .cell .box { fill: var(--bg-100); stroke: var(--ink-muted); --busy: var(--brand-deep); --done: var(--brand-light); }
 .cell.built .box { fill: var(--busy); stroke: var(--done); }
 .cell.busy .box { fill: var(--busy); stroke: var(--ink); } .cell.done .box { fill: var(--done); stroke: var(--done); }
 .cell.built.done .box { fill: var(--ms-act); stroke: var(--ms-act); }
 .t-dots { display: flex; align-items: center; gap: 3px; } .t-dots .pip { width: 8px; height: 8px; } /* a Job from before Build 20 */
-.t-bars { display: flex; gap: 3px; }
 .seg { flex: 1; height: 6px; border-radius: 0; background: var(--bg-500); overflow: hidden; }
 .seg i { display: block; height: 100%; background: var(--brand); border-radius: 0; }
 .seg.done i { background: var(--brand-light); }
@@ -390,7 +393,7 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .sp-life { display: grid; grid-template-columns: auto auto; justify-content: space-between; gap: 5px 8px; }
 .sp-life > .sp-hp { grid-column: 1 / -1; min-width: 0; }
 .sp-workline { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; }
-.sp-workline > .t-bars { flex: 1 1 56px; }
+.sp-workline > .t-bars { flex: 1 1 56px; } .sp-workline > .t-bars:has(.seg + .seg) { flex-basis: 100%; } /* two bars or more stand under the drawing, housing by housing */
 /* Waiting in a queue (a milestone with no usable slot): the same red, no HP to hit. */
 .qtile.just-bumped { background: var(--bg-300); color: var(--ink); box-shadow: 0 0 0 2px var(--brand-light), var(--glow-brand); }
 .qtile.just-bumped .t-name, .qtile.just-bumped .tile-id { color: var(--ink); }

@@ -8321,6 +8321,25 @@
     const p = E.jobById(g, 'P'); E.resolveIssue(g, 1, T0); eq(p.stage, 'design', 'sent back');
     eq(JSON.stringify(E.jobKnown(p)), '{"housings":true,"scope":true,"lines":"mixed"}', 'still known'); eq(FB.tileStatus(p, false, null, E.jobKnown(p)).text, 'Mixed'); eq(p.permits.join(), 'Bore,Overlash');
   });
+  test('jobs: the drawing has one box per housing, always, once the housings are known (every Job of ten years, in every milestone)', function () {
+    const count = function (s, re) { return (s.match(re) || []).length; }, seen = {};
+    for (let seed = 1; seed <= 10; seed++) scheduled(yearOf(seed)).forEach(function (d) {
+      const n = d.lines.length, draw = function (known, stage, units) { return PM.feedback.jobCells({ lines: d.lines, housings: n }, known, units || [], stage); };
+      const none = draw({ housings: false, scope: false }, 'ce'); eq(count(none, /<rect/g), 1); assert(/>\?</.test(none), 'one question mark');
+      const some = draw({ housings: true, scope: false }, 'design'); eq(count(some, /<rect/g), n); eq(count(some, /class="cell"/g), n, 'nothing says which kind');
+      ['design', 'permit', 'construction', 'activation'].forEach(function (stage) {
+        const cells = draw({ housings: true, scope: true }, stage, d.lines.map(function (_, i) { return { done: i === 0, active: i === 1 }; })).split('<span class="cell').slice(1);
+        eq(cells.length, n);
+        cells.forEach(function (c, i) {
+          const line = d.lines[i]; seen[line + (n > 1 ? '+' : '')] = 1;
+          eq(count(c, /<rect/g), 1, line + ': one box'); eq(/ y="18.5"/.test(c), line === 'underground', line + ': where its box is');
+          eq(count(c, /class="pole( left)?"/g), line === 'underground' ? 0 : 2); eq(count(c, /pole down/g), line === 'both' ? 1 : 0, line + ': the line down the pole'); eq(/underground/.test(c), line !== 'aerial', 'the dashed line');
+          if (stage === 'construction' || stage === 'activation') eq(/^[^"]* (done|busy)"/.exec(c) ? 1 : 0, i < 2 ? 1 : 0, 'filled as its housing is');
+        });
+      });
+    });
+    eq(Object.keys(seen).sort().join(), 'aerial,aerial+,both,both+,underground,underground+', 'every kind, alone and with others');
+  });
   test('jobs: every issue still works on the new Jobs, known or not (each option, a win and a loss), and before Design no issue text differs with what is hidden', function () {
     const cfg = clone(PM.config); cfg.special.on = false; cfg.issues.chance = 0;
     const base = E.newRun(cfg, { seed: 21 }); base.config.issues.chance = 0; E.pickOpening(base, 0); E.startWeek(base, T0);

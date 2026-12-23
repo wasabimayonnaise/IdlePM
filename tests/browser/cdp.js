@@ -148,8 +148,9 @@ class Page {
     await this.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 3, mobile: true });
     await this.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   }
-  async screenshot(file) {
-    const r = await this.send('Page.captureScreenshot', { format: 'png' });
+  async screenshot(file, opts) {
+    const clip = opts && opts.clip ? { clip: Object.assign({ scale: 1 }, opts.clip) } : {};
+    const r = await this.send('Page.captureScreenshot', Object.assign({ format: 'png' }, clip));
     fs.writeFileSync(file, Buffer.from(r.data, 'base64'));
   }
   // Puts a file into an <input type=file> the way the file picker would (fires input and change).

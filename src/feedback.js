@@ -194,6 +194,24 @@
     if (!known.scope) return plural(job.housings, 'housing');
     return LINE_NAMES[known.lines] + ', ' + (job.permits.length ? plural(job.permits.length, 'permit') : 'no permit');
   }
+  // A Job drawn as a section through the street (Build 20): one cell per housing, in Construction and Activation exactly over
+  // that housing's bar, and one box per housing, always. Aerial: the box on a line between two poles. Underground: on a dashed
+  // line below the ground. Both: the box on the pole line, and a thin line down the right-hand pole and through the ground to the
+  // dashed line. The box fills while worked on and again when done. Not known yet: a dashed box on the ground, a single one with a
+  // question mark before the housings are known. The poles and the lines themselves are styles.css's (they fit narrow cells).
+  // units: the Job's housings in the field (E.jobView), used in Construction and Activation.
+  function jobCells(job, known, units, stageId) {
+    const cell = function (cls, parts) { return '<span class="cell' + cls + '"><svg viewBox="0 0 40 26">' + parts + '</svg></span>'; };
+    if (!known.housings) return cell('', '<rect class="q" x="13" y="2.5" width="14" height="14"/><text x="20" y="13.5">?</text>');
+    const field = stageId === 'construction' || stageId === 'activation';
+    return job.lines.map(function (line, i) {
+      if (!known.scope) return cell('', '<rect class="q" x="15" y="9.5" width="10" height="6"/>');
+      const u = field && units[i], under = line === 'underground';
+      return cell(' ' + (line === 'both' ? 'aerial underground' : line) + (stageId === 'activation' ? ' built' : '') + (u ? u.done ? ' done' : u.active ? ' busy' : '' : ''),
+        (under ? '' : '<path class="pole left" d="M20 15.5V1.5"/><path class="pole" d="M20 15.5V1.5"/>') + (line === 'both' ? '<path class="pole down" d="M20 4.5V21.5"/>' : '') +
+        '<rect class="box" x="15" y="' + (under ? 18.5 : 4.5) + '" width="10" height="6"/>');
+    }).join('');
+  }
   // The one status shown on a Job tile, by priority (the rest goes in the tile's tooltip): an open issue on this Job, its
   // place in the queue (waiting = { count, pos }), then what the milestones have shown so far. known: engine jobKnown; a Job
   // from before Build 20 has no lines and says its scope and permits as it did. Returns { text, kind } or null. (Automatic
@@ -238,6 +256,6 @@
     return { kind: kind, word: word, say: again ? again + ': ' + what : word.charAt(0) + word.slice(1).toLowerCase() + ': ' + what };
   }
   return { MINUTES_PER_WORKDAY: MINUTES_PER_WORKDAY, MAX_BUBBLES: MAX_BUBBLES, creditLabel: creditLabel, hitLabel: hitLabel, gainLabel: gainLabel, specialText: specialText, pushCapped: pushCapped, AUTO_MERGE_MS: AUTO_MERGE_MS, mergeAuto: mergeAuto,
-    weekLabel: weekLabel, perkTooltip: perkTooltip, nameBreaks: nameBreaks, fitNameBreaks: fitNameBreaks, NAME_BREAKS: NAME_BREAKS, ICON_NAMES: Object.keys(ICONS), icon: icon, tileStatus: tileStatus, revealText: revealText, LINE_NAMES: LINE_NAMES, NO_PERMIT: NO_PERMIT,
+    weekLabel: weekLabel, perkTooltip: perkTooltip, nameBreaks: nameBreaks, fitNameBreaks: fitNameBreaks, NAME_BREAKS: NAME_BREAKS, ICON_NAMES: Object.keys(ICONS), icon: icon, tileStatus: tileStatus, jobCells: jobCells, revealText: revealText, LINE_NAMES: LINE_NAMES, NO_PERMIT: NO_PERMIT,
     issueStamp: issueStamp };
 });

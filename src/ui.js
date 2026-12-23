@@ -667,26 +667,11 @@
     const n = (job.notes || []).slice(-E.NOTES_KEPT).reverse();
     return n.length ? ['Job notes' + (n.length > 1 ? ' (newest first)' : '') + ':'].concat(n.map(function (t) { return '• ' + t; })) : [];
   }
-  // Build 20: the Job drawn as a section through the street, one cell per housing (in Construction and Activation exactly over
-  // that housing's bar): a line on two poles is aerial, a dashed one below the ground underground, each with its box, which
-  // fills while worked on and again when done. Not known yet: dashed boxes, one with a question mark before the housings are
-  // known. Every drawing is the same height. A Job from before Build 20 shows its row of dots here instead.
-  const CELL = function (parts) { return '<svg viewBox="0 0 40 26">' + parts + '</svg>'; };
-  const CELL_UNKNOWN = CELL('<rect class="q" x="13" y="2.5" width="14" height="14"/><text x="20" y="13.500">?</text>');
-  const CELL_PLAIN = CELL('<rect class="q" x="15" y="9.500" width="10" height="6"/>');
-  const CELL_AERIAL = '<path class="pole" d="M6.500 15.500V1.500M33.500 15.500V1.500"/><rect class="box" x="15" y="4.500" width="10" height="6"/>';
-  const CELL_UNDER = '<rect class="box" x="15" y="18.500" width="10" height="6"/>';
+  // Build 20: the Job's drawing (FB.jobCells), always the same height. A Job from before Build 20 shows its row of dots here.
   function jobDrawing(job, v, stageId) {
-    const known = E.jobKnown(job), wrap = function (cells) { return '<span class="t-draw" data-test="job-drawing" data-known="' + (known.scope ? 'lines' : known.housings ? 'housings' : 'none') + '" aria-hidden="true">' + cells + '</span>'; };
-    if (!job.load) return wrap('<span class="t-dots">' + pips(job.h ? v.done : job.housings, job.housings) + '</span>');
-    if (!known.housings) return wrap('<span class="cell">' + CELL_UNKNOWN + '</span>');
-    const field = stageId === 'construction' || stageId === 'activation';
-    return wrap(job.lines.map(function (line, i) {
-      if (!known.scope) return '<span class="cell">' + CELL_PLAIN + '</span>';
-      const u = field && v.units[i];
-      return '<span class="cell ' + (line === 'both' ? 'aerial underground' : line) + (stageId === 'activation' ? ' built' : '') + (u ? u.done ? ' done' : u.active ? ' busy' : '' : '') + '">' +
-        CELL((line !== 'underground' ? CELL_AERIAL : '') + (line !== 'aerial' ? CELL_UNDER : '')) + '</span>';
-    }).join(''));
+    const known = E.jobKnown(job);
+    return '<span class="t-draw" data-test="job-drawing" data-known="' + (known.scope ? 'lines' : known.housings ? 'housings' : 'none') + '" aria-hidden="true">' +
+      (job.load ? FB.jobCells(job, known, v.units, stageId) : '<span class="t-dots">' + pips(job.h ? v.done : job.housings, job.housings) + '</span>') + '</span>';
   }
   // A small float when a Job shows something new: its housings halfway through Design, the rest when Design is finished. It is
   // centred on the tile, or where the tile was when a phone's open column does not show it any more.
