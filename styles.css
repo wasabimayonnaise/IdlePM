@@ -271,7 +271,7 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
    even while the tile's contents refresh. */
 .job { position: relative; min-width: 0; }
 .job > .pin { right: -7px; top: -7px; }
-.tile { display: flex; flex-direction: column; gap: 5px; width: 100%; min-height: 0; padding: 9px 9px 11px; border-radius: 0;
+.tile { display: flex; flex-direction: column; gap: 4px; width: 100%; min-height: 0; padding: 7px 9px 10px; border-radius: 0;
   background: var(--bg-300); color: var(--ink); text-align: left; font: inherit; user-select: none; -webkit-user-select: none;
   box-shadow: var(--press), 0 0 0 1px var(--line-200); touch-action: manipulation; }
 .tile > * { pointer-events: none; }
@@ -283,15 +283,35 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .tile-id { font: 700 10px/1 var(--font-mono); color: var(--brand-light); text-transform: uppercase; white-space: nowrap; }
 .tile-number { font: 700 20px/20px var(--font-mono); white-space: nowrap; }
 .tile-number small { font: 400 10px/1 var(--font-mono); color: var(--ink-dim); margin-left: 3px; letter-spacing: .05em; }
-.t-name { font: 500 12px/15px var(--font-display); color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.t-name { font: 500 12px/15px var(--font-display); color: var(--ink-muted); } /* in full: it wraps */
+/* The drawing (Build 20): one cell per housing, with the bars' own gap, so each cell stands over its housing's bar. */
+.t-draw { display: flex; gap: 3px; height: 26px; }
+.cell { position: relative; flex: 1; min-width: 0; --ground: linear-gradient(var(--ink-faint), var(--ink-faint)) 0 15px / 100% 1px no-repeat;
+  --strand: linear-gradient(var(--ink-dim), var(--ink-dim)) 0 4px / 100% 1px no-repeat; --buried: repeating-linear-gradient(90deg, var(--ink-dim) 0 4px, transparent 4px 7px) 0 21px / 100% 1px no-repeat; background: var(--ground); }
+.cell.aerial { background: var(--strand), var(--ground); } .cell.underground { background: var(--ground), var(--buried); } .cell.aerial.underground { background: var(--strand), var(--ground), var(--buried); }
+.cell svg { position: absolute; left: 50%; top: 0; width: 40px; height: 26px; margin-left: -20px; overflow: visible; }
+.cell .q { fill: var(--bg-300); stroke: var(--scope-text); stroke-dasharray: 2.5 2; } .cell text { font: 700 11px var(--font-mono); fill: var(--scope-text); text-anchor: middle; }
+.cell .pole { stroke: var(--ink-dim); fill: none; }
+.cell .box { fill: var(--bg-100); stroke: var(--ink-muted); --busy: var(--brand-deep); --done: var(--brand-light); }
+.cell.built .box { fill: var(--busy); stroke: var(--done); }
+.cell.busy .box { fill: var(--busy); stroke: var(--ink); } .cell.done .box { fill: var(--done); stroke: var(--done); }
+.cell.built.done .box { fill: var(--ms-act); stroke: var(--ms-act); }
+.t-dots { display: flex; align-items: center; gap: 3px; } .t-dots .pip { width: 8px; height: 8px; } /* a Job from before Build 20 */
 .t-bars { display: flex; gap: 3px; }
 .seg { flex: 1; height: 6px; border-radius: 0; background: var(--bg-500); overflow: hidden; }
 .seg i { display: block; height: 100%; background: var(--brand); border-radius: 0; }
 .seg.done i { background: var(--brand-light); }
 .seg.idle i { background: var(--line-300); }
-.t-foot { display: flex; gap: 4px; align-items: center; min-height: 10px; font: 400 9px/1 var(--font-mono); color: var(--ink-muted); letter-spacing: .04em; }
-.t-foot .pip { width: 6px; height: 6px; }
-.t-status { margin-left: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-transform: uppercase; }
+.t-foot { display: flex; gap: 4px; justify-content: space-between; min-height: 10px; font: 400 10px/1.2 var(--font-mono); color: var(--ink-muted); text-transform: uppercase; white-space: nowrap; }
+.t-hub { color: var(--ink-dim); }
+.t-status { margin-left: auto; }
+/* Every tile is the same height: where a column is too narrow for the longest name, or for hub and status side by side, every
+   tile there keeps the second line, needed or not. */
+.job { container-type: inline-size; }
+.queue-tiles, .queue-list { container-type: inline-size; }
+@container (max-width: 189px) { .tile:not(.sp) .t-foot { flex-direction: column; } }
+@container (max-width: 179px) { .tile:not(.sp) .t-name { min-height: 30px; } }
+@container (max-width: 279px) { .qtile:not(.sp) .t-name { min-height: 28px; } }
 .s-crew { color: var(--crystal-light); }
 .s-scope { color: var(--scope-text); }
 .s-alert { color: var(--alert-text); }
@@ -334,7 +354,7 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .q-pass { margin-left: auto; color: var(--ink-muted); }
 .q-pass small { font-weight: 400; font-size: 9px; color: var(--ink-dim); margin-left: 2px; }
 .qtile .t-name { font-size: 11px; line-height: 14px; color: var(--ink-dim); }
-.s-wait { color: var(--scope-text); letter-spacing: 0; } /* the longest status; it must fit beside the grip */
+.s-wait { color: var(--scope-text); letter-spacing: 0; }
 .seg.idle { opacity: .55; }
 /* Drag grip: a 3 x 3 dot square at a queued tile's left edge, only while the queue can be reordered. */
 /* The Escalation (Build 19 step 3; design/career-design/playable/special-jobs.css): a red ring with corner marks, a red strip,
@@ -355,7 +375,7 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .tile.sp-escalation .t-top { flex-wrap: wrap; gap: 2px 6px; }
 .tile.sp-escalation .tile-id, .tile.sp-escalation .sp-lab { color: var(--boss-light); }
 .tile.sp-escalation .tile-number { font-size: 30px; line-height: 30px; color: #fff; }
-.tile.sp-escalation .t-name { color: var(--ink); white-space: normal; overflow: visible; }
+.tile.sp-escalation .t-name { color: var(--ink); }
 .sp-lab { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 6px; font: 700 10px/1.1 var(--font-mono); letter-spacing: .04em; text-transform: uppercase; }
 .tile.sp-escalation.hold .sp-work { color: var(--gold-light); }
 .sp-hp { display: flex; gap: 2px; height: 16px; }
@@ -365,7 +385,8 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .sp-path em { flex: 1 0 auto; min-width: 18px; text-align: center; font: 700 9px/16px var(--font-mono); font-style: normal; color: var(--boss-light); box-shadow: inset 0 0 0 1px var(--boss-line); }
 .sp-path em.now { background: var(--boss); color: var(--on-brand); box-shadow: none; }
 .sp-path em.ok { background: var(--boss-done); color: #fff; box-shadow: none; }
-.sp-dots { display: inline-flex; gap: 2px; margin-left: 6px; vertical-align: middle; } .sp-dots .pip { width: 6px; height: 6px; background: var(--boss-light); } .sp-dots .pip.free { background: transparent; border-color: var(--boss-light); }
+.tile.sp-escalation .t-draw { --ink-dim: var(--boss-light); --ink-faint: var(--boss); --ink-muted: var(--boss-light); --scope-text: var(--boss-light); } .tile.sp-escalation .cell .box { --busy: var(--boss); --done: var(--boss-light); }
+.tile.sp .cell .q { fill: var(--bg-000); }
 .sp-life { display: grid; grid-template-columns: auto auto; justify-content: space-between; gap: 5px 8px; }
 .sp-life > .sp-hp { grid-column: 1 / -1; min-width: 0; }
 .sp-workline { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; }
@@ -375,7 +396,7 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .qtile.just-bumped .t-name, .qtile.just-bumped .tile-id { color: var(--ink); }
 .qtile.sp-escalation { margin: 2px; box-shadow: 0 0 0 2px var(--boss); background: var(--boss-deep); }
 .qtile.sp-escalation .sp-strip { margin: -6px -9px 2px; padding: 5px 9px; }
-.qtile.sp-escalation .q-top { flex-wrap: wrap; } .qtile.sp-escalation .t-name { white-space: normal; overflow: visible; }
+.qtile.sp-escalation .q-top { flex-wrap: wrap; }
 .qtile.sp-escalation :is(.q-num, .tile-id, .q-pass, .q-pass small, .t-name) { color: var(--boss-light); }
 /* A phone tab: where the Escalation is, a red diamond on the badge's lower left, over its rings and clear of the count below. */
 .boss-mark { position: absolute; z-index: 3; left: -1px; bottom: -1px; width: 9px; height: 9px; background: var(--boss); border: 2px solid var(--bg-000); box-sizing: content-box; transform: rotate(45deg); }
@@ -394,8 +415,8 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .tile.sp-golden .t-top { flex-wrap: wrap; gap: 2px 6px; }
 .tile.sp-golden .tile-id, .tile.sp-golden .sp-lab, .tile.sp-golden .tile-number small { color: var(--gold-light); }
 .tile.sp-golden .tile-number { font-size: 24px; line-height: 26px; color: var(--gold); }
-.tile.sp-golden .t-name { color: var(--ink); white-space: normal; overflow: visible; }
-.tile.sp-golden .sp-dots .pip { background: var(--gold-light); } .tile.sp-golden .sp-dots .pip.free { background: transparent; border-color: var(--gold-light); }
+.tile.sp-golden .t-name { color: var(--ink); }
+.tile.sp-golden .t-draw { --ink-dim: var(--gold-light); --ink-faint: var(--gold-dark); --ink-muted: var(--gold-light); --scope-text: var(--gold-light); } .tile.sp-golden .cell .box { --busy: var(--gold-dark); --done: var(--gold-light); }
 .tile.sp-golden .seg i { background: var(--gold); }
 .g-mult { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 8px; }
 .g-mult strong { font: 700 calc(24px + 14px * var(--g, 0))/34px var(--font-mono); color: var(--gold); text-shadow: 0 0 calc(6px + 18px * var(--g, 0)) rgba(255,213,74,.7); }
@@ -409,7 +430,7 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 /* Waiting in a queue: the same gold, nothing to hit. */
 .qtile.sp-golden { margin: 2px; box-shadow: 0 0 0 2px var(--gold); background: var(--gold-deep); }
 .qtile.sp-golden .sp-strip { margin: -6px -9px 2px; padding: 5px 9px; }
-.qtile.sp-golden .q-top { flex-wrap: wrap; } .qtile.sp-golden .t-name { white-space: normal; overflow: visible; }
+.qtile.sp-golden .q-top { flex-wrap: wrap; }
 .qtile.sp-golden :is(.q-num, .tile-id, .q-pass, .q-pass small, .t-name) { color: var(--gold-light); }
 /* A phone tab: a gold star on the badge's lower right, across from the Escalation's diamond. */
 .gold-mark { position: absolute; z-index: 3; right: -5px; bottom: -4px; width: 19px; height: 19px; }
@@ -462,6 +483,8 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 /* On the Job that comes back: a small bone beside "returned". */
 /* In a narrow column it goes under the Job's number, so the passings stay whole. */
 .tile-id:has(.ret) { display: flex; flex-wrap: wrap; align-items: center; row-gap: 3px; min-width: 0; flex: 0 1 auto; } .ret { white-space: nowrap; }
+/* On a normal tile the two lines take the passings' 20px, so its height stays that of every other tile. */
+.tile:not(.sp) .tile-id:has(.ret) { align-self: stretch; align-content: center; row-gap: 0; column-gap: 4px; line-height: 10px; } .tile:not(.sp) .ret { font-size: 10px; line-height: 10px; height: 10px; }
 .ret-bone { display: inline-block; width: 6px; height: 13px; margin: -3px 5px -3px 2px; vertical-align: middle; background: var(--rework-bone); transform: rotate(35deg); }
 .qtile.has-grip { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 6px; padding-left: 4px; }
 .qtile.has-grip > .grip { grid-row: 1 / span 2; align-self: center; }
@@ -576,6 +599,7 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .fx-bubble { position: fixed; transform: translate(-50%, -100%); font: 700 18px/18px var(--font-mono); color: var(--brand-light); white-space: nowrap;
   text-shadow: 0 0 10px rgba(155,123,255,.8), 0 1px 0 var(--bg-000); animation: fx-rise .9s ease-out forwards; }
 /* Special Jobs' effects (src/specialfx.js): damage numbers, sparks, pieces, the band and the stamp. */
+.fx-bubble.reveal { animation-duration: 1.8s; } /* what a Job has just shown: long enough to read */
 .fx-bubble.hit { color: #fff; text-shadow: 2px 2px 0 var(--on-brand), -1px -1px 0 var(--on-brand), 1px -1px 0 var(--on-brand), -1px 1px 0 var(--on-brand); animation: fx-hit .48s ease-out forwards; }
 .fx-bubble.hit.gold { color: var(--gold); }
 .fx-bubble.hit.auto { color: var(--brand-light); font-size: 16px; animation: fx-rise .9s ease-out forwards; }
@@ -1026,7 +1050,7 @@ details summary { cursor: pointer; }
   .tt-map .tt-afford { animation: none; stroke-opacity: .8; }
   .badge.neck-ring::after { animation: none; box-shadow: 0 0 14px 2px rgba(255,255,255,.45), inset 0 0 6px rgba(255,255,255,.22); } /* a still glow */
   #h-action.cue { animation: none; box-shadow: var(--press), 0 0 0 4px var(--gold); }
-  .fx-bubble { animation-duration: .01s; }
+  .fx-bubble { animation-duration: .01s; } .fx-bubble.reveal { animation: fx-fade 1.8s linear forwards; }
   .goalbar span, .ring .fill { transition: none; }
   .score-chip b.pulse, .bonus-counter.pulse { animation: none; }
   .tile:active:not([aria-disabled="true"]) { transform: none; }
@@ -1561,7 +1585,8 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
    content and drop their drawing, and the popup's chrome tightens, so the details box under them has room for the full text. */
 @media (max-width: 760px) and (max-height: 760px) {
   /* Short phones: the HP numbers beside the bar, so the whole Escalation tile shows without scrolling. */
-  .tile.sp-escalation { gap: 6px; }
+  /* Build 20: closer together with the drawing in it, for the same reason; the Golden tile too. */
+  .tile.sp { gap: 3px; padding: 10px 12px 11px; } .tile.sp .sp-strip { margin-top: -10px; padding: 4px 12px; }
   .sp-life { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; } .sp-life > .sp-hp { grid-column: 2; grid-row: 1; }
   /* Short phones (an iPhone SE): the mini card one step smaller (still 13:17), a narrower Taking card, and the week
      report's Report tab without its Equipped strip: the Equipped tab, right above it, shows the same minis. */

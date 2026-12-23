@@ -746,6 +746,7 @@ async function dragTo(g, from, to) {
 }
 flows['queue'] = async function (env) {
   const g = await env.game();
+  await g.page.viewport(1440, 1200); // room for three queued tiles under the working ones (Build 20's tiles have a drawing)
   await g.startWeek1('seed=4&week=600');
   await g.waitFor((ids) => ids.some((x) => document.querySelectorAll('[data-test="stage-' + x + '"] .queue-tiles [data-test="queue-job"]').length >= 3), [STAGE_IDS], 15000, 'a stage with 3+ queued tiles');
   await sleep(300);
@@ -842,7 +843,7 @@ flows['queue'] = async function (env) {
   const deck = await g.run((st) => { const d = document.querySelector('[data-test="stage-' + st + '"] [data-queue-toggle]'); return d ? d.textContent : null; }, stage);
   env.check(deck && new RegExp('QUEUE \\+' + (q.waiting.length - q.tiles.length) + '$').test(deck), 'the deck counts the hidden Jobs: ' + deck);
   await g.click('queue-deck', await g.run((st) => Array.from(document.querySelectorAll('[data-test="queue-deck"]')).findIndex((d) => d.getAttribute('data-queue-toggle') === st), stage));
-  q = await g.run(pageQueue, stage);
+  for (let i = 0; i < 10; i++) { q = await g.run(pageQueue, stage); if (q.listed.length && q.listed.join() === q.waiting.slice(q.tiles.length).join()) break; await sleep(100); } // the week runs: a Job may just have moved
   env.check(q.listed.join() === q.waiting.slice(q.tiles.length).join(), 'the expanded deck lists the hidden Jobs in order');
   await g.click('queue-pause', 0, scope);
   env.check((await g.status()).paused, 'Pause to reorder pauses the week');
@@ -857,15 +858,16 @@ flows['queue'] = async function (env) {
   env.check(o.indexOf(r2) === o.indexOf(r1) - 1, 'dragging inside the deck list reorders too');
   await g.page.viewport(1440, 900, false);
   // One card per Job: a partly active Job is one tile with its waiting housings as dimmed segments, a status and a grip.
-  await g.click('pause'); // resume
-  await g.speed('fast');
-  const part = await g.waitFor(() => {
-    const E = window.IdlePM.engine, s = window.idlePMState;
-    const j = s.jobs.find((x) => x.h && E.activeCount(x) > 0 && E.jobView(s, x).queued > 0);
-    return j ? j.id : null;
-  }, [], 110000, 'a partly active Job'); // up to about half a week: 113 s at fast with these long weeks
-  await g.click('pause');
-  await sleep(300);
+  // The page plays the week on to the first one (about half a week, which took two minutes to watch).
+  const part = await g.run(() => {
+    const E = window.IdlePM.engine, s = window.idlePMState, find = () => s.jobs.find((x) => x.h && E.activeCount(x) > 0 && E.jobView(s, x).queued > 0);
+    E.resume(s, Date.now());
+    while (s.phase === 'running' && !find()) { E.advance(s, E.weekMs(s) / 400); if (s.issue) E.resolveIssue(s, 0, Date.now()); }
+    const j = find(); if (!j || s.phase !== 'running') return null;
+    E.pause(s, Date.now()); return j.id;
+  });
+  env.check(!!part, 'a partly active Job during the week: ' + part);
+  await sleep(600);
   const pv = await g.run((id) => {
     const E = window.IdlePM.engine, s = window.idlePMState, j = E.jobById(s, id), v = E.jobView(s, j);
     const card = document.querySelector('[data-test="job"][data-job="' + id + '"]');
@@ -876,11 +878,10 @@ flows['queue'] = async function (env) {
   }, part);
   env.check(!pv.queuedTile && (await g.run(pageOneCard)).length === 0, part + ' shows as one card only');
   env.check(pv.segs === pv.housings && pv.idle === pv.queued, 'one segment per housing, the ' + pv.queued + ' waiting one(s) dimmed (' + pv.segs + ' segments)');
-  env.check(new RegExp(pv.queued + ' housings? waiting · queue #' + pv.pos).test(pv.status), 'its status line: ' + pv.status);
+  env.check(new RegExp('^Queue #' + pv.pos + '$').test(pv.status), 'its status line: ' + pv.status);
   env.check(pv.grip, 'while paused it has the grip');
   env.check(!pv.cut, 'its status line fits beside the grip (not cut off)');
 };
-flows['queue'].timeout = 200000;
 
 // Board details the restyle added: tooltips (tile, perk, goal bar), the Menu popup, focus rings, the bottleneck, 390px width.
 flows['board-ui'] = async function (env) {
@@ -1016,7 +1017,9 @@ flows['crew'] = async function (env) {
   env.check(after.crew - c0 >= 10, 'Crew Check-In S auto-clicks with no pointer on any Job (' + (after.crew - c0) + ' in 2 s at fast)');
   env.check(after.n > icon.n, 'the stopwatch ticks with each click (' + icon.n + ' -> ' + after.n + ')');
   env.check(after.bubbles >= 1 && /^[-\u2212].* min$/.test(after.text), 'automatic clicks show a time-off number over the Job (' + after.bubbles + ', "' + after.text + '")');
-  env.check(after.merged, 'clicks on one Job within 0.4 s merge into one bigger number (6.7 clicks a second at fast)');
+  // Which Job is the oldest changes as Jobs finish, and that starts a new number: a merged one within three seconds.
+  const merged = after.merged || await g.waitFor(() => Array.from(document.querySelectorAll('[data-test="auto-bubble"]')).some((e) => +e.getAttribute('data-clicks') > 1), [], 3000, 'a merged number');
+  env.check(merged, 'clicks on one Job within 0.4 s merge into one bigger number (6.7 clicks a second at fast)');
   env.check(await g.run(() => !Array.from(document.querySelectorAll('[data-test="auto-bubble"]')).some((e) => { const r = e.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth; })), 'the numbers stay on screen');
   const where = await g.run(() => { const c = document.getElementById('col-construction').getBoundingClientRect();
     return Array.from(document.querySelectorAll('[data-test="auto-bubble"]'), (e) => parseFloat(e.style.left)).filter((x) => x < c.left || x > c.right).length; });
@@ -3831,6 +3834,8 @@ flows['abilities'] = async function (env) {
   const tip = await g.run(() => { const t = document.getElementById('perk-tip'); return t.hidden ? '' : t.textContent; });
   env.check(/^Forecast/.test(tip) && /Names next week's issue/.test(tip) && /Key 2 · every 2 weeks/.test(tip), 'hovering Forecast shows its line: ' + tip);
   // Forecast from a click: it cools, and the flag goes up on next week's issue milestone (no stamp).
+  // (Whether a week has an issue is up to the seed: next week gets one here.)
+  await g.run(() => { const s = window.idlePMState, p = s.nextIssuePlan; if (p && p.atMs === null) Object.assign(p, { atMs: window.IdlePM.engine.weekMs(s) * 0.5, stage: 'construction', templateId: 'cons-locate-miss' }); });
   await g.click('ability-slot', 1);
   d = await g.run(pageDock);
   const fc = await g.run(() => window.IdlePM.engine.forecastView(window.idlePMState));
@@ -6619,7 +6624,7 @@ flows['issues-old-saves'] = async function (env) {
   if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
 };
 // ---------- Build 20: a press counts when it lands (design/jobs.md, section 8) ----------
-// The mouse, at 1440 x 900: a click is one Follow Up, counted while the button is still down; what happens after (let go
+// The mouse, at 1440 x 1200: a click is one Follow Up, counted while the button is still down; what happens after (let go
 // beside the tile, let go late) adds nothing; a queued tile's grip still drags.
 function pageTilePoint(stage, fx) {
   const b = Array.from(document.querySelectorAll('[data-test="stage-' + stage + '"] [data-test="job-follow"]')).find((e) => e.offsetParent);
@@ -6630,6 +6635,7 @@ function pageTilePoint(stage, fx) {
 const pageQueueIds = (stage) => window.IdlePM.engine.queueOrder(window.idlePMState, stage).filter((j) => window.IdlePM.engine.activeCount(j) === 0).map((j) => j.id);
 flows['press-counts'] = async function (env) {
   const g = await env.game();
+  await g.page.viewport(1440, 1200); // two queued tiles in sight, to drag one
   await g.startWeek1('seed=4&week=6000&issueChance=0');
   const count = () => g.run(inputCount), mouse = () => g.run(() => window.idlePMState.stats.input.mouse);
   const t = await g.waitFor(pageTilePoint, ['ce'], 15000, 'an active Capacity Engineering tile');
@@ -6714,7 +6720,122 @@ async function phonePresses(env, size) {
   flows['phone-press-counts-' + size[0]] = (env) => phonePresses(env, size);
 });
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'press-counts', 'phone-press-counts-320', 'phone-press-counts-375', 'phone-press-counts-390', 'phone-press-counts-412', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
+// ---------- Build 20: the Job's tile, its drawing and the reveals (design/jobs.md, section 10) ----------
+// The visible normal tiles: heights by milestone, text outside its tile or cut off, drawings that do not match the Job or do
+// not stand over the bars, and words that give away what is not known yet (in the tile, its label or its details).
+function pageTiles() {
+  const s = window.idlePMState, E = window.IdlePM.engine, out = { heights: {}, queued: {}, bad: [], leaks: [], tiles: 0, known: {} };
+  document.querySelectorAll('.tile, .qtile').forEach((t) => {
+    if (!t.offsetParent || t.closest('.drag-ghost')) return;
+    const j = E.jobById(s, t.closest('[data-job]').dataset.job), b = t.getBoundingClientRect(), q = t.classList.contains('qtile'), sp = t.classList.contains('sp'), k = E.jobKnown(j), at = j.stage + ' ' + j.id + ': ';
+    out.tiles++;
+    if (!sp) { const h = q ? out.queued : out.heights; h[b.height.toFixed(1)] = (h[b.height.toFixed(1)] || '') + ' ' + j.stage; }
+    const walk = document.createTreeWalker(t, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) {
+      const e = walk.currentNode.parentElement; if (!walk.currentNode.data.trim() || e.closest('svg')) continue;
+      const x = document.createRange(); x.selectNodeContents(walk.currentNode); const r = x.getBoundingClientRect(), cs = getComputedStyle(e);
+      if (r.left < b.left + 2 || r.right > b.right - 2 || r.top < b.top - 1 || r.bottom > b.bottom - 1 || parseFloat(cs.fontSize) < 9) out.bad.push(at + 'outside its tile or too small: ' + e.textContent);
+      for (let p = e; p !== t; p = p.parentElement) if (getComputedStyle(p).textOverflow === 'ellipsis' || getComputedStyle(p).overflow !== 'visible' && p.scrollWidth > p.clientWidth + 1) out.bad.push(at + 'can be cut off: ' + p.className);
+    }
+    const lines = Array.from(t.querySelectorAll('.t-top > *, .t-foot > *'), (e) => e.getBoundingClientRect());
+    lines.forEach((a, i) => lines.slice(i + 1).forEach((c) => { if (a.width && c.width && a.left < c.right - .5 && c.left < a.right - .5 && a.top < c.bottom - .5 && c.top < a.bottom - .5) out.bad.push(at + 'words on top of each other'); }));
+    const words = [t.textContent, t.getAttribute('aria-label') || '', t.dataset.tip || '', t.dataset.tipTitle || ''].join(' ');
+    if (/\bload\b/i.test(words)) out.leaks.push(at + 'the load is named');
+    if (j.load && !k.housings && /\d+\/\d+ (built|activated)|\d housings?\b|^H1/i.test(words)) out.leaks.push(at + 'housings: ' + words);
+    if (j.load && !k.scope && /\b(aerial|underground|mixed|bore|vault|pedestal|overlash|no permit|fiber|coax|private property)\b/i.test(words)) out.leaks.push(at + 'lines or permits: ' + words);
+    if (q) return;
+    const d = t.querySelector('[data-test="job-drawing"]'), cells = Array.from(d.querySelectorAll('.cell')), segs = Array.from(t.querySelectorAll('.seg'));
+    out.known[d.dataset.known] = (out.known[d.dataset.known] || 0) + 1;
+    if (Math.abs(d.getBoundingClientRect().height - 26) > .1) out.bad.push(at + 'drawing ' + d.getBoundingClientRect().height + ' high');
+    if (!j.load) { if (cells.length || d.querySelectorAll('.pip').length !== j.housings) out.bad.push(at + 'no row of dots'); return; }
+    if (cells.length !== (k.housings ? j.housings : 1) || !k.housings !== !!d.querySelector('text') || k.scope !== !d.querySelector('.q')) out.leaks.push(at + 'drawing of ' + cells.length + ' cells, known ' + JSON.stringify(k));
+    if (k.scope) cells.forEach((c, i) => { if (c.classList.contains('aerial') !== (j.lines[i] !== 'underground') || c.classList.contains('underground') !== (j.lines[i] !== 'aerial')) out.bad.push(at + 'cell ' + i + ' is not ' + j.lines[i]); });
+    if (j.h && !sp) cells.forEach((c, i) => { const a = c.getBoundingClientRect(), g = segs[i].getBoundingClientRect(); if (Math.abs(a.left - g.left) > .6 || Math.abs(a.right - g.right) > .6) out.bad.push(at + 'cell ' + i + ' is not over its bar'); if (c.classList.contains('done') !== j.h[i].done || c.classList.contains('busy') !== (j.h[i].active && !j.h[i].done)) out.bad.push(at + 'cell ' + i + ' is not filled as its housing is'); });
+  });
+  out.page = document.documentElement.scrollWidth - innerWidth;
+  return out;
+}
+// Runs the week in the page to a share of it, then leaves it paused.
+async function runTo(g, share) {
+  await g.run((share) => { const s = window.idlePMState, E = window.IdlePM.engine; while (s.phase === 'running' && s.simMs < share * E.weekMs(s)) { E.advance(s, E.weekMs(s) / 200); if (s.issue) E.resolveIssue(s, 0, Date.now()); } }, share);
+  if (!(await g.run(() => window.idlePMState.paused))) await (g.touch ? g.tap('pause') : g.click('pause'));
+  await sleep(1300);
+}
+// The longest words a tile can have, on every tile at once: the longest street and hub names, four figures, "returned" on every second one and a permit line; every third has a short name.
+const pageLongest = () => { const s = window.idlePMState, g = s.config.jobGen, long = (l) => l.slice().sort((a, b) => b.length - a.length)[0]; s.jobs.forEach((j, i) => { if (j.stage === 'cleared') return; j.name = i % 3 ? long(g.streets) + ' ' + long(g.suffixes) : 'Elm Spur'; j.hub = long(g.hubs); j.passings = 1078; j.returned = i % 2 === 0; if (j.stage === 'permit') j.permits = ['Streetcar line', 'Bus stop', 'Traffic plan']; }); };
+const MID = 'seed=43&issueChance=0&special=0', TABS5 = ['ce', 'design', 'permit', 'construction', 'activation'];
+async function jobTiles(env, w, h) {
+  const saved = [], phone = w <= 600, at = w + 'x' + h + ': ', g = phone ? await mobileGame(env, [w, h], MID) : await env.game();
+  if (phone) g.touch = true; else { await g.page.viewport(w, h); await g.goto(MID); }
+  const press = (k, i, d) => phone ? g.tap(k, i, d) : g.click(k, i, d);
+  await g.waitScreen('opening'); await press('opening-pick', 0, 'dialog'); await press('opening-take'); await g.waitNoScreen(); await press('main-action');
+  const look = async (what, long) => { // long: a queued tile's "returned" may take a second line
+     // every milestone's tiles (a phone shows one column at a time)
+    const all = { heights: {}, queued: {}, bad: [], leaks: [], tiles: 0, known: {} };
+    for (let i = 0; i < (phone ? 5 : 1); i++) {
+      if (phone) { await g.tap('stage-tab', i); await sleep(330); }
+      const v = await g.run(pageTiles); all.tiles += v.tiles; all.bad = all.bad.concat(v.bad, v.page > 0 ? ['the page is ' + v.page + 'px too wide'] : []); all.leaks = all.leaks.concat(v.leaks);
+      ['heights', 'queued'].forEach((k) => Object.keys(v[k]).forEach((x) => { all[k][x] = (all[k][x] || '') + v[k][x]; })); Object.keys(v.known).forEach((x) => { all.known[x] = (all.known[x] || 0) + v.known[x]; });
+    }
+    env.check(Object.keys(all.heights).length === 1 && (long || Object.keys(all.queued).length <= 1), at + what + ': every normal tile has the same height, and every queued one ' + JSON.stringify([all.heights, all.queued]));
+    env.check(!all.bad.length, at + what + ': every word whole, every drawing right (' + all.tiles + ' tiles) ' + JSON.stringify(all.bad.slice(0, 6)));
+    env.check(!all.leaks.length, at + what + ': nothing hidden shows ' + JSON.stringify(all.leaks.slice(0, 4)));
+    return all;
+  };
+  await runTo(g, 0.7);
+  const v = await look('mid-week'), short = v.known;
+  env.check(short.none && short.housings && short.lines, at + 'tiles of all three kinds: not known, housings, lines ' + JSON.stringify(short));
+  if (w === 1440 || w === 390 && env.shots) { if (phone) await g.tap('stage-tab', 3); await sleep(400); await abShot(env, g, saved, phone ? 'phone-390' : 'desktop-midweek'); }
+  if (w === 1440) { // the two single tiles, close up
+    for (const [name, stage] of [['design-halfway', 'design'], ['mixed-construction', 'construction']]) {
+      const r = await g.run((stage) => { const s = window.idlePMState, E = window.IdlePM.engine, j = s.jobs.filter((x) => x.stage === stage && E.activeCount(x) && x.housings > (stage === 'design' ? 1 : 2)).find((x) => { const k = E.jobKnown(x); return stage === 'design' ? k.housings && !k.scope : k.lines === 'mixed' && x.h.some((y) => y.done); }); const t = j && document.querySelector('[data-follow-up="' + j.id + '"]'); return t && { id: j.id, status: t.querySelector('.t-status').textContent, tip: t.dataset.tip, label: t.getAttribute('aria-label') }; }, stage);
+      env.check(!!r && (stage === 'design' ? /^\d housings$/.test(r.status) && / housings · /.test(r.tip) && !/H1/.test(r.tip) : r.status === 'Mixed' && /, mixed, \d built/.test(r.label) && /H1: \d+ passings, (aerial|underground)/.test(r.tip)), at + name + ': ' + JSON.stringify(r));
+      if (env.shots && r) { const p = await g.run((id) => { const b = document.querySelector('[data-follow-up="' + id + '"]').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; }, r.id); await g.page.move(...p); await sleep(700); await abShot(env, g, saved, name); await g.page.move(5, 5); } // with its details open
+    }
+  }
+  // The two reveals, as they happen: Design passes half, then ends.
+  if (phone) { await g.tap('stage-tab', 1); await sleep(330); }
+  const id = await g.run(() => { const s = window.idlePMState, E = window.IdlePM.engine, j = s.jobs.find((x) => x.stage === 'design' && x.cur && x.cur.active && !x.scopeRevealed); if (!j) return null; j.housingsKnown = false; j.cur.work = 2; /* (at this moment it may be past half: put back) */ j.cur.progress = 0.99; return j.id; });
+  await sleep(400); env.check(!!id && await g.run((id) => /DRAWING/i.test(document.querySelector('[data-follow-up="' + id + '"]').innerText), id), at + 'a Job in Design whose housings are not known says Drawing');
+  const floats = () => g.run(() => Array.from(document.querySelectorAll('[data-test="reveal"]'), (e) => { const r = e.getBoundingClientRect(); return { text: e.textContent, x: r.left + r.width / 2, left: r.left, right: r.right, w: innerWidth }; }));
+  const seen = []; const watch = async () => { for (let i = 0; i < 40; i++) { (await floats()).forEach((f) => { if (!seen.some((x) => x.text === f.text)) seen.push(f); }); if (seen.length >= want) return; await sleep(60); } };
+  let want = 1; const mid = await g.run((id) => { const r = document.querySelector('[data-follow-up="' + id + '"]').getBoundingClientRect(); return r.left + r.width / 2; }, id);
+  await press('pause'); await watch();
+  const n = await g.run((id) => window.idlePMState.jobs.find((x) => x.id === id).housings, id), first = seen.find((f) => f.text === n + (n === 1 ? ' housing' : ' housings'));
+  env.check(!!first && Math.abs(first.x - mid) < 3, at + 'halfway through Design its housings float up over the tile ' + JSON.stringify(seen));
+  await g.waitFor(() => !document.querySelector('[data-test="reveal"]'), [], 4000, 'the float has gone'); seen.length = 0; await g.run((id) => { const j = window.idlePMState.jobs.find((x) => x.id === id); j.cur.progress = j.cur.work - 0.005; }, id); await watch();
+  const f2 = await g.run((id) => { const j = window.idlePMState.jobs.find((x) => x.id === id), l = window.IdlePM.engine.jobKnown(j).lines, p = j.permits; return l && { aerial: 'Aerial', underground: 'Underground', mixed: 'Mixed' }[l] + ', ' + (p.length ? p.length + (p.length === 1 ? ' permit' : ' permits') : 'no permit'); }, id);
+  env.check(seen.some((f) => f.text === f2 && f.left >= 0 && f.right <= f.w), at + 'at its end the lines and the permits do: ' + f2 + ' ' + JSON.stringify(seen));
+  if (!(await g.run(() => window.idlePMState.paused))) await press('pause');
+  // The longest words, and a Job from before Build 20 (its row of dots) among them.
+  await g.run(pageLongest); await sleep(300); await look('longest words', true);
+  const old = await g.run(() => { const s = window.idlePMState, out = []; ['design', 'construction'].forEach((st) => { const j = s.jobs.find((x) => x.stage === st && window.IdlePM.engine.activeCount(x)); if (j) { ['load', 'lines', 'made', 'housingsKnown'].forEach((k) => delete j[k]); out.push(j.id); } }); return out; });
+  await sleep(300); const o = await look('with old Jobs', true); env.check(old.length === 2, at + 'old Jobs in Design and Construction ' + JSON.stringify(o.known));
+  if (saved.length) env.note('saved: ' + saved.join(', '));
+}
+[[1440, 900], [1366, 900], [1101, 900], [800, 900], [320, 640], [375, 667], [390, 844], [412, 915]].forEach((s) => { flows['job-tiles-' + s[0]] = (env) => jobTiles(env, s[0], s[1]); flows['job-tiles-' + s[0]].timeout = 120000; });
+// The Escalation and the Golden Job with the drawing, at every milestone; on a short phone the queue's pile leaves the HP free.
+async function jobSpecial(env, kind, w, h) {
+  const saved = [], phone = w <= 600, at = kind + ' ' + w + 'x' + h + ': ', g = phone ? await env.touchGame() : await env.game(), esc = kind === 'escalation';
+  if (esc) await bossStart(g, w, h, phone); else { await specialStart(g, 'golden', w, h, phone); await g.run(() => { const s = window.idlePMState; s.config.stages.forEach((x) => { x.slots += 2; }); s.config.issues.chance = 0; s.issuePlan = null; }); } // a free slot wherever it goes
+  await sleep(1900);
+  for (const stage of TABS5) {
+    if (stage !== 'ce') { await g.run((s) => { const j = window.idlePMState.jobs.find((x) => x.special); if (j && j.made && !j.made.permits.length) { j.made.permits = ['Bore', 'Traffic plan']; j.made.noPermit = null; j.made.permit = 1; } }); await (esc ? bossTo : goldTo)(g, stage);
+      for (let i = 0; i < 40 && !(await g.run((stage) => { const s = window.idlePMState, j = s.jobs.find((x) => x.special); if (window.IdlePM.engine.activeCount(j)) return true; s.jobs.forEach((x) => { if (x.stage !== stage || x === j) return; if (x.cur && x.cur.active) x.cur.progress = x.cur.work; (x.h || []).forEach((u) => { if (u.active) u.progress = u.work; }); }); return false; }, stage)); i++) await sleep(100); } // it waits for its slot
+    await g.run((k) => { const s = window.idlePMState, j = s.jobs.find((x) => x.special === k); if (j.cur) j.cur.work = Math.max(j.cur.work, 60); else j.h.forEach((u) => { if (!u.done) u.work = 60; }); }, kind);
+    if (phone) { await g.tap('stage-tab', TABS5.indexOf(stage)); } await sleep(phone ? 1300 : 900);
+    if (!esc) { await g.run(() => { const t = document.querySelector('.tile.sp-golden'); if (t) t.scrollIntoView({ block: 'center' }); }); await sleep(150); } // the Escalation is always first; a Golden Job may stand lower
+    const v = await g.run(pageTiles), fit = await g.run(pageBossFit), r = await g.run((k) => { const t = document.querySelector('.tile.sp-' + k); if (!t || !t.offsetParent) { const s = window.idlePMState, j = s.jobs.find((x) => x.special === k); return { none: [s.phase, s.paused, !!s.issue, j && j.stage, j && j.cur, !!t] }; } const d = t.querySelector('[data-test="job-drawing"]'), n = t.querySelector('.t-name').getBoundingClientRect(), a = d.getBoundingClientRect(), x = t.querySelector('.sp-life, .g-mult').getBoundingClientRect(), hp = t.querySelector('.sp-life, .g-meter').getBoundingClientRect(), at = [[.1, .5], [.5, .9], [.9, .5]].map(([p, q]) => document.elementFromPoint(hp.left + hp.width * p, hp.top + hp.height * q)); return { order: n.bottom <= a.top + 1 && a.bottom <= x.top + 1, dots: t.querySelectorAll('.pip').length, free: at.every((e) => !!e && t.contains(e)), hp: [Math.round(hp.top), Math.round(hp.bottom)], known: d.dataset.known }; }, kind);
+    env.check(!r.none && r.order && !r.dots && !v.bad.length && !v.leaks.length && !fit.out.length && v.page <= 0, at + stage + ': the drawing stands between the name and the ' + (esc ? 'HP' : 'multiplier') + ', nothing cut off, nothing hidden shows ' + JSON.stringify([r, v.bad, v.leaks, fit.out]));
+    env.check(!!r.free, at + stage + ': its ' + (esc ? 'HP' : 'meter') + ' is in sight, nothing over it ' + JSON.stringify(r.hp));
+    if (stage === 'ce' && w === 320 && esc) await abShot(env, g, saved, 'phone-320');
+    if (stage === 'construction' && w === 1440) await abShot(env, g, saved, kind);
+  }
+  if (saved.length) env.note('saved: ' + saved.join(', '));
+}
+[[1440, 900], [1101, 900], [320, 640], [375, 667], [390, 844], [412, 915]].forEach((s) => ['escalation', 'golden'].forEach((k) => { const n = 'job-' + k + '-' + s[0]; flows[n] = (env) => jobSpecial(env, k, s[0], s[1]); flows[n].timeout = 120000; }));
+
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'press-counts', 'phone-press-counts-320', 'phone-press-counts-375', 'phone-press-counts-390', 'phone-press-counts-412', 'job-tiles-1440', 'job-tiles-1366', 'job-tiles-1101', 'job-tiles-800', 'job-tiles-320', 'job-tiles-375', 'job-tiles-390', 'job-tiles-412', 'job-escalation-1440', 'job-golden-1440', 'job-escalation-1101', 'job-golden-1101', 'job-escalation-320', 'job-golden-320', 'job-escalation-375', 'job-golden-375', 'job-escalation-390', 'job-golden-390', 'job-escalation-412', 'job-golden-412', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
   'start-first', 'start-continue', 'start-newrun', 'start-replace', 'start-play-seed', 'start-skip', 'start-popups', 'start-menu', 'start-menu-import',
   'cut-corners', 'messages-no-push', 'one-line-labels', 'hover-and-speeds', 'step1-fixes', 'phone-step1-fixes', 'popup-scrollbar', 'special-jobs', 'special-rework', 'phone-special', 'escalation-look', 'escalation-narrow', 'escalation-pile', 'phone-escalation', 'phone-escalation-2', 'golden-look', 'golden-narrow', 'phone-golden', 'phone-golden-2', 'rework-look', 'rework-sizes', 'phone-rework', 'phone-rework-2'];
 // Opt-in (17.0 step 7; not in the default run): draft-fit (about 7 minutes; run it when card layouts change and once before a
@@ -6832,7 +6953,14 @@ flows['board-layout'] = async function (env) {
       seen.push(w + ':' + (d.fit || 'as designed') + (d.fan ? ' fan ' + d.fan : ''));
       env.check(d.parts > 0 && d.hits === 0 && d.clear >= 8 && d.inside && d.tbHits === 0, at + 'the dock (and the title block) cover none of the hand (' + d.clear + 'px apart)' + (d.hits || d.clear < 8 ? ' ' + JSON.stringify(d) : ''));
       env.check(d.oneRow, at + 'the hand and the dock share the bottom row (the dock at the window\'s foot)');
-      env.check(d.troughGap >= 28 && d.troughGap <= 34 && d.troughSpread <= 1, at + 'the troughs keep their full height, ending ' + d.troughGap + 'px above the bottom row');
+      // 20.0: below 1366px three tiles (names in full) need more than this window: the page scrolls, and at its end the
+      // troughs end above the bottom row as ever. The other checks go on from the top of the page.
+      let gap = d.troughGap;
+      if (gap < 28 && w < 1366) {
+        gap = await g.run(() => { window.scrollTo(0, document.documentElement.scrollHeight); return 0; }).then(() => sleep(200)).then(() => g.run(pageDockHand)).then((x) => x.troughGap);
+        await g.run(() => window.scrollTo(0, 0)); await sleep(200);
+      }
+      env.check(gap >= 28 && gap <= 34 && d.troughSpread <= 1, at + 'the troughs keep their full height, ending ' + gap + 'px above the bottom row' + (gap === d.troughGap ? '' : ' at the end of the page'));
       env.check(d.cycle && d.pause && !d.four, at + 'Play/Pause and one speed button');
       const fits = d.fit.split(' ').filter(Boolean);
       env.check((!d.fan || fits.includes('abil')) && (!fits.includes('short') || (d.fan && fits.includes('abil'))) && (!fits.includes('tight') || fits.includes('short')) && (w < 1180 || !fits.includes('tight')), at + 'it gives way in order (compact abilities, fan, short label): ' + (d.fit || 'nothing') + (d.fan ? ', fan ' + d.fan + 'px' : '') + ' ' + JSON.stringify(d.widths));
@@ -7515,7 +7643,7 @@ async function escalationLook(env, sizes, calm) {
     // Moving on, the path without Permitting, by housing, an open wait in a queue; then the win.
     await bossTo(g, 'design'); v = await g.run(pageBoss); const known = await g.run(() => { const j = window.idlePMState.jobs.find((x) => x.special === 'escalation'); return { need: j.permitRequired, known: !j.scoped || j.scopeRevealed }; });
     env.check(v.top && v.path === (known.known && known.need === false ? 'CAP:ok DES:now CON ACT' : 'CAP:ok DES:now PER CON ACT'), at + 'the path in Design: ' + v.path + JSON.stringify(known));
-    for (const [need, want] of [[false, 'CAP:ok DES:now CON ACT'], [true, 'CAP:ok DES:now PER CON ACT']]) { await g.run((n) => { const j = window.idlePMState.jobs.find((x) => x.special === 'escalation'); j.permitRequired = n; j.scoped = false; }, need); await sleep(250); v = await g.run(pageBoss); env.check(v.path === want, at + 'a permit ' + (need ? 'needed' : 'not needed') + ': ' + v.path); }
+    for (const [need, want] of [[false, 'CAP:ok DES:now CON ACT'], [true, 'CAP:ok DES:now PER CON ACT']]) { await g.run((n) => { const j = window.idlePMState.jobs.find((x) => x.special === 'escalation'); j.permitRequired = n; j.permits = n ? ['Bore'] : []; j.scoped = false; }, need); await sleep(250); v = await g.run(pageBoss); env.check(v.path === want, at + 'a permit ' + (need ? 'needed' : 'not needed') + ': ' + v.path); }
     await bossTo(g, 'construction'); fit = await g.run(pageBossFit); v = await g.run(pageBoss); env.check(v.vis && !fit.out.length, at + 'by housing ' + v.text + JSON.stringify(fit.out));
     await g.run(() => { const s = window.idlePMState, j = s.jobs.find((x) => x.special === 'escalation'); window.__slots = s.config.stages[4].slots; s.config.stages[4].slots = 0; }); await bossTo(g, 'activation'); await sleep(200);
     const q = await g.run(() => { const e = document.querySelector('#col-activation .qtile.sp-escalation'); return e ? e.innerText.replace(/\s+/g, ' ') : ''; }); fit = await g.run(pageBossFit); env.check(/^ESCALATION DUE \d+ DAYS #1 /i.test(q) && !fit.out.length, at + 'waiting first in a queue: ' + q + JSON.stringify(fit.out)); if (wide) await abShot(env, g, saved, 'in-queue-desktop');

@@ -18,10 +18,11 @@
 // share }, week: { designStarts }, hubCount: { hub: n }, streak: { stage: n }, pending: [{ label, amount }], redrawn? }.
 // Costs and caps come from state.config.tree. Effect sizes below are placeholders for Balance.
 (function (root, factory) {
-  const api = factory();
-  if (typeof module === 'object' && module.exports) module.exports = api;
+  const isNode = typeof module === 'object' && module.exports;
+  const api = factory(isNode ? require('./config.js') : root.IdlePM.config);
+  if (isNode) module.exports = api;
   else { root.IdlePM = root.IdlePM || {}; root.IdlePM.tree = api; }
-})(typeof self !== 'undefined' ? self : this, function () {
+})(typeof self !== 'undefined' ? self : this, function (CFG) {
   'use strict';
 
   const STAGES = ['ce', 'design', 'permit', 'construction', 'activation'];
@@ -112,7 +113,7 @@
           U('Approval Pay', { type: 'signOff', per: 15 }),
           U('Typical Section', { type: 'typical', per: 2, max: 10 }),
           U('Efficient Route', { type: 'rawPct', per: 1 }),
-          U('Value Engineering', ability('Redesign', 5, 'the 2 Jobs in Design with the most housings get +30% passings')),
+          U('Value Engineering', ability('Redesign', 5, 'the 2 Jobs in Design with the most passings get +30% passings')),
           U('Design Standards', { type: 'designPerks', text: 'Design perks are worth 10% more (their cards show the new numbers).' })] }
       ]
     },
@@ -1256,19 +1257,23 @@
   function any(state) { return !!state.tree && Object.keys(state.tree.levels).some(function (k) { return state.tree.levels[k] > 0; }); }
 
   // ---------- player-facing text ----------
-  function effectText(n) {
+  // Capacity Engineering and Design come before a Job's housings are known, so since Build 20 their upgrades go by its passings.
+  // A year begun earlier (no jobRules in its config) keeps housings to its end. state: none reads as a new run.
+  function bySize(state, stage) { return (stage === 'ce' || stage === 'design') && !(state && !state.config.jobRules); }
+  const SIZES = { small: 'Small Jobs (' + CFG.jobRules.bigOver + ' passings or fewer)', big: 'Big Jobs (over ' + CFG.jobRules.bigOver + ' passings)' };
+  function effectText(n, state) {
     const S = STAGE_NAMES[n.stage], e = n.effect;
     switch (e.type) {
       case 'speed': return e.flat ? 'Opens the ' + S + ' upgrades. ' + S + ' works ' + e.flat + '% faster.' : S + ' works ' + e.per + '% faster per level.';
       case 'click': return 'Follow Ups on ' + S + ' Jobs are worth ' + e.per + '% more per level.';
       case 'slot': return '+1 permanent ' + S + ' slot.';
-      case 'housings': return (e.max === 1 ? 'Single-housing Jobs' : 'Jobs with ' + e.min + '+ housings') + ' work ' + e.per + '% faster in ' + S + ' per level.';
+      case 'housings': return (bySize(state, n.stage) ? SIZES[e.max === 1 ? 'small' : 'big'] : e.max === 1 ? 'Single-housing Jobs' : 'Jobs with ' + e.min + '+ housings') + ' work ' + e.per + '% faster in ' + S + ' per level.';
       case 'aged': return 'Jobs that waited 1+ day in the ' + S + ' queue work ' + e.per + '% faster per level.';
       case 'closeout': return 'The last 20% of each ' + (n.stage === 'construction' ? 'housing\'s' : 'Job\'s') + ' ' + S + ' work goes ' + e.per + '% faster per level.';
       case 'issueWork': return 'Work added by ' + S + ' issues is ' + e.per + '% smaller per level.';
       case 'issueChance': return S + ' issues are ' + e.per + '% less likely per level.';
       case 'risky': return S + ' Risky win chance +' + e.per + '% per level (a Risky roll tops out at 80%).';
-      case 'signOff': return 'Jobs with 2+ housings that finish ' + S + ' pay ' + e.per + ' bonus passings per level, once per Job (paid when the Job clears).';
+      case 'signOff': return (bySize(state, n.stage) ? SIZES.big : 'Jobs with 2+ housings') + ' that finish ' + S + ' pay ' + e.per + ' bonus passings per level, once per Job (paid when the Job clears).';
       case 'rawPct': return (n.stage === 'activation' ? 'Jobs clearing' : 'Jobs finishing ' + S) + ' deliver ' + e.per + '% more raw passings per level.';
       case 'sameHub': return 'A Job that starts ' + S + ' right after a Job from the same hub needs ' + e.per + '% less work per level.';
       case 'lessons': return 'After a ' + S + ' Risky loss, the next Job to start ' + S + ' works ' + e.per + '% faster there per level.';
@@ -1301,8 +1306,8 @@
   }
   // The full details text, as sentences: the effect, then what raises or grows: a triangle's level-cap raise, the start
   // node's and an end's further levels.
-  function detailsText(n) {
-    const parts = [], t = effectText(n);
+  function detailsText(n, state) {
+    const parts = [], t = effectText(n, state);
     if (t) parts.push(t);
     if (n.kind === 'tri') parts.push('Raises the level cap of the ' + (n.span.length === 1 ? 'upgrade' : n.span.length + ' upgrades') + ' after it by 3' +
       n.span.filter(function (u) { return raiseOf(u, LABEL_CAPS, 3) < 3; }).map(function (u) { return ' (' + BY_ID[u].name + ' by ' + raiseOf(u, LABEL_CAPS, 3) + ', to its limit of ' + BY_ID[u].maxLevel + ')'; }).join('') + '.');
@@ -1318,7 +1323,7 @@
     feeds: function (stage) { return FEEDS[stage].slice(); }, raisedBy: raisedBy,
     create: create, level: level, owned: owned, cap: cap, cost: cost, price: price, status: status, canBuy: canBuy, buy: buy, count: count,
     needsMet: needsMet, bought: bought, levelText: levelText,
-    value: value, ownedOf: ownedOf, any: any, effectText: effectText, detailsText: detailsText, endLevel: endLevel, END_OF: END_OF,
+    value: value, ownedOf: ownedOf, any: any, bySize: bySize, effectText: effectText, detailsText: detailsText, endLevel: endLevel, END_OF: END_OF,
     ROUTES: ROUTES, layout: layout, caps: caps, raiseOf: raiseOf, capsText: capsText, raisedBounds: raisedBounds, BAND: BAND, SEL_RING: SEL_RING, FOCUS_RING: FOCUS_RING, splitter: splitter, segmentsOf: segmentsOf, shapesOf: shapesOf, checkDrawing: checkDrawing, drawingOf: drawingOf,
     textWidth: textWidth, wrapName: wrapName, routeOf: function (stage) { return ROUTES[stage].route; }, WIDE_AREA: WIDE_AREA, NAME_PX: NAME_PX, NODE: NODE
   };

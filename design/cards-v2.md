@@ -133,17 +133,17 @@ P = year perk, W = week card. Flags: **16.3** = in the 16.3 game (id and numbers
 |---:|---|---|---|---|---|
 | 1 | Load Study Fast Track | P | Capacity Engineering works 10 / 20 / 35 / 50% faster. | Always on. | 16.3, Opening |
 | 2 | Survey Buffer | P | Work that issues add to Capacity Engineering is 25 / 40 / 60 / 80% smaller (not slot losses, slowdowns or stops; Issues v2). | An issue adds Capacity Engineering work. | 16.3, Opening |
-| 3 | Capacity Sign-off Bonus | P | +20 / 40 / 60 / 100 bonus passings once per multi-housing Job that completes Capacity Engineering. Paid when the whole Job clears. | A Job with 2+ housings completes Capacity Engineering. | 16.3 |
+| 3 | Capacity Sign-off Bonus | P | +20 / 40 / 60 / 100 bonus passings once per Big Job (over 150 passings) that completes Capacity Engineering. Paid when the whole Job clears. | A Job with over 150 passings completes Capacity Engineering. | 16.3 |
 | 4 | Hub Batch Review | P | 10 / 20 / 30 / 45% less Capacity Engineering work for a Job that starts Capacity Engineering right after a Job from the same hub. | Consecutive same-hub start in Capacity Engineering. | 16.3, Opening |
 | 5 | Stale Ticket Sweep | P | Jobs that waited 1+ day in the Capacity Engineering queue work 20 / 35 / 50 / 75% faster once started. | Job queued 1+ work day before starting Capacity Engineering. | 16.3, Opening |
-| 6 | Single-Drop Lane | P | Single-housing Jobs work 15 / 30 / 50 / 75% faster in Capacity Engineering. | Job has exactly 1 housing. | 16.3, Opening |
-| 7 | Sticky-Note Queue | P | Capacity Engineering Jobs start smallest first (fewest housings) and work 5 / 10 / 15 / 20% faster. | A Job joins the Capacity Engineering queue. |  |
+| 6 | Single-Drop Lane | P | Small Jobs (150 passings or fewer) work 15 / 30 / 50 / 75% faster in Capacity Engineering. | Job has 150 passings or fewer. | 16.3, Opening |
+| 7 | Sticky-Note Queue | P | Capacity Engineering Jobs start smallest first (fewest passings) and work 5 / 10 / 15 / 20% faster. | A Job joins the Capacity Engineering queue. |  |
 | 8 | Peak Season Forecast | P | Capacity Engineering works 3 / 5 / 9 / 12% faster for each Job waiting in its queue (up to 5 Jobs). | Jobs wait in the Capacity Engineering queue. |  |
 | 9 | Pivot Table Wizard | P | Follow Ups on Capacity Engineering Jobs are worth 25 / 45 / 70 / 100% more, automatic ones too. | A Follow Up on a Capacity Engineering Job. | Opening |
 | 10 | Peak-Hour Snapshot | P | The first Job to start Capacity Engineering each week starts 20 / 35 / 60 / 80% done. | The week's first Capacity Engineering start. | ★ |
 | 11 | Clean Handoff | P | Jobs finishing Capacity Engineering go to the front of the Design queue and need 3 / 5 / 9 / 12% less Design work. | A Job finishes Capacity Engineering. |  |
 | 12 | Headroom Margin | P | Jobs finishing Capacity Engineering deliver 2 / 4 / 6 / 8% more raw passings when they clear. | A Job finishes Capacity Engineering. | ★ |
-| 13 | Overbuilt Node | P | Multi-housing Jobs work 10 / 20 / 30 / 40% faster in Capacity Engineering. | Job has 2+ housings. | Opening |
+| 13 | Overbuilt Node | P | Big Jobs (over 150 passings) work 10 / 20 / 30 / 40% faster in Capacity Engineering. | Job has over 150 passings. | Opening |
 | 14 | Second Opinion | P | Risky choices on Capacity Engineering issues win 5 / 10 / 15 / 20% more often (up to an 80% chance). | A Capacity Engineering issue. |  |
 | 15 | Near-Miss Reporting | P | A lost Risky choice on a Capacity Engineering issue pays 20 / 40 / 70 / 100 bonus passings. | A Capacity Engineering Risky choice is lost. |  |
 | 16 | Data Hygiene Audit | P | Capacity Engineering issues are 10 / 20 / 30 / 40% less likely. | A Capacity Engineering issue is planned. |  |
@@ -175,14 +175,14 @@ P = year perk, W = week card. Flags: **16.3** = in the 16.3 game (id and numbers
 |---:|---|---|---|---|---|
 | 1 | Design Fast Track | P | Design works 10 / 20 / 35 / 50% faster. | Always on. | 16.3, Opening |
 | 2 | Redline Shield | P | Work that issues add to Design is 25 / 40 / 60 / 80% smaller (not slot losses, slowdowns or stops; Issues v2). | An issue adds Design work. | 16.3, Opening |
-| 3 | Design Approval Bonus | P | +20 / 40 / 60 / 100 bonus passings once per multi-housing Job that completes Design. Paid when the whole Job clears. | A Job with 2+ housings completes Design. | 16.3 |
+| 3 | Design Approval Bonus | P | +20 / 40 / 60 / 100 bonus passings once per Big Job (over 150 passings) that completes Design. Paid when the whole Job clears. | A Job with over 150 passings completes Design. | 16.3 |
 | 4 | Hub Template Reuse | P | 10 / 20 / 30 / 45% less Design work for a Job that starts Design right after a Job from the same hub. | Consecutive same-hub start in Design. | 16.3, Opening |
 | 5 | Backlog Triage | P | Jobs that waited 1+ day in the Design queue work 20 / 35 / 50 / 75% faster once started. | Job queued 1+ work day before starting Design. | 16.3, Opening |
-| 6 | Simple Route Lane | P | Single-housing Jobs work 15 / 30 / 50 / 75% faster in Design. | Job has exactly 1 housing. | 16.3, Opening |
+| 6 | Simple Route Lane | P | Small Jobs (150 passings or fewer) work 15 / 30 / 50 / 75% faster in Design. | Job has 150 passings or fewer. | 16.3, Opening |
 | 7 | Redline Reader | P | Follow Ups on Design Jobs are worth 25 / 45 / 70 / 100% more, automatic ones too. | A Follow Up on a Design Job. | Opening |
 | 8 | Copy-Paste Engineering | P | A Job from the same hub as the last Job to finish Design starts Design 20 / 35 / 60 / 80% done. | A Job starts Design after one from its hub finished it. | ★ |
 | 9 | As-Built Library | P | Jobs sent back work 25 / 45 / 70 / 100% faster in the milestone they were sent back to, for that visit (Issues v2). | A Job sent back works where it was sent. |  |
-| 10 | Pole Loading Shortcut | P | Multi-housing Jobs work 10 / 20 / 30 / 40% faster in Design. | Job has 2+ housings. | Opening |
+| 10 | Pole Loading Shortcut | P | Big Jobs (over 150 passings) work 10 / 20 / 30 / 40% faster in Design. | Job has over 150 passings. | Opening |
 | 11 | Satellite Walkout | P | Design issues are 10 / 20 / 30 / 40% less likely. | A Design issue is planned. |  |
 | 12 | Plan B Route | P | After a lost Risky choice on a Design issue, Design works 10 / 20 / 30 / 40% faster for the rest of the week. | A Design Risky choice is lost. |  |
 | 13 | Peer Pressure | P | A won Risky choice on a Design issue also takes 0.5 / 1 / 1.5 / 2 workday(s) off that Job's Design work (not on issues that hit all of Design). | A Design Risky choice is won. |  |
@@ -213,7 +213,7 @@ P = year perk, W = week card. Flags: **16.3** = in the 16.3 game (id and numbers
 
 ## 8. Permitting (35)
 
-Only about 36% of Jobs need a permit, so these cards act on far fewer Jobs than other milestones' cards.
+Only some Jobs need a permit (about 63% since Build 20, 36% before), so these cards act on fewer Jobs than other milestones' cards.
 
 | # | Card | Kind | Effect (C / B / A / S) | Trigger | Flags |
 |---:|---|---|---|---|---|

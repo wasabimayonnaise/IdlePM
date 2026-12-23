@@ -73,7 +73,7 @@ Kinds: **Instant** (fire from the dock), **Armed** (fire from the dock, waits fo
 | Node Split | CE | Node Split Program | 5w (was 6w) | Instant | The next 5 Jobs to finish CE get +25% passings (was 3, +15%) |
 | Reroute | Design | Right-of-Way Desk | 4w (was 6w) | Issue | The open Design issue's Safe cost is cut by 75% (was halved) |
 | Second Look | Design | Peer Review | 4w (was 6w) | After a loss | A failed Design Risky roll is rolled again at +15% odds (15 percentage points, up to 95%; was the same odds) |
-| Redesign | Design | Value Engineering | 5w (was 6w) | Instant | The 2 Jobs in Design with the most housings get +30% passings (was 1 Job, +20%) |
+| Redesign | Design | Value Engineering | 5w (was 6w) | Instant | The 2 Jobs in Design with the most passings get +30% passings (was 1 Job, +20%) |
 | Pre-Submittal Meeting | Permitting | Plan Checker Liaison | 5w (was 6w) | Armed | The next 2 Permitting issues planned are called off (was 1) |
 | Fast Resubmit | Permitting | Revision Desk | 5w (was 8w) | After a loss | A Job sent back by a lost roll stays put, progress kept |
 | Blanket Permit | Permitting | Master Agreement | 5w (was 6w) | Instant | The 4 Jobs at the front of the Permitting queue start 75% done (was 3, 50%) |
@@ -88,7 +88,7 @@ Kinds: **Instant** (fire from the dock), **Armed** (fire from the dock, waits fo
 
 - **Forecast:** to show next week's issues truthfully, the game must decide each week's issue plan (which milestones get an issue, and when) one week ahead, always, whether or not Forecast is owned. Forecast only reveals it. Keep runs deterministic from the seed (a new build may change what a given seed produces; that's fine). The flag: an orange "FORECAST · ISSUE HERE NEXT WEEK" tag on each affected column header (phone: an orange "!" on the stage badge and "next wk" under it), or "No issue forecast" by the week title. It stays until next week ends.
 - **Node Split:** a count, not a duration. The running bar shows Jobs left (5, 4, … 1).
-- **Redesign:** the 2 Jobs with the most housings; ties go to the oldest Job. With no Job in Design: Waiting, "NO JOB IN DESIGN".
+- **Redesign:** the 2 Jobs with the most passings; ties go to the oldest Job. With no Job in Design: Waiting, "NO JOB IN DESIGN".
 - **Pre-Submittal Meeting:** the next 2 Permitting issues don't happen. Log each ("Pre-Submittal Meeting: the Permitting issue on Job-… was avoided (1 more to skip)", then "… was avoided"). Its cooldown starts when the second is used up. While armed the dock button shows the skips left ("ARMED · 2 LEFT", then "ARMED · 1 LEFT").
 - **Blanket Permit:** marks up to 4 queued Jobs; each starts Permitting 75% done when it reaches a slot. With an empty queue: Waiting, "QUEUE IS EMPTY".
 - **Spare Crew:** +3 slots, running until the end of the current week.

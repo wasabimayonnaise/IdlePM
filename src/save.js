@@ -29,6 +29,9 @@
 // speeds, so every stored game time doubled, and real time per speed is counted under the speed's name (stats.speedKey).
 // It also has the Special Jobs: their rules (state.config.special), random stream (rng.special) and state (state.special), and
 // on Jobs: special, hp and dueAbs, or meter; wasEscalation, returned, roseYear, bumped (it made room for an Escalation). A save without them is filled in on load.
+// Version 11 (Build 20, new Jobs; design/jobs.md) has the rules a year's Jobs are made by (state.config.jobRules) and, on such a
+// Job: lines, load, housingsKnown, noPermit, and made (what Design and the permit review will find, until they do). A year begun
+// before it has none of them: it ends on the old Job rules, and state.config.nextYear holds what its next year starts with.
 // The gameplay snapshot never holds timers, pointer, focus, hover or Crew Check-In state.
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
@@ -44,8 +47,8 @@
   'use strict';
 
   const FORMAT = 'idlepm-save';
-  const VERSION = 10;
-  const BUILD = '19';                  // game build; also recorded in each run's metadata when it starts
+  const VERSION = 11;
+  const BUILD = '20';                  // game build; also recorded in each run's metadata when it starts
   const KEYS = { run: 'idlepm:run', history: 'idlepm:history', historyDamaged: 'idlepm:history-damaged', lock: 'idlepm:lock', ping: 'idlepm:ping', probe: 'idlepm:probe' };
   const CHECKPOINT_MS = 5000;          // autosave interval while a week is running
   const MAX_IMPORT_CHARS = 20 * 1024 * 1024;
@@ -156,7 +159,7 @@
     7: function (e) {
       e.version = 8;
       const s = e.state, c = s.config;
-      c.cardFamilies = JSON.parse(JSON.stringify(CFG.cardFamilies));
+      c.cardFamilies = cards19();
       c.openingDraft = JSON.parse(JSON.stringify(CFG.openingDraft));
       c.dealing = JSON.parse(JSON.stringify(CFG.dealing));
       s.rng.cards = E.cardsSeed(s.seeds);
@@ -195,7 +198,7 @@
       // Issues v2 step 4 (spec 8): the run's card list is refreshed (the retuned cards' words and effects; every id is
       // kept, so hands, the reserve and running cards keep working). Resubmittal Day is a Ready card now: a running or
       // queued one is held as Ready instead (one per family, rule 14).
-      c.cardFamilies = JSON.parse(JSON.stringify(CFG.cardFamilies));
+      c.cardFamilies = cards19();
       ['activeWeekCards', 'nextWeekCards'].forEach(function (k) {
         if (!Array.isArray(s[k])) return;
         s[k] = s[k].filter(function (card) {
@@ -251,8 +254,34 @@
         ST.SPEED_NAMES.forEach(function (n) { sim.runMsBySpeed[n] = 0; });
       }
       return e;
+    },
+    // v10 (Build 19) -> v11 (Build 20): new Jobs (design/jobs.md, section 11). A click is worth this build's value at once. The
+    // Jobs, the schedule and the rest of the year stay on the old Job rules, with the old words of the cards that go by
+    // passings now; the new rules and those cards wait in config.nextYear for the next year (engine startNextYear).
+    10: function (e) {
+      e.version = 11;
+      const c = e.state.config, ids = Object.keys(jobCards19());
+      c.followUp.workDaysPerClickAt1x = CFG.followUp.workDaysPerClickAt1x;
+      c.nextYear = JSON.parse(JSON.stringify({ jobRules: CFG.jobRules, cards: CFG.cardFamilies.filter(function (f) { return ids.indexOf(f.id) >= 0; }) }));
+      return e;
     }
   };
+  // The seven cards that went by housings in Capacity Engineering and Design until Build 19 (by passings since), as they were.
+  function jobCards19() {
+    const out = {}, multi = { effects: [{ hook: 'speed', type: 'speedPct', value: 'v', if: { housingsAtLeast: 2 } }], text: 'Multi-housing Jobs work {v}% faster in {stage}.', trigger: 'Job has 2+ housings.' };
+    ['ce', 'design'].forEach(function (stage) { ['milestoneCredit', 'smallLane'].forEach(function (m) { // the other milestones' cards still go by housings
+      const f = CFG.cardFamilies.find(function (x) { return x.id === 'permit-' + m; });
+      out[stage + '-' + m] = { effects: f.effects, text: f.text, trigger: f.trigger };
+    }); });
+    out['ce-overbuilt'] = out['design-poleLoading'] = multi;
+    out['ce-stickyNote'] = { effects: [{ hook: 'queueOrder', type: 'place', rule: 'smallestFirst' }, { hook: 'speed', type: 'speedPct', value: 'v' }], text: '{stage} Jobs start smallest first (fewest housings) and work {v}% faster.' };
+    return out;
+  }
+  // This build's card list with those seven as in Build 19, for the steps that give an old run the current list.
+  function cards19() {
+    const old = jobCards19();
+    return JSON.parse(JSON.stringify(CFG.cardFamilies.map(function (f) { return Object.assign({}, f, old[f.id]); })));
+  }
   const WEEK_SCALE_10 = 120 / 60; // Build 19's week over Build 18's, in game seconds
   // Build 14's line A second triangles (the auto-clickers) and their Build 15 ids; the old ids are line D's first upgrades.
   const AMP_RENAMES_15 = { 'ce-desk-autopilot': 'ce-capacity-planner', 'design-batch-plot': 'design-cad-station', 'permit-status-bot': 'permit-permit-clerk',
@@ -502,6 +531,17 @@
     'the Special Jobs are invalid');
     check(s.jobs.every(function (j) { return !j.special || (j.special === 'golden' && typeof j.meter === 'number') || (j.special === 'escalation' && isObj(j.hp) && typeof j.dueAbs === 'number'); }),
       'a Special Job is invalid');
+    // Build 20: a year has the new Job rules, or none and what its next year starts with.
+    const jr = function (r) { return isObj(r) && isObj(r.housings) && isObj(r.passings) && isObj(r.load) && isObj(r.design) && isObj(r.permits) && isObj(r.work) && typeof r.total === 'number' && typeof r.bigOver === 'number'; };
+    check(c.jobRules === undefined || jr(c.jobRules), 'the Job rules (config) are invalid');
+    check(c.nextYear === undefined || (isObj(c.nextYear) && jr(c.nextYear.jobRules) && Array.isArray(c.nextYear.cards) && c.nextYear.cards.every(function (f) { return isObj(f) && famIds.indexOf(f.id) >= 0 && Array.isArray(f.effects); })),
+      'the next year\'s rules (config) are invalid');
+    check(s.jobs.every(function (j) {
+      return j.load === undefined || (Array.isArray(j.load) && j.load.length === j.housings && j.load.every(function (n) { return typeof n === 'number'; }) &&
+        Array.isArray(j.lines) && j.lines.length === j.housings && j.lines.every(function (l) { return ['aerial', 'underground', 'both'].indexOf(l) >= 0; }) && typeof j.housingsKnown === 'boolean' &&
+        (j.made === undefined || (isObj(j.made) && Array.isArray(j.made.scope) && Array.isArray(j.made.construction) && Array.isArray(j.made.permits) && typeof j.made.permit === 'number')) &&
+        (!j.scopeRevealed || Array.isArray(j.permits)));
+    }), 'a Job\'s make-up is invalid');
     check(s.phase !== 'draft' || (isObj(s.draft) && cards(s.draft.offered) && isInt(s.draft.free, 0) &&
       (s.draft.shown === undefined || (Array.isArray(s.draft.shown) && s.draft.shown.every(function (id) { return famIds.indexOf(id) >= 0; })))), 'the draft offers are missing');
     check(s.phase !== 'opening' || (isObj(s.opening) && cards(s.opening.offered)), 'the opening offers are missing');
@@ -664,7 +704,7 @@
 
   return {
     FORMAT: FORMAT, VERSION: VERSION, BUILD: BUILD, KEYS: KEYS, CHECKPOINT_MS: CHECKPOINT_MS, SEED_MAX: SEED_MAX, RANDOM_SEED_MAX: RANDOM_SEED_MAX,
-    MIGRATIONS: MIGRATIONS, parseSeed: parseSeed, randomSeed: randomSeed,
+    MIGRATIONS: MIGRATIONS, cards19: cards19, parseSeed: parseSeed, randomSeed: randomSeed,
     encodeState: encodeState, decodeState: decodeState, makeSave: makeSave, stringify: stringify, migrate: migrate,
     parseSave: parseSave, loadEnvelope: loadEnvelope, summarize: summarize, phaseLabel: phaseLabel, backupFileName: backupFileName,
     createStore: createStore

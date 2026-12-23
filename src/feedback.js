@@ -185,14 +185,29 @@
       (label ? ' role="img" aria-label="' + safe + '"' : ' aria-hidden="true"') + '>' + ICONS[name] + '</svg>';
   }
 
-  // The one status shown on a Job tile, by priority (the rest goes in the tile's tooltip):
-  // an open issue on this Job, housings still waiting in the queue (waiting = { count, pos }), scope still pending, the
-  // revealed field work, no permit needed, reserve intake. Returns { text, kind } or null. (Automatic clicks show on the
-  // column's stopwatch, not on each tile: 15.1.)
-  function tileStatus(job, hasIssue, waiting) {
+  const plural = function (n, one) { return n + ' ' + one + (n === 1 ? '' : 's'); };
+  // Build 20 (design/jobs.md): the words for what is known of a Job. known: engine jobKnown ({ housings, scope, lines }).
+  const LINE_NAMES = { aerial: 'Aerial', underground: 'Underground', mixed: 'Mixed' };
+  const NO_PERMIT = { private: 'private property', nothing: 'nothing to dig or string' };
+  // What a Job has just shown, for the float on its tile: "3 housings", then "Mixed, 2 permits" or "Aerial, no permit".
+  function revealText(job, known) {
+    if (!known.scope) return plural(job.housings, 'housing');
+    return LINE_NAMES[known.lines] + ', ' + (job.permits.length ? plural(job.permits.length, 'permit') : 'no permit');
+  }
+  // The one status shown on a Job tile, by priority (the rest goes in the tile's tooltip): an open issue on this Job, its
+  // place in the queue (waiting = { count, pos }), then what the milestones have shown so far. known: engine jobKnown; a Job
+  // from before Build 20 has no lines and says its scope and permits as it did. Returns { text, kind } or null. (Automatic
+  // clicks show on the column's stopwatch, not on each tile: 15.1.)
+  function tileStatus(job, hasIssue, waiting, known) {
     if (hasIssue) return { text: 'Issue', kind: 'alert' };
     if (job.wasEscalation && job.wasEscalation === job.stage) return { text: 'Now a normal Job', kind: 'plain' };
-    if (waiting && waiting.count) return { text: waiting.count + (waiting.count === 1 ? ' housing' : ' housings') + ' waiting · queue #' + waiting.pos, kind: 'wait' };
+    if (waiting && waiting.count) return { text: 'Queue #' + waiting.pos, kind: 'wait' };
+    if (job.load && known) {
+      if (!known.housings) return { text: job.stage === 'design' ? 'Drawing' : 'Not designed', kind: 'scope' };
+      if (!known.scope) return { text: plural(job.housings, 'housing'), kind: 'scope' };
+      if (job.stage === 'permit' && job.permits.length) return { text: job.permits[0] + (job.permits.length > 1 ? ' +' + (job.permits.length - 1) : ''), kind: 'plain' };
+      return { text: LINE_NAMES[known.lines], kind: 'plain' };
+    }
     if (job.scoped && !job.scopeRevealed) return { text: 'Scope pending', kind: 'scope' };
     if (job.complexity) return { text: job.complexity, kind: 'plain' };
     if (job.permitRequired === false) return { text: 'No permit', kind: 'plain' };
@@ -223,6 +238,6 @@
     return { kind: kind, word: word, say: again ? again + ': ' + what : word.charAt(0) + word.slice(1).toLowerCase() + ': ' + what };
   }
   return { MINUTES_PER_WORKDAY: MINUTES_PER_WORKDAY, MAX_BUBBLES: MAX_BUBBLES, creditLabel: creditLabel, hitLabel: hitLabel, gainLabel: gainLabel, specialText: specialText, pushCapped: pushCapped, AUTO_MERGE_MS: AUTO_MERGE_MS, mergeAuto: mergeAuto,
-    weekLabel: weekLabel, perkTooltip: perkTooltip, nameBreaks: nameBreaks, fitNameBreaks: fitNameBreaks, NAME_BREAKS: NAME_BREAKS, ICON_NAMES: Object.keys(ICONS), icon: icon, tileStatus: tileStatus,
+    weekLabel: weekLabel, perkTooltip: perkTooltip, nameBreaks: nameBreaks, fitNameBreaks: fitNameBreaks, NAME_BREAKS: NAME_BREAKS, ICON_NAMES: Object.keys(ICONS), icon: icon, tileStatus: tileStatus, revealText: revealText, LINE_NAMES: LINE_NAMES, NO_PERMIT: NO_PERMIT,
     issueStamp: issueStamp };
 });

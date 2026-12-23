@@ -3,10 +3,11 @@
 The pressable tile for one Job on the board: the whole tile is the Follow Up button.
 
 Shows, top to bottom:
-- the ID (`tile-id`) and the passings (`tile-number`), with "est" while the estimate isn't settled
-- the name and hub, on one line with an ellipsis (`job-name`)
+- the ID (`tile-id`) and the passings (`tile-number`; exact since Build 20)
+- the name in full (`job-name`)
+- the Job's drawing, one cell per housing (`design/jobs.md`, section 10)
 - a progress bar; housing Jobs show one segment per housing
-- one status line: housing pips plus one status (SCOPE PENDING, NO PERMIT, CREW 3/s, ACTIVATING)
+- the hub on the left and one status on the right (NOT DESIGNED, DRAWING, 3 HOUSINGS, BORE +2, MIXED, QUEUE #1)
 
 Everything else (the housing breakdown, permits, issue exposure) goes in the hover tooltip.
 

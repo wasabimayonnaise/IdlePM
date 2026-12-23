@@ -98,7 +98,8 @@ References (plain HTML, open directly in a browser):
 The game wins in each case.
 
 - **Hubs and names:** the mockups use invented hubs (Larkspur, Fenwick) and Job names. The game's hubs are North Yard, South Hub, East Ridge and West Gate. The title block's Project shows "IDLE PM" only, as on desktop, not a hub.
-- **Tile status lines:** "DRAWINGS", "REVIEW" and "−24 MIN" are mock labels. Tiles show the game's real status lines, as on desktop (scope pending, "1/3 built", "2/3 activated", light field work and so on).
+- **Tile status lines:** "DRAWINGS", "REVIEW" and "−24 MIN" are mock labels. Tiles show the game's real status lines, as on desktop (not designed, drawing, "3 housings", "Bore +2", mixed, "Queue #1"; `design/jobs.md` section 10).
+- **The drawing (Build 20):** every tile has the Job's drawing over its work bars, 26px high as on desktop. At 320px the longest street name takes two lines and hub and status one line each; then every tile there has that height.
 - **Rev in the title block:** the mockups label the last field "Rev". Decided: it is labelled "Build" on a phone too and shows the real build number, as on desktop.
 - **Draft report numbers:** the mockup shows three boxes (Raw wk 4, Bonus, and a third box for a score the game no longer has since Build 12). The game's report has the one-line strip (raw passings this week, bonus this week, month raw / goal, the bonus bank; since Build 12); on a phone it may wrap or use boxes, with the same values.
 - **Short button labels:** "Skip", "Reroll · 1" and "Upgrade · 2" in the mockup are the game's "Skip draft", "Reroll · 1 token" and "Upgrade perk · 2". Decided: the short labels are used on phone widths only (≤ 600px); desktop keeps the full labels. Each button's title keeps the full meaning.

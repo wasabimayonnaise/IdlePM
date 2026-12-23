@@ -448,7 +448,7 @@
   test('sign-off bonus pays once per Job per milestone, even when Permitting rework sends the Job back through Design', function () {
     let s = null;
     for (let rs = 1; rs < 200 && !s; rs++) {
-      const g = issueGame(['permit-drawings'], [jd({ id: 'P', housings: 2, passings: 100, permit: true, work: { permit: 2 } }), jd({ id: 'Q', work: { design: 3 } })], null, 0.2, rs);
+      const g = issueGame(['permit-drawings'], [jd({ id: 'P', housings: 2, passings: 200, permit: true, work: { permit: 2 } }), jd({ id: 'Q', work: { design: 3 } })], null, 0.2, rs);
       g.equipped = [{ familyId: 'design-milestoneCredit', rarity: 'S' }];
       for (let t = T0; t <= T0 + W(g) && !g.issue; t += D(g) / 20) E.syncClock(g, t);
       assert(g.issue, 'issue raised');
@@ -465,7 +465,7 @@
     eq(p.stage, 'cleared', 'P cleared this week');
     eq(p.signOffs.filter(function (m) { return m.stage === 'design'; }).length, 1, 'Design bonus recorded once');
     const line = E.endWeek(s).settlement.lines.find(function (l) { return l.jobId === 'P'; });
-    eq(line.raw, 100, 'raw passings unchanged'); eq(line.bonus, 100, 'one +100 (S) Design Approval Bonus in bonus passings');
+    eq(line.raw, 200, 'raw passings unchanged'); eq(line.bonus, 100, 'one +100 (S) Design Approval Bonus in bonus passings');
   });
 
   test('Crew no-show (Build 18): a Risky win costs nothing and pays M; a loss is +4 days on every housing here and +2 on the other Construction Job', function () {
@@ -1472,14 +1472,14 @@
     eq(E.followUp(s,'J',T0+D(s),'design').ok,true);
   });
   // ---------- Build 12: bonus passings, clicks in game time, years ----------
-  test('bonus passings: sign-off cards pay 20/40/60/100 (C/B/A/S) per multi-housing Job, Fiscal Close cards 50% of the pair and 20% of the week; raw never changes', function () {
+  test('bonus passings: sign-off cards pay 20/40/60/100 (C/B/A/S) per Big Job in Design and per multi-housing Job in the field, Fiscal Close cards 50% of the pair and 20% of the week; raw never changes', function () {
     [['C', 20], ['B', 40], ['A', 60], ['S', 100]].forEach(function (x) {
-      const s = E.createGame(testCfg([jd({ id: 'M', housings: 2, passings: 150 }), jd({ id: 'N', passings: 50 })]));
+      const s = E.createGame(testCfg([jd({ id: 'M', housings: 2, passings: 160 }), jd({ id: 'N', passings: 40 })]));
       s.equipped = [{ familyId: 'design-milestoneCredit', rarity: x[0] }, { familyId: 'construction-milestoneCredit', rarity: x[0] }];
       runWeek(s, T0);
       const r = E.endWeek(s).settlement;
       eq(r.rawPassings, 200, x[0] + ': raw passings are the Jobs\' passings only');
-      eq(r.bonusPassings, 2 * x[1], x[0] + ': two sign-offs for the multi-housing Job, none for the single one');
+      eq(r.bonusPassings, 2 * x[1], x[0] + ': two sign-offs for the big Job with 2 housings, none for the small one with 1');
       eq(s.bonusBank, 2 * x[1]); eq(s.totals.rawPassings, 200); eq(s.totals.bonusPassings, 2 * x[1]);
       assert(E.describeCard(s, { familyId: 'design-milestoneCredit', rarity: x[0] }).effect.indexOf('+' + x[1] + ' bonus passings') === 0, x[0] + ' card text');
     });
@@ -2663,18 +2663,18 @@
     if (build === undefined) delete e.run.build; else e.run.build = build;
     return e;
   }
-  test('save: run metadata records the build the run started in (Build 19), kept when continued (a Build 10 run stays Build 10); older saves without it load as "unknown"', function () {
+  test('save: run metadata records the build the run started in (Build 20), kept when continued (a Build 10 run stays Build 10); older saves without it load as "unknown"', function () {
     const s = E.newRun(uiCfg(), { seed: 21, weekSeconds: 60 });
     E.pickOpening(s, 0);
-    eq(PM.save.BUILD, '19', 'current build'); eq(PM.save.VERSION, 10, 'format version');
+    eq(PM.save.BUILD, '20', 'current build'); eq(PM.save.VERSION, 11, 'format version');
     const meta = Object.assign({}, RUN_META, { build: PM.save.BUILD });
     const p = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, meta, null, SAVE_AT)));
-    eq(p.ok, true, p.reason); eq(p.envelope.version, PM.save.VERSION); eq(p.envelope.run.build, '19');
+    eq(p.ok, true, p.reason); eq(p.envelope.version, PM.save.VERSION); eq(p.envelope.run.build, '20');
     const L = PM.save.loadEnvelope(p.envelope, 0);
-    eq(L.run.build, '19', 'continued run keeps it');
-    eq(PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L.state, L.run, null, SAVE_AT))).envelope.run.build, '19', 'and saves it again unchanged');
+    eq(L.run.build, '20', 'continued run keeps it');
+    eq(PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L.state, L.run, null, SAVE_AT))).envelope.run.build, '20', 'and saves it again unchanged');
     const old = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, Object.assign({}, RUN_META, { build: '10' }), null, SAVE_AT)));
-    eq(PM.save.loadEnvelope(old.envelope, 0).run.build, '10', 'a run started in Build 10 keeps Build 10 when continued in Build 19');
+    eq(PM.save.loadEnvelope(old.envelope, 0).run.build, '10', 'a run started in Build 10 keeps Build 10 when continued in Build 20');
     const q = PM.save.parseSave(JSON.stringify(asV1(s)));
     eq(q.ok, true, q.reason); eq(q.migrated, true); eq(q.envelope.run.build, 'unknown', 'a save from before the field');
     eq(PM.save.summarize(q.envelope).build, 'unknown');
@@ -2686,7 +2686,7 @@
     const NT = PM.stats.NOT_TRACKED;
     const s = savePlayYear(6, { weeks: 6 }).state;
     const p = PM.save.parseSave(JSON.stringify(asV1(s, '9')));
-    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.fromVersion, 1); eq(p.envelope.version, 10, 'v1 -> v2 -> ... -> v9 -> v10');
+    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.fromVersion, 1); eq(p.envelope.version, 11, 'v1 -> v2 -> ... -> v10 -> v11');
     eq(p.envelope.run.build, '9', 'a migrated run keeps its original build');
     const L = PM.save.loadEnvelope(p.envelope, 0);
     ['sim', 'perks', 'input'].forEach(function (k) { eq(L.state.stats[k], NT, k + ' not tracked (not zero)'); });
@@ -2706,7 +2706,7 @@
     const v8 = Object.assign({}, PM.save.MIGRATIONS, { 7: function (e) { e = PM.save.MIGRATIONS[7](e); e.history2 = { tracked: false }; return e; } });
     const p8 = PM.save.parseSave(JSON.stringify(asV1(s, '9')), { version: 8, migrations: v8 });
     eq(p8.ok, true, p8.reason); eq(p8.envelope.version, 8); eq(p8.envelope.history2.tracked, false);
-    eq(PM.save.parseSave(JSON.stringify(asV1(s, '9')), { version: 11, migrations: v8 }).ok, false, 'missing step');
+    eq(PM.save.parseSave(JSON.stringify(asV1(s, '9')), { version: PM.save.VERSION + 1, migrations: v8 }).ok, false, 'missing step');
   });
 
   test('save: a Build 11 (v2) save migrates to Build 12 (v3): progress kept, goal credit dropped, bank 0, Year 1, MET on raw, rules updated', function () {
@@ -2728,7 +2728,7 @@
     eq(st.monthResults[0].payout, 0, 'no retroactive payout'); eq(st.monthResults[0].rawPassings, s.monthResults[0].rawPassings);
     eq(JSON.stringify(st.jobs.find(function (j) { return j.id === live.id; }).signOffs.map(function (m) { return m.bonus; })), '[100,40]', 'pending sign-offs at the Build 12 values (x4)');
     ['same-hub-same-night', 'strong-finish', 'design-milestoneCredit'].forEach(function (id) {
-      eq(JSON.stringify(st.config.cardFamilies.find(function (f) { return f.id === id; })), JSON.stringify(PM.config.cardFamilies.find(function (f) { return f.id === id; })), id + ': Build 12 rule');
+      eq(JSON.stringify(st.config.cardFamilies.find(function (f) { return f.id === id; })), JSON.stringify(PM.save.cards19().find(function (f) { return f.id === id; })), id + ': Build 12 rule (Design\'s by housings until the next year, Build 20)');
     });
     eq(JSON.stringify(st.config.followUp), JSON.stringify(PM.config.followUp)); eq(JSON.stringify(st.config.years), JSON.stringify(PM.config.years));
     eq(JSON.stringify(st.config.months), JSON.stringify(s.config.months), 'base goals unchanged');
@@ -2846,7 +2846,20 @@
       s.monthResults.map(function (r) { return [r.month, r.target, r.rawPassings, r.carryOut, r.catchUpTarget, r.pushes.length, r.tokenAward]; }),
       s.totals.rawPassings, s.runTotals.rawPassings]));
   };
-  test('stats and bonus passings change no outcome: the same seeds and decisions give exactly the same games (recorded in Build 19; state in Build 19)', function () {
+  // A config as a run saved in 19.0 has it: no Job rules, and the seven cards that went by housings (design/jobs.md, sections 9, 11).
+  function rules19(cfg) { const c = clone(cfg || PM.config); delete c.jobRules; c.cardFamilies = PM.save.cards19(); return c; }
+  test('jobs: on the old Job rules (a year begun in 19.0) the same seeds and decisions still give exactly 19.0\'s games', function () {
+    // The Build 19 fingerprints of the test below, with Build 20's click value (0.01) in the autoplay games.
+    const off = rules19(); off.special.on = false;
+    const plain = savePlayYear(YEAR_SEED, { cfg: function (c) { yearCfg(c); c.special.on = false; delete c.jobRules; c.cardFamilies = PM.save.cards19(); } }).state;
+    eq(play(plain, true), '9c97ca98:233101', 'scripted year, seed 4, special=0');
+    const bare = PM.save.encodeState(plain); delete bare.stats; delete bare.special; delete bare.config.special; delete bare.rng.special;
+    eq(fnv(JSON.stringify(bare)), '31be0662:783324', 'the whole state, special=0');
+    eq(play(AP.playRun(E, off, { seed: 7, strategy: 'mixed-plus' }).state, true), '83f948b4:240513', 'autoplay mixed-plus, seed 7, special=0');
+    eq(play(AP.playRun(E, off, { seed: 3, strategy: 'passive' }).state, true), '444b7a4f:212671', 'autoplay passive, seed 3, special=0');
+    eq(play(AP.playRun(E, rules19(), { seed: 7, strategy: 'mixed-plus' }).state), '95f6faf1:231077', 'autoplay mixed-plus, seed 7');
+  });
+  test('stats and bonus passings change no outcome: the same seeds and decisions give exactly the same games (recorded in Build 20; state in Build 20)', function () {
     // These fingerprint the game itself: arrivals, Jobs and their work, issues, drafts and perks, settled raw passings per
     // Job, month results, tokens and every RNG stream. Recorded first with the Build 11 engine (release 11.3); re-recorded
     // in Build 14, which draws each week's issue plan a week ahead (roll, time and milestone; see engine planIssue) and
@@ -2918,15 +2931,16 @@
     // Re-recorded in Build 20: a click is worth 0.01 workdays (it was 0.002), automatic clicks too, so the autoplay games that draw
     // an automatic-click card change. With 0.002 put back they match Build 19's exactly (2179a96e:238978, 63ad4413:212671 and,
     // with Special Jobs, 901549ce:230793). The scripted year clicks at its own fixed value: unchanged.
+    // Then the new Jobs (design/jobs.md): every game has other Jobs. On the old Job rules they are all still the same (the test above).
     const off = clone(PM.config); off.special.on = false;
     const plain = savePlayYear(YEAR_SEED, { cfg: function (c) { yearCfg(c); c.special.on = false; } }).state;
-    eq(play(plain, true), '9c97ca98:233101', 'scripted year, seed 4, special=0');
-    eq(play(AP.playRun(E, off, { seed: 7, strategy: 'mixed-plus' }).state, true), '83f948b4:240513', 'autoplay mixed-plus, seed 7, special=0');
-    eq(play(AP.playRun(E, off, { seed: 3, strategy: 'passive' }).state, true), '444b7a4f:212671', 'autoplay passive, seed 3, special=0');
+    eq(play(plain, true), 'f25aced8:223950', 'scripted year, seed 4, special=0');
+    eq(play(AP.playRun(E, off, { seed: 7, strategy: 'mixed-plus' }).state, true), '2b239e13:239251', 'autoplay mixed-plus, seed 7, special=0');
+    eq(play(AP.playRun(E, off, { seed: 3, strategy: 'passive' }).state, true), 'c02e71c0:222461', 'autoplay passive, seed 3, special=0');
     const bare = PM.save.encodeState(plain); delete bare.stats; delete bare.special; delete bare.config.special; delete bare.rng.special;
-    eq(fnv(JSON.stringify(bare)), '31be0662:783324', 'the whole state, special=0, without the new fields');
-    eq(play(control().state), '7e23ea7b:220463', 'scripted year, seed 4');
-    eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), '95f6faf1:231077', 'autoplay mixed-plus, seed 7');
+    eq(fnv(JSON.stringify(bare)), '150edc7b:796198', 'the whole state, special=0, without the new fields');
+    eq(play(control().state), '459c3017:215814', 'scripted year, seed 4');
+    eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), '97abbc6b:232666', 'autoplay mixed-plus, seed 7');
     // And the whole state (stats left out) as Build 15 records it, so any later change shows up here. Re-recorded in Build 15:
     // the games are the same (the three above unchanged); the state gains the new tree caps and node levels in its config
     // and the auto-clickers' carried fractions (auto.acc), and nothing else (diffed against Build 14's state). 15.1: the
@@ -2964,7 +2978,7 @@
     // Build 18 step 4b: the game above and the new card list (step 4a recorded 2b1ab183:770039, matched as above).
     // Build 18 step 5: the words above, a Job's send-back note and only its last 5 notes; without them it matches 4b's.
     // Build 19 step 2: the game above and the Special Jobs' rules and state (without them it is step 1's, checked above).
-    eq(outcome(control().state), '848c53ee:786489', 'scripted year, seed 4 (Build 19 state)');
+    eq(outcome(control().state), '6483d1ce:800023', 'scripted year, seed 4 (Build 20 state)');
   });
 
   test('stats: counters are identical between an uninterrupted year and the same year with reloads at every checkpoint type', function () {
@@ -3752,17 +3766,17 @@
     eq(E.abilityRunning(n, 'node-split'), null, 'used up'); eq(E.abilitySlotView(n, 0).status, 'cooling');
   });
 
-  test('abilities: Redesign picks the 2 Design Jobs with the most housings (ties to the oldest); Blanket Permit the front 4 of the queue, 75% done; Re-Splice every Activation Job; each waits with a reason', function () {
-    const s = abGame([jd({ id: 'A', housings: 1 }), jd({ id: 'B', housings: 3 }), jd({ id: 'C', housings: 3 }), jd({ id: 'F', housings: 3 })], ['redesign', 'blanket-permit', 're-splice']);
+  test('abilities: Redesign picks the 2 Design Jobs with the most passings (ties to the oldest); Blanket Permit the front 4 of the queue, 75% done; Re-Splice every Activation Job; each waits with a reason', function () {
+    const s = abGame([jd({ id: 'A', housings: 3, passings: 90 }), jd({ id: 'B' }), jd({ id: 'C' }), jd({ id: 'F' })], ['redesign', 'blanket-permit', 're-splice']);
     equipAll(s, ['redesign', 'blanket-permit', 're-splice']);
     eq(E.abilitySlotView(s, 0).status, 'waiting'); eq(E.abilitySlotView(s, 0).reason, 'NO JOB IN DESIGN');
     eq(E.abilitySlotView(s, 1).reason, 'QUEUE IS EMPTY'); eq(E.abilitySlotView(s, 2).reason, 'NO ISSUE WORK');
     eq(E.fireAbility(s, 'redesign', T0).ok, false, 'cannot fire while waiting');
     ['A', 'B', 'C', 'F'].forEach(function (id) { place(s, id, 'design', 5); });
     let r = E.fireAbility(s, 'redesign', T0);
-    eq(r.ok, true); eq(r.targets.join(), 'B,C', 'most housings, then the oldest (B and C before F)');
-    eq(['A', 'B', 'C', 'F'].map(function (id) { return E.jobById(s, id).passings; }).join(), '100,130,130,100', '+30% on the two');
-    eq(lastLog(s), 'Redesign: +30% passings: B (3 housings) 100 to 130, C (3 housings) 100 to 130.');
+    eq(r.ok, true); eq(r.targets.join(), 'B,C', 'most passings, then the oldest (B and C before F)');
+    eq(['A', 'B', 'C', 'F'].map(function (id) { return E.jobById(s, id).passings; }).join(), '90,130,130,100', '+30% on the two');
+    eq(lastLog(s), 'Redesign: +30% passings: B 100 to 130, C 100 to 130.');
     const pids = ['P1', 'P2', 'P3', 'P4', 'P5', 'P6'];
     const p = abGame(pids.map(function (id) { return jd({ id: id, permit: true, work: { permit: 4 } }); }), ['blanket-permit'], { slots: { permit: 1 } });
     equipAll(p, ['blanket-permit']);
@@ -4649,7 +4663,7 @@
     const p = PM.save.parseSave(JSON.stringify(e));
     eq(p.ok, true, p.reason); eq(p.fromVersion, 7); eq(p.envelope.version, PM.save.VERSION); eq(p.envelope.run.build, '16', 'the run keeps its build');
     const st = p.envelope.state;
-    eq(JSON.stringify(st.config.cardFamilies), JSON.stringify(PM.config.cardFamilies), 'the new pool');
+    eq(JSON.stringify(st.config.cardFamilies), JSON.stringify(PM.save.cards19()), 'the new pool (as in 19.0 until the next year, Build 20)');
     eq(JSON.stringify(st.config.openingDraft), JSON.stringify(PM.config.openingDraft)); eq(JSON.stringify(st.config.dealing), JSON.stringify(PM.config.dealing));
     eq(st.lastDraft.length, 0, 'an empty previous-draft memory'); eq(st.readyCards.length, 0);
     eq(st.rng.cards, s.rng.cards, 'the cards stream a new game of this seed has');
@@ -4725,10 +4739,10 @@
   });
 
   test('cards v2 CE Sticky-Note Queue: the smallest Job goes first (queue rule), the player\'s order wins, and CE Jobs work faster', function () {
-    const s = ceGame([jd({ id: 'BIG', housings: 3, work: { ce: 1 } }), jd({ id: 'ONE', housings: 1, work: { ce: 1 } })], { slots: { ce: 1 } }, [['ce-stickyNote', 'B']],
+    const s = ceGame([jd({ id: 'BIG', passings: 200, work: { ce: 1 } }), jd({ id: 'ONE', housings: 3, passings: 90, work: { ce: 1 } })], { slots: { ce: 1 } }, [['ce-stickyNote', 'B']],
       [jd({ id: 'X', work: { ce: 0.5 } })]);
     E.startWeek(s, T0);
-    eq(E.queueOrder(s, 'ce').map(function (j) { return j.id; }).join(), 'ONE,BIG', 'ONE (1 housing) placed ahead of BIG (rule 4)');
+    eq(E.queueOrder(s, 'ce').map(function (j) { return j.id; }).join(), 'ONE,BIG', 'ONE (90 passings) placed ahead of BIG (rule 4)');
     E.pause(s, T0);
     eq(E.reorder(s, 'BIG', 'up').ok, true, 'the player puts BIG first');
     E.resume(s, T0); E.syncClock(s, T0 + 0.6 * D(s));
@@ -4737,7 +4751,7 @@
     E.syncClock(s, T0 + 1.6 * D(s));
     eq(E.activeCount(E.jobById(s, 'ONE')), 1, 'then ONE');
     eq(E.speedBonus(s, E.jobById(s, 'ONE'), 'ce'), 10);
-    eq(E.describeCard(s, { familyId: 'ce-stickyNote', rarity: 'C' }).effect, 'Capacity Engineering Jobs start smallest first (fewest housings) and work 5% faster.');
+    eq(E.describeCard(s, { familyId: 'ce-stickyNote', rarity: 'C' }).effect, 'Capacity Engineering Jobs start smallest first (fewest passings) and work 5% faster.');
   });
 
   test('cards v2 CE Peak Season Forecast: CE faster for each Job in its queue, counting up to 5', function () {
@@ -4860,8 +4874,8 @@
     eq(E.stageSlots(t, 'ce'), 8, '+5 (S)'); eq(E.stageSlots(t, 'design'), 1, 'Design 2 - 1');
   });
 
-  test('cards v2 CE Overbuilt Node: multi-housing Jobs faster in CE', function () {
-    const s = ceGame([jd({ id: 'M', housings: 2 }), jd({ id: 'S1', housings: 1 })], {}, [['ce-overbuilt', 'A']]);
+  test('cards v2 CE Overbuilt Node: Big Jobs (over 150 passings, whatever their housings) faster in CE', function () {
+    const s = ceGame([jd({ id: 'M', passings: 151 }), jd({ id: 'S1', housings: 2, passings: 150 })], {}, [['ce-overbuilt', 'A']]);
     E.startWeek(s, T0);
     eq(E.speedBonus(s, E.jobById(s, 'M'), 'ce'), 30); eq(E.speedBonus(s, E.jobById(s, 'S1'), 'ce'), 0);
   });
@@ -5055,11 +5069,11 @@
   });
 
   test('cards v2 CE Capacity Bonus Week: each Job finishing CE pays, a line of its own beside Capacity Sign-off Bonus (rule 10)', function () {
-    const s = ceGame([jd({ id: 'A', housings: 2 }), jd({ id: 'B' })], {}, [['ce-bonusWeek', 'B'], ['ce-milestoneCredit', 'C']]);
+    const s = ceGame([jd({ id: 'A', passings: 200 }), jd({ id: 'B', housings: 2 })], {}, [['ce-bonusWeek', 'B'], ['ce-milestoneCredit', 'C']]);
     E.startWeek(s, T0); E.syncClock(s, T0 + 0.5 * D(s));
     const lines = function (id) { return E.jobById(s, id).signOffs.filter(function (m) { return m.stage === 'ce'; }).map(function (m) { return m.label + ' ' + m.bonus; }).join('; '); };
-    eq(lines('A'), 'Capacity Sign-off Bonus 20; Capacity Bonus Week 55', 'A (2 housings): both cards, each once');
-    eq(lines('B'), 'Capacity Bonus Week 55', 'B (1 housing): the week card only');
+    eq(lines('A'), 'Capacity Sign-off Bonus 20; Capacity Bonus Week 55', 'A (200 passings): both cards, each once');
+    eq(lines('B'), 'Capacity Bonus Week 55', 'B (100 passings, 2 housings): the week card only');
   });
 
   test('cards v2 test option pool=<group>: every draft, the opening draft too, deals only that group, with the spread rule lifted', function () {
@@ -5167,10 +5181,10 @@
     eq(E.speedBonus(t, E.jobById(t, 'A'), 'design'), 0, 'a Job never sent back: no speed');
   });
 
-  test('cards v2 Design Pole Loading Shortcut: multi-housing Jobs faster in Design', function () {
-    const s = ceGame([dj('M', 4, { housings: 2 }), dj('O', 4)], {}, [['design-poleLoading', 'A']]);
+  test('cards v2 Design Pole Loading Shortcut: Big Jobs (over 150 passings) faster in Design', function () {
+    const s = ceGame([dj('M', 4, { passings: 151 }), dj('O', 4, { housings: 2, passings: 150 })], {}, [['design-poleLoading', 'A']]);
     E.startWeek(s, T0); E.syncClock(s, T0 + 0.1 * D(s));
-    eq(E.speedBonus(s, E.jobById(s, 'M'), 'design'), 30, '2 housings: +30% (A)'); eq(E.speedBonus(s, E.jobById(s, 'O'), 'design'), 0, '1 housing: none');
+    eq(E.speedBonus(s, E.jobById(s, 'M'), 'design'), 30, '151 passings: +30% (A)'); eq(E.speedBonus(s, E.jobById(s, 'O'), 'design'), 0, '150 passings: none');
   });
 
   test('cards v2 Design Satellite Walkout and Reviewer Back From PTO: a chance to call off a planned Design issue (rule 13)', function () {
@@ -6848,7 +6862,7 @@
   // and a delayed issue effect, an ability's effect, a planned issue this week and next, arrivals to come and a hand-off mark.
   const absOf = function (s) { return (s.week - 1) * W(s) + s.simMs; };
   function midWeekGame() {
-    const s = E.newRun(uiCfg(function (c) { c.issues.chance = 1; }), { seed: 9 });
+    const s = E.newRun(rules19(uiCfg(function (c) { c.issues.chance = 1; })), { seed: 9 }); // on 19.0's Job rules, as every save up to v10
     s.tree.levels['construction-start'] = 3; ownPath(s, 'construction-check-in-radio'); s.tree.levels['construction-check-in-radio'] = 2;
     ['night-shift'].forEach(function (id) { s.tree.levels[AB.get(id).node] = 1; }); s.abilities.slots[0] = 'night-shift';
     E.pickOpening(s, 0); E.startWeek(s, T0);
@@ -6867,13 +6881,14 @@
     s.jobs[s.jobs.length - 1].cardFlags = { 'handoff:permit': absOf(s) - 500, 'by:other': 5 };
     return { s: s, t: t };
   }
-  const noStats = function (st) { const e = PM.save.encodeState(st); delete e.stats; e.timeSpeed = 0; return JSON.stringify(e); };
+  const noStats = function (st) { const e = PM.save.encodeState(st); delete e.stats; delete e.config.nextYear; // (what its next year starts with: v11's step)
+    e.timeSpeed = 0; return JSON.stringify(e); };
   test('save: a Build 18 (v9) save migrates to Build 19 (v10) at each old speed, mid-week: same day and hour, effects, plans and arrivals on time, clicks at this build\'s value, 1x to slow, 1.5x to medium, 3x and 5x to fast', function () {
     [[1, 0], [1.5, 1], [3, 2], [5, 2]].forEach(function (x) {
       const g = midWeekGame(), s = g.s, at = x[0] + 'x: ', old = asV9(s, x[0]);
       E.pause(s, g.t);
       const p = PM.save.parseSave(JSON.stringify(old));
-      eq(p.ok, true, at + p.reason); eq(p.migrated, true); eq(p.fromVersion, 9); eq(p.envelope.version, 10); eq(p.envelope.run.build, '18', 'the run keeps its build');
+      eq(p.ok, true, at + p.reason); eq(p.migrated, true); eq(p.fromVersion, 9); eq(p.envelope.version, PM.save.VERSION); eq(p.envelope.run.build, '18', 'the run keeps its build');
       const L = PM.save.loadEnvelope(p.envelope, g.t).state;
       eq(L.timeSpeed, PM.config.timeSpeeds[x[1]], at + 'the new speed'); eq(JSON.stringify(L.config.timeSpeeds), JSON.stringify(PM.config.timeSpeeds));
       eq(L.config.weekSeconds, 120); eq(L.config.followUp.workDaysPerClickAt1x, 0.01, 'this build\'s click value');
@@ -6896,7 +6911,7 @@
         return seen.join() + ' ' + z.abilities.auto.count.construction;
       };
       const a = play(L), b = play(s);
-      eq(a, b, at + 'the rest of the week'); assert(/@74400(\.0+1)? /.test(a), at + 'the planned issue fires at 62% of the week: ' + a); eq(noStats(L), noStats(s), at + 'and its end');
+      eq(a, b, at + 'the rest of the week'); assert((a.match(/@([\d.]+) /) && Math.abs(RegExp.$1 - 74400) < 1e-6), at + 'the planned issue fires at 62% of the week: ' + a); eq(noStats(L), noStats(s), at + 'and its end');
       // Saved again, it loads unmigrated.
       const again = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L, p.envelope.run, null, SAVE_AT))); eq(again.ok, true, again.reason); eq(again.migrated, false);
     });
@@ -7639,7 +7654,7 @@
     const p = PM.save.parseSave(JSON.stringify(e));
     eq(p.ok, true, p.reason); eq(p.migrated, true);
     const L = PM.save.loadEnvelope(p.envelope, 0).state;
-    eq(JSON.stringify(L.config.cardFamilies), JSON.stringify(PM.config.cardFamilies), 'the card list is this build\'s');
+    eq(JSON.stringify(L.config.cardFamilies), JSON.stringify(PM.save.cards19()), 'the card list is this build\'s (as in 19.0 until the next year, Build 20)');
     eq(E.cardDef(L, 'permit-billable').tiers.B, 110, 'retuned values');
     eq(L.activeWeekCards.map(function (c) { return c.familyId; }).join(), 'permit-expedite', 'the running Resubmittal Day left the week cards');
     eq(L.nextWeekCards.length, 0);
@@ -8201,6 +8216,167 @@
     const c = clone(PM.config), s = E.newRun(c, { seed: 4 }); E.pickOpening(s, 0);
     const see = function (kind) { s.special.plan = [{ kind: kind, week: 1, at: 0.1 }]; s.nextIssuePlan = null; E.comingPlan(s); s.abilities.forecast = { year: 1, week: 1 }; return E.forecastView(s); };
     eq(see('escalation').special, 'escalation'); eq(see('escalation').stage, null, 'and no issue'); eq(see('rework').special, 'rework'); eq(see('golden').special, null);
+  });
+
+  // ---------- Build 20: how Jobs are made and what is known of them (design/jobs.md) ----------
+  const yearOf = function (seed, year, cfg) { const s = E.newRun(cfg || PM.config, { seed: seed }); if (year) { s.year = year; s.schedule = E.buildSchedule(s); } return s; };
+  const scheduled = function (s) { return Object.keys(s.schedule).reduce(function (l, w) { s.schedule[w].forEach(function (b) { l = l.concat(b.jobs); }); return l; }, []); };
+  const sum = function (l) { return l.reduce(function (a, b) { return a + b; }, 0); };
+  const yearText = function (s) { return JSON.stringify([s.schedule, s.jobs.map(function (j) { return [j.passings, j.lines, j.load, j.made]; })]); };
+  test('jobs: on 200 seeds every year\'s scheduled Jobs add up to exactly 46,500, each housing a fair part, 1 to 4 housings, loads and lines in range', function () {
+    const r = PM.config.jobRules, count = [0, 0, 0, 0], lines = {}; let jobs = 0, noLoad = 0, shares = [];
+    for (let seed = 1; seed <= 200; seed++) {
+      const list = scheduled(yearOf(seed)); let multi = 0;
+      eq(sum(list.map(function (d) { return d.passings; })), 46500, 'seed ' + seed);
+      list.forEach(function (d) {
+        jobs++; count[d.housings - 1]++; if (d.housings > 1) multi++;
+        if (d.passings < r.passings.min || d.lines.length !== d.housings || d.load.length !== d.housings || sum(d.housingDetails.map(function (h) { return h.passings; })) !== d.passings) throw new Error('seed ' + seed + ': ' + JSON.stringify(d));
+        const even = d.passings / d.housings;
+        d.housingDetails.forEach(function (h) { if (Math.abs(h.passings - even) > 0.2 * even + d.housings) throw new Error('seed ' + seed + ': an uneven housing ' + JSON.stringify(d.housingDetails)); });
+        const none = d.load.every(function (x) { return x === 0; }); if (none) noLoad++;
+        if (!none && !d.load.every(function (x) { return x >= 1 && x <= 24; })) throw new Error('seed ' + seed + ': load ' + d.load);
+        d.lines.forEach(function (l) { lines[l] = (lines[l] || 0) + 1; });
+      });
+      shares.push(multi / list.length);
+    }
+    near(noLoad / jobs, 0.12, 'Jobs without any load', 0.01);
+    near(count[0] / jobs, 0.65, 'one housing', 0.03); near(count[3] / jobs, 0.02, 'four housings', 0.01);
+    eq(Object.keys(lines).sort().join(), 'aerial,both,underground'); near(lines.aerial / lines.underground, 1, 'as many aerial as underground', 0.05);
+    assert(Math.max.apply(null, shares) - Math.min.apply(null, shares) > 0.1, 'some years have many more multi-housing Jobs than others');
+  });
+  test('jobs: the same seed always makes the same year, whatever the player does; Year 2 is another year; another seed too', function () {
+    [1, 4, 77].forEach(function (seed) {
+      eq(yearText(yearOf(seed)), yearText(yearOf(seed)), 'seed ' + seed + ' twice');
+      assert(yearText(yearOf(seed)) !== yearText(yearOf(seed + 1)), 'another seed');
+      const a = yearOf(seed), b = yearOf(seed, 2), pass = function (s) { return scheduled(s).map(function (d) { return d.passings; }).join(); };
+      assert(pass(a) !== pass(b) && JSON.stringify(E.yearCharacter(a)) !== JSON.stringify(E.yearCharacter(b)), 'Year 2 differs from Year 1'); eq(sum(scheduled(b).map(function (d) { return d.passings; })), 46500, 'and has the same total');
+    });
+    // Two ways to play the same seed: every scheduled Job that arrived in both is the same Job, to its permits.
+    const cfg = clone(PM.config); cfg.special.on = false;
+    const one = AP.playRun(E, cfg, { seed: 12, strategy: 'passive' }).state, two = AP.playRun(E, cfg, { seed: 12, strategy: 'mixed-plus' }).state;
+    const facts = function (s) { return s.jobs.filter(function (j) { return !j.reserveIntake && j.permits && j.housingDetails; }).map(function (j) { return [j.name, j.basePassings, j.lines.join('+'), j.load.join('+'), j.housingDetails.map(function (h) { return h.scope.join('/'); }).join(';'), j.permits.join('/'), j.noPermit].join('|'); }); };
+    const x = facts(one), y = facts(two), both = x.filter(function (f) { return y.indexOf(f) >= 0; });
+    assert(both.length > 150 && both.length >= Math.min(x.length, y.length) - 8, 'the same Jobs with the same finds: ' + both.length + ' of ' + x.length + ' and ' + y.length);
+  });
+  test('jobs: permits come from what Design finds (at most 3), and a Job without one says why: private property, or nothing to dig or string', function () {
+    const seen = { private: 0, nothing: 0, permits: 0 }, names = {}, d = PM.config.scopedJobs.design; let jobs = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const s = yearOf(seed);
+      scheduled(s).forEach(function (def) {
+        const m = E.madeOf(s, def), under = def.lines.some(function (l) { return l !== 'aerial'; }), above = def.lines.some(function (l) { return l !== 'underground'; }), has = function (n) { return m.permits.indexOf(n) >= 0; }; jobs++;
+        const work = function (n) { return m.scope.some(function (x) { return x.indexOf(n) >= 0; }); };
+        const bad = has('Bore') && !(under && (work(d.fiber) || work(d.coax))) || (has('Vault') || has('Pedestals')) && !work(d.pedestal) || (has('Overlash') || has('Power supply')) && !above || m.permits.length > 3 ||
+          (m.permits.length ? m.noPermit !== null || !(m.permit > 0) : ['private', 'nothing'].indexOf(m.noPermit) < 0 || m.permit !== 0) || new Set(m.permits).size !== m.permits.length;
+        if (bad) throw new Error('seed ' + seed + ': ' + JSON.stringify([def.lines, m]));
+        if (work(d.pedestal) && !(under && def.load.some(function (x) { return x > 0; }))) throw new Error('pedestal work without a line below the ground');
+        seen[m.noPermit || 'permits']++; m.permits.forEach(function (n) { names[n] = 1; });
+      });
+    }
+    near(seen.permits / jobs, 0.63, 'Jobs that need a permit', 0.03); assert(seen.private > 0 && seen.nothing > 0, JSON.stringify(seen));
+    eq(Object.keys(names).sort().join(), 'Bore,Bus stop,Overlash,Pedestals,Power supply,Streetcar line,Traffic plan,Vault');
+    eq(PM.feedback.NO_PERMIT.private + ' / ' + PM.feedback.NO_PERMIT.nothing, 'private property / nothing to dig or string');
+    // In a game: no permit skips Permitting, and the Job keeps its reason.
+    const s = AP.playRun(E, PM.config, { seed: 5, strategy: 'passive' }).state;
+    const done = s.jobs.filter(function (j) { return j.scopeRevealed && j.load; });
+    assert(done.length > 100 && done.every(function (j) { return j.permitRequired === j.permits.length > 0 && !!j.noPermit === !j.permitRequired && !j.made; }), 'every designed Job');
+    assert(done.some(function (j) { return !j.permitRequired && !j.started.permit; }), 'without a permit: no Permitting');
+  });
+  test('jobs: Small Jobs (150 passings or fewer) and Big Jobs (more) decide the cards, sign-offs, upgrades and queue rule in Capacity Engineering and Design; the field still goes by housings; an old year by housings everywhere', function () {
+    const game = function (cards, cfg) { const s = E.createGame(Object.assign(cfg || testCfg([]), { starter: { count: 0, jobs: [jd({ id: 'S', housings: 3, passings: 150 }), jd({ id: 'B', passings: 151 })] } })); s.equipped = (cards || []).map(function (id) { return { familyId: id, rarity: 'C' }; }); return s; };
+    const bonus = function (s, id, st) { return E.speedBonus(s, E.jobById(s, id), st); };
+    [['ce', 'ce-smallLane', 'S', 'B'], ['design', 'design-smallLane', 'S', 'B'], ['ce', 'ce-overbuilt', 'B', 'S'], ['design', 'design-poleLoading', 'B', 'S'], ['construction', 'construction-smallLane', 'B', 'S']].forEach(function (x) {
+      const s = game([x[1]]); assert(bonus(s, x[2], x[0]) > 0, x[1] + ' speeds ' + x[2]); eq(bonus(s, x[3], x[0]), 0, x[1] + ' not ' + x[3]);
+    });
+    const old = function (id) { return game([id], rules19(testCfg([]))); };
+    assert(bonus(old('ce-smallLane'), 'B', 'ce') > 0 && bonus(old('ce-smallLane'), 'S', 'ce') === 0, 'an old year: one housing'); assert(bonus(old('ce-overbuilt'), 'S', 'ce') > 0 && bonus(old('ce-overbuilt'), 'B', 'ce') === 0, 'an old year: 2+ housings');
+    // No card, upgrade or queue rule of the two milestones goes by housings any more, in its rule or its words.
+    PM.config.cardFamilies.filter(function (f) { return f.stage === 'ce' || f.stage === 'design'; }).forEach(function (f) {
+      f.effects.forEach(function (e) { const at = e.stage || f.stage; if ((at === 'ce' || at === 'design') && e.if && (e.if.housings !== undefined || e.if.housingsAtLeast !== undefined)) throw new Error(f.id + ' still goes by housings'); if (e.rule === 'smallestFirst') throw new Error(f.id); });
+      assert(!/(single|multi|one|1|2\+)[- ]housing/i.test(f.text + ' ' + (f.trigger || '')), f.id + ': ' + f.text);
+    });
+    eq(PM.save.cards19().filter(function (f, i) { return JSON.stringify(f) !== JSON.stringify(PM.config.cardFamilies[i]); }).map(function (f) { return f.id; }).sort().join(), 'ce-milestoneCredit,ce-overbuilt,ce-smallLane,ce-stickyNote,design-milestoneCredit,design-poleLoading,design-smallLane', 'the seven cards that changed');
+  });
+  test('jobs: what is known comes step by step (housings halfway through Design, the rest when it is finished) and stays known when a Job is sent back', function () {
+    const cfg = clone(PM.config); cfg.special.on = false; cfg.issues.chance = 0;
+    const s = E.newRun(cfg, { seed: 4 }), FB = PM.feedback; E.pickOpening(s, 0); E.startWeek(s, T0);
+    const j = s.jobs.find(function (x) { return x.housings === 2 && x.load; }) || s.jobs[0], level = function () { const k = E.jobKnown(j); return [k.housings, k.scope, k.lines !== null].join(); }, say = function () { return FB.tileStatus(j, false, null, E.jobKnown(j)).text; };
+    eq(level(), 'false,false,false'); eq(say(), 'Not designed');
+    s.config.stages[0].slots = 20; s.config.stages[1].slots = 20; let t = T0; const step = function () { t += 200; E.syncClock(s, t); };
+    while (j.stage === 'ce') step();
+    eq(say(), 'Drawing'); while (j.cur.progress < j.cur.work * 0.49 - 0.02) step(); eq(level(), 'false,false,false', 'not before half of Design');
+    while (j.cur && j.cur.progress < j.cur.work * 0.5) step(); eq(level(), 'true,false,false', 'halfway: the housings'); const n = j.housings + (j.housings === 1 ? ' housing' : ' housings'); eq(say(), n); eq(FB.revealText(j, E.jobKnown(j)), n);
+    j.cur.work += 5; step(); eq(level(), 'true,false,false', 'more work hides nothing again'); j.cur.work -= 5;
+    while (j.stage === 'design') step(); eq(level(), 'true,true,true', 'Design finished: everything');
+    assert(/^(Aerial|Underground|Mixed), (\d permits?|no permit)$/.test(FB.revealText(j, E.jobKnown(j))), FB.revealText(j, E.jobKnown(j)));
+    if (j.stage === 'permit') eq(say(), j.permits[0] + (j.permits.length > 1 ? ' +' + (j.permits.length - 1) : '')); else eq(say(), FB.LINE_NAMES[E.jobKnown(j).lines]);
+    eq(FB.tileStatus(j, false, { count: 2, pos: 3 }, E.jobKnown(j)).text, 'Queue #3'); eq(FB.tileStatus(j, true, { count: 2, pos: 3 }, E.jobKnown(j)).text, 'Issue');
+    // Sent back to Design by an issue: its scope, lines and permits stay.
+    let g = null;
+    for (let rs = 1; rs < 200 && !g; rs++) { // a real send-back, of a Job of the new kind
+      const q = issueGame(['permit-drawings'], [jd({ id: 'P', housings: 2, permit: true, work: { permit: 2 } })], null, 0.2, rs), p = E.jobById(q, 'P');
+      Object.assign(p, { lines: ['aerial', 'both'], load: [3, 0], housingsKnown: true, permits: ['Bore', 'Overlash'], noPermit: null, scoped: true, scopeRevealed: true });
+      for (let u = T0; u <= T0 + W(q) && !q.issue; u += D(q) / 20) E.syncClock(q, u);
+      if (E.resolveIssue(clone(q), 1, T0).outcome.success === false) g = q;
+    }
+    const p = E.jobById(g, 'P'); E.resolveIssue(g, 1, T0); eq(p.stage, 'design', 'sent back');
+    eq(JSON.stringify(E.jobKnown(p)), '{"housings":true,"scope":true,"lines":"mixed"}', 'still known'); eq(FB.tileStatus(p, false, null, E.jobKnown(p)).text, 'Mixed'); eq(p.permits.join(), 'Bore,Overlash');
+  });
+  test('jobs: every issue still works on the new Jobs, known or not (each option, a win and a loss), and before Design no issue text differs with what is hidden', function () {
+    const cfg = clone(PM.config); cfg.special.on = false; cfg.issues.chance = 0;
+    const base = E.newRun(cfg, { seed: 21 }); base.config.issues.chance = 0; E.pickOpening(base, 0); E.startWeek(base, T0);
+    let t = T0; while (base.week < 5) { t += 2000; E.syncClock(base, t); if (base.phase === 'friday') E.endWeek(base); if (base.phase === 'recap') E.continueToNextMonth(base); if (base.phase === 'draft') pickAny(base); if (base.phase === 'ready') E.startWeek(base, t); }
+    t += W(base) * 0.4; E.syncClock(base, t); let tried = 0;
+    cfg.issues.templates.forEach(function (tpl) {
+      const at = base.jobs.find(function (j) { return j.stage === tpl.stage && E.activeCount(j) > 0; }); if (!at) return;
+      const texts = [0, 1].map(function (v) {
+        const s = clone(base); s.lastRealMs = t; const j = E.jobById(s, at.id);
+        if (v && j.made) { j.housings = j.housings === 1 ? 3 : 1; j.lines = Array(j.housings).fill('both'); j.load = Array(j.housings).fill(24); j.housingDetails = Array.from({ length: j.housings }, function (_, i) { const n = Math.floor(j.passings / j.housings); return { scope: null, passings: i ? n : j.passings - n * (j.housings - 1) }; }); j.made = { scope: Array(j.housings).fill([]), construction: Array(j.housings).fill(1), permits: ['Bore'], noPermit: null, permit: 1 }; j.work.construction = Array(j.housings).fill(null); j.work.activation = Array(j.housings).fill(0.2); j.housingsKnown = false; }
+        s.issue = E.buildIssue(s, tpl, tpl.wide ? null : j); const say = JSON.stringify([s.issue.title, s.issue.text, s.issue.options.map(function (o, i) { return [o.label, o.consequences, o.success && o.success.consequences, o.failure && o.failure.consequences, E.optionNotes(s.issue, i)]; })]);
+        [[0], [1, 1], [1, 0]].forEach(function (c) {
+          const q = clone(s); q.lastRealMs = t; if (c.length > 1 && q.issue.options[1].chance !== undefined) q.issue.options[1].chance = c[1];
+          const r = E.resolveIssue(q, c[0], t); if (r.pending) E.acceptResult(q, t); eq(r.ok, true, tpl.id); const job = E.jobById(q, at.id);
+          if (job.housings !== j.housings || job.lines.join() !== j.lines.join()) throw new Error(tpl.id + ' changed the Job\'s make-up'); tried++;
+          for (let k = 1; k < 40 && q.phase === 'running'; k++) E.syncClock(q, t + k * 2000); // and plays on
+        });
+        return say;
+      });
+      if (tpl.stage === 'ce' || tpl.stage === 'design' && !E.jobKnown(E.jobById(base, at.id)).housings) eq(texts[0], texts[1], tpl.id + ': its words give nothing away');
+    });
+    assert(tried > 200, 'choices tried: ' + tried);
+  });
+  test('stats (Build 20): aerial, underground and mixed Jobs, Jobs with and without permits, only of what is known; a history entry from before still opens', function () {
+    const s = E.newRun(PM.config, { seed: 4 }); let j = PM.stats.snapshot(s, E).jobs;
+    eq(JSON.stringify([j.lines, j.permits, j.avgHousings]), '[{"aerial":0,"underground":0,"mixed":0},{"needed":0,"none":0},null]', 'nothing is known yet, and nothing is given away');
+    const y = AP.playRun(E, PM.config, { seed: 4, strategy: 'passive' }).state; j = PM.stats.snapshot(y, E).jobs; const seen = y.jobs.filter(function (x) { return x.scopeRevealed; });
+    eq(j.lines.aerial + j.lines.underground + j.lines.mixed, seen.length); eq(j.permits.needed + j.permits.none, seen.length); eq(j.permits.needed, seen.filter(function (x) { return x.permits.length; }).length);
+    const snap = PM.stats.snapshot(y, E), meta = { status: 'finished', seed: 4, seedSource: 'chosen', build: '20', custom: false, customOptions: [], progressLabel: 'Year complete' }, page = function (x) { return PM.statsui.tabHtml('jobs', x, meta, PM.config); };
+    assert(/Aerial, underground and mixed Jobs/.test(page(snap)) && /Jobs with and without permits/.test(page(snap)), 'both rows');
+    const before = clone(snap); delete before.jobs.lines; delete before.jobs.permits; const text = page(before); assert(!/with and without permits|undefined|NaN/.test(text) && /Needed permits/.test(text), 'without them');
+  });
+  test('save: a mid-year 19.0 (v10) save migrates to Build 20 (v11): clicks at the new value at once, its Jobs and the rest of its year on the old rules, the new rules from the next year', function () {
+    const cfg = rules19(); cfg.special.on = false; cfg.months.forEach(function (m) { m.target = 10; }); cfg.starter.count = 4;
+    const make = function () { const s = E.newRun(cfg, { seed: 31 }); let t = T0; E.pickOpening(s, 0); E.startWeek(s, t); return { s: s, t: t }; };
+    const run = function (s, t, until) { // passes the time with Safe choices and the first card, until (week, share) or the year's end
+      while (!(s.week > until[0] || s.week === until[0] && s.phase === 'running' && s.simMs >= until[1] * W(s))) {
+        if (s.phase === 'running') { t += 3000; E.syncClock(s, t); if (s.issue) { const r = E.resolveIssue(s, 0, t); if (r.pending) E.acceptResult(s, t); } }
+        else if (s.phase === 'friday') E.endWeek(s); else if (s.phase === 'draft') pickAny(s); else if (s.phase === 'ready') E.startWeek(s, t); else if (s.runComplete) break; else E.continueToNextMonth(s);
+      } return t; };
+    const a = make(); let t = run(a.s, a.t, [10, 0.4]); E.pause(a.s, t);
+    const e = JSON.parse(saveText(a.s)); e.version = 10; e.build = '19'; e.run.build = '19'; e.state.config.followUp.workDaysPerClickAt1x = 0.002;
+    const p = PM.save.parseSave(JSON.stringify(e)); eq(p.ok, true, p.reason); eq(p.fromVersion, 10); eq(p.envelope.version, 11); eq(p.envelope.run.build, '19', 'the run keeps its build');
+    const L = PM.save.loadEnvelope(p.envelope, t).state;
+    eq(L.config.followUp.workDaysPerClickAt1x, 0.01, 'the new click value'); eq(L.config.jobRules, undefined, 'the old Job rules'); assert(L.config.nextYear, 'the new ones wait');
+    eq(JSON.stringify(PM.save.encodeState(L).jobs), JSON.stringify(e.state.jobs), 'every Job as it was'); eq(JSON.stringify(L.schedule), JSON.stringify(a.s.schedule), 'and every Job to come');
+    const old = L.jobs.find(function (j) { return j.stage === 'ce' || j.stage === 'design'; }) || L.jobs[0]; eq(JSON.stringify(E.jobKnown(old)), JSON.stringify({ housings: true, scope: old.scopeRevealed, lines: null }), 'an old Job shows its housings (its row of dots)');
+    assert(/multi-housing/i.test(E.describeCard(L, { familyId: 'ce-milestoneCredit', rarity: 'C' }).effect), 'the cards keep their words');
+    E.resume(a.s, t); E.resume(L, t); run(a.s, t, [48, 2]); t = run(L, t, [48, 2]);
+    eq(play(L), play(a.s), 'the rest of its year is the game it would have been'); eq(L.runComplete, true); eq(L.jobs.some(function (j) { return j.load; }), false, 'no new Jobs in it');
+    const saved = reload(L, t); eq(JSON.stringify(saved.config.nextYear), JSON.stringify(L.config.nextYear), 'saved again, the new rules still wait');
+    const r = E.startNextYear(saved); eq(r.ok, true, r.reason); eq(saved.config.nextYear, undefined); eq(JSON.stringify(saved.config.jobRules), JSON.stringify(PM.config.jobRules)); eq(JSON.stringify(saved.config.cardFamilies), JSON.stringify(PM.config.cardFamilies), 'the cards by passings');
+    const list = scheduled(saved); eq(sum(list.map(function (d) { return d.passings; })), 46500, 'the next year has new Jobs'); assert(list.every(function (d) { return d.load && d.lines; }));
+    assert(saved.jobs.filter(function (j) { return j.stage !== 'cleared'; }).every(function (j) { return !j.load; }) , 'what came along from the old year stays an old Job'); eq(PM.save.parseSave(saveText(saved)).ok, true);
+    // Damaged data is refused.
+    const bad = JSON.parse(saveText(yearOf(4))); bad.state.jobs[0].load.push(1); eq(PM.save.parseSave(JSON.stringify(bad)).ok, false, 'a load too many'); const bad2 = JSON.parse(saveText(yearOf(4))); bad2.state.config.jobRules = {}; eq(PM.save.parseSave(JSON.stringify(bad2)).ok, false, 'broken rules');
   });
 
   return { run: run };

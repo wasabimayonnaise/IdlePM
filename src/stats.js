@@ -136,6 +136,9 @@
     });
     const known = jobs.filter(function (j) { return j.permitRequired !== null; });
     const permits = known.filter(function (j) { return j.permitRequired; }).length;
+    // What the player does not know yet is not counted.
+    const counted = jobs.filter(function (j) { return E.jobKnown(j).housings; }), lines = { aerial: 0, underground: 0, mixed: 0 };
+    jobs.forEach(function (j) { const l = E.jobKnown(j).lines; if (l) lines[l]++; });
     const d = cfg.scopedJobs && cfg.scopedJobs.design;
     const scope = { fiber: 0, coax: 0, pedestal: 0, basic: 0 };
     jobs.forEach(function (j) {
@@ -203,9 +206,11 @@
         year: year.year, yearBonus: state.runTotals.bonusPassings, bank: state.bonusBank, bonusBySource: bySource },
       jobs: { received: { regular: jobs.length - reserve - starterN, reserve: reserve, starter: starterN }, completed: done.length,
         unfinished: jobs.length - done.length, housingsActivated: activated,
-        avgHousings: jobs.length ? r2(jobs.reduce(function (n, j) { return n + j.housings; }, 0) / jobs.length) : null,
+        avgHousings: counted.length ? r2(counted.reduce(function (n, j) { return n + j.housings; }, 0) / counted.length) : null,
         biggest: biggest, cycleDays: { avg: done.length ? r2(cycleSum / done.length) : null, fastest: fastest, slowest: slowest },
-        permitShare: known.length ? r3(permits / known.length) : null, permitKnown: known.length, scope: scope },
+        permitShare: known.length ? r3(permits / known.length) : null, permitKnown: known.length, scope: scope,
+        // Build 20: Jobs whose lines Design has shown, and reviewed Jobs with and without permits.
+        lines: lines, permits: { needed: permits, none: known.length - permits } },
       // Build 19: this year's Special Jobs (engine state.special.count).
       special: Object.assign({}, state.special.count),
       stages: stages,

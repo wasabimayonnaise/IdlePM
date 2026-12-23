@@ -23,7 +23,7 @@ Reward and alert colors each have a `-deep` ground and a `-light` text partner. 
 
 Issue results are colored by outcome: `success` / `success-deep` only for Risky rolls that succeed, `warn` / `warn-deep` for rolls that fail, and `brand` for Safe choices. `success` is never used for anything else. The result stamp (since 13.1) is `success`, `deny` and `filed` (see **Result stamp**); 18.0's CLEARED, on a covered issue's one card ("Covered by <card>", no roll), is `brand`, the Ready cards' violet.
 
-Status text on tiles: `alert-text` for blockers (No permit, Permits not reviewed), `scope-text` for Scope pending. (Crew Check-In's tile status went with the hover in 15.1: its clicks show on the column's stopwatch.)
+Status text on tiles: `alert-text` for blockers (No permit, Permits not reviewed), `scope-text` for what is not known yet (Not designed, Drawing, "3 housings"; an older year's Scope pending). (Crew Check-In's tile status went with the hover in 15.1: its clicks show on the column's stopwatch.)
 
 Score panel (since Build 12): the month's raw passings are the big `gold` total with a glow; the month's bonus passings sit beside them as a small outlined chip, a `gold` number inside a 2px `line-100` outline, the same colours as the Bonus counter. There is no chip arithmetic: bonus never counts towards a goal. `chip-raw` and `chip-bonus` are unused.
 
@@ -278,13 +278,15 @@ Confirming Safe or Risky no longer closes the issue at once: the same popup show
 
 ## Job tile states
 
+**The drawing (Build 20, `design/jobs.md` section 10):** a section through the street, 26px high, one cell per housing with the work bars' 3px gap, so each stands over its bar. Ground line `ink-faint`; aerial a line on two poles, underground a dashed line below the ground, both `ink-dim`; the housing a 10 × 6 box, `bg-100` with an `ink-muted` edge, `brand-deep` while worked on, `brand-light` when done (`ms-act` in Activation). Not known yet: a dashed `scope-text` box, one with a question mark before the housings are known. A reveal floats up from the tile's middle in `brand-light` for 1.8 seconds. Every normal tile is the same height, and its text wraps: nothing is cut off or shrunk.
+
 | State | Look |
 | --- | --- |
 | At rest | `bg-300`, `line-200` 1px ring, `press` lip |
 | Hover | `brand-light` ring (since 15.1 hovering a Job does nothing else; Crew Check-In auto-clicks without it) |
 | Pressed | `pressed` lip, translateY(3px) scale(.97), `brand-light` 2px ring + `glow-brand`, a `pop` floats up |
-| Golden | `gold-deep` ground with a moving shine, `gold` 2px ring and two corner marks, a `gold` strip (★ GOLDEN, CLICK FOR MORE or MAXED), gold number 24px, the multiplier (24 to 38px) with "+N bonus", a 12px meter (`gold-well`, `gold-line`, filled `gold-dark` to `gold`) with a `gold-light` mark at each third, the work bar with its message. Glow, shine and multiplier grow with the meter. Its text wraps, and is never cut off or shrunk. In a queue: the ring, the strip with multiplier and bonus, no shine |
-| Escalation | `boss-deep` ground with diagonal hatching that thickens as HP drops, `boss` 3px ring + `glow-boss` and two corner marks, a `boss` strip (ESCALATION, DUE N DAYS), number 30px, an HP bar in 12 pieces (16px, phone 18px), the work bar on one line with its message, no bottom row (the housing dots stand by the Job number), the milestone path (`boss-done`, `boss`, `boss-line`). Under 20% HP the ring pulses white. Its text wraps, and is never cut off or shrunk. `boss` red and `warn` orange are close for red-green colour blindness, so red never stands alone: it always comes with the word, the strip or the corner marks |
+| Golden | `gold-deep` ground with a moving shine, `gold` 2px ring and two corner marks, a `gold` strip (★ GOLDEN, CLICK FOR MORE or MAXED), gold number 24px, the Job's drawing in gold, the multiplier (24 to 38px) with "+N bonus", a 12px meter (`gold-well`, `gold-line`, filled `gold-dark` to `gold`) with a `gold-light` mark at each third, the work bar with its message. Glow, shine and multiplier grow with the meter. Its text wraps, and is never cut off or shrunk. In a queue: the ring, the strip with multiplier and bonus, no shine |
+| Escalation | `boss-deep` ground with diagonal hatching that thickens as HP drops, `boss` 3px ring + `glow-boss` and two corner marks, a `boss` strip (ESCALATION, DUE N DAYS), number 30px, an HP bar in 12 pieces (16px, phone 18px), the work bar on one line with its message, no bottom row, the Job's drawing in `boss` colours between the name and the HP, the milestone path (`boss-done`, `boss`, `boss-line`). Under 20% HP the ring pulses white. Its text wraps, and is never cut off or shrunk. `boss` red and `warn` orange are close for red-green colour blindness, so red never stands alone: it always comes with the word, the strip or the corner marks |
 | Rework (floats) | `rework-sheet` ground, `rework-bone` 3px edge, `glow-rework` and turning rays behind; a skull with `rework-eye` eyes on top, hands at the sides, 20 bones (a hit one turns `rework-gone`), seconds and a clock bar; the last 6 seconds in `rework-late` |
 | Blocked | normal tile with `alert-text` status line |
 | Queued | not shown as tiles; counted in the deck |
