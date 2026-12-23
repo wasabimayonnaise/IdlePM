@@ -1428,8 +1428,8 @@
     const s=E.createGame(testCfg([jd({id:'J',work:{ce:4}}),jd({id:'K',work:{ce:3}})]));
     eq(E.followUp(s,'K',T0).ok,false);
     E.startWeek(s,T0); const rng=JSON.stringify(s.rng); s.timeSpeed=FAST;
-    for(let i=0;i<12;i++){ const r=E.followUp(s,'J',T0); eq(r.ok,true); eq(r.jobId,'J'); near(r.workDays,0.002*FAST); }
-    near(s.jobs[0].cur.progress,0.064); s.timeSpeed=1; eq(s.jobs[1].cur.progress,0); eq(s.simMs,0);
+    for(let i=0;i<12;i++){ const r=E.followUp(s,'J',T0); eq(r.ok,true); eq(r.jobId,'J'); near(r.workDays,0.01*FAST); }
+    near(s.jobs[0].cur.progress,0.32); s.timeSpeed=1; eq(s.jobs[1].cur.progress,0); eq(s.simMs,0);
     eq(E.followUp(s,'missing',T0).ok,false); eq(JSON.stringify(s.rng),rng);
     eq(E.followUp(s,'K',T0+D(s)).ok,true);
     E.pause(s,T0+D(s)); eq(E.followUp(s,'K',T0+2*D(s)).ok,false);
@@ -1495,8 +1495,8 @@
     eq(fiscal.bonusBank, 160);
   });
 
-  test('clicks in game time: a click is worth 0.002 workdays x speed, so steady clicking credits the same work per game week at every speed, and the same as in Build 18', function () {
-    eq(PM.config.followUp.workDaysPerClickAt1x, 0.002);
+  test('clicks in game time: a click is worth 0.01 workdays x speed (five times Build 19), so steady clicking credits the same work per game week at every speed', function () {
+    eq(PM.config.followUp.workDaysPerClickAt1x, 0.01);
     const perWeek = function (speed, perSecond) {
       const s = E.createGame(testCfg([jd({ id: 'J', work: { ce: 1000 } })]));
       E.startWeek(s, T0); eq(E.setTimeSpeed(s, speed, T0).ok, true);
@@ -1508,11 +1508,10 @@
     };
     const slow = perWeek(SLOW, 5), medium = perWeek(MEDIUM, 5), fast = perWeek(FAST, 5);
     eq([slow.n, medium.n, fast.n].join(), '600,450,225', 'the same pace (5 per real second) in a week of 120, 90 and 45 real seconds');
-    // Build 18: 300 clicks x 0.004 at 1x (a 60 s week), 60 clicks x 0.02 at 5x: 1.2 workdays at every speed.
-    near(slow.work, 1.2, '600 clicks x 0.002'); near(medium.work, 1.2); near(fast.work, 1.2, 'the same work per game week at fast');
+    near(slow.work, 6, '600 clicks x 0.01'); near(medium.work, 6); near(fast.work, 6, 'the same work per game week at fast');
     const s = E.createGame(testCfg([jd({ id: 'J', work: { ce: 1000 } })])); E.startWeek(s, T0);
-    [SLOW, MEDIUM, FAST].forEach(function (sp) { s.timeSpeed = sp; near(E.followUpView(s, 'J').workDays, 0.002 * sp, 'manual click at ' + sp); });
-    near(E.followUp(s, 'J', T0, 'ce', 3).workDays, 0.006, 'scripted players: three clicks at the slow value');
+    [SLOW, MEDIUM, FAST].forEach(function (sp) { s.timeSpeed = sp; near(E.followUpView(s, 'J').workDays, 0.01 * sp, 'manual click at ' + sp); });
+    near(E.followUp(s, 'J', T0, 'ce', 3).workDays, 0.03, 'scripted players: three clicks at the slow value');
     // Stats count each automatic click applied in one batch.
     const win = []; PM.stats.onFollowUp(s, 'crew', 0.012, 0, win, 3);
     eq(PM.stats.snapshot(s, E).clicks.crew, 3); eq(win.length, 3);
@@ -1641,18 +1640,19 @@
     eq(F.creditLabel(0.02), M + '12 min', 'a click at 5x');
     eq(F.creditLabel(0.015), M + '9 min', 'partial');
     eq(F.creditLabel(0.0399), M + '24 min', 'rounds to whole minutes');
-    eq(F.creditLabel(0.002), M + '1.2 min', 'a click at slow speed');
+    eq(F.creditLabel(0.002), M + '1.2 min', 'under 10 minutes: one decimal');
+    eq(F.creditLabel(0.01), M + '6 min', 'a click at slow speed');
     eq(F.creditLabel(0.001), M + '0.6 min', 'under one minute');
     eq(F.creditLabel(0.00005), M + '<0.1 min', 'tiny');
     eq(F.creditLabel(0), null, 'nothing credited'); eq(F.creditLabel(undefined), null); eq(F.creditLabel(-0.04), null);
     assert(F.creditLabel(0.04).charCodeAt(0) === 0x2212, 'real minus sign, not a hyphen');
     // Real engine credits: a task with less than a click's work left credits only what is left.
-    const s = E.createGame(testCfg([jd({ id: 'P', work: { ce: 0.004, design: 4 } }), jd({ id: 'Q', work: { ce: 0.001, design: 4 } }), jd({ id: 'R', work: { ce: 4 } })]));
+    const s = E.createGame(testCfg([jd({ id: 'P', work: { ce: 0.012, design: 4 } }), jd({ id: 'Q', work: { ce: 0.001, design: 4 } }), jd({ id: 'R', work: { ce: 4 } })]));
     E.startWeek(s, T0);
-    [[SLOW, '1.2'], [MEDIUM, '1.6'], [FAST, '3.2']].forEach(function (x) { s.timeSpeed = x[0]; eq(F.creditLabel(E.followUpView(s, 'R').workDays), M + x[1] + ' min', 'click at speed ' + x[0]); });
+    [[SLOW, '6'], [MEDIUM, '8'], [FAST, '16']].forEach(function (x) { s.timeSpeed = x[0]; eq(F.creditLabel(E.followUpView(s, 'R').workDays), M + x[1] + ' min', 'click at speed ' + x[0]); });
     s.timeSpeed = FAST;
-    eq(F.creditLabel(E.followUp(s, 'R', T0).workDays), M + '3.2 min', 'engine full credit at fast');
-    eq(F.creditLabel(E.followUp(s, 'P', T0).workDays), M + '2.4 min', 'engine partial credit');
+    eq(F.creditLabel(E.followUp(s, 'R', T0).workDays), M + '16 min', 'engine full credit at fast');
+    eq(F.creditLabel(E.followUp(s, 'P', T0).workDays), M + '7.2 min', 'engine partial credit');
     eq(F.creditLabel(E.followUp(s, 'Q', T0).workDays), M + '0.6 min', 'engine tiny credit');
     const refused = E.followUp(s, 'missing', T0);
     eq(refused.ok, false); eq(F.creditLabel(refused.workDays), null, 'refused click: no bubble');
@@ -2336,7 +2336,7 @@
     eq(E.stageSlots(s, 'ce'), PM.config.stages[0].slots + 1, 'Second Analyst: +1 slot');
     s.tree.levels['ce-desk-follow-ups'] = 2;
     eq(E.startWeek(s, T0).ok, true);
-    near(E.followUpView(s, 'A').workDays, 0.002 * 1.2, 'clicks +10% per level', 1e-12);
+    near(E.followUpView(s, 'A').workDays, 0.01 * 1.2, 'clicks +10% per level', 1e-12);
     const tpl = PM.config.issues.templates.find(function (t) { return t.id === 'ce-survey-gap'; });
     const base = E.buildIssue(treeGame([jd({ id: 'A' })]), tpl, E.jobById(treeGame([jd({ id: 'A' })]), 'A'));
     s.tree.levels['ce-survey-margin'] = 2;
@@ -2915,15 +2915,18 @@
     // 595c49fc:212585; c96aac71:783899), so nothing else in the games changed.
     // Build 19 step 2 (Special Jobs): with them off (?special=0) all three match step 1's exactly, every random stream too (the
     // new special stream left out); with them on the games change, and are recorded below.
+    // Re-recorded in Build 20: a click is worth 0.01 workdays (it was 0.002), automatic clicks too, so the autoplay games that draw
+    // an automatic-click card change. With 0.002 put back they match Build 19's exactly (2179a96e:238978, 63ad4413:212671 and,
+    // with Special Jobs, 901549ce:230793). The scripted year clicks at its own fixed value: unchanged.
     const off = clone(PM.config); off.special.on = false;
     const plain = savePlayYear(YEAR_SEED, { cfg: function (c) { yearCfg(c); c.special.on = false; } }).state;
     eq(play(plain, true), '9c97ca98:233101', 'scripted year, seed 4, special=0');
-    eq(play(AP.playRun(E, off, { seed: 7, strategy: 'mixed-plus' }).state, true), '2179a96e:238978', 'autoplay mixed-plus, seed 7, special=0');
-    eq(play(AP.playRun(E, off, { seed: 3, strategy: 'passive' }).state, true), '63ad4413:212671', 'autoplay passive, seed 3, special=0');
+    eq(play(AP.playRun(E, off, { seed: 7, strategy: 'mixed-plus' }).state, true), '83f948b4:240513', 'autoplay mixed-plus, seed 7, special=0');
+    eq(play(AP.playRun(E, off, { seed: 3, strategy: 'passive' }).state, true), '444b7a4f:212671', 'autoplay passive, seed 3, special=0');
     const bare = PM.save.encodeState(plain); delete bare.stats; delete bare.special; delete bare.config.special; delete bare.rng.special;
     eq(fnv(JSON.stringify(bare)), '31be0662:783324', 'the whole state, special=0, without the new fields');
     eq(play(control().state), '7e23ea7b:220463', 'scripted year, seed 4');
-    eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), '901549ce:230793', 'autoplay mixed-plus, seed 7');
+    eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), '95f6faf1:231077', 'autoplay mixed-plus, seed 7');
     // And the whole state (stats left out) as Build 15 records it, so any later change shows up here. Re-recorded in Build 15:
     // the games are the same (the three above unchanged); the state gains the new tree caps and node levels in its config
     // and the auto-clickers' carried fractions (auto.acc), and nothing else (diffed against Build 14's state). 15.1: the
@@ -2995,7 +2998,7 @@
     const c = ST.snapshot(s, E).clicks;
     eq(c.mouse, 3); eq(c.keyboard, 1); eq(c.crew, 2); eq(c.total, 6, 'unknown sources are ignored');
     eq(c.peakPerSecond, 4); eq(c.perWeek[0], 6); eq(c.perWeek.length, 48); eq(c.busiestWeek.week, 1);
-    near(c.workMinutes, Math.round(work * 600 * 10) / 10, 'minutes credited', 1e-9); near(work, 0.032, 'six full clicks at fast', 1e-9);
+    near(c.workMinutes, Math.round(work * 600 * 10) / 10, 'minutes credited', 1e-9); near(work, 0.16, 'six full clicks at fast', 1e-9);
     const t = ST.snapshot(s, E).time;
     eq(t.pauses, 2); eq(t.visibleSec, 3);
     eq(JSON.stringify(s.rng), rng, 'stats never touch the random streams');
@@ -6865,7 +6868,7 @@
     return { s: s, t: t };
   }
   const noStats = function (st) { const e = PM.save.encodeState(st); delete e.stats; e.timeSpeed = 0; return JSON.stringify(e); };
-  test('save: a Build 18 (v9) save migrates to Build 19 (v10) at each old speed, mid-week: same day and hour, effects, plans and arrivals on time, clicks worth half, 1x to slow, 1.5x to medium, 3x and 5x to fast', function () {
+  test('save: a Build 18 (v9) save migrates to Build 19 (v10) at each old speed, mid-week: same day and hour, effects, plans and arrivals on time, clicks at this build\'s value, 1x to slow, 1.5x to medium, 3x and 5x to fast', function () {
     [[1, 0], [1.5, 1], [3, 2], [5, 2]].forEach(function (x) {
       const g = midWeekGame(), s = g.s, at = x[0] + 'x: ', old = asV9(s, x[0]);
       E.pause(s, g.t);
@@ -6873,7 +6876,7 @@
       eq(p.ok, true, at + p.reason); eq(p.migrated, true); eq(p.fromVersion, 9); eq(p.envelope.version, 10); eq(p.envelope.run.build, '18', 'the run keeps its build');
       const L = PM.save.loadEnvelope(p.envelope, g.t).state;
       eq(L.timeSpeed, PM.config.timeSpeeds[x[1]], at + 'the new speed'); eq(JSON.stringify(L.config.timeSpeeds), JSON.stringify(PM.config.timeSpeeds));
-      eq(L.config.weekSeconds, 120); eq(L.config.followUp.workDaysPerClickAt1x, 0.002, 'halved once');
+      eq(L.config.weekSeconds, 120); eq(L.config.followUp.workDaysPerClickAt1x, 0.01, 'this build\'s click value');
       eq(L.paused, true, 'a running week comes back paused');
       eq(E.clockView(L).day, E.clockView(s).day, at + 'the same day and hour'); eq(old.state.simMs * 2, L.simMs);
       near(L.simMs / E.weekMs(L), old.state.simMs / 60000, at + 'the same share of the week', 1e-12);
@@ -6898,9 +6901,9 @@
       const again = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L, p.envelope.run, null, SAVE_AT))); eq(again.ok, true, again.reason); eq(again.migrated, false);
     });
   });
-  test('save: moving to v10 halves the click value once from any older version, keeps a queue check still to come, an open issue and a test week length doubled; Game history keeps its old speeds', function () {
+  test('save: moving to v10 sets this build\'s click value from any older version, keeps a queue check still to come, an open issue and a test week length doubled; Game history keeps its old speeds', function () {
     const g = midWeekGame(), e2 = asV2(g.s), p2 = PM.save.parseSave(JSON.stringify(e2));
-    eq(p2.ok, true, p2.reason); eq(p2.envelope.state.config.followUp.workDaysPerClickAt1x, 0.002, 'from version 2: this build\'s value, not half of it');
+    eq(p2.ok, true, p2.reason); eq(p2.envelope.state.config.followUp.workDaysPerClickAt1x, 0.01, 'from version 2: this build\'s value');
     const s = E.newRun(uiCfg(function (c) { c.issues.chance = 1; }), { seed: 4, weekSeconds: 20 });
     E.pickOpening(s, 0); E.startWeek(s, T0); E.syncClock(s, T0 + 20000); assert(s.issue, 'an issue is open'); s.reserveCheckMs = 15000;
     const e = asV9(s, 3), p = PM.save.parseSave(JSON.stringify(e)); eq(p.ok, true, p.reason);

@@ -86,6 +86,10 @@ class Page {
   async touchUp() {
     await this.send('input.performActions', { context: this.id, actions: [{ type: 'pointer', id: 'finger', parameters: { pointerType: 'touch' }, actions: [{ type: 'pointerUp', button: 0 }] }] });
   }
+  // Several fingers at once: finger n (0, 1, ...) is its own input source, pressed, moved and lifted on its own.
+  async finger(n, actions) { await this.send('input.performActions', { context: this.id, actions: [{ type: 'pointer', id: 'finger-' + n, parameters: { pointerType: 'touch' }, actions }] }); }
+  async fingerDown(n, x, y) { await this.finger(n, [{ type: 'pointerMove', x: Math.round(x), y: Math.round(y), origin: 'viewport' }, { type: 'pointerDown', button: 0 }]); }
+  async fingerUp(n) { await this.finger(n, [{ type: 'pointerUp', button: 0 }]); }
   async tap(x, y) { await this.touchDown(x, y); await this.touchUp(); }
   async doubleTap(x, y) {
     const press = [{ type: 'pointerDown', button: 0 }, { type: 'pause', duration: 30 }, { type: 'pointerUp', button: 0 }];

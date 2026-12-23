@@ -1095,27 +1095,35 @@
   $('board').addEventListener('keydown', function (ev) {
     if (ev.repeat && (ev.key === 'Enter' || ev.key === ' ') && ev.target.closest && ev.target.closest('[data-follow-up]')) ev.preventDefault();
   });
+  // One Follow Up on a Job tile. at: where the press landed, or null from the keyboard.
+  function followTile(follow, at) {
+    const r = E.followUp(state, follow.dataset.followUp, Date.now(), follow.dataset.followStage);
+    message = r.ok ? '' : r.reason; // success feedback is the pop; failure reasons stay in the status line
+    if (r.ok) {
+      // Redline Party: the click's work on the other Jobs it reached counts with it, and each shows its own number.
+      const also = r.also || [];
+      const up = function (id) { const j = E.jobById(state, id); return !!j && j.special === 'golden'; };
+      ST.onFollowUp(state, at ? 'mouse' : 'keyboard', also.reduce(function (a, x) { return a + x.workDays; }, r.workDays), Date.now(), clickWindow);
+      // Position before render(): a finished stage can move the card to another column.
+      const text = hitText(r), damage = r.hit ? (up(r.jobId) ? 'gold' : 'hit') : '';
+      const pop = at ? showBubble(text, at.x, at.y, false, damage, multEdge(follow)) : bubbleAtCard(follow, text, false, damage);
+      const hit = damage && pop && { x: parseFloat(pop.style.left), y: at ? at.y : parseFloat(pop.style.top) };
+      if (hit && damage === 'gold') goldHits[r.jobId] = hit; else if (hit) bossHit = hit;
+      also.forEach(function (x) { const el = $('board').querySelector('[data-follow-up="' + x.jobId + '"]'); if (el) bubbleAtCard(el, hitText(x), false, x.hit ? (up(x.jobId) ? 'gold' : 'hit') : ''); });
+    }
+    render();
+  }
+  // A press counts when it lands (mouse, pen and every finger), like a hit on a Rework: a finger that slides a little, a
+  // second thumb and a tile that moves on before the button is let go all count, once. The click that follows is the same
+  // press, so only a click without one (detail 0: Space, Enter, a screen reader) is a Follow Up too.
+  $('board').addEventListener('pointerdown', function (ev) {
+    const follow = ev.target.closest('[data-follow-up]');
+    if (!follow || ev.button !== 0 || drag || !state || !$('overlay').hidden || Date.now() < boardGuardUntil) return;
+    followTile(follow, { x: ev.clientX, y: ev.clientY });
+  });
   $('board').addEventListener('click', function (ev) {
     const follow = ev.target.closest('[data-follow-up]');
-    if (follow && $('overlay').hidden) {
-      const r = E.followUp(state, follow.dataset.followUp, Date.now(), follow.dataset.followStage);
-      message = r.ok ? '' : r.reason; // success feedback is the pop; failure reasons stay in the status line
-      if (r.ok) {
-        // Redline Party: the click's work on the other Jobs it reached counts with it, and each shows its own number.
-        const also = r.also || [];
-        const up = function (id) { const j = E.jobById(state, id); return !!j && j.special === 'golden'; };
-        ST.onFollowUp(state, ev.detail === 0 ? 'keyboard' : 'mouse', also.reduce(function (a, x) { return a + x.workDays; }, r.workDays), Date.now(), clickWindow); // detail 0: Space/Enter
-        // Position before render(): a finished stage can move the card to another column.
-        const text = hitText(r), damage = r.hit ? (up(r.jobId) ? 'gold' : 'hit') : '';
-        const pop = ev.detail === 0 ? bubbleAtCard(follow, text, false, damage) // keyboard Space/Enter (or a scripted click)
-          : showBubble(text, ev.clientX, ev.clientY, false, damage, multEdge(follow));
-        const at = damage && pop && { x: parseFloat(pop.style.left), y: ev.detail === 0 ? parseFloat(pop.style.top) : ev.clientY };
-        if (at && damage === 'gold') goldHits[r.jobId] = at; else if (at) bossHit = at;
-        also.forEach(function (x) { const el = $('board').querySelector('[data-follow-up="' + x.jobId + '"]'); if (el) bubbleAtCard(el, hitText(x), false, x.hit ? (up(x.jobId) ? 'gold' : 'hit') : ''); });
-      }
-      render();
-      return;
-    }
+    if (follow && $('overlay').hidden) { if (ev.detail === 0) followTile(follow, null); return; }
     const toggle = ev.target.closest('[data-queue-toggle]');
     if (toggle) {
       const id = toggle.dataset.queueToggle;
@@ -1279,8 +1287,8 @@
   document.addEventListener('touchmove', function (ev) { if (drag) ev.preventDefault(); }, { passive: false });
 
   // ---------- touch gestures on the board (design/phone.md) ----------
-  // Long-press an active tile, or a queued one while the week runs (LONG_PRESS_MS, cancelled by movement): its details, in place of the hover tooltip; the
-  // release does not Follow Up. A queued tile, held for HOLD_DRAG_MS while the queue can be reordered (paused or between
+  // Long-press an active tile, or a queued one while the week runs (LONG_PRESS_MS, cancelled by movement): its details, in place of the hover tooltip (the
+  // press itself counted as it landed; the release does nothing more). A queued tile, held for HOLD_DRAG_MS while the queue can be reordered (paused or between
   // weeks): it lifts and drags like the grip; near the column's edges the column scrolls. On a phone, a sideways swipe on
   // the column (SWIPE_MIN px, clearly more sideways than down) opens the next or previous stage; up and down stays a scroll.
   const LONG_PRESS_MS = 500, HOLD_DRAG_MS = 400, MOVE_SLOP = 8, SWIPE_MIN = 50;
@@ -1317,11 +1325,12 @@
       }, HOLD_DRAG_MS);
     }
   });
-  // A queue is redrawn whole when anything in it changes: the held queued tile is found again by its Job
-  // (its active tile, once it starts).
+  // The board is redrawn when anything in it changes: the held tile is found again by its Job (a queued one's active
+  // tile, once it starts; an active one the press itself moved on).
   function sameTile(el) {
-    if (!el || el.isConnected || !el.matches('.qtile[data-job]')) return el;
-    const now = $('board').querySelector('.qtile[data-job="' + el.dataset.job + '"], .job[data-job="' + el.dataset.job + '"] > .job-follow');
+    if (!el || el.isConnected || !el.matches('.qtile[data-job], .job-follow')) return el;
+    const id = el.dataset.job || el.dataset.followUp;
+    const now = $('board').querySelector('.qtile[data-job="' + id + '"], .job[data-job="' + id + '"] > .job-follow');
     return now && now.offsetParent ? now : null; // null: it moved to a column the phone does not show
   }
   function longPress(pressed) {
@@ -1354,7 +1363,7 @@
     } else if (g.done || g.swipe) suppressClickUntil = Date.now() + 500;
   });
   $('board').addEventListener('pointercancel', function (ev) { if (gesture && ev.pointerId === gesture.id) { clearTimeout(gesture.timer); gesture = null; } });
-  // The click that ends a swipe, a long-press or a hold-drag is not a Follow Up.
+  // The click that ends a swipe, a long-press or a hold-drag does nothing.
   $('board').addEventListener('click', function (ev) {
     if (Date.now() < suppressClickUntil) { suppressClickUntil = 0; ev.preventDefault(); ev.stopImmediatePropagation(); }
   }, true);

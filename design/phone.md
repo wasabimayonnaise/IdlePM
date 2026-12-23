@@ -43,7 +43,7 @@ References (plain HTML, open directly in a browser):
 - A drafted dimension line along the active slots shows the real slot count ("4 SLOTS").
 
 **Touch.**
-- Tap a tile: Follow Up, as on desktop.
+- Tap a tile: Follow Up, as on desktop. It counts when the finger lands (Build 20): a finger that slides a little and a second thumb both count, and so does the landing of a long press or a swipe that starts on a tile (once).
 - Long-press an active tile: show its details. This replaces the hover tooltip.
 - Queued tiles: hold, then drag. Only while paused. The column auto-scrolls when the dragged tile nears its top or bottom edge. A plain swipe still scrolls.
 - Dropping above the divider still means "plays next".

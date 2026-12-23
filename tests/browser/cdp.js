@@ -108,6 +108,10 @@ class Page {
   async touchDown(x, y) { this.touchAt = [Math.round(x), Math.round(y)]; await this.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: this.touchAt[0], y: this.touchAt[1], id: 1 }] }); }
   async touchMove(x, y) { this.touchAt = [Math.round(x), Math.round(y)]; await this.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: this.touchAt[0], y: this.touchAt[1], id: 1 }] }); }
   async touchUp() { await this.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); }
+  // Several fingers at once: finger n (0, 1, ...) is pressed and lifted on its own (every event names all fingers still down).
+  async fingers(type) { await this.send('Input.dispatchTouchEvent', { type, touchPoints: Object.keys(this.touching).map((n) => ({ x: this.touching[n][0], y: this.touching[n][1], id: Number(n) + 1 })) }); }
+  async fingerDown(n, x, y) { this.touching = this.touching || {}; this.touching[n] = [Math.round(x), Math.round(y)]; await this.fingers('touchStart'); }
+  async fingerUp(n) { delete this.touching[n]; await this.fingers('touchEnd'); }
   async tap(x, y) { await this.touchDown(x, y); await this.touchUp(); }
   async doubleTap(x, y) { await this.tap(x, y); await sleep(90); await this.tap(x, y); }
   async key(name) {

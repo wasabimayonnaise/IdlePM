@@ -458,7 +458,7 @@ flows['new-run'] = async function (env) {
 
 flows['follow-up'] = async function (env) {
   const g = await env.game();
-  await g.startWeek1('seed=4&week=6000'); // long week: natural progress in a moment is tiny next to one click (worth half as much since 19.0)
+  await g.startWeek1('seed=4&week=6000'); // long week: natural progress in a moment is tiny next to one click 
   // An active Job whose nearest unit has plenty of work left, so one click cannot finish it.
   const pick = await g.waitFor(() => {
     const s = window.idlePMState;
@@ -1877,7 +1877,7 @@ flows['phone-board'] = async function (env) {
   await sleep(250);
   const n1 = await g.run(inputCount), p1 = (await g.run(pageProgress))[tile.id];
   env.check(tip.shown && tip.text.length > 10, 'a long press on a tile shows its details (' + tip.text.slice(0, 70) + ')');
-  env.check(n1 === n0, 'the long press is not a Follow Up (inputs ' + n0 + ' -> ' + n1 + ')');
+  env.check(n1 === n0 + 1, 'the long press counts once, as it lands (Build 20), and not again when it is let go (inputs ' + n0 + ' -> ' + n1 + ')');
   env.check(!(await g.run(() => document.querySelector('[data-test="tooltip"]').hidden)), 'the details stay up after the finger lifts');
   await g.tap('stage-tab', 0);
   env.check(await g.run(() => document.querySelector('[data-test="tooltip"]').hidden), 'the next touch puts the details away');
@@ -6618,7 +6618,103 @@ flows['issues-old-saves'] = async function (env) {
   await abShot(env, g, saved, 'stats-covered-odd');
   if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
 };
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
+// ---------- Build 20: a press counts when it lands (design/jobs.md, section 8) ----------
+// The mouse, at 1440 x 900: a click is one Follow Up, counted while the button is still down; what happens after (let go
+// beside the tile, let go late) adds nothing; a queued tile's grip still drags.
+function pageTilePoint(stage, fx) {
+  const b = Array.from(document.querySelectorAll('[data-test="stage-' + stage + '"] [data-test="job-follow"]')).find((e) => e.offsetParent);
+  if (!b) return null;
+  const r = b.getBoundingClientRect();
+  return { x: Math.round(r.left + r.width * (fx || 0.5)), y: Math.round(r.top + r.height / 2), id: b.closest('[data-test="job"]').getAttribute('data-job') };
+}
+const pageQueueIds = (stage) => window.IdlePM.engine.queueOrder(window.idlePMState, stage).filter((j) => window.IdlePM.engine.activeCount(j) === 0).map((j) => j.id);
+flows['press-counts'] = async function (env) {
+  const g = await env.game();
+  await g.startWeek1('seed=4&week=6000&issueChance=0');
+  const count = () => g.run(inputCount), mouse = () => g.run(() => window.idlePMState.stats.input.mouse);
+  const t = await g.waitFor(pageTilePoint, ['ce'], 15000, 'an active Capacity Engineering tile');
+  let n = await count();
+  const step = async (want, what) => { await sleep(120); const now = await count(); env.check(now === n + want, what + ' (' + n + ' -> ' + now + ')'); n = now; };
+  const m0 = await mouse();
+  await g.page.click(t.x, t.y); await step(1, 'a normal click counts once');
+  env.check(await mouse() === m0 + 1, 'as a mouse Follow Up, not a keyboard one');
+  await g.page.down(t.x, t.y); await step(1, 'a press counts while the button is still down');
+  await sleep(1000);
+  await g.page.up(); await step(0, 'letting go a second later adds nothing');
+  await g.page.down(t.x, t.y); await step(1, 'a second press counts');
+  await g.page.move(t.x, t.y - 300); await g.page.up(); await step(0, 'let go beside the tile: still that one');
+  await g.page.doubleClick(t.x, t.y); await step(2, 'a double click counts twice');
+  await g.page.tripleClick(t.x, t.y); await step(3, 'three quick clicks count three times');
+  await g.run((id) => document.querySelector('[data-test="job"][data-job="' + id + '"] [data-test="job-follow"]').click(), t.id);
+  await step(1, 'a click without a press (a key, a screen reader) counts once');
+  // A queued tile still drags by its grip, and that is no Follow Up.
+  await g.click('pause');
+  await g.waitFor(() => window.idlePMState.paused, [], 3000, 'paused');
+  const q = await g.run(pageQueueIds, 'ce');
+  env.check(q.length >= 2, 'two Jobs wait in Capacity Engineering (' + q.join(' ') + ')');
+  await dragTo(g, await g.run(pageGripPoint, 'ce', q[1]), await g.run(pageItemPoint, 'ce', q[0], 0.2));
+  await g.page.up(); await sleep(150);
+  const q2 = await g.run(pageQueueIds, 'ce');
+  env.check(q2[0] === q[1] && q2[1] === q[0], 'a queued tile dragged by its grip moves up: ' + q.join(' ') + ' -> ' + q2.join(' '));
+  await step(0, 'a drag is not a Follow Up');
+};
+// Fingers, on a phone: two at once, a sliding one, a long press, a swipe and a held queued tile.
+async function phonePresses(env, size) {
+  const at = ' at ' + size.join('x'), g = await mobileGame(env, size, 'seed=4&week=6000&issueChance=0');
+  g.touch = true;
+  await g.waitScreen('opening');
+  await g.tap('opening-pick', 0, 'dialog'); await g.tap('opening-take');
+  await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await g.tap('main-action');
+  await g.waitFor(() => window.idlePMState.phase === 'running', [], 5000, 'week running');
+  const count = () => g.run(inputCount), tab = async () => (await g.run(pagePhoneStage)).tab;
+  await g.waitFor(pageTilePoint, ['ce'], 15000, 'an active Capacity Engineering tile');
+  let n = await count();
+  const step = async (want, what) => { await sleep(120); const now = await count(); env.check(now === n + want, what + at + ' (' + n + ' -> ' + now + ')'); n = now; };
+  const left = await g.run(pageTilePoint, 'ce', 0.3), right = await g.run(pageTilePoint, 'ce', 0.7);
+  await g.page.tap(left.x, left.y); await step(1, 'a tap counts once');
+  await g.page.fingerDown(0, left.x, left.y);
+  await g.page.fingerDown(1, right.x, right.y); await step(2, 'two fingers down at the same time count as two');
+  await g.page.fingerUp(1); await g.page.fingerUp(0); await step(0, 'lifting them adds nothing');
+  // Two thumbs in turn, each landing before the other is lifted.
+  await g.page.fingerDown(0, left.x, left.y);
+  for (let i = 0; i < 3; i++) { await g.page.fingerDown(1, right.x, right.y); await g.page.fingerUp(0); await g.page.fingerDown(0, left.x, left.y); await g.page.fingerUp(1); }
+  await g.page.fingerUp(0); await step(7, 'two thumbs in turn: every landing counts');
+  await g.swipe(left.x, left.y, left.x + 18, left.y + 10, 4); await step(1, 'a finger that slides a little counts once');
+  env.check(await tab() === 'ce', 'and does not change the column' + at);
+  // A long press: the details open; the press counted as it landed, the release adds nothing.
+  await g.page.touchDown(left.x, left.y); await sleep(750);
+  const tip = await g.run(() => { const t = document.querySelector('[data-test="tooltip"]'); return t.hidden ? '' : t.textContent; });
+  await step(1, 'a long press counts as it lands');
+  await g.page.touchUp(); await step(0, 'and not again when it is let go');
+  env.check(tip.length > 10, 'a long press opens the details' + at + ' (' + tip.slice(0, 60) + ')');
+  // A swipe over the tile changes the column.
+  await g.swipe(right.x, right.y, right.x - 130, right.y + 6, 8); await sleep(350);
+  env.check(await tab() === 'design', 'a swipe that starts on a tile still opens the next column' + at + ' (' + await tab() + ')');
+  await step(1, 'and counts once, as it landed');
+  await g.tap('stage-tab', 0);
+  // A queued tile, held and dragged while paused.
+  await g.tap('pause');
+  await g.waitFor(() => window.idlePMState.paused, [], 3000, 'paused');
+  if (await g.count('queue-deck', 'stage-ce')) await g.tap('queue-deck', 0, 'stage-ce');
+  const q = await g.run(pageQueueIds, 'ce');
+  env.check(q.length >= 2, 'two Jobs wait' + at + ' (' + q.join(' ') + ')');
+  const box = (id) => g.run((j) => { const e = document.querySelector('[data-test="stage-ce"] [data-test="queue-job"][data-job="' + j + '"]'), r = e.getBoundingClientRect(); return { x: Math.round(r.left + r.width * 0.65), y: Math.round(r.top + r.height / 2), top: Math.round(r.top) }; }, id);
+  await g.run((j) => document.querySelector('[data-test="stage-ce"] [data-test="queue-job"][data-job="' + j + '"]').scrollIntoView({ block: 'center' }), q[1]);
+  const from = await box(q[1]);
+  await g.page.touchDown(from.x, from.y); await sleep(600);
+  const lifted = await g.run(() => !!document.querySelector('.drag-ghost'));
+  for (let i = 1; i <= 6; i++) { await g.page.touchMove(from.x, from.y + ((await box(q[0])).top + 4 - from.y) * i / 6); await sleep(30); }
+  await g.page.touchUp(); await sleep(200);
+  const q2 = await g.run(pageQueueIds, 'ce');
+  env.check(lifted && q2[0] === q[1], 'a held queued tile can still be dragged' + at + ': ' + q.join(' ') + ' -> ' + q2.join(' '));
+  await step(0, 'which is not a Follow Up');
+}
+[[320, 640], [375, 667], [390, 844], [412, 915]].forEach((size) => {
+  flows['phone-press-counts-' + size[0]] = (env) => phonePresses(env, size);
+});
+
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'press-counts', 'phone-press-counts-320', 'phone-press-counts-375', 'phone-press-counts-390', 'phone-press-counts-412', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
   'start-first', 'start-continue', 'start-newrun', 'start-replace', 'start-play-seed', 'start-skip', 'start-popups', 'start-menu', 'start-menu-import',
   'cut-corners', 'messages-no-push', 'one-line-labels', 'hover-and-speeds', 'step1-fixes', 'phone-step1-fixes', 'popup-scrollbar', 'special-jobs', 'special-rework', 'phone-special', 'escalation-look', 'escalation-narrow', 'escalation-pile', 'phone-escalation', 'phone-escalation-2', 'golden-look', 'golden-narrow', 'phone-golden', 'phone-golden-2', 'rework-look', 'rework-sizes', 'phone-rework', 'phone-rework-2'];
 // Opt-in (17.0 step 7; not in the default run): draft-fit (about 7 minutes; run it when card layouts change and once before a
@@ -7336,7 +7432,7 @@ const pageBossClick = (n) => { for (let i = 0; i < (n || 1); i++) document.query
 // A picture of the effects at one moment: a still copy of them is held while the picture is taken (it can take two seconds).
 async function fxShot(env, g, saved, name, ms, hits) { // hits: with this many clicks landing first
   if (!env.shots) return;
-  await g.run((ms, hits) => { for (let i = 0; i < (hits || 0); i++) { const t = document.querySelector('.tile.sp-escalation'), r = t.getBoundingClientRect(); t.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: r.left + r.width * (.25 + .25 * i), clientY: r.top + r.height * (.75 - .2 * i) })); }
+  await g.run((ms, hits) => { for (let i = 0; i < (hits || 0); i++) { const t = document.querySelector('.tile.sp-escalation'), r = t.getBoundingClientRect(); t.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, pointerType: 'mouse', clientX: r.left + r.width * (.25 + .25 * i), clientY: r.top + r.height * (.75 - .2 * i) })); }
     const l = document.querySelector('#fx-layer'), c = l.cloneNode(false); c.id = 'fx-still'; c.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:31;overflow:hidden';
     Array.from(l.children).forEach((e) => { e.getAnimations().forEach((a) => { a.pause(); a.currentTime = Math.min(e.classList.contains('sfx-spark') ? 50 : ms, a.effect.getTiming().duration * .9); }); const cs = getComputedStyle(e), k = e.cloneNode(true); k.style.transform = cs.transform; k.style.opacity = cs.opacity; k.style.animation = 'none'; c.append(k); }); l.style.visibility = 'hidden'; document.body.append(c); }, ms, hits);
   await abShot(env, g, saved, name); await g.run(() => { document.querySelector('#fx-still').remove(); const l = document.querySelector('#fx-layer'); l.style.visibility = ''; Array.from(l.children).forEach((e) => e.getAnimations().forEach((a) => a.play())); });
@@ -7513,7 +7609,7 @@ const pageGoldClick = (n) => { for (let i = 0; i < (n || 1); i++) document.query
 const pageMakeGold = () => { const s = window.idlePMState, j = s.jobs.find((x) => !x.special && x.stage === 'ce' && x.cur && x.cur.active); j.special = 'golden'; j.meter = 0; j.cur.work = 60; return j.id; };
 async function goldShot(env, g, saved, name, ms, hits) {
   if (!env.shots) return;
-  if (hits) await g.run((n) => { for (let i = 0; i < n; i++) { const t = document.querySelector('.tile.sp-golden'), r = t.getBoundingClientRect(); t.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: r.left + r.width * (.25 + .25 * i), clientY: r.top + r.height * (.8 - .2 * i) })); } }, hits);
+  if (hits) await g.run((n) => { for (let i = 0; i < n; i++) { const t = document.querySelector('.tile.sp-golden'), r = t.getBoundingClientRect(); t.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, pointerType: 'mouse', clientX: r.left + r.width * (.25 + .25 * i), clientY: r.top + r.height * (.8 - .2 * i) })); } }, hits);
   await fxShot(env, g, saved, name, ms);
 }
 async function goldTo(g, stage) { for (let i = 0; i < 60; i++) { if (await g.run((stage) => { const j = window.idlePMState.jobs.find((x) => x.special === 'golden'); if (!j || j.stage === stage || j.stage === 'cleared') return true; // Its own work, and while it waits the work of the Jobs in front.
@@ -7528,7 +7624,7 @@ async function goldenLook(env, sizes) {
     const added = await g.run(() => { const j = window.idlePMState.jobs.find((x) => x.special === 'golden'), p = j.cur.progress; document.querySelector('.tile.sp-golden').click(); return j.cur.progress - p; }); v = await g.run(pageGold); const gain = '+' + Math.round(v.view.per * 3 * 10) / 10 + ' gold'; env.check(v.meter === 3 && v.hits.includes(gain) && v.sparks >= 5 && v.moving >= 1 && added < 0.05, at + 'a hit: the bonus gained, sparks, a jolt, no work ' + JSON.stringify([added, v.hits, gain, v.sparks, v.moving]));
     await sleep(900); await g.run(pageGoldSet, { meter: 265 }); await sleep(250); await g.run(pageGoldClick); v = await g.run(pageGold); env.check(v.pop === 'gold-pop' && !v.third && v.sparks > 20, at + 'a third of the meter: the multiplier jumps, no number over the tile, a bigger burst (' + v.sparks + ')'); await sleep(700); v = await g.run(pageGold); env.check(v.pop === 'none', at + 'for a moment');
     // The bonus numbers never touch the multiplier, wherever the click lands.
-    const cover = await g.run(async () => { const t = document.querySelector('.tile.sp-golden'), r = t.getBoundingClientRect(); let n = 0, seen = 0; for (const [x, y] of [[.1, .55], [.2, .7], [.15, .9], [.5, .8], [.9, .6]]) { t.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: r.left + r.width * x, clientY: r.top + r.height * y })); for (let i = 0; i < 6; i++) { await new Promise((f) => setTimeout(f, 50)); const m = document.querySelector('.tile.sp-golden .g-mult strong').getBoundingClientRect(); document.querySelectorAll('.fx-bubble.gold').forEach((b) => { const q = b.getBoundingClientRect(); seen++; if (q.left < m.right && q.right > m.left && q.top < m.bottom && q.bottom > m.top) n++; }); } } return [n, seen]; }); env.check(cover[0] === 0 && cover[1] > 10, at + 'the bonus numbers stay off the multiplier ' + cover);
+    const cover = await g.run(async () => { const t = document.querySelector('.tile.sp-golden'), r = t.getBoundingClientRect(); let n = 0, seen = 0; for (const [x, y] of [[.1, .55], [.2, .7], [.15, .9], [.5, .8], [.9, .6]]) { t.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, pointerType: 'mouse', clientX: r.left + r.width * x, clientY: r.top + r.height * y })); for (let i = 0; i < 6; i++) { await new Promise((f) => setTimeout(f, 50)); const m = document.querySelector('.tile.sp-golden .g-mult strong').getBoundingClientRect(); document.querySelectorAll('.fx-bubble.gold').forEach((b) => { const q = b.getBoundingClientRect(); seen++; if (q.left < m.right && q.right > m.left && q.top < m.bottom && q.bottom > m.top) n++; }); } } return [n, seen]; }); env.check(cover[0] === 0 && cover[1] > 10, at + 'the bonus numbers stay off the multiplier ' + cover);
     await g.run(pageGoldSet, { meter: 480 }); await sleep(900); v = await g.run(pageGold); fit = await g.run(pageBossFit); env.check(v.g === '0.60' && v.size > size && !fit.out.length, at + 'it grows with the meter ' + JSON.stringify([v.g, size, v.size, fit.out])); await g.run(pageGoldSet, { meter: 530 }); await sleep(250); if (wide) await goldShot(env, g, saved, 'golden-mid-desktop', 130, 3); await sleep(700);
     await g.run(pageGoldSet, { meter: 798 }); await sleep(200); await g.run(pageGoldClick); v = await g.run(pageGold); env.check(/^×3 GOLDEN/i.test(v.band) && v.flash && v.shake === 1 && v.sparks > 20, at + 'x3: ' + v.band); if (wide) await fxShot(env, g, saved, 'golden-x3-desktop', 220); await sleep(1900);
     v = await g.run(pageGold); fit = await g.run(pageBossFit); env.check(/★ GOLDEN MAXED/i.test(v.text) && /×3 /.test(v.text) && /CLICK TO SPEED UP/i.test(v.text) && v.anim === 'gold-shine 1s' && !fit.out.length, at + v.text + JSON.stringify(fit.out)); const before = v.progress; await g.run(pageGoldClick); v = await g.run(pageGold); env.check(v.progress > before && v.hits.some((x) => /min$/.test(x)) && !v.sparks, at + 'then a click is a normal Follow Up ' + v.hits);

@@ -687,11 +687,11 @@
     weeksPerMonth: 4,
     weekSeconds: 120,
     // Follow Up clicks count in game time. A click credits workDaysPerClickAt1x x the current speed, so clicking at a
-    // steady pace (per real second) credits the same work per game week at every speed. 0.002 workdays (1.2 work
-    // minutes) at slow, 1.6 minutes at medium, 3.2 at fast. Automatic clicks (line D, Crew Check-In) run in game time too:
-    // their rate is per second of game time and each is worth the slow value. Build 19 halved this one constant (it was
-    // 0.004) as the week went from 60 to 120 game seconds, so the work clicks do in a game week stayed the same.
-    followUp: { workDaysPerClickAt1x: 0.002 },
+    // steady pace (per real second) credits the same work per game week at every speed. 0.01 workdays (6 work
+    // minutes) at slow, 8 minutes at medium, 16 at fast. Automatic clicks (line D, Crew Check-In) run in game time too:
+    // their rate is per second of game time and each is worth the slow value. Build 20 made a click worth five times as
+    // much (it was 0.002). Hits on Special Jobs have their own values (special, below) and did not change.
+    followUp: { workDaysPerClickAt1x: 0.01 },
     // After a won year: next goal = last goal x goalGrowth + overshootShare x (raw passings - last goal), rounded to
     // roundTo. The twelve monthly base goals scale by the same factor and keep their shape.
     years: { goalGrowth: 1.3, overshootShare: 0.5, roundTo: 10 },

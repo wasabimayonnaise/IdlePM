@@ -25,7 +25,7 @@ Numbers marked *(Balance)* are the ones to tune. The code is in `src/config.js` 
 
 - A week lasts **120 / 90 / 45 real seconds** at slow / medium / fast (`weekSeconds` 120, `timeSpeeds` 1, 4/3, 8/3).
 - **The player never sees a multiplier for speed.** The speed button shows one, two or three arrows, and its tooltip the week's length in seconds. Its accessible name is "Speed: slow / medium / fast". The title block's Scale cell reads `1:1`.
-- A click on a normal Job adds 0.002 workdays × the speed (`workDaysPerClickAt1x`), before the milestone's click bonuses.
+- A click on a normal Job adds 0.01 workdays × the speed (`workDaysPerClickAt1x`; 0.002 until Build 20), before the milestone's click bonuses.
 - **Older saves** keep their place in the week (same day and hour). 1× becomes slow, 1.5× medium, 3× and 5× fast. Times recorded at the old speeds are listed as "Older speeds".
 
 ---

@@ -7,7 +7,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  // A simulated workday is 10 work hours: a click at slow speed (0.002 workdays) is 1.2 work minutes, at fast 3.2 (see config followUp).
+  // A simulated workday is 10 work hours: a click at slow speed (0.01 workdays) is 6 work minutes, at fast 16 (see config followUp).
   const MINUTES_PER_WORKDAY = 600;
   const MAX_BUBBLES = 12;
   const MINUS = '−'; // real minus sign, not a hyphen
@@ -16,7 +16,7 @@
   // Returns null when nothing was credited (no bubble).
   function creditLabel(workDays) {
     if (!(workDays > 0)) return null;
-    // Under 10 minutes one decimal (1.2, 1.6, 3.2 at slow, medium, fast), from 10 up whole minutes.
+    // Under 10 minutes one decimal (6 and 8 at slow and medium), from 10 up whole minutes (16 at fast).
     const minutes = workDays * MINUTES_PER_WORKDAY;
     if (minutes < 0.05) return MINUS + '<0.1 min';
     if (minutes < 9.95) return MINUS + String(Math.round(minutes * 10) / 10) + ' min';
