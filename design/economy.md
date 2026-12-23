@@ -176,6 +176,7 @@ The game never shows the words tap, amplifier, splitter, terminator, fiber node,
 
 - **Scope:**
   - Every unlock affects **only its own milestone**.
+  - Capacity Engineering and Design come before a Job's housings are known, so their unlocks go by its passings (Small and Big Jobs, `design/jobs.md` section 9).
   - The exceptions are ends that change drafts, perk slots or tokens, because those aren't tied to a milestone.
 - **Abilities** (`design/abilities.md`):
   - Abilities have cooldowns in weeks.
@@ -258,7 +259,7 @@ The price of the next step, in bonus passings, with *n* = the levels already own
 | ○ Load Study Templates | CE +4% speed per level |
 | □ Desk Follow-Ups | Clicks on CE Jobs +10% per level |
 | ▷ Second Analyst | +1 permanent CE slot |
-| ⬡ Single-Drop Path | Single-housing Jobs +6% faster in CE per level |
+| ⬡ Single-Drop Path | Small Jobs (150 passings or fewer; Build 20, by housings before) +6% faster in CE per level |
 | ○ Queue Sweep | Jobs that waited 1+ day in the CE queue +8% faster per level |
 | ▷ Capacity Planner | **Renamed in Build 15.0** (it was Desk Autopilot, the auto-clicker, now line D's circle): +3 to the caps of the upgrades after it |
 | ◎ Capacity Lead | Drafts offer 4 cards instead of 3 |
@@ -271,7 +272,7 @@ The price of the next step, in bonus passings, with *n* = the levels already own
 | □ Lessons Learned | After a CE Risky loss, the next CE Job is +10% faster per level |
 | ◎ Post-Mortem | **New in Build 13 (branch 2's own end).** After a CE Risky loss, the next CE issue costs half |
 | ⬡ Closeout Push | The last 20% of each Job's CE work goes +8% faster per level |
-| ○ Sign-off Pay | Bonus passings per multi-housing Job finishing CE, once per Job, more per level |
+| ○ Sign-off Pay | Bonus passings per Big Job (over 150 passings) finishing CE, once per Job, more per level |
 | ▷ Hub Batching | Same-hub Jobs in the CE queue line up back to back. The second needs 10% less CE work. |
 | □ Headroom | Jobs finishing CE deliver +1% raw passings per level |
 | ▷ Node Split Program | **Ability: Node Split** (every 5 weeks): the next 5 Jobs to finish CE get +25% passings |
@@ -313,8 +314,8 @@ Capacity Engineering's 35 cards (23 year perks, 12 week cards) and their final v
 | ○ CAD Templates | Design +4% speed per level |
 | □ Hotkeys | Clicks on Design Jobs +10% per level |
 | ▷ Second Drafter | +1 permanent Design slot |
-| ⬡ Simple Route Path | Single-housing Jobs +6% faster in Design per level |
-| ○ Block Library | Multi-housing Jobs +5% faster in Design per level |
+| ⬡ Simple Route Path | Small Jobs (150 passings or fewer) +6% faster in Design per level |
+| ○ Block Library | Big Jobs (over 150 passings) +5% faster in Design per level |
 | ▷ CAD Station | **Renamed in Build 15.0** (it was Batch Plot, the auto-clicker, now line D's circle): +3 to the caps of the upgrades after it |
 | ◎ Design Lead | One free reroll at each month close (no token used) |
 | □ Walkout Notes | Issue-added Design work −8% per level |
@@ -326,10 +327,10 @@ Capacity Engineering's 35 cards (23 year perks, 12 week cards) and their final v
 | □ Passing Protection | Design Risky losses that cost passings cost 3% less per level |
 | ◎ Contingency Route | **New in Build 13 (branch 2's own end).** Design Risky losses never cost passings |
 | ⬡ Plot Review | The last 20% of each Job's Design work goes +8% faster per level |
-| ○ Approval Pay | Bonus per multi-housing Job finishing Design, once per Job |
+| ○ Approval Pay | Bonus per Big Job (over 150 passings) finishing Design, once per Job |
 | ▷ Typical Section | Each Design Job after the first in a week needs 2% less work, up to 10% |
 | □ Efficient Route | Jobs finishing Design deliver +1% raw passings per level |
-| ▷ Value Engineering | **Ability: Redesign** (every 5 weeks): the 2 Jobs in Design with the most housings get +30% passings |
+| ▷ Value Engineering | **Ability: Redesign** (every 5 weeks): the 2 Jobs in Design with the most passings get +30% passings |
 | ◎ Design Standards | Design perks +10%; each further level +5% *(Balance; 15.1: it no longer gives a perk slot; built in 16.0)* |
 | ○ Batch Plot | **Line D.** Turns on the Design auto-clicker: 0.25 clicks a second per level at slow speed, faster at the faster speeds. It clicks the oldest active Design Job, each click worth a full Follow Up. **(Build 15.0; Build 14's auto-clicker triangle)** |
 | □ Script Library | Design auto-clicks are worth 15% more per level. **(Build 15.0; new)** |

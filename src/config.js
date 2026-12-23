@@ -19,12 +19,15 @@
   // slot, rule 16), issueWork (issue-added work cut), onStart (when a Job first starts the milestone), onStageFinish
   // (sign-off pay), auto (auto-click rate), scoring (Fiscal Close weekly lines; clearWeight: clears this week count this many
   // times, rule 17), issueOdds (cancelPct / addPct on the coming week's issue plan, or on one named issue: template, rule 13),
-  // queueOrder (where a Job entering the milestone's queue is placed: smallestFirst / multiFirst, rule 4).
+  // queueOrder (where a Job entering the milestone's queue is placed: fewestPassings / multiFirst, rule 4).
   // A numeric value is the effect's own (never raised by boosts: the downside of a card, rule 12); 'v' is the tier value.
   // Conditions (if): housings (exactly), housingsAtLeast, aged (waited 1+ work day in the queue), firstDays (the week's first
   // N days), sameHub (the milestone's last start was a Job from the same hub).
   // 8 shared mechanics x 5 milestones = 40 families (C / B / A / S values of the same effect), plus Crew Check-In and the
   // two Fiscal Close cards.
+  // size ('small' | 'big'): Capacity Engineering's and Design's own condition since Build 20 (design/jobs.md, section 9): a
+  // Job's housings are not known there yet, so their cards go by its passings.
+  const BIG_OVER = 150, SMALL_JOBS = 'Small Jobs (' + BIG_OVER + ' passings or fewer)', BIG_JOBS = 'Big Jobs (over ' + BIG_OVER + ' passings)';
   const mechanics = {
     speed: { kind: 'year', opening: true, tiers: { C: 10, B: 20, A: 35, S: 50 },
       effects: [{ hook: 'speed', type: 'speedPct', value: 'v' }],
@@ -55,6 +58,16 @@
       text: 'Jobs that waited 1+ day in the {stage} queue work {v}% faster once started.',
       trigger: 'Job queued 1+ work day before starting {stage}.' }
   };
+  // The same two mechanics, by passings.
+  const bySize = {
+    milestoneCredit: Object.assign({}, mechanics.milestoneCredit, {
+      effects: [{ hook: 'onStageFinish', type: 'signOff', value: 'v', if: { size: 'big' } }],
+      text: '+{v} bonus passings once per Big Job (over ' + BIG_OVER + ' passings) that completes {stage}. Paid when the whole Job clears.',
+      trigger: 'A Job with over ' + BIG_OVER + ' passings completes {stage}.' }),
+    smallLane: Object.assign({}, mechanics.smallLane, {
+      effects: [{ hook: 'speed', type: 'speedPct', value: 'v', if: { size: 'small' } }],
+      text: SMALL_JOBS + ' work {v}% faster in {stage}.', trigger: 'Job has ' + BIG_OVER + ' passings or fewer.' })
+  };
 
   const familyNames = {
     ce: { speed: 'Load Study Fast Track', slots: 'CE Overtime', hubStreak: 'Hub Batch Review', reworkShield: 'Survey Buffer',
@@ -72,7 +85,7 @@
   const CARD_DEFS = [];
   Object.keys(familyNames).forEach(function (stage) {
     Object.keys(mechanics).forEach(function (mech) {
-      const m = mechanics[mech];
+      const m = (stage === 'ce' || stage === 'design') && bySize[mech] || mechanics[mech];
       CARD_DEFS.push({ id: stage + '-' + mech, stage: stage, name: familyNames[stage][mech], kind: m.kind, star: false, opening: m.opening,
         tiers: m.tiers, effects: m.effects, text: m.text, trigger: m.trigger, mechanic: mech });
     });
@@ -113,8 +126,8 @@
   // step: the card's boosted value rounds to this step; lowerIsBetter: a boost lowers the value (a threshold, rule 12).
   CARD_DEFS.push(
     card('ce-stickyNote', 'ce', 'Sticky-Note Queue', 'year', curve(5, 20, 5),
-      [{ hook: 'queueOrder', type: 'place', rule: 'smallestFirst' }, { hook: 'speed', type: 'speedPct', value: 'v' }],
-      '{stage} Jobs start smallest first (fewest housings) and work {v}% faster.', 'A Job joins the {stage} queue.'),
+      [{ hook: 'queueOrder', type: 'place', rule: 'fewestPassings' }, { hook: 'speed', type: 'speedPct', value: 'v' }],
+      '{stage} Jobs start smallest first (fewest passings) and work {v}% faster.', 'A Job joins the {stage} queue.'),
     card('ce-peakSeason', 'ce', 'Peak Season Forecast', 'year', { C: 3, B: 5, A: 9, S: 12 },
       [{ hook: 'speed', type: 'perQueued', value: 'v', max: 5 }],
       '{stage} works {v}% faster for each Job waiting in its queue (up to 5 Jobs).', 'Jobs wait in the {stage} queue.'),
@@ -131,8 +144,8 @@
       [{ hook: 'onStageFinish', type: 'rawPct', value: 'v' }],
       'Jobs finishing {stage} deliver {v}% more raw passings when they clear.', 'A Job finishes {stage}.', { star: true }),
     card('ce-overbuilt', 'ce', 'Overbuilt Node', 'year', curve(10, 40, 5),
-      [{ hook: 'speed', type: 'speedPct', value: 'v', if: { housingsAtLeast: 2 } }],
-      'Multi-housing Jobs work {v}% faster in {stage}.', 'Job has 2+ housings.', { opening: true }),
+      [{ hook: 'speed', type: 'speedPct', value: 'v', if: { size: 'big' } }],
+      BIG_JOBS + ' work {v}% faster in {stage}.', 'Job has over ' + BIG_OVER + ' passings.', { opening: true }),
     card('ce-secondOpinion', 'ce', 'Second Opinion', 'year', curve(5, 20, 5),
       [{ hook: 'risky', type: 'winPct', value: 'v' }],
       'Risky choices on {stage} issues win {v}% more often (up to an 80% chance).', 'A {stage} issue.'),
@@ -223,8 +236,8 @@
       [{ hook: 'speed', type: 'speedPct', value: 'v', if: { backVisit: true } }, { hook: 'speed', type: 'speedPct', value: 'v', stage: 'permit', if: { backVisit: true } }],
       'Jobs sent back work {v}% faster in the milestone they were sent back to, for that visit.', 'A Job sent back works where it was sent.'),
     card('design-poleLoading', 'design', 'Pole Loading Shortcut', 'year', curve(10, 40, 5),
-      [{ hook: 'speed', type: 'speedPct', value: 'v', if: { housingsAtLeast: 2 } }],
-      'Multi-housing Jobs work {v}% faster in {stage}.', 'Job has 2+ housings.', { opening: true }),
+      [{ hook: 'speed', type: 'speedPct', value: 'v', if: { size: 'big' } }],
+      BIG_JOBS + ' work {v}% faster in {stage}.', 'Job has over ' + BIG_OVER + ' passings.', { opening: true }),
     card('design-satellite', 'design', 'Satellite Walkout', 'year', curve(10, 40, 5),
       [{ hook: 'issueOdds', type: 'cancelPct', value: 'v' }],
       '{stage} issues are {v}% less likely.', 'A {stage} issue is planned.'),
@@ -303,7 +316,7 @@
   );
 
   // ---------- Permitting's new cards (ArtBoards/cards-v2.md section 8, cards 7-23 and 26-35) ----------
-  // Only about 36% of Jobs need a permit: these cards act on fewer Jobs, with the same numbers (Step 0).
+  // Only some Jobs need a permit (about 63% since Build 20, 36% before): these cards act on fewer Jobs, with the same numbers.
   // More effect hooks and types (engine): issue noSendBack (the milestone's issues add workdays instead of sending the Job
   // back) and lossCut (a lost Risky choice on the named issue costs less: workdays and lost passings); risky noSendBack
   // (Ready: the next lost Risky choice that would send a Job back adds workdays instead); sentBack pay (any Job sent back
@@ -687,11 +700,11 @@
     weeksPerMonth: 4,
     weekSeconds: 120,
     // Follow Up clicks count in game time. A click credits workDaysPerClickAt1x x the current speed, so clicking at a
-    // steady pace (per real second) credits the same work per game week at every speed. 0.002 workdays (1.2 work
-    // minutes) at slow, 1.6 minutes at medium, 3.2 at fast. Automatic clicks (line D, Crew Check-In) run in game time too:
-    // their rate is per second of game time and each is worth the slow value. Build 19 halved this one constant (it was
-    // 0.004) as the week went from 60 to 120 game seconds, so the work clicks do in a game week stayed the same.
-    followUp: { workDaysPerClickAt1x: 0.002 },
+    // steady pace (per real second) credits the same work per game week at every speed. 0.01 workdays (6 work
+    // minutes) at slow, 8 minutes at medium, 16 at fast. Automatic clicks (line D, Crew Check-In) run in game time too:
+    // their rate is per second of game time and each is worth the slow value. Build 20 made a click worth five times as
+    // much (it was 0.002). Hits on Special Jobs have their own values (special, below) and did not change.
+    followUp: { workDaysPerClickAt1x: 0.01 },
     // After a won year: next goal = last goal x goalGrowth + overshootShare x (raw passings - last goal), rounded to
     // roundTo. The twelve monthly base goals scale by the same factor and keep their shape.
     years: { goalGrowth: 1.3, overshootShare: 0.5, roundTo: 10 },
@@ -750,7 +763,8 @@
       { id: 'activation', name: 'Activation', level: 'housing', slots: 2, speed: 1 }
     ],
 
-    // Limits for generated Jobs. Ranges are [min, max]; housing-stage work is per housing.
+    // Limits for generated Jobs. Ranges are [min, max]; housing-stage work is per housing. Since Build 20 housings and passings come
+    // from jobRules, and it scales the Permitting and Construction work and sets Activation's.
     jobGen: {
       idStart: 25001,
       hubs: ['North Yard', 'South Hub', 'East Ridge', 'West Gate'],
@@ -763,6 +777,34 @@
       workDays: { ce: [0.5, 1.25], design: [0.75, 1.75], permit: [1, 2.5], construction: [0.75, 1.75], activation: [0.25, 0.6] }
     },
 
+    // How a year's Jobs are made (Build 20; design/jobs.md). All Balance; none of it is a field rule. A pair is [least, most].
+    jobRules: {
+      total: 46500,                  // every year's scheduled Jobs add up to this
+      // One to four housings, by weight; the weights of 2+ are multiplied by bigYear, somewhere in its range each year.
+      housings: { weights: [65, 24, 9, 2], bigYear: [0.7, 1.3] },
+      // Passings of one housing: log-normal (sigma for Jobs of 1 / 2 / 3 / 4 housings), kept in range, then scaled to the
+      // total; min: the least a Job has. split: each housing's part of an even share.
+      passings: { mean: 105, sigma: [0.75, 0.45, 0.33, 0.3], range: [12, 420], min: 8, split: [0.8, 1.2] },
+      busy: { swing: [0.05, 0.35], calmAfter: 40, calm: 0.3 }, // busier and quieter months; after calmAfter weeks, that much of the swing
+      starter: { passings: [57, 133] },                        // per housing; on top of the total (as the reserve's Jobs are)
+      reserve: { weights: [70, 30], passings: [80, 150] },
+      lines: { aerial: 35, underground: 35, mixed: 30 },
+      // A hidden number per housing that only sets times. It is never shown or named in the game.
+      load: { none: 0.12, perPassings: 13, vary: [0.6, 1.4], range: [1, 24] },
+      housingsAt: 0.5, // Design this far done: the housings are known
+      // What Design finds in a housing: a chance, plus more of it the nearer its passings are to bigAt (fiber: 1 / 2+ housings).
+      design: { bigAt: 260, fiber: [0.16, 0.36], fiberBig: 0.3, coax: 0.1, coaxBig: 0.45, pedestal: 0.62 },
+      permits: { bore: 0.9, vault: 0.25, overlash: 0.9, power: 0.2, traffic: 0.2, bus: 0.07, streetcar: 0.05, privateProperty: 0.25, most: 3 },
+      // Permitting: jobGen's range x permit x (1 + permitMore for each permit after the first). Construction, a housing:
+      // jobGen's range x (1 + underground, halved for both) x (size[0] + size[1] x passings / sizeAt, up to sizeMax) x (base +
+      // what Design found) x construction, the main difficulty dial. Activation, a housing: activation + activationPerLoad x load.
+      work: { permit: 0.62, permitMore: 0.35, underground: 0.5, size: [0.5, 0.5], sizeAt: 100, sizeMax: 2.4, base: 0.5, fiber: 0.64, coax: 0.4, pedestal: 0.28,
+        construction: 0.938, activation: 0.16, activationPerLoad: 0.05 },
+      bigOver: BIG_OVER // Capacity Engineering and Design: a Big Job has more passings than this, a Small Job this many or fewer
+    },
+
+    // enabled: Jobs come with a scope that Design finds. housingWeights, passingBands and permitReview are Build 19's Jobs: a
+    // run saved before Build 20 finishes its year with them.
     scopedJobs: {
       enabled: true,
       housingWeights: [50, 30, 15, 5],

@@ -383,13 +383,14 @@ const flows = {};
 
 flows['unit-tests'] = async function (env) {
   const page = await env.page();
-  await page.goto(fileUrl('tests.html'), 120000); // the unit tests run while the page loads (Firefox's goto has no limit)
+  await page.goto(fileUrl('tests.html'), 280000); // the unit tests run while the page loads (Firefox's goto has no limit)
   const g = new Game(env, page);
-  const text = await g.waitFor(() => { const t = document.getElementById('summary').textContent; return t !== 'running...' && t; }, [], 120000, 'unit test summary');
+  const text = await g.waitFor(() => { const t = document.getElementById('summary').textContent; return t !== 'running...' && t; }, [], 280000, 'unit test summary');
   const m = /(\d+)\/(\d+) passed/.exec(text);
   env.check(m && m[1] === m[2], 'tests.html reports ' + text);
   env.note(text);
 };
+flows['unit-tests'].timeout = 300000; // 400 tests, among them whole years: 93 s in Firefox on a quiet machine
 
 flows['load'] = async function (env) {
   const g = await env.game();
@@ -458,7 +459,7 @@ flows['new-run'] = async function (env) {
 
 flows['follow-up'] = async function (env) {
   const g = await env.game();
-  await g.startWeek1('seed=4&week=6000'); // long week: natural progress in a moment is tiny next to one click (worth half as much since 19.0)
+  await g.startWeek1('seed=4&week=6000'); // long week: natural progress in a moment is tiny next to one click 
   // An active Job whose nearest unit has plenty of work left, so one click cannot finish it.
   const pick = await g.waitFor(() => {
     const s = window.idlePMState;
@@ -746,6 +747,7 @@ async function dragTo(g, from, to) {
 }
 flows['queue'] = async function (env) {
   const g = await env.game();
+  await g.page.viewport(1440, 1200); // room for three queued tiles under the working ones (Build 20's tiles have a drawing)
   await g.startWeek1('seed=4&week=600');
   await g.waitFor((ids) => ids.some((x) => document.querySelectorAll('[data-test="stage-' + x + '"] .queue-tiles [data-test="queue-job"]').length >= 3), [STAGE_IDS], 15000, 'a stage with 3+ queued tiles');
   await sleep(300);
@@ -842,7 +844,7 @@ flows['queue'] = async function (env) {
   const deck = await g.run((st) => { const d = document.querySelector('[data-test="stage-' + st + '"] [data-queue-toggle]'); return d ? d.textContent : null; }, stage);
   env.check(deck && new RegExp('QUEUE \\+' + (q.waiting.length - q.tiles.length) + '$').test(deck), 'the deck counts the hidden Jobs: ' + deck);
   await g.click('queue-deck', await g.run((st) => Array.from(document.querySelectorAll('[data-test="queue-deck"]')).findIndex((d) => d.getAttribute('data-queue-toggle') === st), stage));
-  q = await g.run(pageQueue, stage);
+  for (let i = 0; i < 10; i++) { q = await g.run(pageQueue, stage); if (q.listed.length && q.listed.join() === q.waiting.slice(q.tiles.length).join()) break; await sleep(100); } // the week runs: a Job may just have moved
   env.check(q.listed.join() === q.waiting.slice(q.tiles.length).join(), 'the expanded deck lists the hidden Jobs in order');
   await g.click('queue-pause', 0, scope);
   env.check((await g.status()).paused, 'Pause to reorder pauses the week');
@@ -857,15 +859,16 @@ flows['queue'] = async function (env) {
   env.check(o.indexOf(r2) === o.indexOf(r1) - 1, 'dragging inside the deck list reorders too');
   await g.page.viewport(1440, 900, false);
   // One card per Job: a partly active Job is one tile with its waiting housings as dimmed segments, a status and a grip.
-  await g.click('pause'); // resume
-  await g.speed('fast');
-  const part = await g.waitFor(() => {
-    const E = window.IdlePM.engine, s = window.idlePMState;
-    const j = s.jobs.find((x) => x.h && E.activeCount(x) > 0 && E.jobView(s, x).queued > 0);
-    return j ? j.id : null;
-  }, [], 110000, 'a partly active Job'); // up to about half a week: 113 s at fast with these long weeks
-  await g.click('pause');
-  await sleep(300);
+  // The page plays the week on to the first one (about half a week, which took two minutes to watch).
+  const part = await g.run(() => {
+    const E = window.IdlePM.engine, s = window.idlePMState, find = () => s.jobs.find((x) => x.h && E.activeCount(x) > 0 && E.jobView(s, x).queued > 0);
+    E.resume(s, Date.now());
+    while (s.phase === 'running' && !find()) { E.advance(s, E.weekMs(s) / 400); if (s.issue) E.resolveIssue(s, 0, Date.now()); }
+    const j = find(); if (!j || s.phase !== 'running') return null;
+    E.pause(s, Date.now()); return j.id;
+  });
+  env.check(!!part, 'a partly active Job during the week: ' + part);
+  await sleep(600);
   const pv = await g.run((id) => {
     const E = window.IdlePM.engine, s = window.idlePMState, j = E.jobById(s, id), v = E.jobView(s, j);
     const card = document.querySelector('[data-test="job"][data-job="' + id + '"]');
@@ -876,11 +879,127 @@ flows['queue'] = async function (env) {
   }, part);
   env.check(!pv.queuedTile && (await g.run(pageOneCard)).length === 0, part + ' shows as one card only');
   env.check(pv.segs === pv.housings && pv.idle === pv.queued, 'one segment per housing, the ' + pv.queued + ' waiting one(s) dimmed (' + pv.segs + ' segments)');
-  env.check(new RegExp(pv.queued + ' housings? waiting · queue #' + pv.pos).test(pv.status), 'its status line: ' + pv.status);
+  env.check(new RegExp('^Queue #' + pv.pos + '$').test(pv.status), 'its status line: ' + pv.status);
   env.check(pv.grip, 'while paused it has the grip');
   env.check(!pv.cut, 'its status line fits beside the grip (not cut off)');
 };
-flows['queue'].timeout = 200000;
+
+// Queued tiles (20.0): each is as tall as its words, and as many stand in the trough as fit; the deck holds the rest. The deck is
+// opened to see how tall the first hidden Job's tile is: it must not have fitted. Running and paused give the same tiles.
+function pageQueueFit() {
+  return Array.from(document.querySelectorAll('.col .trough')).map((t) => {
+    const col = t.closest('.col'), tiles = Array.from(t.querySelectorAll('.queue-tiles .qtile')), deck = t.querySelector('[data-test="queue-deck"]'), next = t.querySelector('.queue-list .qtile');
+    // room: between the last tile and what follows it (the deck at the trough's foot, else the foot), without the gap.
+    const box = t.getBoundingClientRect(), H = parseFloat(document.getElementById('board').style.getPropertyValue('--trough-h')), over = Math.round((box.height - H) * 10) / 10;
+    const last = tiles[tiles.length - 1], from = last && last.getBoundingClientRect().bottom, room = !last ? null : Math.round((deck ? deck.getBoundingClientRect().top - 8 - from : box.top + H - 10 - from) * 10) / 10;
+    const under = tiles.map((q) => { const x = document.createRange(); x.selectNodeContents(q.querySelector('.t-name')); return Math.round((q.getBoundingClientRect().bottom - x.getBoundingClientRect().bottom) * 10) / 10; });
+    const cut = tiles.filter((q) => { const e = q.querySelector('.t-name'), j = window.IdlePM.engine.jobById(window.idlePMState, q.dataset.job); return e.scrollWidth > e.clientWidth + 1 || e.textContent !== j.name + ' · ' + j.hub; }).length;
+    return { stage: col.dataset.stage, ids: tiles.map((q) => q.dataset.job).join(), heights: tiles.map((q) => q.offsetHeight), under, cut, over, room, deck: !!deck, next: next ? next.offsetHeight : 0 };
+  }).filter((c) => c.ids || c.deck);
+}
+flows['queue-fit'] = async function (env) {
+  const saved = [], g = await env.game();
+  await g.page.viewport(1600, 950);
+  await g.startWeek1('seed=4&week=600&issueChance=0&special=0');
+  await g.run(() => { const s = window.idlePMState, E = window.IdlePM.engine; while (s.phase === 'running' && s.simMs < 0.6 * E.weekMs(s)) E.advance(s, E.weekMs(s) / 400); s.lastRealMs = Date.now(); });
+  await sleep(700);
+  if (env.shots) await abShot(env, g, saved, 'queue-desktop');
+  // Fixture: twelve more Jobs in Design's queue, with short and long names.
+  await g.run(() => {
+    const s = window.idlePMState, E = window.IdlePM.engine, from = s.jobs.find((j) => j.stage === 'design' && !E.activeCount(j));
+    for (let i = 0; i < 12; i++) s.jobs.push(Object.assign(JSON.parse(JSON.stringify(from)), { id: 'JOB-259' + (10 + i), name: i % 3 === 1 ? 'Sparrow Hill Ct Extension' : 'Elm Spur', hub: i % 3 === 1 ? 'North Yard' : 'West Gate' }));
+  });
+  const lines = {}; let more = 0;
+  for (const [w, h] of [[1600, 950], [1440, 900], [1280, 1000], [1101, 1200], [1920, 1080]]) {
+    await g.page.viewport(w, h); await sleep(700);
+    const at = w + 'x' + h + ': ', run = await g.run(pageQueueFit);
+    env.check(run.length >= 1 && run.some((c) => c.heights.length), at + 'queued tiles show ' + JSON.stringify(run.map((c) => c.stage + ' ' + c.heights.join('/'))));
+    await g.click('pause'); await sleep(400);
+    const still = await g.run(pageQueueFit);
+    env.check(still.every((c, i) => c.ids === run[i].ids && c.heights.join() === run[i].heights.join()), at + 'pausing changes no tile and no count');
+    const decks = await g.count('queue-deck'); more += decks; for (let i = 0; i < decks; i++) await g.click('queue-deck', i);
+    await sleep(300);
+    const open = await g.run(pageQueueFit);
+    open.forEach((c, i) => {
+      c.heights.forEach((x) => { lines[x] = 1; });
+      env.check(c.under.every((u) => u >= 6 && u <= 10) && !c.cut, at + c.stage + ': every queued tile ends right under its name, in full (' + c.under.join() + ')');
+      env.check(!c.heights.length || run[i].room >= 0 && run[i].over <= 1, at + c.stage + ': the shown ones fit (' + run[i].room + 'px left, trough ' + run[i].over + ')');
+      env.check(!c.deck || !c.heights.length || run[i].room < c.next + 8, at + c.stage + ': and one more would not (' + run[i].room + 'px left, the next is ' + c.next + 'px)');
+    });
+    for (let i = 0; i < decks; i++) await g.click('queue-deck', i);
+    await g.click('pause'); await sleep(200);
+  }
+  env.check(more >= 5, 'queues too long for their column were seen (' + more + ' decks)');
+  env.check(Object.keys(lines).length >= 2, 'names of one and of two lines were seen (' + Object.keys(lines).join(', ') + 'px)');
+  if (saved.length) env.note('saved: ' + saved.join(', '));
+};
+flows['queue-fit'].timeout = 180000;
+
+// Saves without the page's own setting (config.autoWeekReport: the page closes every week by itself), as a script makes them.
+// The page used to stay on Friday close for ever. One in the last hours of its week, one already stuck on Friday.
+function flaglessSave(dir, stuck) {
+  const E = require(path.join(ROOT, 'src/engine.js')), SV = require(path.join(ROOT, 'src/save.js'));
+  const cfg = JSON.parse(JSON.stringify(require(path.join(ROOT, 'src/config.js')))); cfg.issues.chance = 0; cfg.special.on = false;
+  const s = E.newRun(cfg, { seed: 12 }); let t = 1e6; E.pickOpening(s, 0); E.startWeek(s, t);
+  E.syncClock(s, t += E.weekMs(s) - 1500); if (stuck) E.syncClock(s, t += 5000); else E.pause(s, t);
+  if (s.phase !== (stuck ? 'friday' : 'running') || 'autoWeekReport' in s.config) throw new Error('flaglessSave: ' + s.phase);
+  const iso = new Date().toISOString(), file = path.join(dir, 'flagless-' + (stuck ? 'friday-' : 'week-') + Date.now() + '.json');
+  fs.writeFileSync(file, SV.stringify(SV.makeSave(s, { id: 'flagless-' + Date.now(), build: SV.BUILD, seed: 12, seedSource: 'chosen', custom: false, customOptions: [], startedAt: iso }, null, iso)));
+  return file;
+}
+async function importSave(g, file) {
+  await g.goto('seed=9'); await g.waitScreen('opening'); await g.choose('opening-pick', 0, 'opening-take'); await g.waitNoScreen();
+  await g.click('menu-button'); await g.waitScreen('menu'); await g.click('run-panel-toggle');
+  await g.page.setFiles('[data-test="import-file"]', file);
+  await g.waitScreen('confirm-import'); await g.click('confirm-replace');
+}
+flows['save-week-close'] = async function (env) {
+  let g = await env.game(); const dir = path.dirname(g.page.ctx.downloadDir || require('os').tmpdir());
+  const report = async (what) => {
+    await g.waitScreen('draft', 8000);
+    const r = await g.run(() => ({ week: window.idlePMState.week, settled: window.idlePMState.settlements.length, on: window.idlePMState.config.autoWeekReport, title: document.getElementById('dlg-title').textContent }));
+    env.check(r.week === 1 && r.settled === 1 && r.on === true && /January Week 1 report/.test(r.title), what + ': the week closed once and its report opened ' + JSON.stringify(r));
+  };
+  await importSave(g, flaglessSave(dir, false)); await g.waitNoScreen();
+  env.check((await g.status()).paused, 'the imported week waits, paused');
+  await g.click('pause'); await report('imported without the setting');
+  g = await env.game(); await importSave(g, flaglessSave(dir, true)); await report('imported while stuck on Friday');
+  // The same stuck run as this browser's own save: Continue on the start screen.
+  const text = fs.readFileSync(flaglessSave(dir, true), 'utf8');
+  const g2 = await env.game(); await g2.page.goto(fileUrl('index.html')); await g2.waitStart();
+  await g2.run((text) => { localStorage.setItem('idlepm:run', text); }, text);
+  await g2.page.reload(); await g2.waitStart(); await g2.click('start-continue'); await g2.waitScreen('draft', 8000);
+  env.check(await g2.run(() => window.idlePMState.settlements.length === 1 && /January Week 1 report/.test(document.getElementById('dlg-title').textContent)), 'a saved run stuck on Friday recovers on Continue');
+};
+
+// A save of the real 19.0 page (tests/saves, made by tests/make-19-save.js), played on through the page with a quick
+// wall clock: Week 22 to the June and Q2 close, the year's end and into Year 2, where the new Jobs start.
+flows['save-19-year'] = async function (env) {
+  const file = path.join(ROOT, 'tests/saves/19.0-mid-year.json');
+  const g = await env.game(); await importSave(g, file); await g.waitNoScreen();
+  const a = await g.run(() => { const s = window.idlePMState; return { week: s.week, paused: s.paused, months: s.monthResults.length, next: !!s.config.nextYear, rules: !!s.config.jobRules, dots: document.querySelectorAll('[data-test="job"] .t-dots').length, tiles: document.querySelectorAll('[data-test="job"] [data-test="job-drawing"]').length }; });
+  env.check(a.week === 22 && a.paused && a.months === 5 && a.next && !a.rules && a.dots > 0 && a.dots === a.tiles, 'Week 22, paused, on the old Job rules, its Jobs with their dots ' + JSON.stringify(a));
+  // Fixture: goals any play beats (a missed year ends the Project), and a wall clock that runs quickly.
+  await g.run(() => { window.idlePMState.config.months.forEach((m) => { m.target = 100; }); const real = Date.now.bind(Date); let off = 0; Date.now = () => real() + off; setInterval(() => { off += 20000; }, 200); });
+  await g.click('pause');
+  await g.playUntil(() => window.idlePMState.settlements.length && window.idlePMState.phase === 'draft', [], { label: 'the Week 22 report' });
+  env.check(await g.run(() => window.idlePMState.week === 22 && /June Week 2 report/.test(document.getElementById('dlg-title').textContent)), 'Week 22 closes with its report');
+  await g.playUntil(() => window.idlePMState.monthResults.length === 6 && window.idlePMState.phase === 'draft', [], { label: 'the June close' });
+  const j = await g.run(() => { const r = window.idlePMState.monthResults[5]; return { week: window.idlePMState.week, q: r.quarter && r.quarter.quarter, line: document.querySelector('[data-test="month-result"]').textContent, budget: !!document.querySelector('[data-test="quarter-budget"]') }; });
+  env.check(j.week === 24 && j.q === 2 && /^JUNE CLOSED/.test(j.line) && j.budget, 'Week 24 closes June and the second quarter ' + JSON.stringify(j));
+  await g.playUntil(() => window.idlePMState.runComplete && !!document.querySelector('[data-test="dialog"][data-test-screen="recap"]'), [], { timeout: 260000, label: 'the year\'s end' });
+  const won = await g.run(() => ({ view: window.IdlePM.engine.fiscalYearView(window.idlePMState), next: !!document.querySelector('[data-test="recap-next-year"]') }));
+  env.check(won.view.won && won.next, 'the year is won and offers Year 2 ' + JSON.stringify(won));
+  const y = await g.run(() => { const s = window.idlePMState; return { months: s.monthResults.length, weeks: s.settlements.map((x) => x.week).join() , fresh: s.jobs.filter((x) => x.load).length, rules: !!s.config.jobRules }; });
+  env.check(y.months === 12 && !y.fresh && !y.rules, 'the year ends on the old Job rules, with no new Job in it ' + JSON.stringify(y));
+  await g.click('recap-next-year'); await g.waitScreen('tree'); await g.click('tree-back'); await g.waitScreen('recap'); // the Q4 tree first, once
+  await g.click('recap-next-year'); await g.waitScreen('opening');
+  await g.playUntil(() => window.idlePMState.year === 2 && window.idlePMState.week === 2 && window.idlePMState.phase === 'running', [], { label: 'Year 2, Week 2' });
+  const n = await g.run(() => { const s = window.idlePMState; return { on: s.config.autoWeekReport, next: !!s.config.nextYear, rules: !!s.config.jobRules, total: [].concat(...Object.values(s.schedule).map((w) => [].concat(...w.map((b) => b.jobs)))).reduce((t, d) => t + d.passings, 0), fresh: s.jobs.filter((x) => x.load).length }; });
+  env.check(n.on === true && !n.next && n.rules && n.fresh > 0 && n.total === 46500, 'Year 2 has the new Jobs, and its first week closed by itself ' + JSON.stringify(n));
+  env.check(!g.page.errors.length, 'no page errors ' + g.page.errors.join(' | '));
+};
+flows['save-19-year'].timeout = 420000;
 
 // Board details the restyle added: tooltips (tile, perk, goal bar), the Menu popup, focus rings, the bottleneck, 390px width.
 flows['board-ui'] = async function (env) {
@@ -1016,7 +1135,9 @@ flows['crew'] = async function (env) {
   env.check(after.crew - c0 >= 10, 'Crew Check-In S auto-clicks with no pointer on any Job (' + (after.crew - c0) + ' in 2 s at fast)');
   env.check(after.n > icon.n, 'the stopwatch ticks with each click (' + icon.n + ' -> ' + after.n + ')');
   env.check(after.bubbles >= 1 && /^[-\u2212].* min$/.test(after.text), 'automatic clicks show a time-off number over the Job (' + after.bubbles + ', "' + after.text + '")');
-  env.check(after.merged, 'clicks on one Job within 0.4 s merge into one bigger number (6.7 clicks a second at fast)');
+  // Which Job is the oldest changes as Jobs finish, and that starts a new number: a merged one within three seconds.
+  const merged = after.merged || await g.waitFor(() => Array.from(document.querySelectorAll('[data-test="auto-bubble"]')).some((e) => +e.getAttribute('data-clicks') > 1), [], 3000, 'a merged number');
+  env.check(merged, 'clicks on one Job within 0.4 s merge into one bigger number (6.7 clicks a second at fast)');
   env.check(await g.run(() => !Array.from(document.querySelectorAll('[data-test="auto-bubble"]')).some((e) => { const r = e.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth; })), 'the numbers stay on screen');
   const where = await g.run(() => { const c = document.getElementById('col-construction').getBoundingClientRect();
     return Array.from(document.querySelectorAll('[data-test="auto-bubble"]'), (e) => parseFloat(e.style.left)).filter((x) => x < c.left || x > c.right).length; });
@@ -1877,7 +1998,7 @@ flows['phone-board'] = async function (env) {
   await sleep(250);
   const n1 = await g.run(inputCount), p1 = (await g.run(pageProgress))[tile.id];
   env.check(tip.shown && tip.text.length > 10, 'a long press on a tile shows its details (' + tip.text.slice(0, 70) + ')');
-  env.check(n1 === n0, 'the long press is not a Follow Up (inputs ' + n0 + ' -> ' + n1 + ')');
+  env.check(n1 === n0 + 1, 'the long press counts once, as it lands (Build 20), and not again when it is let go (inputs ' + n0 + ' -> ' + n1 + ')');
   env.check(!(await g.run(() => document.querySelector('[data-test="tooltip"]').hidden)), 'the details stay up after the finger lifts');
   await g.tap('stage-tab', 0);
   env.check(await g.run(() => document.querySelector('[data-test="tooltip"]').hidden), 'the next touch puts the details away');
@@ -3831,6 +3952,8 @@ flows['abilities'] = async function (env) {
   const tip = await g.run(() => { const t = document.getElementById('perk-tip'); return t.hidden ? '' : t.textContent; });
   env.check(/^Forecast/.test(tip) && /Names next week's issue/.test(tip) && /Key 2 · every 2 weeks/.test(tip), 'hovering Forecast shows its line: ' + tip);
   // Forecast from a click: it cools, and the flag goes up on next week's issue milestone (no stamp).
+  // (Whether a week has an issue is up to the seed: next week gets one here.)
+  await g.run(() => { const s = window.idlePMState, p = s.nextIssuePlan; if (p && p.atMs === null) Object.assign(p, { atMs: window.IdlePM.engine.weekMs(s) * 0.5, stage: 'construction', templateId: 'cons-locate-miss' }); });
   await g.click('ability-slot', 1);
   d = await g.run(pageDock);
   const fc = await g.run(() => window.IdlePM.engine.forecastView(window.idlePMState));
@@ -4622,10 +4745,11 @@ function endsBackupFile(dir) {
   const inPlay = s.equipped.concat(s.nextWeekCards).map((c) => c.familyId);
   const kept = ['design-speed', 'permit-speed', 'activation-speed', 'construction-speed', 'ce-speed'].find((id) => inPlay.indexOf(id) < 0);
   Object.assign(s.cardReserve, { card: { familyId: kept, rarity: 'A' }, year: 1, week: 12, month: 2, used: 1, key: '1:2' });
+  s.config.months[3].target = 3000; // Build 20: April's own goal (4,600) is beaten by less than 10% with the new Jobs
   for (let w = 13; w <= 16; w++) {
     let t = 0;
     if (w === 16) delete s.config.testOffer;
-    if (w === 16) s.tokens = 2; // April's close pays its token and Friends at City Hall's (seed 3 beats it by far more than 10%)
+    if (w === 16) s.tokens = 2; // April's close pays its token and Friends at City Hall's (its goal, above, is beaten by far more than 10%)
     E.startWeek(s, t);
     while (s.phase === 'running') { t += E.dayMs(s) / 10; E.syncClock(s, t); if (s.issue) E.resolveIssue(s, 0, t); }
     if (s.phase === 'recap') E.continueToNextMonth(s);
@@ -6618,7 +6742,244 @@ flows['issues-old-saves'] = async function (env) {
   await abShot(env, g, saved, 'stats-covered-odd');
   if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
 };
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
+// ---------- Build 20: a press counts when it lands (design/jobs.md, section 8) ----------
+// The mouse, at 1440 x 1200: a click is one Follow Up, counted while the button is still down; what happens after (let go
+// beside the tile, let go late) adds nothing; a queued tile's grip still drags.
+function pageTilePoint(stage, fx) {
+  const b = Array.from(document.querySelectorAll('[data-test="stage-' + stage + '"] [data-test="job-follow"]')).find((e) => e.offsetParent);
+  if (!b) return null;
+  const r = b.getBoundingClientRect();
+  return { x: Math.round(r.left + r.width * (fx || 0.5)), y: Math.round(r.top + r.height / 2), id: b.closest('[data-test="job"]').getAttribute('data-job') };
+}
+const pageQueueIds = (stage) => window.IdlePM.engine.queueOrder(window.idlePMState, stage).filter((j) => window.IdlePM.engine.activeCount(j) === 0).map((j) => j.id);
+flows['press-counts'] = async function (env) {
+  const g = await env.game();
+  await g.page.viewport(1440, 1200); // two queued tiles in sight, to drag one
+  await g.startWeek1('seed=4&week=6000&issueChance=0');
+  const count = () => g.run(inputCount), mouse = () => g.run(() => window.idlePMState.stats.input.mouse);
+  const t = await g.waitFor(pageTilePoint, ['ce'], 15000, 'an active Capacity Engineering tile');
+  let n = await count();
+  const step = async (want, what) => { await sleep(120); const now = await count(); env.check(now === n + want, what + ' (' + n + ' -> ' + now + ')'); n = now; };
+  const m0 = await mouse();
+  await g.page.click(t.x, t.y); await step(1, 'a normal click counts once');
+  env.check(await mouse() === m0 + 1, 'as a mouse Follow Up, not a keyboard one');
+  await g.page.down(t.x, t.y); await step(1, 'a press counts while the button is still down');
+  await sleep(1000);
+  await g.page.up(); await step(0, 'letting go a second later adds nothing');
+  await g.page.down(t.x, t.y); await step(1, 'a second press counts');
+  await g.page.move(t.x, t.y - 300); await g.page.up(); await step(0, 'let go beside the tile: still that one');
+  await g.page.doubleClick(t.x, t.y); await step(2, 'a double click counts twice');
+  await g.page.tripleClick(t.x, t.y); await step(3, 'three quick clicks count three times');
+  await g.run((id) => document.querySelector('[data-test="job"][data-job="' + id + '"] [data-test="job-follow"]').click(), t.id);
+  await step(1, 'a click without a press (a key, a screen reader) counts once');
+  // A queued tile still drags by its grip, and that is no Follow Up.
+  await g.click('pause');
+  await g.waitFor(() => window.idlePMState.paused, [], 3000, 'paused');
+  const q = await g.run(pageQueueIds, 'ce');
+  env.check(q.length >= 2, 'two Jobs wait in Capacity Engineering (' + q.join(' ') + ')');
+  await dragTo(g, await g.run(pageGripPoint, 'ce', q[1]), await g.run(pageItemPoint, 'ce', q[0], 0.2));
+  await g.page.up(); await sleep(150);
+  const q2 = await g.run(pageQueueIds, 'ce');
+  env.check(q2[0] === q[1] && q2[1] === q[0], 'a queued tile dragged by its grip moves up: ' + q.join(' ') + ' -> ' + q2.join(' '));
+  await step(0, 'a drag is not a Follow Up');
+};
+// Fingers, on a phone: two at once, a sliding one, a long press, a swipe and a held queued tile.
+async function phonePresses(env, size) {
+  const at = ' at ' + size.join('x'), g = await mobileGame(env, size, 'seed=4&week=6000&issueChance=0');
+  g.touch = true;
+  await g.waitScreen('opening');
+  await g.tap('opening-pick', 0, 'dialog'); await g.tap('opening-take');
+  await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
+  await g.tap('main-action');
+  await g.waitFor(() => window.idlePMState.phase === 'running', [], 5000, 'week running');
+  const count = () => g.run(inputCount), tab = async () => (await g.run(pagePhoneStage)).tab;
+  await g.waitFor(pageTilePoint, ['ce'], 15000, 'an active Capacity Engineering tile');
+  let n = await count();
+  const step = async (want, what) => { await sleep(120); const now = await count(); env.check(now === n + want, what + at + ' (' + n + ' -> ' + now + ')'); n = now; };
+  const left = await g.run(pageTilePoint, 'ce', 0.3), right = await g.run(pageTilePoint, 'ce', 0.7);
+  await g.page.tap(left.x, left.y); await step(1, 'a tap counts once');
+  await g.page.fingerDown(0, left.x, left.y);
+  await g.page.fingerDown(1, right.x, right.y); await step(2, 'two fingers down at the same time count as two');
+  await g.page.fingerUp(1); await g.page.fingerUp(0); await step(0, 'lifting them adds nothing');
+  // Two thumbs in turn, each landing before the other is lifted.
+  await g.page.fingerDown(0, left.x, left.y);
+  for (let i = 0; i < 3; i++) { await g.page.fingerDown(1, right.x, right.y); await g.page.fingerUp(0); await g.page.fingerDown(0, left.x, left.y); await g.page.fingerUp(1); }
+  await g.page.fingerUp(0); await step(7, 'two thumbs in turn: every landing counts');
+  await g.swipe(left.x, left.y, left.x + 18, left.y + 10, 4); await step(1, 'a finger that slides a little counts once');
+  env.check(await tab() === 'ce', 'and does not change the column' + at);
+  // A long press: the details open; the press counted as it landed, the release adds nothing.
+  await g.page.touchDown(left.x, left.y); await sleep(750);
+  const tip = await g.run(() => { const t = document.querySelector('[data-test="tooltip"]'); return t.hidden ? '' : t.textContent; });
+  await step(1, 'a long press counts as it lands');
+  await g.page.touchUp(); await step(0, 'and not again when it is let go');
+  env.check(tip.length > 10, 'a long press opens the details' + at + ' (' + tip.slice(0, 60) + ')');
+  // A swipe over the tile changes the column.
+  await g.swipe(right.x, right.y, right.x - 130, right.y + 6, 8); await sleep(350);
+  env.check(await tab() === 'design', 'a swipe that starts on a tile still opens the next column' + at + ' (' + await tab() + ')');
+  await step(1, 'and counts once, as it landed');
+  await g.tap('stage-tab', 0);
+  // A queued tile, held and dragged while paused.
+  await g.tap('pause');
+  await g.waitFor(() => window.idlePMState.paused, [], 3000, 'paused');
+  if (await g.count('queue-deck', 'stage-ce')) await g.tap('queue-deck', 0, 'stage-ce');
+  const q = await g.run(pageQueueIds, 'ce');
+  env.check(q.length >= 2, 'two Jobs wait' + at + ' (' + q.join(' ') + ')');
+  const box = (id) => g.run((j) => { const e = document.querySelector('[data-test="stage-ce"] [data-test="queue-job"][data-job="' + j + '"]'), r = e.getBoundingClientRect(); return { x: Math.round(r.left + r.width * 0.65), y: Math.round(r.top + r.height / 2), top: Math.round(r.top) }; }, id);
+  await g.run((j) => document.querySelector('[data-test="stage-ce"] [data-test="queue-job"][data-job="' + j + '"]').scrollIntoView({ block: 'center' }), q[1]);
+  const from = await box(q[1]);
+  await g.page.touchDown(from.x, from.y); await sleep(600);
+  const lifted = await g.run(() => !!document.querySelector('.drag-ghost'));
+  for (let i = 1; i <= 6; i++) { await g.page.touchMove(from.x, from.y + ((await box(q[0])).top + 4 - from.y) * i / 6); await sleep(30); }
+  await g.page.touchUp(); await sleep(200);
+  const q2 = await g.run(pageQueueIds, 'ce');
+  env.check(lifted && q2[0] === q[1], 'a held queued tile can still be dragged' + at + ': ' + q.join(' ') + ' -> ' + q2.join(' '));
+  await step(0, 'which is not a Follow Up');
+}
+[[320, 640], [375, 667], [390, 844], [412, 915]].forEach((size) => {
+  flows['phone-press-counts-' + size[0]] = (env) => phonePresses(env, size);
+});
+
+// ---------- Build 20: the Job's tile, its drawing and the reveals (design/jobs.md, section 10) ----------
+// The visible normal tiles: heights by milestone, text outside its tile or cut off, drawings that do not match the Job or do
+// not stand over the bars, and words that give away what is not known yet (in the tile, its label or its details).
+function pageTiles() {
+  const s = window.idlePMState, E = window.IdlePM.engine, out = { heights: {}, queued: {}, bad: [], leaks: [], tiles: 0, known: {} };
+  document.querySelectorAll('.tile, .qtile').forEach((t) => {
+    if (!t.offsetParent || t.closest('.drag-ghost')) return;
+    const j = E.jobById(s, t.closest('[data-job]').dataset.job), b = t.getBoundingClientRect(), q = t.classList.contains('qtile'), sp = t.classList.contains('sp'), k = E.jobKnown(j), at = j.stage + ' ' + j.id + ': ';
+    out.tiles++;
+    if (!sp) { const h = q ? out.queued : out.heights; h[b.height.toFixed(1)] = (h[b.height.toFixed(1)] || '') + ' ' + j.stage; }
+    if (q) { const x = document.createRange(); x.selectNodeContents(t.querySelector('.t-name')); const under = b.bottom - x.getBoundingClientRect().bottom; if (under < 6 || under > 10) out.bad.push(at + under.toFixed(1) + 'px under the name of a queued tile'); }
+    const walk = document.createTreeWalker(t, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) {
+      const e = walk.currentNode.parentElement; if (!walk.currentNode.data.trim() || e.closest('svg')) continue;
+      const x = document.createRange(); x.selectNodeContents(walk.currentNode); const r = x.getBoundingClientRect(), cs = getComputedStyle(e);
+      if (r.left < b.left + 2 || r.right > b.right - 2 || r.top < b.top - 1 || r.bottom > b.bottom - 1 || parseFloat(cs.fontSize) < 9) out.bad.push(at + 'outside its tile or too small: ' + e.textContent);
+      for (let p = e; p !== t; p = p.parentElement) if (getComputedStyle(p).textOverflow === 'ellipsis' || getComputedStyle(p).overflow !== 'visible' && p.scrollWidth > p.clientWidth + 1) out.bad.push(at + 'can be cut off: ' + p.className);
+    }
+    const lines = Array.from(t.querySelectorAll('.t-top > *, .t-foot > *'), (e) => e.getBoundingClientRect());
+    lines.forEach((a, i) => lines.slice(i + 1).forEach((c) => { if (a.width && c.width && a.left < c.right - .5 && c.left < a.right - .5 && a.top < c.bottom - .5 && c.top < a.bottom - .5) out.bad.push(at + 'words on top of each other'); }));
+    const words = [t.textContent, t.getAttribute('aria-label') || '', t.dataset.tip || '', t.dataset.tipTitle || ''].join(' ');
+    if (/\bload\b/i.test(words)) out.leaks.push(at + 'the load is named');
+    if (j.load && !k.housings && /\d+\/\d+ (built|activated)|\d housings?\b|^H1/i.test(words)) out.leaks.push(at + 'housings: ' + words);
+    if (j.load && !k.scope && /\b(aerial|underground|mixed|bore|vault|pedestal|overlash|no permit|fiber|coax|private property)\b/i.test(words)) out.leaks.push(at + 'lines or permits: ' + words);
+    if (q) return;
+    const d = t.querySelector('[data-test="job-drawing"]'), cells = Array.from(d.querySelectorAll('.cell')), segs = Array.from(t.querySelectorAll('.seg'));
+    out.known[d.dataset.known] = (out.known[d.dataset.known] || 0) + 1;
+    if (Math.abs(d.getBoundingClientRect().height - 26) > .1) out.bad.push(at + 'drawing ' + d.getBoundingClientRect().height + ' high');
+    if (!j.load) { if (cells.length || d.querySelectorAll('.pip').length !== j.housings) out.bad.push(at + 'no row of dots'); return; }
+    if (cells.length !== (k.housings ? j.housings : 1) || !k.housings !== !!d.querySelector('text') || k.scope !== !d.querySelector('.q')) out.leaks.push(at + 'drawing of ' + cells.length + ' cells, known ' + JSON.stringify(k));
+    // One box per housing, always: on the pole line, or below the ground for one that is only underground. No part leaves its cell, so the gap stays clear.
+    const boxes = d.querySelectorAll('rect'); if (k.housings && boxes.length !== j.housings) out.bad.push(at + boxes.length + ' boxes for ' + j.housings + ' housings');
+    cells.forEach((c, i) => {
+      const a = c.getBoundingClientRect(), next = cells[i + 1], g = next ? next.getBoundingClientRect().left - a.right : 6, r = c.querySelector('rect').getBoundingClientRect(), down = c.querySelector('.down');
+      if (Math.abs(g - 6) > .1) out.bad.push(at + 'a gap of ' + g + 'px');
+      const end = (e) => { const q = e.getPointAtLength(e.getTotalLength()).matrixTransform(e.getScreenCTM()); return { left: q.x - .5, right: q.x + .5, y: q.y - a.top }; }; // a line's own end: its box is padded in Firefox
+      c.querySelectorAll('rect, path').forEach((e) => { const x = e.matches('path') ? end(e) : e.getBoundingClientRect(); if (x.left < a.left - .1 || x.right > a.right + .1) out.bad.push(at + 'cell ' + i + ': its drawing runs into the gap'); });
+      if (!k.scope) return;
+      const both = j.lines[i] === 'both', y = r.top - a.top; if (j.lines[i] === 'underground' ? y < 15 : y > 8) out.bad.push(at + 'cell ' + i + ': its box is not on its line');
+      if (both !== !!down || both && (Math.abs(end(down).y - 21.5) > .1 || Math.abs(end(down).left - end(c.querySelectorAll('.pole')[1]).left) > .1)) out.bad.push(at + 'cell ' + i + ': the line down the right-hand pole');
+    });
+    if (k.scope) cells.forEach((c, i) => { if (c.classList.contains('aerial') !== (j.lines[i] !== 'underground') || c.classList.contains('underground') !== (j.lines[i] !== 'aerial')) out.bad.push(at + 'cell ' + i + ' is not ' + j.lines[i]); });
+    if (j.h && cells.length > 1 || j.h && !sp) cells.forEach((c, i) => { const a = c.getBoundingClientRect(), g = segs[i].getBoundingClientRect(); if (Math.abs(a.left - g.left) > .6 || Math.abs(a.right - g.right) > .6) out.bad.push(at + 'cell ' + i + ' is not over its bar'); if (c.classList.contains('done') !== j.h[i].done || c.classList.contains('busy') !== (j.h[i].active && !j.h[i].done)) out.bad.push(at + 'cell ' + i + ' is not filled as its housing is'); });
+  });
+  out.page = document.documentElement.scrollWidth - innerWidth;
+  return out;
+}
+// Runs the week in the page to a share of it, then leaves it paused.
+async function runTo(g, share) {
+  await g.run((share) => { const s = window.idlePMState, E = window.IdlePM.engine; while (s.phase === 'running' && s.simMs < share * E.weekMs(s)) { E.advance(s, E.weekMs(s) / 200); if (s.issue) E.resolveIssue(s, 0, Date.now()); } }, share);
+  if (!(await g.run(() => window.idlePMState.paused))) await (g.touch ? g.tap('pause') : g.click('pause'));
+  await sleep(1300);
+}
+// The longest words a tile can have, on every tile at once: the longest street and hub names, four figures, "returned" on every second one and a permit line; every third has a short name.
+const pageLongest = () => { const s = window.idlePMState, g = s.config.jobGen, long = (l) => l.slice().sort((a, b) => b.length - a.length)[0]; s.jobs.forEach((j, i) => { if (j.stage === 'cleared') return; j.name = i % 3 ? long(g.streets) + ' ' + long(g.suffixes) : 'Elm Spur'; j.hub = long(g.hubs); j.passings = 1078; j.returned = i % 2 === 0; if (j.stage === 'permit') j.permits = ['Streetcar line', 'Bus stop', 'Traffic plan']; }); };
+const MID = 'seed=43&issueChance=0&special=0', TABS5 = ['ce', 'design', 'permit', 'construction', 'activation'];
+async function jobTiles(env, w, h) {
+  const saved = [], phone = w <= 600, at = w + 'x' + h + ': ', g = phone ? await mobileGame(env, [w, h], MID) : await env.game();
+  if (phone) g.touch = true; else { await g.page.viewport(w, h); await g.goto(MID); }
+  const press = (k, i, d) => phone ? g.tap(k, i, d) : g.click(k, i, d);
+  await g.waitScreen('opening'); await press('opening-pick', 0, 'dialog'); await press('opening-take'); await g.waitNoScreen(); await press('main-action');
+  const look = async (what) => {
+     // every milestone's tiles (a phone shows one column at a time)
+    const all = { heights: {}, queued: {}, bad: [], leaks: [], tiles: 0, known: {} };
+    for (let i = 0; i < (phone ? 5 : 1); i++) {
+      if (phone) { await g.tap('stage-tab', i); await sleep(330); }
+      const v = await g.run(pageTiles); all.tiles += v.tiles; all.bad = all.bad.concat(v.bad, v.page > 0 ? ['the page is ' + v.page + 'px too wide'] : []); all.leaks = all.leaks.concat(v.leaks);
+      ['heights', 'queued'].forEach((k) => Object.keys(v[k]).forEach((x) => { all[k][x] = (all[k][x] || '') + v[k][x]; })); Object.keys(v.known).forEach((x) => { all.known[x] = (all.known[x] || 0) + v.known[x]; });
+    }
+    env.check(Object.keys(all.heights).length === 1, at + what + ': every normal tile has the same height ' + JSON.stringify([all.heights, all.queued])); // a queued one fits its words: pageTiles
+    env.check(!all.bad.length, at + what + ': every word whole, every drawing right (' + all.tiles + ' tiles) ' + JSON.stringify(all.bad.slice(0, 6)));
+    env.check(!all.leaks.length, at + what + ': nothing hidden shows ' + JSON.stringify(all.leaks.slice(0, 4)));
+    return all;
+  };
+  await runTo(g, 0.7);
+  const v = await look('mid-week'), short = v.known;
+  env.check(short.none && short.housings && short.lines, at + 'tiles of all three kinds: not known, housings, lines ' + JSON.stringify(short));
+  if (w === 1440 || w === 390 && env.shots) { if (phone) await g.tap('stage-tab', 3); await sleep(400); await abShot(env, g, saved, phone ? 'phone-390' : 'desktop-midweek'); }
+  // Close up (fixture: a Construction Job's two housings become one of both kinds and one aerial), at three pixels to one.
+  if (w === 1440 && env.shots) {
+    const [id, was] = await g.run(() => { const s = window.idlePMState, j = s.jobs.find((x) => x.stage === 'construction' && x.load && x.housings === 2 && window.IdlePM.engine.activeCount(x)); const was = j && j.lines; if (j) j.lines = ['both', 'aerial']; return j ? [j.id, was] : [null]; });
+    env.check(!!id, at + 'a Job with two housings in Construction');
+    await g.page.mobileViewport(w, h); await g.page.move(5, 5); await sleep(700);
+    const b = await g.run((id) => { const r = document.querySelector('[data-follow-up="' + id + '"]').getBoundingClientRect(); return { x: r.left - 6, y: r.top - 6, width: r.width + 12, height: r.height + 12 }; }, id);
+    const f = env.shotPrefix + '-both.png'; await g.page.screenshot(path.join(ROOT, 'screenshots', f), { clip: b }); saved.push(f);
+    await g.run(([id, was]) => { window.idlePMState.jobs.find((x) => x.id === id).lines = was; }, [id, was]); await g.page.viewport(w, h); await sleep(500);
+  }
+  if (w === 1440) { // the two single tiles, close up
+    for (const [name, stage] of [['design-halfway', 'design'], ['mixed-construction', 'construction']]) {
+      const r = await g.run((stage) => { const s = window.idlePMState, E = window.IdlePM.engine, j = s.jobs.filter((x) => x.stage === stage && E.activeCount(x) && x.housings > (stage === 'design' ? 1 : 2)).find((x) => { const k = E.jobKnown(x); return stage === 'design' ? k.housings && !k.scope : k.lines === 'mixed' && x.h.some((y) => y.done); }); const t = j && document.querySelector('[data-follow-up="' + j.id + '"]'); return t && { id: j.id, status: t.querySelector('.t-status').textContent, tip: t.dataset.tip, label: t.getAttribute('aria-label') }; }, stage);
+      env.check(!!r && (stage === 'design' ? /^\d housings$/.test(r.status) && / housings · /.test(r.tip) && !/H1/.test(r.tip) : r.status === 'Mixed' && /, mixed, \d built/.test(r.label) && /H1: \d+ passings, (aerial|underground)/.test(r.tip)), at + name + ': ' + JSON.stringify(r));
+      if (env.shots && r) { const p = await g.run((id) => { const b = document.querySelector('[data-follow-up="' + id + '"]').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; }, r.id); await g.page.move(...p); await sleep(700); await abShot(env, g, saved, name); await g.page.move(5, 5); } // with its details open
+    }
+  }
+  // The two reveals, as they happen: Design passes half, then ends.
+  if (phone) { await g.tap('stage-tab', 1); await sleep(330); }
+  const id = await g.run(() => { const s = window.idlePMState, E = window.IdlePM.engine, j = s.jobs.find((x) => x.stage === 'design' && x.cur && x.cur.active && !x.scopeRevealed); if (!j) return null; j.housingsKnown = false; j.cur.work = 2; /* (at this moment it may be past half: put back) */ j.cur.progress = 0.99; return j.id; });
+  await sleep(400); env.check(!!id && await g.run((id) => /DRAWING/i.test(document.querySelector('[data-follow-up="' + id + '"]').innerText), id), at + 'a Job in Design whose housings are not known says Drawing');
+  const floats = () => g.run(() => Array.from(document.querySelectorAll('[data-test="reveal"]'), (e) => { const r = e.getBoundingClientRect(); return { text: e.textContent, x: r.left + r.width / 2, left: r.left, right: r.right, w: innerWidth }; }));
+  const seen = []; const watch = async () => { for (let i = 0; i < 40; i++) { (await floats()).forEach((f) => { if (!seen.some((x) => x.text === f.text)) seen.push(f); }); if (seen.length >= want) return; await sleep(60); } };
+  let want = 1; const mid = await g.run((id) => { const r = document.querySelector('[data-follow-up="' + id + '"]').getBoundingClientRect(); return r.left + r.width / 2; }, id);
+  await press('pause'); await watch();
+  const n = await g.run((id) => window.idlePMState.jobs.find((x) => x.id === id).housings, id), first = seen.find((f) => f.text === n + (n === 1 ? ' housing' : ' housings'));
+  env.check(!!first && Math.abs(first.x - mid) < 3, at + 'halfway through Design its housings float up over the tile ' + JSON.stringify(seen));
+  await g.waitFor(() => !document.querySelector('[data-test="reveal"]'), [], 4000, 'the float has gone'); seen.length = 0; await g.run((id) => { const j = window.idlePMState.jobs.find((x) => x.id === id); j.cur.progress = j.cur.work - 0.005; }, id); await watch();
+  const f2 = await g.run((id) => { const j = window.idlePMState.jobs.find((x) => x.id === id), l = window.IdlePM.engine.jobKnown(j).lines, p = j.permits; return l && { aerial: 'Aerial', underground: 'Underground', mixed: 'Mixed' }[l] + ', ' + (p.length ? p.length + (p.length === 1 ? ' permit' : ' permits') : 'no permit'); }, id);
+  env.check(seen.some((f) => f.text === f2 && f.left >= 0 && f.right <= f.w), at + 'at its end the lines and the permits do: ' + f2 + ' ' + JSON.stringify(seen));
+  if (!(await g.run(() => window.idlePMState.paused))) await press('pause');
+  // The longest words, and a Job from before Build 20 (its row of dots) among them.
+  await g.run(pageLongest); await sleep(300); await look('longest words');
+  const old = await g.run(() => { const s = window.idlePMState, out = []; ['design', 'construction'].forEach((st) => { const j = s.jobs.find((x) => x.stage === st && window.IdlePM.engine.activeCount(x)); if (j) { ['load', 'lines', 'made', 'housingsKnown'].forEach((k) => delete j[k]); out.push(j.id); } }); return out; });
+  await sleep(300); const o = await look('with old Jobs'); env.check(old.length === 2, at + 'old Jobs in Design and Construction ' + JSON.stringify(o.known));
+  if (saved.length) env.note('saved: ' + saved.join(', '));
+}
+[[1440, 900], [1366, 900], [1101, 900], [800, 900], [320, 640], [375, 667], [390, 844], [412, 915]].forEach((s) => { flows['job-tiles-' + s[0]] = (env) => jobTiles(env, s[0], s[1]); flows['job-tiles-' + s[0]].timeout = 120000; });
+// The Escalation and the Golden Job with the drawing, at every milestone; on a short phone the queue's pile leaves the HP free.
+async function jobSpecial(env, kind, w, h) {
+  const saved = [], phone = w <= 600, at = kind + ' ' + w + 'x' + h + ': ', g = phone ? await env.touchGame() : await env.game(), esc = kind === 'escalation';
+  if (esc) await bossStart(g, w, h, phone); else { await specialStart(g, 'golden', w, h, phone); await g.run(() => { const s = window.idlePMState; s.config.stages.forEach((x) => { x.slots += 2; }); s.config.issues.chance = 0; s.issuePlan = null; }); } // a free slot wherever it goes
+  await sleep(1900);
+  // Fixture: it has three housings, one of each kind (its boxes, bars and gaps are checked in pageTiles).
+  await g.run((k) => { const s = window.idlePMState, j = s.jobs.find((x) => x.special === k), n = Math.floor(j.passings / 3), each = (v) => [0, 1, 2].map(() => v);
+    j.housings = 3; j.lines = ['both', 'aerial', 'underground']; j.load = each(12); j.housingDetails = [0, 1, 2].map((i) => ({ scope: null, passings: i ? n : j.passings - 2 * n }));
+    j.made = { scope: each([]), construction: each(1), permits: ['Bore', 'Traffic plan'], noPermit: null, permit: 1 }; j.work.construction = each(null); j.work.activation = each(0.2); }, kind);
+  for (const stage of TABS5) {
+    if (stage !== 'ce') { await g.run((s) => { const j = window.idlePMState.jobs.find((x) => x.special); if (j && j.made && !j.made.permits.length) { j.made.permits = ['Bore', 'Traffic plan']; j.made.noPermit = null; j.made.permit = 1; } }); await (esc ? bossTo : goldTo)(g, stage);
+      for (let i = 0; i < 40 && !(await g.run((stage) => { const s = window.idlePMState, j = s.jobs.find((x) => x.special); if (window.IdlePM.engine.activeCount(j)) return true; s.jobs.forEach((x) => { if (x.stage !== stage || x === j) return; if (x.cur && x.cur.active) x.cur.progress = x.cur.work; (x.h || []).forEach((u) => { if (u.active) u.progress = u.work; }); }); return false; }, stage)); i++) await sleep(100); } // it waits for its slot
+    await g.run((k) => { const s = window.idlePMState, j = s.jobs.find((x) => x.special === k); if (j.cur) j.cur.work = Math.max(j.cur.work, 60); else j.h.forEach((u, i) => { if (!u.done) { u.work = 60; u.progress = [36, 21, 0][i] || 0; } }); }, kind);
+    if (phone) { await g.tap('stage-tab', TABS5.indexOf(stage)); } await sleep(phone ? 1300 : 900);
+    if (!esc) { await g.run(() => { const t = document.querySelector('.tile.sp-golden'); if (t) t.scrollIntoView({ block: 'center' }); }); await sleep(150); } // the Escalation is always first; a Golden Job may stand lower
+    const v = await g.run(pageTiles), fit = await g.run(pageBossFit), r = await g.run((k) => { const t = document.querySelector('.tile.sp-' + k); if (!t || !t.offsetParent) { const s = window.idlePMState, j = s.jobs.find((x) => x.special === k); return { none: [s.phase, s.paused, !!s.issue, j && j.stage, j && j.cur, !!t] }; } const d = t.querySelector('[data-test="job-drawing"]'), n = t.querySelector('.t-name').getBoundingClientRect(), a = d.getBoundingClientRect(), x = t.querySelector('.sp-life, .g-mult').getBoundingClientRect(), hp = t.querySelector('.sp-life, .g-meter').getBoundingClientRect(), at = [[.1, .5], [.5, .9], [.9, .5]].map(([p, q]) => document.elementFromPoint(hp.left + hp.width * p, hp.top + hp.height * q)); return { order: n.bottom <= a.top + 1 && a.bottom <= x.top + 1, dots: t.querySelectorAll('.pip').length, free: at.every((e) => !!e && t.contains(e)), hp: [Math.round(hp.top), Math.round(hp.bottom)], known: d.dataset.known }; }, kind);
+    env.check(!r.none && r.order && !r.dots && !v.bad.length && !v.leaks.length && !fit.out.length && v.page <= 0, at + stage + ': the drawing stands between the name and the ' + (esc ? 'HP' : 'multiplier') + ', nothing cut off, nothing hidden shows ' + JSON.stringify([r, v.bad, v.leaks, fit.out]));
+    env.check(!!r.free, at + stage + ': its ' + (esc ? 'HP' : 'meter') + ' is in sight, nothing over it ' + JSON.stringify(r.hp));
+    if (stage === 'ce' && w === 320 && esc) await abShot(env, g, saved, 'phone-320');
+    if (stage === 'construction' && w === 1440) await abShot(env, g, saved, kind);
+  }
+  if (saved.length) env.note('saved: ' + saved.join(', '));
+}
+[[1440, 900], [1101, 900], [320, 640], [375, 667], [390, 844], [412, 915]].forEach((s) => ['escalation', 'golden'].forEach((k) => { const n = 'job-' + k + '-' + s[0]; flows[n] = (env) => jobSpecial(env, k, s[0], s[1]); flows[n].timeout = 120000; }));
+
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'press-counts', 'phone-press-counts-320', 'phone-press-counts-375', 'phone-press-counts-390', 'phone-press-counts-412', 'job-tiles-1440', 'job-tiles-1366', 'job-tiles-1101', 'job-tiles-800', 'job-tiles-320', 'job-tiles-375', 'job-tiles-390', 'job-tiles-412', 'job-escalation-1440', 'job-golden-1440', 'job-escalation-1101', 'job-golden-1101', 'job-escalation-320', 'job-golden-320', 'job-escalation-375', 'job-golden-375', 'job-escalation-390', 'job-golden-390', 'job-escalation-412', 'job-golden-412', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'queue-fit', 'save-week-close', 'save-19-year', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
   'start-first', 'start-continue', 'start-newrun', 'start-replace', 'start-play-seed', 'start-skip', 'start-popups', 'start-menu', 'start-menu-import',
   'cut-corners', 'messages-no-push', 'one-line-labels', 'hover-and-speeds', 'step1-fixes', 'phone-step1-fixes', 'popup-scrollbar', 'special-jobs', 'special-rework', 'phone-special', 'escalation-look', 'escalation-narrow', 'escalation-pile', 'phone-escalation', 'phone-escalation-2', 'golden-look', 'golden-narrow', 'phone-golden', 'phone-golden-2', 'rework-look', 'rework-sizes', 'phone-rework', 'phone-rework-2'];
 // Opt-in (17.0 step 7; not in the default run): draft-fit (about 7 minutes; run it when card layouts change and once before a
@@ -6736,7 +7097,14 @@ flows['board-layout'] = async function (env) {
       seen.push(w + ':' + (d.fit || 'as designed') + (d.fan ? ' fan ' + d.fan : ''));
       env.check(d.parts > 0 && d.hits === 0 && d.clear >= 8 && d.inside && d.tbHits === 0, at + 'the dock (and the title block) cover none of the hand (' + d.clear + 'px apart)' + (d.hits || d.clear < 8 ? ' ' + JSON.stringify(d) : ''));
       env.check(d.oneRow, at + 'the hand and the dock share the bottom row (the dock at the window\'s foot)');
-      env.check(d.troughGap >= 28 && d.troughGap <= 34 && d.troughSpread <= 1, at + 'the troughs keep their full height, ending ' + d.troughGap + 'px above the bottom row');
+      // 20.0: below 1366px three tiles (names in full) need more than this window: the page scrolls, and at its end the
+      // troughs end above the bottom row as ever. The other checks go on from the top of the page.
+      let gap = d.troughGap;
+      if (gap < 28 && w < 1366) {
+        gap = await g.run(() => { window.scrollTo(0, document.documentElement.scrollHeight); return 0; }).then(() => sleep(200)).then(() => g.run(pageDockHand)).then((x) => x.troughGap);
+        await g.run(() => window.scrollTo(0, 0)); await sleep(200);
+      }
+      env.check(gap >= 28 && gap <= 34 && d.troughSpread <= 1, at + 'the troughs keep their full height, ending ' + gap + 'px above the bottom row' + (gap === d.troughGap ? '' : ' at the end of the page'));
       env.check(d.cycle && d.pause && !d.four, at + 'Play/Pause and one speed button');
       const fits = d.fit.split(' ').filter(Boolean);
       env.check((!d.fan || fits.includes('abil')) && (!fits.includes('short') || (d.fan && fits.includes('abil'))) && (!fits.includes('tight') || fits.includes('short')) && (w < 1180 || !fits.includes('tight')), at + 'it gives way in order (compact abilities, fan, short label): ' + (d.fit || 'nothing') + (d.fan ? ', fan ' + d.fan + 'px' : '') + ' ' + JSON.stringify(d.widths));
@@ -7336,7 +7704,7 @@ const pageBossClick = (n) => { for (let i = 0; i < (n || 1); i++) document.query
 // A picture of the effects at one moment: a still copy of them is held while the picture is taken (it can take two seconds).
 async function fxShot(env, g, saved, name, ms, hits) { // hits: with this many clicks landing first
   if (!env.shots) return;
-  await g.run((ms, hits) => { for (let i = 0; i < (hits || 0); i++) { const t = document.querySelector('.tile.sp-escalation'), r = t.getBoundingClientRect(); t.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: r.left + r.width * (.25 + .25 * i), clientY: r.top + r.height * (.75 - .2 * i) })); }
+  await g.run((ms, hits) => { for (let i = 0; i < (hits || 0); i++) { const t = document.querySelector('.tile.sp-escalation'), r = t.getBoundingClientRect(); t.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, pointerType: 'mouse', clientX: r.left + r.width * (.25 + .25 * i), clientY: r.top + r.height * (.75 - .2 * i) })); }
     const l = document.querySelector('#fx-layer'), c = l.cloneNode(false); c.id = 'fx-still'; c.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:31;overflow:hidden';
     Array.from(l.children).forEach((e) => { e.getAnimations().forEach((a) => { a.pause(); a.currentTime = Math.min(e.classList.contains('sfx-spark') ? 50 : ms, a.effect.getTiming().duration * .9); }); const cs = getComputedStyle(e), k = e.cloneNode(true); k.style.transform = cs.transform; k.style.opacity = cs.opacity; k.style.animation = 'none'; c.append(k); }); l.style.visibility = 'hidden'; document.body.append(c); }, ms, hits);
   await abShot(env, g, saved, name); await g.run(() => { document.querySelector('#fx-still').remove(); const l = document.querySelector('#fx-layer'); l.style.visibility = ''; Array.from(l.children).forEach((e) => e.getAnimations().forEach((a) => a.play())); });
@@ -7419,7 +7787,7 @@ async function escalationLook(env, sizes, calm) {
     // Moving on, the path without Permitting, by housing, an open wait in a queue; then the win.
     await bossTo(g, 'design'); v = await g.run(pageBoss); const known = await g.run(() => { const j = window.idlePMState.jobs.find((x) => x.special === 'escalation'); return { need: j.permitRequired, known: !j.scoped || j.scopeRevealed }; });
     env.check(v.top && v.path === (known.known && known.need === false ? 'CAP:ok DES:now CON ACT' : 'CAP:ok DES:now PER CON ACT'), at + 'the path in Design: ' + v.path + JSON.stringify(known));
-    for (const [need, want] of [[false, 'CAP:ok DES:now CON ACT'], [true, 'CAP:ok DES:now PER CON ACT']]) { await g.run((n) => { const j = window.idlePMState.jobs.find((x) => x.special === 'escalation'); j.permitRequired = n; j.scoped = false; }, need); await sleep(250); v = await g.run(pageBoss); env.check(v.path === want, at + 'a permit ' + (need ? 'needed' : 'not needed') + ': ' + v.path); }
+    for (const [need, want] of [[false, 'CAP:ok DES:now CON ACT'], [true, 'CAP:ok DES:now PER CON ACT']]) { await g.run((n) => { const j = window.idlePMState.jobs.find((x) => x.special === 'escalation'); j.permitRequired = n; j.permits = n ? ['Bore'] : []; j.scoped = false; }, need); await sleep(250); v = await g.run(pageBoss); env.check(v.path === want, at + 'a permit ' + (need ? 'needed' : 'not needed') + ': ' + v.path); }
     await bossTo(g, 'construction'); fit = await g.run(pageBossFit); v = await g.run(pageBoss); env.check(v.vis && !fit.out.length, at + 'by housing ' + v.text + JSON.stringify(fit.out));
     await g.run(() => { const s = window.idlePMState, j = s.jobs.find((x) => x.special === 'escalation'); window.__slots = s.config.stages[4].slots; s.config.stages[4].slots = 0; }); await bossTo(g, 'activation'); await sleep(200);
     const q = await g.run(() => { const e = document.querySelector('#col-activation .qtile.sp-escalation'); return e ? e.innerText.replace(/\s+/g, ' ') : ''; }); fit = await g.run(pageBossFit); env.check(/^ESCALATION DUE \d+ DAYS #1 /i.test(q) && !fit.out.length, at + 'waiting first in a queue: ' + q + JSON.stringify(fit.out)); if (wide) await abShot(env, g, saved, 'in-queue-desktop');
@@ -7513,7 +7881,7 @@ const pageGoldClick = (n) => { for (let i = 0; i < (n || 1); i++) document.query
 const pageMakeGold = () => { const s = window.idlePMState, j = s.jobs.find((x) => !x.special && x.stage === 'ce' && x.cur && x.cur.active); j.special = 'golden'; j.meter = 0; j.cur.work = 60; return j.id; };
 async function goldShot(env, g, saved, name, ms, hits) {
   if (!env.shots) return;
-  if (hits) await g.run((n) => { for (let i = 0; i < n; i++) { const t = document.querySelector('.tile.sp-golden'), r = t.getBoundingClientRect(); t.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: r.left + r.width * (.25 + .25 * i), clientY: r.top + r.height * (.8 - .2 * i) })); } }, hits);
+  if (hits) await g.run((n) => { for (let i = 0; i < n; i++) { const t = document.querySelector('.tile.sp-golden'), r = t.getBoundingClientRect(); t.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, pointerType: 'mouse', clientX: r.left + r.width * (.25 + .25 * i), clientY: r.top + r.height * (.8 - .2 * i) })); } }, hits);
   await fxShot(env, g, saved, name, ms);
 }
 async function goldTo(g, stage) { for (let i = 0; i < 60; i++) { if (await g.run((stage) => { const j = window.idlePMState.jobs.find((x) => x.special === 'golden'); if (!j || j.stage === stage || j.stage === 'cleared') return true; // Its own work, and while it waits the work of the Jobs in front.
@@ -7528,7 +7896,7 @@ async function goldenLook(env, sizes) {
     const added = await g.run(() => { const j = window.idlePMState.jobs.find((x) => x.special === 'golden'), p = j.cur.progress; document.querySelector('.tile.sp-golden').click(); return j.cur.progress - p; }); v = await g.run(pageGold); const gain = '+' + Math.round(v.view.per * 3 * 10) / 10 + ' gold'; env.check(v.meter === 3 && v.hits.includes(gain) && v.sparks >= 5 && v.moving >= 1 && added < 0.05, at + 'a hit: the bonus gained, sparks, a jolt, no work ' + JSON.stringify([added, v.hits, gain, v.sparks, v.moving]));
     await sleep(900); await g.run(pageGoldSet, { meter: 265 }); await sleep(250); await g.run(pageGoldClick); v = await g.run(pageGold); env.check(v.pop === 'gold-pop' && !v.third && v.sparks > 20, at + 'a third of the meter: the multiplier jumps, no number over the tile, a bigger burst (' + v.sparks + ')'); await sleep(700); v = await g.run(pageGold); env.check(v.pop === 'none', at + 'for a moment');
     // The bonus numbers never touch the multiplier, wherever the click lands.
-    const cover = await g.run(async () => { const t = document.querySelector('.tile.sp-golden'), r = t.getBoundingClientRect(); let n = 0, seen = 0; for (const [x, y] of [[.1, .55], [.2, .7], [.15, .9], [.5, .8], [.9, .6]]) { t.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: r.left + r.width * x, clientY: r.top + r.height * y })); for (let i = 0; i < 6; i++) { await new Promise((f) => setTimeout(f, 50)); const m = document.querySelector('.tile.sp-golden .g-mult strong').getBoundingClientRect(); document.querySelectorAll('.fx-bubble.gold').forEach((b) => { const q = b.getBoundingClientRect(); seen++; if (q.left < m.right && q.right > m.left && q.top < m.bottom && q.bottom > m.top) n++; }); } } return [n, seen]; }); env.check(cover[0] === 0 && cover[1] > 10, at + 'the bonus numbers stay off the multiplier ' + cover);
+    const cover = await g.run(async () => { const t = document.querySelector('.tile.sp-golden'), r = t.getBoundingClientRect(); let n = 0, seen = 0; for (const [x, y] of [[.1, .55], [.2, .7], [.15, .9], [.5, .8], [.9, .6]]) { t.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, pointerType: 'mouse', clientX: r.left + r.width * x, clientY: r.top + r.height * y })); for (let i = 0; i < 6; i++) { await new Promise((f) => setTimeout(f, 50)); const m = document.querySelector('.tile.sp-golden .g-mult strong').getBoundingClientRect(); document.querySelectorAll('.fx-bubble.gold').forEach((b) => { const q = b.getBoundingClientRect(); seen++; if (q.left < m.right && q.right > m.left && q.top < m.bottom && q.bottom > m.top) n++; }); } } return [n, seen]; }); env.check(cover[0] === 0 && cover[1] > 10, at + 'the bonus numbers stay off the multiplier ' + cover);
     await g.run(pageGoldSet, { meter: 480 }); await sleep(900); v = await g.run(pageGold); fit = await g.run(pageBossFit); env.check(v.g === '0.60' && v.size > size && !fit.out.length, at + 'it grows with the meter ' + JSON.stringify([v.g, size, v.size, fit.out])); await g.run(pageGoldSet, { meter: 530 }); await sleep(250); if (wide) await goldShot(env, g, saved, 'golden-mid-desktop', 130, 3); await sleep(700);
     await g.run(pageGoldSet, { meter: 798 }); await sleep(200); await g.run(pageGoldClick); v = await g.run(pageGold); env.check(/^×3 GOLDEN/i.test(v.band) && v.flash && v.shake === 1 && v.sparks > 20, at + 'x3: ' + v.band); if (wide) await fxShot(env, g, saved, 'golden-x3-desktop', 220); await sleep(1900);
     v = await g.run(pageGold); fit = await g.run(pageBossFit); env.check(/★ GOLDEN MAXED/i.test(v.text) && /×3 /.test(v.text) && /CLICK TO SPEED UP/i.test(v.text) && v.anim === 'gold-shine 1s' && !fit.out.length, at + v.text + JSON.stringify(fit.out)); const before = v.progress; await g.run(pageGoldClick); v = await g.run(pageGold); env.check(v.progress > before && v.hits.some((x) => /min$/.test(x)) && !v.sparks, at + 'then a click is a normal Follow Up ' + v.hits);
@@ -7693,7 +8061,7 @@ const pageYearPlayer = () => { const w = window.__year = { hits: 0, frames: [], 
   setInterval(() => { const s = window.idlePMState, fx = document.querySelector('#fx-layer').childElementCount; w.fxMin = Math.min(w.fxMin, fx); if (!s || s.phase !== 'running' || s.paused) return; n++;
     const rw = document.querySelector('#rework'), press = (e, type) => { const r = e.getBoundingClientRect(), o = { bubbles: true, cancelable: true, button: 0, detail: 1, clientX: r.left + r.width * (.3 + .4 * Math.random()), clientY: r.top + r.height * (.3 + .4 * Math.random()) }; e.dispatchEvent(type === 'click' ? new MouseEvent('click', o) : new PointerEvent('pointerdown', o)); w.hits++; };
     if (!rw.hidden) { if (s.special.count.reworks % 3) press(rw, 'pointerdown'); return; }
-    const t = document.querySelector('.col.on .tile.sp-escalation, .tile.sp-escalation') || document.querySelector('.tile.sp-golden'); if (t) press(t, 'click'); }, 125);
+    const t = document.querySelector('.col.on .tile.sp-escalation, .tile.sp-escalation') || document.querySelector('.tile.sp-golden'); if (t) press(t, 'pointerdown'); }, 125); // 20.0: a press counts when it lands
 };
 const pageYearWeek = () => { const w = window.__year, a = w.frames.sort((x, y) => x - y), q = (p) => a.length ? +a[Math.min(a.length - 1, Math.floor(a.length * p))].toFixed(1) : 0; const r = { week: window.idlePMState.week, nodes: document.getElementsByTagName('*').length, anims: document.getAnimations().length, fxMin: w.fxMin, heap: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1e5) / 10 : null, p50: q(.5), p95: q(.95), long: a.filter((x) => x > 50).length, frames: a.length, save: Math.round(Object.keys(localStorage).reduce((n, k) => n + localStorage.getItem(k).length, 0) / 1024) }; w.frames = []; w.fxMin = 99; return r; };
 // Memory of every process this run started, in MB.

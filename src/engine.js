@@ -94,6 +94,7 @@
     if (!c) return true;
     if (c.housings !== undefined && !(job && job.housings === c.housings)) return false;
     if (c.housingsAtLeast !== undefined && !(job && job.housings >= c.housingsAtLeast)) return false;
+    if (c.size !== undefined && !(job && jobSize(state, job) === c.size)) return false;
     if (c.aged && !(job && job.aged[stageId])) return false;
     if (c.firstDays !== undefined && !(state.simMs < c.firstDays * dayMs(state) - EPS)) return false;
     if (c.sameHub && !(job && state.lastHub[stageId] === job.hub)) return false;
@@ -304,7 +305,7 @@
   // its bonus is above 0), or is a two-week card's week. A downside (no work, or a slowdown) that holds gives
   // { kind: 'warn', tag, note } (its effect's tag and note words, e.g. Fax Machine "JAMMED", "{stage} jammed today");
   // an upside { kind: 'on', tag: 'ON' }; otherwise null. Only while the week runs, and only for cards in play.
-  const JOB_IF = ['housings', 'housingsAtLeast', 'aged', 'sameHub', 'lastDoneHub', 'sentBack', 'backVisit', 'oldestActive', 'longWait', 'hubPeer', 'firstHousing', 'byCard', 'laterHousing', 'noWait'];
+  const JOB_IF = ['housings', 'housingsAtLeast', 'size', 'aged', 'sameHub', 'lastDoneHub', 'sentBack', 'backVisit', 'oldestActive', 'longWait', 'hubPeer', 'firstHousing', 'byCard', 'laterHousing', 'noWait'];
   function cardStatus(state, card) {
     if (state.phase !== 'running' || !card) return null;
     const d = cardDef(state, card.familyId);
@@ -467,7 +468,10 @@
   function treeSpeed(state, job, stageId, unit) {
     if (!state.tree || !T.any(state)) return 0;
     let pct = T.value(state, stageId, 'speed');
-    pct += T.value(state, stageId, 'housings', function (e) { return e.max ? job.housings <= e.max : job.housings >= e.min; });
+    pct += T.value(state, stageId, 'housings', function (e) {
+      if (T.bySize(state, stageId)) return jobSize(state, job) === (e.max ? 'small' : 'big');
+      return e.max ? job.housings <= e.max : job.housings >= e.min;
+    });
     if (job.aged[stageId]) pct += T.value(state, stageId, 'aged');
     if (unit && unit.progress >= CLOSEOUT_AT * unit.work - WORK_TOL) pct += T.value(state, stageId, 'closeout');
     if (job.treeBoost && job.treeBoost[stageId]) pct += job.treeBoost[stageId];
@@ -493,6 +497,146 @@
     for (const item of list) { r -= weight(item); if (r < 0) return item; }
     return list[list.length - 1];
   }
+  // ---------- how a year's Jobs are made (Build 20; design/jobs.md) ----------
+  // A Job is complete before it arrives; the milestones uncover it: passings on arrival, its housings once Design is half
+  // done (learnHousings), the rest when Design is finished (revealDesign, reviewPermits). Until then `made` holds what is
+  // not known yet, and only jobKnown says what may be shown. load (one number per housing) sets times only: it is never shown.
+  // A year begun before Build 20 has no jobRules in its config and keeps Build 19's Jobs (scopedDefinition) to its end.
+  function newJobs(state) { return !!(state.config.jobRules && state.config.scopedJobs && state.config.scopedJobs.enabled); }
+  const lerp = function (range, t) { return range[0] + (range[1] - range[0]) * t; };
+  // A random stream of its own for one part of a year's Jobs, from the seed, the year and the part's name: no draw made
+  // anywhere else, and nothing the player does, can change it.
+  function yearDraw(state, name) {
+    let h = 2166136261;
+    const text = state.seeds.scope + '|' + state.year + '|' + name;
+    for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+    return drawFrom({ rng: { local: h >>> 0 } }, 'local');
+  }
+  function drawFrom(roll, stream) { return function () { return rand(roll, stream); }; }
+  function drawIndex(draw, weights) {
+    let r = draw() * weights.reduce(function (a, b) { return a + b; }, 0);
+    for (let i = 0; i < weights.length; i++) { r -= weights[i]; if (r < 0) return i; }
+    return weights.length - 1;
+  }
+  // What kind of year it is: big (how many Jobs have 2+ housings), swing (how much busier the busy months are) and wave
+  // (when they come, in months).
+  function yearCharacter(state) {
+    const draw = yearDraw(state, 'character');
+    return { big: draw(), swing: draw(), wave: draw() * 12 };
+  }
+  function drawHousings(state, draw, year) {
+    const h = state.config.jobRules.housings, m = lerp(h.bigYear, year.big);
+    return 1 + drawIndex(draw, h.weights.map(function (w, i) { return i ? w * m : w; }));
+  }
+  // A year's scheduled Jobs: drawn sizes, busier and quieter months, then all scaled to the year's fixed total.
+  function shapeYear(state, schedule) {
+    const r = state.config.jobRules, year = yearCharacter(state), size = yearDraw(state, 'sizes'), draws = shapeDraws(state, 'year'), list = [];
+    const swing = lerp(r.busy.swing, year.swing), weeks = totalWeeks(state);
+    Object.keys(schedule).forEach(function (w) {
+      const busy = 1 + swing * (w > r.busy.calmAfter ? r.busy.calm : 1) * Math.sin((w / weeks * 2 + year.wave / 6) * Math.PI);
+      schedule[w].forEach(function (b) { b.jobs.forEach(function (def) {
+        const n = drawHousings(state, size, year), sigma = r.passings.sigma[n - 1];
+        const normal = Math.sqrt(-2 * Math.log(1 - size())) * Math.cos(2 * Math.PI * size());
+        const each = Math.max(r.passings.range[0], Math.min(r.passings.range[1], r.passings.mean * Math.exp(sigma * normal - sigma * sigma / 2)));
+        list.push({ def: def, housings: n, passings: n * each * busy });
+      }); });
+    });
+    if (!list.length) return;
+    const scale = r.total / list.reduce(function (a, x) { return a + x.passings; }, 0);
+    list.forEach(function (x) { x.passings = Math.max(r.passings.min, Math.round(x.passings * scale)); });
+    // What rounding (and the least size) left over goes to the largest Job, so the total is exact.
+    const largest = list.reduce(function (a, x) { return x.passings > a.passings ? x : a; });
+    largest.passings += r.total - list.reduce(function (a, x) { return a + x.passings; }, 0);
+    list.forEach(function (x) { shapeJob(state, x.def, x.housings, x.passings, draws); });
+  }
+  // The Jobs the first week starts with, on top of the year's total.
+  function shapeStarters(state, defs) {
+    const r = state.config.jobRules, year = yearCharacter(state), size = yearDraw(state, 'starter sizes'), draws = shapeDraws(state, 'starter');
+    defs.forEach(function (def) {
+      const n = drawHousings(state, size, year);
+      shapeJob(state, def, n, Math.round(n * lerp(r.starter.passings, size())), draws);
+    });
+  }
+  // A reserve intake Job comes when the player's queue runs low, so it draws from the reserve's own stream.
+  function shapeReserve(state, def) {
+    const r = state.config.jobRules.reserve, draw = drawFrom(state, 'reserve'), n = 1 + drawIndex(draw, r.weights);
+    shapeJob(state, def, n, Math.round(n * lerp(r.passings, draw())), { split: draw, lines: draw, load: draw, design: draw });
+  }
+  function shapeDraws(state, what) {
+    const of = function (part) { return yearDraw(state, what + ' ' + part); };
+    return { split: of('split'), lines: of('lines'), load: of('load'), design: of('design') };
+  }
+  const LINES = ['aerial', 'underground', 'both'], UNDERGROUND = { aerial: 0, both: 0.5, underground: 1 };
+  // Passings over the housings, aerial or underground, the hidden load, and the seeds of what Design and the permit review find.
+  function shapeJob(state, def, housings, passings, draws) {
+    const r = state.config.jobRules, scale = def.workScale;
+    // Each housing within `split` of an even share: random parts around their own mean, narrowed when one falls outside.
+    const parts = Array.from({ length: housings }, function () { return lerp(r.passings.split, draws.split()); });
+    const mean = parts.reduce(function (a, b) { return a + b; }, 0) / housings, most = Math.max(1e-9, Math.max.apply(null, parts.map(function (x) { return Math.abs(x - mean); })));
+    const narrow = Math.min(1, (r.passings.split[1] - 1) / most);
+    let left = passings;
+    const kind = drawIndex(draws.lines, [r.lines.aerial, r.lines.underground, r.lines.mixed]);
+    const none = draws.load() < r.load.none;
+    def.housings = housings;
+    def.passings = passings;
+    def.housingDetails = parts.map(function (x, i) {
+      const n = i === housings - 1 ? left : Math.round(passings / housings * (1 + (x - mean) * narrow));
+      left -= n;
+      return { scope: null, passings: n };
+    });
+    def.lines = def.housingDetails.map(function () { return kind < 2 ? LINES[kind] : housings === 1 ? 'both' : LINES[Math.min(2, Math.floor(draws.lines() * 3))]; });
+    def.load = def.housingDetails.map(function (h) {
+      const x = draws.load();
+      return none ? 0 : Math.max(r.load.range[0], Math.min(r.load.range[1], Math.round(h.passings / r.load.perPassings * lerp(r.load.vary, x))));
+    });
+    def.designSeed = Math.floor(draws.design() * 4294967296);
+    def.permitSeed = Math.floor(draws.design() * 4294967296);
+    def.work.construction = def.lines.map(function () { return null; });
+    def.work.activation = def.load.map(function (x) { return round2((r.work.activation + r.work.activationPerLoad * x) * scale); });
+  }
+  // Everything Design and the permit review will find: { scope (per housing), construction (workdays per housing), permits,
+  // noPermit ('private' or 'nothing', when none), permit (workdays) }. Drawn once, as the Job arrives, from its own seeds.
+  function madeOf(state, def) {
+    const r = state.config.jobRules, names = state.config.scopedJobs.design, find = r.design, w = r.work;
+    const roll = { rng: { design: def.designSeed, permit: def.permitSeed } }, hit = function (stream, chance) { return rand(roll, stream) < chance; };
+    const found = def.housingDetails.map(function (h, i) {
+      const big = Math.min(1, h.passings / find.bigAt), under = UNDERGROUND[def.lines[i]];
+      const fiber = hit('design', find.fiber[def.housings > 1 ? 1 : 0] + find.fiberBig * big), coax = hit('design', find.coax + find.coaxBig * big);
+      const pedestal = hit('design', find.pedestal) && under > 0 && def.load[i] > 0;
+      const work = (1 + w.underground * under) * (w.size[0] + w.size[1] * Math.min(w.sizeMax, h.passings / w.sizeAt)) *
+        (w.base + w.fiber * fiber + w.coax * coax + w.pedestal * pedestal) * w.construction;
+      return { under: under, line: fiber || coax, pedestal: pedestal, scope: [fiber && names.fiber, coax && names.coax, pedestal && names.pedestal].filter(Boolean),
+        days: randDays(roll, 'design', state.config.jobGen.workDays.construction, work * def.workScale) };
+    });
+    const p = r.permits, any = function (test) { return found.some(test); }, permits = [];
+    if (any(function (x) { return x.under > 0 && x.line; }) && hit('permit', p.bore)) permits.push('Bore');
+    if (any(function (x) { return x.pedestal; })) permits.push(hit('permit', p.vault) ? 'Vault' : 'Pedestals');
+    if (any(function (x) { return x.under < 1 && x.line; }) && hit('permit', p.overlash)) permits.push('Overlash');
+    if (any(function (x) { return x.under < 1; }) && hit('permit', p.power)) permits.push('Power supply');
+    if (hit('permit', p.traffic)) permits.push('Traffic plan');
+    if (hit('permit', p.bus)) permits.push('Bus stop');
+    if (hit('permit', p.streetcar)) permits.push('Streetcar line');
+    const own = hit('permit', p.privateProperty), kept = own ? [] : permits.slice(0, p.most);
+    return { scope: found.map(function (x) { return x.scope; }), construction: found.map(function (x) { return x.days; }), permits: kept,
+      noPermit: kept.length ? null : own ? 'private' : 'nothing', permit: kept.length ? round2(def.work.permit * w.permit * (1 + w.permitMore * (kept.length - 1))) : 0 };
+  }
+  // What the player may see of a Job: { housings, scope (aerial or underground, the work and the permits), lines ('aerial',
+  // 'underground' or 'mixed' once the scope is known; null before, and for a Job without that data) }. Every tile, tooltip
+  // and label asks this first.
+  function jobKnown(job) {
+    const scope = !job.scoped || !!job.scopeRevealed, l = job.load && scope ? job.lines : null;
+    return { housings: !job.load || !!job.housingsKnown, scope: scope, lines: !l ? null : l[0] !== 'both' && l.every(function (x) { return x === l[0]; }) ? l[0] : 'mixed' };
+  }
+  // Its housings are known once Design is half done, and stay known: an issue's extra work or a send-back hides nothing.
+  function learnHousings(state) {
+    state.jobs.forEach(function (j) {
+      if (j.load && !j.housingsKnown && j.stage === 'design' && j.cur && j.cur.progress >= state.config.jobRules.housingsAt * j.cur.work - WORK_TOL) j.housingsKnown = true;
+    });
+  }
+  // Capacity Engineering and Design come before the housings are known: their cards and upgrades go by passings.
+  function jobSize(state, job) { return job.passings > state.config.jobRules.bigOver ? 'big' : 'small'; }
+
+  // ---------- Build 19's Jobs (years that began before Build 20) ----------
   function scopedDefinition(state, old, limits, stream) {
     const cfg = state.config.scopedJobs;
     if (!cfg || !cfg.enabled) return old;
@@ -515,6 +659,13 @@
   function revealDesign(state, job) {
     if (!job.scoped || job.scopeRevealed) return;
     const d = state.config.scopedJobs.design;
+    if (job.made) {
+      job.housingDetails.forEach(function (h, i) { h.scope = job.made.scope[i]; });
+      job.work.construction = job.made.construction;
+      job.housingsKnown = true;
+      describeScope(job, d);
+      return;
+    }
     const roll = {rng: {local: job.designSeed}};
     const avg = job.passings / job.housings;
     const heavy = job.housings >= d.heavyMinHousings &&
@@ -531,16 +682,29 @@
       h.scope = [fiber && d.fiber, coax && d.coax, pedestal && d.pedestal].filter(Boolean);
     });
     if (heavy && !job.housingDetails.some(h => h.scope.includes(d.fiber))) job.housingDetails[peak].scope.unshift(d.fiber);
+    describeScope(job, d);
+    job.work.construction = job.housingDetails.map(h => randDays(roll, 'local', state.config.jobGen.workDays.construction,
+      job.workScale * (0.64 + 1.18 * h.scope.includes(d.fiber) + 0.56 * h.scope.includes(d.coax) + 0.40 * h.scope.includes(d.pedestal))));
+  }
+  // The scope in words and the Job's weight in the issue draw.
+  function describeScope(job, d) {
     const counts = label => job.housingDetails.filter(h => h.scope.includes(label)).length;
     const fibers = counts(d.fiber), coaxes = counts(d.coax), peds = counts(d.pedestal);
     job.complexity = fibers ? (coaxes ? 'Fiber + coax build' : 'Fiber build') : coaxes ? 'Coax build' : peds ? 'Pedestal work' : 'Light field work';
     job.exposure = 1 + 0.5 * fibers + 0.23 * coaxes + 0.15 * peds;
-    job.work.construction = job.housingDetails.map(h => randDays(roll, 'local', state.config.jobGen.workDays.construction,
-      job.workScale * (0.64 + 1.18 * h.scope.includes(d.fiber) + 0.56 * h.scope.includes(d.coax) + 0.40 * h.scope.includes(d.pedestal))));
     job.scopeRevealed = true;
   }
   function reviewPermits(state, job) {
     if (!job.scoped || job.permitRequired !== null) return;
+    if (job.made) {
+      job.permits = job.made.permits;
+      job.noPermit = job.made.noPermit;
+      job.permitRequired = job.permits.length > 0;
+      job.work.permit = job.made.permit;
+      job.exposure += 0.2 * job.permits.length;
+      delete job.made;
+      return;
+    }
     const cfg = state.config.scopedJobs, d = cfg.design, r = cfg.permitReview;
     const roll = {rng: {local: job.permitSeed}};
     const scope = job.housingDetails.flatMap(h => h.scope);
@@ -579,6 +743,7 @@
       def.work.construction.push(randDays(state, baseStream, w.construction, scale));
       def.work.activation.push(randDays(state, baseStream, w.activation, scale));
     }
+    if (newJobs(state)) return Object.assign(def, { scoped: true, workScale: scale, permitRequired: null }); // the rest: shapeJob
     const permitWork = def.work.permit;
     if (!permitRequired) def.work.permit = 0;
     const scoped = scopedDefinition(state, Object.assign({}, def, {work: Object.assign({},def.work,{permit:permitWork})}), limits, scopeStream);
@@ -602,6 +767,10 @@
       stage: null, seq: 0, enteredAbs: 0, cur: null, h: null, started: {}, aged: {}, signOffs: [], notes: [],
       arrivedWeek: state.week, arrivedAbs: absNow(state), clearedWeek: null, clearedAtMs: null, settledWeek: null
     };
+    if (def.load) {
+      job.lines = def.lines.slice(); job.load = def.load.slice(); job.housingsKnown = false;
+      if (def.scoped) job.made = madeOf(state, def);
+    }
     state.jobs.push(job);
     makeSpecial(state, job, def);
     enterStage(state, job, state.config.stages[0].id);
@@ -630,6 +799,7 @@
         return { atMs: b.atMs, jobs: defs };
       });
     }
+    if (newJobs(state)) shapeYear(state, schedule);
     return schedule;
   }
 
@@ -700,6 +870,7 @@
     };
     const starterDefs = cfg.starter.jobs ? cfg.starter.jobs.map(clone)
       : Array.from({ length: cfg.starter.count }, function () { return genJob(state, cfg.starter); });
+    if (!cfg.starter.jobs && newJobs(state)) shapeStarters(state, starterDefs);
     starterDefs.forEach(function (d) { materializeJob(state, d); });
     state.schedule = buildSchedule(state);
     planSpecials(state);
@@ -788,12 +959,13 @@
       if (!Object.keys(job[k]).length) delete job[k];
     });
   }
-  // Rule 4: a queue-order card (a queueOrder effect: rule smallestFirst, fewest housings first, or multiFirst, multi-housing
+  // Rule 4: a queue-order card (a queueOrder effect: rule fewestPassings, or multiFirst, multi-housing
   // Jobs before single ones) places a Job when it enters the queue. Hub Batching goes first (a Job it placed only moves
   // within its own hub's run), then the card's rule, then oldest-first (a tie never passes). The card never moves a Job
   // and never places one ahead of a Job the player moved, or of one already started.
   const QUEUE_RULES = {
-    smallestFirst: function (j) { return j.housings; },
+    smallestFirst: function (j) { return j.housings; }, // years begun before Build 20
+    fewestPassings: function (j) { return j.passings; },
     multiFirst: function (j) { return j.housings >= 2 ? 0 : 1; }
   };
   function placeByCard(state, job, stageId) {
@@ -1117,7 +1289,8 @@
     // Tech tree: the line 3 sign-off pay upgrade (bonus passings, once per Job per milestone, paid when the Job clears) and
     // the raw-passings upgrade (+1% per level for each milestone the Job finishes, added to its raw passings when it clears).
     const so = T.value(state, stageId, 'signOff');
-    if (so && job.housings >= 2 && !job.signOffs.some(function (m) { return m.stage === stageId && m.tree; })) {
+    const paid = T.bySize(state, stageId) ? jobSize(state, job) === 'big' : job.housings >= 2;
+    if (so && paid && !job.signOffs.some(function (m) { return m.stage === stageId && m.tree; })) {
       job.signOffs.push({ label: T.ownedOf(state, stageId, 'signOff').name, bonus: so, stage: stageId, tree: true });
     }
     const rp = T.value(state, stageId, 'rawPct');
@@ -1571,6 +1744,7 @@
     const job = materializeJob(state, { id: old.id, name: old.name, hub: old.hub, passings: old.passings, housings: old.housings,
       permitRequired: old.permitRequired !== false, work: old.work, housingDetails: old.housingDetails, complexity: old.complexity, exposure: old.exposure, workScale: old.workScale });
     job.permits = old.permits;
+    if (old.load) { job.lines = old.lines; job.load = old.load; job.noPermit = old.noPermit; job.housingsKnown = true; } // fully known
     job.returned = true;
     job.roseYear = old.roseYear;
     jobNote(job, 'Returned after a missed Rework');
@@ -1605,7 +1779,7 @@
         dueDays: Math.max(0, Math.ceil((job.dueAbs - absNow(state)) / dayMs(state) - 1e-6)) };
     }
     if (job.special === 'golden') return { kind: 'golden', meter: job.meter, full: state.config.special.golden.meter, per: (job.basePassings || job.passings) * (state.config.special.golden.to - state.config.special.golden.from) / state.config.special.golden.meter, mult: goldenMult(state, job), bonus: goldenBonus(state, job),
-      estimate: !!job.scoped && !job.scopeRevealed };
+      estimate: !job.load && !jobKnown(job).scope }; // an older year's Job
     return null;
   }
   // The running Rework: { jobId, name, hub, passings, left (hits), hits, seconds (left), share (of its time left), rising, riseMs } or null.
@@ -1633,6 +1807,7 @@
     if (queued >= c.maxConstructionQueuedHousings) return;
     if ((state.schedule[state.week] || []).slice(state.arrivalCursor, state.arrivalCursor + 1).some(b => b.atMs <= next)) return;
     const def = genJob(state, {}, 'reserveBase', 'reserve');
+    if (newJobs(state)) shapeReserve(state, def);
     def.reserveIntake = true;
     materializeJob(state, def);
     state.reserveCount++;
@@ -1959,7 +2134,7 @@
     if (half) { issue.postMortem = true; notes.push('Post-Mortem: this issue costs ' + (half === 0.5 ? 'half' : Math.round(half * 100) + '%') + '.'); on[notes[0]] = 'cost'; }
     const cut = T.nodes(stage).filter(function (n) { return n.effect.type === 'templateCut' && n.effect.template === tpl.id && T.owned(state, n.id); })[0];
     const free = T.nodes(stage).filter(function (n) { return n.effect.type === 'templateFree' && n.effect.template === tpl.id && T.owned(state, n.id); })[0];
-    if (free) notes.push(free.name + ': ' + T.effectText(free));
+    if (free) notes.push(free.name + ': ' + T.effectText(free, state));
     else if (cut) notes.push(cut.name + ': ' + (cut.effect.field === 'slots' ? 'slot loss ' : 'delays ') + Math.min(100, cut.effect.per * T.level(state, cut.id)) + '% shorter.');
     // A slot upgrade (Window Buffer, Standing Window) only changes the options that take a slot.
     if (free || cut) on[notes[notes.length - 1]] = (free || cut).effect.field === 'slots' ? 'slot' : 'timed';
@@ -2838,6 +3013,7 @@
     // Apply the usual milestone gate; unused boost never spills to another housing or stage.
     completeUnits(state, [target].concat(also.map(function (x) { return x.unit; })));
     fillSlots(state);
+    learnHousings(state);
     const out = { ok: true, jobId: target.job.id, workDays: work };
     if (hit) out.hit = hit;
     if (also.length) out.also = also.map(function (x) { return x.hit ? { jobId: x.jobId, workDays: 0, hit: x.hit } : { jobId: x.jobId, workDays: x.workDays }; });
@@ -2902,6 +3078,7 @@
       state.tempMods.forEach(function (m) { if (carries(m)) { m.leftMs = Math.max(0, m.untilAbs - end); if (m.fromAbs !== undefined) m.fromLeftMs = Math.max(0, m.fromAbs - end); } });
       state.phase = 'friday';
     }
+    learnHousings(state);
     return state.simMs - start;
   }
 
@@ -3982,6 +4159,13 @@
     });
     // The tech tree is the Project's: every unlock and level carries over (only its weekly counter starts again).
     if (state.tree) state.tree.week = { designStarts: 0 };
+    // A run saved before Build 20 ends its year on the old Job rules; the new ones (and the cards that go by passings) start here.
+    const later = state.config.nextYear;
+    if (later) {
+      state.config.jobRules = later.jobRules;
+      state.config.cardFamilies = state.config.cardFamilies.map(function (f) { return later.cards.find(function (x) { return x.id === f.id; }) || f; });
+      delete state.config.nextYear;
+    }
     state.schedule = buildSchedule(state);
     state.special = newSpecial(state.special);
     planSpecials(state);
@@ -4066,8 +4250,8 @@
     if (revised.each) job.housingDetails.forEach(function (h, i) { h.passings = revised.each[i]; });
   }
   const oldest = function (a, b) { return a.arrivedAbs - b.arrivedAbs || (a.id < b.id ? -1 : 1); };
-  // Redesign: the Jobs in Design with the most housings (ties to the oldest), up to its count.
-  function redesignTargets(state) { return stageJobs(state, 'design').slice().sort(function (a, b) { return b.housings - a.housings || oldest(a, b); }).slice(0, AB.get('redesign').count); }
+  // Redesign: the Jobs in Design with the most passings (ties to the oldest), up to its count.
+  function redesignTargets(state) { return stageJobs(state, 'design').slice().sort(function (a, b) { return b.passings - a.passings || oldest(a, b); }).slice(0, AB.get('redesign').count); }
   function jobIssueLeft(job) {
     const units = job.cur ? [job.cur] : (job.h || []).filter(function (h) { return !h.done; });
     return units.reduce(function (a, u) { return a + issueLeft(u); }, 0);
@@ -4148,7 +4332,7 @@
           setPassings(state, j, a.pct);
           jobNote(j, 'Redesign +' + a.pct + '% passings');
           targets.push(j.id);
-          return j.id + ' (' + j.housings + ' housing' + (j.housings === 1 ? '' : 's') + ') ' + before + ' to ' + j.passings;
+          return j.id + ' ' + before + ' to ' + j.passings;
         });
         text = '+' + a.pct + '% passings: ' + parts.join(', ') + '.';
         break;
@@ -4448,6 +4632,8 @@
     cardOdds: cardOdds, heldFamilies: heldFamilies, drawWeight: drawWeight, cardsSeed: cardsSeed, clearWeight: clearWeight,
     upgradeIssueKinds: upgradeIssueKinds, sendBackWork: sendBackWork, issueSpeed: issueSpeed, issueEffect: issueEffect, issueWarnings: issueWarnings, optionNotes: optionNotes, weekIssues: weekIssues, issueKind: issueKind, NOTES_KEPT: NOTES_KEPT, stopBy: stopBy, describeEffect: describeEffect,
     jobById: jobById, jobView: jobView, whereIs: whereIs, pushDetail: pushDetail, clockView: clockView, monthView: monthView, fiscalYearView: fiscalYearView, monthMet: monthMet,
+    // Build 20: how Jobs are made, and what the player may see of one
+    buildSchedule: buildSchedule, yearCharacter: yearCharacter, madeOf: madeOf, jobKnown: jobKnown, jobSize: jobSize,
     totalWeeks: totalWeeks, dayMs: dayMs, weekMs: weekMs, treeWindow: treeWindow, buyUnlock: buyUnlock, tree: T,
     // Build 14: abilities, auto-clickers, issue planning and issue-added work
     abilities: AB, newAbilities: newAbilities, gameWeeks: gameWeeks, planIssue: planIssue, comingPlan: comingPlan, planBase: planBase, withAdds: withAdds, issueTitle: issueTitle, PLAN_DRAWS: PLAN_DRAWS, issueIds: issueIds, issueSeen: issueSeen, issueLeft: issueLeft, jobIssueLeft: jobIssueLeft,

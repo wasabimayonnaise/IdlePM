@@ -1,19 +1,20 @@
 // Save migration check on the hand-test saves (Build 17, cards v2; Build 18, issues v2): node tests/migration-check.js [folder]
-// Reads every .json backup in the folder (default ArtBoards/test-saves, git-ignored), migrates it to this build's format,
+// Reads every .json backup in the folder (default: tests/saves, and the hand-test saves in ArtBoards/test-saves, which
+// are not in git), migrates it to this build's format,
 // checks the card list, the previous-draft memory, the cards stream and the hand (saves from before Build 17), the issue
 // rules, the repeat rules from the issue log, the plan made already and Forecast (saves from before Build 18), the longer week,
-// the speed and the time in the week (saves from before Build 19), plays on for
+// the speed and the time in the week (saves from before Build 19), the click value, the old Job rules to the year's end and the
+// new ones after it (saves from before Build 20), plays on for
 // a few steps and saves and loads again. A save of this build loads unmigrated. Read only: the files are never written
 // (their md5 is checked before and after).
 'use strict';
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const ROOT = path.join(__dirname, '..');
 const SV = require(path.join(ROOT, 'src/save.js')), E = require(path.join(ROOT, 'src/engine.js')), C = require(path.join(ROOT, 'src/config.js'));
-const dir = path.resolve(process.argv[2] || path.join(ROOT, 'ArtBoards/test-saves'));
-if (!fs.existsSync(dir)) { console.log('No folder ' + dir + ' (the hand-test saves are not in git).'); process.exit(0); }
+const dirs = (process.argv[2] ? [process.argv[2]] : [path.join(ROOT, 'tests/saves'), path.join(ROOT, 'ArtBoards/test-saves')]).map((d) => path.resolve(d)).filter((d) => fs.existsSync(d));
 let failed = 0;
 const md5 = (t) => crypto.createHash('md5').update(t).digest('hex');
-for (const name of fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort()) {
+for (const [dir, name] of [].concat(...dirs.map((d) => fs.readdirSync(d).filter((f) => f.endsWith('.json')).sort().map((f) => [d, f])))) {
   const text = fs.readFileSync(path.join(dir, name), 'utf8'), before = md5(text);
   const env0 = JSON.parse(text);
   const out = [name + ': version ' + env0.version + ', build ' + env0.build + ', run build ' + (env0.run && env0.run.build)];
@@ -25,7 +26,7 @@ for (const name of fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort()
   if (env0.version < SV.VERSION) ok(p.envelope.version === SV.VERSION && p.fromVersion === env0.version && p.migrated, 'migrated v' + p.fromVersion + ' -> v' + p.envelope.version);
   else ok(!p.migrated && p.envelope.version === SV.VERSION, 'this build\'s format (v' + SV.VERSION + '): loads unmigrated');
   if (env0.version < 8) {
-  ok(JSON.stringify(st.config.cardFamilies) === JSON.stringify(C.cardFamilies), 'card list replaced with the new pool (' + oldFams.length + ' old entries, ' + st.config.cardFamilies.length + ' now)');
+  ok(JSON.stringify(st.config.cardFamilies) === JSON.stringify(SV.cards19()), 'card list replaced with the new pool (' + oldFams.length + ' old entries, ' + st.config.cardFamilies.length + ' now)');
   ok(oldFams.every((f) => st.config.cardFamilies.some((g) => g.id === f.id)), 'every old family id is in the new pool');
   ok(oldFams.every((f) => { const g = st.config.cardFamilies.find((x) => x.id === f.id); return !f.tiers || JSON.stringify(f.tiers) === JSON.stringify(g.tiers); }), 'every old family keeps its numbers');
   ok(Array.isArray(st.lastDraft) && st.lastDraft.length === 0, 'empty previous-draft memory');
@@ -37,7 +38,7 @@ for (const name of fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort()
   } else if (env0.version < 9) {
     // Build 18 step 4 (issues v2 spec 8): the card list is refreshed (the retuned cards), every id kept; a running or queued
     // Resubmittal Day is held as Ready; Window Buffer tops out at 6 levels.
-    ok(JSON.stringify(st.config.cardFamilies) === JSON.stringify(C.cardFamilies), 'card list refreshed to this build\'s (' + oldFams.length + ' old entries, ' + st.config.cardFamilies.length + ' now)');
+    ok(JSON.stringify(st.config.cardFamilies) === JSON.stringify(SV.cards19()), 'card list refreshed to this build\'s (' + oldFams.length + ' old entries, ' + st.config.cardFamilies.length + ' now)');
     ok(oldFams.every((f) => st.config.cardFamilies.some((g) => g.id === f.id)), 'every family id kept');
     const rd = (l) => (l || []).some((c) => c.familyId === 'permit-resubmittalDay');
     const had = rd(env0.state.activeWeekCards) || rd(env0.state.nextWeekCards);
@@ -67,6 +68,18 @@ for (const name of fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort()
     ok(near(E.weekMs(st), 2 * first) && near(st.simMs, 2 * a.simMs), 'the same moment of the week: ' + (100 * a.simMs / first).toFixed(1) + '% -> ' + (100 * st.simMs / E.weekMs(st)).toFixed(1) + '%');
     ok(near(st.config.followUp.workDaysPerClickAt1x, C.followUp.workDaysPerClickAt1x), 'a click does this build\'s work (' + st.config.followUp.workDaysPerClickAt1x + ')');
     ok(st.jobs.length === a.jobs.length && st.jobs.every((j, i) => j.id === a.jobs[i].id && j.stage === a.jobs[i].stage), 'every Job in its place (' + st.jobs.length + ')');
+  }
+  if (env0.version < 11) {
+    // Build 20 (design/jobs.md, section 11): old Jobs and Job rules to the year's end; the new rules and the seven cards by
+    // passings start with the next year (here: this year ended at once, as won).
+    const c = st.config, jobs = (l) => JSON.stringify(l.map((j) => [j.id, j.stage, j.passings, j.housings, j.permits, j.complexity]));
+    ok(c.followUp.workDaysPerClickAt1x === C.followUp.workDaysPerClickAt1x && c.jobRules === undefined && jobs(st.jobs) === jobs(env0.state.jobs) && st.jobs.every((j) => !j.load), 'a click is worth ' + c.followUp.workDaysPerClickAt1x + '; its ' + st.jobs.length + ' Jobs and its year stay on the old rules');
+    ok(!!c.nextYear && JSON.stringify(c.nextYear.jobRules) === JSON.stringify(C.jobRules) && c.nextYear.cards.length === 7, 'the next year\'s rules wait: ' + (c.nextYear ? c.nextYear.cards.map((f) => f.id).join(', ') : 'none'));
+    const y = SV.loadEnvelope(SV.parseSave(text).envelope, 0).state, last = y.config.months.length * y.config.weeksPerMonth;
+    Object.assign(y, { week: last, simMs: 0, phase: 'recap', paused: false, runComplete: true, issue: null }); y.runTotals.rawPassings = 1e6;
+    const r = E.startNextYear(y), list = r.ok ? [].concat(...Object.values(y.schedule).map((w) => [].concat(...w.map((b) => b.jobs)))) : [];
+    ok(r.ok && list.reduce((n, d) => n + d.passings, 0) === C.jobRules.total && list.every((d) => d.load && d.lines) && !y.config.nextYear && c.nextYear.cards.every((f) => JSON.stringify(y.config.cardFamilies.find((x) => x.id === f.id)) === JSON.stringify(f)),
+      'its next year has ' + list.length + ' new Jobs of ' + C.jobRules.total + ' passings' + (r.ok ? '' : ': ' + r.reason));
   }
   // Build 18 step 2: every template and an open issue use the new effect kinds (a v9 save from step 1 gets them as it loads).
   const OLD_KINDS = ['addWork', 'addLaterWork', 'tempSlots', 'passingsPct', 'reworkTo', 'divert'];

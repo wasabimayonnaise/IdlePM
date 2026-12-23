@@ -278,6 +278,8 @@
       ['Arrival to activation, average', c.avg === null ? none : workdays(c.avg)],
       ['Fastest Job', cyc(c.fastest)], ['Slowest Job', cyc(c.slowest)],
       ['Needed permits', j.permitShare === null ? none : pct(j.permitShare) + ' <span class="meta">of ' + num(j.permitKnown) + ' Jobs reviewed</span>'],
+      j.lines ? ['Aerial, underground and mixed Jobs', num(j.lines.aerial) + ' aerial, ' + num(j.lines.underground) + ' underground, ' + num(j.lines.mixed) + ' mixed'] : null,
+      j.permits ? ['Jobs with and without permits', num(j.permits.needed) + ' with, ' + num(j.permits.none) + ' without'] : null,
       ['Scope mix (housings)', num(j.scope.fiber) + ' fiber, ' + num(j.scope.coax) + ' coax, ' + num(j.scope.pedestal) + ' pedestal, ' + num(j.scope.basic) + ' basic field work only']
     ]);
   }

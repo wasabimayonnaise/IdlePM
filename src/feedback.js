@@ -7,7 +7,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  // A simulated workday is 10 work hours: a click at slow speed (0.002 workdays) is 1.2 work minutes, at fast 3.2 (see config followUp).
+  // A simulated workday is 10 work hours: a click at slow speed (0.01 workdays) is 6 work minutes, at fast 16 (see config followUp).
   const MINUTES_PER_WORKDAY = 600;
   const MAX_BUBBLES = 12;
   const MINUS = '−'; // real minus sign, not a hyphen
@@ -16,7 +16,7 @@
   // Returns null when nothing was credited (no bubble).
   function creditLabel(workDays) {
     if (!(workDays > 0)) return null;
-    // Under 10 minutes one decimal (1.2, 1.6, 3.2 at slow, medium, fast), from 10 up whole minutes.
+    // Under 10 minutes one decimal (6 and 8 at slow and medium), from 10 up whole minutes (16 at fast).
     const minutes = workDays * MINUTES_PER_WORKDAY;
     if (minutes < 0.05) return MINUS + '<0.1 min';
     if (minutes < 9.95) return MINUS + String(Math.round(minutes * 10) / 10) + ' min';
@@ -185,14 +185,47 @@
       (label ? ' role="img" aria-label="' + safe + '"' : ' aria-hidden="true"') + '>' + ICONS[name] + '</svg>';
   }
 
-  // The one status shown on a Job tile, by priority (the rest goes in the tile's tooltip):
-  // an open issue on this Job, housings still waiting in the queue (waiting = { count, pos }), scope still pending, the
-  // revealed field work, no permit needed, reserve intake. Returns { text, kind } or null. (Automatic clicks show on the
-  // column's stopwatch, not on each tile: 15.1.)
-  function tileStatus(job, hasIssue, waiting) {
+  const plural = function (n, one) { return n + ' ' + one + (n === 1 ? '' : 's'); };
+  // Build 20 (design/jobs.md): the words for what is known of a Job. known: engine jobKnown ({ housings, scope, lines }).
+  const LINE_NAMES = { aerial: 'Aerial', underground: 'Underground', mixed: 'Mixed' };
+  const NO_PERMIT = { private: 'private property', nothing: 'nothing to dig or string' };
+  // What a Job has just shown, for the float on its tile: "3 housings", then "Mixed, 2 permits" or "Aerial, no permit".
+  function revealText(job, known) {
+    if (!known.scope) return plural(job.housings, 'housing');
+    return LINE_NAMES[known.lines] + ', ' + (job.permits.length ? plural(job.permits.length, 'permit') : 'no permit');
+  }
+  // A Job drawn as a section through the street (Build 20): one cell per housing, in Construction and Activation exactly over
+  // that housing's bar, and one box per housing, always. Aerial: the box on a line between two poles. Underground: on a dashed
+  // line below the ground. Both: the box on the pole line, and a thin line down the right-hand pole and through the ground to the
+  // dashed line. The box fills while worked on and again when done. Not known yet: a dashed box on the ground, a single one with a
+  // question mark before the housings are known. The poles and the lines themselves are styles.css's (they fit narrow cells).
+  // units: the Job's housings in the field (E.jobView), used in Construction and Activation.
+  function jobCells(job, known, units, stageId) {
+    const cell = function (cls, parts) { return '<span class="cell' + cls + '"><svg viewBox="0 0 40 26">' + parts + '</svg></span>'; };
+    if (!known.housings) return cell('', '<rect class="q" x="13" y="2.5" width="14" height="14"/><text x="20" y="13.5">?</text>');
+    const field = stageId === 'construction' || stageId === 'activation';
+    return job.lines.map(function (line, i) {
+      if (!known.scope) return cell('', '<rect class="q" x="15" y="9.5" width="10" height="6"/>');
+      const u = field && units[i], under = line === 'underground';
+      return cell(' ' + (line === 'both' ? 'aerial underground' : line) + (stageId === 'activation' ? ' built' : '') + (u ? u.done ? ' done' : u.active ? ' busy' : '' : ''),
+        (under ? '' : '<path class="pole left" d="M20 15.5V1.5"/><path class="pole" d="M20 15.5V1.5"/>') + (line === 'both' ? '<path class="pole down" d="M20 4.5V21.5"/>' : '') +
+        '<rect class="box" x="15" y="' + (under ? 18.5 : 4.5) + '" width="10" height="6"/>');
+    }).join('');
+  }
+  // The one status shown on a Job tile, by priority (the rest goes in the tile's tooltip): an open issue on this Job, its
+  // place in the queue (waiting = { count, pos }), then what the milestones have shown so far. known: engine jobKnown; a Job
+  // from before Build 20 has no lines and says its scope and permits as it did. Returns { text, kind } or null. (Automatic
+  // clicks show on the column's stopwatch, not on each tile: 15.1.)
+  function tileStatus(job, hasIssue, waiting, known) {
     if (hasIssue) return { text: 'Issue', kind: 'alert' };
     if (job.wasEscalation && job.wasEscalation === job.stage) return { text: 'Now a normal Job', kind: 'plain' };
-    if (waiting && waiting.count) return { text: waiting.count + (waiting.count === 1 ? ' housing' : ' housings') + ' waiting · queue #' + waiting.pos, kind: 'wait' };
+    if (waiting && waiting.count) return { text: 'Queue #' + waiting.pos, kind: 'wait' };
+    if (job.load && known) {
+      if (!known.housings) return { text: job.stage === 'design' ? 'Drawing' : 'Not designed', kind: 'scope' };
+      if (!known.scope) return { text: plural(job.housings, 'housing'), kind: 'scope' };
+      if (job.stage === 'permit' && job.permits.length) return { text: job.permits[0] + (job.permits.length > 1 ? ' +' + (job.permits.length - 1) : ''), kind: 'plain' };
+      return { text: LINE_NAMES[known.lines], kind: 'plain' };
+    }
     if (job.scoped && !job.scopeRevealed) return { text: 'Scope pending', kind: 'scope' };
     if (job.complexity) return { text: job.complexity, kind: 'plain' };
     if (job.permitRequired === false) return { text: 'No permit', kind: 'plain' };
@@ -223,6 +256,6 @@
     return { kind: kind, word: word, say: again ? again + ': ' + what : word.charAt(0) + word.slice(1).toLowerCase() + ': ' + what };
   }
   return { MINUTES_PER_WORKDAY: MINUTES_PER_WORKDAY, MAX_BUBBLES: MAX_BUBBLES, creditLabel: creditLabel, hitLabel: hitLabel, gainLabel: gainLabel, specialText: specialText, pushCapped: pushCapped, AUTO_MERGE_MS: AUTO_MERGE_MS, mergeAuto: mergeAuto,
-    weekLabel: weekLabel, perkTooltip: perkTooltip, nameBreaks: nameBreaks, fitNameBreaks: fitNameBreaks, NAME_BREAKS: NAME_BREAKS, ICON_NAMES: Object.keys(ICONS), icon: icon, tileStatus: tileStatus,
+    weekLabel: weekLabel, perkTooltip: perkTooltip, nameBreaks: nameBreaks, fitNameBreaks: fitNameBreaks, NAME_BREAKS: NAME_BREAKS, ICON_NAMES: Object.keys(ICONS), icon: icon, tileStatus: tileStatus, jobCells: jobCells, revealText: revealText, LINE_NAMES: LINE_NAMES, NO_PERMIT: NO_PERMIT,
     issueStamp: issueStamp };
 });
