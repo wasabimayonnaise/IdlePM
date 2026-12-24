@@ -7217,7 +7217,7 @@ async function jobSpecial(env, kind, w, h) {
 
 const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'press-counts', 'phone-press-counts-320', 'phone-press-counts-375', 'phone-press-counts-390', 'phone-press-counts-412', 'job-tiles-1440', 'job-tiles-1366', 'job-tiles-1101', 'job-tiles-800', 'job-tiles-320', 'job-tiles-375', 'job-tiles-390', 'job-tiles-412', 'job-escalation-1440', 'job-golden-1440', 'job-escalation-1101', 'job-golden-1101', 'job-escalation-320', 'job-golden-320', 'job-escalation-375', 'job-golden-375', 'job-escalation-390', 'job-golden-390', 'job-escalation-412', 'job-golden-412', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'queue-fit', 'many-slots', 'save-week-close', 'save-19-year', 'save-20-year', 'year2-board', 'intake-pad', 'intake-pad-phone', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-split', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
   'start-first', 'start-continue', 'start-newrun', 'start-replace', 'start-play-seed', 'start-skip', 'start-popups', 'start-menu', 'start-menu-import',
-  'cut-corners', 'messages-no-push', 'one-line-labels', 'hover-and-speeds', 'step1-fixes', 'phone-step1-fixes', 'popup-scrollbar', 'special-jobs', 'special-rework', 'phone-special', 'escalation-look', 'escalation-narrow', 'escalation-pile', 'phone-escalation', 'phone-escalation-2', 'golden-look', 'golden-narrow', 'phone-golden', 'phone-golden-2', 'rework-look', 'rework-sizes', 'phone-rework', 'phone-rework-2'];
+  'cut-corners', 'messages-no-push', 'one-line-labels', 'hover-and-speeds', 'step1-fixes', 'phone-step1-fixes', 'popup-scrollbar', 'special-jobs', 'special-rework', 'phone-special', 'phone-second-finger', 'escalation-look', 'escalation-narrow', 'escalation-pile', 'phone-escalation', 'phone-escalation-2', 'golden-look', 'golden-narrow', 'phone-golden', 'phone-golden-2', 'rework-look', 'rework-sizes', 'phone-rework', 'phone-rework-2'];
 // Opt-in (17.0 step 7; not in the default run): draft-fit (about 7 minutes; run it when card layouts change and once before a
 // release) and name-widths (measures card names for the name-fit unit test; run it after adding or renaming cards).
 
@@ -7907,6 +7907,21 @@ flows['phone-special'] = async function (env) {
   if (saved.length) env.note('screenshots: ' + saved.join(', '));
 };
 flows['phone-special'].timeout = 280000;
+
+// A tap on a popup counts when the browser takes the finger for a second one (21.0). Firefox does that now and then, when it
+// thinks an earlier finger is still down, and clicks all the same (seen about once in 60 week reports; here every press says so).
+// The guard used to judge that click by an older press, from before the popup opened, and dropped it.
+flows['phone-second-finger'] = async function (env) {
+  const g = await env.touchGame(); g.touch = true; await g.page.mobileViewport(375, 667);
+  await g.goto('seed=4&special=0&issueChance=0'); await g.waitScreen('opening'); await g.tap('opening-pick', 0, 'dialog'); await g.tap('opening-take'); await g.waitNoScreen(); await g.tap('main-action');
+  await g.tap('job-follow'); // the older press, outside a popup
+  await g.run(() => { Object.defineProperty(PointerEvent.prototype, 'isPrimary', { configurable: true, get: () => false }); window.__p = []; window.addEventListener('pointerdown', (e) => window.__p.push(e.isPrimary), true);
+    const s = window.idlePMState, E = window.IdlePM.engine; for (let i = 0; i < 400 && s.phase === 'running' && s.simMs < 0.99 * E.weekMs(s); i++) E.advance(s, 400); });
+  await g.waitScreen('draft'); await sleep(300); await g.tap('report-settlement'); await sleep(300);
+  env.check(await g.count('settlement-view') === 1 && await g.run(() => window.__p.join()) === 'false', 'the first tap on the report, by a "second" finger, opens its Settlement tab');
+  await g.tap('report-tab-report'); await sleep(200); env.check(await g.count('settlement-view') === 0, 'and the next goes back to the Report');
+};
+flows['phone-second-finger'].timeout = 90000;
 
 // ---------- the Escalation's look, effects and phone switching (Build 19 step 3) ----------
 // A run whose Escalation arrives a little into Week 1 while Capacity Engineering's slots are all taken by long Jobs.

@@ -2433,7 +2433,7 @@
   // events' own, so a press queued behind a slow drawing still counts as early. Tabs, a selection and new offers are the
   // same screen. Escape and the arrow keys are not presses. Nothing shows the guard; data-test-guard is a test hook.
   const POPUP_GUARD_MS = 400;
-  const guard = { key: '', seq: 0, until: 0, timer: null, press: null, keys: {} };
+  const guard = { key: '', seq: 0, until: 0, timer: null, press: null, presses: {}, keys: {} };
   function guardPopup() {
     const mode = overlayMode();
     const key = !mode || mode === 'start' ? '' : screen ? 'screen|' + mode : [mode, state.year, state.week, state.issue ? state.issue.id : '', issueHold ? issueHold.id : ''].join('|');
@@ -2452,17 +2452,21 @@
   const inDialog = function (ev) { return !!guard.key && $('dialog').contains(ev.target); };
   const dropEvent = function (ev) { ev.preventDefault(); ev.stopImmediatePropagation(); };
   // On the window, capturing: before every other handler of the page.
+  // Each pointer's press is kept by its id, and a click is judged by its own press. A finger that is not the primary one counts
+  // too: Firefox can take an earlier finger for still down, and then sends clicks for the "second" one.
   window.addEventListener('pointerdown', function (ev) {
-    if (ev.isPrimary !== false) guard.press = { ok: !guarded(ev), seq: guard.seq }; // only a primary pointer makes clicks
+    if (ev.isPrimary !== false) guard.presses = {}; // no other finger is down
+    guard.press = guard.presses[ev.pointerId] = { ok: !guarded(ev), seq: guard.seq };
   }, true);
-  const pressCounts = function () { return !guard.press || (guard.press.ok && guard.press.seq === guard.seq); };
+  const pressCounts = function (press) { return !press || (press.ok && press.seq === guard.seq); };
   // An ignored press does not move the focus or open a list either.
-  window.addEventListener('mousedown', function (ev) { if (inDialog(ev) && !pressCounts()) dropEvent(ev); }, true);
+  window.addEventListener('mousedown', function (ev) { if (inDialog(ev) && !pressCounts(guard.press)) dropEvent(ev); }, true);
   window.addEventListener('click', function (ev) {
     // A script's own click (Escape's) is not a press. detail 0: a key's click, or an assistive tool's.
     if (!ev.isTrusted || !inDialog(ev)) return;
-    if (ev.detail > 0 && guard.press ? !pressCounts() : guarded(ev)) dropEvent(ev);
-    if (ev.detail > 0) guard.press = null;
+    const press = guard.presses[ev.pointerId] || guard.press;
+    if (ev.detail > 0 && press ? !pressCounts(press) : guarded(ev)) dropEvent(ev);
+    if (ev.detail > 0) { delete guard.presses[ev.pointerId]; guard.press = null; }
   }, true);
   window.addEventListener('keydown', function (ev) {
     if (ev.key !== 'Enter' && ev.key !== ' ') return;
