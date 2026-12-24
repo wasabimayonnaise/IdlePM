@@ -3096,11 +3096,18 @@
       });
     }
     // Speed Dial (rule 3: the player's own clicks only): each Follow Up pays, up to the card's cap a week (state.cardStacks:
-    // the week and what it paid; one settlement line).
+    // the week and what it paid; one settlement line). A held click counts for heldClickWorth (half) of one: only whole passings are
+    // paid, and the rest (`part`) waits for the next held click that completes it. Nothing waits at the cap.
     cardEffects(state, 'click', 'pay', v.stage).forEach(function (x) {
       const wk = state.year + ':' + state.week, c = state.cardStacks = state.cardStacks || {};
-      const st = c[x.def.id] && c[x.def.id].wk === wk ? c[x.def.id] : (c[x.def.id] = { n: 0, wk: wk });
-      const a = Math.min(x.value, x.effect.cap - st.n);
+      const st = c[x.def.id] && c[x.def.id].wk === wk ? c[x.def.id] : (c[x.def.id] = Object.assign({ n: 0, wk: wk }, c[x.def.id] && c[x.def.id].part ? { part: c[x.def.id].part } : null));
+      let pay = x.value;
+      if (held) {
+        const owed = Math.round(((st.part || 0) + x.value * state.config.hold.heldClickWorth) * 1e6) / 1e6;
+        pay = Math.floor(owed);
+        if (st.n + pay < x.effect.cap && owed > pay) st.part = Math.round((owed - pay) * 1e6) / 1e6; else delete st.part;
+      }
+      const a = Math.min(pay, x.effect.cap - st.n);
       if (a > 0) { st.n += a; cardPay(state, x.def, a, 'Follow Ups', true); }
     });
     // Apply the usual milestone gate; unused boost never spills to another housing or stage.

@@ -2252,6 +2252,14 @@
     const pair = { w: 100, h: 100, junctions: [], shapes: [], segs: [], labels: [{ id: 'P', box: [10, 10, 30, 20] }, { id: 'Q', box: [33, 10, 50, 20] }] };
     eq(TT.checkDrawing(pair).join(''), '', 'labels 3 apart do not touch');
     eq(TT.checkDrawing(Object.assign({ gap: 4 }, pair)).join(''), 'labels too close: P and Q', 'but are too close for a 4 gap');
+    // Texts side by side on one row (22.0's "Steady Hand  A · CREWS"): 12px between names, 18 beside a line's heading on a desktop, 8 and 10 on a phone.
+    const row = function (x, y, heading) { return { box: [x, y, x + 20, y + 10], rows: [[x, y, x + 20, y + 10]], heading: heading }; };
+    const beside = function (dx, dy, heading) { return TT.checkDrawing({ w: 200, h: 100, junctions: [], shapes: [], segs: [], side: { name: 12, heading: 18 }, labels: [Object.assign({ id: 'P' }, row(10, 10)), Object.assign({ id: 'Q' }, row(30 + dx, 10 + dy, heading))] }).join(''); };
+    eq(beside(11, 0), 'labels read as one line: P and Q (11.0 of 12.0)'); eq(beside(12, 0), ''); eq(beside(17, 4, true), 'labels read as one line: P and Q (17.0 of 18.0)', 'also when the rows are only partly level'); eq(beside(18, 0, true), ''); eq(beside(5, 11, true), '', 'another row');
+    eq(JSON.stringify(TT.SIDE_GAP), JSON.stringify({ wide: { name: 12, heading: 18 }, phone: { name: 8, heading: 10 } }));
+    TT.STAGES.forEach(function (st) { ['wide', 'phone'].forEach(function (k) { const d = TT.drawingOf(st, k), sc = TT.layout(st, k).scale; near(d.side.name * sc, TT.SIDE_GAP[k].name); near(d.side.heading * sc, TT.SIDE_GAP[k].heading); eq(d.labels.filter(function (l) { return l.rows; }).length, TT.nodes(st).length + 4, st + ' ' + k + ': every name and heading is looked at'); eq(d.labels.filter(function (l) { return l.heading; }).length, 4); }); });
+    const con = TT.drawingOf('construction', 'wide'), sg = function (a, b) { return TT.sideGap(con.labels.find(function (l) { return l.id === a; }).rows, con.labels.find(function (l) { return l.id === b; }).rows) * TT.layout('construction', 'wide').scale; };
+    assert(sg('construction-steady-hand', 'line A name') >= 18 && sg('construction-punch-list', 'construction-build-pay') >= 12, 'the two that were too close');
   });
 
   test('tree: unlock order (the node first, each unlock needs the one before it, both branches need the triangle before the split) and costs', function () {
@@ -5735,6 +5743,24 @@
     eq(E.cardCounter(s, card), '200 of 200 bonus this week', 'capped');
     E.syncClock(s, T0 + W(s)); E.endWeek(s);
     const l = wkLine(s, 'permit-speedDial'); eq(l && l.amount, 200, 'one line of 200'); eq(l.reason, 'Follow Ups');
+  });
+
+  test('Speed Dial: a held click counts for half a click: two pay what one real click pays, only whole passings, the half waits for the next held click', function () {
+    const game = function (r) { const s = ceGame([pj('A', 900)], {}, [['permit-speedDial', r]]); s.tree.levels['construction-steady-hand'] = 4; E.startWeek(s, T0); E.syncClock(s, T0 + 0.1 * D(s)); return s; };
+    const n = function (s) { return s.cardStacks && s.cardStacks['permit-speedDial'] ? s.cardStacks['permit-speedDial'].n : 0; }, banked = function (s) { return (s.cardPay || []).filter(function (p) { return p.card === 'permit-speedDial'; }).reduce(function (a, p) { return a + p.amount; }, 0); };
+    const real = function (s) { eq(E.followUp(s, 'A', T0 + 0.1 * D(s), 'permit').ok, true); return n(s); }, held = function (s) { E.jobById(s, 'A').cur.progress = 0; const r = E.heldClick(s, 'A', T0 + 0.1 * D(s), 'permit'); eq(r.ok, true, r.reason); eq(n(s) % 1, 0, 'whole on its face'); eq(banked(s), n(s), 'and in the bank'); return n(s); };
+    [['C', 1], ['B', 2], ['A', 3], ['S', 4]].forEach(function (x) {
+      const s = game(x[0]), v = x[1]; eq(real(s), v, x[0] + ': the press pays in full');
+      const seen = [held(s), held(s), held(s), held(s)].map(function (k) { return k - v; }); eq(seen.join(), [Math.floor(v / 2), v, Math.floor(1.5 * v), 2 * v].join(), x[0] + ': two held clicks pay one click');
+    });
+    // A real click between two held ones pays its whole and leaves the half waiting; a save keeps it.
+    const s = game('C'); eq(held(s), 0); eq(E.cardCounter(s, s.activeWeekCards[0]), '0 of 200 bonus this week', 'no half shown'); eq(real(s), 1); eq(clone(s).cardStacks['permit-speedDial'].part, 0.5); eq(held(s), 2); eq(s.cardStacks['permit-speedDial'].part, undefined);
+    // The weekly cap: held and real clicks together never pass 200, and nothing waits at the cap.
+    const c = game('A'); for (let i = 0; i < 131; i++) held(c); eq(n(c), 196); eq(held(c), 198); eq(held(c), 199); eq(held(c), 200, 'cut to the cap'); held(c); eq(n(c), 200); eq(c.cardStacks['permit-speedDial'].part, undefined); E.jobById(c, 'A').cur.progress = 0; eq(real(c), 200);
+    // The half goes on into the card's next week, whose count starts at 0.
+    const w = game('C'); held(w); w.cardStacks['permit-speedDial'].wk = '1:0'; w.cardStacks['permit-speedDial'].n = 50; eq(held(w), 1);
+    // Its worth is the run's own number.
+    const q = game('S'); q.config.hold.heldClickWorth = 0.25; eq(held(q), 1); eq(held(q), 2);
   });
 
   test('cards v2 Permitting Council Recess: no Permitting issue next week (rule 13), but Permitting slower', function () {

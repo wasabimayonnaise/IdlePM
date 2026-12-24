@@ -321,11 +321,11 @@
     wide: { node: [437, 265],
       lines: [
         { name: [409, 141, 'end'], split: [310, 58, 180, 'R'], S: [[277, 158, 'l'], [277, 222, 'l']],
-          pts: [[352, 58, 'b', [[412, 58]]], [240, 47, 'b'], [175, 47, 'b'], [110, 47, 'b'], [50, 143, 'r', [[50, 47]]], [50, 205, 'r'], [50, 267, 'r']] },
-        { name: [400, 385, 'end'], pts: [[342, 350, 'a', [[412, 350]]], [262, 350, 'a'], [182, 350, 'a']], s2: [120, 385, 90, 'L'], stub: [[120, 350]],
-          A: [[191, 463, 'b', [[131, 463]]], [266, 463, 'b'], [341, 463, 'b']], B: [[109, 438, 'l'], [109, 480, 'l']] },
+          pts: [[352, 58, 'b', [[412, 58]]], [237, 47, 'b'], [166, 47, 'b'], [99, 47, 'b'], [50, 143, 'r', [[50, 47]]], [50, 205, 'r'], [50, 267, 'r']] },
+        { name: [400, 385, 'end'], pts: [[346, 350, 'a', [[412, 350]]], [262, 350, 'a'], [181, 350, 'a']], s2: [120, 385, 90, 'L'], stub: [[120, 350]],
+          A: [[188, 463, 'b', [[131, 463]]], [266, 463, 'b'], [341, 463, 'b']], B: [[109, 438, 'l'], [109, 480, 'l']] },
         { name: [474, 150, 'start'], pts: [[529, 58, 'b', [[462, 58]]], [604, 58, 'b'], [679, 58, 'b'], [749, 130, 'l', [[749, 58]]], [749, 192, 'l'], [749, 254, 'l']] },
-        { name: [474, 385, 'start'], pts: [[532, 352, 'a', [[462, 352]]], [608, 352, 'a'], [677, 352, 'a'], [742, 352, 'a'], [812, 352, 'a']] }
+        { name: [474, 385, 'start'], pts: [[518, 352, 'a', [[462, 352]]], [602, 352, 'a'], [680, 352, 'a'], [745, 352, 'a'], [814, 352, 'a']] }
       ],
       dim: ['ce-closeout-push', 'ce-hub-batching', -28], over: ['ce-headroom', 'ce-single-drop-path'] },
     phone: null };
@@ -335,9 +335,9 @@
       lines: [
         { name: [330, 258, 'end'], pts: [[412, 217, 'l', [], 75], [356, 181, 'a', [[412, 189], [404, 181]]], [300, 153, 'l', [[308, 181], [300, 173]]], [244, 123, 'a', [[300, 131], [292, 123]]], [172, 123, 'a'], [116, 89, 'l', [[124, 123], [116, 115]]], [44, 59, 'a', [[116, 67], [108, 59]]]] },
         { name: [330, 285, 'end'], pts: [[412, 315, 'l', [], 72], [356, 351, 'b', [[412, 343], [404, 351]]], [300, 379, 'l', [[308, 351], [300, 359]]]], s2: [252, 409, 180, 'R'], stub: [[300, 401], [292, 409]],
-          A: [[169, 398, 'a'], [99, 398, 'a'], [29, 398, 'a']], B: [[171, 472, 'b', [[219, 464], [211, 472]]], [91, 472, 'b']] },
-        { name: [565, 232, 'start'], pts: [[462, 217, 'r'], [518, 181, 'a', [[462, 189], [470, 181]]], [574, 153, 'r', [[566, 181], [574, 173]], null, 17], [630, 123, 'a', [[574, 131], [582, 123]]], [686, 89, 'r', [[678, 123], [686, 115]], null, 17], [754, 59, 'a', [[686, 67], [694, 59]]]] },
-        { name: [565, 305, 'start'], pts: [[462, 313, 'r'], [518, 343, 'b', [[462, 335], [470, 343]]], [574, 377, 'r', [[566, 343], [574, 351]], null, 17], [630, 407, 'b', [[574, 399], [582, 407]]], [686, 441, 'r', [[678, 407], [686, 415]]]] }
+          A: [[177, 398, 'a'], [107, 398, 'a'], [28, 398, 'a']], B: [[171, 472, 'b', [[219, 464], [211, 472]]], [91, 472, 'b']] },
+        { name: [578, 232, 'start'], pts: [[462, 217, 'r'], [518, 181, 'a', [[462, 189], [470, 181]]], [574, 153, 'r', [[566, 181], [574, 173]], null, 17], [630, 123, 'a', [[574, 131], [582, 123]]], [686, 89, 'r', [[678, 123], [686, 115]], null, 17], [754, 59, 'a', [[686, 67], [694, 59]]]] },
+        { name: [578, 305, 'start'], pts: [[462, 313, 'r'], [518, 343, 'b', [[462, 335], [470, 343]]], [574, 377, 'r', [[566, 343], [574, 351]], null, 17], [630, 407, 'b', [[574, 399], [582, 407]]], [686, 441, 'r', [[678, 407], [686, 415]]]] }
       ],
       dim: ['design-passing-protection', 'design-contingency-route', -28], over: ['design-easement-check'] },
     phone: null };
@@ -347,7 +347,7 @@
       lines: [
         { name: [388, 238, 'end'], pts: [[348, 167, 'b', [[412, 167]], 80], [296, 167, 'a'], [244, 167, 'b'], [192, 167, 'a'], [140, 167, 'b'], [88, 167, 'a'], [36, 167, 'b']] },
         { name: [385, 294, 'end'], pts: [[376, 323, 'l', [], 140, 14], [340, 359, 'l', [], 140, 21], [304, 395, 'r', [], 140, 14]], s2: [274, 425, 135, 'R'],
-          A: [[177.887, 440.556, 'a', [], 100], [101.887, 440.556, 'a', [], 60], [29.887, 440.556, 'a']], B: [[232.444, 482.113, 'r', [], 140, 14], [196.444, 518.113, 'r', [], 140, 14]] },
+          A: [[190.887, 440.556, 'a', [], 100], [105.887, 440.556, 'a', [], 60], [27.887, 440.556, 'a']], B: [[232.444, 482.113, 'r', [], 140, 14], [196.444, 518.113, 'r', [], 140, 14]] },
         { name: [488, 240, 'start'], pts: [[499, 200, 'r', [[462, 237]], 140, 14], [536, 163, 'l', [], 140, 14], [573, 126, 'r', [], 140, 14], [610, 89, 'l', [], 140, 14], [647, 52, 'r', [], 140, 14], [684, 15, 'l', [], 140, 14]] },
         { name: [560, 300, 'start'], pts: [[500, 341, 'l', [[462, 303]], 140, 14], [538, 379, 'r', [], 140, 14], [576, 417, 'r', [], 140, 14], [614, 455, 'l', [], 140, 14], [652, 493, 'r', [], 140, 14]] }
       ],
@@ -357,11 +357,11 @@
   ROUTES.construction = { route: 'grid',
     wide: { node: [437, 265],
       lines: [
-        { name: [400, 222, 'end'], split: [250, 150, 180, 'R'], S: [[207, 215, 'r', [[207, 161]]], [207, 275, 'r']],
-          pts: [[366, 150, 'a', [[412, 150]]], [294, 150, 'b'], [207, 95, 'r', [[207, 139]]], [140, 50, 'a', [[207, 50]]], [60, 100, 'r', [[60, 50]]], [60, 165, 'r'], [60, 230, 'r']] },
-        { name: [400, 312, 'end'], pts: [[412, 345, 'l', [], 80], [342, 380, 'b', [[412, 380]]], [272, 380, 'b']], s2: [230, 380, 180, 'R'],
+        { name: [400, 226, 'end'], split: [250, 150, 180, 'R'], S: [[193, 222, 'r', [[193, 161]]], [193, 281, 'r']],
+          pts: [[366, 150, 'a', [[412, 150]]], [294, 150, 'b'], [207, 95, 'r', [[207, 139]]], [140, 50, 'a', [[207, 50]]], [48, 100, 'r', [[48, 50]]], [48, 165, 'r'], [48, 230, 'r']] },
+        { name: [400, 312, 'end'], pts: [[412, 345, 'l', [], 80], [347, 380, 'b', [[412, 380]]], [271, 380, 'b']], s2: [230, 380, 180, 'R'],
           A: [[150, 369, 'a'], [100, 419, 'l', [[100, 369]]], [40, 470, 'b', [[100, 470]]]], B: [[260, 470, 'b', [[197, 470]]], [348, 470, 'b']] },
-        { name: [474, 222, 'start'], pts: [[530, 150, 'b', [[462, 150]]], [600, 150, 'b'], [670, 100, 'l', [[670, 150]]], [740, 50, 'b', [[670, 50]]], [810, 110, 'l', [[810, 50]]], [810, 180, 'l']] },
+        { name: [474, 226, 'start'], pts: [[524, 150, 'b', [[462, 150]]], [604, 150, 'b'], [670, 100, 'l', [[670, 150]]], [740, 50, 'b', [[670, 50]]], [810, 110, 'l', [[810, 50]]], [810, 180, 'l']] },
         { name: [474, 312, 'start'], pts: [[462, 345, 'r'], [557, 380, 'b', [[462, 380]]], [620, 412, 'r', [[620, 380]], 100], [697, 480, 'a', [[620, 480]]], [784, 480, 'a']] }
       ],
       dim: ['construction-gps-tracking', 'construction-self-dispatch', 28], over: ['construction-mobilized-crew', 'construction-crew-coordination'] },
@@ -371,10 +371,10 @@
     wide: { node: [437, 265],
       lines: [
         { name: [400, 215, 'end'], pts: [[350, 50, 'b', [[412, 50]]], [265, 50, 'b'], [180, 50, 'b'], [105, 110, 'l', [[105, 50]]], [175, 170, 'a', [[105, 170]]], [255, 170, 'a'], [335, 170, 'a']] },
-        { name: [400, 304, 'end'], pts: [[350, 480, 'a', [[412, 480]], 130], [270, 480, 'a'], [190, 480, 'a']], s2: [110, 440, 270, 'R'], stub: [[110, 480]],
+        { name: [400, 304, 'end'], pts: [[354, 480, 'a', [[412, 480]], 130], [268, 480, 'a'], [190, 480, 'a']], s2: [110, 440, 270, 'R'], stub: [[110, 480]],
           A: [[190, 368, 'b', [[121, 368]]], [280, 368, 'b'], [360, 368, 'b']], B: [[165, 310, 'a', [[99, 310]]], [245, 310, 'a']] },
-        { name: [474, 215, 'start'], pts: [[524, 50, 'b', [[462, 50]]], [609, 50, 'b'], [694, 50, 'b'], [769, 110, 'r', [[769, 50]]], [699, 170, 'a', [[769, 170]]], [619, 170, 'a']] },
-        { name: [474, 320, 'start'], pts: [[524, 480, 'a', [[462, 480]]], [609, 480, 'a'], [694, 420, 'r', [[694, 480]]], [624, 345, 'b', [[694, 345]]], [544, 345, 'b']] }
+        { name: [474, 215, 'start'], pts: [[524, 50, 'b', [[462, 50]]], [609, 50, 'b'], [694, 50, 'b'], [769, 110, 'r', [[769, 50]]], [703, 170, 'a', [[769, 170]]], [618, 170, 'a']] },
+        { name: [474, 320, 'start'], pts: [[524, 480, 'a', [[462, 480]]], [609, 480, 'a'], [694, 420, 'r', [[694, 480]]], [629, 345, 'b', [[694, 345]]], [543, 345, 'b']] }
       ],
       dim: ['activation-final-sweep', 'activation-cutover-batch', -28], over: ['activation-same-hub-cut', 'activation-zero-touch-turn-up'] },
     phone: null };
@@ -406,11 +406,11 @@
     ] };
   ROUTES.construction.phone = { node: [171, 390], h: 784,
     lines: [
-      { name: [20, 380, 'start'], split: [50, 277, 270, 'L', [[50, 317]]], S: [[135, 214, 'r', [[60, 237], [135, 237]]], [135, 176, 'r']],
+      { name: [20, 380, 'start'], split: [50, 277, 270, 'L', [[50, 317]]], S: [[134, 214, 'r', [[60, 237], [134, 237]]], [134, 176, 'r']],
         pts: [[152, 347, 'l'], [96, 317, 'a', [[152, 317]]], [40, 217, 'r'], [40, 160, 'r'], [90, 121, 'a', [[40, 121]], 130], [140, 66, 'l', [[140, 121]]], [140, 28, 'l']] },
       { name: [20, 410, 'start'], pts: [[152, 433, 'l'], [96, 463, 'b', [[152, 463]]], [40, 529, 'r', [[40, 463]]]], s2: [40, 569, 90, 'R'],
         A: [[30.0, 664.0, 'r', [], 130], [30.0, 718.0, 'r'], [30.0, 758.0, 'r']], B: [[86.0, 609.0, 'b', [[50.0, 609.0]]], [160.0, 609.0, 'b']] },
-      { name: [322, 367, 'end'], pts: [[190, 347, 'r'], [246, 317, 'a', [[190, 317]]], [302, 265, 'l', [[302, 317]], 130], [302, 209, 'l'], [251, 145, 'b', [[302, 145]]], [200, 100, 'r', [[200, 145]]]] },
+      { name: [322, 367, 'end'], pts: [[190, 342, 'r'], [248, 311, 'a', [[190, 311]]], [302, 265, 'l', [[302, 311]], 130], [302, 209, 'l'], [251, 145, 'b', [[302, 145]]], [200, 100, 'r', [[200, 145]]]] },
       { name: [322, 420, 'end'], pts: [[190, 443, 'r'], [270, 463, 'b', [[190, 463]]], [302, 521, 'l', [[302, 463]]], [302, 563, 'l'], [251, 595, 'b', [[302, 595]]]] }
     ] };
   ROUTES.activation.phone = { node: [171, 362], h: 750,
@@ -517,6 +517,20 @@
       const nd = L.nodes[id], g = SEL_RING[L.kind].gap + RING_LINE;
       return BY_ID[id].kind === 'start' ? { id: id, box: grow(shapeBox(nd), g) } : { id: id, x: nd.x, y: nd.y, r: ringEdge(nd.half, L.kind) };
     });
+  }
+  // Texts side by side: the clear space in CSS pixels between two lines of text on the same row, so that they don't read as one: two names
+  // (or levels), and a name beside a line's heading ("A · CREWS"). Placement keeps SIDE_SAFE more, as its text widths are estimates.
+  const SIDE_GAP = { wide: { name: 12, heading: 18 }, phone: { name: 8, heading: 10 } }, SIDE_SAFE = 1.5;
+  // A label's lines of text, each its own letters' box.
+  function rowsOf(lb, k) {
+    return lb.lines.map(function (ln) {
+      const w = textWidth(ln.text, ln.kind, k), x0 = lb.anchor === 'middle' ? lb.x - w / 2 : lb.anchor === 'start' ? lb.x : lb.x - w;
+      return [x0, ln.y - INK[ln.kind][0] * k, x0 + w, ln.y + INK[ln.kind][1] * k];
+    });
+  }
+  // The least such space between two labels' rows (Infinity when no two rows are level with each other).
+  function sideGap(a, b) {
+    return a.reduce(function (m, p) { return b.reduce(function (n, q) { return Math.max(p[1] - q[3], q[1] - p[3]) < 0 ? Math.min(n, Math.max(p[0] - q[2], q[0] - p[2])) : n; }, m); }, Infinity);
   }
   function ringGap(b, o) {
     const q = o.box || [o.x, o.y, o.x, o.y], dx = Math.max(b[0] - q[2], q[0] - b[2], 0), dy = Math.max(b[1] - q[3], q[1] - b[3], 0);
@@ -653,7 +667,10 @@
     // Then each label that is too close to a ring or to anything else moves a little, the least that clears it.
     const rings = ringsOf(out), others = out.names.map(function (nm) { return nm.box; }).concat(out.decor.texts.map(function (t) { return t.box; }));
     const room = lg + 0.5; // a font's real line boxes are a little taller than the ones reckoned with here
+    const per = wide ? 10 * k / NAME_PX : 1, side = { name: (SIDE_GAP[kind].name + SIDE_SAFE) * per, heading: (SIDE_GAP[kind].heading + SIDE_SAFE) * per }; // in map units
     const clears = function (id, lb) {
+      const rows = rowsOf(lb, k);
+      if (out.names.some(function (nm) { return sideGap(rows, [nm.ink || nm.box]) < side.heading; }) || list.some(function (n) { return n.id !== id && sideGap(rows, rowsOf(out.nodes[n.id].label, k)) < side.name; })) return false;
       if (frame && (lb.box[0] < 0 || lb.box[1] < 0 || lb.box[2] > frame[2] || lb.box[3] > frame[3])) return false;
       return !rings.some(function (o) { return ringGap(lb.ink, o) < RING_CLEAR[kind] - 0.01; }) && !shapes.some(function (s) { return boxHit(grow(lb.box, 1), s.box); }) &&
         !others.some(function (o) { return boxHit(grow(lb.box, room), o); }) && !segs.some(function (s) { return segHitsBox(s.a, s.b, grow(lb.box, 1.5)); }) &&
@@ -884,6 +901,10 @@
     d.labels.forEach(function (lb, k) {
       if (!inside(lb.box)) bad.push('label outside the map: ' + lb.id);
       d.labels.forEach(function (o, m) { if (m > k && boxHit(grow(lb.box, gap), grow(o.box, gap))) bad.push('labels too close: ' + lb.id + ' and ' + o.id); });
+      if (d.side && lb.rows) d.labels.forEach(function (o, m) {
+        const g = m > k && o.rows ? sideGap(lb.rows, o.rows) : Infinity, need = lb.heading || o.heading ? d.side.heading : d.side.name;
+        if (g < need) bad.push('labels read as one line: ' + lb.id + ' and ' + o.id + ' (' + g.toFixed(1) + ' of ' + need.toFixed(1) + ')');
+      });
       d.shapes.forEach(function (sh) { if (boxHit(grow(lb.box, 0.5), grow(sh.box, 0.5))) bad.push('label touches a shape: ' + lb.id + ' and ' + sh.id); });
       d.segs.forEach(function (s) { if (!(lb.id === 'caps' && s.owner === 'leader') && segHitsBox(s.a, s.b, grow(lb.box, 1))) bad.push('label touches a line: ' + lb.id + ' and ' + name(s)); });
       (d.rings || []).forEach(function (o) { const g = ringGap(lb.ink || lb.box, o); if (g < d.ringClear) bad.push('label touches a ring: ' + lb.id + ' and the one round ' + o.id + ' (' + g.toFixed(1) + ')'); });
@@ -1220,13 +1241,14 @@
     const d = { x0: L.x0, y0: L.y0, w: L.w, h: L.h, segs: segmentsOf(L).concat(L.decor.segs.map(function (s, i) { return Object.assign({ i: i }, s); })),
       shapes: shapesOf(L), labels: [], junctions: L.junctions.slice(),
       gap: kind === 'wide' ? LABEL_GAP_PX / L.scale : 1, // map units: LABEL_GAP_PX as rendered on desktop
-      rings: ringsOf(L), ringClear: RING_CLEAR[kind] - 1 }; // placement keeps 1 more, as its text widths are estimates
+      rings: ringsOf(L), ringClear: RING_CLEAR[kind] - 1,
+      side: { name: SIDE_GAP[kind].name / L.scale, heading: SIDE_GAP[kind].heading / L.scale } }; // placement keeps 1 more, as its text widths are estimates
     Object.keys(L.nodes).forEach(function (id) {
       const nd = L.nodes[id];
-      d.labels.push({ id: id, box: nd.label.box, ink: nd.label.ink });
+      d.labels.push({ id: id, box: nd.label.box, ink: nd.label.ink, rows: rowsOf(nd.label, L.k) });
       d.junctions.push([nd.x, nd.y]);
     });
-    L.names.forEach(function (nm) { d.labels.push({ id: 'line ' + PORTS[nm.line] + ' name', box: nm.box, ink: nm.ink }); });
+    L.names.forEach(function (nm) { d.labels.push({ id: 'line ' + PORTS[nm.line] + ' name', box: nm.box, ink: nm.ink, rows: [nm.ink || nm.box], heading: true }); });
     L.decor.texts.forEach(function (t) { d.labels.push({ id: t.id, box: t.box, ink: t.ink }); });
     const cp = sel ? caps(stage, kind, sel) : null;
     if (cp && cp.label) {
@@ -1414,7 +1436,7 @@
     create: create, level: level, owned: owned, cap: cap, cost: cost, price: price, status: status, canBuy: canBuy, buy: buy, count: count,
     needsMet: needsMet, bought: bought, levelText: levelText,
     value: value, ownedOf: ownedOf, any: any, bySize: bySize, effectText: effectText, detailsText: detailsText, endLevel: endLevel, END_OF: END_OF,
-    ROUTES: ROUTES, layout: layout, caps: caps, raiseOf: raiseOf, capsText: capsText, raisedBounds: raisedBounds, BAND: BAND, SEL_RING: SEL_RING, FOCUS_RING: FOCUS_RING, INK: INK, ringGap: ringGap, splitter: splitter, segmentsOf: segmentsOf, shapesOf: shapesOf, checkDrawing: checkDrawing, drawingOf: drawingOf,
+    ROUTES: ROUTES, layout: layout, caps: caps, raiseOf: raiseOf, capsText: capsText, raisedBounds: raisedBounds, BAND: BAND, SEL_RING: SEL_RING, FOCUS_RING: FOCUS_RING, INK: INK, SIDE_GAP: SIDE_GAP, sideGap: sideGap, ringGap: ringGap, splitter: splitter, segmentsOf: segmentsOf, shapesOf: shapesOf, checkDrawing: checkDrawing, drawingOf: drawingOf,
     textWidth: textWidth, wrapName: wrapName, routeOf: function (stage) { return ROUTES[stage].route; }, WIDE_AREA: WIDE_AREA, NAME_PX: NAME_PX, NODE: NODE
   };
 });

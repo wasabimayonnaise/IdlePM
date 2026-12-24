@@ -3628,6 +3628,7 @@ function pageTreeBoxes() {
   const box = (e) => { const b = e.getBBox(); return [b.x, b.y, b.x + b.width, b.y + b.height]; };
   // The letters themselves (a text's box has the font's room above and below them): each text's own ascent and descent.
   const pen = document.createElement('canvas').getContext('2d');
+  const rows = (e) => Array.from(e.matches('text') ? [e] : e.querySelectorAll('text'), ink); // each line of text by itself
   const ink = (e) => Array.from(e.matches('text') ? [e] : e.querySelectorAll('text')).filter((t) => !t.closest('[transform*="rotate"]')).map((t) => { const c = getComputedStyle(t), b = t.getBBox(), y = parseFloat(t.getAttribute('y')); pen.font = c.fontWeight + ' ' + c.fontSize + ' ' + c.fontFamily; const m = pen.measureText(t.textContent); return [b.x, y - m.actualBoundingBoxAscent, b.x + b.width, y + m.actualBoundingBoxDescent]; })
     .reduce((a, b) => a ? [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])] : b, null) || undefined;
   // The drawing's own size on screen (the SVG fills the map area; its viewBox is scaled to fit, centred).
@@ -3640,8 +3641,8 @@ function pageTreeBoxes() {
     splitters: splits.map((e) => ({ filled: getComputedStyle(e.querySelector('circle')).fill !== 'none', ways: +e.getAttribute('data-ways'), focusable: e.hasAttribute('tabindex') || !!e.querySelector('[tabindex]'), hidden: e.getAttribute('aria-hidden') === 'true' })),
     raised: Array.from(map.querySelectorAll('[data-test="tree-raised"]'), (e) => e.getAttribute('data-raised')),
     shapes: Array.from(map.querySelectorAll('.tt-shape'), (e) => ({ id: e.getAttribute('data-shape'), box: box(e) })),
-    labels: Array.from(map.querySelectorAll('.tt-lab'), (e) => ({ id: e.getAttribute('data-lab'), box: box(e), ink: ink(e) }))
-      .concat(Array.from(map.querySelectorAll('text.tt-line'), (e) => ({ id: e.textContent + ' (line name)', box: box(e), ink: ink(e) }))),
+    labels: Array.from(map.querySelectorAll('.tt-lab'), (e) => ({ id: e.getAttribute('data-lab'), box: box(e), ink: ink(e), rows: rows(e) }))
+      .concat(Array.from(map.querySelectorAll('text.tt-line'), (e) => ({ id: e.textContent + ' (line name)', box: box(e), ink: ink(e), rows: rows(e), heading: true }))),
     band: Array.from(map.querySelectorAll('text.tt-caps'), (e) => ({ id: 'CAPS +3', box: box(e), ink: ink(e) })),
     leaders: map.querySelectorAll('[data-test="tree-caps-leader"]').length,
     // The drafting texts (dimension, sheet numbers), measured on screen and mapped back to map units (the dimension may be
@@ -3743,7 +3744,7 @@ flows['tree-maps'].timeout = 300000;
 // Every unlock of a map selected in turn, with everything affordable: the ring round it and the rings round the others as they
 // are drawn, and the letters of every text: a clear gap between them, on all five maps. Nothing is cut off or shortened.
 async function treeRings(env, size) {
-  const T = treeModule(), phone = size[0] <= 600, kind = phone ? 'phone' : 'wide', g = phone ? await env.touchGame() : await env.game(), at = kind + ' '; let n = 0, least = 99, who = '';
+  const T = treeModule(), phone = size[0] <= 600, kind = phone ? 'phone' : 'wide', g = phone ? await env.touchGame() : await env.game(), at = kind + ' '; let n = 0, least = 99, who = ''; const near = [[999, ''], [999, '']];
   if (phone) { g.touch = true; await g.page.mobileViewport(size[0], size[1]); }
   await importTreeBackup(env, g, 'seed=9', 5000000); await g.waitScreen('tree');
   for (const st of T.STAGES) { const bad = [];
@@ -3756,11 +3757,13 @@ async function treeRings(env, size) {
           return { sel: map.querySelectorAll('[data-test="tree-selected"]').length, names: Array.from(map.querySelectorAll('.tt-lab'), (e) => [e.dataset.lab, Array.from(e.querySelectorAll('.tt-name'), (t) => t.textContent).join(' ').replace(/- /g, '-')]), rings: Array.from(map.querySelectorAll('[data-test="tree-selected"], .tt-afford')).map((e) => { const id = e.closest('.tt-node').dataset.treeNode, k = half(e), a = (q) => parseFloat(e.getAttribute(q)); return e.tagName === 'circle' ? { id, x: a('cx'), y: a('cy'), r: a('r') + k } : { id, box: [a('x') - k, a('y') - k, a('x') + a('width') + k, a('y') + a('height') + k] }; }) }; });
         n++; if (v.sel !== 1) bad.push(node.id + ': ' + v.sel + ' selected rings');
         v.names.forEach(([id, t]) => { if (t !== T.node(id).name) bad.push(id + ' reads "' + t + '"'); });
+        const side = T.drawingOf(st, kind).side, scale = T.layout(st, kind).scale; // two texts on one row never read as one, the selected (bold) name included
+        m.labels.forEach((l, i) => m.labels.slice(i + 1).forEach((o) => { const q = T.sideGap(l.rows, o.rows), h = l.heading || o.heading; if (h ? q * scale < near[1][0] : q * scale < near[0][0]) near[h ? 1 : 0] = [q * scale, l.id + ' and ' + o.id]; if (q < (h ? side.heading : side.name)) bad.push(l.id + ' and ' + o.id + ' read as one line: ' + (q * scale).toFixed(1) + 'px'); }));
         m.labels.concat(m.band, m.decor).forEach((l) => { v.rings.forEach((o) => { const d = T.ringGap(l.ink || l.box, o); if (d < least) { least = d; who = l.id + ' at the ring of ' + o.id; } if (d < (phone ? 1.5 : 2)) bad.push(l.id + ' is ' + d.toFixed(1) + ' from the ring of ' + o.id); });
           if (l.box[0] < m.x0 || l.box[2] > m.x0 + m.w || (l.ink || l.box)[1] < m.y0 || (l.ink || l.box)[3] > m.y0 + m.h) bad.push(l.id + ' leaves the map'); });
       } }
     env.check(!bad.length, at + st + ': every text keeps clear of every ring ' + JSON.stringify([bad.length, [...new Set(bad)].slice(0, 8)])); }
-  env.note(at + n + ' selections; the least gap ' + least.toFixed(1) + ' (' + who + ')');
+  env.note(at + n + ' selections; the least gap to a ring ' + least.toFixed(1) + ' (' + who + '); side by side ' + near.map((x) => x[0].toFixed(1) + 'px (' + x[1] + ')').join(', beside a heading '));
 }
 flows['tree-rings-1440'] = (env) => treeRings(env, [1440, 900]); flows['tree-rings-1440'].timeout = 240000;
 flows['tree-rings-390'] = (env) => treeRings(env, [390, 844]); flows['tree-rings-390'].timeout = 240000;

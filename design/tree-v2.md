@@ -50,6 +50,7 @@ Shape pattern on every map:
 
 - Steady Hand has 4 levels and Next in Line 1, never more (`maxLevel`). A held click counts for half a click.
 - **Labels and rings:** every label keeps a small clear gap (about 2 to 4 px) from every ring, its own when selected too.
+- **Texts side by side:** two names on one row keep at least 12 px between them on desktop and 8 on a phone; a name beside a line's heading ("A · CREWS") 18 and 10. `SIDE_GAP` in `src/tree.js`; checked by `checkDrawing` and the flows `tree-maps` and `tree-rings-*`.
 - Prices are the normal ones for their positions (3 and 4 along the line). After the node, Tool Trailer and Foreman Calls (1,000 + 990 + 1,630), Steady Hand's first level costs **2,700**: 6,320 together. Next in Line costs 10 × 900 × 1.5³ before the ×1.1 per level owned.
 
 ### Line A's second amplifier
