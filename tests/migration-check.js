@@ -4,7 +4,7 @@
 // checks the card list, the previous-draft memory, the cards stream and the hand (saves from before Build 17), the issue
 // rules, the repeat rules from the issue log, the plan made already and Forecast (saves from before Build 18), the longer week,
 // the speed and the time in the week (saves from before Build 19), the click value, the old Job rules to the year's end and the
-// new ones after it (saves from before Build 20), plays on for
+// new ones after it (saves from before Build 20), the "Bring in a Job" pad, the tree and the goals (saves from before Build 21), plays on for
 // a few steps and saves and loads again. A save of this build loads unmigrated. Read only: the files are never written
 // (their md5 is checked before and after).
 'use strict';
@@ -25,6 +25,13 @@ for (const [dir, name] of [].concat(...dirs.map((d) => fs.readdirSync(d).filter(
   const ok = (c, m) => { checks.push((c ? 'ok   ' : 'FAIL ') + m); if (!c) failed++; };
   if (env0.version < SV.VERSION) ok(p.envelope.version === SV.VERSION && p.fromVersion === env0.version && p.migrated, 'migrated v' + p.fromVersion + ' -> v' + p.envelope.version);
   else ok(!p.migrated && p.envelope.version === SV.VERSION, 'this build\'s format (v' + SV.VERSION + '): loads unmigrated');
+  if (env0.version < 12) {
+    const t0 = (env0.state.tree && env0.state.tree.levels) || {}, t1 = (st.tree && st.tree.levels) || {};
+    ok(!!st.config.intakePad && !!st.rng.intake && !!st.intake && st.intake.meter === 0 && st.intake.used.length === 0, 'the pad\'s numbers, stream and state are there, empty');
+    ok(!t1['ce-intake-calls'] && !t1['ce-standing-intake'], 'the new branch starts unbought');
+    if (env0.version >= 10) ok(JSON.stringify(t1) === JSON.stringify(t0), 'the tree\'s ' + Object.keys(t0).length + ' upgrades stay on their unlocks');
+    ok(st.config.months.every((m, i) => m.target === env0.state.config.months[i].target), 'the year under way keeps its goals');
+  }
   if (env0.version < 8) {
   ok(JSON.stringify(st.config.cardFamilies) === JSON.stringify(SV.cards19()), 'card list replaced with the new pool (' + oldFams.length + ' old entries, ' + st.config.cardFamilies.length + ' now)');
   ok(oldFams.every((f) => st.config.cardFamilies.some((g) => g.id === f.id)), 'every old family id is in the new pool');
@@ -78,8 +85,18 @@ for (const [dir, name] of [].concat(...dirs.map((d) => fs.readdirSync(d).filter(
     const y = SV.loadEnvelope(SV.parseSave(text).envelope, 0).state, last = y.config.months.length * y.config.weeksPerMonth;
     Object.assign(y, { week: last, simMs: 0, phase: 'recap', paused: false, runComplete: true, issue: null }); y.runTotals.rawPassings = 1e6;
     const r = E.startNextYear(y), list = r.ok ? [].concat(...Object.values(y.schedule).map((w) => [].concat(...w.map((b) => b.jobs)))) : [];
-    ok(r.ok && list.reduce((n, d) => n + d.passings, 0) === C.jobRules.total && list.every((d) => d.load && d.lines) && !y.config.nextYear && c.nextYear.cards.every((f) => JSON.stringify(y.config.cardFamilies.find((x) => x.id === f.id)) === JSON.stringify(f)),
-      'its next year has ' + list.length + ' new Jobs of ' + C.jobRules.total + ' passings' + (r.ok ? '' : ': ' + r.reason));
+    ok(r.ok && list.reduce((n, d) => n + d.passings, 0) === E.yearTotal(y) && list.every((d) => d.load && d.lines) && !y.config.nextYear && c.nextYear.cards.every((f) => JSON.stringify(y.config.cardFamilies.find((x) => x.id === f.id)) === JSON.stringify(f)),
+      'its next year has ' + list.length + ' new Jobs of ' + E.yearTotal(y) + ' passings' + (r.ok ? '' : ': ' + r.reason));
+  }
+  if (env0.version === 11) {
+    // Build 21: the year under way keeps its goal and its Jobs, and every bought unlock its place; the next year grows by this build's rules.
+    const a = env0.state, goals = (s) => s.config.months.map((m) => m.target).join();
+    ok(goals(st) === goals(a) && JSON.stringify(st.schedule) === JSON.stringify(a.schedule) && JSON.stringify(st.jobs) === JSON.stringify(a.jobs), 'the year keeps its goal of ' + E.fiscalYearView(st).target + ', its ' + st.jobs.length + ' Jobs and the ones to come');
+    ok(JSON.stringify(st.tree) === JSON.stringify(a.tree) && Object.keys(a.tree.levels).every((id) => E.tree.node(id)), 'the tech tree as bought: ' + JSON.stringify(st.tree.levels));
+    const y = SV.loadEnvelope(SV.parseSave(text).envelope, 0).state, was = E.scheduledJobs(y.schedule), goal = E.fiscalYearView(y).target;
+    Object.assign(y, { week: E.totalWeeks(y), simMs: 0, phase: 'recap', paused: false, runComplete: true, issue: null }); y.runTotals.rawPassings = 1e6;
+    const r = E.startNextYear(y), n = E.scheduledJobs(y.schedule);
+    ok(r.ok && r.goal === Math.round(goal * 1.15 / 10 + 1e-9) * 10 && n === Math.round(was * 1.12), 'the next year asks ' + r.goal + ' and has ' + n + ' scheduled Jobs (' + was + ' this year)');
   }
   // Build 18 step 2: every template and an open issue use the new effect kinds (a v9 save from step 1 gets them as it loads).
   const OLD_KINDS = ['addWork', 'addLaterWork', 'tempSlots', 'passingsPct', 'reworkTo', 'divert'];

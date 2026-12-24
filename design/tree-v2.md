@@ -41,6 +41,11 @@ Shape pattern on every map:
 
 27 unlocks per map (the node, 7 + 8 + 6 + 5), 135 in all. Tab counts read "x / 27".
 
+**Side branch (21.0).** Capacity Engineering's line A also splits right after its first upgrade: ○ then a split into the main line (□ ▷ ⬡ ○ ▷ ◎, as before, with the same positions and prices) and a side branch □ ◎: **Intake Calls** and **Standing Intake** (section 2). That map has 29 unlocks, 137 in all, and its tab reads "x / 29". Every split on every map is an outline only, bought or not, with a clear gap (16 or more between the edges) to the upgrade before it, so it never reads as a bought upgrade. The splitter, the boundaries and the brightness of the lines work as on line B; in the data a side branch is a line's `side: { after, nodes }`, its branch is `'S'`, and the drawing's `split` and `S` place it.
+
+- Intake Calls has 4 levels and Standing Intake 1, never more (`maxLevel`). Nothing raises them, so they are not in the node's "first upgrades" and no boundary holds them.
+- Prices are the normal ones for their positions (2 and 3 along the line): 900 × 1.5 for Intake Calls' first level, 10 × 900 × 1.5² for Standing Intake, both × 1.1 per level owned. After the node and Load Study Templates, Intake Calls costs **1,630**, so the three cost 3,620 together.
+
 ### Line A's second amplifier
 
 It no longer holds the auto-clicker (that moves to line D). It becomes a plain amplifier (+3 only) with a new name:
@@ -73,7 +78,7 @@ All *(Balance)*. The ticking icon and its rules from 14.0 stay.
 
 Every existing unlock keeps its name, shape, effect and line; only its place in the rules above changes. Lines A, B (with branches 1 and 2) and C, in order from the node:
 
-- **CE:** A Throughput: Load Study Templates, Desk Follow-Ups, Second Analyst, Single-Drop Path, Queue Sweep, Capacity Planner, Capacity Lead. B Forecasting: Survey Margin, Data Hygiene, Utilization Dashboard, split: 1 Calculated Risk, War Room, Risk Register; 2 Lessons Learned, Post-Mortem. C Delivery: Closeout Push, Sign-off Pay, Hub Batching, Headroom, Node Split Program, Long-Range Plan.
+- **CE:** A Throughput: Load Study Templates, Desk Follow-Ups, Second Analyst, Single-Drop Path, Queue Sweep, Capacity Planner, Capacity Lead; its side branch *(21.0)*: Intake Calls, Standing Intake. B Forecasting: Survey Margin, Data Hygiene, Utilization Dashboard, split: 1 Calculated Risk, War Room, Risk Register; 2 Lessons Learned, Post-Mortem. C Delivery: Closeout Push, Sign-off Pay, Hub Batching, Headroom, Node Split Program, Long-Range Plan.
 - **Design:** A Drafting: CAD Templates, Hotkeys, Second Drafter, Simple Route Path, Block Library, CAD Station, Design Lead. B Walkout: Walkout Notes, Easement Check, Right-of-Way Desk, split: 1 Calculated Risk, Peer Review, Design Review Board; 2 Passing Protection, Contingency Route. C Delivery: Plot Review, Approval Pay, Typical Section, Efficient Route, Value Engineering, Design Standards.
 - **Permitting:** A Filing: Form Library, Status Calls, Second Permit Tech, Over-the-Counter Path, Bundled Submittal, Permit Clerk, Permit Lead. B Plan Check: Pre-Check, Complete Packets, Plan Checker Liaison, split: 1 Calculated Risk, Revision Desk, Resubmittal Record; 2 Saved Progress, Paperless Filing. C City Hall: Final Review, Issued Pay, Standing Permit, Wider Scope, Master Agreement, Friends at City Hall.
 - **Construction:** A Crews: Tool Trailer, Foreman Calls, Second Crew Truck, Single-Drop Crew, Crew Coordination, Crew Dispatch, Construction Manager. B Locates: Pothole First, Locate Tickets, Spare Crew, split: 1 Calculated Risk, Utility Coordinator, Zero Incident Record; 2 Backup Crew, Standby Crew. C Closeout: Punch List, Build Pay, Mobilized Crew, Extra Drops, Night Shift, Ribbon Cutting.

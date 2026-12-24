@@ -269,7 +269,8 @@
     const j = snap.jobs, r = j.received, c = j.cycleDays;
     const cyc = function (x) { return x ? workdays(x.days) + ' (' + esc(x.id) + ')' : none; };
     return rows([
-      ['Jobs received', num(r.regular + r.reserve + r.starter) + ' <span class="meta">(' + num(r.regular) + ' regular, ' + num(r.reserve) + ' reserve intake, ' + num(r.starter) + ' starter)</span>'],
+      ['Jobs received', num(r.regular + r.reserve + (r.pad || 0) + r.starter) + ' <span class="meta">(' + num(r.regular) + ' regular, ' + num(r.reserve) + ' reserve intake, ' + (r.pad ? num(r.pad) + ' brought in, ' : '') + num(r.starter) + ' starter)</span>'],
+      r.pad !== undefined ? ['Jobs brought in with the pad', num(r.pad)] : null, // Build 21; not in an older history entry
       ['Completed', num(j.completed)],
       [snap.delivery.yearFinal ? 'Unfinished at year end' : 'Unfinished now', num(j.unfinished)],
       ['Housings activated', num(j.housingsActivated)],

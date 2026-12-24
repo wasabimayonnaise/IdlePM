@@ -275,7 +275,9 @@ class Game {
       return;
     }
     if (r.screen === 'issue' || r.screen === 'issue-result') {
-      const ic = await this.run(pageIssueCards);
+      // The result's stamp lands with a swing past its card's edge (40 ms): look again before failing, as with the frame.
+      let ic = await this.run(pageIssueCards);
+      if (ic.problems.length) { await sleep(300); ic = await this.run(pageIssueCards); }
       if (ic.problems.length) throw new Error('popup "' + r.screen + '" at ' + size + ': ' + ic.problems.join('; '));
     }
     if (r.over.length) throw new Error('popup "' + r.screen + '" scrolls at ' + size + ': ' + r.over.join('; '));
@@ -675,6 +677,8 @@ flows['year-end'] = async function (env) {
     return { goal: y.nextGoal, bank: s.bonusBank, tokens: s.tokens, perks: s.equipped.length, shown: q('next-year-goal'), button: q('recap-next-year'), text: q('next-year'),
       stats: !!document.querySelector('[data-test="recap-year-stats"]') }; });
   env.check(ny.button === 'Start Year 2' && ny.shown === ny.goal.toLocaleString('en-US') && ny.stats, 'the won-year recap offers Start Year 2 with its goal ' + ny.shown + ' (Year stats still there)');
+  env.check(ny.goal === 61990 && /53,900 × 1\.15, rounded to 10/.test(ny.text) && !/beat it by/.test(ny.text), 'the goal is explained: last goal × 1.15, nothing for the overshoot');
+  env.check(/12% more scheduled Jobs than this year, with 25% more passings in all/.test(ny.text) && /More work comes in too/.test(ny.text), 'and so is the extra work');
   env.check(/Perks reset/.test(ny.text) && /opening draft follows/.test(ny.text), 'the Start Year 2 box says perks reset and an opening draft follows');
   // Q4 close: Start Year 2 opens the tech tree first (once), over the year result.
   env.check(!!(await g.run(() => document.querySelector('[data-test="recap-tree"]'))), 'the won year\'s result has a Tech tree button');
@@ -935,6 +939,51 @@ flows['queue-fit'] = async function (env) {
 };
 flows['queue-fit'].timeout = 180000;
 
+// A board with three, four and five working tiles in every column, a full hand, week cards with their tags and long queues
+// (fixtures): scrolled to the bottom, everything in the columns, their Queue lines and the slot dimension stand clear of the
+// perk cards, the title block and the dock; scrolled to the top, everything is whole; no tile shrinks.
+const pageClear = () => {
+  const box = (e) => e.getBoundingClientRect(), seen = (r) => r.width > 0 && r.height > 0;
+  const over = Array.from(document.querySelectorAll('#perks .tcard, #perks [class*="card"], #perks .hand-info, #perks .hand-info *, #titleblock, .titleblock, .titleblock *, #dock, #dock *')).filter((e) => !e.closest('.sr-only')).map((e) => [e.className || e.id || e.tagName, box(e)]).filter((x) => seen(x[1]));
+  const under = Array.from(document.querySelectorAll('.trough, .trough .job, .trough .q-divider, .trough .qtile, .trough .slot-open, .trough .deck, .bin')).map((e) => [(e.closest('.col') || e).id + ' ' + e.className, box(e)]).concat(Array.from(document.querySelectorAll('#sheet .sh-dim text, #sheet .sh-dim rect, #sheet .sh-dim path, #sheet .sh-dim line')).map((e) => ['slot dimension ' + (e.textContent || e.tagName), box(e)])).filter((x) => x[1].width > 0 || x[1].height > 0);
+  const hits = []; let gap = 1e9, top = 1e9; over.forEach(([, a]) => { top = Math.min(top, a.top); });
+  under.forEach(([n, b]) => over.forEach(([m, a]) => { if (b.left < a.right && a.left < b.right) { gap = Math.min(gap, a.top - b.bottom); if (b.bottom > a.top) hits.push(n + ' under ' + String(m) + ' by ' + (b.bottom - a.top).toFixed(1)); } }));
+  const cut = []; document.querySelectorAll('.trough .job').forEach((j) => { const t = box(j.closest('.trough')), b = box(j); if (b.bottom > t.bottom + .5 || b.top < t.top - .5) cut.push(j.dataset.job); });
+  const s = window.idlePMState, E = window.IdlePM.engine;
+  return { hits: hits.slice(0, 6), n: hits.length, gap: +gap.toFixed(1), coverTop: +top.toFixed(1), cut, y: window.scrollY, max: document.documentElement.scrollHeight - innerHeight, wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    dim: (document.querySelector('#sheet .sh-dim text') || {}).textContent, tiles: s.config.stages.map((x) => document.querySelectorAll('#col-' + x.id + ' .trough > .job').length), slots: s.config.stages.map((x) => E.stageSlots(s, x.id)), heights: Array.from(new Set(Array.from(document.querySelectorAll('.trough .tile:not(.sp)'), (t) => +box(t).height.toFixed(1)))) };
+};
+flows['many-slots'] = async function (env) {
+  const saved = [], g = await env.game(); await g.page.viewport(1440, 900);
+  await g.startWeek1('seed=4&week=600&issueChance=0&special=0');
+  await g.run(() => { const s = window.idlePMState, E = window.IdlePM.engine; while (s.phase === 'running' && s.simMs < 0.6 * E.weekMs(s)) E.advance(s, E.weekMs(s) / 400); s.lastRealMs = Date.now(); });
+  // A full hand and two week cards.
+  await g.run(() => { const s = window.idlePMState, fams = s.config.cardFamilies, plain = fams.filter((f) => f.kind !== 'week' && f.kind !== 'fiscal' && f.effects && !f.effects.some((e) => /slot/i.test(e.type + e.hook)));
+    while (s.equipped.length < s.config.maxPermanentPerks) { const f = plain.find((x) => !s.equipped.some((c) => c.familyId === x.id)); s.equipped.push({ familyId: f.id, rarity: 'C' }); }
+    s.activeWeekCards = [{ familyId: 'permit-holiday', rarity: 'C', weeks: 2, week: 1 }]; });
+  await g.click('pause'); await sleep(300);
+  const sizes = {};
+  for (const n of [3, 4, 5]) {
+    await g.run((n) => { const s = window.idlePMState, from = s.jobs.find((j) => j.stage === 'construction' && j.h) || s.jobs.find((j) => j.stage === 'design'); s.config.stages.forEach((x) => { x.slots = n; });
+      // Each milestone gets Jobs until its slots are full and seven wait; the first ones are set to work.
+      s.config.stages.forEach((x) => { const mine = () => s.jobs.filter((j) => j.stage === x.id), src = mine()[0]; for (let i = 0; src && mine().length < n + 7; i++) s.jobs.push(Object.assign(JSON.parse(JSON.stringify(src)), { id: 'Job-9' + x.id.length + n + (10 + s.jobs.length), seq: 1000 + s.jobs.length }));
+        mine().slice(0, 40).forEach((j, i) => { const on = i < n; if (j.cur) j.cur.active = on; if (j.h) j.h.forEach((h, k) => { h.done = false; h.active = on && k === 0; }); }); }); }, n);
+    for (const [w, h] of [[1366, 768], [1440, 900], [1600, 950]]) {
+      const at = w + 'x' + h + ', ' + n + ' slots: '; await g.page.viewport(w, h); await g.run(() => window.scrollTo(0, 0)); await sleep(700);
+      const top = await g.run(pageClear); await g.run(() => window.scrollTo(0, 1e6)); await sleep(400); const end = await g.run(pageClear);
+      (sizes[w] = sizes[w] || []).push(...end.heights);
+      env.note(at + JSON.stringify(end));
+      env.check(end.tiles.filter((t) => t >= n).length >= 3, at + 'working tiles by milestone ' + end.tiles.join());
+      env.check(!end.n && end.gap >= (n > 3 ? 20 : 5), at + 'scrolled down, the columns, the Queue lines and "' + end.dim + '" clear the cards and the title block by ' + end.gap + 'px ' + JSON.stringify(end.hits));
+      env.check(!end.cut.length && !top.cut.length && end.wide <= 0, at + 'every tile is whole in its column, the page no wider than the window ' + JSON.stringify([end.cut, end.wide]));
+      if (n === 4 && w === 1440) await abShot(env, g, saved, 'four-slots');
+    }
+  }
+  Object.keys(sizes).forEach((w) => env.check(new Set(sizes[w]).size === 1, w + ' wide: the tiles stay the same height with 3, 4 and 5 slots ' + JSON.stringify(sizes[w])));
+  if (saved.length) env.note('saved: ' + saved.join(', '));
+};
+flows['many-slots'].timeout = 180000;
+
 // Saves without the page's own setting (config.autoWeekReport: the page closes every week by itself), as a script makes them.
 // The page used to stay on Friday close for ever. One in the last hours of its week, one already stuck on Friday.
 function flaglessSave(dir, stuck) {
@@ -972,7 +1021,174 @@ flows['save-week-close'] = async function (env) {
   env.check(await g2.run(() => window.idlePMState.settlements.length === 1 && /January Week 1 report/.test(document.getElementById('dlg-title').textContent)), 'a saved run stuck on Friday recovers on Continue');
 };
 
-// A save of the real 19.0 page (tests/saves, made by tests/make-19-save.js), played on through the page with a quick
+// ---------- Build 21: the "Bring in a Job" pad ----------
+// A backup made by playing: three months and a little, then a moment in a running week when Capacity Engineering is empty, so the
+// other milestones have their Jobs. Nothing more arrives that week and no issue comes (fixtures), so the pad stays open.
+function padBackup(env, g, o) {
+  const E = require(path.join(ROOT, 'src/engine.js')), SV = require(path.join(ROOT, 'src/save.js')), AP = require(path.join(ROOT, 'tests/autoplay.js'));
+  const cfg = JSON.parse(JSON.stringify(require(path.join(ROOT, 'src/config.js')))); cfg.autoWeekReport = true; cfg.testOffer = PLAIN_CARDS; cfg.special.on = false;
+  const s = AP.playMonth(E, cfg, { seed: 3, strategy: 'good', months: 3 }).state; let t = 1e12; delete s.config.testOffer;
+  if (s.phase === 'recap') E.continueToNextMonth(s); if (s.phase === 'draft') E.pickCard(s, 0);
+  Object.assign(s.tree.levels, { 'ce-start': 1, 'ce-load-study-templates': 1, 'ce-intake-calls': 4 }, o.levels); s.nextIssuePlan = null; s.config.issues.chance = 0;
+  E.startWeek(s, t); s.intake.meter = o.meter || 0;
+  for (let i = 0; !E.padView(s); i++) { if (i > 400) throw new Error('padBackup: Capacity Engineering is never empty'); E.syncClock(s, t += 500); }
+  s.schedule[s.week] = s.schedule[s.week].slice(0, s.arrivalCursor); s.reserveCheckMs = Infinity; E.pause(s, t);
+  const iso = new Date().toISOString(), dir = path.dirname(g.page.ctx.downloadDir || require('os').tmpdir()), file = path.join(dir, 'pad-' + Date.now() + '.json');
+  const run = { id: 'pad-flow-' + Date.now(), build: SV.BUILD, seed: 3, seedSource: 'chosen', custom: false, customOptions: [], startedAt: iso };
+  fs.writeFileSync(file, SV.stringify(SV.makeSave(s, run, null, iso)));
+  return file;
+}
+async function openPad(env, g, o) {
+  const go = (h, i, w) => g.touch ? g.tap(h, i, w) : g.click(h, i, w);
+  await g.waitScreen('opening'); await go('opening-pick', 0, 'dialog'); await go('opening-take'); await g.waitNoScreen();
+  await go('menu-button'); await g.waitScreen('menu'); await go('run-panel-toggle');
+  await g.page.setFiles('[data-test="import-file"]', padBackup(env, g, o)); await g.waitScreen('confirm-import'); await go('confirm-replace'); await g.waitNoScreen();
+}
+function pagePad() {
+  const st = window.idlePMState, pad = document.querySelector('[data-test="intake-pad"]'), used = document.querySelector('[data-test="intake-pad-used"]'), e = pad || used;
+  const r = e && e.getBoundingClientRect(), col = document.querySelector('[data-test="stage-ce"]').getBoundingClientRect();
+  // A text that leaves the pad, or its own box.
+  const cut = e ? Array.from(e.querySelectorAll('b, .label')).filter((x) => { const q = document.createRange(); q.selectNodeContents(x); const t = q.getBoundingClientRect(); return t.left < r.left || t.right > r.right || t.top < r.top || t.bottom > r.bottom || x.scrollWidth > x.clientWidth + 1; }).length : 0;
+  return { open: !!pad, used: !!used, meter: st.intake.meter, on: e ? e.querySelectorAll('.cp-segs i.on').length : 0, segs: e ? e.querySelectorAll('.cp-segs i').length : 0, text: e ? e.innerText.replace(/\s+/g, ' ').trim() : '', aria: pad ? pad.getAttribute('aria-label') : '',
+    ce: st.jobs.filter((j) => j.stage === 'ce').length, came: st.jobs.filter((j) => j.padJob).length, x: r ? r.left + r.width / 2 : 0, y: r ? r.top + r.height / 2 : 0, w: r ? r.width : 0,
+    inside: !!r && r.left >= col.left - 0.5 && r.right <= col.right + 0.5 && r.left >= 0 && r.right <= window.innerWidth + 0.5, cut: cut, slots: document.querySelectorAll('[data-test="stage-ce"] .slot-open').length,
+    mark: !!document.querySelector('[data-test="tab-intake"]'), tab: document.querySelector('[data-test="stage-tab"][data-stage="ce"]').getAttribute('aria-label'), focus: document.activeElement.dataset.followUp || document.activeElement.getAttribute('data-test') || '' };
+}
+// The Jobs in Capacity Engineering are gone (a fixture: they would take minutes), and the pad is open again.
+const clearCe = (g) => g.run(() => { const s = window.idlePMState; s.jobs = s.jobs.filter((j) => j.stage !== 'ce' || (j.stage = 'cleared', j.cur = null, j.clearedWeek = 1, j.clearedAtMs = 0, j.settledWeek = 1, true)); });
+const PAD_BANNED = /\b(taps?|amplifiers?|splitters?|fiber nodes?|legs?|terminators?|end of line|plant maps?|stages?|milestone credits?|add(s|ed)? work|load)\b/i;
+flows['intake-pad'] = async function (env) {
+  const g = await env.game(); await g.goto('seed=9'); await openPad(env, g, { meter: 4 });
+  const see = async () => { await sleep(150); return g.run(pagePad); };
+  let p = await see(); env.check(!p.open && !p.used && p.slots > 0, 'paused: open slots, no pad ' + JSON.stringify(p));
+  await g.click('pause'); await g.waitFor(() => !!document.querySelector('[data-test="intake-pad"]'), [], 5000, 'the pad');
+  p = await see(); env.check(p.open && p.on === 4 && p.segs === 10 && p.slots === 0 && p.inside && !p.cut && /^\+ Bring in a Job 2 left this week$/i.test(p.text), 'running, Capacity Engineering empty: the pad in place of the open slots, 4 of 10, 2 left ' + JSON.stringify(p));
+  env.check(p.aria === 'Bring in a Job: 4 of 10 clicks, 2 left this week' && !PAD_BANNED.test(p.aria + ' ' + p.text), 'its label: ' + p.aria);
+  await g.page.down(p.x, p.y); let q = await see(); env.check(q.meter === 5, 'a press counts when it lands');
+  await g.page.up(); q = await see(); env.check(q.meter === 5, 'and not again when it is let go');
+  if (env.shots) { fs.mkdirSync(path.join(ROOT, 'screenshots'), { recursive: true }); await sleep(700); await g.page.move(5, 400); await sleep(300); await g.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + '-pad-desktop.png')); }
+  await g.run(() => { window.padWas = document.querySelector('[data-test="intake-pad"]'); });
+  for (let i = 0; i < 4; i++) await g.page.click(p.x, p.y);
+  q = await see(); env.check(q.meter === 9 && q.on === 9 && await g.run(() => window.padWas === document.querySelector('[data-test="intake-pad"]')), 'four quick clicks: 9 of 10, on the same button');
+  await g.page.click(p.x, p.y); q = await see(); env.check(!q.open && q.came === 1 && q.ce === 1 && q.meter === 0, 'the tenth brings in one Job and the pad makes room for it ' + JSON.stringify(q));
+  await clearCe(g); await g.waitFor(() => !!document.querySelector('[data-test="intake-pad"]'), [], 5000, 'the pad again');
+  await g.run(() => document.querySelector('[data-test="intake-pad"]').focus());
+  await g.page.key('Enter'); q = await see(); env.check(q.meter === 1 && q.focus === 'intake-pad' && /1 left this week/i.test(q.text), 'Enter is a click, and the pad keeps the focus ' + JSON.stringify(q));
+  if (g.page.holdKey) await g.page.holdKey('Enter', 6); else { await g.page.key('Enter'); env.hand('a held Enter on the pad counts one click (this driver cannot send auto-repeat keys)'); }
+  q = await see(); env.check(q.meter === 2, 'a held key is one click (' + q.meter + ')');
+  for (let i = 0; i < 8; i++) await g.page.key(i % 2 ? 'Enter' : 'Space');
+  q = await see(); env.check(q.came === 2 && /^Job-/.test(q.focus), 'Space too; the focus goes on to the new Job (' + q.focus + ')');
+  await clearCe(g); await g.waitFor(() => !!document.querySelector('[data-test="intake-pad-used"]'), [], 5000, 'the note');
+  q = await see(); env.check(!q.open && q.used && /^All caught up No more extra Jobs this week$/i.test(q.text) && !q.mark && !q.cut, 'none left: it says so quietly (' + q.text + ')');
+  await g.page.click(q.x, q.y); q = await see(); env.check(q.meter === 0 && q.came === 2, 'and does nothing');
+  // Standing Intake: it fills by itself.
+  await g.run(() => { const s = window.idlePMState; s.tree.levels['ce-standing-intake'] = 1; s.intake.used = []; }); await g.speed('fast');
+  await g.waitFor(() => window.idlePMState.intake.meter > 2, [], 8000, 'it fills'); q = await see(); env.check(q.open && q.on >= 2 && /Fills by itself$/.test(q.aria), 'Standing Intake fills it ' + JSON.stringify(q));
+  await g.waitFor(() => window.idlePMState.jobs.filter((j) => j.padJob).length === 3, [], 15000, 'the Job by itself'); env.check(true, 'and brings the Job in');
+  await g.click('menu-button'); await g.waitScreen('menu'); await g.click('menu-stats'); await g.waitScreen('stats');
+  if (await g.count('stats-tab-jobs')) await g.click('stats-tab-jobs');
+  const row = await g.run(() => { const d = document.querySelector('[data-test="dialog"]'); d.querySelectorAll('details').forEach((x) => { x.open = true; }); const m = /Jobs brought in with the pad\s*(\d+)/.exec(d.textContent); return m && m[1]; });
+  env.check(row === '3', 'Year stats count them: ' + row);
+};
+flows['intake-pad'].timeout = 120000;
+flows['intake-pad-phone'] = async function (env) {
+  for (const size of [[390, 844], [320, 640]]) {
+    const at = ' at ' + size.join('x'), g = await mobileGame(env, size, 'seed=9'); g.touch = true;
+    await openPad(env, g, { meter: 4 }); const see = async () => { await sleep(150); return g.run(pagePad); };
+    await g.tap('stage-tab', 2); await g.tap('pause'); await g.waitFor(() => !!document.querySelector('[data-test="tab-intake"]'), [], 5000, 'the + on the tab');
+    let p = await see(); env.check(p.mark && /you can bring in a Job/.test(p.tab) && !PAD_BANNED.test(p.tab), 'from another column, the CAP tab shows a "+"' + at + ': ' + p.tab);
+    const m = await g.run(() => { const r = document.querySelector('[data-test="tab-intake"]').getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, w: r.width }; });
+    env.check(m.left >= 0 && m.right <= size[0] && m.top >= 0 && m.w > 10, 'the "+" is on the screen' + at + ' ' + JSON.stringify(m));
+    await g.tap('stage-tab', 0); await sleep(400); p = await see(); env.check(p.open && p.on === 4 && p.inside && !p.cut && p.slots === 0 && p.w > 200, 'the pad fits its column' + at + ' ' + JSON.stringify(p));
+    const L = [p.x - 60, p.y], R = [p.x + 60, p.y];
+    await g.page.fingerDown(0, L[0], L[1]); await g.page.fingerDown(1, R[0], R[1]); let q = await see(); env.check(q.meter === 6, 'two fingers at once count as two, as they land' + at + ' (' + q.meter + ')');
+    await g.page.fingerUp(1); await g.page.fingerUp(0); q = await see(); env.check(q.meter === 6, 'lifting them adds nothing' + at);
+    if (env.shots && size[0] === 390) { await sleep(700); await g.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + '-pad-phone-390.png')); }
+    for (let i = 0; i < 4; i++) await g.page.tap(i % 2 ? L[0] : R[0], p.y);
+    q = await see(); env.check(q.came === 1 && !q.open && !q.mark, 'the tenth brings in the Job, and the "+" goes' + at + ' ' + JSON.stringify(q));
+    await g.run(() => { window.idlePMState.intake.used = [window.idlePMState.week, window.idlePMState.week]; }); await clearCe(g); await g.waitFor(() => !!document.querySelector('[data-test="intake-pad-used"]'), [], 5000, 'the note');
+    q = await see(); env.check(q.used && q.inside && !q.cut && !q.mark, 'none left: a quiet note and no "+"' + at + ' (' + q.text + ')');
+    await fitCheck(env, g, size, 'the pad\'s column');
+  }
+};
+flows['intake-pad-phone'].timeout = 120000;
+
+// The Capacity Engineering map with its side branch, on desktop and on phones 390 and 320 wide: the drawing rules on the real
+// text, the two unlocks picked, read and bought.
+flows['tree-split'] = async function (env) {
+  const T = treeModule(), pick = (g, id) => g.run((id) => document.querySelector('[data-tree-node="' + id + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true })), id);
+  for (const size of [[1440, 900], [390, 844], [320, 640]]) {
+    const wide = size[0] > 1000, at = ' at ' + size.join('x'), g = wide ? await env.game() : await env.touchGame();
+    if (!wide) { g.touch = true; await g.page.mobileViewport(size[0], size[1]); }
+    await importTreeBackup(env, g, 'seed=9', 5000000); await g.waitScreen('tree');
+    const go = (h) => g.touch ? g.tap(h) : g.click(h), read = () => g.run(pageTree);
+    await go('tree-tab-ce'); for (const id of ['ce-start', 'ce-load-study-templates']) { await pick(g, id); await go('tree-buy'); }
+    const m = await g.run(pageTreeBoxes), d = T.drawingOf('ce', wide ? 'wide' : 'phone');
+    if (size[0] !== 320) { d.shapes = m.shapes.concat(d.shapes.filter((x) => /^split/.test(x.id))); d.labels = m.labels.concat(m.band).concat(m.decor); }
+    const bad = T.checkDrawing(d); env.check(!bad.length && m.splitters.length === 2 && m.splitters.every((x) => !x.filled) && m.shapes.length === 29, 'the map with its two splits follows the drawing rules' + at + (bad.length ? ': ' + bad.join('; ') : ''));
+    const off = await g.run((w) => { const b = document.querySelector('[data-test="dialog"]'); return Array.from(b.querySelectorAll('[data-test="tree-node"] text, [data-test="tree-node"] path, [data-test="tree-node"] circle')).filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.left < -0.5 || r.right > w + 0.5); }).length; }, size[0]);
+    env.check(off === 0, 'nothing of it leaves the screen' + at);
+    await pick(g, 'ce-intake-calls'); let t = await read();
+    env.check(t.name === 'Intake Calls' && /Level 1: 1 Job every other week\. Level 2: 1 Job a week\. Level 3: 3 Jobs every two weeks\. Level 4: 2 Jobs a week\./.test(t.effect) && /Buy .*1,\d{3}/.test(t.buy) && !t.buyDisabled, 'Intake Calls opens after Load Study Templates' + at + ': ' + t.buy + ' | ' + t.effect);
+    for (let i = 0; i < 4; i++) await go('tree-buy');
+    t = await read(); const lv = await g.run(() => window.idlePMState.tree.levels['ce-intake-calls']); env.check(lv === 4 && (t.buy === null || t.buyDisabled || !/Buy/.test(t.buy)), 'four levels, never more' + at + ' (' + lv + ', ' + t.buy + ')');
+    await pick(g, 'ce-standing-intake'); t = await read(); env.check(t.name === 'Standing Intake' && /fills by itself in about a workday/.test(t.effect), 'Standing Intake at its end' + at); await go('tree-buy');
+    env.check(await g.run(() => window.idlePMState.tree.levels['ce-standing-intake']) === 1, 'bought' + at); const text = await g.run(() => document.querySelector('[data-test="dialog"]').innerText); env.check(/side branch/i.test(text) && !TREE_FORBIDDEN.test(text), 'the details name the line\'s side branch' + at);
+    if (env.shots && size[0] !== 320) {
+      if (!wide) await g.page.mobileViewport(390, 1400); await sleep(700);
+      await g.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + (wide ? '-tree-ce.png' : '-tree-ce-phone.png'))); }
+  }
+};
+flows['tree-split'].timeout = 120000;
+
+// A save of the real 20.0 page (tests/saves, made by tests/make-page-save.js 20.0) with unlocks on both sides of the new split,
+// played on through the page: its year ends on its own goal and Jobs, Intake Calls is bought at the year's end, and Year 2 has the
+// new goal, 12% more Jobs, 25% more passings and the pad.
+flows['save-20-year'] = async function (env) {
+  const file = path.join(ROOT, 'tests/saves/20.0-mid-year.json'), was = JSON.parse(fs.readFileSync(file, 'utf8')).state;
+  const g = await env.game(); await importSave(g, file); await g.waitNoScreen();
+  const look = () => g.run(() => { const s = window.idlePMState, l = [].concat(...Object.values(s.schedule).map((w) => [].concat(...w.map((b) => b.jobs)))); return { year: s.year, week: s.week, levels: JSON.stringify(s.tree.levels), goal: window.IdlePM.engine.fiscalYearView(s).target, jobs: l.length, passings: l.reduce((t, d) => t + d.passings, 0), schedule: JSON.stringify(s.schedule).length }; });
+  const a = await look();
+  env.check(a.week === 30 && a.goal === 53900 && a.passings === 46500 && a.levels === JSON.stringify(was.tree.levels) && /ce-load-study-templates.*ce-desk-follow-ups/.test(a.levels), 'Week 30 with its goal, its Jobs and its unlocks ' + JSON.stringify(a));
+  await g.run(() => { window.idlePMState.config.months.forEach((m) => { m.target = 1000; }); window.idlePMState.monthResults.forEach((r) => { r.met = true; }); const real = Date.now.bind(Date); let off = 0; setInterval(() => { off += 20000; }, 200); Date.now = () => real() + off; });
+  await g.click('pause');
+  await g.playUntil(() => window.idlePMState.runComplete && !!document.querySelector('[data-test="dialog"][data-test-screen="recap"]'), [], { timeout: 260000, label: 'the year\'s end' });
+  const goal = await g.run(() => document.querySelector('[data-test="next-year-goal"]').textContent); env.check(goal === '13,800', 'the next goal is the last one × 1.15: ' + goal);
+  await g.run(() => { window.idlePMState.bonusBank = 20000; }); await g.click('recap-next-year'); await g.waitScreen('tree'); await g.click('tree-tab-ce');
+  await g.run(() => document.querySelector('[data-tree-node="ce-intake-calls"]').dispatchEvent(new MouseEvent('click', { bubbles: true }))); await g.click('tree-buy');
+  await g.click('tree-back'); await g.waitScreen('recap'); await g.click('recap-next-year'); await g.waitScreen('opening');
+  const b = await look();
+  env.check(b.year === 2 && b.goal === 13800 && b.passings === 58125 && b.jobs === Math.round(a.jobs * 1.12), 'Year 2: the new goal, ' + b.jobs + ' Jobs (' + a.jobs + ' before) and ' + b.passings + ' passings');
+  env.check(b.levels === JSON.stringify(Object.assign({}, was.tree.levels, { 'ce-intake-calls': 1 })), 'the old unlocks where they were, and Intake Calls ' + b.levels);
+  await g.playUntil(() => !!document.querySelector('[data-test="intake-pad"]'), [], { timeout: 60000, label: 'the pad in Year 2' });
+  await g.run(() => { const p = document.querySelector('[data-test="intake-pad"]'); for (let i = 0; i < 10; i++) { const e = document.querySelector('[data-test="intake-pad"]'); if (e) e.click(); } });
+  env.check(await g.run(() => window.idlePMState.jobs.filter((j) => j.padJob).length) === 1, 'the pad brings in its Job in Year 2');
+  env.check(!g.page.errors.length, 'no page errors ' + g.page.errors.join(' | '));
+};
+flows['save-20-year'].timeout = 420000;
+
+// Year 2 as a good player sees it: a first year won and seventeen weeks played by the autoplay, buying from the tech tree, then
+// the page plays into the next week.
+flows['year2-board'] = async function (env) {
+  const E = require(path.join(ROOT, 'src/engine.js')), SV = require(path.join(ROOT, 'src/save.js')), AP = require(path.join(ROOT, 'tests/autoplay.js'));
+  const cfg = JSON.parse(JSON.stringify(require(path.join(ROOT, 'src/config.js')))), iso = new Date().toISOString(); cfg.autoWeekReport = true;
+  const run = { id: 'year2-' + Date.now(), build: SV.BUILD, seed: 7, seedSource: 'chosen', custom: false, customOptions: [], startedAt: iso }; let text = null;
+  try { AP.playYears(E, cfg, { seed: 7, policy: AP.PRESETS.good, clicker: 'distracted', years: 2, tree: 'pad', beforeWeek: (s) => { if (s.year === 2 && s.week === 18) { text = SV.stringify(SV.makeSave(s, run, null, iso)); throw new Error('there'); } } }); } catch (e) { if (e.message !== 'there') throw e; }
+  if (!text) throw new Error('year2-board: seed 7 does not reach Year 2');
+  const g = await env.game(), file = path.join(path.dirname(g.page.ctx.downloadDir || require('os').tmpdir()), 'year2-' + Date.now() + '.json'); fs.writeFileSync(file, text);
+  await importSave(g, file); await g.playUntil(() => window.idlePMState.phase === 'ready' && !document.querySelector('[data-test="dialog"]:not([hidden])') || window.idlePMState.phase === 'running', [], { timeout: 20000, label: 'the board' });
+  const a = await g.run(() => ({ year: window.idlePMState.year, week: window.idlePMState.week, phase: window.idlePMState.phase, goal: window.IdlePM.engine.fiscalYearView(window.idlePMState).target, label: document.querySelector('[data-test="score-year"]').textContent }));
+  env.check(a.year === 2 && a.week === 18 && a.goal === 61990 && /^Year 2/.test(a.label), 'Year 2, Week 18, with its goal of 61,990 ' + JSON.stringify(a));
+  await g.playUntil(() => window.idlePMState.phase === 'running', [], { timeout: 20000, label: 'the week to start' });
+  await g.playUntil(() => { const s = window.idlePMState; return s.phase === 'running' && !s.issue && s.simMs > 50000 && s.jobs.filter((j) => j.stage !== 'cleared').length >= 8; }, [], { timeout: 60000, label: 'the middle of the week' });
+  await g.click('pause'); await sleep(1500);
+  const n = await g.run(() => ({ jobs: window.idlePMState.jobs.filter((j) => j.stage !== 'cleared').length, over: document.documentElement.scrollWidth - document.documentElement.clientWidth }));
+  env.check(n.jobs >= 8 && n.over <= 0, 'a busy board of ' + n.jobs + ' Jobs that fits the window');
+  if (env.shots) await g.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + '-year2-board.png'));
+};
+flows['year2-board'].timeout = 120000;
+
+// A save of the real 19.0 page (tests/saves, made by tests/make-page-save.js), played on through the page with a quick
 // wall clock: Week 22 to the June and Q2 close, the year's end and into Year 2, where the new Jobs start.
 flows['save-19-year'] = async function (env) {
   const file = path.join(ROOT, 'tests/saves/19.0-mid-year.json');
@@ -996,7 +1212,7 @@ flows['save-19-year'] = async function (env) {
   await g.click('recap-next-year'); await g.waitScreen('opening');
   await g.playUntil(() => window.idlePMState.year === 2 && window.idlePMState.week === 2 && window.idlePMState.phase === 'running', [], { label: 'Year 2, Week 2' });
   const n = await g.run(() => { const s = window.idlePMState; return { on: s.config.autoWeekReport, next: !!s.config.nextYear, rules: !!s.config.jobRules, total: [].concat(...Object.values(s.schedule).map((w) => [].concat(...w.map((b) => b.jobs)))).reduce((t, d) => t + d.passings, 0), fresh: s.jobs.filter((x) => x.load).length }; });
-  env.check(n.on === true && !n.next && n.rules && n.fresh > 0 && n.total === 46500, 'Year 2 has the new Jobs, and its first week closed by itself ' + JSON.stringify(n));
+  env.check(n.on === true && !n.next && n.rules && n.fresh > 0 && n.total === 58125, 'Year 2 has the new Jobs, 25% more passings than a first year, and its first week closed by itself ' + JSON.stringify(n));
   env.check(!g.page.errors.length, 'no page errors ' + g.page.errors.join(' | '));
 };
 flows['save-19-year'].timeout = 420000;
@@ -3032,8 +3248,8 @@ flows['tree'] = async function (env) {
   await g.waitScreen('tree');
   let t = await g.run(pageTree);
   env.check(/Quarter close · Q1 · Year 1/.test(t.label) && t.bank === '20,000', 'the tree opens on its own at the Q1 close: "' + t.label + '", bank ' + t.bank);
-  env.check(t.counts.length === 5 && t.counts.every((c) => c === '0 / 27') && t.tab === 'ce' && t.nodes.length === 27, 'five milestone tabs at 0 / 27, the CE map with 27 unlocks: ' + t.counts.join(', '));
-  env.check(t.title === 'SHEET CE-1CAPACITY ENGINEERINGUNLOCKS 0/27 · REV ' + await g.run(() => window.IDLEPM_RELEASE), 'the title block under the details: "' + t.title + '"');
+  env.check(t.counts.length === 5 && t.counts.join() === '0 / 29,0 / 27,0 / 27,0 / 27,0 / 27' && t.tab === 'ce' && t.nodes.length === 29, 'five milestone tabs at 0 of their unlocks, the CE map with 29: ' + t.counts.join(', '));
+  env.check(t.title === 'SHEET CE-1CAPACITY ENGINEERINGUNLOCKS 0/29 · REV ' + await g.run(() => window.IDLEPM_RELEASE), 'the title block under the details: "' + t.title + '"');
   const order = await g.run(() => window.IdlePM.tree.nodes('ce').map((n) => n.id));
   env.check(JSON.stringify(t.nodes) === JSON.stringify(order), 'every unlock is in the map in line order (the node, line A, line B with branch 1 then 2, line C, line D)');
   env.check(!TREE_FORBIDDEN.test(t.text), 'the tree never says tap, amplifier, splitter, terminator, fiber node, span or plant map' + (TREE_FORBIDDEN.test(t.text) ? ': found "' + t.text.match(TREE_FORBIDDEN)[0] + '"' : ''));
@@ -3047,7 +3263,7 @@ flows['tree'] = async function (env) {
   await g.click('tree-buy');
   t = await g.run(pageTree);
   const lv = await g.run(() => Object.assign({}, window.idlePMState.tree.levels));
-  env.check(lv['ce-start'] === 1 && t.bank === '19,000' && t.counts[0] === '1 / 27', 'buying spends bonus passings: bank ' + t.bank + ', CE ' + t.counts[0]);
+  env.check(lv['ce-start'] === 1 && t.bank === '19,000' && t.counts[0] === '1 / 29', 'buying spends bonus passings: bank ' + t.bank + ', CE ' + t.counts[0]);
   env.check(/^Buy Capacity Desk level 2 · 3,300$/.test(t.buy) && t.level === 'Level1 / 3', 'the node has levels: the primary now reads "' + t.buy + '"');
   await checkAfford(env, g, 'at the Q1 close');
   // Click upgrades on the map: Templates twice, Follow-Ups once.
@@ -3197,7 +3413,7 @@ flows['phone-tree'] = async function (env) {
   await importTreeBackup(env, g, 'seed=9', 20000);
   await g.waitScreen('tree');
   let t = await g.run(pageTree);
-  env.check(/Q1 close · Year 1/.test(t.label) && t.counts.every((c) => c === '0/27') && t.nodes.length === 27, 'the phone tree opens at the Q1 close: "' + t.label + '", counts ' + t.counts.join(' '));
+  env.check(/Q1 close · Year 1/.test(t.label) && t.counts.join() === '0/29,0/27,0/27,0/27,0/27' && t.nodes.length === 29, 'the phone tree opens at the Q1 close: "' + t.label + '", counts ' + t.counts.join(' '));
   const lay = await g.run(() => {
     const d = document.querySelector('[data-test="dialog"]'), R = (e) => e.getBoundingClientRect();
     const map = R(d.querySelector('[data-test="tree-map"]')), det = R(d.querySelector('[data-test="tree-details"]')), dr = R(d);
@@ -3231,7 +3447,7 @@ flows['phone-tree'] = async function (env) {
     }
     return out;
   });
-  env.check(worst.length === 0, 'every unlock\'s details show in full on the phone (' + (worst.slice(0, 3).join('; ') || 'all 135, 5 tabs') + ')');
+  env.check(worst.length === 0, 'every unlock\'s details show in full on the phone (' + (worst.slice(0, 3).join('; ') || 'all 137, 5 tabs') + ')');
   // 17.0 step 8: at 320, 375, 390 and 412 wide every line of every unlock's details is reachable (by scrolling where the
   // screen is short: at 320 and 375 the Needs and Cost rows sit below the panel's fold).
   await g.run((src) => { window.__treeReach = new Function('return (' + src + ')()'); }, pageTreeDetailsReach.toString());
@@ -3255,14 +3471,14 @@ flows['phone-tree'] = async function (env) {
       return out;
     });
     env.note('tree details at ' + w + 'x' + h + ': ' + r.nodes + ' unlocks, ' + r.rows + ' lines; scrolled to reach a line: ' + (JSON.stringify(r.scrolled) === '{}' ? 'none' : JSON.stringify(r.scrolled)));
-    env.check(r.nodes === 135 && r.bad.length === 0, w + 'x' + h + ': every line of every unlock\'s details is reachable (' + (r.bad.slice(0, 3).join('; ') || r.nodes + ' unlocks') + ')');
+    env.check(r.nodes === 137 && r.bad.length === 0, w + 'x' + h + ': every line of every unlock\'s details is reachable (' + (r.bad.slice(0, 3).join('; ') || r.nodes + ' unlocks') + ')');
   }
   await g.page.mobileViewport(390, 844); await sleep(300);
   await g.tap('tree-tab-ce');
   await g.tap('tree-buy');
   await g.tap('tree-tab-permit');
   t = await g.run(pageTree);
-  env.check(t.tab === 'permit' && t.counts[0] === '1/27' && t.nodes[0] === 'permit-start', 'buying on the phone works and a tap switches milestones (CAP ' + t.counts[0] + ')');
+  env.check(t.tab === 'permit' && t.counts[0] === '1/29' && t.nodes[0] === 'permit-start', 'buying on the phone works and a tap switches milestones (CAP ' + t.counts[0] + ')');
   env.check(!TREE_FORBIDDEN.test(t.text), 'no design-only words on the phone tree');
   await g.tap('tree-back');
   await g.waitNoScreen();
@@ -3343,7 +3559,7 @@ flows['tree-migration'] = async function (env) {
   // and Sign-off Pay level 3 (3,460 each) = 12,910 on top of the 5,000 bank.
   env.check(r.bank === 17910 && r.flag, 'the removed levels are refunded to the bank at their plain prices: 5,000 + 12,910 = ' + Math.round(r.bank) + '; the flag is gone from the game');
   const counts = await g.run(pageTree);
-  env.check(counts.counts[0] === '12 / 27', 'the CE tab counts the migrated unlocks: ' + counts.counts[0]);
+  env.check(counts.counts[0] === '12 / 29', 'the CE tab counts the migrated unlocks: ' + counts.counts[0]);
   if (env.shots) {
     await g.click('tree-back');
     await g.waitNoScreen();
@@ -3378,7 +3594,7 @@ function pageTreeBoxes() {
   const splits = Array.from(map.querySelectorAll('[data-test="tree-splitter"]'));
   return { route: map.getAttribute('data-route'), x0: vb.x, y0: vb.y, w: vb.width, h: vb.height,
     size: { map: [r.width, r.height], wrap: [wrap.width, wrap.height], name: px('text.tt-name'), lv: px('text.tt-lv'), line: px('text.tt-line') },
-    splitters: splits.map((e) => ({ ways: +e.getAttribute('data-ways'), focusable: e.hasAttribute('tabindex') || !!e.querySelector('[tabindex]'), hidden: e.getAttribute('aria-hidden') === 'true' })),
+    splitters: splits.map((e) => ({ filled: getComputedStyle(e.querySelector('circle')).fill !== 'none', ways: +e.getAttribute('data-ways'), focusable: e.hasAttribute('tabindex') || !!e.querySelector('[tabindex]'), hidden: e.getAttribute('aria-hidden') === 'true' })),
     raised: Array.from(map.querySelectorAll('[data-test="tree-raised"]'), (e) => e.getAttribute('data-raised')),
     shapes: Array.from(map.querySelectorAll('.tt-shape'), (e) => ({ id: e.getAttribute('data-shape'), box: box(e) })),
     labels: Array.from(map.querySelectorAll('.tt-lab'), (e) => ({ id: e.getAttribute('data-lab'), box: box(e) }))
@@ -3419,9 +3635,10 @@ flows['tree-maps'] = async function (env) {
         T.checkDrawing(d).forEach((p) => problems.push((sel ? '[' + sel + ' selected] ' : '') + p));
       };
       const m = await g.run(pageTreeBoxes);
-      env.check(m.route === routes[st] && m.shapes.length === 27 && m.labels.length === 31, kind + ' ' + st + ': the "' + m.route + '" layout, 27 unlocks with their labels and 4 line names');
-      env.check(m.splitters.map((x) => x.ways).join(',') === '2' && m.splitters.every((x) => x.hidden && !x.focusable),
-        kind + ' ' + st + ': one 2-way splitter at line B\'s split, drawn only (not focusable)');
+      const total = T.nodes(st).length, splits = T.nodes(st).some((n) => n.branch === 'S') ? '2,2' : '2';
+      env.check(total === (st === 'ce' ? 29 : 27) && m.route === routes[st] && m.shapes.length === total && m.labels.length === total + 4, kind + ' ' + st + ': the "' + m.route + '" layout, ' + total + ' unlocks with their labels and 4 line names');
+      env.check((st === 'ce') === (splits === '2,2') && m.splitters.map((x) => x.ways).join(',') === splits && m.splitters.every((x) => x.hidden && !x.focusable && !x.filled),
+        kind + ' ' + st + ': a 2-way splitter at each split (' + splits + '), an outline only, never filled (not focusable)');
       env.check(m.dash.length && m.dash.every((x) => /^(9 5|12 4 2 4|5 4|2 4 8 4)$/.test(x)), kind + ' ' + st + ': no solid lines: every line in its dashes');
       env.check(kind === 'phone' || (m.decor.some((x) => x.id === 'dimension') && m.decor.filter((x) => /^sheet /.test(x.id)).length === 5),
         kind + ' ' + st + ': the drafting details (a dimension and five sheet numbers) are drawn and measured');
@@ -6876,6 +7093,8 @@ function pageTiles() {
       if (Math.abs(g - 6) > .1) out.bad.push(at + 'a gap of ' + g + 'px');
       const end = (e) => { const q = e.getPointAtLength(e.getTotalLength()).matrixTransform(e.getScreenCTM()); return { left: q.x - .5, right: q.x + .5, y: q.y - a.top }; }; // a line's own end: its box is padded in Firefox
       c.querySelectorAll('rect, path').forEach((e) => { const x = e.matches('path') ? end(e) : e.getBoundingClientRect(); if (x.left < a.left - .1 || x.right > a.right + .1) out.bad.push(at + 'cell ' + i + ': its drawing runs into the gap'); });
+      // Housings known, Design not finished: a whole dashed box, close in size to the "?" box (14px), all of it above the ground line (15px down).
+      if (k.housings && !k.scope && (r.width < 12 || r.height < 12 || r.top < a.top + .4 || r.bottom > a.top + 14.6)) out.bad.push(at + 'cell ' + i + ': its box is not whole above the ground ' + [r.width, r.height, r.top - a.top]);
       if (!k.scope) return;
       const both = j.lines[i] === 'both', y = r.top - a.top; if (j.lines[i] === 'underground' ? y < 15 : y > 8) out.bad.push(at + 'cell ' + i + ': its box is not on its line');
       if (both !== !!down || both && (Math.abs(end(down).y - 21.5) > .1 || Math.abs(end(down).left - end(c.querySelectorAll('.pole')[1]).left) > .1)) out.bad.push(at + 'cell ' + i + ': the line down the right-hand pole');
@@ -6927,12 +7146,29 @@ async function jobTiles(env, w, h) {
     await g.run(([id, was]) => { window.idlePMState.jobs.find((x) => x.id === id).lines = was; }, [id, was]); await g.page.viewport(w, h); await sleep(500);
   }
   if (w === 1440) { // the two single tiles, close up
-    for (const [name, stage] of [['design-halfway', 'design'], ['mixed-construction', 'construction']]) {
+    for (const [name, stage] of [['design-details', 'design'], ['mixed-construction', 'construction']]) {
       const r = await g.run((stage) => { const s = window.idlePMState, E = window.IdlePM.engine, j = s.jobs.filter((x) => x.stage === stage && E.activeCount(x) && x.housings > (stage === 'design' ? 1 : 2)).find((x) => { const k = E.jobKnown(x); return stage === 'design' ? k.housings && !k.scope : k.lines === 'mixed' && x.h.some((y) => y.done); }); const t = j && document.querySelector('[data-follow-up="' + j.id + '"]'); return t && { id: j.id, status: t.querySelector('.t-status').textContent, tip: t.dataset.tip, label: t.getAttribute('aria-label') }; }, stage);
       env.check(!!r && (stage === 'design' ? /^\d housings$/.test(r.status) && / housings · /.test(r.tip) && !/H1/.test(r.tip) : r.status === 'Mixed' && /, mixed, \d built/.test(r.label) && /H1: \d+ passings, (aerial|underground)/.test(r.tip)), at + name + ': ' + JSON.stringify(r));
       if (env.shots && r) { const p = await g.run((id) => { const b = document.querySelector('[data-follow-up="' + id + '"]').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; }, r.id); await g.page.move(...p); await sleep(700); await abShot(env, g, saved, name); await g.page.move(5, 5); } // with its details open
     }
   }
+  // Fixture: a Job in Design with one to four housings known and nothing else (its boxes are checked in pageTiles); then it is put back.
+  if (phone) { await g.tap('stage-tab', 1); await sleep(330); }
+  const half = await g.run(() => { const s = window.idlePMState, j = s.jobs.find((x) => x.stage === 'design' && x.cur && x.cur.active && !x.scopeRevealed && !x.special); if (!j) return null; window.halfWas = JSON.stringify(j); return j.id; });
+  env.check(!!half, at + 'a Job in Design to show halfway');
+  for (const n of [1, 2, 3, 4]) {
+    await g.run(([id, n]) => { const s = window.idlePMState, j = s.jobs.find((x) => x.id === id), each = (v) => Array.from({ length: n }, () => v), m = Math.floor(j.passings / n);
+      j.housings = n; j.lines = each('aerial'); j.load = each(12); j.housingDetails = each(0).map((x, i) => ({ scope: null, passings: i ? m : j.passings - (n - 1) * m })); j.made = Object.assign({}, j.made, { scope: each([]), construction: each(1) });
+      j.work.construction = each(null); j.work.activation = each(0.2); j.housingsKnown = true; j.cur.progress = 0.6 * j.cur.work; }, [half, n]);
+    await sleep(350); const v = await g.run(pageTiles), t = await g.run((id) => { const d = document.querySelector('[data-follow-up="' + id + '"] [data-test="job-drawing"]'); return d && [d.querySelectorAll('.q').length, d.dataset.known]; }, half);
+    env.check(!!t && t[0] === n && !v.bad.length, at + 'halfway through Design, ' + n + (n === 1 ? ' whole dashed box ' : ' whole dashed boxes ') + JSON.stringify([t, v.bad.slice(0, 3)]));
+  }
+  if (env.shots && w === 1440) { // the four, at three pixels to one
+    await g.page.mobileViewport(w, h); await g.page.move(5, 5); await sleep(2500);
+    const b = await g.run((id) => { const r = document.querySelector('[data-follow-up="' + id + '"]').getBoundingClientRect(); return { x: r.left - 6, y: r.top - 6, width: r.width + 12, height: r.height + 12 }; }, half);
+    const f = env.shotPrefix + '-design-halfway.png'; await g.page.screenshot(path.join(ROOT, 'screenshots', f), { clip: b }); saved.push(f); await g.page.viewport(w, h); await sleep(500);
+  }
+  await g.run((id) => { const s = window.idlePMState, i = s.jobs.findIndex((x) => x.id === id); s.jobs[i] = JSON.parse(window.halfWas); }, half); await sleep(300);
   // The two reveals, as they happen: Design passes half, then ends.
   if (phone) { await g.tap('stage-tab', 1); await sleep(330); }
   const id = await g.run(() => { const s = window.idlePMState, E = window.IdlePM.engine, j = s.jobs.find((x) => x.stage === 'design' && x.cur && x.cur.active && !x.scopeRevealed); if (!j) return null; j.housingsKnown = false; j.cur.work = 2; /* (at this moment it may be past half: put back) */ j.cur.progress = 0.99; return j.id; });
@@ -6979,9 +7215,9 @@ async function jobSpecial(env, kind, w, h) {
 }
 [[1440, 900], [1101, 900], [320, 640], [375, 667], [390, 844], [412, 915]].forEach((s) => ['escalation', 'golden'].forEach((k) => { const n = 'job-' + k + '-' + s[0]; flows[n] = (env) => jobSpecial(env, k, s[0], s[1]); flows[n].timeout = 120000; }));
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'press-counts', 'phone-press-counts-320', 'phone-press-counts-375', 'phone-press-counts-390', 'phone-press-counts-412', 'job-tiles-1440', 'job-tiles-1366', 'job-tiles-1101', 'job-tiles-800', 'job-tiles-320', 'job-tiles-375', 'job-tiles-390', 'job-tiles-412', 'job-escalation-1440', 'job-golden-1440', 'job-escalation-1101', 'job-golden-1101', 'job-escalation-320', 'job-golden-320', 'job-escalation-375', 'job-golden-375', 'job-escalation-390', 'job-golden-390', 'job-escalation-412', 'job-golden-412', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'queue-fit', 'save-week-close', 'save-19-year', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'press-counts', 'phone-press-counts-320', 'phone-press-counts-375', 'phone-press-counts-390', 'phone-press-counts-412', 'job-tiles-1440', 'job-tiles-1366', 'job-tiles-1101', 'job-tiles-800', 'job-tiles-320', 'job-tiles-375', 'job-tiles-390', 'job-tiles-412', 'job-escalation-1440', 'job-golden-1440', 'job-escalation-1101', 'job-golden-1101', 'job-escalation-320', 'job-golden-320', 'job-escalation-375', 'job-golden-375', 'job-escalation-390', 'job-golden-390', 'job-escalation-412', 'job-golden-412', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'queue-fit', 'many-slots', 'save-week-close', 'save-19-year', 'save-20-year', 'year2-board', 'intake-pad', 'intake-pad-phone', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-split', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
   'start-first', 'start-continue', 'start-newrun', 'start-replace', 'start-play-seed', 'start-skip', 'start-popups', 'start-menu', 'start-menu-import',
-  'cut-corners', 'messages-no-push', 'one-line-labels', 'hover-and-speeds', 'step1-fixes', 'phone-step1-fixes', 'popup-scrollbar', 'special-jobs', 'special-rework', 'phone-special', 'escalation-look', 'escalation-narrow', 'escalation-pile', 'phone-escalation', 'phone-escalation-2', 'golden-look', 'golden-narrow', 'phone-golden', 'phone-golden-2', 'rework-look', 'rework-sizes', 'phone-rework', 'phone-rework-2'];
+  'cut-corners', 'messages-no-push', 'one-line-labels', 'hover-and-speeds', 'step1-fixes', 'phone-step1-fixes', 'popup-scrollbar', 'special-jobs', 'special-rework', 'phone-special', 'phone-second-finger', 'escalation-look', 'escalation-narrow', 'escalation-pile', 'phone-escalation', 'phone-escalation-2', 'golden-look', 'golden-narrow', 'phone-golden', 'phone-golden-2', 'rework-look', 'rework-sizes', 'phone-rework', 'phone-rework-2'];
 // Opt-in (17.0 step 7; not in the default run): draft-fit (about 7 minutes; run it when card layouts change and once before a
 // release) and name-widths (measures card names for the name-fit unit test; run it after adding or renaming cards).
 
@@ -7099,12 +7335,13 @@ flows['board-layout'] = async function (env) {
       env.check(d.oneRow, at + 'the hand and the dock share the bottom row (the dock at the window\'s foot)');
       // 20.0: below 1366px three tiles (names in full) need more than this window: the page scrolls, and at its end the
       // troughs end above the bottom row as ever. The other checks go on from the top of the page.
-      let gap = d.troughGap;
-      if (gap < 28 && w < 1366) {
+      // 21.0: a board that has to scroll has 18px more paper under it (46 to 52); one that fits, as ever (28 to 34).
+      let gap = d.troughGap; const scrolls = gap < 28 && w < 1366;
+      if (scrolls) {
         gap = await g.run(() => { window.scrollTo(0, document.documentElement.scrollHeight); return 0; }).then(() => sleep(200)).then(() => g.run(pageDockHand)).then((x) => x.troughGap);
         await g.run(() => window.scrollTo(0, 0)); await sleep(200);
       }
-      env.check(gap >= 28 && gap <= 34 && d.troughSpread <= 1, at + 'the troughs keep their full height, ending ' + gap + 'px above the bottom row' + (gap === d.troughGap ? '' : ' at the end of the page'));
+      env.check((scrolls ? gap >= 46 && gap <= 52 : gap >= 28 && gap <= 34) && d.troughSpread <= 1, at + 'the troughs keep their full height, ending ' + gap + 'px above the bottom row' + (gap === d.troughGap ? '' : ' at the end of the page'));
       env.check(d.cycle && d.pause && !d.four, at + 'Play/Pause and one speed button');
       const fits = d.fit.split(' ').filter(Boolean);
       env.check((!d.fan || fits.includes('abil')) && (!fits.includes('short') || (d.fan && fits.includes('abil'))) && (!fits.includes('tight') || fits.includes('short')) && (w < 1180 || !fits.includes('tight')), at + 'it gives way in order (compact abilities, fan, short label): ' + (d.fit || 'nothing') + (d.fan ? ', fan ' + d.fan + 'px' : '') + ' ' + JSON.stringify(d.widths));
@@ -7303,7 +7540,7 @@ flows['messages-no-push'] = async function (env) {
 flows['messages-no-push'].timeout = 400000;
 
 // The tree's buy button when it cannot be pressed (locked, not enough bonus, owned, at its cap, closed) keeps its text on one
-// line, whole and at its normal size, for all 135 unlocks. The Perks sheet's kicker too, with the most tokens there can be.
+// line, whole and at its normal size, for all 137 unlocks. The Perks sheet's kicker too, with the most tokens there can be.
 function pageBuyLines() {
   const b = document.querySelector('[data-test="tree-buy"]'), g = document.createRange(); g.selectNodeContents(b);
   const rows = new Set(Array.from(g.getClientRects(), (r) => Math.round(r.top))).size, r = g.getBoundingClientRect(), q = b.getBoundingClientRect();
@@ -7670,6 +7907,21 @@ flows['phone-special'] = async function (env) {
   if (saved.length) env.note('screenshots: ' + saved.join(', '));
 };
 flows['phone-special'].timeout = 280000;
+
+// A tap on a popup counts when the browser takes the finger for a second one (21.0). Firefox does that now and then, when it
+// thinks an earlier finger is still down, and clicks all the same (seen about once in 60 week reports; here every press says so).
+// The guard used to judge that click by an older press, from before the popup opened, and dropped it.
+flows['phone-second-finger'] = async function (env) {
+  const g = await env.touchGame(); g.touch = true; await g.page.mobileViewport(375, 667);
+  await g.goto('seed=4&special=0&issueChance=0'); await g.waitScreen('opening'); await g.tap('opening-pick', 0, 'dialog'); await g.tap('opening-take'); await g.waitNoScreen(); await g.tap('main-action');
+  await g.tap('job-follow'); // the older press, outside a popup
+  await g.run(() => { Object.defineProperty(PointerEvent.prototype, 'isPrimary', { configurable: true, get: () => false }); window.__p = []; window.addEventListener('pointerdown', (e) => window.__p.push(e.isPrimary), true);
+    const s = window.idlePMState, E = window.IdlePM.engine; for (let i = 0; i < 400 && s.phase === 'running' && s.simMs < 0.99 * E.weekMs(s); i++) E.advance(s, 400); });
+  await g.waitScreen('draft'); await sleep(300); await g.tap('report-settlement'); await sleep(300);
+  env.check(await g.count('settlement-view') === 1 && await g.run(() => window.__p.join()) === 'false', 'the first tap on the report, by a "second" finger, opens its Settlement tab');
+  await g.tap('report-tab-report'); await sleep(200); env.check(await g.count('settlement-view') === 0, 'and the next goes back to the Report');
+};
+flows['phone-second-finger'].timeout = 90000;
 
 // ---------- the Escalation's look, effects and phone switching (Build 19 step 3) ----------
 // A run whose Escalation arrives a little into Week 1 while Capacity Engineering's slots are all taken by long Jobs.
@@ -8056,9 +8308,10 @@ flows['phone-rework-2'].timeout = 240000;
 // ---------- a whole year with Special Jobs on (opt-in: 19.0 step 6) ----------
 // A scripted player clicks the Special Jobs 8 times a second and lets every third Rework go; weeks last 15 seconds. Looks for
 // console errors, weeks that stick, effects left behind, and page size, memory or frame time that keep growing.
-const pageYearPlayer = () => { const w = window.__year = { hits: 0, frames: [], weeks: [], seen: 0, fxMin: 99 }; let last = 0, n = 0;
+const pageYearPlayer = () => { const w = window.__year = { hits: 0, frames: [], weeks: [], seen: 0, fxMin: 99, born: new Map(), oldest: [0, ''] }; let last = 0, n = 0;
   const frame = (t) => { if (last) w.frames.push(t - last); last = t; requestAnimationFrame(frame); }; requestAnimationFrame(frame);
-  setInterval(() => { const s = window.idlePMState, fx = document.querySelector('#fx-layer').childElementCount; w.fxMin = Math.min(w.fxMin, fx); if (!s || s.phase !== 'running' || s.paused) return; n++;
+  setInterval(() => { const s = window.idlePMState, fx = document.querySelector('#fx-layer').childElementCount; w.fxMin = Math.min(w.fxMin, fx);
+    const now = performance.now(), layer = document.querySelector('#fx-layer'); Array.from(layer.children).forEach((e) => { if (!w.born.has(e)) w.born.set(e, now); }); w.born.forEach((t, e) => { if (e.parentNode !== layer) { w.born.delete(e); return; } if (now - t > w.oldest[0]) w.oldest = [Math.round(now - t), String(e.className)]; }); if (!s || s.phase !== 'running' || s.paused) return; n++;
     const rw = document.querySelector('#rework'), press = (e, type) => { const r = e.getBoundingClientRect(), o = { bubbles: true, cancelable: true, button: 0, detail: 1, clientX: r.left + r.width * (.3 + .4 * Math.random()), clientY: r.top + r.height * (.3 + .4 * Math.random()) }; e.dispatchEvent(type === 'click' ? new MouseEvent('click', o) : new PointerEvent('pointerdown', o)); w.hits++; };
     if (!rw.hidden) { if (s.special.count.reworks % 3) press(rw, 'pointerdown'); return; }
     const t = document.querySelector('.col.on .tile.sp-escalation, .tile.sp-escalation') || document.querySelector('.tile.sp-golden'); if (t) press(t, 'pointerdown'); }, 125); // 20.0: a press counts when it lands
@@ -8088,9 +8341,11 @@ async function yearSpecial(env, phone) {
     else if (!s.screen && phone && ++moved % 40 === 0) await g.run((i) => { const t = document.querySelectorAll('#stage-tabs .stab'); t[i % t.length].click(); }, moved / 40);
     await sleep(120);
   }
-  await sleep(3500); const end = await g.run(() => ({ fx: document.querySelector('#fx-layer').childElementCount, still: !!document.querySelector('#rework .rw-body'), count: window.idlePMState.special.count, events: window.__year.hits, months: window.idlePMState.monthResults.length }));
+  await sleep(3500); const end = await g.run(() => ({ fx: document.querySelector('#fx-layer').childElementCount, still: !!document.querySelector('#rework .rw-body'), count: window.idlePMState.special.count, events: window.__year.hits, months: window.idlePMState.monthResults.length, oldest: window.__year.oldest }));
   env.check(end.months === 12 && end.fx === 0 && !end.still, 'the year closed, no effect left behind ' + JSON.stringify(end)); const c = end.count;
-  env.check(c.escalations > 2 && c.golden > 2 && c.reworks > 2 && c.kept > 0 && c.missed > 0 && c.kept + c.missed === c.reworks, 'all three came: ' + JSON.stringify(c)); env.check(weeks.filter((w) => w.fxMin > 0).length === 0, 'the effects clear out every week');
+  env.check(c.escalations > 2 && c.golden > 2 && c.reworks > 2 && c.kept > 0 && c.missed > 0 && c.kept + c.missed === c.reworks, 'all three came: ' + JSON.stringify(c)); 
+  // Every effect goes by itself (the longest, a stamp, takes 2.6 s). A week of steady clicking on a Golden Job may never be without one, so their ages count, not an empty layer.
+  env.check(end.oldest[0] > 0 && end.oldest[0] < 4000, 'no effect ever stayed: the oldest was gone after ' + end.oldest.join(' ms, '));
   const avg = (l, key) => l.reduce((a, w) => a + (w[key] || 0), 0) / l.length, part = (key) => [weeks.slice(4, 14), weeks.slice(18, 28), weeks.slice(-10)].map((l) => +avg(l, key).toFixed(1));
   const sum = {}; ['nodes', 'anims', 'heap', 'mb', 'p50', 'p95', 'long', 'save'].forEach((key) => { sum[key] = part(key); }); env.note('YEAR ' + JSON.stringify({ count: c, hits: end.events, early_middle_late: sum }));
   env.check(sum.nodes[2] < sum.nodes[0] * 1.6 && sum.anims[2] < sum.anims[0] + 25 && sum.p50[2] < sum.p50[0] * 1.3 + 1, 'page size, animations and frame time do not keep growing ' + JSON.stringify(sum));

@@ -32,6 +32,8 @@
 // Version 11 (Build 20, new Jobs; design/jobs.md) has the rules a year's Jobs are made by (state.config.jobRules) and, on such a
 // Job: lines, load, housingsKnown, noPermit, and made (what Design and the permit review will find, until they do). A year begun
 // before it has none of them: it ends on the old Job rules, and state.config.nextYear holds what its next year starts with.
+// Version 12 (Build 21, later years) has the new growth from year to year (state.config.years) and the "Bring in a Job" pad: its
+// numbers (state.config.intakePad), random stream (rng.intake) and state (state.intake), and padJob on the Jobs it brought in.
 // The gameplay snapshot never holds timers, pointer, focus, hover or Crew Check-In state.
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
@@ -47,15 +49,15 @@
   'use strict';
 
   const FORMAT = 'idlepm-save';
-  const VERSION = 11;
-  const BUILD = '20';                  // game build; also recorded in each run's metadata when it starts
+  const VERSION = 12;
+  const BUILD = '21';                  // game build; also recorded in each run's metadata when it starts
   const KEYS = { run: 'idlepm:run', history: 'idlepm:history', historyDamaged: 'idlepm:history-damaged', lock: 'idlepm:lock', ping: 'idlepm:ping', probe: 'idlepm:probe' };
   const CHECKPOINT_MS = 5000;          // autosave interval while a week is running
   const MAX_IMPORT_CHARS = 20 * 1024 * 1024;
   const SEED_MAX = 4294967295;         // seeds are 32-bit unsigned integers
   const RANDOM_SEED_MAX = 999999999;   // random seeds stay at most 9 digits so they are easy to type
   const PHASES = ['opening', 'ready', 'running', 'friday', 'draft', 'recap'];
-  const RNG_STREAMS = ['arrivals', 'issues', 'draft', 'opening', 'risk', 'reroll', 'scope', 'reserve', 'reserveBase', 'ends', 'cards', 'special'];
+  const RNG_STREAMS = ['arrivals', 'issues', 'draft', 'opening', 'risk', 'reroll', 'scope', 'reserve', 'reserveBase', 'ends', 'cards', 'special', 'intake'];
 
   // Older saves are upgraded one version at a time: MIGRATIONS[n] turns a version-n envelope into version n+1.
   // A later phase that adds fields (stat counters, history) adds a step here that marks them not tracked.
@@ -263,6 +265,20 @@
       const c = e.state.config, ids = Object.keys(jobCards19());
       c.followUp.workDaysPerClickAt1x = CFG.followUp.workDaysPerClickAt1x;
       c.nextYear = JSON.parse(JSON.stringify({ jobRules: CFG.jobRules, cards: CFG.cardFamilies.filter(function (f) { return ids.indexOf(f.id) >= 0; }) }));
+      return e;
+    },
+    // v11 (Build 20) -> v12 (Build 21): a year under way keeps its goal and its Jobs; the next one follows this build's rules,
+    // which are read only as it starts (engine startNextYear).
+    11: function (e) {
+      e.version = 12;
+      const s = e.state;
+      s.config.years = JSON.parse(JSON.stringify(CFG.years));
+      s.config.intakePad = JSON.parse(JSON.stringify(CFG.intakePad));
+      s.rng.intake = E.intakeSeed(s.seeds);
+      s.intake = E.newIntake(CFG.intakePad);
+      // One issue's text has proper quote marks now; a run keeps its own copy of the issues.
+      const said = CFG.issues.templates.find(function (t) { return /“pedestal”/.test(t.text); });
+      ((s.config.issues && s.config.issues.templates) || []).forEach(function (t) { if (t.id === said.id) t.text = said.text; });
       return e;
     }
   };
@@ -495,14 +511,19 @@
     check(isInt(s.year, 1), 'the year number is invalid');
     check(typeof s.bonusBank === 'number' && isFinite(s.bonusBank) && s.bonusBank >= 0, 'the bonus bank is invalid');
     check(Array.isArray(s.pastYears), 'the past years are missing');
-    check(isObj(c.followUp) && typeof c.followUp.workDaysPerClickAt1x === 'number' && isObj(c.years), 'the rules (config) are incomplete');
+    check(isObj(c.followUp) && typeof c.followUp.workDaysPerClickAt1x === 'number' && isObj(c.years) &&
+      ['goalGrowth', 'jobsGrowth', 'passingsGrowth'].every(function (k) { return c.years[k] > 0; }), 'the rules (config) are incomplete');
+    const pad = c.intakePad, most = TR.node('ce-intake-calls').maxLevel;
+    check(isObj(pad) && isInt(pad.clicks, 1) && pad.fillDays > 0 && Array.isArray(pad.levels) && pad.levels.length >= most && pad.levels.every(function (l) { return isObj(l) && isInt(l.jobs, 1) && isInt(l.weeks, 1); }) &&
+      isObj(s.intake) && typeof s.intake.meter === 'number' && s.intake.meter >= 0 && s.intake.meter <= pad.clicks && isInt(s.intake.nextId, 1) &&
+      Array.isArray(s.intake.used) && s.intake.used.every(function (w) { return isInt(w, 1, weeks); }), '“Bring in a Job” is invalid');
     check(s.jobs.every(function (j) { return Array.isArray(j.signOffs); }), 'a Job has no sign-off list');
     check(isObj(c.tree) && isObj(c.tree.baseCaps) && Array.isArray(c.tree.closeWeeks), 'the tech tree rules (config) are missing');
     check(isObj(s.tree) && isObj(s.tree.levels) && isObj(s.tree.flags) && isObj(s.tree.week) && isObj(s.tree.hubCount) && isObj(s.tree.streak) &&
       Array.isArray(s.tree.pending), 'the tech tree is missing');
     check(Object.keys(s.tree.levels).every(function (id) {
       const n = TR.node(id);
-      return n && isInt(s.tree.levels[id], 0) && (n.kind !== 'tri' || s.tree.levels[id] <= 1);
+      return n && isInt(s.tree.levels[id], 0) && (n.kind !== 'tri' || s.tree.levels[id] <= 1) && !(s.tree.levels[id] > n.maxLevel);
     }), 'the tech tree has an unknown unlock');
     check(s.tree.redrawn === undefined || (isObj(s.tree.redrawn) && typeof s.tree.redrawn.refund === 'number'), 'the tech tree notice is invalid');
     check(isObj(c.ends) && Array.isArray(c.ends.draftCards) && Array.isArray(c.ends.reserves), 'the end reward rules (config) are missing');

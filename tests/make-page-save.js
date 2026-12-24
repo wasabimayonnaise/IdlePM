@@ -1,12 +1,14 @@
 #!/usr/bin/env node
-// Makes tests/saves/19.0-mid-year.json: a save of the real Release 19.0 page, for the browser flow save-19-year and
-// tests/migration-check.js. It takes 19.0's files out of git (into a temporary folder), opens that page in headless Firefox
-// with seed 12 and plays it with its own buttons and clock (a wall clock that runs quickly) to the middle of Week 22: the first
-// card in every draft, Safe on every issue, no Follow Ups. Then it pauses and uses the page's own Export backup.
+// Makes the saves in tests/saves/ with the real page of an older release, for the browser flows and tests/migration-check.js:
+//   19.0-mid-year.json  Release 19.0, seed 12, the middle of Week 22
+//   20.0-mid-year.json  Release 20.0, seed 4, the middle of Week 30, with Capacity Engineering upgrades bought at two quarter closes
+// It takes that release's files out of git (into a temporary folder), opens the page in headless Firefox and plays it with
+// its own buttons and clock (a wall clock that runs quickly): the first card in every draft, Safe on every issue, no Follow
+// Ups. Then it pauses and uses the page's own Export backup.
 //
 // A hand-test save should come from the page like this, not from the engine alone: the page has settings of its own.
 //
-// Usage: node tests/make-19-save.js [output file]   (needs Firefox, git and the full history; about 2 minutes)
+// Usage: node tests/make-page-save.js <19.0|20.0> [output file]   (needs Firefox, git and the full history; 2 to 4 minutes)
 'use strict';
 const fs = require('fs'), os = require('os'), path = require('path');
 const { execFileSync } = require('child_process');
@@ -14,12 +16,19 @@ const { pathToFileURL } = require('url');
 const { Browser } = require('./browser/bidi.js');
 const { sleep } = require('./browser/util.js');
 
-const ROOT = path.join(__dirname, '..'), RELEASE_19 = '464f25a', SEED = 12, WEEK = 22;
-const out = path.resolve(process.argv[2] || path.join(__dirname, 'saves/19.0-mid-year.json'));
+const ROOT = path.join(__dirname, '..'), RELEASES = {
+  '19.0': { commit: '464f25a', seed: 12, week: 22, buy: [] },
+  // The unlocks of line A in order, as far as the bank allows: they sit on both sides of the split Build 21 added.
+  '20.0': { commit: '2b830c6', seed: 4, week: 30, buy: ['ce-start', 'ce-load-study-templates', 'ce-desk-follow-ups', 'ce-second-analyst'] }
+};
+const NAME = process.argv[2], R = RELEASES[NAME];
+if (!R) { console.error('Usage: node tests/make-page-save.js <' + Object.keys(RELEASES).join('|') + '> [output file]'); process.exit(1); }
+const SEED = R.seed, WEEK = R.week;
+const out = path.resolve(process.argv[3] || path.join(__dirname, 'saves/' + NAME + '-mid-year.json'));
 
 async function main() {
-  const old = fs.mkdtempSync(path.join(os.tmpdir(), 'idlepm-19-'));
-  execFileSync('tar', ['-x', '-C', old], { input: execFileSync('git', ['archive', RELEASE_19, 'index.html', 'styles.css', 'src', 'assets', 'fonts'], { cwd: ROOT, maxBuffer: 1 << 28 }) });
+  const old = fs.mkdtempSync(path.join(os.tmpdir(), 'idlepm-old-'));
+  execFileSync('tar', ['-x', '-C', old], { input: execFileSync('git', ['archive', R.commit, 'index.html', 'styles.css', 'src', 'assets', 'fonts'], { cwd: ROOT, maxBuffer: 1 << 28 }) });
   const browser = await Browser.launch();
   try {
     const context = await browser.newContext(), page = await context.newPage();
@@ -35,12 +44,29 @@ async function main() {
       return { week: s.week, phase: s.phase, share: s.simMs / window.IdlePM.engine.weekMs(s), issue: !!s.issue, screen: d && d.offsetParent !== null ? d.dataset.testScreen : null }; })()`);
     const ANSWERS = { opening: ['opening-pick', 'opening-take'], issue: ['issue-safe', 'issue-confirm'], draft: ['draft-pick', 'draft-take'], replace: ['replace-pick', 'replace-confirm'] };
     const BUTTONS = { 'issue-result': 'issue-result-continue', 'week-ready': 'report-start', tree: 'tree-back', recap: 'recap-continue' };
+    // The tech tree at a quarter close: select the next unlock on the map, press the buy button while it can be bought.
+    const wanted = R.buy.slice();
+    let shopped = 0;
+    const shop = async (week) => {
+      shopped = week;
+      while (wanted.length) {
+        const id = wanted[0];
+        await page.js(`document.querySelector('[data-tree-node="${id}"]').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))`);
+        await sleep(300);
+        const ok = await click('tree-buy');
+        await sleep(300);
+        console.log(id + ': ' + (ok ? 'bought' : 'not bought') + ', bank ' + await page.js('Math.floor(window.idlePMState.bonusBank)'));
+        if (!ok) break;
+        wanted.shift();
+      }
+    };
     for (let i = 0; ; i++) {
-      if (i > 3000) throw new Error('Week ' + WEEK + ' never came');
+      if (i > 5000) throw new Error('Week ' + WEEK + ' never came');
       const s = await status(), runs = s.phase === 'running' && !s.screen && !s.issue;
       if (runs && s.week === WEEK && s.share >= 0.5) break;
       await page.js('window.__add = ' + (!runs ? 0 : s.week === WEEK ? 1500 : 7000));
       if (s.screen === 'issue') await click('issue-covered');
+      if (s.screen === 'tree' && wanted.length && shopped !== s.week) await shop(s.week);
       if (ANSWERS[s.screen]) await pick(...ANSWERS[s.screen]);
       else if (BUTTONS[s.screen]) await click(BUTTONS[s.screen]);
       else if (!s.screen && s.phase === 'ready') await click('main-action');

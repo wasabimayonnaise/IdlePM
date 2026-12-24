@@ -39,10 +39,25 @@ Agreed in design chat, Dec 5, 2026. This is the reference for the economy build 
 
 ### Goal growth
 
-- Next year's goal = **last goal × 1.3 + half of what you beat it by**.
-  - Example: a 53,900 goal beaten by 6,000 gives 70,070 + 3,000 = **73,070**.
+- Next year's goal = **last goal × 1.15**, rounded to 10, however far the year was beaten *(21.0; until then × 1.3 plus half of the overshoot)*.
+  - 53,900, then **61,990**, then **71,290**.
 - Monthly base goals scale by the same factor, keeping their shape.
-- *(Balance)* The 1.3 factor and the half-overshoot share.
+- More work comes in as well: each year has **12% more scheduled Jobs** than the last, and their passings add up to **25% more**: 46,500, then 58,125, then 72,656. Sizes keep the same spread, so small Jobs still come.
+- *(Balance)* All three factors: `config.years`.
+
+**Measured in 21.0** (`node tests/sim-years.js`, seeds 1 to 200, the good player buying upgrades, Intake Calls first). Years won out of the years started, average raw passings:
+
+| Year | Goal | Clicking distracted | Average | No clicks | Average |
+|---|---|---|---|---|---|
+| 1 | 53,900 | 177 of 200 (88.5%) | 57,509 | 85 of 200 (42.5%) | 53,149 |
+| 2 | 61,990 | 122 of 177 (68.9%) | 64,310 | 22 of 85 (25.9%) | 59,229 |
+| 3 | 71,290 | 69 of 122 (56.6%) | 72,518 | 4 of 22 (18.2%) | 66,468 |
+| 4 | 81,980 | 36 of 69 (52.2%) | 82,687 | 1 of 4 | 80,777 |
+| 5 | 94,280 | 13 of 36 (36.1%) | 92,705 | 0 of 1 | 80,224 |
+
+The aims for the distracted player are 80, 70 and 60% in Years 1 to 3, each within 5 points. With 20% more passings a year, Years 2 and 3 came to 52.0 and 28.3%; 24% gives 64.4 and 49.1%, so it is **25%**. Year 1 is above its aim because of the pad (about 15 extra Jobs): the same player without going for it wins 81.5%. **Decided for 21.0:** Year 1's 88.5% stays, as the reward for going for the pad early, and the passings growth stays at 25%.
+
+At the first quarter close this player has 3,854 bonus passings in the middle (2,960 to 4,940 for the middle half); the way to Intake Calls costs 3,620 and is in the bank on 122 of 200 seeds.
 
 ### Tokens
 
@@ -143,7 +158,7 @@ Level 1 is the end's effect. The ten draft, token and perk ends (*16.0*) were bu
 
 ### Size
 
-**27 unlocks per milestone, 135 in total:** the node, 7 on line A, 8 on line B (3 before the split, 3 in branch 1, 2 in branch 2), 6 on line C and 5 on line D. The tab counts read "x / 27".
+**27 unlocks per milestone, 135 in total:** the node, 7 on line A, 8 on line B (3 before the split, 3 in branch 1, 2 in branch 2), 6 on line C and 5 on line D. The tab counts read "x / 27". Capacity Engineering has two more on a side branch of line A *(21.0)*: 29, 137 in total.
 
 ### Line colours and names
 
@@ -243,7 +258,8 @@ The price of the next step, in bonus passings, with *n* = the levels already own
 ```
 [▭] Capacity Desk  (3 levels; ports A B C D)
  │
- ├─ THROUGHPUT   ○ Load Study Templates ─ □ Desk Follow-Ups ─ ▷ Second Analyst ─ ⬡ Single-Drop Path ─ ○ Queue Sweep ─ ▷ Capacity Planner ─ ◎ Capacity Lead
+ ├─ THROUGHPUT   ○ Load Study Templates ─┬─ □ Desk Follow-Ups ─ ▷ Second Analyst ─ ⬡ Single-Drop Path ─ ○ Queue Sweep ─ ▷ Capacity Planner ─ ◎ Capacity Lead
+ │                                       └─ □ Intake Calls ─ ◎ Standing Intake
  │
  ├─ FORECASTING  □ Survey Margin ─ ○ Data Hygiene ─ ▷ Utilization Dashboard ─┬─ 1 ⬡ Calculated Risk ─ ▷ War Room ─ ◎ Risk Register
  │                                                                           └─ 2 □ Lessons Learned ─ ◎ Post-Mortem
@@ -258,6 +274,8 @@ The price of the next step, in bonus passings, with *n* = the levels already own
 | ▭ Capacity Desk | Opens the CE map. CE +5% speed. Levels 2 and 3: +1 to the level cap of the first upgrades on every line (1,000, then ×3 a level). |
 | ○ Load Study Templates | CE +4% speed per level |
 | □ Desk Follow-Ups | Clicks on CE Jobs +10% per level |
+| □ Intake Calls *(21.0)* | The "Bring in a Job" pad: 10 clicks bring an extra Job into an empty CE. Level 1: 1 every other week; 2: 1 a week; 3: 3 every two weeks; 4: 2 a week. Never more levels. |
+| ◎ Standing Intake *(21.0)* | The pad fills by itself in about a workday; clicks still help. One level. |
 | ▷ Second Analyst | +1 permanent CE slot |
 | ⬡ Single-Drop Path | Small Jobs (150 passings or fewer; Build 20, by housings before) +6% faster in CE per level |
 | ○ Queue Sweep | Jobs that waited 1+ day in the CE queue +8% faster per level |

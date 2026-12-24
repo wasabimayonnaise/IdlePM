@@ -205,7 +205,8 @@
     if (!known.housings) return cell('', '<rect class="q" x="13" y="2.5" width="14" height="14"/><text x="20" y="13.5">?</text>');
     const field = stageId === 'construction' || stageId === 'activation';
     return job.lines.map(function (line, i) {
-      if (!known.scope) return cell('', '<rect class="q" x="15" y="9.5" width="10" height="6"/>');
+      // Not designed yet: a whole box standing just above the ground line (at y 15), each side dashed from corner to corner.
+      if (!known.scope) return cell('', '<rect class="q whole" x="14" y="1.5" width="12" height="12"/>');
       const u = field && units[i], under = line === 'underground';
       return cell(' ' + (line === 'both' ? 'aerial underground' : line) + (stageId === 'activation' ? ' built' : '') + (u ? u.done ? ' done' : u.active ? ' busy' : '' : ''),
         (under ? '' : '<path class="pole left" d="M20 15.5V1.5"/><path class="pole" d="M20 15.5V1.5"/>') + (line === 'both' ? '<path class="pole down" d="M20 4.5V21.5"/>' : '') +
@@ -229,6 +230,7 @@
     if (job.scoped && !job.scopeRevealed) return { text: 'Scope pending', kind: 'scope' };
     if (job.complexity) return { text: job.complexity, kind: 'plain' };
     if (job.permitRequired === false) return { text: 'No permit', kind: 'plain' };
+    if (job.padJob) return { text: 'Brought in', kind: 'plain' };
     if (job.reserveIntake) return { text: 'Reserve intake', kind: 'plain' };
     return null;
   }

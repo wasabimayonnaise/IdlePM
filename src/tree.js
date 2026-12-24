@@ -8,6 +8,7 @@
 //   B: square, circle, triangle, then two branches that never re-join: branch A hexagon, triangle, end; branch B square, end
 //   C: hexagon, circle, triangle, square, triangle, end
 //   D: circle, square, triangle, hexagon, end (the milestone's auto-clicker)
+// Capacity Engineering's line A also has a side branch after its first upgrade (Build 21): square, end.
 // Level caps by shape: circle 2, square 4, hexagon 8, end 2. An owned triangle adds +3 to every upgrade after it on its
 // line, up to the next triangle or the end (through a split into both branches); it never raises anything before it. The
 // upgrades before a line's first triangle are fed by the start node, which has 3 levels: each level after the first adds
@@ -40,12 +41,13 @@
     ['hex', 'circle', 'tri', 'square', 'tri', 'end'],
     ['circle', 'square', 'tri', 'hex', 'end']
   ];
+  const SIDE_PATTERN = ['square', 'end']; // a side branch: a line's `side: { after: position, nodes }`, its branch is 'S'
 
   // Effect specs (per level for upgrades and ends). Types the engine applies:
   //   speed, click, slot, housings {min|max}, aged, closeout, issueWork, issueChance, risky, signOff, rawPct, sameHub,
   //   lessons, postMortem, riskyWin {amount, lossShare, streak, cleanMonth, perfectMonth}, passProtect, noLossPassings,
   //   templateCut {template, field}, templateFree {template, field}, hubBatch, typical, standingPermit, mobilized, cutover,
-  //   ability, amp (a plain triangle), and line D's auto (clicks a second), autoWeight (%), autoSecond, autoRate, autoAll.
+  //   intakePad and intakeFill (the "Bring in a Job" pad), ability, amp (a plain triangle), and line D's auto (clicks a second), autoWeight (%), autoSecond, autoRate, autoAll.
   // An end's level 1 is its effect; each further level adds `next` ({ type, per }: read by value() like any upgrade's).
   // The ten draft, token and perk ends (Build 16): draftCards, tokenBank, freeRerolls, designPerks, permitUpgrade, cityHall,
   // reserve, weekCards, sOdds, champion. The engine reads their levels (endLevel); their numbers are config.ends.
@@ -65,7 +67,11 @@
           U('Single-Drop Path', { type: 'housings', max: 1, per: 6 }),
           U('Queue Sweep', { type: 'aged', per: 8 }),
           U('Capacity Planner', amp),
-          U('Capacity Lead', { type: 'draftCards', text: 'Drafts offer 4 cards instead of 3.' })] },
+          U('Capacity Lead', { type: 'draftCards', text: 'Drafts offer 4 cards instead of 3.' })],
+          // The "Bring in a Job" pad (Build 21; engine padView, numbers in config.intakePad). Both stop at these levels for good.
+          side: { after: 0, nodes: [
+            U('Intake Calls', { type: 'intakePad' }, { maxLevel: 4 }),
+            U('Standing Intake', { type: 'intakeFill' }, { maxLevel: 1 })] } },
         { name: 'Forecasting', nodes: [
           U('Survey Margin', { type: 'issueWork', per: 8 }),
           U('Data Hygiene', { type: 'issueChance', per: 4 }),
@@ -258,11 +264,14 @@
     'Fiscal Close Champion': ['Each further level: Fiscal Close cards pay 10% more.']
   };
 
+  // An unlock whose own limit is its shape's plain cap or less: nothing raises it.
+  const fixed = function (n) { return n.maxLevel <= LABEL_CAPS[n.shape]; };
+  const LABEL_CAPS = { circle: 2, square: 4, hex: 8, end: 2 };
   const slug = function (s) { return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); };
 
   // ---------- build the node list from the maps and the pattern ----------
   // Node: { id, stage, kind: 'start'|'upgrade'|'tri'|'end', shape: 'start'|'circle'|'square'|'hex'|'tri'|'end',
-  //   line: 0..3 (null for start), branch: null|'A'|'B', pos (0-based along the line; branch nodes continue after the split),
+  //   line: 0..3 (null for start), branch: null|'A'|'B'|'S' (a side branch), pos (0-based along the line; branch nodes continue after the split),
   //   needs: id|null, amp: the triangle before it on its line (null: fed by the start node), name, effect, more,
   //   span (triangles: the upgrades and end they raise), order (line order, for focus) }
   const NODES = [], BY_ID = {}, BY_STAGE = {}, FEEDS = {};
@@ -274,9 +283,10 @@
       more: 'Each level after the first raises the level cap of the first upgrades on every line by 1.' }, map.start));
     map.lines.concat([autoLine(stage)]).forEach(function (ln, li) {
       const pat = PATTERN[li];
-      const seq = (ln.A ? ln.nodes.concat(ln.A, ln.B) : ln.nodes);
+      const seq = (ln.A ? ln.nodes.concat(ln.A, ln.B) : ln.nodes).concat(ln.side ? ln.side.nodes : []), main = [];
       let prev = start.id, branch = null, pos = 0, k = 0, ampId = null, split = null;
-      pat.forEach(function (shape) {
+      pat.concat(ln.side ? ['side'].concat(SIDE_PATTERN) : []).forEach(function (shape) {
+        if (shape === 'side') { const at = main[ln.side.after]; branch = 'S'; prev = at.id; pos = at.pos + 1; ampId = at.amp; return; }
         if (shape === '|') {
           if (branch === null) { split = { prev: prev, pos: pos, amp: ampId }; branch = 'A'; }
           else { branch = 'B'; prev = split.prev; pos = split.pos; ampId = split.amp; }
@@ -289,12 +299,13 @@
         const n = add(Object.assign({ id: stage + '-' + slug(u.name), kind: kind, shape: shape, line: li, branch: branch, pos: pos, needs: prev,
           amp: kind === 'tri' ? null : ampId }, u, extra));
         if (kind === 'tri') ampId = n.id;
+        if (!branch) main.push(n);
         prev = n.id; pos++;
       });
       if (k !== seq.length) throw new Error('tree: ' + stage + ' line ' + PORTS[li] + ' does not match the shape pattern');
     });
     BY_STAGE[stage] = list;
-    FEEDS[stage] = list.filter(function (n) { return n.kind === 'upgrade' && !n.amp; }).map(function (n) { return n.id; });
+    FEEDS[stage] = list.filter(function (n) { return n.kind === 'upgrade' && !n.amp && !fixed(n); }).map(function (n) { return n.id; });
   });
   // Each triangle's span: the upgrades and ends after it whose triangle it is (up to the next triangle, into every branch).
   NODES.forEach(function (n) { if (n.kind === 'tri') n.span = NODES.filter(function (u) { return u.amp === n.id; }).map(function (u) { return u.id; }); });
@@ -304,7 +315,8 @@
   ROUTES.ce = { route: 'corners',
     wide: { node: [437, 265],
       lines: [
-        { name: [400, 150, 'end'], pts: [[345, 58, 'b', [[412, 58]]], [270, 58, 'b'], [195, 58, 'b'], [120, 58, 'b'], [50, 143, 'r', [[50, 58]]], [50, 205, 'r'], [50, 267, 'r']] },
+        { name: [404, 134, 'end'], split: [310, 58, 180, 'R'], S: [[277, 158, 'l'], [277, 222, 'l']],
+          pts: [[352, 58, 'b', [[412, 58]]], [240, 47, 'b'], [175, 47, 'b'], [110, 47, 'b'], [50, 143, 'r', [[50, 47]]], [50, 205, 'r'], [50, 267, 'r']] },
         { name: [400, 385, 'end'], pts: [[342, 350, 'a', [[412, 350]]], [262, 350, 'a'], [182, 350, 'a']], s2: [120, 385, 90, 'L'], stub: [[120, 350]],
           A: [[191, 463, 'b', [[131, 463]]], [266, 463, 'b'], [341, 463, 'b']], B: [[109, 438, 'l'], [109, 480, 'l']] },
         { name: [474, 150, 'start'], pts: [[529, 58, 'b', [[462, 58]]], [604, 58, 'b'], [679, 58, 'b'], [749, 130, 'l', [[749, 58]]], [749, 192, 'l'], [749, 254, 'l']] },
@@ -329,8 +341,8 @@
     wide: { node: [437, 265],
       lines: [
         { name: [396, 236, 'end'], pts: [[348, 167, 'b', [[412, 167]], 80], [296, 167, 'a'], [244, 167, 'b'], [192, 167, 'a'], [140, 167, 'b'], [88, 167, 'a'], [36, 167, 'b']] },
-        { name: [385, 294, 'end'], pts: [[376, 323, 'l', [], 140, 14], [340, 359, 'l', [], 140, 14], [304, 395, 'r', [], 140, 14]], s2: [283, 416, 135, 'R'],
-          A: [[186.887, 431.556, 'b'], [114.887, 431.556, 'b'], [42.887, 431.556, 'b']], B: [[241.44400000000002, 473.113, 'r', [], 140, 14], [205.44400000000002, 509.113, 'r', [], 140, 14]] },
+        { name: [385, 294, 'end'], pts: [[376, 323, 'l', [], 140, 14], [340, 359, 'l', [], 140, 14], [304, 395, 'r', [], 140, 14]], s2: [274, 425, 135, 'R'],
+          A: [[177.887, 440.556, 'b'], [105.887, 440.556, 'b'], [33.887, 440.556, 'b']], B: [[232.444, 482.113, 'r', [], 140, 14], [196.444, 518.113, 'r', [], 140, 14]] },
         { name: [488, 240, 'start'], pts: [[499, 200, 'r', [[462, 237]], 140, 14], [536, 163, 'l', [], 140, 14], [573, 126, 'r', [], 140, 14], [610, 89, 'l', [], 140, 14], [647, 52, 'r', [], 140, 14], [684, 15, 'l', [], 140, 14]] },
         { name: [560, 300, 'start'], pts: [[500, 341, 'l', [[462, 303]], 140, 14], [538, 379, 'r', [], 140, 14], [576, 417, 'r', [], 140, 14], [614, 455, 'l', [], 140, 14], [652, 493, 'r', [], 140, 14]] }
       ],
@@ -361,27 +373,28 @@
       dim: ['activation-final-sweep', 'activation-cutover-batch', -26], over: ['activation-same-hub-cut', 'activation-zero-touch-turn-up'] },
     phone: null };
   // Phone maps (342 wide, text scale 1): each follows its desktop map's idea, lines A and C up, B and D down.
-  ROUTES.ce.phone = { node: [171, 330], h: 672,
+  ROUTES.ce.phone = { node: [171, 392], h: 744,
     lines: [
-      { name: [55, 295, 'start'], pts: [[40, 266, 'r', [[152, 300], [40, 300]], 130], [40, 230, 'r'], [40, 194, 'r'], [40, 142, 'r', [], 130], [40, 106, 'r'], [40, 70, 'r'], [40, 22, 'r']] },
-      { name: [60, 377, 'start'], pts: [[50, 404, 'r', [[152, 360], [50, 360]]], [50, 440, 'r'], [50, 476, 'r']], s2: [50, 506, 90, 'R'],
-        A: [[40.0, 566.0, 'r'], [40.0, 602.0, 'r'], [40.0, 648.0, 'r']], B: [[160.0, 576.0, 'r', [[60.0, 546.0], [160.0, 546.0]]], [160.0, 612.0, 'r']] },
-      { name: [287, 295, 'end'], pts: [[302, 270, 'l', [[190, 300], [302, 300]]], [302, 234, 'l'], [302, 198, 'l'], [302, 152, 'l'], [302, 116, 'l', [], 130], [302, 56, 'l', [], 130]] },
-      { name: [287, 377, 'end'], pts: [[302, 404, 'l', [[190, 360], [302, 360]]], [302, 440, 'l'], [302, 476, 'l'], [302, 522, 'l'], [302, 558, 'l']] }
+      { name: [60, 357, 'start'], split: [50, 290, 270, 'L'], S: [[135, 236, 'r', [[135, 260]]], [135, 202, 'r', [], 130]],
+        pts: [[50, 328, 'r', [[152, 362], [50, 362]], 130], [40, 230, 'r'], [40, 194, 'r'], [40, 142, 'r', [], 130], [40, 106, 'r'], [40, 70, 'r'], [40, 22, 'r']] },
+      { name: [60, 439, 'start'], pts: [[50, 466, 'r', [[152, 422], [50, 422]]], [50, 502, 'r'], [50, 538, 'r']], s2: [50, 578, 90, 'R'],
+        A: [[40, 638, 'r'], [40, 674, 'r'], [40, 720, 'r']], B: [[160, 648, 'r', [[60, 618], [160, 618]]], [160, 684, 'r']] },
+      { name: [287, 357, 'end'], pts: [[302, 332, 'l', [[190, 362], [302, 362]]], [302, 296, 'l'], [302, 260, 'l'], [302, 214, 'l'], [302, 178, 'l', [], 130], [302, 118, 'l', [], 130]] },
+      { name: [287, 439, 'end'], pts: [[302, 466, 'l', [[190, 422], [302, 422]]], [302, 502, 'l'], [302, 538, 'l'], [302, 584, 'l'], [302, 620, 'l']] }
     ] };
-  ROUTES.design.phone = { node: [171, 372], h: 800,
+  ROUTES.design.phone = { node: [171, 372], h: 810,
     lines: [
       { name: [20, 362, 'start'], pts: [[152, 329, 'l'], [152, 295, 'l'], [122, 225, 'l', [[152, 279], [122, 249]]], [122, 191, 'l'], [92, 121, 'r', [[122, 175], [92, 145]]], [92, 75, 'r'], [92, 35, 'r']] },
-      { name: [20, 392, 'start'], pts: [[152, 415, 'l'], [152, 449, 'l'], [112, 529, 'l', [[152, 465], [112, 505]]]], s2: [112, 559, 90, 'R'],
-        A: [[52.0, 679.0, 'r', [[52.0, 639.0]]], [52.0, 727.0, 'r'], [52.0, 773.0, 'r']], B: [[152.0, 653.0, 'r', [[152.0, 619.0]]], [152.0, 699.0, 'r']] },
+      { name: [20, 392, 'start'], pts: [[152, 415, 'l'], [152, 449, 'l'], [112, 529, 'l', [[152, 465], [112, 505]]]], s2: [112, 569, 90, 'R'],
+        A: [[52, 689, 'r', [[52, 649]]], [52, 737, 'r'], [52, 783, 'r']], B: [[152, 663, 'r', [[152, 629]]], [152, 709, 'r']] },
       { name: [322, 349, 'end'], pts: [[190, 325, 'r'], [190, 293, 'r'], [220, 225, 'r', [[190, 279], [220, 249]]], [220, 179, 'r'], [250, 109, 'r', [[220, 163], [250, 133]]], [250, 63, 'r']] },
       { name: [340, 403, 'end'], pts: [[190, 419, 'r'], [190, 451, 'r'], [230, 529, 'r', [[190, 465], [230, 505]]], [230, 575, 'r'], [230, 611, 'r']] }
     ] };
-  ROUTES.permit.phone = { node: [171, 278], h: 612,
+  ROUTES.permit.phone = { node: [171, 278], h: 622,
     lines: [
       { name: [20, 268, 'start'], pts: [[152, 235, 'l'], [152, 201, 'l'], [152, 167, 'l'], [152, 127, 'l'], [152, 87, 'l'], [152, 53, 'l'], [152, 19, 'l']] },
-      { name: [20, 298, 'start'], pts: [[152, 321, 'l'], [152, 355, 'l'], [152, 389, 'l']], s2: [152, 419, 90, 'R'],
-        A: [[112.0, 499.0, 'l', [[142.0, 469.0]], null, 14], [68.0, 543.0, 'r', [], null, 14], [28.0, 583.0, 'r', [], null, 14]], B: [[162.0, 529.0, 'r'], [162.0, 569.0, 'r']] },
+      { name: [20, 298, 'start'], pts: [[152, 321, 'l'], [152, 355, 'l'], [152, 389, 'l']], s2: [152, 429, 90, 'R'],
+        A: [[112, 509, 'l', [[142, 479]], null, 14], [68, 553, 'r', [], null, 14], [28, 593, 'r', [], null, 14]], B: [[162, 539, 'r'], [162, 579, 'r']] },
       { name: [322, 255, 'end'], pts: [[224, 217, 'r', [[190, 251]]], [258, 183, 'r'], [258, 149, 'l'], [258, 115, 'l'], [258, 81, 'l'], [258, 47, 'r']] },
       { name: [322, 309, 'end'], pts: [[224, 339, 'r', [[190, 305]]], [258, 373, 'r'], [258, 407, 'l'], [258, 441, 'l'], [258, 475, 'l']] }
     ] };
@@ -413,7 +426,8 @@
   //   (left out, the widest wrap that fits). A null x or y repeats the previous point's. Line B also has s2: [x, y, dir, legA]
   //   (its 2-way splitter after the triangle; branch A leaves from legA, branch B from the other leg; dir = the direction of
   //   travel in degrees: 0 right, 90 down, 180 left, 270 up), stub (bend points from the triangle to it), and A and B (the
-  //   branch points). Only straight and 45 degree segments.
+  //   branch points). A line with a side branch has split: [x, y, dir, leg] (the main line goes on from leg, the side branch
+  //   from the other one) and S (the side branch's points). Only straight and 45 degree segments.
   // Drafting details (desktop): dim: [fromId, toId, offset] a dimension line over a straight run (offset from it, negative
   // above or left) with its unlock count; over: [ids] construction overshoots at the bends of these unlocks' incoming lines.
   // Every drawing also gets centre lines on the start node, and on desktop sheet reference numbers down its right edge.
@@ -424,6 +438,7 @@
   }
   // The splitter symbol: a circle the incoming line arrives at; two legs run from its sides (tangent, in the direction of
   // travel) past it by about one diameter. The branches leave from the legs' ends. r: radius; out: the legs' reach.
+  // The upgrade before it keeps clear of the circle: 16 or more between their edges (a unit test), so the two never read as one.
   const SPLIT = { wide: { r: 11, out: 33 }, phone: { r: 10, out: 30 } };
   const r3 = function (v) { const q = Math.round(v * 1000) / 1000; return q === 0 ? 0 : q; };
   function splitter(id, x, y, dir, ways, kind) {
@@ -487,11 +502,11 @@
   const LAYOUTS = {};
   const res = function (p, prev) { return [p[0] === null || p[0] === undefined ? prev[0] : p[0], p[1] === null || p[1] === undefined ? prev[1] : p[1]]; };
   // One drawing at text scale k: nodes (centre, half sizes, direction, label), edges (the polyline into each unlock, centre
-  // to centre, or port to centre for a line's first unlock), the stub (line B's triangle to its splitter), the splitter,
-  // line names, the junction points (ports and leg ends) and the drafting details (decor: segs, texts, rings).
+  // to centre, or port to centre for a line's first unlock), the splitters (each with its line, the unlock before it and the
+  // stub: the line from that unlock to it), line names, the junction points (ports and leg ends) and the drafting details (decor: segs, texts, rings).
   function build(stage, kind, k) {
     const R = ROUTES[stage][kind], wide = kind === 'wide', list = BY_STAGE[stage], start = list[0], g = NODE[kind];
-    const out = { stage: stage, kind: kind, route: ROUTES[stage].route, k: k, nodes: {}, edges: {}, stub: null, splitters: [], names: [], junctions: [], ports: {},
+    const out = { stage: stage, kind: kind, route: ROUTES[stage].route, k: k, nodes: {}, edges: {}, splitters: [], names: [], junctions: [], ports: {},
       decor: { segs: [], texts: [], rings: [] } };
     const nx = R.node[0], ny = R.node[1];
     out.nodes[start.id] = { x: nx, y: ny, half: g.hw, hw: g.hw, hh: g.hh, dir: 0 };
@@ -513,17 +528,24 @@
       const ns = list.filter(function (n) { return n.line === li; });
       let from = out.ports[PORTS[li]];
       out.junctions.push(from);
-      ns.filter(function (n) { return !n.branch; }).forEach(function (n, i) { from = put(n, L.pts[i], from); });
-      if (L.s2) {
-        const s2 = splitter('split2', L.s2[0], L.s2[1], L.s2[2] || 0, 2, kind), legA = L.s2[3] || 'L';
-        out.splitters.push(s2);
-        out.stub = [from].concat(L.stub || [], [[s2.x, s2.y]]);
-        [['A', legA], ['B', legA === 'L' ? 'R' : 'L']].forEach(function (b) {
-          let f = s2.legs[b[1]][1];
-          out.junctions.push(f);
-          ns.filter(function (n) { return n.branch === b[0]; }).forEach(function (n, i) { f = put(n, L[b[0]][i], f); });
-        });
-      }
+      const main = ns.filter(function (n) { return !n.branch; });
+      // A splitter after the unlock `id` (its centre: from), its two legs' ends [the one named, the other], and a branch's unlocks.
+      const split = function (sid, at, id, stub) {
+        const sp = Object.assign(splitter(sid, at[0], at[1], at[2] || 0, 2, kind), { line: li, from: id, stub: [from].concat(stub || [], [[at[0], at[1]]]) });
+        out.splitters.push(sp);
+        const leg = at[3] || 'L', ends = [sp.legs[leg][1], sp.legs[leg === 'L' ? 'R' : 'L'][1]];
+        out.junctions.push(ends[0], ends[1]);
+        return ends;
+      };
+      const branch = function (b, f) { ns.filter(function (n) { return n.branch === b; }).forEach(function (n, i) { f = put(n, L[b][i], f); }); };
+      const side = L.split ? list.find(function (n) { return n.line === li && n.branch === 'S'; }).needs : null;
+      main.forEach(function (n, i) {
+        from = put(n, L.pts[i], from);
+        if (n.id !== side) return;
+        const e = split('split1', L.split, n.id);
+        branch('S', e[1]); from = e[0];
+      });
+      if (L.s2) { const e = split('split2', L.s2, main[main.length - 1].id, L.stub); branch('A', e[0]); branch('B', e[1]); }
       const nm = PORTS[li] + ' · ' + MAPS_LINE_NAME(stage, li).toUpperCase(), nw = textWidth(nm, 'line', k), anchor = L.name[2] || 'start';
       const x0 = anchor === 'start' ? L.name[0] : anchor === 'end' ? L.name[0] - nw : L.name[0] - nw / 2;
       out.names.push({ text: nm, line: li, x: L.name[0], y: L.name[1], anchor: anchor, box: [x0, L.name[1] - 10 * k, x0 + nw, L.name[1] + 3 * k] });
@@ -645,7 +667,7 @@
       const from = n.needs && L.nodes[n.needs] && L.nodes[n.needs].x === pts[0][0] && L.nodes[n.needs].y === pts[0][1] ? n.needs : n.needs === startId ? startId : null;
       add(pts, from ? [from, id] : [id], id);
     });
-    if (L.stub) add(L.stub, [BY_STAGE[L.stage].filter(function (n) { return n.branch === 'A'; })[0].needs, 'split2'], 'stub');
+    L.splitters.forEach(function (sp) { add(sp.stub, [sp.from, sp.id], sp.id + '-stub'); });
     return segs;
   }
   function shapeBox(nd) { return [nd.x - nd.hw, nd.y - nd.hh, nd.x + nd.hw, nd.y + nd.hh]; }
@@ -671,7 +693,6 @@
     return n.maxLevel ? Math.max(0, Math.min(n.maxLevel, b + add) - b) : add;
   }
   // The map's label beside a selected triangle: "CAPS +3", or both raises where they differ ("CAPS +2/+3").
-  const LABEL_CAPS = { circle: 2, square: 4, hex: 8, end: 2 };
   function capsText(id) {
     const r = BY_ID[id].span.map(function (u) { return raiseOf(u, LABEL_CAPS, 3); }).filter(function (v, i, a) { return a.indexOf(v) === i; }).sort();
     return 'CAPS ' + (r.length ? r : [3]).map(function (v) { return '+' + v; }).join('/');
@@ -872,12 +893,23 @@
   function raisedChains(L, id) {
     const stage = L.stage, kind = L.kind, n = BY_ID[id], list = BY_STAGE[stage];
     if (!n || n.stage !== stage || (n.kind !== 'tri' && n.kind !== 'start')) return null;
+    // The splitter between an unlock and the one before it, and the line's way through it: along the stub, through the
+    // splitter's centre and out along the leg this unlock's line leaves from.
+    const splitTo = function (h) {
+      const e = L.edges[h.id];
+      for (let i = 0; i < L.splitters.length; i++) {
+        const sp = L.splitters[i], leg = [sp.legs.L, sp.legs.R].find(function (lg) { return sp.from === h.needs && vnear(lg[1], e[0], 1e-3); });
+        if (leg) return { sp: sp, pts: sp.stub.concat([leg[0]], e) };
+      }
+      return null;
+    };
     const follow = function (head, pts, set) {
       let cur = head;
       for (;;) {
         const next = list.find(function (m) { return m.needs === cur && set.indexOf(m.id) >= 0; });
         if (!next) return pts;
-        pts = pts.concat(L.edges[next.id].slice(1));
+        const through = splitTo(next);
+        pts = pts.concat((through ? through.pts : L.edges[next.id]).slice(1));
         cur = next.id;
       }
     };
@@ -887,16 +919,15 @@
       // A branch head's line starts at the splitter's leg: its chain runs from the triangle along the stub, through the
       // splitter's centre and out along that leg, so the boundary takes the splitter in and starts at the selected ring.
       const chains = heads.map(function (h) {
-        const e = L.edges[h.id], sp = h.branch ? L.splitters[0] : null;
-        const leg = sp ? Object.keys(sp.legs).map(function (k) { return sp.legs[k]; }).find(function (lg) { return vnear(lg[1], e[0], 1e-3); }) : null;
-        if (!leg) return { pts: follow(h.id, e, set), keep: { circle: [nd.x, nd.y, keepR] } };
+        const through = splitTo(h);
+        if (!through) return { pts: follow(h.id, L.edges[h.id], set), keep: { circle: [nd.x, nd.y, keepR] } };
         // The cut stays before the splitter (its circle inside the boundary): where the splitter sits close to the triangle
         // (the two rings nearly touch), it falls midway between the selected ring and the splitter's circle.
-        const stub = L.stub || [[nd.x, nd.y], [sp.x, sp.y]];
+        const sp = through.sp, stub = sp.stub;
         let run = 0; for (let i = 1; i < stub.length; i++) run += vlen(vsub(stub[i], stub[i - 1]));
         const ringOut = sel.r + 0.75, splitNear = run - sp.r - 1;
         const R = splitNear >= keepR + 0.5 ? keepR : Math.max(ringOut + 0.5, (ringOut + splitNear) / 2);
-        return { pts: follow(h.id, stub.concat([leg[0]], e), set), keep: { circle: [nd.x, nd.y, R] }, before: [sp.x, sp.y] };
+        return { pts: follow(h.id, through.pts, set), keep: { circle: [nd.x, nd.y, R] }, before: [sp.x, sp.y] };
       });
       return [{ ids: set.slice(), chains: chains }];
     }
@@ -1173,7 +1204,7 @@
     return n.maxLevel ? Math.min(n.maxLevel, raw) : raw;
   }
   // What raises an unlock's cap: its triangle, or the start node (for the first upgrades on each line); [] otherwise.
-  function raisedBy(id) { const n = BY_ID[id]; return n.kind === 'start' || n.kind === 'tri' ? [] : [BY_ID[n.amp || n.stage + '-start']]; }
+  function raisedBy(id) { const n = BY_ID[id]; return n.kind === 'start' || n.kind === 'tri' || fixed(n) ? [] : [BY_ID[n.amp || n.stage + '-start']]; }
   function round(state, v) { const r = cfg(state).roundTo || 1; return Math.max(r, Math.round(v / r) * r); }
   function levelOneCost(state, n) { const c = cfg(state); return c.baseCost * Math.pow(c.posGrowth, n.pos); }
   // Levels bought in the whole tree (each level of an upgrade, end or the start node, and each triangle, counts once).
@@ -1261,6 +1292,12 @@
   // A year begun earlier (no jobRules in its config) keeps housings to its end. state: none reads as a new run.
   function bySize(state, stage) { return (stage === 'ce' || stage === 'design') && !(state && !state.config.jobRules); }
   const SIZES = { small: 'Small Jobs (' + CFG.jobRules.bigOver + ' passings or fewer)', big: 'Big Jobs (over ' + CFG.jobRules.bigOver + ' passings)' };
+  // A level of Intake Calls in words: "1 Job every other week", "2 a week".
+  function padRate(l) {
+    if (l.weeks === 1) return l.jobs + (l.jobs === 1 ? ' Job' : ' Jobs') + ' a week';
+    return l.jobs === 1 && l.weeks === 2 ? '1 Job every other week' : l.jobs + ' Jobs every ' + (l.weeks === 2 ? 'two' : l.weeks) + ' weeks';
+  }
+  const nextYearOnly = function (state) { return state && !state.config.jobRules ? ' Starts with the next year.' : ''; }; // a year on the old Job rules
   function effectText(n, state) {
     const S = STAGE_NAMES[n.stage], e = n.effect;
     switch (e.type) {
@@ -1286,9 +1323,9 @@
       case 'noLossPassings': return S + ' Risky losses never cost passings.';
       case 'savedProgress': return 'A Job sent back from ' + S + ' keeps ' + e.per + '% of its ' + S + ' progress per level.';
       case 'keepAllProgress': return 'Jobs sent back from ' + S + ' keep all their ' + S + ' progress.';
-      case 'templateCut': return e.template === 'cons-crew-no-show' ? '"Crew no-show" delays are ' + e.per + '% shorter per level.'
+      case 'templateCut': return e.template === 'cons-crew-no-show' ? '“Crew no-show” delays are ' + e.per + '% shorter per level.'
         : 'Slot losses from a missed maintenance window are ' + e.per + '% shorter per level.';
-      case 'templateFree': return e.template === 'cons-crew-no-show' ? '"Crew no-show" never costs anything.' : '"Maintenance window missed" never costs a slot.';
+      case 'templateFree': return e.template === 'cons-crew-no-show' ? '“Crew no-show” never costs anything.' : '“Maintenance window missed” never costs a slot.';
       case 'hubBatch': return 'Same-hub Jobs in the ' + S + ' queue line up back to back. A Job that starts right after one from the same hub needs ' + e.pct + '% less ' + S + ' work.';
       case 'typical': return 'Each ' + S + ' Job after the first in a week needs ' + e.per + '% less work, up to ' + e.max + '%.';
       case 'standingPermit': return 'Every ' + (e.every === 3 ? '3rd' : e.every + 'th') + ' Job from the same hub needs ' + e.pct + '% less ' + S + ' work.';
@@ -1300,6 +1337,8 @@
       case 'autoSecond': return 'The ' + S + ' auto-clicker also clicks the second-oldest active Job.';
       case 'autoRate': return 'The ' + S + ' auto-clicker clicks ' + e.per + ' more times a second per level.';
       case 'autoAll': return 'The ' + S + ' auto-clicker clicks every active ' + S + ' Job.';
+      case 'intakePad': return 'While ' + S + ' has no Job, ' + CFG.intakePad.clicks + ' clicks bring in an extra one. ' + CFG.intakePad.levels.map(function (l, i) { return 'Level ' + (i + 1) + ': ' + padRate(l) + '.'; }).join(' ') + nextYearOnly(state);
+      case 'intakeFill': return '“Bring in a Job” fills by itself in about ' + (CFG.intakePad.fillDays === 1 ? 'a workday' : CFG.intakePad.fillDays + ' workdays') + '. Your clicks still make it faster.' + nextYearOnly(state);
       case 'amp': return '';
       default: return e.text || '';
     }
