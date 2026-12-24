@@ -136,7 +136,7 @@ The full spec is `phone.md`; it applies at 600px wide and below. The same parts,
 6. The bottom dock: Pause, a single speed button that cycles, a Perks button (opens the hand as a bottom sheet) and the primary phase button.
 7. A one-line title block: Project · Sheet · Scale · Build.
 
-Tap targets are at least `touch-min`. Touch: tap = Follow Up or select; long-press a tile = its details; hold a queued tile (paused) = drag; swipe sideways on the column = next or previous stage; a double tap never takes a card or zooms.
+Tap targets are at least `touch-min`. Touch: tap = Follow Up or select; long-press a tile = its details, or a hold once Steady Hand is owned (22.0; the "i" beside the Job number then shows the details); hold a queued tile (paused) = drag; swipe sideways on the column = next or previous stage; a double tap never takes a card or zooms.
 
 ## Textures (since 13.1)
 

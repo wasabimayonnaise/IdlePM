@@ -47,7 +47,7 @@
   //   speed, click, slot, housings {min|max}, aged, closeout, issueWork, issueChance, risky, signOff, rawPct, sameHub,
   //   lessons, postMortem, riskyWin {amount, lossShare, streak, cleanMonth, perfectMonth}, passProtect, noLossPassings,
   //   templateCut {template, field}, templateFree {template, field}, hubBatch, typical, standingPermit, mobilized, cutover,
-  //   intakePad and intakeFill (the "Bring in a Job" pad), ability, amp (a plain triangle), and line D's auto (clicks a second), autoWeight (%), autoSecond, autoRate, autoAll.
+  //   intakePad and intakeFill (the "Bring in a Job" pad), holdClick and holdNext (holding, config.hold), ability, amp (a plain triangle), and line D's auto (clicks a second), autoWeight (%), autoSecond, autoRate, autoAll.
   // An end's level 1 is its effect; each further level adds `next` ({ type, per }: read by value() like any upgrade's).
   // The ten draft, token and perk ends (Build 16): draftCards, tokenBank, freeRerolls, designPerks, permitUpgrade, cityHall,
   // reserve, weekCards, sOdds, champion. The engine reads their levels (endLevel); their numbers are config.ends.
@@ -164,7 +164,11 @@
           U('Single-Drop Crew', { type: 'housings', max: 1, per: 6 }),
           U('Crew Coordination', { type: 'housings', min: 3, per: 5 }),
           U('Crew Dispatch', amp),
-          U('Construction Manager', { type: 'reserve', text: 'Once a month, reserve one draft card on top of your pick, and take it at any later draft. One reserve slot; a reserved card never expires.' })] },
+          U('Construction Manager', { type: 'reserve', text: 'Once a month, reserve one draft card on top of your pick, and take it at any later draft. One reserve slot; a reserved card never expires.' })],
+          // Holding (Build 22; engine holdRules, numbers in config.hold). Both stop at these levels for good.
+          side: { after: 1, nodes: [
+            U('Steady Hand', { type: 'holdClick' }, { maxLevel: 4 }),
+            U('Next in Line', { type: 'holdNext' }, { maxLevel: 1 })] } },
         { name: 'Locates', nodes: [
           U('Pothole First', { type: 'issueWork', per: 8 }),
           U('Locate Tickets', { type: 'issueChance', per: 4 }),
@@ -352,7 +356,8 @@
   ROUTES.construction = { route: 'grid',
     wide: { node: [437, 265],
       lines: [
-        { name: [400, 215, 'end'], pts: [[351, 150, 'b', [[412, 150]]], [290, 100, 'r', [[290, 150]]], [230, 50, 'b', [[290, 50]]], [150, 50, 'a', [], 100], [70, 100, 'r', [[70, 50]]], [140, 150, 'b', [[70, 150]]], [210, 220, 'l', [[210, 150]]]] },
+        { name: [400, 215, 'end'], split: [250, 150, 180, 'R'], S: [[207, 215, 'r', [[207, 161]]], [207, 275, 'r']],
+          pts: [[366, 150, 'a', [[412, 150]]], [294, 150, 'b'], [207, 95, 'r', [[207, 139]]], [140, 50, 'a', [[207, 50]]], [60, 100, 'r', [[60, 50]]], [60, 165, 'r'], [60, 230, 'r']] },
         { name: [400, 312, 'end'], pts: [[412, 345, 'l', [], 80], [342, 380, 'b', [[412, 380]]], [272, 380, 'b']], s2: [230, 380, 180, 'R'],
           A: [[150, 369, 'a'], [100, 419, 'l', [[100, 369]]], [40, 470, 'b', [[100, 470]]]], B: [[260, 470, 'b', [[197, 470]]], [348, 470, 'b']] },
         { name: [474, 215, 'start'], pts: [[530, 150, 'b', [[462, 150]]], [600, 150, 'b'], [670, 100, 'l', [[670, 150]]], [740, 50, 'b', [[670, 50]]], [810, 110, 'l', [[810, 50]]], [810, 180, 'l']] },
@@ -398,13 +403,14 @@
       { name: [322, 255, 'end'], pts: [[224, 217, 'r', [[190, 251]]], [258, 183, 'r'], [258, 149, 'l'], [258, 115, 'l'], [258, 81, 'l'], [258, 47, 'r']] },
       { name: [322, 309, 'end'], pts: [[224, 339, 'r', [[190, 305]]], [258, 373, 'r'], [258, 407, 'l'], [258, 441, 'l'], [258, 475, 'l']] }
     ] };
-  ROUTES.construction.phone = { node: [171, 330], h: 724,
+  ROUTES.construction.phone = { node: [171, 390], h: 784,
     lines: [
-      { name: [20, 320, 'start'], pts: [[152, 287, 'l'], [96, 257, 'a', [[152, 257]]], [40, 205, 'r', [[40, 257]]], [40, 155, 'r', [], 130], [90, 121, 'a', [[40, 121]], 130], [140, 66, 'l', [[140, 121]]], [140, 28, 'l']] },
-      { name: [20, 350, 'start'], pts: [[152, 373, 'l'], [96, 403, 'b', [[152, 403]]], [40, 469, 'r', [[40, 403]]]], s2: [40, 509, 90, 'R'],
-        A: [[30.0, 604.0, 'r', [], 130], [30.0, 658.0, 'r'], [30.0, 698.0, 'r']], B: [[86.0, 549.0, 'b', [[50.0, 549.0]]], [160.0, 549.0, 'b']] },
-      { name: [322, 307, 'end'], pts: [[190, 287, 'r'], [246, 257, 'a', [[190, 257]]], [302, 205, 'l', [[302, 257]], 130], [302, 149, 'l'], [251, 105, 'b', [[302, 105]]], [200, 60, 'r', [[200, 105]]]] },
-      { name: [322, 360, 'end'], pts: [[190, 383, 'r'], [270, 403, 'b', [[190, 403]]], [302, 455, 'l', [[302, 403]]], [302, 501, 'l'], [251, 535, 'b', [[302, 535]]]] }
+      { name: [20, 380, 'start'], split: [50, 277, 270, 'L', [[50, 317]]], S: [[135, 214, 'r', [[60, 237], [135, 237]]], [135, 176, 'r']],
+        pts: [[152, 347, 'l'], [96, 317, 'a', [[152, 317]]], [40, 217, 'r'], [40, 160, 'r'], [90, 121, 'a', [[40, 121]], 130], [140, 66, 'l', [[140, 121]]], [140, 28, 'l']] },
+      { name: [20, 410, 'start'], pts: [[152, 433, 'l'], [96, 463, 'b', [[152, 463]]], [40, 529, 'r', [[40, 463]]]], s2: [40, 569, 90, 'R'],
+        A: [[30.0, 664.0, 'r', [], 130], [30.0, 718.0, 'r'], [30.0, 758.0, 'r']], B: [[86.0, 609.0, 'b', [[50.0, 609.0]]], [160.0, 609.0, 'b']] },
+      { name: [322, 367, 'end'], pts: [[190, 347, 'r'], [246, 317, 'a', [[190, 317]]], [302, 265, 'l', [[302, 317]], 130], [302, 209, 'l'], [251, 145, 'b', [[302, 145]]], [200, 100, 'r', [[200, 145]]]] },
+      { name: [322, 420, 'end'], pts: [[190, 443, 'r'], [270, 463, 'b', [[190, 463]]], [302, 515, 'l', [[302, 463]]], [302, 561, 'l'], [251, 595, 'b', [[302, 595]]]] }
     ] };
   ROUTES.activation.phone = { node: [171, 362], h: 750,
     lines: [
@@ -426,8 +432,8 @@
   //   (left out, the widest wrap that fits). A null x or y repeats the previous point's. Line B also has s2: [x, y, dir, legA]
   //   (its 2-way splitter after the triangle; branch A leaves from legA, branch B from the other leg; dir = the direction of
   //   travel in degrees: 0 right, 90 down, 180 left, 270 up), stub (bend points from the triangle to it), and A and B (the
-  //   branch points). A line with a side branch has split: [x, y, dir, leg] (the main line goes on from leg, the side branch
-  //   from the other one) and S (the side branch's points). Only straight and 45 degree segments.
+  //   branch points). A line with a side branch has split: [x, y, dir, leg, via] (the main line goes on from leg, the side branch
+  //   from the other one; via: bend points between the unlock before it and the split) and S (the side branch's points). Only straight and 45 degree segments.
   // Drafting details (desktop): dim: [fromId, toId, offset] a dimension line over a straight run (offset from it, negative
   // above or left) with its unlock count; over: [ids] construction overshoots at the bends of these unlocks' incoming lines.
   // Every drawing also gets centre lines on the start node, and on desktop sheet reference numbers down its right edge.
@@ -542,7 +548,7 @@
       main.forEach(function (n, i) {
         from = put(n, L.pts[i], from);
         if (n.id !== side) return;
-        const e = split('split1', L.split, n.id);
+        const e = split('split1', L.split, n.id, L.split[4]);
         branch('S', e[1]); from = e[0];
       });
       if (L.s2) { const e = split('split2', L.s2, main[main.length - 1].id, L.stub); branch('A', e[0]); branch('B', e[1]); }
@@ -1337,6 +1343,8 @@
       case 'autoSecond': return 'The ' + S + ' auto-clicker also clicks the second-oldest active Job.';
       case 'autoRate': return 'The ' + S + ' auto-clicker clicks ' + e.per + ' more times a second per level.';
       case 'autoAll': return 'The ' + S + ' auto-clicker clicks every active ' + S + ' Job.';
+      case 'holdClick': return 'Press and hold on a working Job, in any milestone, to keep clicking it: ' + CFG.hold.perSecond.map(function (n, i, a) { return (i && i === a.length - 1 ? 'then ' : '') + n; }).join(', ') + ' times a second. Held clicks only do work: they don\'t hit Special Jobs.';
+      case 'holdNext': return 'When the Job you are holding leaves the milestone, your hold moves on to the next working Job there.';
       case 'intakePad': return 'While ' + S + ' has no Job, ' + CFG.intakePad.clicks + ' clicks bring in an extra one. ' + CFG.intakePad.levels.map(function (l, i) { return 'Level ' + (i + 1) + ': ' + padRate(l) + '.'; }).join(' ') + nextYearOnly(state);
       case 'intakeFill': return '“Bring in a Job” fills by itself in about ' + (CFG.intakePad.fillDays === 1 ? 'a workday' : CFG.intakePad.fillDays + ' workdays') + '. Your clicks still make it faster.' + nextYearOnly(state);
       case 'amp': return '';

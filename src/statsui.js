@@ -15,7 +15,7 @@
     { id: 'overview', label: 'Overview' }, { id: 'jobs', label: 'Jobs' }, { id: 'bottlenecks', label: 'Bottlenecks' },
     { id: 'clicking', label: 'Clicking' }, { id: 'issues', label: 'Issues & perks' }, { id: 'time', label: 'Time' }
   ];
-  const SOURCE_NAMES = { mouse: 'Mouse clicks', keyboard: 'Keyboard (Space/Enter)', crew: 'Automatic (Crew Check-In, auto-clickers)' };
+  const SOURCE_NAMES = { mouse: 'Mouse clicks', keyboard: 'Keyboard (Space/Enter)', held: 'Held clicks (Steady Hand)', crew: 'Automatic (Crew Check-In, auto-clickers)' };
 
   // ---------- formatting ----------
   function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -303,11 +303,11 @@
   function clicking(snap, meta, config) {
     if (snap.clicks === NT) return '<p>' + ntHtml + ': this game started before Build 10, so Follow Ups were not counted.</p>';
     const c = snap.clicks;
-    return rows(ST.SOURCES.map(function (k) { return [SOURCE_NAMES[k], num(c[k])]; }).concat([
+    return rows(ST.SOURCES.map(function (k) { return [SOURCE_NAMES[k], num(c[k] || 0)]; }).concat([
       ['All Follow Ups', '<b>' + num(c.total) + '</b>'],
       ['Work credited by Follow Ups', workTime(c.workMinutes)],
       ['Busiest week', c.busiestWeek ? esc(weekLabel(config, c.busiestWeek.week)) + ', ' + num(c.busiestWeek.count) + ' Follow Ups' : none],
-      ['Most in one second', num(c.peakPerSecond)]
+      ['Most in one second, by hand', num(c.peakPerSecond)]
     ])) + '<h3>Follow Ups per week</h3>' + clickStrip(snap, config);
   }
   function perkLine(config, p) {

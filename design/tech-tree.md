@@ -7,7 +7,7 @@ The tree's rules are `design/economy.md` section 2; the Build 15.0 spec from the
 ## 1. Rules in short
 
 - **Four lines** per map, **A to D**, leaving the node's corners: A and C from the top edge, B and D from the bottom (A and B on the left). A, B and C are Build 13's three lines; **D is the auto-clicker line**.
-- **27 unlocks per map, 135 in all:** the node, 7 on A, 8 on B (3 before the split, 3 in branch 1, 2 in branch 2), 6 on C and 5 on D. Tabs read "x / 27". **Capacity Engineering has 29 since 21.0** (137 in all): a side branch after line A's first upgrade, □ Intake Calls and ◎ Standing Intake (`tree-v2.md`, "Side branch").
+- **27 unlocks per map, 135 in all:** the node, 7 on A, 8 on B (3 before the split, 3 in branch 1, 2 in branch 2), 6 on C and 5 on D. Tabs read "x / 27". **Capacity Engineering has 29 since 21.0:** a side branch after line A's first upgrade, □ Intake Calls and ◎ Standing Intake. **Construction has 29 since 22.0** (139 in all): a side branch after line A's second upgrade, □ Steady Hand and ◎ Next in Line (`tree-v2.md`, "Side branches").
 
 | Line | Pattern (▷ triangle, ◎ end) |
 |---|---|
@@ -45,7 +45,7 @@ Each map is centred on its node: the desktop view box is symmetric around it. Ev
 | Capacity Engineering | **Four corners** (the mockup): each line runs out from its port and turns one corner; A and C along the top and down the outer edges, B and D along the lower middle. Line A has the left column to itself; its side branch (21.0) drops from the split beside Load Study Templates into the space inside the corner. B runs left and splits, one branch along the bottom and one down its own short column, so the two never share a run. | The lines run out to the four corners and along the edges. |
 | Design | **Staircase:** each line runs out along an edge and steps outwards in 45° drops (risers and treads, labels alternating); line B's split runs down, its branches stepping on. | Each line climbs or drops in short columns joined by 45° steps. |
 | Permitting | **Fan:** the four lines leave at four angles (A straight up, C up-right, D down-right, B down-left) and run long and straight; B splits at 135°, branch 1 up, branch 2 down then right. | Straight rays at different angles; B splits into two diverging rays. |
-| Construction | **Street grid:** each line runs along streets with right-angle turns round rectangular blocks, with a label in every block and on every street; line B splits at a T. | The same, with line B's split at a corner. |
+| Construction | **Street grid:** each line runs along streets with right-angle turns round rectangular blocks, with a label in every block and on every street; line B splits at a T. Line A's side branch (22.0) turns down at the split after Foreman Calls and runs into the block below. | The same, with line B's split at a corner and line A's side branch in the block between lines A and C. |
 | Activation | **U-turn:** every line runs out, turns twice and comes back towards the node; line B's branches nest. | Lines run out, turn twice and come back towards the node. |
 
 The layouts are data in `src/tree.js` (`ROUTES`, phone ones after "Phone maps"); `layout()` turns them into points, bends, ports, label boxes and drafting details.

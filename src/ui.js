@@ -759,7 +759,7 @@
     }).join('');
     const tgt = state.abilities && abilityTargetOf(job, stageId);
     const left01 = boss && sv.max ? sv.hp / sv.max : 0;
-    return '<div class="job' + (boss ? ' sp-boss' : gold ? ' sp-gold' : '') + (tgt ? ' ab-target' : '') + (movable ? ' has-grip" data-queue-item="' + esc(job.id) : '') + '" data-test="job" data-job="' + esc(job.id) + '"><button type="button" class="job-follow tile' + (movable ? ' has-grip' : '') + (sv ? ' sp sp-' + sv.kind : '') + (boss ? (sv.hp > 0 ? ' fight' + (left01 < 0.2 ? ' low' : '') + (sv.workDone ? ' hold' : '') : '') + (reducedMotion() ? ' calm' : '') + '" style="--hatch:' + (0.06 + 0.3 * (1 - left01)).toFixed(2) : gold ? (g01 >= 1 ? ' max' : ' fight') + (reducedMotion() ? ' calm' : '') + '" style="--g:' + g01.toFixed(2) : '') + '" data-test="job-follow"' + (sv ? ' data-special="' + sv.kind + '"' : '') + ' data-follow-up="' + esc(job.id) +
+    return '<div class="job' + (boss ? ' sp-boss' : gold ? ' sp-gold' : '') + (tgt ? ' ab-target' : '') + (movable ? ' has-grip" data-queue-item="' + esc(job.id) : '') + '" data-test="job" data-job="' + esc(job.id) + '"><button type="button" class="job-follow tile' + (movable ? ' has-grip' : '') + (sv ? ' sp sp-' + sv.kind : '') + (hold && hold.live && hold.job === job.id ? ' held' : '') + (boss ? (sv.hp > 0 ? ' fight' + (left01 < 0.2 ? ' low' : '') + (sv.workDone ? ' hold' : '') : '') + (reducedMotion() ? ' calm' : '') + '" style="--hatch:' + (0.06 + 0.3 * (1 - left01)).toFixed(2) : gold ? (g01 >= 1 ? ' max' : ' fight') + (reducedMotion() ? ' calm' : '') + '" style="--g:' + g01.toFixed(2) : '') + '" data-test="job-follow"' + (sv ? ' data-special="' + sv.kind + '"' : '') + ' data-follow-up="' + esc(job.id) +
       '" data-follow-stage="' + esc(stageId) + '" aria-label="' + (sv && (sv.kind === 'escalation' ? sv.hp > 0 : sv.meter < sv.full) ? 'Hit ' : 'Follow Up on ') + esc(job.id + specialSay(sv) + (job.returned ? ', returned' : '') + ', ' + fmt(job.passings) + (est ? ' estimated' : '') + ' passings, ' + job.name + ', ' + job.hub) +
       (known.housings ? ', ' + housingsText(job) + (known.lines ? ', ' + FB.LINE_NAMES[known.lines].toLowerCase() : '') + (job.h ? ', ' + v.done + (stageId === 'construction' ? ' built' : ' activated') : '') : '') +
       (st && !(st.text === housingsText(job) || st.text === FB.LINE_NAMES[known.lines]) ? ', ' + esc(st.text) : '') + '" aria-describedby="perk-tip"' + (fu.available ? '' : ' aria-disabled="true"') +
@@ -769,6 +769,7 @@
       '<span class="t-name">' + esc(job.name) + (sv ? ' · ' + esc(job.hub) : '') + '</span>' + jobDrawing(job, v, stageId) +
       (boss ? bossHp(sv, segs) + bossPath(job, stageId) : gold ? goldLines(job, sv, segs) : '<span class="t-bars">' + segs + '</span>') +
       (sv ? '' : '<span class="t-foot"><span class="t-hub">' + esc(job.hub) + '</span>' + (st ? '<span class="t-status s-' + st.kind + '">' + esc(st.text) + '</span>' : '') + '</span>') + '</button>' +
+      '<button type="button" class="tile-info' + (job.returned ? ' wide' : '') + '" data-test="job-info" data-info="' + esc(job.id) + '" aria-label="Details of ' + esc(job.id) + '">i</button>' +
       (movable ? grip(job, qpos, order.length) : '') + (state.issue && state.issue.jobId === job.id ? balloon('issue', true) : '') + '</div>';
   }
   // The drag grip (a 3 x 3 dot square): drag it to move the Job in its stage's queue, or focus it and use Up, Down and Home.
@@ -1170,26 +1171,100 @@
   // A held Enter or Space on a Job tile is one Follow Up. The keyboard's auto-repeat sends more keydowns, and a button
   // clicks again on each repeated Enter, so repeats are cancelled here. Mouse clicks and taps send no keydowns.
   $('board').addEventListener('keydown', function (ev) {
-    if (ev.repeat && (ev.key === 'Enter' || ev.key === ' ') && ev.target.closest && ev.target.closest('[data-follow-up], [data-intake-pad]')) ev.preventDefault();
+    if ((ev.key !== 'Enter' && ev.key !== ' ') || !ev.target.closest) return;
+    const follow = ev.target.closest('[data-follow-up]');
+    if (ev.repeat) { if (follow || ev.target.closest('[data-intake-pad]')) ev.preventDefault(); return; }
+    // With Steady Hand the key works like a press: it counts as it goes down, and then it holds.
+    if (!follow || ev.ctrlKey || ev.altKey || ev.metaKey || !state || !E.holdRules(state)) return;
+    ev.preventDefault();
+    if (drag || !$('overlay').hidden || Date.now() < boardGuardUntil) return;
+    keyDown = ev.key;
+    startHold(follow, 'key', 0, 0);
+    followTile(follow, null);
   });
   // One Follow Up on a Job tile. at: where the press landed, or null from the keyboard.
   function followTile(follow, at) {
     const r = E.followUp(state, follow.dataset.followUp, Date.now(), follow.dataset.followStage);
     message = r.ok ? '' : r.reason; // success feedback is the pop; failure reasons stay in the status line
-    if (r.ok) {
-      // Redline Party: the click's work on the other Jobs it reached counts with it, and each shows its own number.
-      const also = r.also || [];
-      const up = function (id) { const j = E.jobById(state, id); return !!j && j.special === 'golden'; };
-      ST.onFollowUp(state, at ? 'mouse' : 'keyboard', also.reduce(function (a, x) { return a + x.workDays; }, r.workDays), Date.now(), clickWindow);
-      // Position before render(): a finished stage can move the card to another column.
-      const text = hitText(r), damage = r.hit ? (up(r.jobId) ? 'gold' : 'hit') : '';
-      const pop = at ? showBubble(text, at.x, at.y, false, damage, multEdge(follow)) : bubbleAtCard(follow, text, false, damage);
-      const hit = damage && pop && { x: parseFloat(pop.style.left), y: at ? at.y : parseFloat(pop.style.top) };
-      if (hit && damage === 'gold') goldHits[r.jobId] = hit; else if (hit) bossHit = hit;
-      also.forEach(function (x) { const el = $('board').querySelector('[data-follow-up="' + x.jobId + '"]'); if (el) bubbleAtCard(el, hitText(x), false, x.hit ? (up(x.jobId) ? 'gold' : 'hit') : ''); });
-    }
+    if (r.ok) countClick(r, follow, at, at ? 'mouse' : 'keyboard');
     render();
   }
+  // A click that landed: into the stats, and its number over the tile (follow: null when the Job is not drawn).
+  function countClick(r, follow, at, source) {
+    // Redline Party: the click's work on the other Jobs it reached counts with it, and each shows its own number.
+    const also = r.also || [];
+    const up = function (id) { const j = E.jobById(state, id); return !!j && j.special === 'golden'; };
+    ST.onFollowUp(state, source, also.reduce(function (a, x) { return a + x.workDays; }, r.workDays), Date.now(), clickWindow);
+    if (!follow || !follow.offsetParent) return; // a phone shows another milestone
+    // Position before render(): a finished stage can move the card to another column.
+    const text = hitText(r), damage = r.hit ? (up(r.jobId) ? 'gold' : 'hit') : '';
+    const pop = at ? showBubble(text, at.x, at.y, false, damage, multEdge(follow)) : bubbleAtCard(follow, text, false, damage);
+    const hit = damage && pop && { x: parseFloat(pop.style.left), y: at ? at.y : parseFloat(pop.style.top) };
+    if (hit && damage === 'gold') goldHits[r.jobId] = hit; else if (hit) bossHit = hit;
+    also.forEach(function (x) { const el = workingTile(x.jobId); if (el) bubbleAtCard(el, hitText(x), false, x.hit ? (up(x.jobId) ? 'gold' : 'hit') : ''); });
+  }
+  const workingTile = function (jobId) { return $('board').querySelector('[data-follow-up="' + jobId + '"]'); };
+
+  // ---------- holding (Build 22, Steady Hand; the rules: design/hold-and-robots.md) ----------
+  // A press that stays down on a working Job goes on clicking it: the press is a click of its own as it lands, and after
+  // waitMs the held clicks follow (engine heldClick: they only do work). The hold belongs to the Job, wherever its tile is.
+  // { state, by: a pointerId or 'key', job, stage, x, y, live: held clicks are landing (the outline), at: the next one is due, timer }
+  let hold = null;
+  let keyDown = null; // the key pressed on a Job tile, until it is let go
+  function stopHold() {
+    if (!hold) return;
+    clearTimeout(hold.timer);
+    hold = null;
+  }
+  function endHold() { if (hold) { stopHold(); render(); } }
+  function canHold() { return !!state && hold.state === state && !passive && state.phase === 'running' && $('overlay').hidden; }
+  function startHold(tile, by, x, y) {
+    stopHold();
+    const rules = E.holdRules(state);
+    if (rules) hold = { state: state, by: by, job: tile.dataset.followUp, stage: tile.dataset.followStage, x: x, y: y, live: false, at: Date.now() + rules.waitMs, timer: setTimeout(holdStep, rules.waitMs) };
+  }
+  function holdStep() {
+    const rules = hold && canHold() && E.holdRules(state);
+    if (!rules) { endHold(); return; }
+    let now = E.heldState(state, hold.job, hold.stage);
+    if (now === 'gone') {
+      if (!rules.next) { endHold(); return; }
+      const next = E.nextToHold(state, hold.stage); // none yet: the hold waits for one
+      if (next) {
+        hold.job = next.id;
+        now = E.heldState(state, next.id, hold.stage);
+        const tile = hold.by === 'key' && workingTile(next.id);
+        if (tile) tile.focus({ preventScroll: true });
+      }
+    }
+    const live = now === 'work', changed = live !== hold.live, period = 1000 / rules.perSecond;
+    hold.live = live;
+    hold.at = Math.max(hold.at + period, Date.now()); // a steady pace; a page that was held up does not catch up in a burst
+    hold.timer = setTimeout(holdStep, Math.max(0, hold.at - Date.now()));
+    if (live) {
+      const r = E.heldClick(state, hold.job, Date.now(), hold.stage);
+      if (r.ok) countClick(r, workingTile(hold.job), null, 'held');
+    }
+    if (live || changed) render();
+  }
+  ['pointerup', 'pointercancel'].forEach(function (t) { document.addEventListener(t, function (ev) { if (hold && ev.pointerId === hold.by) endHold(); }, true); });
+  document.addEventListener('pointermove', function (ev) {
+    if (hold && ev.pointerId === hold.by && ev.pointerType !== 'mouse' && Math.hypot(ev.clientX - hold.x, ev.clientY - hold.y) > E.holdRules(state).slip) endHold();
+  }, true);
+  window.addEventListener('blur', function () { keyDown = null; endHold(); });
+  // The key: once down on a tile, its repeats and its release are only about the hold, wherever the focus is by then.
+  document.addEventListener('keydown', function (ev) { if (ev.repeat && ev.key === keyDown) ev.preventDefault(); }, true);
+  document.addEventListener('keyup', function (ev) {
+    if (ev.key !== keyDown) return;
+    keyDown = null;
+    ev.preventDefault();
+    if (hold && hold.by === 'key') endHold();
+  }, true);
+  // The "i" of a working tile on a touch screen: its details, as a long press shows them without Steady Hand. Never a click.
+  $('board').addEventListener('click', function (ev) {
+    const i = ev.target.closest('[data-info]'), tile = i && workingTile(i.dataset.info);
+    if (tile) { tipPress = tile; tipDismissed = null; syncTip(); }
+  });
   // One click on the "Bring in a Job" pad. at: where the press landed, or null from the keyboard.
   function pressPad(pad, at) {
     const b = pad.getBoundingClientRect(), r = E.padClick(state, Date.now());
@@ -1210,7 +1285,7 @@
     const follow = ev.target.closest('[data-follow-up]'), pad = ev.target.closest('[data-intake-pad]');
     if (!(follow || pad) || ev.button !== 0 || drag || !state || !$('overlay').hidden || Date.now() < boardGuardUntil) return;
     const at = { x: ev.clientX, y: ev.clientY };
-    if (pad) pressPad(pad, at); else followTile(follow, at);
+    if (pad) pressPad(pad, at); else { startHold(follow, ev.pointerId, at.x, at.y); followTile(follow, at); }
   });
   $('board').addEventListener('click', function (ev) {
     const follow = ev.target.closest('[data-follow-up]');
@@ -1380,7 +1455,7 @@
   document.addEventListener('touchmove', function (ev) { if (drag) ev.preventDefault(); }, { passive: false });
 
   // ---------- touch gestures on the board (design/phone.md) ----------
-  // Long-press an active tile, or a queued one while the week runs (LONG_PRESS_MS, cancelled by movement): its details, in place of the hover tooltip (the
+  // Long-press an active tile (until Steady Hand), or a queued one while the week runs (LONG_PRESS_MS, cancelled by movement): its details, in place of the hover tooltip (the
   // press itself counted as it landed; the release does nothing more). A queued tile, held for HOLD_DRAG_MS while the queue can be reordered (paused or between
   // weeks): it lifts and drags like the grip; near the column's edges the column scrolls. On a phone, a sideways swipe on
   // the column (SWIPE_MIN px, clearly more sideways than down) opens the next or previous stage; up and down stays a scroll.
@@ -1399,7 +1474,8 @@
     gesture = { id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY, swipe: false, timer: 0, done: false, pan: null };
     // 18.0: a queued tile that cannot be dragged now (the week is running) shows its details too: a Job an issue sent back
     // waits in a queue, and its notes say so.
-    const tile = touch && ev.target.closest('.job-follow, .qtile:not([data-queue-item])');
+    // With Steady Hand a working tile holds instead (its "i" shows the details).
+    const tile = touch && ev.target.closest((E.holdRules(state) ? '' : '.job-follow, ') + '.qtile:not([data-queue-item])');
     const qitem = touch && ev.target.closest('.qtile[data-queue-item]');
     // A draggable queued tile has touch-action none (styles.css), or the browser would take a held finger for a scroll and
     // cancel the drag; so an up-and-down move that is not a hold scrolls the column here instead.
@@ -3720,6 +3796,7 @@
     }
     renderOverlay();
     if (!state) return;
+    if (hold && !canHold()) stopHold(); // a popup opened, or the week ended
     syncTip();
     autosave(Date.now());
   }

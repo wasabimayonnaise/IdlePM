@@ -2,13 +2,14 @@
 // Makes the saves in tests/saves/ with the real page of an older release, for the browser flows and tests/migration-check.js:
 //   19.0-mid-year.json  Release 19.0, seed 12, the middle of Week 22
 //   20.0-mid-year.json  Release 20.0, seed 4, the middle of Week 30, with Capacity Engineering upgrades bought at two quarter closes
+//   21.0-mid-year.json  Release 21.0, seed 4, the middle of Week 30, with the Construction upgrades up to Build 22's split bought at two quarter closes
 // It takes that release's files out of git (into a temporary folder), opens the page in headless Firefox and plays it with
 // its own buttons and clock (a wall clock that runs quickly): the first card in every draft, Safe on every issue, no Follow
 // Ups. Then it pauses and uses the page's own Export backup.
 //
 // A hand-test save should come from the page like this, not from the engine alone: the page has settings of its own.
 //
-// Usage: node tests/make-page-save.js <19.0|20.0> [output file]   (needs Firefox, git and the full history; 2 to 4 minutes)
+// Usage: node tests/make-page-save.js <19.0|20.0|21.0> [output file]   (needs Firefox, git and the full history; 2 to 4 minutes)
 'use strict';
 const fs = require('fs'), os = require('os'), path = require('path');
 const { execFileSync } = require('child_process');
@@ -19,7 +20,9 @@ const { sleep } = require('./browser/util.js');
 const ROOT = path.join(__dirname, '..'), RELEASES = {
   '19.0': { commit: '464f25a', seed: 12, week: 22, buy: [] },
   // The unlocks of line A in order, as far as the bank allows: they sit on both sides of the split Build 21 added.
-  '20.0': { commit: '2b830c6', seed: 4, week: 30, buy: ['ce-start', 'ce-load-study-templates', 'ce-desk-follow-ups', 'ce-second-analyst'] }
+  '20.0': { commit: '2b830c6', seed: 4, week: 30, buy: ['ce-start', 'ce-load-study-templates', 'ce-desk-follow-ups', 'ce-second-analyst'] },
+  // The three up to the split Build 22 added to Construction's line A (the one after it costs more than the bank ever holds).
+  '21.0': { commit: '6d4d6d0', seed: 4, week: 30, buy: ['construction-start', 'construction-tool-trailer', 'construction-foreman-calls', 'construction-second-crew-truck'] }
 };
 const NAME = process.argv[2], R = RELEASES[NAME];
 if (!R) { console.error('Usage: node tests/make-page-save.js <' + Object.keys(RELEASES).join('|') + '> [output file]'); process.exit(1); }
@@ -51,6 +54,8 @@ async function main() {
       shopped = week;
       while (wanted.length) {
         const id = wanted[0];
+        await click('tree-tab-' + id.split('-')[0]);
+        await sleep(300);
         await page.js(`document.querySelector('[data-tree-node="${id}"]').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))`);
         await sleep(300);
         const ok = await click('tree-buy');

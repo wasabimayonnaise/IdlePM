@@ -18,7 +18,7 @@
 
   const NOT_TRACKED = 'not tracked';
   const MINUTES_PER_WORKDAY = 600;
-  const SOURCES = ['mouse', 'keyboard', 'crew'];
+  const SOURCES = ['mouse', 'keyboard', 'held', 'crew'], BY_HAND = ['mouse', 'keyboard'];
   const live = function (g) { return !!g && typeof g === 'object'; };
   const r2 = function (n) { return Math.round(n * 100) / 100; };
   const r3 = function (n) { return Math.round(n * 1000) / 1000; };
@@ -39,7 +39,7 @@
     return {
       sim: { ms: 0, stages: stages, runMsBySpeed: bySpeed },
       perks: [],
-      input: { mouse: 0, keyboard: 0, crew: 0, workMinutes: 0, perWeek: new Array(config.months.length * config.weeksPerMonth).fill(0),
+      input: { mouse: 0, keyboard: 0, held: 0, crew: 0, workMinutes: 0, perWeek: new Array(config.months.length * config.weeksPerMonth).fill(0),
         peakPerSecond: 0, visibleMs: 0, pauses: 0 }
     };
   }
@@ -74,15 +74,16 @@
   // ---------- ui hooks (input) ----------
   // recent: a transient list of recent click times (not saved) used for the peak within any 1 real second.
   // count: how many Follow Ups this call credited (an automatic tick applies several at once); default 1. Source 'crew' is
-  // every automatic click (line D and Crew Check-In, counted by the engine since 15.1; before, Crew Check-In's hover).
+  // every automatic click (line D and Crew Check-In, counted by the engine since 15.1; before, Crew Check-In's hover); 'held'
+  // (Build 22) the clicks of a press that stays down. Only the clicks made by hand count for the peak.
   function onFollowUp(state, source, workDays, realMs, recent, count) {
     const inp = state.stats && state.stats.input;
     if (!live(inp) || SOURCES.indexOf(source) < 0) return;
     const n = count > 0 ? count : 1;
-    inp[source] += n;
+    inp[source] = (inp[source] || 0) + n;
     inp.workMinutes += workDays * MINUTES_PER_WORKDAY;
     if (state.week >= 1 && state.week <= inp.perWeek.length) inp.perWeek[state.week - 1] += n;
-    if (recent) {
+    if (recent && BY_HAND.indexOf(source) >= 0) {
       for (let k = 0; k < n; k++) recent.push(realMs);
       while (recent.length && recent[0] <= realMs - 1000) recent.shift();
       if (recent.length > inp.peakPerSecond) inp.peakPerSecond = recent.length;
@@ -169,7 +170,7 @@
       const inp = stats.input;
       let bw = 0;
       inp.perWeek.forEach(function (n, i) { if (n > inp.perWeek[bw]) bw = i; });
-      clicks = { mouse: inp.mouse, keyboard: inp.keyboard, crew: inp.crew, total: inp.mouse + inp.keyboard + inp.crew,
+      clicks = { mouse: inp.mouse, keyboard: inp.keyboard, held: inp.held || 0, crew: inp.crew, total: inp.mouse + inp.keyboard + (inp.held || 0) + inp.crew,
         workMinutes: Math.round(inp.workMinutes * 10) / 10, perWeek: inp.perWeek.slice(),
         busiestWeek: inp.perWeek[bw] > 0 ? { week: bw + 1, count: inp.perWeek[bw] } : null, peakPerSecond: inp.peakPerSecond };
       visibleSec = Math.round(inp.visibleMs / 1000);

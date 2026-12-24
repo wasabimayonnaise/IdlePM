@@ -32,6 +32,17 @@ for (const [dir, name] of [].concat(...dirs.map((d) => fs.readdirSync(d).filter(
     if (env0.version >= 10) ok(JSON.stringify(t1) === JSON.stringify(t0), 'the tree\'s ' + Object.keys(t0).length + ' upgrades stay on their unlocks');
     ok(st.config.months.every((m, i) => m.target === env0.state.config.months[i].target), 'the year under way keeps its goals');
   }
+  if (env0.version < 13) {
+    const input = st.stats && st.stats.input;
+    ok(JSON.stringify(st.config.hold) === JSON.stringify(C.hold) && (!input || typeof input !== 'object' || input.held === 0), 'the numbers of a held press are there, and no held clicks yet');
+    ok(!(st.tree && (st.tree.levels['construction-steady-hand'] || st.tree.levels['construction-next-in-line'])), 'Steady Hand and Next in Line start unbought');
+  }
+  if (env0.version === 12) {
+    // Build 22: only the split is new. Every bought unlock keeps its place, and the rest of the game is as it was.
+    const a = env0.state, lv = a.tree.levels, rest = (s) => { const c = JSON.parse(JSON.stringify(s)); delete c.config.hold; if (c.stats.input) delete c.stats.input.held; return JSON.stringify(c); };
+    ok(JSON.stringify(st.tree) === JSON.stringify(a.tree) && Object.keys(lv).every((id) => E.tree.node(id)), 'the tech tree as bought: ' + JSON.stringify(lv));
+    ok(rest(st) === rest(a), 'everything else in the run is the same');
+  }
   if (env0.version < 8) {
   ok(JSON.stringify(st.config.cardFamilies) === JSON.stringify(SV.cards19()), 'card list replaced with the new pool (' + oldFams.length + ' old entries, ' + st.config.cardFamilies.length + ' now)');
   ok(oldFams.every((f) => st.config.cardFamilies.some((g) => g.id === f.id)), 'every old family id is in the new pool');

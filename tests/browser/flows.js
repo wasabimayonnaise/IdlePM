@@ -1140,6 +1140,45 @@ flows['tree-split'] = async function (env) {
   }
 };
 flows['tree-split'].timeout = 120000;
+// The same on Construction's map (Build 22): the split right after Foreman Calls, with Steady Hand and Next in Line.
+flows['tree-split-hold'] = async function (env) {
+  const T = treeModule(), pick = (g, id) => g.run((id) => document.querySelector('[data-tree-node="' + id + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true })), id);
+  for (const size of [[1440, 900], [390, 844], [320, 640]]) {
+    const wide = size[0] > 1000, at = ' at ' + size.join('x'), g = wide ? await env.game() : await env.touchGame();
+    if (!wide) { g.touch = true; await g.page.mobileViewport(size[0], size[1]); }
+    await importTreeBackup(env, g, 'seed=9', 5000000); await g.waitScreen('tree');
+    const go = (h) => g.touch ? g.tap(h) : g.click(h), read = () => g.run(pageTree);
+    await go('tree-tab-construction'); for (const id of ['construction-start', 'construction-tool-trailer', 'construction-foreman-calls']) { await pick(g, id); await go('tree-buy'); }
+    const m = await g.run(pageTreeBoxes), d = T.drawingOf('construction', wide ? 'wide' : 'phone');
+    if (size[0] !== 320) { d.shapes = m.shapes.concat(d.shapes.filter((x) => /^split/.test(x.id))); d.labels = m.labels.concat(m.band).concat(m.decor); }
+    const bad = T.checkDrawing(d); env.check(!bad.length && m.splitters.length === 2 && m.splitters.every((x) => !x.filled) && m.shapes.length === 29, 'the map with its two splits follows the drawing rules' + at + (bad.length ? ': ' + bad.join('; ') : ''));
+    await pick(g, 'construction-steady-hand'); let t = await read();
+    env.check(t.name === 'Steady Hand' && /keep clicking it: 2, 3, 4, then 5 times a second\. Held clicks only do work/.test(t.effect) && !t.buyDisabled, 'Steady Hand opens after Foreman Calls' + at + ': ' + t.buy + ' | ' + t.effect);
+    for (let i = 0; i < 4; i++) await go('tree-buy');
+    t = await read(); const lv = await g.run(() => window.idlePMState.tree.levels['construction-steady-hand']); env.check(lv === 4 && (t.buy === null || t.buyDisabled || !/Buy/.test(t.buy)), 'four levels, never more' + at + ' (' + lv + ', ' + t.buy + ')');
+    await pick(g, 'construction-next-in-line'); t = await read(); env.check(t.name === 'Next in Line' && /your hold moves on to the next working Job there/.test(t.effect), 'Next in Line at its end' + at); await go('tree-buy');
+    env.check(await g.run(() => window.idlePMState.tree.levels['construction-next-in-line']) === 1, 'bought' + at); const text = await g.run(() => document.querySelector('[data-test="dialog"]').innerText); env.check(/side branch/i.test(text) && !TREE_FORBIDDEN.test(text), 'the details name the line\'s side branch' + at);
+    if (env.shots && size[0] !== 320) {
+      if (!wide) await g.page.mobileViewport(390, 1440); await sleep(700);
+      await g.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + (wide ? '-tree-con.png' : '-tree-con-phone.png'))); }
+  }
+};
+flows['tree-split-hold'].timeout = 120000;
+// A save of the real 21.0 page (tests/make-page-save.js 21.0) with Construction unlocks bought: they stay where they are, the new
+// ones start unbought, and once Steady Hand is there a held press works in the imported run.
+flows['save-21-year'] = async function (env) {
+  const file = path.join(ROOT, 'tests/saves/21.0-mid-year.json'), was = JSON.parse(fs.readFileSync(file, 'utf8')), lv = was.state.tree.levels;
+  env.check(was.build === '21' && was.version === 12 && lv['construction-start'] && lv['construction-tool-trailer'] && lv['construction-foreman-calls'], 'made by the 21.0 page, with Construction upgrades ' + JSON.stringify(lv));
+  const g = await env.game(); await importSave(g, file); await g.waitNoScreen();
+  const look = () => g.run(() => { const s = window.idlePMState; return { week: s.week, bank: s.bonusBank, levels: JSON.stringify(s.tree.levels), jobs: s.jobs.map((j) => j.id + j.stage).join(), goal: window.IdlePM.engine.fiscalYearView(s).target, held: s.stats.input.held, hold: window.IdlePM.engine.holdRules(s) }; });
+  const a = await look(); env.check(a.week === was.state.week && a.bank === was.state.bonusBank && a.levels === JSON.stringify(lv) && a.jobs === was.state.jobs.map((j) => j.id + j.stage).join() && a.held === 0 && a.hold === null, 'the same week, bank, Jobs and unlocks, and no holding yet ' + JSON.stringify([a.week, a.bank, a.levels]));
+  await g.click('tree-button'); await g.waitScreen('tree'); await g.click('tree-tab-construction');
+  const t = await g.run(pageTree), n = Object.keys(lv).filter((id) => /^construction-/.test(id) && lv[id] > 0).length; env.check(t.counts[3] === n + ' / 29' && t.nodes.length === 29, 'the map shows its ' + n + ' owned unlocks: ' + t.counts[3]);
+  await g.click('tree-back'); await g.waitNoScreen();
+  await g.run(pageOwn, 4, 0); if ((await g.status()).paused) await g.click('pause'); await g.waitFor(() => document.querySelectorAll('[data-test="job-follow"]:not([aria-disabled])').length > 0, [], 8000, 'a working tile');
+  const p = await g.run(() => { const r = Array.from(document.querySelectorAll('[data-test="job-follow"]:not([aria-disabled])')).find((e) => !e.dataset.special).getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; });
+  await g.page.down(p.x, p.y); await sleep(1500); await g.page.up(); const b = await look(); env.check(b.held >= 3, 'a held press works in it (' + b.held + ' held clicks)');
+};
 
 // A save of the real 20.0 page (tests/saves, made by tests/make-page-save.js 20.0) with unlocks on both sides of the new split,
 // played on through the page: its year ends on its own goal and Jobs, Intake Calls is bought at the year's end, and Year 2 has the
@@ -3248,7 +3287,7 @@ flows['tree'] = async function (env) {
   await g.waitScreen('tree');
   let t = await g.run(pageTree);
   env.check(/Quarter close · Q1 · Year 1/.test(t.label) && t.bank === '20,000', 'the tree opens on its own at the Q1 close: "' + t.label + '", bank ' + t.bank);
-  env.check(t.counts.length === 5 && t.counts.join() === '0 / 29,0 / 27,0 / 27,0 / 27,0 / 27' && t.tab === 'ce' && t.nodes.length === 29, 'five milestone tabs at 0 of their unlocks, the CE map with 29: ' + t.counts.join(', '));
+  env.check(t.counts.length === 5 && t.counts.join() === '0 / 29,0 / 27,0 / 27,0 / 29,0 / 27' && t.tab === 'ce' && t.nodes.length === 29, 'five milestone tabs at 0 of their unlocks, the CE map with 29: ' + t.counts.join(', '));
   env.check(t.title === 'SHEET CE-1CAPACITY ENGINEERINGUNLOCKS 0/29 · REV ' + await g.run(() => window.IDLEPM_RELEASE), 'the title block under the details: "' + t.title + '"');
   const order = await g.run(() => window.IdlePM.tree.nodes('ce').map((n) => n.id));
   env.check(JSON.stringify(t.nodes) === JSON.stringify(order), 'every unlock is in the map in line order (the node, line A, line B with branch 1 then 2, line C, line D)');
@@ -3413,7 +3452,7 @@ flows['phone-tree'] = async function (env) {
   await importTreeBackup(env, g, 'seed=9', 20000);
   await g.waitScreen('tree');
   let t = await g.run(pageTree);
-  env.check(/Q1 close · Year 1/.test(t.label) && t.counts.join() === '0/29,0/27,0/27,0/27,0/27' && t.nodes.length === 29, 'the phone tree opens at the Q1 close: "' + t.label + '", counts ' + t.counts.join(' '));
+  env.check(/Q1 close · Year 1/.test(t.label) && t.counts.join() === '0/29,0/27,0/27,0/29,0/27' && t.nodes.length === 29, 'the phone tree opens at the Q1 close: "' + t.label + '", counts ' + t.counts.join(' '));
   const lay = await g.run(() => {
     const d = document.querySelector('[data-test="dialog"]'), R = (e) => e.getBoundingClientRect();
     const map = R(d.querySelector('[data-test="tree-map"]')), det = R(d.querySelector('[data-test="tree-details"]')), dr = R(d);
@@ -3447,7 +3486,7 @@ flows['phone-tree'] = async function (env) {
     }
     return out;
   });
-  env.check(worst.length === 0, 'every unlock\'s details show in full on the phone (' + (worst.slice(0, 3).join('; ') || 'all 137, 5 tabs') + ')');
+  env.check(worst.length === 0, 'every unlock\'s details show in full on the phone (' + (worst.slice(0, 3).join('; ') || 'all 139, 5 tabs') + ')');
   // 17.0 step 8: at 320, 375, 390 and 412 wide every line of every unlock's details is reachable (by scrolling where the
   // screen is short: at 320 and 375 the Needs and Cost rows sit below the panel's fold).
   await g.run((src) => { window.__treeReach = new Function('return (' + src + ')()'); }, pageTreeDetailsReach.toString());
@@ -3471,7 +3510,7 @@ flows['phone-tree'] = async function (env) {
       return out;
     });
     env.note('tree details at ' + w + 'x' + h + ': ' + r.nodes + ' unlocks, ' + r.rows + ' lines; scrolled to reach a line: ' + (JSON.stringify(r.scrolled) === '{}' ? 'none' : JSON.stringify(r.scrolled)));
-    env.check(r.nodes === 137 && r.bad.length === 0, w + 'x' + h + ': every line of every unlock\'s details is reachable (' + (r.bad.slice(0, 3).join('; ') || r.nodes + ' unlocks') + ')');
+    env.check(r.nodes === 139 && r.bad.length === 0, w + 'x' + h + ': every line of every unlock\'s details is reachable (' + (r.bad.slice(0, 3).join('; ') || r.nodes + ' unlocks') + ')');
   }
   await g.page.mobileViewport(390, 844); await sleep(300);
   await g.tap('tree-tab-ce');
@@ -3636,8 +3675,8 @@ flows['tree-maps'] = async function (env) {
       };
       const m = await g.run(pageTreeBoxes);
       const total = T.nodes(st).length, splits = T.nodes(st).some((n) => n.branch === 'S') ? '2,2' : '2';
-      env.check(total === (st === 'ce' ? 29 : 27) && m.route === routes[st] && m.shapes.length === total && m.labels.length === total + 4, kind + ' ' + st + ': the "' + m.route + '" layout, ' + total + ' unlocks with their labels and 4 line names');
-      env.check((st === 'ce') === (splits === '2,2') && m.splitters.map((x) => x.ways).join(',') === splits && m.splitters.every((x) => x.hidden && !x.focusable && !x.filled),
+      env.check(total === (st === 'ce' || st === 'construction' ? 29 : 27) && m.route === routes[st] && m.shapes.length === total && m.labels.length === total + 4, kind + ' ' + st + ': the "' + m.route + '" layout, ' + total + ' unlocks with their labels and 4 line names');
+      env.check((st === 'ce' || st === 'construction') === (splits === '2,2') && m.splitters.map((x) => x.ways).join(',') === splits && m.splitters.every((x) => x.hidden && !x.focusable && !x.filled),
         kind + ' ' + st + ': a 2-way splitter at each split (' + splits + '), an outline only, never filled (not focusable)');
       env.check(m.dash.length && m.dash.every((x) => /^(9 5|12 4 2 4|5 4|2 4 8 4)$/.test(x)), kind + ' ' + st + ': no solid lines: every line in its dashes');
       env.check(kind === 'phone' || (m.decor.some((x) => x.id === 'dimension') && m.decor.filter((x) => /^sheet /.test(x.id)).length === 5),
@@ -7056,6 +7095,114 @@ async function phonePresses(env, size) {
   flows['phone-press-counts-' + size[0]] = (env) => phonePresses(env, size);
 });
 
+// ---------- Build 22: holding (design/hold-and-robots.md, sections 1 to 3) ----------
+// How a press on a working tile behaves without Steady Hand and with it, by mouse, finger and key. Weeks are long, no issue
+// comes, and the fixtures hand out the two unlocks and set up the Jobs.
+const HOLD_RUN = 'seed=4&week=6000&issueChance=0&special=0';
+function pageHold() {
+  const s = window.idlePMState, i = s.stats.input, t = document.querySelector('.tile.held'), tip = document.querySelector('[data-test="tooltip"]');
+  return { hand: i.mouse + i.keyboard, held: i.held, peak: i.peakPerSecond, on: t && t.dataset.followUp, ring: t ? getComputedStyle(t).boxShadow.indexOf('rgb(255, 255, 255)') >= 0 : false, tip: tip.hidden ? '' : tip.textContent };
+}
+const pageOwn = (steady, next) => { const l = window.idlePMState.tree.levels; l['construction-steady-hand'] = steady; l['construction-next-in-line'] = next; };
+async function holdStart(env, g, by, size) {
+  if (by === 'finger') { g.touch = true; await g.page.mobileViewport(size[0], size[1]); } else await g.page.viewport(size[0], size[1]);
+  await g.goto(HOLD_RUN); await g.waitScreen('opening'); await g.press('opening-pick', 0, 'dialog'); await g.press('opening-take'); await g.waitNoScreen(); await g.press('main-action');
+  await g.waitFor(pageTilePoint, ['ce', 0.6], 15000, 'a working tile');
+  // Three Jobs work in Capacity Engineering, each with a week of work, so nothing moves by itself.
+  await g.run(() => { const s = window.idlePMState, st = s.config.stages[0]; st.slots = 3; const src = s.jobs.find((j) => j.stage === 'ce' && j.cur);
+    while (s.jobs.filter((j) => j.stage === 'ce').length < 3) s.jobs.push(Object.assign(JSON.parse(JSON.stringify(src)), { id: 'Job-2990' + s.jobs.length, seq: 900 + s.jobs.length }));
+    s.jobs.filter((j) => j.stage === 'ce').forEach((j, i) => { j.cur.active = i < 3; j.cur.work = 50; j.cur.progress = 0; }); });
+  await sleep(300);
+}
+async function holdFlow(env, by, size) {
+  const at = by + ' at ' + size.join('x') + ': ', g = by === 'finger' ? await env.touchGame() : by === 'mouse' ? await env.game() : await env.keyGame();
+  await holdStart(env, g, by, size);
+  const see = () => g.run(pageHold), jobs = () => g.run(() => window.idlePMState.jobs.filter((j) => j.stage === 'ce' && j.cur && j.cur.active).sort((a, b) => a.seq - b.seq).map((j) => j.id));
+  const key = by === 'key' ? size[2] || 'Enter' : null, ids = await jobs();
+  const point = (id) => g.run((id) => { const e = document.querySelector('[data-follow-up="' + id + '"]'); e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return { x: Math.round(r.left + r.width * 0.6), y: Math.round(r.top + r.height * 0.6) }; }, id);
+  let repeat = null; // a real keyboard repeats a held key some 30 times a second
+  const down = async (id) => { const p = await point(id); if (by === 'finger') await g.page.touchDown(p.x, p.y); else if (by === 'mouse') await g.page.down(p.x, p.y);
+    else { await g.run((id) => document.querySelector('[data-follow-up="' + id + '"]').focus(), id); await g.page.keyDown(key); let on = true; const loop = (async () => { while (on) { await sleep(60); if (on) await g.page.keyDown(key, true); } })(); repeat = async () => { on = false; await loop; }; } return p; };
+  const up = async () => { if (by === 'finger') await g.page.touchUp(); else if (by === 'mouse') await g.page.up(); else { await repeat(); await g.page.keyUp(key); } await sleep(120); };
+  // Without the unlock: one click, however long.
+  let a = await see(); await down(ids[0]); await sleep(1300); const long = await see(); await up(); let b = await see();
+  env.check(b.hand === a.hand + 1 && b.held === 0 && !long.on, at + 'without Steady Hand a held press is one click ' + JSON.stringify([a, b]));
+  if (by === 'finger') env.check(long.tip.length > 10, at + 'and a long press shows the details (' + long.tip.slice(0, 50) + ')');
+  // The four speeds.
+  for (const [lv, per] of [[1, 2], [2, 3], [3, 4], [4, 5]]) {
+    await g.run(pageOwn, lv, 0); await sleep(150); a = await see(); const w0 = (await g.run(pageProgress))[ids[0]][0];
+    await down(ids[0]); await sleep(120); const soon = await see(); await sleep(2000 - 120); const on = await see(); const t0 = Date.now(); await sleep(2000); const later = await see(), ms = Date.now() - t0; await up(); b = await see(); await sleep(700); const off = await see();
+    const rate = (later.held - on.held) / (ms / 1000), w1 = (await g.run(pageProgress))[ids[0]][0];
+    env.check(soon.hand === a.hand + 1 && soon.held === a.held, at + 'level ' + lv + ': the press counts as it lands, and nothing more at once');
+    env.check(on.on === ids[0] && on.ring && !on.tip, at + 'level ' + lv + ': the held tile has its white outline and no details open ' + JSON.stringify(on));
+    env.check(Math.abs(rate - per) <= 0.6, at + 'level ' + lv + ': ' + per + ' held clicks a second (' + rate.toFixed(2) + ')');
+    env.check(b.hand === a.hand + 1 && off.held === b.held && !off.on, at + 'level ' + lv + ': letting go ends it, and the release is no click ' + JSON.stringify([a.hand, b.hand, b.held, off.held]));
+    env.check(w1 > w0, at + 'level ' + lv + ': work was done');
+    if (lv === 3 && by === 'mouse' && env.shots) { await down(ids[0]); await sleep(900); const c = await g.run((id) => { const r = document.querySelector('[data-follow-up="' + id + '"]').getBoundingClientRect(); return { x: r.left - 14, y: r.top - 30, width: r.width + 28, height: r.height + 44 }; }, ids[0]); await g.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + '-hold.png'), { clip: c }); await up(); }
+  }
+  b = await see(); env.check(b.peak <= 2, at + '"most in one second" counts clicks by hand only (' + b.peak + ')');
+  // A finger that slides away lets go; a small slip does not. A swipe still opens the next column.
+  if (by === 'finger') {
+    let p = await down(ids[1]); for (let i = 1; i <= 4; i++) { await g.page.touchMove(p.x + 4 * i, p.y); await sleep(16); } await sleep(900); a = await see(); env.check(a.on === ids[1], at + 'a slip of 16px keeps the hold'); await up();
+    a = await see(); await g.swipe(p.x, p.y, p.x - 140, p.y + 4, 8); await sleep(900); b = await see(); const tab = (await g.run(pagePhoneStage)).tab;
+    env.check(tab === 'design' && b.hand === a.hand + 1 && b.held === a.held && !b.on, at + 'a swipe that starts on a held tile opens the next column, as one click ' + JSON.stringify([tab, a, b])); await g.tap('stage-tab', 0); await sleep(300);
+    // Held first, then swiped: the hold ends as the finger moves on.
+    p = await down(ids[1]); await sleep(1000); a = await see(); for (let i = 1; i <= 8; i++) { await g.page.touchMove(p.x - 5 * i, p.y); await sleep(16); } await sleep(700); b = await see(); await sleep(500); const c = await see(); await up();
+    env.check(a.on === ids[1] && !b.on && c.held === b.held, at + 'a finger that moves more than 24px lets go ' + JSON.stringify([a.held, b.held, c.held])); await g.tap('stage-tab', 0); await sleep(300);
+  }
+  // Paused it waits, and goes on; a popup ends it.
+  await down(ids[0]); await sleep(900); await g.run(() => window.IdlePM.engine.pause(window.idlePMState, Date.now())); await sleep(700); a = await see(); await sleep(700); b = await see();
+  env.check(a.held === b.held && !b.on, at + 'while paused it waits'); await g.run(() => window.IdlePM.engine.resume(window.idlePMState, Date.now())); await sleep(1100); const go = await see(); env.check(go.held > b.held && go.on === ids[0], at + 'and goes on after it');
+  await g.run(() => document.querySelector('[data-test="menu-button"]').click()); await g.waitScreen('menu'); await sleep(600); a = await see(); await sleep(700); b = await see(); await up();
+  env.check(a.held === b.held && !b.on, at + 'a popup ends it'); await g.press('menu-close'); await g.waitNoScreen(); await sleep(900); env.check((await see()).held === b.held, at + 'for good');
+  // The Job leaves: without Next in Line the hold ends, with it the next one is held.
+  const done = (id) => g.run((id) => { const j = window.idlePMState.jobs.find((x) => x.id === id); j.cur.progress = j.cur.work - 0.02; }, id);
+  await down(ids[0]); await sleep(700); await done(ids[0]); await sleep(1100); a = await see(); await sleep(600); b = await see(); await up();
+  env.check(!b.on && a.held === b.held && await g.run((id) => window.idlePMState.jobs.find((x) => x.id === id).stage, ids[0]) !== 'ce', at + 'the hold ends with its Job');
+  await g.run(pageOwn, 4, 1); await down(ids[1]); await sleep(700); await done(ids[1]); await sleep(1100); a = await see(); await sleep(600); b = await see();
+  env.check(b.on === ids[2] && b.held > a.held && b.hand === a.hand, at + 'with Next in Line it moves on to the next working Job ' + JSON.stringify([ids, a, b]));
+  await up(); a = await see(); await sleep(800); b = await see(); env.check(b.held === a.held && !b.on, at + 'and letting go still ends it');
+  if (by === 'key') { // the page keeps its place and nothing else is pressed by the repeats
+    env.check(await g.run((id) => document.activeElement.dataset.followUp === id, ids[2]), at + 'the focus went on with the hold'); }
+}
+flows['hold-mouse'] = (env) => holdFlow(env, 'mouse', [1440, 900]);
+flows['hold-enter'] = (env) => holdFlow(env, 'key', [1440, 900, 'Enter']);
+flows['hold-space'] = (env) => holdFlow(env, 'key', [1440, 900, 'Space']);
+flows['hold-finger-390'] = (env) => holdFlow(env, 'finger', [390, 844]);
+flows['hold-finger-320'] = (env) => holdFlow(env, 'finger', [320, 640]);
+// Special Jobs, on the page: a held click never takes HP or raises a multiplier; the hold waits, and works once they are done.
+flows['hold-special'] = async function (env) {
+  const g = await env.game(); await holdStart(env, g, 'mouse', [1440, 900]); await g.run(pageOwn, 4, 0);
+  for (const kind of ['escalation', 'golden']) {
+    const id = await g.run((kind) => { const s = window.idlePMState, j = s.jobs.filter((x) => x.stage === 'ce' && x.cur && x.cur.active && !x.special)[0]; j.special = kind; if (kind === 'golden') j.meter = 0; else { j.hp = {}; s.config.stages.forEach((x) => { j.hp[x.id] = { max: 500, left: 500 }; }); j.dueAbs = 1e12; } return j.id; }, kind);
+    await sleep(400); const val = () => g.run((id) => { const j = window.idlePMState.jobs.find((x) => x.id === id); return j.hp ? 500 - j.hp.ce.left : j.meter; }, id);
+    const p = await g.run((id) => { const r = document.querySelector('[data-follow-up="' + id + '"]').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; }, id);
+    const h0 = await g.run(pageHold); await g.page.down(p.x, p.y); await sleep(150); const v0 = await val(); await sleep(1600); const v1 = await val(), h1 = await g.run(pageHold);
+    env.check(v0 > 0 && v1 === v0 && h1.held === h0.held && h1.hand === h0.hand + 1 && !h1.on, kind + ': the press is a hit, the held clicks are none (' + v0 + ', ' + v1 + ')');
+    await g.run((id) => { const s = window.idlePMState, j = s.jobs.find((x) => x.id === id); if (j.hp) j.hp.ce.left = 0; else j.meter = s.config.special.golden.meter; }, id); await sleep(1200); const h2 = await g.run(pageHold); await g.page.up();
+    env.check(h2.held > h1.held && h2.on === id, kind + ': with nothing left to hit the hold speeds the Job up ' + JSON.stringify([h1.held, h2.held, h2.on]));
+    await g.run((id) => { const j = window.idlePMState.jobs.find((x) => x.id === id); delete j.special; delete j.hp; delete j.meter; delete j.dueAbs; }, id); await sleep(200);
+  }
+};
+// The "i" of a working tile: on touch screens only, beside the Job number, 44px to touch, it opens the details and is no click.
+flows['job-info'] = async function (env) {
+  const d = await env.game(); await holdStart(env, d, 'mouse', [1440, 900]);
+  if (env.browser.name === 'firefox') env.check(await d.run(() => Array.from(document.querySelectorAll('[data-test="job-info"]')).every((e) => !e.offsetParent)), 'none with a mouse'); // (Brave's page is not told what pointer it has)
+  for (const size of [[320, 640], [390, 844], [412, 915]]) {
+    const at = ' at ' + size.join('x'), g = await env.touchGame(); await holdStart(env, g, 'finger', size);
+    for (const ret of [false, true]) {
+      await g.run((ret) => window.idlePMState.jobs.forEach((j) => { j.returned = ret; }), ret); await sleep(350);
+      const v = await g.run(() => Array.from(document.querySelectorAll('[data-test="stage-ce"] [data-test="job-info"]')).filter((e) => e.offsetParent).map((e) => { const r = e.getBoundingClientRect(), t = e.parentNode.querySelector('.tile'), box = (s) => { const n = document.createRange(); n.selectNodeContents(t.querySelector(s)); return n.getBoundingClientRect(); }, id = box('.tile-id'), n = box('.tile-number'), ring = { l: r.left + 11, r: r.right - 11, t: r.top + 11, b: r.bottom - 11 };
+        const off = (b) => b.right <= ring.l || b.left >= ring.r || b.bottom <= ring.t || b.top >= ring.b; return { w: r.width, h: r.height, id: off(id), number: off(n), name: off(box('.t-name')), gap: Math.round(ring.l - id.right) }; }));
+      env.check(v.length === 3 && v.every((x) => x.w === 44 && x.h === 44 && x.id && x.number && x.name && x.gap <= 30), 'one on each working tile, 44px, clear of the number, the passings and the name' + at + (ret ? ', returned' : '') + ' ' + JSON.stringify(v));
+      if (env.shots && size[0] === 390) await g.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + '-info' + (ret ? '-returned' : '') + '.png'));
+    }
+    for (const lv of [0, 2]) { await g.run(pageOwn, lv, 0); const a = await g.run(pageHold); await g.tap('job-info', 1); await sleep(250); const b = await g.run(pageHold); env.check(b.tip.length > 10 && b.hand === a.hand && b.held === a.held, 'it opens the details and is never a click' + at + (lv ? ', with Steady Hand' : '')); await g.tap('stage-tab', 0); await sleep(150); }
+    env.check(await g.run(() => !document.querySelector('.qtile [data-test="job-info"]')), 'queued tiles have none' + at);
+  }
+};
+flows['job-info'].timeout = 180000;
+
 // ---------- Build 20: the Job's tile, its drawing and the reveals (design/jobs.md, section 10) ----------
 // The visible normal tiles: heights by milestone, text outside its tile or cut off, drawings that do not match the Job or do
 // not stand over the bars, and words that give away what is not known yet (in the tile, its label or its details).
@@ -7215,9 +7362,9 @@ async function jobSpecial(env, kind, w, h) {
 }
 [[1440, 900], [1101, 900], [320, 640], [375, 667], [390, 844], [412, 915]].forEach((s) => ['escalation', 'golden'].forEach((k) => { const n = 'job-' + k + '-' + s[0]; flows[n] = (env) => jobSpecial(env, k, s[0], s[1]); flows[n].timeout = 120000; }));
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'press-counts', 'phone-press-counts-320', 'phone-press-counts-375', 'phone-press-counts-390', 'phone-press-counts-412', 'job-tiles-1440', 'job-tiles-1366', 'job-tiles-1101', 'job-tiles-800', 'job-tiles-320', 'job-tiles-375', 'job-tiles-390', 'job-tiles-412', 'job-escalation-1440', 'job-golden-1440', 'job-escalation-1101', 'job-golden-1101', 'job-escalation-320', 'job-golden-320', 'job-escalation-375', 'job-golden-375', 'job-escalation-390', 'job-golden-390', 'job-escalation-412', 'job-golden-412', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'queue-fit', 'many-slots', 'save-week-close', 'save-19-year', 'save-20-year', 'year2-board', 'intake-pad', 'intake-pad-phone', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-split', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'press-counts', 'phone-press-counts-320', 'phone-press-counts-375', 'phone-press-counts-390', 'phone-press-counts-412', 'job-tiles-1440', 'job-tiles-1366', 'job-tiles-1101', 'job-tiles-800', 'job-tiles-320', 'job-tiles-375', 'job-tiles-390', 'job-tiles-412', 'job-escalation-1440', 'job-golden-1440', 'job-escalation-1101', 'job-golden-1101', 'job-escalation-320', 'job-golden-320', 'job-escalation-375', 'job-golden-375', 'job-escalation-390', 'job-golden-390', 'job-escalation-412', 'job-golden-412', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'queue-fit', 'many-slots', 'save-week-close', 'save-19-year', 'save-20-year', 'year2-board', 'intake-pad', 'intake-pad-phone', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-split', 'tree-split-hold', 'save-21-year', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
   'start-first', 'start-continue', 'start-newrun', 'start-replace', 'start-play-seed', 'start-skip', 'start-popups', 'start-menu', 'start-menu-import',
-  'cut-corners', 'messages-no-push', 'one-line-labels', 'hover-and-speeds', 'step1-fixes', 'phone-step1-fixes', 'popup-scrollbar', 'special-jobs', 'special-rework', 'phone-special', 'phone-second-finger', 'escalation-look', 'escalation-narrow', 'escalation-pile', 'phone-escalation', 'phone-escalation-2', 'golden-look', 'golden-narrow', 'phone-golden', 'phone-golden-2', 'rework-look', 'rework-sizes', 'phone-rework', 'phone-rework-2'];
+  'cut-corners', 'messages-no-push', 'one-line-labels', 'hover-and-speeds', 'step1-fixes', 'phone-step1-fixes', 'popup-scrollbar', 'special-jobs', 'special-rework', 'phone-special', 'hold-mouse', 'hold-enter', 'hold-space', 'hold-finger-390', 'hold-finger-320', 'hold-special', 'job-info', 'phone-second-finger', 'escalation-look', 'escalation-narrow', 'escalation-pile', 'phone-escalation', 'phone-escalation-2', 'golden-look', 'golden-narrow', 'phone-golden', 'phone-golden-2', 'rework-look', 'rework-sizes', 'phone-rework', 'phone-rework-2'];
 // Opt-in (17.0 step 7; not in the default run): draft-fit (about 7 minutes; run it when card layouts change and once before a
 // release) and name-widths (measures card names for the name-fit unit test; run it after adding or renaming cards).
 
@@ -7540,7 +7687,7 @@ flows['messages-no-push'] = async function (env) {
 flows['messages-no-push'].timeout = 400000;
 
 // The tree's buy button when it cannot be pressed (locked, not enough bonus, owned, at its cap, closed) keeps its text on one
-// line, whole and at its normal size, for all 137 unlocks. The Perks sheet's kicker too, with the most tokens there can be.
+// line, whole and at its normal size, for all 139 unlocks. The Perks sheet's kicker too, with the most tokens there can be.
 function pageBuyLines() {
   const b = document.querySelector('[data-test="tree-buy"]'), g = document.createRange(); g.selectNodeContents(b);
   const rows = new Set(Array.from(g.getClientRects(), (r) => Math.round(r.top))).size, r = g.getBoundingClientRect(), q = b.getBoundingClientRect();

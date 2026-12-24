@@ -10,7 +10,8 @@
 //   node tests/sim-years.js --passings=1.15,1.2          # other values of config.years.passingsGrowth
 //
 // Options: --seeds=A-B (default 1-200), --years=N (default 5), --player=<name> (default good), --tree=<mode> (default pad),
-// --clickers=a,b (default distracted,none), --jobs=N (processes; default 3/4 of the CPUs).
+// --clickers=a,b (default distracted,none; holding: the distracted player who also buys Steady Hand and holds, Build 22;
+// a clicker may name its own way of buying, as holding:holdOnly), --jobs=N (processes; default 3/4 of the CPUs).
 'use strict';
 const os = require('os'), cp = require('child_process');
 const ARGS = {};
@@ -23,7 +24,7 @@ function batch(o) {
   for (let seed = o.from; seed <= o.to; seed++) {
     const pads = {}, run = AP.playYears(E, C, { seed: seed, policy: AP.PRESETS[o.player], clicker: o.clicker === 'none' ? undefined : o.clicker, years: o.years, tree: o.tree,
       afterEndWeek: (s) => { pads[s.year] = s.intake.used.length; } });
-    out.push({ key: o.key, seed: seed, bank: run.closes.length ? run.closes[0].bankBefore : null, years: run.years.map((y) => Object.assign({ pad: pads[y.year] }, y)),
+    out.push({ key: o.key, seed: seed, banks: run.closes.filter((c) => c.year === 1).map((c) => c.bankBefore), steady: run.closes.find((c) => c.bought.some((b) => b.id === 'construction-steady-hand')) || null, bank: run.closes.length ? run.closes[0].bankBefore : null, years: run.years.map((y) => Object.assign({ pad: pads[y.year] }, y)),
       pad: (run.closes.find((c) => c.bought.some((b) => b.id === 'ce-intake-calls')) || null) });
   }
   return out;
@@ -34,7 +35,7 @@ async function main() {
   const [a, b] = String(ARGS.seeds || '1-200').split('-').map(Number), last = b || a, years = +(ARGS.years || 5), specs = [], keys = [];
   String(ARGS.passings || CONFIG.years.passingsGrowth).split(',').map(Number).forEach((g) => String(ARGS.clickers || 'distracted,none').split(',').forEach((c) => {
     const key = c + ', passings x ' + g; keys.push(key);
-    for (let s = a; s <= last; s += 4) specs.push({ key: key, clicker: c, passings: g, player: ARGS.player || 'good', tree: ARGS.tree || 'pad', years: years, from: s, to: Math.min(last, s + 3) });
+    for (let s = a; s <= last; s += 4) specs.push({ key: key, clicker: c.split(':')[0], passings: g, player: ARGS.player || 'good', tree: c.split(':')[1] || ARGS.tree || (c === 'holding' ? 'hold' : 'pad'), years: years, from: s, to: Math.min(last, s + 3) });
   }));
   const all = []; let next = 0;
   const work = async () => { while (next < specs.length) { const sp = specs[next++]; all.push(...await new Promise((ok, no) => cp.execFile(process.execPath, [__filename, '--batch=' + JSON.stringify(sp)], { maxBuffer: 1 << 28 }, (err, so, se) => err ? no(new Error(se || err.message)) : ok(JSON.parse(so))))); } };
@@ -53,6 +54,11 @@ async function main() {
     const got = (q) => r.filter((x) => x.pad && x.pad.year === 1 && x.pad.quarter === q).length;
     console.log('  First quarter close: bank ' + num(banks[banks.length >> 1]) + ' in the middle (' + num(banks[Math.floor(banks.length * 0.25)]) + ' to ' + num(banks[Math.floor(banks.length * 0.75)]) + ' for the middle half); needs ' + prices.join(' + ') + ' = ' + num(need) +
       ', in the bank on ' + banks.filter((x) => x >= need).length + ' of ' + banks.length + ' seeds. Intake Calls bought in Year 1 at Q1 ' + got(1) + ', Q2 ' + got(2) + ', Q3 ' + got(3) + ', Q4 ' + got(4));
+    const mid = (l) => l.length ? num(l.slice().sort((x, y) => x - y)[l.length >> 1]) : '-', t = E.newRun(CONFIG, { seed: 1 });
+    let way = 0; const cost = ['construction-start', 'construction-tool-trailer', 'construction-foreman-calls', 'construction-steady-hand'].map((id) => { const c = T.cost(t, id); way += c; t.tree.levels[id] = 1; return num(c); });
+    const at = (y, q) => r.filter((x) => x.steady && x.steady.year === y && x.steady.quarter === q).length;
+    console.log('  Bank at Year 1\'s closes, in the middle: ' + [0, 1, 2, 3].map((q) => 'Q' + (q + 1) + ' ' + mid(r.map((x) => x.banks[q]).filter((x) => x !== undefined))).join(', ') + '. The way to Steady Hand alone: ' + cost.join(' + ') + ' = ' + num(way) +
+      '. Steady Hand bought in Year 1 at Q1 ' + at(1, 1) + ', Q2 ' + at(1, 2) + ', Q3 ' + at(1, 3) + ', Q4 ' + at(1, 4) + '; Year 2 ' + r.filter((x) => x.steady && x.steady.year === 2).length);
   });
 }
 main().catch((e) => { console.error(e.message || e); process.exit(1); });

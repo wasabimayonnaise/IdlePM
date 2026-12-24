@@ -158,7 +158,7 @@ Level 1 is the end's effect. The ten draft, token and perk ends (*16.0*) were bu
 
 ### Size
 
-**27 unlocks per milestone, 135 in total:** the node, 7 on line A, 8 on line B (3 before the split, 3 in branch 1, 2 in branch 2), 6 on line C and 5 on line D. The tab counts read "x / 27". Capacity Engineering has two more on a side branch of line A *(21.0)*: 29, 137 in total.
+**27 unlocks per milestone, 135 in total:** the node, 7 on line A, 8 on line B (3 before the split, 3 in branch 1, 2 in branch 2), 6 on line C and 5 on line D. The tab counts read "x / 27". Capacity Engineering *(21.0)* and Construction *(22.0)* have two more on a side branch of line A: 29 each, 139 in total.
 
 ### Line colours and names
 
@@ -428,7 +428,8 @@ Construction works per housing, so many effects act on single housings.
 ```
 [▭] Laydown Yard  (3 levels; ports A B C D)
  │
- ├─ CREWS     ○ Tool Trailer ─ □ Foreman Calls ─ ▷ Second Crew Truck ─ ⬡ Single-Drop Crew ─ ○ Crew Coordination ─ ▷ Crew Dispatch ─ ◎ Construction Manager
+ ├─ CREWS     ○ Tool Trailer ─ □ Foreman Calls ─┬─ ▷ Second Crew Truck ─ ⬡ Single-Drop Crew ─ ○ Crew Coordination ─ ▷ Crew Dispatch ─ ◎ Construction Manager
+ │                                              └─ □ Steady Hand ─ ◎ Next in Line
  │
  ├─ LOCATES   □ Pothole First ─ ○ Locate Tickets ─ ▷ Spare Crew ─┬─ 1 ⬡ Calculated Risk ─ ▷ Utility Coordinator ─ ◎ Zero Incident Record
  │                                                               └─ 2 □ Backup Crew ─ ◎ Standby Crew
@@ -443,6 +444,8 @@ Construction works per housing, so many effects act on single housings.
 | ▭ Laydown Yard | Opens the Construction map. Construction +5% speed. Levels 2 and 3: +1 to the level cap of the first upgrades on every line (1,000, then ×3 a level). |
 | ○ Tool Trailer | Construction +4% speed per level |
 | □ Foreman Calls | Clicks on Construction Jobs +10% per level |
+| □ Steady Hand *(22.0)* | Hold a working Job, in any milestone, to keep clicking it: 2, 3, 4, then 5 times a second. Held clicks only do work: no HP, no Golden multiplier, no Rework, no pad. Never more levels. |
+| ◎ Next in Line *(22.0)* | When the Job you are holding leaves the milestone, the hold moves on to the next working Job there. One level. |
 | ▷ Second Crew Truck | +1 permanent Construction slot |
 | ⬡ Single-Drop Crew | Single-housing Jobs +6% faster in Construction per level |
 | ○ Crew Coordination | Jobs with 3+ housings +5% faster in Construction per level |

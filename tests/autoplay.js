@@ -283,6 +283,8 @@
     });
     return best;
   }
+  const PAD_WAY = ['ce-start', 'ce-load-study-templates', 'ce-intake-calls'];
+  const HOLD_WAY = ['construction-start', 'construction-tool-trailer', 'construction-foreman-calls', 'construction-steady-hand'];
   function buyTree(E, s, mode) {
     const T = E.tree, bought = [];
     if (!E.treeWindow(s).open) return bought;
@@ -295,8 +297,10 @@
       if (!r.ok) return bought;
       bought.push({ id: id, cost: r.cost, level: r.level });
     }
-    while (mode === 'pad' && !T.owned(s, 'ce-intake-calls')) {
-      const id = ['ce-start', 'ce-load-study-templates', 'ce-intake-calls'].find(function (x) { return !T.owned(s, x); }), r = E.buyUnlock(s, id);
+    // 'pad': Intake Calls first; 'hold' (Build 22): then the way to Steady Hand too, or that alone ('holdOnly').
+    const way = mode === 'holdOnly' ? HOLD_WAY : mode === 'hold' ? PAD_WAY.concat(HOLD_WAY) : mode === 'pad' ? PAD_WAY : [];
+    while (way.some(function (x) { return !T.owned(s, x); })) {
+      const id = way.find(function (x) { return !T.owned(s, x); }), r = E.buyUnlock(s, id);
       if (!r.ok) return bought; // save up for it
       bought.push({ id: id, cost: r.cost, level: r.level });
     }
@@ -347,7 +351,11 @@
   // (away: true: only in the time for Special Jobs), once found: `find` ms after it is up and after each dash.
   const CLICKERS = {
     steady: { rate: 4, special: 1, other: 0, find: 400 },
-    distracted: { rate: 4, special: 0.5, other: 0.25, find: 600 }
+    distracted: { rate: 4, special: 0.5, other: 0.25, find: 600 },
+    // Build 22: the distracted player with Steady Hand (hold: the share of the spells in which, whenever there is no Special Job
+    // to click, they hold a normal Job instead; the other spells are the distracted player's). When the held Job leaves, they
+    // press the next one `find` ms later, unless Next in Line moves on by itself.
+    holding: { rate: 4, special: 0.5, other: 0.25, find: 600, hold: 0.6 }
   };
   const DASH = { every: 4, ms: 320 }; // src/rework.js
   function clickFor(E, s, ctx, ms, who) {
@@ -357,7 +365,7 @@
       ctx.t += step;
       E.syncClock(s, ctx.t);
       if (s.phase !== 'running' || s.issue) return;
-      if (ctx.t >= r.until) { const x = rand(); r.on = x < who.special ? 'special' : x < who.special + who.other ? 'other' : 'none'; r.until = ctx.t + 2000 + 4000 * rand(); }
+      if (ctx.t >= r.until) { const x = rand(); r.on = x < who.special ? 'special' : x < who.special + who.other ? 'other' : 'none'; r.until = ctx.t + 2000 + 4000 * rand(); if (who.hold) r.holds = rand() < who.hold; }
       const w = E.reworkView(s);
       if (w) {
         if (r.rework !== s.special.count.reworks) { r.rework = s.special.count.reworks; r.at = ctx.t + w.riseMs + who.find; }
@@ -366,6 +374,7 @@
         if (h.ok && h.left % DASH.every === 0) r.at = ctx.t + DASH.ms + who.find;
         continue;
       }
+      if (who.hold && holdFor(E, s, ctx, r, who, step)) continue;
       if (r.on === 'none') continue;
       // A Special Job while it can be clicked; else the normal Job of the last click, or a new one: the most passings.
       const can = function (j) { return j.stage !== 'cleared' && E.followUpView(s, j.id).available; };
@@ -378,6 +387,33 @@
       r.last = job && !job.special ? job.id : r.last;
       if (job) E.followUp(s, job.id, ctx.t, job.stage);
     }
+  }
+  // One step of a holding spell: true when the time went into holding. A press is a click by hand; after the wait the held clicks
+  // follow at Steady Hand's pace. A Special Job to click and an open "Bring in a Job" pad come first.
+  function holdFor(E, s, ctx, r, who, step) {
+    const rules = r.holds && E.holdRules(s);
+    if (!rules) { r.held = null; return false; }
+    const can = function (j) { return j.stage !== 'cleared' && E.heldState(s, j.id, j.stage) === 'work'; }, pad = E.padView(s);
+    if (r.on !== 'none' && ((pad && pad.left) || (r.on === 'special' && s.jobs.some(function (j) { return j.special && !can(j) && E.followUpView(s, j.id).available; })))) { r.held = null; return false; }
+    let h = r.held;
+    if (h && E.heldState(s, h.id, h.stage) === 'gone') {
+      const next = rules.next && E.nextToHold(s, h.stage);
+      if (next) h.id = next.id; else { h = null; r.again = ctx.t + who.find; }
+    }
+    if (!h) {
+      r.held = null;
+      if (ctx.t < (r.again || 0)) return true;
+      const j = s.jobs.filter(can).sort(function (a, b) { return b.passings - a.passings || (a.id < b.id ? -1 : 1); })[0];
+      if (!j) return true;
+      r.held = { id: j.id, stage: j.stage, from: ctx.t + rules.waitMs, owed: 1 }; r.last = j.id; r.stats = r.stats || { held: 0, presses: 0 }; r.stats.presses++;
+      E.followUp(s, j.id, ctx.t, j.stage);
+      return true;
+    }
+    r.held = h;
+    r.stats.ms = (r.stats.ms || 0) + step;
+    if (ctx.t < h.from) return true;
+    for (h.owed += rules.perSecond * step / 1000; h.owed >= 1; h.owed--) if (E.heldClick(s, h.id, ctx.t, h.stage).ok) r.stats.held++;
+    return true;
   }
   function playWeeks(E, s, pol, opts, weeks, ctx) {
     const diag = ctx.diag;

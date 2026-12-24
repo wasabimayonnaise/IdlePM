@@ -705,6 +705,10 @@
     // their rate is per second of game time and each is worth the slow value. Build 20 made a click worth five times as
     // much (it was 0.002). Hits on Special Jobs have their own values (special, below) and did not change.
     followUp: { workDaysPerClickAt1x: 0.01 },
+    // Holding (Build 22; the tree's Steady Hand and Next in Line). waitMs: a press that stays down starts to repeat after this
+    // long. perSecond (Balance): held clicks a second, by Steady Hand's level. slip: a finger that moves further than this many
+    // pixels lets go.
+    hold: { waitMs: 300, perSecond: [2, 3, 4, 5], slip: 24 },
     // The "Bring in a Job" pad (Build 21, all Balance; the tree's Intake Calls and Standing Intake). clicks: a full pad brings in
     // one Job. levels: by Intake Calls' level, so many Jobs in every so many weeks (counted from Week 1). fillDays: the workdays
     // Standing Intake takes to fill an empty pad. idStart: the pad's Jobs are numbered from here, so no other Job's number moves.

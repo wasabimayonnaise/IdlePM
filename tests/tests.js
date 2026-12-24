@@ -1514,7 +1514,7 @@
     near(E.followUp(s, 'J', T0, 'ce', 3).workDays, 0.03, 'scripted players: three clicks at the slow value');
     // Stats count each automatic click applied in one batch.
     const win = []; PM.stats.onFollowUp(s, 'crew', 0.012, 0, win, 3);
-    eq(PM.stats.snapshot(s, E).clicks.crew, 3); eq(win.length, 3);
+    eq(PM.stats.snapshot(s, E).clicks.crew, 3); eq(win.length, 0, 'and none of them for the peak: that is by hand');
   });
 
   test('years: next goal = goal x 1.15, rounded to 10, however far it was beaten (53,900 -> 61,990 -> 71,290); months scale by the same factor and keep their shape', function () {
@@ -1898,7 +1898,7 @@
           if (j) for (let k = 0; k < 4; k++) {
             // One click at the 1x value at every speed (autoClicks 1): with the 0.04 fixture value below, Build 11's click.
             const fr = E.followUp(s, j.id, t, 'construction', 1);
-            if (fr.ok && PM.stats) PM.stats.onFollowUp(s, PM.stats.SOURCES[(w + k) % 3], fr.workDays, t + k * 150, clickWin);
+            if (fr.ok && PM.stats) PM.stats.onFollowUp(s, PM.stats.SOURCES[(w + k) % PM.stats.SOURCES.length], fr.workDays, t + k * 150, clickWin);
           }
         }
         if (step === 5) { eq(E.pause(s, t).ok, true, 'pause'); if (PM.stats) PM.stats.onPause(s); at('midweek', w); eq(E.resume(s, t).ok, true, 'resume'); }
@@ -2111,10 +2111,11 @@
     path.forEach(function (p) { if (!s.tree.levels[p]) s.tree.levels[p] = 1; });
   }
 
-  test('tree: five milestone maps of 27 unlocks (Capacity Engineering 29): a node with four lines (A, B with its split, C, D) in the same shape pattern; line names; splits never re-join', function () {
-    eq(TT.nodes().length, 137, '5 x 27 unlocks and the two of the side branch');
+  test('tree: five milestone maps of 27 unlocks (Capacity Engineering and Construction 29): a node with four lines (A, B with its split, C, D) in the same shape pattern; line names; splits never re-join', function () {
+    eq(TT.nodes().length, 139, '5 x 27 unlocks and the two of each side branch');
     eq(TT.nodes().filter(function (n) { return n.branch === 'S'; }).map(function (n) { return [n.id, n.shape, n.line, n.pos, n.needs, n.amp, n.maxLevel].join(':'); }).join(' '),
-      'ce-intake-calls:square:0:1:ce-load-study-templates::4 ce-standing-intake:end:0:2:ce-intake-calls::1', 'the side branch: right after Load Study Templates');
+      'ce-intake-calls:square:0:1:ce-load-study-templates::4 ce-standing-intake:end:0:2:ce-intake-calls::1 ' +
+      'construction-steady-hand:square:0:2:construction-foreman-calls::4 construction-next-in-line:end:0:3:construction-steady-hand::1', 'the side branches: right after Load Study Templates, and after Foreman Calls');
     TT.STAGES.forEach(function (st) {
       const list = TT.nodes(st).filter(function (n) { return n.branch !== 'S'; }); // the maps' shared pattern
       eq(list.length, 27, st + ': 27 unlocks (node + 7 + 8 + 6 + 5)');
@@ -2179,7 +2180,7 @@
     TT.STAGES.forEach(function (st) {
       ['wide', 'phone'].forEach(function (k) {
         const L = TT.layout(st, k), sn = L.nodes[st + '-start'];
-        eq(Object.keys(L.nodes).length, st === 'ce' ? 29 : 27, st + ' ' + k + ': a point for every unlock');
+        eq(Object.keys(L.nodes).length, st === 'ce' || st === 'construction' ? 29 : 27, st + ' ' + k + ': a point for every unlock');
         if (k === 'wide') {
           // Desktop: centred on the node, scaled to fill the map area, names at 11px or more, levels at 9 or more.
           eq(L.px[0] <= TT.WIDE_AREA.w && L.px[1] <= TT.WIDE_AREA.h && (L.px[0] >= TT.WIDE_AREA.w - 1 || L.px[1] >= TT.WIDE_AREA.h - 1), true, st + ': fills the map area (' + L.px.join(' x ') + ')');
@@ -2198,7 +2199,7 @@
         eq(L.names.map(function (nm) { return nm.text.slice(0, 4); }).join(), 'A · ,B · ,C · ,D · ', st + ' ' + k + ': "A · NAME" line labels');
         // One 2-way splitter at line B's split; the branches leave from its legs.
         // Capacity Engineering has another after line A's first upgrade: the main line and the side branch leave from its legs.
-        eq(L.splitters.map(function (sp) { return sp.ways + ':' + sp.line; }).join(','), st === 'ce' ? '2:0,2:1' : '2:1', st + ' ' + k + ': one 2-way splitter per split');
+        eq(L.splitters.map(function (sp) { return sp.ways + ':' + sp.line; }).join(','), st === 'ce' || st === 'construction' ? '2:0,2:1' : '2:1', st + ' ' + k + ': one 2-way splitter per split');
         L.splitters.forEach(function (s2) {
           const legEnds = Object.keys(s2.legs).map(function (key) { return s2.legs[key][1].join(','); }).sort().join(' '), at = L.nodes[s2.from];
           eq(TT.nodes(st).filter(function (n) { return n.needs === s2.from; }).map(function (n) { return L.edges[n.id][0].join(','); }).sort().join(' '), legEnds, st + ' ' + k + ': branches leave from the splitter\'s legs');
@@ -2289,7 +2290,7 @@
     eq(TT.canBuy(s, 'ce-desk-autopilot').ok, true, 'line D opens with the node');
     eq(TT.status(s, 'ce-capacity-lead'), 'locked', 'Build 16: the ten draft, token and perk ends are bought like any end'); eq(TT.canBuy(s, 'ce-capacity-lead').reason, 'Needs Capacity Planner first.');
     eq(TT.canBuy(s, 'ce-utilization-dashboard').ok, false, 'already unlocked');
-    eq(TT.nodes().filter(function (n) { return n.kind === 'end'; }).length, 26, 'all 26 ends work, 25 of them with levels');
+    eq(TT.nodes().filter(function (n) { return n.kind === 'end'; }).length, 27, 'all 27 ends work, 25 of them with levels');
     eq(Object.keys(TT.END_OF).filter(function (k) { return ['draftCards', 'tokenBank', 'freeRerolls', 'designPerks', 'permitUpgrade', 'cityHall', 'reserve', 'weekCards', 'sOdds', 'champion'].indexOf(k) >= 0; })
       .map(function (k) { return TT.END_OF[k]; }).sort().join(), 'activation-activation-lead,activation-fiscal-close-champion,ce-capacity-lead,ce-long-range-plan,construction-construction-manager,construction-ribbon-cutting,design-design-lead,design-design-standards,permit-friends-at-city-hall,permit-permit-lead',
       'the ten draft, token and perk ends, one effect type each');
@@ -2599,7 +2600,8 @@
     assert(phone, 'styles.css has the phone block');
     eq(phone[1].trim(), query, 'the phone block\'s media query is PHONE_QUERY');
     eq((css.match(/@media[^{]*max-width: 600px/g) || []).length, 1, 'no other media query checks the phone width');
-    eq((css.match(/@media[^{]*pointer: coarse/g) || []).length, 1, 'no other media query checks for touch');
+    const info = '@media (pointer: coarse) { .tile-info { display: block; } }'; // the "i" of a working tile (Build 22) is about the pointer, not the layout
+    eq((css.replace(info, '').match(/@media[^{]*pointer: coarse/g) || []).length, 1, 'no other media query checks for touch');
     // The code asks viewport.js; no script has its own width or pointer query.
     fs.readdirSync(path.join(root, 'src')).forEach(function (f) {
       if (f === 'viewport.js' || !/\.js$/.test(f)) return;
@@ -2669,18 +2671,18 @@
     if (build === undefined) delete e.run.build; else e.run.build = build;
     return e;
   }
-  test('save: run metadata records the build the run started in (Build 21), kept when continued (a Build 10 run stays Build 10); older saves without it load as "unknown"', function () {
+  test('save: run metadata records the build the run started in (Build 22), kept when continued (a Build 10 run stays Build 10); older saves without it load as "unknown"', function () {
     const s = E.newRun(uiCfg(), { seed: 21, weekSeconds: 60 });
     E.pickOpening(s, 0);
-    eq(PM.save.BUILD, '21', 'current build'); eq(PM.save.VERSION, 12, 'format version');
+    eq(PM.save.BUILD, '22', 'current build'); eq(PM.save.VERSION, 13, 'format version');
     const meta = Object.assign({}, RUN_META, { build: PM.save.BUILD });
     const p = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, meta, null, SAVE_AT)));
-    eq(p.ok, true, p.reason); eq(p.envelope.version, PM.save.VERSION); eq(p.envelope.run.build, '21');
+    eq(p.ok, true, p.reason); eq(p.envelope.version, PM.save.VERSION); eq(p.envelope.run.build, '22');
     const L = PM.save.loadEnvelope(p.envelope, 0);
-    eq(L.run.build, '21', 'continued run keeps it');
-    eq(PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L.state, L.run, null, SAVE_AT))).envelope.run.build, '21', 'and saves it again unchanged');
+    eq(L.run.build, '22', 'continued run keeps it');
+    eq(PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L.state, L.run, null, SAVE_AT))).envelope.run.build, '22', 'and saves it again unchanged');
     const old = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, Object.assign({}, RUN_META, { build: '10' }), null, SAVE_AT)));
-    eq(PM.save.loadEnvelope(old.envelope, 0).run.build, '10', 'a run started in Build 10 keeps Build 10 when continued in Build 21');
+    eq(PM.save.loadEnvelope(old.envelope, 0).run.build, '10', 'a run started in Build 10 keeps Build 10 when continued in Build 22');
     const q = PM.save.parseSave(JSON.stringify(asV1(s)));
     eq(q.ok, true, q.reason); eq(q.migrated, true); eq(q.envelope.run.build, 'unknown', 'a save from before the field');
     eq(PM.save.summarize(q.envelope).build, 'unknown');
@@ -2692,7 +2694,7 @@
     const NT = PM.stats.NOT_TRACKED;
     const s = savePlayYear(6, { weeks: 6 }).state;
     const p = PM.save.parseSave(JSON.stringify(asV1(s, '9')));
-    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.fromVersion, 1); eq(p.envelope.version, 12, 'v1 -> v2 -> ... -> v11 -> v12');
+    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.fromVersion, 1); eq(p.envelope.version, 13, 'v1 -> v2 -> ... -> v12 -> v13');
     eq(p.envelope.run.build, '9', 'a migrated run keeps its original build');
     const L = PM.save.loadEnvelope(p.envelope, 0);
     ['sim', 'perks', 'input'].forEach(function (k) { eq(L.state.stats[k], NT, k + ' not tracked (not zero)'); });
@@ -2842,9 +2844,9 @@
   const fnv = function (str) { let h = 0x811c9dc5; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16).padStart(8, '0') + ':' + str.length; };
   // An encoded state as Build 20 wrote it: its rule for the next year's goal, which only startNextYear reads.
   // Without the "Bring in a Job" pad too, which changes nothing until it is bought.
-  // The quote marks of one issue's text were straight until 21.0.
+  // The quote marks of one issue's text were straight until 21.0. The numbers of a held press came with 22.0.
   const asBuild20 = function (e) { ((e.config.issues || {}).templates || []).concat(e.issueLog || []).forEach(function (t) { if (/“pedestal”/.test(t.text)) t.text = t.text.replace(/[“”]/g, "'"); });
-    e.config.years = { goalGrowth: 1.3, overshootShare: 0.5, roundTo: 10 }; delete e.config.intakePad; delete e.intake; delete e.rng.intake; return e; };
+    e.config.years = { goalGrowth: 1.3, overshootShare: 0.5, roundTo: 10 }; delete e.config.intakePad; delete e.config.hold; delete e.intake; delete e.rng.intake; return e; };
   const outcome = function (s) { const e = PM.save.encodeState(s); delete e.stats; return fnv(JSON.stringify(asBuild20(e))); };
   const iso = function (t) { return new Date(t).toISOString(); };
 
@@ -3002,7 +3004,7 @@
     eq(st.perks[0].a, 'opening', 'perk log starts with the opening pick');
     ['take', 'reroll', 'upgrade'].forEach(function (x) { assert(st.perks.some(function (p) { return p.a === x; }), 'perk log has ' + x); });
     eq(st.perks.filter(function (p) { return p.a !== 'reroll'; }).length, 1 + 47, 'one pick per draft (47 drafts) plus the opening');
-    assert(snap.clicks.mouse > 0 && snap.clicks.keyboard > 0 && snap.clicks.crew > 0, 'clicks by source');
+    assert(snap.clicks.mouse > 0 && snap.clicks.keyboard > 0 && snap.clicks.held > 0 && snap.clicks.crew > 0, 'clicks by source');
     eq(snap.delivery.raw.reduce(function (x, y) { return x + y; }, 0), a.runTotals.rawPassings, 'monthly raw adds up to the year');
     eq(snap.jobs.received.regular + snap.jobs.received.reserve + snap.jobs.received.starter, a.jobs.length, 'every Job counted once');
     eq(snap.issues.count, a.issueLog.length); eq(snap.perks.tokensSpent, 3 + snap.perks.tokensEarned - a.tokens, 'tokens balance');
@@ -3016,14 +3018,15 @@
     const ST = PM.stats, win = [], rng = JSON.stringify(s.rng);
     let work = 0;
     const click = function (src, at) { const r = E.followUp(s, 'Job-A', T0 + 1000, 'ce'); eq(r.ok, true, 'click'); ST.onFollowUp(s, src, r.workDays, at, win); work += r.workDays; };
-    click('mouse', 0); click('mouse', 100); click('keyboard', 300); click('crew', 900); // four within one second
-    click('crew', 1000); // the click at 0 is now more than a second old: still four in the window
+    click('mouse', 0); click('mouse', 100); click('keyboard', 300); click('mouse', 900); // four by hand within one second
+    click('mouse', 1000); // the click at 0 is now more than a second old: still four in the window
+    click('crew', 950); click('held', 960); click('held', 970); // neither automatic nor held clicks count for the peak
     click('mouse', 2500);
     ST.onPause(s); ST.onPause(s); ST.onVisible(s, 3000); ST.onVisible(s, -5); ST.onFollowUp(s, 'telepathy', 1, 0, win);
     const c = ST.snapshot(s, E).clicks;
-    eq(c.mouse, 3); eq(c.keyboard, 1); eq(c.crew, 2); eq(c.total, 6, 'unknown sources are ignored');
-    eq(c.peakPerSecond, 4); eq(c.perWeek[0], 6); eq(c.perWeek.length, 48); eq(c.busiestWeek.week, 1);
-    near(c.workMinutes, Math.round(work * 600 * 10) / 10, 'minutes credited', 1e-9); near(work, 0.16, 'six full clicks at fast', 1e-9);
+    eq(c.mouse, 5); eq(c.keyboard, 1); eq(c.held, 2); eq(c.crew, 1); eq(c.total, 9, 'unknown sources are ignored');
+    eq(c.peakPerSecond, 4, 'most in one second, by hand'); eq(c.perWeek[0], 9); eq(c.perWeek.length, 48); eq(c.busiestWeek.week, 1);
+    near(c.workMinutes, Math.round(work * 600 * 10) / 10, 'minutes credited', 1e-9); near(work, 0.24, 'nine full clicks at fast', 1e-9);
     const t = ST.snapshot(s, E).time;
     eq(t.pauses, 2); eq(t.visibleSec, 3);
     eq(JSON.stringify(s.rng), rng, 'stats never touch the random streams');
@@ -8551,6 +8554,74 @@
     eq(JSON.stringify(p.envelope.state.config.intakePad), JSON.stringify(PM.config.intakePad)); eq(p.envelope.state.rng.intake, o.rng.intake, 'the stream a new run of this seed has'); eq(JSON.stringify(p.envelope.state.intake), JSON.stringify(o.intake)); eq(JSON.stringify(p.envelope.state.tree.levels), JSON.stringify(o.tree.levels));
     [function (z) { delete z.intake; }, function (z) { z.intake.meter = 11; }, function (z) { z.intake.used = ['x']; }, function (z) { delete z.config.intakePad.levels; }, function (z) { delete z.rng.intake; }, function (z) { z.tree.levels['ce-intake-calls'] = 5; }].forEach(function (f, i) {
       const bad = JSON.parse(saveText(o)); f(bad.state); eq(PM.save.parseSave(JSON.stringify(bad)).ok, false, 'damage ' + (i + 1)); });
+  });
+
+  // ---------- Build 22: holding (Construction's Steady Hand and Next in Line; design/hold-and-robots.md) ----------
+  const STEADY = 'construction-steady-hand', NEXT = 'construction-next-in-line';
+  // Jobs at work in Capacity Engineering, in line order; levels: the tree's. The special rules are the real ones.
+  function holdGame(list, levels) {
+    const s = E.createGame(testCfg(list.map(function (o) { return jd(Object.assign({ work: { ce: 40 } }, o)); }), { slots: 4 }), { weekSeconds: 120 });
+    s.config.special = clone(PM.config.special); s.config.hold = clone(PM.config.hold); s.config.stages.forEach(function (st) { st.slots = 4; });
+    Object.assign(s.tree.levels, levels || {}); E.startWeek(s, T0); return s;
+  }
+  function boss(s, id, left) { const j = E.jobById(s, id); j.special = 'escalation'; j.hp = {}; s.config.stages.forEach(function (st) { j.hp[st.id] = { max: 100, left: left }; }); j.dueAbs = 1e15; return j; }
+  function gold(s, id, meter) { const j = E.jobById(s, id); j.special = 'golden'; j.meter = meter; return j; }
+  const own1 = { 'construction-steady-hand': 1 };
+  test('holding: only with Steady Hand; 2, 3, 4, 5 a second by its level; Next in Line; the numbers are the run\'s own', function () {
+    const s = holdGame([{ id: 'A' }]); eq(E.holdRules(s), null); eq(E.heldClick(s, 'A', T0, 'ce').ok, false, 'no held click without it'); near(E.jobById(s, 'A').cur.progress, 0);
+    eq([1, 2, 3, 4].map(function (l) { s.tree.levels[STEADY] = l; return E.holdRules(s).perSecond; }).join(), '2,3,4,5'); eq(E.holdRules(s).next, false); s.tree.levels[NEXT] = 1; eq(E.holdRules(s).next, true);
+    eq(E.holdRules(s).waitMs + ' ' + E.holdRules(s).slip, '300 24'); s.config.hold.perSecond[3] = 6; eq(E.holdRules(s).perSecond, 6);
+  });
+  test('holding: a held click is the player\'s own click: the same work, click upgrades and cards included, in every milestone and at every speed', function () {
+    ['ce', 'design', 'permit', 'construction', 'activation'].forEach(function (st) { [SLOW, MEDIUM, FAST].forEach(function (sp) {
+      const make = function () { const s = holdGame([{ id: 'A', work: { ce: 40 } }], own1), j = E.jobById(s, 'A'); s.tree.levels[TT.nodes(st).find(function (n) { return n.effect.type === 'click'; }).id] = 2; s.timeSpeed = sp;
+        if (st !== 'ce') { j.stage = st; if (st === 'design' || st === 'permit') j.cur = { work: 40, progress: 0, active: true }; else { j.cur = null; j.h = [{ work: 40, progress: 0, active: true, done: false }]; } } return s; };
+      const a = make(), b = make(), ra = E.followUp(a, 'A', T0, st), rb = E.heldClick(b, 'A', T0, st); eq(rb.ok, true, st + ' ' + rb.reason); near(rb.workDays, ra.workDays, st + ' at ' + sp); near(rb.workDays, 0.01 * sp * 1.2, st); }); });
+  });
+  test('holding: held clicks never take HP from an Escalation; without HP left they speed it up', function () {
+    const s = holdGame([{ id: 'A' }, { id: 'B' }], own1), j = boss(s, 'A', 50), was = JSON.stringify([j.hp, j.cur, s.special]);
+    for (let i = 0; i < 20; i++) eq(E.heldClick(s, 'A', T0, 'ce').ok, false); eq(JSON.stringify([j.hp, j.cur, s.special]), was, 'nothing about it changed'); eq(E.heldState(s, 'A', 'ce'), 'wait');
+    assert(E.followUp(s, 'A', T0, 'ce').hit > 0, 'a real click hits'); j.hp.ce.left = 0; eq(E.heldState(s, 'A', 'ce'), 'work'); const r = E.heldClick(s, 'A', T0, 'ce'); eq(r.ok, true); near(r.workDays, 0.01); eq(r.hit, undefined);
+  });
+  test('holding: held clicks never raise a Golden Job\'s multiplier; at its full multiplier they speed it up', function () {
+    const s = holdGame([{ id: 'A' }], own1), full = PM.config.special.golden.meter, j = gold(s, 'A', 100);
+    for (let i = 0; i < 20; i++) eq(E.heldClick(s, 'A', T0, 'ce').ok, false); eq(j.meter, 100); near(j.cur.progress, 0); assert(E.followUp(s, 'A', T0, 'ce').hit > 0 && j.meter > 100);
+    j.meter = full; const r = E.heldClick(s, 'A', T0, 'ce'); eq(r.ok, true); near(r.workDays, 0.01); eq(j.meter, full);
+  });
+  test('holding: Redline Party passes a held click on as work only', function () {
+    const party = PM.config.cardFamilies.find(function (f) { return (f.effects || []).some(function (e) { return e.type === 'chain'; }); }), stage = party.stage;
+    const make = function () { const s = holdGame([{ id: 'A' }, { id: 'B' }, { id: 'C' }, { id: 'D' }], own1); s.config.cardFamilies = clone(PM.config.cardFamilies); s.equipped.push({ familyId: party.id, rarity: 'S' });
+      s.jobs.forEach(function (j) { j.stage = stage; j.cur = { work: 40, progress: 0, active: true }; }); return s; };
+    const s = make(), hp = boss(s, 'B', 50), up = gold(s, 'C', 100); eq(E.cardSum(s, 'click', 'chain', stage) >= 3, true, 'it reaches three more Jobs');
+    const r = E.heldClick(s, 'A', T0, stage); eq(r.ok, true, r.reason); assert(r.workDays > 0); eq((r.also || []).map(function (x) { return x.jobId; }).join(), 'D', 'only the normal Job gets it'); assert(E.jobById(s, 'D').cur.progress > 0);
+    eq(hp.hp[stage].left, 50); eq(up.meter, 100); near(hp.cur.progress, 0); near(up.cur.progress, 0);
+    hp.hp[stage].left = 0; up.meter = PM.config.special.golden.meter; const r2 = E.heldClick(s, 'A', T0, stage); eq(r2.also.map(function (x) { return x.jobId + (x.hit ? '!' : ''); }).sort().join(), 'B,C,D', 'with nothing to hit they all get work'); eq(up.meter, PM.config.special.golden.meter);
+    const t = make(); boss(t, 'B', 50); gold(t, 'C', 100); eq(E.followUp(t, 'A', T0, stage).also.map(function (x) { return x.jobId + (x.hit ? '!' : ''); }).sort().join(), 'B!,C!,D', 'a real click still hits them');
+  });
+  test('holding: held clicks never hit a Rework or fill the “Bring in a Job” pad', function () {
+    const s = padGame({ 'ce-intake-calls': 4, 'construction-steady-hand': 4, 'construction-next-in-line': 1 }); eq(E.padView(s).n, 0); s.jobs.concat([{ id: 'x' }]).forEach(function (j) { E.heldClick(s, j.id, T0, 'ce'); }); eq(E.padView(s).n, 0); eq(s.intake.meter, 0);
+    const w = holdGame([{ id: 'A' }], own1); w.special.rework = { jobId: 'Z', name: 'Z', passings: 90, hits: 20, left: 20, ms: 9000, leftMs: 9000, stage: 'ce' }; const was = JSON.stringify(w.special.rework);
+    for (let i = 0; i < 5; i++) { E.heldClick(w, 'A', T0, 'ce'); eq(E.heldClick(w, 'Z', T0, 'ce').ok, false); } eq(JSON.stringify(w.special.rework), was); assert(E.jobById(w, 'A').cur.progress > 0, 'the held Job goes on');
+  });
+  test('holding: the hold belongs to the Job: it waits while paused, stopped or without a slot, and is over when the Job leaves the milestone', function () {
+    const s = holdGame([{ id: 'A' }, { id: 'B' }], own1); eq(E.heldState(s, 'A', 'ce'), 'work'); E.pause(s, T0); eq(E.heldState(s, 'A', 'ce'), 'wait'); eq(E.heldClick(s, 'A', T0, 'ce').ok, false); E.resume(s, T0); eq(E.heldState(s, 'A', 'ce'), 'work');
+    const j = E.jobById(s, 'A'); j.cur.active = false; eq(E.heldState(s, 'A', 'ce'), 'wait'); j.cur.active = true; j.cur.progress = j.cur.work - 0.001; eq(E.heldClick(s, 'A', T0, 'ce').ok, true); eq(j.stage, 'design'); eq(E.heldState(s, 'A', 'ce'), 'gone'); eq(E.heldClick(s, 'A', T0, 'ce').ok, false, 'not on it in Design'); eq(E.heldState(s, 'none', 'ce'), 'gone');
+  });
+  test('holding: Next in Line: the first working Job of that milestone, never one that only real clicks count on', function () {
+    const s = holdGame([{ id: 'A' }, { id: 'B' }, { id: 'C' }], own1); eq(E.nextToHold(s, 'ce').id, 'A'); boss(s, 'A', 50); eq(E.nextToHold(s, 'ce').id, 'B'); gold(s, 'B', 0); eq(E.nextToHold(s, 'ce').id, 'C'); E.jobById(s, 'C').cur.active = false; eq(E.nextToHold(s, 'ce'), null); E.jobById(s, 'A').hp.ce.left = 0; eq(E.nextToHold(s, 'ce').id, 'A'); eq(E.nextToHold(s, 'design'), null);
+  });
+  test('holding: the unlocks: four levels and one, never more; the main line goes on as before; their texts', function () {
+    const s = treeGame(null, null, 1e6); eq(TT.canBuy(s, STEADY).reason, 'Needs Foreman Calls first.'); ownPath(s, 'construction-foreman-calls'); eq(TT.cost(s, STEADY), 2700, '900 x 1.5^2 x 1.1^3, as any square at its position');
+    for (let i = 1; i <= 4; i++) eq(E.buyUnlock(s, STEADY).level, i); eq(E.buyUnlock(s, STEADY).ok, false, 'never a 5th'); eq(E.buyUnlock(s, NEXT).level, 1); eq(E.buyUnlock(s, NEXT).ok, false, 'one level');
+    s.tree.levels['construction-start'] = 3; eq(TT.cap(s, STEADY) + ',' + TT.cap(s, NEXT), '4,1', 'nothing raises them'); eq(TT.node('construction-second-crew-truck').needs, 'construction-foreman-calls');
+    assert(/2, 3, 4, then 5 times a second/.test(TT.effectText(TT.node(STEADY), s)), TT.effectText(TT.node(STEADY), s)); eq(TT.effectText(TT.node(NEXT), s), 'When the Job you are holding leaves the milestone, your hold moves on to the next working Job there.');
+  });
+  test('save: a 21.0 (v12) save: the numbers of a held press come in, held clicks start at none, every unlock and the rest of the game stay; damaged data is refused', function () {
+    const s = E.newRun(PM.config, { seed: 9 }); E.pickOpening(s, 0); Object.assign(s.tree.levels, { 'construction-start': 2, 'construction-tool-trailer': 2, 'construction-foreman-calls': 3, 'construction-second-crew-truck': 1, 'construction-single-drop-crew': 2 });
+    const e = JSON.parse(saveText(s)); e.version = 12; e.build = '21'; e.run.build = '21'; delete e.state.config.hold; delete e.state.stats.input.held; const was = clone(e.state);
+    const p = PM.save.parseSave(JSON.stringify(e)); eq(p.ok, true, p.reason); eq(p.fromVersion, 12); eq(p.envelope.version, 13); eq(p.envelope.run.build, '21'); const now = clone(p.envelope.state);
+    eq(JSON.stringify(now.config.hold), JSON.stringify(PM.config.hold)); eq(now.stats.input.held, 0); eq(JSON.stringify(now.tree), JSON.stringify(was.tree)); delete now.config.hold; delete now.stats.input.held; eq(JSON.stringify(now), JSON.stringify(was), 'nothing else changed');
+    [function (z) { delete z.config.hold; }, function (z) { z.config.hold.perSecond = [2]; }, function (z) { z.config.hold.perSecond[0] = 999; }, function (z) { z.tree.levels['construction-steady-hand'] = 5; }, function (z) { z.tree.levels['construction-next-in-line'] = 2; }].forEach(function (f, i) { const bad = JSON.parse(saveText(s)); f(bad.state); eq(PM.save.parseSave(JSON.stringify(bad)).ok, false, 'damage ' + (i + 1)); });
   });
 
   return { run: run };

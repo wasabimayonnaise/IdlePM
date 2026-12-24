@@ -368,6 +368,15 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .q-top { display: flex; align-items: baseline; gap: 6px; font: 700 11px/1 var(--font-mono); white-space: nowrap; }
 .q-num { color: var(--ink-dim); }
 .qtile .tile-id { color: var(--ink-dim); }
+/* Holding (Build 22): the held tile, while held clicks land on it. */
+.job .tile.held, .job .tile.held:active:not([aria-disabled="true"]) { box-shadow: var(--pressed), 0 0 0 2px #fff, var(--glow-brand); transform: translateY(2px); }
+/* The "i" of a working tile, beside the Job number, on touch screens only: an 18px ring in a 44px touch area. */
+.tile-info { display: none; position: absolute; z-index: 4; left: 74px; top: -6px; width: 44px; height: 44px; padding: 0; border: 0; background: none; box-shadow: none; clip-path: none; color: var(--ink); font: 700 12px/18px var(--font-mono); touch-action: manipulation; }
+.tile-info::before { content: ''; position: absolute; inset: 11px; border: 1px solid var(--ink-muted); border-radius: 50%; }
+.tile-info.wide { left: 136px; } /* a returned Job's number is longer */
+.job.has-grip > .tile-info { margin-left: 17px; } /* the grip moves the tile's words */
+.job:is(.sp-boss, .sp-gold) .tile-info { top: 20px; } /* under the strip */
+@media (pointer: coarse) { .tile-info { display: block; } }
 .q-pass { margin-left: auto; color: var(--ink-muted); }
 .q-pass small { font-weight: 400; font-size: 9px; color: var(--ink-dim); margin-left: 2px; }
 .qtile .t-name { font-size: 11px; line-height: 14px; color: var(--ink-dim); }
