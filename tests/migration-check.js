@@ -78,8 +78,18 @@ for (const [dir, name] of [].concat(...dirs.map((d) => fs.readdirSync(d).filter(
     const y = SV.loadEnvelope(SV.parseSave(text).envelope, 0).state, last = y.config.months.length * y.config.weeksPerMonth;
     Object.assign(y, { week: last, simMs: 0, phase: 'recap', paused: false, runComplete: true, issue: null }); y.runTotals.rawPassings = 1e6;
     const r = E.startNextYear(y), list = r.ok ? [].concat(...Object.values(y.schedule).map((w) => [].concat(...w.map((b) => b.jobs)))) : [];
-    ok(r.ok && list.reduce((n, d) => n + d.passings, 0) === C.jobRules.total && list.every((d) => d.load && d.lines) && !y.config.nextYear && c.nextYear.cards.every((f) => JSON.stringify(y.config.cardFamilies.find((x) => x.id === f.id)) === JSON.stringify(f)),
-      'its next year has ' + list.length + ' new Jobs of ' + C.jobRules.total + ' passings' + (r.ok ? '' : ': ' + r.reason));
+    ok(r.ok && list.reduce((n, d) => n + d.passings, 0) === E.yearTotal(y) && list.every((d) => d.load && d.lines) && !y.config.nextYear && c.nextYear.cards.every((f) => JSON.stringify(y.config.cardFamilies.find((x) => x.id === f.id)) === JSON.stringify(f)),
+      'its next year has ' + list.length + ' new Jobs of ' + E.yearTotal(y) + ' passings' + (r.ok ? '' : ': ' + r.reason));
+  }
+  if (env0.version === 11) {
+    // Build 21: the year under way keeps its goal and its Jobs, and every bought unlock its place; the next year grows by this build's rules.
+    const a = env0.state, goals = (s) => s.config.months.map((m) => m.target).join();
+    ok(goals(st) === goals(a) && JSON.stringify(st.schedule) === JSON.stringify(a.schedule) && JSON.stringify(st.jobs) === JSON.stringify(a.jobs), 'the year keeps its goal of ' + E.fiscalYearView(st).target + ', its ' + st.jobs.length + ' Jobs and the ones to come');
+    ok(JSON.stringify(st.tree) === JSON.stringify(a.tree) && Object.keys(a.tree.levels).every((id) => E.tree.node(id)), 'the tech tree as bought: ' + JSON.stringify(st.tree.levels));
+    const y = SV.loadEnvelope(SV.parseSave(text).envelope, 0).state, was = E.scheduledJobs(y.schedule), goal = E.fiscalYearView(y).target;
+    Object.assign(y, { week: E.totalWeeks(y), simMs: 0, phase: 'recap', paused: false, runComplete: true, issue: null }); y.runTotals.rawPassings = 1e6;
+    const r = E.startNextYear(y), n = E.scheduledJobs(y.schedule);
+    ok(r.ok && r.goal === Math.round(goal * 1.15 / 10 + 1e-9) * 10 && n === Math.round(was * 1.12), 'the next year asks ' + r.goal + ' and has ' + n + ' scheduled Jobs (' + was + ' this year)');
   }
   // Build 18 step 2: every template and an open issue use the new effect kinds (a v9 save from step 1 gets them as it loads).
   const OLD_KINDS = ['addWork', 'addLaterWork', 'tempSlots', 'passingsPct', 'reworkTo', 'divert'];

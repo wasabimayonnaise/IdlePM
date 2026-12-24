@@ -2358,12 +2358,13 @@
       const met = state.monthResults.filter(function (x) { return x.met; }).length;
       const spec = { id: 'recap', label: 'Year result', title: 'Year ' + year.year + ' closed', counter: counter('Months met', met + ' / ' + state.monthResults.length) };
       const cell = function (label, value) { return '<span><span class="label">' + label + '</span>' + value + '</span>'; };
-      const g = state.config.years, over = Math.max(0, year.raw - year.target);
+      const g = state.config.years, pct = function (x) { return Math.round((x - 1) * 100) + '%'; };
       // A won year offers the next one (goal growth from config.years); a missed year ends the Project.
       const next = year.won
         ? '<div class="next-year" data-test="next-year"><h3>Year ' + (year.year + 1) + '</h3>' +
           '<p>Goal: <b class="gold" data-test="next-year-goal">' + fmt(year.nextGoal) + '</b> raw passings <span class="meta">(' + fmt(year.target) + ' × ' + g.goalGrowth +
-          ' + ' + (g.overshootShare * 100) + '% of the ' + fmt(over) + ' you beat it by, rounded to ' + g.roundTo + ')</span></p>' +
+          ', rounded to ' + g.roundTo + ')</span></p>' +
+          '<p data-test="next-year-jobs">More work comes in too: ' + pct(g.jobsGrowth) + ' more scheduled Jobs than this year, with ' + pct(g.passingsGrowth) + ' more passings in all.</p>' +
           '<p>The twelve monthly goals grow by the same factor. Your bonus bank (<b>' + fmt(state.bonusBank) + '</b>), tokens and unfinished Jobs carry over. ' +
           '<b>Perks reset:</b> every equipped card is cleared, and an opening draft follows, as before Year 1.</p></div>'
         : '<p data-test="project-ended"><b>A missed year ends the Project.</b> A new run starts again at Year 1 with the base goals and an empty bonus bank.</p>';

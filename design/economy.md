@@ -39,10 +39,11 @@ Agreed in design chat, Dec 5, 2026. This is the reference for the economy build 
 
 ### Goal growth
 
-- Next year's goal = **last goal × 1.3 + half of what you beat it by**.
-  - Example: a 53,900 goal beaten by 6,000 gives 70,070 + 3,000 = **73,070**.
+- Next year's goal = **last goal × 1.15**, rounded to 10, however far the year was beaten *(21.0; until then × 1.3 plus half of the overshoot)*.
+  - 53,900, then **61,990**, then **71,290**.
 - Monthly base goals scale by the same factor, keeping their shape.
-- *(Balance)* The 1.3 factor and the half-overshoot share.
+- More work comes in as well: each year has **12% more scheduled Jobs** than the last, and their passings add up to **20% more**: 46,500, then 55,800, then 66,960. Sizes keep the same spread, so small Jobs still come.
+- *(Balance)* All three factors: `config.years`.
 
 ### Tokens
 

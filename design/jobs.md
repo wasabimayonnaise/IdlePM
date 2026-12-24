@@ -19,12 +19,12 @@ Being sent back to Design by an issue never hides what is already known. A Job t
 
 - The seed and the year number make the year, so Year 2 differs from Year 1.
 - Number of Jobs and their arrival times: as in 19.0.
-- **Every year's scheduled Jobs add up to 46,500 passings**, within rounding. The seed decides the sizes, the mix and the busy months, never the total.
+- **Year 1's scheduled Jobs add up to 46,500 passings**, within rounding; each later year's to 20% more (46,500, then 55,800, then 66,960). A later year has 12% more scheduled Jobs than the one before *(21.0)*. The seed decides the sizes, the mix and the busy months, never the total.
 - Year character, drawn once a year: `big` 0 to 1, `swing` 0 to 1, `wave` 0 to 12 months.
 - Housings, by weight: 1: 65, 2: 24 x m, 3: 9 x m, 4: 2 x m, with m = 0.7 to 1.3 from `big`.
 - Passings per housing: log-normal, mean 105, sigma 0.75 / 0.45 / 0.33 / 0.30 for 1 / 2 / 3 / 4 housings, kept within 12 to 420.
 - Busy months: x (1 + s x sin((week / 48 x 2 + wave / 6) x pi)), s = 0.05 to 0.35 from `swing`; after week 40, s x 0.3.
-- Then all Jobs are scaled by one factor to reach the total. At least 8 passings a Job.
+- Then all Jobs are scaled by one factor to reach the year's total. At least 8 passings a Job.
 - A Job's passings are split over its housings, each 0.8 to 1.2 of an even share.
 - Reserve intake Jobs: 70% one housing, 30% two; 80 to 150 passings a housing. Starter Jobs: 57 to 133 a housing, work x0.7 as today.
 
@@ -122,4 +122,4 @@ Year 1, goal unchanged at 53,900: a player who clicks some of the time wins abou
 
 Measured on seeds 1 to 200 with the good player and the factor at 0.938 (`node tests/sim-jobs.js`): 81.5% of the years won clicking distracted, 41.5% without clicks. The two aims pull against each other: 0.94 gives 79.0% and 38.0%, 0.93 gives 84.0% and 46.0% (chance alone moves each by about 3 points).
 
-**Decided for 20.0:** the factor stays 0.938. Year 2 keeps the same 46,500 scheduled passings and its goal as it is; both wait for the next step (Year 2 and the tech tree).
+**Decided for 20.0:** the factor stays 0.938.

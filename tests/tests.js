@@ -1517,21 +1517,19 @@
     eq(PM.stats.snapshot(s, E).clicks.crew, 3); eq(win.length, 3);
   });
 
-  test('years: next goal = goal x 1.3 + 0.5 x overshoot, rounded to 10 (53,900 beaten by 6,000 -> 73,070); months scale by the same factor and keep their shape', function () {
-    eq(PM.config.years.goalGrowth, 1.3); eq(PM.config.years.overshootShare, 0.5);
+  test('years: next goal = goal x 1.15, rounded to 10, however far it was beaten (53,900 -> 61,990 -> 71,290); months scale by the same factor and keep their shape', function () {
+    eq(JSON.stringify(PM.config.years), JSON.stringify({ goalGrowth: 1.15, jobsGrowth: 1.12, passingsGrowth: PM.config.years.passingsGrowth, roundTo: 10 }), 'no share of the overshoot any more');
     const s = E.newRun(PM.config, { seed: 1 }); s.runComplete = true; s.phase = 'recap';
     const base = s.config.months.map(function (m) { return m.target; });
     eq(base.reduce(function (a, b) { return a + b; }, 0), 53900);
-    s.runTotals.rawPassings = 59900;
-    eq(E.nextYearGoal(s), 73070, '53,900 x 1.3 + 0.5 x 6,000');
-    eq(E.fiscalYearView(s).nextGoal, 73070);
-    s.runTotals.rawPassings = 53900; eq(E.nextYearGoal(s), 70070, 'beaten by 0: x 1.3 only');
-    s.runTotals.rawPassings = 53911; eq(E.nextYearGoal(s), 70080, '70,075.5 rounds to 70,080');
-    const t = E.scaledMonthTargets(s, 73070);
-    eq(t.reduce(function (a, b) { return a + b; }, 0), 73070, 'months add up to the year goal exactly');
+    [53900, 53911, 59900, 90000].forEach(function (raw) { s.runTotals.rawPassings = raw; eq(E.nextYearGoal(s), 61990, 'beaten with ' + raw + ': 61,985 rounds to 61,990'); });
+    eq(E.fiscalYearView(s).nextGoal, 61990);
+    const three = clone(s); eq(E.startNextYear(three).goal, 61990); Object.assign(three, { phase: 'recap', runComplete: true }); three.runTotals.rawPassings = 80000; eq(E.startNextYear(three).goal, 71290, 'Year 3: 71,288.5 rounds to 71,290');
+    const t = E.scaledMonthTargets(s, 61990);
+    eq(t.reduce(function (a, b) { return a + b; }, 0), 61990, 'months add up to the year goal exactly');
     t.forEach(function (v, i) {
       eq(v % 10, 0, 'rounded to 10');
-      assert(Math.abs(v - base[i] * 73070 / 53900) <= 15, s.config.months[i].name + ' scaled by the same factor: ' + v);
+      assert(Math.abs(v - base[i] * 61990 / 53900) <= 15, s.config.months[i].name + ' scaled by the same factor: ' + v);
     });
     const order = function (a) { return a.map(function (v, i) { return i; }).sort(function (x, y) { return a[y] - a[x] || x - y; }).join(); };
     eq(order(t), order(base), 'same shape: months keep their order by size');
@@ -1565,20 +1563,20 @@
     const payouts = raws.reduce(function (a, r) { return a + Math.max(0, r - 1000); }, 0);
     eq(payouts, 1100, 'payouts: only the raw over each month\'s goal (the 900 month pays nothing and takes nothing)');
     eq(s.bonusBank, 120 + 1100, 'card bonus + month-end payouts'); eq(s.runTotals.bonusPassings, 1220);
-    eq(year.nextGoal, 16100, '12,000 x 1.3 + 0.5 x 1,000');
+    eq(year.nextGoal, 13800, '12,000 x 1.15');
     const long = E.jobById(s, 'LONG'), work = long.cur.progress, arrived = long.arrivedAbs;
     const tokens = s.tokens, rng = JSON.stringify(s.rng);
     eq(E.startNextYear(clone(s)).ok, true);
     const r = E.startNextYear(s);
-    eq(r.ok, true); eq(r.year, 2); eq(r.goal, 16100);
+    eq(r.ok, true); eq(r.year, 2); eq(r.goal, 13800);
     eq(s.year, 2); eq(s.week, 1); eq(s.phase, 'opening', 'an opening draft first'); eq(s.runComplete, false); eq(s.recap, null);
     eq(s.bonusBank, 1220, 'the bank carries over'); eq(s.runTotals.rawPassings, 0); eq(s.runTotals.bonusPassings, 0); eq(s.totals.rawPassings, 0);
     eq(s.monthResults.length, 0); eq(s.settlements.length, 0);
     eq(s.equipped.length, 0, 'perks reset'); eq(s.tokens, tokens, 'tokens kept');
     Object.keys(s.rng).forEach(function (k) { if (k !== 'arrivals' && k !== 'opening') eq(s.rng[k], JSON.parse(rng)[k], k + ' stream continues untouched'); });
     assert(s.rng.arrivals !== JSON.parse(rng).arrivals && s.schedule[1], 'the arrivals stream continues into the new year\'s schedule');
-    eq(s.config.months.reduce(function (a, m) { return a + m.target; }, 0), 16100, 'months add up to the new goal');
-    eq(E.monthView(s).target, s.config.months[0].target); eq(E.fiscalYearView(s).target, 16100); eq(E.fiscalYearView(s).year, 2);
+    eq(s.config.months.reduce(function (a, m) { return a + m.target; }, 0), 13800, 'months add up to the new goal');
+    eq(E.monthView(s).target, s.config.months[0].target); eq(E.fiscalYearView(s).target, 13800); eq(E.fiscalYearView(s).year, 2);
     eq(s.pastYears.length, 1); eq(s.pastYears[0].year, 1); eq(s.pastYears[0].goal, 12000); eq(s.pastYears[0].raw, 13000); eq(s.pastYears[0].bonus, 1220);
     const kept = E.jobById(s, 'LONG');
     eq(kept.cur.progress, work, 'unfinished Job keeps its work'); eq(kept.arrivedAbs, arrived - 12 * W(s), 'its arrival moves back one year');
@@ -2663,18 +2661,18 @@
     if (build === undefined) delete e.run.build; else e.run.build = build;
     return e;
   }
-  test('save: run metadata records the build the run started in (Build 20), kept when continued (a Build 10 run stays Build 10); older saves without it load as "unknown"', function () {
+  test('save: run metadata records the build the run started in (Build 21), kept when continued (a Build 10 run stays Build 10); older saves without it load as "unknown"', function () {
     const s = E.newRun(uiCfg(), { seed: 21, weekSeconds: 60 });
     E.pickOpening(s, 0);
-    eq(PM.save.BUILD, '20', 'current build'); eq(PM.save.VERSION, 11, 'format version');
+    eq(PM.save.BUILD, '21', 'current build'); eq(PM.save.VERSION, 12, 'format version');
     const meta = Object.assign({}, RUN_META, { build: PM.save.BUILD });
     const p = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, meta, null, SAVE_AT)));
-    eq(p.ok, true, p.reason); eq(p.envelope.version, PM.save.VERSION); eq(p.envelope.run.build, '20');
+    eq(p.ok, true, p.reason); eq(p.envelope.version, PM.save.VERSION); eq(p.envelope.run.build, '21');
     const L = PM.save.loadEnvelope(p.envelope, 0);
-    eq(L.run.build, '20', 'continued run keeps it');
-    eq(PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L.state, L.run, null, SAVE_AT))).envelope.run.build, '20', 'and saves it again unchanged');
+    eq(L.run.build, '21', 'continued run keeps it');
+    eq(PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L.state, L.run, null, SAVE_AT))).envelope.run.build, '21', 'and saves it again unchanged');
     const old = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, Object.assign({}, RUN_META, { build: '10' }), null, SAVE_AT)));
-    eq(PM.save.loadEnvelope(old.envelope, 0).run.build, '10', 'a run started in Build 10 keeps Build 10 when continued in Build 20');
+    eq(PM.save.loadEnvelope(old.envelope, 0).run.build, '10', 'a run started in Build 10 keeps Build 10 when continued in Build 21');
     const q = PM.save.parseSave(JSON.stringify(asV1(s)));
     eq(q.ok, true, q.reason); eq(q.migrated, true); eq(q.envelope.run.build, 'unknown', 'a save from before the field');
     eq(PM.save.summarize(q.envelope).build, 'unknown');
@@ -2686,7 +2684,7 @@
     const NT = PM.stats.NOT_TRACKED;
     const s = savePlayYear(6, { weeks: 6 }).state;
     const p = PM.save.parseSave(JSON.stringify(asV1(s, '9')));
-    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.fromVersion, 1); eq(p.envelope.version, 11, 'v1 -> v2 -> ... -> v10 -> v11');
+    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.fromVersion, 1); eq(p.envelope.version, 12, 'v1 -> v2 -> ... -> v11 -> v12');
     eq(p.envelope.run.build, '9', 'a migrated run keeps its original build');
     const L = PM.save.loadEnvelope(p.envelope, 0);
     ['sim', 'perks', 'input'].forEach(function (k) { eq(L.state.stats[k], NT, k + ' not tracked (not zero)'); });
@@ -2834,7 +2832,9 @@
 
   // ---------- stats and history ----------
   const fnv = function (str) { let h = 0x811c9dc5; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16).padStart(8, '0') + ':' + str.length; };
-  const outcome = function (s) { const e = PM.save.encodeState(s); delete e.stats; return fnv(JSON.stringify(e)); };
+  // An encoded state as Build 20 wrote it: its rule for the next year's goal, which only startNextYear reads.
+  const asBuild20 = function (e) { e.config.years = { goalGrowth: 1.3, overshootShare: 0.5, roundTo: 10 }; return e; };
+  const outcome = function (s) { const e = PM.save.encodeState(s); delete e.stats; return fnv(JSON.stringify(asBuild20(e))); };
   const iso = function (t) { return new Date(t).toISOString(); };
 
   // bare: without the special stream, for a run with Special Jobs off (every other stream must be as recorded before them).
@@ -2854,7 +2854,7 @@
     const plain = savePlayYear(YEAR_SEED, { cfg: function (c) { yearCfg(c); c.special.on = false; delete c.jobRules; c.cardFamilies = PM.save.cards19(); } }).state;
     eq(play(plain, true), '9c97ca98:233101', 'scripted year, seed 4, special=0');
     const bare = PM.save.encodeState(plain); delete bare.stats; delete bare.special; delete bare.config.special; delete bare.rng.special;
-    eq(fnv(JSON.stringify(bare)), '31be0662:783324', 'the whole state, special=0');
+    eq(fnv(JSON.stringify(asBuild20(bare))), '31be0662:783324', 'the whole state, special=0');
     eq(play(AP.playRun(E, off, { seed: 7, strategy: 'mixed-plus' }).state, true), '83f948b4:240513', 'autoplay mixed-plus, seed 7, special=0');
     eq(play(AP.playRun(E, off, { seed: 3, strategy: 'passive' }).state, true), '444b7a4f:212671', 'autoplay passive, seed 3, special=0');
     eq(play(AP.playRun(E, rules19(), { seed: 7, strategy: 'mixed-plus' }).state), '95f6faf1:231077', 'autoplay mixed-plus, seed 7');
@@ -2938,7 +2938,7 @@
     eq(play(AP.playRun(E, off, { seed: 7, strategy: 'mixed-plus' }).state, true), '2b239e13:239251', 'autoplay mixed-plus, seed 7, special=0');
     eq(play(AP.playRun(E, off, { seed: 3, strategy: 'passive' }).state, true), 'c02e71c0:222461', 'autoplay passive, seed 3, special=0');
     const bare = PM.save.encodeState(plain); delete bare.stats; delete bare.special; delete bare.config.special; delete bare.rng.special;
-    eq(fnv(JSON.stringify(bare)), '150edc7b:796198', 'the whole state, special=0, without the new fields');
+    eq(fnv(JSON.stringify(asBuild20(bare))), '150edc7b:796198', 'the whole state, special=0, without the new fields');
     eq(play(control().state), '459c3017:215814', 'scripted year, seed 4');
     eq(play(AP.playRun(E, PM.config, { seed: 7, strategy: 'mixed-plus' }).state), '97abbc6b:232666', 'autoplay mixed-plus, seed 7');
     // And the whole state (stats left out) as Build 15 records it, so any later change shows up here. Re-recorded in Build 15:
@@ -8219,11 +8219,11 @@
   });
 
   // ---------- Build 20: how Jobs are made and what is known of them (design/jobs.md) ----------
-  const yearOf = function (seed, year, cfg) { const s = E.newRun(cfg || PM.config, { seed: seed }); if (year) { s.year = year; s.schedule = E.buildSchedule(s); } return s; };
+  const yearOf = function (seed, year, cfg) { const s = E.newRun(cfg || PM.config, { seed: seed }); while (year && s.year < year) { Object.assign(s, { phase: 'recap', runComplete: true }); s.runTotals.rawPassings = 1e6; E.startNextYear(s); } return s; };
   const scheduled = function (s) { return Object.keys(s.schedule).reduce(function (l, w) { s.schedule[w].forEach(function (b) { l = l.concat(b.jobs); }); return l; }, []); };
   const sum = function (l) { return l.reduce(function (a, b) { return a + b; }, 0); };
   const yearText = function (s) { return JSON.stringify([s.schedule, s.jobs.map(function (j) { return [j.passings, j.lines, j.load, j.made]; })]); };
-  test('jobs: on 200 seeds every year\'s scheduled Jobs add up to exactly 46,500, each housing a fair part, 1 to 4 housings, loads and lines in range', function () {
+  test('jobs: on 200 seeds Year 1\'s scheduled Jobs add up to exactly 46,500, each housing a fair part, 1 to 4 housings, loads and lines in range', function () {
     const r = PM.config.jobRules, count = [0, 0, 0, 0], lines = {}; let jobs = 0, noLoad = 0, shares = [];
     for (let seed = 1; seed <= 200; seed++) {
       const list = scheduled(yearOf(seed)); let multi = 0;
@@ -8244,12 +8244,35 @@
     eq(Object.keys(lines).sort().join(), 'aerial,both,underground'); near(lines.aerial / lines.underground, 1, 'as many aerial as underground', 0.05);
     assert(Math.max.apply(null, shares) - Math.min.apply(null, shares) > 0.1, 'some years have many more multi-housing Jobs than others');
   });
+  test('years: Year 1 is exactly Build 20\'s on 200 seeds (Jobs, their make-up and numbers, the Special Jobs\' weeks, every random stream)', function () {
+    const streams = ['arrivals', 'issues', 'draft', 'opening', 'risk', 'reroll', 'scope', 'reserve', 'reserveBase', 'ends', 'cards', 'special'], parts = [];
+    for (let seed = 1; seed <= 200; seed++) {
+      const s = yearOf(seed);
+      parts.push(fnv(JSON.stringify([s.schedule, s.jobs, s.special.plan, s.config.months, s.nextId, streams.map(function (k) { return s.rng[k]; })])));
+    }
+    eq(fnv(parts.join()), '2944c67b:3199', 'as recorded with release 20.0');
+  });
+  test('years: on 60 seeds every later year has 12% more scheduled Jobs than the last and its own total (46,500, then x passingsGrowth), numbered as they arrive, with small Jobs still coming', function () {
+    const g = PM.config.years, share = [0, 0, 0, 0];
+    for (let seed = 1; seed <= 60; seed++) {
+      let before = 0;
+      for (let y = 1; y <= 4; y++) {
+        const s = yearOf(seed, y), list = scheduled(s), pass = list.map(function (d) { return d.passings; }), at = 'seed ' + seed + ' year ' + y;
+        eq(sum(pass), Math.round(46500 * Math.pow(g.passingsGrowth, y - 1)), at + ': passings');
+        if (y > 1) eq(list.length, Math.round(before * g.jobsGrowth), at + ': Jobs');
+        const ids = list.map(function (d) { return +d.id.slice(4); }); eq(ids.every(function (n, i) { return !i || n === ids[i - 1] + 1; }), true, at + ': numbered in order'); eq(s.nextId, ids[ids.length - 1] + 1, at + ': the next number');
+        Object.keys(s.schedule).forEach(function (w) { const n = s.schedule[w].reduce(function (a, b) { return a + b.jobs.length; }, 0); if (n < s.config.arrivals.minJobsPerWeek) throw new Error(at + ': ' + n + ' Jobs in week ' + w); });
+        share[y - 1] += pass.filter(function (p) { return p <= 60; }).length / pass.length / 60; before = list.length;
+      }
+    }
+    assert(share[0] > 0.12 && share[3] > 0.7 * share[0], 'Jobs of 60 passings or fewer, by year: ' + share.map(function (x) { return (100 * x).toFixed(1) + '%'; }).join(', '));
+  });
   test('jobs: the same seed always makes the same year, whatever the player does; Year 2 is another year; another seed too', function () {
     [1, 4, 77].forEach(function (seed) {
       eq(yearText(yearOf(seed)), yearText(yearOf(seed)), 'seed ' + seed + ' twice');
       assert(yearText(yearOf(seed)) !== yearText(yearOf(seed + 1)), 'another seed');
       const a = yearOf(seed), b = yearOf(seed, 2), pass = function (s) { return scheduled(s).map(function (d) { return d.passings; }).join(); };
-      assert(pass(a) !== pass(b) && JSON.stringify(E.yearCharacter(a)) !== JSON.stringify(E.yearCharacter(b)), 'Year 2 differs from Year 1'); eq(sum(scheduled(b).map(function (d) { return d.passings; })), 46500, 'and has the same total');
+      assert(pass(a) !== pass(b) && JSON.stringify(E.yearCharacter(a)) !== JSON.stringify(E.yearCharacter(b)), 'Year 2 differs from Year 1'); eq(sum(scheduled(b).map(function (d) { return d.passings; })), E.yearTotal(b), 'and has its own total');
     });
     // Two ways to play the same seed: every scheduled Job that arrived in both is the same Job, to its permits.
     const cfg = clone(PM.config); cfg.special.on = false;
@@ -8381,10 +8404,10 @@
         else if (s.phase === 'friday') E.endWeek(s); else if (s.phase === 'draft') pickAny(s); else if (s.phase === 'ready') E.startWeek(s, t); else if (s.runComplete) break; else E.continueToNextMonth(s);
       } return t; };
     const a = make(); let t = run(a.s, a.t, [10, 0.4]); E.pause(a.s, t);
-    const e = JSON.parse(saveText(a.s)); e.version = 10; e.build = '19'; e.run.build = '19'; e.state.config.followUp.workDaysPerClickAt1x = 0.002;
-    const p = PM.save.parseSave(JSON.stringify(e)); eq(p.ok, true, p.reason); eq(p.fromVersion, 10); eq(p.envelope.version, 11); eq(p.envelope.run.build, '19', 'the run keeps its build');
+    const e = JSON.parse(saveText(a.s)); asBuild20(e.state); e.version = 10; e.build = '19'; e.run.build = '19'; e.state.config.followUp.workDaysPerClickAt1x = 0.002;
+    const p = PM.save.parseSave(JSON.stringify(e)); eq(p.ok, true, p.reason); eq(p.fromVersion, 10); eq(p.envelope.version, PM.save.VERSION); eq(p.envelope.run.build, '19', 'the run keeps its build');
     // Nothing else of the run changes: not one setting is lost (the page's own autoWeekReport among them), added or replaced.
-    const was = clone(e.state), now = clone(p.envelope.state); eq(was.config.autoWeekReport, true); delete now.config.nextYear; now.config.followUp.workDaysPerClickAt1x = 0.002; eq(JSON.stringify(now), JSON.stringify(was), 'the rest of the run as it was');
+    const was = clone(e.state), now = clone(p.envelope.state); eq(was.config.autoWeekReport, true); delete now.config.nextYear; asBuild20(now); now.config.followUp.workDaysPerClickAt1x = 0.002; eq(JSON.stringify(now), JSON.stringify(was), 'the rest of the run as it was');
     const L = PM.save.loadEnvelope(p.envelope, t).state;
     eq(L.config.autoWeekReport, true); eq(L.config.followUp.workDaysPerClickAt1x, 0.01, 'the new click value'); eq(L.config.jobRules, undefined, 'the old Job rules'); assert(L.config.nextYear, 'the new ones wait');
     eq(JSON.stringify(PM.save.encodeState(L).jobs), JSON.stringify(e.state.jobs), 'every Job as it was'); eq(JSON.stringify(L.schedule), JSON.stringify(a.s.schedule), 'and every Job to come');
@@ -8393,11 +8416,22 @@
     E.resume(a.s, t); E.resume(L, t); run(a.s, t, [48, 2]); t = run(L, t, [48, 2]);
     eq(play(L), play(a.s), 'the rest of its year is the game it would have been'); eq(L.runComplete, true); eq(L.jobs.some(function (j) { return j.load; }), false, 'no new Jobs in it');
     const saved = reload(L, t); eq(JSON.stringify(saved.config.nextYear), JSON.stringify(L.config.nextYear), 'saved again, the new rules still wait');
-    const r = E.startNextYear(saved); eq(r.ok, true, r.reason); eq(saved.config.nextYear, undefined); eq(JSON.stringify(saved.config.jobRules), JSON.stringify(PM.config.jobRules)); eq(JSON.stringify(saved.config.cardFamilies), JSON.stringify(PM.config.cardFamilies), 'the cards by passings');
-    const list = scheduled(saved); eq(sum(list.map(function (d) { return d.passings; })), 46500, 'the next year has new Jobs'); assert(list.every(function (d) { return d.load && d.lines; }));
+    const before = E.scheduledJobs(saved.schedule), r = E.startNextYear(saved); eq(r.ok, true, r.reason); eq(saved.config.nextYear, undefined); eq(JSON.stringify(saved.config.jobRules), JSON.stringify(PM.config.jobRules)); eq(JSON.stringify(saved.config.cardFamilies), JSON.stringify(PM.config.cardFamilies), 'the cards by passings');
+    const list = scheduled(saved); eq(sum(list.map(function (d) { return d.passings; })), E.yearTotal(saved, 2), 'the next year has new Jobs'); eq(list.length, Math.round(before * 1.12), '12% more of them'); assert(list.every(function (d) { return d.load && d.lines; }));
     assert(saved.jobs.filter(function (j) { return j.stage !== 'cleared'; }).every(function (j) { return !j.load; }) , 'what came along from the old year stays an old Job'); eq(PM.save.parseSave(saveText(saved)).ok, true);
     // Damaged data is refused.
     const bad = JSON.parse(saveText(yearOf(4))); bad.state.jobs[0].load.push(1); eq(PM.save.parseSave(JSON.stringify(bad)).ok, false, 'a load too many'); const bad2 = JSON.parse(saveText(yearOf(4))); bad2.state.config.jobRules = {}; eq(PM.save.parseSave(JSON.stringify(bad2)).ok, false, 'broken rules');
+  });
+
+  test('save: a 20.0 (v11) save mid-year: the year keeps its goal, its Jobs and its unlocks; the next year follows the new goal and growth', function () {
+    const s = E.newRun(PM.config, { seed: 9 }); E.pickOpening(s, 0); s.bonusBank = 1e6; ['ce-start', 'ce-load-study-templates', 'ce-desk-follow-ups', 'ce-second-analyst'].forEach(function (id) { s.tree.levels[id] = 1; });
+    const e = JSON.parse(saveText(s)); asBuild20(e.state); e.version = 11; e.build = '20'; e.run.build = '20';
+    const p = PM.save.parseSave(JSON.stringify(e)); eq(p.ok, true, p.reason); eq(p.fromVersion, 11); eq(p.envelope.version, PM.save.VERSION);
+    const L = PM.save.loadEnvelope(p.envelope, 0).state;
+    eq(E.fiscalYearView(L).target, 53900); eq(JSON.stringify(L.schedule), JSON.stringify(s.schedule)); eq(JSON.stringify(L.tree.levels), JSON.stringify(s.tree.levels)); eq(JSON.stringify(L.config.years), JSON.stringify(PM.config.years));
+    const before = scheduled(L).length; Object.assign(L, { phase: 'recap', runComplete: true }); L.runTotals.rawPassings = 70000;
+    eq(E.startNextYear(L).goal, 61990, 'nothing for the overshoot'); eq(scheduled(L).length, Math.round(before * 1.12)); eq(sum(scheduled(L).map(function (d) { return d.passings; })), E.yearTotal(L, 2));
+    const bad = JSON.parse(saveText(s)); delete bad.state.config.years.jobsGrowth; eq(PM.save.parseSave(JSON.stringify(bad)).ok, false, 'a growth missing');
   });
 
   return { run: run };

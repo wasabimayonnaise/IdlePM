@@ -32,6 +32,7 @@
 // Version 11 (Build 20, new Jobs; design/jobs.md) has the rules a year's Jobs are made by (state.config.jobRules) and, on such a
 // Job: lines, load, housingsKnown, noPermit, and made (what Design and the permit review will find, until they do). A year begun
 // before it has none of them: it ends on the old Job rules, and state.config.nextYear holds what its next year starts with.
+// Version 12 (Build 21, later years) has the new growth from year to year (state.config.years).
 // The gameplay snapshot never holds timers, pointer, focus, hover or Crew Check-In state.
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
@@ -47,8 +48,8 @@
   'use strict';
 
   const FORMAT = 'idlepm-save';
-  const VERSION = 11;
-  const BUILD = '20';                  // game build; also recorded in each run's metadata when it starts
+  const VERSION = 12;
+  const BUILD = '21';                  // game build; also recorded in each run's metadata when it starts
   const KEYS = { run: 'idlepm:run', history: 'idlepm:history', historyDamaged: 'idlepm:history-damaged', lock: 'idlepm:lock', ping: 'idlepm:ping', probe: 'idlepm:probe' };
   const CHECKPOINT_MS = 5000;          // autosave interval while a week is running
   const MAX_IMPORT_CHARS = 20 * 1024 * 1024;
@@ -263,6 +264,13 @@
       const c = e.state.config, ids = Object.keys(jobCards19());
       c.followUp.workDaysPerClickAt1x = CFG.followUp.workDaysPerClickAt1x;
       c.nextYear = JSON.parse(JSON.stringify({ jobRules: CFG.jobRules, cards: CFG.cardFamilies.filter(function (f) { return ids.indexOf(f.id) >= 0; }) }));
+      return e;
+    },
+    // v11 (Build 20) -> v12 (Build 21): a year under way keeps its goal and its Jobs; the next one follows this build's rules,
+    // which are read only as it starts (engine startNextYear).
+    11: function (e) {
+      e.version = 12;
+      e.state.config.years = JSON.parse(JSON.stringify(CFG.years));
       return e;
     }
   };
@@ -495,7 +503,8 @@
     check(isInt(s.year, 1), 'the year number is invalid');
     check(typeof s.bonusBank === 'number' && isFinite(s.bonusBank) && s.bonusBank >= 0, 'the bonus bank is invalid');
     check(Array.isArray(s.pastYears), 'the past years are missing');
-    check(isObj(c.followUp) && typeof c.followUp.workDaysPerClickAt1x === 'number' && isObj(c.years), 'the rules (config) are incomplete');
+    check(isObj(c.followUp) && typeof c.followUp.workDaysPerClickAt1x === 'number' && isObj(c.years) &&
+      ['goalGrowth', 'jobsGrowth', 'passingsGrowth'].every(function (k) { return c.years[k] > 0; }), 'the rules (config) are incomplete');
     check(s.jobs.every(function (j) { return Array.isArray(j.signOffs); }), 'a Job has no sign-off list');
     check(isObj(c.tree) && isObj(c.tree.baseCaps) && Array.isArray(c.tree.closeWeeks), 'the tech tree rules (config) are missing');
     check(isObj(s.tree) && isObj(s.tree.levels) && isObj(s.tree.flags) && isObj(s.tree.week) && isObj(s.tree.hubCount) && isObj(s.tree.streak) &&

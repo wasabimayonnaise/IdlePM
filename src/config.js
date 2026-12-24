@@ -705,9 +705,10 @@
     // their rate is per second of game time and each is worth the slow value. Build 20 made a click worth five times as
     // much (it was 0.002). Hits on Special Jobs have their own values (special, below) and did not change.
     followUp: { workDaysPerClickAt1x: 0.01 },
-    // After a won year: next goal = last goal x goalGrowth + overshootShare x (raw passings - last goal), rounded to
-    // roundTo. The twelve monthly base goals scale by the same factor and keep their shape.
-    years: { goalGrowth: 1.3, overshootShare: 0.5, roundTo: 10 },
+    // After a won year (Build 21, all Balance): next goal = last goal x goalGrowth, rounded to roundTo; the twelve monthly base
+    // goals scale by the same factor and keep their shape. The year has jobsGrowth times the scheduled Jobs of the year before,
+    // and its scheduled passings are jobRules.total x passingsGrowth for every year after the first.
+    years: { goalGrowth: 1.15, jobsGrowth: 1.12, passingsGrowth: 1.2, roundTo: 10 },
     // Tech tree (src/tree.js holds the maps and effects). Placeholders for Balance. Costs in bonus passings: the start node
     // startCost; an upgrade's level 1 costs baseCost x posGrowth^(its position along the line, 0-based) and each further
     // level levelGrowth x the one before; a triangle triangleMult x and an end endMult x the level-1 cost at its position;
@@ -779,7 +780,7 @@
 
     // How a year's Jobs are made (Build 20; design/jobs.md). All Balance; none of it is a field rule. A pair is [least, most].
     jobRules: {
-      total: 46500,                  // every year's scheduled Jobs add up to this
+      total: 46500,                  // Year 1's scheduled Jobs add up to this (later years: years.passingsGrowth)
       // One to four housings, by weight; the weights of 2+ are multiplied by bigYear, somewhere in its range each year.
       housings: { weights: [65, 24, 9, 2], bigYear: [0.7, 1.3] },
       // Passings of one housing: log-normal (sigma for Jobs of 1 / 2 / 3 / 4 housings), kept in range, then scaled to the

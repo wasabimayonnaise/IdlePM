@@ -542,11 +542,11 @@
       }); });
     });
     if (!list.length) return;
-    const scale = r.total / list.reduce(function (a, x) { return a + x.passings; }, 0);
+    const total = yearTotal(state), scale = total / list.reduce(function (a, x) { return a + x.passings; }, 0);
     list.forEach(function (x) { x.passings = Math.max(r.passings.min, Math.round(x.passings * scale)); });
     // What rounding (and the least size) left over goes to the largest Job, so the total is exact.
     const largest = list.reduce(function (a, x) { return x.passings > a.passings ? x : a; });
-    largest.passings += r.total - list.reduce(function (a, x) { return a + x.passings; }, 0);
+    largest.passings += total - list.reduce(function (a, x) { return a + x.passings; }, 0);
     list.forEach(function (x) { shapeJob(state, x.def, x.housings, x.passings, draws); });
   }
   // The Jobs the first week starts with, on top of the year's total.
@@ -777,7 +777,28 @@
     return job;
   }
 
-  function buildSchedule(state) {
+  function scheduledJobs(schedule) {
+    return Object.keys(schedule).reduce(function (a, w) { return a + schedule[w].reduce(function (n, b) { return n + b.jobs.length; }, 0); }, 0);
+  }
+  // A later year has `want` scheduled Jobs: more join deliveries drawn from a stream of their own, or some leave them (a week
+  // keeps its least). Then the Jobs are numbered again, in the order they arrive.
+  function matchCount(state, schedule, want) {
+    const draw = yearDraw(state, 'more Jobs'), least = state.config.arrivals.minJobsPerWeek, all = [];
+    const first = state.nextId - scheduledJobs(schedule);
+    Object.keys(schedule).forEach(function (w) { schedule[w].forEach(function (b) { all.push({ batch: b, week: schedule[w] }); }); });
+    const some = function (list) { return list[Math.floor(draw() * list.length)]; };
+    for (let n = scheduledJobs(schedule); n < want; n++) some(all).batch.jobs.push(genJob(state, {}));
+    for (let n = scheduledJobs(schedule); n > want; n--) {
+      const spare = all.filter(function (x) { return x.batch.jobs.length > 1 && x.week.reduce(function (a, b) { return a + b.jobs.length; }, 0) > least; });
+      if (!spare.length) break;
+      some(spare).batch.jobs.pop();
+    }
+    state.nextId = first;
+    Object.keys(schedule).forEach(function (w) { schedule[w].forEach(function (b) { b.jobs.forEach(function (d) { d.id = newJobId(state); }); }); });
+  }
+
+  // before: how many Jobs the year before had (none for the first year, which is as it is drawn).
+  function buildSchedule(state, before) {
     const cfg = state.config;
     const a = cfg.arrivals;
     const schedule = {};
@@ -799,6 +820,7 @@
         return { atMs: b.atMs, jobs: defs };
       });
     }
+    if (before && newJobs(state)) matchCount(state, schedule, Math.round(before * cfg.years.jobsGrowth));
     if (newJobs(state)) shapeYear(state, schedule);
     return schedule;
   }
@@ -4115,12 +4137,15 @@
   }
 
   // ---------- years ----------
-  // Next year's goal after a won year: goal x goalGrowth + overshootShare x (raw - goal), rounded to roundTo.
+  // Next year's goal after a won year: goal x goalGrowth, rounded to roundTo (however far the year was beaten).
   function nextYearGoal(state) {
-    const y = state.config.years, months = state.config.months;
-    const goal = months.reduce((sum, m) => sum + m.target, 0), raw = state.runTotals.rawPassings;
-    const step = y.roundTo || 1;
-    return Math.round((goal * y.goalGrowth + y.overshootShare * Math.max(0, raw - goal)) / step) * step;
+    const y = state.config.years, step = y.roundTo || 1;
+    const goal = state.config.months.reduce((sum, m) => sum + m.target, 0);
+    return Math.round(goal * y.goalGrowth / step + EPS) * step; // EPS: 53,900 x 1.15 is 61,985, which floats put just under
+  }
+  // What a year's scheduled Jobs add up to.
+  function yearTotal(state, year) {
+    return Math.round(state.config.jobRules.total * Math.pow(state.config.years.passingsGrowth, (year || state.year) - 1));
   }
   // The twelve monthly goals scaled to a new year goal, keeping their shape: each scaled and rounded to roundTo, then the
   // largest month takes the rounding difference so they add up to the year goal exactly.
@@ -4166,7 +4191,7 @@
       state.config.cardFamilies = state.config.cardFamilies.map(function (f) { return later.cards.find(function (x) { return x.id === f.id; }) || f; });
       delete state.config.nextYear;
     }
-    state.schedule = buildSchedule(state);
+    state.schedule = buildSchedule(state, scheduledJobs(state.schedule));
     state.special = newSpecial(state.special);
     planSpecials(state);
     state.stats = stats.create(state.config);
@@ -4633,7 +4658,7 @@
     upgradeIssueKinds: upgradeIssueKinds, sendBackWork: sendBackWork, issueSpeed: issueSpeed, issueEffect: issueEffect, issueWarnings: issueWarnings, optionNotes: optionNotes, weekIssues: weekIssues, issueKind: issueKind, NOTES_KEPT: NOTES_KEPT, stopBy: stopBy, describeEffect: describeEffect,
     jobById: jobById, jobView: jobView, whereIs: whereIs, pushDetail: pushDetail, clockView: clockView, monthView: monthView, fiscalYearView: fiscalYearView, monthMet: monthMet,
     // Build 20: how Jobs are made, and what the player may see of one
-    buildSchedule: buildSchedule, yearCharacter: yearCharacter, madeOf: madeOf, jobKnown: jobKnown, jobSize: jobSize,
+    buildSchedule: buildSchedule, scheduledJobs: scheduledJobs, yearTotal: yearTotal, yearCharacter: yearCharacter, madeOf: madeOf, jobKnown: jobKnown, jobSize: jobSize,
     totalWeeks: totalWeeks, dayMs: dayMs, weekMs: weekMs, treeWindow: treeWindow, buyUnlock: buyUnlock, tree: T,
     // Build 14: abilities, auto-clickers, issue planning and issue-added work
     abilities: AB, newAbilities: newAbilities, gameWeeks: gameWeeks, planIssue: planIssue, comingPlan: comingPlan, planBase: planBase, withAdds: withAdds, issueTitle: issueTitle, PLAN_DRAWS: PLAN_DRAWS, issueIds: issueIds, issueSeen: issueSeen, issueLeft: issueLeft, jobIssueLeft: jobIssueLeft,
