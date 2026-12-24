@@ -101,6 +101,9 @@ class Page {
     if (!value) throw new Error('unknown key ' + name);
     await this.send('input.performActions', { context: this.id, actions: [{ type: 'key', id: 'kbd', actions: [{ type: 'keyDown', value }, { type: 'keyUp', value }] }] });
   }
+  // A key held down (a second down without an up is an auto-repeat: event.repeat is true), and let go.
+  async keyDown(name) { await this.send('input.performActions', { context: this.id, actions: [{ type: 'key', id: 'kbd', actions: [{ type: 'keyDown', value: KEYS[name] }] }] }); }
+  async keyUp(name) { await this.send('input.performActions', { context: this.id, actions: [{ type: 'key', id: 'kbd', actions: [{ type: 'keyUp', value: KEYS[name] }] }] }); }
   async type(text) {
     const actions = [];
     for (const ch of text) actions.push({ type: 'keyDown', value: ch }, { type: 'keyUp', value: ch });

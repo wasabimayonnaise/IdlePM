@@ -705,6 +705,14 @@
     // their rate is per second of game time and each is worth the slow value. Build 20 made a click worth five times as
     // much (it was 0.002). Hits on Special Jobs have their own values (special, below) and did not change.
     followUp: { workDaysPerClickAt1x: 0.01 },
+    // Holding (Build 22; the tree's Steady Hand and Next in Line). waitMs: a press that stays down starts to repeat after this
+    // long. perSecond (Balance): held clicks a second, by Steady Hand's level. heldClickWorth (Balance): the share of a real
+    // click's work time each of them takes off, after everything that boosts clicks (the press itself is a full click). slip: a
+    // finger that moves further than this many pixels lets go.
+    hold: { waitMs: 300, perSecond: [2, 3, 4, 5], heldClickWorth: 0.5, slip: 24 },
+    // The robot helpers (Build 22; src/robots.js). size: every robot, in px. bigJob: a Job over this many passings gets the
+    // determined face. swingMs: one swing.
+    robots: { size: 46, bigJob: 250, swingMs: 380 },
     // The "Bring in a Job" pad (Build 21, all Balance; the tree's Intake Calls and Standing Intake). clicks: a full pad brings in
     // one Job. levels: by Intake Calls' level, so many Jobs in every so many weeks (counted from Week 1). fillDays: the workdays
     // Standing Intake takes to fill an empty pad. idStart: the pad's Jobs are numbered from here, so no other Job's number moves.
@@ -712,7 +720,7 @@
     // After a won year (Build 21, all Balance): next goal = last goal x goalGrowth, rounded to roundTo; the twelve monthly base
     // goals scale by the same factor and keep their shape. The year has jobsGrowth times the scheduled Jobs of the year before,
     // and its scheduled passings are jobRules.total x passingsGrowth for every year after the first.
-    years: { goalGrowth: 1.15, jobsGrowth: 1.12, passingsGrowth: 1.25, roundTo: 10 },
+    years: { goalGrowth: 1.15, jobsGrowth: 1.12, passingsGrowth: 1.235, roundTo: 10 },
     // Tech tree (src/tree.js holds the maps and effects). Placeholders for Balance. Costs in bonus passings: the start node
     // startCost; an upgrade's level 1 costs baseCost x posGrowth^(its position along the line, 0-based) and each further
     // level levelGrowth x the one before; a triangle triangleMult x and an end endMult x the level-1 cost at its position;

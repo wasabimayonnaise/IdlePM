@@ -136,7 +136,11 @@ The full spec is `phone.md`; it applies at 600px wide and below. The same parts,
 6. The bottom dock: Pause, a single speed button that cycles, a Perks button (opens the hand as a bottom sheet) and the primary phase button.
 7. A one-line title block: Project · Sheet · Scale · Build.
 
-Tap targets are at least `touch-min`. Touch: tap = Follow Up or select; long-press a tile = its details; hold a queued tile (paused) = drag; swipe sideways on the column = next or previous stage; a double tap never takes a card or zooms.
+Tap targets are at least `touch-min`. Touch: tap = Follow Up or select; long-press a tile = its details, or a hold once Steady Hand is owned (22.0; the "i" beside the Job number then shows the details); hold a queued tile (paused) = drag; swipe sideways on the column = next or previous stage; a double tap never takes a card or zooms.
+
+**Held tile (22.0).** While held clicks land on a tile it has a 2px white outline and stays pressed 2px; nothing shows while a hold waits. The numbers of its held clicks (14px, dark outline) rise inside the tile, between the name and the bottom row, and never overlap.
+
+**Robot helpers (22.0; `src/robots.js`, `hold-and-robots.md` section 4).** One per milestone on every Job its automatic clicks land on: Tally, Dot, Stamp, Rivet, Blink, in the milestone's colour (three shades), dark outline `#15101f`, 1.2px. Always 46px, never scaled. They are decoration: `aria-hidden`, no pointer events, over the tiles but under floats, popups and the queue deck. They keep clear of the Job number, the passings, the "i", and their own tile's hub and status; a hat may touch the foot of the tile above. Movement: a swing in poses (380 ms) for each automatic click, a blink every 4 s, and swinging legs when sitting; all of it stops with a pause, and there is none with low motion. An automatic click's number is 11px and starts beside the tool.
 
 ## Textures (since 13.1)
 

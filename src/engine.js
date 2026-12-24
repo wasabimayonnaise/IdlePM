@@ -3030,7 +3030,33 @@
   }
   // A player's Follow Up (mouse or keyboard). Automatic clicks (line D and Crew Check-In) run in the clock: runAutos.
   // fixedClicks (scripted players and tests only; the page never passes it): that many clicks at the 1x value, at any speed.
-  function followUp(state, jobId, nowMs, expectedStage, fixedClicks) {
+  function followUp(state, jobId, nowMs, expectedStage, fixedClicks) { return playerClick(state, jobId, nowMs, expectedStage, fixedClicks, false); }
+  // One click of a press that stays down (Build 22, Steady Hand): the player's own click, but it takes off only heldClickWorth
+  // (half) of a real click's work time, bonuses included, here and on any Job a perk passes it on to. It only does work: it never takes
+  // HP from an Escalation or raises a Golden Job's multiplier, on the held Job or on any Job a perk passes it on to. Every held
+  // click goes through here; Reworks and the "Bring in a Job" pad have no such call at all.
+  function heldClick(state, jobId, nowMs, expectedStage) {
+    if (!holdRules(state)) return { ok: false, reason: 'Needs Steady Hand.' };
+    return playerClick(state, jobId, nowMs, expectedStage, 0, true);
+  }
+  // What holding does in this run: { waitMs, perSecond, slip, next (Next in Line) }, or null without Steady Hand.
+  const HOLD = { speed: 'construction-steady-hand', next: 'construction-next-in-line' };
+  function holdRules(state) {
+    const lv = state.tree ? T.level(state, HOLD.speed) : 0, c = state.config.hold;
+    return lv > 0 && c ? { waitMs: c.waitMs, slip: c.slip, perSecond: c.perSecond[Math.min(lv, c.perSecond.length) - 1], next: T.owned(state, HOLD.next) } : null;
+  }
+  // A held Job in the milestone the hold began in: 'work' (held clicks land), 'wait' (it is still there, but paused, without a
+  // slot, stopped, or a Special Job only real clicks count on) or 'gone' (it left the milestone).
+  function heldState(state, jobId, stageId) {
+    const job = state.jobs.find(function (j) { return j.id === jobId; });
+    if (!job || job.stage !== stageId) return 'gone';
+    return followUpView(state, jobId).available && !takesHits(state, job) ? 'work' : 'wait';
+  }
+  // Next in Line: the first Job of the milestone's line that held clicks can work on, or null.
+  function nextToHold(state, stageId) {
+    return stageJobs(state, stageId).find(function (j) { return activeCount(j) > 0 && !takesHits(state, j); }) || null;
+  }
+  function playerClick(state, jobId, nowMs, expectedStage, fixedClicks, held) {
     const before = followUpView(state, jobId);
     if (!before.available) return { ok: false, reason: before.reason };
     syncClock(state, nowMs);
@@ -3040,9 +3066,10 @@
     const target = activeUnits(state).filter(u => u.job.id === jobId && !u.shadow)
       .sort((a,b) => (a.unit.work-a.unit.progress)-(b.unit.work-b.unit.progress))[0];
     if (!target) return { ok: false, reason: 'No active work to follow up on.' };
-    const want = (fixedClicks > 0 ? state.config.followUp.workDaysPerClickAt1x * fixedClicks : clickWorkDays(state)) * clickMult(state, v.stage);
+    const want = (fixedClicks > 0 ? state.config.followUp.workDaysPerClickAt1x * fixedClicks : clickWorkDays(state)) * clickMult(state, v.stage) * (held ? state.config.hold.heldClickWorth : 1);
     // A Special Job takes a hit instead of work, and what is left of its last hit is not turned into work.
     const hits = fixedClicks > 0 ? fixedClicks : 1, own = takesHits(state, target.job);
+    if (own && held) return { ok: false, reason: 'Held clicks only speed up the Job.' };
     const hit = own ? specialHit(state, target.job, tenths(hitWorth(state, v.stage) * hits)) : 0;
     const work = own ? 0 : Math.min(want, target.unit.work - target.unit.progress);
     target.unit.progress += work;
@@ -3057,6 +3084,7 @@
           .sort(function (a, b) { return (a.unit.work - a.unit.progress) - (b.unit.work - b.unit.progress); })[0];
         if (!u) return;
         if (takesHits(state, j)) {
+          if (held) return;
           const h = specialHit(state, j, tenths(hitWorth(state, v.stage) * hits));
           if (h) also.push({ jobId: j.id, workDays: 0, hit: h, unit: u });
           return;
@@ -3068,11 +3096,18 @@
       });
     }
     // Speed Dial (rule 3: the player's own clicks only): each Follow Up pays, up to the card's cap a week (state.cardStacks:
-    // the week and what it paid; one settlement line).
+    // the week and what it paid; one settlement line). A held click counts for heldClickWorth (half) of one: only whole passings are
+    // paid, and the rest (`part`) waits for the next held click that completes it. Nothing waits at the cap.
     cardEffects(state, 'click', 'pay', v.stage).forEach(function (x) {
       const wk = state.year + ':' + state.week, c = state.cardStacks = state.cardStacks || {};
-      const st = c[x.def.id] && c[x.def.id].wk === wk ? c[x.def.id] : (c[x.def.id] = { n: 0, wk: wk });
-      const a = Math.min(x.value, x.effect.cap - st.n);
+      const st = c[x.def.id] && c[x.def.id].wk === wk ? c[x.def.id] : (c[x.def.id] = Object.assign({ n: 0, wk: wk }, c[x.def.id] && c[x.def.id].part ? { part: c[x.def.id].part } : null));
+      let pay = x.value;
+      if (held) {
+        const owed = Math.round(((st.part || 0) + x.value * state.config.hold.heldClickWorth) * 1e6) / 1e6;
+        pay = Math.floor(owed);
+        if (st.n + pay < x.effect.cap && owed > pay) st.part = Math.round((owed - pay) * 1e6) / 1e6; else delete st.part;
+      }
+      const a = Math.min(pay, x.effect.cap - st.n);
       if (a > 0) { st.n += a; cardPay(state, x.def, a, 'Follow Ups', true); }
     });
     // Apply the usual milestone gate; unused boost never spills to another housing or stage.
@@ -4700,7 +4735,7 @@
     buildIssue: buildIssue, resolveIssue: resolveIssue, endWeek: endWeek, continueToNextMonth: continueToNextMonth, pickCard: pickCard, dealCards: dealCards,
     rerollDraft: rerollDraft, upgradeOptions: upgradeOptions, upgradePerk: upgradePerk, skipDraft: skipDraft, nextRarity: nextRarity,
     padView: padView, padClick: padClick, newIntake: newIntake, intakeSeed: intakeSeed,
-    followUp: followUp, followUpView: followUpView, clickWorkDays: clickWorkDays,
+    followUp: followUp, heldClick: heldClick, holdRules: holdRules, heldState: heldState, nextToHold: nextToHold, followUpView: followUpView, clickWorkDays: clickWorkDays,
     bonusBySource: scoring.bonusBySource,
     nextYearGoal: nextYearGoal, scaledMonthTargets: scaledMonthTargets, startNextYear: startNextYear,
     stageJobs: stageJobs, queueOrder: queueOrder, activeCount: activeCount, queuedCount: queuedCount,

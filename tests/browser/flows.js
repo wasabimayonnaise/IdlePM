@@ -678,7 +678,7 @@ flows['year-end'] = async function (env) {
       stats: !!document.querySelector('[data-test="recap-year-stats"]') }; });
   env.check(ny.button === 'Start Year 2' && ny.shown === ny.goal.toLocaleString('en-US') && ny.stats, 'the won-year recap offers Start Year 2 with its goal ' + ny.shown + ' (Year stats still there)');
   env.check(ny.goal === 61990 && /53,900 × 1\.15, rounded to 10/.test(ny.text) && !/beat it by/.test(ny.text), 'the goal is explained: last goal × 1.15, nothing for the overshoot');
-  env.check(/12% more scheduled Jobs than this year, with 25% more passings in all/.test(ny.text) && /More work comes in too/.test(ny.text), 'and so is the extra work');
+  env.check(/12% more scheduled Jobs than this year, with 23\.5% more passings in all/.test(ny.text) && /More work comes in too/.test(ny.text), 'and so is the extra work');
   env.check(/Perks reset/.test(ny.text) && /opening draft follows/.test(ny.text), 'the Start Year 2 box says perks reset and an opening draft follows');
   // Q4 close: Start Year 2 opens the tech tree first (once), over the year result.
   env.check(!!(await g.run(() => document.querySelector('[data-test="recap-tree"]'))), 'the won year\'s result has a Tech tree button');
@@ -1140,10 +1140,49 @@ flows['tree-split'] = async function (env) {
   }
 };
 flows['tree-split'].timeout = 120000;
+// The same on Construction's map (Build 22): the split right after Foreman Calls, with Steady Hand and Next in Line.
+flows['tree-split-hold'] = async function (env) {
+  const T = treeModule(), pick = (g, id) => g.run((id) => document.querySelector('[data-tree-node="' + id + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true })), id);
+  for (const size of [[1440, 900], [390, 844], [320, 640]]) {
+    const wide = size[0] > 1000, at = ' at ' + size.join('x'), g = wide ? await env.game() : await env.touchGame();
+    if (!wide) { g.touch = true; await g.page.mobileViewport(size[0], size[1]); }
+    await importTreeBackup(env, g, 'seed=9', 5000000); await g.waitScreen('tree');
+    const go = (h) => g.touch ? g.tap(h) : g.click(h), read = () => g.run(pageTree);
+    await go('tree-tab-construction'); for (const id of ['construction-start', 'construction-tool-trailer', 'construction-foreman-calls']) { await pick(g, id); await go('tree-buy'); }
+    const m = await g.run(pageTreeBoxes), d = T.drawingOf('construction', wide ? 'wide' : 'phone');
+    if (size[0] !== 320) { d.shapes = m.shapes.concat(d.shapes.filter((x) => /^split/.test(x.id))); d.labels = m.labels.concat(m.band).concat(m.decor); }
+    const bad = T.checkDrawing(d); env.check(!bad.length && m.splitters.length === 2 && m.splitters.every((x) => !x.filled) && m.shapes.length === 29, 'the map with its two splits follows the drawing rules' + at + (bad.length ? ': ' + bad.join('; ') : ''));
+    await pick(g, 'construction-steady-hand'); let t = await read();
+    env.check(t.name === 'Steady Hand' && /keep clicking it: 2, 3, 4, then 5 times a second\. A held click counts for half a click\./.test(t.effect) && !t.buyDisabled, 'Steady Hand opens after Foreman Calls' + at + ': ' + t.buy + ' | ' + t.effect);
+    for (let i = 0; i < 4; i++) await go('tree-buy');
+    t = await read(); const lv = await g.run(() => window.idlePMState.tree.levels['construction-steady-hand']); env.check(lv === 4 && (t.buy === null || t.buyDisabled || !/Buy/.test(t.buy)), 'four levels, never more' + at + ' (' + lv + ', ' + t.buy + ')');
+    await pick(g, 'construction-next-in-line'); t = await read(); env.check(t.name === 'Next in Line' && /your hold moves on to the next working Job there/.test(t.effect), 'Next in Line at its end' + at); await go('tree-buy');
+    env.check(await g.run(() => window.idlePMState.tree.levels['construction-next-in-line']) === 1, 'bought' + at); const text = await g.run(() => document.querySelector('[data-test="dialog"]').innerText); env.check(/side branch/i.test(text) && !TREE_FORBIDDEN.test(text), 'the details name the line\'s side branch' + at);
+    if (env.shots && size[0] !== 320) {
+      if (!wide) await g.page.mobileViewport(390, 1440); await sleep(700);
+      await g.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + (wide ? '-tree-con.png' : '-tree-con-phone.png'))); }
+  }
+};
+flows['tree-split-hold'].timeout = 120000;
+// A save of the real 21.0 page (tests/make-page-save.js 21.0) with Construction unlocks bought: they stay where they are, the new
+// ones start unbought, and once Steady Hand is there a held press works in the imported run.
+flows['save-21-year'] = async function (env) {
+  const file = path.join(ROOT, 'tests/saves/21.0-mid-year.json'), was = JSON.parse(fs.readFileSync(file, 'utf8')), lv = was.state.tree.levels;
+  env.check(was.build === '21' && was.version === 12 && lv['construction-start'] && lv['construction-tool-trailer'] && lv['construction-foreman-calls'], 'made by the 21.0 page, with Construction upgrades ' + JSON.stringify(lv));
+  const g = await env.game(); await importSave(g, file); await g.waitNoScreen();
+  const look = () => g.run(() => { const s = window.idlePMState; return { week: s.week, bank: s.bonusBank, levels: JSON.stringify(s.tree.levels), jobs: s.jobs.map((j) => j.id + j.stage).join(), goal: window.IdlePM.engine.fiscalYearView(s).target, held: s.stats.input.held, hold: window.IdlePM.engine.holdRules(s) }; });
+  const a = await look(); env.check(a.week === was.state.week && a.bank === was.state.bonusBank && a.levels === JSON.stringify(lv) && a.jobs === was.state.jobs.map((j) => j.id + j.stage).join() && a.held === 0 && a.hold === null, 'the same week, bank, Jobs and unlocks, and no holding yet ' + JSON.stringify([a.week, a.bank, a.levels]));
+  await g.click('tree-button'); await g.waitScreen('tree'); await g.click('tree-tab-construction');
+  const t = await g.run(pageTree), n = Object.keys(lv).filter((id) => /^construction-/.test(id) && lv[id] > 0).length; env.check(t.counts[3] === n + ' / 29' && t.nodes.length === 29, 'the map shows its ' + n + ' owned unlocks: ' + t.counts[3]);
+  await g.click('tree-back'); await g.waitNoScreen();
+  await g.run(pageOwn, 4, 0); if ((await g.status()).paused) await g.click('pause'); await g.waitFor(() => document.querySelectorAll('[data-test="job-follow"]:not([aria-disabled])').length > 0, [], 8000, 'a working tile');
+  const p = await g.run(() => { const r = Array.from(document.querySelectorAll('[data-test="job-follow"]:not([aria-disabled])')).find((e) => !e.dataset.special).getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; });
+  await g.page.down(p.x, p.y); await sleep(1500); await g.page.up(); const b = await look(); env.check(b.held >= 3, 'a held press works in it (' + b.held + ' held clicks)');
+};
 
 // A save of the real 20.0 page (tests/saves, made by tests/make-page-save.js 20.0) with unlocks on both sides of the new split,
 // played on through the page: its year ends on its own goal and Jobs, Intake Calls is bought at the year's end, and Year 2 has the
-// new goal, 12% more Jobs, 25% more passings and the pad.
+// new goal, 12% more Jobs, 23.5% more passings and the pad.
 flows['save-20-year'] = async function (env) {
   const file = path.join(ROOT, 'tests/saves/20.0-mid-year.json'), was = JSON.parse(fs.readFileSync(file, 'utf8')).state;
   const g = await env.game(); await importSave(g, file); await g.waitNoScreen();
@@ -1158,7 +1197,7 @@ flows['save-20-year'] = async function (env) {
   await g.run(() => document.querySelector('[data-tree-node="ce-intake-calls"]').dispatchEvent(new MouseEvent('click', { bubbles: true }))); await g.click('tree-buy');
   await g.click('tree-back'); await g.waitScreen('recap'); await g.click('recap-next-year'); await g.waitScreen('opening');
   const b = await look();
-  env.check(b.year === 2 && b.goal === 13800 && b.passings === 58125 && b.jobs === Math.round(a.jobs * 1.12), 'Year 2: the new goal, ' + b.jobs + ' Jobs (' + a.jobs + ' before) and ' + b.passings + ' passings');
+  env.check(b.year === 2 && b.goal === 13800 && b.passings === 57428 && b.jobs === Math.round(a.jobs * 1.12), 'Year 2: the new goal, ' + b.jobs + ' Jobs (' + a.jobs + ' before) and ' + b.passings + ' passings');
   env.check(b.levels === JSON.stringify(Object.assign({}, was.tree.levels, { 'ce-intake-calls': 1 })), 'the old unlocks where they were, and Intake Calls ' + b.levels);
   await g.playUntil(() => !!document.querySelector('[data-test="intake-pad"]'), [], { timeout: 60000, label: 'the pad in Year 2' });
   await g.run(() => { const p = document.querySelector('[data-test="intake-pad"]'); for (let i = 0; i < 10; i++) { const e = document.querySelector('[data-test="intake-pad"]'); if (e) e.click(); } });
@@ -1212,7 +1251,7 @@ flows['save-19-year'] = async function (env) {
   await g.click('recap-next-year'); await g.waitScreen('opening');
   await g.playUntil(() => window.idlePMState.year === 2 && window.idlePMState.week === 2 && window.idlePMState.phase === 'running', [], { label: 'Year 2, Week 2' });
   const n = await g.run(() => { const s = window.idlePMState; return { on: s.config.autoWeekReport, next: !!s.config.nextYear, rules: !!s.config.jobRules, total: [].concat(...Object.values(s.schedule).map((w) => [].concat(...w.map((b) => b.jobs)))).reduce((t, d) => t + d.passings, 0), fresh: s.jobs.filter((x) => x.load).length }; });
-  env.check(n.on === true && !n.next && n.rules && n.fresh > 0 && n.total === 58125, 'Year 2 has the new Jobs, 25% more passings than a first year, and its first week closed by itself ' + JSON.stringify(n));
+  env.check(n.on === true && !n.next && n.rules && n.fresh > 0 && n.total === 57428, 'Year 2 has the new Jobs, 23.5% more passings than a first year, and its first week closed by itself ' + JSON.stringify(n));
   env.check(!g.page.errors.length, 'no page errors ' + g.page.errors.join(' | '));
 };
 flows['save-19-year'].timeout = 420000;
@@ -3248,7 +3287,7 @@ flows['tree'] = async function (env) {
   await g.waitScreen('tree');
   let t = await g.run(pageTree);
   env.check(/Quarter close · Q1 · Year 1/.test(t.label) && t.bank === '20,000', 'the tree opens on its own at the Q1 close: "' + t.label + '", bank ' + t.bank);
-  env.check(t.counts.length === 5 && t.counts.join() === '0 / 29,0 / 27,0 / 27,0 / 27,0 / 27' && t.tab === 'ce' && t.nodes.length === 29, 'five milestone tabs at 0 of their unlocks, the CE map with 29: ' + t.counts.join(', '));
+  env.check(t.counts.length === 5 && t.counts.join() === '0 / 29,0 / 27,0 / 27,0 / 29,0 / 27' && t.tab === 'ce' && t.nodes.length === 29, 'five milestone tabs at 0 of their unlocks, the CE map with 29: ' + t.counts.join(', '));
   env.check(t.title === 'SHEET CE-1CAPACITY ENGINEERINGUNLOCKS 0/29 · REV ' + await g.run(() => window.IDLEPM_RELEASE), 'the title block under the details: "' + t.title + '"');
   const order = await g.run(() => window.IdlePM.tree.nodes('ce').map((n) => n.id));
   env.check(JSON.stringify(t.nodes) === JSON.stringify(order), 'every unlock is in the map in line order (the node, line A, line B with branch 1 then 2, line C, line D)');
@@ -3413,7 +3452,7 @@ flows['phone-tree'] = async function (env) {
   await importTreeBackup(env, g, 'seed=9', 20000);
   await g.waitScreen('tree');
   let t = await g.run(pageTree);
-  env.check(/Q1 close · Year 1/.test(t.label) && t.counts.join() === '0/29,0/27,0/27,0/27,0/27' && t.nodes.length === 29, 'the phone tree opens at the Q1 close: "' + t.label + '", counts ' + t.counts.join(' '));
+  env.check(/Q1 close · Year 1/.test(t.label) && t.counts.join() === '0/29,0/27,0/27,0/29,0/27' && t.nodes.length === 29, 'the phone tree opens at the Q1 close: "' + t.label + '", counts ' + t.counts.join(' '));
   const lay = await g.run(() => {
     const d = document.querySelector('[data-test="dialog"]'), R = (e) => e.getBoundingClientRect();
     const map = R(d.querySelector('[data-test="tree-map"]')), det = R(d.querySelector('[data-test="tree-details"]')), dr = R(d);
@@ -3447,7 +3486,7 @@ flows['phone-tree'] = async function (env) {
     }
     return out;
   });
-  env.check(worst.length === 0, 'every unlock\'s details show in full on the phone (' + (worst.slice(0, 3).join('; ') || 'all 137, 5 tabs') + ')');
+  env.check(worst.length === 0, 'every unlock\'s details show in full on the phone (' + (worst.slice(0, 3).join('; ') || 'all 139, 5 tabs') + ')');
   // 17.0 step 8: at 320, 375, 390 and 412 wide every line of every unlock's details is reachable (by scrolling where the
   // screen is short: at 320 and 375 the Needs and Cost rows sit below the panel's fold).
   await g.run((src) => { window.__treeReach = new Function('return (' + src + ')()'); }, pageTreeDetailsReach.toString());
@@ -3471,7 +3510,7 @@ flows['phone-tree'] = async function (env) {
       return out;
     });
     env.note('tree details at ' + w + 'x' + h + ': ' + r.nodes + ' unlocks, ' + r.rows + ' lines; scrolled to reach a line: ' + (JSON.stringify(r.scrolled) === '{}' ? 'none' : JSON.stringify(r.scrolled)));
-    env.check(r.nodes === 137 && r.bad.length === 0, w + 'x' + h + ': every line of every unlock\'s details is reachable (' + (r.bad.slice(0, 3).join('; ') || r.nodes + ' unlocks') + ')');
+    env.check(r.nodes === 139 && r.bad.length === 0, w + 'x' + h + ': every line of every unlock\'s details is reachable (' + (r.bad.slice(0, 3).join('; ') || r.nodes + ' unlocks') + ')');
   }
   await g.page.mobileViewport(390, 844); await sleep(300);
   await g.tap('tree-tab-ce');
@@ -3587,6 +3626,11 @@ flows['tree-migration'].timeout = 120000;
 function pageTreeBoxes() {
   const map = document.querySelector('[data-test="dialog"] [data-test="tree-map"]');
   const box = (e) => { const b = e.getBBox(); return [b.x, b.y, b.x + b.width, b.y + b.height]; };
+  // The letters themselves (a text's box has the font's room above and below them): each text's own ascent and descent.
+  const pen = document.createElement('canvas').getContext('2d');
+  const rows = (e) => Array.from(e.matches('text') ? [e] : e.querySelectorAll('text'), ink); // each line of text by itself
+  const ink = (e) => Array.from(e.matches('text') ? [e] : e.querySelectorAll('text')).filter((t) => !t.closest('[transform*="rotate"]')).map((t) => { const c = getComputedStyle(t), b = t.getBBox(), y = parseFloat(t.getAttribute('y')); pen.font = c.fontWeight + ' ' + c.fontSize + ' ' + c.fontFamily; const m = pen.measureText(t.textContent); return [b.x, y - m.actualBoundingBoxAscent, b.x + b.width, y + m.actualBoundingBoxDescent]; })
+    .reduce((a, b) => a ? [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])] : b, null) || undefined;
   // The drawing's own size on screen (the SVG fills the map area; its viewBox is scaled to fit, centred).
   const vb = map.viewBox.baseVal, wrap = map.parentElement.getBoundingClientRect(), ctm = map.getScreenCTM(), r = { width: vb.width * ctm.a, height: vb.height * ctm.d };
   // Rendered text sizes in CSS pixels: the font size in map units times the map's scale.
@@ -3597,16 +3641,16 @@ function pageTreeBoxes() {
     splitters: splits.map((e) => ({ filled: getComputedStyle(e.querySelector('circle')).fill !== 'none', ways: +e.getAttribute('data-ways'), focusable: e.hasAttribute('tabindex') || !!e.querySelector('[tabindex]'), hidden: e.getAttribute('aria-hidden') === 'true' })),
     raised: Array.from(map.querySelectorAll('[data-test="tree-raised"]'), (e) => e.getAttribute('data-raised')),
     shapes: Array.from(map.querySelectorAll('.tt-shape'), (e) => ({ id: e.getAttribute('data-shape'), box: box(e) })),
-    labels: Array.from(map.querySelectorAll('.tt-lab'), (e) => ({ id: e.getAttribute('data-lab'), box: box(e) }))
-      .concat(Array.from(map.querySelectorAll('text.tt-line'), (e) => ({ id: e.textContent + ' (line name)', box: box(e) }))),
-    band: Array.from(map.querySelectorAll('text.tt-caps'), (e) => ({ id: 'CAPS +3', box: box(e) })),
+    labels: Array.from(map.querySelectorAll('.tt-lab'), (e) => ({ id: e.getAttribute('data-lab'), box: box(e), ink: ink(e), rows: rows(e) }))
+      .concat(Array.from(map.querySelectorAll('text.tt-line'), (e) => ({ id: e.textContent + ' (line name)', box: box(e), ink: ink(e), rows: rows(e), heading: true }))),
+    band: Array.from(map.querySelectorAll('text.tt-caps'), (e) => ({ id: 'CAPS +3', box: box(e), ink: ink(e) })),
     leaders: map.querySelectorAll('[data-test="tree-caps-leader"]').length,
     // The drafting texts (dimension, sheet numbers), measured on screen and mapped back to map units (the dimension may be
     // rotated, which getBBox does not include).
     decor: Array.from(map.querySelectorAll('.tt-decor text'), (e) => {
       const inv = map.getScreenCTM().inverse(), r = e.getBoundingClientRect();
       const a = new DOMPoint(r.left, r.top).matrixTransform(inv), b = new DOMPoint(r.right, r.bottom).matrixTransform(inv);
-      return { id: e.getAttribute('data-decor'), box: [a.x, a.y, b.x, b.y] };
+      return { id: e.getAttribute('data-decor'), box: [a.x, a.y, b.x, b.y], ink: ink(e) };
     }),
     dash: Array.from(map.querySelectorAll('path[data-seg]'), (e) => e.getAttribute('stroke-dasharray') || '') };
 }
@@ -3636,8 +3680,8 @@ flows['tree-maps'] = async function (env) {
       };
       const m = await g.run(pageTreeBoxes);
       const total = T.nodes(st).length, splits = T.nodes(st).some((n) => n.branch === 'S') ? '2,2' : '2';
-      env.check(total === (st === 'ce' ? 29 : 27) && m.route === routes[st] && m.shapes.length === total && m.labels.length === total + 4, kind + ' ' + st + ': the "' + m.route + '" layout, ' + total + ' unlocks with their labels and 4 line names');
-      env.check((st === 'ce') === (splits === '2,2') && m.splitters.map((x) => x.ways).join(',') === splits && m.splitters.every((x) => x.hidden && !x.focusable && !x.filled),
+      env.check(total === (st === 'ce' || st === 'construction' ? 29 : 27) && m.route === routes[st] && m.shapes.length === total && m.labels.length === total + 4, kind + ' ' + st + ': the "' + m.route + '" layout, ' + total + ' unlocks with their labels and 4 line names');
+      env.check((st === 'ce' || st === 'construction') === (splits === '2,2') && m.splitters.map((x) => x.ways).join(',') === splits && m.splitters.every((x) => x.hidden && !x.focusable && !x.filled),
         kind + ' ' + st + ': a 2-way splitter at each split (' + splits + '), an outline only, never filled (not focusable)');
       env.check(m.dash.length && m.dash.every((x) => /^(9 5|12 4 2 4|5 4|2 4 8 4)$/.test(x)), kind + ' ' + st + ': no solid lines: every line in its dashes');
       env.check(kind === 'phone' || (m.decor.some((x) => x.id === 'dimension') && m.decor.filter((x) => /^sheet /.test(x.id)).length === 5),
@@ -3697,6 +3741,32 @@ flows['tree-maps'] = async function (env) {
   if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
 };
 flows['tree-maps'].timeout = 300000;
+// Every unlock of a map selected in turn, with everything affordable: the ring round it and the rings round the others as they
+// are drawn, and the letters of every text: a clear gap between them, on all five maps. Nothing is cut off or shortened.
+async function treeRings(env, size) {
+  const T = treeModule(), phone = size[0] <= 600, kind = phone ? 'phone' : 'wide', g = phone ? await env.touchGame() : await env.game(), at = kind + ' '; let n = 0, least = 99, who = ''; const near = [[999, ''], [999, '']];
+  if (phone) { g.touch = true; await g.page.mobileViewport(size[0], size[1]); }
+  await importTreeBackup(env, g, 'seed=9', 5000000); await g.waitScreen('tree');
+  for (const st of T.STAGES) { const bad = [];
+    await (phone ? g.tap('tree-tab-' + st) : g.click('tree-tab-' + st));
+    for (const own of [0, 1, 2]) { // nothing owned; each line's first ones; all of it, at two-figure levels
+      await g.run((st, own) => { const s = window.idlePMState, T = window.IdlePM.tree; T.nodes(st).forEach((x) => { s.tree.levels[x.id] = own === 2 ? T.cap(s, x.id) : own && x.pos === 0 ? 1 : 0; }); if (own) s.tree.levels[st + '-start'] = 1; if (own === 2) T.nodes(st).forEach((x) => { s.tree.levels[x.id] = T.cap(s, x.id); }); }, st, own);
+      for (const node of T.nodes(st)) {
+        await g.run((id) => document.querySelector('[data-tree-node="' + id + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true })), node.id);
+        const m = await g.run(pageTreeBoxes), v = await g.run(() => { const map = document.querySelector('[data-test="dialog"] [data-test="tree-map"]'), half = (e) => parseFloat(getComputedStyle(e).strokeWidth) / 2;
+          return { sel: map.querySelectorAll('[data-test="tree-selected"]').length, names: Array.from(map.querySelectorAll('.tt-lab'), (e) => [e.dataset.lab, Array.from(e.querySelectorAll('.tt-name'), (t) => t.textContent).join(' ').replace(/- /g, '-')]), rings: Array.from(map.querySelectorAll('[data-test="tree-selected"], .tt-afford')).map((e) => { const id = e.closest('.tt-node').dataset.treeNode, k = half(e), a = (q) => parseFloat(e.getAttribute(q)); return e.tagName === 'circle' ? { id, x: a('cx'), y: a('cy'), r: a('r') + k } : { id, box: [a('x') - k, a('y') - k, a('x') + a('width') + k, a('y') + a('height') + k] }; }) }; });
+        n++; if (v.sel !== 1) bad.push(node.id + ': ' + v.sel + ' selected rings');
+        v.names.forEach(([id, t]) => { if (t !== T.node(id).name) bad.push(id + ' reads "' + t + '"'); });
+        const side = T.drawingOf(st, kind).side, scale = T.layout(st, kind).scale; // two texts on one row never read as one, the selected (bold) name included
+        m.labels.forEach((l, i) => m.labels.slice(i + 1).forEach((o) => { const q = T.sideGap(l.rows, o.rows), h = l.heading || o.heading; if (h ? q * scale < near[1][0] : q * scale < near[0][0]) near[h ? 1 : 0] = [q * scale, l.id + ' and ' + o.id]; if (q < (h ? side.heading : side.name)) bad.push(l.id + ' and ' + o.id + ' read as one line: ' + (q * scale).toFixed(1) + 'px'); }));
+        m.labels.concat(m.band, m.decor).forEach((l) => { v.rings.forEach((o) => { const d = T.ringGap(l.ink || l.box, o); if (d < least) { least = d; who = l.id + ' at the ring of ' + o.id; } if (d < (phone ? 1.5 : 2)) bad.push(l.id + ' is ' + d.toFixed(1) + ' from the ring of ' + o.id); });
+          if (l.box[0] < m.x0 || l.box[2] > m.x0 + m.w || (l.ink || l.box)[1] < m.y0 || (l.ink || l.box)[3] > m.y0 + m.h) bad.push(l.id + ' leaves the map'); });
+      } }
+    env.check(!bad.length, at + st + ': every text keeps clear of every ring ' + JSON.stringify([bad.length, [...new Set(bad)].slice(0, 8)])); }
+  env.note(at + n + ' selections; the least gap to a ring ' + least.toFixed(1) + ' (' + who + '); side by side ' + near.map((x) => x[0].toFixed(1) + 'px (' + x[1] + ')').join(', beside a heading '));
+}
+flows['tree-rings-1440'] = (env) => treeRings(env, [1440, 900]); flows['tree-rings-1440'].timeout = 240000;
+flows['tree-rings-390'] = (env) => treeRings(env, [390, 844]); flows['tree-rings-390'].timeout = 240000;
 
 // The quarterly budget: a backup at the Q1 close's March recap; the month banner shows "Quarterly budget +X" (3% of the
 // quarter's raw passings) beside the month-end payout. With --screenshots=PREFIX it saves PREFIX-recap-quarterly-budget.png.
@@ -7056,6 +7126,139 @@ async function phonePresses(env, size) {
   flows['phone-press-counts-' + size[0]] = (env) => phonePresses(env, size);
 });
 
+// ---------- Build 22: holding (design/hold-and-robots.md, sections 1 to 3) ----------
+// How a press on a working tile behaves without Steady Hand and with it, by mouse, finger and key. Weeks are long, no issue
+// comes, and the fixtures hand out the two unlocks and set up the Jobs.
+const HOLD_RUN = 'seed=4&week=6000&issueChance=0&special=0';
+function pageHold() {
+  const s = window.idlePMState, i = s.stats.input, t = document.querySelector('.tile.held'), tip = document.querySelector('[data-test="tooltip"]');
+  return { hand: i.mouse + i.keyboard, held: i.held, peak: i.peakPerSecond, on: t && t.dataset.followUp, ring: t ? getComputedStyle(t).boxShadow.indexOf('rgb(255, 255, 255)') >= 0 : false, tip: tip.hidden ? '' : tip.textContent };
+}
+const pageOwn = (steady, next) => { const l = window.idlePMState.tree.levels; l['construction-steady-hand'] = steady; l['construction-next-in-line'] = next; };
+async function holdStart(env, g, by, size) {
+  if (by === 'finger') { g.touch = true; await g.page.mobileViewport(size[0], size[1]); } else await g.page.viewport(size[0], size[1]);
+  await g.goto(HOLD_RUN); await g.waitScreen('opening'); await g.press('opening-pick', 0, 'dialog'); await g.press('opening-take'); await g.waitNoScreen(); await g.press('main-action');
+  await g.waitFor(pageTilePoint, ['ce', 0.6], 15000, 'a working tile');
+  // Three Jobs work in Capacity Engineering, each with a week of work, so nothing moves by itself.
+  await g.run(() => { const s = window.idlePMState, st = s.config.stages[0]; st.slots = 3; const src = s.jobs.find((j) => j.stage === 'ce' && j.cur);
+    while (s.jobs.filter((j) => j.stage === 'ce').length < 3) s.jobs.push(Object.assign(JSON.parse(JSON.stringify(src)), { id: 'Job-2990' + s.jobs.length, seq: 900 + s.jobs.length }));
+    s.jobs.filter((j) => j.stage === 'ce').forEach((j, i) => { j.cur.active = i < 3; j.cur.work = 50; j.cur.progress = 0; }); });
+  await sleep(300);
+}
+async function holdFlow(env, by, size) {
+  const at = by + ' at ' + size.join('x') + ': ', g = by === 'finger' ? await env.touchGame() : by === 'mouse' ? await env.game() : await env.keyGame();
+  await holdStart(env, g, by, size);
+  const see = () => g.run(pageHold), jobs = () => g.run(() => window.idlePMState.jobs.filter((j) => j.stage === 'ce' && j.cur && j.cur.active).sort((a, b) => a.seq - b.seq).map((j) => j.id));
+  const key = by === 'key' ? size[2] || 'Enter' : null, ids = await jobs();
+  const point = (id) => g.run((id) => { const e = document.querySelector('[data-follow-up="' + id + '"]'); e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return { x: Math.round(r.left + r.width * 0.6), y: Math.round(r.top + r.height * 0.6) }; }, id);
+  let repeat = null; // a real keyboard repeats a held key some 30 times a second
+  const down = async (id) => { const p = await point(id); if (by === 'finger') await g.page.touchDown(p.x, p.y); else if (by === 'mouse') await g.page.down(p.x, p.y);
+    else { await g.run((id) => document.querySelector('[data-follow-up="' + id + '"]').focus(), id); await g.page.keyDown(key); let on = true; const loop = (async () => { while (on) { await sleep(60); if (on) await g.page.keyDown(key, true); } })(); repeat = async () => { on = false; await loop; }; } return p; };
+  const up = async () => { if (by === 'finger') await g.page.touchUp(); else if (by === 'mouse') await g.page.up(); else { await repeat(); await g.page.keyUp(key); } await sleep(120); };
+  // Without the unlock: one click, however long.
+  let a = await see(); await down(ids[0]); await sleep(1300); const long = await see(); await up(); let b = await see();
+  env.check(b.hand === a.hand + 1 && b.held === 0 && !long.on, at + 'without Steady Hand a held press is one click ' + JSON.stringify([a, b]));
+  if (by === 'finger') env.check(long.tip.length > 10, at + 'and a long press shows the details (' + long.tip.slice(0, 50) + ')');
+  // The four speeds.
+  for (const [lv, per] of [[1, 2], [2, 3], [3, 4], [4, 5]]) {
+    await g.run(pageOwn, lv, 0); await sleep(150); a = await see(); const w0 = (await g.run(pageProgress))[ids[0]][0];
+    await down(ids[0]); await sleep(120); const soon = await see(); await sleep(2000 - 120); const on = await see(); const t0 = Date.now(); await sleep(2000); const later = await see(), ms = Date.now() - t0; await up(); b = await see(); await sleep(700); const off = await see();
+    const rate = (later.held - on.held) / (ms / 1000), w1 = (await g.run(pageProgress))[ids[0]][0];
+    env.check(soon.hand === a.hand + 1 && soon.held === a.held, at + 'level ' + lv + ': the press counts as it lands, and nothing more at once');
+    env.check(on.on === ids[0] && on.ring && !on.tip, at + 'level ' + lv + ': the held tile has its white outline and no details open ' + JSON.stringify(on));
+    env.check(Math.abs(rate - per) <= 0.6, at + 'level ' + lv + ': ' + per + ' held clicks a second (' + rate.toFixed(2) + ')');
+    env.check(b.hand === a.hand + 1 && off.held === b.held && !off.on, at + 'level ' + lv + ': letting go ends it, and the release is no click ' + JSON.stringify([a.hand, b.hand, b.held, off.held]));
+    env.check(w1 > w0, at + 'level ' + lv + ': work was done');
+  }
+  b = await see(); env.check(b.peak <= 2, at + '"most in one second" counts clicks by hand only (' + b.peak + ')');
+  // A finger that slides away lets go; a small slip does not. A swipe still opens the next column.
+  if (by === 'finger') {
+    let p = await down(ids[1]); for (let i = 1; i <= 4; i++) { await g.page.touchMove(p.x + 4 * i, p.y); await sleep(16); } await sleep(900); a = await see(); env.check(a.on === ids[1], at + 'a slip of 16px keeps the hold'); await up();
+    a = await see(); await g.swipe(p.x, p.y, p.x - 140, p.y + 4, 8); await sleep(900); b = await see(); const tab = (await g.run(pagePhoneStage)).tab;
+    env.check(tab === 'design' && b.hand === a.hand + 1 && b.held === a.held && !b.on, at + 'a swipe that starts on a held tile opens the next column, as one click ' + JSON.stringify([tab, a, b])); await g.tap('stage-tab', 0); await sleep(300);
+    // Held first, then swiped: the hold ends as the finger moves on.
+    p = await down(ids[1]); await sleep(1000); a = await see(); for (let i = 1; i <= 8; i++) { await g.page.touchMove(p.x - 5 * i, p.y); await sleep(16); } await sleep(700); b = await see(); await sleep(500); const c = await see(); await up();
+    env.check(a.on === ids[1] && !b.on && c.held === b.held, at + 'a finger that moves more than 24px lets go ' + JSON.stringify([a.held, b.held, c.held])); await g.tap('stage-tab', 0); await sleep(300);
+  }
+  // Paused it waits, and goes on; a popup ends it.
+  await down(ids[0]); await sleep(900); await g.run(() => window.IdlePM.engine.pause(window.idlePMState, Date.now())); await sleep(700); a = await see(); await sleep(700); b = await see();
+  env.check(a.held === b.held && !b.on, at + 'while paused it waits'); await g.run(() => window.IdlePM.engine.resume(window.idlePMState, Date.now())); await sleep(1100); const go = await see(); env.check(go.held > b.held && go.on === ids[0], at + 'and goes on after it');
+  await g.run(() => document.querySelector('[data-test="menu-button"]').click()); await g.waitScreen('menu'); await sleep(600); a = await see(); await sleep(700); b = await see(); await up();
+  env.check(a.held === b.held && !b.on, at + 'a popup ends it'); await g.press('menu-close'); await g.waitNoScreen(); await sleep(900); env.check((await see()).held === b.held, at + 'for good');
+  // The Job leaves: without Next in Line the hold ends, with it the next one is held.
+  const done = (id) => g.run((id) => { const j = window.idlePMState.jobs.find((x) => x.id === id); j.cur.progress = j.cur.work - 0.02; }, id);
+  await down(ids[0]); await sleep(700); await done(ids[0]); await sleep(1100); a = await see(); await sleep(600); b = await see(); await up();
+  env.check(!b.on && a.held === b.held && await g.run((id) => window.idlePMState.jobs.find((x) => x.id === id).stage, ids[0]) !== 'ce', at + 'the hold ends with its Job');
+  await g.run(pageOwn, 4, 1); await down(ids[1]); await sleep(700); await done(ids[1]); await sleep(1100); a = await see(); await sleep(600); b = await see();
+  env.check(b.on === ids[2] && b.held > a.held && b.hand === a.hand, at + 'with Next in Line it moves on to the next working Job ' + JSON.stringify([ids, a, b]));
+  await up(); a = await see(); await sleep(800); b = await see(); env.check(b.held === a.held && !b.on, at + 'and letting go still ends it');
+  if (by === 'key') { // the page keeps its place and nothing else is pressed by the repeats
+    env.check(await g.run((id) => document.activeElement.dataset.followUp === id, ids[2]), at + 'the focus went on with the hold'); }
+}
+flows['hold-mouse'] = (env) => holdFlow(env, 'mouse', [1440, 900]);
+flows['hold-enter'] = (env) => holdFlow(env, 'key', [1440, 900, 'Enter']);
+flows['hold-space'] = (env) => holdFlow(env, 'key', [1440, 900, 'Space']);
+flows['hold-finger-390'] = (env) => holdFlow(env, 'finger', [390, 844]);
+flows['hold-finger-320'] = (env) => holdFlow(env, 'finger', [320, 640]);
+// The numbers of a hold at 5 a second on the top card, robots at work on every card: every frame, none lies on another, on the
+// milestone's name or its status line, and the held ones stay inside their card; each is half a real click's number.
+async function holdNumbers(env, w, h) {
+  const phone = w <= 600, g = phone ? await env.touchGame() : await env.game(), at = w + 'x' + h + ': '; await holdStart(env, g, phone ? 'finger' : 'mouse', [w, h]); await g.run(pageOwn, 4, 0);
+  const id = await g.run(() => document.querySelector('[data-test="stage-ce"] [data-follow-up]').dataset.followUp); let all = { frames: 0, held: 0, most: 0, bad: [] }, full = null;
+  for (const [speed, bots, dy] of [['slow', false, .12], ['fast', false, .6], ['slow', true, .12], ['fast', true, .5]]) {
+    await g.run((speed, bots) => { const s = window.idlePMState, T = window.IdlePM.tree, E = window.IdlePM.engine; s.timeSpeed = s.config.timeSpeeds[speed === 'slow' ? 0 : 2]; T.nodes('ce').filter((d) => d.effect && /^auto/.test(d.effect.type)).forEach((d) => { s.tree.levels[d.id] = bots ? T.cap(s, d.id) : 0; }); s.jobs.forEach((j) => { if (j.stage === 'ce' && j.cur && j.cur.active) { j.cur.work = 500; j.cur.progress = 0; } }); }, speed, bots); await sleep(1100);
+    await g.run((id) => { const w = window.__num = { frames: 0, held: 0, most: 0, bad: {}, texts: {}, seen: new Set(), on: true }, r = (e) => e.getBoundingClientRect(), ink = (e) => { const q = r(e), h = q.height; return { l: q.left, r: q.right, t: q.top + h * .14, b: q.bottom - h * .14 }; }, hit = (a, b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
+      const heads = []; document.querySelectorAll('.col-head').forEach((c) => { const t = document.createTreeWalker(c, NodeFilter.SHOW_TEXT); while (t.nextNode()) { if (!t.currentNode.data.trim() || t.currentNode.parentElement.closest('.sr-only')) continue; const n = document.createRange(); n.selectNodeContents(t.currentNode); const q = n.getBoundingClientRect(); if (q.width) heads.push({ l: q.left, r: q.right, t: q.top + 1, b: q.bottom - 1, text: t.currentNode.data.trim() }); } });
+      (function f() { if (!w.on) return; w.frames++; const tile = r(document.querySelector('[data-follow-up="' + id + '"]')), els = Array.from(document.querySelectorAll('.fx-bubble')).filter((e) => Number(getComputedStyle(e).opacity) > .12).map((e) => ({ e, b: ink(e) })), held = els.filter((x) => x.e.classList.contains('held'));
+        w.most = Math.max(w.most, held.length); els.forEach((x, i) => { if (!w.seen.has(x.e)) { w.seen.add(x.e); if (x.e.classList.contains('held')) { w.held++; w.texts[x.e.textContent] = 1; } else if (!x.e.classList.contains('auto')) w.real = x.e.textContent; }
+          els.slice(i + 1).forEach((y) => { if (hit(x.b, y.b) && (x.e.classList.contains('held') || y.e.classList.contains('held'))) w.bad[x.e.className + ' on ' + y.e.className] = [x.e.textContent, y.e.textContent, Math.round(x.b.t - y.b.t)].join(); }); heads.forEach((q) => { if (hit(x.b, q)) w.bad[x.e.className + ' over "' + q.text + '"'] = 1; });
+          if (x.e.classList.contains('held') && (x.b.l < tile.left || x.b.r > tile.right || x.b.t < tile.top || x.b.b > tile.bottom)) w.bad['a held number leaves its card'] = 1; }); requestAnimationFrame(f); })(); }, id);
+    const p = await g.run((id, dy) => { const e = document.querySelector('[data-follow-up="' + id + '"]'), r = e.getBoundingClientRect(); return { x: Math.round(r.left + r.width * .5), y: Math.round(r.top + r.height * dy) }; }, id, dy);
+    if (phone) await g.page.touchDown(p.x, p.y); else await g.page.down(p.x, p.y); await sleep(3800);
+    if (env.shots && speed === 'slow' && !bots) { const c = await g.run((id) => { const h = document.querySelector('[data-test="stage-ce"] .col-head').getBoundingClientRect(), r = document.querySelector('[data-follow-up="' + id + '"]').getBoundingClientRect(), l = Math.max(0, r.left - 24); return { x: l, y: h.top - 6, width: Math.min(innerWidth, r.right + 24) - l, height: r.bottom - h.top + 24 }; }, id);
+      await g.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + (phone ? '-hold-phone.png' : '-hold.png')), { clip: c, midAnimation: true }); }
+    if (phone) await g.page.touchUp(); else await g.page.up(); await sleep(150);
+    const v = await g.run(() => { const w = window.__num; w.on = false; return { frames: w.frames, held: w.held, most: w.most, bad: Object.entries(w.bad).map((x) => x.join(' ')), texts: Object.keys(w.texts), real: w.real }; }); full = v;
+    env.check(v.held >= 14 && !v.bad.length, at + speed + (bots ? ' with robots' : '') + ': ' + v.held + ' held numbers in ' + v.frames + ' frames, never on each other or on the milestone\'s name and status ' + JSON.stringify(v));
+    const min = (t) => parseFloat(t.replace(/^\D/, '')); env.check(v.texts.length === 1 && Math.abs(min(v.texts[0]) - min(v.real) / 2) < .06, at + speed + ': each shows half of the press\'s number: ' + v.texts + ' and ' + v.real);
+    all.most = Math.max(all.most, v.most);
+  }
+  env.check(all.most >= 2, at + 'up to ' + all.most + ' at a time');
+}
+[[1440, 900], [1101, 900], [390, 844], [320, 640]].forEach((s) => { flows['hold-numbers-' + s[0]] = (env) => holdNumbers(env, s[0], s[1]); });
+// Special Jobs, on the page: a held click never takes HP or raises a multiplier; the hold waits, and works once they are done.
+flows['hold-special'] = async function (env) {
+  const g = await env.game(); await holdStart(env, g, 'mouse', [1440, 900]); await g.run(pageOwn, 4, 0);
+  for (const kind of ['escalation', 'golden']) {
+    const id = await g.run((kind) => { const s = window.idlePMState, j = s.jobs.filter((x) => x.stage === 'ce' && x.cur && x.cur.active && !x.special)[0]; j.special = kind; if (kind === 'golden') j.meter = 0; else { j.hp = {}; s.config.stages.forEach((x) => { j.hp[x.id] = { max: 500, left: 500 }; }); j.dueAbs = 1e12; } return j.id; }, kind);
+    await sleep(400); const val = () => g.run((id) => { const j = window.idlePMState.jobs.find((x) => x.id === id); return j.hp ? 500 - j.hp.ce.left : j.meter; }, id);
+    const p = await g.run((id) => { const r = document.querySelector('[data-follow-up="' + id + '"]').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; }, id);
+    const h0 = await g.run(pageHold); await g.page.down(p.x, p.y); await sleep(150); const v0 = await val(); await sleep(1600); const v1 = await val(), h1 = await g.run(pageHold);
+    env.check(v0 > 0 && v1 === v0 && h1.held === h0.held && h1.hand === h0.hand + 1 && !h1.on, kind + ': the press is a hit, the held clicks are none (' + v0 + ', ' + v1 + ')');
+    await g.run((id) => { const s = window.idlePMState, j = s.jobs.find((x) => x.id === id); if (j.hp) j.hp.ce.left = 0; else j.meter = s.config.special.golden.meter; }, id); await sleep(1200); const h2 = await g.run(pageHold); await g.page.up();
+    env.check(h2.held > h1.held && h2.on === id, kind + ': with nothing left to hit the hold speeds the Job up ' + JSON.stringify([h1.held, h2.held, h2.on]));
+    await g.run((id) => { const j = window.idlePMState.jobs.find((x) => x.id === id); delete j.special; delete j.hp; delete j.meter; delete j.dueAbs; }, id); await sleep(200);
+  }
+};
+// The "i" of a working tile: on touch screens only, beside the Job number, 44px to touch, it opens the details and is no click.
+flows['job-info'] = async function (env) {
+  const d = await env.game(); await holdStart(env, d, 'mouse', [1440, 900]);
+  if (env.browser.name === 'firefox') env.check(await d.run(() => Array.from(document.querySelectorAll('[data-test="job-info"]')).every((e) => !e.offsetParent)), 'none with a mouse'); // (Brave's page is not told what pointer it has)
+  for (const size of [[320, 640], [390, 844], [412, 915]]) {
+    const at = ' at ' + size.join('x'), g = await env.touchGame(); await holdStart(env, g, 'finger', size);
+    for (const ret of [false, true]) {
+      await g.run((ret) => window.idlePMState.jobs.forEach((j) => { j.returned = ret; }), ret); await sleep(350);
+      const v = await g.run(() => Array.from(document.querySelectorAll('[data-test="stage-ce"] [data-test="job-info"]')).filter((e) => e.offsetParent).map((e) => { const r = e.getBoundingClientRect(), t = e.parentNode.querySelector('.tile'), box = (s) => { const n = document.createRange(); n.selectNodeContents(t.querySelector(s)); return n.getBoundingClientRect(); }, id = box('.tile-id'), n = box('.tile-number'), ring = { l: r.left + 11, r: r.right - 11, t: r.top + 11, b: r.bottom - 11 };
+        const off = (b) => b.right <= ring.l || b.left >= ring.r || b.bottom <= ring.t || b.top >= ring.b; return { w: r.width, h: r.height, id: off(id), number: off(n), name: off(box('.t-name')), gap: Math.round(ring.l - id.right) }; }));
+      env.check(v.length === 3 && v.every((x) => x.w === 44 && x.h === 44 && x.id && x.number && x.name && x.gap <= 30), 'one on each working tile, 44px, clear of the number, the passings and the name' + at + (ret ? ', returned' : '') + ' ' + JSON.stringify(v));
+      if (env.shots && size[0] === 390) await g.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + '-info' + (ret ? '-returned' : '') + '.png'));
+    }
+    for (const lv of [0, 2]) { await g.run(pageOwn, lv, 0); const a = await g.run(pageHold); await g.tap('job-info', 1); await sleep(250); const b = await g.run(pageHold); env.check(b.tip.length > 10 && b.hand === a.hand && b.held === a.held, 'it opens the details and is never a click' + at + (lv ? ', with Steady Hand' : '')); await g.tap('stage-tab', 0); await sleep(150); }
+    env.check(await g.run(() => !document.querySelector('.qtile [data-test="job-info"]')), 'queued tiles have none' + at);
+  }
+};
+flows['job-info'].timeout = 180000;
+
 // ---------- Build 20: the Job's tile, its drawing and the reveals (design/jobs.md, section 10) ----------
 // The visible normal tiles: heights by milestone, text outside its tile or cut off, drawings that do not match the Job or do
 // not stand over the bars, and words that give away what is not known yet (in the tile, its label or its details).
@@ -7215,9 +7418,181 @@ async function jobSpecial(env, kind, w, h) {
 }
 [[1440, 900], [1101, 900], [320, 640], [375, 667], [390, 844], [412, 915]].forEach((s) => ['escalation', 'golden'].forEach((k) => { const n = 'job-' + k + '-' + s[0]; flows[n] = (env) => jobSpecial(env, k, s[0], s[1]); flows[n].timeout = 120000; }));
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'press-counts', 'phone-press-counts-320', 'phone-press-counts-375', 'phone-press-counts-390', 'phone-press-counts-412', 'job-tiles-1440', 'job-tiles-1366', 'job-tiles-1101', 'job-tiles-800', 'job-tiles-320', 'job-tiles-375', 'job-tiles-390', 'job-tiles-412', 'job-escalation-1440', 'job-golden-1440', 'job-escalation-1101', 'job-golden-1101', 'job-escalation-320', 'job-golden-320', 'job-escalation-375', 'job-golden-375', 'job-escalation-390', 'job-golden-390', 'job-escalation-412', 'job-golden-412', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'queue-fit', 'many-slots', 'save-week-close', 'save-19-year', 'save-20-year', 'year2-board', 'intake-pad', 'intake-pad-phone', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-split', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
+// ---------- the robot helpers (Build 22) ----------
+// Every milestone gets n working Jobs (copies of its own, a few with other looks: returned, Golden, an Escalation) and all of
+// its auto-clicker line, so each has a robot. Their work never ends, so the board stands still. round: other Jobs, other spots.
+function pageRobotJobs(n, slots, round, plain) {
+  const s = window.idlePMState, T = window.IdlePM.tree; s.special.missed = [];
+  s.config.stages.forEach((x, m) => { x.slots = slots;
+    T.nodes(x.id).filter((d) => d.effect && /^auto/.test(d.effect.type)).forEach((d) => { s.tree.levels[d.id] = 1; });
+    const src = JSON.parse(JSON.stringify((window.__robotSrc = window.__robotSrc || {})[x.id] = window.__robotSrc[x.id] || s.jobs.find((j) => j.stage === x.id && !j.special && (j.cur || j.h)) || null)); if (!src) return;
+    if (plain) window.__robotNames = window.__robotNames || s.jobs.map((q) => [q.name, q.hub]);
+    s.jobs = s.jobs.filter((j) => j.stage !== x.id);
+    for (let i = 0; i < n; i++) { const j = Object.assign(JSON.parse(JSON.stringify(src)), { id: 'Job-' + (25000 + (round * 5 + m) * 37 + i * 11), seq: 1000 + m * 40 + i, returned: !plain && (round + i + m) % 4 === 3 });
+      if (!plain && i === 1) j.name = 'Juniper Spur'; // short enough for the ground line
+      if (plain) { const o = window.__robotNames = window.__robotNames || s.jobs.map((q) => [q.name, q.hub]); [j.name, j.hub] = o[(m * 3 + i) % o.length]; }
+      if (j.cur) { j.cur.active = true; j.cur.work = 5000; j.cur.progress = 900; } if (j.h) j.h.forEach((h, k) => { h.done = false; h.active = k === 0; h.work = 5000; h.progress = 1500; });
+      const kind = plain ? 0 : (round * 3 + m + i) % 7; if (kind === 5) { j.special = 'golden'; j.meter = 300; } else if (kind === 6 && m === round % 5) { j.special = 'escalation'; j.hp = {}; s.config.stages.forEach((y) => { j.hp[y.id] = { max: 9e6, left: 6e6 }; }); j.dueAbs = 1e12; }
+      s.jobs.push(j); } });
+}
+// The outline of a robot's drawing as it is painted: points along every shape, strokes included, at rest and at each pose of a
+// swing (the arm raised and struck, the head down, the legs swung both ways). In the page: points [x, y, half the stroke].
+function pageInk() {
+  window.__botInk = (svg) => {
+    const out = [], arm = svg.querySelector('.bot-arm'), head = svg.querySelector('.bot-head'), legs = Array.from(svg.querySelectorAll('.bot-leg'));
+    const set = (a, h, l) => { arm.style.transform = a; head.style.transform = h; legs.forEach((e, i) => { e.style.animation = l ? 'none' : ''; e.style.transform = l ? 'rotate(' + (i ? -l : l) + 'deg)' : ''; }); };
+    const poses = [['rotate(-14deg)', 'none', 0], ['rotate(-55deg)', 'none', 9], ['rotate(-35deg)', 'none', -9], ['rotate(8deg)', 'translateY(1.5px) rotate(2deg)', 0]];
+    poses.forEach((q) => { set(...q); svg.querySelectorAll('path, rect, circle').forEach((e) => {
+      if (e.matches('.bot-spark') && q !== poses[3]) return; // the spark shows as the tool strikes
+      const m = e.getScreenCTM(), n = e.getTotalLength(), c = getComputedStyle(e), k = c.stroke === 'none' ? 0 : parseFloat(c.strokeWidth) / 2;
+      for (let i = 0; i <= 28; i++) { const p = e.getPointAtLength(n * i / 28); out.push([m.a * p.x + m.c * p.y + m.e, m.b * p.x + m.d * p.y + m.f, k]); } }); });
+    set('', '', 0); return out;
+  };
+}
+// Each robot on the screen: its spot, its size, and what its drawing touches that it must not: any text on the board, the end of
+// its room (the next column's tiles, which are drawn over it, the board's edge, a phone's column, which cuts off).
+function pageRobots() {
+  const E = window.IdlePM.engine, s = window.idlePMState, box = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+  const out = { bots: [], bad: [], at: {}, same: [], missing: [], seen: {} }, board = document.getElementById('board');
+  // Every text on the board, as its letters: a line box has room above its capitals and under its baseline.
+  const text = [], walk = document.createTreeWalker(board, NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) { const e = walk.currentNode.parentElement; if (!walk.currentNode.data.trim() || e.closest('.sr-only, .robot') || getComputedStyle(e).visibility === 'hidden') continue;
+    const r = document.createRange(); r.selectNodeContents(walk.currentNode); Array.from(r.getClientRects()).forEach((q) => { if (q.width) text.push({ t: walk.currentNode.data.trim(), b: [q.left, q.top + q.height * .22, q.right, q.bottom - q.height * .14] }); }); }
+  document.querySelectorAll('.tile-info').forEach((e) => { if (e.offsetWidth) { const x = box(e); text.push({ t: 'i', b: [x[0] + 11, x[1] + 11, x[2] - 11, x[3] - 11], ring: e }); } });
+  document.querySelectorAll('.col-head .ab-auto svg').forEach((e) => { const x = box(e); if (x[2] > x[0]) text.push({ t: 'the stopwatch', b: x }); });
+  const jobs = Array.from(document.querySelectorAll('.stage-work > .job')).filter((j) => j.offsetWidth);
+  const up1 = (j) => { const p = j.previousElementSibling, b = p && p.querySelector(':scope > .robot'); return b && b.dataset.at; };
+  jobs.forEach((j) => { const stage = j.closest('.col').dataset.stage, b = j.querySelector(':scope > .robot'), want = E.autoRate(s, stage) > 0 && E.autoTargets(s, stage).some((x) => x.id === j.dataset.job);
+    if (want !== !!(b && !b.hidden && b.offsetWidth)) out.missing.push(stage + ' ' + j.dataset.job + ' ' + j.className + (/returned/.test(j.innerText) ? ' returned' : '') + (up1(j) ? ' under ' + up1(j) : '') + ' ' + Math.round(j.offsetWidth) + 'px'); if (!b || b.hidden) return;
+    const r = box(b), id = stage + ' ' + j.dataset.job + ' ' + b.dataset.at, up = j.previousElementSibling && j.previousElementSibling.matches('.job') ? j.previousElementSibling : null, ub = up && up.querySelector(':scope > .robot');
+    out.bots.push(id); out.at[b.dataset.at] = (out.at[b.dataset.at] || 0) + 1; out.seen[stage + ' ' + b.dataset.at] = 1;
+    if (Math.round((r[2] - r[0]) * 10) !== 460 || Math.round((r[3] - r[1]) * 10) !== 460 || b.offsetWidth !== 46) out.bad.push(id + ' is ' + (r[2] - r[0]) + ' by ' + (r[3] - r[1]));
+    if (ub && ub.dataset.at.slice(0, 4) === b.dataset.at.slice(0, 4)) out.same.push(id);
+    const ink = window.__botInk(b.querySelector('svg')), over = {};
+    ink.forEach(([x, y, k]) => text.forEach((q) => { if (x + k > q.b[0] && x - k < q.b[2] && y + k > q.b[1] && y - k < q.b[3]) over[q.t] = 1; })); Object.keys(over).forEach((t) => out.bad.push(id + ' touches "' + t + '"'));
+    const e = ink.reduce((a, [x, y, k]) => [Math.min(a[0], x - k), Math.min(a[1], y - k), Math.max(a[2], x + k), Math.max(a[3], y + k)], [1e9, 1e9, -1e9, -1e9]);
+    const col = j.closest('.col'), next = col.nextElementSibling, tile = next && Array.from(next.querySelectorAll('.tile, .qtile, .deck')).find((x) => x.offsetWidth), bl = box(board)[0] - board.scrollLeft, br = bl + Math.max(board.scrollWidth, board.clientWidth); // a narrow desktop's board scrolls sideways
+    if (e[0] < Math.max(bl, -board.scrollLeft) - .5 || e[2] > br + .5) out.bad.push(id + ' is cut off at the side'); if (tile && e[2] > box(tile)[0]) out.bad.push(id + ' is cut off by the next column (' + (e[2] - box(tile)[0]).toFixed(1) + ')');
+    const work = j.parentElement; if (innerWidth <= 600 && e[1] < box(work)[1] - work.scrollTop - .5) out.bad.push(id + ' is cut off at the top');
+    const i = j.querySelector('.tile-info'); if (i.offsetWidth) { const x = text.find((q) => q.ring === i).b, n = document.createRange(); n.selectNodeContents(j.querySelector('.tile-id')); if (n.getBoundingClientRect().right > x[0] + .5 && !/returned/.test(j.innerText)) out.bad.push(id + ': the "i" is on the Job number'); }
+    const c = [(r[0] + r[2]) / 2, (r[1] + r[3]) / 2], hit = document.elementFromPoint(c[0], c[1]); if (hit && hit.closest('.robot')) out.bad.push(id + ' takes the press');
+    if (b.getAttribute('aria-hidden') !== 'true' || b.textContent.trim()) out.bad.push(id + ' speaks'); });
+  if (document.querySelectorAll('.robot').length !== document.querySelectorAll('.stage-work > .job > .robot').length) out.bad.push('a robot off the working tiles (a Rework, a queued Job)');
+  out.wide = document.documentElement.scrollWidth - document.documentElement.clientWidth; return out;
+}
+// The room each robot is given (src/robots.js covers) holds all it draws, whatever it wears, at every pose: all five, everywhere.
+flows['robot-outline'] = async function (env) {
+  const g = await env.game(); await g.goto('seed=4'); await g.run(pageInk);
+  const v = await g.run(() => { const RB = window.IdlePM.robots, bad = [], n = { looks: 0 }, holder = document.createElement('div'); holder.style.cssText = 'position:fixed;left:300px;top:300px;width:46px;height:46px;z-index:99'; document.body.appendChild(holder);
+    const turn = { sit: '', in: 'scaleX(-1)', wall: 'rotate(90deg)', 'wall-left': 'rotate(-90deg)', under: 'rotate(180deg)', peek: '', top: '' };
+    Object.keys(RB.BOTS).forEach((stage) => ['headlamp', 'harness', 'none'].forEach((gear) => ['none', 'scarf', 'bow', 'headphones', 'flower'].forEach((extra) => Object.keys(turn).forEach((at) => { n.looks++;
+      holder.style.transform = turn[at]; holder.innerHTML = RB.svg(stage, { shade: 0, face: 'determined', extra: extra, gear: gear }, at === 'peek'); const room = RB.covers(at, 300, 300, stage); let worst = 0, where = '';
+      window.__botInk(holder.querySelector('svg')).forEach(([x, y, k]) => { const out = Math.min(...room.map((r) => Math.max(r[0] - (x - k), (x + k) - r[2], r[1] - (y - k), (y + k) - r[3]))); if (out > worst) { worst = out; where = [x - 300, y - 300, k].map((q) => q.toFixed(1)).join(); } });
+      if (worst > .75) bad.push([stage, gear, extra, at, worst.toFixed(1), where].join(' ')); })))); holder.remove(); return { bad, looks: n.looks }; });
+  env.check(v.looks === 525 && !v.bad.length, v.looks + ' drawings lie inside their rooms ' + JSON.stringify([v.bad.length, v.bad.slice(0, 12)]));
+};
+async function robotGame(env, w, h, calm) {
+  const phone = w <= 600, g = phone ? await mobileGame(env, [w, h], MID) : calm ? await env.calmGame() : await env.game();
+  if (phone) g.touch = true; else { await g.page.viewport(w, h); await g.goto(MID); }
+  await g.waitScreen('opening'); await g.press('opening-pick', 0, 'dialog'); await g.press('opening-take'); await g.waitNoScreen(); await g.press('main-action'); await runTo(g, 0.7); await g.run(pageInk); g.phone = phone; return g;
+}
+const SPOTS = { desk: ['in', 'peek', 'sit', 'top', 'under', 'wall', 'wall-left'], phone: ['in', 'peek', 'sit'] };
+async function robotFlow(env, w, h) {
+  const g = await robotGame(env, w, h), at = w + 'x' + h + ': ', all = { n: 0, at: {}, seen: {}, bad: [], same: [], missing: [], wide: 0 }, tabs = g.phone ? 5 : 1;
+  for (let round = 0; round < (g.phone ? 8 : 14); round++) {
+    const n = round % 3 === 2 ? 2 : 3; await g.run(pageRobotJobs, n, round % 2 ? n : 4, round); await sleep(350);
+    for (let t = 0; t < tabs; t++) { if (g.phone) { await g.tap('stage-tab', t); await sleep(320); }
+      const v = await g.run(pageRobots); all.n += v.bots.length; all.wide = Math.max(all.wide, v.wide); ['bad', 'same', 'missing'].forEach((k) => all[k].push(...v[k])); Object.assign(all.seen, v.seen); Object.keys(v.at).forEach((k) => { all.at[k] = (all.at[k] || 0) + v.at[k]; }); }
+  }
+  env.check(!all.missing.length && all.n > 100, at + 'one on every Job the automatic clicks land on, no other (' + all.n + ') ' + all.missing.slice(0, 5));
+  env.check(!all.bad.length, at + 'every one 46px and silent, clear of the numbers, the passings, the "i", the hub and the status, presses go through ' + JSON.stringify([all.bad.length, all.bad.slice(0, 6)]));
+  env.check(!all.same.length, at + 'never the same spot on two neighbouring tiles ' + JSON.stringify(all.same.slice(0, 4)));
+  env.check(Object.keys(all.at).sort().join() === (g.phone ? SPOTS.phone : w > 1200 ? SPOTS.desk : SPOTS.desk.filter((x) => x !== 'under' && x !== 'wall-left' || all.at[x])).join(), at + 'every spot turns up ' + JSON.stringify(all.at)); env.check(all.wide <= 0, at + 'the page is no wider');
+  return g;
+}
+[[1440, 900], [1366, 768], [1101, 900], [800, 900], [390, 844], [320, 640]].forEach((s) => { flows['robots-' + s[0]] = async (env) => { await robotFlow(env, s[0], s[1]); }; flows['robots-' + s[0]].timeout = 180000; });
+// Every robot in every spot, asked for one after the other at both ends and in the middle of the room it has there, with short
+// names and one housing (so each spot turns up), a headlamp and a flower: nothing touched, nothing cut off.
+const ROBOT_SPOTS = (phone) => ['in', 'peek', 'sit'].concat(phone ? [] : ['top', 'under', 'wall', 'wall-left']);
+function pageForceSpot(at, share) {
+  const RB = window.IdlePM.robots; window.__column = window.__column || RB.column; window.__look = window.__look || RB.look;
+  RB.look = function () { return Object.assign(window.__look.apply(null, arguments), { gear: share === .5 ? 'none' : 'headlamp', extra: 'flower' }); };
+  RB.column = at === null ? window.__column : (list) => list.map((o) => { if (!o) return null; const f = RB.spots(o.t).find((x) => x.at === at); if (!f) return null; const p = f.places[Math.round((f.places.length - 1) * share)]; return { at: at, x: p[0], y: p[1] }; });
+  document.querySelectorAll('.stage-work').forEach((x) => { x.robotKey = ''; });
+}
+async function robotSpots(env, w, h) {
+  const g = await robotGame(env, w, h), at = w + 'x' + h + ': ', bad = [], seen = {}; let n = 0; await g.run(pageRobotJobs, 3, 4, 1, true);
+  for (const one of [true, false]) { await g.run((one) => window.idlePMState.jobs.forEach((j, i) => { if (one) { j.name = i % 2 ? 'Elm St' : 'Oak Spur'; j.hub = i % 2 ? 'West Gate' : 'East Rim'; j.housings = 1; ['lines', 'load', 'housingDetails'].forEach((k) => { if (j[k]) j[k] = j[k].slice(0, 1); }); if (j.h) j.h = j.h.slice(0, 1); } j.returned = !one && i % 2 === 0; }), one); await sleep(300);
+    for (let t = 0; t < (g.phone ? 5 : 1); t++) { if (g.phone) { await g.tap('stage-tab', t); await sleep(320); }
+      for (const spot of ROBOT_SPOTS(g.phone)) for (const share of [0, .5, 1]) { await g.run(pageForceSpot, spot, share); await sleep(170); const v = await g.run(pageRobots); n += v.bots.length; bad.push(...v.bad); Object.assign(seen, v.seen); } } }
+  const want = []; TABS5.forEach((st) => ROBOT_SPOTS(g.phone).forEach((x) => { if (x !== 'wall-left' || st === 'ce') want.push(st + ' ' + x); }));
+  const none = want.filter((x) => !seen[x]); env.check(!bad.length, at + n + ' robots, none touching any text or cut off ' + JSON.stringify([bad.length, [...new Set(bad)].slice(0, 6)])); env.check(!none.length, at + 'each of the five in every spot (' + Object.keys(seen).length + '), not seen: ' + none.join(', '));
+}
+[[1440, 900], [390, 844]].forEach((s) => { flows['robot-spots-' + s[0]] = (env) => robotSpots(env, s[0], s[1]); });
+// The robots at work: one swing for each automatic click that lands on a Job in sight, its number small and beside the tool,
+// never over a robot; a paused game's robots rest; with low motion they stand still, Blink's bulb lit.
+async function robotLive(env, w, h) {
+  const g = await robotGame(env, w, h), at = w + 'x' + h + ': '; await g.run(pageRobotJobs, 3, 3, 1); await sleep(400); if (g.phone) await g.tap('stage-tab', 4); await sleep(400);
+  const idle = () => g.run(() => { const a = Array.from(document.querySelectorAll('.robot *')).flatMap((e) => e.getAnimations()).filter((x) => x.animationName); return { n: a.length, run: a.filter((x) => x.playState === 'running').length }; });
+  const still = await idle(); env.check(still.n > 0 && still.run === 0, at + 'paused, every robot rests ' + JSON.stringify(still));
+  await g.run(() => { const was = Element.prototype.animate, swings = window.__swings = {}; Element.prototype.animate = function (f, o) { if (this.matches('.bot-arm')) { const j = this.closest('.job').dataset.job; swings[j] = (swings[j] || 0) + 1; } return was.apply(this, arguments); };
+    const E = window.IdlePM.engine, s = window.idlePMState; window.__nums = { n: 0, over: [], big: 0, stray: 0 }; const seen = new Set();
+    window.__watch = setInterval(() => { const bots = Array.from(document.querySelectorAll('.robot')).map((b) => b.getBoundingClientRect()).filter((r) => r.width);
+      document.querySelectorAll('.fx-bubble.auto').forEach((el) => { const r = el.getBoundingClientRect(), n = window.__nums; if (!seen.has(el)) { seen.add(el); n.n++; if (!el.classList.contains('hit') && getComputedStyle(el).fontSize !== '11px') n.big++; if (!el.classList.contains('from-robot')) n.stray++; }
+        if (Number(getComputedStyle(el).opacity) > .1 && bots.some((b) => { const c = [b.left + 7, b.top + 7, b.right - 7, b.bottom - 7]; return r.left + 2 < c[2] && r.right - 2 > c[0] && r.top + 1 < c[3] && r.bottom - 1 > c[1]; })) n.over.push(el.textContent + ' ' + [r.left, r.top].map(Math.round)); }); }, 30);
+    window.__auto0 = JSON.stringify(s.abilities.auto); });
+  const c0 = await g.run(() => window.idlePMState.stats.input.crew); await (g.touch ? g.tap('pause') : g.click('pause')); await sleep(9000); const moving = await idle(); await (g.touch ? g.tap('pause') : g.click('pause')); await sleep(1200);
+  const v = await g.run(() => { clearInterval(window.__watch); return { swings: Object.values(window.__swings), crew: window.idlePMState.stats.input.crew, nums: window.__nums }; }), n = v.swings.reduce((a, x) => a + x, 0);
+  env.note(at + JSON.stringify([v.swings, v.crew - c0, v.nums, moving]));
+  env.check(n > 0 && v.swings.length === (g.phone ? 3 : 15) && n === (v.crew - c0) * 3 / (g.phone ? 5 : 1), at + 'one swing for each automatic click that lands in sight (' + n + ' swings of ' + v.swings.length + ' robots, ' + (v.crew - c0) + ' clicks in five milestones, each on three Jobs)');
+  env.check(v.nums.n > 0 && !v.nums.over.length && !v.nums.big && !v.nums.stray, at + 'its number is small, beside the robot, over none ' + JSON.stringify(v.nums).slice(0, 400));
+  env.check(moving.run > 0, at + 'while the week runs they blink and swing their legs');
+}
+flows['robots-live-1440'] = async (env) => robotLive(env, 1440, 900);
+flows['robots-live-390'] = async (env) => robotLive(env, 390, 844);
+flows['robots-low-motion'] = async function (env) {
+  const g = await robotGame(env, 1440, 900, true); await g.run(pageRobotJobs, 3, 3, 1); await g.click('pause'); await sleep(2500);
+  const v = await g.run(() => ({ calm: matchMedia('(prefers-reduced-motion: reduce)').matches, bots: document.querySelectorAll('.robot').length, moving: Array.from(document.querySelectorAll('.robot, .robot *')).flatMap((e) => e.getAnimations()).length, bulbs: Array.from(document.querySelectorAll('.bot-bulb'), (e) => getComputedStyle(e).fill) }));
+  env.check(v.calm && v.bots === 15 && v.moving === 0 && v.bulbs.length === 3 && v.bulbs.every((x) => x === 'rgb(216, 255, 244)'), 'low motion: nothing moves through many automatic clicks, Blink\'s bulb is lit ' + JSON.stringify(v));
+};
+// Opt-in, a measurement: frames a second with a robot on every Job in all five milestones at the highest click rate (line D at
+// its caps, the best Crew Check-In, the fastest speed), and the same board without robots; twice each, turn about.
+async function robotFps(env, w, h) {
+  const g = await robotGame(env, w, h), at = w + 'x' + h + ': '; await g.run(pageRobotJobs, 3, 3, 1, true); if (g.phone) await g.tap('stage-tab', 3);
+  const rate = await g.run(() => { const s = window.idlePMState, T = window.IdlePM.tree, E = window.IdlePM.engine; s.config.stages.forEach((x) => { T.nodes(x.id).forEach((n) => { if (n.pos <= 1 && n.line < 0 || n.kind === 'start') s.tree.levels[n.id] = 3; }); T.nodes(x.id).filter((d) => d.effect && /^auto/.test(d.effect.type)).forEach((d) => { s.tree.levels[d.id] = T.cap(s, d.id); }); });
+    const f = s.config.cardFamilies.find((x) => x.id === 'construction-hoverFollowUp'); if (!s.equipped.some((c) => c.familyId === f.id)) s.equipped.push({ familyId: f.id, rarity: 'S' });
+    window.__column = window.IdlePM.robots.column; return s.config.stages.map((x) => +E.autoRate(s, x.id).toFixed(2)); });
+  await (g.touch ? g.tap('pause') : g.click('pause')); const out = { with: [], without: [] };
+  for (const mode of ['with', 'without', 'with', 'without']) {
+    await g.run((mode) => { window.IdlePM.robots.column = mode === 'with' ? window.__column : (l) => l.map(() => null); document.querySelectorAll('.stage-work').forEach((x) => { x.robotKey = ''; }); }, mode); await sleep(900);
+    const v = await g.run(() => new Promise((done) => { const t = [], c0 = window.idlePMState.stats.input.crew, t0 = performance.now(); (function f(now) { t.push(now); if (now - t0 < 7000) requestAnimationFrame(f); else { const d = t.slice(2).map((x, i) => x - t[i + 1]).sort((a, b) => a - b), all = d.reduce((a, b) => a + b, 0); done({ fps: +(d.length * 1000 / all).toFixed(1), slowest5pct: +d[Math.floor(d.length * .95)].toFixed(1), worst: +d[d.length - 1].toFixed(1), clicks: Math.round((window.idlePMState.stats.input.crew - c0) / all * 1000), robots: Array.from(document.querySelectorAll('.robot')).filter((b) => b.offsetWidth).length }); } })(performance.now()); }));
+    out[mode].push(v);
+  }
+  env.note(at + 'clicks a second of game time ' + rate.join() + '; ' + JSON.stringify(out)); env.check(out.with.every((v) => v.robots === (g.phone ? 3 : 15)) && out.without.every((v) => !v.robots), at + 'measured with and without');
+}
+flows['robots-fps-1440'] = async (env) => robotFps(env, 1440, 900); flows['robots-fps-1440'].timeout = 120000;
+flows['robots-fps-390'] = async (env) => robotFps(env, 390, 844); flows['robots-fps-390'].timeout = 120000;
+// Screenshots of the robots (22.0): the busy board on desktop and phone, and every spot close up, side by side.
+flows['robot-shots'] = async function (env) {
+  if (!env.shots) { env.note('nothing to do without --screenshots'); return; }
+  const file = (n) => path.join(ROOT, 'screenshots', env.shotPrefix + '-' + n + '.png');
+  const p = await robotGame(env, 390, 844); await p.run(pageRobotJobs, 3, 3, 4, true); await p.tap('stage-tab', 3); await p.tap('pause'); await p.page.move(5, 5); await sleep(1500); await p.page.screenshot(file('robots-phone-390'));
+  const g = await robotGame(env, 1440, 900); await g.run(pageRobotJobs, 3, 3, 1, true); await g.click('pause'); await g.page.move(5, 5); await sleep(1500); await g.page.screenshot(file('robots-desktop'));
+  // Dot in every spot, each in the middle of its room, on Design cards that say "1 housing" (and one in the next column).
+  await g.click('pause'); await g.page.mobileViewport(1440, 900); const got = {}, dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'idlepm-spots-')), spots = ROBOT_SPOTS(false).filter((x) => x !== 'wall-left');
+  await g.run(pageRobotJobs, 3, 4, 1, true); await g.run(() => window.idlePMState.jobs.forEach((j, i) => { if (j.stage !== 'design') return; j.name = ['Oak Spur', 'Harbor Lateral', 'Juniper Spur'][i % 3]; j.housingsKnown = true; j.housings = 1; ['lines', 'load', 'housingDetails'].forEach((k) => { if (j[k]) j[k] = j[k].slice(0, 1); }); if (j.cur) j.cur.progress = 2600; }));
+  await sleep(400);
+  for (const at of spots) { await g.run(pageForceSpot, at, .5); await sleep(900);
+    const b = await g.run((at) => { const all = Array.from(document.querySelectorAll('[data-test="stage-design"] .robot')).filter((b) => b.offsetWidth), b = all[at === 'under' || at === 'top' ? 0 : Math.min(1, all.length - 1)]; if (!b) return null; const q = b.getBoundingClientRect(), up = b.parentNode.previousElementSibling; return { x: Math.max(0, q.left + q.width / 2 - 115), y: Math.max(0, q.top + q.height / 2 - 105), width: 230, height: 210, says: [b.parentNode, up].map((e) => e && e.querySelector && e.querySelector('.t-status') ? e.querySelector('.t-status').textContent : '').join('|') }; }, at);
+    env.check(!!b && /1 housing/i.test(b.says), at + ': Dot is there, on a card that says 1 housing ' + JSON.stringify(b)); got[at] = path.join(dir, at + '.png'); await g.page.screenshot(got[at], { clip: { x: Math.round(b.x), y: Math.round(b.y), width: 230, height: 210 } }); }
+  await g.page.viewport(1440, 900); const imgs = spots.map((at) => [at, 'data:image/png;base64,' + fs.readFileSync(got[at]).toString('base64')]);
+  await g.run((imgs) => { document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;inset:0;z-index:9999;align-content:flex-start;display:flex;flex-wrap:wrap;gap:10px;padding:10px;background:#0f0b18;font:700 14px monospace;color:#fff">' + imgs.map((x) => '<figure style="margin:0"><img src="' + x[1] + '" style="width:460px;display:block"><figcaption>' + x[0] + '</figcaption></figure>').join('') + '</div>'); }, imgs); await sleep(400);
+  await g.page.screenshot(file('robot-spots')); fs.rmSync(dir, { recursive: true });
+};
+flows['robot-shots'].timeout = 120000;
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'press-counts', 'phone-press-counts-320', 'phone-press-counts-375', 'phone-press-counts-390', 'phone-press-counts-412', 'job-tiles-1440', 'job-tiles-1366', 'job-tiles-1101', 'job-tiles-800', 'job-tiles-320', 'job-tiles-375', 'job-tiles-390', 'job-tiles-412', 'job-escalation-1440', 'job-golden-1440', 'job-escalation-1101', 'job-golden-1101', 'job-escalation-320', 'job-golden-320', 'job-escalation-375', 'job-golden-375', 'job-escalation-390', 'job-golden-390', 'job-escalation-412', 'job-golden-412', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'queue-fit', 'many-slots', 'save-week-close', 'save-19-year', 'save-20-year', 'year2-board', 'intake-pad', 'intake-pad-phone', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-rings-1440', 'tree-rings-390', 'tree-split', 'tree-split-hold', 'save-21-year', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
   'start-first', 'start-continue', 'start-newrun', 'start-replace', 'start-play-seed', 'start-skip', 'start-popups', 'start-menu', 'start-menu-import',
-  'cut-corners', 'messages-no-push', 'one-line-labels', 'hover-and-speeds', 'step1-fixes', 'phone-step1-fixes', 'popup-scrollbar', 'special-jobs', 'special-rework', 'phone-special', 'phone-second-finger', 'escalation-look', 'escalation-narrow', 'escalation-pile', 'phone-escalation', 'phone-escalation-2', 'golden-look', 'golden-narrow', 'phone-golden', 'phone-golden-2', 'rework-look', 'rework-sizes', 'phone-rework', 'phone-rework-2'];
+  'cut-corners', 'messages-no-push', 'one-line-labels', 'hover-and-speeds', 'step1-fixes', 'phone-step1-fixes', 'popup-scrollbar', 'special-jobs', 'special-rework', 'phone-special', 'hold-mouse', 'hold-enter', 'hold-space', 'hold-finger-390', 'hold-finger-320', 'hold-special', 'hold-numbers-1440', 'hold-numbers-1101', 'hold-numbers-390', 'hold-numbers-320', 'job-info', 'robot-outline', 'robot-spots-1440', 'robot-spots-390', 'robots-1440', 'robots-1366', 'robots-1101', 'robots-800', 'robots-390', 'robots-320', 'robots-live-1440', 'robots-live-390', 'robots-low-motion', 'phone-second-finger', 'escalation-look', 'escalation-narrow', 'escalation-pile', 'phone-escalation', 'phone-escalation-2', 'golden-look', 'golden-narrow', 'phone-golden', 'phone-golden-2', 'rework-look', 'rework-sizes', 'phone-rework', 'phone-rework-2'];
 // Opt-in (17.0 step 7; not in the default run): draft-fit (about 7 minutes; run it when card layouts change and once before a
 // release) and name-widths (measures card names for the name-fit unit test; run it after adding or renaming cards).
 
@@ -7540,7 +7915,7 @@ flows['messages-no-push'] = async function (env) {
 flows['messages-no-push'].timeout = 400000;
 
 // The tree's buy button when it cannot be pressed (locked, not enough bonus, owned, at its cap, closed) keeps its text on one
-// line, whole and at its normal size, for all 137 unlocks. The Perks sheet's kicker too, with the most tokens there can be.
+// line, whole and at its normal size, for all 139 unlocks. The Perks sheet's kicker too, with the most tokens there can be.
 function pageBuyLines() {
   const b = document.querySelector('[data-test="tree-buy"]'), g = document.createRange(); g.selectNodeContents(b);
   const rows = new Set(Array.from(g.getClientRects(), (r) => Math.round(r.top))).size, r = g.getBoundingClientRect(), q = b.getBoundingClientRect();

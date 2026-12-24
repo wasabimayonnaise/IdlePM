@@ -19,7 +19,7 @@ Being sent back to Design by an issue never hides what is already known. A Job t
 
 - The seed and the year number make the year, so Year 2 differs from Year 1.
 - Number of Jobs and their arrival times: as in 19.0.
-- **Year 1's scheduled Jobs add up to 46,500 passings**, within rounding; each later year's to 25% more (46,500, then 58,125, then 72,656). A later year has 12% more scheduled Jobs than the one before *(21.0)*. The seed decides the sizes, the mix and the busy months, never the total.
+- **Year 1's scheduled Jobs add up to 46,500 passings**, within rounding; each later year's to 23.5% more (46,500, then 57,428, then 70,923; 25% in 21.0). A later year has 12% more scheduled Jobs than the one before *(21.0)*. The seed decides the sizes, the mix and the busy months, never the total.
 - Year character, drawn once a year: `big` 0 to 1, `swing` 0 to 1, `wave` 0 to 12 months.
 - Housings, by weight: 1: 65, 2: 24 x m, 3: 9 x m, 4: 2 x m, with m = 0.7 to 1.3 from `big`.
 - Passings per housing: log-normal, mean 105, sigma 0.75 / 0.45 / 0.33 / 0.30 for 1 / 2 / 3 / 4 housings, kept within 12 to 420.

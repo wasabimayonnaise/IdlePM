@@ -34,6 +34,7 @@
 // before it has none of them: it ends on the old Job rules, and state.config.nextYear holds what its next year starts with.
 // Version 12 (Build 21, later years) has the new growth from year to year (state.config.years) and the "Bring in a Job" pad: its
 // numbers (state.config.intakePad), random stream (rng.intake) and state (state.intake), and padJob on the Jobs it brought in.
+// Version 13 (Build 22, holding) has the numbers of a held press (state.config.hold) and counts held clicks (stats.input.held).
 // The gameplay snapshot never holds timers, pointer, focus, hover or Crew Check-In state.
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
@@ -49,8 +50,8 @@
   'use strict';
 
   const FORMAT = 'idlepm-save';
-  const VERSION = 12;
-  const BUILD = '21';                  // game build; also recorded in each run's metadata when it starts
+  const VERSION = 13;
+  const BUILD = '22';                  // game build; also recorded in each run's metadata when it starts
   const KEYS = { run: 'idlepm:run', history: 'idlepm:history', historyDamaged: 'idlepm:history-damaged', lock: 'idlepm:lock', ping: 'idlepm:ping', probe: 'idlepm:probe' };
   const CHECKPOINT_MS = 5000;          // autosave interval while a week is running
   const MAX_IMPORT_CHARS = 20 * 1024 * 1024;
@@ -280,6 +281,18 @@
       const said = CFG.issues.templates.find(function (t) { return /“pedestal”/.test(t.text); });
       ((s.config.issues && s.config.issues.templates) || []).forEach(function (t) { if (t.id === said.id) t.text = said.text; });
       return e;
+    },
+    // v12 (Build 21) -> v13 (Build 22): holding. The two new unlocks sit on a split of Construction's line A; every unlock keeps
+    // its id, so what is bought stays where it is.
+    12: function (e) {
+      e.version = 13;
+      const s = e.state;
+      s.config.hold = JSON.parse(JSON.stringify(CFG.hold));
+      s.config.robots = JSON.parse(JSON.stringify(CFG.robots));
+      // Holding makes later years easier, so they grow less (25% before): from the run's next year on, as this year's Jobs are made.
+      s.config.years = JSON.parse(JSON.stringify(CFG.years));
+      if (s.stats && s.stats.input && typeof s.stats.input === 'object') s.stats.input.held = 0;
+      return e;
     }
   };
   // The seven cards that went by housings in Capacity Engineering and Design until Build 19 (by passings since), as they were.
@@ -476,6 +489,11 @@
     if (isObj(s.config.special.rework) && !Array.isArray(s.config.special.rework.seconds)) s.config.special.rework.seconds = CFG.special.rework.seconds.slice(); // the same; a Rework already up keeps its 20
     if (isObj(s.special) && isObj(s.special.rework) && s.special.rework.seconds === undefined) s.special.rework.seconds = 20;
     if (isObj(s.config.special.escalation) && (!Array.isArray(s.config.special.escalation.hpScale) || s.config.special.escalation.hpScale.join() === '0.9,1.2')) s.config.special.escalation.hpScale = CFG.special.escalation.hpScale.slice(); // earlier test builds of 19.0; an Escalation on the board keeps its HP
+    // Test builds of 22.0 before release: a held click was worth a whole one, and later years grew by 21%.
+    if (isObj(s.config.hold) && s.config.hold.heldClickWorth === undefined) {
+      s.config.hold.heldClickWorth = CFG.hold.heldClickWorth;
+      if (isObj(s.config.years) && s.config.years.passingsGrowth === 1.21) s.config.years.passingsGrowth = CFG.years.passingsGrowth;
+    }
     if (s.rng.special === undefined) s.rng.special = E.specialSeed(s.seeds);
     if (s.special) return;
     s.special = E.newSpecial();
@@ -517,6 +535,9 @@
     check(isObj(pad) && isInt(pad.clicks, 1) && pad.fillDays > 0 && Array.isArray(pad.levels) && pad.levels.length >= most && pad.levels.every(function (l) { return isObj(l) && isInt(l.jobs, 1) && isInt(l.weeks, 1); }) &&
       isObj(s.intake) && typeof s.intake.meter === 'number' && s.intake.meter >= 0 && s.intake.meter <= pad.clicks && isInt(s.intake.nextId, 1) &&
       Array.isArray(s.intake.used) && s.intake.used.every(function (w) { return isInt(w, 1, weeks); }), '“Bring in a Job” is invalid');
+    const hold = c.hold;
+    check(isObj(hold) && hold.waitMs > 0 && hold.heldClickWorth > 0 && hold.heldClickWorth <= 1 && hold.slip > 0 && Array.isArray(hold.perSecond) && hold.perSecond.length >= TR.node('construction-steady-hand').maxLevel && hold.perSecond.every(function (n) { return n > 0 && n <= 20; }),
+      'the numbers of a held press are invalid');
     check(s.jobs.every(function (j) { return Array.isArray(j.signOffs); }), 'a Job has no sign-off list');
     check(isObj(c.tree) && isObj(c.tree.baseCaps) && Array.isArray(c.tree.closeWeeks), 'the tech tree rules (config) are missing');
     check(isObj(s.tree) && isObj(s.tree.levels) && isObj(s.tree.flags) && isObj(s.tree.week) && isObj(s.tree.hubCount) && isObj(s.tree.streak) &&

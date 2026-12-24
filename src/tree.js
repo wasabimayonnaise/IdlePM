@@ -47,7 +47,7 @@
   //   speed, click, slot, housings {min|max}, aged, closeout, issueWork, issueChance, risky, signOff, rawPct, sameHub,
   //   lessons, postMortem, riskyWin {amount, lossShare, streak, cleanMonth, perfectMonth}, passProtect, noLossPassings,
   //   templateCut {template, field}, templateFree {template, field}, hubBatch, typical, standingPermit, mobilized, cutover,
-  //   intakePad and intakeFill (the "Bring in a Job" pad), ability, amp (a plain triangle), and line D's auto (clicks a second), autoWeight (%), autoSecond, autoRate, autoAll.
+  //   intakePad and intakeFill (the "Bring in a Job" pad), holdClick and holdNext (holding, config.hold), ability, amp (a plain triangle), and line D's auto (clicks a second), autoWeight (%), autoSecond, autoRate, autoAll.
   // An end's level 1 is its effect; each further level adds `next` ({ type, per }: read by value() like any upgrade's).
   // The ten draft, token and perk ends (Build 16): draftCards, tokenBank, freeRerolls, designPerks, permitUpgrade, cityHall,
   // reserve, weekCards, sOdds, champion. The engine reads their levels (endLevel); their numbers are config.ends.
@@ -164,7 +164,11 @@
           U('Single-Drop Crew', { type: 'housings', max: 1, per: 6 }),
           U('Crew Coordination', { type: 'housings', min: 3, per: 5 }),
           U('Crew Dispatch', amp),
-          U('Construction Manager', { type: 'reserve', text: 'Once a month, reserve one draft card on top of your pick, and take it at any later draft. One reserve slot; a reserved card never expires.' })] },
+          U('Construction Manager', { type: 'reserve', text: 'Once a month, reserve one draft card on top of your pick, and take it at any later draft. One reserve slot; a reserved card never expires.' })],
+          // Holding (Build 22; engine holdRules, numbers in config.hold). Both stop at these levels for good.
+          side: { after: 1, nodes: [
+            U('Steady Hand', { type: 'holdClick' }, { maxLevel: 4 }),
+            U('Next in Line', { type: 'holdNext' }, { maxLevel: 1 })] } },
         { name: 'Locates', nodes: [
           U('Pothole First', { type: 'issueWork', per: 8 }),
           U('Locate Tickets', { type: 'issueChance', per: 4 }),
@@ -220,13 +224,14 @@
     }
   };
 
-  // Line D: the auto-clicker line, the same five unlocks on every map with the milestone's own names (Balance numbers).
+  // Line D: the auto-clicker line, the same five unlocks on every map with the milestone's own names (Balance numbers), and
+  // the name of its robot (src/robots.js), which only the first one's text says.
   const AUTO_LINES = {
-    ce: ['Autopilot', ['Desk Autopilot', 'Macro Library', 'Second Monitor', 'Batch Queries', 'Lights-Out Desk']],
-    design: ['Plotting', ['Batch Plot', 'Script Library', 'Second Plotter', 'Plot Spooler', 'Overnight Plotting']],
-    permit: ['Bots', ['Status Bot', 'Form Autofill', 'Second Bot', 'Portal Sync', 'Auto-Filing']],
-    construction: ['Dispatch', ['Check-In Radio', 'Crew App', 'Dispatch Board', 'GPS Tracking', 'Self-Dispatch']],
-    activation: ['Provisioning', ['Auto-Provisioning', 'Config Templates', 'Provisioning Server', 'Bulk Turn-Up', 'Zero-Touch Turn-Up']]
+    ce: ['Autopilot', ['Desk Autopilot', 'Macro Library', 'Second Monitor', 'Batch Queries', 'Lights-Out Desk'], 'Tally'],
+    design: ['Plotting', ['Batch Plot', 'Script Library', 'Second Plotter', 'Plot Spooler', 'Overnight Plotting'], 'Dot'],
+    permit: ['Bots', ['Status Bot', 'Form Autofill', 'Second Bot', 'Portal Sync', 'Auto-Filing'], 'Stamp'],
+    construction: ['Dispatch', ['Check-In Radio', 'Crew App', 'Dispatch Board', 'GPS Tracking', 'Self-Dispatch'], 'Rivet'],
+    activation: ['Provisioning', ['Auto-Provisioning', 'Config Templates', 'Provisioning Server', 'Bulk Turn-Up', 'Zero-Touch Turn-Up'], 'Blink']
   };
   const AUTO_RATE = 0.25, AUTO_WEIGHT = 15, AUTO_RATE2 = 0.15, AUTO_ALL = 20;
   function autoLine(stage) {
@@ -315,67 +320,68 @@
   ROUTES.ce = { route: 'corners',
     wide: { node: [437, 265],
       lines: [
-        { name: [404, 134, 'end'], split: [310, 58, 180, 'R'], S: [[277, 158, 'l'], [277, 222, 'l']],
-          pts: [[352, 58, 'b', [[412, 58]]], [240, 47, 'b'], [175, 47, 'b'], [110, 47, 'b'], [50, 143, 'r', [[50, 47]]], [50, 205, 'r'], [50, 267, 'r']] },
-        { name: [400, 385, 'end'], pts: [[342, 350, 'a', [[412, 350]]], [262, 350, 'a'], [182, 350, 'a']], s2: [120, 385, 90, 'L'], stub: [[120, 350]],
-          A: [[191, 463, 'b', [[131, 463]]], [266, 463, 'b'], [341, 463, 'b']], B: [[109, 438, 'l'], [109, 480, 'l']] },
+        { name: [409, 141, 'end'], split: [310, 58, 180, 'R'], S: [[277, 158, 'l'], [277, 222, 'l']],
+          pts: [[352, 58, 'b', [[412, 58]]], [237, 47, 'b'], [166, 47, 'b'], [99, 47, 'b'], [50, 143, 'r', [[50, 47]]], [50, 205, 'r'], [50, 267, 'r']] },
+        { name: [400, 385, 'end'], pts: [[346, 350, 'a', [[412, 350]]], [262, 350, 'a'], [181, 350, 'a']], s2: [120, 385, 90, 'L'], stub: [[120, 350]],
+          A: [[188, 463, 'b', [[131, 463]]], [266, 463, 'b'], [341, 463, 'b']], B: [[109, 438, 'l'], [109, 480, 'l']] },
         { name: [474, 150, 'start'], pts: [[529, 58, 'b', [[462, 58]]], [604, 58, 'b'], [679, 58, 'b'], [749, 130, 'l', [[749, 58]]], [749, 192, 'l'], [749, 254, 'l']] },
-        { name: [474, 385, 'start'], pts: [[532, 350, 'a', [[462, 350]]], [602, 350, 'a'], [672, 350, 'a'], [742, 350, 'a'], [812, 350, 'a']] }
+        { name: [474, 385, 'start'], pts: [[518, 352, 'a', [[462, 352]]], [602, 352, 'a'], [680, 352, 'a'], [745, 352, 'a'], [814, 352, 'a']] }
       ],
-      dim: ['ce-closeout-push', 'ce-hub-batching', -26], over: ['ce-headroom', 'ce-single-drop-path'] },
+      dim: ['ce-closeout-push', 'ce-hub-batching', -28], over: ['ce-headroom', 'ce-single-drop-path'] },
     phone: null };
   // Design, "staircase": each line leaves the node and steps outwards in short runs and 45 degree corners.
   ROUTES.design = { route: 'staircase',
     wide: { node: [437, 265],
       lines: [
-        { name: [330, 258, 'end'], pts: [[412, 217, 'l', [], 75], [356, 187, 'a', [[412, 195], [404, 187]]], [300, 153, 'l', [[308, 187], [300, 179]]], [244, 123, 'a', [[300, 131], [292, 123]]], [172, 123, 'a'], [116, 89, 'l', [[124, 123], [116, 115]]], [44, 59, 'a', [[116, 67], [108, 59]]]] },
-        { name: [330, 285, 'end'], pts: [[412, 315, 'l', [], 72], [356, 345, 'b', [[412, 337], [404, 345]]], [300, 379, 'l', [[308, 345], [300, 353]]]], s2: [252, 409, 180, 'R'], stub: [[300, 401], [292, 409]],
-          A: [[169, 398, 'a'], [99, 398, 'a'], [29, 398, 'a']], B: [[171, 472, 'b', [[219, 464], [211, 472]]], [91, 472, 'b']] },
-        { name: [565, 228, 'start'], pts: [[462, 217, 'r'], [518, 187, 'a', [[462, 195], [470, 187]]], [574, 153, 'r', [[566, 187], [574, 179]]], [630, 123, 'a', [[574, 131], [582, 123]]], [686, 89, 'r', [[678, 123], [686, 115]]], [754, 59, 'a', [[686, 67], [694, 59]]]] },
-        { name: [565, 305, 'start'], pts: [[462, 313, 'r'], [518, 343, 'b', [[462, 335], [470, 343]]], [574, 377, 'r', [[566, 343], [574, 351]]], [630, 407, 'b', [[574, 399], [582, 407]]], [686, 441, 'r', [[678, 407], [686, 415]]]] }
+        { name: [330, 258, 'end'], pts: [[412, 217, 'l', [], 75], [356, 181, 'a', [[412, 189], [404, 181]]], [300, 153, 'l', [[308, 181], [300, 173]]], [244, 123, 'a', [[300, 131], [292, 123]]], [172, 123, 'a'], [116, 89, 'l', [[124, 123], [116, 115]]], [44, 59, 'a', [[116, 67], [108, 59]]]] },
+        { name: [330, 285, 'end'], pts: [[412, 315, 'l', [], 72], [356, 351, 'b', [[412, 343], [404, 351]]], [300, 379, 'l', [[308, 351], [300, 359]]]], s2: [252, 409, 180, 'R'], stub: [[300, 401], [292, 409]],
+          A: [[177, 398, 'a'], [107, 398, 'a'], [28, 398, 'a']], B: [[171, 472, 'b', [[219, 464], [211, 472]]], [91, 472, 'b']] },
+        { name: [578, 232, 'start'], pts: [[462, 217, 'r'], [518, 181, 'a', [[462, 189], [470, 181]]], [574, 153, 'r', [[566, 181], [574, 173]], null, 17], [630, 123, 'a', [[574, 131], [582, 123]]], [686, 89, 'r', [[678, 123], [686, 115]], null, 17], [754, 59, 'a', [[686, 67], [694, 59]]]] },
+        { name: [578, 305, 'start'], pts: [[462, 313, 'r'], [518, 343, 'b', [[462, 335], [470, 343]]], [574, 377, 'r', [[566, 343], [574, 351]], null, 17], [630, 407, 'b', [[574, 399], [582, 407]]], [686, 441, 'r', [[678, 407], [686, 415]]]] }
       ],
-      dim: ['design-passing-protection', 'design-contingency-route', -24], over: ['design-easement-check'] },
+      dim: ['design-passing-protection', 'design-contingency-route', -28], over: ['design-easement-check'] },
     phone: null };
   // Permitting, "fan": the four lines leave the node at four different angles and run long and straight.
   ROUTES.permit = { route: 'fan',
     wide: { node: [437, 265],
       lines: [
-        { name: [396, 236, 'end'], pts: [[348, 167, 'b', [[412, 167]], 80], [296, 167, 'a'], [244, 167, 'b'], [192, 167, 'a'], [140, 167, 'b'], [88, 167, 'a'], [36, 167, 'b']] },
-        { name: [385, 294, 'end'], pts: [[376, 323, 'l', [], 140, 14], [340, 359, 'l', [], 140, 14], [304, 395, 'r', [], 140, 14]], s2: [274, 425, 135, 'R'],
-          A: [[177.887, 440.556, 'b'], [105.887, 440.556, 'b'], [33.887, 440.556, 'b']], B: [[232.444, 482.113, 'r', [], 140, 14], [196.444, 518.113, 'r', [], 140, 14]] },
+        { name: [388, 238, 'end'], pts: [[348, 167, 'b', [[412, 167]], 80], [296, 167, 'a'], [244, 167, 'b'], [192, 167, 'a'], [140, 167, 'b'], [88, 167, 'a'], [36, 167, 'b']] },
+        { name: [385, 294, 'end'], pts: [[376, 323, 'l', [], 140, 14], [340, 359, 'l', [], 140, 21], [304, 395, 'r', [], 140, 14]], s2: [274, 425, 135, 'R'],
+          A: [[190.887, 440.556, 'a', [], 100], [105.887, 440.556, 'a', [], 60], [27.887, 440.556, 'a']], B: [[232.444, 482.113, 'r', [], 140, 14], [196.444, 518.113, 'r', [], 140, 14]] },
         { name: [488, 240, 'start'], pts: [[499, 200, 'r', [[462, 237]], 140, 14], [536, 163, 'l', [], 140, 14], [573, 126, 'r', [], 140, 14], [610, 89, 'l', [], 140, 14], [647, 52, 'r', [], 140, 14], [684, 15, 'l', [], 140, 14]] },
         { name: [560, 300, 'start'], pts: [[500, 341, 'l', [[462, 303]], 140, 14], [538, 379, 'r', [], 140, 14], [576, 417, 'r', [], 140, 14], [614, 455, 'l', [], 140, 14], [652, 493, 'r', [], 140, 14]] }
       ],
-      dim: ['permit-revision-desk', 'permit-resubmittal-record', -24], over: ['permit-form-library', 'permit-status-bot'] },
+      dim: ['permit-revision-desk', 'permit-resubmittal-record', 28], over: ['permit-form-library', 'permit-status-bot'] },
     phone: null };
   // Construction, "street grid": right-angle runs on a shared grid of streets around whole blocks; line B splits at an intersection.
   ROUTES.construction = { route: 'grid',
     wide: { node: [437, 265],
       lines: [
-        { name: [400, 215, 'end'], pts: [[351, 150, 'b', [[412, 150]]], [290, 100, 'r', [[290, 150]]], [230, 50, 'b', [[290, 50]]], [150, 50, 'a', [], 100], [70, 100, 'r', [[70, 50]]], [140, 150, 'b', [[70, 150]]], [210, 220, 'l', [[210, 150]]]] },
-        { name: [400, 312, 'end'], pts: [[412, 345, 'l', [], 80], [342, 380, 'b', [[412, 380]]], [272, 380, 'b']], s2: [230, 380, 180, 'R'],
+        { name: [400, 226, 'end'], split: [250, 150, 180, 'R'], S: [[193, 222, 'r', [[193, 161]]], [193, 281, 'r']],
+          pts: [[366, 150, 'a', [[412, 150]]], [294, 150, 'b'], [207, 95, 'r', [[207, 139]]], [140, 50, 'a', [[207, 50]]], [48, 100, 'r', [[48, 50]]], [48, 165, 'r'], [48, 230, 'r']] },
+        { name: [400, 312, 'end'], pts: [[412, 345, 'l', [], 80], [347, 380, 'b', [[412, 380]]], [271, 380, 'b']], s2: [230, 380, 180, 'R'],
           A: [[150, 369, 'a'], [100, 419, 'l', [[100, 369]]], [40, 470, 'b', [[100, 470]]]], B: [[260, 470, 'b', [[197, 470]]], [348, 470, 'b']] },
-        { name: [474, 215, 'start'], pts: [[530, 150, 'b', [[462, 150]]], [600, 150, 'b'], [670, 100, 'l', [[670, 150]]], [740, 50, 'b', [[670, 50]]], [810, 110, 'l', [[810, 50]]], [810, 180, 'l']] },
-        { name: [474, 312, 'start'], pts: [[462, 345, 'r'], [540, 380, 'b', [[462, 380]]], [620, 412, 'r', [[620, 380]], 100], [700, 480, 'a', [[620, 480]]], [780, 480, 'a']] }
+        { name: [474, 226, 'start'], pts: [[524, 150, 'b', [[462, 150]]], [604, 150, 'b'], [670, 100, 'l', [[670, 150]]], [740, 50, 'b', [[670, 50]]], [810, 110, 'l', [[810, 50]]], [810, 180, 'l']] },
+        { name: [474, 312, 'start'], pts: [[462, 345, 'r'], [557, 380, 'b', [[462, 380]]], [620, 412, 'r', [[620, 380]], 100], [697, 480, 'a', [[620, 480]]], [784, 480, 'a']] }
       ],
-      dim: ['construction-gps-tracking', 'construction-self-dispatch', 24], over: ['construction-mobilized-crew', 'construction-crew-coordination'] },
+      dim: ['construction-gps-tracking', 'construction-self-dispatch', 28], over: ['construction-mobilized-crew', 'construction-crew-coordination'] },
     phone: null };
   // Activation, "U-turn": every line runs out, turns twice and comes back towards the node; line B's branches nest.
   ROUTES.activation = { route: 'uturn',
     wide: { node: [437, 265],
       lines: [
         { name: [400, 215, 'end'], pts: [[350, 50, 'b', [[412, 50]]], [265, 50, 'b'], [180, 50, 'b'], [105, 110, 'l', [[105, 50]]], [175, 170, 'a', [[105, 170]]], [255, 170, 'a'], [335, 170, 'a']] },
-        { name: [400, 300, 'end'], pts: [[350, 480, 'a', [[412, 480]], 130], [270, 480, 'a'], [190, 480, 'a']], s2: [110, 440, 270, 'R'], stub: [[110, 480]],
-          A: [[190, 380, 'b', [[121, 380]]], [280, 380, 'b'], [360, 380, 'b']], B: [[165, 310, 'b', [[99, 310]]], [245, 310, 'b']] },
-        { name: [474, 215, 'start'], pts: [[524, 50, 'b', [[462, 50]]], [609, 50, 'b'], [694, 50, 'b'], [769, 110, 'r', [[769, 50]]], [699, 170, 'a', [[769, 170]]], [619, 170, 'a']] },
-        { name: [474, 320, 'start'], pts: [[524, 480, 'a', [[462, 480]]], [609, 480, 'a'], [694, 420, 'r', [[694, 480]]], [624, 360, 'b', [[694, 360]]], [544, 360, 'b']] }
+        { name: [400, 304, 'end'], pts: [[354, 480, 'a', [[412, 480]], 130], [268, 480, 'a'], [190, 480, 'a']], s2: [110, 440, 270, 'R'], stub: [[110, 480]],
+          A: [[190, 368, 'b', [[121, 368]]], [280, 368, 'b'], [360, 368, 'b']], B: [[165, 310, 'a', [[99, 310]]], [245, 310, 'a']] },
+        { name: [474, 215, 'start'], pts: [[524, 50, 'b', [[462, 50]]], [609, 50, 'b'], [694, 50, 'b'], [769, 110, 'r', [[769, 50]]], [703, 170, 'a', [[769, 170]]], [618, 170, 'a']] },
+        { name: [474, 320, 'start'], pts: [[524, 480, 'a', [[462, 480]]], [609, 480, 'a'], [694, 420, 'r', [[694, 480]]], [629, 345, 'b', [[694, 345]]], [543, 345, 'b']] }
       ],
-      dim: ['activation-final-sweep', 'activation-cutover-batch', -26], over: ['activation-same-hub-cut', 'activation-zero-touch-turn-up'] },
+      dim: ['activation-final-sweep', 'activation-cutover-batch', -28], over: ['activation-same-hub-cut', 'activation-zero-touch-turn-up'] },
     phone: null };
   // Phone maps (342 wide, text scale 1): each follows its desktop map's idea, lines A and C up, B and D down.
   ROUTES.ce.phone = { node: [171, 392], h: 744,
     lines: [
-      { name: [60, 357, 'start'], split: [50, 290, 270, 'L'], S: [[135, 236, 'r', [[135, 260]]], [135, 202, 'r', [], 130]],
+      { name: [60, 357, 'start'], split: [50, 290, 270, 'L'], S: [[134, 236, 'r', [[134, 260]]], [134, 202, 'r', [], 130]],
         pts: [[50, 328, 'r', [[152, 362], [50, 362]], 130], [40, 230, 'r'], [40, 194, 'r'], [40, 142, 'r', [], 130], [40, 106, 'r'], [40, 70, 'r'], [40, 22, 'r']] },
       { name: [60, 439, 'start'], pts: [[50, 466, 'r', [[152, 422], [50, 422]]], [50, 502, 'r'], [50, 538, 'r']], s2: [50, 578, 90, 'R'],
         A: [[40, 638, 'r'], [40, 674, 'r'], [40, 720, 'r']], B: [[160, 648, 'r', [[60, 618], [160, 618]]], [160, 684, 'r']] },
@@ -398,13 +404,14 @@
       { name: [322, 255, 'end'], pts: [[224, 217, 'r', [[190, 251]]], [258, 183, 'r'], [258, 149, 'l'], [258, 115, 'l'], [258, 81, 'l'], [258, 47, 'r']] },
       { name: [322, 309, 'end'], pts: [[224, 339, 'r', [[190, 305]]], [258, 373, 'r'], [258, 407, 'l'], [258, 441, 'l'], [258, 475, 'l']] }
     ] };
-  ROUTES.construction.phone = { node: [171, 330], h: 724,
+  ROUTES.construction.phone = { node: [171, 390], h: 784,
     lines: [
-      { name: [20, 320, 'start'], pts: [[152, 287, 'l'], [96, 257, 'a', [[152, 257]]], [40, 205, 'r', [[40, 257]]], [40, 155, 'r', [], 130], [90, 121, 'a', [[40, 121]], 130], [140, 66, 'l', [[140, 121]]], [140, 28, 'l']] },
-      { name: [20, 350, 'start'], pts: [[152, 373, 'l'], [96, 403, 'b', [[152, 403]]], [40, 469, 'r', [[40, 403]]]], s2: [40, 509, 90, 'R'],
-        A: [[30.0, 604.0, 'r', [], 130], [30.0, 658.0, 'r'], [30.0, 698.0, 'r']], B: [[86.0, 549.0, 'b', [[50.0, 549.0]]], [160.0, 549.0, 'b']] },
-      { name: [322, 307, 'end'], pts: [[190, 287, 'r'], [246, 257, 'a', [[190, 257]]], [302, 205, 'l', [[302, 257]], 130], [302, 149, 'l'], [251, 105, 'b', [[302, 105]]], [200, 60, 'r', [[200, 105]]]] },
-      { name: [322, 360, 'end'], pts: [[190, 383, 'r'], [270, 403, 'b', [[190, 403]]], [302, 455, 'l', [[302, 403]]], [302, 501, 'l'], [251, 535, 'b', [[302, 535]]]] }
+      { name: [20, 380, 'start'], split: [50, 277, 270, 'L', [[50, 317]]], S: [[134, 214, 'r', [[60, 237], [134, 237]]], [134, 176, 'r']],
+        pts: [[152, 347, 'l'], [96, 317, 'a', [[152, 317]]], [40, 217, 'r'], [40, 160, 'r'], [90, 121, 'a', [[40, 121]], 130], [140, 66, 'l', [[140, 121]]], [140, 28, 'l']] },
+      { name: [20, 410, 'start'], pts: [[152, 433, 'l'], [96, 463, 'b', [[152, 463]]], [40, 529, 'r', [[40, 463]]]], s2: [40, 569, 90, 'R'],
+        A: [[30.0, 664.0, 'r', [], 130], [30.0, 718.0, 'r'], [30.0, 758.0, 'r']], B: [[86.0, 609.0, 'b', [[50.0, 609.0]]], [160.0, 609.0, 'b']] },
+      { name: [322, 367, 'end'], pts: [[190, 342, 'r'], [248, 311, 'a', [[190, 311]]], [302, 265, 'l', [[302, 311]], 130], [302, 209, 'l'], [251, 145, 'b', [[302, 145]]], [200, 100, 'r', [[200, 145]]]] },
+      { name: [322, 420, 'end'], pts: [[190, 443, 'r'], [270, 463, 'b', [[190, 463]]], [302, 521, 'l', [[302, 463]]], [302, 563, 'l'], [251, 595, 'b', [[302, 595]]]] }
     ] };
   ROUTES.activation.phone = { node: [171, 362], h: 750,
     lines: [
@@ -426,8 +433,8 @@
   //   (left out, the widest wrap that fits). A null x or y repeats the previous point's. Line B also has s2: [x, y, dir, legA]
   //   (its 2-way splitter after the triangle; branch A leaves from legA, branch B from the other leg; dir = the direction of
   //   travel in degrees: 0 right, 90 down, 180 left, 270 up), stub (bend points from the triangle to it), and A and B (the
-  //   branch points). A line with a side branch has split: [x, y, dir, leg] (the main line goes on from leg, the side branch
-  //   from the other one) and S (the side branch's points). Only straight and 45 degree segments.
+  //   branch points). A line with a side branch has split: [x, y, dir, leg, via] (the main line goes on from leg, the side branch
+  //   from the other one; via: bend points between the unlock before it and the split) and S (the side branch's points). Only straight and 45 degree segments.
   // Drafting details (desktop): dim: [fromId, toId, offset] a dimension line over a straight run (offset from it, negative
   // above or left) with its unlock count; over: [ids] construction overshoots at the bends of these unlocks' incoming lines.
   // Every drawing also gets centre lines on the start node, and on desktop sheet reference numbers down its right edge.
@@ -480,26 +487,64 @@
   // The level text of an unlock: 'lv/cap' (an end adds ' · END'); the widest it can get, for placing labels.
   const LV_WIDEST = { upgrade: '11/11', end: '5/5 · END', start: '3/3' };
   function levelText(n, lv, cap) { return lv + '/' + cap + (n.kind === 'end' ? ' · END' : ''); }
+  // The rings round a shape (ui.js): selected (SEL_RING: a circle of radius r; the node's rectangle gap outside it), keyboard
+  // focus (FOCUS_RING) and affordable (AFFORD past the shape). RING_CLEAR: the clear space every label keeps from the edge of
+  // the selected and affordable rings, its own shape's and any other's (checkDrawing).
+  const SEL_RING = { wide: { r: 19, gap: 5 }, phone: { r: 17, gap: 4 } }, FOCUS_RING = { r: 22, gap: 7 }, AFFORD = 4, RING_LINE = 0.75, RING_CLEAR = { wide: 4, phone: 2.5 };
+  // How far the outer edge of a shape's rings is from its centre.
+  function ringEdge(half, kind) { return Math.max(SEL_RING[kind].r, half + AFFORD) + RING_LINE; }
+  // How far a line's letters reach above and below its baseline, at text scale 1 (names have descenders, levels a slash).
+  const INK = { name: [8.1, 2.4], bold: [8.1, 2.4], lv: [7.2, 1.4], cost: [7.2, 1.4], line: [6.8, 0.3], small: [6, 0.3] };
   // Lines [{ text, kind: 'name'|'lv'|'cost'|'bold' }] placed on one side of a shape (half width hw, half height hh) at text
-  // scale k, gap from its edge (left and right); returns { anchor, x, side, lines (with baselines), box }.
-  function placeLabel(x, y, hw, hh, side, items, k, gap) {
+  // scale k, gap from its edge (left and right), at least `clear` from its centre; returns { anchor, x, side, lines (with baselines), box }.
+  function placeLabel(x, y, hw, hh, side, items, k, gap, clear) {
     const n = items.length, step = 11 * k;
-    gap = gap || 7;
+    gap = gap || 7; clear = clear || 0;
     let b0, lx, anchor;
-    if (side === 'b') { b0 = y + hh + 2 + 10 * k; lx = x; anchor = 'middle'; }
-    else if (side === 'a') { b0 = y - hh - 2 - 3 * k - (n - 1) * step; lx = x; anchor = 'middle'; }
-    else { b0 = y - (n - 1) * step / 2 + 3.5 * k; lx = side === 'r' ? x + hw + gap : x - hw - gap; anchor = side === 'r' ? 'start' : 'end'; }
+    if (side === 'b') { b0 = y + Math.max(hh + 2 + 10 * k, clear + INK[items[0].kind][0] * k); lx = x; anchor = 'middle'; }
+    else if (side === 'a') { b0 = y - Math.max(hh + 2 + 3 * k, clear + INK[items[n - 1].kind][1] * k) - (n - 1) * step; lx = x; anchor = 'middle'; }
+    else { const d = Math.max(hw + gap, clear); b0 = y - (n - 1) * step / 2 + 3.5 * k; lx = side === 'r' ? x + d : x - d; anchor = side === 'r' ? 'start' : 'end'; }
     const w = Math.max.apply(null, items.map(function (it) { return textWidth(it.text, it.kind, k); }));
     const x0 = anchor === 'middle' ? lx - w / 2 : anchor === 'start' ? lx : lx - w;
     return { anchor: anchor, x: lx, side: side,
       lines: items.map(function (it, i) { return { text: it.text, kind: it.kind, y: b0 + i * step }; }),
-      box: [x0, b0 - 10 * k, x0 + w, b0 + (n - 1) * step + 3 * k] };
+      box: [x0, b0 - 10 * k, x0 + w, b0 + (n - 1) * step + 3 * k],
+      ink: [x0, b0 - INK[items[0].kind][0] * k, x0 + w, b0 + (n - 1) * step + INK[items[n - 1].kind][1] * k] };
+  }
+  // The rings of a drawing (the outer edge of what can be drawn round each shape), and the clear space from a label's letters to one.
+  function ringsOf(L) {
+    return Object.keys(L.nodes).map(function (id) {
+      const nd = L.nodes[id], g = SEL_RING[L.kind].gap + RING_LINE;
+      return BY_ID[id].kind === 'start' ? { id: id, box: grow(shapeBox(nd), g) } : { id: id, x: nd.x, y: nd.y, r: ringEdge(nd.half, L.kind) };
+    });
+  }
+  // Texts side by side: the clear space in CSS pixels between two lines of text on the same row, so that they don't read as one: two names
+  // (or levels), and a name beside a line's heading ("A · CREWS"). Placement keeps SIDE_SAFE more, as its text widths are estimates.
+  const SIDE_GAP = { wide: { name: 12, heading: 18 }, phone: { name: 8, heading: 10 } }, SIDE_SAFE = 1.5;
+  // A label's lines of text, each its own letters' box.
+  function rowsOf(lb, k) {
+    return lb.lines.map(function (ln) {
+      const w = textWidth(ln.text, ln.kind, k), x0 = lb.anchor === 'middle' ? lb.x - w / 2 : lb.anchor === 'start' ? lb.x : lb.x - w;
+      return [x0, ln.y - INK[ln.kind][0] * k, x0 + w, ln.y + INK[ln.kind][1] * k];
+    });
+  }
+  // The least such space between two labels' rows (Infinity when no two rows are level with each other).
+  function sideGap(a, b) {
+    return a.reduce(function (m, p) { return b.reduce(function (n, q) { return Math.max(p[1] - q[3], q[1] - p[3]) < 0 ? Math.min(n, Math.max(p[0] - q[2], q[0] - p[2])) : n; }, m); }, Infinity);
+  }
+  function ringGap(b, o) {
+    const q = o.box || [o.x, o.y, o.x, o.y], dx = Math.max(b[0] - q[2], q[0] - b[2], 0), dy = Math.max(b[1] - q[3], q[1] - b[3], 0);
+    return Math.sqrt(dx * dx + dy * dy) - (o.r || 0);
   }
   // The desktop map area in CSS pixels: each desktop drawing is centred on its start node, cropped to its extent (plus PAD,
   // PADX at the sides; the sheet numbers sit in the right one) and scaled to fill it, its text scale k chosen so that names show at
   // NAME_PX or more.
   const WIDE_AREA = { w: 874, h: 530 }, NAME_PX = 12, PAD = 12, PADX = 20;
   const LAYOUTS = {};
+  // How far a label may move from its place beside its shape to clear what is near it, nearest first.
+  const NUDGES = [];
+  for (let x = -12; x <= 12; x++) for (let y = -12; y <= 12; y++) if (x || y) NUDGES.push([x, y]);
+  NUDGES.sort(function (a, b) { return a[0] * a[0] + a[1] * a[1] - b[0] * b[0] - b[1] * b[1]; });
   const res = function (p, prev) { return [p[0] === null || p[0] === undefined ? prev[0] : p[0], p[1] === null || p[1] === undefined ? prev[1] : p[1]]; };
   // One drawing at text scale k: nodes (centre, half sizes, direction, label), edges (the polyline into each unlock, centre
   // to centre, or port to centre for a line's first unlock), the splitters (each with its line, the unlock before it and the
@@ -542,13 +587,13 @@
       main.forEach(function (n, i) {
         from = put(n, L.pts[i], from);
         if (n.id !== side) return;
-        const e = split('split1', L.split, n.id);
+        const e = split('split1', L.split, n.id, L.split[4]);
         branch('S', e[1]); from = e[0];
       });
       if (L.s2) { const e = split('split2', L.s2, main[main.length - 1].id, L.stub); branch('A', e[0]); branch('B', e[1]); }
       const nm = PORTS[li] + ' · ' + MAPS_LINE_NAME(stage, li).toUpperCase(), nw = textWidth(nm, 'line', k), anchor = L.name[2] || 'start';
       const x0 = anchor === 'start' ? L.name[0] : anchor === 'end' ? L.name[0] - nw : L.name[0] - nw / 2;
-      out.names.push({ text: nm, line: li, x: L.name[0], y: L.name[1], anchor: anchor, box: [x0, L.name[1] - 10 * k, x0 + nw, L.name[1] + 3 * k] });
+      out.names.push({ text: nm, line: li, x: L.name[0], y: L.name[1], anchor: anchor, box: [x0, L.name[1] - 10 * k, x0 + nw, L.name[1] + 3 * k], ink: [x0, L.name[1] - INK.line[0] * k, x0 + nw, L.name[1] + INK.line[1] * k] });
     });
     // Drafting details: centre lines through the start node (and a dashed ring inside it), overshoots past chosen bends,
     // and a dimension line over one straight run with its unlock count. None of them may touch a label, a shape or a line.
@@ -576,7 +621,7 @@
         const y = a.y + off, x1 = Math.min(a.x, b.x), x2 = Math.max(a.x, b.x), cx = (x1 + x2) / 2;
         dseg([a.x, a.y + sgn * e0(a)], [a.x, y + sgn * 5], 'decor:dim'); dseg([b.x, b.y + sgn * e0(b)], [b.x, y + sgn * 5], 'decor:dim');
         dseg([x1, y], [cx - tw / 2 - 6, y], 'decor:dim'); dseg([cx + tw / 2 + 6, y], [x2, y], 'decor:dim');
-        out.decor.texts.push({ id: 'dimension', text: text, x: cx, y: y + 3 * k, anchor: 'middle', cls: 'tt-dim', box: [cx - tw / 2, y - 6 * k, cx + tw / 2, y + 6 * k], arrows: [[x1, y, 0], [x2, y, 180]] });
+        out.decor.texts.push({ id: 'dimension', text: text, x: cx, y: y + 3 * k, anchor: 'middle', cls: 'tt-dim', box: [cx - tw / 2, y - 6 * k, cx + tw / 2, y + 6 * k], ink: [cx - tw / 2, y - 3 * k, cx + tw / 2, y + 3.3 * k], arrows: [[x1, y, 0], [x2, y, 180]] });
       } else {
         const x = a.x + off, y1 = Math.min(a.y, b.y), y2 = Math.max(a.y, b.y), cy = (y1 + y2) / 2;
         dseg([a.x + sgn * e0(a), a.y], [x + sgn * 5, a.y], 'decor:dim'); dseg([b.x + sgn * e0(b), b.y], [x + sgn * 5, b.y], 'decor:dim');
@@ -611,13 +656,33 @@
         for (let j = 0; j < maxes.length && !pick; j++) {
           const items = wrapName(n.name, maxes[j] * k, k).map(function (t) { return { text: t, kind: 'name' }; });
           if (n.kind !== 'tri') items.push({ text: LV_WIDEST[n.kind], kind: 'lv' });
-          const lb = placeLabel(nd.x, nd.y, nd.hw, nd.hh, sides[i], items, k, sp.gap);
+          const lb = placeLabel(nd.x, nd.y, nd.hw, nd.hh, sides[i], items, k, sp.gap, ringEdge(nd.half, kind) + RING_CLEAR[kind]);
           if (!first) first = lb;
           if (free(lb.box)) pick = lb;
         }
       }
       nd.label = pick || first;
       placed.push(nd.label.box);
+    });
+    // Then each label that is too close to a ring or to anything else moves a little, the least that clears it.
+    const rings = ringsOf(out), others = out.names.map(function (nm) { return nm.box; }).concat(out.decor.texts.map(function (t) { return t.box; }));
+    const room = lg + 0.5; // a font's real line boxes are a little taller than the ones reckoned with here
+    const per = wide ? 10 * k / NAME_PX : 1, side = { name: (SIDE_GAP[kind].name + SIDE_SAFE) * per, heading: (SIDE_GAP[kind].heading + SIDE_SAFE) * per }; // in map units
+    const clears = function (id, lb) {
+      const rows = rowsOf(lb, k);
+      if (out.names.some(function (nm) { return sideGap(rows, [nm.ink || nm.box]) < side.heading; }) || list.some(function (n) { return n.id !== id && sideGap(rows, rowsOf(out.nodes[n.id].label, k)) < side.name; })) return false;
+      if (frame && (lb.box[0] < 0 || lb.box[1] < 0 || lb.box[2] > frame[2] || lb.box[3] > frame[3])) return false;
+      return !rings.some(function (o) { return ringGap(lb.ink, o) < RING_CLEAR[kind] - 0.01; }) && !shapes.some(function (s) { return boxHit(grow(lb.box, 1), s.box); }) &&
+        !others.some(function (o) { return boxHit(grow(lb.box, room), o); }) && !segs.some(function (s) { return segHitsBox(s.a, s.b, grow(lb.box, 1.5)); }) &&
+        !list.some(function (n) { return n.id !== id && boxHit(grow(lb.box, room), out.nodes[n.id].label.box); });
+    };
+    const moved = function (lb, d) { const b = function (q) { return [q[0] + d[0], q[1] + d[1], q[2] + d[0], q[3] + d[1]]; };
+      return Object.assign({}, lb, { x: lb.x + d[0], lines: lb.lines.map(function (ln) { return Object.assign({}, ln, { y: ln.y + d[1] }); }), box: b(lb.box), ink: b(lb.ink) }); };
+    for (let pass = 0; pass < 3; pass++) list.slice(1).forEach(function (n) {
+      const lb = out.nodes[n.id].label;
+      if (clears(n.id, lb)) return;
+      const to = NUDGES.find(function (d) { return clears(n.id, moved(lb, d)); });
+      if (to) out.nodes[n.id].label = moved(lb, to);
     });
     return out;
   }
@@ -707,7 +772,7 @@
     const nd = L.nodes[id], k = L.k, text = capsText(id), lw = textWidth(text, 'band', k), x = nd.x, y = nd.y, wide = kind === 'wide';
     const lg = wide ? LABEL_GAP_PX / L.scale + LABEL_SAFE : 2;
     const segs = segmentsOf(L).concat(L.decor.segs), sh = shapesOf(L), boxes = sh.map(function (s) { return s.box; }), labels = [];
-    const selIdx = sh.findIndex(function (s) { return s.id === id; });
+    const rings = ringsOf(L), selIdx = sh.findIndex(function (s) { return s.id === id; });
     Object.keys(L.nodes).forEach(function (i) { labels.push(L.nodes[i].label.box); });
     L.names.forEach(function (nm) { labels.push(nm.box); });
     L.decor.texts.forEach(function (t) { labels.push(t.box); });
@@ -738,7 +803,7 @@
     // 15.3: last, the leader runs on along before the label (past a neighbour's label), where the raised boundary takes the
     // nearer places.
     [8, 16, 24, 32, 40, 48, 56, 64, 72].forEach(function (run) {
-      [10, 16, 24].forEach(function (len) {
+      [10, 16, 24, 34, 46, 58].forEach(function (len) {
         [[1, -1], [-1, -1], [1, 1], [-1, 1]].forEach(function (d) { [false, true].forEach(function (u) { tries.push({ d: d, len: len, diag: true, t: d[0], under: u, run: run }); }); });
       });
     });
@@ -748,14 +813,14 @@
       const run = tr.run || 0, p1 = tr.diag ? [p0[0] + d[0] * tr.len, p0[1] + d[1] * tr.len] : [p0[0] + d[0] * tr.len, y], p2 = [p1[0] + t * (lw + 5 + run), p1[1]];
       const tx = p1[0] + t * (3 + run), by = tr.under ? p1[1] + 3 + 10 * k : p1[1] - 3;
       const box = t > 0 ? [tx, by - 10 * k, tx + lw, by + 3 * k] : [tx - lw, by - 10 * k, tx, by + 3 * k];
-      const c = { ids: n.span.slice(), label: { x: r3(tx), y: r3(by), anchor: t > 0 ? 'start' : 'end', box: box, text: text },
+      const c = { ids: n.span.slice(), label: { x: r3(tx), y: r3(by), anchor: t > 0 ? 'start' : 'end', box: box, ink: [box[0], by - INK.lv[0] * k, box[2], by + INK.lv[1] * k], text: text },
         leader: (tr.diag ? [p0, p1, p2] : [p0, p2]).map(function (p) { return [r3(p[0]), r3(p[1])]; }) };
       if (!first) first = c;
       const lead = tr.diag ? [[p0, p1], [p1, p2]] : [[p0, p2]], all = [Math.min(box[0], p2[0], p0[0], p1[0]), Math.min(box[1], p0[1], p1[1]), Math.max(box[2], p2[0], p0[0], p1[0]), Math.max(box[3], p1[1], p0[1])];
       if (all[0] < L.x0 || all[1] < L.y0 || all[2] > L.x0 + L.w || all[3] > L.y0 + L.h) return;
       if (boxes.some(function (o) { return boxHit(grow(box, 2), o); }) || labels.some(function (o) { return boxHit(grow(box, lg), o); })) return;
       if (segs.some(function (sg) { return segHitsBox(sg.a, sg.b, grow(box, 2)); })) return;
-      if (touchesBand(box, lead)) return;
+      if (touchesBand(box, lead) || rings.some(function (o) { return ringGap(c.label.ink, o) < RING_CLEAR[kind] - 1; })) return;
       if (lead.some(function (ls) { return boxes.some(function (o) { return o !== boxes[selIdx] && segHitsBox(ls[0], ls[1], grow(o, 2)); }) || labels.some(function (o) { return segHitsBox(ls[0], ls[1], grow(o, 2)); }) ||
         segs.some(function (sg) { return segsMeet(ls[0], ls[1], sg.a, sg.b, 2); }); })) return;
       pick = c;
@@ -787,10 +852,11 @@
 
   // The drawing rules, for the tests: only straight and 45 degree segments; no line crosses, overlaps or touches another
   // except at a junction (a port, a splitter leg's end) or an unlock's centre; no line runs through a shape other than its
-  // own ends; no label touches another label, a shape or a line; everything inside the map. Drafting details (owner
+  // own ends; no label touches another label, a shape, a line or a ring that can be drawn round any shape; everything inside the map. Drafting details (owner
   // 'decor:...') follow the same rules except among themselves; a label may sit on its own leader line (owner 'leader',
   // label id 'caps').
-  // d = { x0, y0, w, h, segs: [{ a, b, ends, owner, i }], shapes: [{ id, box }], labels: [{ id, box }], junctions: [[x, y]] }.
+  // d = { x0, y0, w, h, segs: [{ a, b, ends, owner, i }], shapes: [{ id, box }], labels: [{ id, box, ink (its letters) }],
+  // junctions: [[x, y]], rings: [{ id, x, y, r } or { id, box }], ringClear (the least space from a label's letters to a ring) }.
   function checkDrawing(d) {
     const bad = [], eps = 0.01;
     const near = function (p, q) { return Math.abs(p[0] - q[0]) < 0.5 && Math.abs(p[1] - q[1]) < 0.5; };
@@ -835,8 +901,13 @@
     d.labels.forEach(function (lb, k) {
       if (!inside(lb.box)) bad.push('label outside the map: ' + lb.id);
       d.labels.forEach(function (o, m) { if (m > k && boxHit(grow(lb.box, gap), grow(o.box, gap))) bad.push('labels too close: ' + lb.id + ' and ' + o.id); });
+      if (d.side && lb.rows) d.labels.forEach(function (o, m) {
+        const g = m > k && o.rows ? sideGap(lb.rows, o.rows) : Infinity, need = lb.heading || o.heading ? d.side.heading : d.side.name;
+        if (g < need) bad.push('labels read as one line: ' + lb.id + ' and ' + o.id + ' (' + g.toFixed(1) + ' of ' + need.toFixed(1) + ')');
+      });
       d.shapes.forEach(function (sh) { if (boxHit(grow(lb.box, 0.5), grow(sh.box, 0.5))) bad.push('label touches a shape: ' + lb.id + ' and ' + sh.id); });
       d.segs.forEach(function (s) { if (!(lb.id === 'caps' && s.owner === 'leader') && segHitsBox(s.a, s.b, grow(lb.box, 1))) bad.push('label touches a line: ' + lb.id + ' and ' + name(s)); });
+      (d.rings || []).forEach(function (o) { const g = ringGap(lb.ink || lb.box, o); if (g < d.ringClear) bad.push('label touches a ring: ' + lb.id + ' and the one round ' + o.id + ' (' + g.toFixed(1) + ')'); });
     });
     return bad;
   }
@@ -855,10 +926,8 @@
   // dashes out (ui.js, styles.css .tt-raising); CAPS +3 keeps clear of it (caps). It carries no tag: the details panel
   // lists what is raised. Sizes are map units (desktop: about CSS px).
   const BAND = { d: 18, r: 8, clear: 3 };
-  // The selected ring (ui.js): a circle of this radius round a triangle or upgrade; the node's rectangle this far outside it.
-  // The keyboard focus ring (ui.js .tt-focus) sits at FOCUS_RING: the boundary starts outside both (except where the splitter
+  // The boundary of a selected triangle or node and the rings round it (SEL_RING, FOCUS_RING above): the boundary starts outside both (except where the splitter
   // nearly touches the selected ring: then midway between the two).
-  const SEL_RING = { wide: { r: 19, gap: 5 }, phone: { r: 17, gap: 4 } }, FOCUS_RING = { r: 22, gap: 7 };
   const vsub = function (a, b) { return [a[0] - b[0], a[1] - b[1]]; };
   const vcross = function (a, b) { return a[0] * b[1] - a[1] * b[0]; };
   const vdot = function (a, b) { return a[0] * b[0] + a[1] * b[1]; };
@@ -1171,17 +1240,19 @@
     const L = layout(stage, kind);
     const d = { x0: L.x0, y0: L.y0, w: L.w, h: L.h, segs: segmentsOf(L).concat(L.decor.segs.map(function (s, i) { return Object.assign({ i: i }, s); })),
       shapes: shapesOf(L), labels: [], junctions: L.junctions.slice(),
-      gap: kind === 'wide' ? LABEL_GAP_PX / L.scale : 1 }; // map units: LABEL_GAP_PX as rendered on desktop
+      gap: kind === 'wide' ? LABEL_GAP_PX / L.scale : 1, // map units: LABEL_GAP_PX as rendered on desktop
+      rings: ringsOf(L), ringClear: RING_CLEAR[kind] - 1,
+      side: { name: SIDE_GAP[kind].name / L.scale, heading: SIDE_GAP[kind].heading / L.scale } }; // placement keeps 1 more, as its text widths are estimates
     Object.keys(L.nodes).forEach(function (id) {
       const nd = L.nodes[id];
-      d.labels.push({ id: id, box: nd.label.box });
+      d.labels.push({ id: id, box: nd.label.box, ink: nd.label.ink, rows: rowsOf(nd.label, L.k) });
       d.junctions.push([nd.x, nd.y]);
     });
-    L.names.forEach(function (nm) { d.labels.push({ id: 'line ' + PORTS[nm.line] + ' name', box: nm.box }); });
-    L.decor.texts.forEach(function (t) { d.labels.push({ id: t.id, box: t.box }); });
+    L.names.forEach(function (nm) { d.labels.push({ id: 'line ' + PORTS[nm.line] + ' name', box: nm.box, ink: nm.ink, rows: [nm.ink || nm.box], heading: true }); });
+    L.decor.texts.forEach(function (t) { d.labels.push({ id: t.id, box: t.box, ink: t.ink }); });
     const cp = sel ? caps(stage, kind, sel) : null;
     if (cp && cp.label) {
-      d.labels.push({ id: 'caps', box: cp.label.box });
+      d.labels.push({ id: 'caps', box: cp.label.box, ink: cp.label.ink });
       for (let i = 1; i < cp.leader.length; i++) d.segs.push({ a: cp.leader[i - 1], b: cp.leader[i], ends: [sel], owner: 'leader', i: i });
     }
     return d;
@@ -1332,11 +1403,13 @@
       case 'mobilized': return 'When a housing finishes, the same Job\'s other housings build ' + e.pct + '% faster.';
       case 'cutover': return 'When 2+ Jobs clear on the same workday, each pays bonus passings worth ' + e.pct + '% of its passings.';
       case 'ability': return 'Ability: ' + e.ability + ' (every ' + e.every + ' weeks): ' + e.text + '.';
-      case 'auto': return 'Turns on the ' + S + ' auto-clicker: ' + e.per + ' clicks a second per level at slow speed, faster at the faster speeds. It clicks the oldest active ' + S + ' Job, each click worth a full Follow Up.';
+      case 'auto': return 'Turns on ' + AUTO_LINES[n.stage][2] + ', the ' + S + ' auto-clicker: ' + e.per + ' clicks a second per level at slow speed, faster at the faster speeds. It clicks the oldest active ' + S + ' Job, each click worth a full Follow Up.';
       case 'autoWeight': return S + ' auto-clicks are worth ' + e.per + '% more per level.';
       case 'autoSecond': return 'The ' + S + ' auto-clicker also clicks the second-oldest active Job.';
       case 'autoRate': return 'The ' + S + ' auto-clicker clicks ' + e.per + ' more times a second per level.';
       case 'autoAll': return 'The ' + S + ' auto-clicker clicks every active ' + S + ' Job.';
+      case 'holdClick': return 'Press and hold on a working Job, in any milestone, to keep clicking it: ' + CFG.hold.perSecond.map(function (n, i, a) { return (i && i === a.length - 1 ? 'then ' : '') + n; }).join(', ') + ' times a second. A held click counts for half a click. It speeds up the Job but doesn\'t hit Special Jobs.';
+      case 'holdNext': return 'When the Job you are holding leaves the milestone, your hold moves on to the next working Job there.';
       case 'intakePad': return 'While ' + S + ' has no Job, ' + CFG.intakePad.clicks + ' clicks bring in an extra one. ' + CFG.intakePad.levels.map(function (l, i) { return 'Level ' + (i + 1) + ': ' + padRate(l) + '.'; }).join(' ') + nextYearOnly(state);
       case 'intakeFill': return '“Bring in a Job” fills by itself in about ' + (CFG.intakePad.fillDays === 1 ? 'a workday' : CFG.intakePad.fillDays + ' workdays') + '. Your clicks still make it faster.' + nextYearOnly(state);
       case 'amp': return '';
@@ -1363,7 +1436,7 @@
     create: create, level: level, owned: owned, cap: cap, cost: cost, price: price, status: status, canBuy: canBuy, buy: buy, count: count,
     needsMet: needsMet, bought: bought, levelText: levelText,
     value: value, ownedOf: ownedOf, any: any, bySize: bySize, effectText: effectText, detailsText: detailsText, endLevel: endLevel, END_OF: END_OF,
-    ROUTES: ROUTES, layout: layout, caps: caps, raiseOf: raiseOf, capsText: capsText, raisedBounds: raisedBounds, BAND: BAND, SEL_RING: SEL_RING, FOCUS_RING: FOCUS_RING, splitter: splitter, segmentsOf: segmentsOf, shapesOf: shapesOf, checkDrawing: checkDrawing, drawingOf: drawingOf,
+    ROUTES: ROUTES, layout: layout, caps: caps, raiseOf: raiseOf, capsText: capsText, raisedBounds: raisedBounds, BAND: BAND, SEL_RING: SEL_RING, FOCUS_RING: FOCUS_RING, INK: INK, SIDE_GAP: SIDE_GAP, sideGap: sideGap, ringGap: ringGap, splitter: splitter, segmentsOf: segmentsOf, shapesOf: shapesOf, checkDrawing: checkDrawing, drawingOf: drawingOf,
     textWidth: textWidth, wrapName: wrapName, routeOf: function (stage) { return ROUTES[stage].route; }, WIDE_AREA: WIDE_AREA, NAME_PX: NAME_PX, NODE: NODE
   };
 });

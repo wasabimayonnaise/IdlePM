@@ -759,7 +759,7 @@
     }).join('');
     const tgt = state.abilities && abilityTargetOf(job, stageId);
     const left01 = boss && sv.max ? sv.hp / sv.max : 0;
-    return '<div class="job' + (boss ? ' sp-boss' : gold ? ' sp-gold' : '') + (tgt ? ' ab-target' : '') + (movable ? ' has-grip" data-queue-item="' + esc(job.id) : '') + '" data-test="job" data-job="' + esc(job.id) + '"><button type="button" class="job-follow tile' + (movable ? ' has-grip' : '') + (sv ? ' sp sp-' + sv.kind : '') + (boss ? (sv.hp > 0 ? ' fight' + (left01 < 0.2 ? ' low' : '') + (sv.workDone ? ' hold' : '') : '') + (reducedMotion() ? ' calm' : '') + '" style="--hatch:' + (0.06 + 0.3 * (1 - left01)).toFixed(2) : gold ? (g01 >= 1 ? ' max' : ' fight') + (reducedMotion() ? ' calm' : '') + '" style="--g:' + g01.toFixed(2) : '') + '" data-test="job-follow"' + (sv ? ' data-special="' + sv.kind + '"' : '') + ' data-follow-up="' + esc(job.id) +
+    return '<div class="job' + (boss ? ' sp-boss' : gold ? ' sp-gold' : '') + (tgt ? ' ab-target' : '') + (movable ? ' has-grip" data-queue-item="' + esc(job.id) : '') + '" data-test="job" data-job="' + esc(job.id) + '"><button type="button" class="job-follow tile' + (movable ? ' has-grip' : '') + (sv ? ' sp sp-' + sv.kind : '') + (hold && hold.live && hold.job === job.id ? ' held' : '') + (boss ? (sv.hp > 0 ? ' fight' + (left01 < 0.2 ? ' low' : '') + (sv.workDone ? ' hold' : '') : '') + (reducedMotion() ? ' calm' : '') + '" style="--hatch:' + (0.06 + 0.3 * (1 - left01)).toFixed(2) : gold ? (g01 >= 1 ? ' max' : ' fight') + (reducedMotion() ? ' calm' : '') + '" style="--g:' + g01.toFixed(2) : '') + '" data-test="job-follow"' + (sv ? ' data-special="' + sv.kind + '"' : '') + ' data-follow-up="' + esc(job.id) +
       '" data-follow-stage="' + esc(stageId) + '" aria-label="' + (sv && (sv.kind === 'escalation' ? sv.hp > 0 : sv.meter < sv.full) ? 'Hit ' : 'Follow Up on ') + esc(job.id + specialSay(sv) + (job.returned ? ', returned' : '') + ', ' + fmt(job.passings) + (est ? ' estimated' : '') + ' passings, ' + job.name + ', ' + job.hub) +
       (known.housings ? ', ' + housingsText(job) + (known.lines ? ', ' + FB.LINE_NAMES[known.lines].toLowerCase() : '') + (job.h ? ', ' + v.done + (stageId === 'construction' ? ' built' : ' activated') : '') : '') +
       (st && !(st.text === housingsText(job) || st.text === FB.LINE_NAMES[known.lines]) ? ', ' + esc(st.text) : '') + '" aria-describedby="perk-tip"' + (fu.available ? '' : ' aria-disabled="true"') +
@@ -769,7 +769,103 @@
       '<span class="t-name">' + esc(job.name) + (sv ? ' · ' + esc(job.hub) : '') + '</span>' + jobDrawing(job, v, stageId) +
       (boss ? bossHp(sv, segs) + bossPath(job, stageId) : gold ? goldLines(job, sv, segs) : '<span class="t-bars">' + segs + '</span>') +
       (sv ? '' : '<span class="t-foot"><span class="t-hub">' + esc(job.hub) + '</span>' + (st ? '<span class="t-status s-' + st.kind + '">' + esc(st.text) + '</span>' : '') + '</span>') + '</button>' +
+      '<button type="button" class="tile-info' + (job.returned ? ' wide' : '') + '" data-test="job-info" data-info="' + esc(job.id) + '" aria-label="Details of ' + esc(job.id) + '">i</button>' + robotHtml(job, stageId, known, sv) +
       (movable ? grip(job, qpos, order.length) : '') + (state.issue && state.issue.jobId === job.id ? balloon('issue', true) : '') + '</div>';
+  }
+  // ---------- the robot helpers (Build 22; src/robots.js) ----------
+  // A robot on every Job a milestone's automatic clicks land on now. The board's HTML has an empty place for it; placeRobots
+  // draws it there after the board is drawn, as where it fits depends on the tile's real size and words.
+  const RB = PM.robots, RBC = PM.config.robots;
+  let robotAt = {};             // milestone:Job -> its spot, kept while it fits
+  let robotJobs = { ids: [] };  // of the milestone being drawn: the Jobs with one, the first and the last working Job
+  function robotsIn(stageId, active, open) {
+    robotJobs = { ids: E.autoRate(state, stageId) > 0 ? E.autoTargets(state, stageId).map(function (j) { return j.id; }) : [], first: active[0], last: open ? active[active.length - 1] : null };
+  }
+  function robotHtml(job, stageId, known, sv) {
+    if (robotJobs.ids.indexOf(job.id) < 0) return '';
+    const fit = [job === robotJobs.first ? 'first' : '', job === robotJobs.last ? 'last' : '', !known.housings || job.housings === 1 ? 'one' : '', known.lines || '', sv ? sv.kind : '', job.returned ? 'returned' : '', state.issue && state.issue.jobId === job.id ? 'issue' : ''].join(' ');
+    return '<span class="robot" data-test="robot" data-robot="' + stageId + '" data-fit="' + fit + '" aria-hidden="true"></span>';
+  }
+  function robotOf(el) { return el && el.querySelector(':scope > .robot'); }
+  function restRobots() { $('board').classList.toggle('robots-rest', state.paused || state.phase !== 'running' || document.hidden); }
+  function placeRobots() {
+    restRobots();
+    const view = document.documentElement.clientWidth + (isPhone() ? ' phone ' : ' ') + document.fonts.status;
+    $('board').querySelectorAll('.stage-work').forEach(function (work) {
+      if (!work.offsetWidth) return; // another phone tab
+      const els = Array.from(work.querySelectorAll(':scope > .job')), bots = els.map(robotOf);
+      if (!bots.some(Boolean)) { work.robotKey = ''; return; }
+      // What the tiles say counts too, a figure as wide as any other: longer words can need a robot's place.
+      const says = function (e) { return e ? e.textContent.replace(/\d/g, '0') : ''; }, col = work.closest('.col');
+      const key = view + says(col.querySelector('.col-head')) + els.map(function (el, i) { return '|' + el.dataset.job + (bots[i] ? ':' + bots[i].dataset.fit : '') + says(el.querySelector('.tile')); }).join('') + '|' + (isPhone() ? '' : says(work).length);
+      if (work.robotKey === key && !bots.some(function (b) { return b && b.dataset.at === undefined; })) return;
+      work.robotKey = key;
+      const at = function (i) { return bots[i].dataset.robot + ':' + els[i].dataset.job; };
+      RB.column(els.map(function (el, i) { return bots[i] ? { id: el.dataset.job, t: tileRoom(el, bots[i]), was: robotAt[at(i)] } : null; })).forEach(function (spot, i) {
+        if (!bots[i]) return;
+        drawRobot(bots[i], E.jobById(state, els[i].dataset.job), spot);
+        if (spot) robotAt[at(i)] = spot; else delete robotAt[at(i)];
+      });
+    });
+  }
+  function drawRobot(b, job, spot) {
+    b.hidden = !spot;
+    if (!spot) { b.dataset.at = ''; return; }
+    const known = E.jobKnown(job), look = RB.look(job.id, job.basePassings || job.passings, known.lines ? job.lines : null, RBC.bigJob), art = JSON.stringify(look) + (spot.at === 'peek');
+    b.dataset.at = spot.at;
+    b.style.cssText = 'left:' + spot.x + 'px;top:' + spot.y + 'px;width:' + RBC.size + 'px;height:' + RBC.size + 'px';
+    if (b.art !== art) { b.art = art; b.innerHTML = RB.svg(b.dataset.robot, look, spot.at === 'peek'); }
+  }
+  // Every text in an element, as boxes round its letters (a line box has room above its capitals and below its baseline).
+  function textBoxes(root) {
+    const out = [], walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) {
+      if (!walk.currentNode.data.trim() || walk.currentNode.parentElement.closest('.sr-only, .robot')) continue;
+      const r = document.createRange(); r.selectNodeContents(walk.currentNode);
+      Array.from(r.getClientRects()).forEach(function (q) { if (q.width) out.push({ left: q.left - 2, right: q.right + 2, top: q.top + q.height * .15, bottom: q.bottom - q.height * .08 }); });
+    }
+    return out;
+  }
+  // A tile as src/robots.js sees it: its size, every text in reach, and the room round it.
+  function tileRoom(el, b) {
+    const tile = el.querySelector('.tile'), o = tile.getBoundingClientRect(), k = o.width / tile.offsetWidth || 1; // a pressed tile is a little smaller
+    const box = function (r) { return [(r.left - o.left) / k, (r.top - o.top) / k, (r.right - o.left) / k, (r.bottom - o.top) / k]; };
+    const draw = el.querySelector('.t-draw'), d = draw && box(draw.getBoundingClientRect()), mid = d && (d[0] + d[2]) / 2, sv = tile.classList.contains('sp'), fit = b.dataset.fit.split(' ');
+    const info = el.querySelector('.tile-info'), i = info.offsetWidth ? box(info.getBoundingClientRect()) : null; // its ring, not its touch area
+    const col = el.closest('.col'), work = el.parentElement, phone = isPhone(), next = col.nextElementSibling, n = next && next.getBoundingClientRect(), board = $('board').getBoundingClientRect(); // a narrow desktop's board scrolls sideways and clips
+    const near = [el, el.previousElementSibling, fit[0] === 'first' && !phone ? col.querySelector('.col-head') : null];
+    if (fit[1] === 'last') for (let e = el.nextElementSibling, m = 0; e && m < 3; e = e.nextElementSibling, m++) near.push(e);
+    else near.push(el.nextElementSibling);
+    const foot = el.querySelector('.t-foot'), nextPad = n && n.width ? parseFloat(getComputedStyle(next.querySelector('.trough, .bin') || next).paddingLeft) || 0 : 0;
+    return { stage: b.dataset.robot, w: tile.offsetWidth, h: tile.offsetHeight, phone: phone, first: fit[0] === 'first', last: fit[1] === 'last', one: fit[2] === 'one', special: sv, ground: d ? d[1] + 15 : null,
+      foot: foot ? box(foot.getBoundingClientRect())[1] : d ? d[3] : null,
+      text: near.filter(Boolean).reduce(function (a, e) { return a.concat(textBoxes(e)); }, []).map(box).concat(Array.from(el.querySelectorAll('.pin, .grip')).concat(near[2] ? Array.from(near[2].querySelectorAll('.ab-auto')) : []).map(function (e) { return box(e.getBoundingClientRect()); }), i ? [[i[0] + 11, i[1] + 11, i[2] - 11, i[3] - 11]] : []),
+      drawing: d ? [[mid - 21, d[1], mid + 21, d[3]]] : [],
+      // Beside it: up to the next column's tiles, which are drawn over it. Above it: a phone's column scrolls and cuts off what stands out.
+      left: o.left - board.left + $('board').scrollLeft, right: (n && n.width ? n.left + nextPad - 2 : board.right) - o.right, up: phone ? o.top - work.getBoundingClientRect().top + work.scrollTop : 999 };
+  }
+  // One swing for each automatic click that lands; a new one replaces the one before.
+  function swingRobot(b) {
+    if (!b || b.hidden || reducedMotion() || !b.animate || isPhone() && b.dataset.robot !== phoneStage) return;
+    const play = function (part, frames) {
+      const el = b.querySelector(part);
+      if (!el) return;
+      if (el.swing) el.swing.cancel();
+      el.swing = el.animate(frames.map(function (f) { return Object.assign({ easing: 'steps(3)' }, f); }), { duration: RBC.swingMs, easing: 'ease-in' }); // in poses: 15 robots can strike at once
+    };
+    play('.bot-arm', [{ transform: 'rotate(-14deg)' }, { transform: 'rotate(-55deg)', offset: .4 }, { transform: 'rotate(8deg)', offset: .6 }, { transform: 'rotate(-14deg)' }]);
+    play('.bot-head', [{ transform: 'none', easing: 'step-end' }, { transform: 'translateY(1.5px) rotate(2deg)', offset: .55, easing: 'step-end' }, { transform: 'none', offset: .8 }, { transform: 'none' }]);
+    play('.bot-spark', [{ opacity: 0 }, { opacity: 0, offset: .55, easing: 'step-end' }, { opacity: 1, offset: .6 }, { opacity: 0 }]);
+    play('.bot-bulb', [{ fill: '#1d4a43', easing: 'step-end' }, { fill: '#d8fff4', offset: .55, easing: 'step-end' }, { fill: '#1d4a43', offset: .9 }, { fill: '#1d4a43' }]);
+  }
+  // The number of an automatic click starts beside the robot's tool and rises clear of every robot.
+  function besideRobot(b, el) {
+    const q = b.getBoundingClientRect(), at = b.dataset.at, half = el.offsetWidth / 2 + 3, tall = el.offsetHeight + 36, vw = document.documentElement.clientWidth;
+    const bots = Array.from($('board').querySelectorAll('.robot')).map(function (x) { return x.getBoundingClientRect(); }).filter(function (r) { return r.width; });
+    const y = q.top + (at === 'wall' ? 44 : at === 'wall-left' ? 14 : at === 'under' ? 30 : 34), right = q.right + half, left = q.left - half;
+    const free = function (x) { return x - half >= 0 && x + half <= vw && !bots.some(function (r) { return r.left < x + half - 2 && r.right > x - half + 2 && r.top < y && r.bottom > y - tall; }); };
+    const x = (/^(in|wall|under)$/.test(at) ? [left, right] : [right, left]);
+    el.style.left = Math.round(free(x[0]) || !free(x[1]) ? x[0] : x[1]) + 'px'; el.style.top = Math.round(y) + 'px';
   }
   // The drag grip (a 3 x 3 dot square): drag it to move the Job in its stage's queue, or focus it and use Up, Down and Home.
   function grip(job, pos, len) {
@@ -913,6 +1009,7 @@
     let html = '';
     cols.forEach(function (c) {
       const st = c.st;
+      robotsIn(st.id, c.active, c.free > 0);
       // The milestone's card speed for every Job (17.0: every card's speed effect without a Job condition, e.g. Load Study
       // Marathon's Design -20%; a Job's own conditions show on its tile).
       const speedPct = E.cardSum(state, 'speed', 'speedPct', st.id);
@@ -1016,7 +1113,8 @@
                   if (v === null) old.removeAttribute(a); else if (old.getAttribute(a) !== v) old.setAttribute(a, v);
                 });
                 if (old.innerHTML !== child.innerHTML) old.innerHTML = child.innerHTML;
-              } else if (!old) el.append(child);
+              } else if (old?.dataset.robot && child.dataset.robot) old.dataset.fit = child.dataset.fit; // placeRobots draws it
+              else if (!old) el.append(child);
               else if (!old.isEqualNode(child)) old.replaceWith(child);
             });
             oldChildren.slice(freshChildren.length).forEach(child => child.remove());
@@ -1031,6 +1129,7 @@
     }
     renderTabs(model, cleared.length);
     if (isPhone()) phoneLayout();
+    placeRobots();
     if (reveals.length) showReveals(reveals);
   }
   // Phone: the station badges as stage tabs on the route line. The open stage is a filled badge with a pointer under it;
@@ -1170,26 +1269,140 @@
   // A held Enter or Space on a Job tile is one Follow Up. The keyboard's auto-repeat sends more keydowns, and a button
   // clicks again on each repeated Enter, so repeats are cancelled here. Mouse clicks and taps send no keydowns.
   $('board').addEventListener('keydown', function (ev) {
-    if (ev.repeat && (ev.key === 'Enter' || ev.key === ' ') && ev.target.closest && ev.target.closest('[data-follow-up], [data-intake-pad]')) ev.preventDefault();
+    if ((ev.key !== 'Enter' && ev.key !== ' ') || !ev.target.closest) return;
+    const follow = ev.target.closest('[data-follow-up]');
+    if (ev.repeat) { if (follow || ev.target.closest('[data-intake-pad]')) ev.preventDefault(); return; }
+    // With Steady Hand the key works like a press: it counts as it goes down, and then it holds.
+    if (!follow || ev.ctrlKey || ev.altKey || ev.metaKey || !state || !E.holdRules(state)) return;
+    ev.preventDefault();
+    if (drag || !$('overlay').hidden || Date.now() < boardGuardUntil) return;
+    keyDown = ev.key;
+    startHold(follow, 'key', 0, 0);
+    followTile(follow, null);
   });
   // One Follow Up on a Job tile. at: where the press landed, or null from the keyboard.
   function followTile(follow, at) {
     const r = E.followUp(state, follow.dataset.followUp, Date.now(), follow.dataset.followStage);
     message = r.ok ? '' : r.reason; // success feedback is the pop; failure reasons stay in the status line
-    if (r.ok) {
-      // Redline Party: the click's work on the other Jobs it reached counts with it, and each shows its own number.
-      const also = r.also || [];
-      const up = function (id) { const j = E.jobById(state, id); return !!j && j.special === 'golden'; };
-      ST.onFollowUp(state, at ? 'mouse' : 'keyboard', also.reduce(function (a, x) { return a + x.workDays; }, r.workDays), Date.now(), clickWindow);
-      // Position before render(): a finished stage can move the card to another column.
-      const text = hitText(r), damage = r.hit ? (up(r.jobId) ? 'gold' : 'hit') : '';
-      const pop = at ? showBubble(text, at.x, at.y, false, damage, multEdge(follow)) : bubbleAtCard(follow, text, false, damage);
-      const hit = damage && pop && { x: parseFloat(pop.style.left), y: at ? at.y : parseFloat(pop.style.top) };
-      if (hit && damage === 'gold') goldHits[r.jobId] = hit; else if (hit) bossHit = hit;
-      also.forEach(function (x) { const el = $('board').querySelector('[data-follow-up="' + x.jobId + '"]'); if (el) bubbleAtCard(el, hitText(x), false, x.hit ? (up(x.jobId) ? 'gold' : 'hit') : ''); });
-    }
+    if (r.ok) countClick(r, follow, at, at ? 'mouse' : 'keyboard');
     render();
   }
+  // A click that landed: into the stats, and its number over the tile (follow: null when the Job is not drawn).
+  function countClick(r, follow, at, source) {
+    // Redline Party: the click's work on the other Jobs it reached counts with it, and each shows its own number.
+    const also = r.also || [];
+    const up = function (id) { const j = E.jobById(state, id); return !!j && j.special === 'golden'; };
+    ST.onFollowUp(state, source, also.reduce(function (a, x) { return a + x.workDays; }, r.workDays), Date.now(), clickWindow);
+    if (!follow || !follow.offsetParent) return; // a phone shows another milestone
+    if (source === 'held') { // each in the free band of its own card
+      heldNumber(follow, hitText(r));
+      also.forEach(function (x) { const el = workingTile(x.jobId); if (el) heldNumber(el, hitText(x)); });
+      return;
+    }
+    // Position before render(): a finished stage can move the card to another column.
+    const text = hitText(r), damage = r.hit ? (up(r.jobId) ? 'gold' : 'hit') : '';
+    const pop = at ? showBubble(text, at.x, at.y, false, damage, multEdge(follow)) : bubbleAtCard(follow, text, false, damage);
+    const pops = [pop];
+    const hit = damage && pop && { x: parseFloat(pop.style.left), y: at ? at.y : parseFloat(pop.style.top) };
+    if (hit && damage === 'gold') goldHits[r.jobId] = hit; else if (hit) bossHit = hit;
+    also.forEach(function (x) { const el = workingTile(x.jobId); if (el) pops.push(bubbleAtCard(el, hitText(x), false, x.hit ? (up(x.jobId) ? 'gold' : 'hit') : '')); });
+    if (hold) { hold.pops = pops.filter(Boolean); hold.pops.forEach(underHead); } // this press may become a hold
+  }
+  // A number on its way up stays under the milestone's name and status line.
+  const NUMBER_RISE = 36; // styles.css fx-rise
+  function underHead(el) {
+    const x = parseFloat(el.style.left), head = Array.from($('board').querySelectorAll('.col-head')).map(function (h) { return h.getBoundingClientRect(); }).find(function (h) { return h.width && x >= h.left && x <= h.right; });
+    if (head) el.style.top = Math.max(parseFloat(el.style.top), head.bottom + 4 + NUMBER_RISE + el.offsetHeight) + 'px';
+  }
+  // The numbers of held clicks rise inside the held card, in the band between the Job's name and its bottom row: in as many lanes
+  // as fit side by side, one lane after the other, and just fast enough that a number has made room when the next one starts in
+  // its lane. So they never meet at 5 a second, and never leave the card.
+  const HELD_LINE = 14, HELD_ROOM = 19, HELD_LONGEST = 900; // px high (styles.css .fx-bubble.held); px between two in a lane; ms
+  let heldBands = {}; // Job -> { box, until, n, last: each lane's last number, when }
+  const meets = function (a, b) { return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom; };
+  function bandsNow() { const now = Date.now(); return Object.keys(heldBands).map(function (id) { return heldBands[id]; }).filter(function (b) { return b.until > now; }); }
+  // Where a rising number passes. A number of an automatic click that would cross a band in use is not shown (its robot still swings).
+  function pathOf(el) { const x = parseFloat(el.style.left), y = parseFloat(el.style.top), w = el.offsetWidth / 2; return { left: x - w, right: x + w, top: y - el.offsetHeight - NUMBER_RISE, bottom: y }; }
+  function heldNumber(tile, text) {
+    const id = tile.dataset.followUp, name = tile.querySelector('.t-name').getBoundingClientRect(), foot = tile.querySelector('.t-foot'), o = tile.getBoundingClientRect(), rules = E.holdRules(state), now = Date.now();
+    const box = { left: o.left + 4, right: o.right - 4, top: name.bottom + 1, bottom: foot ? foot.getBoundingClientRect().top - 1 : o.bottom - 8 };
+    const b = heldBands[id] && heldBands[id].until > now ? heldBands[id] : { n: 0, last: [] };
+    if (!text || bubbles.some(function (el) { return el.classList.contains('reveal') && meets(pathOf(el), box); })) return; // what a Job has just shown comes first
+    if (hold && hold.pops) { hold.pops.forEach(removeBubble); hold.pops = null; }
+    bubbles.filter(function (el) { return el.classList.contains('auto') && meets(pathOf(el), box); }).forEach(removeBubble);
+    const el = document.createElement('div');
+    el.className = 'fx-bubble held'; el.dataset.test = 'held-bubble'; el.textContent = text; fxLayer.appendChild(el);
+    const lanes = Math.max(1, Math.min(3, Math.floor((box.right - box.left) / (el.offsetWidth + 8)))), lane = b.n % lanes, wide = (box.right - box.left) / lanes, rise = Math.max(0, box.bottom - box.top - HELD_LINE);
+    const life = Math.min(HELD_LONGEST, rise / HELD_ROOM * lanes * 1000 / rules.perSecond);
+    if (b.last[lane] && now - b.last[lane].at < b.last[lane].room * .8) removeBubble(b.last[lane].el); // a page that was held up
+    el.style.left = Math.round(box.left + wide * (lane + .5)) + 'px'; el.style.top = Math.round(box.bottom) + 'px';
+    el.style.setProperty('--rise', -Math.round(rise) + 'px'); if (!reducedMotion()) el.style.animationDuration = Math.round(life) + 'ms';
+    b.last[lane] = { el: el, at: now, room: life * HELD_ROOM / Math.max(1, rise) }; b.n++; b.box = box; b.until = now + HELD_LONGEST; heldBands[id] = b;
+    FB.pushCapped(bubbles, el).forEach(function (old) { old.remove(); });
+    el.addEventListener('animationend', function () { removeBubble(el); }); setTimeout(function () { removeBubble(el); }, 1500);
+  }
+  const workingTile = function (jobId) { return $('board').querySelector('[data-follow-up="' + jobId + '"]'); };
+
+  // ---------- holding (Build 22, Steady Hand; the rules: design/hold-and-robots.md) ----------
+  // A press that stays down on a working Job goes on clicking it: the press is a click of its own as it lands, and after
+  // waitMs the held clicks follow (engine heldClick: half a click each, and they only speed up the Job). The hold belongs to the Job, wherever its tile is.
+  // { state, by: a pointerId or 'key', job, stage, x, y, live: held clicks are landing (the outline), at: the next one is due, timer }
+  let hold = null;
+  let keyDown = null; // the key pressed on a Job tile, until it is let go
+  function stopHold() {
+    if (!hold) return;
+    clearTimeout(hold.timer);
+    hold = null;
+  }
+  function endHold() { if (hold) { stopHold(); render(); } }
+  function canHold() { return !!state && hold.state === state && !passive && state.phase === 'running' && $('overlay').hidden; }
+  function startHold(tile, by, x, y) {
+    stopHold();
+    const rules = E.holdRules(state);
+    if (rules) hold = { state: state, by: by, job: tile.dataset.followUp, stage: tile.dataset.followStage, x: x, y: y, live: false, at: Date.now() + rules.waitMs, timer: setTimeout(holdStep, rules.waitMs) };
+  }
+  function holdStep() {
+    const rules = hold && canHold() && E.holdRules(state);
+    if (!rules) { endHold(); return; }
+    let now = E.heldState(state, hold.job, hold.stage);
+    if (now === 'gone') {
+      if (!rules.next) { endHold(); return; }
+      const next = E.nextToHold(state, hold.stage); // none yet: the hold waits for one
+      if (next) {
+        hold.job = next.id;
+        now = E.heldState(state, next.id, hold.stage);
+        const tile = hold.by === 'key' && workingTile(next.id);
+        if (tile) tile.focus({ preventScroll: true });
+      }
+    }
+    const live = now === 'work', changed = live !== hold.live, period = 1000 / rules.perSecond;
+    hold.live = live;
+    hold.at = Math.max(hold.at + period, Date.now()); // a steady pace; a page that was held up does not catch up in a burst
+    hold.timer = setTimeout(holdStep, Math.max(0, hold.at - Date.now()));
+    if (live) {
+      const r = E.heldClick(state, hold.job, Date.now(), hold.stage);
+      if (r.ok) countClick(r, workingTile(hold.job), null, 'held');
+    }
+    if (live || changed) render();
+  }
+  ['pointerup', 'pointercancel'].forEach(function (t) { document.addEventListener(t, function (ev) { if (hold && ev.pointerId === hold.by) endHold(); }, true); });
+  document.addEventListener('pointermove', function (ev) {
+    if (hold && ev.pointerId === hold.by && ev.pointerType !== 'mouse' && Math.hypot(ev.clientX - hold.x, ev.clientY - hold.y) > E.holdRules(state).slip) endHold();
+  }, true);
+  window.addEventListener('blur', function () { keyDown = null; endHold(); });
+  // The key: once down on a tile, its repeats and its release are only about the hold, wherever the focus is by then.
+  document.addEventListener('keydown', function (ev) { if (ev.repeat && ev.key === keyDown) ev.preventDefault(); }, true);
+  document.addEventListener('keyup', function (ev) {
+    if (ev.key !== keyDown) return;
+    keyDown = null;
+    ev.preventDefault();
+    if (hold && hold.by === 'key') endHold();
+  }, true);
+  // The "i" of a working tile on a touch screen: its details, as a long press shows them without Steady Hand. Never a click.
+  $('board').addEventListener('click', function (ev) {
+    const i = ev.target.closest('[data-info]'), tile = i && workingTile(i.dataset.info);
+    if (tile) { tipPress = tile; tipDismissed = null; syncTip(); }
+  });
   // One click on the "Bring in a Job" pad. at: where the press landed, or null from the keyboard.
   function pressPad(pad, at) {
     const b = pad.getBoundingClientRect(), r = E.padClick(state, Date.now());
@@ -1210,7 +1423,7 @@
     const follow = ev.target.closest('[data-follow-up]'), pad = ev.target.closest('[data-intake-pad]');
     if (!(follow || pad) || ev.button !== 0 || drag || !state || !$('overlay').hidden || Date.now() < boardGuardUntil) return;
     const at = { x: ev.clientX, y: ev.clientY };
-    if (pad) pressPad(pad, at); else followTile(follow, at);
+    if (pad) pressPad(pad, at); else { startHold(follow, ev.pointerId, at.x, at.y); followTile(follow, at); }
   });
   $('board').addEventListener('click', function (ev) {
     const follow = ev.target.closest('[data-follow-up]');
@@ -1380,7 +1593,7 @@
   document.addEventListener('touchmove', function (ev) { if (drag) ev.preventDefault(); }, { passive: false });
 
   // ---------- touch gestures on the board (design/phone.md) ----------
-  // Long-press an active tile, or a queued one while the week runs (LONG_PRESS_MS, cancelled by movement): its details, in place of the hover tooltip (the
+  // Long-press an active tile (until Steady Hand), or a queued one while the week runs (LONG_PRESS_MS, cancelled by movement): its details, in place of the hover tooltip (the
   // press itself counted as it landed; the release does nothing more). A queued tile, held for HOLD_DRAG_MS while the queue can be reordered (paused or between
   // weeks): it lifts and drags like the grip; near the column's edges the column scrolls. On a phone, a sideways swipe on
   // the column (SWIPE_MIN px, clearly more sideways than down) opens the next or previous stage; up and down stays a scroll.
@@ -1399,7 +1612,8 @@
     gesture = { id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY, swipe: false, timer: 0, done: false, pan: null };
     // 18.0: a queued tile that cannot be dragged now (the week is running) shows its details too: a Job an issue sent back
     // waits in a queue, and its notes say so.
-    const tile = touch && ev.target.closest('.job-follow, .qtile:not([data-queue-item])');
+    // With Steady Hand a working tile holds instead (its "i" shows the details).
+    const tile = touch && ev.target.closest((E.holdRules(state) ? '' : '.job-follow, ') + '.qtile:not([data-queue-item])');
     const qitem = touch && ev.target.closest('.qtile[data-queue-item]');
     // A draggable queued tile has touch-action none (styles.css), or the browser would take a held finger for a scroll and
     // cancel the drag; so an up-and-down move that is not a hold scrolls the column here instead.
@@ -2396,7 +2610,7 @@
       const met = state.monthResults.filter(function (x) { return x.met; }).length;
       const spec = { id: 'recap', label: 'Year result', title: 'Year ' + year.year + ' closed', counter: counter('Months met', met + ' / ' + state.monthResults.length) };
       const cell = function (label, value) { return '<span><span class="label">' + label + '</span>' + value + '</span>'; };
-      const g = state.config.years, pct = function (x) { return Math.round((x - 1) * 100) + '%'; };
+      const g = state.config.years, pct = function (x) { return Math.round((x - 1) * 1000) / 10 + '%'; };
       // A won year offers the next one (goal growth from config.years); a missed year ends the Project.
       const next = year.won
         ? '<div class="next-year" data-test="next-year"><h3>Year ' + (year.year + 1) + '</h3>' +
@@ -3720,6 +3934,7 @@
     }
     renderOverlay();
     if (!state) return;
+    if (hold && !canHold()) stopHold(); // a popup opened, or the week ended
     syncTip();
     autosave(Date.now());
   }
@@ -3731,17 +3946,19 @@
     if (!state || ev.state !== state || passive || document.hidden) return;
     // A hit on a Special Job shows its own number (never added to a work number of the same Job).
     const hitJob = ev.hit ? E.jobById(state, ev.jobId) : null;
+    const col = $('col-' + ev.stage), card = col && col.querySelector('.job[data-job="' + ev.jobId + '"]'), bot = robotOf(card);
+    swingRobot(bot);
     const r = FB.mergeAuto(autoBubbles, ev.jobId + (ev.hit ? '!' : ''), ev.hit || ev.workDays, Date.now());
     const text = hitText({ jobId: ev.jobId, hit: ev.hit ? r.entry.workDays : 0, workDays: r.entry.workDays });
     if (r.merged && r.entry.el && r.entry.el.isConnected) { r.entry.el.textContent = text; r.entry.el.dataset.clicks = String(Number(r.entry.el.dataset.clicks || 1) + 1); return; }
     // Only on the Job's tile in the clicked milestone's column: a Job that moved into it in this same step is still drawn in
     // the previous column until the next redraw (and a multi-housing Job can have tiles in two columns). No tile there yet:
     // no number this time (the next landing shows one).
-    const col = $('col-' + ev.stage);
-    const card = col && col.querySelector('.job[data-job="' + ev.jobId + '"]');
     if (!card) { r.entry.el = null; return; }
     const box = card && card.getBoundingClientRect();
     r.entry.el = box && box.width > 0 ? bubbleAtCard(card, text, true, !hitJob ? '' : hitJob.special === 'golden' ? 'gold' : 'hit') : null;
+    if (r.entry.el && bot && !bot.hidden && bot.offsetWidth) { r.entry.el.classList.add('from-robot'); besideRobot(bot, r.entry.el); }
+    if (r.entry.el && bandsNow().some(function (b) { return meets(pathOf(r.entry.el), b.box); })) { removeBubble(r.entry.el); r.entry.el = null; }
   });
   let lastBeat = 0;
   function tick() {
@@ -3757,6 +3974,7 @@
   }
   document.addEventListener('visibilitychange', function () {
     if (state && !passive) holdSpecials();
+    if (state) restRobots();
     if (document.hidden) saveNow(Date.now(), null, true); // switching tabs or closing on mobile: save (and history) before the tab is frozen
     else tick();
   });
