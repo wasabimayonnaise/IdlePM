@@ -148,6 +148,7 @@ class Page {
     await this.send('Emulation.setTouchEmulationEnabled', { enabled: !!mobile });
   }
   // True mobile emulation, as on a phone: the page's viewport meta applies, device pixel ratio 3, touch on.
+  async reduceMotion() { await this.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }); }
   async mobileViewport(width, height) {
     await this.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 3, mobile: true });
     await this.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });

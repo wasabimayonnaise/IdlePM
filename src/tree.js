@@ -224,13 +224,14 @@
     }
   };
 
-  // Line D: the auto-clicker line, the same five unlocks on every map with the milestone's own names (Balance numbers).
+  // Line D: the auto-clicker line, the same five unlocks on every map with the milestone's own names (Balance numbers), and
+  // the name of its robot (src/robots.js), which only the first one's text says.
   const AUTO_LINES = {
-    ce: ['Autopilot', ['Desk Autopilot', 'Macro Library', 'Second Monitor', 'Batch Queries', 'Lights-Out Desk']],
-    design: ['Plotting', ['Batch Plot', 'Script Library', 'Second Plotter', 'Plot Spooler', 'Overnight Plotting']],
-    permit: ['Bots', ['Status Bot', 'Form Autofill', 'Second Bot', 'Portal Sync', 'Auto-Filing']],
-    construction: ['Dispatch', ['Check-In Radio', 'Crew App', 'Dispatch Board', 'GPS Tracking', 'Self-Dispatch']],
-    activation: ['Provisioning', ['Auto-Provisioning', 'Config Templates', 'Provisioning Server', 'Bulk Turn-Up', 'Zero-Touch Turn-Up']]
+    ce: ['Autopilot', ['Desk Autopilot', 'Macro Library', 'Second Monitor', 'Batch Queries', 'Lights-Out Desk'], 'Tally'],
+    design: ['Plotting', ['Batch Plot', 'Script Library', 'Second Plotter', 'Plot Spooler', 'Overnight Plotting'], 'Dot'],
+    permit: ['Bots', ['Status Bot', 'Form Autofill', 'Second Bot', 'Portal Sync', 'Auto-Filing'], 'Stamp'],
+    construction: ['Dispatch', ['Check-In Radio', 'Crew App', 'Dispatch Board', 'GPS Tracking', 'Self-Dispatch'], 'Rivet'],
+    activation: ['Provisioning', ['Auto-Provisioning', 'Config Templates', 'Provisioning Server', 'Bulk Turn-Up', 'Zero-Touch Turn-Up'], 'Blink']
   };
   const AUTO_RATE = 0.25, AUTO_WEIGHT = 15, AUTO_RATE2 = 0.15, AUTO_ALL = 20;
   function autoLine(stage) {
@@ -1338,7 +1339,7 @@
       case 'mobilized': return 'When a housing finishes, the same Job\'s other housings build ' + e.pct + '% faster.';
       case 'cutover': return 'When 2+ Jobs clear on the same workday, each pays bonus passings worth ' + e.pct + '% of its passings.';
       case 'ability': return 'Ability: ' + e.ability + ' (every ' + e.every + ' weeks): ' + e.text + '.';
-      case 'auto': return 'Turns on the ' + S + ' auto-clicker: ' + e.per + ' clicks a second per level at slow speed, faster at the faster speeds. It clicks the oldest active ' + S + ' Job, each click worth a full Follow Up.';
+      case 'auto': return 'Turns on ' + AUTO_LINES[n.stage][2] + ', the ' + S + ' auto-clicker: ' + e.per + ' clicks a second per level at slow speed, faster at the faster speeds. It clicks the oldest active ' + S + ' Job, each click worth a full Follow Up.';
       case 'autoWeight': return S + ' auto-clicks are worth ' + e.per + '% more per level.';
       case 'autoSecond': return 'The ' + S + ' auto-clicker also clicks the second-oldest active Job.';
       case 'autoRate': return 'The ' + S + ' auto-clicker clicks ' + e.per + ' more times a second per level.';

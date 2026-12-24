@@ -35,11 +35,12 @@ for (const [dir, name] of [].concat(...dirs.map((d) => fs.readdirSync(d).filter(
   if (env0.version < 13) {
     const input = st.stats && st.stats.input;
     ok(JSON.stringify(st.config.hold) === JSON.stringify(C.hold) && (!input || typeof input !== 'object' || input.held === 0), 'the numbers of a held press are there, and no held clicks yet');
+    ok(JSON.stringify(st.config.years) === JSON.stringify(C.years), 'its next years grow as a new run\'s');
     ok(!(st.tree && (st.tree.levels['construction-steady-hand'] || st.tree.levels['construction-next-in-line'])), 'Steady Hand and Next in Line start unbought');
   }
   if (env0.version === 12) {
     // Build 22: only the split is new. Every bought unlock keeps its place, and the rest of the game is as it was.
-    const a = env0.state, lv = a.tree.levels, rest = (s) => { const c = JSON.parse(JSON.stringify(s)); delete c.config.hold; if (c.stats.input) delete c.stats.input.held; return JSON.stringify(c); };
+    const a = env0.state, lv = a.tree.levels, rest = (s) => { const c = JSON.parse(JSON.stringify(s)); delete c.config.hold; delete c.config.robots; delete c.config.years; if (c.stats.input) delete c.stats.input.held; return JSON.stringify(c); };
     ok(JSON.stringify(st.tree) === JSON.stringify(a.tree) && Object.keys(lv).every((id) => E.tree.node(id)), 'the tech tree as bought: ' + JSON.stringify(lv));
     ok(rest(st) === rest(a), 'everything else in the run is the same');
   }

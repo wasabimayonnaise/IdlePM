@@ -377,6 +377,21 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .job.has-grip > .tile-info { margin-left: 17px; } /* the grip moves the tile's words */
 .job:is(.sp-boss, .sp-gold) .tile-info { top: 20px; } /* under the strip */
 @media (pointer: coarse) { .tile-info { display: block; } }
+/* The robot helpers (Build 22; src/robots.js draws them, ui.js places them): 46px everywhere, pure decoration. */
+.robot { position: absolute; z-index: 3; pointer-events: none; will-change: transform; } /* a layer of its own: moving it repaints 46px, not the board */
+.job:has(> .robot) { z-index: 2; } /* over the next tile and column */
+.bot { display: block; width: 100%; height: 100%; overflow: visible; }
+.robot[data-at="in"] { transform: scaleX(-1); } .robot[data-at="under"] { transform: rotate(180deg); }
+.robot[data-at="wall"] { transform: rotate(90deg); } .robot[data-at="wall-left"] { transform: rotate(-90deg); }
+.bot-arm, .bot-head, .bot-eyes, .bot-leg { transform-box: view-box; }
+.bot-arm { transform-origin: 30px 25px; transform: rotate(-14deg); } .bot-head { transform-origin: 20px 22px; }
+.bot-spark { opacity: 0; } .bot-bulb { fill: #1d4a43; }
+.bot-eyes { transform-origin: 20px 14px; animation: bot-blink 4.2s step-end infinite; }
+.bot-leg { transform-origin: 16px 30px; animation: bot-leg 1.7s steps(6) infinite alternate; } .bot-leg.b { transform-origin: 24px 30px; animation-duration: 2.1s; animation-direction: alternate-reverse; }
+.robot:not([data-at="sit"]) .bot-leg { animation: none; } /* only a sitting robot has its legs free */
+.robots-rest .robot * { animation-play-state: paused; }
+@keyframes bot-blink { 0%, 98%, 100% { transform: none; } 95% { transform: scaleY(.1); } }
+@keyframes bot-leg { from { transform: rotate(-9deg); } to { transform: rotate(9deg); } }
 .q-pass { margin-left: auto; color: var(--ink-muted); }
 .q-pass small { font-weight: 400; font-size: 9px; color: var(--ink-dim); margin-left: 2px; }
 .qtile .t-name { font-size: 11px; line-height: 14px; color: var(--ink-dim); }
@@ -627,6 +642,7 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
   text-shadow: 0 0 10px rgba(155,123,255,.8), 0 1px 0 var(--bg-000); animation: fx-rise .9s ease-out forwards; }
 /* Special Jobs' effects (src/specialfx.js): damage numbers, sparks, pieces, the band and the stamp. */
 .fx-bubble.reveal { animation-duration: 1.8s; } /* what a Job has just shown: long enough to read */
+.fx-bubble.from-robot:not(.hit) { font-size: 11px; line-height: 12px; }
 .fx-bubble.hit { color: #fff; text-shadow: 2px 2px 0 var(--on-brand), -1px -1px 0 var(--on-brand), 1px -1px 0 var(--on-brand), -1px 1px 0 var(--on-brand); animation: fx-hit .48s ease-out forwards; }
 .fx-bubble.hit.gold { color: var(--gold); }
 .fx-bubble.hit.auto { color: var(--brand-light); font-size: 16px; animation: fx-rise .9s ease-out forwards; }
@@ -1081,6 +1097,7 @@ details summary { cursor: pointer; }
   .goalbar span, .ring .fill { transition: none; }
   .score-chip b.pulse, .bonus-counter.pulse { animation: none; }
   .tile:active:not([aria-disabled="true"]) { transform: none; }
+  .robot * { animation: none !important; } .bot-bulb { fill: #d8fff4; } /* the robots stand still, Blink's bulb lit */
 }
 
 /* ---------- narrow screens (the phone layout comes in phase 3; until then everything stays reachable) ---------- */

@@ -678,7 +678,7 @@ flows['year-end'] = async function (env) {
       stats: !!document.querySelector('[data-test="recap-year-stats"]') }; });
   env.check(ny.button === 'Start Year 2' && ny.shown === ny.goal.toLocaleString('en-US') && ny.stats, 'the won-year recap offers Start Year 2 with its goal ' + ny.shown + ' (Year stats still there)');
   env.check(ny.goal === 61990 && /53,900 × 1\.15, rounded to 10/.test(ny.text) && !/beat it by/.test(ny.text), 'the goal is explained: last goal × 1.15, nothing for the overshoot');
-  env.check(/12% more scheduled Jobs than this year, with 25% more passings in all/.test(ny.text) && /More work comes in too/.test(ny.text), 'and so is the extra work');
+  env.check(/12% more scheduled Jobs than this year, with 21% more passings in all/.test(ny.text) && /More work comes in too/.test(ny.text), 'and so is the extra work');
   env.check(/Perks reset/.test(ny.text) && /opening draft follows/.test(ny.text), 'the Start Year 2 box says perks reset and an opening draft follows');
   // Q4 close: Start Year 2 opens the tech tree first (once), over the year result.
   env.check(!!(await g.run(() => document.querySelector('[data-test="recap-tree"]'))), 'the won year\'s result has a Tech tree button');
@@ -1182,7 +1182,7 @@ flows['save-21-year'] = async function (env) {
 
 // A save of the real 20.0 page (tests/saves, made by tests/make-page-save.js 20.0) with unlocks on both sides of the new split,
 // played on through the page: its year ends on its own goal and Jobs, Intake Calls is bought at the year's end, and Year 2 has the
-// new goal, 12% more Jobs, 25% more passings and the pad.
+// new goal, 12% more Jobs, 21% more passings and the pad.
 flows['save-20-year'] = async function (env) {
   const file = path.join(ROOT, 'tests/saves/20.0-mid-year.json'), was = JSON.parse(fs.readFileSync(file, 'utf8')).state;
   const g = await env.game(); await importSave(g, file); await g.waitNoScreen();
@@ -1197,7 +1197,7 @@ flows['save-20-year'] = async function (env) {
   await g.run(() => document.querySelector('[data-tree-node="ce-intake-calls"]').dispatchEvent(new MouseEvent('click', { bubbles: true }))); await g.click('tree-buy');
   await g.click('tree-back'); await g.waitScreen('recap'); await g.click('recap-next-year'); await g.waitScreen('opening');
   const b = await look();
-  env.check(b.year === 2 && b.goal === 13800 && b.passings === 58125 && b.jobs === Math.round(a.jobs * 1.12), 'Year 2: the new goal, ' + b.jobs + ' Jobs (' + a.jobs + ' before) and ' + b.passings + ' passings');
+  env.check(b.year === 2 && b.goal === 13800 && b.passings === 56265 && b.jobs === Math.round(a.jobs * 1.12), 'Year 2: the new goal, ' + b.jobs + ' Jobs (' + a.jobs + ' before) and ' + b.passings + ' passings');
   env.check(b.levels === JSON.stringify(Object.assign({}, was.tree.levels, { 'ce-intake-calls': 1 })), 'the old unlocks where they were, and Intake Calls ' + b.levels);
   await g.playUntil(() => !!document.querySelector('[data-test="intake-pad"]'), [], { timeout: 60000, label: 'the pad in Year 2' });
   await g.run(() => { const p = document.querySelector('[data-test="intake-pad"]'); for (let i = 0; i < 10; i++) { const e = document.querySelector('[data-test="intake-pad"]'); if (e) e.click(); } });
@@ -1251,7 +1251,7 @@ flows['save-19-year'] = async function (env) {
   await g.click('recap-next-year'); await g.waitScreen('opening');
   await g.playUntil(() => window.idlePMState.year === 2 && window.idlePMState.week === 2 && window.idlePMState.phase === 'running', [], { label: 'Year 2, Week 2' });
   const n = await g.run(() => { const s = window.idlePMState; return { on: s.config.autoWeekReport, next: !!s.config.nextYear, rules: !!s.config.jobRules, total: [].concat(...Object.values(s.schedule).map((w) => [].concat(...w.map((b) => b.jobs)))).reduce((t, d) => t + d.passings, 0), fresh: s.jobs.filter((x) => x.load).length }; });
-  env.check(n.on === true && !n.next && n.rules && n.fresh > 0 && n.total === 58125, 'Year 2 has the new Jobs, 25% more passings than a first year, and its first week closed by itself ' + JSON.stringify(n));
+  env.check(n.on === true && !n.next && n.rules && n.fresh > 0 && n.total === 56265, 'Year 2 has the new Jobs, 21% more passings than a first year, and its first week closed by itself ' + JSON.stringify(n));
   env.check(!g.page.errors.length, 'no page errors ' + g.page.errors.join(' | '));
 };
 flows['save-19-year'].timeout = 420000;
@@ -7362,9 +7362,135 @@ async function jobSpecial(env, kind, w, h) {
 }
 [[1440, 900], [1101, 900], [320, 640], [375, 667], [390, 844], [412, 915]].forEach((s) => ['escalation', 'golden'].forEach((k) => { const n = 'job-' + k + '-' + s[0]; flows[n] = (env) => jobSpecial(env, k, s[0], s[1]); flows[n].timeout = 120000; }));
 
+// ---------- the robot helpers (Build 22) ----------
+// Every milestone gets n working Jobs (copies of its own, a few with other looks: returned, Golden, an Escalation) and all of
+// its auto-clicker line, so each has a robot. Their work never ends, so the board stands still. round: other Jobs, other spots.
+function pageRobotJobs(n, slots, round, plain) {
+  const s = window.idlePMState, T = window.IdlePM.tree; s.special.missed = [];
+  s.config.stages.forEach((x, m) => { x.slots = slots;
+    T.nodes(x.id).filter((d) => d.effect && /^auto/.test(d.effect.type)).forEach((d) => { s.tree.levels[d.id] = 1; });
+    const src = JSON.parse(JSON.stringify((window.__robotSrc = window.__robotSrc || {})[x.id] = window.__robotSrc[x.id] || s.jobs.find((j) => j.stage === x.id && !j.special && (j.cur || j.h)) || null)); if (!src) return;
+    if (plain) window.__robotNames = window.__robotNames || s.jobs.map((q) => [q.name, q.hub]);
+    s.jobs = s.jobs.filter((j) => j.stage !== x.id);
+    for (let i = 0; i < n; i++) { const j = Object.assign(JSON.parse(JSON.stringify(src)), { id: 'Job-' + (25000 + (round * 5 + m) * 37 + i * 11), seq: 1000 + m * 40 + i, returned: !plain && (round + i + m) % 4 === 3 });
+      if (!plain && i === 1) j.name = 'Juniper Spur'; // short enough for the ground line
+      if (plain) { const o = window.__robotNames = window.__robotNames || s.jobs.map((q) => [q.name, q.hub]); [j.name, j.hub] = o[(m * 3 + i) % o.length]; }
+      if (j.cur) { j.cur.active = true; j.cur.work = 5000; j.cur.progress = 900; } if (j.h) j.h.forEach((h, k) => { h.done = false; h.active = k === 0; h.work = 5000; h.progress = 1500; });
+      const kind = plain ? 0 : (round * 3 + m + i) % 7; if (kind === 5) { j.special = 'golden'; j.meter = 300; } else if (kind === 6 && m === round % 5) { j.special = 'escalation'; j.hp = {}; s.config.stages.forEach((y) => { j.hp[y.id] = { max: 9e6, left: 6e6 }; }); j.dueAbs = 1e12; }
+      s.jobs.push(j); } });
+}
+// Each robot on the screen: its spot, its size, and what its drawing covers that it must not.
+function pageRobots() {
+  const E = window.IdlePM.engine, s = window.idlePMState, box = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }, words = (e) => { const r = document.createRange(); r.selectNodeContents(e); return box(r); };
+  const over = (a, b, by) => Math.min(a[2], b[2]) - Math.max(a[0], b[0]) > (by || .5) && Math.min(a[3], b[3]) - Math.max(a[1], b[1]) > (by || .5), out = { bots: [], bad: [], at: {}, same: [], missing: [] };
+  const glyphs = (e) => { const b = words(e), h = b[3] - b[1]; return [b[0], b[1] + h * .26, b[2], b[3] - h * .2]; }; // Space Mono's capitals and figures within its line box
+  const jobs = Array.from(document.querySelectorAll('.stage-work > .job')).filter((j) => j.offsetWidth);
+  const up1 = (j) => { const p = j.previousElementSibling, b = p && p.querySelector(':scope > .robot'); return b && b.dataset.at; };
+  jobs.forEach((j) => { const stage = j.closest('.col').dataset.stage, b = j.querySelector(':scope > .robot'), want = E.autoRate(s, stage) > 0 && E.autoTargets(s, stage).some((x) => x.id === j.dataset.job);
+    if (want !== !!(b && !b.hidden && b.offsetWidth)) out.missing.push(stage + ' ' + j.dataset.job + ' ' + j.className + (/returned/.test(j.innerText) ? ' returned' : '') + (up1(j) ? ' under ' + up1(j) : '')); if (!b || b.hidden) return;
+    const r = box(b), id = stage + ' ' + j.dataset.job + ' ' + b.dataset.at, up = j.previousElementSibling && j.previousElementSibling.matches('.job') ? j.previousElementSibling : null, ub = up && up.querySelector(':scope > .robot');
+    out.bots.push(id); out.at[b.dataset.at] = (out.at[b.dataset.at] || 0) + 1;
+    if (Math.round((r[2] - r[0]) * 10) !== 460 || Math.round((r[3] - r[1]) * 10) !== 460 || b.offsetWidth !== 46) out.bad.push(id + ' is ' + (r[2] - r[0]) + ' by ' + (r[3] - r[1]));
+    if (ub && ub.dataset.at.slice(0, 4) === b.dataset.at.slice(0, 4)) out.same.push(id);
+    const ring = (e) => { const x = box(e); return [x[0] + 11, x[1] + 11, x[2] - 11, x[3] - 11]; };
+    const parts = Array.from(b.querySelectorAll('path, rect, circle')).filter((p) => !p.matches('.bot-spark')).map((p) => ({ high: !!p.closest('.bot-head'), b: box(p) }));
+    const plate = box(b.querySelector('.bot-head > path[d^="M11 6h18"]'));
+    jobs.forEach((k) => { const q = (sel, f) => Array.from(k.querySelectorAll(sel)).filter((e) => e.getBoundingClientRect().width).map((e) => [sel, f(e)]);
+      const mine = k === j, keep = q('.tile-id', glyphs).concat(q('.tile-number', glyphs), q('.tile-info', ring), mine ? q('.t-hub, .t-status', glyphs) : []);
+      keep.forEach(([sel, x]) => { if (parts.some((p) => over(p.b, x))) out.bad.push(id + ' covers ' + sel + ' of ' + k.dataset.job); });
+      if (k === up) q('.t-hub, .t-status', glyphs).forEach(([sel, x]) => { if (over(plate, x, 1) || parts.some((p) => !p.high && over(p.b, x, 1))) out.bad.push(id + ' covers the foot above'); }); });
+    const i = j.querySelector('.tile-info'); if (i.offsetWidth && over(ring(i), glyphs(j.querySelector('.tile-id')))) out.bad.push(id + ': the "i" is on the Job number');
+    const board = document.getElementById('board'), bl = box(board)[0] - board.scrollLeft, br = bl + Math.max(board.scrollWidth, board.clientWidth); // a narrow desktop's board scrolls sideways
+    if (parts.some((p) => p.b[0] < Math.max(bl, -board.scrollLeft) - .5 || p.b[2] > br + .5)) out.bad.push(id + ' is cut off at the side');
+    const c = [(r[0] + r[2]) / 2, (r[1] + r[3]) / 2], hit = document.elementFromPoint(c[0], c[1]); if (hit && hit.closest('.robot')) out.bad.push(id + ' takes the press');
+    if (b.getAttribute('aria-hidden') !== 'true' || b.textContent.trim()) out.bad.push(id + ' speaks'); });
+  if (document.querySelectorAll('.robot').length !== document.querySelectorAll('.stage-work > .job > .robot').length) out.bad.push('a robot off the working tiles (a Rework, a queued Job)');
+  out.wide = document.documentElement.scrollWidth - document.documentElement.clientWidth; return out;
+}
+async function robotGame(env, w, h, calm) {
+  const phone = w <= 600, g = phone ? await mobileGame(env, [w, h], MID) : calm ? await env.calmGame() : await env.game();
+  if (phone) g.touch = true; else { await g.page.viewport(w, h); await g.goto(MID); }
+  await g.waitScreen('opening'); await g.press('opening-pick', 0, 'dialog'); await g.press('opening-take'); await g.waitNoScreen(); await g.press('main-action'); await runTo(g, 0.7); g.phone = phone; return g;
+}
+const SPOTS = { desk: ['in', 'peek', 'sit', 'top', 'under', 'wall', 'wall-left'], phone: ['in', 'peek', 'sit'] };
+async function robotFlow(env, w, h) {
+  const g = await robotGame(env, w, h), at = w + 'x' + h + ': ', all = { n: 0, at: {}, bad: [], same: [], missing: [], wide: 0 }, tabs = g.phone ? 5 : 1;
+  for (let round = 0; round < (g.phone ? 8 : 14); round++) {
+    const n = round % 3 === 2 ? 2 : 3; await g.run(pageRobotJobs, n, round % 2 ? n : 4, round); await sleep(350);
+    for (let t = 0; t < tabs; t++) { if (g.phone) { await g.tap('stage-tab', t); await sleep(320); }
+      const v = await g.run(pageRobots); all.n += v.bots.length; all.wide = Math.max(all.wide, v.wide); ['bad', 'same', 'missing'].forEach((k) => all[k].push(...v[k])); Object.keys(v.at).forEach((k) => { all.at[k] = (all.at[k] || 0) + v.at[k]; }); }
+  }
+  env.check(!all.missing.length && all.n > 100, at + 'one on every Job the automatic clicks land on, no other (' + all.n + ') ' + all.missing.slice(0, 5));
+  env.check(!all.bad.length, at + 'every one 46px and silent, clear of the numbers, the passings, the "i", the hub and the status, presses go through ' + JSON.stringify([all.bad.length, all.bad.slice(0, 6)]));
+  env.check(!all.same.length, at + 'never the same spot on two neighbouring tiles ' + JSON.stringify(all.same.slice(0, 4)));
+  env.check(Object.keys(all.at).sort().join() === (g.phone ? SPOTS.phone : w > 1200 ? SPOTS.desk : SPOTS.desk.filter((x) => x !== 'under' && x !== 'wall-left' || all.at[x])).join(), at + 'every spot turns up ' + JSON.stringify(all.at)); env.check(all.wide <= 0, at + 'the page is no wider');
+  return g;
+}
+[[1440, 900], [1366, 768], [1101, 900], [800, 900], [390, 844], [320, 640]].forEach((s) => { flows['robots-' + s[0]] = async (env) => { await robotFlow(env, s[0], s[1]); }; flows['robots-' + s[0]].timeout = 180000; });
+// The robots at work: one swing for each automatic click that lands on a Job in sight, its number small and beside the tool,
+// never over a robot; a paused game's robots rest; with low motion they stand still, Blink's bulb lit.
+async function robotLive(env, w, h) {
+  const g = await robotGame(env, w, h), at = w + 'x' + h + ': '; await g.run(pageRobotJobs, 3, 3, 1); await sleep(400); if (g.phone) await g.tap('stage-tab', 4); await sleep(400);
+  const idle = () => g.run(() => { const a = Array.from(document.querySelectorAll('.robot *')).flatMap((e) => e.getAnimations()).filter((x) => x.animationName); return { n: a.length, run: a.filter((x) => x.playState === 'running').length }; });
+  const still = await idle(); env.check(still.n > 0 && still.run === 0, at + 'paused, every robot rests ' + JSON.stringify(still));
+  await g.run(() => { const was = Element.prototype.animate, swings = window.__swings = {}; Element.prototype.animate = function (f, o) { if (this.matches('.bot-arm')) { const j = this.closest('.job').dataset.job; swings[j] = (swings[j] || 0) + 1; } return was.apply(this, arguments); };
+    const E = window.IdlePM.engine, s = window.idlePMState; window.__nums = { n: 0, over: [], big: 0, stray: 0 }; const seen = new Set();
+    window.__watch = setInterval(() => { const bots = Array.from(document.querySelectorAll('.robot')).map((b) => b.getBoundingClientRect()).filter((r) => r.width);
+      document.querySelectorAll('.fx-bubble.auto').forEach((el) => { const r = el.getBoundingClientRect(), n = window.__nums; if (!seen.has(el)) { seen.add(el); n.n++; if (!el.classList.contains('hit') && getComputedStyle(el).fontSize !== '11px') n.big++; if (!el.classList.contains('from-robot')) n.stray++; }
+        if (Number(getComputedStyle(el).opacity) > .1 && bots.some((b) => { const c = [b.left + 7, b.top + 7, b.right - 7, b.bottom - 7]; return r.left + 2 < c[2] && r.right - 2 > c[0] && r.top + 1 < c[3] && r.bottom - 1 > c[1]; })) n.over.push(el.textContent + ' ' + [r.left, r.top].map(Math.round)); }); }, 30);
+    window.__auto0 = JSON.stringify(s.abilities.auto); });
+  const c0 = await g.run(() => window.idlePMState.stats.input.crew); await (g.touch ? g.tap('pause') : g.click('pause')); await sleep(9000); const moving = await idle(); await (g.touch ? g.tap('pause') : g.click('pause')); await sleep(1200);
+  const v = await g.run(() => { clearInterval(window.__watch); return { swings: Object.values(window.__swings), crew: window.idlePMState.stats.input.crew, nums: window.__nums }; }), n = v.swings.reduce((a, x) => a + x, 0);
+  env.note(at + JSON.stringify([v.swings, v.crew - c0, v.nums, moving]));
+  env.check(n > 0 && v.swings.length === (g.phone ? 3 : 15) && n === (v.crew - c0) * 3 / (g.phone ? 5 : 1), at + 'one swing for each automatic click that lands in sight (' + n + ' swings of ' + v.swings.length + ' robots, ' + (v.crew - c0) + ' clicks in five milestones, each on three Jobs)');
+  env.check(v.nums.n > 0 && !v.nums.over.length && !v.nums.big && !v.nums.stray, at + 'its number is small, beside the robot, over none ' + JSON.stringify(v.nums).slice(0, 400));
+  env.check(moving.run > 0, at + 'while the week runs they blink and swing their legs');
+}
+flows['robots-live-1440'] = async (env) => robotLive(env, 1440, 900);
+flows['robots-live-390'] = async (env) => robotLive(env, 390, 844);
+flows['robots-low-motion'] = async function (env) {
+  const g = await robotGame(env, 1440, 900, true); await g.run(pageRobotJobs, 3, 3, 1); await g.click('pause'); await sleep(2500);
+  const v = await g.run(() => ({ calm: matchMedia('(prefers-reduced-motion: reduce)').matches, bots: document.querySelectorAll('.robot').length, moving: Array.from(document.querySelectorAll('.robot, .robot *')).flatMap((e) => e.getAnimations()).length, bulbs: Array.from(document.querySelectorAll('.bot-bulb'), (e) => getComputedStyle(e).fill) }));
+  env.check(v.calm && v.bots === 15 && v.moving === 0 && v.bulbs.length === 3 && v.bulbs.every((x) => x === 'rgb(216, 255, 244)'), 'low motion: nothing moves through many automatic clicks, Blink\'s bulb is lit ' + JSON.stringify(v));
+};
+// Opt-in, a measurement: frames a second with a robot on every Job in all five milestones at the highest click rate (line D at
+// its caps, the best Crew Check-In, the fastest speed), and the same board without robots; twice each, turn about.
+async function robotFps(env, w, h) {
+  const g = await robotGame(env, w, h), at = w + 'x' + h + ': '; await g.run(pageRobotJobs, 3, 3, 1, true); if (g.phone) await g.tap('stage-tab', 3);
+  const rate = await g.run(() => { const s = window.idlePMState, T = window.IdlePM.tree, E = window.IdlePM.engine; s.config.stages.forEach((x) => { T.nodes(x.id).forEach((n) => { if (n.pos <= 1 && n.line < 0 || n.kind === 'start') s.tree.levels[n.id] = 3; }); T.nodes(x.id).filter((d) => d.effect && /^auto/.test(d.effect.type)).forEach((d) => { s.tree.levels[d.id] = T.cap(s, d.id); }); });
+    const f = s.config.cardFamilies.find((x) => x.id === 'construction-hoverFollowUp'); if (!s.equipped.some((c) => c.familyId === f.id)) s.equipped.push({ familyId: f.id, rarity: 'S' });
+    window.__column = window.IdlePM.robots.column; return s.config.stages.map((x) => +E.autoRate(s, x.id).toFixed(2)); });
+  await (g.touch ? g.tap('pause') : g.click('pause')); const out = { with: [], without: [] };
+  for (const mode of ['with', 'without', 'with', 'without']) {
+    await g.run((mode) => { window.IdlePM.robots.column = mode === 'with' ? window.__column : (l) => l.map(() => null); document.querySelectorAll('.stage-work').forEach((x) => { x.robotKey = ''; }); }, mode); await sleep(900);
+    const v = await g.run(() => new Promise((done) => { const t = [], c0 = window.idlePMState.stats.input.crew, t0 = performance.now(); (function f(now) { t.push(now); if (now - t0 < 7000) requestAnimationFrame(f); else { const d = t.slice(2).map((x, i) => x - t[i + 1]).sort((a, b) => a - b), all = d.reduce((a, b) => a + b, 0); done({ fps: +(d.length * 1000 / all).toFixed(1), slowest5pct: +d[Math.floor(d.length * .95)].toFixed(1), worst: +d[d.length - 1].toFixed(1), clicks: Math.round((window.idlePMState.stats.input.crew - c0) / all * 1000), robots: Array.from(document.querySelectorAll('.robot')).filter((b) => b.offsetWidth).length }); } })(performance.now()); }));
+    out[mode].push(v);
+  }
+  env.note(at + 'clicks a second of game time ' + rate.join() + '; ' + JSON.stringify(out)); env.check(out.with.every((v) => v.robots === (g.phone ? 3 : 15)) && out.without.every((v) => !v.robots), at + 'measured with and without');
+}
+flows['robots-fps-1440'] = async (env) => robotFps(env, 1440, 900); flows['robots-fps-1440'].timeout = 120000;
+flows['robots-fps-390'] = async (env) => robotFps(env, 390, 844); flows['robots-fps-390'].timeout = 120000;
+// Screenshots of the robots (22.0): the busy board on desktop and phone, and every spot close up, side by side.
+flows['robot-shots'] = async function (env) {
+  if (!env.shots) { env.note('nothing to do without --screenshots'); return; }
+  const file = (n) => path.join(ROOT, 'screenshots', env.shotPrefix + '-' + n + '.png');
+  const p = await robotGame(env, 390, 844); await p.run(pageRobotJobs, 3, 3, 4, true); await p.tap('stage-tab', 3); await p.tap('pause'); await p.page.move(5, 5); await sleep(1500); await p.page.screenshot(file('robots-phone-390'));
+  const g = await robotGame(env, 1440, 900); await g.run(pageRobotJobs, 3, 3, 1, true); await g.click('pause'); await g.page.move(5, 5); await sleep(1500); await g.page.screenshot(file('robots-desktop'));
+  await g.click('pause'); await g.page.mobileViewport(1440, 900); const got = {}, dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'idlepm-spots-'));
+  for (let round = 0; round < 20 && Object.keys(got).length < 7; round++) {
+    await g.run(pageRobotJobs, round % 2 ? 2 : 3, round % 2 ? 3 : 3, round); await sleep(500);
+    const list = await g.run(() => Array.from(document.querySelectorAll('.robot')).filter((b) => b.offsetWidth && b.dataset.at && !b.parentNode.matches('.sp-boss, .sp-gold')).map((b) => { const r = b.parentNode.getBoundingClientRect(), q = b.getBoundingClientRect(), h = 210; return { at: b.dataset.at, x: Math.max(0, q.left + q.width / 2 - 115), y: q.top + q.height / 2 - h / 2, width: 230, height: h }; }));
+    for (const b of list) if (!got[b.at]) { got[b.at] = path.join(dir, b.at + '.png'); await g.page.screenshot(got[b.at], { clip: { x: Math.round(b.x), y: Math.round(b.y), width: b.width, height: b.height } }); }
+  }
+  env.check(Object.keys(got).sort().join() === SPOTS.desk.join(), 'every spot is in the picture ' + Object.keys(got));
+  await g.page.viewport(1440, 900); const imgs = SPOTS.desk.map((at) => [at, 'data:image/png;base64,' + fs.readFileSync(got[at]).toString('base64')]);
+  await g.run((imgs) => { document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;inset:0;z-index:9999;align-content:flex-start;display:flex;flex-wrap:wrap;gap:10px;padding:10px;background:#0f0b18;font:700 14px monospace;color:#fff">' + imgs.map((x) => '<figure style="margin:0"><img src="' + x[1] + '" style="width:345px;display:block"><figcaption>' + x[0] + '</figcaption></figure>').join('') + '</div>'); }, imgs); await sleep(400);
+  await g.page.screenshot(file('robot-spots')); fs.rmSync(dir, { recursive: true });
+};
+flows['robot-shots'].timeout = 120000;
 const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'press-counts', 'phone-press-counts-320', 'phone-press-counts-375', 'phone-press-counts-390', 'phone-press-counts-412', 'job-tiles-1440', 'job-tiles-1366', 'job-tiles-1101', 'job-tiles-800', 'job-tiles-320', 'job-tiles-375', 'job-tiles-390', 'job-tiles-412', 'job-escalation-1440', 'job-golden-1440', 'job-escalation-1101', 'job-golden-1101', 'job-escalation-320', 'job-golden-320', 'job-escalation-375', 'job-golden-375', 'job-escalation-390', 'job-golden-390', 'job-escalation-412', 'job-golden-412', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'queue-fit', 'many-slots', 'save-week-close', 'save-19-year', 'save-20-year', 'year2-board', 'intake-pad', 'intake-pad-phone', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-split', 'tree-split-hold', 'save-21-year', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
   'start-first', 'start-continue', 'start-newrun', 'start-replace', 'start-play-seed', 'start-skip', 'start-popups', 'start-menu', 'start-menu-import',
-  'cut-corners', 'messages-no-push', 'one-line-labels', 'hover-and-speeds', 'step1-fixes', 'phone-step1-fixes', 'popup-scrollbar', 'special-jobs', 'special-rework', 'phone-special', 'hold-mouse', 'hold-enter', 'hold-space', 'hold-finger-390', 'hold-finger-320', 'hold-special', 'job-info', 'phone-second-finger', 'escalation-look', 'escalation-narrow', 'escalation-pile', 'phone-escalation', 'phone-escalation-2', 'golden-look', 'golden-narrow', 'phone-golden', 'phone-golden-2', 'rework-look', 'rework-sizes', 'phone-rework', 'phone-rework-2'];
+  'cut-corners', 'messages-no-push', 'one-line-labels', 'hover-and-speeds', 'step1-fixes', 'phone-step1-fixes', 'popup-scrollbar', 'special-jobs', 'special-rework', 'phone-special', 'hold-mouse', 'hold-enter', 'hold-space', 'hold-finger-390', 'hold-finger-320', 'hold-special', 'job-info', 'robots-1440', 'robots-1366', 'robots-1101', 'robots-800', 'robots-390', 'robots-320', 'robots-live-1440', 'robots-live-390', 'robots-low-motion', 'phone-second-finger', 'escalation-look', 'escalation-narrow', 'escalation-pile', 'phone-escalation', 'phone-escalation-2', 'golden-look', 'golden-narrow', 'phone-golden', 'phone-golden-2', 'rework-look', 'rework-sizes', 'phone-rework', 'phone-rework-2'];
 // Opt-in (17.0 step 7; not in the default run): draft-fit (about 7 minutes; run it when card layouts change and once before a
 // release) and name-widths (measures card names for the name-fit unit test; run it after adding or renaming cards).
 

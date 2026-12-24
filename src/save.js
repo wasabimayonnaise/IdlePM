@@ -288,6 +288,9 @@
       e.version = 13;
       const s = e.state;
       s.config.hold = JSON.parse(JSON.stringify(CFG.hold));
+      s.config.robots = JSON.parse(JSON.stringify(CFG.robots));
+      // Holding makes later years easier, so they grow less (25% before): from the run's next year on, as this year's Jobs are made.
+      s.config.years = JSON.parse(JSON.stringify(CFG.years));
       if (s.stats && s.stats.input && typeof s.stats.input === 'object') s.stats.input.held = 0;
       return e;
     }

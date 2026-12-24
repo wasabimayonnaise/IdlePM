@@ -3,7 +3,7 @@
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
   const PM = isNode
-    ? { config: require('../src/config.js'), scoring: require('../src/scoring.js'), engine: require('../src/engine.js'), feedback: require('../src/feedback.js'), rework: require('../src/rework.js'), sheet: require('../src/sheet.js'), save: require('../src/save.js'), stats: require('../src/stats.js'), tree: require('../src/tree.js'), history: require('../src/history.js'), statsui: require('../src/statsui.js'), start: require('../src/start.js') }
+    ? { config: require('../src/config.js'), scoring: require('../src/scoring.js'), engine: require('../src/engine.js'), feedback: require('../src/feedback.js'), rework: require('../src/rework.js'), sheet: require('../src/sheet.js'), save: require('../src/save.js'), stats: require('../src/stats.js'), tree: require('../src/tree.js'), history: require('../src/history.js'), statsui: require('../src/statsui.js'), start: require('../src/start.js'), robots: require('../src/robots.js') }
     : root.IdlePM;
   const AP = isNode ? require('./autoplay.js') : root.IdlePMAutoplay;
   const suite = factory(PM, AP);
@@ -2846,7 +2846,7 @@
   // Without the "Bring in a Job" pad too, which changes nothing until it is bought.
   // The quote marks of one issue's text were straight until 21.0. The numbers of a held press came with 22.0.
   const asBuild20 = function (e) { ((e.config.issues || {}).templates || []).concat(e.issueLog || []).forEach(function (t) { if (/“pedestal”/.test(t.text)) t.text = t.text.replace(/[“”]/g, "'"); });
-    e.config.years = { goalGrowth: 1.3, overshootShare: 0.5, roundTo: 10 }; delete e.config.intakePad; delete e.config.hold; delete e.intake; delete e.rng.intake; return e; };
+    e.config.years = { goalGrowth: 1.3, overshootShare: 0.5, roundTo: 10 }; delete e.config.intakePad; delete e.config.hold; delete e.config.robots; delete e.intake; delete e.rng.intake; return e; };
   const outcome = function (s) { const e = PM.save.encodeState(s); delete e.stats; return fnv(JSON.stringify(asBuild20(e))); };
   const iso = function (t) { return new Date(t).toISOString(); };
 
@@ -3560,7 +3560,7 @@
       eq(TT.effectText(n), 'Ability: ' + a.name + ' (every ' + a.every + ' weeks): ' + n.effect.text + '.', a.name + ' tree text');
       eq(a.text.toLowerCase(), n.effect.text.toLowerCase(), a.name + ': the dock and picker line is the tree\'s');
     });
-    AB.AUTOS.forEach(function (x) { const n = TT.node(x.node); assert(/^Turns on the .* auto-clicker: 0\.25 clicks a second per level/.test(TT.effectText(n)) && n.line === 3 && n.pos === 0, x.name); });
+    AB.AUTOS.forEach(function (x) { const n = TT.node(x.node); assert(/^Turns on (Tally|Dot|Stamp|Rivet|Blink), the .* auto-clicker: 0\.25 clicks a second per level/.test(TT.effectText(n)) && n.line === 3 && n.pos === 0, x.name); });
     eq(AB.weeksText(3), '3w'); eq(AB.weeksText(2.1), '3w', 'rounded up'); eq(AB.weeksText(0.4), '<1w'); eq(AB.weeksText(0), '');
   });
 
@@ -8616,11 +8616,72 @@
     s.tree.levels['construction-start'] = 3; eq(TT.cap(s, STEADY) + ',' + TT.cap(s, NEXT), '4,1', 'nothing raises them'); eq(TT.node('construction-second-crew-truck').needs, 'construction-foreman-calls');
     assert(/2, 3, 4, then 5 times a second/.test(TT.effectText(TT.node(STEADY), s)), TT.effectText(TT.node(STEADY), s)); eq(TT.effectText(TT.node(NEXT), s), 'When the Job you are holding leaves the milestone, your hold moves on to the next working Job there.');
   });
+  // ---------- Build 22: the robot helpers (src/robots.js; design/hold-and-robots.md, section 4) ----------
+  const RB = PM.robots, STAGES5 = ['ce', 'design', 'permit', 'construction', 'activation'];
+  // A tile as the page describes it: 200 x 113 with its words, on a desktop; o: what differs.
+  function robotTile(o) {
+    return Object.assign({ stage: 'ce', w: 200, h: 113, phone: false, first: false, last: false, special: false, one: true, ground: 65, left: 34, right: 40,
+      keep: [[9, 12, 63, 22], [154, 10, 193, 26], [9, 96, 80, 106], [110, 96, 193, 106]], words: [[9, 31, 110, 46], [79, 50, 121, 76]] }, o);
+  }
+  test('robots: one per milestone, named in its auto-clicker upgrade\'s text and in no other unlock, ability or card', function () {
+    eq(STAGES5.map(RB.nameOf).join(), 'Tally,Dot,Stamp,Rivet,Blink');
+    STAGES5.forEach(function (st) { TT.nodes(st).forEach(function (n) { const said = STAGES5.map(RB.nameOf).filter(function (x) { return new RegExp('\\b' + x + '\\b').test(TT.effectText(n)); });
+      eq(said.join(), n.effect && n.effect.type === 'auto' ? RB.nameOf(st) : '', n.id); }); });
+  });
+  test('robots: a Job\'s look comes from the Job alone, the same in every milestone and all its life; over 250 passings the determined face', function () {
+    const big = PM.config.robots.bigJob, all = { shade: {}, face: {}, extra: {} };
+    eq(big, 250); eq(PM.config.robots.size, 46); eq(RB.SIZE, 46);
+    for (let i = 0; i < 400; i++) { const id = 'JOB-' + (25000 + i), a = RB.look(id, 100, null, big); eq(JSON.stringify(RB.look(id, 100, null, big)), JSON.stringify(a));
+      Object.keys(all).forEach(function (k) { all[k][a[k]] = 1; }); eq(RB.look(id, 251, null, big).face, 'determined'); assert(a.face !== 'determined' && RB.look(id, 250, null, big).face === a.face, '250 is not over');
+      ['shade', 'extra'].forEach(function (k) { eq(RB.look(id, 251, ['underground'], big)[k], a[k], 'nothing found out later changes it'); }); }
+    eq(Object.keys(all.shade).length, 3); eq(Object.keys(all.face).sort().join(), 'happy,plain,sleepy,wink'); eq(Object.keys(all.extra).sort().join(), 'bow,flower,headphones,none,scarf');
+    // A real year: every Job looks the same whenever it is looked at, from Capacity Engineering to the end, gear apart.
+    const s = E.newRun(uiCfg(), { seed: 5, weekSeconds: 60 }), seen = {}, stages = {}; E.pickOpening(s, 0);
+    for (let w = 0; w < 8; w++) { E.startWeek(s, T0); while (s.phase === 'running') { E.advance(s, E.weekMs(s) / 40); if (s.issue) E.resolveIssue(s, 0, T0);
+      s.jobs.forEach(function (j) { const k = E.jobKnown(j), l = RB.look(j.id, j.basePassings || j.passings, k.lines ? j.lines : null, big), gear = l.gear; delete l.gear; const t = JSON.stringify(l);
+        if (seen[j.id]) eq(t, seen[j.id], j.id + ' in ' + j.stage); seen[j.id] = t; (stages[j.id] = stages[j.id] || {})[j.stage] = 1;
+        if (j.stage === 'ce' || !k.lines) eq(gear, 'none', j.id + ': no gear before Design has found its lines'); else if (j.lines.some(function (x) { return x !== 'aerial'; })) eq(gear, 'headlamp', j.id); else assert(gear !== 'headlamp', j.id); }); }
+      if (s.phase === 'draft') E.skipDraft ? E.skipDraft(s) : E.takeCard(s, 0); if (s.phase !== 'ready') break; }
+    assert(Object.keys(stages).some(function (id) { return Object.keys(stages[id]).length >= 5; }), 'some Jobs went through every milestone');
+  });
+  test('robots: gear only from the lines: a headlamp with anything underground, a harness on some fully aerial Jobs, none without them', function () {
+    const gear = function (id, lines) { return RB.look('JOB-' + id, 100, lines, 250).gear; }; let harness = 0;
+    for (let i = 0; i < 40; i++) { eq(gear(i, null), 'none'); eq(gear(i, []), 'none'); eq(gear(i, ['underground']), 'headlamp'); eq(gear(i, ['aerial', 'both']), 'headlamp'); const a = gear(i, ['aerial', 'aerial']); assert(a === 'none' || a === 'harness'); harness += a === 'harness'; }
+    assert(harness > 5 && harness < 35, 'some: ' + harness);
+    const n = function (html, q) { return html.split(q).length - 1; }, look = { shade: 0, face: 'happy', extra: 'none', gear: 'headlamp' };
+    STAGES5.forEach(function (st) { eq(n(RB.svg(st, look), 'opacity=".28"'), 1, st + ' wears it'); eq(n(RB.svg(st, Object.assign({}, look, { gear: 'none' })), 'opacity=".28"'), 0); eq(/<text|<title/.test(RB.svg(st, look)), false, 'no words'); });
+  });
+  test('robots: which Jobs get one: those the automatic clicks land on now (the oldest, two, all); Crew Check-In alone counts; none without clicks', function () {
+    const g = E.createGame(testCfg(['A', 'B', 'C'].map(function (id) { return jd({ id: id, work: { ce: 40 } }); }), { slots: 4 }), { weekSeconds: 120 }); g.config.stages.forEach(function (st) { st.slots = 4; }); E.startWeek(g, T0);
+    const on = function () { return E.autoRate(g, 'ce') > 0 ? E.autoTargets(g, 'ce').map(function (j) { return j.id; }).join() : ''; }, d = TT.nodes('ce').filter(function (n) { return n.effect && /^auto/.test(n.effect.type); }), own = function (type) { g.tree.levels[d.find(function (n) { return n.effect.type === type; }).id] = 1; };
+    eq(on(), ''); own('auto'); eq(on(), 'A'); own('autoSecond'); eq(on(), 'A,B'); own('autoAll'); eq(on(), 'A,B,C');
+    g.config.cardFamilies = PM.config.cardFamilies; eq(E.autoRate(g, 'construction'), 0); g.equipped.push({ familyId: 'construction-hoverFollowUp', rarity: 'C' }); assert(E.autoRate(g, 'construction') > 0, 'Crew Check-In brings Rivet out'); eq(E.autoRate(g, 'design'), 0);
+  });
+  test('robots: the spots: what a tile allows, on desktop and phone, and never over the words a robot must keep clear of', function () {
+    const at = function (o) { return RB.spots(robotTile(o)).map(function (x) { return x.at; }).join(); };
+    eq(at(), 'in,sit,peek,wall,wall-left'); eq(at({ stage: 'design' }), 'in,sit,peek,wall', 'the left side only in Capacity Engineering'); eq(at({ left: 20, right: 20 }), 'in,sit,peek', 'no room beside it');
+    eq(at({ first: true, last: true }), 'in,sit,peek,wall,wall-left,top,under'); eq(at({ one: false }), 'sit,peek,wall,wall-left', 'two housings: not on the ground line'); eq(at({ words: [[9, 31, 190, 46], [79, 50, 121, 76]] }), 'sit,peek,wall,wall-left', 'a long name'); eq(at({ special: true }), 'sit,peek,wall,wall-left');
+    eq(at({ phone: true, w: 322 }), 'in,sit,peek'); eq(at({ phone: true, w: 322, first: true, last: true }), 'in,sit', 'not over the first tile of a phone');
+    const full = { phone: true, first: true, one: false, w: 252, keep: [[0, 5, 252, 27]] }; eq(RB.spots(robotTile(full)).map(function (x) { return x.at + !!x.spare; }).join(), 'intrue', 'its top row full of words: over the drawing instead');
+    [{}, { first: true, last: true }, { special: true }, { phone: true, w: 322 }, { phone: true, w: 252, first: true }, { w: 150, keep: [[9, 12, 63, 22], [104, 10, 143, 26], [9, 96, 80, 106]] }].forEach(function (o) { const t = robotTile(o); RB.spots(t).forEach(function (x) { x.places.forEach(function (p) {
+      RB.covers(x.at, p[0], p[1]).forEach(function (r) { t.keep.forEach(function (k) { assert(!RB.hits(r, k), x.at + ' ' + p + ' over ' + k); }); }); }); }); });
+  });
+  test('robots: a column: neighbours never share a spot, a robot stays while its spot fits, and moves when it no longer does', function () {
+    const row = function (id, o, was) { return { id: 'JOB-' + id, t: robotTile(o), was: was }; }, fam = function (x) { return x.at.slice(0, 4); }; const seen = {};
+    for (let n = 0; n < 300; n++) { const phone = n % 3 === 0, st = STAGES5[n % 5], tiles = [0, 1, 2, 3].map(function (i) { return row(25000 + n * 7 + i, { stage: st, phone: phone, w: phone ? 322 : 200, first: i === 0, last: i === 3, one: (n + i) % 2 === 0 }); });
+      const a = RB.column(tiles); a.forEach(function (x, i) { assert(x, 'one each'); seen[x.at] = 1; if (i) assert(fam(x) !== fam(a[i - 1]), n + ': ' + a.map(function (y) { return y.at; })); });
+      eq(JSON.stringify(RB.column(tiles.map(function (o, i) { return Object.assign({}, o, { was: a[i] }); }))), JSON.stringify(a), 'nothing changed: everyone stays'); }
+    eq(Object.keys(seen).sort().join(), 'in,peek,sit,top,under,wall,wall-left');
+    const was = { at: 'in', x: 150, y: 31 }; eq(RB.column([row(1, {}, was)])[0].at, 'in'); assert(RB.column([row(1, { one: false }, was)])[0].at !== 'in', 'Design found a second housing');
+    const kept = { at: 'sit', x: 90, y: -20 }; eq(RB.column([row(1, { one: false }, kept)])[0].x, 90);
+    eq(RB.column([null, row(1, {}), null]).map(Boolean).join(), 'false,true,false', 'a tile without a robot has none');
+    const m = RB.column([row(1, {}, { at: 'sit', x: 90, y: -20 }), row(2, {}, { at: 'sit', x: 90, y: -20 })]); eq(m.filter(function (x) { return x.at === 'sit'; }).length, 1, 'two that become neighbours: only one moves');
+  });
   test('save: a 21.0 (v12) save: the numbers of a held press come in, held clicks start at none, every unlock and the rest of the game stay; damaged data is refused', function () {
     const s = E.newRun(PM.config, { seed: 9 }); E.pickOpening(s, 0); Object.assign(s.tree.levels, { 'construction-start': 2, 'construction-tool-trailer': 2, 'construction-foreman-calls': 3, 'construction-second-crew-truck': 1, 'construction-single-drop-crew': 2 });
-    const e = JSON.parse(saveText(s)); e.version = 12; e.build = '21'; e.run.build = '21'; delete e.state.config.hold; delete e.state.stats.input.held; const was = clone(e.state);
+    const e = JSON.parse(saveText(s)); e.version = 12; e.build = '21'; e.run.build = '21'; delete e.state.config.hold; delete e.state.config.robots; e.state.config.years.passingsGrowth = 1.25; delete e.state.stats.input.held; const was = clone(e.state);
     const p = PM.save.parseSave(JSON.stringify(e)); eq(p.ok, true, p.reason); eq(p.fromVersion, 12); eq(p.envelope.version, 13); eq(p.envelope.run.build, '21'); const now = clone(p.envelope.state);
-    eq(JSON.stringify(now.config.hold), JSON.stringify(PM.config.hold)); eq(now.stats.input.held, 0); eq(JSON.stringify(now.tree), JSON.stringify(was.tree)); delete now.config.hold; delete now.stats.input.held; eq(JSON.stringify(now), JSON.stringify(was), 'nothing else changed');
+    eq(JSON.stringify(now.config.hold), JSON.stringify(PM.config.hold)); eq(now.stats.input.held, 0); eq(JSON.stringify(now.tree), JSON.stringify(was.tree)); eq(JSON.stringify(now.config.robots), JSON.stringify(PM.config.robots)); eq(now.config.years.passingsGrowth, 1.21, 'the next years grow as new runs do'); now.config.years.passingsGrowth = 1.25; delete now.config.hold; delete now.config.robots; delete now.stats.input.held; eq(JSON.stringify(now), JSON.stringify(was), 'nothing else changed');
     [function (z) { delete z.config.hold; }, function (z) { z.config.hold.perSecond = [2]; }, function (z) { z.config.hold.perSecond[0] = 999; }, function (z) { z.tree.levels['construction-steady-hand'] = 5; }, function (z) { z.tree.levels['construction-next-in-line'] = 2; }].forEach(function (f, i) { const bad = JSON.parse(saveText(s)); f(bad.state); eq(PM.save.parseSave(JSON.stringify(bad)).ok, false, 'damage ' + (i + 1)); });
   });
 

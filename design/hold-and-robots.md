@@ -57,3 +57,11 @@ One robot per milestone: Tally (Capacity Engineering), Dot (Design), Stamp (Perm
 ## 5. Stats
 
 Count held clicks apart from hand clicks and automatic clicks. "Most clicks in a second" counts hand clicks only.
+
+## As built (22.0)
+
+- The spots are chosen for a whole column at once (`column` in `src/robots.js`), from each tile's real size and words, so neighbours never share one; a robot stays while its spot fits.
+- Upside down, the feet stand exactly on the tile's lower edge and the robot keeps clear of the open slot's words, so it needs a column of about 170 px or more.
+- On the left side in Capacity Engineering it needs 34 px beside the tile, so there is none on narrow desktops.
+- A phone's tile can have its top row full (320 wide, a returned Job, the "i" and the grip). Then the robot stands over the drawing, even with two or more housings, rather than over words that must stay readable.
+- A swing is drawn in a few poses, not on every frame: at the highest rate all 15 robots strike at the same moment.

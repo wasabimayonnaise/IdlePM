@@ -769,8 +769,87 @@
       '<span class="t-name">' + esc(job.name) + (sv ? ' · ' + esc(job.hub) : '') + '</span>' + jobDrawing(job, v, stageId) +
       (boss ? bossHp(sv, segs) + bossPath(job, stageId) : gold ? goldLines(job, sv, segs) : '<span class="t-bars">' + segs + '</span>') +
       (sv ? '' : '<span class="t-foot"><span class="t-hub">' + esc(job.hub) + '</span>' + (st ? '<span class="t-status s-' + st.kind + '">' + esc(st.text) + '</span>' : '') + '</span>') + '</button>' +
-      '<button type="button" class="tile-info' + (job.returned ? ' wide' : '') + '" data-test="job-info" data-info="' + esc(job.id) + '" aria-label="Details of ' + esc(job.id) + '">i</button>' +
+      '<button type="button" class="tile-info' + (job.returned ? ' wide' : '') + '" data-test="job-info" data-info="' + esc(job.id) + '" aria-label="Details of ' + esc(job.id) + '">i</button>' + robotHtml(job, stageId, known, sv) +
       (movable ? grip(job, qpos, order.length) : '') + (state.issue && state.issue.jobId === job.id ? balloon('issue', true) : '') + '</div>';
+  }
+  // ---------- the robot helpers (Build 22; src/robots.js) ----------
+  // A robot on every Job a milestone's automatic clicks land on now. The board's HTML has an empty place for it; placeRobots
+  // draws it there after the board is drawn, as where it fits depends on the tile's real size and words.
+  const RB = PM.robots, RBC = PM.config.robots;
+  let robotAt = {};             // milestone:Job -> its spot, kept while it fits
+  let robotJobs = { ids: [] };  // of the milestone being drawn: the Jobs with one, the first and the last working Job
+  function robotsIn(stageId, active, open) {
+    robotJobs = { ids: E.autoRate(state, stageId) > 0 ? E.autoTargets(state, stageId).map(function (j) { return j.id; }) : [], first: active[0], last: open ? active[active.length - 1] : null };
+  }
+  function robotHtml(job, stageId, known, sv) {
+    if (robotJobs.ids.indexOf(job.id) < 0) return '';
+    const fit = [job === robotJobs.first ? 'first' : '', job === robotJobs.last ? 'last' : '', !known.housings || job.housings === 1 ? 'one' : '', known.lines || '', sv ? sv.kind : '', job.returned ? 'returned' : '', state.issue && state.issue.jobId === job.id ? 'issue' : ''].join(' ');
+    return '<span class="robot" data-test="robot" data-robot="' + stageId + '" data-fit="' + fit + '" aria-hidden="true"></span>';
+  }
+  function robotOf(el) { return el && el.querySelector(':scope > .robot'); }
+  function restRobots() { $('board').classList.toggle('robots-rest', state.paused || state.phase !== 'running' || document.hidden); }
+  function placeRobots() {
+    restRobots();
+    const view = document.documentElement.clientWidth + (isPhone() ? ' phone ' : ' ') + document.fonts.status;
+    $('board').querySelectorAll('.stage-work').forEach(function (work) {
+      if (!work.offsetWidth) return; // another phone tab
+      const els = Array.from(work.querySelectorAll(':scope > .job')), bots = els.map(robotOf);
+      const key = view + els.map(function (el, i) { return '|' + el.dataset.job + (bots[i] ? ':' + bots[i].dataset.fit : ''); }).join('');
+      if (work.robotKey === key && !bots.some(function (b) { return b && b.dataset.at === undefined; })) return;
+      work.robotKey = key;
+      const at = function (i) { return bots[i].dataset.robot + ':' + els[i].dataset.job; };
+      RB.column(els.map(function (el, i) { return bots[i] ? { id: el.dataset.job, t: tileRoom(el, bots[i]), was: robotAt[at(i)] } : null; })).forEach(function (spot, i) {
+        if (!bots[i]) return;
+        drawRobot(bots[i], E.jobById(state, els[i].dataset.job), spot);
+        if (spot) robotAt[at(i)] = spot; else delete robotAt[at(i)];
+      });
+    });
+  }
+  function drawRobot(b, job, spot) {
+    b.hidden = !spot;
+    if (!spot) { b.dataset.at = ''; return; }
+    const known = E.jobKnown(job), look = RB.look(job.id, job.basePassings || job.passings, known.lines ? job.lines : null, RBC.bigJob), art = JSON.stringify(look) + (spot.at === 'peek');
+    b.dataset.at = spot.at;
+    b.style.cssText = 'left:' + spot.x + 'px;top:' + spot.y + 'px;width:' + RBC.size + 'px;height:' + RBC.size + 'px';
+    if (b.art !== art) { b.art = art; b.innerHTML = RB.svg(b.dataset.robot, look, spot.at === 'peek'); }
+  }
+  // A tile as src/robots.js sees it: its size, the boxes no robot may cover, and the room beside it.
+  function tileRoom(el, b) {
+    const tile = el.querySelector('.tile'), o = tile.getBoundingClientRect(), k = o.width / tile.offsetWidth || 1; // a pressed tile is a little smaller
+    const box = function (r) { return [(r.left - o.left) / k, (r.top - o.top) / k, (r.right - o.left) / k, (r.bottom - o.top) / k]; };
+    const boxes = function (q, trim) { return Array.from(el.querySelectorAll(q)).map(function (e) { const x = box(e.getBoundingClientRect()); return [x[0] - 2, x[1] + trim, x[2] + 2, x[3] - trim / 3]; }); };
+    const words = function (e) { const r = document.createRange(); r.selectNodeContents(e); return box(r.getBoundingClientRect()); };
+    const draw = el.querySelector('.t-draw'), d = draw && box(draw.getBoundingClientRect()), mid = d && (d[0] + d[2]) / 2, sv = tile.classList.contains('sp'), fit = b.dataset.fit.split(' ');
+    const info = el.querySelector('.tile-info'), i = info.offsetWidth ? box(info.getBoundingClientRect()) : null; // its ring, not its touch area
+    const up = el.previousElementSibling && el.previousElementSibling.matches('.job') ? el.previousElementSibling : null, col = el.closest('.col'), next = col.nextElementSibling, n = next && next.getBoundingClientRect(), board = $('board').getBoundingClientRect(); // a narrow desktop's board scrolls sideways and clips
+    return { stage: b.dataset.robot, w: tile.offsetWidth, h: tile.offsetHeight, phone: isPhone(), first: fit[0] === 'first', last: fit[1] === 'last', one: fit[2] === 'one', special: sv, ground: d ? d[1] + 15 : null,
+      keep: boxes('.tile-number', 3).concat(boxes('.tile-id, .t-hub, .t-status, .pin, .grip', 0), boxes('.sp-strip > *', 2), i ? [[i[0] + 11, i[1] + 11, i[2] - 11, i[3] - 11]] : []),
+      above: up ? Array.from(up.querySelectorAll('.t-hub, .t-status')).map(function (e) { return box(e.getBoundingClientRect()); }) : null,
+      words: d ? [words(el.querySelector('.t-name')), [mid - 21, d[1], mid + 21, d[3]]] : [],
+      left: o.left - board.left + $('board').scrollLeft, right: (n && n.width ? n.left + 19 : board.right) - o.right }; // 19: the next trough's edge and its tiles' own margin
+  }
+  // One swing for each automatic click that lands; a new one replaces the one before.
+  function swingRobot(b) {
+    if (!b || b.hidden || reducedMotion() || !b.animate || isPhone() && b.dataset.robot !== phoneStage) return;
+    const play = function (part, frames) {
+      const el = b.querySelector(part);
+      if (!el) return;
+      if (el.swing) el.swing.cancel();
+      el.swing = el.animate(frames.map(function (f) { return Object.assign({ easing: 'steps(3)' }, f); }), { duration: RBC.swingMs, easing: 'ease-in' }); // in poses: 15 robots can strike at once
+    };
+    play('.bot-arm', [{ transform: 'rotate(-14deg)' }, { transform: 'rotate(-55deg)', offset: .4 }, { transform: 'rotate(8deg)', offset: .6 }, { transform: 'rotate(-14deg)' }]);
+    play('.bot-head', [{ transform: 'none', easing: 'step-end' }, { transform: 'translateY(1.5px) rotate(2deg)', offset: .55, easing: 'step-end' }, { transform: 'none', offset: .8 }, { transform: 'none' }]);
+    play('.bot-spark', [{ opacity: 0 }, { opacity: 0, offset: .55, easing: 'step-end' }, { opacity: 1, offset: .6 }, { opacity: 0 }]);
+    play('.bot-bulb', [{ fill: '#1d4a43', easing: 'step-end' }, { fill: '#d8fff4', offset: .55, easing: 'step-end' }, { fill: '#1d4a43', offset: .9 }, { fill: '#1d4a43' }]);
+  }
+  // The number of an automatic click starts beside the robot's tool and rises clear of every robot.
+  function besideRobot(b, el) {
+    const q = b.getBoundingClientRect(), at = b.dataset.at, half = el.offsetWidth / 2 + 3, tall = el.offsetHeight + 36, vw = document.documentElement.clientWidth;
+    const bots = Array.from($('board').querySelectorAll('.robot')).map(function (x) { return x.getBoundingClientRect(); }).filter(function (r) { return r.width; });
+    const y = q.top + (at === 'wall' ? 44 : at === 'wall-left' ? 14 : at === 'under' ? 30 : 34), right = q.right + half, left = q.left - half;
+    const free = function (x) { return x - half >= 0 && x + half <= vw && !bots.some(function (r) { return r.left < x + half - 2 && r.right > x - half + 2 && r.top < y && r.bottom > y - tall; }); };
+    const x = (/^(in|wall|under)$/.test(at) ? [left, right] : [right, left]);
+    el.style.left = Math.round(free(x[0]) || !free(x[1]) ? x[0] : x[1]) + 'px'; el.style.top = Math.round(y) + 'px';
   }
   // The drag grip (a 3 x 3 dot square): drag it to move the Job in its stage's queue, or focus it and use Up, Down and Home.
   function grip(job, pos, len) {
@@ -914,6 +993,7 @@
     let html = '';
     cols.forEach(function (c) {
       const st = c.st;
+      robotsIn(st.id, c.active, c.free > 0);
       // The milestone's card speed for every Job (17.0: every card's speed effect without a Job condition, e.g. Load Study
       // Marathon's Design -20%; a Job's own conditions show on its tile).
       const speedPct = E.cardSum(state, 'speed', 'speedPct', st.id);
@@ -1017,7 +1097,8 @@
                   if (v === null) old.removeAttribute(a); else if (old.getAttribute(a) !== v) old.setAttribute(a, v);
                 });
                 if (old.innerHTML !== child.innerHTML) old.innerHTML = child.innerHTML;
-              } else if (!old) el.append(child);
+              } else if (old?.dataset.robot && child.dataset.robot) old.dataset.fit = child.dataset.fit; // placeRobots draws it
+              else if (!old) el.append(child);
               else if (!old.isEqualNode(child)) old.replaceWith(child);
             });
             oldChildren.slice(freshChildren.length).forEach(child => child.remove());
@@ -1032,6 +1113,7 @@
     }
     renderTabs(model, cleared.length);
     if (isPhone()) phoneLayout();
+    placeRobots();
     if (reveals.length) showReveals(reveals);
   }
   // Phone: the station badges as stage tabs on the route line. The open stage is a filled badge with a pointer under it;
@@ -3808,17 +3890,18 @@
     if (!state || ev.state !== state || passive || document.hidden) return;
     // A hit on a Special Job shows its own number (never added to a work number of the same Job).
     const hitJob = ev.hit ? E.jobById(state, ev.jobId) : null;
+    const col = $('col-' + ev.stage), card = col && col.querySelector('.job[data-job="' + ev.jobId + '"]'), bot = robotOf(card);
+    swingRobot(bot);
     const r = FB.mergeAuto(autoBubbles, ev.jobId + (ev.hit ? '!' : ''), ev.hit || ev.workDays, Date.now());
     const text = hitText({ jobId: ev.jobId, hit: ev.hit ? r.entry.workDays : 0, workDays: r.entry.workDays });
     if (r.merged && r.entry.el && r.entry.el.isConnected) { r.entry.el.textContent = text; r.entry.el.dataset.clicks = String(Number(r.entry.el.dataset.clicks || 1) + 1); return; }
     // Only on the Job's tile in the clicked milestone's column: a Job that moved into it in this same step is still drawn in
     // the previous column until the next redraw (and a multi-housing Job can have tiles in two columns). No tile there yet:
     // no number this time (the next landing shows one).
-    const col = $('col-' + ev.stage);
-    const card = col && col.querySelector('.job[data-job="' + ev.jobId + '"]');
     if (!card) { r.entry.el = null; return; }
     const box = card && card.getBoundingClientRect();
     r.entry.el = box && box.width > 0 ? bubbleAtCard(card, text, true, !hitJob ? '' : hitJob.special === 'golden' ? 'gold' : 'hit') : null;
+    if (r.entry.el && bot && !bot.hidden && bot.offsetWidth) { r.entry.el.classList.add('from-robot'); besideRobot(bot, r.entry.el); }
   });
   let lastBeat = 0;
   function tick() {
@@ -3834,6 +3917,7 @@
   }
   document.addEventListener('visibilitychange', function () {
     if (state && !passive) holdSpecials();
+    if (state) restRobots();
     if (document.hidden) saveNow(Date.now(), null, true); // switching tabs or closing on mobile: save (and history) before the tab is frozen
     else tick();
   });

@@ -42,10 +42,24 @@ Agreed in design chat, Dec 5, 2026. This is the reference for the economy build 
 - Next year's goal = **last goal × 1.15**, rounded to 10, however far the year was beaten *(21.0; until then × 1.3 plus half of the overshoot)*.
   - 53,900, then **61,990**, then **71,290**.
 - Monthly base goals scale by the same factor, keeping their shape.
-- More work comes in as well: each year has **12% more scheduled Jobs** than the last, and their passings add up to **25% more**: 46,500, then 58,125, then 72,656. Sizes keep the same spread, so small Jobs still come.
+- More work comes in as well: each year has **12% more scheduled Jobs** than the last, and their passings add up to **21% more** *(22.0; 25% in 21.0)*: 46,500, then 56,265, then 68,081. Sizes keep the same spread, so small Jobs still come.
 - *(Balance)* All three factors: `config.years`.
 
-**Measured in 21.0** (`node tests/sim-years.js`, seeds 1 to 200, the good player buying upgrades, Intake Calls first). Years won out of the years started, average raw passings:
+**Measured in 22.0, with holding** (`node tests/sim-years.js --clickers=distracted,holding`, seeds 1 to 200, the good player, 21% more passings a year). The holding player is the distracted one who buys the way to Intake Calls, then to Steady Hand, and holds a normal Job in 60% of the time there is no Special Job to click. Won out of the years started, average raw passings:
+
+| Year | Goal | Without holding | Average | With holding | Average |
+|---|---|---|---|---|---|
+| 1 | 53,900 | 177 of 200 (88.5%) | 57,509 | 190 of 200 (95.0%) | 58,241 |
+| 2 | 61,990 | 98 of 177 (55.4%) | 63,087 | 168 of 190 (88.4%) | 65,936 |
+| 3 | 71,290 | 30 of 98 (30.6%) | 69,792 | 108 of 168 (64.3%) | 73,320 |
+| 4 | 81,980 | 5 of 30 (16.7%) | 78,222 | 45 of 108 (41.7%) | 81,385 |
+| 5 | 94,280 | 0 of 5 | 83,094 | 7 of 45 (15.6%) | 88,872 |
+
+The aims with holding are about 70% in Year 2 and 60% in Year 3. At 25% it won 93.7 and 89.9%. The growth alone cannot meet both: 22% gives 92.1 and 72.0%, 20% 85.3 and 54.3%, 18% 80.5 and 44.4%, and Year 2 comes to 71.1% only at 14%. So it is **21%**: Year 3 on its aim, Year 2 still above it. *Open: a growth of its own for each year.*
+
+Steady Hand's first level costs 2,700, with what it needs 1,000 + 990 + 1,630 + 2,700 = **6,320**. The bank at Year 1's first three closes, in the middle, before buying: 3,962, 3,042 and 3,026 (going for the pad first). Going straight for Steady Hand it is bought at the first close on 16 of 200 seeds, the second on 94, the third on 79, the fourth on 9; after the pad it is a purchase of the fourth close or of Year 2.
+
+**Measured in 21.0** (25% growth; `node tests/sim-years.js`, seeds 1 to 200, the good player buying upgrades, Intake Calls first). Years won out of the years started, average raw passings:
 
 | Year | Goal | Clicking distracted | Average | No clicks | Average |
 |---|---|---|---|---|---|
@@ -295,7 +309,7 @@ The price of the next step, in bonus passings, with *n* = the levels already own
 | □ Headroom | Jobs finishing CE deliver +1% raw passings per level |
 | ▷ Node Split Program | **Ability: Node Split** (every 5 weeks): the next 5 Jobs to finish CE get +25% passings |
 | ◎ Long-Range Plan | Token bank holds 5 instead of 3, plus 1 free token at each quarter close |
-| ○ Desk Autopilot | **Line D.** Turns on the Capacity Engineering auto-clicker: 0.25 clicks a second per level at slow speed, faster at the faster speeds. It clicks the oldest active Capacity Engineering Job, each click worth a full Follow Up. **(Build 15.0; Build 14's auto-clicker triangle)** |
+| ○ Desk Autopilot | **Line D.** Turns on Tally, the Capacity Engineering auto-clicker: 0.25 clicks a second per level at slow speed, faster at the faster speeds. It clicks the oldest active Capacity Engineering Job, each click worth a full Follow Up. **(Build 15.0; Build 14's auto-clicker triangle)** |
 | □ Macro Library | Capacity Engineering auto-clicks are worth 15% more per level. **(Build 15.0; new)** |
 | ▷ Second Monitor | The Capacity Engineering auto-clicker also clicks the second-oldest active Job. **(Build 15.0; new)** |
 | ⬡ Batch Queries | The Capacity Engineering auto-clicker clicks 0.15 more times a second per level. **(Build 15.0; new)** |
@@ -350,7 +364,7 @@ Capacity Engineering's 35 cards (23 year perks, 12 week cards) and their final v
 | □ Efficient Route | Jobs finishing Design deliver +1% raw passings per level |
 | ▷ Value Engineering | **Ability: Redesign** (every 5 weeks): the 2 Jobs in Design with the most passings get +30% passings |
 | ◎ Design Standards | Design perks +10%; each further level +5% *(Balance; 15.1: it no longer gives a perk slot; built in 16.0)* |
-| ○ Batch Plot | **Line D.** Turns on the Design auto-clicker: 0.25 clicks a second per level at slow speed, faster at the faster speeds. It clicks the oldest active Design Job, each click worth a full Follow Up. **(Build 15.0; Build 14's auto-clicker triangle)** |
+| ○ Batch Plot | **Line D.** Turns on Dot, the Design auto-clicker: 0.25 clicks a second per level at slow speed, faster at the faster speeds. It clicks the oldest active Design Job, each click worth a full Follow Up. **(Build 15.0; Build 14's auto-clicker triangle)** |
 | □ Script Library | Design auto-clicks are worth 15% more per level. **(Build 15.0; new)** |
 | ▷ Second Plotter | The Design auto-clicker also clicks the second-oldest active Job. **(Build 15.0; new)** |
 | ⬡ Plot Spooler | The Design auto-clicker clicks 0.15 more times a second per level. **(Build 15.0; new)** |
@@ -405,7 +419,7 @@ Design's 35 cards (23 year perks, 12 week cards) and their final values are in [
 | □ Wider Scope | Jobs finishing Permitting deliver +1% raw passings per level |
 | ▷ Master Agreement | **Ability: Blanket Permit** (every 5 weeks): the 4 Jobs at the front of the Permitting queue start 75% done |
 | ◎ Friends at City Hall | +1 extra token at any month close that beat its goal by 10% or more |
-| ○ Status Bot | **Line D.** Turns on the Permitting auto-clicker: 0.25 clicks a second per level at slow speed, faster at the faster speeds. It clicks the oldest active Permitting Job, each click worth a full Follow Up. **(Build 15.0; Build 14's auto-clicker triangle)** |
+| ○ Status Bot | **Line D.** Turns on Stamp, the Permitting auto-clicker: 0.25 clicks a second per level at slow speed, faster at the faster speeds. It clicks the oldest active Permitting Job, each click worth a full Follow Up. **(Build 15.0; Build 14's auto-clicker triangle)** |
 | □ Form Autofill | Permitting auto-clicks are worth 15% more per level. **(Build 15.0; new)** |
 | ▷ Second Bot | The Permitting auto-clicker also clicks the second-oldest active Job. **(Build 15.0; new)** |
 | ⬡ Portal Sync | The Permitting auto-clicker clicks 0.15 more times a second per level. **(Build 15.0; new)** |
@@ -465,7 +479,7 @@ Construction works per housing, so many effects act on single housings.
 | □ Extra Drops | Jobs finishing Construction deliver +1% raw passings per level |
 | ▷ Night Shift | **Ability: Night Shift** (every 5 weeks): Construction works at double speed for 3 workdays |
 | ◎ Ribbon Cutting | Week cards last two weeks |
-| ○ Check-In Radio | **Line D.** Turns on the Construction auto-clicker: 0.25 clicks a second per level at slow speed, faster at the faster speeds. It clicks the oldest active Construction Job, each click worth a full Follow Up. **(Build 15.0; Build 14's auto-clicker triangle)** |
+| ○ Check-In Radio | **Line D.** Turns on Rivet, the Construction auto-clicker: 0.25 clicks a second per level at slow speed, faster at the faster speeds. It clicks the oldest active Construction Job, each click worth a full Follow Up. **(Build 15.0; Build 14's auto-clicker triangle)** |
 | □ Crew App | Construction auto-clicks are worth 15% more per level. **(Build 15.0; new)** |
 | ▷ Dispatch Board | The Construction auto-clicker also clicks the second-oldest active Job. **(Build 15.0; new)** |
 | ⬡ GPS Tracking | The Construction auto-clicker clicks 0.15 more times a second per level. **(Build 15.0; new)** |
@@ -522,7 +536,7 @@ Activation is where Jobs clear and are scored, so raw-passing effects here pay o
 | □ Subscriber Count | Jobs clearing deliver +1% raw passings per level |
 | ▷ Launch Party | **Ability: Launch Party** (every 5 weeks): Jobs clearing in the next 3 workdays deliver +25% raw passings |
 | ◎ Fiscal Close Champion | Every month-close draft includes one Fiscal Close card |
-| ○ Auto-Provisioning | **Line D.** Turns on the Activation auto-clicker: 0.25 clicks a second per level at slow speed, faster at the faster speeds. It clicks the oldest active Activation Job, each click worth a full Follow Up. **(Build 15.0; Build 14's auto-clicker triangle)** |
+| ○ Auto-Provisioning | **Line D.** Turns on Blink, the Activation auto-clicker: 0.25 clicks a second per level at slow speed, faster at the faster speeds. It clicks the oldest active Activation Job, each click worth a full Follow Up. **(Build 15.0; Build 14's auto-clicker triangle)** |
 | □ Config Templates | Activation auto-clicks are worth 15% more per level. **(Build 15.0; new)** |
 | ▷ Provisioning Server | The Activation auto-clicker also clicks the second-oldest active Job. **(Build 15.0; new)** |
 | ⬡ Bulk Turn-Up | The Activation auto-clicker clicks 0.15 more times a second per level. **(Build 15.0; new)** |
