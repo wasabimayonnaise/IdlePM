@@ -51,8 +51,8 @@ Agreed in design chat, Dec 5, 2026. This is the reference for the economy build 
 |---|---|---|---|---|---|
 | 1 | 53,900 | 177 of 200 (88.5%) | 57,509 | 190 of 200 (95.0%) | 58,224 |
 | 2 | 61,990 | 114 of 177 (64.4%) | 63,915 | 168 of 190 (88.4%) | 66,000 |
-| 3 | 71,290 | 51 of 114 (44.7%) | 71,261 | 123 of 168 (73.2%) | 74,366 |
-| 4 | 81,980 | 18 of 51 (35.3%) | 80,907 | 75 of 123 (61.0%) | 83,835 |
+| 3 | 71,290 | 51 of 114 (44.7%) | 71,261 | 123 of 168 (73.2%) | 74,367 |
+| 4 | 81,980 | 18 of 51 (35.3%) | 80,907 | 75 of 123 (61.0%) | 83,834 |
 | 5 | 94,280 | 4 of 18 (22.2%) | 90,285 | 27 of 75 (36.0%) | 92,641 |
 
 The aims: with holding about 75% in Year 2 and 65% in Year 3; clicking only at least 60 and 45%. No single growth meets all four; **23.5%** misses by the least in all (200 seeds each, Year 2 / Year 3):
