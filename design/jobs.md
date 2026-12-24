@@ -19,7 +19,7 @@ Being sent back to Design by an issue never hides what is already known. A Job t
 
 - The seed and the year number make the year, so Year 2 differs from Year 1.
 - Number of Jobs and their arrival times: as in 19.0.
-- **Year 1's scheduled Jobs add up to 46,500 passings**, within rounding; each later year's to 20% more (46,500, then 55,800, then 66,960). A later year has 12% more scheduled Jobs than the one before *(21.0)*. The seed decides the sizes, the mix and the busy months, never the total.
+- **Year 1's scheduled Jobs add up to 46,500 passings**, within rounding; each later year's to 25% more (46,500, then 58,125, then 72,656). A later year has 12% more scheduled Jobs than the one before *(21.0)*. The seed decides the sizes, the mix and the busy months, never the total.
 - Year character, drawn once a year: `big` 0 to 1, `swing` 0 to 1, `wave` 0 to 12 months.
 - Housings, by weight: 1: 65, 2: 24 x m, 3: 9 x m, 4: 2 x m, with m = 0.7 to 1.3 from `big`.
 - Passings per housing: log-normal, mean 105, sigma 0.75 / 0.45 / 0.33 / 0.30 for 1 / 2 / 3 / 4 housings, kept within 12 to 420.
@@ -114,7 +114,7 @@ A run saved in 19.0 keeps its Jobs, and its year keeps the old Job rules to the 
 
 ## 12. Not in this step
 
-A way to bring in a Job when Capacity Engineering is empty: it becomes a tech tree unlock in a later step.
+A way to bring in a Job when Capacity Engineering is empty: built in 21.0 as a tech tree unlock (section 14).
 
 ## 13. Balance target
 
@@ -123,3 +123,15 @@ Year 1, goal unchanged at 53,900: a player who clicks some of the time wins abou
 Measured on seeds 1 to 200 with the good player and the factor at 0.938 (`node tests/sim-jobs.js`): 81.5% of the years won clicking distracted, 41.5% without clicks. The two aims pull against each other: 0.94 gives 79.0% and 38.0%, 0.93 gives 84.0% and 46.0% (chance alone moves each by about 3 points).
 
 **Decided for 20.0:** the factor stays 0.938.
+
+## 14. The "Bring in a Job" pad *(21.0)*
+
+Unlocked in the tech tree: Capacity Engineering, line A's side branch, **Intake Calls** (4 levels) and **Standing Intake** (1 level). All numbers in `config.intakePad`.
+
+- **When it shows:** in Capacity Engineering, in place of the open slots, while the week is running and no Job is in that milestone, working or queued. Not while paused or while an issue is open. Only in a year on the new Job rules.
+- **Clicks:** 10 bring in one Job, at once. Clicks already made are kept when a Job arrives by itself, at the week's end and into the next year. A press counts when it lands, with every finger; Enter and Space work, and the focus goes on to the new Job.
+- **How many** (by Intake Calls' level): 1 every other week, 1 a week, 3 every two weeks, 2 a week. The stretches are counted from Week 1 (Weeks 1 and 2, 3 and 4, ...), so a quarter close is always between two. Jobs not brought in are lost at the end of their stretch.
+- **What it says:** "2 left this week", or "1 left, this week or next" in the first week of a two-week stretch. With none left: "All caught up. No more extra Jobs this week". On a phone the CAP tab has a "+" while it can bring one in.
+- **Standing Intake** fills an empty pad in one workday of game time while it is open and has a Job left. Auto-clickers never fill it.
+- **Its Jobs** follow the reserve intake sizes (section 2), from a random stream of their own (`rng.intake`), with their own numbers from Job-45001 on. They never become Special Jobs and never come back as a Rework. So the year's scheduled Jobs, their numbers and the Special Jobs' weeks are the same with and without the pad. Which milestone an issue hits still goes by the Jobs on the board, as after any other choice the player makes.
+- **Year stats** count them on their own row.

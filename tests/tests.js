@@ -2111,10 +2111,12 @@
     path.forEach(function (p) { if (!s.tree.levels[p]) s.tree.levels[p] = 1; });
   }
 
-  test('tree: five milestone maps of 27 unlocks: a node with four lines (A, B with its split, C, D) in the same shape pattern; line names; splits never re-join', function () {
-    eq(TT.nodes().length, 135, '5 x 27 unlocks');
+  test('tree: five milestone maps of 27 unlocks (Capacity Engineering 29): a node with four lines (A, B with its split, C, D) in the same shape pattern; line names; splits never re-join', function () {
+    eq(TT.nodes().length, 137, '5 x 27 unlocks and the two of the side branch');
+    eq(TT.nodes().filter(function (n) { return n.branch === 'S'; }).map(function (n) { return [n.id, n.shape, n.line, n.pos, n.needs, n.amp, n.maxLevel].join(':'); }).join(' '),
+      'ce-intake-calls:square:0:1:ce-load-study-templates::4 ce-standing-intake:end:0:2:ce-intake-calls::1', 'the side branch: right after Load Study Templates');
     TT.STAGES.forEach(function (st) {
-      const list = TT.nodes(st);
+      const list = TT.nodes(st).filter(function (n) { return n.branch !== 'S'; }); // the maps' shared pattern
       eq(list.length, 27, st + ': 27 unlocks (node + 7 + 8 + 6 + 5)');
       eq(list[0].kind + ':' + list[0].shape, 'start:start', st + ': the node comes first');
       const shapes = function (li, br) { return list.filter(function (n) { return n.line === li && (br === undefined || n.branch === br); }).map(function (n) { return n.shape; }).join(); };
@@ -2177,7 +2179,7 @@
     TT.STAGES.forEach(function (st) {
       ['wide', 'phone'].forEach(function (k) {
         const L = TT.layout(st, k), sn = L.nodes[st + '-start'];
-        eq(Object.keys(L.nodes).length, 27, st + ' ' + k + ': a point for every unlock');
+        eq(Object.keys(L.nodes).length, st === 'ce' ? 29 : 27, st + ' ' + k + ': a point for every unlock');
         if (k === 'wide') {
           // Desktop: centred on the node, scaled to fill the map area, names at 11px or more, levels at 9 or more.
           eq(L.px[0] <= TT.WIDE_AREA.w && L.px[1] <= TT.WIDE_AREA.h && (L.px[0] >= TT.WIDE_AREA.w - 1 || L.px[1] >= TT.WIDE_AREA.h - 1), true, st + ': fills the map area (' + L.px.join(' x ') + ')');
@@ -2195,10 +2197,14 @@
         });
         eq(L.names.map(function (nm) { return nm.text.slice(0, 4); }).join(), 'A · ,B · ,C · ,D · ', st + ' ' + k + ': "A · NAME" line labels');
         // One 2-way splitter at line B's split; the branches leave from its legs.
-        eq(L.splitters.map(function (sp) { return sp.ways; }).join(','), '2', st + ' ' + k + ': one 2-way splitter');
-        const s2 = L.splitters[0], legEnds = Object.keys(s2.legs).map(function (key) { return s2.legs[key][1].join(','); }).sort().join(' ');
-        eq(TT.nodes(st).filter(function (n) { return n.branch && !TT.node(n.needs).branch; }).map(function (n) { return L.edges[n.id][0].join(','); }).sort().join(' '), legEnds, st + ' ' + k + ': branches leave from the splitter\'s legs');
-        eq(L.stub[L.stub.length - 1].join(','), s2.x + ',' + s2.y, st + ' ' + k + ': line B arrives at the splitter');
+        // Capacity Engineering has another after line A's first upgrade: the main line and the side branch leave from its legs.
+        eq(L.splitters.map(function (sp) { return sp.ways + ':' + sp.line; }).join(','), st === 'ce' ? '2:0,2:1' : '2:1', st + ' ' + k + ': one 2-way splitter per split');
+        L.splitters.forEach(function (s2) {
+          const legEnds = Object.keys(s2.legs).map(function (key) { return s2.legs[key][1].join(','); }).sort().join(' '), at = L.nodes[s2.from];
+          eq(TT.nodes(st).filter(function (n) { return n.needs === s2.from; }).map(function (n) { return L.edges[n.id][0].join(','); }).sort().join(' '), legEnds, st + ' ' + k + ': branches leave from the splitter\'s legs');
+          eq(s2.stub[s2.stub.length - 1].join(','), s2.x + ',' + s2.y, st + ' ' + k + ': its line arrives at the splitter');
+          eq(s2.stub[0].join(','), at.x + ',' + at.y, st + ' ' + k + ': from the unlock before it');
+        });
         TT.nodes(st).filter(function (n) { return n.kind === 'tri'; }).forEach(function (n) {
           const c = TT.caps(st, k, n.id), d = TT.drawingOf(st, k);
           const rb = TT.raisedBounds(st, k, n.id);
@@ -2281,12 +2287,12 @@
     eq(TT.canBuy(s, 'ce-desk-autopilot').ok, true, 'line D opens with the node');
     eq(TT.status(s, 'ce-capacity-lead'), 'locked', 'Build 16: the ten draft, token and perk ends are bought like any end'); eq(TT.canBuy(s, 'ce-capacity-lead').reason, 'Needs Capacity Planner first.');
     eq(TT.canBuy(s, 'ce-utilization-dashboard').ok, false, 'already unlocked');
-    eq(TT.nodes().filter(function (n) { return n.kind === 'end'; }).length, 25, 'all 25 ends work, with levels');
+    eq(TT.nodes().filter(function (n) { return n.kind === 'end'; }).length, 26, 'all 26 ends work, 25 of them with levels');
     eq(Object.keys(TT.END_OF).filter(function (k) { return ['draftCards', 'tokenBank', 'freeRerolls', 'designPerks', 'permitUpgrade', 'cityHall', 'reserve', 'weekCards', 'sOdds', 'champion'].indexOf(k) >= 0; })
       .map(function (k) { return TT.END_OF[k]; }).sort().join(), 'activation-activation-lead,activation-fiscal-close-champion,ce-capacity-lead,ce-long-range-plan,construction-construction-manager,construction-ribbon-cutting,design-design-lead,design-design-standards,permit-friends-at-city-hall,permit-permit-lead',
       'the ten draft, token and perk ends, one effect type each');
     eq(TT.count(s, 'ce').owned, Object.keys(s.tree.levels).filter(function (k) { return k.indexOf('ce-') === 0 && s.tree.levels[k] > 0; }).length);
-    eq(TT.count(s, 'ce').total, 27, 'the tab reads x / 27');
+    eq(TT.count(s, 'ce').total, 29, 'the tab reads x / 29'); eq(TT.count(s, 'design').total, 27);
   });
 
   test('tree: buying spends bonus passings, one level at a time up to the cap (the node and ends too), only at a quarter close', function () {
@@ -2833,13 +2839,14 @@
   // ---------- stats and history ----------
   const fnv = function (str) { let h = 0x811c9dc5; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16).padStart(8, '0') + ':' + str.length; };
   // An encoded state as Build 20 wrote it: its rule for the next year's goal, which only startNextYear reads.
-  const asBuild20 = function (e) { e.config.years = { goalGrowth: 1.3, overshootShare: 0.5, roundTo: 10 }; return e; };
+  // Without the "Bring in a Job" pad too, which changes nothing until it is bought.
+  const asBuild20 = function (e) { e.config.years = { goalGrowth: 1.3, overshootShare: 0.5, roundTo: 10 }; delete e.config.intakePad; delete e.intake; delete e.rng.intake; return e; };
   const outcome = function (s) { const e = PM.save.encodeState(s); delete e.stats; return fnv(JSON.stringify(asBuild20(e))); };
   const iso = function (t) { return new Date(t).toISOString(); };
 
   // bare: without the special stream, for a run with Special Jobs off (every other stream must be as recorded before them).
   const play = function (s, bare) {
-    const rng = Object.assign({}, s.rng); if (bare) delete rng.special;
+    const rng = Object.assign({}, s.rng); delete rng.intake; if (bare) delete rng.special; // intake: Build 21's own stream, unused without the pad
     return fnv(JSON.stringify([s.phase, s.week, s.simMs, s.tokens, rng, s.schedule, s.nextId, s.arrivalCursor, s.reserveCount, s.equipped, s.nextWeekCards, s.issueLog,
       s.jobs.map(function (j) { return [j.id, j.stage, j.passings, j.housings, j.hub, j.arrivedWeek, j.arrivedAbs, j.cur, j.h, j.seq, j.extra]; }),
       s.settlements.map(function (x) { return [x.week, x.rawPassings, x.lines.map(function (l) { return [l.jobId, l.raw]; })]; }),
@@ -8253,7 +8260,7 @@
     eq(fnv(parts.join()), '2944c67b:3199', 'as recorded with release 20.0');
   });
   test('years: on 60 seeds every later year has 12% more scheduled Jobs than the last and its own total (46,500, then x passingsGrowth), numbered as they arrive, with small Jobs still coming', function () {
-    const g = PM.config.years, share = [0, 0, 0, 0];
+    const g = PM.config.years, share = [0, 0, 0, 0], small = [0, 0, 0, 0];
     for (let seed = 1; seed <= 60; seed++) {
       let before = 0;
       for (let y = 1; y <= 4; y++) {
@@ -8262,10 +8269,12 @@
         if (y > 1) eq(list.length, Math.round(before * g.jobsGrowth), at + ': Jobs');
         const ids = list.map(function (d) { return +d.id.slice(4); }); eq(ids.every(function (n, i) { return !i || n === ids[i - 1] + 1; }), true, at + ': numbered in order'); eq(s.nextId, ids[ids.length - 1] + 1, at + ': the next number');
         Object.keys(s.schedule).forEach(function (w) { const n = s.schedule[w].reduce(function (a, b) { return a + b.jobs.length; }, 0); if (n < s.config.arrivals.minJobsPerWeek) throw new Error(at + ': ' + n + ' Jobs in week ' + w); });
-        share[y - 1] += pass.filter(function (p) { return p <= 60; }).length / pass.length / 60; before = list.length;
+        const mean = sum(pass) / pass.length; share[y - 1] += pass.filter(function (p) { return p <= 0.4 * mean; }).length / pass.length / 60; small[y - 1] += pass.filter(function (p) { return p <= 60; }).length / pass.length / 60; before = list.length;
       }
     }
-    assert(share[0] > 0.12 && share[3] > 0.7 * share[0], 'Jobs of 60 passings or fewer, by year: ' + share.map(function (x) { return (100 * x).toFixed(1) + '%'; }).join(', '));
+    // The spread keeps its shape as the average Job grows, so each year has as many Jobs far under its own average.
+    share.forEach(function (x, i) { near(x, share[0], 'Year ' + (i + 1) + ': Jobs under 0.4 x the year\'s average', 0.025); });
+    assert(small.every(function (x) { return x > 0.12; }), 'Jobs of 60 passings or fewer, by year: ' + small.map(function (x) { return (100 * x).toFixed(1) + '%'; }).join(', '));
   });
   test('jobs: the same seed always makes the same year, whatever the player does; Year 2 is another year; another seed too', function () {
     [1, 4, 77].forEach(function (seed) {
@@ -8432,6 +8441,102 @@
     const before = scheduled(L).length; Object.assign(L, { phase: 'recap', runComplete: true }); L.runTotals.rawPassings = 70000;
     eq(E.startNextYear(L).goal, 61990, 'nothing for the overshoot'); eq(scheduled(L).length, Math.round(before * 1.12)); eq(sum(scheduled(L).map(function (d) { return d.passings; })), E.yearTotal(L, 2));
     const bad = JSON.parse(saveText(s)); delete bad.state.config.years.jobsGrowth; eq(PM.save.parseSave(JSON.stringify(bad)).ok, false, 'a growth missing');
+  });
+
+  // ---------- Build 21: the "Bring in a Job" pad (the tree's Intake Calls and Standing Intake) ----------
+  // A running week on a quiet board: no Jobs, arrivals, reserve intake, issues or Special Jobs unless o asks for them.
+  function padGame(levels, o) {
+    o = o || {}; const c = clone(PM.config); c.issues.chance = 0; c.special.on = false; c.intakeReserve.enabled = false; if (o.cfg) o.cfg(c);
+    const s = E.newRun(c, { seed: o.seed || 5 }); E.pickOpening(s, 0); s.equipped = []; s.jobs = []; s.schedule = {};
+    Object.assign(s.tree.levels, { 'ce-start': 1, 'ce-load-study-templates': 1, 'ce-intake-calls': 1 }, levels || {});
+    s.week = o.week || 13; E.startWeek(s, T0); return s;
+  }
+  const clicks = function (s, n, at) { let r = null; for (let i = 0; i < n; i++) r = E.padClick(s, at === undefined ? T0 : at); return r; };
+  const away = function (s) { s.jobs.forEach(function (j) { if (j.stage === 'ce') { j.stage = 'cleared'; j.cur = null; j.clearedWeek = s.week; j.clearedAtMs = s.simMs; j.settledWeek = null; } }); }; // Capacity Engineering empty again
+  const nextWeek = function (s) { away(s); s.phase = 'ready'; s.week++; s.simMs = 0; E.startWeek(s, T0); };
+  test('pad: it shows only when Intake Calls is unlocked, the week is running and no Job is in Capacity Engineering, working or queued', function () {
+    const s = padGame(); eq(JSON.stringify(E.padView(s)), JSON.stringify({ n: 0, of: 10, left: 1, thisWeek: false, fills: false }));
+    s.tree.levels['ce-intake-calls'] = 0; eq(E.padView(s), null, 'not unlocked'); eq(E.padClick(s, T0).ok, false); s.tree.levels['ce-intake-calls'] = 1;
+    E.pause(s, T0); eq(E.padView(s), null, 'paused'); eq(E.padClick(s, T0).ok, false); E.resume(s, T0); assert(E.padView(s));
+    s.issue = { options: [{}, {}] }; eq(E.padView(s), null, 'an issue is open'); s.issue = null;
+    s.phase = 'ready'; eq(E.padView(s), null, 'between weeks'); s.phase = 'running';
+    clicks(s, 10); eq(E.stageJobs(s, 'ce').length, 1); eq(E.padView(s), null, 'a Job working'); s.jobs[0].cur.active = false; eq(E.padView(s), null, 'or queued');
+    away(s); assert(E.padView(s), 'and it is back when it has left');
+    const old = padGame(null, { cfg: function (c) { delete c.jobRules; } }); eq(E.padView(old), null, 'a year on the old Job rules has none'); eq(E.padClick(old, T0).ok, false);
+    assert(/Starts with the next year\./.test(TT.effectText(TT.node('ce-intake-calls'), old)) && !/next year/.test(TT.effectText(TT.node('ce-intake-calls'), s)), 'and the unlock says so');
+  });
+  test('pad: 10 clicks bring in one Job; clicks already made stay when a Job arrives by itself, at the week\'s end and into the next year', function () {
+    const s = padGame({ 'ce-intake-calls': 4 }); let r = clicks(s, 9); eq(r.ok, true); eq(r.job, null); eq(E.padView(s).n, 9); eq(s.jobs.length, 0);
+    r = clicks(s, 1); eq(r.job.id, 'Job-45001'); eq(s.jobs.length, 1); eq(r.job.stage, 'ce'); eq(E.activeCount(r.job), 1, 'at work at once'); eq(s.intake.meter, 0); eq(E.padClick(s, T0).ok, false, 'an 11th click does nothing');
+    away(s); clicks(s, 4); s.schedule = { 13: [{ atMs: 1000, jobs: [Object.assign(scheduled(yearOf(5))[0], { id: 'Job-1' })] }] }; s.arrivalCursor = 0; E.syncClock(s, T0 + 2000);
+    eq(E.padView(s), null, 'a Job came by itself'); eq(s.intake.meter, 4); away(s); eq(E.padView(s).n, 4, 'the four clicks are still there');
+    nextWeek(s); eq(E.padView(s).n, 4, 'next week too'); eq(clicks(s, 6).job.id, 'Job-45002');
+    away(s); clicks(s, 3); Object.assign(s, { phase: 'recap', runComplete: true }); s.runTotals.rawPassings = 1e6; E.startNextYear(s); eq(s.intake.meter, 3, 'and in Year 2'); eq(s.intake.used.length, 0, 'which counts from none'); eq(s.intake.nextId, 45003, 'its Jobs are numbered on');
+  });
+  test('pad: Jobs by level: 1 every other week, 1 a week, 3 every two weeks, 2 a week; then it has none left', function () {
+    const play = function (lv) { const s = padGame({ 'ce-intake-calls': lv }), got = []; for (let w = 0; w < 6; w++) { let n = 0; while (E.padView(s).left) { clicks(s, 10); away(s); n++; } eq(E.padClick(s, T0).ok, false); got.push(n); nextWeek(s); } return got.join(); };
+    eq(play(1), '1,0,1,0,1,0'); eq(play(2), '1,1,1,1,1,1'); eq(play(3), '3,0,3,0,3,0'); eq(play(4), '2,2,2,2,2,2');
+    const s = padGame({ 'ce-intake-calls': 3 }); clicks(s, 10); away(s); eq([E.padView(s).left, E.padView(s).thisWeek].join(), '2,false', 'the rest can wait'); nextWeek(s); eq([E.padView(s).left, E.padView(s).thisWeek].join(), '2,true', 'one more week for them');
+    clicks(s, 20); eq(s.intake.used.join(), '13,14');
+  });
+  test('pad: Standing Intake fills it over one workday while Capacity Engineering is empty, the same in any steps; clicks still help; no filling without a Job left, while paused or without it; auto-clickers never fill it', function () {
+    const own = { 'ce-intake-calls': 2, 'ce-standing-intake': 1 }, day = E.dayMs(padGame());
+    const at = function (steps, first) { const s = padGame(own); if (first) clicks(s, first); let t = T0, came = null; for (let i = 0; i < steps && !came; i++) { t += 1.5 * day / steps; E.syncClock(s, t); if (s.jobs.length) came = s.jobs[0].arrivedAbs - 12 * W(s); } return came; };
+    near(at(1), day, 'one workday', 1e-6); near(at(7), day, 'in seven steps', 1e-6); near(at(500), day, 'in 500', 1e-6); near(at(9, 5), day / 2, 'five clicks save half of it', 1e-6);
+    const s = padGame(own); E.syncClock(s, T0 + 0.35 * day); eq(E.padView(s).n, 3); eq(E.padView(s).fills, true); E.pause(s, T0 + 0.35 * day); E.syncClock(s, T0 + 2 * day); near(s.intake.meter, 3.5, 'not while paused', 1e-6);
+    E.resume(s, T0 + 2 * day); E.syncClock(s, T0 + 3 * day); eq(s.jobs.length, 1); away(s); eq(E.padView(s).left, 0); const m = s.intake.meter; E.syncClock(s, T0 + 4 * day); eq(s.intake.meter, m, 'nor with none left');
+    const auto = padGame({ 'ce-intake-calls': 2, 'ce-desk-autopilot': 2, 'ce-macro-library': 2 }); E.syncClock(auto, T0 + 3 * day); eq(auto.intake.meter, 0, 'the auto-clicker leaves it alone'); eq(auto.jobs.length, 0);
+  });
+  test('pad: its Jobs follow the reserve intake size rules, never become Special Jobs and never come back as a Rework', function () {
+    const r = PM.config.jobRules.reserve, n = [0, 0, 0, 0], total = 300, s = padGame({ 'ce-intake-calls': 4 }); let small = Infinity, big = 0;
+    for (let i = 0; i < total; i++) { s.intake.used = []; const j = clicks(s, 10).job; n[j.housings - 1]++; small = Math.min(small, j.passings / j.housings); big = Math.max(big, j.passings / j.housings); assert(j.padJob && !j.reserveIntake); assert(j.load && j.lines && j.made, 'made like any new Job'); away(s); }
+    eq(E.reworkCandidates(Object.assign(s, { week: 15 })).length, 0); s.jobs.forEach(function (j) { j.settledWeek = 13; }); eq(E.reworkCandidates(s).length, 0, 'settled ones too'); s.jobs[0].padJob = false; eq(E.reworkCandidates(s).length, 1, 'any other Job could');
+    const all = r.weights.reduce(function (a, b) { return a + b; }, 0); r.weights.forEach(function (w, i) { near(n[i] / total, w / all, (i + 1) + ' housings: ' + n.join(), 0.08); });
+    assert(small >= r.passings[0] - 1 && big <= r.passings[1] + 1, 'passings per housing ' + small + ' to ' + big); eq(new Set(s.jobs.map(function (j) { return j.id; })).size, total); eq(s.jobs.some(function (j) { return j.special; }), false);
+    eq(PM.feedback.tileStatus(Object.assign({}, s.jobs[1], { stage: 'ce', load: null, scoped: false, complexity: null, permitRequired: true }), false, null, null).text, 'Brought in');
+  });
+  test('pad: using it changes nothing else of the year: the same scheduled Jobs, numbers and Special Jobs; bringing a Job in draws from no other random stream and touches no issue plan', function () {
+    const others = function (s) { const g = Object.assign({}, s.rng); delete g.intake; return JSON.stringify([g, s.issuePlan, s.weekPlan, s.nextIssuePlan, s.special, s.nextId, s.schedule]); };
+    const both = [false, true].map(function (use) {
+      const cfg = clone(PM.config); cfg.autoWeekReport = true; cfg.months.forEach(function (m) { m.target = 10; });
+      const s = E.newRun(cfg, { seed: 14 }); Object.assign(s.tree.levels, { 'ce-start': 1, 'ce-load-study-templates': 1, 'ce-intake-calls': 4 }); E.pickOpening(s, 0); E.startWeek(s, T0); let t = T0;
+      const schedule = JSON.stringify(s.schedule), special = JSON.stringify(s.special.plan);
+      while (s.week < 14) {
+        if (s.phase === 'running') { t += 1500; E.syncClock(s, t); if (use) while (E.padView(s) && E.padView(s).left) { const was = others(s); E.padClick(s, t); eq(others(s), was, 'week ' + s.week); } if (s.issue) { const r = E.resolveIssue(s, 0, t); if (r.pending) E.acceptResult(s, t); } }
+        else if (s.phase === 'friday') E.endWeek(s); else if (s.phase === 'draft') pickAny(s); else if (s.phase === 'ready') { E.startWeek(s, t); } else E.continueToNextMonth(s);
+      }
+      eq(JSON.stringify(s.schedule), schedule); eq(JSON.stringify(s.special.plan), special);
+      return { s: s, jobs: s.jobs.filter(function (j) { return !j.padJob && !j.reserveIntake; }).map(function (j) { return [j.id, j.name, j.basePassings, j.lines, j.load, j.arrivedAbs, j.special]; }) };
+    });
+    const pads = both[1].s.jobs.filter(function (j) { return j.padJob; }).length; assert(pads >= 8, pads + ' Jobs brought in'); eq(both[0].s.jobs.some(function (j) { return j.padJob; }), false);
+    eq(JSON.stringify(both[1].jobs), JSON.stringify(both[0].jobs), 'every other Job, as it came and when');
+    ['arrivals', 'scope', 'opening'].forEach(function (k) { eq(both[1].s.rng[k], both[0].s.rng[k], 'stream ' + k); }); assert(both[1].s.rng.intake !== both[0].s.rng.intake);
+    eq(E.newRun(PM.config, { seed: 14 }).rng.intake, both[0].s.rng.intake, 'unused, its own stream has not moved');
+  });
+  test('pad: the two unlocks: normal prices for their positions, limits of 4 levels and 1 whatever is bought, nothing raises them, their words', function () {
+    const s = treeGame(null, { 'ce-start': 1, 'ce-load-study-templates': 1 }, 1e7);
+    eq(TT.cost(s, 'ce-intake-calls'), 1630, '900 x 1.5 x 1.1^2'); eq(TT.cost(s, 'ce-intake-calls'), TT.cost(s, 'ce-desk-follow-ups'), 'as its neighbour at the same position');
+    eq(TT.canBuy(s, 'ce-standing-intake').reason, 'Needs Intake Calls first.');
+    for (let i = 1; i <= 4; i++) eq(E.buyUnlock(s, 'ce-intake-calls').level, i); eq(E.buyUnlock(s, 'ce-intake-calls').ok, false, 'never a 5th'); eq(TT.status(s, 'ce-intake-calls'), 'owned');
+    eq(TT.price(s, 'ce-standing-intake', 0, true), 20250, 'an end: 10 x 900 x 1.5^2'); eq(E.buyUnlock(s, 'ce-standing-intake').level, 1); eq(E.buyUnlock(s, 'ce-standing-intake').ok, false, 'one level');
+    s.tree.levels['ce-start'] = 3; s.tree.levels['ce-second-analyst'] = 1; eq(TT.cap(s, 'ce-intake-calls') + ',' + TT.cap(s, 'ce-standing-intake') + ',' + TT.cap(s, 'ce-desk-follow-ups'), '4,1,6');
+    eq(TT.raisedBy('ce-intake-calls').length + TT.raisedBy('ce-standing-intake').length, 0); eq(TT.node('ce-desk-follow-ups').needs, 'ce-load-study-templates', 'the main line goes on as before');
+    eq(TT.effectText(TT.node('ce-intake-calls'), s), 'While Capacity Engineering has no Job, 10 clicks bring in an extra one. Level 1: 1 Job every other week. Level 2: 1 Job a week. Level 3: 3 Jobs every two weeks. Level 4: 2 Jobs a week.');
+    eq(TT.effectText(TT.node('ce-standing-intake'), s), '"Bring in a Job" fills by itself in about a workday. Your clicks still make it faster.');
+  });
+  test('pad: Year stats count the Jobs brought in, apart from regular, reserve and starting ones', function () {
+    const s = padGame({ 'ce-intake-calls': 4 }); clicks(s, 10); away(s); clicks(s, 10);
+    const r = PM.stats.snapshot(s, E).jobs.received; eq([r.pad, r.reserve].join(), '2,0'); eq(r.regular + r.reserve + r.pad + r.starter, s.jobs.length);
+  });
+  test('save: the pad: a 20.0 save gets its rules, stream and state, and every unlock stays; saved and loaded it goes on alike; damaged data is refused', function () {
+    const s = padGame({ 'ce-intake-calls': 3, 'ce-standing-intake': 1, 'ce-desk-follow-ups': 2 }); clicks(s, 12); away(s); clicks(s, 4); E.syncClock(s, T0 + 3000); E.pause(s, T0 + 3000);
+    const L = reload(s, T0 + 3000); eq(JSON.stringify(L.intake), JSON.stringify(s.intake)); eq(L.jobs[0].padJob, true);
+    [s, L].forEach(function (z) { E.resume(z, T0 + 3000); E.syncClock(z, T0 + 20000); }); eq(JSON.stringify(PM.save.encodeState(L).jobs), JSON.stringify(PM.save.encodeState(s).jobs), 'the same next Job'); assert(s.intake.used.length === 2);
+    const o = E.newRun(PM.config, { seed: 9 }); E.pickOpening(o, 0); Object.assign(o.tree.levels, { 'ce-start': 2, 'ce-load-study-templates': 2, 'ce-desk-follow-ups': 3, 'ce-second-analyst': 1 });
+    const e = JSON.parse(saveText(o)); asBuild20(e.state); e.version = 11; const p = PM.save.parseSave(JSON.stringify(e)); eq(p.ok, true, p.reason);
+    eq(JSON.stringify(p.envelope.state.config.intakePad), JSON.stringify(PM.config.intakePad)); eq(p.envelope.state.rng.intake, o.rng.intake, 'the stream a new run of this seed has'); eq(JSON.stringify(p.envelope.state.intake), JSON.stringify(o.intake)); eq(JSON.stringify(p.envelope.state.tree.levels), JSON.stringify(o.tree.levels));
+    [function (z) { delete z.intake; }, function (z) { z.intake.meter = 11; }, function (z) { z.intake.used = ['x']; }, function (z) { delete z.config.intakePad.levels; }, function (z) { delete z.rng.intake; }, function (z) { z.tree.levels['ce-intake-calls'] = 5; }].forEach(function (f, i) {
+      const bad = JSON.parse(saveText(o)); f(bad.state); eq(PM.save.parseSave(JSON.stringify(bad)).ok, false, 'damage ' + (i + 1)); });
   });
 
   return { run: run };

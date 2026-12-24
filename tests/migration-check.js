@@ -4,7 +4,7 @@
 // checks the card list, the previous-draft memory, the cards stream and the hand (saves from before Build 17), the issue
 // rules, the repeat rules from the issue log, the plan made already and Forecast (saves from before Build 18), the longer week,
 // the speed and the time in the week (saves from before Build 19), the click value, the old Job rules to the year's end and the
-// new ones after it (saves from before Build 20), plays on for
+// new ones after it (saves from before Build 20), the "Bring in a Job" pad, the tree and the goals (saves from before Build 21), plays on for
 // a few steps and saves and loads again. A save of this build loads unmigrated. Read only: the files are never written
 // (their md5 is checked before and after).
 'use strict';
@@ -25,6 +25,13 @@ for (const [dir, name] of [].concat(...dirs.map((d) => fs.readdirSync(d).filter(
   const ok = (c, m) => { checks.push((c ? 'ok   ' : 'FAIL ') + m); if (!c) failed++; };
   if (env0.version < SV.VERSION) ok(p.envelope.version === SV.VERSION && p.fromVersion === env0.version && p.migrated, 'migrated v' + p.fromVersion + ' -> v' + p.envelope.version);
   else ok(!p.migrated && p.envelope.version === SV.VERSION, 'this build\'s format (v' + SV.VERSION + '): loads unmigrated');
+  if (env0.version < 12) {
+    const t0 = (env0.state.tree && env0.state.tree.levels) || {}, t1 = (st.tree && st.tree.levels) || {};
+    ok(!!st.config.intakePad && !!st.rng.intake && !!st.intake && st.intake.meter === 0 && st.intake.used.length === 0, 'the pad\'s numbers, stream and state are there, empty');
+    ok(!t1['ce-intake-calls'] && !t1['ce-standing-intake'], 'the new branch starts unbought');
+    if (env0.version >= 10) ok(JSON.stringify(t1) === JSON.stringify(t0), 'the tree\'s ' + Object.keys(t0).length + ' upgrades stay on their unlocks');
+    ok(st.config.months.every((m, i) => m.target === env0.state.config.months[i].target), 'the year under way keeps its goals');
+  }
   if (env0.version < 8) {
   ok(JSON.stringify(st.config.cardFamilies) === JSON.stringify(SV.cards19()), 'card list replaced with the new pool (' + oldFams.length + ' old entries, ' + st.config.cardFamilies.length + ' now)');
   ok(oldFams.every((f) => st.config.cardFamilies.some((g) => g.id === f.id)), 'every old family id is in the new pool');

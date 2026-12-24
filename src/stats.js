@@ -122,6 +122,8 @@
     const starterN = (state.year || 1) > 1 ? jobs.filter(function (j) { return j.arrivedWeek < 1; }).length
       : Math.min(jobs.length, cfg.starter.jobs ? cfg.starter.jobs.length : cfg.starter.count);
     const reserve = jobs.filter(function (j) { return j.reserveIntake; }).length;
+    // Build 21: brought in with the "Bring in a Job" pad this year (one carried over from last year is a starting Job).
+    const pad = jobs.filter(function (j) { return j.padJob && j.arrivedWeek >= 1; }).length;
     const done = jobs.filter(function (j) { return j.stage === 'cleared'; });
     const activated = jobs.reduce(function (n, j) {
       return n + (j.stage === 'cleared' ? j.housings : j.stage === 'activation' && j.h ? j.h.filter(function (h) { return h.done; }).length : 0);
@@ -204,7 +206,7 @@
         monthsMet: state.monthResults.filter(function (r) { return r.met; }).length,
         yearRaw: year.raw, yearTarget: year.target, yearBalance: year.raw - year.target, yearFinal: !!state.runComplete,
         year: year.year, yearBonus: state.runTotals.bonusPassings, bank: state.bonusBank, bonusBySource: bySource },
-      jobs: { received: { regular: jobs.length - reserve - starterN, reserve: reserve, starter: starterN }, completed: done.length,
+      jobs: { received: { regular: jobs.length - reserve - pad - starterN, reserve: reserve, pad: pad, starter: starterN }, completed: done.length,
         unfinished: jobs.length - done.length, housingsActivated: activated,
         avgHousings: counted.length ? r2(counted.reduce(function (n, j) { return n + j.housings; }, 0) / counted.length) : null,
         biggest: biggest, cycleDays: { avg: done.length ? r2(cycleSum / done.length) : null, fastest: fastest, slowest: slowest },

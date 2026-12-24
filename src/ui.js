@@ -646,6 +646,7 @@
     if (job.permitRequired === false) tags.push('No permit');
     if (job.complexity) tags.push(job.complexity);
     if (job.reserveIntake) tags.push('Reserve intake');
+    if (job.padJob) tags.push('Brought in');
     const order = E.queueOrder(state, stageId), q = order.indexOf(job);
     if (q >= 0) tags.push('Queue #' + (q + 1));
     if (tags.length) lines.push('Tags: ' + tags.join(', '));
@@ -888,6 +889,15 @@
     const pct = Math.round((st.speed / normal * (1 + cardPct / 100) - 1) * 100);
     return pct ? ' · <span class="ws" data-test="work-speed">' + (pct > 0 ? '+' : '−') + Math.abs(pct) + '%<span class="sr-only"> work speed</span></span>' : '';
   }
+  // The "Bring in a Job" pad: a button while it can bring one in, a quiet note when none are left.
+  function padHtml(v) {
+    if (!v.left) return '<div class="call-pad used" data-test="intake-pad-used"><b>All caught up</b><span class="label">No more extra Jobs this week</span></div>';
+    const left = v.left + ' left' + (v.thisWeek ? ' this week' : ', this week or next');
+    let segs = '';
+    for (let i = 0; i < v.of; i++) segs += '<i' + (i < v.n ? ' class="on"' : '') + '></i>';
+    return '<button type="button" class="call-pad" data-intake-pad data-test="intake-pad" aria-label="Bring in a Job: ' + v.n + ' of ' + v.of + ' clicks, ' + left + (v.fills ? '. Fills by itself' : '') + '">' + SH.frame('call-pad') +
+      '<span class="cp-plus" aria-hidden="true">+</span><b>Bring in a Job</b><span class="cp-segs" aria-hidden="true">' + segs + '</span><span class="label" data-test="intake-pad-left">' + left + '</span></button>';
+  }
   function renderBoard(model) {
     if (drag) return;
     const canMove = E.canReorder(state), reveals = newReveals();
@@ -913,7 +923,9 @@
       html += '<span class="col-frame" aria-hidden="true">' + SH.frame('col-' + st.id) + '</span><div class="trough stage-work">' + SH.frame('trough-' + st.id) +
         '<span class="slot-dim" data-test="slot-dim" aria-hidden="true"><span class="sd-a t"></span><span class="sd-a b"></span><span class="sd-l">' + c.slots + (c.slots === 1 ? ' SLOT' : ' SLOTS') + '</span></span>';
       html += c.active.map(function (j) { return jobCard(j, st.id, c.order, canMove); }).join('');
-      const slotsShown = Math.min(c.free, 8);
+      // "Bring in a Job" stands in for the open slots of an empty Capacity Engineering (no tile and no queue beside it).
+      const pad = c === cols[0] ? E.padView(state) : null, slotsShown = pad ? 0 : Math.min(c.free, 8);
+      if (pad) html += padHtml(pad);
       for (let i = 0; i < slotsShown; i++) html += '<div class="slot-open label" aria-hidden="true">open slot</div>';
       // The divider between the active area and the queue (dropping a dragged Job above it means "plays next").
       const qHint = canMove ? 'hold to drag' : state.phase === 'running' && !state.issue && c.order.length > 1 ? 'pause to reorder' : '';
@@ -978,6 +990,11 @@
           const desired = Array.from(next.lastElementChild.children).map(function (fresh) {
             if (!fresh.dataset.job) {
               const el = oldStatic.shift();
+              if (el && fresh.dataset.intakePad !== undefined && el.dataset.intakePad !== undefined) { // the same button through every click, so it keeps the focus
+                el.setAttribute('aria-label', fresh.getAttribute('aria-label'));
+                if (el.innerHTML !== fresh.innerHTML) el.innerHTML = fresh.innerHTML;
+                return el;
+              }
               return el?.isEqualNode(fresh) ? el : fresh;
             }
             const el = oldCards.get(fresh.dataset.job);
@@ -1018,22 +1035,22 @@
   // beside the word BOTTLENECK under the tabs), and under Cleared the Jobs cleared this week. Rendered on desktop too, where it is not shown.
   let lastTabs = '';
   function renderTabs(model, clearedCount) {
-    const neckN = noteNumber('neck'), boss = theBoss(), golds = theGolds();
+    const neckN = noteNumber('neck'), boss = theBoss(), golds = theGolds(), pad = E.padView(state);
     const items = model.cols.map(function (c) {
       return { id: c.st.id, label: STATION[c.st.id], name: c.st.name, count: c.used + '/' + c.slots + (c.free === 0 ? ' full' : ''), full: c.free === 0,
-        say: c.used + ' of ' + c.slots + ' slots in use', neck: c === model.neck, ab: abilityTab(c.st.id), fx: E.issueEffect(state, c.st.id), wide: wideIssueAt(c.st.id), boss: !!boss && boss.stage === c.st.id, gold: golds.some(function (j) { return j.stage === c.st.id; }) };
+        say: c.used + ' of ' + c.slots + ' slots in use', neck: c === model.neck, ab: abilityTab(c.st.id), fx: E.issueEffect(state, c.st.id), wide: wideIssueAt(c.st.id), boss: !!boss && boss.stage === c.st.id, gold: golds.some(function (j) { return j.stage === c.st.id; }), pad: !!pad && pad.left > 0 && c === model.cols[0] };
     });
     items.push({ id: 'cleared', label: icon('target'), name: 'Cleared this week', count: clearedCount + (clearedCount === 1 ? ' Job' : ' Jobs'), say: clearedCount + ' cleared', neck: false });
     const html = items.map(function (t) {
       const on = t.id === phoneStage;
       return '<button type="button" role="tab" class="stab' + (t.id === 'cleared' ? '' : ' ms-' + t.id) + (on ? ' on' : '') + (t.neck ? ' neck' : '') + (t.id === 'cleared' ? ' cleared' : '') + '" id="sttab-' + t.id + '" data-test="stage-tab" data-stage="' + t.id +
         '" aria-selected="' + on + '" aria-controls="col-' + t.id + '" tabindex="' + (on ? 0 : -1) + '" aria-label="' + esc(t.name + ', ' + t.say + (t.neck ? ', bottleneck' : '') +
-          (t.fx ? (t.fx.kind === 'stop' ? ', stopped' : ', ' + t.fx.pct + '% slower') + ' by an issue' : '') + (t.wide ? ', open issue' : '') + (t.boss ? ', Escalation here' : '') + (t.gold ? ', Golden Job here' : '') +
+          (t.fx ? (t.fx.kind === 'stop' ? ', stopped' : ', ' + t.fx.pct + '% slower') + ' by an issue' : '') + (t.wide ? ', open issue' : '') + (t.boss ? ', Escalation here' : '') + (t.gold ? ', Golden Job here' : '') + (t.pad ? ', you can bring in a Job' : '') +
           (t.ab && t.ab.flag ? ', forecast: ' + (t.ab.title || 'issue') + ' here ' + (t.ab.label === 'this wk' ? 'this week' : 'next week') : '') +
           (t.ab && t.ab.off ? ', forecast: ' + (t.ab.title || 'issue') + ' called off' : '') + (t.ab && t.ab.run ? ', ability running' : '') + (t.ab && t.ab.auto ? ', auto-clicking' : '')) + '">' +
         '<span class="badge' + (t.neck ? ' neck-ring' : '') + '" aria-hidden="true">' + SH.compass('tab-' + t.id) + t.label + (t.fx ? '<span class="pin balloon n-effects" data-test="tab-effect-balloon">' + (noteNumber('effects') || '') + '</span>' : t.neck && neckN ? '<span class="pin balloon n-neck">' + neckN + '</span>' : '') +
           (t.wide ? '<span class="pin balloon n-issue" data-test="tab-issue-balloon">' + (noteNumber('issue') || '') + '</span>' : '') +
-          (t.ab && t.ab.flag ? '<span class="ab-bang" data-test="forecast-flag-phone">!</span>' : '') + (t.ab && t.ab.auto ? autoIcon(t.id) : '') + (t.boss ? '<span class="boss-mark" data-test="tab-escalation"></span>' : '') + (t.gold ? '<span class="gold-mark" data-test="tab-golden"><svg viewBox="0 0 20 20"><path d="M10 1l2.6 6 6.4.6-4.8 4.300 1.400 6.300L10 14.900 4.400 18.200l1.400-6.300L1 7.600 7.400 7z"/></svg></span>' : '') + '</span>' +
+          (t.ab && t.ab.flag ? '<span class="ab-bang" data-test="forecast-flag-phone">!</span>' : '') + (t.ab && t.ab.auto ? autoIcon(t.id) : '') + (t.pad ? '<span class="call-mark" data-test="tab-intake">+</span>' : '') + (t.boss ? '<span class="boss-mark" data-test="tab-escalation"></span>' : '') + (t.gold ? '<span class="gold-mark" data-test="tab-golden"><svg viewBox="0 0 20 20"><path d="M10 1l2.6 6 6.4.6-4.8 4.300 1.400 6.300L10 14.900 4.400 18.200l1.400-6.300L1 7.600 7.400 7z"/></svg></span>' : '') + '</span>' +
         '<span class="stab-n label' + (t.fx ? ' ab-fc" data-test="stage-tab-effect' : t.neck ? ' neck-label" data-test="neck-label' : t.ab && t.ab.label ? ((t.ab.flag || t.ab.off) && !t.ab.run ? ' ab-fc' + (t.ab.off ? ' off' : '') : ' ab-run ms-' + t.id) + '" data-test="stage-tab-ability' : '') + '" aria-hidden="true">' +
           (t.fx ? effectWord(t.fx) : t.neck ? 'BOTTLENECK' : t.ab && t.ab.label ? esc(t.ab.label) : t.full ? t.count.replace(/^\S+ /, '<span class="stab-c">$&</span>') : t.count) + '</span></button>';
     }).join('');
@@ -1063,7 +1080,7 @@
   function phoneLayout() {
     const tr = $('board').querySelector('.col.on .trough');
     if (!tr) return;
-    const parts = Array.from(tr.querySelectorAll(':scope > .job, :scope > .slot-open'));
+    const parts = Array.from(tr.querySelectorAll(':scope > .job, :scope > .slot-open, :scope > .call-pad'));
     let top = Infinity, bottom = -Infinity;
     parts.forEach(function (el) { top = Math.min(top, el.offsetTop); bottom = Math.max(bottom, el.offsetTop + el.offsetHeight); });
     const v = parts.length ? [top + 'px', (bottom - top) + 'px', '1'] : ['0px', '0px', '0'];
@@ -1148,7 +1165,7 @@
   // A held Enter or Space on a Job tile is one Follow Up. The keyboard's auto-repeat sends more keydowns, and a button
   // clicks again on each repeated Enter, so repeats are cancelled here. Mouse clicks and taps send no keydowns.
   $('board').addEventListener('keydown', function (ev) {
-    if (ev.repeat && (ev.key === 'Enter' || ev.key === ' ') && ev.target.closest && ev.target.closest('[data-follow-up]')) ev.preventDefault();
+    if (ev.repeat && (ev.key === 'Enter' || ev.key === ' ') && ev.target.closest && ev.target.closest('[data-follow-up], [data-intake-pad]')) ev.preventDefault();
   });
   // One Follow Up on a Job tile. at: where the press landed, or null from the keyboard.
   function followTile(follow, at) {
@@ -1168,17 +1185,33 @@
     }
     render();
   }
+  // One click on the "Bring in a Job" pad. at: where the press landed, or null from the keyboard.
+  function pressPad(pad, at) {
+    const b = pad.getBoundingClientRect(), r = E.padClick(state, Date.now());
+    if (r.ok) {
+      const x = at ? at.x : b.left + b.width / 2, y = at ? at.y : b.top + 20;
+      showBubble(r.job ? 'New Job!' : '+1', x, y);
+      if (!reducedMotion()) FXS.sparks(x, y, r.job ? 22 : 5, 'var(--ms-cap)', r.job ? 150 : 70);
+      message = r.job ? r.job.id + ' came in: ' + r.job.name + '.' : '';
+    }
+    render();
+    // From the keyboard the focus goes on to the new Job, where the pad was.
+    if (r.job && !at) { const t = $('board').querySelector('[data-follow-up="' + r.job.id + '"]'); if (t) t.focus(); }
+  }
   // A press counts when it lands (mouse, pen and every finger), like a hit on a Rework: a finger that slides a little, a
   // second thumb and a tile that moves on before the button is let go all count, once. The click that follows is the same
   // press, so only a click without one (detail 0: Space, Enter, a screen reader) is a Follow Up too.
   $('board').addEventListener('pointerdown', function (ev) {
-    const follow = ev.target.closest('[data-follow-up]');
-    if (!follow || ev.button !== 0 || drag || !state || !$('overlay').hidden || Date.now() < boardGuardUntil) return;
-    followTile(follow, { x: ev.clientX, y: ev.clientY });
+    const follow = ev.target.closest('[data-follow-up]'), pad = ev.target.closest('[data-intake-pad]');
+    if (!(follow || pad) || ev.button !== 0 || drag || !state || !$('overlay').hidden || Date.now() < boardGuardUntil) return;
+    const at = { x: ev.clientX, y: ev.clientY };
+    if (pad) pressPad(pad, at); else followTile(follow, at);
   });
   $('board').addEventListener('click', function (ev) {
     const follow = ev.target.closest('[data-follow-up]');
     if (follow && $('overlay').hidden) { if (ev.detail === 0) followTile(follow, null); return; }
+    const pad = ev.target.closest('[data-intake-pad]');
+    if (pad) { if (ev.detail === 0 && $('overlay').hidden) pressPad(pad, null); return; }
     const toggle = ev.target.closest('[data-queue-toggle]');
     if (toggle) {
       const id = toggle.dataset.queueToggle;
@@ -4577,12 +4610,12 @@
       const pts = L.edges[n.id];
       edges += '<path d="' + ttPath(pts, at(n.needs, pts[0]), L.nodes[n.id]) + '"' + ttEdgeAttrs(ttColor(n), ttLook(n), TR.LINE_DASH[n.line]) + ' data-seg="' + n.id + '"/>';
     });
-    // Line B's split: from its triangle to the 2-way splitter, as bright as the brighter branch; the splitter looks the same.
-    const headA = nodes.find(function (m) { return m.branch === 'A'; });
-    const heads = nodes.filter(function (n) { return n.branch && n.needs === headA.needs; });
-    const looks = heads.map(ttLook), stubLook = looks.indexOf('owned') >= 0 ? 'owned' : looks.indexOf('buyable') >= 0 ? 'buyable' : 'locked';
-    if (L.stub) edges += '<path d="' + ttPath(L.stub, at(headA.needs, L.stub[0]), L.splitters[0]) + '"' + ttEdgeAttrs(TR.LINE_COLORS[1], stubLook, TR.LINE_DASH[1]) + ' data-seg="stub"/>' +
-      ttSplitter(L.splitters[0], TR.LINE_COLORS[1], stubLook, TR.LINE_DASH[1]);
+    // Each split: from the unlock before it to the 2-way splitter, as bright as the brighter branch; the splitter looks the same.
+    L.splitters.forEach(function (sp) {
+      const looks = nodes.filter(function (n) { return n.needs === sp.from; }).map(ttLook), look = looks.indexOf('owned') >= 0 ? 'owned' : looks.indexOf('buyable') >= 0 ? 'buyable' : 'locked';
+      const color = TR.LINE_COLORS[sp.line], dash = TR.LINE_DASH[sp.line];
+      edges += '<path d="' + ttPath(sp.stub, at(sp.from, sp.stub[0]), sp) + '"' + ttEdgeAttrs(color, look, dash) + ' data-seg="stub"/>' + ttSplitter(sp, color, look, dash);
+    });
     // Line names in their colours, near where each leg leaves the node.
     L.names.forEach(function (nm) { labels += ttText(nm.x, nm.y, nm.text, 'tt-line', nm.anchor, 0, TR.LINE_COLORS[nm.line]); });
     // A selected triangle: ONE dashed boundary round the stretch it raises (15.3, src/tree.js raisedBounds), unbroken and
@@ -4601,7 +4634,7 @@
           '<text x="' + cp.label.x + '" y="' + cp.label.y + '" class="tt-caps" data-test="tree-caps" text-anchor="' + cp.label.anchor + '" fill="' + c + '">' + cp.label.text + '</text>';
       }
     }
-    // The unlocks, in line order (the Tab order): the node, line A, line B (branch A, then branch B), line C, line D.
+    // The unlocks, in line order (the Tab order): the node, line A (then its side branch), line B (branch A, then branch B), line C, line D.
     nodes.forEach(function (n) {
       const nd = L.nodes[n.id], x = nd.x, y = nd.y, look = ttLook(n), c = ttColor(n), on = n.id === sel;
       const lv = TR.level(state, n.id), cap = TR.cap(state, n.id);
@@ -4643,7 +4676,7 @@
   function ttDetails(n, w) {
     const stage = n.stage, c = ttColor(n), lv = TR.level(state, n.id), cap = TR.cap(state, n.id);
     const price = TR.cost(state, n.id);
-    const lineName = n.kind === 'start' ? 'Start · ' + TR.STAGE_NAMES[stage] : TR.PORTS[n.line] + ' · ' + TR.lineNames(stage)[n.line] + (n.branch ? ' · branch ' + (n.branch === 'A' ? 1 : 2) : ''); // branches 1 and 2 (A to D name the lines)
+    const lineName = n.kind === 'start' ? 'Start · ' + TR.STAGE_NAMES[stage] : TR.PORTS[n.line] + ' · ' + TR.lineNames(stage)[n.line] + (n.branch ? ' · ' + (n.branch === 'S' ? 'side branch' : 'branch ' + (n.branch === 'A' ? 1 : 2)) : ''); // branches 1 and 2 (A to D name the lines)
     const row = function (k, v, cls, hook) { return '<span class="tt-row"' + (hook ? ' data-test="' + hook + '"' : '') + '><span class="k">' + k + '</span><b' + (cls ? ' class="' + cls + '"' : '') + '>' + v + '</b></span>'; };
     const parts = TR.detailsText(n, state).filter(function (t) { return !/^Raises the level cap/.test(t); });
     let html = '<span class="label tt-dline" style="color:' + c + '">' + esc(lineName) + '</span><h3 class="tt-dname" data-test="tree-detail-name">' + esc(n.name) + '</h3>' +

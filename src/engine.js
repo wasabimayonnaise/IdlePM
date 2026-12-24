@@ -557,9 +557,10 @@
       shapeJob(state, def, n, Math.round(n * lerp(r.starter.passings, size())), draws);
     });
   }
-  // A reserve intake Job comes when the player's queue runs low, so it draws from the reserve's own stream.
-  function shapeReserve(state, def) {
-    const r = state.config.jobRules.reserve, draw = drawFrom(state, 'reserve'), n = 1 + drawIndex(draw, r.weights);
+  // A reserve intake Job comes when the player's queue runs low, so it draws from the reserve's own stream. The Jobs of the
+  // "Bring in a Job" pad follow the same size rules, from their own ('intake').
+  function shapeReserve(state, def, stream) {
+    const r = state.config.jobRules.reserve, draw = drawFrom(state, stream), n = 1 + drawIndex(draw, r.weights);
     shapeJob(state, def, n, Math.round(n * lerp(r.passings, draw())), { split: draw, lines: draw, load: draw, design: draw });
   }
   function shapeDraws(state, what) {
@@ -767,6 +768,7 @@
       stage: null, seq: 0, enteredAbs: 0, cur: null, h: null, started: {}, aged: {}, signOffs: [], notes: [],
       arrivedWeek: state.week, arrivedAbs: absNow(state), clearedWeek: null, clearedAtMs: null, settledWeek: null
     };
+    if (def.padJob) job.padJob = true;
     if (def.load) {
       job.lines = def.lines.slice(); job.load = def.load.slice(); job.housingsKnown = false;
       if (def.scoped) job.made = madeOf(state, def);
@@ -842,7 +844,7 @@
       seeds: seeds,
       rng: { arrivals: seeds.arrivals >>> 0, issues: seeds.issues >>> 0, draft: seeds.draft >>> 0, opening: seeds.opening >>> 0,
         risk: seeds.risk >>> 0, reroll: seeds.reroll >>> 0, scope: seeds.scope >>> 0,
-        reserve: (seeds.scope ^ 0x5c39a221) >>> 0, reserveBase: (seeds.scope ^ 0x1234bd80) >>> 0, ends: endsSeed(seeds), cards: cardsSeed(seeds), special: specialSeed(seeds) },
+        reserve: (seeds.scope ^ 0x5c39a221) >>> 0, reserveBase: (seeds.scope ^ 0x1234bd80) >>> 0, ends: endsSeed(seeds), cards: cardsSeed(seeds), special: specialSeed(seeds), intake: intakeSeed(seeds) },
       tokens: cfg.rerolls.startTokens,
       lastIssueResult: null,
       week: 1, // run-wide week number; month and week-of-month are derived
@@ -858,6 +860,7 @@
       schedule: null,
       arrivalCursor: 0,
       reserveCount: 0, reserveCheckMs: Infinity,
+      intake: newIntake(cfg.intakePad), // the "Bring in a Job" pad
       issuePlan: null, // this week's issue still to happen: { atMs, stage, templateId }
       weekPlan: null, // Build 18: this week's plan as made (Forecast reads it; a called-off issue keeps its reason)
       nextIssuePlan: null, // the issue plan of the coming week, decided a week ahead (see planIssue)
@@ -1709,7 +1712,7 @@
     const first = state.week - weekOfMonth(state) + 1;
     return state.jobs.filter(function (j) {
       return j.stage === 'cleared' && j.settledWeek !== null && j.settledWeek >= first && j.settledWeek < state.week && j.clearedWeek >= first &&
-        !j.special && !j.wasEscalation && j.roseYear !== state.year;
+        !j.special && !j.wasEscalation && !j.padJob && j.roseYear !== state.year;
     });
   }
   function startRework(state) {
@@ -1829,10 +1832,50 @@
     if (queued >= c.maxConstructionQueuedHousings) return;
     if ((state.schedule[state.week] || []).slice(state.arrivalCursor, state.arrivalCursor + 1).some(b => b.atMs <= next)) return;
     const def = genJob(state, {}, 'reserveBase', 'reserve');
-    if (newJobs(state)) shapeReserve(state, def);
+    if (newJobs(state)) shapeReserve(state, def, 'reserve');
     def.reserveIntake = true;
     materializeJob(state, def);
     state.reserveCount++;
+  }
+
+  // ---------- the "Bring in a Job" pad (Build 21; the tree's Intake Calls and Standing Intake) ----------
+  // Shown in the first milestone while the week runs and no Job is in it, working or queued: { n, of: whole clicks made and
+  // needed, left: Jobs it can still bring in now, thisWeek: whether those are for this week alone, fills }. null when it does
+  // not show. A level's Jobs are counted over its own stretch of weeks (every one or two, from Week 1).
+  function padView(state) {
+    const lv = T.level(state, PAD.calls), c = state.config.intakePad;
+    if (!lv || !newJobs(state) || !canRun(state) || stageJobs(state, state.config.stages[0].id).length) return null;
+    const l = c.levels[lv - 1], of = function (w) { return Math.floor((w - 1) / l.weeks); };
+    const left = Math.max(0, l.jobs - state.intake.used.filter(function (w) { return of(w) === of(state.week); }).length);
+    return { n: Math.min(c.clicks - 1, Math.floor(state.intake.meter + EPS)), of: c.clicks, left: left, thisWeek: state.week % l.weeks === 0, fills: T.owned(state, PAD.fill) };
+  }
+  const PAD = { calls: 'ce-intake-calls', fill: 'ce-standing-intake' };
+  // One click. { ok, job: the Job it brought in, if any }.
+  function padClick(state, nowMs) {
+    syncClock(state, nowMs);
+    const v = padView(state);
+    if (!v || !v.left) return { ok: false, reason: v ? 'No more extra Jobs this week.' : '"Bring in a Job" is not open now.' };
+    state.intake.meter += 1;
+    return { ok: true, job: padDone(state) };
+  }
+  // A full pad brings in its Job at once and starts again at 0.
+  function padDone(state) {
+    const p = state.intake, v = padView(state);
+    if (!v || !v.left || p.meter < v.of - EPS) return null;
+    const def = genJob(state, {}, 'intake', 'intake');
+    shapeReserve(state, def, 'intake');
+    def.id = 'Job-' + p.nextId++;
+    def.padJob = true;
+    p.meter = 0;
+    p.used.push(state.week);
+    const job = materializeJob(state, def);
+    fillSlots(state);
+    return job;
+  }
+  // Standing Intake: clicks filled per ms of game time, 0 while the pad is not open or has none left.
+  function padRate(state) {
+    const v = T.owned(state, PAD.fill) ? padView(state) : null;
+    return v && v.left ? v.of / (state.config.intakePad.fillDays * dayMs(state)) : 0;
   }
 
   // ---------- issues ----------
@@ -3058,6 +3101,8 @@
         const at = CLOSEOUT_AT * u.unit.work;
         if (u.unit.progress < at - WORK_TOL && state.tree && T.value(state, u.job.stage, 'closeout')) next = Math.min(next, state.simMs + (at - u.unit.progress) / u.rate);
       });
+      const filling = padRate(state);
+      if (filling) next = Math.min(next, state.simMs + Math.max(0, state.config.intakePad.clicks - state.intake.meter) / filling);
       const batch = (state.schedule[state.week] || [])[state.arrivalCursor];
       if (batch) next = Math.min(next, Math.max(batch.atMs, state.simMs));
       next = Math.min(next, Math.max(state.reserveCheckMs, state.simMs));
@@ -3076,6 +3121,7 @@
       const step = next - state.simMs;
       recordStep(state, step);
       units.forEach(function (u) { u.unit.progress += u.rate * step; });
+      if (filling) state.intake.meter = Math.min(state.config.intakePad.clicks, state.intake.meter + filling * step);
       state.simMs = next;
       completeUnits(state, units);
       specialStep(state, step / state.timeSpeed);
@@ -3088,6 +3134,7 @@
       fillSlots(state);
       checkReserve(state);
       fillSlots(state);
+      if (filling) padDone(state);
     }
     // The week's end waits for a Rework (a player who speeds up can reach it first): the rest of the time runs its countdown.
     if (state.special.rework && state.simMs >= total - EPS) reworkTick(state, (dtMs - (state.simMs - start)) / state.timeSpeed);
@@ -3933,6 +3980,11 @@
   function cardsSeed(seeds) { return ((seeds.scope ^ 0x6a09e667) >>> 0); }
   // Special Jobs' own rolls (Build 19). The year's weeks come from this seed and the year alone (planSpecials).
   function specialSeed(seeds) { return ((seeds.scope ^ 0x3c6ef372) >>> 0); }
+  // The "Bring in a Job" pad's Jobs (Build 21): their own rolls, so using it changes nothing else in the year.
+  function intakeSeed(seeds) { return ((seeds.scope ^ 0x510e527f) >>> 0); }
+  // meter: the clicks made on the pad so far (with what Standing Intake filled); used: the week of each Job it brought in this
+  // year; nextId: its next Job's number.
+  function newIntake(c) { return { meter: 0, used: [], nextId: c.idStart }; }
   // Construction Manager's reserve: card (a draft card, or null), year and week (the draft it was reserved in), month (its
   // index, for "Reserved in August"); used (reserves this month) and key ('year:month index' of that count).
   function newCardReserve() { return { card: null, year: null, week: null, month: null, used: 0, key: null }; }
@@ -4179,7 +4231,7 @@
       recap: null, draft: null, settlements: [], monthResults: [], issueLog: [], lastIssueResult: null,
       tempMods: state.tempMods.filter(function (m) { return carries(m) && m.leftMs > EPS; }), // Spare Parts Van and issue effects carry over
       totals: { rawPassings: 0, bonusPassings: 0 }, runTotals: { rawPassings: 0, bonusPassings: 0 }, activeWeekCards: [],
-      arrivalCursor: 0, reserveCount: 0, reserveCheckMs: Infinity, yearStartTokens: state.tokens,
+      arrivalCursor: 0, reserveCount: 0, reserveCheckMs: Infinity, intake: Object.assign({}, state.intake, { used: [] }), yearStartTokens: state.tokens,
       equipped: [], nextWeekCards: [], readyCards: [], lastDraft: [], opening: null, openingDealt: false
     });
     // The tech tree is the Project's: every unlock and level carries over (only its weekly counter starts again).
@@ -4647,6 +4699,7 @@
     pause: pause, resume: resume, canReorder: canReorder, reorder: reorder,
     buildIssue: buildIssue, resolveIssue: resolveIssue, endWeek: endWeek, continueToNextMonth: continueToNextMonth, pickCard: pickCard, dealCards: dealCards,
     rerollDraft: rerollDraft, upgradeOptions: upgradeOptions, upgradePerk: upgradePerk, skipDraft: skipDraft, nextRarity: nextRarity,
+    padView: padView, padClick: padClick, newIntake: newIntake, intakeSeed: intakeSeed,
     followUp: followUp, followUpView: followUpView, clickWorkDays: clickWorkDays,
     bonusBySource: scoring.bonusBySource,
     nextYearGoal: nextYearGoal, scaledMonthTargets: scaledMonthTargets, startNextYear: startNextYear,

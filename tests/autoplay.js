@@ -270,6 +270,7 @@
   // building lines rather than opening every milestone. Returns the unlocks bought, in order.
   // 'abilities' (Build 14): until three abilities are owned, save up for the ability triangle whose unowned chain (the
   // unlocks it needs, upgrades to their cap) costs least, buying that chain from its root; then as 'progress'.
+  // 'pad' (Build 21): first the way to Intake Calls, saving up for it (clickFor then uses the pad); then as 'progress'.
   function abilityTarget(E, s) {
     const T = E.tree;
     let best = null;
@@ -294,6 +295,11 @@
       if (!r.ok) return bought;
       bought.push({ id: id, cost: r.cost, level: r.level });
     }
+    while (mode === 'pad' && !T.owned(s, 'ce-intake-calls')) {
+      const id = ['ce-start', 'ce-load-study-templates', 'ce-intake-calls'].find(function (x) { return !T.owned(s, x); }), r = E.buyUnlock(s, id);
+      if (!r.ok) return bought; // save up for it
+      bought.push({ id: id, cost: r.cost, level: r.level });
+    }
     for (;;) {
       let best = null;
       T.nodes().forEach(function (n) {
@@ -313,7 +319,7 @@
 
   // opts.strategy: a PRESETS name (or opts.policy); opts.months: months to play (default 1);
   // opts.diagnostics: true to sample utilization/queues every 0.1 day of sim time (returned as result.diagnostics).
-  // opts.tree: 'progress' (or 'abilities') to buy from the tech tree at each quarter close (buyTree); result.closes lists each close:
+  // opts.tree: 'progress' (or 'abilities', 'pad') to buy from the tech tree at each quarter close (buyTree); result.closes lists each close:
   //   { year, quarter, bankBefore, bankAfter, bought }. opts.years (playYears): years to play while each is won.
   // opts.abilities (Build 14): use the abilities the tree equips (Instants as soon as they can fire, Issue abilities when
   // ready, After-a-loss abilities on every held loss); without it held losses are accepted.
@@ -365,6 +371,8 @@
       const can = function (j) { return j.stage !== 'cleared' && E.followUpView(s, j.id).available; };
       let job = null;
       if (r.on === 'special') { const sp = s.jobs.filter(function (j) { return j.special && can(j); }); job = sp.find(function (j) { return j.special === 'escalation'; }) || sp[0]; }
+      // Capacity Engineering stands empty and the "Bring in a Job" pad has a Job left: that first (Build 21).
+      if (!job) { const pad = E.padView(s); if (pad && pad.left) { E.padClick(s, ctx.t); continue; } }
       if (!job && r.last) { job = E.jobById(s, r.last); if (!job || job.special || !can(job)) job = null; }
       if (!job) job = s.jobs.filter(function (j) { return !j.special && can(j); }).sort(function (a, b) { return b.passings - a.passings || (a.id < b.id ? -1 : 1); })[0];
       r.last = job && !job.special ? job.id : r.last;

@@ -229,6 +229,7 @@
     if (job.scoped && !job.scopeRevealed) return { text: 'Scope pending', kind: 'scope' };
     if (job.complexity) return { text: job.complexity, kind: 'plain' };
     if (job.permitRequired === false) return { text: 'No permit', kind: 'plain' };
+    if (job.padJob) return { text: 'Brought in', kind: 'plain' };
     if (job.reserveIntake) return { text: 'Reserve intake', kind: 'plain' };
     return null;
   }
