@@ -8308,9 +8308,10 @@ flows['phone-rework-2'].timeout = 240000;
 // ---------- a whole year with Special Jobs on (opt-in: 19.0 step 6) ----------
 // A scripted player clicks the Special Jobs 8 times a second and lets every third Rework go; weeks last 15 seconds. Looks for
 // console errors, weeks that stick, effects left behind, and page size, memory or frame time that keep growing.
-const pageYearPlayer = () => { const w = window.__year = { hits: 0, frames: [], weeks: [], seen: 0, fxMin: 99 }; let last = 0, n = 0;
+const pageYearPlayer = () => { const w = window.__year = { hits: 0, frames: [], weeks: [], seen: 0, fxMin: 99, born: new Map(), oldest: [0, ''] }; let last = 0, n = 0;
   const frame = (t) => { if (last) w.frames.push(t - last); last = t; requestAnimationFrame(frame); }; requestAnimationFrame(frame);
-  setInterval(() => { const s = window.idlePMState, fx = document.querySelector('#fx-layer').childElementCount; w.fxMin = Math.min(w.fxMin, fx); if (!s || s.phase !== 'running' || s.paused) return; n++;
+  setInterval(() => { const s = window.idlePMState, fx = document.querySelector('#fx-layer').childElementCount; w.fxMin = Math.min(w.fxMin, fx);
+    const now = performance.now(), layer = document.querySelector('#fx-layer'); Array.from(layer.children).forEach((e) => { if (!w.born.has(e)) w.born.set(e, now); }); w.born.forEach((t, e) => { if (e.parentNode !== layer) { w.born.delete(e); return; } if (now - t > w.oldest[0]) w.oldest = [Math.round(now - t), String(e.className)]; }); if (!s || s.phase !== 'running' || s.paused) return; n++;
     const rw = document.querySelector('#rework'), press = (e, type) => { const r = e.getBoundingClientRect(), o = { bubbles: true, cancelable: true, button: 0, detail: 1, clientX: r.left + r.width * (.3 + .4 * Math.random()), clientY: r.top + r.height * (.3 + .4 * Math.random()) }; e.dispatchEvent(type === 'click' ? new MouseEvent('click', o) : new PointerEvent('pointerdown', o)); w.hits++; };
     if (!rw.hidden) { if (s.special.count.reworks % 3) press(rw, 'pointerdown'); return; }
     const t = document.querySelector('.col.on .tile.sp-escalation, .tile.sp-escalation') || document.querySelector('.tile.sp-golden'); if (t) press(t, 'pointerdown'); }, 125); // 20.0: a press counts when it lands
@@ -8340,9 +8341,11 @@ async function yearSpecial(env, phone) {
     else if (!s.screen && phone && ++moved % 40 === 0) await g.run((i) => { const t = document.querySelectorAll('#stage-tabs .stab'); t[i % t.length].click(); }, moved / 40);
     await sleep(120);
   }
-  await sleep(3500); const end = await g.run(() => ({ fx: document.querySelector('#fx-layer').childElementCount, still: !!document.querySelector('#rework .rw-body'), count: window.idlePMState.special.count, events: window.__year.hits, months: window.idlePMState.monthResults.length }));
+  await sleep(3500); const end = await g.run(() => ({ fx: document.querySelector('#fx-layer').childElementCount, still: !!document.querySelector('#rework .rw-body'), count: window.idlePMState.special.count, events: window.__year.hits, months: window.idlePMState.monthResults.length, oldest: window.__year.oldest }));
   env.check(end.months === 12 && end.fx === 0 && !end.still, 'the year closed, no effect left behind ' + JSON.stringify(end)); const c = end.count;
-  env.check(c.escalations > 2 && c.golden > 2 && c.reworks > 2 && c.kept > 0 && c.missed > 0 && c.kept + c.missed === c.reworks, 'all three came: ' + JSON.stringify(c)); env.check(weeks.filter((w) => w.fxMin > 0).length === 0, 'the effects clear out every week');
+  env.check(c.escalations > 2 && c.golden > 2 && c.reworks > 2 && c.kept > 0 && c.missed > 0 && c.kept + c.missed === c.reworks, 'all three came: ' + JSON.stringify(c)); 
+  // Every effect goes by itself (the longest, a stamp, takes 2.6 s). A week of steady clicking on a Golden Job may never be without one, so their ages count, not an empty layer.
+  env.check(end.oldest[0] > 0 && end.oldest[0] < 4000, 'no effect ever stayed: the oldest was gone after ' + end.oldest.join(' ms, '));
   const avg = (l, key) => l.reduce((a, w) => a + (w[key] || 0), 0) / l.length, part = (key) => [weeks.slice(4, 14), weeks.slice(18, 28), weeks.slice(-10)].map((l) => +avg(l, key).toFixed(1));
   const sum = {}; ['nodes', 'anims', 'heap', 'mb', 'p50', 'p95', 'long', 'save'].forEach((key) => { sum[key] = part(key); }); env.note('YEAR ' + JSON.stringify({ count: c, hits: end.events, early_middle_late: sum }));
   env.check(sum.nodes[2] < sum.nodes[0] * 1.6 && sum.anims[2] < sum.anims[0] + 25 && sum.p50[2] < sum.p50[0] * 1.3 + 1, 'page size, animations and frame time do not keep growing ' + JSON.stringify(sum));
