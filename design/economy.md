@@ -458,7 +458,7 @@ Construction works per housing, so many effects act on single housings.
 | ▭ Laydown Yard | Opens the Construction map. Construction +5% speed. Levels 2 and 3: +1 to the level cap of the first upgrades on every line (1,000, then ×3 a level). |
 | ○ Tool Trailer | Construction +4% speed per level |
 | □ Foreman Calls | Clicks on Construction Jobs +10% per level |
-| □ Steady Hand *(22.0)* | Hold a working Job, in any milestone, to keep clicking it: 2, 3, 4, then 5 times a second. Held clicks only do work: no HP, no Golden multiplier, no Rework, no pad. Never more levels. |
+| □ Steady Hand *(22.0)* | Hold a working Job, in any milestone, to keep clicking it: 2, 3, 4, then 5 times a second. A held click counts for half a click and only speeds up the Job: no HP, no Golden multiplier, no Rework, no pad. Never more levels. |
 | ◎ Next in Line *(22.0)* | When the Job you are holding leaves the milestone, the hold moves on to the next working Job there. One level. |
 | ▷ Second Crew Truck | +1 permanent Construction slot |
 | ⬡ Single-Drop Crew | Single-housing Jobs +6% faster in Construction per level |

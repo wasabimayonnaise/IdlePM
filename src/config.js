@@ -706,9 +706,10 @@
     // much (it was 0.002). Hits on Special Jobs have their own values (special, below) and did not change.
     followUp: { workDaysPerClickAt1x: 0.01 },
     // Holding (Build 22; the tree's Steady Hand and Next in Line). waitMs: a press that stays down starts to repeat after this
-    // long. perSecond (Balance): held clicks a second, by Steady Hand's level. slip: a finger that moves further than this many
-    // pixels lets go.
-    hold: { waitMs: 300, perSecond: [2, 3, 4, 5], slip: 24 },
+    // long. perSecond (Balance): held clicks a second, by Steady Hand's level. heldClickWorth (Balance): the share of a real
+    // click's work time each of them takes off, after everything that boosts clicks (the press itself is a full click). slip: a
+    // finger that moves further than this many pixels lets go.
+    hold: { waitMs: 300, perSecond: [2, 3, 4, 5], heldClickWorth: 0.5, slip: 24 },
     // The robot helpers (Build 22; src/robots.js). size: every robot, in px. bigJob: a Job over this many passings gets the
     // determined face. swingMs: one swing.
     robots: { size: 46, bigJob: 250, swingMs: 380 },

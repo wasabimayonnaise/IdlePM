@@ -78,47 +78,57 @@
   }
 
   // ---------- where it can be ----------
-  // The room a robot takes in its own 46 px box: head and body, legs, and the tool with its whole swing. (A hat may touch the tile above; on the ground line it is under its own tile's passings.)
-  const HEAD = [6, 6, 34, 22], BODY = [6, 22, 30, 31], LEGS = [13, 31, 28, 38], TOOL = [27, 12, 44, 35], HANDS = [7, 22, 30, 26], REACH = [27, 12, 44, 33], TOP = -5, HAT = [9, TOP, 32, 6];
+  // The room a robot takes in its own 46 px box, drawn at rest or mid-swing: head and body, legs, the tool with its whole swing,
+  // the headlamp or flower any Job's robot may wear, and what its milestone puts on its head (HATS). Everything it draws is inside
+  // these boxes (the browser flow robot-outline measures the drawings).
+  const HEAD = [5, 5, 35, 22], BODY = [5, 21, 31, 34], LEGS = [12, 30, 29, 39], TOOL = [27, 9, 47, 36], HANDS = [6, 21, 31, 28], GEAR = [8, 0, 34, 6];
+  const HATS = { ce: [16, -3, 24, 6], design: [6, -6, 29, 7], permit: [4, 4, 36, 13], construction: [5, -2, 35, 10], activation: [13, -6, 27, 6] };
   const FLIP = {
     in: function (r) { return [SIZE - r[2], r[1], SIZE - r[0], r[3]]; },
     wall: function (r) { return [SIZE - r[3], r[0], SIZE - r[1], r[2]]; },
     'wall-left': function (r) { return [r[1], SIZE - r[2], r[3], SIZE - r[0]]; },
     under: function (r) { return [SIZE - r[2], SIZE - r[3], SIZE - r[0], SIZE - r[1]]; }
   };
-  // What a robot at x, y (its box's corner, from the tile's) covers.
-  function covers(at, x, y) {
-    return (at === 'peek' ? [HEAD, HANDS, REACH] : at === 'in' ? [HAT, HEAD, BODY, LEGS, TOOL] : [HEAD, BODY, LEGS, TOOL]).map(function (r) { const t = (FLIP[at] || function (q) { return q; })(r); return [t[0] + x, t[1] + y, t[2] + x, t[3] + y]; });
+  // What a milestone's robot at x, y (its box's corner, from the tile's) covers.
+  function covers(at, x, y, stage) {
+    return [HATS[stage], GEAR, HEAD, TOOL].concat(at === 'peek' ? [HANDS] : [BODY, LEGS]).map(function (r) { const t = (FLIP[at] || function (q) { return q; })(r); return [t[0] + x, t[1] + y, t[2] + x, t[3] + y]; });
   }
   function hits(a, b) { return a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]; }
-  // Every place on a tile where its robot fits: [{ at, places: [[x, y], ...], spare (only if nothing else will do) }]. t: { stage, w, h (the tile), phone, first, last
-  // (the last working tile, with an open slot below), special, one (at most one housing known), ground (y of the drawing's ground
-  // line, or null), keep (boxes no robot may cover), words (boxes the ground line's robot keeps clear of too), above (the words at the foot of the tile above), left, right (px
-  // free beside the tile) }.
+  // Every place on a tile where its robot fits: [{ at, places: [[x, y], ...], spare (only if nothing else will do) }]. No part of it
+  // may touch a box in text or go past the room round the tile. t: { stage, w, h (the tile), phone, first, last (the last working
+  // tile, with an open slot below), special, one (at most one housing known), ground (y of the drawing's ground line, or null), foot
+  // (y where the words at the tile's foot begin), text (every text in reach, on this tile and round it, and the tile's buttons),
+  // drawing (the middle of the drawing, which the ground line's robot keeps clear of), left, right, up (px free beside and above the tile) }.
   function spots(t) {
     const out = [], across = [], down = [];
     for (let x = 0; x <= t.w - SIZE; x += 2) across.push(x);
     for (let y = Math.round(t.h * 0.18); y <= t.h - SIZE + 4; y += 2) down.push(y);
-    const add = function (at, places, also) {
-      const keep = t.keep.concat(also || []);
-      const ok = places.filter(function (p) { const c = covers(at, p[0], p[1]); return !c.some(function (r) { return keep.some(function (k) { return hits(r, k); }); }); });
-      // Its hat may touch the foot of the tile above, but not where there is room beside those words.
-      const clear = !t.above ? ok : ok.filter(function (p) { return !t.above.some(function (k) { return hits([HAT[0] + p[0], HAT[1] + p[1], HAT[2] + p[0], HAT[3] + p[1]], k); }); });
-      if (ok.length) out.push({ at: at, places: clear.length ? clear : ok });
+    const fits = function (at, p, also) {
+      return covers(at, p[0], p[1], t.stage).every(function (r) { return r[0] >= -t.left && r[2] <= t.w + t.right && r[1] >= -t.up && !t.text.concat(also || []).some(function (k) { return hits(r, k); }); });
+    };
+    // rows: the places to try, the best first: only the first of them that has room anywhere counts.
+    const add = function (at, rows, also, spare) {
+      const places = rows.reduce(function (a, r) { return a.length ? a : r.filter(function (p) { return fits(at, p, also); }); }, []);
+      if (places.length) out.push(Object.assign({ at: at, places: places }, spare ? { spare: true } : {}));
     };
     const row = function (y) { return across.map(function (x) { return [x, y]; }); }, col = function (x) { return down.map(function (y) { return [x, y]; }); };
-    if (!t.special && t.one && t.ground !== null) add('in', row(t.ground - 34), t.words);
-    add('sit', row(t.phone ? -6 : -20)); // a phone's column scrolls: nothing may stand out above its first tile
-    if (!(t.phone && t.first)) add('peek', row((t.phone ? -23 : -24) - (t.special ? 4 : 0))); // a phone's tiles stand 1px closer, a Special Job's 4px further apart
-    if (t.phone) {
-      // A narrow phone's tile can have its top row full of words: then rather over its drawing than over those, or nowhere.
-      if (t.ground !== null && !out.some(function (o) { return o.at === 'in'; })) { add('in', row(t.ground - 32)); if (out.length && out[out.length - 1].at === 'in') out[out.length - 1].spare = true; }
-      return out;
+    if (!t.special && t.one && t.ground !== null) add('in', [row(t.ground - 34), row(t.ground - 32)], t.drawing);
+    // A phone's column scrolls: nothing may stand out above its first tile, so there it sits a little lower if its hat needs it.
+    add('sit', t.phone ? [row(-6), row(-4), row(-2)] : [row(-20)]);
+    if (!(t.phone && t.first)) add('peek', [row((t.phone ? -23 : -24) - (t.special ? 4 : 0))]); // a phone's tiles stand 1px closer, a Special Job's 4px further apart
+    if (!t.phone) {
+      // Feet on the tile's side; a tall hat moves it in, a few px, so that it ends before the next column's tiles.
+      const side = [0, 2, 4, 6, 8, 10];
+      add('wall', side.map(function (d) { return col(t.w - 13 - d); }));
+      if (t.stage === 'ce') add('wall-left', side.map(function (d) { return col(d - 32); }));
+      if (t.first) add('top', [row(-35)]);
+      if (t.last) add('under', [row(t.h - 9)]);
     }
-    if (t.right >= 33 - TOP) add('wall', col(t.w - 13));
-    if (t.stage === 'ce' && t.left >= 33.5) add('wall-left', col(-32)); // Tally's antenna ends 1px above its box
-    if (t.first) add('top', row(-35));
-    if (t.last) add('under', row(t.h - 9), [[t.w / 2 - 40, t.h, t.w / 2 + 40, t.h + 60]]); // beside the open slot's words
+    // Narrow tiles can be full of words at the top and the foot: then it stands in front of the
+    // drawing or the work bar, wherever on the tile it has room, the nearest to the ground line first.
+    const high = []; for (let y = 0; y <= t.h - 40; y += 2) high.push(y);
+    high.sort(function (a, b) { return Math.abs(a - t.ground + 34) - Math.abs(b - t.ground + 34); });
+    if (t.ground !== null && !out.some(function (o) { return o.at === 'in'; })) add('in', [t.ground - 34, t.ground - 30, t.foot - 40].concat(high).map(row), null, true);
     return out;
   }
   function family(at) { return at === 'wall-left' ? 'wall' : at; }

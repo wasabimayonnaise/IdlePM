@@ -502,14 +502,17 @@
   // Whole years of one Project: after a won year, the tree's Q4 close (opts.tree), Start Year N+1 and its opening pick.
   function playYears(E, config, opts) {
     const pol = opts.policy || PRESETS[opts.strategy || 'passive'];
-    const s = E.newRun(config, { seed: opts.seed, seeds: opts.seeds });
-    if (opts.setup) opts.setup(s); // a test's own starting state (e.g. abilities owned from the start)
-    const ctx = { t: 0, log: [], closes: [], diag: null, seed: opts.seed || 1 }, years = [];
-    for (let y = 1; y <= (opts.years || 1); y++) {
+    // opts.resume: the { state, ctx, years } an opts.afterYear hook was given after a won year, to play on from there.
+    const from = opts.resume, s = from ? from.state : E.newRun(config, { seed: opts.seed, seeds: opts.seeds });
+    if (opts.setup && !from) opts.setup(s); // a test's own starting state (e.g. abilities owned from the start)
+    const ctx = from ? from.ctx : { t: 0, log: [], closes: [], diag: null, seed: opts.seed || 1 }, years = from ? from.years : [];
+    if (from) E.startNextYear(s);
+    for (let y = years.length + 1; y <= (opts.years || 1); y++) {
       openingPick(E, s, pol.opening);
       playWeeks(E, s, pol, opts, config.months.length * s.config.weeksPerMonth, ctx);
       const won = E.fiscalYearView(s).won;
       years.push({ year: s.year, won: won, raw: E.fiscalYearView(s).raw, goal: E.fiscalYearView(s).target });
+      if (opts.afterYear) opts.afterYear({ state: s, ctx: ctx, years: years });
       if (!won || y === opts.years) break;
       E.startNextYear(s); // the Q4 close already ran in playWeeks (week 48, from the year result)
     }

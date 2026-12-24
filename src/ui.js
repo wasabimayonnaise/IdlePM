@@ -794,7 +794,10 @@
     $('board').querySelectorAll('.stage-work').forEach(function (work) {
       if (!work.offsetWidth) return; // another phone tab
       const els = Array.from(work.querySelectorAll(':scope > .job')), bots = els.map(robotOf);
-      const key = view + els.map(function (el, i) { return '|' + el.dataset.job + (bots[i] ? ':' + bots[i].dataset.fit : ''); }).join('');
+      if (!bots.some(Boolean)) { work.robotKey = ''; return; }
+      // What the tiles say counts too, a figure as wide as any other: longer words can need a robot's place.
+      const says = function (e) { return e ? e.textContent.replace(/\d/g, '0') : ''; }, col = work.closest('.col');
+      const key = view + says(col.querySelector('.col-head')) + els.map(function (el, i) { return '|' + el.dataset.job + (bots[i] ? ':' + bots[i].dataset.fit : '') + says(el.querySelector('.tile')); }).join('') + '|' + (isPhone() ? '' : says(work).length);
       if (work.robotKey === key && !bots.some(function (b) { return b && b.dataset.at === undefined; })) return;
       work.robotKey = key;
       const at = function (i) { return bots[i].dataset.robot + ':' + els[i].dataset.job; };
@@ -813,20 +816,33 @@
     b.style.cssText = 'left:' + spot.x + 'px;top:' + spot.y + 'px;width:' + RBC.size + 'px;height:' + RBC.size + 'px';
     if (b.art !== art) { b.art = art; b.innerHTML = RB.svg(b.dataset.robot, look, spot.at === 'peek'); }
   }
-  // A tile as src/robots.js sees it: its size, the boxes no robot may cover, and the room beside it.
+  // Every text in an element, as boxes round its letters (a line box has room above its capitals and below its baseline).
+  function textBoxes(root) {
+    const out = [], walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) {
+      if (!walk.currentNode.data.trim() || walk.currentNode.parentElement.closest('.sr-only, .robot')) continue;
+      const r = document.createRange(); r.selectNodeContents(walk.currentNode);
+      Array.from(r.getClientRects()).forEach(function (q) { if (q.width) out.push({ left: q.left - 2, right: q.right + 2, top: q.top + q.height * .15, bottom: q.bottom - q.height * .08 }); });
+    }
+    return out;
+  }
+  // A tile as src/robots.js sees it: its size, every text in reach, and the room round it.
   function tileRoom(el, b) {
     const tile = el.querySelector('.tile'), o = tile.getBoundingClientRect(), k = o.width / tile.offsetWidth || 1; // a pressed tile is a little smaller
     const box = function (r) { return [(r.left - o.left) / k, (r.top - o.top) / k, (r.right - o.left) / k, (r.bottom - o.top) / k]; };
-    const boxes = function (q, trim) { return Array.from(el.querySelectorAll(q)).map(function (e) { const x = box(e.getBoundingClientRect()); return [x[0] - 2, x[1] + trim, x[2] + 2, x[3] - trim / 3]; }); };
-    const words = function (e) { const r = document.createRange(); r.selectNodeContents(e); return box(r.getBoundingClientRect()); };
     const draw = el.querySelector('.t-draw'), d = draw && box(draw.getBoundingClientRect()), mid = d && (d[0] + d[2]) / 2, sv = tile.classList.contains('sp'), fit = b.dataset.fit.split(' ');
     const info = el.querySelector('.tile-info'), i = info.offsetWidth ? box(info.getBoundingClientRect()) : null; // its ring, not its touch area
-    const up = el.previousElementSibling && el.previousElementSibling.matches('.job') ? el.previousElementSibling : null, col = el.closest('.col'), next = col.nextElementSibling, n = next && next.getBoundingClientRect(), board = $('board').getBoundingClientRect(); // a narrow desktop's board scrolls sideways and clips
-    return { stage: b.dataset.robot, w: tile.offsetWidth, h: tile.offsetHeight, phone: isPhone(), first: fit[0] === 'first', last: fit[1] === 'last', one: fit[2] === 'one', special: sv, ground: d ? d[1] + 15 : null,
-      keep: boxes('.tile-number', 3).concat(boxes('.tile-id, .t-hub, .t-status, .pin, .grip', 0), boxes('.sp-strip > *', 2), i ? [[i[0] + 11, i[1] + 11, i[2] - 11, i[3] - 11]] : []),
-      above: up ? Array.from(up.querySelectorAll('.t-hub, .t-status')).map(function (e) { return box(e.getBoundingClientRect()); }) : null,
-      words: d ? [words(el.querySelector('.t-name')), [mid - 21, d[1], mid + 21, d[3]]] : [],
-      left: o.left - board.left + $('board').scrollLeft, right: (n && n.width ? n.left + 19 : board.right) - o.right }; // 19: the next trough's edge and its tiles' own margin
+    const col = el.closest('.col'), work = el.parentElement, phone = isPhone(), next = col.nextElementSibling, n = next && next.getBoundingClientRect(), board = $('board').getBoundingClientRect(); // a narrow desktop's board scrolls sideways and clips
+    const near = [el, el.previousElementSibling, fit[0] === 'first' && !phone ? col.querySelector('.col-head') : null];
+    if (fit[1] === 'last') for (let e = el.nextElementSibling, m = 0; e && m < 3; e = e.nextElementSibling, m++) near.push(e);
+    else near.push(el.nextElementSibling);
+    const foot = el.querySelector('.t-foot'), nextPad = n && n.width ? parseFloat(getComputedStyle(next.querySelector('.trough, .bin') || next).paddingLeft) || 0 : 0;
+    return { stage: b.dataset.robot, w: tile.offsetWidth, h: tile.offsetHeight, phone: phone, first: fit[0] === 'first', last: fit[1] === 'last', one: fit[2] === 'one', special: sv, ground: d ? d[1] + 15 : null,
+      foot: foot ? box(foot.getBoundingClientRect())[1] : d ? d[3] : null,
+      text: near.filter(Boolean).reduce(function (a, e) { return a.concat(textBoxes(e)); }, []).map(box).concat(Array.from(el.querySelectorAll('.pin, .grip')).concat(near[2] ? Array.from(near[2].querySelectorAll('.ab-auto')) : []).map(function (e) { return box(e.getBoundingClientRect()); }), i ? [[i[0] + 11, i[1] + 11, i[2] - 11, i[3] - 11]] : []),
+      drawing: d ? [[mid - 21, d[1], mid + 21, d[3]]] : [],
+      // Beside it: up to the next column's tiles, which are drawn over it. Above it: a phone's column scrolls and cuts off what stands out.
+      left: o.left - board.left + $('board').scrollLeft, right: (n && n.width ? n.left + nextPad - 2 : board.right) - o.right, up: phone ? o.top - work.getBoundingClientRect().top + work.scrollTop : 999 };
   }
   // One swing for each automatic click that lands; a new one replaces the one before.
   function swingRobot(b) {
@@ -1278,18 +1294,58 @@
     const up = function (id) { const j = E.jobById(state, id); return !!j && j.special === 'golden'; };
     ST.onFollowUp(state, source, also.reduce(function (a, x) { return a + x.workDays; }, r.workDays), Date.now(), clickWindow);
     if (!follow || !follow.offsetParent) return; // a phone shows another milestone
+    if (source === 'held') { // each in the free band of its own card
+      heldNumber(follow, hitText(r));
+      also.forEach(function (x) { const el = workingTile(x.jobId); if (el) heldNumber(el, hitText(x)); });
+      return;
+    }
     // Position before render(): a finished stage can move the card to another column.
     const text = hitText(r), damage = r.hit ? (up(r.jobId) ? 'gold' : 'hit') : '';
     const pop = at ? showBubble(text, at.x, at.y, false, damage, multEdge(follow)) : bubbleAtCard(follow, text, false, damage);
+    const pops = [pop];
     const hit = damage && pop && { x: parseFloat(pop.style.left), y: at ? at.y : parseFloat(pop.style.top) };
     if (hit && damage === 'gold') goldHits[r.jobId] = hit; else if (hit) bossHit = hit;
-    also.forEach(function (x) { const el = workingTile(x.jobId); if (el) bubbleAtCard(el, hitText(x), false, x.hit ? (up(x.jobId) ? 'gold' : 'hit') : ''); });
+    also.forEach(function (x) { const el = workingTile(x.jobId); if (el) pops.push(bubbleAtCard(el, hitText(x), false, x.hit ? (up(x.jobId) ? 'gold' : 'hit') : '')); });
+    if (hold) { hold.pops = pops.filter(Boolean); hold.pops.forEach(underHead); } // this press may become a hold
+  }
+  // A number on its way up stays under the milestone's name and status line.
+  const NUMBER_RISE = 36; // styles.css fx-rise
+  function underHead(el) {
+    const x = parseFloat(el.style.left), head = Array.from($('board').querySelectorAll('.col-head')).map(function (h) { return h.getBoundingClientRect(); }).find(function (h) { return h.width && x >= h.left && x <= h.right; });
+    if (head) el.style.top = Math.max(parseFloat(el.style.top), head.bottom + 4 + NUMBER_RISE + el.offsetHeight) + 'px';
+  }
+  // The numbers of held clicks rise inside the held card, in the band between the Job's name and its bottom row: in as many lanes
+  // as fit side by side, one lane after the other, and just fast enough that a number has made room when the next one starts in
+  // its lane. So they never meet at 5 a second, and never leave the card.
+  const HELD_LINE = 14, HELD_ROOM = 19, HELD_LONGEST = 900; // px high (styles.css .fx-bubble.held); px between two in a lane; ms
+  let heldBands = {}; // Job -> { box, until, n, last: each lane's last number, when }
+  const meets = function (a, b) { return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom; };
+  function bandsNow() { const now = Date.now(); return Object.keys(heldBands).map(function (id) { return heldBands[id]; }).filter(function (b) { return b.until > now; }); }
+  // Where a rising number passes. A number of an automatic click that would cross a band in use is not shown (its robot still swings).
+  function pathOf(el) { const x = parseFloat(el.style.left), y = parseFloat(el.style.top), w = el.offsetWidth / 2; return { left: x - w, right: x + w, top: y - el.offsetHeight - NUMBER_RISE, bottom: y }; }
+  function heldNumber(tile, text) {
+    const id = tile.dataset.followUp, name = tile.querySelector('.t-name').getBoundingClientRect(), foot = tile.querySelector('.t-foot'), o = tile.getBoundingClientRect(), rules = E.holdRules(state), now = Date.now();
+    const box = { left: o.left + 4, right: o.right - 4, top: name.bottom + 1, bottom: foot ? foot.getBoundingClientRect().top - 1 : o.bottom - 8 };
+    const b = heldBands[id] && heldBands[id].until > now ? heldBands[id] : { n: 0, last: [] };
+    if (!text || bubbles.some(function (el) { return el.classList.contains('reveal') && meets(pathOf(el), box); })) return; // what a Job has just shown comes first
+    if (hold && hold.pops) { hold.pops.forEach(removeBubble); hold.pops = null; }
+    bubbles.filter(function (el) { return el.classList.contains('auto') && meets(pathOf(el), box); }).forEach(removeBubble);
+    const el = document.createElement('div');
+    el.className = 'fx-bubble held'; el.dataset.test = 'held-bubble'; el.textContent = text; fxLayer.appendChild(el);
+    const lanes = Math.max(1, Math.min(3, Math.floor((box.right - box.left) / (el.offsetWidth + 8)))), lane = b.n % lanes, wide = (box.right - box.left) / lanes, rise = Math.max(0, box.bottom - box.top - HELD_LINE);
+    const life = Math.min(HELD_LONGEST, rise / HELD_ROOM * lanes * 1000 / rules.perSecond);
+    if (b.last[lane] && now - b.last[lane].at < b.last[lane].room * .8) removeBubble(b.last[lane].el); // a page that was held up
+    el.style.left = Math.round(box.left + wide * (lane + .5)) + 'px'; el.style.top = Math.round(box.bottom) + 'px';
+    el.style.setProperty('--rise', -Math.round(rise) + 'px'); if (!reducedMotion()) el.style.animationDuration = Math.round(life) + 'ms';
+    b.last[lane] = { el: el, at: now, room: life * HELD_ROOM / Math.max(1, rise) }; b.n++; b.box = box; b.until = now + HELD_LONGEST; heldBands[id] = b;
+    FB.pushCapped(bubbles, el).forEach(function (old) { old.remove(); });
+    el.addEventListener('animationend', function () { removeBubble(el); }); setTimeout(function () { removeBubble(el); }, 1500);
   }
   const workingTile = function (jobId) { return $('board').querySelector('[data-follow-up="' + jobId + '"]'); };
 
   // ---------- holding (Build 22, Steady Hand; the rules: design/hold-and-robots.md) ----------
   // A press that stays down on a working Job goes on clicking it: the press is a click of its own as it lands, and after
-  // waitMs the held clicks follow (engine heldClick: they only do work). The hold belongs to the Job, wherever its tile is.
+  // waitMs the held clicks follow (engine heldClick: half a click each, and they only speed up the Job). The hold belongs to the Job, wherever its tile is.
   // { state, by: a pointerId or 'key', job, stage, x, y, live: held clicks are landing (the outline), at: the next one is due, timer }
   let hold = null;
   let keyDown = null; // the key pressed on a Job tile, until it is let go
@@ -3902,6 +3958,7 @@
     const box = card && card.getBoundingClientRect();
     r.entry.el = box && box.width > 0 ? bubbleAtCard(card, text, true, !hitJob ? '' : hitJob.special === 'golden' ? 'gold' : 'hit') : null;
     if (r.entry.el && bot && !bot.hidden && bot.offsetWidth) { r.entry.el.classList.add('from-robot'); besideRobot(bot, r.entry.el); }
+    if (r.entry.el && bandsNow().some(function (b) { return meets(pathOf(r.entry.el), b.box); })) { removeBubble(r.entry.el); r.entry.el = null; }
   });
   let lastBeat = 0;
   function tick() {

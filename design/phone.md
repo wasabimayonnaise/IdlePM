@@ -44,7 +44,7 @@ References (plain HTML, open directly in a browser):
 
 **Touch.**
 - Tap a tile: Follow Up, as on desktop. It counts when the finger lands (Build 20): a finger that slides a little and a second thumb both count, and so does the landing of a long press or a swipe that starts on a tile (once).
-- Long-press an active tile: show its details. This replaces the hover tooltip. Once **Steady Hand** is owned *(22.0)* a long press on a working tile holds it instead (`hold-and-robots.md`): after 0.3 s it clicks on by itself until the finger lifts, moves more than 24 px, or a popup opens. Queued tiles keep the long press.
+- Long-press an active tile: show its details. This replaces the hover tooltip. Once **Steady Hand** is owned *(22.0)* a long press on a working tile holds it instead (`hold-and-robots.md`): after 0.3 s it clicks on by itself, each held click worth half a click, until the finger lifts, moves more than 24 px, or a popup opens. Queued tiles keep the long press.
 - **Robot helpers** *(22.0)* are 46 px here too, in three spots only: sitting inside the top edge, peeking over it (not on the column's first tile, where the scroll area would cut it off) and on the drawing's ground line. Where a narrow phone's top row is full (a returned Job with its "i" and grip), the robot stands over the drawing instead.
 - The round **"i"** beside the Job number of a working tile *(22.0; any `pointer: coarse` screen)* opens the same details, before and after Steady Hand. Its ring is 18 px, its touch area 44 px, and it is never a click.
 - Queued tiles: hold, then drag. Only while paused. The column auto-scrolls when the dragged tile nears its top or bottom edge. A plain swipe still scrolls.

@@ -48,7 +48,8 @@ Shape pattern on every map:
 
 **Construction's side branch (22.0).** Its line A splits after its second upgrade: ○ □ then the main line (▷ ⬡ ○ ▷ ◎, same positions and prices as before) and □ ◎: **Steady Hand** and **Next in Line** (`hold-and-robots.md`). That map has 29 unlocks too, 139 in all.
 
-- Steady Hand has 4 levels and Next in Line 1, never more (`maxLevel`).
+- Steady Hand has 4 levels and Next in Line 1, never more (`maxLevel`). A held click counts for half a click.
+- **Labels and rings:** every label keeps a small clear gap (about 2 to 4 px) from every ring, its own when selected too.
 - Prices are the normal ones for their positions (3 and 4 along the line). After the node, Tool Trailer and Foreman Calls (1,000 + 990 + 1,630), Steady Hand's first level costs **2,700**: 6,320 together. Next in Line costs 10 × 900 × 1.5³ before the ×1.1 per level owned.
 
 ### Line A's second amplifier

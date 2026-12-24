@@ -643,6 +643,7 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 /* Special Jobs' effects (src/specialfx.js): damage numbers, sparks, pieces, the band and the stamp. */
 .fx-bubble.reveal { animation-duration: 1.8s; } /* what a Job has just shown: long enough to read */
 .fx-bubble.from-robot:not(.hit) { font-size: 11px; line-height: 12px; }
+.fx-bubble.held { font-size: 14px; line-height: 14px; color: #fff; text-shadow: 1px 1px 0 var(--bg-000), -1px -1px 0 var(--bg-000), 1px -1px 0 var(--bg-000), -1px 1px 0 var(--bg-000), 0 0 6px var(--bg-000); animation: fx-held .9s linear forwards; } /* ui.js heldNumber sets its rise and its time */
 .fx-bubble.hit { color: #fff; text-shadow: 2px 2px 0 var(--on-brand), -1px -1px 0 var(--on-brand), 1px -1px 0 var(--on-brand), -1px 1px 0 var(--on-brand); animation: fx-hit .48s ease-out forwards; }
 .fx-bubble.hit.gold { color: var(--gold); }
 .fx-bubble.hit.auto { color: var(--brand-light); font-size: 16px; animation: fx-rise .9s ease-out forwards; }
@@ -667,6 +668,7 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .sfx-stamp small { display: block; margin-top: 10px; font: 700 clamp(15px, 1.9vw, 25px)/1.2 var(--font-mono); letter-spacing: .02em; color: var(--gold); }
 .sfx-ring { outline: 3px solid var(--brand-light); outline-offset: 2px; }
 .sfx-slide > .qtile { background: var(--bg-300); color: var(--ink); box-shadow: 0 0 0 2px var(--brand-light), var(--press); }
+@keyframes fx-held { from { opacity: 1; transform: translate(-50%, -100%); } 75% { opacity: 1; } to { opacity: 0; transform: translate(-50%, calc(-100% + var(--rise, 0px))); } }
 @keyframes fx-rise { from { opacity: 1; transform: translate(-50%, -100%); } to { opacity: 0; transform: translate(-50%, calc(-100% - 36px)); } }
 
 /* ---------- shared tooltip (perks, tiles, goal bar, chart months) ---------- */

@@ -2215,7 +2215,7 @@
           eq(rb.length + '|' + rb[0].ids.join(',') + '|' + ('tag' in rb[0]) + '|' + (rb[0].path.match(/M/g) || []).length + '=' + (rb[0].path.match(/Z/g) || []).length + '=' + rb[0].loops.length,
             '1|' + n.span.join(',') + '|false|' + rb[0].loops.length + '=' + rb[0].loops.length + '=' + rb[0].loops.length,
             n.id + ' ' + k + ': one unbroken boundary round exactly the upgrades it raises, with no tag');
-          d.labels.push({ id: c.label.text, box: c.label.box });
+          d.labels.push({ id: c.label.text, box: c.label.box, ink: c.label.ink });
           eq(TT.checkDrawing(d).join('; '), '', st + ' ' + k + ': the CAPS +3 label beside ' + n.id + ' touches nothing');
           const nd = L.nodes[n.id], lb = c.label.box, dx = Math.max(lb[0] - nd.x, nd.x - lb[2], 0), dy = Math.max(lb[1] - nd.y, nd.y - lb[3], 0);
           // 15.3: CAPS +3 keeps clear of the raised boundary, so where the boundary takes the nearer places it runs further out
@@ -8572,28 +8572,43 @@
     eq([1, 2, 3, 4].map(function (l) { s.tree.levels[STEADY] = l; return E.holdRules(s).perSecond; }).join(), '2,3,4,5'); eq(E.holdRules(s).next, false); s.tree.levels[NEXT] = 1; eq(E.holdRules(s).next, true);
     eq(E.holdRules(s).waitMs + ' ' + E.holdRules(s).slip, '300 24'); s.config.hold.perSecond[3] = 6; eq(E.holdRules(s).perSecond, 6);
   });
-  test('holding: a held click is the player\'s own click: the same work, click upgrades and cards included, in every milestone and at every speed', function () {
+  test('holding: a held click takes off half of what a real click would at that moment, click upgrades included, in every milestone and at every speed', function () {
     ['ce', 'design', 'permit', 'construction', 'activation'].forEach(function (st) { [SLOW, MEDIUM, FAST].forEach(function (sp) {
       const make = function () { const s = holdGame([{ id: 'A', work: { ce: 40 } }], own1), j = E.jobById(s, 'A'); s.tree.levels[TT.nodes(st).find(function (n) { return n.effect.type === 'click'; }).id] = 2; s.timeSpeed = sp;
         if (st !== 'ce') { j.stage = st; if (st === 'design' || st === 'permit') j.cur = { work: 40, progress: 0, active: true }; else { j.cur = null; j.h = [{ work: 40, progress: 0, active: true, done: false }]; } } return s; };
-      const a = make(), b = make(), ra = E.followUp(a, 'A', T0, st), rb = E.heldClick(b, 'A', T0, st); eq(rb.ok, true, st + ' ' + rb.reason); near(rb.workDays, ra.workDays, st + ' at ' + sp); near(rb.workDays, 0.01 * sp * 1.2, st); }); });
+      const a = make(), b = make(), ra = E.followUp(a, 'A', T0, st), rb = E.heldClick(b, 'A', T0, st); eq(rb.ok, true, st + ' ' + rb.reason); near(ra.workDays, 0.01 * sp * 1.2, st + ': the real click'); near(rb.workDays, ra.workDays / 2, st + ' at ' + sp); near(E.jobById(b, 'A').h ? E.jobById(b, 'A').h[0].progress : E.jobById(b, 'A').cur.progress, ra.workDays / 2, 'and that is what comes off'); }); });
+  });
+  test('holding: the half is one number of the run\'s config; with click cards too it is half of the whole; the press, later real clicks and automatic clicks stay as they were', function () {
+    eq(PM.config.hold.heldClickWorth, 0.5); const HALF = PM.config.hold.heldClickWorth;
+    const s = holdGame([{ id: 'A' }, { id: 'B' }], own1); s.config.cardFamilies = clone(PM.config.cardFamilies); s.tree.levels[TT.nodes('ce').find(function (n) { return n.effect.type === 'click'; }).id] = 2;
+    const card = s.config.cardFamilies.find(function (f) { return (f.stage === 'ce' || !f.stage) && (f.effects || []).some(function (e) { return e.type === 'clickPct' || e.type === 'clickTimes'; }); }); if (card) s.equipped.push({ familyId: card.id, rarity: 'S' });
+    const real = E.followUpView(s, 'A').workDays; assert(real > 0.01, 'boosted: ' + real);
+    // The press is a real click, whole, as it was without Steady Hand; the repeats are half; a real click after them is whole again.
+    near(E.followUp(s, 'A', T0, 'ce').workDays, real, 'the first press'); near(E.heldClick(s, 'A', T0, 'ce').workDays, real * HALF); near(E.heldClick(s, 'A', T0, 'ce').workDays, real * HALF); near(E.followUp(s, 'A', T0, 'ce').workDays, real, 'and the next real click'); near(E.jobById(s, 'A').cur.progress, real * (2 + 2 * HALF));
+    const was = clone(s); was.tree.levels[STEADY] = 0; near(E.followUp(was, 'B', T0, 'ce').workDays, E.followUp(s, 'B', T0, 'ce').workDays, 'Steady Hand changes no real click');
+    s.config.hold.heldClickWorth = 0.25; near(E.heldClick(s, 'A', T0, 'ce').workDays, real / 4, 'the run\'s own number');
+    // Less work left than half a click: only that comes off.
+    const j = E.jobById(s, 'A'); j.cur.progress = j.cur.work - real / 10; near(E.heldClick(s, 'A', T0, 'ce').workDays, real / 10);
+    // Automatic clicks: the same work on the same clock, whatever a held click is worth.
+    const auto = function (worth, lv) { const g = holdGame([{ id: 'A' }], lv ? own1 : {}); g.config.hold.heldClickWorth = worth; TT.nodes('ce').filter(function (d) { return d.effect && d.effect.type === 'auto'; }).forEach(function (d) { g.tree.levels[d.id] = 2; }); const seen = []; E.onAutoClick(function (ev) { if (ev.state === g) seen.push(ev.workDays); }); E.advance(g, E.weekMs(g) / 5); E.onAutoClick(null); return seen; };
+    const a1 = auto(0.5, 1), a2 = auto(1, 0); assert(a1.length > 3, 'some land: ' + a1.length); eq(JSON.stringify(a1), JSON.stringify(a2)); near(a1[0], 0.01, 'each a whole click at the slow speed');
   });
   test('holding: held clicks never take HP from an Escalation; without HP left they speed it up', function () {
     const s = holdGame([{ id: 'A' }, { id: 'B' }], own1), j = boss(s, 'A', 50), was = JSON.stringify([j.hp, j.cur, s.special]);
     for (let i = 0; i < 20; i++) eq(E.heldClick(s, 'A', T0, 'ce').ok, false); eq(JSON.stringify([j.hp, j.cur, s.special]), was, 'nothing about it changed'); eq(E.heldState(s, 'A', 'ce'), 'wait');
-    assert(E.followUp(s, 'A', T0, 'ce').hit > 0, 'a real click hits'); j.hp.ce.left = 0; eq(E.heldState(s, 'A', 'ce'), 'work'); const r = E.heldClick(s, 'A', T0, 'ce'); eq(r.ok, true); near(r.workDays, 0.01); eq(r.hit, undefined);
+    assert(E.followUp(s, 'A', T0, 'ce').hit > 0, 'a real click hits'); j.hp.ce.left = 0; eq(E.heldState(s, 'A', 'ce'), 'work'); const r = E.heldClick(s, 'A', T0, 'ce'); eq(r.ok, true); near(r.workDays, 0.005); eq(r.hit, undefined);
   });
   test('holding: held clicks never raise a Golden Job\'s multiplier; at its full multiplier they speed it up', function () {
     const s = holdGame([{ id: 'A' }], own1), full = PM.config.special.golden.meter, j = gold(s, 'A', 100);
     for (let i = 0; i < 20; i++) eq(E.heldClick(s, 'A', T0, 'ce').ok, false); eq(j.meter, 100); near(j.cur.progress, 0); assert(E.followUp(s, 'A', T0, 'ce').hit > 0 && j.meter > 100);
-    j.meter = full; const r = E.heldClick(s, 'A', T0, 'ce'); eq(r.ok, true); near(r.workDays, 0.01); eq(j.meter, full);
+    j.meter = full; const r = E.heldClick(s, 'A', T0, 'ce'); eq(r.ok, true); near(r.workDays, 0.005); eq(j.meter, full);
   });
   test('holding: Redline Party passes a held click on as work only', function () {
     const party = PM.config.cardFamilies.find(function (f) { return (f.effects || []).some(function (e) { return e.type === 'chain'; }); }), stage = party.stage;
     const make = function () { const s = holdGame([{ id: 'A' }, { id: 'B' }, { id: 'C' }, { id: 'D' }], own1); s.config.cardFamilies = clone(PM.config.cardFamilies); s.equipped.push({ familyId: party.id, rarity: 'S' });
       s.jobs.forEach(function (j) { j.stage = stage; j.cur = { work: 40, progress: 0, active: true }; }); return s; };
     const s = make(), hp = boss(s, 'B', 50), up = gold(s, 'C', 100); eq(E.cardSum(s, 'click', 'chain', stage) >= 3, true, 'it reaches three more Jobs');
-    const r = E.heldClick(s, 'A', T0, stage); eq(r.ok, true, r.reason); assert(r.workDays > 0); eq((r.also || []).map(function (x) { return x.jobId; }).join(), 'D', 'only the normal Job gets it'); assert(E.jobById(s, 'D').cur.progress > 0);
+    const r = E.heldClick(s, 'A', T0, stage); eq(r.ok, true, r.reason); assert(r.workDays > 0); eq((r.also || []).map(function (x) { return x.jobId; }).join(), 'D', 'only the normal Job gets it'); near(r.also[0].workDays, r.workDays, 'half a click there too'); near(E.jobById(s, 'D').cur.progress, r.workDays);
     eq(hp.hp[stage].left, 50); eq(up.meter, 100); near(hp.cur.progress, 0); near(up.cur.progress, 0);
     hp.hp[stage].left = 0; up.meter = PM.config.special.golden.meter; const r2 = E.heldClick(s, 'A', T0, stage); eq(r2.also.map(function (x) { return x.jobId + (x.hit ? '!' : ''); }).sort().join(), 'B,C,D', 'with nothing to hit they all get work'); eq(up.meter, PM.config.special.golden.meter);
     const t = make(); boss(t, 'B', 50); gold(t, 'C', 100); eq(E.followUp(t, 'A', T0, stage).also.map(function (x) { return x.jobId + (x.hit ? '!' : ''); }).sort().join(), 'B!,C!,D', 'a real click still hits them');
@@ -8614,14 +8629,18 @@
     const s = treeGame(null, null, 1e6); eq(TT.canBuy(s, STEADY).reason, 'Needs Foreman Calls first.'); ownPath(s, 'construction-foreman-calls'); eq(TT.cost(s, STEADY), 2700, '900 x 1.5^2 x 1.1^3, as any square at its position');
     for (let i = 1; i <= 4; i++) eq(E.buyUnlock(s, STEADY).level, i); eq(E.buyUnlock(s, STEADY).ok, false, 'never a 5th'); eq(E.buyUnlock(s, NEXT).level, 1); eq(E.buyUnlock(s, NEXT).ok, false, 'one level');
     s.tree.levels['construction-start'] = 3; eq(TT.cap(s, STEADY) + ',' + TT.cap(s, NEXT), '4,1', 'nothing raises them'); eq(TT.node('construction-second-crew-truck').needs, 'construction-foreman-calls');
-    assert(/2, 3, 4, then 5 times a second/.test(TT.effectText(TT.node(STEADY), s)), TT.effectText(TT.node(STEADY), s)); eq(TT.effectText(TT.node(NEXT), s), 'When the Job you are holding leaves the milestone, your hold moves on to the next working Job there.');
+    eq(TT.effectText(TT.node(STEADY), s), 'Press and hold on a working Job, in any milestone, to keep clicking it: 2, 3, 4, then 5 times a second. A held click counts for half a click. It speeds up the Job but doesn\'t hit Special Jobs.'); eq(TT.effectText(TT.node(NEXT), s), 'When the Job you are holding leaves the milestone, your hold moves on to the next working Job there.');
   });
   // ---------- Build 22: the robot helpers (src/robots.js; design/hold-and-robots.md, section 4) ----------
   const RB = PM.robots, STAGES5 = ['ce', 'design', 'permit', 'construction', 'activation'];
-  // A tile as the page describes it: 200 x 113 with its words, on a desktop; o: what differs.
+  // A tile as the page describes it: 200 x 113 with its words, the card above and the card or open slot below, on a desktop where
+  // the next column's tiles start 30px further on; o: what differs. name, hub, status, above: how wide the words are.
   function robotTile(o) {
-    return Object.assign({ stage: 'ce', w: 200, h: 113, phone: false, first: false, last: false, special: false, one: true, ground: 65, left: 34, right: 40,
-      keep: [[9, 12, 63, 22], [154, 10, 193, 26], [9, 96, 80, 106], [110, 96, 193, 106]], words: [[9, 31, 110, 46], [79, 50, 121, 76]] }, o);
+    o = Object.assign({ w: 200, name: 100, hub: 71, status: 83, above: [71, 63], first: false, last: false, phone: false }, o);
+    const w = o.w, gap = o.phone ? 7 : 8, foot = function (y, l) { return [[9, y, 9 + l[0], y + 9], [w - 7 - l[1], y, w - 7, y + 9]]; };
+    const text = [[7, 13, 65, 21], [w - 46, 10, w - 5, 26], [7, 32, 11 + o.name, 46]].concat(foot(97, [o.hub, o.status]), o.first ? (o.phone ? [] : [[60, -80, 140, -52]]) : foot(97 - 113 - gap, o.above),
+      o.last ? [[w / 2 - 38, 113 + gap + 15, w / 2 + 38, 113 + gap + 24], [24, 113 + 62, 70, 113 + 71]] : [[7, 113 + gap + 13, 65, 113 + gap + 21], [w - 46, 113 + gap + 10, w - 5, 113 + gap + 26]]);
+    return Object.assign({ stage: 'ce', h: 113, special: false, one: true, ground: 65, foot: 95, left: o.phone ? 20 : 38, right: o.phone ? 10 : 30, up: o.phone ? (o.first ? 10 : 130) : 999, text: text, drawing: [[w / 2 - 21, 50, w / 2 + 21, 76]] }, o);
   }
   test('robots: one per milestone, named in its auto-clicker upgrade\'s text and in no other unlock, ability or card', function () {
     eq(STAGES5.map(RB.nameOf).join(), 'Tally,Dot,Stamp,Rivet,Blink');
@@ -8657,14 +8676,30 @@
     eq(on(), ''); own('auto'); eq(on(), 'A'); own('autoSecond'); eq(on(), 'A,B'); own('autoAll'); eq(on(), 'A,B,C');
     g.config.cardFamilies = PM.config.cardFamilies; eq(E.autoRate(g, 'construction'), 0); g.equipped.push({ familyId: 'construction-hoverFollowUp', rarity: 'C' }); assert(E.autoRate(g, 'construction') > 0, 'Crew Check-In brings Rivet out'); eq(E.autoRate(g, 'design'), 0);
   });
-  test('robots: the spots: what a tile allows, on desktop and phone, and never over the words a robot must keep clear of', function () {
-    const at = function (o) { return RB.spots(robotTile(o)).map(function (x) { return x.at; }).join(); };
-    eq(at(), 'in,sit,peek,wall,wall-left'); eq(at({ stage: 'design' }), 'in,sit,peek,wall', 'the left side only in Capacity Engineering'); eq(at({ left: 20, right: 20 }), 'in,sit,peek', 'no room beside it');
-    eq(at({ first: true, last: true }), 'in,sit,peek,wall,wall-left,top,under'); eq(at({ one: false }), 'sit,peek,wall,wall-left', 'two housings: not on the ground line'); eq(at({ words: [[9, 31, 190, 46], [79, 50, 121, 76]] }), 'sit,peek,wall,wall-left', 'a long name'); eq(at({ special: true }), 'sit,peek,wall,wall-left');
+  // What is wrong with a robot there: '' when all of it is off every text and inside its room.
+  function robotFault(t, x, p) {
+    const c = RB.covers(x.at, p[0], p[1], t.stage), hit = t.text.find(function (k) { return c.some(function (r) { return RB.hits(r, k); }); });
+    return hit ? 'on the words at ' + hit : c.some(function (r) { return r[0] < -t.left || r[2] > t.w + t.right || r[1] < -t.up; }) ? 'cut off' : '';
+  }
+  test('robots: the spots: what a tile allows, on desktop and phone', function () {
+    const at = function (o) { return RB.spots(robotTile(o)).map(function (x) { return x.at + (x.spare ? '?' : ''); }).join(); };
+    eq(at(), 'in,sit,peek,wall,wall-left'); eq(at({ stage: 'design' }), 'in,sit,peek,wall', 'the left side only in Capacity Engineering'); eq(at({ left: 12, right: 12 }), 'in,sit,peek', 'no room beside it');
+    eq(at({ first: true, last: true, w: 230 }), 'in,sit,peek,wall,wall-left,top,under'); eq(at({ one: false }), 'sit,peek,wall,wall-left,in?', 'two housings: the ground line only if nothing else will do'); eq(at({ name: 185 }), 'sit,peek,wall,wall-left,in?', 'a long name'); eq(at({ special: true }), 'sit,peek,wall,wall-left,in?');
     eq(at({ phone: true, w: 322 }), 'in,sit,peek'); eq(at({ phone: true, w: 322, first: true, last: true }), 'in,sit', 'not over the first tile of a phone');
-    const full = { phone: true, first: true, one: false, w: 252, keep: [[0, 5, 252, 27]] }; eq(RB.spots(robotTile(full)).map(function (x) { return x.at + !!x.spare; }).join(), 'intrue', 'its top row full of words: over the drawing instead');
-    [{}, { first: true, last: true }, { special: true }, { phone: true, w: 322 }, { phone: true, w: 252, first: true }, { w: 150, keep: [[9, 12, 63, 22], [104, 10, 143, 26], [9, 96, 80, 106]] }].forEach(function (o) { const t = robotTile(o); RB.spots(t).forEach(function (x) { x.places.forEach(function (p) {
-      RB.covers(x.at, p[0], p[1]).forEach(function (r) { t.keep.forEach(function (k) { assert(!RB.hits(r, k), x.at + ' ' + p + ' over ' + k); }); }); }); }); });
+    // The card above has no gap between its words: no robot on this one's edge.
+    eq(at({ above: [90, 88] }), 'in,wall,wall-left'); STAGES5.forEach(function (st) { assert(RB.spots(robotTile({ stage: st, above: [95, 90], name: 185, one: false, right: 12, left: 5, w: 200 })).length === 1, st + ': still somewhere to stand'); });
+  });
+  test('robots: all five in every spot, on desktop and phone: no part of one (hat, antenna, tool and its whole swing) touches any card\'s words or is cut off', function () {
+    const seen = {}, bad = []; let n = 0;
+    STAGES5.forEach(function (st) { [false, true].forEach(function (phone) { (phone ? [246, 296, 322, 340] : [110, 150, 172, 200, 230, 280]).forEach(function (w) { [[71, 63], [50, 83], [80, 40]].forEach(function (above) { [60, 110, 170].forEach(function (name) { [[1, 0], [0, 0], [0, 1], [1, 1]].forEach(function (e) { [true, false].forEach(function (one) { [30, 34, 60].forEach(function (right) {
+      const t = robotTile({ stage: st, phone: phone, w: w, above: above, name: Math.min(name, w - 20), first: !!e[0], last: !!e[1], one: one, right: phone ? 10 : right });
+      RB.spots(t).forEach(function (x) { x.places.forEach(function (p) { n++; const f = robotFault(t, x, p); if (f) bad.push(st + ' ' + x.at + ' ' + p + ' ' + f); }); seen[(phone ? 'phone ' : '') + st + ' ' + x.at] = 1; });
+    }); }); }); }); }); }); }); });
+    eq(bad.slice(0, 5).join('; '), '', n + ' places'); assert(n > 10000, 'many places: ' + n);
+    STAGES5.forEach(function (st) { eq(['in', 'sit', 'peek', 'wall', 'top', 'under'].filter(function (a) { return !seen[st + ' ' + a]; }).join(), '', st + ' on a desktop'); eq(['in', 'sit', 'peek'].filter(function (a) { return !seen['phone ' + st + ' ' + a]; }).join(), '', st + ' on a phone'); }); assert(seen['ce wall-left']);
+    // Dot, as it was in 22.0: its hat on "1 HOUSING" of the card above, and on the next column.
+    const d = robotTile({ stage: 'design', above: [71, 63] }); assert(/words/.test(robotFault(d, { at: 'peek' }, [d.w - 74, -24])), 'the check sees a hat on the words above'); eq(robotFault(d, { at: 'wall' }, [d.w - 13, 30]), 'cut off', 'and one cut off by the next column');
+    assert(RB.spots(d).find(function (x) { return x.at === 'wall'; }).places.every(function (p) { return p[0] < d.w - 13; }), 'it stands a few px further in');
   });
   test('robots: a column: neighbours never share a spot, a robot stays while its spot fits, and moves when it no longer does', function () {
     const row = function (id, o, was) { return { id: 'JOB-' + id, t: robotTile(o), was: was }; }, fam = function (x) { return x.at.slice(0, 4); }; const seen = {};
@@ -8681,8 +8716,14 @@
     const s = E.newRun(PM.config, { seed: 9 }); E.pickOpening(s, 0); Object.assign(s.tree.levels, { 'construction-start': 2, 'construction-tool-trailer': 2, 'construction-foreman-calls': 3, 'construction-second-crew-truck': 1, 'construction-single-drop-crew': 2 });
     const e = JSON.parse(saveText(s)); e.version = 12; e.build = '21'; e.run.build = '21'; delete e.state.config.hold; delete e.state.config.robots; e.state.config.years.passingsGrowth = 1.25; delete e.state.stats.input.held; const was = clone(e.state);
     const p = PM.save.parseSave(JSON.stringify(e)); eq(p.ok, true, p.reason); eq(p.fromVersion, 12); eq(p.envelope.version, 13); eq(p.envelope.run.build, '21'); const now = clone(p.envelope.state);
-    eq(JSON.stringify(now.config.hold), JSON.stringify(PM.config.hold)); eq(now.stats.input.held, 0); eq(JSON.stringify(now.tree), JSON.stringify(was.tree)); eq(JSON.stringify(now.config.robots), JSON.stringify(PM.config.robots)); eq(now.config.years.passingsGrowth, 1.21, 'the next years grow as new runs do'); now.config.years.passingsGrowth = 1.25; delete now.config.hold; delete now.config.robots; delete now.stats.input.held; eq(JSON.stringify(now), JSON.stringify(was), 'nothing else changed');
-    [function (z) { delete z.config.hold; }, function (z) { z.config.hold.perSecond = [2]; }, function (z) { z.config.hold.perSecond[0] = 999; }, function (z) { z.tree.levels['construction-steady-hand'] = 5; }, function (z) { z.tree.levels['construction-next-in-line'] = 2; }].forEach(function (f, i) { const bad = JSON.parse(saveText(s)); f(bad.state); eq(PM.save.parseSave(JSON.stringify(bad)).ok, false, 'damage ' + (i + 1)); });
+    eq(JSON.stringify(now.config.hold), JSON.stringify(PM.config.hold)); eq(now.stats.input.held, 0); eq(JSON.stringify(now.tree), JSON.stringify(was.tree)); eq(JSON.stringify(now.config.robots), JSON.stringify(PM.config.robots)); eq(now.config.years.passingsGrowth, PM.config.years.passingsGrowth, 'the next years grow as new runs do'); now.config.years.passingsGrowth = 1.25; delete now.config.hold; delete now.config.robots; delete now.stats.input.held; eq(JSON.stringify(now), JSON.stringify(was), 'nothing else changed');
+    [function (z) { delete z.config.hold; }, function (z) { z.config.hold.perSecond = [2]; }, function (z) { z.config.hold.heldClickWorth = 0; }, function (z) { z.config.hold.heldClickWorth = 2; }, function (z) { z.config.hold.perSecond[0] = 999; }, function (z) { z.tree.levels['construction-steady-hand'] = 5; }, function (z) { z.tree.levels['construction-next-in-line'] = 2; }].forEach(function (f, i) { const bad = JSON.parse(saveText(s)); f(bad.state); eq(PM.save.parseSave(JSON.stringify(bad)).ok, false, 'damage ' + (i + 1)); });
+  });
+  test('save: a run begun in a test build of 22.0 gets the half held click and the new growth; its own numbers otherwise stay', function () {
+    const s = E.newRun(PM.config, { seed: 9 }); E.pickOpening(s, 0); const e = JSON.parse(saveText(s)); delete e.state.config.hold.heldClickWorth; e.state.config.years.passingsGrowth = 1.21; const was = clone(e.state);
+    const p = PM.save.parseSave(JSON.stringify(e)); eq(p.ok, true, p.reason); const now = clone(p.envelope.state); eq(now.config.hold.heldClickWorth, PM.config.hold.heldClickWorth); eq(now.config.years.passingsGrowth, PM.config.years.passingsGrowth);
+    delete now.config.hold.heldClickWorth; now.config.years.passingsGrowth = 1.21; eq(JSON.stringify(now), JSON.stringify(was), 'nothing else changed');
+    const own = JSON.parse(saveText(s)); own.state.config.years.passingsGrowth = 1.3; eq(PM.save.parseSave(JSON.stringify(own)).envelope.state.config.years.passingsGrowth, 1.3);
   });
 
   return { run: run };

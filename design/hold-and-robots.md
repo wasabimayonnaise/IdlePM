@@ -5,9 +5,11 @@ Numbers are marked *(Balance)*. Click by hand, then hold, then robots: that is t
 ## 1. Holding
 
 - A press that stays down on a working Job goes on clicking it. The press itself counts as one normal click when it lands, as now. After 0.3 seconds the held clicks start.
-- **Held clicks only do work.** They never take HP from an Escalation, never raise a Golden Job's multiplier, never hit a Rework and never fill the "Bring in a Job" pad. On an Escalation without HP left, or a Golden Job at its full multiplier, they speed the Job up like any other.
-- This also covers perks that pass a click on to other Jobs (Redline Party): a held click passed on does work only.
-- A held click is otherwise the player's own click, with the same worth and the same bonuses.
+- **A held click is worth half a click** *(Balance: `config.hold.heldClickWorth`, 0.5)*. It takes off half the work time a real click would at that moment, after everything that boosts clicks. The first press is a real click and counts in full. Real clicks and automatic clicks are unchanged.
+- **Held clicks only speed up the Job.** They never take HP from an Escalation, never raise a Golden Job's multiplier, never hit a Rework and never fill the "Bring in a Job" pad. On an Escalation without HP left, or a Golden Job at its full multiplier, they speed the Job up like any other.
+- This also covers perks that pass a click on to other Jobs (Redline Party): a held click passed on only speeds those Jobs up, by half a click too.
+- A held click is otherwise the player's own click, with the same bonuses.
+- **Its number** shows the work time really taken off, so about half of a real click's. The numbers of a hold rise inside the held tile, between the Job's name and its bottom row, in up to three lanes. They never overlap each other and never reach the milestone's name or status line, at 5 a second too. Automatic clicks' numbers that would cross them are left out; their robot still swings.
 - It works in every milestone, from one unlock.
 - One hold at a time. The hold belongs to the Job, not to the spot on the screen: if tiles move, it stays with its Job.
 - It ends when the finger or button is let go, a finger moves more than 24 px (so swiping and scrolling still work), a popup opens, the week ends, or the window loses focus. While paused it waits.
@@ -21,7 +23,7 @@ Tech tree, Construction, Crews line: a split right after Foreman Calls, drawn li
 
 | Unlock | Shape | Levels | Effect |
 | --- | --- | --- | --- |
-| Steady Hand | square | 4, never more (`maxLevel`) | Hold to click 2, 3, 4, then 5 times a second *(Balance)* |
+| Steady Hand | square | 4, never more (`maxLevel`) | Hold to click 2, 3, 4, then 5 times a second *(Balance)*; a held click counts for half a click |
 | Next in Line | end | 1 | When the Job you are holding leaves the milestone, your hold moves on to the next working Job there |
 
 Without Next in Line, the hold ends with its Job. Normal prices for their positions.
@@ -48,7 +50,8 @@ One robot per milestone: Tally (Capacity Engineering), Dot (Design), Stamp (Perm
   - walking up the right side (in Capacity Engineering also the left)
   - hanging upside down from the bottom edge, when an open slot is below
   - on phones only: sitting, peeking (not on the first tile) and the ground line
-- A robot never covers the Job number, the passings, the "i", or its own tile's hub and status. An antenna or hat may touch the foot of the tile above.
+- **No part of a robot touches any text** on any tile or in the milestone's heading, counting hats, antennas, tools and the whole swing. It also keeps off the "i" and the heading's stopwatch.
+- **No part is cut off**, by the next column, the edge of the board or the top of a phone's column. A robot moves a few px, or takes another spot; it never gets smaller.
 - **Numbers:** the time-off number of an automatic click is small and starts beside the robot's tool. It never lies over a robot. Reveal floats ("3 housings") are drawn above robots and must stay readable.
 - They are decoration: hidden from screen readers, and presses go through them.
 - **Low motion:** no movement at all, Blink's bulb stays lit.
@@ -60,6 +63,7 @@ Count held clicks apart from hand clicks and automatic clicks. "Most clicks in a
 
 ## As built (22.0)
 
+- `covers` in `src/robots.js` holds the room each robot takes in each spot, its swing and widest gear included; the browser flow `robot-outline` checks it against what is really drawn. `spots` keeps that room off every text in reach.
 - The spots are chosen for a whole column at once (`column` in `src/robots.js`), from each tile's real size and words, so neighbours never share one; a robot stays while its spot fits.
 - Upside down, the feet stand exactly on the tile's lower edge and the robot keeps clear of the open slot's words, so it needs a column of about 170 px or more.
 - On the left side in Capacity Engineering it needs 34 px beside the tile, so there is none on narrow desktops.

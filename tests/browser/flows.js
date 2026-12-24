@@ -1153,7 +1153,7 @@ flows['tree-split-hold'] = async function (env) {
     if (size[0] !== 320) { d.shapes = m.shapes.concat(d.shapes.filter((x) => /^split/.test(x.id))); d.labels = m.labels.concat(m.band).concat(m.decor); }
     const bad = T.checkDrawing(d); env.check(!bad.length && m.splitters.length === 2 && m.splitters.every((x) => !x.filled) && m.shapes.length === 29, 'the map with its two splits follows the drawing rules' + at + (bad.length ? ': ' + bad.join('; ') : ''));
     await pick(g, 'construction-steady-hand'); let t = await read();
-    env.check(t.name === 'Steady Hand' && /keep clicking it: 2, 3, 4, then 5 times a second\. Held clicks only do work/.test(t.effect) && !t.buyDisabled, 'Steady Hand opens after Foreman Calls' + at + ': ' + t.buy + ' | ' + t.effect);
+    env.check(t.name === 'Steady Hand' && /keep clicking it: 2, 3, 4, then 5 times a second\. A held click counts for half a click\./.test(t.effect) && !t.buyDisabled, 'Steady Hand opens after Foreman Calls' + at + ': ' + t.buy + ' | ' + t.effect);
     for (let i = 0; i < 4; i++) await go('tree-buy');
     t = await read(); const lv = await g.run(() => window.idlePMState.tree.levels['construction-steady-hand']); env.check(lv === 4 && (t.buy === null || t.buyDisabled || !/Buy/.test(t.buy)), 'four levels, never more' + at + ' (' + lv + ', ' + t.buy + ')');
     await pick(g, 'construction-next-in-line'); t = await read(); env.check(t.name === 'Next in Line' && /your hold moves on to the next working Job there/.test(t.effect), 'Next in Line at its end' + at); await go('tree-buy');
@@ -3626,6 +3626,10 @@ flows['tree-migration'].timeout = 120000;
 function pageTreeBoxes() {
   const map = document.querySelector('[data-test="dialog"] [data-test="tree-map"]');
   const box = (e) => { const b = e.getBBox(); return [b.x, b.y, b.x + b.width, b.y + b.height]; };
+  // The letters themselves (a text's box has the font's room above and below them): each text's own ascent and descent.
+  const pen = document.createElement('canvas').getContext('2d');
+  const ink = (e) => Array.from(e.matches('text') ? [e] : e.querySelectorAll('text')).filter((t) => !t.closest('[transform*="rotate"]')).map((t) => { const c = getComputedStyle(t), b = t.getBBox(), y = parseFloat(t.getAttribute('y')); pen.font = c.fontWeight + ' ' + c.fontSize + ' ' + c.fontFamily; const m = pen.measureText(t.textContent); return [b.x, y - m.actualBoundingBoxAscent, b.x + b.width, y + m.actualBoundingBoxDescent]; })
+    .reduce((a, b) => a ? [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])] : b, null) || undefined;
   // The drawing's own size on screen (the SVG fills the map area; its viewBox is scaled to fit, centred).
   const vb = map.viewBox.baseVal, wrap = map.parentElement.getBoundingClientRect(), ctm = map.getScreenCTM(), r = { width: vb.width * ctm.a, height: vb.height * ctm.d };
   // Rendered text sizes in CSS pixels: the font size in map units times the map's scale.
@@ -3636,16 +3640,16 @@ function pageTreeBoxes() {
     splitters: splits.map((e) => ({ filled: getComputedStyle(e.querySelector('circle')).fill !== 'none', ways: +e.getAttribute('data-ways'), focusable: e.hasAttribute('tabindex') || !!e.querySelector('[tabindex]'), hidden: e.getAttribute('aria-hidden') === 'true' })),
     raised: Array.from(map.querySelectorAll('[data-test="tree-raised"]'), (e) => e.getAttribute('data-raised')),
     shapes: Array.from(map.querySelectorAll('.tt-shape'), (e) => ({ id: e.getAttribute('data-shape'), box: box(e) })),
-    labels: Array.from(map.querySelectorAll('.tt-lab'), (e) => ({ id: e.getAttribute('data-lab'), box: box(e) }))
-      .concat(Array.from(map.querySelectorAll('text.tt-line'), (e) => ({ id: e.textContent + ' (line name)', box: box(e) }))),
-    band: Array.from(map.querySelectorAll('text.tt-caps'), (e) => ({ id: 'CAPS +3', box: box(e) })),
+    labels: Array.from(map.querySelectorAll('.tt-lab'), (e) => ({ id: e.getAttribute('data-lab'), box: box(e), ink: ink(e) }))
+      .concat(Array.from(map.querySelectorAll('text.tt-line'), (e) => ({ id: e.textContent + ' (line name)', box: box(e), ink: ink(e) }))),
+    band: Array.from(map.querySelectorAll('text.tt-caps'), (e) => ({ id: 'CAPS +3', box: box(e), ink: ink(e) })),
     leaders: map.querySelectorAll('[data-test="tree-caps-leader"]').length,
     // The drafting texts (dimension, sheet numbers), measured on screen and mapped back to map units (the dimension may be
     // rotated, which getBBox does not include).
     decor: Array.from(map.querySelectorAll('.tt-decor text'), (e) => {
       const inv = map.getScreenCTM().inverse(), r = e.getBoundingClientRect();
       const a = new DOMPoint(r.left, r.top).matrixTransform(inv), b = new DOMPoint(r.right, r.bottom).matrixTransform(inv);
-      return { id: e.getAttribute('data-decor'), box: [a.x, a.y, b.x, b.y] };
+      return { id: e.getAttribute('data-decor'), box: [a.x, a.y, b.x, b.y], ink: ink(e) };
     }),
     dash: Array.from(map.querySelectorAll('path[data-seg]'), (e) => e.getAttribute('stroke-dasharray') || '') };
 }
@@ -3736,6 +3740,30 @@ flows['tree-maps'] = async function (env) {
   if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
 };
 flows['tree-maps'].timeout = 300000;
+// Every unlock of a map selected in turn, with everything affordable: the ring round it and the rings round the others as they
+// are drawn, and the letters of every text: a clear gap between them, on all five maps. Nothing is cut off or shortened.
+async function treeRings(env, size) {
+  const T = treeModule(), phone = size[0] <= 600, kind = phone ? 'phone' : 'wide', g = phone ? await env.touchGame() : await env.game(), at = kind + ' '; let n = 0, least = 99, who = '';
+  if (phone) { g.touch = true; await g.page.mobileViewport(size[0], size[1]); }
+  await importTreeBackup(env, g, 'seed=9', 5000000); await g.waitScreen('tree');
+  for (const st of T.STAGES) { const bad = [];
+    await (phone ? g.tap('tree-tab-' + st) : g.click('tree-tab-' + st));
+    for (const own of [0, 1, 2]) { // nothing owned; each line's first ones; all of it, at two-figure levels
+      await g.run((st, own) => { const s = window.idlePMState, T = window.IdlePM.tree; T.nodes(st).forEach((x) => { s.tree.levels[x.id] = own === 2 ? T.cap(s, x.id) : own && x.pos === 0 ? 1 : 0; }); if (own) s.tree.levels[st + '-start'] = 1; if (own === 2) T.nodes(st).forEach((x) => { s.tree.levels[x.id] = T.cap(s, x.id); }); }, st, own);
+      for (const node of T.nodes(st)) {
+        await g.run((id) => document.querySelector('[data-tree-node="' + id + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true })), node.id);
+        const m = await g.run(pageTreeBoxes), v = await g.run(() => { const map = document.querySelector('[data-test="dialog"] [data-test="tree-map"]'), half = (e) => parseFloat(getComputedStyle(e).strokeWidth) / 2;
+          return { sel: map.querySelectorAll('[data-test="tree-selected"]').length, names: Array.from(map.querySelectorAll('.tt-lab'), (e) => [e.dataset.lab, Array.from(e.querySelectorAll('.tt-name'), (t) => t.textContent).join(' ').replace(/- /g, '-')]), rings: Array.from(map.querySelectorAll('[data-test="tree-selected"], .tt-afford')).map((e) => { const id = e.closest('.tt-node').dataset.treeNode, k = half(e), a = (q) => parseFloat(e.getAttribute(q)); return e.tagName === 'circle' ? { id, x: a('cx'), y: a('cy'), r: a('r') + k } : { id, box: [a('x') - k, a('y') - k, a('x') + a('width') + k, a('y') + a('height') + k] }; }) }; });
+        n++; if (v.sel !== 1) bad.push(node.id + ': ' + v.sel + ' selected rings');
+        v.names.forEach(([id, t]) => { if (t !== T.node(id).name) bad.push(id + ' reads "' + t + '"'); });
+        m.labels.concat(m.band, m.decor).forEach((l) => { v.rings.forEach((o) => { const d = T.ringGap(l.ink || l.box, o); if (d < least) { least = d; who = l.id + ' at the ring of ' + o.id; } if (d < (phone ? 1.5 : 2)) bad.push(l.id + ' is ' + d.toFixed(1) + ' from the ring of ' + o.id); });
+          if (l.box[0] < m.x0 || l.box[2] > m.x0 + m.w || (l.ink || l.box)[1] < m.y0 || (l.ink || l.box)[3] > m.y0 + m.h) bad.push(l.id + ' leaves the map'); });
+      } }
+    env.check(!bad.length, at + st + ': every text keeps clear of every ring ' + JSON.stringify([bad.length, [...new Set(bad)].slice(0, 8)])); }
+  env.note(at + n + ' selections; the least gap ' + least.toFixed(1) + ' (' + who + ')');
+}
+flows['tree-rings-1440'] = (env) => treeRings(env, [1440, 900]); flows['tree-rings-1440'].timeout = 240000;
+flows['tree-rings-390'] = (env) => treeRings(env, [390, 844]); flows['tree-rings-390'].timeout = 240000;
 
 // The quarterly budget: a backup at the Q1 close's March recap; the month banner shows "Quarterly budget +X" (3% of the
 // quarter's raw passings) beside the month-end payout. With --screenshots=PREFIX it saves PREFIX-recap-quarterly-budget.png.
@@ -7138,7 +7166,6 @@ async function holdFlow(env, by, size) {
     env.check(Math.abs(rate - per) <= 0.6, at + 'level ' + lv + ': ' + per + ' held clicks a second (' + rate.toFixed(2) + ')');
     env.check(b.hand === a.hand + 1 && off.held === b.held && !off.on, at + 'level ' + lv + ': letting go ends it, and the release is no click ' + JSON.stringify([a.hand, b.hand, b.held, off.held]));
     env.check(w1 > w0, at + 'level ' + lv + ': work was done');
-    if (lv === 3 && by === 'mouse' && env.shots) { await down(ids[0]); await sleep(900); const c = await g.run((id) => { const r = document.querySelector('[data-follow-up="' + id + '"]').getBoundingClientRect(); return { x: r.left - 14, y: r.top - 30, width: r.width + 28, height: r.height + 44 }; }, ids[0]); await g.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + '-hold.png'), { clip: c }); await up(); }
   }
   b = await see(); env.check(b.peak <= 2, at + '"most in one second" counts clicks by hand only (' + b.peak + ')');
   // A finger that slides away lets go; a small slip does not. A swipe still opens the next column.
@@ -7170,6 +7197,32 @@ flows['hold-enter'] = (env) => holdFlow(env, 'key', [1440, 900, 'Enter']);
 flows['hold-space'] = (env) => holdFlow(env, 'key', [1440, 900, 'Space']);
 flows['hold-finger-390'] = (env) => holdFlow(env, 'finger', [390, 844]);
 flows['hold-finger-320'] = (env) => holdFlow(env, 'finger', [320, 640]);
+// The numbers of a hold at 5 a second on the top card, robots at work on every card: every frame, none lies on another, on the
+// milestone's name or its status line, and the held ones stay inside their card; each is half a real click's number.
+async function holdNumbers(env, w, h) {
+  const phone = w <= 600, g = phone ? await env.touchGame() : await env.game(), at = w + 'x' + h + ': '; await holdStart(env, g, phone ? 'finger' : 'mouse', [w, h]); await g.run(pageOwn, 4, 0);
+  const id = await g.run(() => document.querySelector('[data-test="stage-ce"] [data-follow-up]').dataset.followUp); let all = { frames: 0, held: 0, most: 0, bad: [] }, full = null;
+  for (const [speed, bots, dy] of [['slow', false, .12], ['fast', false, .6], ['slow', true, .12], ['fast', true, .5]]) {
+    await g.run((speed, bots) => { const s = window.idlePMState, T = window.IdlePM.tree, E = window.IdlePM.engine; s.timeSpeed = s.config.timeSpeeds[speed === 'slow' ? 0 : 2]; T.nodes('ce').filter((d) => d.effect && /^auto/.test(d.effect.type)).forEach((d) => { s.tree.levels[d.id] = bots ? T.cap(s, d.id) : 0; }); s.jobs.forEach((j) => { if (j.stage === 'ce' && j.cur && j.cur.active) { j.cur.work = 500; j.cur.progress = 0; } }); }, speed, bots); await sleep(1100);
+    await g.run((id) => { const w = window.__num = { frames: 0, held: 0, most: 0, bad: {}, texts: {}, seen: new Set(), on: true }, r = (e) => e.getBoundingClientRect(), ink = (e) => { const q = r(e), h = q.height; return { l: q.left, r: q.right, t: q.top + h * .14, b: q.bottom - h * .14 }; }, hit = (a, b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
+      const heads = []; document.querySelectorAll('.col-head').forEach((c) => { const t = document.createTreeWalker(c, NodeFilter.SHOW_TEXT); while (t.nextNode()) { if (!t.currentNode.data.trim() || t.currentNode.parentElement.closest('.sr-only')) continue; const n = document.createRange(); n.selectNodeContents(t.currentNode); const q = n.getBoundingClientRect(); if (q.width) heads.push({ l: q.left, r: q.right, t: q.top + 1, b: q.bottom - 1, text: t.currentNode.data.trim() }); } });
+      (function f() { if (!w.on) return; w.frames++; const tile = r(document.querySelector('[data-follow-up="' + id + '"]')), els = Array.from(document.querySelectorAll('.fx-bubble')).filter((e) => Number(getComputedStyle(e).opacity) > .12).map((e) => ({ e, b: ink(e) })), held = els.filter((x) => x.e.classList.contains('held'));
+        w.most = Math.max(w.most, held.length); els.forEach((x, i) => { if (!w.seen.has(x.e)) { w.seen.add(x.e); if (x.e.classList.contains('held')) { w.held++; w.texts[x.e.textContent] = 1; } else if (!x.e.classList.contains('auto')) w.real = x.e.textContent; }
+          els.slice(i + 1).forEach((y) => { if (hit(x.b, y.b) && (x.e.classList.contains('held') || y.e.classList.contains('held'))) w.bad[x.e.className + ' on ' + y.e.className] = [x.e.textContent, y.e.textContent, Math.round(x.b.t - y.b.t)].join(); }); heads.forEach((q) => { if (hit(x.b, q)) w.bad[x.e.className + ' over "' + q.text + '"'] = 1; });
+          if (x.e.classList.contains('held') && (x.b.l < tile.left || x.b.r > tile.right || x.b.t < tile.top || x.b.b > tile.bottom)) w.bad['a held number leaves its card'] = 1; }); requestAnimationFrame(f); })(); }, id);
+    const p = await g.run((id, dy) => { const e = document.querySelector('[data-follow-up="' + id + '"]'), r = e.getBoundingClientRect(); return { x: Math.round(r.left + r.width * .5), y: Math.round(r.top + r.height * dy) }; }, id, dy);
+    if (phone) await g.page.touchDown(p.x, p.y); else await g.page.down(p.x, p.y); await sleep(3800);
+    if (env.shots && speed === 'slow' && !bots) { const c = await g.run((id) => { const h = document.querySelector('[data-test="stage-ce"] .col-head').getBoundingClientRect(), r = document.querySelector('[data-follow-up="' + id + '"]').getBoundingClientRect(), l = Math.max(0, r.left - 24); return { x: l, y: h.top - 6, width: Math.min(innerWidth, r.right + 24) - l, height: r.bottom - h.top + 24 }; }, id);
+      await g.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + (phone ? '-hold-phone.png' : '-hold.png')), { clip: c, midAnimation: true }); }
+    if (phone) await g.page.touchUp(); else await g.page.up(); await sleep(150);
+    const v = await g.run(() => { const w = window.__num; w.on = false; return { frames: w.frames, held: w.held, most: w.most, bad: Object.entries(w.bad).map((x) => x.join(' ')), texts: Object.keys(w.texts), real: w.real }; }); full = v;
+    env.check(v.held >= 14 && !v.bad.length, at + speed + (bots ? ' with robots' : '') + ': ' + v.held + ' held numbers in ' + v.frames + ' frames, never on each other or on the milestone\'s name and status ' + JSON.stringify(v));
+    const min = (t) => parseFloat(t.replace(/^\D/, '')); env.check(v.texts.length === 1 && Math.abs(min(v.texts[0]) - min(v.real) / 2) < .06, at + speed + ': each shows half of the press\'s number: ' + v.texts + ' and ' + v.real);
+    all.most = Math.max(all.most, v.most);
+  }
+  env.check(all.most >= 2, at + 'up to ' + all.most + ' at a time');
+}
+[[1440, 900], [1101, 900], [390, 844], [320, 640]].forEach((s) => { flows['hold-numbers-' + s[0]] = (env) => holdNumbers(env, s[0], s[1]); });
 // Special Jobs, on the page: a held click never takes HP or raises a multiplier; the hold waits, and works once they are done.
 flows['hold-special'] = async function (env) {
   const g = await env.game(); await holdStart(env, g, 'mouse', [1440, 900]); await g.run(pageOwn, 4, 0);
@@ -7379,46 +7432,74 @@ function pageRobotJobs(n, slots, round, plain) {
       const kind = plain ? 0 : (round * 3 + m + i) % 7; if (kind === 5) { j.special = 'golden'; j.meter = 300; } else if (kind === 6 && m === round % 5) { j.special = 'escalation'; j.hp = {}; s.config.stages.forEach((y) => { j.hp[y.id] = { max: 9e6, left: 6e6 }; }); j.dueAbs = 1e12; }
       s.jobs.push(j); } });
 }
-// Each robot on the screen: its spot, its size, and what its drawing covers that it must not.
+// The outline of a robot's drawing as it is painted: points along every shape, strokes included, at rest and at each pose of a
+// swing (the arm raised and struck, the head down, the legs swung both ways). In the page: points [x, y, half the stroke].
+function pageInk() {
+  window.__botInk = (svg) => {
+    const out = [], arm = svg.querySelector('.bot-arm'), head = svg.querySelector('.bot-head'), legs = Array.from(svg.querySelectorAll('.bot-leg'));
+    const set = (a, h, l) => { arm.style.transform = a; head.style.transform = h; legs.forEach((e, i) => { e.style.animation = l ? 'none' : ''; e.style.transform = l ? 'rotate(' + (i ? -l : l) + 'deg)' : ''; }); };
+    const poses = [['rotate(-14deg)', 'none', 0], ['rotate(-55deg)', 'none', 9], ['rotate(-35deg)', 'none', -9], ['rotate(8deg)', 'translateY(1.5px) rotate(2deg)', 0]];
+    poses.forEach((q) => { set(...q); svg.querySelectorAll('path, rect, circle').forEach((e) => {
+      if (e.matches('.bot-spark') && q !== poses[3]) return; // the spark shows as the tool strikes
+      const m = e.getScreenCTM(), n = e.getTotalLength(), c = getComputedStyle(e), k = c.stroke === 'none' ? 0 : parseFloat(c.strokeWidth) / 2;
+      for (let i = 0; i <= 28; i++) { const p = e.getPointAtLength(n * i / 28); out.push([m.a * p.x + m.c * p.y + m.e, m.b * p.x + m.d * p.y + m.f, k]); } }); });
+    set('', '', 0); return out;
+  };
+}
+// Each robot on the screen: its spot, its size, and what its drawing touches that it must not: any text on the board, the end of
+// its room (the next column's tiles, which are drawn over it, the board's edge, a phone's column, which cuts off).
 function pageRobots() {
-  const E = window.IdlePM.engine, s = window.idlePMState, box = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }, words = (e) => { const r = document.createRange(); r.selectNodeContents(e); return box(r); };
-  const over = (a, b, by) => Math.min(a[2], b[2]) - Math.max(a[0], b[0]) > (by || .5) && Math.min(a[3], b[3]) - Math.max(a[1], b[1]) > (by || .5), out = { bots: [], bad: [], at: {}, same: [], missing: [] };
-  const glyphs = (e) => { const b = words(e), h = b[3] - b[1]; return [b[0], b[1] + h * .26, b[2], b[3] - h * .2]; }; // Space Mono's capitals and figures within its line box
+  const E = window.IdlePM.engine, s = window.idlePMState, box = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+  const out = { bots: [], bad: [], at: {}, same: [], missing: [], seen: {} }, board = document.getElementById('board');
+  // Every text on the board, as its letters: a line box has room above its capitals and under its baseline.
+  const text = [], walk = document.createTreeWalker(board, NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) { const e = walk.currentNode.parentElement; if (!walk.currentNode.data.trim() || e.closest('.sr-only, .robot') || getComputedStyle(e).visibility === 'hidden') continue;
+    const r = document.createRange(); r.selectNodeContents(walk.currentNode); Array.from(r.getClientRects()).forEach((q) => { if (q.width) text.push({ t: walk.currentNode.data.trim(), b: [q.left, q.top + q.height * .22, q.right, q.bottom - q.height * .14] }); }); }
+  document.querySelectorAll('.tile-info').forEach((e) => { if (e.offsetWidth) { const x = box(e); text.push({ t: 'i', b: [x[0] + 11, x[1] + 11, x[2] - 11, x[3] - 11], ring: e }); } });
+  document.querySelectorAll('.col-head .ab-auto svg').forEach((e) => { const x = box(e); if (x[2] > x[0]) text.push({ t: 'the stopwatch', b: x }); });
   const jobs = Array.from(document.querySelectorAll('.stage-work > .job')).filter((j) => j.offsetWidth);
   const up1 = (j) => { const p = j.previousElementSibling, b = p && p.querySelector(':scope > .robot'); return b && b.dataset.at; };
   jobs.forEach((j) => { const stage = j.closest('.col').dataset.stage, b = j.querySelector(':scope > .robot'), want = E.autoRate(s, stage) > 0 && E.autoTargets(s, stage).some((x) => x.id === j.dataset.job);
-    if (want !== !!(b && !b.hidden && b.offsetWidth)) out.missing.push(stage + ' ' + j.dataset.job + ' ' + j.className + (/returned/.test(j.innerText) ? ' returned' : '') + (up1(j) ? ' under ' + up1(j) : '')); if (!b || b.hidden) return;
+    if (want !== !!(b && !b.hidden && b.offsetWidth)) out.missing.push(stage + ' ' + j.dataset.job + ' ' + j.className + (/returned/.test(j.innerText) ? ' returned' : '') + (up1(j) ? ' under ' + up1(j) : '') + ' ' + Math.round(j.offsetWidth) + 'px'); if (!b || b.hidden) return;
     const r = box(b), id = stage + ' ' + j.dataset.job + ' ' + b.dataset.at, up = j.previousElementSibling && j.previousElementSibling.matches('.job') ? j.previousElementSibling : null, ub = up && up.querySelector(':scope > .robot');
-    out.bots.push(id); out.at[b.dataset.at] = (out.at[b.dataset.at] || 0) + 1;
+    out.bots.push(id); out.at[b.dataset.at] = (out.at[b.dataset.at] || 0) + 1; out.seen[stage + ' ' + b.dataset.at] = 1;
     if (Math.round((r[2] - r[0]) * 10) !== 460 || Math.round((r[3] - r[1]) * 10) !== 460 || b.offsetWidth !== 46) out.bad.push(id + ' is ' + (r[2] - r[0]) + ' by ' + (r[3] - r[1]));
     if (ub && ub.dataset.at.slice(0, 4) === b.dataset.at.slice(0, 4)) out.same.push(id);
-    const ring = (e) => { const x = box(e); return [x[0] + 11, x[1] + 11, x[2] - 11, x[3] - 11]; };
-    const parts = Array.from(b.querySelectorAll('path, rect, circle')).filter((p) => !p.matches('.bot-spark')).map((p) => ({ high: !!p.closest('.bot-head'), b: box(p) }));
-    const plate = box(b.querySelector('.bot-head > path[d^="M11 6h18"]'));
-    jobs.forEach((k) => { const q = (sel, f) => Array.from(k.querySelectorAll(sel)).filter((e) => e.getBoundingClientRect().width).map((e) => [sel, f(e)]);
-      const mine = k === j, keep = q('.tile-id', glyphs).concat(q('.tile-number', glyphs), q('.tile-info', ring), mine ? q('.t-hub, .t-status', glyphs) : []);
-      keep.forEach(([sel, x]) => { if (parts.some((p) => over(p.b, x))) out.bad.push(id + ' covers ' + sel + ' of ' + k.dataset.job); });
-      if (k === up) q('.t-hub, .t-status', glyphs).forEach(([sel, x]) => { if (over(plate, x, 1) || parts.some((p) => !p.high && over(p.b, x, 1))) out.bad.push(id + ' covers the foot above'); }); });
-    const i = j.querySelector('.tile-info'); if (i.offsetWidth && over(ring(i), glyphs(j.querySelector('.tile-id')))) out.bad.push(id + ': the "i" is on the Job number');
-    const board = document.getElementById('board'), bl = box(board)[0] - board.scrollLeft, br = bl + Math.max(board.scrollWidth, board.clientWidth); // a narrow desktop's board scrolls sideways
-    if (parts.some((p) => p.b[0] < Math.max(bl, -board.scrollLeft) - .5 || p.b[2] > br + .5)) out.bad.push(id + ' is cut off at the side');
+    const ink = window.__botInk(b.querySelector('svg')), over = {};
+    ink.forEach(([x, y, k]) => text.forEach((q) => { if (x + k > q.b[0] && x - k < q.b[2] && y + k > q.b[1] && y - k < q.b[3]) over[q.t] = 1; })); Object.keys(over).forEach((t) => out.bad.push(id + ' touches "' + t + '"'));
+    const e = ink.reduce((a, [x, y, k]) => [Math.min(a[0], x - k), Math.min(a[1], y - k), Math.max(a[2], x + k), Math.max(a[3], y + k)], [1e9, 1e9, -1e9, -1e9]);
+    const col = j.closest('.col'), next = col.nextElementSibling, tile = next && Array.from(next.querySelectorAll('.tile, .qtile, .deck')).find((x) => x.offsetWidth), bl = box(board)[0] - board.scrollLeft, br = bl + Math.max(board.scrollWidth, board.clientWidth); // a narrow desktop's board scrolls sideways
+    if (e[0] < Math.max(bl, -board.scrollLeft) - .5 || e[2] > br + .5) out.bad.push(id + ' is cut off at the side'); if (tile && e[2] > box(tile)[0]) out.bad.push(id + ' is cut off by the next column (' + (e[2] - box(tile)[0]).toFixed(1) + ')');
+    const work = j.parentElement; if (innerWidth <= 600 && e[1] < box(work)[1] - work.scrollTop - .5) out.bad.push(id + ' is cut off at the top');
+    const i = j.querySelector('.tile-info'); if (i.offsetWidth) { const x = text.find((q) => q.ring === i).b, n = document.createRange(); n.selectNodeContents(j.querySelector('.tile-id')); if (n.getBoundingClientRect().right > x[0] + .5 && !/returned/.test(j.innerText)) out.bad.push(id + ': the "i" is on the Job number'); }
     const c = [(r[0] + r[2]) / 2, (r[1] + r[3]) / 2], hit = document.elementFromPoint(c[0], c[1]); if (hit && hit.closest('.robot')) out.bad.push(id + ' takes the press');
     if (b.getAttribute('aria-hidden') !== 'true' || b.textContent.trim()) out.bad.push(id + ' speaks'); });
   if (document.querySelectorAll('.robot').length !== document.querySelectorAll('.stage-work > .job > .robot').length) out.bad.push('a robot off the working tiles (a Rework, a queued Job)');
   out.wide = document.documentElement.scrollWidth - document.documentElement.clientWidth; return out;
 }
+// The room each robot is given (src/robots.js covers) holds all it draws, whatever it wears, at every pose: all five, everywhere.
+flows['robot-outline'] = async function (env) {
+  const g = await env.game(); await g.goto('seed=4'); await g.run(pageInk);
+  const v = await g.run(() => { const RB = window.IdlePM.robots, bad = [], n = { looks: 0 }, holder = document.createElement('div'); holder.style.cssText = 'position:fixed;left:300px;top:300px;width:46px;height:46px;z-index:99'; document.body.appendChild(holder);
+    const turn = { sit: '', in: 'scaleX(-1)', wall: 'rotate(90deg)', 'wall-left': 'rotate(-90deg)', under: 'rotate(180deg)', peek: '', top: '' };
+    Object.keys(RB.BOTS).forEach((stage) => ['headlamp', 'harness', 'none'].forEach((gear) => ['none', 'scarf', 'bow', 'headphones', 'flower'].forEach((extra) => Object.keys(turn).forEach((at) => { n.looks++;
+      holder.style.transform = turn[at]; holder.innerHTML = RB.svg(stage, { shade: 0, face: 'determined', extra: extra, gear: gear }, at === 'peek'); const room = RB.covers(at, 300, 300, stage); let worst = 0, where = '';
+      window.__botInk(holder.querySelector('svg')).forEach(([x, y, k]) => { const out = Math.min(...room.map((r) => Math.max(r[0] - (x - k), (x + k) - r[2], r[1] - (y - k), (y + k) - r[3]))); if (out > worst) { worst = out; where = [x - 300, y - 300, k].map((q) => q.toFixed(1)).join(); } });
+      if (worst > .75) bad.push([stage, gear, extra, at, worst.toFixed(1), where].join(' ')); })))); holder.remove(); return { bad, looks: n.looks }; });
+  env.check(v.looks === 525 && !v.bad.length, v.looks + ' drawings lie inside their rooms ' + JSON.stringify([v.bad.length, v.bad.slice(0, 12)]));
+};
 async function robotGame(env, w, h, calm) {
   const phone = w <= 600, g = phone ? await mobileGame(env, [w, h], MID) : calm ? await env.calmGame() : await env.game();
   if (phone) g.touch = true; else { await g.page.viewport(w, h); await g.goto(MID); }
-  await g.waitScreen('opening'); await g.press('opening-pick', 0, 'dialog'); await g.press('opening-take'); await g.waitNoScreen(); await g.press('main-action'); await runTo(g, 0.7); g.phone = phone; return g;
+  await g.waitScreen('opening'); await g.press('opening-pick', 0, 'dialog'); await g.press('opening-take'); await g.waitNoScreen(); await g.press('main-action'); await runTo(g, 0.7); await g.run(pageInk); g.phone = phone; return g;
 }
 const SPOTS = { desk: ['in', 'peek', 'sit', 'top', 'under', 'wall', 'wall-left'], phone: ['in', 'peek', 'sit'] };
 async function robotFlow(env, w, h) {
-  const g = await robotGame(env, w, h), at = w + 'x' + h + ': ', all = { n: 0, at: {}, bad: [], same: [], missing: [], wide: 0 }, tabs = g.phone ? 5 : 1;
+  const g = await robotGame(env, w, h), at = w + 'x' + h + ': ', all = { n: 0, at: {}, seen: {}, bad: [], same: [], missing: [], wide: 0 }, tabs = g.phone ? 5 : 1;
   for (let round = 0; round < (g.phone ? 8 : 14); round++) {
     const n = round % 3 === 2 ? 2 : 3; await g.run(pageRobotJobs, n, round % 2 ? n : 4, round); await sleep(350);
     for (let t = 0; t < tabs; t++) { if (g.phone) { await g.tap('stage-tab', t); await sleep(320); }
-      const v = await g.run(pageRobots); all.n += v.bots.length; all.wide = Math.max(all.wide, v.wide); ['bad', 'same', 'missing'].forEach((k) => all[k].push(...v[k])); Object.keys(v.at).forEach((k) => { all.at[k] = (all.at[k] || 0) + v.at[k]; }); }
+      const v = await g.run(pageRobots); all.n += v.bots.length; all.wide = Math.max(all.wide, v.wide); ['bad', 'same', 'missing'].forEach((k) => all[k].push(...v[k])); Object.assign(all.seen, v.seen); Object.keys(v.at).forEach((k) => { all.at[k] = (all.at[k] || 0) + v.at[k]; }); }
   }
   env.check(!all.missing.length && all.n > 100, at + 'one on every Job the automatic clicks land on, no other (' + all.n + ') ' + all.missing.slice(0, 5));
   env.check(!all.bad.length, at + 'every one 46px and silent, clear of the numbers, the passings, the "i", the hub and the status, presses go through ' + JSON.stringify([all.bad.length, all.bad.slice(0, 6)]));
@@ -7427,6 +7508,24 @@ async function robotFlow(env, w, h) {
   return g;
 }
 [[1440, 900], [1366, 768], [1101, 900], [800, 900], [390, 844], [320, 640]].forEach((s) => { flows['robots-' + s[0]] = async (env) => { await robotFlow(env, s[0], s[1]); }; flows['robots-' + s[0]].timeout = 180000; });
+// Every robot in every spot, asked for one after the other at both ends and in the middle of the room it has there, with short
+// names and one housing (so each spot turns up), a headlamp and a flower: nothing touched, nothing cut off.
+const ROBOT_SPOTS = (phone) => ['in', 'peek', 'sit'].concat(phone ? [] : ['top', 'under', 'wall', 'wall-left']);
+function pageForceSpot(at, share) {
+  const RB = window.IdlePM.robots; window.__column = window.__column || RB.column; window.__look = window.__look || RB.look;
+  RB.look = function () { return Object.assign(window.__look.apply(null, arguments), { gear: share === .5 ? 'none' : 'headlamp', extra: 'flower' }); };
+  RB.column = at === null ? window.__column : (list) => list.map((o) => { if (!o) return null; const f = RB.spots(o.t).find((x) => x.at === at); if (!f) return null; const p = f.places[Math.round((f.places.length - 1) * share)]; return { at: at, x: p[0], y: p[1] }; });
+  document.querySelectorAll('.stage-work').forEach((x) => { x.robotKey = ''; });
+}
+async function robotSpots(env, w, h) {
+  const g = await robotGame(env, w, h), at = w + 'x' + h + ': ', bad = [], seen = {}; let n = 0; await g.run(pageRobotJobs, 3, 4, 1, true);
+  for (const one of [true, false]) { await g.run((one) => window.idlePMState.jobs.forEach((j, i) => { if (one) { j.name = i % 2 ? 'Elm St' : 'Oak Spur'; j.hub = i % 2 ? 'West Gate' : 'East Rim'; j.housings = 1; ['lines', 'load', 'housingDetails'].forEach((k) => { if (j[k]) j[k] = j[k].slice(0, 1); }); if (j.h) j.h = j.h.slice(0, 1); } j.returned = !one && i % 2 === 0; }), one); await sleep(300);
+    for (let t = 0; t < (g.phone ? 5 : 1); t++) { if (g.phone) { await g.tap('stage-tab', t); await sleep(320); }
+      for (const spot of ROBOT_SPOTS(g.phone)) for (const share of [0, .5, 1]) { await g.run(pageForceSpot, spot, share); await sleep(170); const v = await g.run(pageRobots); n += v.bots.length; bad.push(...v.bad); Object.assign(seen, v.seen); } } }
+  const want = []; TABS5.forEach((st) => ROBOT_SPOTS(g.phone).forEach((x) => { if (x !== 'wall-left' || st === 'ce') want.push(st + ' ' + x); }));
+  const none = want.filter((x) => !seen[x]); env.check(!bad.length, at + n + ' robots, none touching any text or cut off ' + JSON.stringify([bad.length, [...new Set(bad)].slice(0, 6)])); env.check(!none.length, at + 'each of the five in every spot (' + Object.keys(seen).length + '), not seen: ' + none.join(', '));
+}
+[[1440, 900], [390, 844]].forEach((s) => { flows['robot-spots-' + s[0]] = (env) => robotSpots(env, s[0], s[1]); });
 // The robots at work: one swing for each automatic click that lands on a Job in sight, its number small and beside the tool,
 // never over a robot; a paused game's robots rest; with low motion they stand still, Blink's bulb lit.
 async function robotLive(env, w, h) {
@@ -7476,21 +7575,21 @@ flows['robot-shots'] = async function (env) {
   const file = (n) => path.join(ROOT, 'screenshots', env.shotPrefix + '-' + n + '.png');
   const p = await robotGame(env, 390, 844); await p.run(pageRobotJobs, 3, 3, 4, true); await p.tap('stage-tab', 3); await p.tap('pause'); await p.page.move(5, 5); await sleep(1500); await p.page.screenshot(file('robots-phone-390'));
   const g = await robotGame(env, 1440, 900); await g.run(pageRobotJobs, 3, 3, 1, true); await g.click('pause'); await g.page.move(5, 5); await sleep(1500); await g.page.screenshot(file('robots-desktop'));
-  await g.click('pause'); await g.page.mobileViewport(1440, 900); const got = {}, dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'idlepm-spots-'));
-  for (let round = 0; round < 20 && Object.keys(got).length < 7; round++) {
-    await g.run(pageRobotJobs, round % 2 ? 2 : 3, round % 2 ? 3 : 3, round); await sleep(500);
-    const list = await g.run(() => Array.from(document.querySelectorAll('.robot')).filter((b) => b.offsetWidth && b.dataset.at && !b.parentNode.matches('.sp-boss, .sp-gold')).map((b) => { const r = b.parentNode.getBoundingClientRect(), q = b.getBoundingClientRect(), h = 210; return { at: b.dataset.at, x: Math.max(0, q.left + q.width / 2 - 115), y: q.top + q.height / 2 - h / 2, width: 230, height: h }; }));
-    for (const b of list) if (!got[b.at]) { got[b.at] = path.join(dir, b.at + '.png'); await g.page.screenshot(got[b.at], { clip: { x: Math.round(b.x), y: Math.round(b.y), width: b.width, height: b.height } }); }
-  }
-  env.check(Object.keys(got).sort().join() === SPOTS.desk.join(), 'every spot is in the picture ' + Object.keys(got));
-  await g.page.viewport(1440, 900); const imgs = SPOTS.desk.map((at) => [at, 'data:image/png;base64,' + fs.readFileSync(got[at]).toString('base64')]);
-  await g.run((imgs) => { document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;inset:0;z-index:9999;align-content:flex-start;display:flex;flex-wrap:wrap;gap:10px;padding:10px;background:#0f0b18;font:700 14px monospace;color:#fff">' + imgs.map((x) => '<figure style="margin:0"><img src="' + x[1] + '" style="width:345px;display:block"><figcaption>' + x[0] + '</figcaption></figure>').join('') + '</div>'); }, imgs); await sleep(400);
+  // Dot in every spot, each in the middle of its room, on Design cards that say "1 housing" (and one in the next column).
+  await g.click('pause'); await g.page.mobileViewport(1440, 900); const got = {}, dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'idlepm-spots-')), spots = ROBOT_SPOTS(false).filter((x) => x !== 'wall-left');
+  await g.run(pageRobotJobs, 3, 4, 1, true); await g.run(() => window.idlePMState.jobs.forEach((j, i) => { if (j.stage !== 'design') return; j.name = ['Oak Spur', 'Harbor Lateral', 'Juniper Spur'][i % 3]; j.housingsKnown = true; j.housings = 1; ['lines', 'load', 'housingDetails'].forEach((k) => { if (j[k]) j[k] = j[k].slice(0, 1); }); if (j.cur) j.cur.progress = 2600; }));
+  await sleep(400);
+  for (const at of spots) { await g.run(pageForceSpot, at, .5); await sleep(900);
+    const b = await g.run((at) => { const all = Array.from(document.querySelectorAll('[data-test="stage-design"] .robot')).filter((b) => b.offsetWidth), b = all[at === 'under' || at === 'top' ? 0 : Math.min(1, all.length - 1)]; if (!b) return null; const q = b.getBoundingClientRect(), up = b.parentNode.previousElementSibling; return { x: Math.max(0, q.left + q.width / 2 - 115), y: Math.max(0, q.top + q.height / 2 - 105), width: 230, height: 210, says: [b.parentNode, up].map((e) => e && e.querySelector && e.querySelector('.t-status') ? e.querySelector('.t-status').textContent : '').join('|') }; }, at);
+    env.check(!!b && /1 housing/i.test(b.says), at + ': Dot is there, on a card that says 1 housing ' + JSON.stringify(b)); got[at] = path.join(dir, at + '.png'); await g.page.screenshot(got[at], { clip: { x: Math.round(b.x), y: Math.round(b.y), width: 230, height: 210 } }); }
+  await g.page.viewport(1440, 900); const imgs = spots.map((at) => [at, 'data:image/png;base64,' + fs.readFileSync(got[at]).toString('base64')]);
+  await g.run((imgs) => { document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;inset:0;z-index:9999;align-content:flex-start;display:flex;flex-wrap:wrap;gap:10px;padding:10px;background:#0f0b18;font:700 14px monospace;color:#fff">' + imgs.map((x) => '<figure style="margin:0"><img src="' + x[1] + '" style="width:460px;display:block"><figcaption>' + x[0] + '</figcaption></figure>').join('') + '</div>'); }, imgs); await sleep(400);
   await g.page.screenshot(file('robot-spots')); fs.rmSync(dir, { recursive: true });
 };
 flows['robot-shots'].timeout = 120000;
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'press-counts', 'phone-press-counts-320', 'phone-press-counts-375', 'phone-press-counts-390', 'phone-press-counts-412', 'job-tiles-1440', 'job-tiles-1366', 'job-tiles-1101', 'job-tiles-800', 'job-tiles-320', 'job-tiles-375', 'job-tiles-390', 'job-tiles-412', 'job-escalation-1440', 'job-golden-1440', 'job-escalation-1101', 'job-golden-1101', 'job-escalation-320', 'job-golden-320', 'job-escalation-375', 'job-golden-375', 'job-escalation-390', 'job-golden-390', 'job-escalation-412', 'job-golden-412', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'queue-fit', 'many-slots', 'save-week-close', 'save-19-year', 'save-20-year', 'year2-board', 'intake-pad', 'intake-pad-phone', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-split', 'tree-split-hold', 'save-21-year', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'press-counts', 'phone-press-counts-320', 'phone-press-counts-375', 'phone-press-counts-390', 'phone-press-counts-412', 'job-tiles-1440', 'job-tiles-1366', 'job-tiles-1101', 'job-tiles-800', 'job-tiles-320', 'job-tiles-375', 'job-tiles-390', 'job-tiles-412', 'job-escalation-1440', 'job-golden-1440', 'job-escalation-1101', 'job-golden-1101', 'job-escalation-320', 'job-golden-320', 'job-escalation-375', 'job-golden-375', 'job-escalation-390', 'job-golden-390', 'job-escalation-412', 'job-golden-412', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'queue-fit', 'many-slots', 'save-week-close', 'save-19-year', 'save-20-year', 'year2-board', 'intake-pad', 'intake-pad-phone', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-rings-1440', 'tree-rings-390', 'tree-split', 'tree-split-hold', 'save-21-year', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
   'start-first', 'start-continue', 'start-newrun', 'start-replace', 'start-play-seed', 'start-skip', 'start-popups', 'start-menu', 'start-menu-import',
-  'cut-corners', 'messages-no-push', 'one-line-labels', 'hover-and-speeds', 'step1-fixes', 'phone-step1-fixes', 'popup-scrollbar', 'special-jobs', 'special-rework', 'phone-special', 'hold-mouse', 'hold-enter', 'hold-space', 'hold-finger-390', 'hold-finger-320', 'hold-special', 'job-info', 'robots-1440', 'robots-1366', 'robots-1101', 'robots-800', 'robots-390', 'robots-320', 'robots-live-1440', 'robots-live-390', 'robots-low-motion', 'phone-second-finger', 'escalation-look', 'escalation-narrow', 'escalation-pile', 'phone-escalation', 'phone-escalation-2', 'golden-look', 'golden-narrow', 'phone-golden', 'phone-golden-2', 'rework-look', 'rework-sizes', 'phone-rework', 'phone-rework-2'];
+  'cut-corners', 'messages-no-push', 'one-line-labels', 'hover-and-speeds', 'step1-fixes', 'phone-step1-fixes', 'popup-scrollbar', 'special-jobs', 'special-rework', 'phone-special', 'hold-mouse', 'hold-enter', 'hold-space', 'hold-finger-390', 'hold-finger-320', 'hold-special', 'hold-numbers-1440', 'hold-numbers-1101', 'hold-numbers-390', 'hold-numbers-320', 'job-info', 'robot-outline', 'robot-spots-1440', 'robot-spots-390', 'robots-1440', 'robots-1366', 'robots-1101', 'robots-800', 'robots-390', 'robots-320', 'robots-live-1440', 'robots-live-390', 'robots-low-motion', 'phone-second-finger', 'escalation-look', 'escalation-narrow', 'escalation-pile', 'phone-escalation', 'phone-escalation-2', 'golden-look', 'golden-narrow', 'phone-golden', 'phone-golden-2', 'rework-look', 'rework-sizes', 'phone-rework', 'phone-rework-2'];
 // Opt-in (17.0 step 7; not in the default run): draft-fit (about 7 minutes; run it when card layouts change and once before a
 // release) and name-widths (measures card names for the name-fit unit test; run it after adding or renaming cards).
 
