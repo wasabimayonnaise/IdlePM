@@ -125,7 +125,7 @@ button:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
 :focus { outline: none; }
 :focus-visible, button:focus-visible, summary:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--brand-light); outline-offset: 2px; }
 
-#app { position: relative; min-height: 100vh; padding-bottom: var(--dock-clear); overflow-x: clip; } /* frame overshoots never widen the page */
+#app { position: relative; min-height: 100vh; padding-bottom: calc(var(--dock-clear) + var(--dock-more, 0px)); overflow-x: clip; } /* frame overshoots never widen the page */
 /* Rapid clicking never selects text on the playfield; popups and the Menu stay selectable. */
 /* Build 14.0: no game text is selectable, and a long press shows no callout (iOS), so fast tapping never highlights
    anything; fields the player types in stay selectable. */
@@ -308,7 +308,7 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .cell.underground::before { --buried: linear-gradient(90deg, var(--ink-dim) 4px, transparent 4px) calc(50% + 1.5px + var(--pole)) 21px / 7px 1px repeat-x; background: var(--ground), var(--buried); } /* a dash stands under the right-hand pole */
 .cell.aerial::before { background: var(--strand), var(--ground); } .cell.aerial.underground::before { background: var(--strand), var(--ground), var(--buried); }
 .cell svg { position: absolute; left: 50%; top: 0; width: 40px; height: 26px; margin-left: -20px; overflow: visible; }
-.cell .q { fill: var(--bg-300); stroke: var(--scope-text); stroke-dasharray: 2.5 2; } .cell text { font: 700 11px var(--font-mono); fill: var(--scope-text); text-anchor: middle; }
+.cell .q { fill: var(--bg-300); stroke: var(--scope-text); stroke-dasharray: 2.5 2; }  .cell .q.whole { stroke-dasharray: 3 1.5 3 1.5 3 0; } .cell text { font: 700 11px var(--font-mono); fill: var(--scope-text); text-anchor: middle; }
 .cell .pole { stroke: var(--ink-dim); fill: none; transform: translateX(min(13.5px, 50cqw - 1px)); } .cell .pole.left { transform: translateX(max(-13.5px, 1px - 50cqw)); }
 .cell .box { fill: var(--bg-100); stroke: var(--ink-muted); --busy: var(--brand-deep); --done: var(--brand-light); }
 .cell.built .box { fill: var(--busy); stroke: var(--done); }

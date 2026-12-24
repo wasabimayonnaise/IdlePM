@@ -1854,7 +1854,7 @@
   function padClick(state, nowMs) {
     syncClock(state, nowMs);
     const v = padView(state);
-    if (!v || !v.left) return { ok: false, reason: v ? 'No more extra Jobs this week.' : '"Bring in a Job" is not open now.' };
+    if (!v || !v.left) return { ok: false, reason: v ? 'No more extra Jobs this week.' : '“Bring in a Job” is not open now.' };
     state.intake.meter += 1;
     return { ok: true, job: padDone(state) };
   }

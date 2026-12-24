@@ -2204,6 +2204,8 @@
           eq(TT.nodes(st).filter(function (n) { return n.needs === s2.from; }).map(function (n) { return L.edges[n.id][0].join(','); }).sort().join(' '), legEnds, st + ' ' + k + ': branches leave from the splitter\'s legs');
           eq(s2.stub[s2.stub.length - 1].join(','), s2.x + ',' + s2.y, st + ' ' + k + ': its line arrives at the splitter');
           eq(s2.stub[0].join(','), at.x + ',' + at.y, st + ' ' + k + ': from the unlock before it');
+          let far = 0; s2.stub.forEach(function (p, i) { if (i) far += Math.sqrt(Math.pow(p[0] - s2.stub[i - 1][0], 2) + Math.pow(p[1] - s2.stub[i - 1][1], 2)); });
+          assert(far - at.half - s2.r >= 16 - 1e-6, st + ' ' + k + ': a clear gap between the split and the upgrade before it: ' + (far - at.half - s2.r).toFixed(1));
         });
         TT.nodes(st).filter(function (n) { return n.kind === 'tri'; }).forEach(function (n) {
           const c = TT.caps(st, k, n.id), d = TT.drawingOf(st, k);
@@ -2840,7 +2842,9 @@
   const fnv = function (str) { let h = 0x811c9dc5; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16).padStart(8, '0') + ':' + str.length; };
   // An encoded state as Build 20 wrote it: its rule for the next year's goal, which only startNextYear reads.
   // Without the "Bring in a Job" pad too, which changes nothing until it is bought.
-  const asBuild20 = function (e) { e.config.years = { goalGrowth: 1.3, overshootShare: 0.5, roundTo: 10 }; delete e.config.intakePad; delete e.intake; delete e.rng.intake; return e; };
+  // The quote marks of one issue's text were straight until 21.0.
+  const asBuild20 = function (e) { ((e.config.issues || {}).templates || []).concat(e.issueLog || []).forEach(function (t) { if (/“pedestal”/.test(t.text)) t.text = t.text.replace(/[“”]/g, "'"); });
+    e.config.years = { goalGrowth: 1.3, overshootShare: 0.5, roundTo: 10 }; delete e.config.intakePad; delete e.intake; delete e.rng.intake; return e; };
   const outcome = function (s) { const e = PM.save.encodeState(s); delete e.stats; return fnv(JSON.stringify(asBuild20(e))); };
   const iso = function (t) { return new Date(t).toISOString(); };
 
@@ -2851,7 +2855,7 @@
       s.jobs.map(function (j) { return [j.id, j.stage, j.passings, j.housings, j.hub, j.arrivedWeek, j.arrivedAbs, j.cur, j.h, j.seq, j.extra]; }),
       s.settlements.map(function (x) { return [x.week, x.rawPassings, x.lines.map(function (l) { return [l.jobId, l.raw]; })]; }),
       s.monthResults.map(function (r) { return [r.month, r.target, r.rawPassings, r.carryOut, r.catchUpTarget, r.pushes.length, r.tokenAward]; }),
-      s.totals.rawPassings, s.runTotals.rawPassings]));
+      s.totals.rawPassings, s.runTotals.rawPassings]).replace(/“pedestal” as “statue base”/g, "'pedestal' as 'statue base'"));
   };
   // A config as a run saved in 19.0 has it: no Job rules, and the seven cards that went by housings (design/jobs.md, sections 9, 11).
   function rules19(cfg) { const c = clone(cfg || PM.config); delete c.jobRules; c.cardFamilies = PM.save.cards19(); return c; }
@@ -8522,11 +8526,21 @@
     s.tree.levels['ce-start'] = 3; s.tree.levels['ce-second-analyst'] = 1; eq(TT.cap(s, 'ce-intake-calls') + ',' + TT.cap(s, 'ce-standing-intake') + ',' + TT.cap(s, 'ce-desk-follow-ups'), '4,1,6');
     eq(TT.raisedBy('ce-intake-calls').length + TT.raisedBy('ce-standing-intake').length, 0); eq(TT.node('ce-desk-follow-ups').needs, 'ce-load-study-templates', 'the main line goes on as before');
     eq(TT.effectText(TT.node('ce-intake-calls'), s), 'While Capacity Engineering has no Job, 10 clicks bring in an extra one. Level 1: 1 Job every other week. Level 2: 1 Job a week. Level 3: 3 Jobs every two weeks. Level 4: 2 Jobs a week.');
-    eq(TT.effectText(TT.node('ce-standing-intake'), s), '"Bring in a Job" fills by itself in about a workday. Your clicks still make it faster.');
+    eq(TT.effectText(TT.node('ce-standing-intake'), s), '“Bring in a Job” fills by itself in about a workday. Your clicks still make it faster.');
   });
   test('pad: Year stats count the Jobs brought in, apart from regular, reserve and starting ones', function () {
     const s = padGame({ 'ce-intake-calls': 4 }); clicks(s, 10); away(s); clicks(s, 10);
     const r = PM.stats.snapshot(s, E).jobs.received; eq([r.pad, r.reserve].join(), '2,0'); eq(r.regular + r.reserve + r.pad + r.starter, s.jobs.length);
+  });
+  test('player text: quote marks are proper opening and closing ones, in the issues, the cards, the abilities and every tree effect; a 20.0 run gets the changed issue text', function () {
+    const s = E.newRun(PM.config, { seed: 5 }), said = [], walk = function (o, seen) { if (typeof o === 'string') said.push(o); else if (o && typeof o === 'object' && seen.indexOf(o) < 0) { seen.push(o); Object.keys(o).forEach(function (k) { walk(o[k], seen); }); } };
+    walk(PM.config.issues.templates, []); walk(PM.config.cardFamilies.map(function (f) { return [f.name, f.text, f.trigger]; }), []); walk(E.abilities.LIST, []);
+    TT.STAGES.forEach(function (st) { TT.nodes(st).forEach(function (n) { said.push(TT.effectText(n, s)); walk(TT.detailsText(n, s), []); }); });
+    const bad = said.filter(function (t) { return /"|(^|[\s(])'[A-Za-z]/.test(t) || (t.match(/“/g) || []).length !== (t.match(/”/g) || []).length; });
+    assert(said.length > 700, said.length + ' texts read'); eq(bad.join(' | '), '');
+    assert(said.some(function (t) { return /^“Bring in a Job” fills/.test(t); }) && said.some(function (t) { return /“pedestal” as “statue base”/.test(t); }), 'the quoted ones are there');
+    const e = JSON.parse(saveText(s)), statue = function (z) { return z.config.issues.templates.find(function (t) { return /statue base/.test(t.text); }); }; asBuild20(e.state); e.version = 11;
+    statue(e.state).text = statue(e.state).text.replace(/[“”]/g, "'"); const p = PM.save.parseSave(JSON.stringify(e)); eq(p.ok, true, p.reason); eq(statue(p.envelope.state).text, statue(s).text);
   });
   test('save: the pad: a 20.0 save gets its rules, stream and state, and every unlock stays; saved and loaded it goes on alike; damaged data is refused', function () {
     const s = padGame({ 'ce-intake-calls': 3, 'ce-standing-intake': 1, 'ce-desk-follow-ups': 2 }); clicks(s, 12); away(s); clicks(s, 4); E.syncClock(s, T0 + 3000); E.pause(s, T0 + 3000);

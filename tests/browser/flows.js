@@ -275,7 +275,9 @@ class Game {
       return;
     }
     if (r.screen === 'issue' || r.screen === 'issue-result') {
-      const ic = await this.run(pageIssueCards);
+      // The result's stamp lands with a swing past its card's edge (40 ms): look again before failing, as with the frame.
+      let ic = await this.run(pageIssueCards);
+      if (ic.problems.length) { await sleep(300); ic = await this.run(pageIssueCards); }
       if (ic.problems.length) throw new Error('popup "' + r.screen + '" at ' + size + ': ' + ic.problems.join('; '));
     }
     if (r.over.length) throw new Error('popup "' + r.screen + '" scrolls at ' + size + ': ' + r.over.join('; '));
@@ -937,6 +939,51 @@ flows['queue-fit'] = async function (env) {
 };
 flows['queue-fit'].timeout = 180000;
 
+// A board with three, four and five working tiles in every column, a full hand, week cards with their tags and long queues
+// (fixtures): scrolled to the bottom, everything in the columns, their Queue lines and the slot dimension stand clear of the
+// perk cards, the title block and the dock; scrolled to the top, everything is whole; no tile shrinks.
+const pageClear = () => {
+  const box = (e) => e.getBoundingClientRect(), seen = (r) => r.width > 0 && r.height > 0;
+  const over = Array.from(document.querySelectorAll('#perks .tcard, #perks [class*="card"], #perks .hand-info, #perks .hand-info *, #titleblock, .titleblock, .titleblock *, #dock, #dock *')).filter((e) => !e.closest('.sr-only')).map((e) => [e.className || e.id || e.tagName, box(e)]).filter((x) => seen(x[1]));
+  const under = Array.from(document.querySelectorAll('.trough, .trough .job, .trough .q-divider, .trough .qtile, .trough .slot-open, .trough .deck, .bin')).map((e) => [(e.closest('.col') || e).id + ' ' + e.className, box(e)]).concat(Array.from(document.querySelectorAll('#sheet .sh-dim text, #sheet .sh-dim rect, #sheet .sh-dim path, #sheet .sh-dim line')).map((e) => ['slot dimension ' + (e.textContent || e.tagName), box(e)])).filter((x) => x[1].width > 0 || x[1].height > 0);
+  const hits = []; let gap = 1e9, top = 1e9; over.forEach(([, a]) => { top = Math.min(top, a.top); });
+  under.forEach(([n, b]) => over.forEach(([m, a]) => { if (b.left < a.right && a.left < b.right) { gap = Math.min(gap, a.top - b.bottom); if (b.bottom > a.top) hits.push(n + ' under ' + String(m) + ' by ' + (b.bottom - a.top).toFixed(1)); } }));
+  const cut = []; document.querySelectorAll('.trough .job').forEach((j) => { const t = box(j.closest('.trough')), b = box(j); if (b.bottom > t.bottom + .5 || b.top < t.top - .5) cut.push(j.dataset.job); });
+  const s = window.idlePMState, E = window.IdlePM.engine;
+  return { hits: hits.slice(0, 6), n: hits.length, gap: +gap.toFixed(1), coverTop: +top.toFixed(1), cut, y: window.scrollY, max: document.documentElement.scrollHeight - innerHeight, wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    dim: (document.querySelector('#sheet .sh-dim text') || {}).textContent, tiles: s.config.stages.map((x) => document.querySelectorAll('#col-' + x.id + ' .trough > .job').length), slots: s.config.stages.map((x) => E.stageSlots(s, x.id)), heights: Array.from(new Set(Array.from(document.querySelectorAll('.trough .tile:not(.sp)'), (t) => +box(t).height.toFixed(1)))) };
+};
+flows['many-slots'] = async function (env) {
+  const saved = [], g = await env.game(); await g.page.viewport(1440, 900);
+  await g.startWeek1('seed=4&week=600&issueChance=0&special=0');
+  await g.run(() => { const s = window.idlePMState, E = window.IdlePM.engine; while (s.phase === 'running' && s.simMs < 0.6 * E.weekMs(s)) E.advance(s, E.weekMs(s) / 400); s.lastRealMs = Date.now(); });
+  // A full hand and two week cards.
+  await g.run(() => { const s = window.idlePMState, fams = s.config.cardFamilies, plain = fams.filter((f) => f.kind !== 'week' && f.kind !== 'fiscal' && f.effects && !f.effects.some((e) => /slot/i.test(e.type + e.hook)));
+    while (s.equipped.length < s.config.maxPermanentPerks) { const f = plain.find((x) => !s.equipped.some((c) => c.familyId === x.id)); s.equipped.push({ familyId: f.id, rarity: 'C' }); }
+    s.activeWeekCards = [{ familyId: 'permit-holiday', rarity: 'C', weeks: 2, week: 1 }]; });
+  await g.click('pause'); await sleep(300);
+  const sizes = {};
+  for (const n of [3, 4, 5]) {
+    await g.run((n) => { const s = window.idlePMState, from = s.jobs.find((j) => j.stage === 'construction' && j.h) || s.jobs.find((j) => j.stage === 'design'); s.config.stages.forEach((x) => { x.slots = n; });
+      // Each milestone gets Jobs until its slots are full and seven wait; the first ones are set to work.
+      s.config.stages.forEach((x) => { const mine = () => s.jobs.filter((j) => j.stage === x.id), src = mine()[0]; for (let i = 0; src && mine().length < n + 7; i++) s.jobs.push(Object.assign(JSON.parse(JSON.stringify(src)), { id: 'Job-9' + x.id.length + n + (10 + s.jobs.length), seq: 1000 + s.jobs.length }));
+        mine().slice(0, 40).forEach((j, i) => { const on = i < n; if (j.cur) j.cur.active = on; if (j.h) j.h.forEach((h, k) => { h.done = false; h.active = on && k === 0; }); }); }); }, n);
+    for (const [w, h] of [[1366, 768], [1440, 900], [1600, 950]]) {
+      const at = w + 'x' + h + ', ' + n + ' slots: '; await g.page.viewport(w, h); await g.run(() => window.scrollTo(0, 0)); await sleep(700);
+      const top = await g.run(pageClear); await g.run(() => window.scrollTo(0, 1e6)); await sleep(400); const end = await g.run(pageClear);
+      (sizes[w] = sizes[w] || []).push(...end.heights);
+      env.note(at + JSON.stringify(end));
+      env.check(end.tiles.filter((t) => t >= n).length >= 3, at + 'working tiles by milestone ' + end.tiles.join());
+      env.check(!end.n && end.gap >= (n > 3 ? 20 : 5), at + 'scrolled down, the columns, the Queue lines and "' + end.dim + '" clear the cards and the title block by ' + end.gap + 'px ' + JSON.stringify(end.hits));
+      env.check(!end.cut.length && !top.cut.length && end.wide <= 0, at + 'every tile is whole in its column, the page no wider than the window ' + JSON.stringify([end.cut, end.wide]));
+      if (n === 4 && w === 1440) await abShot(env, g, saved, 'four-slots');
+    }
+  }
+  Object.keys(sizes).forEach((w) => env.check(new Set(sizes[w]).size === 1, w + ' wide: the tiles stay the same height with 3, 4 and 5 slots ' + JSON.stringify(sizes[w])));
+  if (saved.length) env.note('saved: ' + saved.join(', '));
+};
+flows['many-slots'].timeout = 180000;
+
 // Saves without the page's own setting (config.autoWeekReport: the page closes every week by itself), as a script makes them.
 // The page used to stay on Friday close for ever. One in the last hours of its week, one already stuck on Friday.
 function flaglessSave(dir, stuck) {
@@ -1078,7 +1125,7 @@ flows['tree-split'] = async function (env) {
     await go('tree-tab-ce'); for (const id of ['ce-start', 'ce-load-study-templates']) { await pick(g, id); await go('tree-buy'); }
     const m = await g.run(pageTreeBoxes), d = T.drawingOf('ce', wide ? 'wide' : 'phone');
     if (size[0] !== 320) { d.shapes = m.shapes.concat(d.shapes.filter((x) => /^split/.test(x.id))); d.labels = m.labels.concat(m.band).concat(m.decor); }
-    const bad = T.checkDrawing(d); env.check(!bad.length && m.splitters.length === 2 && m.shapes.length === 29, 'the map with its two splits follows the drawing rules' + at + (bad.length ? ': ' + bad.join('; ') : ''));
+    const bad = T.checkDrawing(d); env.check(!bad.length && m.splitters.length === 2 && m.splitters.every((x) => !x.filled) && m.shapes.length === 29, 'the map with its two splits follows the drawing rules' + at + (bad.length ? ': ' + bad.join('; ') : ''));
     const off = await g.run((w) => { const b = document.querySelector('[data-test="dialog"]'); return Array.from(b.querySelectorAll('[data-test="tree-node"] text, [data-test="tree-node"] path, [data-test="tree-node"] circle')).filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.left < -0.5 || r.right > w + 0.5); }).length; }, size[0]);
     env.check(off === 0, 'nothing of it leaves the screen' + at);
     await pick(g, 'ce-intake-calls'); let t = await read();
@@ -3547,7 +3594,7 @@ function pageTreeBoxes() {
   const splits = Array.from(map.querySelectorAll('[data-test="tree-splitter"]'));
   return { route: map.getAttribute('data-route'), x0: vb.x, y0: vb.y, w: vb.width, h: vb.height,
     size: { map: [r.width, r.height], wrap: [wrap.width, wrap.height], name: px('text.tt-name'), lv: px('text.tt-lv'), line: px('text.tt-line') },
-    splitters: splits.map((e) => ({ ways: +e.getAttribute('data-ways'), focusable: e.hasAttribute('tabindex') || !!e.querySelector('[tabindex]'), hidden: e.getAttribute('aria-hidden') === 'true' })),
+    splitters: splits.map((e) => ({ filled: getComputedStyle(e.querySelector('circle')).fill !== 'none', ways: +e.getAttribute('data-ways'), focusable: e.hasAttribute('tabindex') || !!e.querySelector('[tabindex]'), hidden: e.getAttribute('aria-hidden') === 'true' })),
     raised: Array.from(map.querySelectorAll('[data-test="tree-raised"]'), (e) => e.getAttribute('data-raised')),
     shapes: Array.from(map.querySelectorAll('.tt-shape'), (e) => ({ id: e.getAttribute('data-shape'), box: box(e) })),
     labels: Array.from(map.querySelectorAll('.tt-lab'), (e) => ({ id: e.getAttribute('data-lab'), box: box(e) }))
@@ -3590,8 +3637,8 @@ flows['tree-maps'] = async function (env) {
       const m = await g.run(pageTreeBoxes);
       const total = T.nodes(st).length, splits = T.nodes(st).some((n) => n.branch === 'S') ? '2,2' : '2';
       env.check(total === (st === 'ce' ? 29 : 27) && m.route === routes[st] && m.shapes.length === total && m.labels.length === total + 4, kind + ' ' + st + ': the "' + m.route + '" layout, ' + total + ' unlocks with their labels and 4 line names');
-      env.check((st === 'ce') === (splits === '2,2') && m.splitters.map((x) => x.ways).join(',') === splits && m.splitters.every((x) => x.hidden && !x.focusable),
-        kind + ' ' + st + ': a 2-way splitter at each split (' + splits + '), drawn only (not focusable)');
+      env.check((st === 'ce') === (splits === '2,2') && m.splitters.map((x) => x.ways).join(',') === splits && m.splitters.every((x) => x.hidden && !x.focusable && !x.filled),
+        kind + ' ' + st + ': a 2-way splitter at each split (' + splits + '), an outline only, never filled (not focusable)');
       env.check(m.dash.length && m.dash.every((x) => /^(9 5|12 4 2 4|5 4|2 4 8 4)$/.test(x)), kind + ' ' + st + ': no solid lines: every line in its dashes');
       env.check(kind === 'phone' || (m.decor.some((x) => x.id === 'dimension') && m.decor.filter((x) => /^sheet /.test(x.id)).length === 5),
         kind + ' ' + st + ': the drafting details (a dimension and five sheet numbers) are drawn and measured');
@@ -7046,6 +7093,8 @@ function pageTiles() {
       if (Math.abs(g - 6) > .1) out.bad.push(at + 'a gap of ' + g + 'px');
       const end = (e) => { const q = e.getPointAtLength(e.getTotalLength()).matrixTransform(e.getScreenCTM()); return { left: q.x - .5, right: q.x + .5, y: q.y - a.top }; }; // a line's own end: its box is padded in Firefox
       c.querySelectorAll('rect, path').forEach((e) => { const x = e.matches('path') ? end(e) : e.getBoundingClientRect(); if (x.left < a.left - .1 || x.right > a.right + .1) out.bad.push(at + 'cell ' + i + ': its drawing runs into the gap'); });
+      // Housings known, Design not finished: a whole dashed box, close in size to the "?" box (14px), all of it above the ground line (15px down).
+      if (k.housings && !k.scope && (r.width < 12 || r.height < 12 || r.top < a.top + .4 || r.bottom > a.top + 14.6)) out.bad.push(at + 'cell ' + i + ': its box is not whole above the ground ' + [r.width, r.height, r.top - a.top]);
       if (!k.scope) return;
       const both = j.lines[i] === 'both', y = r.top - a.top; if (j.lines[i] === 'underground' ? y < 15 : y > 8) out.bad.push(at + 'cell ' + i + ': its box is not on its line');
       if (both !== !!down || both && (Math.abs(end(down).y - 21.5) > .1 || Math.abs(end(down).left - end(c.querySelectorAll('.pole')[1]).left) > .1)) out.bad.push(at + 'cell ' + i + ': the line down the right-hand pole');
@@ -7097,12 +7146,29 @@ async function jobTiles(env, w, h) {
     await g.run(([id, was]) => { window.idlePMState.jobs.find((x) => x.id === id).lines = was; }, [id, was]); await g.page.viewport(w, h); await sleep(500);
   }
   if (w === 1440) { // the two single tiles, close up
-    for (const [name, stage] of [['design-halfway', 'design'], ['mixed-construction', 'construction']]) {
+    for (const [name, stage] of [['design-details', 'design'], ['mixed-construction', 'construction']]) {
       const r = await g.run((stage) => { const s = window.idlePMState, E = window.IdlePM.engine, j = s.jobs.filter((x) => x.stage === stage && E.activeCount(x) && x.housings > (stage === 'design' ? 1 : 2)).find((x) => { const k = E.jobKnown(x); return stage === 'design' ? k.housings && !k.scope : k.lines === 'mixed' && x.h.some((y) => y.done); }); const t = j && document.querySelector('[data-follow-up="' + j.id + '"]'); return t && { id: j.id, status: t.querySelector('.t-status').textContent, tip: t.dataset.tip, label: t.getAttribute('aria-label') }; }, stage);
       env.check(!!r && (stage === 'design' ? /^\d housings$/.test(r.status) && / housings · /.test(r.tip) && !/H1/.test(r.tip) : r.status === 'Mixed' && /, mixed, \d built/.test(r.label) && /H1: \d+ passings, (aerial|underground)/.test(r.tip)), at + name + ': ' + JSON.stringify(r));
       if (env.shots && r) { const p = await g.run((id) => { const b = document.querySelector('[data-follow-up="' + id + '"]').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; }, r.id); await g.page.move(...p); await sleep(700); await abShot(env, g, saved, name); await g.page.move(5, 5); } // with its details open
     }
   }
+  // Fixture: a Job in Design with one to four housings known and nothing else (its boxes are checked in pageTiles); then it is put back.
+  if (phone) { await g.tap('stage-tab', 1); await sleep(330); }
+  const half = await g.run(() => { const s = window.idlePMState, j = s.jobs.find((x) => x.stage === 'design' && x.cur && x.cur.active && !x.scopeRevealed && !x.special); if (!j) return null; window.halfWas = JSON.stringify(j); return j.id; });
+  env.check(!!half, at + 'a Job in Design to show halfway');
+  for (const n of [1, 2, 3, 4]) {
+    await g.run(([id, n]) => { const s = window.idlePMState, j = s.jobs.find((x) => x.id === id), each = (v) => Array.from({ length: n }, () => v), m = Math.floor(j.passings / n);
+      j.housings = n; j.lines = each('aerial'); j.load = each(12); j.housingDetails = each(0).map((x, i) => ({ scope: null, passings: i ? m : j.passings - (n - 1) * m })); j.made = Object.assign({}, j.made, { scope: each([]), construction: each(1) });
+      j.work.construction = each(null); j.work.activation = each(0.2); j.housingsKnown = true; j.cur.progress = 0.6 * j.cur.work; }, [half, n]);
+    await sleep(350); const v = await g.run(pageTiles), t = await g.run((id) => { const d = document.querySelector('[data-follow-up="' + id + '"] [data-test="job-drawing"]'); return d && [d.querySelectorAll('.q').length, d.dataset.known]; }, half);
+    env.check(!!t && t[0] === n && !v.bad.length, at + 'halfway through Design, ' + n + (n === 1 ? ' whole dashed box ' : ' whole dashed boxes ') + JSON.stringify([t, v.bad.slice(0, 3)]));
+  }
+  if (env.shots && w === 1440) { // the four, at three pixels to one
+    await g.page.mobileViewport(w, h); await g.page.move(5, 5); await sleep(2500);
+    const b = await g.run((id) => { const r = document.querySelector('[data-follow-up="' + id + '"]').getBoundingClientRect(); return { x: r.left - 6, y: r.top - 6, width: r.width + 12, height: r.height + 12 }; }, half);
+    const f = env.shotPrefix + '-design-halfway.png'; await g.page.screenshot(path.join(ROOT, 'screenshots', f), { clip: b }); saved.push(f); await g.page.viewport(w, h); await sleep(500);
+  }
+  await g.run((id) => { const s = window.idlePMState, i = s.jobs.findIndex((x) => x.id === id); s.jobs[i] = JSON.parse(window.halfWas); }, half); await sleep(300);
   // The two reveals, as they happen: Design passes half, then ends.
   if (phone) { await g.tap('stage-tab', 1); await sleep(330); }
   const id = await g.run(() => { const s = window.idlePMState, E = window.IdlePM.engine, j = s.jobs.find((x) => x.stage === 'design' && x.cur && x.cur.active && !x.scopeRevealed); if (!j) return null; j.housingsKnown = false; j.cur.work = 2; /* (at this moment it may be past half: put back) */ j.cur.progress = 0.99; return j.id; });
@@ -7149,7 +7215,7 @@ async function jobSpecial(env, kind, w, h) {
 }
 [[1440, 900], [1101, 900], [320, 640], [375, 667], [390, 844], [412, 915]].forEach((s) => ['escalation', 'golden'].forEach((k) => { const n = 'job-' + k + '-' + s[0]; flows[n] = (env) => jobSpecial(env, k, s[0], s[1]); flows[n].timeout = 120000; }));
 
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'press-counts', 'phone-press-counts-320', 'phone-press-counts-375', 'phone-press-counts-390', 'phone-press-counts-412', 'job-tiles-1440', 'job-tiles-1366', 'job-tiles-1101', 'job-tiles-800', 'job-tiles-320', 'job-tiles-375', 'job-tiles-390', 'job-tiles-412', 'job-escalation-1440', 'job-golden-1440', 'job-escalation-1101', 'job-golden-1101', 'job-escalation-320', 'job-golden-320', 'job-escalation-375', 'job-golden-375', 'job-escalation-390', 'job-golden-390', 'job-escalation-412', 'job-golden-412', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'queue-fit', 'save-week-close', 'save-19-year', 'save-20-year', 'year2-board', 'intake-pad', 'intake-pad-phone', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-split', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'press-counts', 'phone-press-counts-320', 'phone-press-counts-375', 'phone-press-counts-390', 'phone-press-counts-412', 'job-tiles-1440', 'job-tiles-1366', 'job-tiles-1101', 'job-tiles-800', 'job-tiles-320', 'job-tiles-375', 'job-tiles-390', 'job-tiles-412', 'job-escalation-1440', 'job-golden-1440', 'job-escalation-1101', 'job-golden-1101', 'job-escalation-320', 'job-golden-320', 'job-escalation-375', 'job-golden-375', 'job-escalation-390', 'job-golden-390', 'job-escalation-412', 'job-golden-412', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'queue-fit', 'many-slots', 'save-week-close', 'save-19-year', 'save-20-year', 'year2-board', 'intake-pad', 'intake-pad-phone', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-split', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
   'start-first', 'start-continue', 'start-newrun', 'start-replace', 'start-play-seed', 'start-skip', 'start-popups', 'start-menu', 'start-menu-import',
   'cut-corners', 'messages-no-push', 'one-line-labels', 'hover-and-speeds', 'step1-fixes', 'phone-step1-fixes', 'popup-scrollbar', 'special-jobs', 'special-rework', 'phone-special', 'escalation-look', 'escalation-narrow', 'escalation-pile', 'phone-escalation', 'phone-escalation-2', 'golden-look', 'golden-narrow', 'phone-golden', 'phone-golden-2', 'rework-look', 'rework-sizes', 'phone-rework', 'phone-rework-2'];
 // Opt-in (17.0 step 7; not in the default run): draft-fit (about 7 minutes; run it when card layouts change and once before a
@@ -7269,12 +7335,13 @@ flows['board-layout'] = async function (env) {
       env.check(d.oneRow, at + 'the hand and the dock share the bottom row (the dock at the window\'s foot)');
       // 20.0: below 1366px three tiles (names in full) need more than this window: the page scrolls, and at its end the
       // troughs end above the bottom row as ever. The other checks go on from the top of the page.
-      let gap = d.troughGap;
-      if (gap < 28 && w < 1366) {
+      // 21.0: a board that has to scroll has 18px more paper under it (46 to 52); one that fits, as ever (28 to 34).
+      let gap = d.troughGap; const scrolls = gap < 28 && w < 1366;
+      if (scrolls) {
         gap = await g.run(() => { window.scrollTo(0, document.documentElement.scrollHeight); return 0; }).then(() => sleep(200)).then(() => g.run(pageDockHand)).then((x) => x.troughGap);
         await g.run(() => window.scrollTo(0, 0)); await sleep(200);
       }
-      env.check(gap >= 28 && gap <= 34 && d.troughSpread <= 1, at + 'the troughs keep their full height, ending ' + gap + 'px above the bottom row' + (gap === d.troughGap ? '' : ' at the end of the page'));
+      env.check((scrolls ? gap >= 46 && gap <= 52 : gap >= 28 && gap <= 34) && d.troughSpread <= 1, at + 'the troughs keep their full height, ending ' + gap + 'px above the bottom row' + (gap === d.troughGap ? '' : ' at the end of the page'));
       env.check(d.cycle && d.pause && !d.four, at + 'Play/Pause and one speed button');
       const fits = d.fit.split(' ').filter(Boolean);
       env.check((!d.fan || fits.includes('abil')) && (!fits.includes('short') || (d.fan && fits.includes('abil'))) && (!fits.includes('tight') || fits.includes('short')) && (w < 1180 || !fits.includes('tight')), at + 'it gives way in order (compact abilities, fan, short label): ' + (d.fit || 'nothing') + (d.fan ? ', fan ' + d.fan + 'px' : '') + ' ' + JSON.stringify(d.widths));

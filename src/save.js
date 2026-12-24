@@ -276,6 +276,9 @@
       s.config.intakePad = JSON.parse(JSON.stringify(CFG.intakePad));
       s.rng.intake = E.intakeSeed(s.seeds);
       s.intake = E.newIntake(CFG.intakePad);
+      // One issue's text has proper quote marks now; a run keeps its own copy of the issues.
+      const said = CFG.issues.templates.find(function (t) { return /“pedestal”/.test(t.text); });
+      ((s.config.issues && s.config.issues.templates) || []).forEach(function (t) { if (t.id === said.id) t.text = said.text; });
       return e;
     }
   };
@@ -513,7 +516,7 @@
     const pad = c.intakePad, most = TR.node('ce-intake-calls').maxLevel;
     check(isObj(pad) && isInt(pad.clicks, 1) && pad.fillDays > 0 && Array.isArray(pad.levels) && pad.levels.length >= most && pad.levels.every(function (l) { return isObj(l) && isInt(l.jobs, 1) && isInt(l.weeks, 1); }) &&
       isObj(s.intake) && typeof s.intake.meter === 'number' && s.intake.meter >= 0 && s.intake.meter <= pad.clicks && isInt(s.intake.nextId, 1) &&
-      Array.isArray(s.intake.used) && s.intake.used.every(function (w) { return isInt(w, 1, weeks); }), '"Bring in a Job" is invalid');
+      Array.isArray(s.intake.used) && s.intake.used.every(function (w) { return isInt(w, 1, weeks); }), '“Bring in a Job” is invalid');
     check(s.jobs.every(function (j) { return Array.isArray(j.signOffs); }), 'a Job has no sign-off list');
     check(isObj(c.tree) && isObj(c.tree.baseCaps) && Array.isArray(c.tree.closeWeeks), 'the tech tree rules (config) are missing');
     check(isObj(s.tree) && isObj(s.tree.levels) && isObj(s.tree.flags) && isObj(s.tree.week) && isObj(s.tree.hubCount) && isObj(s.tree.streak) &&

@@ -95,7 +95,7 @@ This covers cards, tree upgrades, sign-off pay, queue rules and all their wordin
 - Rows: ID and passings; the name in full; the drawing; the work bar(s); hub on the left and status on the right.
 - **The drawing** is 26 px high with one cell per housing. In Construction and Activation each cell sits exactly over that housing's bar.
   - Not known: a ground line and one dashed "?" box.
-  - Housings known: one dashed box per housing on the ground line.
+  - Housings known: one whole dashed box per housing (12 px, close to the "?" box), standing just above the ground line, all four sides in sight *(21.0)*.
   - Aerial: a line on two poles with the box on it. Underground: a dashed line below the ground with the box on it.
   - Both: one box, on the pole line. The dashed line below the ground stays, and a thin line runs from the pole line down the right-hand pole, through the ground line, to the dashed line. No box below the ground.
   - **One box per housing, always**, so the boxes can be counted.

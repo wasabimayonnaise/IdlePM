@@ -55,7 +55,7 @@ Agreed in design chat, Dec 5, 2026. This is the reference for the economy build 
 | 4 | 81,980 | 36 of 69 (52.2%) | 82,687 | 1 of 4 | 80,777 |
 | 5 | 94,280 | 13 of 36 (36.1%) | 92,705 | 0 of 1 | 80,224 |
 
-The aims for the distracted player are 80, 70 and 60% in Years 1 to 3, each within 5 points. With 20% more passings a year, Years 2 and 3 came to 52.0 and 28.3%; 24% gives 64.4 and 49.1%, so it is **25%**. Year 1 is above its aim because of the pad (about 15 extra Jobs): the same player without going for it wins 81.5%. The yearly growth can't change Year 1, so that is still open.
+The aims for the distracted player are 80, 70 and 60% in Years 1 to 3, each within 5 points. With 20% more passings a year, Years 2 and 3 came to 52.0 and 28.3%; 24% gives 64.4 and 49.1%, so it is **25%**. Year 1 is above its aim because of the pad (about 15 extra Jobs): the same player without going for it wins 81.5%. **Decided for 21.0:** Year 1's 88.5% stays, as the reward for going for the pad early, and the passings growth stays at 25%.
 
 At the first quarter close this player has 3,854 bonus passings in the middle (2,960 to 4,940 for the middle half); the way to Intake Calls costs 3,620 and is in the bank on 122 of 200 seeds.
 

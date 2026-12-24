@@ -1501,7 +1501,7 @@
               failure: { label: 'The fire marshal took names', effects: [{ type: 'stop', days: 1.5 }] } }
           ] },
         { id: 'fun-lost-translation', stage: 'design', title: 'Lost in translation', kind: 'fun',
-          text: 'The design team translated \'pedestal\' as \'statue base\'. The drawings are very fancy now.',
+          text: 'The design team translated “pedestal” as “statue base”. The drawings are very fancy now.',
           options: [
             { kind: 'safe', label: 'Send corrections', effects: [{ type: 'delay', days: 1.5 }] },
             { kind: 'risky', label: 'Let Construction figure it out', chance: 0.45, bonus: 'S',

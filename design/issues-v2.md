@@ -625,7 +625,7 @@ Rare: about 1–2 a year from the whole pool.
 - Risky 45% · Stay at your desk: win nothing + S · loss "The fire marshal took names" CE stops for 1.5 days
 
 **FUN-20 · Lost in translation** · Design, Job
-"The design team translated 'pedestal' as 'statue base'. The drawings are very fancy now."
+"The design team translated “pedestal” as “statue base”. The drawings are very fancy now."
 - Safe · Send corrections: +1.5 days
 - Risky 45% · Let Construction figure it out: win nothing + S · loss (Construction builds a statue base) +1 day of later Construction work per housing
 

@@ -803,6 +803,7 @@
       const open = $('board').querySelector('.col.on .trough, .col.on .bin');
       if (!open || !open.clientHeight) return null;
       if ($('app').style.getPropertyValue('--dock-clear') !== '0px') $('app').style.setProperty('--dock-clear', '0px');
+      if ($('app').style.getPropertyValue('--dock-more') !== '0px') $('app').style.setProperty('--dock-more', '0px');
       measureBoss('.col.on ');
       const t = $('board').querySelector('.col.on .tile:not(.sp)'), dv = $('board').querySelector('.col.on .q-divider');
       if (t) sizes.tile = Math.max(t.offsetHeight, 40);
@@ -819,6 +820,10 @@
     // one can still scroll its last row clear of the fixed perk hand and dock.
     const clear = Math.max(16, Math.round(window.innerHeight - bottom)) + 'px';
     if ($('app').style.getPropertyValue('--dock-clear') !== clear) $('app').style.setProperty('--dock-clear', clear);
+    // A board taller than the room (four working tiles or more) scrolls anyway: some more paper under it, so that at the end of
+    // the page the slot dimension stands well clear of the perk cards and the title block.
+    const more = fixed && tr.offsetHeight > bottom - top + 1 ? '18px' : '0px';
+    if ($('app').style.getPropertyValue('--dock-more') !== more) $('app').style.setProperty('--dock-more', more);
     $('board').querySelectorAll('.tile:not(.sp)').forEach(function (t) { sizes.tile = Math.max(t.offsetHeight, 40); });
     measureBoss('');
     const dv = $('board').querySelector('.q-divider');
@@ -4572,12 +4577,12 @@
     cut(p[p.length - 1], p[p.length - 2], s1);
     return 'M' + p.map(function (q) { return (+q[0].toFixed(2)) + ' ' + (+q[1].toFixed(2)); }).join(' L');
   }
-  // A splitter: drawn only (not an unlock, not focusable), in the colour, dashes and look of the line that feeds it.
+  // A splitter: drawn only (not an unlock, not focusable), in the colour, dashes and look of the line that feeds it. Always an
+  // outline, bought or not: a filled circle is a bought upgrade.
   function ttSplitter(sp, c, look, dash) {
-    const fill = look === 'owned' ? ttRgba(c, 0.35) : '#17132A';
     return '<g class="tt-split" data-test="tree-splitter" data-ways="' + sp.ways + '" data-look="' + look + '" aria-hidden="true">' +
       Object.keys(sp.legs).map(function (k) { return '<path d="' + ttPath(sp.legs[k]) + '"' + ttEdgeAttrs(c, look, dash) + ' stroke-linecap="round" data-seg="' + sp.id + '-' + k + '"/>'; }).join('') +
-      '<circle cx="' + sp.x + '" cy="' + sp.y + '" r="' + sp.r + '" fill="' + fill + '"' + ttEdgeAttrs(c, look).replace(' fill="none"', '') + '/></g>';
+      '<circle cx="' + sp.x + '" cy="' + sp.y + '" r="' + sp.r + '"' + ttEdgeAttrs(c, look) + '/></g>';
   }
   // Lines are never solid: each has its own dashes (A long, B dash-dot, C short, D dot-dash); bought stretches are brighter
   // and thicker, the next stretch to buy lighter, locked ones faint.

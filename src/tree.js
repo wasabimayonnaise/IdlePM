@@ -315,7 +315,7 @@
   ROUTES.ce = { route: 'corners',
     wide: { node: [437, 265],
       lines: [
-        { name: [404, 134, 'end'], split: [318, 58, 180, 'R'], S: [[285, 158, 'l'], [285, 222, 'l']],
+        { name: [404, 134, 'end'], split: [310, 58, 180, 'R'], S: [[277, 158, 'l'], [277, 222, 'l']],
           pts: [[352, 58, 'b', [[412, 58]]], [240, 47, 'b'], [175, 47, 'b'], [110, 47, 'b'], [50, 143, 'r', [[50, 47]]], [50, 205, 'r'], [50, 267, 'r']] },
         { name: [400, 385, 'end'], pts: [[342, 350, 'a', [[412, 350]]], [262, 350, 'a'], [182, 350, 'a']], s2: [120, 385, 90, 'L'], stub: [[120, 350]],
           A: [[191, 463, 'b', [[131, 463]]], [266, 463, 'b'], [341, 463, 'b']], B: [[109, 438, 'l'], [109, 480, 'l']] },
@@ -341,8 +341,8 @@
     wide: { node: [437, 265],
       lines: [
         { name: [396, 236, 'end'], pts: [[348, 167, 'b', [[412, 167]], 80], [296, 167, 'a'], [244, 167, 'b'], [192, 167, 'a'], [140, 167, 'b'], [88, 167, 'a'], [36, 167, 'b']] },
-        { name: [385, 294, 'end'], pts: [[376, 323, 'l', [], 140, 14], [340, 359, 'l', [], 140, 14], [304, 395, 'r', [], 140, 14]], s2: [283, 416, 135, 'R'],
-          A: [[186.887, 431.556, 'b'], [114.887, 431.556, 'b'], [42.887, 431.556, 'b']], B: [[241.44400000000002, 473.113, 'r', [], 140, 14], [205.44400000000002, 509.113, 'r', [], 140, 14]] },
+        { name: [385, 294, 'end'], pts: [[376, 323, 'l', [], 140, 14], [340, 359, 'l', [], 140, 14], [304, 395, 'r', [], 140, 14]], s2: [274, 425, 135, 'R'],
+          A: [[177.887, 440.556, 'b'], [105.887, 440.556, 'b'], [33.887, 440.556, 'b']], B: [[232.444, 482.113, 'r', [], 140, 14], [196.444, 518.113, 'r', [], 140, 14]] },
         { name: [488, 240, 'start'], pts: [[499, 200, 'r', [[462, 237]], 140, 14], [536, 163, 'l', [], 140, 14], [573, 126, 'r', [], 140, 14], [610, 89, 'l', [], 140, 14], [647, 52, 'r', [], 140, 14], [684, 15, 'l', [], 140, 14]] },
         { name: [560, 300, 'start'], pts: [[500, 341, 'l', [[462, 303]], 140, 14], [538, 379, 'r', [], 140, 14], [576, 417, 'r', [], 140, 14], [614, 455, 'l', [], 140, 14], [652, 493, 'r', [], 140, 14]] }
       ],
@@ -373,28 +373,28 @@
       dim: ['activation-final-sweep', 'activation-cutover-batch', -26], over: ['activation-same-hub-cut', 'activation-zero-touch-turn-up'] },
     phone: null };
   // Phone maps (342 wide, text scale 1): each follows its desktop map's idea, lines A and C up, B and D down.
-  ROUTES.ce.phone = { node: [171, 392], h: 734,
+  ROUTES.ce.phone = { node: [171, 392], h: 744,
     lines: [
-      { name: [60, 357, 'start'], split: [50, 298, 270, 'L'], S: [[135, 236, 'r', [[135, 268]]], [135, 202, 'r', [], 130]],
+      { name: [60, 357, 'start'], split: [50, 290, 270, 'L'], S: [[135, 236, 'r', [[135, 260]]], [135, 202, 'r', [], 130]],
         pts: [[50, 328, 'r', [[152, 362], [50, 362]], 130], [40, 230, 'r'], [40, 194, 'r'], [40, 142, 'r', [], 130], [40, 106, 'r'], [40, 70, 'r'], [40, 22, 'r']] },
-      { name: [60, 439, 'start'], pts: [[50, 466, 'r', [[152, 422], [50, 422]]], [50, 502, 'r'], [50, 538, 'r']], s2: [50, 568, 90, 'R'],
-        A: [[40, 628, 'r'], [40, 664, 'r'], [40, 710, 'r']], B: [[160, 638, 'r', [[60, 608], [160, 608]]], [160, 674, 'r']] },
+      { name: [60, 439, 'start'], pts: [[50, 466, 'r', [[152, 422], [50, 422]]], [50, 502, 'r'], [50, 538, 'r']], s2: [50, 578, 90, 'R'],
+        A: [[40, 638, 'r'], [40, 674, 'r'], [40, 720, 'r']], B: [[160, 648, 'r', [[60, 618], [160, 618]]], [160, 684, 'r']] },
       { name: [287, 357, 'end'], pts: [[302, 332, 'l', [[190, 362], [302, 362]]], [302, 296, 'l'], [302, 260, 'l'], [302, 214, 'l'], [302, 178, 'l', [], 130], [302, 118, 'l', [], 130]] },
       { name: [287, 439, 'end'], pts: [[302, 466, 'l', [[190, 422], [302, 422]]], [302, 502, 'l'], [302, 538, 'l'], [302, 584, 'l'], [302, 620, 'l']] }
     ] };
-  ROUTES.design.phone = { node: [171, 372], h: 800,
+  ROUTES.design.phone = { node: [171, 372], h: 810,
     lines: [
       { name: [20, 362, 'start'], pts: [[152, 329, 'l'], [152, 295, 'l'], [122, 225, 'l', [[152, 279], [122, 249]]], [122, 191, 'l'], [92, 121, 'r', [[122, 175], [92, 145]]], [92, 75, 'r'], [92, 35, 'r']] },
-      { name: [20, 392, 'start'], pts: [[152, 415, 'l'], [152, 449, 'l'], [112, 529, 'l', [[152, 465], [112, 505]]]], s2: [112, 559, 90, 'R'],
-        A: [[52.0, 679.0, 'r', [[52.0, 639.0]]], [52.0, 727.0, 'r'], [52.0, 773.0, 'r']], B: [[152.0, 653.0, 'r', [[152.0, 619.0]]], [152.0, 699.0, 'r']] },
+      { name: [20, 392, 'start'], pts: [[152, 415, 'l'], [152, 449, 'l'], [112, 529, 'l', [[152, 465], [112, 505]]]], s2: [112, 569, 90, 'R'],
+        A: [[52, 689, 'r', [[52, 649]]], [52, 737, 'r'], [52, 783, 'r']], B: [[152, 663, 'r', [[152, 629]]], [152, 709, 'r']] },
       { name: [322, 349, 'end'], pts: [[190, 325, 'r'], [190, 293, 'r'], [220, 225, 'r', [[190, 279], [220, 249]]], [220, 179, 'r'], [250, 109, 'r', [[220, 163], [250, 133]]], [250, 63, 'r']] },
       { name: [340, 403, 'end'], pts: [[190, 419, 'r'], [190, 451, 'r'], [230, 529, 'r', [[190, 465], [230, 505]]], [230, 575, 'r'], [230, 611, 'r']] }
     ] };
-  ROUTES.permit.phone = { node: [171, 278], h: 612,
+  ROUTES.permit.phone = { node: [171, 278], h: 622,
     lines: [
       { name: [20, 268, 'start'], pts: [[152, 235, 'l'], [152, 201, 'l'], [152, 167, 'l'], [152, 127, 'l'], [152, 87, 'l'], [152, 53, 'l'], [152, 19, 'l']] },
-      { name: [20, 298, 'start'], pts: [[152, 321, 'l'], [152, 355, 'l'], [152, 389, 'l']], s2: [152, 419, 90, 'R'],
-        A: [[112.0, 499.0, 'l', [[142.0, 469.0]], null, 14], [68.0, 543.0, 'r', [], null, 14], [28.0, 583.0, 'r', [], null, 14]], B: [[162.0, 529.0, 'r'], [162.0, 569.0, 'r']] },
+      { name: [20, 298, 'start'], pts: [[152, 321, 'l'], [152, 355, 'l'], [152, 389, 'l']], s2: [152, 429, 90, 'R'],
+        A: [[112, 509, 'l', [[142, 479]], null, 14], [68, 553, 'r', [], null, 14], [28, 593, 'r', [], null, 14]], B: [[162, 539, 'r'], [162, 579, 'r']] },
       { name: [322, 255, 'end'], pts: [[224, 217, 'r', [[190, 251]]], [258, 183, 'r'], [258, 149, 'l'], [258, 115, 'l'], [258, 81, 'l'], [258, 47, 'r']] },
       { name: [322, 309, 'end'], pts: [[224, 339, 'r', [[190, 305]]], [258, 373, 'r'], [258, 407, 'l'], [258, 441, 'l'], [258, 475, 'l']] }
     ] };
@@ -438,6 +438,7 @@
   }
   // The splitter symbol: a circle the incoming line arrives at; two legs run from its sides (tangent, in the direction of
   // travel) past it by about one diameter. The branches leave from the legs' ends. r: radius; out: the legs' reach.
+  // The upgrade before it keeps clear of the circle: 16 or more between their edges (a unit test), so the two never read as one.
   const SPLIT = { wide: { r: 11, out: 33 }, phone: { r: 10, out: 30 } };
   const r3 = function (v) { const q = Math.round(v * 1000) / 1000; return q === 0 ? 0 : q; };
   function splitter(id, x, y, dir, ways, kind) {
@@ -1322,9 +1323,9 @@
       case 'noLossPassings': return S + ' Risky losses never cost passings.';
       case 'savedProgress': return 'A Job sent back from ' + S + ' keeps ' + e.per + '% of its ' + S + ' progress per level.';
       case 'keepAllProgress': return 'Jobs sent back from ' + S + ' keep all their ' + S + ' progress.';
-      case 'templateCut': return e.template === 'cons-crew-no-show' ? '"Crew no-show" delays are ' + e.per + '% shorter per level.'
+      case 'templateCut': return e.template === 'cons-crew-no-show' ? '“Crew no-show” delays are ' + e.per + '% shorter per level.'
         : 'Slot losses from a missed maintenance window are ' + e.per + '% shorter per level.';
-      case 'templateFree': return e.template === 'cons-crew-no-show' ? '"Crew no-show" never costs anything.' : '"Maintenance window missed" never costs a slot.';
+      case 'templateFree': return e.template === 'cons-crew-no-show' ? '“Crew no-show” never costs anything.' : '“Maintenance window missed” never costs a slot.';
       case 'hubBatch': return 'Same-hub Jobs in the ' + S + ' queue line up back to back. A Job that starts right after one from the same hub needs ' + e.pct + '% less ' + S + ' work.';
       case 'typical': return 'Each ' + S + ' Job after the first in a week needs ' + e.per + '% less work, up to ' + e.max + '%.';
       case 'standingPermit': return 'Every ' + (e.every === 3 ? '3rd' : e.every + 'th') + ' Job from the same hub needs ' + e.pct + '% less ' + S + ' work.';
@@ -1337,7 +1338,7 @@
       case 'autoRate': return 'The ' + S + ' auto-clicker clicks ' + e.per + ' more times a second per level.';
       case 'autoAll': return 'The ' + S + ' auto-clicker clicks every active ' + S + ' Job.';
       case 'intakePad': return 'While ' + S + ' has no Job, ' + CFG.intakePad.clicks + ' clicks bring in an extra one. ' + CFG.intakePad.levels.map(function (l, i) { return 'Level ' + (i + 1) + ': ' + padRate(l) + '.'; }).join(' ') + nextYearOnly(state);
-      case 'intakeFill': return '"Bring in a Job" fills by itself in about ' + (CFG.intakePad.fillDays === 1 ? 'a workday' : CFG.intakePad.fillDays + ' workdays') + '. Your clicks still make it faster.' + nextYearOnly(state);
+      case 'intakeFill': return '“Bring in a Job” fills by itself in about ' + (CFG.intakePad.fillDays === 1 ? 'a workday' : CFG.intakePad.fillDays + ' workdays') + '. Your clicks still make it faster.' + nextYearOnly(state);
       case 'amp': return '';
       default: return e.text || '';
     }
