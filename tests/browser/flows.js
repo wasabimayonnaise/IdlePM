@@ -678,7 +678,7 @@ flows['year-end'] = async function (env) {
       stats: !!document.querySelector('[data-test="recap-year-stats"]') }; });
   env.check(ny.button === 'Start Year 2' && ny.shown === ny.goal.toLocaleString('en-US') && ny.stats, 'the won-year recap offers Start Year 2 with its goal ' + ny.shown + ' (Year stats still there)');
   env.check(ny.goal === 61990 && /53,900 × 1\.15, rounded to 10/.test(ny.text) && !/beat it by/.test(ny.text), 'the goal is explained: last goal × 1.15, nothing for the overshoot');
-  env.check(/12% more scheduled Jobs than this year, with 21% more passings in all/.test(ny.text) && /More work comes in too/.test(ny.text), 'and so is the extra work');
+  env.check(/12% more scheduled Jobs than this year, with 23\.5% more passings in all/.test(ny.text) && /More work comes in too/.test(ny.text), 'and so is the extra work');
   env.check(/Perks reset/.test(ny.text) && /opening draft follows/.test(ny.text), 'the Start Year 2 box says perks reset and an opening draft follows');
   // Q4 close: Start Year 2 opens the tech tree first (once), over the year result.
   env.check(!!(await g.run(() => document.querySelector('[data-test="recap-tree"]'))), 'the won year\'s result has a Tech tree button');
@@ -1182,7 +1182,7 @@ flows['save-21-year'] = async function (env) {
 
 // A save of the real 20.0 page (tests/saves, made by tests/make-page-save.js 20.0) with unlocks on both sides of the new split,
 // played on through the page: its year ends on its own goal and Jobs, Intake Calls is bought at the year's end, and Year 2 has the
-// new goal, 12% more Jobs, 21% more passings and the pad.
+// new goal, 12% more Jobs, 23.5% more passings and the pad.
 flows['save-20-year'] = async function (env) {
   const file = path.join(ROOT, 'tests/saves/20.0-mid-year.json'), was = JSON.parse(fs.readFileSync(file, 'utf8')).state;
   const g = await env.game(); await importSave(g, file); await g.waitNoScreen();
@@ -1197,7 +1197,7 @@ flows['save-20-year'] = async function (env) {
   await g.run(() => document.querySelector('[data-tree-node="ce-intake-calls"]').dispatchEvent(new MouseEvent('click', { bubbles: true }))); await g.click('tree-buy');
   await g.click('tree-back'); await g.waitScreen('recap'); await g.click('recap-next-year'); await g.waitScreen('opening');
   const b = await look();
-  env.check(b.year === 2 && b.goal === 13800 && b.passings === 56265 && b.jobs === Math.round(a.jobs * 1.12), 'Year 2: the new goal, ' + b.jobs + ' Jobs (' + a.jobs + ' before) and ' + b.passings + ' passings');
+  env.check(b.year === 2 && b.goal === 13800 && b.passings === 57428 && b.jobs === Math.round(a.jobs * 1.12), 'Year 2: the new goal, ' + b.jobs + ' Jobs (' + a.jobs + ' before) and ' + b.passings + ' passings');
   env.check(b.levels === JSON.stringify(Object.assign({}, was.tree.levels, { 'ce-intake-calls': 1 })), 'the old unlocks where they were, and Intake Calls ' + b.levels);
   await g.playUntil(() => !!document.querySelector('[data-test="intake-pad"]'), [], { timeout: 60000, label: 'the pad in Year 2' });
   await g.run(() => { const p = document.querySelector('[data-test="intake-pad"]'); for (let i = 0; i < 10; i++) { const e = document.querySelector('[data-test="intake-pad"]'); if (e) e.click(); } });
@@ -1251,7 +1251,7 @@ flows['save-19-year'] = async function (env) {
   await g.click('recap-next-year'); await g.waitScreen('opening');
   await g.playUntil(() => window.idlePMState.year === 2 && window.idlePMState.week === 2 && window.idlePMState.phase === 'running', [], { label: 'Year 2, Week 2' });
   const n = await g.run(() => { const s = window.idlePMState; return { on: s.config.autoWeekReport, next: !!s.config.nextYear, rules: !!s.config.jobRules, total: [].concat(...Object.values(s.schedule).map((w) => [].concat(...w.map((b) => b.jobs)))).reduce((t, d) => t + d.passings, 0), fresh: s.jobs.filter((x) => x.load).length }; });
-  env.check(n.on === true && !n.next && n.rules && n.fresh > 0 && n.total === 56265, 'Year 2 has the new Jobs, 21% more passings than a first year, and its first week closed by itself ' + JSON.stringify(n));
+  env.check(n.on === true && !n.next && n.rules && n.fresh > 0 && n.total === 57428, 'Year 2 has the new Jobs, 23.5% more passings than a first year, and its first week closed by itself ' + JSON.stringify(n));
   env.check(!g.page.errors.length, 'no page errors ' + g.page.errors.join(' | '));
 };
 flows['save-19-year'].timeout = 420000;

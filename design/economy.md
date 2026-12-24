@@ -42,22 +42,31 @@ Agreed in design chat, Dec 5, 2026. This is the reference for the economy build 
 - Next year's goal = **last goal × 1.15**, rounded to 10, however far the year was beaten *(21.0; until then × 1.3 plus half of the overshoot)*.
   - 53,900, then **61,990**, then **71,290**.
 - Monthly base goals scale by the same factor, keeping their shape.
-- More work comes in as well: each year has **12% more scheduled Jobs** than the last, and their passings add up to **21% more** *(22.0; 25% in 21.0)*: 46,500, then 56,265, then 68,081. Sizes keep the same spread, so small Jobs still come.
+- More work comes in as well: each year has **12% more scheduled Jobs** than the last, and their passings add up to **23.5% more** *(22.0; 25% in 21.0)*: 46,500, then 57,428, then 70,923. Sizes keep the same spread, so small Jobs still come.
 - *(Balance)* All three factors: `config.years`.
 
-**Measured in 22.0, with holding** (`node tests/sim-years.js --clickers=distracted,holding`, seeds 1 to 200, the good player, 21% more passings a year). The holding player is the distracted one who buys the way to Intake Calls, then to Steady Hand, and holds a normal Job in 60% of the time there is no Special Job to click. Won out of the years started, average raw passings:
+**Measured in 22.0, with holding** (`node tests/sim-years.js --clickers=distracted,holding`, seeds 1 to 200, the good player, a held click worth half a click, 23.5% more passings a year). Both click 4 times a second when they click. The holding player is the distracted one who buys the way to Intake Calls, then to Steady Hand, and in 60% of the spells holds a normal Job when there is no Special Job to click; while holding, only the first press is a real click. Won out of the years started, average raw passings:
 
-| Year | Goal | Without holding | Average | With holding | Average |
+| Year | Goal | Clicking only | Average | With holding | Average |
 |---|---|---|---|---|---|
-| 1 | 53,900 | 177 of 200 (88.5%) | 57,509 | 190 of 200 (95.0%) | 58,241 |
-| 2 | 61,990 | 98 of 177 (55.4%) | 63,087 | 168 of 190 (88.4%) | 65,936 |
-| 3 | 71,290 | 30 of 98 (30.6%) | 69,792 | 108 of 168 (64.3%) | 73,320 |
-| 4 | 81,980 | 5 of 30 (16.7%) | 78,222 | 45 of 108 (41.7%) | 81,385 |
-| 5 | 94,280 | 0 of 5 | 83,094 | 7 of 45 (15.6%) | 88,872 |
+| 1 | 53,900 | 177 of 200 (88.5%) | 57,509 | 190 of 200 (95.0%) | 58,224 |
+| 2 | 61,990 | 114 of 177 (64.4%) | 63,915 | 168 of 190 (88.4%) | 66,000 |
+| 3 | 71,290 | 51 of 114 (44.7%) | 71,261 | 123 of 168 (73.2%) | 74,366 |
+| 4 | 81,980 | 18 of 51 (35.3%) | 80,907 | 75 of 123 (61.0%) | 83,835 |
+| 5 | 94,280 | 4 of 18 (22.2%) | 90,285 | 27 of 75 (36.0%) | 92,641 |
 
-The aims with holding are about 70% in Year 2 and 60% in Year 3. At 25% it won 93.7 and 89.9%. The growth alone cannot meet both: 22% gives 92.1 and 72.0%, 20% 85.3 and 54.3%, 18% 80.5 and 44.4%, and Year 2 comes to 71.1% only at 14%. So it is **21%**: Year 3 on its aim, Year 2 still above it. *Open: a growth of its own for each year.*
+The aims: with holding about 75% in Year 2 and 65% in Year 3; clicking only at least 60 and 45%. No single growth meets all four; **23.5%** misses by the least in all (200 seeds each, Year 2 / Year 3):
 
-Steady Hand's first level costs 2,700, with what it needs 1,000 + 990 + 1,630 + 2,700 = **6,320**. The bank at Year 1's first three closes, in the middle, before buying: 3,962, 3,042 and 3,026 (going for the pad first). Going straight for Steady Hand it is bought at the first close on 16 of 200 seeds, the second on 94, the third on 79, the fourth on 9; after the pad it is a purchase of the fourth close or of Year 2.
+| Growth | Clicking only | With holding |
+|---|---|---|
+| 22% | 57.6 / 30.4% | 83.7 / 62.3% |
+| 23% | 65.5 / 37.9% | 87.4 / 71.1% |
+| **23.5%** | 64.4 / 44.7% | 88.4 / 73.2% |
+| 24% | 64.4 / 49.1% | 90.0 / 77.2% |
+
+The holding player's lead in Year 1 is not from holding: on the 180 seeds where Steady Hand came at the year's last close or later, it still won 170 against 157. It buys other upgrades, and its dice fall differently.
+
+Steady Hand's first level costs 2,700, with what it needs 1,000 + 990 + 1,630 + 2,700 = **6,320**. The bank at Year 1's first three closes, in the middle, before buying: 3,962, 3,042 and 3,026 (going for the pad first). Going straight for Steady Hand it is bought at the first close on 16 of 200 seeds, the second on 94, the third on 79, the fourth on 9; after the pad (the player in the table) it was bought in Year 1 on 136 of 200 seeds: at the second close on 2, the third on 18, the fourth on 116.
 
 **Measured in 21.0** (25% growth; `node tests/sim-years.js`, seeds 1 to 200, the good player buying upgrades, Intake Calls first). Years won out of the years started, average raw passings:
 

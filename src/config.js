@@ -720,7 +720,7 @@
     // After a won year (Build 21, all Balance): next goal = last goal x goalGrowth, rounded to roundTo; the twelve monthly base
     // goals scale by the same factor and keep their shape. The year has jobsGrowth times the scheduled Jobs of the year before,
     // and its scheduled passings are jobRules.total x passingsGrowth for every year after the first.
-    years: { goalGrowth: 1.15, jobsGrowth: 1.12, passingsGrowth: 1.21, roundTo: 10 },
+    years: { goalGrowth: 1.15, jobsGrowth: 1.12, passingsGrowth: 1.235, roundTo: 10 },
     // Tech tree (src/tree.js holds the maps and effects). Placeholders for Balance. Costs in bonus passings: the start node
     // startCost; an upgrade's level 1 costs baseCost x posGrowth^(its position along the line, 0-based) and each further
     // level levelGrowth x the one before; a triangle triangleMult x and an end endMult x the level-1 cost at its position;

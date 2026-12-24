@@ -2610,7 +2610,7 @@
       const met = state.monthResults.filter(function (x) { return x.met; }).length;
       const spec = { id: 'recap', label: 'Year result', title: 'Year ' + year.year + ' closed', counter: counter('Months met', met + ' / ' + state.monthResults.length) };
       const cell = function (label, value) { return '<span><span class="label">' + label + '</span>' + value + '</span>'; };
-      const g = state.config.years, pct = function (x) { return Math.round((x - 1) * 100) + '%'; };
+      const g = state.config.years, pct = function (x) { return Math.round((x - 1) * 1000) / 10 + '%'; };
       // A won year offers the next one (goal growth from config.years); a missed year ends the Project.
       const next = year.won
         ? '<div class="next-year" data-test="next-year"><h3>Year ' + (year.year + 1) + '</h3>' +
