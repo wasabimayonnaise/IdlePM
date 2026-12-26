@@ -231,14 +231,14 @@
     activation: ['Provisioning', ['Auto-Provisioning', 'Config Templates', 'Provisioning Server', 'Bulk Turn-Up', 'Zero-Touch Turn-Up'], 'Blink']
   };
   // Holding (engine holdRules, numbers in config.hold). Both stop at these levels for good.
-  // Next in Line's own base price (Balance), before the ownedGrowth of the levels bought. By its place it would be a line's end,
-  // 10 x 900 x 1.5^2 = 20,250, the price of a line's biggest payoff; but it is a comfort upgrade, meant to be bought soon after
-  // Steady Hand's first level.
+  // Next in Line's one price (Balance), whatever else is owned; owning it does not raise other prices either (see bought). By its
+  // place it would be a line's end, 10 x 900 x 1.5^2 = 20,250, the price of a line's biggest payoff; but it is a comfort upgrade,
+  // meant to be bought soon after Steady Hand's first level.
   const NEXT_IN_LINE_PRICE = 2500;
   const AUTO_SIDE = {
     construction: { after: 0, nodes: [
       U('Steady Hand', { type: 'holdClick' }, { maxLevel: 4 }),
-      U('Next in Line', { type: 'holdNext' }, { maxLevel: 1, basePrice: NEXT_IN_LINE_PRICE })] }
+      U('Next in Line', { type: 'holdNext' }, { maxLevel: 1, fixedPrice: NEXT_IN_LINE_PRICE })] }
   };
   const AUTO_RATE = 0.25, AUTO_WEIGHT = 15, AUTO_RATE2 = 0.15, AUTO_ALL = 20;
   function autoLine(stage) {
@@ -1285,15 +1285,17 @@
   function raisedBy(id) { const n = BY_ID[id]; return n.kind === 'start' || n.kind === 'tri' || fixed(n) ? [] : [BY_ID[n.amp || n.stage + '-start']]; }
   function round(state, v) { const r = cfg(state).roundTo || 1; return Math.max(r, Math.round(v / r) * r); }
   function levelOneCost(state, n) { const c = cfg(state); return c.baseCost * Math.pow(c.posGrowth, n.pos); }
-  // Levels bought in the whole tree (each level of an upgrade, end or the start node, and each triangle, counts once).
+  // Levels bought in the whole tree (each level of an upgrade, end or the start node, and each triangle, counts once), as the
+  // prices count them: an unlock with a fixedPrice (Next in Line) stays out.
   function bought(state) {
     const lv = (state.tree && state.tree.levels) || {};
-    return Object.keys(lv).reduce(function (t, k) { return t + lv[k]; }, 0);
+    return Object.keys(lv).reduce(function (t, k) { return t + (BY_ID[k] && BY_ID[k].fixedPrice ? 0 : lv[k]); }, 0);
   }
   // The price of the next level (or of the triangle): by kind and position along the line, raised by ownedGrowth for every
   // level already bought anywhere in the tree (so each purchase makes the next a little dearer). The start node:
   // startCost, x startGrowth per level; an end: endMult x the level-1 price at its position, x levelGrowth per level like
-  // any upgrade. An unlock with a basePrice (Next in Line) has that as its level-1 price instead. null when there is nothing left to buy. atLevel: the price of level atLevel + 1 instead.
+  // any upgrade. An unlock with a fixedPrice (Next in Line) always costs that. null when there is nothing left to buy.
+  // atLevel: the price of level atLevel + 1 instead.
   function cost(state, id, atLevel) {
     const lv = atLevel !== undefined ? atLevel : level(state, id);
     return lv >= cap(state, id) ? null : price(state, id, lv);
@@ -1302,11 +1304,12 @@
   // levels already bought (the Build 14 save migration refunds removed levels at this plain price).
   function price(state, id, lv, plain) {
     const n = BY_ID[id], c = cfg(state);
+    if (n.fixedPrice) return n.fixedPrice;
     const g = plain ? 1 : Math.pow(c.ownedGrowth || 1, bought(state));
     if (n.kind === 'start') return round(state, c.startCost * Math.pow(c.startGrowth || 1, lv) * g);
     if (n.kind === 'tri') return round(state, c.triangleMult * levelOneCost(state, n) * g);
-    const one = n.basePrice || (n.kind === 'end' ? c.endMult : 1) * levelOneCost(state, n);
-    return round(state, one * Math.pow(c.levelGrowth, lv) * g);
+    const mult = n.kind === 'end' ? c.endMult : 1;
+    return round(state, mult * levelOneCost(state, n) * Math.pow(c.levelGrowth, lv) * g);
   }
   // An unlock already owned stays open whatever is before it: Steady Hand bought before it moved to line D (23.0) needs no
   // Check-In Radio, to use it or to raise it.

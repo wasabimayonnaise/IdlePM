@@ -13,7 +13,7 @@
 // --weights=ce,design,permit,construction,activation (tries issues.stageWeight without changing the config),
 // --set=chance=0,bonus.S=30 (tries other numbers of the config's issues block the same way),
 // --years=N (default 1; a lost year ends a run), --tree (buys from the tech tree at each quarter close), --jobs=N (default
-// 3/4 of the CPUs), --compare=<git ref> (own choices only; from a copy in this project's git-ignored tmp folder, deleted
+// half of the CPUs), --compare=<git ref> (own choices only; from a copy in this project's git-ignored tmp folder, deleted
 // afterwards), --json=<file> (the numbers), --out=<file> (default: print the report).
 // Time: about a minute for each way of playing at the default size on 24 cores.
 'use strict';
@@ -124,7 +124,7 @@ async function main() {
       add(String(ARGS.compare), dir, 'own', null);
     }
     policies.forEach((p) => add(p, HERE, p, weights));
-    const runs = await runAll(specs, +(ARGS.jobs || Math.max(1, Math.floor(os.cpus().length * 0.75)))), res = {}, keys = [];
+    const runs = await runAll(specs, +(ARGS.jobs || Math.max(1, Math.floor(os.cpus().length / 2)))), res = {}, keys = [];
     specs.forEach((s) => { if (keys.indexOf(s.key) < 0) keys.push(s.key); });
     keys.forEach((k) => { res[k] = numbers(runs.filter((r) => r.key === k)); });
     if (ARGS.json) fs.writeFileSync(path.resolve(ARGS.json), JSON.stringify(res));

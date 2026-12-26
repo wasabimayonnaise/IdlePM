@@ -11,10 +11,13 @@
 //
 // Options: --seeds=A-B (default 1-200), --years=N (default 5), --player=<name> (default good), --tree=<mode> (default pad),
 // --clickers=a,b (default distracted,none; holding: the distracted player who also buys Steady Hand and holds, Build 22;
-// a clicker may name its own way of buying, as holding:holdOnly), --jobs=N (processes; default 3/4 of the CPUs), --json=FILE
+// a clicker may name its own way of buying, as holding:holdOnly), --jobs=N (processes; default half of the CPUs), --json=FILE
 // (every seed's years, closes and click work too).
 //
 // --clickers=NAME@3: that player with 3 clicks a second. automation-v1: "automation first" as first measured (commit a080d86).
+//
+// How to run it: at the lowest priority (nice -n 19), on no more than half of the cores, never beside the browser flows; 60 seeds
+// (--seeds=1-60) to explore, 200 for a final check.
 //
 // Openings (23.0). "Automation first" is the player the win-rate targets are measured on: node tests/sim-years.js --years=3
 //   --clickers=automation,automation-v1,distracted,distracted:board-ce,distracted:board-design,distracted:board-permit,distracted:board-construction,distracted:board-activation
@@ -50,7 +53,7 @@ async function main() {
   }));
   const all = []; let next = 0;
   const work = async () => { while (next < specs.length) { const sp = specs[next++]; all.push(...await new Promise((ok, no) => cp.execFile(process.execPath, [__filename, '--batch=' + JSON.stringify(sp)], { maxBuffer: 1 << 28 }, (err, so, se) => err ? no(new Error(se || err.message)) : ok(JSON.parse(so))))); } };
-  await Promise.all(Array.from({ length: +(ARGS.jobs || Math.max(1, Math.floor(os.cpus().length * 0.75))) }, work));
+  await Promise.all(Array.from({ length: +(ARGS.jobs || Math.max(1, Math.floor(os.cpus().length / 2))) }, work));
   console.log('Seeds ' + a + '-' + last + ', player ' + (ARGS.player || 'good') + ', tree ' + (ARGS.tree || 'pad'));
   if (ARGS.json) require('fs').writeFileSync(String(ARGS.json), JSON.stringify(all));
   keys.forEach((k) => {

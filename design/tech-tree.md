@@ -100,7 +100,7 @@ Save version 6 (`src/save.js` migration 5 → 6, design/tree-v2.md section 6):
 
 ## 4. Costs
 
-The formula is Build 13.0's, applied to the new positions. With *n* = levels owned anywhere in the tree (each upgrade, node and end level and each triangle counts once) and *p* = the position along the line from the node (0-based; branch positions continue after the split):
+The formula is Build 13.0's, applied to the new positions. With *n* = levels owned anywhere in the tree (each upgrade, node and end level and each triangle counts once, except Next in Line, which always costs 2,500 *(23.0)*) and *p* = the position along the line from the node (0-based; branch positions continue after the split):
 
 | Step | Price |
 |---|---|

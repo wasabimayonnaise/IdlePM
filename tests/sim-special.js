@@ -9,7 +9,7 @@
 //
 // Options: --seeds=A-B (default 1-200), --players=a,b (default good,mixed-plus), --clickers=none,distracted,steady,away
 // (away: the distracted player who also looks away from a Rework), --on (skip the runs without Special Jobs), --hp=a,b and
-// --seconds=a,b (tries config.special.escalation.hpScale and rework.seconds), --jobs=N (default 3/4 of the CPUs), --out=<file>.
+// --seconds=a,b (tries config.special.escalation.hpScale and rework.seconds), --jobs=N (default half of the CPUs), --out=<file>.
 'use strict';
 const fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process');
 const ARGS = {};
@@ -58,7 +58,7 @@ async function main() {
   clickers.forEach((c) => (ARGS.on ? [true] : [true, false]).forEach((on) => { const key = c + (on ? ', on' : ', off'); keys.push(key); players.forEach((p) => { for (let s = a; s <= (b || a); s += 5) specs.push({ key: key, clicker: c, on: on, player: p, from: s, to: Math.min(b || a, s + 4), hp: two('hp'), seconds: two('seconds') }); }); }));
   const all = []; let next = 0;
   const work = async () => { while (next < specs.length) { const sp = specs[next++]; all.push(...await new Promise((ok, no) => cp.execFile(process.execPath, [__filename, '--batch=' + JSON.stringify(sp)], { maxBuffer: 1 << 28 }, (err, so, se) => err ? no(new Error(se || err.message)) : ok(JSON.parse(so))))); } };
-  await Promise.all(Array.from({ length: +(ARGS.jobs || Math.max(1, Math.floor(os.cpus().length * 0.75))) }, work));
+  await Promise.all(Array.from({ length: +(ARGS.jobs || Math.max(1, Math.floor(os.cpus().length / 2))) }, work));
   let md = 'Seeds ' + a + '-' + (b || a) + ', players ' + players.join(' and ') + ', HP ×' + (two('hp') || CONFIG.special.escalation.hpScale).join(' to ×') + ', Rework seconds ' + (two('seconds') || CONFIG.special.rework.seconds).join(' to ') + '. Special Jobs on or off.\n\n| Year 1 | ' + keys.join(' | ') + ' |\n|---|' + keys.map(() => '---|').join('') + '\n';
   ROWS.forEach(([n, f]) => { md += '| ' + n + ' | ' + keys.map((k) => f(all.filter((r) => r.key === k))).join(' | ') + ' |\n'; });
   if (ARGS.out) { fs.writeFileSync(path.resolve(ARGS.out), md); console.log('wrote ' + ARGS.out); } else process.stdout.write(md);

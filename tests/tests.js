@@ -2270,10 +2270,15 @@
     const A = TT.nodes('construction').filter(function (n) { return n.line === 0; }); eq(A.map(function (n) { return n.branch; }).filter(Boolean).length + ' ' + A.length, '0 7'); A.forEach(function (n, i) { eq(n.needs, i ? A[i - 1].id : 'construction-start'); });
     eq(TT.feeds('construction').indexOf(STEADY), -1, 'the node raises neither'); eq(TT.node('construction-dispatch-board').span.indexOf(STEADY), -1);
   });
-  test('tree: Next in Line has a price of its own, 2,500 and the usual 10% a level owned, and opens with Steady Hand\'s first level', function () {
+  test('tree: Next in Line always costs 2,500 whatever is owned, raises no other price, and opens with Steady Hand\'s first level', function () {
     const s = treeGame(null, { 'construction-start': 1, 'construction-check-in-radio': 1 }); eq(TT.canBuy(s, NEXT).reason, 'Needs Steady Hand first.');
-    eq(E.buyUnlock(s, STEADY).level, 1); eq(TT.status(s, NEXT), 'buyable'); eq(TT.cost(s, NEXT), 3330, '2,500 x 1.1^3'); const bank = s.bonusBank, r = E.buyUnlock(s, NEXT); eq(r.ok + ' ' + r.cost, 'true 3330'); eq(s.bonusBank, bank - 3330); eq(E.holdRules(s).next, true); eq(TT.cost(s, NEXT), null, 'one level');
-    eq(TT.nodes().filter(function (n) { return n.basePrice; }).map(function (n) { return n.id; }).join(), NEXT, 'no other unlock has one'); eq(TT.price(s, 'ce-standing-intake', 0, true), 20250, 'the other side branch\'s end keeps the rule');
+    eq(E.buyUnlock(s, STEADY).level, 1); eq(TT.status(s, NEXT), 'buyable'); eq(TT.cost(s, NEXT), 2500);
+    const many = treeGame(null, { 'construction-start': 1, 'construction-check-in-radio': 3, 'construction-steady-hand': 4, 'ce-start': 1, 'ce-load-study-templates': 3, 'design-start': 1, 'design-cad-templates': 3 }); eq(TT.bought(many), 16); eq(TT.cost(many, NEXT), 2500, 'sixteen levels owned');
+    // The price shown (cost), what the bank must hold (canBuy) and the price charged (buyUnlock) are one number, to the passing.
+    many.bonusBank = 2499; eq(TT.canBuy(many, NEXT).ok, false); eq(TT.canBuy(many, NEXT).cost, 2500); eq(E.buyUnlock(many, NEXT).ok, false); eq(many.bonusBank, 2499, 'nothing taken');
+    many.bonusBank = 2500; eq(TT.canBuy(many, NEXT).ok, true); const others = TT.nodes().map(function (n) { return n.id === NEXT ? '' : TT.cost(many, n.id); }).join(); eq(E.buyUnlock(many, NEXT).cost, 2500); eq(many.bonusBank, 0); eq(TT.nodes().map(function (n) { return n.id === NEXT ? '' : TT.cost(many, n.id); }).join(), others, 'every other price as before it'); eq(TT.bought(many), 16);
+    const bank = s.bonusBank, r = E.buyUnlock(s, NEXT); eq(r.ok + ' ' + r.cost, 'true 2500'); eq(s.bonusBank, bank - 2500); eq(E.holdRules(s).next, true); eq(TT.cost(s, NEXT), null, 'one level');
+    eq(TT.nodes().filter(function (n) { return n.fixedPrice; }).map(function (n) { return n.id; }).join(), NEXT, 'no other unlock has one'); eq(TT.price(s, 'ce-standing-intake', 0, true), 20250, 'the other side branch\'s end keeps the rule');
     // A run that bought it at the old price keeps it, and gets nothing back.
     const p = PM.save.parseSave(saveText(s)); eq(p.ok, true, p.reason); eq(p.envelope.state.tree.levels[NEXT], 1); eq(p.envelope.state.bonusBank, s.bonusBank);
   });
@@ -2707,16 +2712,16 @@
     if (build === undefined) delete e.run.build; else e.run.build = build;
     return e;
   }
-  test('save: run metadata records the build the run started in (Build 22), kept when continued (a Build 10 run stays Build 10); older saves without it load as "unknown"', function () {
+  test('save: run metadata records the build the run started in (Build 23), kept when continued (a Build 10 run stays Build 10); older saves without it load as "unknown"', function () {
     const s = E.newRun(uiCfg(), { seed: 21, weekSeconds: 60 });
     E.pickOpening(s, 0);
-    eq(PM.save.BUILD, '22', 'current build'); eq(PM.save.VERSION, 13, 'format version');
+    eq(PM.save.BUILD, '23', 'current build'); eq(PM.save.VERSION, 13, 'format version');
     const meta = Object.assign({}, RUN_META, { build: PM.save.BUILD });
     const p = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, meta, null, SAVE_AT)));
-    eq(p.ok, true, p.reason); eq(p.envelope.version, PM.save.VERSION); eq(p.envelope.run.build, '22');
+    eq(p.ok, true, p.reason); eq(p.envelope.version, PM.save.VERSION); eq(p.envelope.run.build, '23');
     const L = PM.save.loadEnvelope(p.envelope, 0);
-    eq(L.run.build, '22', 'continued run keeps it');
-    eq(PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L.state, L.run, null, SAVE_AT))).envelope.run.build, '22', 'and saves it again unchanged');
+    eq(L.run.build, '23', 'continued run keeps it');
+    eq(PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L.state, L.run, null, SAVE_AT))).envelope.run.build, '23', 'and saves it again unchanged');
     const old = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, Object.assign({}, RUN_META, { build: '10' }), null, SAVE_AT)));
     eq(PM.save.loadEnvelope(old.envelope, 0).run.build, '10', 'a run started in Build 10 keeps Build 10 when continued in Build 22');
     const q = PM.save.parseSave(JSON.stringify(asV1(s)));
@@ -8782,6 +8787,14 @@
     const p = PM.save.parseSave(JSON.stringify(e)); eq(p.ok, true, p.reason); eq(p.fromVersion, 12); eq(p.envelope.version, 13); eq(p.envelope.run.build, '21'); const now = clone(p.envelope.state);
     eq(JSON.stringify(now.config.hold), JSON.stringify(PM.config.hold)); eq(now.stats.input.held, 0); eq(JSON.stringify(now.tree), JSON.stringify(was.tree)); eq(JSON.stringify(now.config.robots), JSON.stringify(PM.config.robots)); eq(now.config.years.passingsGrowth, PM.config.years.passingsGrowth, 'the next years grow as new runs do'); now.config.years.passingsGrowth = 1.25; delete now.config.hold; delete now.config.robots; delete now.stats.input.held; eq(JSON.stringify(now), JSON.stringify(was), 'nothing else changed');
     [function (z) { delete z.config.hold; }, function (z) { z.config.hold.perSecond = [2]; }, function (z) { z.config.hold.heldClickWorth = 0; }, function (z) { z.config.hold.heldClickWorth = 2; }, function (z) { z.config.hold.perSecond[0] = 999; }, function (z) { z.tree.levels['construction-steady-hand'] = 5; }, function (z) { z.tree.levels['construction-next-in-line'] = 2; }].forEach(function (f, i) { const bad = JSON.parse(saveText(s)); f(bad.state); eq(PM.save.parseSave(JSON.stringify(bad)).ok, false, 'damage ' + (i + 1)); });
+  });
+  test('years: 26% more passings each year (23.0); a 22.0 run keeps its year and grows by that from the next one, in Year 1 and in Year 2', function () {
+    eq(PM.config.years.passingsGrowth, 1.26); eq([1, 2, 3].map(function (y) { return E.yearTotal(E.newRun(PM.config, { seed: 3 }), y); }).join(), '46500,58590,73823');
+    const old = clone(PM.config); old.years.passingsGrowth = 1.235; const s = E.newRun(old, { seed: 9 }); E.pickOpening(s, 0);
+    const load = function (st) { const text = saveText(st), was = JSON.parse(text).state, p = PM.save.parseSave(text); eq(p.ok, true, p.reason); const now = clone(p.envelope.state); eq(now.config.years.passingsGrowth, 1.26); now.config.years.passingsGrowth = 1.235; eq(JSON.stringify(now), JSON.stringify(was), 'the year under way: nothing else changed'); return p.envelope.state; };
+    const finish = function (st) { Object.assign(st, { week: E.totalWeeks(st), simMs: 0, phase: 'recap', paused: false, runComplete: true, issue: null }); st.runTotals.rawPassings = 1e6; const r = E.startNextYear(st); eq(r.ok, true, r.reason); return sum(scheduled(st).map(function (d) { return d.passings; })); };
+    const y1 = load(s); eq(sum(scheduled(y1).map(function (d) { return d.passings; })), 46500, 'Year 1 as it was'); eq(finish(y1), 58590, 'its Year 2');
+    eq(finish(s), 57428, 'Year 2 under 22.0'); if (s.phase === 'opening') E.pickOpening(s, 0); const y2 = load(s); eq(sum(scheduled(y2).map(function (d) { return d.passings; })), 57428, 'Year 2 keeps its Jobs'); eq(finish(y2), 73823, 'its Year 3, as in a new run');
   });
   test('save: a run begun in a test build of 22.0 gets the half held click and the new growth; its own numbers otherwise stay', function () {
     const s = E.newRun(PM.config, { seed: 9 }); E.pickOpening(s, 0); const e = JSON.parse(saveText(s)); delete e.state.config.hold.heldClickWorth; e.state.config.years.passingsGrowth = 1.21; const was = clone(e.state);

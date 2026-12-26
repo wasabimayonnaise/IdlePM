@@ -1154,7 +1154,7 @@ flows['tree-split-hold'] = async function (env) {
     const bad = T.checkDrawing(d); env.check(!bad.length && m.splitters.length === 2 && m.splitters.every((x) => !x.filled) && m.shapes.length === 29, 'the map with its two splits follows the drawing rules' + at + (bad.length ? ': ' + bad.join('; ') : ''));
     await pick(g, 'construction-steady-hand'); let t = await read();
     env.check(t.name === 'Steady Hand' && /keep clicking it: 2, 3, 4, then 5 times a second\. A held click counts for half a click\./.test(t.effect) && !t.buyDisabled, 'Steady Hand opens after Check-In Radio alone' + at + ': ' + t.buy + ' | ' + t.effect);
-    await go('tree-buy'); await pick(g, 'construction-next-in-line'); t = await read(); env.check(/3,330/.test(t.buy) && !t.buyDisabled, 'Next in Line can be bought after one level of it, for 2,500 x 1.1^3' + at + ': ' + t.buy); await pick(g, 'construction-steady-hand');
+    await go('tree-buy'); await pick(g, 'construction-next-in-line'); t = await read(); env.check(/2,500/.test(t.buy) && !t.buyDisabled, 'Next in Line can be bought after one level of it, for 2,500' + at + ': ' + t.buy); await pick(g, 'construction-steady-hand');
     for (let i = 0; i < 3; i++) await go('tree-buy');
     t = await read(); const lv = await g.run(() => window.idlePMState.tree.levels['construction-steady-hand']); env.check(lv === 4 && (t.buy === null || t.buyDisabled || !/Buy/.test(t.buy)), 'four levels, never more' + at + ' (' + lv + ', ' + t.buy + ')');
     await pick(g, 'construction-next-in-line'); t = await read(); env.check(t.name === 'Next in Line' && /your hold moves on to the next working Job there/.test(t.effect), 'Next in Line at its end' + at); await go('tree-buy');
@@ -1190,8 +1190,8 @@ flows['save-22-holding'] = async function (env) {
     const file = path.join(ROOT, 'tests/saves/' + name + '-mid-year.json'), was = JSON.parse(fs.readFileSync(file, 'utf8')), lv = was.state.tree.levels, has = name === '22.0-holding', at = ' (' + name + ')';
     env.check(was.build === '22' && was.version === 13 && (has ? lv[S] === 2 && lv[N] === 1 && !lv[R] : !lv[S] && !lv[N] && lv[R] === 1), 'made by the 22.0 page' + at + ' ' + JSON.stringify(lv));
     const g = await env.game(); await importSave(g, file); await g.waitNoScreen();
-    const look = () => g.run(() => { const s = window.idlePMState; return { week: s.week, bank: s.bonusBank, levels: JSON.stringify(s.tree.levels), jobs: s.jobs.map((j) => j.id + j.stage).join(), held: s.stats.input.held, hold: window.IdlePM.engine.holdRules(s) }; });
-    const a = await look(); env.check(a.week === was.state.week && a.bank === was.state.bonusBank && a.levels === JSON.stringify(lv) && a.jobs === was.state.jobs.map((j) => j.id + j.stage).join() && (has ? a.hold.perSecond === 3 && a.hold.next : a.hold === null), 'the same week, bank, Jobs and levels' + at + ' ' + JSON.stringify([a.week, a.bank, a.levels, a.hold]));
+    const look = () => g.run(() => { const s = window.idlePMState; return { week: s.week, bank: s.bonusBank, levels: JSON.stringify(s.tree.levels), jobs: s.jobs.map((j) => j.id + j.stage).join(), held: s.stats.input.held, hold: window.IdlePM.engine.holdRules(s), growth: s.config.years.passingsGrowth }; });
+    const a = await look(); env.check(was.state.config.years.passingsGrowth === 1.235 && a.growth === 1.26, 'its next year grows by 26%' + at); env.check(a.week === was.state.week && a.bank === was.state.bonusBank && a.levels === JSON.stringify(lv) && a.jobs === was.state.jobs.map((j) => j.id + j.stage).join() && (has ? a.hold.perSecond === 3 && a.hold.next : a.hold === null), 'the same week, bank, Jobs and levels' + at + ' ' + JSON.stringify([a.week, a.bank, a.levels, a.hold]));
     await g.click('tree-button'); await g.waitScreen('tree'); await g.click('tree-tab-construction'); await pick(g, S);
     const look2 = await g.run((id) => { const e = document.querySelector('[data-tree-node="' + id + '"]'); return e.dataset.look + ' | ' + document.querySelector('[data-test="tree-details"]').innerText.replace(/\s+/g, ' '); }, S);
     env.check(has ? /^owned/.test(look2) && /2 \/ 4/.test(look2) && /Needs Already owned ✓/.test(look2) : /^buyable/.test(look2) && /0 \/ 4/.test(look2) && /Needs Check-In Radio ✓/.test(look2), 'the tree shows it ' + (has ? 'owned, needing nothing' : 'open after Check-In Radio') + at + ': ' + look2);
@@ -1204,7 +1204,7 @@ flows['save-22-holding'] = async function (env) {
 };
 // A save of the real 20.0 page (tests/saves, made by tests/make-page-save.js 20.0) with unlocks on both sides of the new split,
 // played on through the page: its year ends on its own goal and Jobs, Intake Calls is bought at the year's end, and Year 2 has the
-// new goal, 12% more Jobs, 23.5% more passings and the pad.
+// new goal, 12% more Jobs, 26% more passings and the pad.
 flows['save-20-year'] = async function (env) {
   const file = path.join(ROOT, 'tests/saves/20.0-mid-year.json'), was = JSON.parse(fs.readFileSync(file, 'utf8')).state;
   const g = await env.game(); await importSave(g, file); await g.waitNoScreen();
@@ -1273,7 +1273,7 @@ flows['save-19-year'] = async function (env) {
   await g.click('recap-next-year'); await g.waitScreen('opening');
   await g.playUntil(() => window.idlePMState.year === 2 && window.idlePMState.week === 2 && window.idlePMState.phase === 'running', [], { label: 'Year 2, Week 2' });
   const n = await g.run(() => { const s = window.idlePMState; return { on: s.config.autoWeekReport, next: !!s.config.nextYear, rules: !!s.config.jobRules, total: [].concat(...Object.values(s.schedule).map((w) => [].concat(...w.map((b) => b.jobs)))).reduce((t, d) => t + d.passings, 0), fresh: s.jobs.filter((x) => x.load).length }; });
-  env.check(n.on === true && !n.next && n.rules && n.fresh > 0 && n.total === 57428, 'Year 2 has the new Jobs, 23.5% more passings than a first year, and its first week closed by itself ' + JSON.stringify(n));
+  env.check(n.on === true && !n.next && n.rules && n.fresh > 0 && n.total === 58590, 'Year 2 has the new Jobs, 26% more passings than a first year, and its first week closed by itself ' + JSON.stringify(n));
   env.check(!g.page.errors.length, 'no page errors ' + g.page.errors.join(' | '));
 };
 flows['save-19-year'].timeout = 420000;

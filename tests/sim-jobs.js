@@ -9,7 +9,7 @@
 //   node tests/sim-jobs.js --construction=0.93,0.9        # other values of the main difficulty dial
 //
 // Options: --seeds=A-B (default 1-200), --player=<name> (default good), --clickers=a,b (default distracted,none),
-// --jobs=N (processes; default 3/4 of the CPUs).
+// --jobs=N (processes; default half of the CPUs).
 'use strict';
 const os = require('os'), cp = require('child_process');
 const ARGS = {};
@@ -45,7 +45,7 @@ async function main() {
   }));
   const all = []; let next = 0;
   const work = async () => { while (next < specs.length) { const sp = specs[next++]; all.push(...await new Promise((ok, no) => cp.execFile(process.execPath, [__filename, '--batch=' + JSON.stringify(sp)], { maxBuffer: 1 << 28 }, (err, so, se) => err ? no(new Error(se || err.message)) : ok(JSON.parse(so))))); } };
-  await Promise.all(Array.from({ length: +(ARGS.jobs || Math.max(1, Math.floor(os.cpus().length * 0.75))) }, work));
+  await Promise.all(Array.from({ length: +(ARGS.jobs || Math.max(1, Math.floor(os.cpus().length / 2))) }, work));
   console.log('Year 1, seeds ' + a + '-' + last + ', player ' + player);
   keys.forEach((k) => {
     const r = all.filter((x) => x.key === k);

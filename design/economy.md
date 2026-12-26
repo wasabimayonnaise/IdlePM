@@ -42,7 +42,7 @@ Agreed in design chat, Dec 5, 2026. This is the reference for the economy build 
 - Next year's goal = **last goal × 1.15**, rounded to 10, however far the year was beaten *(21.0; until then × 1.3 plus half of the overshoot)*.
   - 53,900, then **61,990**, then **71,290**.
 - Monthly base goals scale by the same factor, keeping their shape.
-- More work comes in as well: each year has **12% more scheduled Jobs** than the last, and their passings add up to **23.5% more** *(22.0; 25% in 21.0)*: 46,500, then 57,428, then 70,923. Sizes keep the same spread, so small Jobs still come.
+- More work comes in as well: each year has **12% more scheduled Jobs** than the last, and their passings add up to **26% more** *(23.0; 23.5% in 22.0, 25% in 21.0)*: 46,500, then 58,590, then 73,823. A run under way keeps its year and grows by this from the next one. Sizes keep the same spread, so small Jobs still come.
 - *(Balance)* All three factors: `config.years`.
 
 **Measured in 22.0, with holding** (`node tests/sim-years.js --clickers=distracted,holding`, seeds 1 to 200, the good player, a held click worth half a click, 23.5% more passings a year). Both click 4 times a second when they click. The holding player is the distracted one who buys the way to Intake Calls, then to Steady Hand, and in 60% of the spells holds a normal Job when there is no Special Job to click; while holding, only the first press is a real click. Won out of the years started, average raw passings:
@@ -68,7 +68,16 @@ The holding player's lead in Year 1 is not from holding: on the 180 seeds where 
 
 *(22.0, when Steady Hand sat on line A; since 23.0 it is 1,000 + 990 + 1,630 = **3,620**, below.)* Steady Hand's first level costs 2,700, with what it needs 1,000 + 990 + 1,630 + 2,700 = **6,320**. The bank at Year 1's first three closes, in the middle, before buying: 3,962, 3,042 and 3,026 (going for the pad first). Going straight for Steady Hand it is bought at the first close on 16 of 200 seeds, the second on 94, the third on 79, the fourth on 9; after the pad (the player in the table) it was bought in Year 1 on 136 of 200 seeds: at the second close on 2, the third on 18, the fourth on 116.
 
-**The owner's way of playing, measured for 23.0** (seeds 1 to 200, Next in Line at 2,500, Tool Trailer at 3%). "Automation first" now taps like the game's owner, and **win-rate targets (about 80 / 70 / 60%) are measured on this version**: 4 taps a second, for 75% of the time with no auto-clicker, in even steps down to 25% with all five on; Special Jobs and Reworks get the time the clicking-only player gives them; with Steady Hand it holds a normal Job in half of the time it isn't tapping (`OWNER` in `tests/autoplay.js`). It buys the five auto-clickers, Steady Hand, Next in Line, then for its bottleneck. The version of the table further down is `automation-v1`. Won out of started:
+**Release 23.0, final numbers** (seeds 1 to 200, "automation first" as described below, 26% growth, Next in Line at a fixed 2,500, Tool Trailer at 3%). Won out of started, beside the aims:
+
+| | Year 1 | Year 2 | Year 3 |
+|---|---|---|---|
+| Aim | 80% | 70% | 60% |
+| **Automation first** | 175 of 200 (87.5%) | 109 of 175 (62.3%) | 73 of 109 (67.0%) |
+
+How simulations are run: at the lowest priority on no more than half of the CPU cores, never beside the browser flows, 60 seeds to explore and 200 for a final check.
+
+**The owner's way of playing, measured before the release** (23.5% growth where nothing else is said, Next in Line at 2,500 × 1.1 per level owned; seeds 1 to 200, Next in Line at 2,500, Tool Trailer at 3%). "Automation first" now taps like the game's owner, and **win-rate targets (about 80 / 70 / 60%) are measured on this version**: 4 taps a second, for 75% of the time with no auto-clicker, in even steps down to 25% with all five on; Special Jobs and Reworks get the time the clicking-only player gives them; with Steady Hand it holds a normal Job in half of the time it isn't tapping (`OWNER` in `tests/autoplay.js`). It buys the five auto-clickers, Steady Hand, Next in Line, then for its bottleneck. The version of the table further down is `automation-v1`. Won out of started:
 
 | Player | Year 1 | Year 2 | Year 3 |
 |---|---|---|---|
@@ -86,7 +95,7 @@ The holding player's lead in Year 1 is not from holding: on the 180 seeds where 
 
 - Tool Trailer at 3% took about 160 raw passings off Construction's Year 1 lead: 707 over Capacity Engineering (868 before), about 1,340 to 1,450 over the others. It is the best board on 132 seeds (141 before), Capacity Engineering on 63, Design on 4, Activation on 1.
 - Work taken off by automation first's clicks, workdays a year (automatic / held / real): Year 1 22.0 / 0 / 96.2 (19 / 0 / 81%), Year 2 50.3 / 9.4 / 45.2 (48 / 9 / 43%), Year 3 55.6 / 19.0 / 42.1 (48 / 16 / 36%).
-- It buys Steady Hand mostly at Year 2's first three closes (150 of 200 seeds; 10 in Year 1), and Next in Line two or three closes later, most often at the end of Year 2. By then it owns 11 upgrades, so Next in Line costs about 7,130.
+- It buys Steady Hand mostly at Year 2's first three closes (150 of 200 seeds; 10 in Year 1), and Next in Line two or three closes later, most often at the end of Year 2. By then it owns 11 upgrades, so Next in Line cost about 7,130 (since then its price is fixed).
 - What would close the gap in Years 2 and 3 (same seeds, tried on a copy, **not in the game**): never buying Next in Line 87.5 / 58.3 / 53.9%; auto-clickers at 0.35 clicks a second per level instead of 0.25, 90.0 / 56.1 / 50.5%; yearly growth of 29%, 87.5 / 71.4 / 80.0%.
 
 **Openings, first measured for 23.0** (Tool Trailer still at 4%, Next in Line at 20,250; automation first is `automation-v1`). Seeds 1 to 200, 23.5% growth, holding on line D; the command is at the top of `tests/sim-years.js`. "Automation first" buys the first level of all five auto-clickers, the milestone that was the bottleneck most often first; then Steady Hand; then the cheapest upgrade that speeds up the bottleneck. It clicks exactly like the clicking-only player, and in 60% of the spells that one does nothing it holds a normal Job. The board players click like the clicking-only one, buy the cheapest work upgrades of one board in Year 1 (none of line D, so that they compare with automation), then for the bottleneck. Won out of started:
@@ -268,7 +277,7 @@ The price of the next step, in bonus passings, with *n* = the levels already own
 - Triangle: **4 ×** the level-1 price at its position (**900 × 1.5^p × 1.1^n**).
 - End, level *L* + 1: **10 ×** the level-1 price at its position, then **× 1.6** per further level, like any upgrade.
 - Every price is rounded to 10.
-- The 1.1^n term means each purchase makes the next a little dearer, so a player does not sweep up every cheap first step at once. The runaway it causes in long games is in the Balance backlog.
+- The 1.1^n term means each purchase makes the next a little dearer, so a player does not sweep up every cheap first step at once. The runaway it causes in long games is in the Balance backlog. Next in Line stands outside it *(23.0)*: a fixed 2,500, not counted in n.
 - Checked with `tests/tree-costs.js` (10 seeds, the `good` autoplay player buying the cheapest affordable unlock at each quarter close, preferring lines it has started) against about one unlock per close and two at the first two. See `design/tech-tree.md` "Costs".
 
 ### When it opens, and what is kept
@@ -506,7 +515,7 @@ Construction works per housing, so many effects act on single housings.
 | ○ Tool Trailer | Construction +3% speed per level *(23.0; 4% before, as on the other maps)* |
 | □ Foreman Calls | Clicks on Construction Jobs +10% per level |
 | □ Steady Hand *(22.0; on line D since 23.0)* | Hold a working Job, in any milestone, to keep clicking it: 2, 3, 4, then 5 times a second. A held click counts for half a click and only speeds up the Job: no HP, no Golden multiplier, no Rework, no pad. Never more levels. |
-| ◎ Next in Line *(22.0; on line D since 23.0)* | When the Job you are holding leaves the milestone, the hold moves on to the next working Job there. One level, base price 2,500. |
+| ◎ Next in Line *(22.0; on line D since 23.0)* | When the Job you are holding leaves the milestone, the hold moves on to the next working Job there. One level, always 2,500. |
 | ▷ Second Crew Truck | +1 permanent Construction slot |
 | ⬡ Single-Drop Crew | Single-housing Jobs +6% faster in Construction per level |
 | ○ Crew Coordination | Jobs with 3+ housings +5% faster in Construction per level |
