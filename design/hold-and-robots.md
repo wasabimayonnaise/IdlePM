@@ -27,7 +27,7 @@ Tech tree, Construction, Dispatch line: a split right after Check-In Radio, draw
 | Steady Hand | square | 4, never more (`maxLevel`) | Hold to click 2, 3, 4, then 5 times a second *(Balance)*; a held click counts for half a click |
 | Next in Line | end | 1 | When the Job you are holding leaves the milestone, your hold moves on to the next working Job there |
 
-Without Next in Line, the hold ends with its Job. Normal prices for their positions.
+Without Next in Line, the hold ends with its Job. Steady Hand has the normal prices for its position; Next in Line, a comfort upgrade, its own low one (2,500, `tree-v2.md`).
 
 ## 3. Details on phones
 

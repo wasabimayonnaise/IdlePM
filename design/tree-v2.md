@@ -56,9 +56,10 @@ Shape pattern on every map:
 | | Level 1 | 2 | 3 | 4 | Next in Line |
 |---|---|---|---|---|---|
 | On line A (22.0) | 2,030 | 3,240 | 5,180 | 8,290 | 30,380 |
-| **On line D (23.0)** | **1,350** | **2,160** | **3,460** | **5,530** | **20,250** |
+| **On line D (23.0)** | **1,350** | **2,160** | **3,460** | **5,530** | **2,500** (20,250 by the rule) |
 
   Bought first, the node, Check-In Radio and Steady Hand cost 1,000 + 990 + 1,630 = **3,620** (6,320 in 22.0).
+- **Next in Line has a price of its own**, 2,500 *(Balance: `NEXT_IN_LINE_PRICE` in `src/tree.js`)*, ×1.1 per level owned as usual: 3,330 right after Steady Hand's first level, which opens it. The rule would price it like a line's biggest payoff; it is a comfort upgrade, meant to be bought soon after Steady Hand. Runs that own it keep it, without a refund.
 - **Old saves** keep both upgrades, their levels and the bank, with no new save format. An unlock already owned stays open whatever is before it, so Steady Hand works and takes further levels without Check-In Radio; its details then say "Already owned" where its need would be.
 
 ### Line A's second amplifier

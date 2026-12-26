@@ -14,19 +14,26 @@
 // a clicker may name its own way of buying, as holding:holdOnly), --jobs=N (processes; default 3/4 of the CPUs), --json=FILE
 // (every seed's years, closes and click work too).
 //
+// --clickers=NAME@3: that player with 3 clicks a second. automation-v1: "automation first" as first measured (commit a080d86).
+//
 // Openings (23.0). "Automation first" is the player the win-rate targets are measured on: node tests/sim-years.js --years=3
-//   --clickers=automation,distracted,distracted:board-ce,distracted:board-design,distracted:board-permit,distracted:board-construction,distracted:board-activation
+//   --clickers=automation,automation-v1,distracted,distracted:board-ce,distracted:board-design,distracted:board-permit,distracted:board-construction,distracted:board-activation
 'use strict';
 const os = require('os'), cp = require('child_process');
 const ARGS = {};
 process.argv.slice(2).forEach((a) => { const m = /^--([^=]+)(?:=(.*))?$/.exec(a); if (m) ARGS[m[1]] = m[2] === undefined ? true : m[2]; });
 const E = require('../src/engine.js'), AP = require('./autoplay.js'), CONFIG = require('../src/config.js');
 
+// 'automation@3': automation with 3 clicks a second.
+function clicker(name) {
+  const [n, rate] = name.split('@');
+  return rate ? Object.assign({}, AP.CLICKERS[n], { rate: +rate }) : n;
+}
 function batch(o) {
   const C = JSON.parse(JSON.stringify(CONFIG)), out = [];
   C.years.passingsGrowth = o.passings;
   for (let seed = o.from; seed <= o.to; seed++) {
-    const pads = {}, run = AP.playYears(E, C, { seed: seed, policy: AP.PRESETS[o.player], clicker: o.clicker === 'none' ? undefined : o.clicker, years: o.years, tree: o.tree,
+    const pads = {}, run = AP.playYears(E, C, { seed: seed, policy: AP.PRESETS[o.player], clicker: o.clicker === 'none' ? undefined : clicker(o.clicker), years: o.years, tree: o.tree,
       afterEndWeek: (s) => { pads[s.year] = s.intake.used.length; } });
     out.push({ key: o.key, seed: seed, closes: run.closes, clickWork: run.clickWork, banks: run.closes.filter((c) => c.year === 1).map((c) => c.bankBefore), steady: run.closes.find((c) => c.bought.some((b) => b.id === 'construction-steady-hand')) || null, bank: run.closes.length ? run.closes[0].bankBefore : null, years: run.years.map((y) => Object.assign({ pad: pads[y.year] }, y)),
       pad: (run.closes.find((c) => c.bought.some((b) => b.id === 'ce-intake-calls')) || null) });
@@ -39,7 +46,7 @@ async function main() {
   const [a, b] = String(ARGS.seeds || '1-200').split('-').map(Number), last = b || a, years = +(ARGS.years || 5), specs = [], keys = [];
   String(ARGS.passings || CONFIG.years.passingsGrowth).split(',').map(Number).forEach((g) => String(ARGS.clickers || 'distracted,none').split(',').forEach((c) => {
     const key = c + ', passings x ' + g; keys.push(key);
-    for (let s = a; s <= last; s += 4) specs.push({ key: key, clicker: c.split(':')[0], passings: g, player: ARGS.player || 'good', tree: c.split(':')[1] || ARGS.tree || (c === 'holding' ? 'hold' : c === 'automation' ? 'auto' : 'pad'), years: years, from: s, to: Math.min(last, s + 3) });
+    for (let s = a; s <= last; s += 4) specs.push({ key: key, clicker: c.split(':')[0], passings: g, player: ARGS.player || 'good', tree: c.split(':')[1] || ARGS.tree || (c === 'holding' ? 'hold' : /^automation-v1/.test(c) ? 'auto-v1' : /^automation/.test(c) ? 'auto' : 'pad'), years: years, from: s, to: Math.min(last, s + 3) });
   }));
   const all = []; let next = 0;
   const work = async () => { while (next < specs.length) { const sp = specs[next++]; all.push(...await new Promise((ok, no) => cp.execFile(process.execPath, [__filename, '--batch=' + JSON.stringify(sp)], { maxBuffer: 1 << 28 }, (err, so, se) => err ? no(new Error(se || err.message)) : ok(JSON.parse(so))))); } };

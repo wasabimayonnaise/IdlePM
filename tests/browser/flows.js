@@ -1154,10 +1154,12 @@ flows['tree-split-hold'] = async function (env) {
     const bad = T.checkDrawing(d); env.check(!bad.length && m.splitters.length === 2 && m.splitters.every((x) => !x.filled) && m.shapes.length === 29, 'the map with its two splits follows the drawing rules' + at + (bad.length ? ': ' + bad.join('; ') : ''));
     await pick(g, 'construction-steady-hand'); let t = await read();
     env.check(t.name === 'Steady Hand' && /keep clicking it: 2, 3, 4, then 5 times a second\. A held click counts for half a click\./.test(t.effect) && !t.buyDisabled, 'Steady Hand opens after Check-In Radio alone' + at + ': ' + t.buy + ' | ' + t.effect);
-    for (let i = 0; i < 4; i++) await go('tree-buy');
+    await go('tree-buy'); await pick(g, 'construction-next-in-line'); t = await read(); env.check(/3,330/.test(t.buy) && !t.buyDisabled, 'Next in Line can be bought after one level of it, for 2,500 x 1.1^3' + at + ': ' + t.buy); await pick(g, 'construction-steady-hand');
+    for (let i = 0; i < 3; i++) await go('tree-buy');
     t = await read(); const lv = await g.run(() => window.idlePMState.tree.levels['construction-steady-hand']); env.check(lv === 4 && (t.buy === null || t.buyDisabled || !/Buy/.test(t.buy)), 'four levels, never more' + at + ' (' + lv + ', ' + t.buy + ')');
     await pick(g, 'construction-next-in-line'); t = await read(); env.check(t.name === 'Next in Line' && /your hold moves on to the next working Job there/.test(t.effect), 'Next in Line at its end' + at); await go('tree-buy');
     env.check(await g.run(() => window.idlePMState.tree.levels['construction-next-in-line']) === 1, 'bought' + at); const text = await g.run(() => document.querySelector('[data-test="dialog"]').innerText); env.check(/side branch/i.test(text) && !TREE_FORBIDDEN.test(text), 'the details name the line\'s side branch' + at);
+    await pick(g, 'construction-tool-trailer'); t = await read(); env.check(t.name === 'Tool Trailer' && /Construction works 3% faster per level\./.test(t.effect), 'Tool Trailer says 3%' + at + ': ' + t.effect);
     if (env.shots && size[0] !== 320) {
       await pick(g, 'construction-steady-hand'); if (!wide) await g.page.mobileViewport(390, 1440); await sleep(700);
       await g.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + (wide ? '-tree-con.png' : '-tree-con-phone.png'))); }

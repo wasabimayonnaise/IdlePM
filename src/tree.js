@@ -159,7 +159,7 @@
       start: U('Laydown Yard', { type: 'speed', flat: 5 }),
       lines: [
         { name: 'Crews', nodes: [
-          U('Tool Trailer', { type: 'speed', per: 4 }),
+          U('Tool Trailer', { type: 'speed', per: 3 }), // 4 until 23.0, as on the other maps (Balance: Construction was the best opening by far)
           U('Foreman Calls', { type: 'click', per: 10 }),
           U('Second Crew Truck', { type: 'slot', add: 1 }),
           U('Single-Drop Crew', { type: 'housings', max: 1, per: 6 }),
@@ -231,10 +231,14 @@
     activation: ['Provisioning', ['Auto-Provisioning', 'Config Templates', 'Provisioning Server', 'Bulk Turn-Up', 'Zero-Touch Turn-Up'], 'Blink']
   };
   // Holding (engine holdRules, numbers in config.hold). Both stop at these levels for good.
+  // Next in Line's own base price (Balance), before the ownedGrowth of the levels bought. By its place it would be a line's end,
+  // 10 x 900 x 1.5^2 = 20,250, the price of a line's biggest payoff; but it is a comfort upgrade, meant to be bought soon after
+  // Steady Hand's first level.
+  const NEXT_IN_LINE_PRICE = 2500;
   const AUTO_SIDE = {
     construction: { after: 0, nodes: [
       U('Steady Hand', { type: 'holdClick' }, { maxLevel: 4 }),
-      U('Next in Line', { type: 'holdNext' }, { maxLevel: 1 })] }
+      U('Next in Line', { type: 'holdNext' }, { maxLevel: 1, basePrice: NEXT_IN_LINE_PRICE })] }
   };
   const AUTO_RATE = 0.25, AUTO_WEIGHT = 15, AUTO_RATE2 = 0.15, AUTO_ALL = 20;
   function autoLine(stage) {
@@ -1289,7 +1293,7 @@
   // The price of the next level (or of the triangle): by kind and position along the line, raised by ownedGrowth for every
   // level already bought anywhere in the tree (so each purchase makes the next a little dearer). The start node:
   // startCost, x startGrowth per level; an end: endMult x the level-1 price at its position, x levelGrowth per level like
-  // any upgrade. null when there is nothing left to buy. atLevel: the price of level atLevel + 1 instead.
+  // any upgrade. An unlock with a basePrice (Next in Line) has that as its level-1 price instead. null when there is nothing left to buy. atLevel: the price of level atLevel + 1 instead.
   function cost(state, id, atLevel) {
     const lv = atLevel !== undefined ? atLevel : level(state, id);
     return lv >= cap(state, id) ? null : price(state, id, lv);
@@ -1301,8 +1305,8 @@
     const g = plain ? 1 : Math.pow(c.ownedGrowth || 1, bought(state));
     if (n.kind === 'start') return round(state, c.startCost * Math.pow(c.startGrowth || 1, lv) * g);
     if (n.kind === 'tri') return round(state, c.triangleMult * levelOneCost(state, n) * g);
-    const mult = n.kind === 'end' ? c.endMult : 1;
-    return round(state, mult * levelOneCost(state, n) * Math.pow(c.levelGrowth, lv) * g);
+    const one = n.basePrice || (n.kind === 'end' ? c.endMult : 1) * levelOneCost(state, n);
+    return round(state, one * Math.pow(c.levelGrowth, lv) * g);
   }
   // An unlock already owned stays open whatever is before it: Steady Hand bought before it moved to line D (23.0) needs no
   // Check-In Radio, to use it or to raise it.
