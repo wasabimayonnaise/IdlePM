@@ -44,6 +44,9 @@
   function upsert(entries, e, max) {
     const old = entries.find(function (x) { return x.id === e.id; });
     if (e.status === 'finished') e = Object.assign({}, e, { finished: (old && old.finished) || e.finished || e.lastPlayed });
+    // A game that began before held clicks left the record keeps the value it was saved with, until it beats it.
+    const was = old && old.stats && old.stats.clicks, now = e.stats && e.stats.clicks, kept = was ? was.kept || (was.notHeld === undefined && was.held > 0 ? was.total : 0) : 0;
+    if (kept && now && typeof now === 'object') e = Object.assign({}, e, { stats: Object.assign({}, e.stats, { clicks: Object.assign({}, now, { kept: kept }) }) });
     return cap(entries.filter(function (x) { return x.id !== e.id; }).concat([e]), max);
   }
   function remove(entries, id) { return entries.filter(function (x) { return x.id !== id; }); }
@@ -107,6 +110,8 @@
     return top;
   }
   const pick = function (f) { return function (st) { try { return f(st); } catch (e) { return { value: null }; } }; };
+  // Follow Ups in a game, held clicks left out (23.0). A game saved before that has no notHeld and keeps its total.
+  const followUps = function (c) { return usable(c.notHeld) ? Math.max(c.notHeld, c.kept || 0) : c.total; };
   const positive = function (v) { return v === NT || !(v > 0) ? null : v; };
   function records(entries) {
     const pool = entries.filter(function (e) { return !e.custom && e.stats && e.stats.delivery; });
@@ -117,7 +122,7 @@
       { key: 'monthsMet', label: 'Most months met in a year', list: finished, value: pick(function (st) { return { value: positive(st.delivery.monthsMet) }; }) },
       { key: 'biggestJob', label: 'Biggest Job delivered', list: pool, value: pick(function (st) { return { value: st.jobs.biggest ? st.jobs.biggest.passings : null, detail: st.jobs.biggest && st.jobs.biggest.id }; }) },
       { key: 'fastestJob', label: 'Fastest Job (arrival to activation)', list: pool, lower: true, value: pick(function (st) { const f = st.jobs.cycleDays.fastest; return { value: f ? f.days : null, detail: f && f.id }; }) },
-      { key: 'mostClicks', label: 'Most Follow Ups in a game', list: pool, value: pick(function (st) { return { value: st.clicks === NT ? null : positive(st.clicks.total) }; }) },
+      { key: 'mostClicks', label: 'Most Follow Ups in a game', list: pool, value: pick(function (st) { return { value: st.clicks === NT ? null : positive(followUps(st.clicks)) }; }) },
       { key: 'peakSecond', label: 'Most Follow Ups in one second', list: pool, value: pick(function (st) { return { value: st.clicks === NT ? null : positive(st.clicks.peakPerSecond) }; }) },
       { key: 'riskyPaidOff', label: 'Most Risky choices that paid off', list: pool, value: pick(function (st) { return { value: positive(st.issues.riskyBetter) }; }) }
     ];

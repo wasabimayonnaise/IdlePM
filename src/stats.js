@@ -171,6 +171,7 @@
       let bw = 0;
       inp.perWeek.forEach(function (n, i) { if (n > inp.perWeek[bw]) bw = i; });
       clicks = { mouse: inp.mouse, keyboard: inp.keyboard, held: inp.held || 0, crew: inp.crew, total: inp.mouse + inp.keyboard + (inp.held || 0) + inp.crew,
+        notHeld: inp.mouse + inp.keyboard + inp.crew, // what the record counts (23.0): a hold's first press is a real click
         workMinutes: Math.round(inp.workMinutes * 10) / 10, perWeek: inp.perWeek.slice(),
         busiestWeek: inp.perWeek[bw] > 0 ? { week: bw + 1, count: inp.perWeek[bw] } : null, peakPerSecond: inp.peakPerSecond };
       visibleSec = Math.round(inp.visibleMs / 1000);

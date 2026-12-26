@@ -284,10 +284,47 @@
     return best;
   }
   const PAD_WAY = ['ce-start', 'ce-load-study-templates', 'ce-intake-calls'];
-  const HOLD_WAY = ['construction-start', 'construction-tool-trailer', 'construction-foreman-calls', 'construction-steady-hand'];
-  function buyTree(E, s, mode) {
+  const HOLD_WAY = ['construction-start', 'construction-check-in-radio', 'construction-steady-hand'];
+  // The ways of buying that go by the milestone (23.0). necks: how often each milestone was the bottleneck (the board's own,
+  // E.bottleneck) since the last close; the most often comes first, one that never was keeps its place in the line.
+  // 'auto', automation first: the first level of every milestone's auto-clicker (with the node before it), in that order; then
+  // Steady Hand; then sensible upgrades for the bottleneck.
+  // 'board-<milestone>': in Year 1 only sensible upgrades of that board, but no auto-clicker (line D), so that the boards
+  // compare with 'auto'; from Year 2 on for the bottleneck, auto-clickers too.
+  // Sensible: the cheapest that can be bought of the unlocks that get work done faster, one level at a time. Nothing is planned: no
+  // saving for a dear one, no issue or pay upgrade, no draft or token end. Too dear: the bank waits for the next close.
+  const SENSIBLE = ['speed', 'click', 'slot', 'housings', 'aged', 'closeout', 'intakePad', 'intakeFill', 'sameHub', 'typical', 'hubBatch', 'standingPermit', 'mobilized'];
+  const SENSIBLE_AUTO = ['auto', 'autoWeight', 'autoSecond', 'autoRate', 'autoAll'];
+  function byNeck(E, necks) { return E.tree.STAGES.slice().sort(function (a, b) { return (necks[b] || 0) - (necks[a] || 0); }); }
+  function nextSensible(E, s, stage, autos) {
+    const T = E.tree, types = autos ? SENSIBLE.concat(SENSIBLE_AUTO) : SENSIBLE;
+    if (!T.owned(s, stage + '-start')) return stage + '-start';
+    const open = T.nodes(stage).filter(function (n) { return types.indexOf(n.effect.type) >= 0 && n.kind !== 'start' && T.status(s, n.id) === 'buyable'; });
+    return open.length ? open.sort(function (a, b) { return T.cost(s, a.id) - T.cost(s, b.id) || a.order - b.order; })[0].id : null;
+  }
+  function buyByStage(E, s, mode, necks) {
+    const T = E.tree, bought = [], order = byNeck(E, necks || {}), board = /^board-/.test(mode) && s.year === 1 ? mode.slice(6) : null;
+    const wants = function () {
+      if (board) return nextSensible(E, s, board, false);
+      if (mode === 'auto') {
+        const way = [].concat.apply([], order.map(function (st) { return [st + '-start', T.nodes(st).find(function (n) { return n.effect.type === 'auto'; }).id]; })).concat(HOLD_WAY);
+        const id = way.find(function (x) { return !T.owned(s, x); });
+        if (id) return id;
+      }
+      for (let i = 0; i < order.length; i++) { const id = nextSensible(E, s, order[i], true); if (id) return id; }
+      return null;
+    };
+    for (let id = wants(); id; id = wants()) {
+      const r = E.buyUnlock(s, id);
+      if (!r.ok) break; // save up for it
+      bought.push({ id: id, cost: r.cost, level: r.level });
+    }
+    return bought;
+  }
+  function buyTree(E, s, mode, necks) {
     const T = E.tree, bought = [];
     if (!E.treeWindow(s).open) return bought;
+    if (mode === 'auto' || /^board-/.test(mode)) return buyByStage(E, s, mode, necks);
     while (mode === 'abilities' && T.nodes().filter(function (n) { return n.effect.type === 'ability' && T.owned(s, n.id); }).length < 3) {
       const t = abilityTarget(E, s);
       if (!t) break;
@@ -355,7 +392,11 @@
     // Build 22: the distracted player with Steady Hand (hold: the share of the spells in which, whenever there is no Special Job
     // to click, they hold a normal Job instead; the other spells are the distracted player's). When the held Job leaves, they
     // press the next one `find` ms later, unless Next in Line moves on by itself.
-    holding: { rate: 4, special: 0.5, other: 0.25, find: 600, hold: 0.6 }
+    holding: { rate: 4, special: 0.5, other: 0.25, find: 600, hold: 0.6 },
+    // 23.0, how the game's owner plays (with tree: 'auto'): the distracted player, click for click, who in holdIdle of the spells
+    // without clicks holds a normal Job, once Steady Hand is there; never in a spell of real clicks. Whether it holds comes from
+    // dice of its own, so its spells are the distracted player's.
+    automation: { rate: 4, special: 0.5, other: 0.25, find: 600, holdIdle: 0.6 }
   };
   const DASH = { every: 4, ms: 320 }; // src/rework.js
   function clickFor(E, s, ctx, ms, who) {
@@ -365,7 +406,7 @@
       ctx.t += step;
       E.syncClock(s, ctx.t);
       if (s.phase !== 'running' || s.issue) return;
-      if (ctx.t >= r.until) { const x = rand(); r.on = x < who.special ? 'special' : x < who.special + who.other ? 'other' : 'none'; r.until = ctx.t + 2000 + 4000 * rand(); if (who.hold) r.holds = rand() < who.hold; }
+      if (ctx.t >= r.until) { const x = rand(); r.on = x < who.special ? 'special' : x < who.special + who.other ? 'other' : 'none'; r.until = ctx.t + 2000 + 4000 * rand(); if (who.hold) r.holds = rand() < who.hold; if (who.holdIdle) { r.dice = ((r.dice || ctx.seed * 6007 + 29) * 16807) % 2147483647; r.holds = r.on === 'none' && r.dice / 2147483647 < who.holdIdle; } }
       const w = E.reworkView(s);
       if (w) {
         if (r.rework !== s.special.count.reworks) { r.rework = s.special.count.reworks; r.at = ctx.t + w.riseMs + who.find; }
@@ -374,7 +415,7 @@
         if (h.ok && h.left % DASH.every === 0) r.at = ctx.t + DASH.ms + who.find;
         continue;
       }
-      if (who.hold && holdFor(E, s, ctx, r, who, step)) continue;
+      if ((who.hold || who.holdIdle) && holdFor(E, s, ctx, r, who, step)) continue;
       if (r.on === 'none') continue;
       // A Special Job while it can be clicked; else the normal Job of the last click, or a new one: the most passings.
       const can = function (j) { return j.stage !== 'cleared' && E.followUpView(s, j.id).available; };
@@ -385,8 +426,15 @@
       if (!job && r.last) { job = E.jobById(s, r.last); if (!job || job.special || !can(job)) job = null; }
       if (!job) job = s.jobs.filter(function (j) { return !j.special && can(j); }).sort(function (a, b) { return b.passings - a.passings || (a.id < b.id ? -1 : 1); })[0];
       r.last = job && !job.special ? job.id : r.last;
-      if (job) E.followUp(s, job.id, ctx.t, job.stage);
+      if (job) clicked(s, ctx, 'real', E.followUp(s, job.id, ctx.t, job.stage));
     }
+  }
+  // The work time clicks took off, in workdays, by year: ctx.clickWork[year] = { real, held, auto } (what a perk passed on to
+  // other Jobs counts too; a hold's first press is a real click; auto: every automatic click, playWeeks).
+  function clicked(s, ctx, kind, r) {
+    const y = (ctx.clickWork = ctx.clickWork || {})[s.year] = (ctx.clickWork || {})[s.year] || { real: 0, held: 0, auto: 0 };
+    if (r.ok) y[kind] += r.workDays + (r.also || []).reduce(function (n, x) { return n + x.workDays; }, 0);
+    return r;
   }
   // One step of a holding spell: true when the time went into holding. A press is a click by hand; after the wait the held clicks
   // follow at Steady Hand's pace. A Special Job to click and an open "Bring in a Job" pad come first.
@@ -406,13 +454,13 @@
       const j = s.jobs.filter(can).sort(function (a, b) { return b.passings - a.passings || (a.id < b.id ? -1 : 1); })[0];
       if (!j) return true;
       r.held = { id: j.id, stage: j.stage, from: ctx.t + rules.waitMs, owed: 1 }; r.last = j.id; r.stats = r.stats || { held: 0, presses: 0 }; r.stats.presses++;
-      E.followUp(s, j.id, ctx.t, j.stage);
+      clicked(s, ctx, 'real', E.followUp(s, j.id, ctx.t, j.stage));
       return true;
     }
     r.held = h;
     r.stats.ms = (r.stats.ms || 0) + step;
     if (ctx.t < h.from) return true;
-    for (h.owed += rules.perSecond * step / 1000; h.owed >= 1; h.owed--) if (E.heldClick(s, h.id, ctx.t, h.stage).ok) r.stats.held++;
+    for (h.owed += rules.perSecond * step / 1000; h.owed >= 1; h.owed--) if (clicked(s, ctx, 'held', E.heldClick(s, h.id, ctx.t, h.stage)).ok) r.stats.held++;
     return true;
   }
   function playWeeks(E, s, pol, opts, weeks, ctx) {
@@ -432,12 +480,15 @@
       if (!opts.abilities || !s.abilities) return;
       s.abilities.slots.forEach(function (id) { if (id && E.abilityCheck(s, id).ok) E.fireAbility(s, id); });
     };
+    const autoWork = function () { const w = (s.abilities && s.abilities.auto.work) || {}; return Object.keys(w).reduce(function (n, k) { return n + w[k]; }, 0); };
     for (let w = 1; w <= weeks; w++) {
+      const auto0 = autoWork();
       if (opts.beforeWeek) opts.beforeWeek(s, ctx, w);
       if (pol.queue) manageQueues(E, s);
       E.startWeek(s, ctx.t);
       const step = E.dayMs(s) / 2;
       while (s.phase === 'running') {
+        const neck = opts.tree ? E.bottleneck(s) : null; if (neck) { ctx.necks = ctx.necks || {}; ctx.necks[neck] = (ctx.necks[neck] || 0) + 1; }
         if (pol.queue) { E.pause(s, ctx.t); manageQueues(E, s); E.resume(s, ctx.t); }
         if (!diag) {
           fire();
@@ -456,6 +507,7 @@
         }
       }
       E.endWeek(s);
+      if (opts.clicker) clicked(s, ctx, 'auto', { ok: true, workDays: autoWork() - auto0 });
       if (opts.afterEndWeek) opts.afterEndWeek(s, ctx, w);
       if (s.phase === 'recap' && w < weeks) E.continueToNextMonth(s);
       if (s.phase === 'draft') DRAFTS[pol.cards](E, s);
@@ -486,8 +538,9 @@
   function treeClose(E, s, ctx, mode) {
     const win = E.treeWindow(s);
     if (!win.open) return;
-    const before = s.bonusBank, bought = buyTree(E, s, mode);
-    ctx.closes.push({ year: s.year, quarter: win.quarter, bankBefore: Math.round(before), bankAfter: Math.round(s.bonusBank), bought: bought });
+    const before = s.bonusBank, bought = buyTree(E, s, mode, ctx.necks);
+    const necks = ctx.necks || {}; ctx.necks = {};
+    ctx.closes.push({ year: s.year, quarter: win.quarter, bankBefore: Math.round(before), bankAfter: Math.round(s.bonusBank), bought: bought, necks: necks });
   }
   function playMonth(E, config, opts) {
     const pol = opts.policy || PRESETS[opts.strategy || 'passive'];
@@ -516,7 +569,7 @@
       if (!won || y === opts.years) break;
       E.startNextYear(s); // the Q4 close already ran in playWeeks (week 48, from the year result)
     }
-    return { state: s, log: ctx.log, closes: ctx.closes, years: years };
+    return { state: s, log: ctx.log, closes: ctx.closes, years: years, clickWork: ctx.clickWork || {} };
   }
 
   return { CLICKERS: CLICKERS, playOneWeek: playOneWeek, playMonth: playMonth, playRun: playRun, playYears: playYears, buyTree: buyTree, manageQueues: manageQueues, remainingWork: remainingWork, effectsCost: effectsCost, issueCost: issueCost, issueChoice: issueChoice, PRESETS: PRESETS };

@@ -3,13 +3,15 @@
 //   19.0-mid-year.json  Release 19.0, seed 12, the middle of Week 22
 //   20.0-mid-year.json  Release 20.0, seed 4, the middle of Week 30, with Capacity Engineering upgrades bought at two quarter closes
 //   21.0-mid-year.json  Release 21.0, seed 4, the middle of Week 30, with the Construction upgrades up to Build 22's split bought at two quarter closes
+//   22.0-mid-year.json  Release 22.0, seed 4, the middle of Week 14, with Check-In Radio but no holding upgrade
+//   22.0-holding-mid-year.json  The same with Steady Hand (level 2) and Next in Line, and no Check-In Radio (see gift below)
 // It takes that release's files out of git (into a temporary folder), opens the page in headless Firefox and plays it with
 // its own buttons and clock (a wall clock that runs quickly): the first card in every draft, Safe on every issue, no Follow
 // Ups. Then it pauses and uses the page's own Export backup.
 //
 // A hand-test save should come from the page like this, not from the engine alone: the page has settings of its own.
 //
-// Usage: node tests/make-page-save.js <19.0|20.0|21.0> [output file]   (needs Firefox, git and the full history; 2 to 4 minutes)
+// Usage: node tests/make-page-save.js <19.0|20.0|21.0|22.0|22.0-holding> [output file]   (needs Firefox, git and the full history; 2 to 4 minutes)
 'use strict';
 const fs = require('fs'), os = require('os'), path = require('path');
 const { execFileSync } = require('child_process');
@@ -22,7 +24,12 @@ const ROOT = path.join(__dirname, '..'), RELEASES = {
   // The unlocks of line A in order, as far as the bank allows: they sit on both sides of the split Build 21 added.
   '20.0': { commit: '2b830c6', seed: 4, week: 30, buy: ['ce-start', 'ce-load-study-templates', 'ce-desk-follow-ups', 'ce-second-analyst'] },
   // The three up to the split Build 22 added to Construction's line A (the one after it costs more than the bank ever holds).
-  '21.0': { commit: '6d4d6d0', seed: 4, week: 30, buy: ['construction-start', 'construction-tool-trailer', 'construction-foreman-calls', 'construction-second-crew-truck'] }
+  '21.0': { commit: '6d4d6d0', seed: 4, week: 30, buy: ['construction-start', 'construction-tool-trailer', 'construction-foreman-calls', 'construction-second-crew-truck'] },
+  // Holding at its old place on line A, both upgrades and no Check-In Radio. They cost more than a year pays, so the bank gets
+  // `gift` bonus passings at that quarter close; everything else is the page's own.
+  '22.0-holding': { commit: '3f6a447', seed: 4, week: 14, gift: 100000, buy: ['construction-start', 'construction-tool-trailer', 'construction-foreman-calls', 'construction-steady-hand', 'construction-steady-hand', 'construction-next-in-line'] },
+  // Neither of them, but the Check-In Radio they need since 23.0.
+  '22.0': { commit: '3f6a447', seed: 4, week: 14, buy: ['construction-start', 'construction-check-in-radio'] }
 };
 const NAME = process.argv[2], R = RELEASES[NAME];
 if (!R) { console.error('Usage: node tests/make-page-save.js <' + Object.keys(RELEASES).join('|') + '> [output file]'); process.exit(1); }
@@ -52,6 +59,7 @@ async function main() {
     let shopped = 0;
     const shop = async (week) => {
       shopped = week;
+      if (R.gift) await page.js('window.idlePMState.bonusBank += ' + R.gift);
       while (wanted.length) {
         const id = wanted[0];
         await click('tree-tab-' + id.split('-')[0]);

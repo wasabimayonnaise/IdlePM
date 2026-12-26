@@ -1140,7 +1140,7 @@ flows['tree-split'] = async function (env) {
   }
 };
 flows['tree-split'].timeout = 120000;
-// The same on Construction's map (Build 22): the split right after Foreman Calls, with Steady Hand and Next in Line.
+// The same on Construction's map (Build 22): the split right after Check-In Radio on line D (23.0; until then on line A), with Steady Hand and Next in Line.
 flows['tree-split-hold'] = async function (env) {
   const T = treeModule(), pick = (g, id) => g.run((id) => document.querySelector('[data-tree-node="' + id + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true })), id);
   for (const size of [[1440, 900], [390, 844], [320, 640]]) {
@@ -1148,18 +1148,18 @@ flows['tree-split-hold'] = async function (env) {
     if (!wide) { g.touch = true; await g.page.mobileViewport(size[0], size[1]); }
     await importTreeBackup(env, g, 'seed=9', 5000000); await g.waitScreen('tree');
     const go = (h) => g.touch ? g.tap(h) : g.click(h), read = () => g.run(pageTree);
-    await go('tree-tab-construction'); for (const id of ['construction-start', 'construction-tool-trailer', 'construction-foreman-calls']) { await pick(g, id); await go('tree-buy'); }
+    await go('tree-tab-construction'); for (const id of ['construction-start', 'construction-check-in-radio']) { await pick(g, id); await go('tree-buy'); }
     const m = await g.run(pageTreeBoxes), d = T.drawingOf('construction', wide ? 'wide' : 'phone');
     if (size[0] !== 320) { d.shapes = m.shapes.concat(d.shapes.filter((x) => /^split/.test(x.id))); d.labels = m.labels.concat(m.band).concat(m.decor); }
     const bad = T.checkDrawing(d); env.check(!bad.length && m.splitters.length === 2 && m.splitters.every((x) => !x.filled) && m.shapes.length === 29, 'the map with its two splits follows the drawing rules' + at + (bad.length ? ': ' + bad.join('; ') : ''));
     await pick(g, 'construction-steady-hand'); let t = await read();
-    env.check(t.name === 'Steady Hand' && /keep clicking it: 2, 3, 4, then 5 times a second\. A held click counts for half a click\./.test(t.effect) && !t.buyDisabled, 'Steady Hand opens after Foreman Calls' + at + ': ' + t.buy + ' | ' + t.effect);
+    env.check(t.name === 'Steady Hand' && /keep clicking it: 2, 3, 4, then 5 times a second\. A held click counts for half a click\./.test(t.effect) && !t.buyDisabled, 'Steady Hand opens after Check-In Radio alone' + at + ': ' + t.buy + ' | ' + t.effect);
     for (let i = 0; i < 4; i++) await go('tree-buy');
     t = await read(); const lv = await g.run(() => window.idlePMState.tree.levels['construction-steady-hand']); env.check(lv === 4 && (t.buy === null || t.buyDisabled || !/Buy/.test(t.buy)), 'four levels, never more' + at + ' (' + lv + ', ' + t.buy + ')');
     await pick(g, 'construction-next-in-line'); t = await read(); env.check(t.name === 'Next in Line' && /your hold moves on to the next working Job there/.test(t.effect), 'Next in Line at its end' + at); await go('tree-buy');
     env.check(await g.run(() => window.idlePMState.tree.levels['construction-next-in-line']) === 1, 'bought' + at); const text = await g.run(() => document.querySelector('[data-test="dialog"]').innerText); env.check(/side branch/i.test(text) && !TREE_FORBIDDEN.test(text), 'the details name the line\'s side branch' + at);
     if (env.shots && size[0] !== 320) {
-      if (!wide) await g.page.mobileViewport(390, 1440); await sleep(700);
+      await pick(g, 'construction-steady-hand'); if (!wide) await g.page.mobileViewport(390, 1440); await sleep(700);
       await g.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + (wide ? '-tree-con.png' : '-tree-con-phone.png'))); }
   }
 };
@@ -1180,6 +1180,26 @@ flows['save-21-year'] = async function (env) {
   await g.page.down(p.x, p.y); await sleep(1500); await g.page.up(); const b = await look(); env.check(b.held >= 3, 'a held press works in it (' + b.held + ' held clicks)');
 };
 
+// Saves of the real 22.0 page (tests/make-page-save.js 22.0-holding and 22.0), from before the holding upgrades moved to line D:
+// one owns both and no Check-In Radio, the other neither, but Check-In Radio.
+flows['save-22-holding'] = async function (env) {
+  const S = 'construction-steady-hand', N = 'construction-next-in-line', R = 'construction-check-in-radio', pick = (g, id) => g.run((id) => document.querySelector('[data-tree-node="' + id + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true })), id);
+  for (const name of ['22.0-holding', '22.0']) {
+    const file = path.join(ROOT, 'tests/saves/' + name + '-mid-year.json'), was = JSON.parse(fs.readFileSync(file, 'utf8')), lv = was.state.tree.levels, has = name === '22.0-holding', at = ' (' + name + ')';
+    env.check(was.build === '22' && was.version === 13 && (has ? lv[S] === 2 && lv[N] === 1 && !lv[R] : !lv[S] && !lv[N] && lv[R] === 1), 'made by the 22.0 page' + at + ' ' + JSON.stringify(lv));
+    const g = await env.game(); await importSave(g, file); await g.waitNoScreen();
+    const look = () => g.run(() => { const s = window.idlePMState; return { week: s.week, bank: s.bonusBank, levels: JSON.stringify(s.tree.levels), jobs: s.jobs.map((j) => j.id + j.stage).join(), held: s.stats.input.held, hold: window.IdlePM.engine.holdRules(s) }; });
+    const a = await look(); env.check(a.week === was.state.week && a.bank === was.state.bonusBank && a.levels === JSON.stringify(lv) && a.jobs === was.state.jobs.map((j) => j.id + j.stage).join() && (has ? a.hold.perSecond === 3 && a.hold.next : a.hold === null), 'the same week, bank, Jobs and levels' + at + ' ' + JSON.stringify([a.week, a.bank, a.levels, a.hold]));
+    await g.click('tree-button'); await g.waitScreen('tree'); await g.click('tree-tab-construction'); await pick(g, S);
+    const look2 = await g.run((id) => { const e = document.querySelector('[data-tree-node="' + id + '"]'); return e.dataset.look + ' | ' + document.querySelector('[data-test="tree-details"]').innerText.replace(/\s+/g, ' '); }, S);
+    env.check(has ? /^owned/.test(look2) && /2 \/ 4/.test(look2) && /Needs Already owned ✓/.test(look2) : /^buyable/.test(look2) && /0 \/ 4/.test(look2) && /Needs Check-In Radio ✓/.test(look2), 'the tree shows it ' + (has ? 'owned, needing nothing' : 'open after Check-In Radio') + at + ': ' + look2);
+    await g.click('tree-back'); await g.waitNoScreen();
+    if ((await g.status()).paused) await g.click('pause'); await g.waitFor(() => document.querySelectorAll('[data-test="job-follow"]:not([aria-disabled])').length > 0, [], 8000, 'a working tile');
+    const p = await g.run(() => { const r = Array.from(document.querySelectorAll('[data-test="job-follow"]:not([aria-disabled])')).find((e) => !e.dataset.special).getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; });
+    await g.page.down(p.x, p.y); await sleep(1500); await g.page.up(); const b = await look(); env.check(has ? b.held >= 2 : b.held === 0, 'a held press ' + (has ? 'goes on clicking' : 'is one click') + at + ' (' + b.held + ' held clicks)');
+    env.check(!g.page.errors.length, 'no page errors' + at + ' ' + g.page.errors.join(' | '));
+  }
+};
 // A save of the real 20.0 page (tests/saves, made by tests/make-page-save.js 20.0) with unlocks on both sides of the new split,
 // played on through the page: its year ends on its own goal and Jobs, Intake Calls is bought at the year's end, and Year 2 has the
 // new goal, 12% more Jobs, 23.5% more passings and the pad.
@@ -7590,7 +7610,7 @@ flows['robot-shots'] = async function (env) {
   await g.page.screenshot(file('robot-spots')); fs.rmSync(dir, { recursive: true });
 };
 flows['robot-shots'].timeout = 120000;
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'press-counts', 'phone-press-counts-320', 'phone-press-counts-375', 'phone-press-counts-390', 'phone-press-counts-412', 'job-tiles-1440', 'job-tiles-1366', 'job-tiles-1101', 'job-tiles-800', 'job-tiles-320', 'job-tiles-375', 'job-tiles-390', 'job-tiles-412', 'job-escalation-1440', 'job-golden-1440', 'job-escalation-1101', 'job-golden-1101', 'job-escalation-320', 'job-golden-320', 'job-escalation-375', 'job-golden-375', 'job-escalation-390', 'job-golden-390', 'job-escalation-412', 'job-golden-412', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'queue-fit', 'many-slots', 'save-week-close', 'save-19-year', 'save-20-year', 'year2-board', 'intake-pad', 'intake-pad-phone', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-rings-1440', 'tree-rings-390', 'tree-split', 'tree-split-hold', 'save-21-year', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
+const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'press-counts', 'phone-press-counts-320', 'phone-press-counts-375', 'phone-press-counts-390', 'phone-press-counts-412', 'job-tiles-1440', 'job-tiles-1366', 'job-tiles-1101', 'job-tiles-800', 'job-tiles-320', 'job-tiles-375', 'job-tiles-390', 'job-tiles-412', 'job-escalation-1440', 'job-golden-1440', 'job-escalation-1101', 'job-golden-1101', 'job-escalation-320', 'job-golden-320', 'job-escalation-375', 'job-golden-375', 'job-escalation-390', 'job-golden-390', 'job-escalation-412', 'job-golden-412', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'queue-fit', 'many-slots', 'save-week-close', 'save-19-year', 'save-20-year', 'year2-board', 'intake-pad', 'intake-pad-phone', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-rings-1440', 'tree-rings-390', 'tree-split', 'tree-split-hold', 'save-21-year', 'save-22-holding', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
   'start-first', 'start-continue', 'start-newrun', 'start-replace', 'start-play-seed', 'start-skip', 'start-popups', 'start-menu', 'start-menu-import',
   'cut-corners', 'messages-no-push', 'one-line-labels', 'hover-and-speeds', 'step1-fixes', 'phone-step1-fixes', 'popup-scrollbar', 'special-jobs', 'special-rework', 'phone-special', 'hold-mouse', 'hold-enter', 'hold-space', 'hold-finger-390', 'hold-finger-320', 'hold-special', 'hold-numbers-1440', 'hold-numbers-1101', 'hold-numbers-390', 'hold-numbers-320', 'job-info', 'robot-outline', 'robot-spots-1440', 'robot-spots-390', 'robots-1440', 'robots-1366', 'robots-1101', 'robots-800', 'robots-390', 'robots-320', 'robots-live-1440', 'robots-live-390', 'robots-low-motion', 'phone-second-finger', 'escalation-look', 'escalation-narrow', 'escalation-pile', 'phone-escalation', 'phone-escalation-2', 'golden-look', 'golden-narrow', 'phone-golden', 'phone-golden-2', 'rework-look', 'rework-sizes', 'phone-rework', 'phone-rework-2'];
 // Opt-in (17.0 step 7; not in the default run): draft-fit (about 7 minutes; run it when card layouts change and once before a

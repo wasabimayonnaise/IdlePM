@@ -2115,7 +2115,7 @@
     eq(TT.nodes().length, 139, '5 x 27 unlocks and the two of each side branch');
     eq(TT.nodes().filter(function (n) { return n.branch === 'S'; }).map(function (n) { return [n.id, n.shape, n.line, n.pos, n.needs, n.amp, n.maxLevel].join(':'); }).join(' '),
       'ce-intake-calls:square:0:1:ce-load-study-templates::4 ce-standing-intake:end:0:2:ce-intake-calls::1 ' +
-      'construction-steady-hand:square:0:2:construction-foreman-calls::4 construction-next-in-line:end:0:3:construction-steady-hand::1', 'the side branches: right after Load Study Templates, and after Foreman Calls');
+      'construction-steady-hand:square:3:1:construction-check-in-radio::4 construction-next-in-line:end:3:2:construction-steady-hand::1', 'the side branches: right after Load Study Templates, and after Check-In Radio');
     TT.STAGES.forEach(function (st) {
       const list = TT.nodes(st).filter(function (n) { return n.branch !== 'S'; }); // the maps' shared pattern
       eq(list.length, 27, st + ': 27 unlocks (node + 7 + 8 + 6 + 5)');
@@ -2198,8 +2198,8 @@
         });
         eq(L.names.map(function (nm) { return nm.text.slice(0, 4); }).join(), 'A · ,B · ,C · ,D · ', st + ' ' + k + ': "A · NAME" line labels');
         // One 2-way splitter at line B's split; the branches leave from its legs.
-        // Capacity Engineering has another after line A's first upgrade: the main line and the side branch leave from its legs.
-        eq(L.splitters.map(function (sp) { return sp.ways + ':' + sp.line; }).join(','), st === 'ce' || st === 'construction' ? '2:0,2:1' : '2:1', st + ' ' + k + ': one 2-way splitter per split');
+        // Capacity Engineering has another after line A's first upgrade, Construction after line D's (23.0): the main line and the side branch leave from its legs.
+        eq(L.splitters.map(function (sp) { return sp.ways + ':' + sp.line; }).join(','), st === 'ce' ? '2:0,2:1' : st === 'construction' ? '2:1,2:3' : '2:1', st + ' ' + k + ': one 2-way splitter per split');
         L.splitters.forEach(function (s2) {
           const legEnds = Object.keys(s2.legs).map(function (key) { return s2.legs[key][1].join(','); }).sort().join(' '), at = L.nodes[s2.from];
           eq(TT.nodes(st).filter(function (n) { return n.needs === s2.from; }).map(function (n) { return L.edges[n.id][0].join(','); }).sort().join(' '), legEnds, st + ' ' + k + ': branches leave from the splitter\'s legs');
@@ -2259,7 +2259,24 @@
     eq(JSON.stringify(TT.SIDE_GAP), JSON.stringify({ wide: { name: 12, heading: 18 }, phone: { name: 8, heading: 10 } }));
     TT.STAGES.forEach(function (st) { ['wide', 'phone'].forEach(function (k) { const d = TT.drawingOf(st, k), sc = TT.layout(st, k).scale; near(d.side.name * sc, TT.SIDE_GAP[k].name); near(d.side.heading * sc, TT.SIDE_GAP[k].heading); eq(d.labels.filter(function (l) { return l.rows; }).length, TT.nodes(st).length + 4, st + ' ' + k + ': every name and heading is looked at'); eq(d.labels.filter(function (l) { return l.heading; }).length, 4); }); });
     const con = TT.drawingOf('construction', 'wide'), sg = function (a, b) { return TT.sideGap(con.labels.find(function (l) { return l.id === a; }).rows, con.labels.find(function (l) { return l.id === b; }).rows) * TT.layout('construction', 'wide').scale; };
-    assert(sg('construction-steady-hand', 'line A name') >= 18 && sg('construction-punch-list', 'construction-build-pay') >= 12, 'the two that were too close');
+    assert(sg('construction-punch-list', 'construction-build-pay') >= 12, 'two that were too close');
+  });
+
+  test('tree: holding on line D (23.0): Steady Hand needs only Laydown Yard and Check-In Radio; line A is one line again; both prices follow their places', function () {
+    const s = treeGame(); eq(E.buyUnlock(s, 'construction-start').ok, true); eq(TT.canBuy(s, STEADY).reason, 'Needs Check-In Radio first.');
+    eq(E.buyUnlock(s, 'construction-check-in-radio').cost, 990); eq(TT.status(s, STEADY), 'buyable', 'no Tool Trailer, no Foreman Calls'); eq(1000 + 990 + TT.cost(s, STEADY), 3620);
+    const paid = []; for (let r = E.buyUnlock(s, STEADY); r.ok; r = E.buyUnlock(s, STEADY)) paid.push(r.cost); eq(paid.join(), '1630,2870,5060,8910', 'four levels, each bought right after the last'); eq(E.buyUnlock(s, NEXT).ok, true); eq(TT.level(s, NEXT) + '/' + TT.cap(s, NEXT), '1/1');
+    eq([0, 1, 2, 3].map(function (l) { return TT.price(s, STEADY, l, true); }).join() + ' ' + TT.price(s, NEXT, 0, true), '1350,2160,3460,5530 20250', 'the plain prices'); // on line A: 2,030 3,240 5,180 8,290 and 30,380
+    const A = TT.nodes('construction').filter(function (n) { return n.line === 0; }); eq(A.map(function (n) { return n.branch; }).filter(Boolean).length + ' ' + A.length, '0 7'); A.forEach(function (n, i) { eq(n.needs, i ? A[i - 1].id : 'construction-start'); });
+    eq(TT.feeds('construction').indexOf(STEADY), -1, 'the node raises neither'); eq(TT.node('construction-dispatch-board').span.indexOf(STEADY), -1);
+  });
+  test('tree: holding bought before it moved: it works, shows as owned and goes on by level without Check-In Radio; nothing else opens', function () {
+    const s = treeGame(null, { 'construction-start': 1, 'construction-tool-trailer': 1, 'construction-foreman-calls': 1, 'construction-steady-hand': 2, 'construction-next-in-line': 1 });
+    eq(E.holdRules(s).perSecond + ' ' + E.holdRules(s).next, '3 true'); eq(TT.status(s, STEADY) + ' ' + TT.status(s, NEXT), 'buyable owned'); const n = TT.bought(s), bank = s.bonusBank, r = E.buyUnlock(s, STEADY); eq(r.ok, true, r.reason); eq(TT.level(s, STEADY), 3); eq(TT.bought(s), n + 1); eq(s.bonusBank, bank - r.cost);
+    eq(TT.status(s, 'construction-check-in-radio') + ' ' + TT.status(s, 'construction-crew-app'), 'buyable locked');
+    const only = treeGame(null, { 'construction-start': 1, 'construction-steady-hand': 1 }); eq(E.buyUnlock(only, NEXT).ok, true, 'Next in Line needs Steady Hand alone');
+    const none = treeGame(null, { 'construction-start': 1, 'construction-tool-trailer': 1, 'construction-foreman-calls': 1 }); eq(TT.status(none, STEADY), 'locked'); eq(E.holdRules(none), null);
+    const p = PM.save.parseSave(saveText(s)); eq(p.ok, true, p.reason); eq(p.migrated, false, 'the save format is 22.0\'s'); eq(JSON.stringify(p.envelope.state.tree), JSON.stringify(s.tree)); eq(p.envelope.state.bonusBank, s.bonusBank);
   });
 
   test('tree: unlock order (the node first, each unlock needs the one before it, both branches need the triangle before the split) and costs', function () {
@@ -3032,7 +3049,7 @@
     click('mouse', 2500);
     ST.onPause(s); ST.onPause(s); ST.onVisible(s, 3000); ST.onVisible(s, -5); ST.onFollowUp(s, 'telepathy', 1, 0, win);
     const c = ST.snapshot(s, E).clicks;
-    eq(c.mouse, 5); eq(c.keyboard, 1); eq(c.held, 2); eq(c.crew, 1); eq(c.total, 9, 'unknown sources are ignored');
+    eq(c.mouse, 5); eq(c.keyboard, 1); eq(c.held, 2); eq(c.crew, 1); eq(c.total, 9, 'unknown sources are ignored'); eq(c.notHeld, 7, 'what the record counts: automatic ones too, held ones not');
     eq(c.peakPerSecond, 4, 'most in one second, by hand'); eq(c.perWeek[0], 9); eq(c.perWeek.length, 48); eq(c.busiestWeek.week, 1);
     near(c.workMinutes, Math.round(work * 600 * 10) / 10, 'minutes credited', 1e-9); near(work, 0.24, 'nine full clicks at fast', 1e-9);
     const t = ST.snapshot(s, E).time;
@@ -3242,6 +3259,16 @@
     eq(recOf([recEntry('only-custom', { custom: true })], 'yearRaw').entry, null, 'no record from custom games alone');
   });
 
+  test('records: "Most Follow Ups in a game" leaves held clicks out (23.0); a game saved before keeps the number it was saved with', function () {
+    const H = PM.history, c = function (id, clicks, day) { const e = recEntry(id, { started: iso(T0 + day * 86400000), status: 'in progress' }); e.stats.clicks = Object.assign({ peakPerSecond: 5 }, clicks); return e; };
+    const top = function (l) { const r = recOf(l, 'mostClicks'); return r.entry.id + ' ' + r.value; };
+    eq(top([c('a', { held: 900, total: 1500, notHeld: 600 }, 1), c('b', { held: 0, total: 700, notHeld: 700 }, 2)]), 'b 700');
+    const old = c('old', { held: 900, total: 1500 }, 0); eq(top([old, c('b', { held: 0, total: 700, notHeld: 700 }, 2)]), 'old 1500', 'saved by 22.0'); eq(top([c('older', { total: 800 }, 0)]), 'older 800', 'and before holding');
+    // The same game goes on in 23.0: its saved number stays until the count without held clicks passes it.
+    let l = H.upsert([old], c('old', { held: 950, total: 1600, notHeld: 650 }, 0)); eq(top(l), 'old 1500'); eq(l[0].stats.clicks.total, 1600, 'the Year stats still count them all');
+    l = H.upsert(l, c('old', { held: 950, total: 2550, notHeld: 1600 }, 0)); eq(top(l), 'old 1600'); eq(H.parse(H.section(l)).ok, true);
+    l = H.upsert([c('n', { held: 9, total: 20, notHeld: 11 }, 0)], c('n', { held: 10, total: 22, notHeld: 12 }, 0)); eq(top(l) + ' ' + l[0].stats.clicks.kept, 'n 12 undefined', 'a new game has nothing to keep');
+  });
   test('records: ties go to the earlier game; "not tracked" values are skipped; wins in a row (misses and Abandoned games break it, custom games are ignored)', function () {
     const NT = PM.stats.NOT_TRACKED, d = function (n) { return iso(T0 + n * 86400000); };
     const tie = [recEntry('late', { started: d(5), raw: 56000 }), recEntry('early', { started: d(1), raw: 56000 })];
@@ -3850,7 +3877,7 @@
   });
 
   test('auto-clickers (line D): the circle clicks the oldest active Job 0.25 times a second per level of game time (fractions carry), any speed, worth a full click; the square weights clicks, the hexagon adds 0.15 a second, the triangle adds the second-oldest Job, the end every Job (+20% a further level); nothing while paused', function () {
-    const D = {}; TT.nodes('construction').filter(function (n) { return n.line === 3; }).forEach(function (n) { D[n.shape] = n.id; });
+    const D = {}; TT.nodes('construction').filter(function (n) { return n.line === 3 && !n.branch; }).forEach(function (n) { D[n.shape] = n.id; });
     eq([D.circle, D.square, D.tri, D.hex, D.end].join(), 'construction-check-in-radio,construction-crew-app,construction-dispatch-board,construction-gps-tracking,construction-self-dispatch', 'line D: circle, square, triangle, hexagon, end');
     const mk = function (levels, speed, jobs) {
       const s = abGame((jobs || ['K1', 'K2']).map(function (id) { return jd({ id: id, work: { construction: 50 } }); }), []);
@@ -8652,9 +8679,9 @@
     const s = holdGame([{ id: 'A' }, { id: 'B' }, { id: 'C' }], own1); eq(E.nextToHold(s, 'ce').id, 'A'); boss(s, 'A', 50); eq(E.nextToHold(s, 'ce').id, 'B'); gold(s, 'B', 0); eq(E.nextToHold(s, 'ce').id, 'C'); E.jobById(s, 'C').cur.active = false; eq(E.nextToHold(s, 'ce'), null); E.jobById(s, 'A').hp.ce.left = 0; eq(E.nextToHold(s, 'ce').id, 'A'); eq(E.nextToHold(s, 'design'), null);
   });
   test('holding: the unlocks: four levels and one, never more; the main line goes on as before; their texts', function () {
-    const s = treeGame(null, null, 1e6); eq(TT.canBuy(s, STEADY).reason, 'Needs Foreman Calls first.'); ownPath(s, 'construction-foreman-calls'); eq(TT.cost(s, STEADY), 2700, '900 x 1.5^2 x 1.1^3, as any square at its position');
+    const s = treeGame(null, null, 1e6); eq(TT.canBuy(s, STEADY).reason, 'Needs Check-In Radio first.'); ownPath(s, 'construction-check-in-radio'); eq(TT.cost(s, STEADY), 1630, '900 x 1.5 x 1.1^2, as any square at its position');
     for (let i = 1; i <= 4; i++) eq(E.buyUnlock(s, STEADY).level, i); eq(E.buyUnlock(s, STEADY).ok, false, 'never a 5th'); eq(E.buyUnlock(s, NEXT).level, 1); eq(E.buyUnlock(s, NEXT).ok, false, 'one level');
-    s.tree.levels['construction-start'] = 3; eq(TT.cap(s, STEADY) + ',' + TT.cap(s, NEXT), '4,1', 'nothing raises them'); eq(TT.node('construction-second-crew-truck').needs, 'construction-foreman-calls');
+    s.tree.levels['construction-start'] = 3; eq(TT.cap(s, STEADY) + ',' + TT.cap(s, NEXT), '4,1', 'nothing raises them'); eq(TT.node('construction-crew-app').needs, 'construction-check-in-radio');
     eq(TT.effectText(TT.node(STEADY), s), 'Press and hold on a working Job, in any milestone, to keep clicking it: 2, 3, 4, then 5 times a second. A held click counts for half a click. It speeds up the Job but doesn\'t hit Special Jobs.'); eq(TT.effectText(TT.node(NEXT), s), 'When the Job you are holding leaves the milestone, your hold moves on to the next working Job there.');
   });
   // ---------- Build 22: the robot helpers (src/robots.js; design/hold-and-robots.md, section 4) ----------
@@ -8750,6 +8777,24 @@
     const p = PM.save.parseSave(JSON.stringify(e)); eq(p.ok, true, p.reason); const now = clone(p.envelope.state); eq(now.config.hold.heldClickWorth, PM.config.hold.heldClickWorth); eq(now.config.years.passingsGrowth, PM.config.years.passingsGrowth);
     delete now.config.hold.heldClickWorth; now.config.years.passingsGrowth = 1.21; eq(JSON.stringify(now), JSON.stringify(was), 'nothing else changed');
     const own = JSON.parse(saveText(s)); own.state.config.years.passingsGrowth = 1.3; eq(PM.save.parseSave(JSON.stringify(own)).envelope.state.config.years.passingsGrowth, 1.3);
+  });
+
+  // ---------- 23.0: the scripted player "automation first" and the openings (tests/autoplay.js) ----------
+  test('autoplay: automation first buys the auto-clickers in the order of the bottlenecks, then Steady Hand, then what speeds up the bottleneck; a board player keeps to its board in Year 1', function () {
+    const buy = function (bank, mode, necks, levels, year) { const s = treeGame(null, levels, bank); s.year = year || 1; return AP.buyTree(E, s, mode, necks).map(function (b) { return b.id; }).join(); };
+    const N = { construction: 5, design: 9, ce: 1 };
+    eq(buy(1e5, 'auto', N).split(',').slice(0, 11).join(), 'design-start,design-batch-plot,construction-start,construction-check-in-radio,ce-start,ce-desk-autopilot,permit-start,permit-status-bot,activation-start,activation-auto-provisioning,construction-steady-hand');
+    eq(buy(1500, 'auto', N), 'design-start', 'then it saves up for the auto-clicker');
+    const own = { 'construction-steady-hand': 1 }; TT.STAGES.forEach(function (st) { own[st + '-start'] = 1; own[TT.nodes(st).find(function (n) { return n.effect.type === 'auto'; }).id] = 1; });
+    eq(buy(3000, 'auto', N, own), 'design-cad-templates'); eq(buy(3000, 'auto', { construction: 3 }, own), 'construction-tool-trailer');
+    TT.STAGES.forEach(function (st) { buy(3e4, 'board-' + st, N).split(',').forEach(function (id) { const n = TT.node(id); assert(n.stage === st && n.line !== 3 && ['signOff', 'issueWork', 'issueChance', 'risky'].indexOf(n.effect.type) < 0, st + ' board: ' + id); }); });
+    eq(buy(3000, 'board-ce', { construction: 3 }, { 'ce-start': 1 }, 2).split(',')[0], 'construction-start', 'Year 2: the bottleneck');
+  });
+  test('autoplay: automation first clicks as the distracted player does, and holds only in the time that one does nothing, once Steady Hand is there', function () {
+    const play = function (who, lv) { let work; const r = AP.playMonth(E, clone(PM.config), { seed: 5, strategy: 'good', clicker: who, setup: function (s) { if (lv) s.tree.levels[STEADY] = lv; }, afterEndWeek: function (s, ctx) { work = ctx.clickWork[1]; } }); return { work: clone(work), end: play1(r.state) }; };
+    const play1 = function (s) { return JSON.stringify([s.jobs, s.runTotals, s.rng]); };
+    const a = play('distracted', 0), b = play('automation', 0); eq(JSON.stringify(b), JSON.stringify(a), 'the same game without Steady Hand'); eq(a.work.held, 0); assert(a.work.real > 1);
+    const c = play('automation', 4); assert(c.work.held > 0.5, 'held ' + c.work.held); assert(c.work.real > a.work.real * 0.9, 'and hardly any real click lost: ' + c.work.real + ' of ' + a.work.real);
   });
 
   return { run: run };

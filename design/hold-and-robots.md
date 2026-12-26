@@ -20,7 +20,7 @@ Numbers are marked *(Balance)*. Click by hand, then hold, then robots: that is t
 
 ## 2. The unlocks
 
-Tech tree, Construction, Crews line: a split right after Foreman Calls, drawn like the other splits.
+Tech tree, Construction, Dispatch line: a split right after Check-In Radio, drawn like the other splits *(23.0; in 22.0 on the Crews line, after Foreman Calls)*. Steady Hand needs Laydown Yard and Check-In Radio. Whoever bought it at its old place keeps it, with or without Check-In Radio.
 
 | Unlock | Shape | Levels | Effect |
 | --- | --- | --- | --- |
@@ -60,7 +60,7 @@ One robot per milestone: Tally (Capacity Engineering), Dot (Design), Stamp (Perm
 
 ## 5. Stats
 
-Count held clicks apart from hand clicks and automatic clicks. "Most clicks in a second" counts hand clicks only.
+Count held clicks apart from hand clicks and automatic clicks. "Most clicks in a second" counts hand clicks only. The record "Most Follow Ups in a game" leaves held clicks out *(23.0)*; a hold's first press is a real click and counts. A game saved before keeps the number it was saved with.
 
 ## As built (22.0)
 
