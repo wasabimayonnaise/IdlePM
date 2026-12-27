@@ -1202,6 +1202,25 @@ flows['save-22-holding'] = async function (env) {
     env.check(!g.page.errors.length, 'no page errors' + at + ' ' + g.page.errors.join(' | '));
   }
 };
+// 24.0: saves of the real 22.0 and 23.0 pages with an old ability running (Spare Crew), one armed (Pre-Submittal Meeting) and one
+// recharging (Forecast): all three stay owned and equipped, the first two are ready again, the third keeps its remaining time.
+flows['save-24-abilities'] = async function (env) {
+  for (const name of ['22.0', '23.0']) {
+    const file = path.join(ROOT, 'tests/saves/' + name + '-abilities-mid-year.json'), was = JSON.parse(fs.readFileSync(file, 'utf8')).state, at = ' (' + name + ')';
+    env.check(was.phase === 'running' && was.abilities.effects.length === 1 && was.abilities.armed['pre-submittal-meeting'] > 0, 'made with one running and one armed' + at);
+    const g = await env.game(); await importSave(g, file); await g.waitNoScreen();
+    const left = was.abilities.readyAt.forecast - (was.week - 1 + was.simMs / (was.config.weekSeconds * 1000));
+    const r = await g.run(() => { const s = window.idlePMState; return { bank: s.bonusBank, levels: JSON.stringify(s.tree.levels), cool: window.IdlePM.engine.cooldownLeft(s, 'forecast'), jobs: s.jobs.map((j) => j.id + j.stage).join() }; });
+    const d = await g.run(pageDock);
+    env.check(r.bank === was.bonusBank && r.levels === JSON.stringify(was.tree.levels) && r.jobs === was.jobs.map((j) => j.id + j.stage).join(), 'the bank (no refund), the tree and the Jobs as they were' + at);
+    env.check(d.slots.map((s) => s.id).join() === 'spare-crew,pre-submittal-meeting,forecast' && d.slots[0].status === 'ready' && ['ready', 'waiting'].includes(d.slots[1].status) && d.slots[2].status === 'cooling' && Math.abs(r.cool - left) < 0.05,
+      'equipped as before; Spare Crew and Pre-Submittal Meeting ready, Forecast ' + r.cool.toFixed(2) + ' weeks (was ' + left.toFixed(2) + ')' + at + ': ' + d.slots.map((s) => s.status).join());
+    await g.click('ability-slot', 0);
+    env.check(await g.run(fxOn) === 'spare-crew', 'Spare Crew fires, the new way' + at);
+    await fxEnd(g);
+    env.check(!g.page.errors.length, 'no page errors' + at + ' ' + g.page.errors.join(' | '));
+  }
+};
 // A save of the real 20.0 page (tests/saves, made by tests/make-page-save.js 20.0) with unlocks on both sides of the new split,
 // played on through the page: its year ends on its own goal and Jobs, Intake Calls is bought at the year's end, and Year 2 has the
 // new goal, 12% more Jobs, 26% more passings and the pad.
@@ -3355,7 +3374,7 @@ flows['tree'] = async function (env) {
   await g.run(() => document.querySelector('[data-tree-node="ce-utilization-dashboard"]').dispatchEvent(new MouseEvent('click', { bubbles: true })));
   await sleep(100);
   t = await g.run(pageTree);
-  env.check(/^Ability: Forecast \(every 2 weeks\): names next week's issue/.test(t.effect || ''), 'an ability triangle states its ability: "' + t.effect + '"');
+  env.check(/^Ability: Forecast \(every 12 weeks\): no issue hits any milestone for 2 weeks/i.test(t.effect || ''), 'an ability triangle states its ability: "' + t.effect + '"');
   await g.run(() => document.querySelector('[data-tree-node="ce-capacity-lead"]').dispatchEvent(new MouseEvent('click', { bubbles: true })));
   await sleep(100);
   t = await g.run(pageTree);
@@ -4059,6 +4078,7 @@ flows['look'] = async function (env) {
 // issueIn: start the week and play on (Safe on other issues) until an issue opens in one of these milestones; the save then
 // holds that open issue (up to 8 weeks on). running: start the week and play `running` workdays, then pause.
 function abilityBackupFile(dir, opts) {
+  if (opts.board) return require(path.join(ROOT, 'tests/ability-board.js')).file(dir, opts.board); // 24.0: a busy board, every ability owned
   const E = require(path.join(ROOT, 'src/engine.js')), SV = require(path.join(ROOT, 'src/save.js')), H = require(path.join(ROOT, 'src/history.js'));
   const AP = require(path.join(ROOT, 'tests/autoplay.js')), AB = require(path.join(ROOT, 'src/abilities.js'));
   const cfg = JSON.parse(JSON.stringify(require(path.join(ROOT, 'src/config.js')))); cfg.autoWeekReport = true;
@@ -4161,12 +4181,12 @@ function pageFired(stage) {
     tabLabel: (document.querySelector('[data-test="stage-tab"][data-stage="' + stage + '"] [data-test="stage-tab-ability"]') || {}).textContent || null,
     targets: document.querySelectorAll('#col-' + stage + ' .job.ab-target').length, active: window.IdlePM.engine.stageJobs(window.idlePMState, stage).filter((j) => window.IdlePM.engine.activeCount(j) > 0).length };
 }
-async function abShot(env, g, saved, name) {
+async function abShot(env, g, saved, name, opts) {
   if (!env.shots) return;
   const dir = path.join(ROOT, 'screenshots');
   fs.mkdirSync(dir, { recursive: true });
   const f = env.shotPrefix + '-' + name + '.png';
-  await g.page.screenshot(path.join(dir, f));
+  await g.page.screenshot(path.join(dir, f), opts);
   saved.push(f);
 }
 const abSlot = (d, id) => d.slots.find((s) => s.id === id);
@@ -4259,40 +4279,37 @@ flows['abilities'] = async function (env) {
   await g.page.move(hp.x, hp.y);
   await sleep(300);
   const tip = await g.run(() => { const t = document.getElementById('perk-tip'); return t.hidden ? '' : t.textContent; });
-  env.check(/^Forecast/.test(tip) && /Names next week's issue/.test(tip) && /Key 2 · every 2 weeks/.test(tip), 'hovering Forecast shows its line: ' + tip);
-  // Forecast from a click: it cools, and the flag goes up on next week's issue milestone (no stamp).
+  env.check(/^Forecast/.test(tip) && /No issue hits any milestone for 2 weeks/.test(tip) && /Key 2 · every 12 weeks/.test(tip), 'hovering Forecast shows its line: ' + tip);
+  // Forecast from a click: its effect plays, and next week's planned issue is called off.
   // (Whether a week has an issue is up to the seed: next week gets one here.)
   await g.run(() => { const s = window.idlePMState, p = s.nextIssuePlan; if (p && p.atMs === null) Object.assign(p, { atMs: window.IdlePM.engine.weekMs(s) * 0.5, stage: 'construction', templateId: 'cons-locate-miss' }); });
   await g.click('ability-slot', 1);
   d = await g.run(pageDock);
-  const fc = await g.run(() => window.IdlePM.engine.forecastView(window.idlePMState));
-  const flag = await g.run(() => Array.from(document.querySelectorAll('[data-test="forecast-flag"]'), (e) => e.dataset.stage + ' ' + e.textContent));
-  env.check(abSlot(d, 'forecast').status === 'fired' || abSlot(d, 'forecast').status === 'cooling', 'Forecast fired from its button (' + abSlot(d, 'forecast').status + ')');
-  env.check(fc && fc.stage && fc.title && flag.length === 1 && flag[0] === fc.stage + ' FORECAST · ' + fc.title.toUpperCase() + ' · NEXT WEEK', 'Forecast flags next week\'s issue in its milestone, by name: ' + flag.join());
-  env.check(!(await g.count('ability-stamp')) && d.log === 'Apr · Wk 1 · Mon 08:00 · Forecast: ' + fc.title + ' will hit ' + { ce: 'Capacity Engineering', design: 'Design', permit: 'Permitting', construction: 'Construction', activation: 'Activation' }[fc.stage] + '.' && d.logShown, 'no stamp for Forecast; the log line names the issue: ' + d.log);
-  await abShot(env, g, saved, 'desktop-forecast-flag');
-  await sleep(600);
+  const fc = await g.run(() => { const p = window.idlePMState.nextIssuePlan; return { off: p.off && p.off.by, fx: (document.querySelector('[data-test="ability-fx"]') || { dataset: {} }).dataset.ability }; });
+  env.check(abSlot(d, 'forecast').status === 'fired' && fc.fx === 'forecast', 'Forecast fired from its button (' + abSlot(d, 'forecast').status + '), and its effect plays');
+  env.check(fc.off === 'Forecast' && !(await g.count('ability-stamp')) && d.log === 'Apr · Wk 1 · Mon 08:00 · Forecast: no issue hits any milestone for 2 weeks.' && d.logShown, 'next week\'s issue is called off by Forecast; the log line: ' + d.log);
+  await fxEnd(g);
   d = await g.run(pageDock);
-  env.check(abSlot(d, 'forecast').status === 'cooling' && /^2 · 2w$/.test(abSlot(d, 'forecast').sub), 'then Forecast cools: ' + abSlot(d, 'forecast').sub);
-  // Night Shift from key 1: the button flashes, the stamp lands on Construction, a chip, outlines on its active Jobs, the log.
+  env.check(abSlot(d, 'forecast').status === 'running' && /^2 · 10\.0d$/.test(abSlot(d, 'forecast').sub), 'then it runs for two weeks: ' + abSlot(d, 'forecast').sub);
+  // Night Shift from key 1: the button flashes, its effect plays, a chip, outlines on its active Jobs, the log.
   await g.page.type('1');
   await sleep(120);
   d = await g.run(pageDock);
   const f = await g.run(pageFired, 'construction');
   env.check(abSlot(d, 'night-shift').status === 'fired', 'key 1 fires Night Shift; its button flashes');
-  env.check(f.stamp && f.ability === 'night-shift' && f.onColumn && /NIGHT SHIFT/.test(f.word) && /×2 SPEED · 3 WORKDAYS/.test(f.word), 'the stamp lands on the Construction column: ' + f.word);
-  env.check(f.chips.length === 1 && /^×2 · 3\.0d$/.test(f.chips[0]) && f.targets === f.active, 'a chip on the column head (' + f.chips.join() + ') and an outline on each active Job (' + f.targets + ' of ' + f.active + ')');
-  env.check(/^Night Shift fired: /.test(d.live) && /^Apr · Wk 1 · Mon 08:00 · Night Shift: Construction works at double speed for 3 workdays\.$/.test(d.log), 'announced politely ("' + d.live + '"), logged: ' + d.log);
+  env.check(!f.stamp && await g.run(fxOn) === 'night-shift', 'the effect plays, with no stamp under it');
+  env.check(f.chips.length === 1 && /^×3 · 5\.0d$/.test(f.chips[0]) && f.targets === f.active, 'a chip on the column head (' + f.chips.join() + ') and an outline on each active Job (' + f.targets + ' of ' + f.active + ')');
+  env.check(/^Night Shift fired: /.test(d.live) && /^Apr · Wk 1 · Mon 08:00 · Night Shift: construction works at three times the speed for a week\.$/.test(d.log), 'announced politely ("' + d.live + '"), logged: ' + d.log);
   await abShot(env, g, saved, 'desktop-night-shift');
-  await sleep(1700);
-  env.check(!(await g.count('ability-stamp')), 'the stamp fades after about 1.5 s');
+  await fxEnd(g);
+  env.check(await g.run(() => document.body.dataset.run) === 'forecast night-shift', 'the board keeps Night Shift\'s glow while it runs');
   d = await g.run(pageDock);
-  env.check(abSlot(d, 'night-shift').status === 'running' && /^1 · 3\.0d$/.test(abSlot(d, 'night-shift').sub), 'then Night Shift runs (paused: the time does not tick down): ' + abSlot(d, 'night-shift').sub);
+  env.check(abSlot(d, 'night-shift').status === 'running' && /^1 · 5\.0d$/.test(abSlot(d, 'night-shift').sub), 'then Night Shift runs (paused: the time does not tick down): ' + abSlot(d, 'night-shift').sub);
   await g.page.type('1');
   await sleep(150);
   d = await g.run(pageDock);
   env.check(abSlot(d, 'night-shift').status === 'running' && /Night Shift: /.test(d.msg), 'key 1 again does nothing while it runs: ' + d.msg);
-  env.check(new Set(d.slots.map((s) => s.status)).size === 3, 'the dock shows three different states: ' + d.slots.map((s) => s.status).join(', '));
+  env.check(new Set(d.slots.map((s) => s.status)).size === 2, 'the dock shows two running and one that can wait: ' + d.slots.map((s) => s.status).join(', '));
   await abShot(env, g, saved, 'desktop-dock');
   // Keys do nothing under a popup.
   await g.click('tree-button');
@@ -4319,11 +4336,12 @@ flows['abilities'] = async function (env) {
   await g.waitFor(() => { const b = document.querySelector('[data-test="ability-slot"][data-ability="redesign"]'); return b.dataset.status === 'ready' || !!window.idlePMState.issue; }, [], 30000, 'Redesign ready');
   if (await g.run(() => !!window.idlePMState.issue)) { await g.choose('issue-safe', 0, 'issue-confirm'); }
   await g.click('pause');
+  const reduced = await g.run(fxStill);
   await g.page.type('3');
   await sleep(60);
   d = await g.run(pageDock);
   const rf = await g.run(pageFired, 'design');
-  env.check(abSlot(d, 'redesign').status === 'cooling' && rf.stamp && rf.flat, 'reduced motion: no flash (' + abSlot(d, 'redesign').status + '), the stamp fades in flat');
+  env.check(abSlot(d, 'redesign').status === 'cooling' && rf.stamp && rf.flat && !await g.run(fxOn) && reduced.clock, 'reduced motion: no flash (' + abSlot(d, 'redesign').status + '), no effect, the stamp fades in flat');
   await g.run(pageReducedMotion, false);
   env.check(g.page.errors.length === 0, 'no console errors: ' + g.page.errors.join(' | '));
   if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
@@ -4335,28 +4353,30 @@ flows['ability-issue'] = async function (env) {
   const saved = [];
   let g = await env.game();
   // Build 18 step 3: Locate miss (fixed: a Safe that sends the Job back adds no work to a bar here).
-  await importAbilityBackup(env, g, { own: ['emergency-locate', 'second-look'], slots: ['emergency-locate', 'second-look', null], issueIn: ['construction'], templates: ['cons-locate-miss'] });
+  await importAbilityBackup(env, g, { own: ['escalate', 'second-look'], slots: ['escalate', 'second-look', null], issueIn: ['construction'], templates: ['cons-locate-miss'] });
   await g.waitScreen('issue');
   let c = await g.run(() => { const d = document.querySelector('[data-test="dialog"]'), a = d.querySelector('[data-test="issue-ability"]'), p = d.querySelector('[data-test="issue-confirm"]');
     return { n: d.querySelectorAll('.ocard').length, ready: a && a.dataset.ready, role: a && a.getAttribute('role'), text: a && a.textContent, primary: p.textContent.trim() }; });
-  env.check(c.n === 3 && c.ready === 'true' && c.role === 'radio' && /CON ABILITY/.test(c.text) && /Emergency Locate/.test(c.text) && /This issue costs nothing/.test(c.text) && /starts its \d+-week cooldown/.test(c.text),
-    'a Construction issue offers Emergency Locate as a third card: ' + c.text.replace(/\s+/g, ' '));
+  env.check(c.n === 3 && c.ready === 'true' && c.role === 'radio' && /CAP ABILITY/.test(c.text) && /Escalate/.test(c.text) && /settled as a win, no roll/i.test(c.text) && /starts its \d+-week cooldown/.test(c.text),
+    'a Construction issue offers Escalate as a third card: ' + c.text.replace(/\s+/g, ' '));
   await abShot(env, g, saved, 'desktop-issue-card-ready');
   await g.click('issue-ability', 0, 'dialog');
-  env.check((await g.text('issue-confirm')).trim() === 'Use Emergency Locate', 'selecting it: the primary reads "Use Emergency Locate"');
+  env.check((await g.text('issue-confirm')).trim() === 'Use Escalate', 'selecting it: the primary reads "Use Escalate"');
   await g.click('issue-confirm');
+  env.check(await g.run(fxOn) === 'escalate', 'its effect plays over the popup');
+  await fxEnd(g);
   await g.waitScreen('issue-result');
   const st = await g.run(() => { const s = document.querySelector('[data-test="issue-stamp"]'); return { kind: s.dataset.stamp, word: s.dataset.word, inCard: !!s.closest('[data-test="issue-ability"]'), color: getComputedStyle(s.firstElementChild).color }; });
-  env.check(st.kind === 'ability' && st.word === 'EMERGENCY LOCATE' && st.inCard && st.color === 'rgb(' + MS_COLORS.construction + ')', 'the result stamps EMERGENCY LOCATE on the ability card in the Construction colour (' + st.color + ')');
+  env.check(st.kind === 'ability' && st.word === 'ESCALATE' && st.inCard && st.color === 'rgb(' + MS_COLORS.ce + ')', 'the result stamps ESCALATE on the ability card in the Capacity Engineering colour (' + st.color + ')');
   await sleep(1500);
   env.check((await g.status()).screen === 'issue-result', 'the result stays up until Continue (1.5 s later)');
   await g.click('issue-result-continue');
   await g.waitFor(() => !document.querySelector('[data-test="dialog"]').hasAttribute('data-test-screen'), [], 3000, 'the result closes on Continue');
   const d = await g.run(pageDock);
-  env.check(abSlot(d, 'emergency-locate').status === 'cooling', 'Emergency Locate is cooling');
-  // The same issue with Emergency Locate cooling: the third card is hatched, "Ready in", and cannot be chosen.
+  env.check(abSlot(d, 'escalate').status === 'cooling', 'Escalate is cooling');
+  // The same issue with Escalate cooling: the third card is hatched, "Ready in", and cannot be chosen.
   g = await env.game();
-  const b = await importAbilityBackup(env, g, { own: ['emergency-locate', 'second-look'], slots: ['emergency-locate', 'second-look', null], issueIn: ['construction'], templates: ['cons-locate-miss'], cooling: { 'emergency-locate': 2.5 } });
+  const b = await importAbilityBackup(env, g, { own: ['escalate', 'second-look'], slots: ['escalate', 'second-look', null], issueIn: ['construction'], templates: ['cons-locate-miss'], cooling: { escalate: 2.5 } });
   await g.waitScreen('issue');
   c = await g.run(() => { const a = document.querySelector('[data-test="issue-ability"]'); return { ready: a.dataset.ready, role: a.getAttribute('role'), text: a.textContent, bg: getComputedStyle(a).backgroundImage }; });
   env.check(c.ready === 'false' && c.role !== 'radio' && /Ready in 3w/.test(c.text) && /repeating-linear-gradient/.test(c.bg), 'cooling, the third card is hatched and reads "Ready in 3w"; it is not a choice');
@@ -4369,7 +4389,7 @@ flows['ability-issue'] = async function (env) {
     const u = window.IdlePM.engine.jobIssueLeft(window.IdlePM.engine.jobById(window.idlePMState, id)); return { shown: !!e, left: u, bg: e ? getComputedStyle(e).backgroundImage : '' }; }, job);
   env.check(iw.left > 0 ? iw.shown && /repeating-linear-gradient/.test(iw.bg) : !iw.shown, 'issue-added work shows on ' + job + '\'s bar (' + iw.left + ' days left)');
   if (iw.shown) await abShot(env, g, saved, 'desktop-issue-work');
-  // Second Look: a Risky loss in Design is held with the offer; Enter does not skip it; rolled again it wins.
+  // Second Look: a Risky loss is held with the offer; Enter does not skip it; it turns into the win.
   g = await env.game();
   await importAbilityBackup(env, g, { own: ['second-look'], slots: ['second-look', null, null], issueIn: ['design'], autos: ['design'] });
   await g.waitScreen('issue');
@@ -4382,26 +4402,26 @@ flows['ability-issue'] = async function (env) {
     return { screen: d.getAttribute('data-test-screen'), offer: o && o.textContent, accept: (d.querySelector('[data-test="issue-accept"]') || {}).textContent, use: (d.querySelector('[data-test="issue-use-ability"]') || {}).textContent,
       label: d.querySelector('.pf-label').textContent, stamp: d.querySelector('[data-test="issue-stamp"]').dataset.stamp, pending: !!(window.idlePMState.issue && window.idlePMState.issue.pending) }; });
   env.check(h.screen === 'issue-result' && h.pending && h.stamp === 'denied', 'a Risky loss in Design is held (still open after 2.6 s): DENIED');
-  env.check(/^DES ABILITY · SLOT 1/.test(h.offer) && /Second Look is ready: roll again at \+15% odds\./.test(h.offer) && /Starts its \d+-week cooldown/.test(h.offer), 'the offer strip: ' + h.offer);
-  env.check(h.accept === 'Accept result' && h.use === 'Second Look · roll again', 'its buttons: "' + h.accept + '" and "' + h.use + '"');
+  env.check(/^DES ABILITY · SLOT 1/.test(h.offer) && /Second Look is ready: turn this loss into a win\./.test(h.offer) && /Starts its \d+-week cooldown/.test(h.offer), 'the offer strip: ' + h.offer);
+  env.check(h.accept === 'Accept result' && h.use === 'Second Look · make it a win', 'its buttons: "' + h.accept + '" and "' + h.use + '"');
   await abShot(env, g, saved, 'desktop-second-look-offer');
   await treeKey(g, 'Enter');
   env.check(await g.run(() => !!(window.idlePMState.issue && window.idlePMState.issue.pending)), 'Enter does not skip a held result');
-  await g.run(() => { window.idlePMState.issue.options[1].chance = 1; });
   await g.click('issue-use-ability');
-  await sleep(300);
+  env.check(await g.run(fxOn) === 'second-look', 'its effect plays over the popup');
+  await fxEnd(g);
   h = await g.run(() => { const d = document.querySelector('[data-test="dialog"]'), s = d.querySelector('[data-test="issue-stamp"]'), ch = d.querySelector('[data-result="chosen"]');
     return { screen: d.getAttribute('data-test-screen'), stamp: s && s.dataset.stamp, again: d.querySelector('[data-test="choices"]').dataset.again, chosen: ch && ch.textContent, issue: !!window.idlePMState.issue,
       out: window.idlePMState.lastIssueResult.outcome }; });
-  env.check(h.screen === 'issue-result' && h.stamp === 'approved' && h.again === '1' && /rolled again/.test(h.chosen) && !h.issue && h.out.ability === 'second-look' && !!h.out.first, 'rolled again: APPROVED, the card says "rolled again"; the issue is resolved');
+  env.check(h.screen === 'issue-result' && h.stamp === 'approved' && h.again === '1' && /rolled/.test(h.chosen) && !/rolled again/.test(h.chosen) && !h.issue && h.out.success && h.out.ability === 'second-look' && !!h.out.first, 'the loss is a win: APPROVED, with no second roll (its chance is still 0); the issue is resolved: ' + JSON.stringify([h.screen, h.stamp, h.again, h.chosen]));
   await sleep(1500);
   env.check((await g.status()).screen === 'issue-result', 'the result stays up until Continue (1.5 s later)');
   await g.click('issue-result-continue');
   await g.waitFor(() => !document.querySelector('[data-test="dialog"]').hasAttribute('data-test-screen'), [], 3000, 'the result closes on Continue');
   env.check(abSlot(await g.run(pageDock), 'second-look').status === 'cooling', 'Second Look is cooling');
-  // Build 18 step 3 (spec 3): the toast gives the odds of the roll that decided it (the re-roll's 100%, not the first 0%).
+  // The toast gives no odds: no roll decided it.
   const toastTip = await g.run(() => (document.querySelector('[data-test="issue-result-text"]') || {}).dataset.tip || '');
-  env.check(/^Risky choice: SUCCESS \(100% success odds\)/.test(toastTip), 'the toast shows the deciding roll\'s odds: ' + toastTip.split('|')[0]);
+  env.check(/^Risky choice: SUCCESS \(Second Look\)/.test(toastTip), 'the toast names what made it a win: ' + toastTip.split('|')[0]);
   // The auto-clicker's ticking icon in the Design head clicks while the week runs (the loaded backup starts paused).
   if (await g.run(() => window.idlePMState.paused)) await g.click('pause');
   const a0 = await g.run(() => { const i = document.querySelector('[data-test="auto-icon"][data-stage="design"]'); return i ? +i.dataset.clicks : -1; });
@@ -4426,33 +4446,33 @@ flows['ability-issue'] = async function (env) {
   await g.waitNoScreen(3000);
   h = await g.run(() => ({ issue: !!window.idlePMState.issue, ready: window.IdlePM.engine.cooldownLeft(window.idlePMState, 'second-look'), out: window.idlePMState.lastIssueResult.outcome.success }));
   env.check(!h.issue && h.ready === 0 && h.out === false, 'Escape accepts the loss; Second Look keeps no cooldown');
-  // 18.0 (Step 2 review): Fast Resubmit changes the result without a new roll, so the chosen card says "rolled", not
-  // "rolled again"; and no card cuts its text (waitScreen checks the cards: no clamp, no overflow, one height).
+  // 24.0: Second Look works on a loss of any milestone, here in Permitting; and no card cuts its text (waitScreen checks the
+  // cards: no clamp, no overflow, one height).
   g = await env.game();
-  await importAbilityBackup(env, g, { own: ['fast-resubmit'], slots: ['fast-resubmit', null, null], issueIn: ['permit'], templates: ['permit-drawings'] });
+  await importAbilityBackup(env, g, { own: ['second-look'], slots: ['second-look', null, null], issueIn: ['permit'], templates: ['permit-drawings'] });
   await g.waitScreen('issue');
   await g.run(() => { window.idlePMState.issue.options[1].chance = 0; });
   await g.click('issue-risky', 0, 'dialog');
   await g.click('issue-confirm');
   await g.waitScreen('issue-result');
   await g.click('issue-use-ability');
-  await sleep(1500); // the stamp has landed
+  await fxEnd(g); await sleep(300); // the stamp has landed
   await g.waitScreen('issue-result');
   h = await g.run(() => { const d = document.querySelector('[data-test="dialog"]'), ch = d.querySelector('[data-result="chosen"]');
     return { label: ch && ch.querySelector('.ohead .label').textContent, detail: d.querySelector('.iss-result-detail').textContent, out: window.idlePMState.lastIssueResult.outcome,
       cut: Array.from(d.querySelectorAll('.ocard .otext')).filter((t) => /…$/.test(t.textContent) || t.classList.contains('eff-clamp')).length }; });
-  env.check(h.out.ability === 'fast-resubmit' && h.label === 'rolled' && /Roll: City rejects/.test(h.detail) && h.cut === 0,
-    'Fast Resubmit: the card says "' + h.label + '" (no new roll), the detail "' + h.detail.slice(0, 80) + '…", no text cut');
-  await abShot(env, g, saved, 'desktop-fast-resubmit-result');
+  env.check(h.out.ability === 'second-look' && h.label === 'rolled' && /Roll: City rejects/.test(h.detail) && h.cut === 0,
+    'Second Look in Permitting: the card says "' + h.label + '" (no new roll), the detail "' + h.detail.slice(0, 80) + '…", no text cut');
+  await abShot(env, g, saved, 'desktop-second-look-permit-result');
   env.check(g.page.errors.length === 0, 'no console errors: ' + g.page.errors.join(' | '));
-  // The same result on the four phone widths: DENIED (held), then Fast Resubmit's; every row whole, no text cut.
+  // The same result on the four phone widths: DENIED (held), then Second Look's; every row whole, no text cut.
   const cutText = () => Array.from(document.querySelectorAll('[data-test="dialog"] .ocard .otext, [data-test="dialog"] .ocard .otitle'))
     .filter((t) => t.classList.contains('eff-clamp') || /…$/.test(t.textContent) || (getComputedStyle(t).webkitLineClamp || 'none') !== 'none' || t.scrollHeight > t.clientHeight + 1).map((t) => t.textContent.slice(0, 30));
   for (const [w, ht] of PHONE_CHECK) {
     const pg = await env.touchGame();
     await pg.page.mobileViewport(w, ht);
     pg.touch = true;
-    await importAbilityBackup(env, pg, { own: ['fast-resubmit'], slots: ['fast-resubmit', null, null], issueIn: ['permit'], templates: ['permit-drawings'] });
+    await importAbilityBackup(env, pg, { own: ['second-look'], slots: ['second-look', null, null], issueIn: ['permit'], templates: ['permit-drawings'] });
     await pg.waitScreen('issue');
     await pg.run(() => { window.idlePMState.issue.options[1].chance = 0; });
     await pg.tap('issue-risky', 0, 'dialog');
@@ -4463,16 +4483,16 @@ flows['ability-issue'] = async function (env) {
     env.check(!rows.problems.length && !cut.length, w + ' wide, DENIED: every row whole, no text cut' + (rows.problems.length || cut.length ? ' (' + rows.problems.concat(cut).join('; ') + ')' : ''));
     await abShot(env, pg, saved, 'phone-' + w + '-permit-denied');
     await pg.tap('issue-use-ability');
-    await sleep(1500);
+    await fxEnd(pg); await sleep(300);
     rows = await pg.run(pageIssueRows); cut = await pg.run(cutText);
     const lab = await pg.run(() => document.querySelector('[data-test="dialog"] [data-result="chosen"] .ohead .label').textContent);
-    env.check(!rows.problems.length && !cut.length && lab === 'rolled', w + ' wide, Fast Resubmit: "' + lab + '", every row whole, no text cut' + (rows.problems.length || cut.length ? ' (' + rows.problems.concat(cut).join('; ') + ')' : ''));
-    await abShot(env, pg, saved, 'phone-' + w + '-fast-resubmit');
+    env.check(!rows.problems.length && !cut.length && lab === 'rolled', w + ' wide, Second Look: "' + lab + '", every row whole, no text cut' + (rows.problems.length || cut.length ? ' (' + rows.problems.concat(cut).join('; ') + ')' : ''));
+    await abShot(env, pg, saved, 'phone-' + w + '-second-look');
     env.check(pg.page.errors.length === 0, w + ' wide: no console errors: ' + pg.page.errors.join(' | '));
   }
-  // 18.0 step 4 (spec 5.3): a covered issue. Crew on Standby (Ready, B) held and Emergency Locate equipped: one card,
+  // 18.0 step 4 (spec 5.3): a covered issue. Crew on Standby (Ready, B) held and Escalate equipped: one card,
   // "Covered by Crew on Standby", no ability card, Continue ready at once; no roll, CLEARED in violet; the toast says COVERED.
-  const covOpts = { own: ['emergency-locate'], slots: ['emergency-locate', null, null], issueIn: ['construction'], templates: ['cons-crew-no-show'], ready: [['construction-standby', 'B']] };
+  const covOpts = { own: ['escalate'], slots: ['escalate', null, null], issueIn: ['construction'], templates: ['cons-crew-no-show'], ready: [['construction-standby', 'B']] };
   const brandColor = () => { const t = document.createElement('span'); t.style.color = 'var(--brand)'; document.body.appendChild(t); const c = getComputedStyle(t).color; t.remove(); return c; };
   const covIssue = () => { const d = document.querySelector('[data-test="dialog"]'), p = d.querySelector('[data-test="issue-confirm"]');
     return { cards: Array.from(d.querySelectorAll('[data-test="choices"] > .ocard'), (c) => c.getAttribute('data-test')), text: (d.querySelector('[data-test="issue-covered"]') || {}).textContent || '',
@@ -4486,7 +4506,7 @@ flows['ability-issue'] = async function (env) {
   await g.waitScreen('issue');
   h = await g.run(covIssue);
   env.check(h.cards.join() === 'issue-covered' && /^COVERED/.test(h.text) && /Covered by Crew on Standby/.test(h.text) && /No delay\. Pays 35 bonus passings\./.test(h.text) && h.primary === 'Continue' && h.disabled === false,
-    'covered: one card (' + h.cards.join() + '), "' + h.text.slice(0, 70) + '", no Emergency Locate card, "' + h.primary + '" ready at once');
+    'covered: one card (' + h.cards.join() + '), "' + h.text.slice(0, 70) + '", no Escalate card, "' + h.primary + '" ready at once');
   await abShot(env, g, saved, 'desktop-covered');
   const risk0 = h.risk;
   await g.click('issue-confirm');
@@ -4535,73 +4555,241 @@ flows['ability-issue'] = async function (env) {
   if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
 };
 
-// Phone (390 x 844, taps): the picker (milestone tabs, slots stacked), the ability row above the dock, Night Shift firing, a
-// long press showing the line without firing, the label under the stage badge, the auto-clicker icon on the badge.
-// Build 18 (issues v2): Forecast names next week's issue (?issue= decides it), and when a card picked at the Friday draft
-// calls it off (?offer= deals Paint Marks Week first), the flag says "Called off" and names the card at once. On a phone,
-// where the board's flags are hidden, the stage tab says it and a general note names the issue.
+// ---------- 24.0: the abilities' effects (src/abilityfx.js, design/big-abilities.md) ----------
+// What each ability needs on the board to be fired, when its picture is taken (ms), and a word of what it does.
+const FX_ABILITIES = [
+  { id: 'forecast', at: 1100 }, { id: 'node-split', at: 1100 }, { id: 'reroute', at: 1200 }, { id: 'redesign', at: 1300 }, { id: 'pre-submittal-meeting', at: 1300 },
+  { id: 'blanket-permit', at: 1300 }, { id: 'spare-crew', at: 1100 }, { id: 'night-shift', at: 1300 }, { id: 'emergency-locate', at: 1100, board: { trouble: true } },
+  { id: 're-splice', at: 1150 }, { id: 'launch-party', at: 1400 }, { id: 'fast-resubmit', at: 1200, board: { sentBack: true } }, { id: 'rollback', at: 1500, board: { harm: true } },
+  { id: 'escalate', at: 1150, board: { issue: 'permit-pole-owner' } }, { id: 'second-look', at: 1100, board: { issue: 'permit-railroad', lose: true } }];
+async function fxBoard(env, g, id, more) {
+  const f = FX_ABILITIES.find((x) => x.id === id);
+  await importAbilityBackup(env, g, { board: Object.assign({ slots: [id, null, null] }, f.board, more) });
+  await sleep(500);
+  return f;
+}
+// Fires it as a player does: its button, or on the issue popup its card (Escalate) or its button on the lost result (Second Look).
+async function fxFire(g, id) {
+  const press = (h, i, w) => (g.touch ? g.tap(h, i, w) : g.click(h, i, w));
+  if (id === 'escalate') { await g.waitScreen('issue'); await press('issue-ability', 0, 'dialog'); await press('issue-confirm'); return; }
+  if (id === 'second-look') { await g.waitScreen('issue'); await press('issue-risky', 0, 'dialog'); await press('issue-confirm'); await g.waitScreen('issue-result'); await sleep(900); await press('issue-use-ability'); return; }
+  await press('ability-slot', 0);
+}
+const fxOn = () => { const e = document.querySelector('[data-test="ability-fx"]'); return e ? e.dataset.ability : null; };
+// All that must stand still while an effect plays: the clock, work, arrivals, due dates, timers, recharge and clicks.
+const fxStill = () => { const s = window.idlePMState, E = window.IdlePM.engine, o = { clock: s.simMs, jobs: s.jobs, arrivals: s.arrivalCursor, timers: s.tempMods, auto: s.abilities.auto, recharge: s.abilities.readyAt, weeks: E.gameWeeks(s), totals: s.totals, run: s.runTotals, bank: s.bonusBank, stats: s.stats, special: s.special, issue: s.issue, phase: s.phase };
+  Object.keys(o).forEach((k) => { o[k] = JSON.stringify(o[k]) || ''; }); return o; };
+// The parts that differ, with where they first do ('' when none).
+const fxMoved = (a, b) => Object.keys(a).filter((k) => a[k] !== b[k]).map((k) => { let i = 0; while (a[k][i] === b[k][i]) i++; return k + ': ' + a[k].slice(Math.max(0, i - 40), i + 20) + ' -> ' + b[k].slice(Math.max(0, i - 10), i + 20); }).join('; ');
+// Lets an effect play out (or none).
+async function fxEnd(g) { await g.waitFor(() => !document.querySelector('[data-test="ability-fx"]') && !window.idlePMState.still, [], 6000, 'the effect ends'); }
+async function fxShots(env, phone, saved, names, ids) {
+  for (const id of ids) {
+    const g = phone ? await env.touchGame() : await env.game(); // a new page each: a saved game would be offered first
+    if (phone) { g.touch = true; await g.page.mobileViewport(390, 844); }
+    const f = await fxBoard(env, g, id);
+    await fxFire(g, id);
+    const t0 = Date.now();
+    env.check(await g.run(fxOn) === id, id + ': its effect plays');
+    const before = await g.run(fxStill);
+    await sleep(Math.max(0, f.at - (Date.now() - t0)));
+    await abShot(env, g, saved, names(id), { midAnimation: true });
+    env.check(await g.run(fxOn) === id, id + ': still playing at its picture');
+    const moved = fxMoved(before, await g.run(fxStill));
+    env.check(!moved, id + ': nothing in the week moves while it plays' + (moved ? ' (' + moved + ')' : ''));
+    await fxEnd(g);
+    const left = await g.run(() => ({ fx: document.querySelectorAll('.abx, .abx-tile, #abx-hide').length, cls: document.body.classList.contains('abx-popup-on'), ids: document.querySelectorAll('#dialog').length }));
+    env.check(!left.fx && !left.cls && left.ids === 1, id + ': nothing of it is left on the page: ' + JSON.stringify(left));
+    env.check(g.page.errors.length === 0, id + ': no console errors: ' + g.page.errors.join(' | '));
+  }
+}
+[0, 1, 2].forEach((part) => {
+  const ids = FX_ABILITIES.map((f) => f.id).filter((x, i) => i % 3 === part);
+  flows['ability-effects-' + (part + 1)] = async function (env) {
+    const saved = [];
+    await fxShots(env, false, saved, (id) => id, ids);
+    if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
+  };
+  flows['phone-ability-effects-' + (part + 1)] = async function (env) {
+    const saved = [];
+    await fxShots(env, true, saved, (id) => 'phone-ability-' + id, ids);
+    if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
+  };
+  flows['ability-effects-' + (part + 1)].timeout = flows['phone-ability-effects-' + (part + 1)].timeout = 300000;
+});
+
+// The week stands still during an effect, whatever would move it: an auto-clicker, a held press, a hidden tab, a reload.
+const FX_RUN = { levels: { 'construction-check-in-radio': 3, 'construction-steady-hand': 3 }, trouble: false };
+flows['ability-freeze'] = async function (env) {
+  const g = await env.keyGame();
+  await fxBoard(env, g, 'night-shift', Object.assign({ slots: ['night-shift', 'forecast', 're-splice'] }, FX_RUN));
+  await g.click('pause');
+  await g.run(() => { window.__clicks = 0; window.IdlePM.engine.onAutoClick && 0; });
+  const still = async (say, ms) => { const a = await g.run(fxStill); await sleep(ms); const m = fxMoved(a, await g.run(fxStill)); env.check(!m, say + (m ? ' (' + m + ')' : '')); };
+  const moves = async (say) => { const a = await g.run(fxStill); await sleep(900); const b = await g.run(fxStill); env.check(a.clock !== b.clock && a.auto !== b.auto, say); };
+  await moves('the week runs and the auto-clicker clicks');
+  // A held press on a Construction Job, and an ability fired by its key while it is down.
+  const p = await g.run(() => { const e = document.querySelector('#col-construction .job[data-job]'), r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  await g.page.down(p.x, p.y);
+  await sleep(900);
+  const held = await g.run(() => window.idlePMState.stats.input.held);
+  env.check(held > 0, 'a held press clicks (' + held + ')');
+  await g.page.type('1');
+  await g.waitFor(() => !!document.querySelector('[data-test="ability-fx"]'), [], 2000, 'the effect');
+  await still('no work, clicks (automatic or held), arrivals or timers while Night Shift\'s effect plays', 1500);
+  await fxEnd(g);
+  await sleep(900);
+  const more = await g.run(() => window.idlePMState.stats.input.held);
+  env.check(more >= held, 'then the held press goes on, or has ended (' + held + ' -> ' + more + ')');
+  await g.page.up(p.x, p.y);
+  await moves('after the effect the week goes on');
+  // A second ability cannot start while one plays.
+  await g.page.type('2');
+  await g.waitFor(() => !!document.querySelector('[data-test="ability-fx"]'), [], 2000, 'the effect');
+  await g.page.type('3');
+  await sleep(100);
+  env.check(await g.run(fxOn) === 'forecast' && await g.run(() => window.idlePMState.abilities.readyAt['re-splice'] === undefined), 'key 3 does nothing during Forecast\'s effect');
+  await fxEnd(g);
+  // A hidden tab: still, and over in its time.
+  const hide = (on) => g.run((on) => { if (on) Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); else delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); return document.hidden; }, on);
+  await g.page.type('3');
+  await g.waitFor(() => !!document.querySelector('[data-test="ability-fx"]'), [], 2000, 'the effect');
+  await hide(true);
+  await still('still with the tab hidden', 1200);
+  await hide(false);
+  await fxEnd(g);
+  await moves('and the week goes on after it');
+  env.check(g.page.errors.length === 0, 'no console errors: ' + g.page.errors.join(' | '));
+  // Reloaded halfway: what the ability did is there, once; the recharge too; no effect, and the week has not moved.
+  const h = await env.game();
+  await fxBoard(env, h, 're-splice');
+  await h.click('pause');
+  await h.click('ability-slot', 0);
+  await sleep(700);
+  env.check(await h.run(fxOn) === 're-splice', 'Re-Splice plays');
+  const look = () => { const s = window.idlePMState; return JSON.stringify([s.simMs, s.jobs.map((j) => [j.id, j.stage]), s.runTotals.rawPassings, s.abilities.readyAt, s.abilities.log.length]); };
+  const was = await h.run(look);
+  await h.page.reload();
+  await h.waitStart();
+  await h.click('start-continue');
+  await h.waitFor(() => !!window.idlePMState, [], 5000, 'the game back');
+  const now = await h.run(() => { const s = window.idlePMState; return JSON.stringify([s.simMs, s.jobs.map((j) => [j.id, j.stage]), s.runTotals.rawPassings, s.abilities.readyAt, s.abilities.log.length]); });
+  const near = (a, b) => { a = JSON.parse(a); b = JSON.parse(b); const ms = Math.abs(a.shift() - b.shift()); return JSON.stringify(a) === JSON.stringify(b) && ms < 1500; };
+  env.check(near(was, now) && !await h.run(fxOn) && !await h.run(() => !!window.idlePMState.still), 'reloaded halfway: the Jobs, passings, recharge and log as they were, no effect: ' + now.slice(0, 60));
+  env.check(h.page.errors.length === 0, 'no console errors: ' + h.page.errors.join(' | '));
+};
+// A press ends an effect from half a second on, and never reaches what is under it: a Job, a button, a key's job, the popup.
+flows['ability-skip'] = async function (env) {
+  const seen = () => { const s = window.idlePMState, d = document.querySelector('[data-test="dialog"]'); return JSON.stringify([s.stats.input, s.paused, s.timeSpeed, s.abilities.log.length, s.jobs, d.getAttribute('data-test-screen')]).replace(/"visibleMs":\d+/, ''); };
+  const fresh = async (id, more, touch) => { const g = touch ? await env.touchGame() : await env.keyGame(); if (touch) { g.touch = true; await g.page.mobileViewport(390, 844); } await fxBoard(env, g, id, more); return g; };
+  const fire = async (g, id) => { await g.run(() => { window.idlePMState.abilities.readyAt = {}; window.idlePMState.abilities.effects = []; }); await sleep(700); await fxFire(g, id); await g.waitFor(() => !!document.querySelector('[data-test="ability-fx"]'), [], 2000, 'the effect'); return Date.now(); };
+  const mid = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+  let g = await fresh('forecast', { slots: ['forecast', 'night-shift', null] });
+  for (const [what, sel] of [['a Job', '#col-ce .job[data-job]'], ['the Tech tree button', '[data-test="tree-button"]'], ['Pause', '[data-test="pause"]']]) {
+    const p = await g.run(mid, sel);
+    await fire(g, 'forecast');
+    const was = await g.run(seen);
+    await g.page.click(p.x, p.y);
+    await sleep(60);
+    env.check(await g.run(fxOn) === 'forecast' && await g.run(seen) === was, 'a click on ' + what + ' at once does nothing: the effect goes on');
+    await sleep(600);
+    await g.page.click(p.x, p.y);
+    await sleep(150);
+    env.check(!await g.run(fxOn) && !await g.run(() => !!window.idlePMState.still) && await g.run(seen) === was, 'after half a second a click there ends it, and does nothing to ' + what);
+  }
+  const job = await g.run(mid, '#col-ce .job[data-job]'), n = await g.run(() => JSON.stringify(window.idlePMState.stats.input));
+  await g.click('pause'); await sleep(200); await g.page.click(job.x, job.y); await sleep(100);
+  env.check(await g.run(() => JSON.stringify(window.idlePMState.stats.input)) !== n, 'the next click counts as ever');
+  await g.click('pause');
+  // Keys: Enter with the focus on a button, Escape, a number.
+  for (const k of ['Enter', 'Escape', '2']) {
+    await fire(g, 'forecast');
+    await g.run(() => document.querySelector('[data-test="tree-button"]').focus());
+    const was = await g.run(seen);
+    await sleep(600);
+    if (k === '2') await g.page.type('2'); else await treeKey(g, k);
+    await sleep(150);
+    env.check(!await g.run(fxOn) && await g.run(seen) === was, k + ' ends it and does nothing else');
+  }
+  env.check(g.page.errors.length === 0, 'no console errors: ' + g.page.errors.join(' | '));
+  // Over the popup: a click where Continue is ends the effect and leaves the result up; the next one closes it.
+  g = await fresh('escalate');
+  await fxFire(g, 'escalate');
+  const c = await g.run(mid, '[data-test="issue-result-continue"]');
+  await sleep(700);
+  await g.page.click(c.x, c.y);
+  await sleep(150);
+  env.check(!await g.run(fxOn) && (await g.status()).screen === 'issue-result', 'over the issue popup: the effect ends, the result stays up');
+  await g.click('issue-result-continue');
+  await g.waitNoScreen(3000);
+  env.check(g.page.errors.length === 0, 'no console errors: ' + g.page.errors.join(' | '));
+  // A finger on a phone.
+  g = await fresh('night-shift', {}, true);
+  await fxFire(g, 'night-shift');
+  const q = await g.run(mid, '#col-construction .job[data-job]');
+  const was = await g.run(seen);
+  await g.page.tap(q.x, q.y); await sleep(60);
+  env.check(await g.run(fxOn) === 'night-shift' && await g.run(seen) === was, 'phone: a tap at once does nothing');
+  await sleep(600);
+  await g.page.tap(q.x, q.y); await sleep(200);
+  env.check(!await g.run(fxOn) && await g.run(seen) === was, 'phone: a tap after half a second ends it, and is no Follow Up');
+  await g.tap('pause'); await sleep(200); await g.page.tap(q.x, q.y); await sleep(150);
+  env.check(await g.run(seen) !== was, 'phone: the next tap counts');
+  env.check(g.page.errors.length === 0, 'no console errors: ' + g.page.errors.join(' | '));
+};
+// Low motion: every ability does the same at once, with a stamp and no effect, and the week goes on.
+flows['ability-low-motion'] = async function (env) {
+  const bad = [];
+  for (const f of FX_ABILITIES) {
+    const g = await env.calmGame();
+    await fxBoard(env, g, f.id);
+    await fxFire(g, f.id);
+    const r = await g.run((id) => { const s = window.idlePMState, st = document.querySelector('[data-test="ability-stamp"]'); return { fx: !!document.querySelector('[data-test="ability-fx"]'), still: !!s.still, stamp: st && st.dataset.ability, flat: st && st.classList.contains('flat'), cool: window.IdlePM.engine.cooldownLeft(s, id) > 11 || window.IdlePM.engine.abilityRunning(s, id) !== null, glow: getComputedStyle(document.querySelector('#col-permit .trough') || document.body).animationName, live: document.querySelector('[data-test="ability-live"]').textContent }; }, f.id);
+    const popup = f.id === 'escalate' || f.id === 'second-look';
+    if (r.fx || r.still || !r.cool || r.glow !== 'none' || (!popup && (r.stamp !== f.id || !r.flat))) bad.push(f.id + ': ' + JSON.stringify(r));
+    await g.page.close().catch(() => {});
+  }
+  env.check(!bad.length, 'all ' + FX_ABILITIES.length + ' abilities, low motion: no effect, no standstill, a still stamp: ' + bad.join(' | '));
+};
+flows['ability-low-motion'].timeout = 300000;
+
+// Forecast (24.0): fired in one week, it calls off the next week's issue (?issue= decides that one), and the week report says so.
+// FC_OPTS also deals Paint Marks Week first (?offer=), the card that calls the same issue off in issues-ui.
 const FC_OPTS = { own: ['forecast'], slots: ['forecast', null, null], issue: ['cons-locate-miss'], offer: ['construction-paintMarks'], weekSeconds: 10 };
-const fcFlags = () => Array.from(document.querySelectorAll('[data-test="forecast-flag"]'), (e) => ({ stage: e.dataset.stage, issue: e.dataset.issue, off: e.dataset.off === 'true', text: e.textContent, title: e.title }));
 flows['forecast-called-off'] = async function (env) {
-  const saved = [];
-  const g = await env.game();
-  await importAbilityBackup(env, g, FC_OPTS);
-  await g.waitScreen('tree');
-  await g.click('tree-back');
-  await g.waitNoScreen();
+  const saved = [], g = await env.game();
+  await importAbilityBackup(env, g, Object.assign({}, FC_OPTS, { offer: null }));
+  await g.waitScreen('tree'); await g.click('tree-back'); await g.waitNoScreen();
   await abStartWeek(g);
-  await g.click('pause');
+  const plan = await g.run(() => ({ id: window.idlePMState.nextIssuePlan.templateId, week: window.idlePMState.nextIssuePlan.week }));
   await g.click('ability-slot', 0);
+  await fxEnd(g);
+  env.check(plan.id === 'cons-locate-miss' && await g.run(() => window.idlePMState.nextIssuePlan.off.by) === 'Forecast', 'Locate miss, planned for week ' + plan.week + ', is called off by Forecast');
+  const seen = await g.run(() => window.idlePMState.issueLog.length);
+  for (let w = 0; w < 2; w++) {
+    await g.waitFor(() => window.idlePMState.phase === 'draft', [], 40000, 'the Friday draft, with no issue in the way');
+    if (w) break;
+    await g.waitScreen('draft');
+    await g.choose('draft-pick', 0, 'draft-take');
+    await sleep(300);
+    if ((await g.status()).screen === 'replace') await g.choose('replace-pick', 0, 'replace-confirm');
+    await g.waitFor(() => window.idlePMState.phase !== 'draft', [], 5000, 'the pick');
+    await sleep(300);
+    if ((await g.status()).screen === 'week-ready') await g.click('report-start'); else await abStartWeek(g);
+  }
+  env.check(await g.run(() => window.idlePMState.issueLog.length) === seen, 'no issue in either week');
   await sleep(300);
-  let f = await g.run(fcFlags);
-  env.check(f.length === 1 && f[0].stage === 'construction' && f[0].issue === 'cons-locate-miss' && !f[0].off && f[0].text === 'FORECAST · LOCATE MISS · NEXT WEEK' &&
-    f[0].title === 'Forecast: Locate miss in Construction next week.', 'Forecast names next week\'s issue in its column: ' + JSON.stringify(f));
-  const d = await g.run(pageDock);
-  env.check(/· Forecast: Locate miss will hit Construction\.$/.test(d.log), 'the log line names it: ' + d.log);
-  await abShot(env, g, saved, 'desktop-forecast-named');
-  await g.click('pause');
-  await g.playUntil(() => window.idlePMState.phase === 'draft', [], { timeout: 60000, label: 'the Friday draft' });
-  await g.waitScreen('draft');
-  const offered = await g.run(() => window.idlePMState.draft.offered.map((c) => c.familyId));
-  env.check(offered[0] === 'construction-paintMarks', '?offer= deals Paint Marks Week first: ' + offered.join());
-  await g.choose('draft-pick', 0, 'draft-take');
-  await g.waitFor(() => window.idlePMState.phase !== 'draft', [], 5000, 'the pick');
-  if ((await g.status()).screen === 'replace') await g.choose('replace-pick', 0, 'replace-confirm');
-  await sleep(300);
-  f = await g.run(fcFlags);
-  const none = await g.run(() => !document.querySelector('[data-test="forecast-none"]').hidden);
-  env.check(f.length === 1 && f[0].stage === 'construction' && f[0].off && f[0].issue === 'cons-locate-miss' && f[0].text === 'FORECAST · CALLED OFF · PAINT MARKS WEEK' &&
-    f[0].title === 'Forecast: Locate miss in Construction next week, called off by Paint Marks Week.' && !none, 'picked, the flag says Called off and names the card at once (no "No issue forecast"): ' + JSON.stringify(f));
-  if ((await g.status()).screen === 'week-ready') { await g.click('report-minimize'); await g.waitNoScreen(); }
-  await abShot(env, g, saved, 'desktop-forecast-called-off');
-  // Phone: the tab and a general note.
-  const m = await env.touchGame();
-  m.touch = true;
-  await m.page.mobileViewport(390, 844);
-  await importAbilityBackup(env, m, FC_OPTS);
-  await m.waitScreen('tree');
-  await m.tap('tree-back');
-  await m.waitNoScreen();
-  await abStartWeek(m);
-  await m.tap('pause');
-  await m.tap('ability-slot', 0);
-  await sleep(300);
-  const ph = await m.run(() => {
-    const tab = document.querySelector('[data-test="stage-tab"][data-stage="construction"]');
-    const note = document.querySelector('[data-test="note"][data-note="forecast"]');
-    return { aria: tab.getAttribute('aria-label'), bang: !!tab.querySelector('[data-test="forecast-flag-phone"]'), label: (tab.querySelector('[data-test="stage-tab-ability"]') || {}).textContent, note: note ? note.textContent : null };
-  });
-  env.check(ph.bang && ph.label === 'next wk' && /forecast: Locate miss here next week/.test(ph.aria), 'phone: the Construction tab has its "!" and "next wk", its label names the issue: ' + ph.aria);
-  env.check(/FORECAST: LOCATE MISS IN CONSTRUCTION NEXT WEEK\.$/.test(ph.note || ''), 'phone: a general note names it: ' + ph.note);
-  await abShot(env, m, saved, 'phone-forecast-named');
-  env.check(g.page.errors.length === 0 && m.page.errors.length === 0, 'no console errors: ' + g.page.errors.concat(m.page.errors).join(' | '));
+  if (await g.count('report-minimize')) await g.click('report-minimize');
+  const rep = await g.run(() => window.IdlePM.engine.weekIssues(window.idlePMState, window.idlePMState.week));
+  env.check(JSON.stringify(rep).indexOf('Forecast') >= 0, 'the week\'s issues say so: ' + JSON.stringify(rep.off));
+  env.check(g.page.errors.length === 0, 'no console errors: ' + g.page.errors.join(' | '));
   if (saved.length) env.note('saved ' + saved.length + ': ' + saved.join(', '));
 };
 
 // ---------- Build 18 step 5: issues on the board, in the popup, in the week report and in the stats ----------
 // One run (seed 8, `?issue=` and `?offer=`): License lapsed (CE slower) in Week 1, Rubber Stamp drafted, Stale usage data in
 // Week 2 (Rubber Stamp's note), Ice storm in Week 3 (Construction stopped), Property manager says no (a send-back). Then
-// a called-off issue in a week report (the Q1-close backup of forecast-called-off).
+// a called-off issue in a week report (the Q1-close backup of FC_OPTS, its Forecast not used).
 const IU_QUERY = 'seed=8&week=20&offer=rubber-stamp&issue=ce-license-lapsed,ce-survey-gap,wx-ice-storm,cons-property-manager';
 function pageIssuesUi() {
   const q = (s, r) => (r || document).querySelector(s), all = (s, r) => Array.from((r || document).querySelectorAll(s)), vis = (e) => !!(e && e.offsetParent);
@@ -4736,14 +4924,6 @@ async function iuCalledOff(env, g, at, shot) {
   await importAbilityBackup(env, g, FC_OPTS);
   await g.waitScreen('tree'); await press('tree-back'); await g.waitNoScreen();
   await abStartWeek(g);
-  // Forecast's named flag, at this size: the column's (desktop), or the tab's "!" and the general note, opened (phone).
-  await press('pause'); await press('ability-slot', 0); await sleep(300);
-  if (g.touch) { await press('stage-tab', 3); await press('notes-toggle'); await sleep(250); }
-  const fc = await g.run(pageIssuesUi), flag = await g.run(() => ({ bang: !!document.querySelector('[data-test="stage-tab"][data-stage="construction"] [data-test="forecast-flag-phone"]'), wide: window.IdlePM.viewport.measure().wide }));
-  env.check(!fc.cut.length && (!g.touch || flag.bang && !flag.wide.length && fc.notes.some((n) => /^forecast: .*LOCATE MISS IN CONSTRUCTION NEXT WEEK\.$/i.test(n))), at + ': Forecast names Locate miss, whole: ' + JSON.stringify([flag, fc.cut, fc.notes]));
-  await shot('forecast');
-  if (g.touch) await press('notes-toggle');
-  await press('pause');
   const issues = async () => { while (await g.run(() => window.idlePMState.phase !== 'draft')) { if ((await g.status()).screen === 'issue') { await press('issue-safe', 0, 'dialog'); await press('issue-confirm'); await g.skipResult(!!g.touch); } await sleep(100); } };
   await issues();
   await g.waitFor(() => document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') === 'draft' || (window.idlePMState.phase === 'draft' && !document.querySelector('[data-test="dialog"]').hasAttribute('data-test-screen')), [], 5000, 'the draft');
@@ -4885,6 +5065,8 @@ async function iuEveryIssue(env, g, at) {
   };
 });
 
+// Phone (390 x 844, taps): the picker (milestone tabs, slots stacked), the ability row above the dock, Night Shift firing, a
+// long press showing the line without firing, the label under the stage badge, the auto-clicker icon on the badge.
 flows['phone-abilities'] = async function (env) {
   const saved = [];
   const g = await env.touchGame();
@@ -4943,8 +5125,11 @@ flows['phone-abilities'] = async function (env) {
   env.check(/^Forecast/.test(tip) && /Ready\./.test(tip) && abSlot(d, 'forecast').status === 'ready', 'a long press on Forecast shows its line, with its state, and does not fire it: ' + tip);
   await g.tap('ability-slot', 0);
   await sleep(100);
+  const open = await g.run(() => document.querySelector('[data-test="stage-tab"][aria-selected="true"]').dataset.stage);
+  env.check(await g.run(fxOn) === 'night-shift' && open === 'construction', 'tapping Night Shift with another milestone open: Construction opens and the effect plays there (' + open + ')');
+  await fxEnd(g);
   const f = await g.run(pageFired, 'construction');
-  env.check(f.stamp && f.mini && f.onBadge && f.inRow && f.tabLabel === '×2', 'tapping Night Shift with another stage open: a small stamp inside the badge row, centred on the Construction badge, "×2" under it ' + JSON.stringify(f));
+  env.check(!f.stamp && (f.tabLabel === '×3' || await g.count('neck-label') > 0), 'then "×3" under the Construction badge (or BOTTLENECK, which comes first) ' + JSON.stringify(f));
   await abShot(env, g, saved, 'phone-night-shift');
   const ai = await g.run(() => !!document.querySelector('[data-test="stage-tab"][data-stage="construction"] [data-test="auto-icon"]'));
   env.check(ai, 'the Construction auto-clicker icon sits on its stage badge');
@@ -4952,7 +5137,7 @@ flows['phone-abilities'] = async function (env) {
   // The issue popup's third card on a 375 x 667 phone (Build 15.0: full-width rows, Safe, Risky, then the ability; the body
   // scrolls if needed), chosen by tap; after, its stamp (the ability's name) reads in full in its row.
   let h = await env.touchGame(); h.touch = true; await h.page.mobileViewport(375, 667);
-  await importAbilityBackup(env, h, { own: ['emergency-locate'], slots: ['emergency-locate', null, null], issueIn: ['construction'], templates: ['cons-locate-miss'] });
+  await importAbilityBackup(env, h, { own: ['escalate'], slots: ['escalate', null, null], issueIn: ['construction'], templates: ['cons-locate-miss'] });
   await h.waitScreen('issue'); // at 375 x 667 waitScreen checks the rows (pageIssueRows)
   let rows = await h.run(pageIssueRows);
   env.check(rows.order === 'safe,risky,ability' && !rows.problems.length, '375 x 667: Safe, Risky and the ability card are stacked full-width rows with all their text (' + (rows.problems.join('; ') || rows.order + (rows.scrolls ? ', the body scrolls' : '')) + ')');
@@ -4960,18 +5145,19 @@ flows['phone-abilities'] = async function (env) {
   await h.run(() => { const e = document.querySelector('[data-test="dialog"] [data-test="issue-ability"]'); e.scrollIntoView({ block: 'nearest' }); });
   await h.tap('issue-ability', 0, 'dialog');
   await h.tap('issue-confirm');
+  await fxEnd(h);
   await h.waitScreen('issue-result');
   await sleep(600);
   rows = await h.run(pageIssueRows);
   const res = await h.run(() => { const b = document.querySelector('[data-test="popup-body"]'), st = document.querySelector('[data-test="dialog"] [data-test="issue-ability"] [data-test="issue-stamp"]');
     const r = st.getBoundingClientRect(), br = b.getBoundingClientRect(); return { word: st.dataset.word, seen: r.top >= br.top - 1 && r.bottom <= br.bottom + 1, detail: !!document.querySelector('[data-test="dialog"] .iss-result-detail'),
       after: document.querySelector('[data-test="dialog"] .iss-result-detail').getBoundingClientRect().top >= document.querySelector('[data-test="dialog"] [data-test="issue-ability"]').getBoundingClientRect().bottom }; });
-  env.check(!rows.problems.length && rows.stamps.join() === 'EMERGENCY LOCATE' && res.word === 'EMERGENCY LOCATE' && res.seen && res.detail && res.after,
+  env.check(!rows.problems.length && rows.stamps.join() === 'ESCALATE' && res.word === 'ESCALATE' && res.seen && res.detail && res.after,
     '375 x 667 result: the ability stamp "' + res.word + '" reads in full in its row and is in view; the outcome box follows below (' + (rows.problems.join('; ') || 'ok') + ')');
   await abShot(env, h, saved, 'phone-issue-ability-stamp');
   await h.tap('issue-result-continue');
   await h.waitNoScreen();
-  // Second Look held on a phone: the offer and both buttons fit; tapping the ability rolls again.
+  // Second Look held on a phone: the offer and both buttons fit; tapping the ability makes it a win.
   h = await env.touchGame(); h.touch = true; await h.page.mobileViewport(390, 844);
   await importAbilityBackup(env, h, { own: ['second-look'], slots: ['second-look', null, null], issueIn: ['design'] });
   await h.waitScreen('issue');
@@ -4981,7 +5167,6 @@ flows['phone-abilities'] = async function (env) {
   await h.waitScreen('issue-result');
   env.check(await h.count('ability-offer', 'dialog') === 1 && await h.count('issue-accept') === 1, 'phone: the held result shows the offer strip and Accept result');
   await abShot(env, h, saved, 'phone-second-look-offer');
-  await h.run(() => { window.idlePMState.issue.options[1].chance = 1; });
   await h.tap('issue-use-ability');
   await h.waitFor(() => !window.idlePMState.issue && window.idlePMState.lastIssueResult.outcome.ability === 'second-look', [], 3000, 'Second Look used');
   env.check(h.page.errors.length === 0, 'no console errors on the phone issue popups: ' + h.page.errors.join(' | '));
@@ -7612,7 +7797,7 @@ flows['robot-shots'] = async function (env) {
   await g.page.screenshot(file('robot-spots')); fs.rmSync(dir, { recursive: true });
 };
 flows['robot-shots'].timeout = 120000;
-const DEFAULT_ORDER = ['unit-tests', 'load', 'new-run', 'follow-up', 'press-counts', 'phone-press-counts-320', 'phone-press-counts-375', 'phone-press-counts-390', 'phone-press-counts-412', 'job-tiles-1440', 'job-tiles-1366', 'job-tiles-1101', 'job-tiles-800', 'job-tiles-320', 'job-tiles-375', 'job-tiles-390', 'job-tiles-412', 'job-escalation-1440', 'job-golden-1440', 'job-escalation-1101', 'job-golden-1101', 'job-escalation-320', 'job-golden-320', 'job-escalation-375', 'job-golden-375', 'job-escalation-390', 'job-golden-390', 'job-escalation-412', 'job-golden-412', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'queue-fit', 'many-slots', 'save-week-close', 'save-19-year', 'save-20-year', 'year2-board', 'intake-pad', 'intake-pad-phone', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-rings-1440', 'tree-rings-390', 'tree-split', 'tree-split-hold', 'save-21-year', 'save-22-holding', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
+const DEFAULT_ORDER = ['ability-freeze', 'ability-skip', 'ability-low-motion', 'ability-effects-1', 'ability-effects-2', 'ability-effects-3', 'phone-ability-effects-1', 'phone-ability-effects-2', 'phone-ability-effects-3', 'unit-tests', 'load', 'new-run', 'follow-up', 'press-counts', 'phone-press-counts-320', 'phone-press-counts-375', 'phone-press-counts-390', 'phone-press-counts-412', 'job-tiles-1440', 'job-tiles-1366', 'job-tiles-1101', 'job-tiles-800', 'job-tiles-320', 'job-tiles-375', 'job-tiles-390', 'job-tiles-412', 'job-escalation-1440', 'job-golden-1440', 'job-escalation-1101', 'job-golden-1101', 'job-escalation-320', 'job-golden-320', 'job-escalation-375', 'job-golden-375', 'job-escalation-390', 'job-golden-390', 'job-escalation-412', 'job-golden-412', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'queue-fit', 'many-slots', 'save-week-close', 'save-19-year', 'save-20-year', 'year2-board', 'intake-pad', 'intake-pad-phone', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-rings-1440', 'tree-rings-390', 'tree-split', 'tree-split-hold', 'save-21-year', 'save-22-holding', 'save-24-abilities', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
   'start-first', 'start-continue', 'start-newrun', 'start-replace', 'start-play-seed', 'start-skip', 'start-popups', 'start-menu', 'start-menu-import',
   'cut-corners', 'messages-no-push', 'one-line-labels', 'hover-and-speeds', 'step1-fixes', 'phone-step1-fixes', 'popup-scrollbar', 'special-jobs', 'special-rework', 'phone-special', 'hold-mouse', 'hold-enter', 'hold-space', 'hold-finger-390', 'hold-finger-320', 'hold-special', 'hold-numbers-1440', 'hold-numbers-1101', 'hold-numbers-390', 'hold-numbers-320', 'job-info', 'robot-outline', 'robot-spots-1440', 'robot-spots-390', 'robots-1440', 'robots-1366', 'robots-1101', 'robots-800', 'robots-390', 'robots-320', 'robots-live-1440', 'robots-live-390', 'robots-low-motion', 'phone-second-finger', 'escalation-look', 'escalation-narrow', 'escalation-pile', 'phone-escalation', 'phone-escalation-2', 'golden-look', 'golden-narrow', 'phone-golden', 'phone-golden-2', 'rework-look', 'rework-sizes', 'phone-rework', 'phone-rework-2'];
 // Opt-in (17.0 step 7; not in the default run): draft-fit (about 7 minutes; run it when card layouts change and once before a
@@ -8752,4 +8937,4 @@ flows['year-special'].timeout = 2400000;
 flows['phone-year-special'] = async function (env) { await yearSpecial(env, true); };
 flows['phone-year-special'].timeout = 2400000;
 
-module.exports = { flows, DEFAULT_ORDER, Game, importEndsBackup, pageBoardSeen, fcBackupFile, endsBackupFile };
+module.exports = { flows, DEFAULT_ORDER, Game, fxBoard, fxFire, importEndsBackup, pageBoardSeen, fcBackupFile, endsBackupFile };
