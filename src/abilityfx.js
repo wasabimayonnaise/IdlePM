@@ -27,6 +27,7 @@
     const later = (ms, f) => hush.push(setTimeout(f, ms));
     function clear() {
       cancelAnimationFrame(raf); hush.forEach(clearTimeout); hush = [];
+      glows.forEach(f => f()); glows = [];
       const was = root; if (root) root.remove(); root = null; document.body.classList.remove('abx-popup-on');
       const bd = document.getElementById('board'); if (bd.getAnimations) bd.getAnimations().forEach(a => { if (a.id === 'abx-rewind') a.cancel(); });
       const s = document.getElementById('abx-hide'); if (s) s.remove();
@@ -57,10 +58,31 @@
       e.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, delay: at + ms, fill: 'forwards' });
       later(at + ms, () => { show(id); o.sparks(to.left + to.width / 2, to.top + Math.min(20, to.height / 2), 8, root.hue, 70); });
     }
-    // The issue popup as it was, over the one that shows the result (which stays hidden until reveal).
+    // The issue popup as it was, over the one that shows the result (which stays hidden until reveal). The effects over a popup
+    // never shake the board: it lies all but unseen under two dimmed layers, and moving it halved Firefox's frame rate.
     function popup(p) {
       const e = div('abx-popup', 'left:' + p.rect.left + 'px;top:' + p.rect.top + 'px;width:' + p.rect.width + 'px;height:' + p.rect.height + 'px');
-      p.el.classList.add('dialog-copy'); e.append(p.el); root.tiles.append(e); const body = p.el.querySelector('.pf-body'); if (body) body.scrollTop = p.scroll || 0; document.body.classList.add('abx-popup-on'); return e;
+      p.el.classList.add('dialog-copy'); e.append(p.el); root.tiles.append(e); const body = p.el.querySelector('.pf-body'); if (body) body.scrollTop = p.scroll || 0; document.body.classList.add('abx-popup-on');
+      [e, document.getElementById('dialog')].forEach(q => pictureGlows(q, Math.min(2, window.devicePixelRatio || 1))); return e;
+    }
+    // The soft glows on a popup's chosen card and its stamp, blurred anew for every frame that touches them: for as long as the effect
+    // lasts each is a picture of itself, drawn once, outside its box as a glow is.
+    let glows = [];
+    function pictureGlows(scope, dpr) {
+      scope.querySelectorAll('.res-chosen, .istamp').forEach(e => {
+        const s = getComputedStyle(e), all = s.boxShadow.split(/,(?![^(]*\))/).map(q => q.trim()), i = all.findIndex(q => /^\S.*\) 0px 0px (\d+)px 0px$/.test(q) && parseFloat(/(\d+)px 0px$/.exec(q)[1]) >= 10);
+        if (i < 0 || !e.offsetWidth) return;
+        const beside = s.overflow !== 'visible'; // it cuts off what is in it: the picture goes just before it, moved as it is
+        const blur = parseFloat(/(\d+)px 0px$/.exec(all[i])[1]), col = all[i].replace(/ 0px 0px \d+px 0px$/, ''), pad = blur * 2, w = e.offsetWidth, h = e.offsetHeight, rad = Math.min(parseFloat(s.borderTopLeftRadius) || 0, h / 2);
+        const v = document.createElement('canvas'), g = v.getContext('2d'), box = x => { g.beginPath(); g.moveTo(x + rad, pad); g.arcTo(x + w, pad, x + w, pad + h, rad); g.arcTo(x + w, pad + h, x, pad + h, rad); g.arcTo(x, pad + h, x, pad, rad); g.arcTo(x, pad, x + w, pad, rad); g.fill(); };
+        v.width = (w + pad * 2) * dpr; v.height = (h + pad * 2) * dpr; g.scale(dpr, dpr); g.fillStyle = '#000'; g.shadowColor = col; g.shadowBlur = blur * dpr; g.shadowOffsetX = 9999 * dpr; box(pad - 9999);
+        g.shadowColor = 'transparent'; g.globalCompositeOperation = 'destination-out'; box(pad);
+        const at = beside ? [e.offsetLeft - pad, e.offsetTop - pad] : [-pad - e.clientLeft, -pad - e.clientTop];
+        v.style.cssText = 'position:absolute;inset:auto;pointer-events:none;left:' + at[0] + 'px;top:' + at[1] + 'px;width:' + (w + pad * 2) + 'px;height:' + (h + pad * 2) + 'px;' + (beside ? 'transform:' + s.transform : 'z-index:-1'); v.className = 'abx-glow';
+        const was = [e.style.boxShadow, e.style.isolation]; e.style.boxShadow = all.filter((q, n) => n !== i).join(', ') || 'none';
+        if (beside) e.before(v); else { e.style.isolation = 'isolate'; e.append(v); }
+        glows.push(() => { v.remove(); e.style.boxShadow = was[0]; e.style.isolation = was[1]; });
+      });
     }
     const reveal = () => document.body.classList.remove('abx-popup-on');
     // An arc between two points, lifted by `up`.
@@ -68,32 +90,49 @@
 
     // x: { id, name, line, stage, before, after ({ Job id: { rect, el (its tile), stage } }), ids (the Jobs it acted on), copies ({ Job id:
     //   its copy's id }), gain ({ Job id: passings }), to ({ Job id: its milestone now }), area(stage, anchor) -> box,
-    //   popup ({ rect, card, el, scroll }: a picture of the issue popup), top (the page's top edge) }. Returns how long it plays.
+    //   popup ({ rect, card, el, scroll }: a picture of the issue popup), top (the page's top edge), mult and time (its numbers, for the lettering) }. Returns how long it plays.
     function play(x) {
       clear();
       const W = document.documentElement.clientWidth, H = window.innerHeight, dpr = Math.min(2, window.devicePixelRatio || 1), hue = HUE[x.stage], total = LENGTH[x.id], B = x.area('board');
       root = div('abx', '--h:' + hue); root.dataset.test = 'ability-fx'; root.dataset.ability = x.id; root.setAttribute('aria-hidden', 'true'); root.inert = true; root.hue = hue;
-      const sheet = div('abx-sheet' + (x.id === 'night-shift' ? ' night' : '')), cv = document.createElement('canvas'), c = cv.getContext('2d');
-      root.tiles = div('abx-tiles'); cv.width = W * dpr; cv.height = H * dpr; c.scale(dpr, dpr);
-      root.append(sheet, root.tiles, cv); document.body.append(root); root.born = performance.now(); fingers(true); o.start(total); later(total + 300, clear); // (the timer: a page that draws no frames)
-      // The sheet's grid is drawn once: as two repeating CSS gradients it halved Firefox's frame rate on a desktop.
-      const grid = document.createElement('canvas'), gc = grid.getContext('2d'); grid.width = W; grid.height = H;
-      gc.globalAlpha = .13; gc.fillStyle = hue; for (let y = 0; y < H; y += 28) gc.fillRect(0, y, W, 1); for (let q = 0; q < W; q += 28) gc.fillRect(q, 0, 1, H);
-      if (x.id !== 'night-shift') sheet.append(grid);
+      // The dimmed sheet and its grid are one picture, drawn once: as CSS gradients the grid halved Firefox's frame rate on a
+      // desktop, and as two layers so did their fading.
+      const night = x.id === 'night-shift', sheet = document.createElement('canvas'), gc = sheet.getContext('2d'), cv = document.createElement('canvas'), c = cv.getContext('2d');
+      sheet.className = 'abx-sheet'; sheet.width = W; sheet.height = H; gc.fillStyle = 'rgba(14,11,24,.64)';
+      if (night) { gc.fillStyle = gc.createLinearGradient(0, 0, 0, H); gc.fillStyle.addColorStop(0, 'rgba(5,6,24,.9)'); gc.fillStyle.addColorStop(1, 'rgba(16,14,44,.8)'); }
+      gc.fillRect(0, 0, W, H);
+      if (!night) { gc.globalAlpha = .13; gc.fillStyle = hue; for (let y = 0; y < H; y += 28) gc.fillRect(0, y, W, 1); for (let q = 0; q < W; q += 28) gc.fillRect(q, 0, 1, H); }
+      root.tiles = div('abx-tiles'); root.append(sheet, root.tiles, cv); document.body.append(root); root.born = performance.now(); fingers(true); o.start(total); later(total + 300, clear); // (the timer: a page that draws no frames)
       sheet.animate([{ opacity: 0 }, { opacity: 1, offset: .07 }, { opacity: 1, offset: .74 }, { opacity: 0 }], { duration: total, fill: 'both' });
-      const small = W < 760, A = x.area(x.stage), ctx = { c, W, H, B, A, hue, small, x, total, titleY: small ? Math.max(120, x.top + 88) : x.top + 105 };
+      const small = W < 760, A = x.area(x.stage), ctx = { c, dpr, W, H, B, A, hue, small, x, total, titleY: small ? Math.max(120, x.top + 88) : x.top + 105 };
       const draw = SCENES[x.id](ctx) || (() => {}), t0 = performance.now(), me = root;
+      // A changed canvas makes the browser paint again all that lies under it. So a scene that needs only a part of the screen says
+      // so (ctx.box: its own coordinates stay the page's, or the piece's own when it moves the canvas with ctx.at), and one that
+      // stands still for a while says that (ctx.key: drawn again only when it changes).
+      const X = ctx.box || { left: 0, top: 0, width: W, height: H }; let drawn = null;
+      if (ctx.box) { cv.style.cssText = 'right:auto;bottom:auto;left:' + X.left + 'px;top:' + X.top + 'px;width:' + X.width + 'px;height:' + X.height + 'px'; }
+      cv.width = X.width * dpr; cv.height = X.height * dpr; c.scale(dpr, dpr); c.translate(-X.left, -X.top); ctx.title = titleLayer(ctx); root.append(ctx.title.el);
       (function frame(now) {
         if (root !== me) return;
-        const t = Math.max(0, now - t0);
-        c.clearRect(0, 0, W, H); c.save(); c.globalAlpha = 1 - part(t, total - 420, 420);
-        draw(t); c.restore(); title(ctx, t);
+        const t = Math.max(0, now - t0), key = ctx.key ? ctx.key(t) : t, fade = 1 - part(t, total - 420, 420);
+        if (ctx.at) { const q = ctx.at(t); cv.style.transform = 'translate(' + q[0] + 'px,' + q[1] + 'px)'; }
+        if (ctx.box && fade < 1) cv.style.opacity = fade;
+        if (key !== drawn) { drawn = key; c.clearRect(X.left, X.top, X.width, X.height); c.save(); if (!ctx.box) c.globalAlpha = fade; draw(t); c.restore(); }
+        title(ctx, t);
         if (t < total) raf = requestAnimationFrame(frame); else clear();
       })(t0);
       return total;
     }
 
     // ---------- drawing helpers ----------
+    // A piece that never changes, glow and all, drawn once on a canvas of its own, w by h round the middle; the function it
+    // returns puts it down at the origin. Glows are slow to draw again and again (Firefox), a picture is not. big: how much
+    // larger than its own size the scene shows it, so it stays as sharp.
+    function piece(k, w, h, draw, big) {
+      const s = document.createElement('canvas'), g = s.getContext('2d'), q = k.dpr * (big || 1);
+      s.width = Math.ceil(w * q); s.height = Math.ceil(h * q); g.scale(q, q); g.translate(w / 2, h / 2); draw(g);
+      return c => { c.shadowBlur = 0; c.drawImage(s, -w / 2, -h / 2, s.width / q, s.height / q); };
+    }
     function stroke(c, col, w, glow, dash) { c.strokeStyle = col; c.lineWidth = w; c.shadowColor = col; c.shadowBlur = glow || 0; c.setLineDash(dash || []); }
     function path(c, pts, p) { // the first share p of a line through points
       p = Math.min(1, p); if (!(p > 0)) return pts[0]; const n = (pts.length - 1) * p, k = Math.floor(n);
@@ -103,25 +142,37 @@
     }
     function text(c, s, x, y, font, col, align) { c.font = font; c.textAlign = align || 'center'; c.textBaseline = 'middle'; c.fillStyle = col; c.fillText(s, x, y); }
     function ink(c, s, x, y, font, col) { c.font = font; c.textAlign = 'center'; c.textBaseline = 'middle'; c.setLineDash([]); c.shadowBlur = 0; c.lineJoin = 'round'; c.lineWidth = 7; c.strokeStyle = '#120F1C'; c.strokeText(s, x, y); c.fillStyle = col; c.fillText(s, x, y); }
-    // The ability's name, lettered like a drawing title between two dimension lines.
+    // The ability's name, lettered like a drawing title between two dimension lines, on a canvas of its own. Its glowing letters are
+    // drawn once, and nothing is drawn any more when everything in it has settled.
+    function titleLayer(k) {
+      const T = titleParts(k), el = document.createElement('canvas'), h = Math.ceil(T.th + 2 * T.pad + 130); el.width = k.W * k.dpr; el.height = h * k.dpr;
+      el.style.cssText = 'bottom:auto;top:' + Math.round(k.titleY - h / 2) + 'px;height:' + h + 'px'; const g = el.getContext('2d'); g.scale(k.dpr, k.dpr); return Object.assign(T, { el, g, h });
+    }
     function title(k, t) {
-      const { c, W, H, B, hue, small, x, total } = k, a = Math.min(part(t, 60, 120), 1 - part(t, total - 380, 380)); if (a <= 0) return;
-      const name = x.name.toUpperCase(), words = small && name.length > 14 ? name.split(' ').reduce((l, w) => (l.length && (l[l.length - 1] + ' ' + w).length < 14 ? l[l.length - 1] += ' ' + w : l.push(w), l), []) : [name];
-      let size = small ? 44 : 84; c.save(); c.font = '700 ' + size + 'px ' + DISPLAY;
-      const wide = Math.max(...words.map(w => c.measureText(w).width)); size = Math.min(size, size * (W - 40) / wide * .96);
-      const tw = Math.min(wide, W - 40) / 2 + 18, th = size * .98 * words.length, cx = W / 2, cy = k.titleY, p = out(part(t, 60, 380));
-      c.globalAlpha = a * .9; c.fillStyle = '#120F1C'; const pad = small ? 8 : 12; c.fillRect(0, cy - th / 2 - pad, W * p, th + pad * 2 + 30);
+      const { W, hue, x, total } = k, T = k.title, { words, size, tw, th, pad, fs, g: c } = T, cx = W / 2, off = part(t, total - 380, 380);
+      if (off) T.el.style.opacity = 1 - off;
+      if (T.done) return; T.done = t >= 640; t = Math.min(t, 640);
+      const a = part(t, 60, 120), p = out(part(t, 60, 380)); c.clearRect(0, 0, W, T.h); if (!a) return;
+      c.save(); c.translate(cx, T.h / 2);
+      c.globalAlpha = a * .9; c.fillStyle = '#120F1C'; c.shadowBlur = 0; c.fillRect(-cx, -th / 2 - pad, W * p, th + pad * 2 + 30);
       c.globalAlpha = a; stroke(c, hue, 2, 8);
-      [cy - th / 2 - pad, cy + th / 2 + pad + 30].forEach((y, i) => { const w = W * p; c.beginPath(); c.moveTo(i ? W : 0, y); c.lineTo(i ? W - w : w, y); c.stroke(); });
-      stroke(c, hue, 1.2); [-tw, tw].forEach(d => { const e = cx + d * p; c.beginPath(); c.moveTo(e, cy - th / 2 - pad - 9); c.lineTo(e, cy + th / 2 + pad + 39); c.stroke(); });
+      [-th / 2 - pad, th / 2 + pad + 30].forEach((y, i) => { const w = W * p; c.beginPath(); c.moveTo(i ? W - cx : -cx, y); c.lineTo(i ? W - cx - w : w - cx, y); c.stroke(); });
+      stroke(c, hue, 1.2); [-tw, tw].forEach(d => { const e = d * p; c.beginPath(); c.moveTo(e, -th / 2 - pad - 9); c.lineTo(e, th / 2 + pad + 39); c.stroke(); });
       words.forEach((w, i) => {
-        const y = cy - th / 2 + size * .98 * (i + .5), s = mix(1.5, 1, back(part(t, 120, 260)));
-        c.save(); c.translate(cx, y); c.scale(s, s); c.font = '700 ' + size + 'px ' + DISPLAY; c.textAlign = 'center'; c.textBaseline = 'middle';
-        const f = part(t, 330, 260); stroke(c, hue, 2, 10, f < 1 ? [6, 4] : []); c.strokeText(w, 0, 0);
-        c.globalAlpha = a * f; c.shadowBlur = 0; c.fillStyle = hue; c.fillText(w, 0, 0); c.restore();
+        const s = mix(1.5, 1, back(part(t, 120, 260))), f = part(t, 330, 260);
+        c.save(); c.translate(0, -th / 2 + size * .98 * (i + .5)); c.scale(s, s); T.outline[i][f < 1 ? 0 : 1](c); c.globalAlpha = a * f; T.fill[i](c); c.restore();
       });
-      c.globalAlpha = a * part(t, 420, 200); c.shadowBlur = 0; let fs = small ? 13 : 17; c.font = '700 ' + fs + 'px ' + MONO; fs = Math.min(fs, fs * (W - 24) / c.measureText(x.line).width);
-      text(c, x.line, cx, cy + th / 2 + pad + 12, '700 ' + fs + 'px ' + MONO, '#F2EEFF'); c.restore();
+      c.globalAlpha = a * part(t, 420, 200); c.shadowBlur = 0; text(c, x.line, 0, th / 2 + pad + 12, '700 ' + fs + 'px ' + MONO, '#F2EEFF'); c.restore();
+    }
+    function titleParts(k) {
+      const { c, W, hue, small, x } = k, name = x.name.toUpperCase(), words = small && name.length > 14 ? name.split(' ').reduce((l, w) => (l.length && (l[l.length - 1] + ' ' + w).length < 14 ? l[l.length - 1] += ' ' + w : l.push(w), l), []) : [name];
+      let size = small ? 44 : 84, fs = small ? 13 : 17; c.save(); c.font = '700 ' + size + 'px ' + DISPLAY;
+      const wide = Math.max(...words.map(w => c.measureText(w).width)); size = Math.min(size, size * (W - 40) / wide * .96);
+      c.font = '700 ' + fs + 'px ' + MONO; fs = Math.min(fs, fs * (W - 24) / c.measureText(x.line).width); c.restore();
+      const word = (w, draw) => piece(k, Math.min(wide, W) + 80, size * 1.3 + 50, g => { g.font = '700 ' + size + 'px ' + DISPLAY; g.textAlign = 'center'; g.textBaseline = 'middle'; draw(g, w); }, 1);
+      const line = dash => (g, w) => { stroke(g, hue, 2, 10, dash); g.strokeText(w, 0, 0); };
+      return { words, size, fs, tw: Math.min(wide, W - 40) / 2 + 18, th: size * .98 * words.length, pad: small ? 8 : 12,
+        outline: words.map(w => [word(w, line([6, 4])), word(w, line([]))]), fill: words.map(w => word(w, (g, s) => { g.fillStyle = hue; g.fillText(s, 0, 0); })) };
     }
     const grown = (r, by) => ({ left: r.left - by, top: r.top - by, width: r.width + by * 2, height: r.height + by * 2 });
     const target = (k, id, stage) => (k.x.after[id] ? k.x.after[id].rect : (r => ({ left: r.left + r.width * .1, top: r.top + r.height * .55, width: r.width * .8, height: 60 }))(k.x.area(stage)));
@@ -209,7 +260,7 @@
         return t => {
           const p = out(part(t, 140, 760)), h = S.height * p, fade = 1 - part(t, 1450, 500) * .75; c.save(); c.globalAlpha *= fade; c.beginPath(); c.rect(S.left - 20, S.top - 6, S.width + 40, h + 30); c.clip();
           c.shadowBlur = 0; c.fillStyle = '#FBE6F0'; c.fillRect(S.left, S.top, S.width, h); stroke(c, '#C2548A', 2); c.strokeRect(S.left + 9, S.top + 9, S.width - 18, S.height - 18); c.strokeRect(S.left + 14, S.top + 14, S.width - 28, S.height - 28);
-          text(c, 'PERMIT', S.left + S.width / 2, S.top + 50, '700 ' + Math.min(46, S.width / 5) + 'px ' + DISPLAY, '#7A2A55'); text(c, 'ALL WORK · 1 WEEK', S.left + S.width / 2, S.top + 86, '700 ' + Math.min(15, S.width / 15) + 'px ' + MONO, '#7A2A55');
+          text(c, 'PERMIT', S.left + S.width / 2, S.top + 50, '700 ' + Math.min(46, S.width / 5) + 'px ' + DISPLAY, '#7A2A55'); text(c, 'ALL WORK · ' + x.time, S.left + S.width / 2, S.top + 86, '700 ' + Math.min(15, S.width / 15) + 'px ' + MONO, '#7A2A55');
           for (let y = S.top + 118, i = 0; y < S.top + S.height - 30; y += 22, i++) { c.fillStyle = 'rgba(122,42,85,.28)'; c.fillRect(S.left + 34, y, (S.width - 68) * (.62 + .38 * Math.abs(Math.sin(i * 2.3))), 3); }
           if (p < 1) { const g2 = c.createLinearGradient(0, S.top + h, 0, S.top + h + 24); g2.addColorStop(0, '#8a4a6a'); g2.addColorStop(.4, '#fff'); g2.addColorStop(1, '#a9688a'); c.fillStyle = g2; c.fillRect(S.left - 8, S.top + h, S.width + 16, 24); } c.restore();
           const q = part(t, 980, 180); if (q) { const R = Math.min(64, S.width * .27), s = mix(3, 1, q * q); c.save(); c.globalAlpha *= Math.min(1, q * 2) * (1 - part(t, 1700, 400) * .6); c.translate(S.left + S.width / 2, S.top + S.height * .3 + 20); c.rotate(-.18); c.scale(s, s); c.shadowBlur = 0; c.fillStyle = '#E0457F'; c.beginPath(); for (let i = 0; i <= 48; i++) { const a = i / 48 * TAU, rr = R * (i % 2 ? 1 : .91); c.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); } c.fill(); stroke(c, '#fff', 2); c.beginPath(); c.arc(0, 0, R * .74, 0, TAU); c.stroke(); text(c, 'OPEN', 0, 1, '700 ' + R * .44 + 'px ' + DISPLAY, '#fff'); c.restore(); }
@@ -234,6 +285,9 @@
       // Night falls on the sheet; the moon is drawn with a compass and work lights swing over Construction.
       'night-shift'(k) {
         const { c, W, H, B, A, small } = k, stars = Array.from({ length: 90 }, () => [rnd(0, W), rnd(0, H * .8), rnd(.6, 2), rnd(0, 9)]), M = small ? [W - 74, B.top + 50, 38] : [A.left - Math.min(230, A.left * .3), B.top + 78, 62];
+        const L = A.height * 1.05, wide = Math.ceil(L * Math.sin(.2) * 2 + 4); // a beam, pointing down from the middle of its picture
+        const beams = [22, 0].map(glow => piece(k, wide + 90, L * 2 + 90, g => { const gr = g.createRadialGradient(0, 0, 6, 0, 0, L); gr.addColorStop(0, 'rgba(255,240,190,.95)'); gr.addColorStop(1, 'rgba(255,200,90,0)'); g.fillStyle = gr; g.shadowColor = '#FFE28A'; g.shadowBlur = glow; g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, L, Math.PI / 2 - .2, Math.PI / 2 + .2); g.fill(); }));
+        const lamp = piece(k, 90, 90, g => { g.fillStyle = '#fff'; g.shadowColor = '#FFE28A'; g.shadowBlur = 26; g.beginPath(); g.arc(0, 0, 9, 0, TAU); g.fill(); });
         later(620, () => o.flash('#FFE28A', .35)); later(620, () => o.shake(6));
         return t => {
           stars.forEach(s => { c.globalAlpha = (1 - part(t, k.total - 420, 420)) * part(t, 100 + s[3] * 60, 300) * (.45 + .55 * Math.abs(Math.sin(t / 300 + s[3]))); c.fillStyle = '#fff'; c.shadowBlur = 0; c.fillRect(s[0], s[1], s[2], s[2]); });
@@ -242,10 +296,9 @@
           stroke(c, '#FFE28A', 3, 22); c.beginPath(); c.arc(M[0], M[1], R, -.9, -.9 + TAU * p); c.stroke();
           if (p > .98) { c.save(); c.globalAlpha *= part(t, 760, 300) * .95; c.beginPath(); c.arc(M[0], M[1], R, 0, TAU); c.clip(); c.shadowBlur = 0; c.fillStyle = '#FFE28A'; c.fillRect(M[0] - R, M[1] - R, R * 2, R * 2); c.fillStyle = '#141029'; c.beginPath(); c.arc(M[0] + R * .5, M[1] - R * .22, R * .92, 0, TAU); c.fill(); c.restore(); }
           const on = part(t, 600, 160); if (on) [0, 1].forEach(i => {
-            const lx = i ? A.left + A.width + 6 : A.left - 6, ly = A.top - 24, sw = Math.sin(t / 420 + i * 1.7) * .2, a = Math.PI / 2 + (i ? .34 : -.34) + sw, L = A.height * 1.05;
-            c.save(); c.globalAlpha *= on * .55; const gr = c.createRadialGradient(lx, ly, 6, lx, ly, L); gr.addColorStop(0, 'rgba(255,240,190,.95)'); gr.addColorStop(1, 'rgba(255,200,90,0)'); c.fillStyle = gr; c.beginPath(); c.moveTo(lx, ly); c.arc(lx, ly, L, a - .2, a + .2); c.fill(); c.restore();
-            c.fillStyle = '#fff'; c.shadowColor = '#FFE28A'; c.shadowBlur = 26; c.beginPath(); c.arc(lx, ly, 9, 0, TAU); c.fill(); c.shadowBlur = 0; });
-          const s = part(t, 900, 240); if (s) { const z = back(s) * (1 + .05 * Math.sin(t / 80)); c.save(); c.translate(A.left + A.width / 2, A.top + A.height * .24); c.scale(z, z); ink(c, '×3', 0, 0, '700 ' + (small ? 90 : 108) + 'px ' + DISPLAY, '#FFE28A'); c.restore(); }
+            const lx = i ? A.left + A.width + 6 : A.left - 6, ly = A.top - 24, sw = Math.sin(t / 420 + i * 1.7) * .2, a = (i ? .34 : -.34) + sw;
+            c.save(); c.translate(lx, ly); c.save(); c.globalAlpha *= on * .55; c.rotate(a); beams[i](c); c.restore(); lamp(c); c.restore(); });
+          const s = part(t, 900, 240); if (s) { const z = back(s) * (1 + .05 * Math.sin(t / 80)); c.save(); c.translate(A.left + A.width / 2, A.top + A.height * .24); c.scale(z, z); ink(c, '×' + k.x.mult, 0, 0, '700 ' + (small ? 90 : 108) + 'px ' + DISPLAY, '#FFE28A'); c.restore(); }
         };
       },
       // Locate paint: coloured lines and arrows sprayed across the whole sheet, then a wave that wipes every problem away.
@@ -274,31 +327,42 @@
       // The red phone rings, a crane hook comes down, and the issue card is yanked off the sheet.
       'escalate'(k) {
         const { c, x, W, H, small } = k, P = x.popup.rect, e = popup(x.popup), cx = P.left + P.width / 2, py = Math.min(H * .56, P.top + P.height * .5), z = small ? .8 : 1.25;
-        [330, 560, 790].forEach(a => later(a, () => o.shake(4)));
         e.animate([{ transform: 'none', offset: 0 }, { transform: 'none', offset: .55 }, { transform: 'translateY(14px) rotate(-2deg)', offset: .62 }, { transform: 'translateY(-40px) rotate(5deg)', offset: .74, easing: 'ease-in' }, { transform: 'translateY(' + -(P.top + P.height + 200) + 'px) rotate(13deg)' }], { duration: 1980, fill: 'both' });
-        later(1230, () => { o.shake(12); o.sparks(cx, P.top + 10, 26, '#FFD54A', 190); reveal(); });
-        const bell = (w, h, q) => { c.beginPath(); c.moveTo(-w * .5, h * .5); c.quadraticCurveTo(-w * .5, h * .1, -w * .24, -h * .5); c.lineTo(w * .24, -h * .5); c.quadraticCurveTo(w * .5, h * .1, w * .5, h * .5); c.closePath(); };
+        later(1230, () => { o.sparks(cx, P.top + 10, 26, '#FFD54A', 190); reveal(); });
+        const bell = (c, w, h) => { c.beginPath(); c.moveTo(-w * .5, h * .5); c.quadraticCurveTo(-w * .5, h * .1, -w * .24, -h * .5); c.lineTo(w * .24, -h * .5); c.quadraticCurveTo(w * .5, h * .1, w * .5, h * .5); c.closePath(); };
+        k.box = { left: Math.floor(cx - 220 * z), top: 0, width: Math.ceil(440 * z), height: Math.ceil(Math.max(py + 150 * z, P.top + 70)) }; k.key = t => (t > 1980 ? 'gone' : t);
+        const phone = piece(k, 320, 260, g => {
+          g.shadowColor = '#FF4D6D'; g.shadowBlur = 40; g.fillStyle = '#E02B50'; bell(g, 200, 118); g.fill(); stroke(g, '#120F1C', 6); bell(g, 200, 118); g.stroke();
+          g.fillStyle = '#F2EEFF'; g.beginPath(); g.arc(0, 10, 38, 0, TAU); g.fill(); stroke(g, '#120F1C', 5); g.stroke();
+        }, z);
+        const handset = piece(k, 260, 220, g => { g.beginPath(); g.moveTo(-118, -52); g.quadraticCurveTo(0, -122, 118, -52); g.lineTo(104, -26); g.lineTo(62, -40); g.quadraticCurveTo(0, -72, -62, -40); g.lineTo(-104, -26); g.closePath(); g.fillStyle = '#FF4D6D'; g.fill(); stroke(g, '#120F1C', 6); g.stroke(); }, z);
+        const waves = piece(k, 400, 320, g => [-1, 1].forEach(d => [0, 1, 2].forEach(i => { stroke(g, '#FFD54A', 6, 10); g.beginPath(); g.arc(d * 112, -70, 26 + i * 20, d > 0 ? -1.1 : Math.PI + .1, d > 0 ? -.1 : Math.PI + 1.1); g.stroke(); })), z);
+        const hook = piece(k, 100, 180, g => { g.fillStyle = '#FFB547'; g.fillRect(-26, -60, 52, 30); stroke(g, '#120F1C', 4); g.strokeRect(-26, -60, 52, 30); stroke(g, '#FFB547', 12, 8); g.lineCap = 'round'; g.beginPath(); g.moveTo(0, -30); g.lineTo(0, -8); g.arc(-13, 2, 15, -.5, Math.PI * .95); g.stroke(); });
         return t => {
           const a = back(part(t, 60, 260)) * (1 - part(t, 1250, 220)), ring = Math.sin(t / 230 * Math.PI) > -.2 && t > 260 && t < 1150;
-          if (a > 0) { c.save(); c.translate(cx, py); c.scale(a * z, a * z); if (ring) c.rotate(Math.sin(t / 13) * .06);
-            c.shadowColor = '#FF4D6D'; c.shadowBlur = 40; c.fillStyle = '#E02B50'; bell(200, 118); c.fill(); stroke(c, '#120F1C', 6); bell(200, 118); c.stroke();
-            c.fillStyle = '#F2EEFF'; c.beginPath(); c.arc(0, 10, 38, 0, TAU); c.fill(); stroke(c, '#120F1C', 5); c.stroke(); for (let i = 0; i < 9; i++) { const q = i / 11 * TAU - 1.2 + (ring ? t / 700 : 0); c.fillStyle = '#120F1C'; c.beginPath(); c.arc(Math.cos(q) * 26, 10 + Math.sin(q) * 26, 5, 0, TAU); c.fill(); } c.fillStyle = '#FFD54A'; c.beginPath(); c.arc(0, 10, 11, 0, TAU); c.fill();
-            c.save(); if (ring) c.translate(rnd(-3, 3), -16 + rnd(-4, 2)); c.beginPath(); c.moveTo(-118, -52); c.quadraticCurveTo(0, -122, 118, -52); c.lineTo(104, -26); c.lineTo(62, -40); c.quadraticCurveTo(0, -72, -62, -40); c.lineTo(-104, -26); c.closePath(); c.fillStyle = '#FF4D6D'; c.fill(); stroke(c, '#120F1C', 6); c.stroke(); c.restore();
-            if (ring) [-1, 1].forEach(d => [0, 1, 2].forEach(i => { stroke(c, '#FFD54A', 6, 10); c.beginPath(); c.arc(d * 112, -70, 26 + i * 20, d > 0 ? -1.1 : Math.PI + .1, d > 0 ? -.1 : Math.PI + 1.1); c.stroke(); })); c.restore(); }
-          const g1 = out(part(t, 880, 300)), up = part(t, 1330, 640), hy = mix(-90, P.top - 4, g1) - up * up * (P.top + P.height + 260); if (g1) { stroke(c, '#F2EEFF', 5); c.beginPath(); c.moveTo(cx, -10); c.lineTo(cx, hy - 46); c.stroke(); c.shadowBlur = 0; c.fillStyle = '#FFB547'; c.fillRect(cx - 26, hy - 60, 52, 30); stroke(c, '#120F1C', 4); c.strokeRect(cx - 26, hy - 60, 52, 30); stroke(c, '#FFB547', 12, 8); c.lineCap = 'round'; c.beginPath(); c.moveTo(cx, hy - 30); c.lineTo(cx, hy - 8); c.arc(cx - 13, hy + 2, 15, -.5, Math.PI * .95); c.stroke(); c.lineCap = 'butt'; }
+          if (a > 0) { c.save(); c.translate(cx, py); c.scale(a * z, a * z); if (ring) c.rotate(Math.sin(t / 13) * .06); phone(c);
+            c.fillStyle = '#120F1C'; for (let i = 0; i < 9; i++) { const q = i / 11 * TAU - 1.2 + (ring ? t / 700 : 0); c.beginPath(); c.arc(Math.cos(q) * 26, 10 + Math.sin(q) * 26, 5, 0, TAU); c.fill(); } c.fillStyle = '#FFD54A'; c.beginPath(); c.arc(0, 10, 11, 0, TAU); c.fill();
+            c.save(); if (ring) c.translate(rnd(-3, 3), -16 + rnd(-4, 2)); handset(c); c.restore(); if (ring) waves(c); c.restore(); }
+          const g1 = out(part(t, 880, 300)), up = part(t, 1330, 640), hy = mix(-90, P.top - 4, g1) - up * up * (P.top + P.height + 260); if (g1) { stroke(c, '#F2EEFF', 5); c.beginPath(); c.moveTo(cx, -10); c.lineTo(cx, hy - 46); c.stroke(); c.save(); c.translate(cx, hy); hook(c); c.restore(); }
         };
       },
       // A magnifying glass slides over the result; under the lens DENIED flips to APPROVED.
       'second-look'(k) {
         const { c, x, W, H, small } = k, C = x.popup.card || x.popup.rect, e = popup(x.popup), T = [C.left + C.width / 2, clamp(C.top + C.height / 2, 220, H - 170)], R = small ? 104 : 142;
         e.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260, delay: 1640, fill: 'forwards' }); later(1640, reveal);
-        later(1210, () => { o.flash('#5BE38A', .32); o.shake(10); o.sparks(T[0], T[1], 34, '#5BE38A', 260); });
+        later(1210, () => { o.flash('#5BE38A', .32); o.sparks(T[0], T[1], 34, '#5BE38A', 260); });
+        const lens = piece(k, R * 5, R * 5, g => {
+          g.save(); g.rotate(.75); stroke(g, '#120F1C', 40); g.beginPath(); g.moveTo(R + 4, 0); g.lineTo(R * 2.1, 0); g.stroke(); stroke(g, '#B8E86A', 26, 12); g.stroke(); stroke(g, 'rgba(255,255,255,.5)', 5); g.beginPath(); g.moveTo(R + 14, -6); g.lineTo(R * 2.04, -6); g.stroke(); g.restore();
+          g.beginPath(); g.arc(0, 0, R, 0, TAU); g.fillStyle = 'rgba(27,23,41,.97)'; g.fill(); g.clip(); stroke(g, 'rgba(184,232,106,.22)', 1); for (let i = -R; i < R; i += 18) { g.beginPath(); g.moveTo(i, -R); g.lineTo(i, R); g.moveTo(-R, i); g.lineTo(R, i); g.stroke(); }
+        });
+        const rim = piece(k, R * 2 + 80, R * 2 + 80, g => { stroke(g, '#120F1C', 20); g.beginPath(); g.arc(0, 0, R, 0, TAU); g.stroke(); stroke(g, '#B8E86A', 11, 18); g.stroke(); stroke(g, 'rgba(255,255,255,.75)', 6); g.beginPath(); g.arc(0, 0, R * .8, -2.5, -1.8); g.stroke(); });
+        const word = (s, size, col) => piece(k, R * 2.4, R, g => { const fs = R * size; g.font = '700 ' + fs + 'px ' + DISPLAY; const tw = g.measureText(s).width; stroke(g, col, 6); g.strokeRect(-tw / 2 - 14, -fs * .8, tw + 28, fs * 1.6); text(g, s, 0, 3, g.font, col); }), denied = word('DENIED', .38, '#FF4D6D'), approved = word('APPROVED', .3, '#5BE38A');
+        // The glass is drawn on a canvas just its size, which moves; drawn again only while the word flips.
+        k.box = { left: -R - 40, top: -R - 40, width: Math.ceil(R * 2.6) + 90, height: Math.ceil(R * 2.6) + 90 }; k.key = t => part(t, 1090, 260);
+        k.at = t => { const p = out(part(t, 100, 720)), q = part(t, 1750, 460), w = t > 820 && t < 1100 ? Math.sin(t / 45) * 7 : 0; return [mix(W + 200, T[0], p) + q * q * (W * .7) + w, mix(H * .95, T[1], p) - q * q * 240]; };
         return t => {
-          const p = out(part(t, 100, 720)), q = part(t, 1750, 460), w = t > 820 && t < 1100 ? Math.sin(t / 45) * 7 : 0, px = mix(W + 200, T[0], p) + q * q * (W * .7) + w, py = mix(H * .95, T[1], p) - q * q * 240;
-          c.save(); c.translate(px, py); c.shadowBlur = 0; c.save(); c.rotate(.75); stroke(c, '#120F1C', 40); c.beginPath(); c.moveTo(R + 4, 0); c.lineTo(R * 2.1, 0); c.stroke(); stroke(c, '#B8E86A', 26, 12); c.stroke(); stroke(c, 'rgba(255,255,255,.5)', 5); c.beginPath(); c.moveTo(R + 14, -6); c.lineTo(R * 2.04, -6); c.stroke(); c.restore();
-          c.beginPath(); c.arc(0, 0, R, 0, TAU); c.fillStyle = 'rgba(27,23,41,.97)'; c.fill(); c.save(); c.clip(); stroke(c, 'rgba(184,232,106,.22)', 1); for (let i = -R; i < R; i += 18) { c.beginPath(); c.moveTo(i, -R); c.lineTo(i, R); c.moveTo(-R, i); c.lineTo(R, i); c.stroke(); }
-          const f = part(t, 1090, 260), ok = f > .5, sy = Math.abs(Math.cos(f * Math.PI)), col = ok ? '#5BE38A' : '#FF4D6D'; c.rotate(-.12); c.scale(1, Math.max(.03, sy)); const fs = R * (ok ? .3 : .38); c.font = '700 ' + fs + 'px ' + DISPLAY; const tw = c.measureText(ok ? 'APPROVED' : 'DENIED').width; stroke(c, col, 6); c.strokeRect(-tw / 2 - 14, -fs * .8, tw + 28, fs * 1.6); text(c, ok ? 'APPROVED' : 'DENIED', 0, 3, c.font, col); c.restore();
-          stroke(c, '#120F1C', 20); c.beginPath(); c.arc(0, 0, R, 0, TAU); c.stroke(); stroke(c, '#B8E86A', 11, 18); c.stroke(); stroke(c, 'rgba(255,255,255,.75)', 6); c.beginPath(); c.arc(0, 0, R * .8, -2.5, -1.8); c.stroke(); c.restore();
+          const f = part(t, 1090, 260); lens(c);
+          c.save(); c.beginPath(); c.arc(0, 0, R, 0, TAU); c.clip(); c.rotate(-.12); c.scale(1, Math.max(.03, Math.abs(Math.cos(f * Math.PI)))); (f > .5 ? approved : denied)(c); c.restore(); rim(c);
         };
       },
       // Every Job sent back is folded into a paper plane and flown up the line to where it was.

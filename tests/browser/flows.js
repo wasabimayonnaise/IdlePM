@@ -678,7 +678,7 @@ flows['year-end'] = async function (env) {
       stats: !!document.querySelector('[data-test="recap-year-stats"]') }; });
   env.check(ny.button === 'Start Year 2' && ny.shown === ny.goal.toLocaleString('en-US') && ny.stats, 'the won-year recap offers Start Year 2 with its goal ' + ny.shown + ' (Year stats still there)');
   env.check(ny.goal === 61990 && /53,900 × 1\.15, rounded to 10/.test(ny.text) && !/beat it by/.test(ny.text), 'the goal is explained: last goal × 1.15, nothing for the overshoot');
-  env.check(/12% more scheduled Jobs than this year, with 26% more passings in all/.test(ny.text) && /More work comes in too/.test(ny.text), 'and so is the extra work');
+  env.check(/12% more scheduled Jobs than this year, with 18% more passings in all/.test(ny.text) && /More work comes in too/.test(ny.text), 'and so is the extra work');
   env.check(/Perks reset/.test(ny.text) && /opening draft follows/.test(ny.text), 'the Start Year 2 box says perks reset and an opening draft follows');
   // Q4 close: Start Year 2 opens the tech tree first (once), over the year result.
   env.check(!!(await g.run(() => document.querySelector('[data-test="recap-tree"]'))), 'the won year\'s result has a Tech tree button');
@@ -1191,7 +1191,7 @@ flows['save-22-holding'] = async function (env) {
     env.check(was.build === '22' && was.version === 13 && (has ? lv[S] === 2 && lv[N] === 1 && !lv[R] : !lv[S] && !lv[N] && lv[R] === 1), 'made by the 22.0 page' + at + ' ' + JSON.stringify(lv));
     const g = await env.game(); await importSave(g, file); await g.waitNoScreen();
     const look = () => g.run(() => { const s = window.idlePMState; return { week: s.week, bank: s.bonusBank, levels: JSON.stringify(s.tree.levels), jobs: s.jobs.map((j) => j.id + j.stage).join(), held: s.stats.input.held, hold: window.IdlePM.engine.holdRules(s), growth: s.config.years.passingsGrowth }; });
-    const a = await look(); env.check(was.state.config.years.passingsGrowth === 1.235 && a.growth === 1.26, 'its next year grows by 26%' + at); env.check(a.week === was.state.week && a.bank === was.state.bonusBank && a.levels === JSON.stringify(lv) && a.jobs === was.state.jobs.map((j) => j.id + j.stage).join() && (has ? a.hold.perSecond === 3 && a.hold.next : a.hold === null), 'the same week, bank, Jobs and levels' + at + ' ' + JSON.stringify([a.week, a.bank, a.levels, a.hold]));
+    const a = await look(); env.check(was.state.config.years.passingsGrowth === 1.235 && String(a.growth) === String(require(path.join(ROOT, 'src/config.js')).years.passingsGrowth), 'its next years grow as a new run\'s do' + at); env.check(a.week === was.state.week && a.bank === was.state.bonusBank && a.levels === JSON.stringify(lv) && a.jobs === was.state.jobs.map((j) => j.id + j.stage).join() && (has ? a.hold.perSecond === 3 && a.hold.next : a.hold === null), 'the same week, bank, Jobs and levels' + at + ' ' + JSON.stringify([a.week, a.bank, a.levels, a.hold]));
     await g.click('tree-button'); await g.waitScreen('tree'); await g.click('tree-tab-construction'); await pick(g, S);
     const look2 = await g.run((id) => { const e = document.querySelector('[data-tree-node="' + id + '"]'); return e.dataset.look + ' | ' + document.querySelector('[data-test="tree-details"]').innerText.replace(/\s+/g, ' '); }, S);
     env.check(has ? /^owned/.test(look2) && /2 \/ 4/.test(look2) && /Needs Already owned ✓/.test(look2) : /^buyable/.test(look2) && /0 \/ 4/.test(look2) && /Needs Check-In Radio ✓/.test(look2), 'the tree shows it ' + (has ? 'owned, needing nothing' : 'open after Check-In Radio') + at + ': ' + look2);
@@ -1221,9 +1221,23 @@ flows['save-24-abilities'] = async function (env) {
     env.check(!g.page.errors.length, 'no page errors' + at + ' ' + g.page.errors.join(' | '));
   }
 };
+// And a save of this release's first version (made by tests/make-page-save.js 24.0-first), with Spare Crew and Forecast running and
+// Pre-Submittal Meeting recharging: what runs keeps its own end, everything new has the new prices and texts, no refund.
+flows['save-24-first'] = async function (env) {
+  const file = path.join(ROOT, 'tests/saves/24.0-first-mid-year.json'), was = JSON.parse(fs.readFileSync(file, 'utf8')).state, G = String(require(path.join(ROOT, 'src/config.js')).years.passingsGrowth);
+  env.check(was.phase === 'running' && was.abilities.effects.map((f) => f.id).sort().join() === 'forecast,spare-crew' && was.config.years.passingsGrowth === 1.26, 'made with two running');
+  const g = await env.game(); await importSave(g, file); await g.waitNoScreen();
+  const look = () => g.run(() => { const s = window.idlePMState, E = window.IdlePM.engine; return { bank: s.bonusBank, levels: JSON.stringify(s.tree.levels), jobs: s.jobs.map((j) => j.id + j.stage).join(), until: s.abilities.effects.map((f) => f.id + f.until).join(), ready: JSON.stringify(s.abilities.readyAt), growth: String(s.config.years.passingsGrowth), week: s.week, text: E.abilities.text(s, 'spare-crew') }; });
+  const r = await look(), d = await g.run(pageDock);
+  env.check(r.week === was.week && r.bank === was.bonusBank && r.levels === JSON.stringify(was.tree.levels) && r.jobs === was.jobs.map((j) => j.id + j.stage).join(), 'the week, the bank (no refund), the tree and the Jobs as they were');
+  env.check(r.until === was.abilities.effects.map((f) => f.id + f.until).join() && r.ready === JSON.stringify(was.abilities.readyAt), 'what runs keeps its end, what recharges its time: ' + r.until);
+  env.check(d.slots.map((s) => s.status).join() === 'running,cooling,running' && r.growth === G && /^For 2 workdays/.test(r.text), 'the dock: ' + d.slots.map((s) => s.id + ' ' + s.status).join(', ') + '; ' + r.text + '; next years ' + r.growth);
+  await g.click('pause'); await g.playUntil(() => window.idlePMState.phase !== 'running' || !!window.idlePMState.issue, [], { timeout: 120000, label: 'the week plays on' });
+  env.check(!g.page.errors.length, 'no page errors ' + g.page.errors.join(' | '));
+};
 // A save of the real 20.0 page (tests/saves, made by tests/make-page-save.js 20.0) with unlocks on both sides of the new split,
 // played on through the page: its year ends on its own goal and Jobs, Intake Calls is bought at the year's end, and Year 2 has the
-// new goal, 12% more Jobs, 26% more passings and the pad.
+// new goal, 12% more Jobs, 18% more passings and the pad.
 flows['save-20-year'] = async function (env) {
   const file = path.join(ROOT, 'tests/saves/20.0-mid-year.json'), was = JSON.parse(fs.readFileSync(file, 'utf8')).state;
   const g = await env.game(); await importSave(g, file); await g.waitNoScreen();
@@ -1238,7 +1252,7 @@ flows['save-20-year'] = async function (env) {
   await g.run(() => document.querySelector('[data-tree-node="ce-intake-calls"]').dispatchEvent(new MouseEvent('click', { bubbles: true }))); await g.click('tree-buy');
   await g.click('tree-back'); await g.waitScreen('recap'); await g.click('recap-next-year'); await g.waitScreen('opening');
   const b = await look();
-  env.check(b.year === 2 && b.goal === 13800 && b.passings === 58590 && b.jobs === Math.round(a.jobs * 1.12), 'Year 2: the new goal, ' + b.jobs + ' Jobs (' + a.jobs + ' before) and ' + b.passings + ' passings');
+  env.check(b.year === 2 && b.goal === 13800 && b.passings === 54870 && b.jobs === Math.round(a.jobs * 1.12), 'Year 2: the new goal, ' + b.jobs + ' Jobs (' + a.jobs + ' before) and ' + b.passings + ' passings');
   env.check(b.levels === JSON.stringify(Object.assign({}, was.tree.levels, { 'ce-intake-calls': 1 })), 'the old unlocks where they were, and Intake Calls ' + b.levels);
   await g.playUntil(() => !!document.querySelector('[data-test="intake-pad"]'), [], { timeout: 60000, label: 'the pad in Year 2' });
   await g.run(() => { const p = document.querySelector('[data-test="intake-pad"]'); for (let i = 0; i < 10; i++) { const e = document.querySelector('[data-test="intake-pad"]'); if (e) e.click(); } });
@@ -1292,7 +1306,7 @@ flows['save-19-year'] = async function (env) {
   await g.click('recap-next-year'); await g.waitScreen('opening');
   await g.playUntil(() => window.idlePMState.year === 2 && window.idlePMState.week === 2 && window.idlePMState.phase === 'running', [], { label: 'Year 2, Week 2' });
   const n = await g.run(() => { const s = window.idlePMState; return { on: s.config.autoWeekReport, next: !!s.config.nextYear, rules: !!s.config.jobRules, total: [].concat(...Object.values(s.schedule).map((w) => [].concat(...w.map((b) => b.jobs)))).reduce((t, d) => t + d.passings, 0), fresh: s.jobs.filter((x) => x.load).length }; });
-  env.check(n.on === true && !n.next && n.rules && n.fresh > 0 && n.total === 58590, 'Year 2 has the new Jobs, 26% more passings than a first year, and its first week closed by itself ' + JSON.stringify(n));
+  env.check(n.on === true && !n.next && n.rules && n.fresh > 0 && n.total === 54870, 'Year 2 has the new Jobs, 18% more passings than a first year, and its first week closed by itself ' + JSON.stringify(n));
   env.check(!g.page.errors.length, 'no page errors ' + g.page.errors.join(' | '));
 };
 flows['save-19-year'].timeout = 420000;
@@ -4287,7 +4301,7 @@ flows['abilities'] = async function (env) {
   d = await g.run(pageDock);
   const fc = await g.run(() => { const p = window.idlePMState.nextIssuePlan; return { off: p.off && p.off.by, fx: (document.querySelector('[data-test="ability-fx"]') || { dataset: {} }).dataset.ability }; });
   env.check(abSlot(d, 'forecast').status === 'fired' && fc.fx === 'forecast', 'Forecast fired from its button (' + abSlot(d, 'forecast').status + '), and its effect plays');
-  env.check(fc.off === 'Forecast' && !(await g.count('ability-stamp')) && d.log === 'Apr · Wk 1 · Mon 08:00 · Forecast: no issue hits any milestone for 2 weeks.' && d.logShown, 'next week\'s issue is called off by Forecast; the log line: ' + d.log);
+  env.check(fc.off === 'Forecast' && !(await g.count('ability-stamp')) && d.log === 'Apr · Wk 1 · Mon 08:00 · Forecast: no issue hits any milestone for 2 weeks, and every milestone works 25% faster.' && d.logShown, 'next week\'s issue is called off by Forecast; the log line: ' + d.log);
   await fxEnd(g);
   d = await g.run(pageDock);
   env.check(abSlot(d, 'forecast').status === 'running' && /^2 · 10\.0d$/.test(abSlot(d, 'forecast').sub), 'then it runs for two weeks: ' + abSlot(d, 'forecast').sub);
@@ -4298,7 +4312,7 @@ flows['abilities'] = async function (env) {
   const f = await g.run(pageFired, 'construction');
   env.check(abSlot(d, 'night-shift').status === 'fired', 'key 1 fires Night Shift; its button flashes');
   env.check(!f.stamp && await g.run(fxOn) === 'night-shift', 'the effect plays, with no stamp under it');
-  env.check(f.chips.length === 1 && /^×3 · 5\.0d$/.test(f.chips[0]) && f.targets === f.active, 'a chip on the column head (' + f.chips.join() + ') and an outline on each active Job (' + f.targets + ' of ' + f.active + ')');
+  env.check(f.chips.length === 2 && /^×3 · 5\.0d$/.test(f.chips[0]) && /^\+25% · /.test(f.chips[1]) && f.targets === f.active, 'its chip on the column head, then Forecast\'s (' + f.chips.join() + ') and an outline on each active Job (' + f.targets + ' of ' + f.active + ')');
   env.check(/^Night Shift fired: /.test(d.live) && /^Apr · Wk 1 · Mon 08:00 · Night Shift: construction works at three times the speed for a week\.$/.test(d.log), 'announced politely ("' + d.live + '"), logged: ' + d.log);
   await abShot(env, g, saved, 'desktop-night-shift');
   await fxEnd(g);
@@ -4618,6 +4632,72 @@ async function fxShots(env, phone, saved, names, ids) {
   flows['ability-effects-' + (part + 1)].timeout = flows['phone-ability-effects-' + (part + 1)].timeout = 300000;
 });
 
+// 24.0: the issue result on small phones, with Second Look on offer and long outcome texts: every part of the popup under the last
+// one, all text at its full size inside its own box, and the same in the picture of the popup that the effect carries (Escalate's too).
+const pagePopupParts = (sel) => {
+  const b = document.querySelector(sel + ' .pf-body'), bad = [], parts = Array.from(b.children).filter((e) => e.offsetHeight > 1 && !e.classList.contains('sr-only'));
+  parts.forEach((e, i) => { const n = parts[i + 1]; if (n && e.offsetTop + e.offsetHeight > n.offsetTop + 0.5) bad.push((e.className || e.tagName) + ' runs ' + (e.offsetTop + e.offsetHeight - n.offsetTop) + 'px into ' + (n.className || n.tagName)); });
+  b.querySelectorAll('.choice-detail, .cd-body, .pd-eff, .pd-name, .ab-offer, .ab-offer-t, .iss-text, .ocard, .otitle, .otext').forEach((e) => { if (!e.offsetHeight) return; const s = getComputedStyle(e); if (s.display !== 'inline' && (e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1) && !e.matches('.ocard')) bad.push(e.className + ' text is ' + e.scrollHeight + 'px in a box of ' + e.clientHeight); if (s.webkitLineClamp !== 'none' && s.webkitLineClamp) bad.push(e.className + ' is clamped'); });
+  return { bad, sizes: Array.from(b.querySelectorAll('.pd-eff, .ab-offer-t, .pd-name')).map((e) => getComputedStyle(e).fontSize).join(), tops: parts.map((e) => e.offsetTop + '+' + e.offsetHeight).join() };
+};
+flows['phone-second-look-text'] = async function (env) {
+  const saved = [], LONG = 'The city rejects the drawings and wants every sheet redrawn to the new standard, with a fresh survey of both sides of the road. The Job goes back to Design at the front of the queue, and Permitting starts over. +2.3 workdays of Construction work later, for every housing.';
+  for (const [w, h] of [[320, 568], [360, 640], [390, 844], [844, 390]]) for (const long of [false, true]) {
+    const at = w + ' x ' + h + (long ? ', a longer text' : '') + ': ';
+    const g = await env.touchGame(); g.touch = true; await g.page.mobileViewport(w, h);
+    await importAbilityBackup(env, g, { own: ['second-look'], slots: ['second-look', null, null], issueIn: ['permit'], templates: ['permit-drawings'] });
+    await g.waitScreen('issue'); await g.run(() => { window.idlePMState.issue.options[1].chance = 0; });
+    await g.tap('issue-risky', 0, 'dialog'); await g.tap('issue-confirm'); await g.waitScreen('issue-result'); await sleep(1200);
+    if (long) await g.run((t) => { document.querySelector('[data-test="dialog"] .iss-result-detail .pd-eff').textContent = t; }, LONG);
+    const now = await g.run(pagePopupParts, '#dialog');
+    env.check(!now.bad.length && now.sizes.split(',').every((s) => parseFloat(s) >= 12), at + 'nothing overlaps, shrinks or is cut in the popup' + (now.bad.length ? ' (' + now.bad.join('; ') + ')' : '') + ' ' + now.sizes);
+    if (long && w === 390) { await g.run(() => { const b = document.querySelector('#dialog .pf-body'); b.scrollTop = b.scrollHeight; }); if (env.shots) await g.page.screenshot(path.join(ROOT, 'screenshots/24.0b-second-look-phone.png')); }
+    await g.tap('issue-use-ability');
+    const copy = await g.run(pagePopupParts, '.dialog-copy');
+    env.check(!copy.bad.length && copy.sizes === now.sizes && copy.tops === now.tops, at + 'the effect\'s picture of it is the same' + (copy.bad.length ? ' (' + copy.bad.join('; ') + ')' : '') + (copy.tops === now.tops ? '' : ' ' + now.tops + ' -> ' + copy.tops));
+    await fxEnd(g); await sleep(200); const after = await g.run(pagePopupParts, '#dialog'); env.check(!after.bad.length, at + 'and the win after it' + (after.bad.length ? ' (' + after.bad.join('; ') + ')' : ''));
+    env.check(g.page.errors.length === 0, at + 'no console errors: ' + g.page.errors.join(' | '));
+  }
+  for (const [w, h] of [[320, 568], [390, 844]]) {
+    const g = await env.touchGame(); g.touch = true; await g.page.mobileViewport(w, h); await fxBoard(env, g, 'escalate'); await g.waitScreen('issue');
+    await g.tap('issue-ability', 0, 'dialog'); await sleep(200); const now = await g.run(pagePopupParts, '#dialog'); await g.tap('issue-confirm'); const copy = await g.run(pagePopupParts, '.dialog-copy');
+    env.check(!now.bad.length && !copy.bad.length && now.tops === copy.tops, w + ' x ' + h + ', Escalate: the popup and its picture ' + now.bad.concat(copy.bad).join('; ') + (now.tops === copy.tops ? '' : now.tops + ' -> ' + copy.tops)); await fxEnd(g);
+  }
+  if (saved.length) env.note(saved.join());
+};
+flows['phone-second-look-text'].timeout = 300000;
+
+// 24.0: the dashed outline round what an ability raises stops a little before every label and goes on after it: all 15 abilities,
+// measured against the real text, on a desktop and a phone.
+const pageOutline = () => {
+  const map = document.querySelector('[data-test="tree-map"]'), m = map.getScreenCTM(), k = m.a, gaps = Array.from(map.querySelectorAll('#tt-gaps rect[rx]')).map((e) => ['x', 'y', 'width', 'height'].map((a) => +e.getAttribute(a)));
+  const texts = Array.from(map.querySelectorAll('text')).filter((t) => t.textContent.trim()).map((t) => { const b = t.getBBox(), fs = parseFloat(getComputedStyle(t).fontSize), y = +t.getAttribute('y'); return { s: t.textContent, x0: b.x, x1: b.x + b.width, y0: y - fs * 0.74, y1: y + fs * 0.22 }; });
+  const out = { near: [], met: {}, off: 0, n: 0, least: 99 };
+  map.querySelectorAll('.tt-band').forEach((p) => { const L = p.getTotalLength(); for (let s = 0; s < L; s += 0.5) {
+    const q = p.getPointAtLength(s), cut = gaps.some((g) => q.x >= g[0] && q.x <= g[0] + g[2] && q.y >= g[1] && q.y <= g[1] + g[3]); out.n++; if (cut) out.off++;
+    texts.forEach((t) => { const d = Math.hypot(Math.max(t.x0 - q.x, q.x - t.x1, 0), Math.max(t.y0 - q.y, q.y - t.y1, 0)) * k; if (d < 0.5) out.met[t.s] = 1; if (!cut) { out.least = Math.min(out.least, d); if (d < 3 && out.near.indexOf(t.s) < 0) out.near.push(t.s); } });
+  } });
+  return { near: out.near, met: Object.keys(out.met), least: Math.round(out.least * 10) / 10, share: Math.round(100 * out.off / out.n), n: out.n };
+};
+flows['tree-ability-outline'] = async function (env) {
+  const T = treeModule();
+  for (const [w, h] of [[1440, 900], [1366, 768], [390, 844], [320, 568]]) {
+    const phone = w < 760, g = phone ? await env.touchGame() : await env.game(); if (phone) { g.touch = true; await g.page.mobileViewport(w, h); } else await g.page.viewport(w, h);
+    await importTreeBackup(env, g, 'seed=9', 5000000); await g.waitScreen('tree'); let met = 0, n = 0;
+    for (const st of T.STAGES) {
+      if (phone) await g.tap('tree-tab-' + st); else await g.click('tree-tab-' + st);
+      for (const node of T.nodes(st).filter((x) => x.effect.type === 'ability')) {
+        await g.run((id) => document.querySelector('[data-tree-node="' + id + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true })), node.id); await sleep(60);
+        const o = await g.run(pageOutline); n++; met += o.met.length;
+        env.check(o.n > 100 && !o.near.length && o.share < 45, w + ' x ' + h + ', ' + node.effect.ability + ': the outline keeps clear of every label (nearest ' + o.least + 'px, ' + o.share + '% left out' + (o.met.length ? '; it would meet ' + o.met.join(', ') : '') + ')' + (o.near.length ? ': too near ' + o.near.join(', ') : ''));
+      }
+    }
+    env.check(n === 15 && met > 0, w + ' x ' + h + ': all 15 abilities looked at, ' + met + ' labels in the way');
+    env.check(g.page.errors.length === 0, 'no console errors: ' + g.page.errors.join(' | '));
+  }
+};
+flows['tree-ability-outline'].timeout = 300000;
+
 // The week stands still during an effect, whatever would move it: an auto-clicker, a held press, a hidden tab, a reload.
 const FX_RUN = { levels: { 'construction-check-in-radio': 3, 'construction-steady-hand': 3 }, trouble: false };
 flows['ability-freeze'] = async function (env) {
@@ -4626,7 +4706,7 @@ flows['ability-freeze'] = async function (env) {
   await g.click('pause');
   await g.run(() => { window.__clicks = 0; window.IdlePM.engine.onAutoClick && 0; });
   const still = async (say, ms) => { const a = await g.run(fxStill); await sleep(ms); const m = fxMoved(a, await g.run(fxStill)); env.check(!m, say + (m ? ' (' + m + ')' : '')); };
-  const moves = async (say) => { const a = await g.run(fxStill); await sleep(900); const b = await g.run(fxStill); env.check(a.clock !== b.clock && a.auto !== b.auto, say); };
+  const moves = async (say) => { const a = await g.run(fxStill); await sleep(1700); /* an auto-click comes every 1.3 s */  const b = await g.run(fxStill); env.check(a.clock !== b.clock && a.auto !== b.auto, say + (a.clock !== b.clock && a.auto !== b.auto ? '' : ' (clock ' + a.clock + ' -> ' + b.clock + ', auto ' + a.auto + ' -> ' + b.auto + ', ' + b.phase + ', issue ' + b.issue.slice(0, 60) + ', screen ' + await g.run(() => { const d = document.querySelector('[data-test="dialog"]'); return d && d.offsetHeight ? d.dataset.testScreen : 'none'; }) + ')')); };
   await moves('the week runs and the auto-clicker clicks');
   // A held press on a Construction Job, and an ability fired by its key while it is down.
   const p = await g.run(() => { const e = document.querySelector('#col-construction .job[data-job]'), r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
@@ -7797,7 +7877,7 @@ flows['robot-shots'] = async function (env) {
   await g.page.screenshot(file('robot-spots')); fs.rmSync(dir, { recursive: true });
 };
 flows['robot-shots'].timeout = 120000;
-const DEFAULT_ORDER = ['ability-freeze', 'ability-skip', 'ability-low-motion', 'ability-effects-1', 'ability-effects-2', 'ability-effects-3', 'phone-ability-effects-1', 'phone-ability-effects-2', 'phone-ability-effects-3', 'unit-tests', 'load', 'new-run', 'follow-up', 'press-counts', 'phone-press-counts-320', 'phone-press-counts-375', 'phone-press-counts-390', 'phone-press-counts-412', 'job-tiles-1440', 'job-tiles-1366', 'job-tiles-1101', 'job-tiles-800', 'job-tiles-320', 'job-tiles-375', 'job-tiles-390', 'job-tiles-412', 'job-escalation-1440', 'job-golden-1440', 'job-escalation-1101', 'job-golden-1101', 'job-escalation-320', 'job-golden-320', 'job-escalation-375', 'job-golden-375', 'job-escalation-390', 'job-golden-390', 'job-escalation-412', 'job-golden-412', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'queue-fit', 'many-slots', 'save-week-close', 'save-19-year', 'save-20-year', 'year2-board', 'intake-pad', 'intake-pad-phone', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-rings-1440', 'tree-rings-390', 'tree-split', 'tree-split-hold', 'save-21-year', 'save-22-holding', 'save-24-abilities', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
+const DEFAULT_ORDER = ['ability-freeze', 'ability-skip', 'ability-low-motion', 'ability-effects-1', 'ability-effects-2', 'ability-effects-3', 'phone-ability-effects-1', 'phone-ability-effects-2', 'phone-ability-effects-3', 'phone-second-look-text', 'tree-ability-outline', 'unit-tests', 'load', 'new-run', 'follow-up', 'press-counts', 'phone-press-counts-320', 'phone-press-counts-375', 'phone-press-counts-390', 'phone-press-counts-412', 'job-tiles-1440', 'job-tiles-1366', 'job-tiles-1101', 'job-tiles-800', 'job-tiles-320', 'job-tiles-375', 'job-tiles-390', 'job-tiles-412', 'job-escalation-1440', 'job-golden-1440', 'job-escalation-1101', 'job-golden-1101', 'job-escalation-320', 'job-golden-320', 'job-escalation-375', 'job-golden-375', 'job-escalation-390', 'job-golden-390', 'job-escalation-412', 'job-golden-412', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'queue-fit', 'many-slots', 'save-week-close', 'save-19-year', 'save-20-year', 'year2-board', 'intake-pad', 'intake-pad-phone', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-rings-1440', 'tree-rings-390', 'tree-split', 'tree-split-hold', 'save-21-year', 'save-22-holding', 'save-24-abilities', 'save-24-first', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
   'start-first', 'start-continue', 'start-newrun', 'start-replace', 'start-play-seed', 'start-skip', 'start-popups', 'start-menu', 'start-menu-import',
   'cut-corners', 'messages-no-push', 'one-line-labels', 'hover-and-speeds', 'step1-fixes', 'phone-step1-fixes', 'popup-scrollbar', 'special-jobs', 'special-rework', 'phone-special', 'hold-mouse', 'hold-enter', 'hold-space', 'hold-finger-390', 'hold-finger-320', 'hold-special', 'hold-numbers-1440', 'hold-numbers-1101', 'hold-numbers-390', 'hold-numbers-320', 'job-info', 'robot-outline', 'robot-spots-1440', 'robot-spots-390', 'robots-1440', 'robots-1366', 'robots-1101', 'robots-800', 'robots-390', 'robots-320', 'robots-live-1440', 'robots-live-390', 'robots-low-motion', 'phone-second-finger', 'escalation-look', 'escalation-narrow', 'escalation-pile', 'phone-escalation', 'phone-escalation-2', 'golden-look', 'golden-narrow', 'phone-golden', 'phone-golden-2', 'rework-look', 'rework-sizes', 'phone-rework', 'phone-rework-2'];
 // Opt-in (17.0 step 7; not in the default run): draft-fit (about 7 minutes; run it when card layouts change and once before a

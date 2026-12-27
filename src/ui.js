@@ -4884,8 +4884,11 @@
     // selected node: one boundary per line round the first upgrades (the ones its levels raise). Behind the lines, shapes
     // and labels.
     (TR.raisedBounds(stage, L.kind, sel) || []).forEach(function (b) {
-      raised += '<g class="tt-raised" data-test="tree-raised" data-raised="' + b.ids.join(' ') + '" aria-hidden="true"><path class="tt-band" d="' + b.path + '"/></g>';
+      raised += '<g class="tt-raised" data-test="tree-raised" data-raised="' + b.ids.join(' ') + '" aria-hidden="true"><path class="tt-tint" d="' + b.path + '"/><path class="tt-band" mask="url(#tt-gaps)" d="' + b.path + '"/></g>';
     });
+    // The dashes stop a little before every label they would meet, and go on after it.
+    if (raised) raised = '<mask id="tt-gaps" maskUnits="userSpaceOnUse" x="' + L.x0 + '" y="' + L.y0 + '" width="' + L.w + '" height="' + L.h + '"><rect x="' + L.x0 + '" y="' + L.y0 + '" width="' + L.w + '" height="' + L.h + '" fill="#fff"/>' +
+      TR.raisedGaps(stage, L.kind, sel).map(function (b) { return '<rect x="' + b[0] + '" y="' + b[1] + '" width="' + (b[2] - b[0]) + '" height="' + (b[3] - b[1]) + '" rx="2"/>'; }).join('') + '</mask>' + raised;
     const cp = TR.caps(stage, L.kind, sel);
     if (cp) {
       if (cp.label) {

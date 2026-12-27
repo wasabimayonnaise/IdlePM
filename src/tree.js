@@ -932,7 +932,7 @@
   // it widens by the splitter's radius in one step (an even distance from both legs). Built from the drawing's own lines,
   // so it follows any route, diagonals included. The node's boundaries (one per line) may touch, never overlap (checked on
   // all ten maps for 15.3). Nothing on the map moves for it: where its edge meets a label, the label's text knocks the
-  // dashes out (ui.js, styles.css .tt-raising); CAPS +3 keeps clear of it (caps). It carries no tag: the details panel
+  // dashes out (raisedGaps); CAPS +3 keeps clear of it (caps). It carries no tag: the details panel
   // lists what is raised. Sizes are map units (desktop: about CSS px).
   const BAND = { d: 18, r: 8, clear: 3 };
   // The boundary of a selected triangle or node and the rings round it (SEL_RING, FOCUS_RING above): the boundary starts outside both (except where the splitter
@@ -1242,6 +1242,17 @@
       return { ids: g.ids, line: g.line, path: g.loops.map(function (lp) { return lp.d; }).join(' '), loops: g.loops.map(function (lp) { return lp.outline; }) };
     }));
   }
+  // Where a boundary's dashes stop for a selection's labels: every row of text, GAP_PX of clear space round it as rendered
+  // (names, levels, line names, small notes and CAPS +3), as boxes in map units.
+  const GAP_PX = 5;
+  function raisedGaps(stage, kind, sel) {
+    const L = layout(stage, kind), g = GAP_PX / (L.scale || 1), r2 = function (v) { return Math.round(v * 100) / 100; };
+    return [].concat.apply([], drawingOf(stage, kind, sel).labels.map(function (l) {
+      const nd = L.nodes[l.id], bold = nd && (l.id === sel || BY_ID[l.id].kind === 'start');
+      const rows = bold ? rowsOf(Object.assign({}, nd.label, { lines: nd.label.lines.map(function (n) { return Object.assign({}, n, { kind: n.kind === 'name' ? 'bold' : n.kind }); }) }), L.k) : l.rows || [l.ink || l.box];
+      return rows.map(function (b) { return [r2(b[0] - g), r2(b[1] - g), r2(b[2] + g), r2(b[3] + g)]; });
+    }));
+  }
   // The drawing with the estimated label boxes (the browser test measures the real ones), drafting details included.
   // Splitters are shapes too. gap: the least gap between two labels, in map units. sel: a selected unlock whose CAPS +3
   // label and leader line join the drawing.
@@ -1306,6 +1317,7 @@
   // levels already bought (the Build 14 save migration refunds removed levels at this plain price).
   function price(state, id, lv, plain) {
     const n = BY_ID[id], c = cfg(state);
+    if (n.effect.type === 'ability') return AN.value(state, n.effect.id, 'price');
     if (n.fixedPrice) return n.fixedPrice;
     const g = plain ? 1 : Math.pow(c.ownedGrowth || 1, bought(state));
     if (n.kind === 'start') return round(state, c.startCost * Math.pow(c.startGrowth || 1, lv) * g);
@@ -1317,7 +1329,6 @@
   // Check-In Radio, to use it or to raise it.
   function needsMet(state, id) { const n = BY_ID[id]; return !n.needs || owned(state, n.needs) || owned(state, id); }
   // 'owned' (a triangle bought, or anything else at its level cap), 'buyable' (its next level can be bought now, bank
-    if (n.effect.type === 'ability') return AN.value(state, n.effect.id, 'price');
   // permitting), 'locked' (needs the unlock before it).
   function status(state, id) {
     if (!needsMet(state, id)) return 'locked';
@@ -1451,7 +1462,7 @@
     create: create, level: level, owned: owned, cap: cap, cost: cost, price: price, status: status, canBuy: canBuy, buy: buy, count: count,
     needsMet: needsMet, bought: bought, levelText: levelText,
     value: value, ownedOf: ownedOf, any: any, bySize: bySize, effectText: effectText, detailsText: detailsText, endLevel: endLevel, END_OF: END_OF,
-    ROUTES: ROUTES, layout: layout, caps: caps, raiseOf: raiseOf, capsText: capsText, raisedBounds: raisedBounds, BAND: BAND, SEL_RING: SEL_RING, FOCUS_RING: FOCUS_RING, INK: INK, SIDE_GAP: SIDE_GAP, sideGap: sideGap, ringGap: ringGap, splitter: splitter, segmentsOf: segmentsOf, shapesOf: shapesOf, checkDrawing: checkDrawing, drawingOf: drawingOf,
+    ROUTES: ROUTES, layout: layout, caps: caps, raiseOf: raiseOf, capsText: capsText, raisedBounds: raisedBounds, raisedGaps: raisedGaps, BAND: BAND, SEL_RING: SEL_RING, FOCUS_RING: FOCUS_RING, INK: INK, SIDE_GAP: SIDE_GAP, sideGap: sideGap, ringGap: ringGap, splitter: splitter, segmentsOf: segmentsOf, shapesOf: shapesOf, checkDrawing: checkDrawing, drawingOf: drawingOf,
     textWidth: textWidth, wrapName: wrapName, routeOf: function (stage) { return ROUTES[stage].route; }, WIDE_AREA: WIDE_AREA, NAME_PX: NAME_PX, NODE: NODE
   };
 });
