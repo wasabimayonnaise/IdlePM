@@ -16,7 +16,7 @@
   // Passings per remaining work day (current stage + Construction/Activation still ahead), highest first.
   function density(job) {
     let ahead = 0;
-    if (job.cur) ahead = job.work.construction.reduce(function (s, x) { return s + x; }, 0) + job.work.activation.reduce(function (s, x) { return s + x; }, 0);
+    if (job.cur) ahead = job.work.construction.reduce(function (s, x) { return s + x; }, 0) * (job.buildShare || 1) + job.work.activation.reduce(function (s, x) { return s + x; }, 0);
     else if (job.stage === 'construction') ahead = job.work.activation.reduce(function (s, x) { return s + x; }, 0);
     return job.passings / (remainingWork(job) + ahead);
   }
@@ -287,15 +287,17 @@
   const HOLD_WAY = ['construction-start', 'construction-check-in-radio', 'construction-steady-hand'];
   // The ways of buying that go by the milestone (23.0). necks: how often each milestone was the bottleneck (the board's own,
   // E.bottleneck) since the last close; the most often comes first, one that never was keeps its place in the line.
-  // 'auto', automation first: the first level of every milestone's auto-clicker (with the node before it), in that order; then
-  // Steady Hand; then Next in Line; then sensible upgrades for the bottleneck. 'auto-v1': the same without Next in Line.
+  // 'auto', automation first (24.0's order): the first level of two auto-clickers (each with the node before it), those of the two
+  // commonest bottlenecks; then the first ability of the commonest one's board, with the unlocks before it; then the other three
+  // auto-clickers; then Steady Hand; then Next in Line; then sensible upgrades for the bottleneck, where an ability is a sensible
+  // unlock too until three are owned (there are three slots).
+  // 'auto-robots', the order until then: all five auto-clickers first, then the first ability, then the same.
+  // 'auto-plain': as 'auto-robots' without any ability (automation first as 23.0 measured it). 'auto-v1': that without Next in Line.
   // 'board-<milestone>': in Year 1 only sensible upgrades of that board, but no auto-clicker (line D), so that the boards
-  // compare with 'auto'; from Year 2 on for the bottleneck, auto-clickers too.
+  // compare with 'auto-plain'; from Year 2 on for the bottleneck, auto-clickers too.
   // Sensible: the cheapest that can be bought of the unlocks that get work done faster, one level at a time. Nothing is planned: no
   // saving for a dear one, no issue or pay upgrade, no draft or token end. Too dear: the bank waits for the next close.
   const SENSIBLE = ['speed', 'click', 'slot', 'housings', 'aged', 'closeout', 'intakePad', 'intakeFill', 'sameHub', 'typical', 'hubBatch', 'standingPermit', 'mobilized'];
-  // 'auto-ab' (24.0): as 'auto', and right after the five auto-clickers the first ability of the most common bottleneck's board,
-  // with the unlocks before it; from then on an ability is a sensible unlock too, until three are owned (there are three slots).
   const FIRST_ABILITY = { ce: 'forecast', design: 'reroute', permit: 'pre-submittal-meeting', construction: 'spare-crew', activation: 're-splice' };
   const abilitiesOwned = function (E, s) { return E.abilities.LIST.filter(function (a) { return E.abilityOwned(s, a.id); }).length; };
   const SENSIBLE_AUTO = ['auto', 'autoWeight', 'autoSecond', 'autoRate', 'autoAll'];
@@ -312,9 +314,13 @@
     const T = E.tree, bought = [], order = byNeck(E, necks || {}), board = /^board-/.test(mode) && s.year === 1 ? mode.slice(6) : null;
     const wants = function () {
       if (board) return nextSensible(E, s, board, false);
-      const ab = mode === 'auto-ab';
-      if (mode === 'auto' || mode === 'auto-v1' || ab) {
-        const way = [].concat.apply([], order.map(function (st) { return [st + '-start', T.nodes(st).find(function (n) { return n.effect.type === 'auto'; }).id]; })).concat(ab && !abilitiesOwned(E, s) ? wayTo(E, s, E.abilities.get(FIRST_ABILITY[order[0]]).node) : [], HOLD_WAY, mode === 'auto-v1' ? [] : ['construction-next-in-line']);
+      const ab = mode === 'auto' || mode === 'auto-robots';
+      if (ab || mode === 'auto-plain' || mode === 'auto-v1') {
+        const robots = order.map(function (st) { return [st + '-start', T.nodes(st).find(function (n) { return n.effect.type === 'auto'; }).id]; }), have = robots.filter(function (w) { return T.owned(s, w[1]); }).length;
+        const first = ab && !abilitiesOwned(E, s) ? [wayTo(E, s, E.abilities.get(FIRST_ABILITY[order[0]]).node)] : [];
+        // Two in all before the ability, whichever they were: the bottleneck may have changed since the last close.
+        const todo = robots.filter(function (w) { return !T.owned(s, w[1]); }), n = mode === 'auto' ? Math.max(0, 2 - have) : todo.length;
+        const way = [].concat.apply([], todo.slice(0, n).concat(first, todo.slice(n))).concat(HOLD_WAY, mode === 'auto-v1' ? [] : ['construction-next-in-line']);
         const id = way.find(function (x) { return !T.owned(s, x); });
         if (id) return id;
       }
@@ -403,7 +409,7 @@
     // to click, they hold a normal Job instead; the other spells are the distracted player's). When the held Job leaves, they
     // press the next one `find` ms later, unless Next in Line moves on by itself.
     holding: { rate: 4, special: 0.5, other: 0.25, find: 600, hold: 0.6 },
-    // 23.0, how the game's owner plays (with tree: 'auto'), the player win-rate targets are measured on: taps a lot at first and less
+    // 23.0, how the game's owner plays (with tree: 'auto'; until 24.0 'auto-plain'), the player win-rate targets are measured on: taps a lot at first and less
     // as the robots take over (OWNER). Its spells come from the distracted player's dice, so with no auto-clicker it plays as that one
     // does. It gives Special Jobs and Reworks the time the distracted player does, however little it taps: in a spell for Special Jobs
     // it taps one that is there, and otherwise rests, or holds a normal Job.

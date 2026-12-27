@@ -6,6 +6,7 @@
 //   22.0-mid-year.json  Release 22.0, seed 4, the middle of Week 14, with Check-In Radio but no holding upgrade
 //   22.0-abilities-mid-year.json, 23.0-abilities-mid-year.json  Releases 22.0 and 23.0, the same week, with three of the old
 //               abilities fired by their keys on Monday: Spare Crew (running), Pre-Submittal Meeting (armed), Forecast (recharging)
+//   24.0-first-mid-year.json  Release 24.0 as it was before its balance pass, the same week and keys (Spare Crew running, for a week then)
 //   22.0-holding-mid-year.json  The same as 22.0's with Steady Hand (level 2) and Next in Line, and no Check-In Radio (see gift below)
 // It takes that release's files out of git (into a temporary folder), opens the page in headless Firefox and plays it with
 // its own buttons and clock (a wall clock that runs quickly): the first card in every draft, Safe on every issue, no Follow
@@ -13,7 +14,7 @@
 //
 // A hand-test save should come from the page like this, not from the engine alone: the page has settings of its own.
 //
-// Usage: node tests/make-page-save.js <19.0|20.0|21.0|22.0|22.0-holding|22.0-abilities|23.0-abilities> [output file]   (needs Firefox, git and the full history; 2 to 4 minutes)
+// Usage: node tests/make-page-save.js <19.0|20.0|21.0|22.0|22.0-holding|22.0-abilities|23.0-abilities|24.0-first> [output file]   (needs Firefox, git and the full history; 2 to 4 minutes)
 'use strict';
 const fs = require('fs'), os = require('os'), path = require('path');
 const { execFileSync } = require('child_process');
@@ -36,7 +37,9 @@ const ROOT = path.join(__dirname, '..'), RELEASES = {
   '22.0': { commit: '3f6a447', seed: 4, week: 14, buy: ['construction-start', 'construction-check-in-radio'] },
   // The old abilities, before 24.0 (the bank gets `gift` here too); `fire`: how many ability keys are pressed on Monday.
   '22.0-abilities': { commit: '3f6a447', seed: 4, week: 14, gift: 200000, buy: ABILITIES, fire: 3 },
-  '23.0-abilities': { commit: '9784de1', seed: 4, week: 14, gift: 200000, buy: ABILITIES, fire: 3 }
+  '23.0-abilities': { commit: '9784de1', seed: 4, week: 14, gift: 200000, buy: ABILITIES, fire: 3 },
+  // 24.0 before its abilities were balanced (never released): Spare Crew ran for a week, one growth value for every year.
+  '24.0-first': { commit: 'd41076f', seed: 4, week: 14, gift: 200000, buy: ABILITIES, fire: 3 }
 };
 const NAME = process.argv[2], R = RELEASES[NAME];
 if (!R) { console.error('Usage: node tests/make-page-save.js <' + Object.keys(RELEASES).join('|') + '> [output file]'); process.exit(1); }
@@ -87,6 +90,7 @@ async function main() {
       while (runs && s.week === WEEK && fired < (R.fire || 0)) {
         await page.js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: '${++fired}', bubbles: true }))`);
         await sleep(300);
+        await until(() => page.js(`!document.querySelector('[data-test="ability-fx"]')`), 'the effect to end'); // 24.0: the week stands still for it
         console.log('key ' + fired + ': ' + await page.js(`document.querySelectorAll('[data-test="ability-slot"]')[${fired - 1}].getAttribute('aria-label')`));
       }
       await page.js('window.__add = ' + (!runs ? 0 : s.week === WEEK ? 1500 : 7000));

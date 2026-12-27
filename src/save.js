@@ -514,10 +514,12 @@
     // Test builds of 22.0 before release: a held click was worth a whole one, and later years grew by 21%.
     if (isObj(s.config.hold) && s.config.hold.heldClickWorth === undefined) {
       s.config.hold.heldClickWorth = CFG.hold.heldClickWorth;
-      if (isObj(s.config.years) && s.config.years.passingsGrowth === 1.21) s.config.years.passingsGrowth = CFG.years.passingsGrowth;
+      if (isObj(s.config.years) && s.config.years.passingsGrowth === 1.21) s.config.years.passingsGrowth = CFG.years.passingsGrowth.slice();
     }
     // 22.0's yearly growth, 23.5%: the year under way keeps its Jobs, the next ones grow as a new run's do (as 22.0 did with 21.0's).
-    if (isObj(s.config.years) && s.config.years.passingsGrowth === 1.235) s.config.years.passingsGrowth = CFG.years.passingsGrowth;
+    // 24.0: a value for each year. The releases' own single value (23.5%, and 26% in 23.0) becomes the new ones; any other is kept for every year.
+    const y = s.config.years, g = isObj(y) && y.passingsGrowth;
+    if (typeof g === 'number') y.passingsGrowth = g === 1.235 || g === 1.26 ? CFG.years.passingsGrowth.slice() : [g, g, g];
     if (s.rng.special === undefined) s.rng.special = E.specialSeed(s.seeds);
     if (s.special) return;
     s.special = E.newSpecial();
@@ -554,7 +556,7 @@
     check(typeof s.bonusBank === 'number' && isFinite(s.bonusBank) && s.bonusBank >= 0, 'the bonus bank is invalid');
     check(Array.isArray(s.pastYears), 'the past years are missing');
     check(isObj(c.followUp) && typeof c.followUp.workDaysPerClickAt1x === 'number' && isObj(c.years) &&
-      ['goalGrowth', 'jobsGrowth', 'passingsGrowth'].every(function (k) { return c.years[k] > 0; }), 'the rules (config) are incomplete');
+      ['goalGrowth', 'jobsGrowth'].every(function (k) { return c.years[k] > 0; }) && Array.isArray(c.years.passingsGrowth) && c.years.passingsGrowth.length > 0 && c.years.passingsGrowth.every(function (g) { return g > 0; }), 'the rules (config) are incomplete');
     const pad = c.intakePad, most = TR.node('ce-intake-calls').maxLevel;
     check(isObj(pad) && isInt(pad.clicks, 1) && pad.fillDays > 0 && Array.isArray(pad.levels) && pad.levels.length >= most && pad.levels.every(function (l) { return isObj(l) && isInt(l.jobs, 1) && isInt(l.weeks, 1); }) &&
       isObj(s.intake) && typeof s.intake.meter === 'number' && s.intake.meter >= 0 && s.intake.meter <= pad.clicks && isInt(s.intake.nextId, 1) &&
@@ -583,7 +585,8 @@
     check(isObj(ab) && Array.isArray(ab.slots) && ab.slots.length === E.abilities.SLOTS && ab.slots.every(function (id) { return id === null || known(id); }) &&
       ab.slots.filter(Boolean).length === new Set(ab.slots.filter(Boolean)).size && isObj(ab.readyAt) && Object.keys(ab.readyAt).every(known) &&
       isInt(ab.splits, 0) && Array.isArray(ab.effects) && ab.effects.every(function (fx) { return isObj(fx) && known(fx.id) && typeof fx.from === 'number' && typeof fx.until === 'number' && Array.isArray(fx.targets); }) &&
-      Array.isArray(ab.log) && isObj(ab.auto) && typeof ab.auto.next === 'number' && isObj(ab.auto.count), 'the abilities are invalid');
+      Array.isArray(ab.log) && isObj(ab.auto) && typeof ab.auto.next === 'number' && isObj(ab.auto.count) &&
+      (s.abilityPay === undefined || (Array.isArray(s.abilityPay) && s.abilityPay.every(function (p) { return isObj(p) && known(p.ability) && isInt(p.amount, 0) && isInt(p.jobs, 0); }))), 'the abilities are invalid');
     check(!s.undo || (isObj(s.undo) && isObj(s.undo.jobs)), 'the last issue\'s effects are invalid');
     const plan = function (p) { return p === null || (isObj(p) && isInt(p.week, 1) && isInt(p.year, 1) && (p.atMs === null || typeof p.atMs === 'number')); };
     check(plan(s.nextIssuePlan) && plan(s.weekPlan) && (s.issuePlan === null || (isObj(s.issuePlan) && typeof s.issuePlan.atMs === 'number')), 'the issue plan is invalid');

@@ -957,7 +957,7 @@
       if (stageId === 'permit') { delete job.permitBack; delete job.permitWas; }
     } else {
       job.cur = null;
-      job.h = job.work[stageId].map(function (w, i) { const add = extra + (i === 0 ? once : 0); return { work: w + add, progress: 0, active: false, done: false, issue: add }; });
+      job.h = job.work[stageId].map(function (w, i) { const add = extra + (i === 0 ? once : 0); return { work: w * buildShare(job, stageId) + add, progress: 0, active: false, done: false, issue: add }; });
       // Material Stockpile: a Job arriving in the milestone starts its first housing part done (at most 95%).
       const fd = cardEffects(state, 'onEnter', 'firstDone', stageId, job);
       if (fd.length && job.h.length) {
@@ -1338,10 +1338,10 @@
       job.clearedWeek = state.week;
       // Ability Launch Party: Jobs clearing while it runs deliver more raw passings (added like the tree's).
       const party = abilityRunning(state, 'launch-party');
-      if (party) { job.launchParty = AB.get('launch-party').pct; party.targets.push(job.id); jobNote(job, 'Launch Party +' + job.launchParty + '% raw passings'); }
-      if (job.treeRaw || job.launchParty || job.cardRaw) {
+      if (party) { job.launchParty = AB.num(state, 'launch-party', 'pct'); party.targets.push(job.id); jobNote(job, 'Launch Party +' + job.launchParty + '% raw passings'); }
+      if (job.treeRaw || job.launchParty || job.reSplice || job.cardRaw) { // all of them add up
         const sum = function (o) { return Object.keys(o || {}).reduce(function (a, k) { return a + o[k]; }, 0); };
-        const pct = sum(job.treeRaw) + sum(job.cardRaw) + (job.launchParty || 0);
+        const pct = sum(job.treeRaw) + sum(job.cardRaw) + (job.launchParty || 0) + (job.reSplice || 0);
         job.extraRaw = Math.round(job.passings * pct / 100);
       }
       // Rounded so float drift between tick sizes can't reorder the scoring tie-breaker.
@@ -3600,6 +3600,11 @@
     }));
     delete state.cardPay;
     delete state.issuePay;
+    // Pre-Submittal Meeting pays for each Job it approved.
+    (state.abilityPay || []).forEach(function (p) {
+      out.push({ ability: p.ability, stage: true, label: AB.get(p.ability).name + ' +' + p.amount, applied: true, amount: p.amount, reason: p.jobs + (p.jobs === 1 ? ' Job approved' : ' Jobs approved') });
+    });
+    delete state.abilityPay;
     return out;
   }
   // Tribal Knowledge at the week's end: +1 week (up to its cap) when the week had no issue in its milestone. (Standard
@@ -4250,8 +4255,13 @@
   }
   // What a year's scheduled Jobs add up to.
   function yearTotal(state, year) {
-    return Math.round(state.config.jobRules.total * Math.pow(state.config.years.passingsGrowth, (year || state.year) - 1));
+    let grown = 1;
+    for (let y = 2; y <= (year || state.year); y++) grown *= growthInto(state, y);
+    return Math.round(state.config.jobRules.total * grown);
   }
+  // How many times the passings of the year before a year brings: one value into Year 2, one into Year 3, the last one into
+  // every later year.
+  function growthInto(state, year) { const g = state.config.years.passingsGrowth; return g[Math.min(year - 2, g.length - 1)]; }
   // The twelve monthly goals scaled to a new year goal, keeping their shape: each scaled and rounded to roundTo, then the
   // largest month takes the rounding difference so they add up to the year goal exactly.
   function scaledMonthTargets(state, goal) {
@@ -4362,10 +4372,18 @@
   }
   // Spare Crew: every Job in Construction is worked on at once, also one that arrives while it runs.
   function allCrews(state, stageId) { return stageId === 'construction' && !!abilityRunning(state, 'spare-crew'); }
-  function abilityRate(state, stageId) { return stageId === 'construction' && abilityRunning(state, 'night-shift') ? AB.get('night-shift').mult : 1; }
+  // Forecast speeds up every milestone. In Construction Night Shift and Blanket Permit do not add up: the faster one counts.
+  function buildSpeed(state) { // { id, mult }: the one that counts, or null
+    return ['night-shift', 'blanket-permit'].filter(function (id) { return abilityRunning(state, id); })
+      .map(function (id) { return { id: id, mult: AB.num(state, id, 'mult') }; }).sort(function (a, b) { return b.mult - a.mult; })[0] || null;
+  }
+  function abilityRate(state, stageId) {
+    const b = stageId === 'construction' ? buildSpeed(state) : null;
+    return (b ? b.mult : 1) * (abilityRunning(state, 'forecast') ? 1 + AB.num(state, 'forecast', 'pct') / 100 : 1);
+  }
   function abilityOwned(state, id) { const a = AB.get(id); return !!a && T.owned(state, a.node); }
   function slotOf(state, id) { return state.abilities ? state.abilities.slots.indexOf(id) : -1; }
-  function startCooldown(state, id) { state.abilities.readyAt[id] = gameWeeks(state) + AB.get(id).every; }
+  function startCooldown(state, id) { state.abilities.readyAt[id] = gameWeeks(state) + AB.num(state, id, 'every'); }
   function cooldownLeft(state, id) {
     const r = state.abilities && state.abilities.readyAt[id];
     return r === undefined ? 0 : Math.max(0, r - gameWeeks(state));
@@ -4383,6 +4401,18 @@
   // Every Job in a milestone, working or waiting. An Escalation is left alone by everything that finishes, moves, splits or
   // changes Jobs; a Golden Job is a Job like any other and keeps the bonus it has earned.
   function abilityJobs(state, stageId) { return stageJobs(state, stageId).filter(function (j) { return !isBoss(j); }); }
+  // Reroute and Node Split: a Job needs only a share of its own Construction work (job.buildShare, never under LEAST_WORK of
+  // it). Work an issue added is not cut. A Job sent back from Construction keeps its place there: what is still to do of its
+  // own work shrinks now, by the same share.
+  function buildShare(job, stageId) { return stageId === 'construction' && job.buildShare || 1; }
+  function lessBuilding(job, share) {
+    const was = job.buildShare || 1, now = Math.max(Math.min(was, AB.LEAST_WORK), was * share), f = now / was, p = (job.parked || {}).construction;
+    job.buildShare = now;
+    (p ? p.h || [] : []).filter(function (h) { return !h.done; }).forEach(function (h) {
+      const own = h.work - (h.issue || 0), did = Math.min(own, h.progress), over = h.progress - did;
+      h.work = own * f + (h.issue || 0); h.progress = did * f + over;
+    });
+  }
   function openUnits(job) { return job.cur ? [job.cur] : (job.h || []).filter(function (h) { return !h.done; }); }
   function jobIssueLeft(job) { return openUnits(job).reduce(function (a, u) { return a + issueLeft(u); }, 0); }
   // These Jobs finish the milestone they are in now, by its normal end (completeUnits): sign-off pay, cards, reveals and notes.
@@ -4552,7 +4582,7 @@
     if (a.kind === 'loss') return wait('ON A LOSS', 'Offered on the result of any lost Risky roll.');
     if (['ready', 'running'].indexOf(state.phase) < 0 || state.issue) return { ok: false, code: 'closed', reason: 'WEEK CLOSED', why: 'Abilities fire before a week starts or while it runs.' };
     if (ON_JOBS.indexOf(id) >= 0 && !abilityJobs(state, a.stage).length) return wait('NO JOBS HERE', 'No Job it can change is in ' + STAGE_WORD[a.stage] + '.');
-    if (id === 'redesign' && !abilityJobs(state, a.stage).some(function (j) { return passingChange(state, j, a.pct).total > j.passings; })) return wait('JOBS AT THE LIMIT', 'Every Job in Design is as large as a Job can be.');
+    if (id === 'redesign' && !abilityJobs(state, a.stage).some(function (j) { return passingChange(state, j, AB.num(state, id, 'pct')).total > j.passings; })) return wait('JOBS AT THE LIMIT', 'Every Job in Design is as large as a Job can be.');
     if (id === 'fast-resubmit' && !sentJobs(state).length) return wait('NOTHING SENT BACK', 'No Job is on its way back.');
     if (id === 'rollback' && !undoSteps(state).length) return wait('NOTHING TO UNDO', 'The last issue left nothing to undo.');
     if (id === 'emergency-locate' && !troubles(state)) return wait('NOTHING TO CLEAR', 'No issue is slowing anything down, and no Job has work an issue added.');
@@ -4568,9 +4598,10 @@
     if (!c.ok) return { ok: false, reason: c.why, code: c.code };
     const a = AB.get(id), ab = state.abilities, now = gameWeeks(state), here = abilityJobs(state, a.stage);
     const jobs = function (n) { return n + (n === 1 ? ' Job' : ' Jobs'); };
-    let targets = here.map(function (j) { return j.id; }), text = a.text, copies = {}, gain = {};
+    let targets = here.map(function (j) { return j.id; }), text = AB.text(state, id), line = AB.sub(state, id), copies = {}, gain = {};
     startCooldown(state, id);
-    if (a.weeks) ab.effects = ab.effects.filter(function (x) { return x.id !== id; }).concat([{ id: id, stage: a.stage, from: now, until: now + a.weeks, targets: [] }]);
+    const runs = AB.num(state, id, 'days') / DAYS, num = function (k) { return AB.num(state, id, k); };
+    if (runs) ab.effects = ab.effects.filter(function (x) { return x.id !== id; }).concat([{ id: id, stage: a.stage, from: now, until: now + runs, targets: [] }]);
     switch (id) {
       case 'forecast': {
         // This week's issue, if it is still to come, and the coming week's (planned a week ahead); later plans meet it as they are made.
@@ -4584,36 +4615,57 @@
         break;
       }
       case 'node-split':
+        here.forEach(function (j) { lessBuilding(j, num('work')); }); // the copies too
         here.slice().reverse().forEach(function (j) { copies[j.id] = splitJob(state, j).id; });
-        text = jobs(here.length) + ' became ' + here.length * 2;
+        text = AB.words(state, id, jobs(here.length) + ' became ' + here.length * 2 + ', each with {work} the Construction work');
+        line = AB.words(state, id, jobs(here.length) + ' became ' + here.length * 2 + ' · {work} the build work');
         break;
       case 'reroute':
-        here.forEach(function (j) { j.reroute = true; });
+        here.forEach(function (j) { j.reroute = true; lessBuilding(j, num('work')); });
         finishNow(state, here, 'Reroute, straight to Construction');
         here.forEach(function (j) {
           ['reroute', 'permitKept', 'permitBack', 'permitWas'].forEach(function (k) { delete j[k]; });
           if (j.redo) delete j.redo;
           if (j.extra.permit) j.extra.permit = 0;
         });
-        text = jobs(here.length) + ' skipped Permitting';
+        text = AB.words(state, id, jobs(here.length) + ' skipped Permitting and ' + (here.length === 1 ? 'needs' : 'need') + ' {work} the Construction work');
+        line = AB.words(state, id, jobs(here.length) + (here.length === 1 ? ' skips' : ' skip') + ' Permitting · {work} the work');
         break;
       case 'redesign':
         here.forEach(function (j) {
           const before = j.passings;
-          setPassings(state, j, a.pct);
+          setPassings(state, j, num('pct'));
           gain[j.id] = j.passings - before;
           jobNote(j, 'Redesign +' + gain[j.id] + ' passings');
         });
-        text = jobs(here.length) + ', +' + here.reduce(function (n, j) { return n + gain[j.id]; }, 0) + ' passings';
+        text = line = jobs(here.length) + ', +' + here.reduce(function (n, j) { return n + gain[j.id]; }, 0) + ' passings';
         break;
-      case 'pre-submittal-meeting': finishNow(state, here, 'Pre-Submittal Meeting, approved'); text = jobs(here.length) + ' approved'; break;
-      case 'blanket-permit': finishNow(state, here, 'Blanket Permit, approved'); if (here.length) text = jobs(here.length) + ' approved, open for a week'; break;
-      case 're-splice': finishNow(state, here, 'Re-Splice, finished'); text = jobs(here.length) + ' finished'; break;
+      case 'pre-submittal-meeting': {
+        const pay = here.length * num('pay');
+        finishNow(state, here, 'Pre-Submittal Meeting, approved');
+        (state.abilityPay = state.abilityPay || []).push({ ability: id, amount: pay, jobs: here.length });
+        text = jobs(here.length) + ' approved, +' + pay + ' bonus passings at the end of the week';
+        line = jobs(here.length) + ' approved · +' + pay + ' bonus';
+        break;
+      }
+      case 'blanket-permit':
+        finishNow(state, here, 'Blanket Permit, approved');
+        if (here.length) text = AB.words(state, id, jobs(here.length) + ' approved; for {days} Permitting is open and Construction works at {mult} the speed');
+        if (here.length) line = AB.words(state, id, jobs(here.length) + ' approved · Construction ×{x} · {time}');
+        break;
+      case 're-splice':
+        here.forEach(function (j) { j.reSplice = num('pct'); });
+        finishNow(state, here, 'Re-Splice, finished, +' + num('pct') + '% raw passings');
+        text = AB.words(state, id, jobs(here.length) + ' finished, each with +{pct}% raw passings');
+        line = AB.words(state, id, jobs(here.length) + ' finished · +{pct}% raw passings');
+        break;
       case 'fast-resubmit': {
         const back = sentJobs(state);
         targets = back.map(function (j) { return j.id; });
         back.forEach(function (j) { sendHome(state, j, homeOf(state, j), 'Fast Resubmit'); });
-        text = jobs(back.length) + ' back where ' + (back.length === 1 ? 'it was' : 'they were');
+        finishNow(state, back, 'Fast Resubmit, finished');
+        text = jobs(back.length) + ' back, finished there and moving on';
+        line = jobs(back.length) + ' back · finished · moving on';
         break;
       }
       case 'rollback': {
@@ -4622,7 +4674,7 @@
         steps.forEach(function (x) { x.run(); });
         state.undo = null;
         targets.forEach(function (x) { finishSpent(state, jobById(state, x)); });
-        text = title + ': undone';
+        text = line = title + ': undone';
         break;
       }
       case 'emergency-locate': {
@@ -4630,7 +4682,7 @@
         state.tempMods = state.tempMods.filter(function (m) { return !isTrouble(m); });
         list.forEach(function (j) { clearIssueWork(j); jobNote(j, 'Emergency Locate: issue work cleared'); finishSpent(state, j); });
         targets = list.map(function (j) { return j.id; });
-        text = n + (n === 1 ? ' problem' : ' problems') + ' cleared';
+        text = line = n + (n === 1 ? ' problem' : ' problems') + ' cleared';
         break;
       }
     }
@@ -4639,7 +4691,7 @@
     ab.fired = { id: id, at: now, seq: (ab.fired ? ab.fired.seq : 0) + 1, targets: targets };
     fillSlots(state);
     learnHousings(state);
-    return { ok: true, id: id, targets: targets, text: text + '.', line: text === a.text ? a.sub : text.toUpperCase(), copies: copies, gain: gain };
+    return { ok: true, id: id, targets: targets, text: text + '.', line: line.toUpperCase(), copies: copies, gain: gain };
   }
 
   // ---------- equipping (at a quarter close, like the tree) ----------
@@ -4688,7 +4740,7 @@
     const a = AB.LIST.find(function (x) { return x.kind === 'issue' && slotOf(state, x.id) >= 0; });
     if (!a) return null;
     const left = cooldownLeft(state, a.id), win = issue.options[1].success;
-    return { id: a.id, name: a.name, stage: a.stage, slot: slotOf(state, a.id), every: a.every, card: a.card, ready: left <= EPS, weeksLeft: left, readyIn: AB.weeksText(left),
+    return { id: a.id, name: a.name, stage: a.stage, slot: slotOf(state, a.id), every: AB.num(state, a.id, 'every'), card: a.card, ready: left <= EPS, weeksLeft: left, readyIn: AB.weeksText(left),
       label: win.label, effects: clone(win.effects), consequences: win.consequences.slice() };
   }
   // Settled as the Risky win, bonus included, without a roll.
@@ -4714,7 +4766,7 @@
     const p = state.issue && state.issue.pending;
     if (!p || !p.ability) return null; // no ability: a loss held in a save from before 24.0
     const a = AB.get(p.ability);
-    return { id: a.id, name: a.name, stage: a.stage, slot: p.slot, every: a.every, offer: a.offer, button: a.button };
+    return { id: a.id, name: a.name, stage: a.stage, slot: p.slot, every: AB.num(state, a.id, 'every'), offer: a.offer, button: a.button };
   }
   // The loss becomes the win. outcome.first: the roll as it was lost.
   function useLossAbility(state, nowMs) {
@@ -4735,8 +4787,8 @@
     const id = state.abilities ? state.abilities.slots[slot] : null;
     if (!id) return { slot: slot, empty: true, status: 'empty' };
     const a = AB.get(id), c = abilityCheck(state, id), left = cooldownLeft(state, id), run = abilityRunning(state, id), now = gameWeeks(state);
-    const v = { slot: slot, id: id, name: a.name, stage: a.stage, kind: a.kind, every: a.every, text: a.text, reason: c.reason || 'READY', why: c.why || '',
-      weeksLeft: left, cool: left > EPS ? Math.min(1, left / a.every) : 0 };
+    const v = { slot: slot, id: id, name: a.name, stage: a.stage, kind: a.kind, every: AB.num(state, a.id, 'every'), text: AB.text(state, a.id), reason: c.reason || 'READY', why: c.why || '',
+      weeksLeft: left, cool: left > EPS ? Math.min(1, left / AB.num(state, a.id, 'every')) : 0 };
     v.status = run ? 'running' : c.ok ? 'ready' : c.code === 'cooling' || c.code === 'closed' ? c.code : 'waiting';
     if (run) {
       v.run = { left: run.until - now, total: run.until - run.from, text: round1((run.until - now) * DAYS) + 'd', targets: run.targets.slice() };
@@ -4846,11 +4898,11 @@
     upgradeIssueKinds: upgradeIssueKinds, sendBackWork: sendBackWork, issueSpeed: issueSpeed, issueEffect: issueEffect, issueWarnings: issueWarnings, optionNotes: optionNotes, weekIssues: weekIssues, issueKind: issueKind, NOTES_KEPT: NOTES_KEPT, stopBy: stopBy, describeEffect: describeEffect,
     jobById: jobById, jobView: jobView, whereIs: whereIs, pushDetail: pushDetail, clockView: clockView, monthView: monthView, fiscalYearView: fiscalYearView, monthMet: monthMet,
     // Build 20: how Jobs are made, and what the player may see of one
-    buildSchedule: buildSchedule, scheduledJobs: scheduledJobs, yearTotal: yearTotal, yearCharacter: yearCharacter, madeOf: madeOf, jobKnown: jobKnown, jobSize: jobSize,
+    buildSchedule: buildSchedule, scheduledJobs: scheduledJobs, yearTotal: yearTotal, growthInto: growthInto, yearCharacter: yearCharacter, madeOf: madeOf, jobKnown: jobKnown, jobSize: jobSize,
     totalWeeks: totalWeeks, dayMs: dayMs, weekMs: weekMs, treeWindow: treeWindow, buyUnlock: buyUnlock, tree: T,
     // Build 14: abilities, auto-clickers, issue planning and issue-added work
     abilities: AB, newAbilities: newAbilities, gameWeeks: gameWeeks, planIssue: planIssue, comingPlan: comingPlan, planBase: planBase, withAdds: withAdds, issueTitle: issueTitle, PLAN_DRAWS: PLAN_DRAWS, issueIds: issueIds, issueSeen: issueSeen, issueLeft: issueLeft, jobIssueLeft: jobIssueLeft,
-    abilityCheck: abilityCheck, fireAbility: fireAbility, abilitySlotView: abilitySlotView, abilityRunning: abilityRunning, abilityOwned: abilityOwned,
+    buildSpeed: buildSpeed, abilityCheck: abilityCheck, fireAbility: fireAbility, abilitySlotView: abilitySlotView, abilityRunning: abilityRunning, abilityOwned: abilityOwned,
     cooldownLeft: cooldownLeft, slotOf: slotOf, canEquip: canEquip, equipAbility: equipAbility, unequipAbility: unequipAbility,
     issueAbility: issueAbility, lossOffer: lossOffer, acceptResult: acceptResult, useLossAbility: useLossAbility,
     autoStages: autoStages, autoLineStages: autoLineStages, perkCardsIn: activeCards, cardAutoRate: cardAutoRate, onAutoClick: onAutoClick, dayCount: dayCount, autoRate: autoRate, autoWeight: autoWeight, autoTargets: autoTargets, payMult: payMult, abilityEffects: abilityEffects, abilityJobs: abilityJobs, sentJobs: sentJobs, homeOf: homeOf, undoSteps: undoSteps, troubles: troubles,

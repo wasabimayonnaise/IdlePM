@@ -2617,7 +2617,7 @@
         ? '<div class="next-year" data-test="next-year"><h3>Year ' + (year.year + 1) + '</h3>' +
           '<p>Goal: <b class="gold" data-test="next-year-goal">' + fmt(year.nextGoal) + '</b> raw passings <span class="meta">(' + fmt(year.target) + ' × ' + g.goalGrowth +
           ', rounded to ' + g.roundTo + ')</span></p>' +
-          '<p data-test="next-year-jobs">More work comes in too: ' + pct(g.jobsGrowth) + ' more scheduled Jobs than this year, with ' + pct(g.passingsGrowth) + ' more passings in all.</p>' +
+          '<p data-test="next-year-jobs">More work comes in too: ' + pct(g.jobsGrowth) + ' more scheduled Jobs than this year, with ' + pct(E.growthInto(state, year.year + 1)) + ' more passings in all.</p>' +
           '<p>The twelve monthly goals grow by the same factor. Your bonus bank (<b>' + fmt(state.bonusBank) + '</b>), tokens and unfinished Jobs carry over. ' +
           '<b>Perks reset:</b> every equipped card is cleared, and an opening draft follows, as before Year 1.</p></div>'
         : '<p data-test="project-ended"><b>A missed year ends the Project.</b> A new run starts again at Year 1 with the base goals and an empty bonus bank.</p>';
@@ -2955,11 +2955,19 @@
   let abFlash = {}, abRecent = null, abLogShown = 0, abLogAt = 0, lastAbil = '';
   const anyAbility = function () { return !!state && AB.LIST.some(function (a) { return E.abilityOwned(state, a.id); }); };
   // A short label of a running effect, for the column chip and the phone tab ("×3 · 1.4d").
-  const AB_CHIP = { 'night-shift': '×' + AB.get('night-shift').mult, 'spare-crew': 'ALL CREWS', 'launch-party': '+' + AB.get('launch-party').pct + '% RAW', 'forecast': 'NO ISSUES', 'blanket-permit': 'OPEN' };
+  // An effect that also works in other milestones shows there too: Blanket Permit's speed in Construction (unless Night Shift is
+  // faster) and Forecast's everywhere.
+  function chipWord(id, stageId) {
+    const n = function (k) { return AB.num(state, id, k); }, own = AB.get(id).stage === stageId;
+    if (id === 'forecast') return own ? 'NO ISSUES' : '+' + n('pct') + '%';
+    if (id === 'blanket-permit') { const b = !own && stageId === 'construction' && E.buildSpeed(state); return own ? 'OPEN' : b && b.id === id ? '×' + b.mult : null; }
+    return !own ? null : id === 'night-shift' ? '×' + n('mult') : id === 'spare-crew' ? 'ALL CREWS' : '+' + n('pct') + '% RAW';
+  }
   function runningChips(stageId) {
     const now = E.gameWeeks(state);
-    return E.abilityEffects(state).filter(function (fx) { return fx.stage === stageId && E.abilityRunning(state, fx.id); }).map(function (fx) {
-      return { id: fx.id, name: AB.get(fx.id).name, text: ((fx.until - now) * E.DAYS).toFixed(1) + 'd' };
+    return E.abilityEffects(state).filter(function (fx) { return E.abilityRunning(state, fx.id) && chipWord(fx.id, stageId); })
+      .sort(function (a, b) { return (b.stage === stageId) - (a.stage === stageId); }).map(function (fx) {
+      return { id: fx.id, word: chipWord(fx.id, stageId), name: AB.get(fx.id).name, text: ((fx.until - now) * E.DAYS).toFixed(1) + 'd' };
     });
   }
   // Jobs outlined in the milestone's colour: every active Job in the milestone of a lasting effect and, for a moment, the
@@ -3066,7 +3074,7 @@
     render();
     const to = {};
     r.targets.forEach(function (id) { to[id] = E.jobById(state, id).stage; });
-    ABX.play({ id: v.id, name: a.name, line: r.line, stage: a.stage, before: before, after: tileBoxes(), ids: r.targets, to: to, copies: r.copies, gain: r.gain, area: fxArea, top: $('app').getBoundingClientRect().top });
+    ABX.play({ id: v.id, name: a.name, line: r.line, stage: a.stage, before: before, after: tileBoxes(), ids: r.targets, to: to, copies: r.copies, gain: r.gain, area: fxArea, mult: AB.num(state, v.id, 'mult'), time: AB.words(state, v.id, '{time}').toUpperCase(), top: $('app').getBoundingClientRect().top });
   }
   // Every Job tile on the screen: { Job id: { rect, el, stage } } (what an effect moves, and where to).
   function boxAt(q) { return { left: q.left, top: q.top, width: q.width, height: q.height }; }
@@ -3119,7 +3127,7 @@
     const box = host.getBoundingClientRect(), el = document.createElement('div');
     el.className = 'abstamp ms-' + a.stage + (badge ? ' mini' : '') + (reducedMotion() ? ' flat' : '');
     el.dataset.test = 'ability-stamp'; el.dataset.ability = a.id; el.setAttribute('aria-hidden', 'true');
-    el.innerHTML = '<span class="abstamp-ink"><span class="abstamp-w">' + esc(a.name.toUpperCase()) + '</span>' + (badge ? '' : '<span class="abstamp-s">' + esc(a.sub || '') + '</span>') + '</span>';
+    el.innerHTML = '<span class="abstamp-ink"><span class="abstamp-w">' + esc(a.name.toUpperCase()) + '</span>' + (badge ? '' : '<span class="abstamp-s">' + esc(r.line || '') + '</span>') + '</span>';
     if (badge) {
       el.style.left = '0px'; el.style.top = '0px'; el.style.visibility = 'hidden';
       document.body.append(el);
@@ -3472,7 +3480,7 @@
     if (!state.abilities) return '';
     let html = '';
     runningChips(stageId).forEach(function (v) {
-      html += '<span class="ab-chip ms-' + stageId + '" data-test="ability-chip" data-ability="' + v.id + '" title="' + esc(v.name + ' running') + '">' + esc(AB_CHIP[v.id] + ' · ' + v.text) + '</span>';
+      html += '<span class="ab-chip ms-' + stageId + '" data-test="ability-chip" data-ability="' + v.id + '" title="' + esc(v.name + ' running') + '">' + esc(v.word + ' · ' + v.text) + '</span>';
     });
     if (E.autoStages(state).indexOf(stageId) >= 0) html += autoIcon(stageId);
     return html;
@@ -3501,7 +3509,7 @@
   function abilityTab(stageId) {
     if (!state.abilities) return null;
     const chips = runningChips(stageId);
-    return { label: chips.length ? AB_CHIP[chips[0].id] : null, auto: E.autoStages(state).indexOf(stageId) >= 0, run: chips.length > 0 };
+    return { label: chips.length ? chips[0].word : null, auto: E.autoStages(state).indexOf(stageId) >= 0, run: chips.length > 0 };
   }
 
   // ---------- the issue popup's ability card and a held result ----------
@@ -3587,13 +3595,13 @@
       const owned = E.abilityOwned(state, a.id), slot = E.slotOf(state, a.id), on = sel === a.id;
       const chip = '<span class="abp-kind">' + KIND_CHIP[a.kind] + '</span>';
       if (!owned) {
-        return '<div class="abp-card locked ms-' + a.stage + '" data-test="picker-card" data-ability="' + a.id + '" data-owned="false"><span class="abp-n">' + esc(a.name) + '</span><span class="abp-m">' + chip + '<span class="abp-cd">every ' + a.every + 'w</span></span>' +
+        return '<div class="abp-card locked ms-' + a.stage + '" data-test="picker-card" data-ability="' + a.id + '" data-owned="false"><span class="abp-n">' + esc(a.name) + '</span><span class="abp-m">' + chip + '<span class="abp-cd">every ' + AB.num(state, a.id, 'every') + 'w</span></span>' +
           '<span class="abp-lock">' + LOCK_SVG + '<span>' + esc(a.triangle) + ' · ' + esc(a.line) + '</span></span></div>';
       }
       return '<button type="button" class="abp-card ms-' + a.stage + (slot >= 0 ? ' equipped' : '') + (on ? ' sel' : '') + '" data-test="picker-card" data-ability="' + a.id + '" data-owned="true" data-sv="ab-pick" data-arg="' + a.id + '" aria-pressed="' + on + '"' +
-        ' aria-label="' + esc(a.name + ', ' + AB.KIND_NAMES[a.kind] + ', every ' + a.every + ' weeks: ' + a.text + '.' + (slot >= 0 ? ' In slot ' + (slot + 1) + '.' : '')) + '">' +
-        (slot >= 0 ? '<span class="abp-sno" aria-hidden="true">' + (slot + 1) + '</span>' : '') + '<span class="abp-n">' + esc(a.name) + '</span><span class="abp-m">' + chip + '<span class="abp-cd">every ' + a.every + 'w</span></span>' +
-        '<span class="abp-e">' + esc(a.text) + '</span></button>';
+        ' aria-label="' + esc(a.name + ', ' + AB.KIND_NAMES[a.kind] + ', every ' + AB.num(state, a.id, 'every') + ' weeks: ' + AB.text(state, a.id) + '.' + (slot >= 0 ? ' In slot ' + (slot + 1) + '.' : '')) + '">' +
+        (slot >= 0 ? '<span class="abp-sno" aria-hidden="true">' + (slot + 1) + '</span>' : '') + '<span class="abp-n">' + esc(a.name) + '</span><span class="abp-m">' + chip + '<span class="abp-cd">every ' + AB.num(state, a.id, 'every') + 'w</span></span>' +
+        '<span class="abp-e">' + esc(AB.text(state, a.id)) + '</span></button>';
     };
     let grid;
     if (phone) {
