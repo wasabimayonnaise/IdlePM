@@ -19,7 +19,7 @@
     'node-split': { price: DEEP, every: EVERY, work: 0.5 },
     'reroute': { price: FIRST, every: EVERY, work: 0.25 },
     'second-look': { price: MIDDLE, every: EVERY },
-    'redesign': { price: DEEP, every: EVERY, pct: 50 },
+    'redesign': { price: DEEP, every: EVERY, pct: 65 },
     'pre-submittal-meeting': { price: FIRST, every: EVERY, pay: 150 },
     'fast-resubmit': { price: MIDDLE, every: EVERY },
     'blanket-permit': { price: DEEP, every: EVERY, days: 5, mult: 2 },

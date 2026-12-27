@@ -1231,7 +1231,7 @@ flows['save-24-first'] = async function (env) {
   const r = await look(), d = await g.run(pageDock);
   env.check(r.week === was.week && r.bank === was.bonusBank && r.levels === JSON.stringify(was.tree.levels) && r.jobs === was.jobs.map((j) => j.id + j.stage).join(), 'the week, the bank (no refund), the tree and the Jobs as they were');
   env.check(r.until === was.abilities.effects.map((f) => f.id + f.until).join() && r.ready === JSON.stringify(was.abilities.readyAt), 'what runs keeps its end, what recharges its time: ' + r.until);
-  env.check(d.slots.map((s) => s.status).join() === 'running,cooling,running' && r.growth === G && /^For 2 workdays/.test(r.text), 'the dock: ' + d.slots.map((s) => s.id + ' ' + s.status).join(', ') + '; ' + r.text + '; next years ' + r.growth);
+  env.check(d.slots.map((s) => s.status).join() === 'running,cooling,running' && r.growth === G && /^For \d workdays, .*; then the extra crews go home$/.test(r.text), 'the dock: ' + d.slots.map((s) => s.id + ' ' + s.status).join(', ') + '; ' + r.text + '; next years ' + r.growth);
   await g.click('pause'); await g.playUntil(() => window.idlePMState.phase !== 'running' || !!window.idlePMState.issue, [], { timeout: 120000, label: 'the week plays on' });
   env.check(!g.page.errors.length, 'no page errors ' + g.page.errors.join(' | '));
 };

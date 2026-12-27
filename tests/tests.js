@@ -3651,7 +3651,7 @@
     eq(E.unequipAbility(s, 0).ok, false, 'no change between closes'); eq(E.equipAbility(s, 'redesign', 0).ok, false);
   });
 
-  test('abilities: cooldowns count game weeks through quarter closes and into the next year; a pause stops them; Spare Crew fired between weeks lasts the first 2 workdays', function () {
+  test('abilities: cooldowns count game weeks through quarter closes and into the next year; a pause stops them; Spare Crew fired between weeks lasts the first workdays of the next', function () {
     const c = testCfg([jd({ id: 'LONG', housings: 2, passings: 500, work: { ce: 1000 } })]); c.weeksPerMonth = 1;
     c.months = c.months.map(function (m) { return { name: m.name, target: 1000 }; });
     c.tree.closeWeeks = [3, 6, 9, 12];
@@ -3663,7 +3663,7 @@
     const base = E.stageSlots(s, 'construction');
     const f = E.fireAbility(s, 'spare-crew', T0); eq(f.ok, true, f.reason);
     near(E.cooldownLeft(s, 'spare-crew'), 12, 'fired between weeks: twelve weeks to go');
-    eq(E.abilitySlotView(s, 0).status, 'running'); eq(E.abilitySlotView(s, 0).run.text, '2.0d', 'for the coming week');
+    eq(E.abilitySlotView(s, 0).status, 'running'); eq(E.abilitySlotView(s, 0).run.text, PM.abilitynumbers.NUMBERS['spare-crew'].days + '.0d', 'for the coming week');
     eq(E.fireAbility(s, 'spare-crew', T0).ok, false, 'not twice');
     E.startWeek(s, T0); E.syncClock(s, T0 + W(s) / 2);
     near(E.cooldownLeft(s, 'spare-crew'), 11.5, 'half a week of game time later');
@@ -3813,9 +3813,9 @@
     FIRE(g, 'reroute'); eq(j.stage, 'construction'); eq(j.housingsKnown, true); eq(j.h.length, j.housings);
   });
 
-  test('abilities: Redesign: +50% on every Job here within the size limit; nothing else', function () {
+  test('abilities: Redesign: +65% on every Job here within the size limit; nothing else', function () {
     const s = withAb([jd({ id: 'A', housings: 2, passings: 100 }), jd({ id: 'B', passings: 100 }), jd({ id: 'C', passings: 100 }), jd({ id: 'E', passings: 100 })], 'redesign', { slots: { design: 1 } });
-    ['A', 'B', 'E'].forEach(function (id) { place(s, id, 'design', 5); }); escal(s, 'E'); E.startWeek(s, T0); const r = FIRE(s, 'redesign'); eq(['A', 'B', 'C', 'E'].map(function (id) { return E.jobById(s, id).passings; }).join(), '150,150,100,100'); eq(r.gain.A + r.gain.B, 100); eq(r.line, '2 JOBS, +100 PASSINGS');
+    ['A', 'B', 'E'].forEach(function (id) { place(s, id, 'design', 5); }); escal(s, 'E'); E.startWeek(s, T0); const r = FIRE(s, 'redesign'); eq(['A', 'B', 'C', 'E'].map(function (id) { return E.jobById(s, id).passings; }).join(), '165,165,100,100'); eq(r.gain.A + r.gain.B, 130); eq(r.line, '2 JOBS, +130 PASSINGS');
     const g = E.newRun(PM.config, { seed: 5 }); E.pickOpening(g, 0); g.tree.levels[AB.get('redesign').node] = 1; g.abilities.slots[0] = 'redesign'; E.startWeek(g, T0); const j = g.jobs[0]; j.stage = 'design'; j.cur = { work: 3, progress: 0, active: false, issue: 0 };
     const max = g.config.scopedJobs.maxPassings; for (let i = 0; i < 6; i++) { ready(g, 'redesign'); E.fireAbility(g, 'redesign', T0); }
     if (j.housingDetails) { assert(j.housingDetails.every(function (h) { return h.passings <= max; }), 'the limit holds'); eq(E.abilityCheck((ready(g, 'redesign'), g), 'redesign').reason, 'JOBS AT THE LIMIT'); }
@@ -3842,12 +3842,34 @@
     });
   });
 
-  test('abilities: Spare Crew: every Job in Construction worked on at once for 2 workdays, one that arrives too; afterwards they carry on and none starts until the slots are free again', function () {
-    const s = withAb(['A', 'B', 'C', 'D2', 'N'].map(function (id) { return jd({ id: id, housings: 2, work: { construction: 9, permit: 0 } }); }).concat([jd({ id: 'L', housings: 1, permit: true, work: { permit: 0.5, construction: 9 } })]), 'spare-crew', { slots: { construction: 2 } });
-    ['A', 'B', 'C', 'D2'].forEach(function (id) { place(s, id, 'construction', 9); }); place(s, 'L', 'permit', 0.5); place(s, 'N', 'construction', 40); E.startWeek(s, T0); const act = function () { return E.stageJobs(s, 'construction').reduce(function (n, j) { return n + E.activeCount(j); }, 0); };
-    eq(act(), 2); FIRE(s, 'spare-crew'); eq(act(), 10, 'all of them, the queue too'); E.syncClock(s, T0 + D(s)); eq(act(), 11, 'and the one that arrived'); E.syncClock(s, T0 + 1.9 * D(s)); assert(E.abilityRunning(s, 'spare-crew'), 'still on day 2'); E.syncClock(s, T0 + 2.1 * D(s)); eq(E.abilityRunning(s, 'spare-crew'), null, 'over after day 2'); E.syncClock(s, T0 + W(s)); eq(E.abilityRunning(s, 'spare-crew'), null); eq(E.stageSlots(s, 'construction'), 2);
-    const left = act(); E.endWeek(s); if (s.phase === 'recap') E.continueToNextMonth(s); if (s.phase === 'draft') E.skipDraft(s).ok || E.pickCard(s, 0); s.arrivalCursor = 1e9; E.startWeek(s, T0 + 9 * W(s)); assert(left > 2 && act() <= left && act() > 0, 'the working ones carry on: ' + act() + ' of ' + left);
-    s.jobs.push(Object.assign(clone(E.jobById(s, 'N')), { id: 'NEW', seq: 1e6, h: [{ work: 5, progress: 0, active: false, done: false, issue: 0 }] })); E.syncClock(s, T0 + 9 * W(s) + D(s) / 9); eq(E.activeCount(E.jobById(s, 'NEW')), 0, 'no new one while over the slots');
+  // How many workdays Spare Crew runs, and the housings worked on now, as "A0 A1 B0", in queue order.
+  const CREW = PM.abilitynumbers.NUMBERS['spare-crew'].days;
+  const working = function (s) { return E.stageJobs(s, 'construction').map(function (j) { return j.h.map(function (h, i) { return h.active ? j.id + i : ''; }).filter(Boolean).join(' '); }).filter(Boolean).join(' '); };
+  const crewGame = function (n, housings, slots) { const ids = ['A', 'B', 'C', 'D2', 'E'].slice(0, n), s = withAb(ids.map(function (id) { return jd({ id: id, housings: housings, work: { construction: 40 } }); }), 'spare-crew', { slots: { construction: slots } }); ids.forEach(function (id) { place(s, id, 'construction', 40); }); return s; };
+  test('abilities: Spare Crew: every Job in Construction worked on at once, one that arrives too; then the extra crews go home: the normal slots at once, the rest back in the old order with their work', function () {
+    const s = withAb(['A', 'B', 'C', 'D2', 'N'].map(function (id) { return jd({ id: id, housings: 2, work: { construction: 40, permit: 0 } }); }).concat([jd({ id: 'L', housings: 1, permit: true, work: { permit: 0.5, construction: 40 } })]), 'spare-crew', { slots: { construction: 2 } });
+    ['A', 'B', 'C', 'D2', 'N'].forEach(function (id) { place(s, id, 'construction', 40); }); place(s, 'L', 'permit', 0.5); E.startWeek(s, T0); const n = function () { return working(s).split(' ').length; }, order = function () { return E.stageJobs(s, 'construction').map(function (j) { return j.id; }).join(); };
+    eq(working(s), 'A0 A1'); FIRE(s, 'spare-crew'); eq(n(), 10, 'all of them, the queue too'); eq(JSON.stringify(E.abilityRunning(s, 'spare-crew').had), '{"A":[0,1]}'); E.syncClock(s, T0 + D(s)); eq(n(), 11, 'and the one that arrived');
+    E.syncClock(s, T0 + (CREW - 0.1) * D(s)); assert(E.abilityRunning(s, 'spare-crew') && n() === 11, 'still on the last day'); const was = order();
+    E.syncClock(s, T0 + CREW * D(s) + 1); eq(E.abilityRunning(s, 'spare-crew'), null, 'over'); eq(E.stageSlots(s, 'construction'), 2); eq(working(s), 'A0 A1', 'the normal slots, at once'); eq(order(), was, 'the old order'); eq(order(), 'A,B,C,D2,N,L');
+    const done = function () { return ['B', 'C', 'L'].map(function (id) { return E.jobById(s, id).h[0].progress; }); }, at = done(); assert(at.every(function (x) { return x > 0; }), 'worked on: ' + at); E.syncClock(s, T0 + (CREW + 0.9) * D(s)); eq(done().join(), at.join(), 'their work stays as it is while they wait');
+    assert(/extra crews went home/.test(E.jobById(s, 'B').notes.map(function (x) { return x.text || x; }).join()), 'the Job says so');
+    E.jobById(s, 'A').h.forEach(function (h) { h.progress = h.work - 0.01; }); E.syncClock(s, T0 + (CREW + 1) * D(s)); eq(working(s), 'B0 B1', 'the next in the queue'); assert(E.jobById(s, 'B').h[0].progress >= at[0], 'goes on from there');
+  });
+  test('abilities: Spare Crew\'s end: the Jobs worked on before it keep their slots first, wherever they stand in the queue; then queue order; an Escalation keeps its slot', function () {
+    const over = function (s) { E.syncClock(s, T0 + CREW * D(s) + 1); eq(E.abilityRunning(s, 'spare-crew'), null); return working(s); };
+    const a = crewGame(4, 1, 2); E.startWeek(a, T0); E.jobById(a, 'A').h[0].active = false; E.jobById(a, 'D2').h[0].active = true; eq(working(a), 'B0 D20'); FIRE(a, 'spare-crew'); eq(working(a), 'A0 B0 C0 D20'); eq(over(a), 'B0 D20', 'the two from before, not the first in the queue');
+    const b = crewGame(4, 1, 2); E.startWeek(b, T0); FIRE(b, 'spare-crew'); E.jobById(b, 'A').h[0].progress = 39.99; eq(over(b), 'B0 C0', 'one of them is done: the next in the queue has its slot');
+    const h = crewGame(3, 3, 4); E.startWeek(h, T0); eq(working(h), 'A0 A1 A2 B0'); FIRE(h, 'spare-crew'); eq(over(h), 'A0 A1 A2 B0', 'housing by housing');
+    // An Escalation that came while it ran: first, then those from before.
+    const e = crewGame(4, 1, 2); E.startWeek(e, T0); FIRE(e, 'spare-crew'); escal(e, 'D2'); eq(over(e), 'D20 A0', 'the Escalation, then the first from before'); eq(E.jobById(e, 'B').h[0].active, false);
+    const z = crewGame(3, 1, 1); E.startWeek(z, T0); escal(z, 'A'); FIRE(z, 'spare-crew'); z.tempMods.push({ stage: 'construction', add: -1, untilAbs: 1e15 }); eq(over(z), 'A0', 'with no slot left an Escalation still keeps its own');
+    const f = crewGame(2, 1, 3); E.startWeek(f, T0); FIRE(f, 'spare-crew'); eq(over(f), 'A0 B0', 'fewer Jobs than slots: nobody goes back');
+  });
+  test('abilities: a save made while Spare Crew runs ends it by the same rules; one from before that rule goes by the queue; a damaged one is refused', function () {
+    const s = crewGame(5, 1, 2); E.startWeek(s, T0); E.jobById(s, 'A').h[0].active = false; E.jobById(s, 'D2').h[0].active = true; FIRE(s, 'spare-crew'); E.syncClock(s, T0 + D(s));
+    const go = function (change) { const e = JSON.parse(saveText(s)); if (change) change(e.state.abilities.effects[0]); const p = PM.save.parseSave(JSON.stringify(e)); if (!p.ok) return 'refused'; const l = PM.save.loadEnvelope(p.envelope, T0).state; if (l.paused) E.resume(l, T0); eq(working(l), 'A0 B0 C0 D20 E0', 'still running after the reload'); E.syncClock(l, T0 + (CREW - 1) * D(l) + 1); eq(E.abilityRunning(l, 'spare-crew'), null); return working(l); };
+    eq(go(), 'B0 D20'); eq(go(function (fx) { delete fx.had; }), 'A0 B0', 'the first version\'s save'); eq(go(function (fx) { fx.had = { A: 1 }; }), 'refused'); eq(go(function (fx) { fx.had = { A: [-1] }; }), 'refused');
   });
 
   test('abilities: Emergency Locate clears every slowdown, stop, lost slot and all issue-added work on the whole board, a card\'s own effects and an Escalation\'s work aside', function () {
@@ -3916,7 +3938,7 @@
     const AN = PM.abilitynumbers, N = AN.NUMBERS, keep = clone(N);
     try {
       N['spare-crew'].days = 4; N['spare-crew'].every = 9; N['spare-crew'].price = 1500; N['launch-party'].pct = 75; N['night-shift'].mult = 4; N['pre-submittal-meeting'].pay = 200; N.reroute.work = 0.25; N.forecast.days = 5;
-      eq(TT.effectText(TT.node(AB.get('spare-crew').node)), 'Ability: Spare Crew (every 9 weeks): for 4 workdays, crews work on every Job in Construction at once, even the queue.'); eq(TT.cost(treeGame(null, {}, 1), AB.get('spare-crew').node), 1500);
+      eq(TT.effectText(TT.node(AB.get('spare-crew').node)), 'Ability: Spare Crew (every 9 weeks): for 4 workdays, crews work on every Job in Construction at once, even the queue; then the extra crews go home.'); eq(TT.cost(treeGame(null, {}, 1), AB.get('spare-crew').node), 1500);
       assert(/\+75% raw/.test(AB.text(null, 'launch-party')) && /4 times the speed/.test(AB.text(null, 'night-shift')) && /pays 200 bonus/.test(AB.text(null, 'pre-submittal-meeting')) && /only a quarter of the work/.test(AB.text(null, 'reroute')) && /for a week/.test(AB.text(null, 'forecast')));
       const s = withAb([jd({ id: 'K' })], 'spare-crew'); E.startWeek(s, T0); FIRE(s, 'spare-crew'); near(E.cooldownLeft(s, 'spare-crew'), 9); near(E.abilityRunning(s, 'spare-crew').until - E.gameWeeks(s), 0.8);
     } finally { Object.keys(keep).forEach(function (k) { N[k] = keep[k]; }); }
@@ -8839,6 +8861,7 @@
       const was2 = Math.round(46500 * g); eq(finish(s), was2, 'Year 2 as that release made it'); if (s.phase === 'opening') E.pickOpening(s, 0); const y2 = load(s); eq(sum(scheduled(y2).map(function (d) { return d.passings; })), was2, 'Year 2 keeps its Jobs'); eq(finish(y2), tot(2), 'its Year 3, as in a new run');
     });
     [[], [1.2, 0, 1.2], 'x', [1.2, 'a']].forEach(function (bad) { const e = JSON.parse(saveText(E.newRun(PM.config, { seed: 3 }))); e.state.config.years.passingsGrowth = bad; eq(PM.save.parseSave(JSON.stringify(e)).ok, false, 'refused: ' + JSON.stringify(bad)); });
+    const b = JSON.parse(saveText(E.newRun(PM.config, { seed: 3 }))); b.state.config.years.passingsGrowth = [1.18, 1.17, 1.17]; eq(String(PM.save.parseSave(JSON.stringify(b)).envelope.state.config.years.passingsGrowth), String(G), 'a test build of 24.0');
   });
   test('save: a run begun in a test build of 22.0 gets the half held click and the new growth; its own numbers otherwise stay', function () {
     const s = E.newRun(PM.config, { seed: 9 }); E.pickOpening(s, 0); const e = JSON.parse(saveText(s)); delete e.state.config.hold.heldClickWorth; e.state.config.years.passingsGrowth = 1.21; const was = clone(e.state);

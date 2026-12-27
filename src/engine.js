@@ -4344,7 +4344,7 @@
 
   // ---------- abilities and auto-clickers (Build 14; design/abilities.md, data in abilities.js) ----------
   // state.abilities: { slots: [id|null x3], readyAt: { id: game week it is ready again },
-  //   effects: [{ id, stage, from, until (game weeks), targets: [Job ids] }], splits (Jobs Node Split has made),
+  //   effects: [{ id, stage, from, until (game weeks), targets: [Job ids], had (Spare Crew: what was worked on before it) }], splits (Jobs Node Split has made),
   //   log: [{ id, year, week, simMs, text }], fired: { id, at, seq } (the last one fired, for the dock's flash),
   //   auto: { next (simMs of the next tick), acc: { stage: clicks owed, under 1 }, count: { stage: clicks },
   //   work: { stage: work days } },
@@ -4367,10 +4367,41 @@
   }
   function endAbilityEffects(state) {
     if (!state.abilities) return;
-    const now = gameWeeks(state);
+    const now = gameWeeks(state), over = state.abilities.effects.filter(function (fx) { return !effectLive(fx, now); });
+    if (!over.length) return;
     state.abilities.effects = state.abilities.effects.filter(function (fx) { return effectLive(fx, now); });
+    over.forEach(function (fx) { if (fx.id === 'spare-crew') crewsGoHome(state, fx); });
   }
-  // Spare Crew: every Job in Construction is worked on at once, also one that arrives while it runs.
+  // Spare Crew is over: Construction is back to its normal slots at once. An Escalation keeps its slot, then the Jobs that were
+  // worked on before it was fired keep theirs (fx.had), then the rest in queue order. Every other one waits again: its place in
+  // the queue (job.seq) never changed, and its work stays as it is.
+  function crewsGoHome(state, fx) {
+    const had = fx.had || {}, slots = stageSlots(state, fx.stage), units = [], back = [];
+    stageJobs(state, fx.stage).forEach(function (job) {
+      let boss = isBoss(job);
+      (job.cur ? [job.cur] : job.h || []).forEach(function (u, i) {
+        if (!u.active) return;
+        units.push({ job: job, unit: u, rank: boss ? 0 : (had[job.id] || []).indexOf(i) >= 0 ? 1 : 2 });
+        boss = false; // one slot is the Escalation's own; its other housings stand in line like the rest
+      });
+    });
+    units.sort(function (a, b) { return a.rank - b.rank; }).forEach(function (x, n) {
+      if (n < slots || x.rank === 0) return;
+      x.unit.active = false;
+      if (back.indexOf(x.job) < 0) back.push(x.job);
+    });
+    back.forEach(function (job) { jobNote(job, stageById(state, fx.stage).name + ': the extra crews went home, back in the queue'); });
+  }
+  // The housings (by number) of each Job in a milestone that are worked on now: { Job id: [0, 1] }.
+  function workedOn(state, stageId) {
+    const out = {};
+    stageJobs(state, stageId).forEach(function (job) {
+      const on = (job.cur ? [job.cur] : job.h || []).map(function (u, i) { return u.active ? i : -1; }).filter(function (i) { return i >= 0; });
+      if (on.length) out[job.id] = on;
+    });
+    return out;
+  }
+  // Spare Crew: every Job in Construction is worked on at once, also one that arrives while it runs. Its end: crewsGoHome.
   function allCrews(state, stageId) { return stageId === 'construction' && !!abilityRunning(state, 'spare-crew'); }
   // Forecast speeds up every milestone. In Construction Night Shift and Blanket Permit do not add up: the faster one counts.
   function buildSpeed(state) { // { id, mult }: the one that counts, or null
@@ -4602,6 +4633,7 @@
     startCooldown(state, id);
     const runs = AB.num(state, id, 'days') / DAYS, num = function (k) { return AB.num(state, id, k); };
     if (runs) ab.effects = ab.effects.filter(function (x) { return x.id !== id; }).concat([{ id: id, stage: a.stage, from: now, until: now + runs, targets: [] }]);
+    if (id === 'spare-crew') ab.effects[ab.effects.length - 1].had = workedOn(state, a.stage);
     switch (id) {
       case 'forecast': {
         // This week's issue, if it is still to come, and the coming week's (planned a week ahead); later plans meet it as they are made.

@@ -172,7 +172,7 @@
         { name: 'Locates', nodes: [
           U('Pothole First', { type: 'issueWork', per: 8 }),
           U('Locate Tickets', { type: 'issueChance', per: 4 }),
-          U('Spare Crew', ability('Spare Crew', 'for {days}, crews work on every Job in Construction at once, even the queue'))],
+          U('Spare Crew', ability('Spare Crew', 'for {days}, crews work on every Job in Construction at once, even the queue; then the extra crews go home'))],
           A: [
             U('Calculated Risk', { type: 'risky', per: 3 }),
             U('Utility Coordinator', ability('Emergency Locate', 'clears every slowdown, stop, lost slot and all issue-added work on the whole board')),

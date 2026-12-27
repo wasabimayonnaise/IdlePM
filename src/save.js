@@ -519,6 +519,8 @@
     // 22.0's yearly growth, 23.5%: the year under way keeps its Jobs, the next ones grow as a new run's do (as 22.0 did with 21.0's).
     // 24.0: a value for each year. The releases' own single value (23.5%, and 26% in 23.0) becomes the new ones; any other is kept for every year.
     const y = s.config.years, g = isObj(y) && y.passingsGrowth;
+    // Test builds of 24.0 before release: 18%, 17%, 17%.
+    if (Array.isArray(g) && g.join() === '1.18,1.17,1.17') y.passingsGrowth = CFG.years.passingsGrowth.slice();
     if (typeof g === 'number') y.passingsGrowth = g === 1.235 || g === 1.26 ? CFG.years.passingsGrowth.slice() : [g, g, g];
     if (s.rng.special === undefined) s.rng.special = E.specialSeed(s.seeds);
     if (s.special) return;
@@ -584,7 +586,8 @@
     const ab = s.abilities, known = function (id) { return !!E.abilities.get(id); };
     check(isObj(ab) && Array.isArray(ab.slots) && ab.slots.length === E.abilities.SLOTS && ab.slots.every(function (id) { return id === null || known(id); }) &&
       ab.slots.filter(Boolean).length === new Set(ab.slots.filter(Boolean)).size && isObj(ab.readyAt) && Object.keys(ab.readyAt).every(known) &&
-      isInt(ab.splits, 0) && Array.isArray(ab.effects) && ab.effects.every(function (fx) { return isObj(fx) && known(fx.id) && typeof fx.from === 'number' && typeof fx.until === 'number' && Array.isArray(fx.targets); }) &&
+      isInt(ab.splits, 0) && Array.isArray(ab.effects) && ab.effects.every(function (fx) { return isObj(fx) && known(fx.id) && typeof fx.from === 'number' && typeof fx.until === 'number' && Array.isArray(fx.targets) &&
+        (fx.had === undefined || (isObj(fx.had) && Object.keys(fx.had).every(function (j) { return Array.isArray(fx.had[j]) && fx.had[j].every(function (i) { return isInt(i, 0); }); }))); }) &&
       Array.isArray(ab.log) && isObj(ab.auto) && typeof ab.auto.next === 'number' && isObj(ab.auto.count) &&
       (s.abilityPay === undefined || (Array.isArray(s.abilityPay) && s.abilityPay.every(function (p) { return isObj(p) && known(p.ability) && isInt(p.amount, 0) && isInt(p.jobs, 0); }))), 'the abilities are invalid');
     check(!s.undo || (isObj(s.undo) && isObj(s.undo.jobs)), 'the last issue\'s effects are invalid');
