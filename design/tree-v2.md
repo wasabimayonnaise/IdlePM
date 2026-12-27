@@ -41,17 +41,26 @@ Shape pattern on every map:
 
 27 unlocks per map (the node, 7 + 8 + 6 + 5), 135 in all. Tab counts read "x / 27".
 
-**Side branches (21.0, 22.0).** Capacity Engineering's line A also splits right after its first upgrade: ○ then a split into the main line (□ ▷ ⬡ ○ ▷ ◎, as before, with the same positions and prices) and a side branch □ ◎: **Intake Calls** and **Standing Intake** (section 2). That map has 29 unlocks, and its tab reads "x / 29". Every split on every map is an outline only, bought or not, with a clear gap (16 or more between the edges) to the upgrade before it, so it never reads as a bought upgrade. The splitter, the boundaries and the brightness of the lines work as on line B; in the data a side branch is a line's `side: { after, nodes }`, its branch is `'S'`, and the drawing's `split` and `S` place it.
+**Side branches (21.0 to 23.0).** Capacity Engineering's line A also splits right after its first upgrade: ○ then a split into the main line (□ ▷ ⬡ ○ ▷ ◎, as before, with the same positions and prices) and a side branch □ ◎: **Intake Calls** and **Standing Intake** (section 2). That map has 29 unlocks, and its tab reads "x / 29". Every split on every map is an outline only, bought or not, with a clear gap (16 or more between the edges) to the upgrade before it, so it never reads as a bought upgrade. The splitter, the boundaries and the brightness of the lines work as on line B; in the data a side branch is a line's `side: { after, nodes }`, its branch is `'S'`, and the drawing's `split` and `S` place it.
 
 - Intake Calls has 4 levels and Standing Intake 1, never more (`maxLevel`). Nothing raises them, so they are not in the node's "first upgrades" and no boundary holds them.
 - Prices are the normal ones for their positions (2 and 3 along the line): 900 × 1.5 for Intake Calls' first level, 10 × 900 × 1.5² for Standing Intake, both × 1.1 per level owned. After the node and Load Study Templates, Intake Calls costs **1,630**, so the three cost 3,620 together.
 
-**Construction's side branch (22.0).** Its line A splits after its second upgrade: ○ □ then the main line (▷ ⬡ ○ ▷ ◎, same positions and prices as before) and □ ◎: **Steady Hand** and **Next in Line** (`hold-and-robots.md`). That map has 29 unlocks too, 139 in all.
+**Construction's side branch (22.0; moved in 23.0).** Its line D splits right after Check-In Radio: ○ then the main line (□ ▷ ⬡ ◎, same positions and prices as before) and □ ◎: **Steady Hand** and **Next in Line** (`hold-and-robots.md`). That map has 29 unlocks too, 139 in all. In 22.0 the split was on line A, after Foreman Calls; line A is one line again.
 
 - Steady Hand has 4 levels and Next in Line 1, never more (`maxLevel`). A held click counts for half a click.
 - **Labels and rings:** every label keeps a small clear gap (about 2 to 4 px) from every ring, its own when selected too.
 - **Texts side by side:** two names on one row keep at least 12 px between them on desktop and 8 on a phone; a name beside a line's heading ("A · CREWS") 18 and 10. `SIDE_GAP` in `src/tree.js`; checked by `checkDrawing` and the flows `tree-maps` and `tree-rings-*`.
-- Prices are the normal ones for their positions (3 and 4 along the line). After the node, Tool Trailer and Foreman Calls (1,000 + 990 + 1,630), Steady Hand's first level costs **2,700**: 6,320 together. Next in Line costs 10 × 900 × 1.5³ before the ×1.1 per level owned.
+- Prices are the normal ones for their positions (2 and 3 along the line), before the ×1.1 per level owned:
+
+| | Level 1 | 2 | 3 | 4 | Next in Line |
+|---|---|---|---|---|---|
+| On line A (22.0) | 2,030 | 3,240 | 5,180 | 8,290 | 30,380 |
+| **On line D (23.0)** | **1,350** | **2,160** | **3,460** | **5,530** | **2,500**, always (20,250 by the rule) |
+
+  Bought first, the node, Check-In Radio and Steady Hand cost 1,000 + 990 + 1,630 = **3,620** (6,320 in 22.0).
+- **Next in Line always costs 2,500** *(Balance: `NEXT_IN_LINE_PRICE` in `src/tree.js`)*, whatever else is owned: no ×1.1 per level owned, and owning it does not count as a level that makes other unlocks dearer. The rule would price it like a line's biggest payoff; it is a comfort upgrade, meant to be bought soon after Steady Hand, whose first level opens it. Runs that own it keep it, without a refund.
+- **Old saves** keep both upgrades, their levels and the bank, with no new save format. An unlock already owned stays open whatever is before it, so Steady Hand works and takes further levels without Check-In Radio; its details then say "Already owned" where its need would be.
 
 ### Line A's second amplifier
 
@@ -88,7 +97,7 @@ Every existing unlock keeps its name, shape, effect and line; only its place in 
 - **CE:** A Throughput: Load Study Templates, Desk Follow-Ups, Second Analyst, Single-Drop Path, Queue Sweep, Capacity Planner, Capacity Lead; its side branch *(21.0)*: Intake Calls, Standing Intake. B Forecasting: Survey Margin, Data Hygiene, Utilization Dashboard, split: 1 Calculated Risk, War Room, Risk Register; 2 Lessons Learned, Post-Mortem. C Delivery: Closeout Push, Sign-off Pay, Hub Batching, Headroom, Node Split Program, Long-Range Plan.
 - **Design:** A Drafting: CAD Templates, Hotkeys, Second Drafter, Simple Route Path, Block Library, CAD Station, Design Lead. B Walkout: Walkout Notes, Easement Check, Right-of-Way Desk, split: 1 Calculated Risk, Peer Review, Design Review Board; 2 Passing Protection, Contingency Route. C Delivery: Plot Review, Approval Pay, Typical Section, Efficient Route, Value Engineering, Design Standards.
 - **Permitting:** A Filing: Form Library, Status Calls, Second Permit Tech, Over-the-Counter Path, Bundled Submittal, Permit Clerk, Permit Lead. B Plan Check: Pre-Check, Complete Packets, Plan Checker Liaison, split: 1 Calculated Risk, Revision Desk, Resubmittal Record; 2 Saved Progress, Paperless Filing. C City Hall: Final Review, Issued Pay, Standing Permit, Wider Scope, Master Agreement, Friends at City Hall.
-- **Construction:** A Crews: Tool Trailer, Foreman Calls, Second Crew Truck, Single-Drop Crew, Crew Coordination, Crew Dispatch, Construction Manager; its side branch *(22.0)*: Steady Hand, Next in Line. B Locates: Pothole First, Locate Tickets, Spare Crew, split: 1 Calculated Risk, Utility Coordinator, Zero Incident Record; 2 Backup Crew, Standby Crew. C Closeout: Punch List, Build Pay, Mobilized Crew, Extra Drops, Night Shift, Ribbon Cutting.
+- **Construction:** A Crews: Tool Trailer, Foreman Calls, Second Crew Truck, Single-Drop Crew, Crew Coordination, Crew Dispatch, Construction Manager. Line D's side branch *(23.0)*: Steady Hand, Next in Line. B Locates: Pothole First, Locate Tickets, Spare Crew, split: 1 Calculated Risk, Utility Coordinator, Zero Incident Record; 2 Backup Crew, Standby Crew. C Closeout: Punch List, Build Pay, Mobilized Crew, Extra Drops, Night Shift, Ribbon Cutting.
 - **Activation:** A Cut Night: Splice Kits, Bridge Calls, Second Splice Crew, Quick Cut Path, Same-Hub Cut, Cutover Desk, Activation Lead. B Light Levels: Clean Connectors, Pre-Sweep, Light Meter, split: 1 Calculated Risk, NOC Liaison, Five Nines; 2 Window Buffer, Standing Window. C Turn-Up: Final Sweep, Turn-Up Pay, Cutover Batch, Subscriber Count, Launch Party, Fiscal Close Champion.
 
 Per-level effects of upgrades stay as in `design/economy.md`; caps change with the new shapes *(Balance)*.
@@ -144,7 +153,7 @@ Keep the 13.0 formula, applied to the new positions *(Balance)*:
 - Node: level 1 1,000; each further level ×3.
 - Upgrade level L+1 at position p along its line from the node: 900 × 1.5^p × 1.6^L. Branch positions continue after the split.
 - Amplifier 4×, end of line 10× the level-1 price at its position, then ×1.6 per further level like any upgrade.
-- Everything × 1.1^(levels owned anywhere). The runaway this causes in long games is already in the Balance backlog; don't fix it here.
+- Everything × 1.1^(levels owned anywhere), except Next in Line *(23.0)*: a fixed 2,500, and not counted. The runaway this causes in long games is already in the Balance backlog; don't fix it here.
 - Re-run `tests/tree-costs.js` and report the unlocks-per-close table. Re-tune constants only if early closes buy clearly more than about 1 unlock (2 at Y1 Q1–Q2).
 
 ---

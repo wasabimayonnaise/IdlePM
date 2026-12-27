@@ -44,6 +44,22 @@ for (const [dir, name] of [].concat(...dirs.map((d) => fs.readdirSync(d).filter(
     ok(JSON.stringify(st.tree) === JSON.stringify(a.tree) && Object.keys(lv).every((id) => E.tree.node(id)), 'the tech tree as bought: ' + JSON.stringify(lv));
     ok(rest(st) === rest(a), 'everything else in the run is the same');
   }
+  if (env0.version >= 12) {
+    // 23.0: 26% more passings a year; the year under way keeps its goal and its Jobs, the next one grows by it.
+    const a = env0.state, year = (s) => JSON.stringify([s.config.months, s.schedule, s.jobs, s.week, s.bonusBank]);
+    ok(st.config.years.passingsGrowth === C.years.passingsGrowth && year(st) === year(a), 'yearly growth ' + a.config.years.passingsGrowth + ' -> ' + st.config.years.passingsGrowth + '; Year ' + st.year + ' keeps its goal, week ' + st.week + ', bank and Jobs');
+    const y = SV.loadEnvelope(SV.parseSave(text).envelope, 0).state;
+    Object.assign(y, { week: E.totalWeeks(y), simMs: 0, phase: 'recap', paused: false, runComplete: true, issue: null }); y.runTotals.rawPassings = 1e6;
+    const r = E.startNextYear(y), total = [].concat(...Object.values(y.schedule).map((w) => [].concat(...w.map((b) => b.jobs)))).reduce((n, d) => n + d.passings, 0);
+    ok(r.ok && total === Math.round(46500 * Math.pow(1.26, y.year - 1)), 'its Year ' + y.year + ' brings ' + total + ' passings');
+  }
+  if (env0.version === 13) {
+    // 23.0 moved the holding upgrades to line D (after Check-In Radio) without a new format: what was bought stays, works and goes on.
+    const a = env0.state, lv = a.tree.levels, H = 'construction-steady-hand', NX = 'construction-next-in-line', R = 'construction-check-in-radio', L0 = SV.loadEnvelope(p.envelope, 0).state;
+    ok(JSON.stringify(st.tree) === JSON.stringify(a.tree) && st.bonusBank === a.bonusBank && Object.keys(lv).every((id) => E.tree.node(id)), 'the tech tree as bought and the bank of ' + Math.floor(st.bonusBank) + ': ' + JSON.stringify(lv));
+    const h = E.holdRules(L0); ok(lv[H] ? h && h.perSecond === C.hold.perSecond[lv[H] - 1] && h.next === !!lv[NX] : h === null, 'holding: ' + (h ? h.perSecond + ' a second' + (h.next ? ', and on to the next Job' : '') : 'not there') + (lv[R] ? '' : ', without Check-In Radio'));
+    L0.bonusBank = 1e6; const c = E.tree.canBuy(L0, H); ok(c.ok === !!(lv[H] || lv[R]), 'Steady Hand\'s next level: ' + (c.ok ? c.cost : c.reason));
+  }
   if (env0.version < 8) {
   ok(JSON.stringify(st.config.cardFamilies) === JSON.stringify(SV.cards19()), 'card list replaced with the new pool (' + oldFams.length + ' old entries, ' + st.config.cardFamilies.length + ' now)');
   ok(oldFams.every((f) => st.config.cardFamilies.some((g) => g.id === f.id)), 'every old family id is in the new pool');

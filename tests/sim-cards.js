@@ -278,7 +278,7 @@ async function main() {
   const [a, b] = String(ARGS.seeds || '1-24').split('-').map(Number);
   const seeds = []; for (let s = a; s <= (b || a); s++) seeds.push(s);
   const strats = ARGS.players ? String(ARGS.players).split(',') : STRATS_DEFAULT, years = +(ARGS.years || 2), replay = !ARGS['no-replay'];
-  const jobs = +(ARGS.jobs || os.cpus().length);
+  const jobs = +(ARGS.jobs || Math.max(1, Math.floor(os.cpus().length / 2)));
   const C = require(path.join(HERE, 'src/config.js'));
   const defs = {}; (C.cardDefs || []).forEach((d) => { defs[d.id] = d; });
   const specs = (root, rp) => strats.flatMap((st) => seeds.map((sd) => [root, st, sd, rp ? 1 : 0, years].join('|')));

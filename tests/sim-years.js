@@ -11,20 +11,34 @@
 //
 // Options: --seeds=A-B (default 1-200), --years=N (default 5), --player=<name> (default good), --tree=<mode> (default pad),
 // --clickers=a,b (default distracted,none; holding: the distracted player who also buys Steady Hand and holds, Build 22;
-// a clicker may name its own way of buying, as holding:holdOnly), --jobs=N (processes; default 3/4 of the CPUs).
+// a clicker may name its own way of buying, as holding:holdOnly), --jobs=N (processes; default half of the CPUs), --json=FILE
+// (every seed's years, closes and click work too).
+//
+// --clickers=NAME@3: that player with 3 clicks a second. automation-v1: "automation first" as first measured (commit a080d86).
+//
+// How to run it: at the lowest priority (nice -n 19), on no more than half of the cores, never beside the browser flows; 60 seeds
+// (--seeds=1-60) to explore, 200 for a final check.
+//
+// Openings (23.0). "Automation first" is the player the win-rate targets are measured on: node tests/sim-years.js --years=3
+//   --clickers=automation,automation-v1,distracted,distracted:board-ce,distracted:board-design,distracted:board-permit,distracted:board-construction,distracted:board-activation
 'use strict';
 const os = require('os'), cp = require('child_process');
 const ARGS = {};
 process.argv.slice(2).forEach((a) => { const m = /^--([^=]+)(?:=(.*))?$/.exec(a); if (m) ARGS[m[1]] = m[2] === undefined ? true : m[2]; });
 const E = require('../src/engine.js'), AP = require('./autoplay.js'), CONFIG = require('../src/config.js');
 
+// 'automation@3': automation with 3 clicks a second.
+function clicker(name) {
+  const [n, rate] = name.split('@');
+  return rate ? Object.assign({}, AP.CLICKERS[n], { rate: +rate }) : n;
+}
 function batch(o) {
   const C = JSON.parse(JSON.stringify(CONFIG)), out = [];
   C.years.passingsGrowth = o.passings;
   for (let seed = o.from; seed <= o.to; seed++) {
-    const pads = {}, run = AP.playYears(E, C, { seed: seed, policy: AP.PRESETS[o.player], clicker: o.clicker === 'none' ? undefined : o.clicker, years: o.years, tree: o.tree,
+    const pads = {}, run = AP.playYears(E, C, { seed: seed, policy: AP.PRESETS[o.player], clicker: o.clicker === 'none' ? undefined : clicker(o.clicker), years: o.years, tree: o.tree,
       afterEndWeek: (s) => { pads[s.year] = s.intake.used.length; } });
-    out.push({ key: o.key, seed: seed, banks: run.closes.filter((c) => c.year === 1).map((c) => c.bankBefore), steady: run.closes.find((c) => c.bought.some((b) => b.id === 'construction-steady-hand')) || null, bank: run.closes.length ? run.closes[0].bankBefore : null, years: run.years.map((y) => Object.assign({ pad: pads[y.year] }, y)),
+    out.push({ key: o.key, seed: seed, closes: run.closes, clickWork: run.clickWork, banks: run.closes.filter((c) => c.year === 1).map((c) => c.bankBefore), steady: run.closes.find((c) => c.bought.some((b) => b.id === 'construction-steady-hand')) || null, bank: run.closes.length ? run.closes[0].bankBefore : null, years: run.years.map((y) => Object.assign({ pad: pads[y.year] }, y)),
       pad: (run.closes.find((c) => c.bought.some((b) => b.id === 'ce-intake-calls')) || null) });
   }
   return out;
@@ -35,12 +49,13 @@ async function main() {
   const [a, b] = String(ARGS.seeds || '1-200').split('-').map(Number), last = b || a, years = +(ARGS.years || 5), specs = [], keys = [];
   String(ARGS.passings || CONFIG.years.passingsGrowth).split(',').map(Number).forEach((g) => String(ARGS.clickers || 'distracted,none').split(',').forEach((c) => {
     const key = c + ', passings x ' + g; keys.push(key);
-    for (let s = a; s <= last; s += 4) specs.push({ key: key, clicker: c.split(':')[0], passings: g, player: ARGS.player || 'good', tree: c.split(':')[1] || ARGS.tree || (c === 'holding' ? 'hold' : 'pad'), years: years, from: s, to: Math.min(last, s + 3) });
+    for (let s = a; s <= last; s += 4) specs.push({ key: key, clicker: c.split(':')[0], passings: g, player: ARGS.player || 'good', tree: c.split(':')[1] || ARGS.tree || (c === 'holding' ? 'hold' : /^automation-v1/.test(c) ? 'auto-v1' : /^automation/.test(c) ? 'auto' : 'pad'), years: years, from: s, to: Math.min(last, s + 3) });
   }));
   const all = []; let next = 0;
   const work = async () => { while (next < specs.length) { const sp = specs[next++]; all.push(...await new Promise((ok, no) => cp.execFile(process.execPath, [__filename, '--batch=' + JSON.stringify(sp)], { maxBuffer: 1 << 28 }, (err, so, se) => err ? no(new Error(se || err.message)) : ok(JSON.parse(so))))); } };
-  await Promise.all(Array.from({ length: +(ARGS.jobs || Math.max(1, Math.floor(os.cpus().length * 0.75))) }, work));
+  await Promise.all(Array.from({ length: +(ARGS.jobs || Math.max(1, Math.floor(os.cpus().length / 2))) }, work));
   console.log('Seeds ' + a + '-' + last + ', player ' + (ARGS.player || 'good') + ', tree ' + (ARGS.tree || 'pad'));
+  if (ARGS.json) require('fs').writeFileSync(String(ARGS.json), JSON.stringify(all));
   keys.forEach((k) => {
     const r = all.filter((x) => x.key === k);
     console.log('\n' + k);
@@ -55,10 +70,14 @@ async function main() {
     console.log('  First quarter close: bank ' + num(banks[banks.length >> 1]) + ' in the middle (' + num(banks[Math.floor(banks.length * 0.25)]) + ' to ' + num(banks[Math.floor(banks.length * 0.75)]) + ' for the middle half); needs ' + prices.join(' + ') + ' = ' + num(need) +
       ', in the bank on ' + banks.filter((x) => x >= need).length + ' of ' + banks.length + ' seeds. Intake Calls bought in Year 1 at Q1 ' + got(1) + ', Q2 ' + got(2) + ', Q3 ' + got(3) + ', Q4 ' + got(4));
     const mid = (l) => l.length ? num(l.slice().sort((x, y) => x - y)[l.length >> 1]) : '-', t = E.newRun(CONFIG, { seed: 1 });
-    let way = 0; const cost = ['construction-start', 'construction-tool-trailer', 'construction-foreman-calls', 'construction-steady-hand'].map((id) => { const c = T.cost(t, id); way += c; t.tree.levels[id] = 1; return num(c); });
+    let way = 0; const cost = ['construction-start', 'construction-check-in-radio', 'construction-steady-hand'].map((id) => { const c = T.cost(t, id); way += c; t.tree.levels[id] = 1; return num(c); });
     const at = (y, q) => r.filter((x) => x.steady && x.steady.year === y && x.steady.quarter === q).length;
     console.log('  Bank at Year 1\'s closes, in the middle: ' + [0, 1, 2, 3].map((q) => 'Q' + (q + 1) + ' ' + mid(r.map((x) => x.banks[q]).filter((x) => x !== undefined))).join(', ') + '. The way to Steady Hand alone: ' + cost.join(' + ') + ' = ' + num(way) +
       '. Steady Hand bought in Year 1 at Q1 ' + at(1, 1) + ', Q2 ' + at(1, 2) + ', Q3 ' + at(1, 3) + ', Q4 ' + at(1, 4) + '; Year 2 ' + r.filter((x) => x.steady && x.steady.year === 2).length);
+    // Clicks (23.0): the work time they took off, by hand, held and automatic, and when the first auto-clicker was bought.
+    const autoAt = {}; r.forEach((x) => { const c = x.closes.find((y) => y.bought.some((b) => T.node(b.id).effect.type === 'auto')); const w = c ? 'Year ' + c.year + ' Q' + c.quarter : 'never'; autoAt[w] = (autoAt[w] || 0) + 1; });
+    console.log('  Work taken off by clicks, workdays a year: ' + [1, 2, 3, 4, 5].slice(0, years).map((y) => { const l = r.map((x) => x.clickWork[y]).filter(Boolean); return l.length ? 'Year ' + y + ' ' + ['real', 'held', 'auto'].map((t) => t + ' ' + mean(l.map((x) => x[t])).toFixed(1)).join(', ') : null; }).filter(Boolean).join('; ') +
+      '. First auto-clicker: ' + Object.keys(autoAt).sort().map((w) => w + ' ' + autoAt[w]).join(', '));
   });
 }
 main().catch((e) => { console.error(e.message || e); process.exit(1); });

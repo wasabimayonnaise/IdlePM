@@ -4930,7 +4930,8 @@
     const needs = n.needs ? TR.node(n.needs) : null;
     const met = !needs || TR.owned(state, needs.id);
     const bank = state.bonusBank;
-    html += '<div class="tt-sec">' + row('Needs', needs ? esc(needs.name) + (met ? ' ✓' : '') : '—', met ? 'tt-ok' : 'tt-dim');
+    // Owned without the one before it (Steady Hand, bought before it moved in 23.0): it needs nothing more.
+    html += '<div class="tt-sec">' + row('Needs', !met && TR.owned(state, n.id) ? 'Already owned ✓' : needs ? esc(needs.name) + (met ? ' ✓' : '') : '—', met || TR.owned(state, n.id) ? 'tt-ok' : 'tt-dim');
     if (price === null) html += row('Cost', n.kind === 'tri' ? 'Unlocked' : 'At its level cap', 'tt-dim');
     else html += row('Cost', fmt(price) + ' bonus', 'gold') + row('Bank after', bank >= price ? fmt(Math.floor(bank - price)) : 'Short by ' + fmt(Math.ceil(price - bank)), bank >= price ? '' : 'tt-short');
     html += '</div>';

@@ -51,7 +51,7 @@
 
   const FORMAT = 'idlepm-save';
   const VERSION = 13;
-  const BUILD = '22';                  // game build; also recorded in each run's metadata when it starts
+  const BUILD = '23';                  // game build; also recorded in each run's metadata when it starts
   const KEYS = { run: 'idlepm:run', history: 'idlepm:history', historyDamaged: 'idlepm:history-damaged', lock: 'idlepm:lock', ping: 'idlepm:ping', probe: 'idlepm:probe' };
   const CHECKPOINT_MS = 5000;          // autosave interval while a week is running
   const MAX_IMPORT_CHARS = 20 * 1024 * 1024;
@@ -494,6 +494,8 @@
       s.config.hold.heldClickWorth = CFG.hold.heldClickWorth;
       if (isObj(s.config.years) && s.config.years.passingsGrowth === 1.21) s.config.years.passingsGrowth = CFG.years.passingsGrowth;
     }
+    // 22.0's yearly growth, 23.5%: the year under way keeps its Jobs, the next ones grow as a new run's do (as 22.0 did with 21.0's).
+    if (isObj(s.config.years) && s.config.years.passingsGrowth === 1.235) s.config.years.passingsGrowth = CFG.years.passingsGrowth;
     if (s.rng.special === undefined) s.rng.special = E.specialSeed(s.seeds);
     if (s.special) return;
     s.special = E.newSpecial();

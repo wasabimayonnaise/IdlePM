@@ -8,7 +8,8 @@
 //   B: square, circle, triangle, then two branches that never re-join: branch A hexagon, triangle, end; branch B square, end
 //   C: hexagon, circle, triangle, square, triangle, end
 //   D: circle, square, triangle, hexagon, end (the milestone's auto-clicker)
-// Capacity Engineering's line A also has a side branch after its first upgrade (Build 21): square, end.
+// Two side branches (square, end), each right after a line's first upgrade: on Capacity Engineering's line A (Build 21) and
+// on Construction's line D (holding; until 23.0 it left line A after Foreman Calls).
 // Level caps by shape: circle 2, square 4, hexagon 8, end 2. An owned triangle adds +3 to every upgrade after it on its
 // line, up to the next triangle or the end (through a split into both branches); it never raises anything before it. The
 // upgrades before a line's first triangle are fed by the start node, which has 3 levels: each level after the first adds
@@ -158,17 +159,13 @@
       start: U('Laydown Yard', { type: 'speed', flat: 5 }),
       lines: [
         { name: 'Crews', nodes: [
-          U('Tool Trailer', { type: 'speed', per: 4 }),
+          U('Tool Trailer', { type: 'speed', per: 3 }), // 4 until 23.0, as on the other maps (Balance: Construction was the best opening by far)
           U('Foreman Calls', { type: 'click', per: 10 }),
           U('Second Crew Truck', { type: 'slot', add: 1 }),
           U('Single-Drop Crew', { type: 'housings', max: 1, per: 6 }),
           U('Crew Coordination', { type: 'housings', min: 3, per: 5 }),
           U('Crew Dispatch', amp),
-          U('Construction Manager', { type: 'reserve', text: 'Once a month, reserve one draft card on top of your pick, and take it at any later draft. One reserve slot; a reserved card never expires.' })],
-          // Holding (Build 22; engine holdRules, numbers in config.hold). Both stop at these levels for good.
-          side: { after: 1, nodes: [
-            U('Steady Hand', { type: 'holdClick' }, { maxLevel: 4 }),
-            U('Next in Line', { type: 'holdNext' }, { maxLevel: 1 })] } },
+          U('Construction Manager', { type: 'reserve', text: 'Once a month, reserve one draft card on top of your pick, and take it at any later draft. One reserve slot; a reserved card never expires.' })] },
         { name: 'Locates', nodes: [
           U('Pothole First', { type: 'issueWork', per: 8 }),
           U('Locate Tickets', { type: 'issueChance', per: 4 }),
@@ -225,7 +222,7 @@
   };
 
   // Line D: the auto-clicker line, the same five unlocks on every map with the milestone's own names (Balance numbers), and
-  // the name of its robot (src/robots.js), which only the first one's text says.
+  // the name of its robot (src/robots.js), which only the first one's text says. AUTO_SIDE: a side branch on one of them.
   const AUTO_LINES = {
     ce: ['Autopilot', ['Desk Autopilot', 'Macro Library', 'Second Monitor', 'Batch Queries', 'Lights-Out Desk'], 'Tally'],
     design: ['Plotting', ['Batch Plot', 'Script Library', 'Second Plotter', 'Plot Spooler', 'Overnight Plotting'], 'Dot'],
@@ -233,10 +230,20 @@
     construction: ['Dispatch', ['Check-In Radio', 'Crew App', 'Dispatch Board', 'GPS Tracking', 'Self-Dispatch'], 'Rivet'],
     activation: ['Provisioning', ['Auto-Provisioning', 'Config Templates', 'Provisioning Server', 'Bulk Turn-Up', 'Zero-Touch Turn-Up'], 'Blink']
   };
+  // Holding (engine holdRules, numbers in config.hold). Both stop at these levels for good.
+  // Next in Line's one price (Balance), whatever else is owned; owning it does not raise other prices either (see bought). By its
+  // place it would be a line's end, 10 x 900 x 1.5^2 = 20,250, the price of a line's biggest payoff; but it is a comfort upgrade,
+  // meant to be bought soon after Steady Hand's first level.
+  const NEXT_IN_LINE_PRICE = 2500;
+  const AUTO_SIDE = {
+    construction: { after: 0, nodes: [
+      U('Steady Hand', { type: 'holdClick' }, { maxLevel: 4 }),
+      U('Next in Line', { type: 'holdNext' }, { maxLevel: 1, fixedPrice: NEXT_IN_LINE_PRICE })] }
+  };
   const AUTO_RATE = 0.25, AUTO_WEIGHT = 15, AUTO_RATE2 = 0.15, AUTO_ALL = 20;
   function autoLine(stage) {
     const d = AUTO_LINES[stage], N = d[1];
-    return { name: d[0], nodes: [
+    return { name: d[0], side: AUTO_SIDE[stage], nodes: [
       U(N[0], { type: 'auto', per: AUTO_RATE }),
       U(N[1], { type: 'autoWeight', per: AUTO_WEIGHT }),
       U(N[2], { type: 'autoSecond' }),
@@ -357,14 +364,14 @@
   ROUTES.construction = { route: 'grid',
     wide: { node: [437, 265],
       lines: [
-        { name: [400, 226, 'end'], split: [250, 150, 180, 'R'], S: [[193, 222, 'r', [[193, 161]]], [193, 281, 'r']],
-          pts: [[366, 150, 'a', [[412, 150]]], [294, 150, 'b'], [207, 95, 'r', [[207, 139]]], [140, 50, 'a', [[207, 50]]], [48, 100, 'r', [[48, 50]]], [48, 165, 'r'], [48, 230, 'r']] },
+        { name: [400, 226, 'end'], pts: [[351, 150, 'b', [[412, 150]]], [290, 100, 'r', [[290, 150]]], [230, 50, 'b', [[290, 50]]], [150, 50, 'a', [], 100], [70, 100, 'r', [[70, 50]]], [140, 150, 'b', [[70, 150]]], [210, 220, 'l', [[210, 150]]]] },
         { name: [400, 312, 'end'], pts: [[412, 345, 'l', [], 80], [347, 380, 'b', [[412, 380]]], [271, 380, 'b']], s2: [230, 380, 180, 'R'],
           A: [[150, 369, 'a'], [100, 419, 'l', [[100, 369]]], [40, 470, 'b', [[100, 470]]]], B: [[260, 470, 'b', [[197, 470]]], [348, 470, 'b']] },
         { name: [474, 226, 'start'], pts: [[524, 150, 'b', [[462, 150]]], [604, 150, 'b'], [670, 100, 'l', [[670, 150]]], [740, 50, 'b', [[670, 50]]], [810, 110, 'l', [[810, 50]]], [810, 180, 'l']] },
-        { name: [474, 312, 'start'], pts: [[462, 345, 'r'], [557, 380, 'b', [[462, 380]]], [620, 412, 'r', [[620, 380]], 100], [697, 480, 'a', [[620, 480]]], [784, 480, 'a']] }
+        { name: [474, 312, 'start'], split: [500, 385, 0, 'L', [[462, 385]]], S: [[545, 440, 'r', [[545, 396]]], [545, 492, 'r']],
+          pts: [[462, 345, 'r'], [590, 374, 'a'], [665, 374, 'a'], [735, 411, 'r', [[735, 374]]], [735, 489, 'r']] }
       ],
-      dim: ['construction-gps-tracking', 'construction-self-dispatch', 28], over: ['construction-mobilized-crew', 'construction-crew-coordination'] },
+      dim: ['construction-gps-tracking', 'construction-self-dispatch', -32], over: ['construction-mobilized-crew', 'construction-crew-coordination'] },
     phone: null };
   // Activation, "U-turn": every line runs out, turns twice and comes back towards the node; line B's branches nest.
   ROUTES.activation = { route: 'uturn',
@@ -404,14 +411,14 @@
       { name: [322, 255, 'end'], pts: [[224, 217, 'r', [[190, 251]]], [258, 183, 'r'], [258, 149, 'l'], [258, 115, 'l'], [258, 81, 'l'], [258, 47, 'r']] },
       { name: [322, 309, 'end'], pts: [[224, 339, 'r', [[190, 305]]], [258, 373, 'r'], [258, 407, 'l'], [258, 441, 'l'], [258, 475, 'l']] }
     ] };
-  ROUTES.construction.phone = { node: [171, 390], h: 784,
+  ROUTES.construction.phone = { node: [171, 330], h: 724,
     lines: [
-      { name: [20, 380, 'start'], split: [50, 277, 270, 'L', [[50, 317]]], S: [[134, 214, 'r', [[60, 237], [134, 237]]], [134, 176, 'r']],
-        pts: [[152, 347, 'l'], [96, 317, 'a', [[152, 317]]], [40, 217, 'r'], [40, 160, 'r'], [90, 121, 'a', [[40, 121]], 130], [140, 66, 'l', [[140, 121]]], [140, 28, 'l']] },
-      { name: [20, 410, 'start'], pts: [[152, 433, 'l'], [96, 463, 'b', [[152, 463]]], [40, 529, 'r', [[40, 463]]]], s2: [40, 569, 90, 'R'],
-        A: [[30.0, 664.0, 'r', [], 130], [30.0, 718.0, 'r'], [30.0, 758.0, 'r']], B: [[86.0, 609.0, 'b', [[50.0, 609.0]]], [160.0, 609.0, 'b']] },
-      { name: [322, 367, 'end'], pts: [[190, 342, 'r'], [248, 311, 'a', [[190, 311]]], [302, 265, 'l', [[302, 311]], 130], [302, 209, 'l'], [251, 145, 'b', [[302, 145]]], [200, 100, 'r', [[200, 145]]]] },
-      { name: [322, 420, 'end'], pts: [[190, 443, 'r'], [270, 463, 'b', [[190, 463]]], [302, 521, 'l', [[302, 463]]], [302, 563, 'l'], [251, 595, 'b', [[302, 595]]]] }
+      { name: [20, 320, 'start'], pts: [[152, 287, 'l'], [96, 257, 'a', [[152, 257]]], [40, 205, 'r', [[40, 257]]], [40, 155, 'r', [], 130], [90, 121, 'a', [[40, 121]], 130], [140, 66, 'l', [[140, 121]]], [140, 28, 'l']] },
+      { name: [20, 350, 'start'], pts: [[152, 373, 'l'], [96, 403, 'b', [[152, 403]]], [40, 469, 'r', [[40, 403]]]], s2: [40, 509, 90, 'R'],
+        A: [[30, 604, 'r', [], 130], [30, 658, 'r'], [30, 698, 'r']], B: [[80, 549, 'b', [[50, 549]], 44], [132, 549, 'b', [], 44]] },
+      { name: [322, 307, 'end'], pts: [[190, 282, 'r'], [248, 251, 'a', [[190, 251]]], [302, 205, 'l', [[302, 251]], 130], [302, 149, 'l'], [251, 105, 'b', [[302, 105]]], [200, 60, 'r', [[200, 105]]]] },
+      { name: [322, 360, 'end'], split: [190, 424, 90, 'L'], S: [[180, 500, 'r'], [180, 560, 'r']],
+        pts: [[190, 383, 'r'], [302, 530, 'l', [[200, 464], [302, 464]]], [302, 590, 'l'], [302, 640, 'l'], [302, 688, 'l']] }
     ] };
   ROUTES.activation.phone = { node: [171, 362], h: 750,
     lines: [
@@ -1278,15 +1285,17 @@
   function raisedBy(id) { const n = BY_ID[id]; return n.kind === 'start' || n.kind === 'tri' || fixed(n) ? [] : [BY_ID[n.amp || n.stage + '-start']]; }
   function round(state, v) { const r = cfg(state).roundTo || 1; return Math.max(r, Math.round(v / r) * r); }
   function levelOneCost(state, n) { const c = cfg(state); return c.baseCost * Math.pow(c.posGrowth, n.pos); }
-  // Levels bought in the whole tree (each level of an upgrade, end or the start node, and each triangle, counts once).
+  // Levels bought in the whole tree (each level of an upgrade, end or the start node, and each triangle, counts once), as the
+  // prices count them: an unlock with a fixedPrice (Next in Line) stays out.
   function bought(state) {
     const lv = (state.tree && state.tree.levels) || {};
-    return Object.keys(lv).reduce(function (t, k) { return t + lv[k]; }, 0);
+    return Object.keys(lv).reduce(function (t, k) { return t + (BY_ID[k] && BY_ID[k].fixedPrice ? 0 : lv[k]); }, 0);
   }
   // The price of the next level (or of the triangle): by kind and position along the line, raised by ownedGrowth for every
   // level already bought anywhere in the tree (so each purchase makes the next a little dearer). The start node:
   // startCost, x startGrowth per level; an end: endMult x the level-1 price at its position, x levelGrowth per level like
-  // any upgrade. null when there is nothing left to buy. atLevel: the price of level atLevel + 1 instead.
+  // any upgrade. An unlock with a fixedPrice (Next in Line) always costs that. null when there is nothing left to buy.
+  // atLevel: the price of level atLevel + 1 instead.
   function cost(state, id, atLevel) {
     const lv = atLevel !== undefined ? atLevel : level(state, id);
     return lv >= cap(state, id) ? null : price(state, id, lv);
@@ -1295,13 +1304,16 @@
   // levels already bought (the Build 14 save migration refunds removed levels at this plain price).
   function price(state, id, lv, plain) {
     const n = BY_ID[id], c = cfg(state);
+    if (n.fixedPrice) return n.fixedPrice;
     const g = plain ? 1 : Math.pow(c.ownedGrowth || 1, bought(state));
     if (n.kind === 'start') return round(state, c.startCost * Math.pow(c.startGrowth || 1, lv) * g);
     if (n.kind === 'tri') return round(state, c.triangleMult * levelOneCost(state, n) * g);
     const mult = n.kind === 'end' ? c.endMult : 1;
     return round(state, mult * levelOneCost(state, n) * Math.pow(c.levelGrowth, lv) * g);
   }
-  function needsMet(state, id) { const n = BY_ID[id]; return !n.needs || owned(state, n.needs); }
+  // An unlock already owned stays open whatever is before it: Steady Hand bought before it moved to line D (23.0) needs no
+  // Check-In Radio, to use it or to raise it.
+  function needsMet(state, id) { const n = BY_ID[id]; return !n.needs || owned(state, n.needs) || owned(state, id); }
   // 'owned' (a triangle bought, or anything else at its level cap), 'buyable' (its next level can be bought now, bank
   // permitting), 'locked' (needs the unlock before it).
   function status(state, id) {
