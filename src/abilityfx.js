@@ -76,6 +76,10 @@
       const sheet = div('abx-sheet' + (x.id === 'night-shift' ? ' night' : '')), cv = document.createElement('canvas'), c = cv.getContext('2d');
       root.tiles = div('abx-tiles'); cv.width = W * dpr; cv.height = H * dpr; c.scale(dpr, dpr);
       root.append(sheet, root.tiles, cv); document.body.append(root); root.born = performance.now(); fingers(true); o.start(total); later(total + 300, clear); // (the timer: a page that draws no frames)
+      // The sheet's grid is drawn once: as two repeating CSS gradients it halved Firefox's frame rate on a desktop.
+      const grid = document.createElement('canvas'), gc = grid.getContext('2d'); grid.width = W; grid.height = H;
+      gc.globalAlpha = .13; gc.fillStyle = hue; for (let y = 0; y < H; y += 28) gc.fillRect(0, y, W, 1); for (let q = 0; q < W; q += 28) gc.fillRect(q, 0, 1, H);
+      if (x.id !== 'night-shift') sheet.append(grid);
       sheet.animate([{ opacity: 0 }, { opacity: 1, offset: .07 }, { opacity: 1, offset: .74 }, { opacity: 0 }], { duration: total, fill: 'both' });
       const small = W < 760, A = x.area(x.stage), ctx = { c, W, H, B, A, hue, small, x, total, titleY: small ? Math.max(120, x.top + 88) : x.top + 105 };
       const draw = SCENES[x.id](ctx) || (() => {}), t0 = performance.now(), me = root;
