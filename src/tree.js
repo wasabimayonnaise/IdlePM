@@ -53,7 +53,13 @@
   // The ten draft, token and perk ends (Build 16): draftCards, tokenBank, freeRerolls, designPerks, permitUpgrade, cityHall,
   // reserve, weekCards, sOdds, champion. The engine reads their levels (endLevel); their numbers are config.ends.
   const U = function (name, effect, extra) { return Object.assign({ name: name, effect: effect }, extra || {}); };
-  const ability = function (name, every, text) { return { type: 'ability', ability: name, every: every, text: text }; };
+  const ABILITY_WEEKS = 12; // (Balance) every ability recharges this long
+  const ability = function (name, text) { return { type: 'ability', ability: name, every: ABILITY_WEEKS, text: text }; };
+  // (Balance) What an ability's triangle always costs, by its place: the first on its board (line B before its split), the
+  // middle one (on line B's branch A) and the deep one (line C). Fixed like Next in Line's price: nothing raises it, and
+  // owning one raises no other price (see bought).
+  const ABILITY_PRICES = { first: 2400, middle: 7000, deep: 9000 };
+  const abilityPrice = function (line, branch) { return ABILITY_PRICES[line === 2 ? 'deep' : branch ? 'middle' : 'first']; };
   const amp = { type: 'amp' };
   const RISKY_WIN = 150; // (Balance) bonus passings for a Risky win with the milestone's line B end
 
@@ -76,10 +82,10 @@
         { name: 'Forecasting', nodes: [
           U('Survey Margin', { type: 'issueWork', per: 8 }),
           U('Data Hygiene', { type: 'issueChance', per: 4 }),
-          U('Utilization Dashboard', ability('Forecast', 2, 'names next week\'s issue and the milestone it will hit, if any'))],
+          U('Utilization Dashboard', ability('Forecast', 'no issue hits any milestone for 2 weeks'))],
           A: [
             U('Calculated Risk', { type: 'risky', per: 3 }),
-            U('War Room', ability('Escalate', 6, 'the open Capacity Engineering issue\'s Risky choice wins without a roll, bonus included')),
+            U('War Room', ability('Escalate', 'an open issue on any milestone is settled as a win')),
             U('Risk Register', { type: 'riskyWin', amount: RISKY_WIN })],
           B: [
             U('Lessons Learned', { type: 'lessons', per: 10 }),
@@ -89,7 +95,7 @@
           U('Sign-off Pay', { type: 'signOff', per: 15 }),
           U('Hub Batching', { type: 'hubBatch', pct: 10 }),
           U('Headroom', { type: 'rawPct', per: 1 }),
-          U('Node Split Program', ability('Node Split', 5, 'the next 5 Jobs to finish Capacity Engineering get +25% passings')),
+          U('Node Split Program', ability('Node Split', 'every Job in Capacity Engineering splits into two, each with full passings')),
           U('Long-Range Plan', { type: 'tokenBank', text: 'The token bank holds 5 instead of 3, plus 1 free token at each quarter close.' })] }
       ]
     },
@@ -107,10 +113,10 @@
         { name: 'Walkout', nodes: [
           U('Walkout Notes', { type: 'issueWork', per: 8 }),
           U('Easement Check', { type: 'issueChance', per: 4 }),
-          U('Right-of-Way Desk', ability('Reroute', 4, 'the open Design issue\'s Safe cost is cut by 75%'))],
+          U('Right-of-Way Desk', ability('Reroute', 'every Job in Design skips Permitting and goes straight to Construction'))],
           A: [
             U('Calculated Risk', { type: 'risky', per: 3 }),
-            U('Peer Review', ability('Second Look', 4, 'a failed Design Risky roll is rolled again at +15% odds (up to 95%)')),
+            U('Peer Review', ability('Second Look', 'a lost Risky roll on any milestone turns into a win')),
             U('Design Review Board', { type: 'riskyWin', amount: RISKY_WIN, streak: 3 })],
           B: [
             U('Passing Protection', { type: 'passProtect', per: 3 }),
@@ -120,7 +126,7 @@
           U('Approval Pay', { type: 'signOff', per: 15 }),
           U('Typical Section', { type: 'typical', per: 2, max: 10 }),
           U('Efficient Route', { type: 'rawPct', per: 1 }),
-          U('Value Engineering', ability('Redesign', 5, 'the 2 Jobs in Design with the most passings get +30% passings')),
+          U('Value Engineering', ability('Redesign', 'every Job in Design gets +50% passings')),
           U('Design Standards', { type: 'designPerks', text: 'Design perks are worth 10% more (their cards show the new numbers).' })] }
       ]
     },
@@ -138,10 +144,10 @@
         { name: 'Plan Check', nodes: [
           U('Pre-Check', { type: 'issueWork', per: 8 }),
           U('Complete Packets', { type: 'issueChance', per: 4 }),
-          U('Plan Checker Liaison', ability('Pre-Submittal Meeting', 5, 'the next 2 Permitting issues planned are called off'))],
+          U('Plan Checker Liaison', ability('Pre-Submittal Meeting', 'every Job in Permitting is approved on the spot'))],
           A: [
             U('Calculated Risk', { type: 'risky', per: 3 }),
-            U('Revision Desk', ability('Fast Resubmit', 5, 'a Job sent back by a lost roll stays put, progress kept')),
+            U('Revision Desk', ability('Fast Resubmit', 'every Job that was sent back returns to where it was')),
             U('Resubmittal Record', { type: 'riskyWin', amount: RISKY_WIN, lossShare: 0.25 })],
           B: [
             U('Saved Progress', { type: 'savedProgress', per: 10 }),
@@ -151,7 +157,7 @@
           U('Issued Pay', { type: 'signOff', per: 15 }),
           U('Standing Permit', { type: 'standingPermit', every: 3, pct: 25 }),
           U('Wider Scope', { type: 'rawPct', per: 1 }),
-          U('Master Agreement', ability('Blanket Permit', 5, 'the 4 Jobs at the front of the Permitting queue start 75% done')),
+          U('Master Agreement', ability('Blanket Permit', 'for a week, Jobs pass straight through Permitting')),
           U('Friends at City Hall', { type: 'cityHall', text: '+1 extra token at any month close that beats its goal by 10% or more.' })] }
       ]
     },
@@ -169,10 +175,10 @@
         { name: 'Locates', nodes: [
           U('Pothole First', { type: 'issueWork', per: 8 }),
           U('Locate Tickets', { type: 'issueChance', per: 4 }),
-          U('Spare Crew', ability('Spare Crew', 4, '+3 Construction slots for the rest of the week'))],
+          U('Spare Crew', ability('Spare Crew', 'for a week, crews work on every Job in Construction at once, even the queue'))],
           A: [
             U('Calculated Risk', { type: 'risky', per: 3 }),
-            U('Utility Coordinator', ability('Emergency Locate', 6, 'the open Construction issue costs nothing')),
+            U('Utility Coordinator', ability('Emergency Locate', 'clears every slowdown, stop, lost slot and all issue-added work on the whole board')),
             U('Zero Incident Record', { type: 'riskyWin', amount: RISKY_WIN, cleanMonth: 600 })],
           B: [
             U('Backup Crew', { type: 'templateCut', template: 'cons-crew-no-show', per: 10 }),
@@ -182,7 +188,7 @@
           U('Build Pay', { type: 'signOff', per: 15 }),
           U('Mobilized Crew', { type: 'mobilized', pct: 10 }),
           U('Extra Drops', { type: 'rawPct', per: 1 }),
-          U('Night Shift', ability('Night Shift', 5, 'Construction works at double speed for 3 workdays')),
+          U('Night Shift', ability('Night Shift', 'Construction works at three times the speed for a week')),
           U('Ribbon Cutting', { type: 'weekCards', text: 'Week cards last two weeks.' })] }
       ]
     },
@@ -200,10 +206,10 @@
         { name: 'Light Levels', nodes: [
           U('Clean Connectors', { type: 'issueWork', per: 8 }),
           U('Pre-Sweep', { type: 'issueChance', per: 4 }),
-          U('Light Meter', ability('Re-Splice', 5, 'removes all issue-added work from every Activation Job'))],
+          U('Light Meter', ability('Re-Splice', 'every Job in Activation finishes on the spot'))],
           A: [
             U('Calculated Risk', { type: 'risky', per: 3 }),
-            U('NOC Liaison', ability('Rollback', 5, 'undoes the added work from the last failed Activation Risky roll; slowdowns, stops and slot losses stay')),
+            U('NOC Liaison', ability('Rollback', 'undoes every bad thing the last issue did')),
             U('Five Nines', { type: 'riskyWin', amount: RISKY_WIN, perfectMonth: true })],
           B: [
             // Issues v2 (spec 5.2, oddity 15): capped at 6 levels (90%), so it never reaches 100%; level 7 in an old save is
@@ -215,7 +221,7 @@
           U('Turn-Up Pay', { type: 'signOff', per: 15 }),
           U('Cutover Batch', { type: 'cutover', pct: 5 }),
           U('Subscriber Count', { type: 'rawPct', per: 1 }),
-          U('Launch Party', ability('Launch Party', 5, 'Jobs clearing in the next 3 workdays deliver +25% raw passings')),
+          U('Launch Party', ability('Launch Party', 'Jobs that clear in the next week deliver +50% raw passings')),
           U('Fiscal Close Champion', { type: 'champion', text: 'Every month-close draft includes one Fiscal Close card.' })] }
       ]
     }
@@ -309,7 +315,7 @@
         const m = END_MORE[u.name];
         const extra = kind === 'end' && m ? { more: m[0], effect: m[1] ? Object.assign({}, u.effect, { next: m[1] }) : u.effect } : {};
         const n = add(Object.assign({ id: stage + '-' + slug(u.name), kind: kind, shape: shape, line: li, branch: branch, pos: pos, needs: prev,
-          amp: kind === 'tri' ? null : ampId }, u, extra));
+          amp: kind === 'tri' ? null : ampId }, u.effect.type === 'ability' ? { fixedPrice: abilityPrice(li, branch) } : {}, u, extra));
         if (kind === 'tri') ampId = n.id;
         if (!branch) main.push(n);
         prev = n.id; pos++;
@@ -1286,7 +1292,7 @@
   function round(state, v) { const r = cfg(state).roundTo || 1; return Math.max(r, Math.round(v / r) * r); }
   function levelOneCost(state, n) { const c = cfg(state); return c.baseCost * Math.pow(c.posGrowth, n.pos); }
   // Levels bought in the whole tree (each level of an upgrade, end or the start node, and each triangle, counts once), as the
-  // prices count them: an unlock with a fixedPrice (Next in Line) stays out.
+  // prices count them: an unlock with a fixedPrice (Next in Line, the abilities) stays out.
   function bought(state) {
     const lv = (state.tree && state.tree.levels) || {};
     return Object.keys(lv).reduce(function (t, k) { return t + (BY_ID[k] && BY_ID[k].fixedPrice ? 0 : lv[k]); }, 0);
@@ -1294,7 +1300,7 @@
   // The price of the next level (or of the triangle): by kind and position along the line, raised by ownedGrowth for every
   // level already bought anywhere in the tree (so each purchase makes the next a little dearer). The start node:
   // startCost, x startGrowth per level; an end: endMult x the level-1 price at its position, x levelGrowth per level like
-  // any upgrade. An unlock with a fixedPrice (Next in Line) always costs that. null when there is nothing left to buy.
+  // any upgrade. An unlock with a fixedPrice (Next in Line, the abilities) always costs that. null when there is nothing left to buy.
   // atLevel: the price of level atLevel + 1 instead.
   function cost(state, id, atLevel) {
     const lv = atLevel !== undefined ? atLevel : level(state, id);

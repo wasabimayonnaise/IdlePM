@@ -237,8 +237,8 @@
 
   // The stamp on an issue's result (release 13.1), from the resolved issue (state.lastIssueResult): Risky win APPROVED,
   // Risky loss DENIED, Safe FILED; `say` is the one-line screen reader announcement ("Approved: no delay.").
-  // Build 14: an ability that settled the issue stamps its own name in its milestone's colour (Escalate, Reroute, Emergency
-  // Locate on the third card; Rollback and Fast Resubmit on a held loss). Second Look stamps the new roll as usual.
+  // Build 14: an ability that settled the issue stamps its own name in its milestone's colour: Escalate (the others only in a
+  // result from before 24.0). Second Look's result stamps APPROVED.
   // ms: the milestone whose colour the ability stamp takes.
   const ABILITY_WORDS = { escalate: 'ESCALATE', reroute: 'REROUTE', 'emergency-locate': 'EMERGENCY LOCATE', rollback: 'ROLLBACK', 'fast-resubmit': 'FAST RESUBMIT' };
   const ABILITY_SAY = { escalate: 'Escalated', reroute: 'Rerouted', 'emergency-locate': 'Emergency Locate', rollback: 'Rolled back', 'fast-resubmit': 'Fast Resubmit' };
@@ -248,7 +248,7 @@
     if (/^[A-Z][a-z]/.test(what)) what = what.charAt(0).toLowerCase() + what.slice(1); // "No delay." reads "no delay."
     if (o.ability && ABILITY_WORDS[o.ability]) {
       const said = what.replace(/^(rollback|fast resubmit): /, '');
-      return { kind: 'ability', ability: o.ability, ms: record.stage, word: ABILITY_WORDS[o.ability], say: ABILITY_SAY[o.ability] + ': ' + said };
+      return { kind: 'ability', ability: o.ability, ms: o.ability === 'escalate' ? 'ce' : record.stage, word: ABILITY_WORDS[o.ability], say: ABILITY_SAY[o.ability] + ': ' + said };
     }
     // Issues v2 (spec 5.3): a covered issue is CLEARED (violet).
     const kind = o.kind === 'covered' ? 'cleared' : o.kind === 'safe' ? 'filed' : o.success ? 'approved' : 'denied';
