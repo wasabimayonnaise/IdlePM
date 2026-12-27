@@ -7,7 +7,7 @@
 // quarter close, against the price of the way to Intake Calls.
 //
 //   node tests/sim-years.js
-//   node tests/sim-years.js --passings=1.15,1.2          # other values of config.years.passingsGrowth
+//   node tests/sim-years.js --passings=1.2,1.3/1.2/1.2    # other values of config.years.passingsGrowth: one for every year, or into Year 2 / Year 3 / later
 //
 // Options: --seeds=A-B (default 1-200), --years=N (default 5), --player=<name> (default good), --tree=<mode> (default pad),
 // --clickers=a,b (default distracted,none; holding: the distracted player who also buys Steady Hand and holds, Build 22;
@@ -20,7 +20,8 @@
 // (--seeds=1-60) to explore, 200 for a final check.
 //
 // Openings (23.0). "Automation first" is the player the win-rate targets are measured on: node tests/sim-years.js --years=3
-// With abilities (24.0): --clickers=automation:auto,automation:auto-ab, the same player without and with them.
+// Its other orders (24.0): --clickers=automation:auto,automation:auto-robots,automation:auto-plain (an ability after two auto-clickers,
+// after all five, or none).
 //   --clickers=automation,automation-v1,distracted,distracted:board-ce,distracted:board-design,distracted:board-permit,distracted:board-construction,distracted:board-activation
 'use strict';
 const os = require('os'), cp = require('child_process');
@@ -37,7 +38,7 @@ function batch(o) {
   const C = JSON.parse(JSON.stringify(CONFIG)), out = [];
   C.years.passingsGrowth = o.passings;
   for (let seed = o.from; seed <= o.to; seed++) {
-    const pads = {}, run = AP.playYears(E, C, { seed: seed, policy: AP.PRESETS[o.player], clicker: o.clicker === 'none' ? undefined : clicker(o.clicker), years: o.years, tree: o.tree, abilities: /-ab$/.test(o.tree),
+    const pads = {}, run = AP.playYears(E, C, { seed: seed, policy: AP.PRESETS[o.player], clicker: o.clicker === 'none' ? undefined : clicker(o.clicker), years: o.years, tree: o.tree, abilities: o.tree === 'auto' || o.tree === 'auto-robots',
       afterEndWeek: (s) => { pads[s.year] = s.intake.used.length; } });
     out.push({ key: o.key, seed: seed, closes: run.closes, clickWork: run.clickWork, used: run.used, banks: run.closes.filter((c) => c.year === 1).map((c) => c.bankBefore), steady: run.closes.find((c) => c.bought.some((b) => b.id === 'construction-steady-hand')) || null, bank: run.closes.length ? run.closes[0].bankBefore : null, years: run.years.map((y) => Object.assign({ pad: pads[y.year] }, y)),
       pad: (run.closes.find((c) => c.bought.some((b) => b.id === 'ce-intake-calls')) || null) });
@@ -48,8 +49,8 @@ const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length, num = (x) => Math.r
 async function main() {
   if (ARGS.batch) { process.stdout.write(JSON.stringify(batch(JSON.parse(ARGS.batch)))); return; }
   const [a, b] = String(ARGS.seeds || '1-200').split('-').map(Number), last = b || a, years = +(ARGS.years || 5), specs = [], keys = [];
-  String(ARGS.passings || CONFIG.years.passingsGrowth).split(',').map(Number).forEach((g) => String(ARGS.clickers || 'distracted,none').split(',').forEach((c) => {
-    const key = c + ', passings x ' + g; keys.push(key);
+  String(ARGS.passings || CONFIG.years.passingsGrowth.join('/')).split(',').map((x) => { const l = x.split('/').map(Number); return [0, 1, 2].map((i) => l[Math.min(i, l.length - 1)]); }).forEach((g) => String(ARGS.clickers || 'distracted,none').split(',').forEach((c) => {
+    const key = c + ', passings x ' + g.join(' / '); keys.push(key);
     for (let s = a; s <= last; s += 4) specs.push({ key: key, clicker: c.split(':')[0], passings: g, player: ARGS.player || 'good', tree: c.split(':')[1] || ARGS.tree || (c === 'holding' ? 'hold' : /^automation-v1/.test(c) ? 'auto-v1' : /^automation/.test(c) ? 'auto' : 'pad'), years: years, from: s, to: Math.min(last, s + 3) });
   }));
   const all = []; let next = 0;

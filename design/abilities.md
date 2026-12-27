@@ -68,21 +68,21 @@ Kinds: **Instant** (fired from the dock), **Issue** (Escalate: a third card on t
 
 | Ability | Milestone | Triangle | Kind | Effect | Price |
 |---|---|---|---|---|---|
-| Forecast | CE | Utilization Dashboard | Instant | No issue hits any milestone for 2 weeks | 2,400 |
+| Forecast | CE | Utilization Dashboard | Instant | No issue hits any milestone for 2 weeks, and every milestone works 25% faster | 1,400 |
 | Escalate | CE | War Room | Issue | An open issue on any milestone is settled as a win | 7,000 |
-| Node Split | CE | Node Split Program | Instant | Every Job in Capacity Engineering splits into two, each with full passings | 9,000 |
-| Reroute | Design | Right-of-Way Desk | Instant | Every Job in Design skips Permitting and goes straight to Construction | 2,400 |
+| Node Split | CE | Node Split Program | Instant | Every Job in Capacity Engineering splits into two, each with full passings and half the Construction work | 9,000 |
+| Reroute | Design | Right-of-Way Desk | Instant | Every Job in Design skips Permitting, goes straight to Construction and needs only a quarter of the work there | 1,400 |
 | Second Look | Design | Peer Review | After a loss | A lost Risky roll on any milestone turns into a win | 7,000 |
 | Redesign | Design | Value Engineering | Instant | Every Job in Design gets +50% passings | 9,000 |
-| Pre-Submittal Meeting | Permitting | Plan Checker Liaison | Instant | Every Job in Permitting is approved on the spot | 2,400 |
-| Fast Resubmit | Permitting | Revision Desk | Instant | Every Job that was sent back returns to where it was | 7,000 |
-| Blanket Permit | Permitting | Master Agreement | Instant | For a week, Jobs pass straight through Permitting | 9,000 |
-| Spare Crew | Construction | Spare Crew | Instant | For a week, crews work on every Job in Construction at once, even the queue | 2,400 |
+| Pre-Submittal Meeting | Permitting | Plan Checker Liaison | Instant | Every Job in Permitting is approved on the spot and pays 150 bonus passings | 1,400 |
+| Fast Resubmit | Permitting | Revision Desk | Instant | Every Job that was sent back returns to where it was, finishes there and moves on | 7,000 |
+| Blanket Permit | Permitting | Master Agreement | Instant | For a week, Jobs pass straight through Permitting and Construction works at double the speed | 9,000 |
+| Spare Crew | Construction | Spare Crew | Instant | For 2 workdays, crews work on every Job in Construction at once, even the queue | 1,400 |
 | Emergency Locate | Construction | Utility Coordinator | Instant | Clears every slowdown, stop, lost slot and all issue-added work on the whole board | 7,000 |
 | Night Shift | Construction | Night Shift | Instant | Construction works at three times the speed for a week | 9,000 |
-| Re-Splice | Activation | Light Meter | Instant | Every Job in Activation finishes on the spot | 2,400 |
+| Re-Splice | Activation | Light Meter | Instant | Every Job in Activation finishes on the spot and delivers +50% raw passings | 1,400 |
 | Rollback | Activation | NOC Liaison | Instant | Undoes every bad thing the last issue did | 7,000 |
-| Launch Party | Activation | Launch Party | Instant | Jobs that clear in the next week deliver +50% raw passings | 9,000 |
+| Launch Party | Activation | Launch Party | Instant | For a week, Jobs that clear deliver +50% raw passings | 9,000 |
 
 - **Issue plans** are made a week ahead, whether or not Forecast is owned (`planIssue`), so a used Forecast never changes the seed's other dice.
 - **On the issue popup** Escalate is a third card on an issue of any milestone, in its own milestone's colour: "CAP ABILITY", a 100% bar, the win's outcome and "starts its 12-week cooldown". While it cools the card is hatched, "Ready in Nw", and can't be picked. A covered issue does not offer it.
