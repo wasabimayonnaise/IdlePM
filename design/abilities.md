@@ -73,11 +73,11 @@ Kinds: **Instant** (fired from the dock), **Issue** (Escalate: a third card on t
 | Node Split | CE | Node Split Program | Instant | Every Job in Capacity Engineering splits into two, each with full passings and half the Construction work | 9,000 |
 | Reroute | Design | Right-of-Way Desk | Instant | Every Job in Design skips Permitting, goes straight to Construction and needs only a quarter of the work there | 1,400 |
 | Second Look | Design | Peer Review | After a loss | A lost Risky roll on any milestone turns into a win | 7,000 |
-| Redesign | Design | Value Engineering | Instant | Every Job in Design gets +50% passings | 9,000 |
+| Redesign | Design | Value Engineering | Instant | Every Job in Design gets +65% passings | 9,000 |
 | Pre-Submittal Meeting | Permitting | Plan Checker Liaison | Instant | Every Job in Permitting is approved on the spot and pays 150 bonus passings | 1,400 |
 | Fast Resubmit | Permitting | Revision Desk | Instant | Every Job that was sent back returns to where it was, finishes there and moves on | 7,000 |
 | Blanket Permit | Permitting | Master Agreement | Instant | For a week, Jobs pass straight through Permitting and Construction works at double the speed | 9,000 |
-| Spare Crew | Construction | Spare Crew | Instant | For 2 workdays, crews work on every Job in Construction at once, even the queue | 1,400 |
+| Spare Crew | Construction | Spare Crew | Instant | For 2 workdays, crews work on every Job in Construction at once, even the queue; then the extra crews go home | 1,400 |
 | Emergency Locate | Construction | Utility Coordinator | Instant | Clears every slowdown, stop, lost slot and all issue-added work on the whole board | 7,000 |
 | Night Shift | Construction | Night Shift | Instant | Construction works at three times the speed for a week | 9,000 |
 | Re-Splice | Activation | Light Meter | Instant | Every Job in Activation finishes on the spot and delivers +50% raw passings | 1,400 |

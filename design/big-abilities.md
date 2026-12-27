@@ -1,6 +1,6 @@
 # Big-moment abilities (Build 24)
 
-The design notes from the design chat, corrected to match what was built. The rules are in `src/engine.js`, the words in `src/tree.js` and `src/abilities.js`, every number in `src/abilitynumbers.js`, and the effects in `src/abilityfx.js`; owning, equipping and the picker are in `design/abilities.md`. Numbers marked *(Balance)* were adjusted once after measuring (24.0's second pass); what one use is worth is measured in `design/economy.md`.
+The design notes from the design chat, corrected to match what was built. The rules are in `src/engine.js`, the words in `src/tree.js` and `src/abilities.js`, every number in `src/abilitynumbers.js`, and the effects in `src/abilityfx.js`; owning, equipping and the picker are in `design/abilities.md`. Numbers marked *(Balance)* were adjusted after measuring; what one use is worth is measured in `design/economy.md`.
 
 ## 1. The idea
 
@@ -21,11 +21,11 @@ An ability is a big moment. The player saves it for the right time, presses it, 
 | | Node Split (deep) | Instant | Every Job here splits into two, each with full passings and half the Construction work |
 | Design | Reroute (first) | Instant | Every Job here finishes Design, skips Permitting, goes straight to Construction and needs only a quarter of the work there |
 | | Second Look (middle) | After a loss | A lost Risky roll on **any** milestone turns into a win |
-| | Redesign (deep) | Instant | Every Job here gets +50% passings |
+| | Redesign (deep) | Instant | Every Job here gets +65% passings |
 | Permitting | Pre-Submittal Meeting (first) | Instant | Every Job here is approved on the spot and pays 150 bonus passings |
 | | Fast Resubmit (middle) | Instant | Every Job that was sent back returns to where it was, finishes there and moves on |
 | | Blanket Permit (deep) | Instant | Every Job here is approved; for 1 week Jobs pass straight through Permitting and Construction works at double the speed |
-| Construction | Spare Crew (first) | Instant | For 2 workdays, crews work on every Job here at once, even the queue |
+| Construction | Spare Crew (first) | Instant | For 2 workdays, crews work on every Job here at once, even the queue; then the extra crews go home |
 | | Emergency Locate (middle) | Instant | Clears every slowdown, stop and lost slot caused by issues, and all issue-added work, on the whole board |
 | | Night Shift (deep) | Instant | Construction works at 3 times the speed for 1 week |
 | Activation | Re-Splice (first) | Instant | Every Job here finishes on the spot and delivers +50% raw passings |
@@ -40,7 +40,7 @@ An ability is a big moment. The player saves it for the right time, presses it, 
 - **Node Split:** the copy keeps the original's hidden details and progress, gets its own Job number, and waits right behind the original.  It is named "… Node 2"; a copy of a copy is "… Node 3", counted from the first Job. Split Jobs are extra: they have their own number range (from Job-70001), and the year's planned Jobs, totals and random numbers stay as they are. The stats count them apart, "from Node Split".
 - **Redesign** respects the game's limit on how large a Job can grow.
 - **Forecast:** issues already planned for those weeks are called off, and so are any planned while it runs. The week report names Forecast, as it does for other called-off issues. An issue that is already open stays.
-- **Spare Crew:** a Job that arrives while it runs is worked on at once too. When it ends, Jobs being worked on carry on until they finish; no new ones start until the milestone is back under its normal slots.
+- **Spare Crew:** a Job that arrives while it runs is worked on at once too. When its time is up, the extra crews go home and Construction is back to its normal slots at once. An Escalation keeps its slot. Then the Jobs (housing by housing) that were worked on before it was fired keep theirs, then the rest in queue order. Every other Job waits again, at its old place in the queue and with all its progress.
 - **Escalate** is offered on every open issue except a covered one, and counts as a won Risky choice for the upgrades and perks that pay for one. **Second Look** is offered on every lost Risky roll. It makes the loss the win: nothing is rolled.
 - **Blanket Permit** also approves Jobs that are sent back to Permitting while it runs. **Reroute** skips Permitting, so a rerouted Job earns no Permitting sign-off pay. If it is sent back to Permitting later, it does that visit.
 - **Emergency Locate** also takes away the redo work of Jobs that were sent back, and issue work still waiting in later milestones. It leaves an Escalation's own work, and the downsides of perks, alone.
@@ -110,4 +110,4 @@ The playable is the reference for looks and timing. Each lasts 2.5 to 3.2 second
 - **Against the design's first version:** the work lights of Night Shift do not flicker when they come on, and Re-Splice's strands and Rollback's scratches are drawn once and carried along instead of anew every frame. At most one flash of light an effect, and nothing that flickers. The dimmed sheet's grid is drawn once on a canvas: as CSS gradients it halved Firefox's frame rate on a desktop. For the same reason every piece that does not change (the title's glowing letters, the red phone, the hook, the magnifying glass) is drawn once, glow included, and then only put down (`piece`). While Night Shift runs, the other milestones are a little see-through rather than filtered.
 - **Nothing to do** on the button: NO JOBS HERE, JOBS AT THE LIMIT (Redesign), NOTHING SENT BACK, NOTHING TO UNDO, NOTHING TO CLEAR, ON AN ISSUE (Escalate), ON A LOSS (Second Look), WEEK CLOSED.
 - **Forecast** can't be fired while an issue is open (the issue popup is over the dock). It calls off the issues whose time falls within its two weeks.
-- **Old saves** (save version 14): abilities stay owned and equipped, nothing is refunded. One that was recharging keeps the time it had left; one that was running or armed ends and is ready. A lost roll that was waiting for Rollback or Fast Resubmit is offered to Second Look if that is equipped and ready, else it can only be accepted.
+- **Old saves** (save version 14): abilities stay owned and equipped, nothing is refunded. One that was recharging keeps the time it had left; one that was running or armed ends and is ready. A running Spare Crew keeps in the save what was worked on before it (`effects[].had`); a test save without that ends by the queue alone. A lost roll that was waiting for Rollback or Fast Resubmit is offered to Second Look if that is equipped and ready, else it can only be accepted.

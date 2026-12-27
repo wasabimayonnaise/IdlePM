@@ -1235,6 +1235,23 @@ flows['save-24-first'] = async function (env) {
   await g.click('pause'); await g.playUntil(() => window.idlePMState.phase !== 'running' || !!window.idlePMState.issue, [], { timeout: 120000, label: 'the week plays on' });
   env.check(!g.page.errors.length, 'no page errors ' + g.page.errors.join(' | '));
 };
+// And a save of 24.0 itself, made while Spare Crew runs: it goes on after loading, and when its time is up the extra crews go home:
+// no more housings worked on than the normal slots, the rest back in the old order with their work.
+flows['save-24-crew'] = async function (env) {
+  const file = path.join(ROOT, 'tests/saves/24.0-spare-crew-mid-year.json'), was = JSON.parse(fs.readFileSync(file, 'utf8')).state;
+  const g = await env.game(); await importSave(g, file); await g.waitNoScreen();
+  const look = () => g.run(() => { const s = window.idlePMState, E = window.IdlePM.engine; return { runs: !!E.abilityRunning(s, 'spare-crew'), week: s.week, bank: s.bonusBank, slots: E.stageSlots(s, 'construction', true), had: (s.abilities.effects[0] || {}).had,
+    jobs: E.stageJobs(s, 'construction').map((j) => ({ id: j.id, on: E.activeCount(j), wait: E.queuedCount(j), done: j.h.reduce((n, h) => n + h.progress, 0), said: j.notes.some((n) => /extra crews went home/.test(n.text || n)) })) }; });
+  const a = await look(), on = (q) => q.jobs.reduce((n, j) => n + j.on, 0);
+  env.check(a.runs && a.week === was.week && a.bank === was.bonusBank && on(a) > a.slots && a.jobs.every((j) => !j.wait) && Object.keys(a.had).length > 0, 'still running: ' + on(a) + ' housings worked on, ' + a.slots + ' normal slots');
+  await g.click('pause'); await g.playUntil(() => !window.IdlePM.engine.abilityRunning(window.idlePMState, 'spare-crew'), [], { timeout: 120000, label: 'Spare Crew ends' });
+  const b = await look(), old = a.jobs.map((j) => j.id), stay = b.jobs.filter((j) => old.includes(j.id)), first = Object.keys(a.had).filter((id) => b.jobs.some((j) => j.id === id));
+  env.check(on(b) === b.slots && b.jobs.some((j) => j.wait > 0 && j.said), 'the extra crews went home: ' + on(b) + ' of ' + b.slots + ' slots, waiting: ' + b.jobs.filter((j) => j.wait).map((j) => j.id).join());
+  env.check(stay.map((j) => j.id).join() === old.filter((id) => stay.some((j) => j.id === id)).join() && stay.every((j) => j.done >= a.jobs.find((x) => x.id === j.id).done - 1e-6), 'the old order, all their progress kept');
+  env.check(first.every((id) => b.jobs.find((j) => j.id === id).on > 0), 'those from before it keep their slots: ' + (first.join() || 'all done by now'));
+  env.check(await g.run(() => /QUEUE \+\d/.test(document.querySelector('#col-construction').innerText) || !!document.querySelector('#col-construction [data-test="queue-job"]')) && !(await g.count('ability-chip')), 'the board shows the queue again and no chip');
+  env.check(!g.page.errors.length, 'no page errors ' + g.page.errors.join(' | '));
+};
 // A save of the real 20.0 page (tests/saves, made by tests/make-page-save.js 20.0) with unlocks on both sides of the new split,
 // played on through the page: its year ends on its own goal and Jobs, Intake Calls is bought at the year's end, and Year 2 has the
 // new goal, 12% more Jobs, 18% more passings and the pad.

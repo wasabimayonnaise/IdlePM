@@ -42,7 +42,7 @@ Agreed in design chat, Dec 5, 2026. This is the reference for the economy build 
 - Next year's goal = **last goal × 1.15**, rounded to 10, however far the year was beaten *(21.0; until then × 1.3 plus half of the overshoot)*.
   - 53,900, then **61,990**, then **71,290**.
 - Monthly base goals scale by the same factor, keeping their shape.
-- More work comes in as well: each year has **12% more scheduled Jobs** than the last, and their passings grow by a value for each year *(24.0)*: **18%** into Year 2, **17%** into Year 3 and **17%** into every later year (26% every year in 23.0, 23.5% in 22.0, 25% in 21.0): 46,500, then 54,870, then 64,198. A run under way keeps its year and grows by these from the next one. Sizes keep the same spread, so small Jobs still come.
+- More work comes in as well: each year has **12% more scheduled Jobs** than the last, and their passings grow by a value for each year *(24.0)*: **18%** into Year 2, **21%** into Year 3 and **24%** into every later year (26% every year in 23.0, 23.5% in 22.0, 25% in 21.0): 46,500, then 54,870, then 66,393. A run under way keeps its year and grows by these from the next one. Sizes keep the same spread, so small Jobs still come.
 - *(Balance)* All of them: `config.years` (`passingsGrowth` is the list: into Year 2, into Year 3, every year after).
 
 **Measured in 22.0, with holding** (`node tests/sim-years.js --clickers=distracted,holding`, seeds 1 to 200, the good player, a held click worth half a click, 23.5% more passings a year). Both click 4 times a second when they click. The holding player is the distracted one who buys the way to Intake Calls, then to Steady Hand, and in 60% of the spells holds a normal Job when there is no Special Job to click; while holding, only the first press is a real click. Won out of the years started, average raw passings:
@@ -98,18 +98,17 @@ How simulations are run: at the lowest priority on no more than half of the CPU 
 - It buys Steady Hand mostly at Year 2's first three closes (150 of 200 seeds; 10 in Year 1), and Next in Line two or three closes later, most often at the end of Year 2. By then it owns 11 upgrades, so Next in Line cost about 7,130 (since then its price is fixed).
 - What would close the gap in Years 2 and 3 (same seeds, tried on a copy, **not in the game**): never buying Next in Line 87.5 / 58.3 / 53.9%; auto-clickers at 0.35 clicks a second per level instead of 0.25, 90.0 / 56.1 / 50.5%; yearly growth of 29%, 87.5 / 71.4 / 80.0%.
 
-**Release 24.0, final numbers** (seeds 1 to 200; abilities as in `design/big-abilities.md`, the first at 1,400; growth 18% / 17% / 17%). Won out of started, beside the aims:
+**Release 24.0, final numbers** (seeds 1 to 200; abilities as in `design/big-abilities.md`, the first at 1,400; growth 18% / 21% / 24%). Won out of started, beside the aims:
 
 | | Year 1 | Year 2 | Year 3 |
 |---|---|---|---|
-| Aim | 78 to 92% (no growth, only watched) | 70% | 60% |
-| **Automation first** | 181 of 200 (90.5%) | 135 of 181 (74.6%) | 66 of 135 (48.9%) |
+| Aim | 78 to 94% (no growth, only watched) | 70% (62 to 78) | 60% (52 to 68) |
+| **Automation first** | 180 of 200 (90.0%) | 130 of 180 (72.2%) | 82 of 130 (63.1%) |
 
+- **Year 4** (60 seeds, 25 games reach it): 19 of 25 (76.0%) at 24%. Only reported, not tuned.
+- How the values were found, 60 seeds (Year 2 from 54 wins of Year 1, Year 3 from the 36 wins of Year 2): Year 2 at 18%: 66.7%. Year 3 at 17 / 18 / 19 / 20 / 21 / 22 / 23%: 52.8 / 50.0 / 52.8 / 63.9 / 69.4 / 75.0 / 83.3%. The pass before had come out 9 points lower on 200 seeds than on 60 in Year 3, so 21% was taken.
 - **"Automation first" since 24.0** (tree `auto`): two auto-clickers, then the first ability on its commonest bottleneck's board, then the other three auto-clickers, Steady Hand, Next in Line, then for its bottleneck. The old order (all five auto-clickers first) is `auto-robots`; the same without any ability is `auto-plain`.
-- **Year 3 misses its aim by 11 points.** The value was found on 60 seeds, where 17% gave 57.9% (22 of 38). It was not tuned again; about 18% should come close to 60%.
-- How the values were found, 60 seeds (Year 2 from 55 wins of Year 1, Year 3 from the 38 wins at 18%): Year 2 at 14 / 18 / 21 / 26%: 52.7 / 69.1 / 81.8 / 92.7%. Year 3 at 6 / 10 / 14 / 17 / 18%: 7.9 / 15.8 / 39.5 / 57.9 / 65.8%.
-- **Year 4** (60 seeds, 22 games reach it): at 13 / 17 / 21 / 24 / 27%: 9 / 23 / 41 / 55 / 77%. With the 17% of Year 3 it is nearly hopeless; about 24% is suggested for every year after Year 3 (not set).
-- **An early ability is clearly better** than finishing the auto-clickers first (same 60 seeds and growth):
+- **An early ability is clearly better** than finishing the auto-clickers first (60 seeds, measured in the pass before: growth 18% / 17% / 17%, Spare Crew's Jobs worked on to their end, Redesign +50%):
 
 | Buying order | Year 1 | Year 2 | Year 3 |
 |---|---|---|---|
@@ -124,7 +123,7 @@ What one use is worth in Year 2 (`tests/sim-abilities.js`, method below; 60 seed
 | Ability | Before | After | ± | Bonus |
 |---|---|---|---|---|
 | *First, aim 250 to 600* | | | | |
-| Spare Crew | 1,138 | **996** | 198 | 638 |
+| Spare Crew | 1,138 | **759** | 144 | 451 |
 | Forecast | 28 | **367** | 103 | 245 |
 | Reroute | 48 | **342** | 121 | 214 |
 | Re-Splice | -3 | **341** | 57 | 196 |
@@ -140,10 +139,11 @@ What one use is worth in Year 2 (`tests/sim-abilities.js`, method below; 60 seed
 | Launch Party | 827 | 827 | 59 | 540 |
 | Node Split | 319 | **645** | 115 | 375 |
 | Blanket Permit | -3 | **611** | 123 | 382 |
-| Redesign | 412 | 412 | 98 | 200 |
+| Redesign | 412 | **487** | 82 | 257 |
 
-- Adjusted once after the first measurement: Spare Crew from 3 to 2 workdays (1,063 to 996) and Reroute's Construction work from half to a quarter (203 to 342).
-- Spare Crew stays above its aim whatever its length: a Job its crews have started is worked on until it is done, also after the ability ends (section 2 of `design/big-abilities.md`), so a day or five make little difference.
+- Adjusted after the first measurement: Reroute's Construction work from half to a quarter (203 to 342).
+- **Spare Crew:** when its extra crews went on with every Job they had started, any length was worth about 1,000 (996 at 2 workdays). Since they go home it is worth 849 ± 158 at 3 workdays and 759 ± 144 at 2, the shortest tried (the middle one of the 106 uses: 573). Its aim was then 350 to 650.
+- Spare Crew and Redesign (+65%) were measured again for the release, at 18% growth into Year 2; the others stand from the pass before.
 
 **Abilities as first built (24.0), 60 seeds, "automation first" of then (`auto-robots`; without: `auto-plain`), 26% growth, 2,400 for a first ability.** The same player and seeds, once without abilities and once buying the first ability on its commonest bottleneck's board after the five auto-clickers (`tests/sim-years.js`). Won out of started:
 
@@ -491,7 +491,7 @@ Capacity Engineering's 35 cards (23 year perks, 12 week cards) and their final v
 | ○ Approval Pay | Bonus per Big Job (over 150 passings) finishing Design, once per Job |
 | ▷ Typical Section | Each Design Job after the first in a week needs 2% less work, up to 10% |
 | □ Efficient Route | Jobs finishing Design deliver +1% raw passings per level |
-| ▷ Value Engineering | **Ability: Redesign** (every 12 weeks): every Job in Design gets +50% passings |
+| ▷ Value Engineering | **Ability: Redesign** (every 12 weeks): every Job in Design gets +65% passings |
 | ◎ Design Standards | Design perks +10%; each further level +5% *(Balance; 15.1: it no longer gives a perk slot; built in 16.0)* |
 | ○ Batch Plot | **Line D.** Turns on Dot, the Design auto-clicker: 0.25 clicks a second per level at slow speed, faster at the faster speeds. It clicks the oldest active Design Job, each click worth a full Follow Up. **(Build 15.0; Build 14's auto-clicker triangle)** |
 | □ Script Library | Design auto-clicks are worth 15% more per level. **(Build 15.0; new)** |
@@ -596,7 +596,7 @@ Construction works per housing, so many effects act on single housings.
 | ◎ Construction Manager | Once a month, keep one draft card in reserve to take in a later draft |
 | □ Pothole First | Issue-added Construction work −8% per level |
 | ○ Locate Tickets | Construction issues 4% less likely per level |
-| ▷ Spare Crew | **Ability: Spare Crew** (every 12 weeks): crews work on every Job in Construction at once for a week |
+| ▷ Spare Crew | **Ability: Spare Crew** (every 12 weeks): for 2 workdays, crews work on every Job in Construction at once, even the queue; then the extra crews go home |
 | ⬡ Calculated Risk | Construction Risky win chance +3% per level |
 | ▷ Utility Coordinator | **Ability: Emergency Locate** (every 12 weeks): clears every slowdown, stop, lost slot and all issue-added work on the board |
 | ◎ Zero Incident Record | Construction Risky wins pay bonus. A month with no Construction issue pays a large bonus. |

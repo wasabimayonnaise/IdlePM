@@ -433,6 +433,7 @@ Screenshots wait until no number is counting up (`[data-counting]`: the week rep
 | `ability-skip` | 24.0: a click, tap or key in the first half second does nothing; after that it ends the effect, and it never reaches a Job, a button, a key's own job or the popup under it. The next press counts |
 | `ability-low-motion` | 24.0: all 15 with the system's low motion: no effect, no standstill, a flat stamp, a still glow |
 | `save-24-first` | 24.0: a save of this release's first version with two abilities running and one recharging: they keep their ends, and the new texts, prices and growth apply |
+| `save-24-crew` | 24.0: a save made while Spare Crew runs: it goes on, then the extra crews go home: the normal slots, the old order, all progress kept |
 | `phone-second-look-text` | 24.0: the lost result with Second Look on offer at 320, 360 and 390 wide and on its side, with a long outcome text too: no part of the popup over another, no text shrunk or cut, and the picture of the popup in Second Look's and Escalate's effect is the same |
 | `tree-ability-outline` | 24.0: all 15 abilities selected in the tree at 1440×900, 1366×768, 390×844 and 320×568: the dashed outline stays at least 3 px from every label's real text |
 | `save-24-abilities` | 24.0: the 22.0 and 23.0 pages' saves with an ability running, one armed and one recharging |
