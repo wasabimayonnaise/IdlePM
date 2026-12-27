@@ -20,6 +20,7 @@
 // (--seeds=1-60) to explore, 200 for a final check.
 //
 // Openings (23.0). "Automation first" is the player the win-rate targets are measured on: node tests/sim-years.js --years=3
+// With abilities (24.0): --clickers=automation:auto,automation:auto-ab, the same player without and with them.
 //   --clickers=automation,automation-v1,distracted,distracted:board-ce,distracted:board-design,distracted:board-permit,distracted:board-construction,distracted:board-activation
 'use strict';
 const os = require('os'), cp = require('child_process');
@@ -36,9 +37,9 @@ function batch(o) {
   const C = JSON.parse(JSON.stringify(CONFIG)), out = [];
   C.years.passingsGrowth = o.passings;
   for (let seed = o.from; seed <= o.to; seed++) {
-    const pads = {}, run = AP.playYears(E, C, { seed: seed, policy: AP.PRESETS[o.player], clicker: o.clicker === 'none' ? undefined : clicker(o.clicker), years: o.years, tree: o.tree,
+    const pads = {}, run = AP.playYears(E, C, { seed: seed, policy: AP.PRESETS[o.player], clicker: o.clicker === 'none' ? undefined : clicker(o.clicker), years: o.years, tree: o.tree, abilities: /-ab$/.test(o.tree),
       afterEndWeek: (s) => { pads[s.year] = s.intake.used.length; } });
-    out.push({ key: o.key, seed: seed, closes: run.closes, clickWork: run.clickWork, banks: run.closes.filter((c) => c.year === 1).map((c) => c.bankBefore), steady: run.closes.find((c) => c.bought.some((b) => b.id === 'construction-steady-hand')) || null, bank: run.closes.length ? run.closes[0].bankBefore : null, years: run.years.map((y) => Object.assign({ pad: pads[y.year] }, y)),
+    out.push({ key: o.key, seed: seed, closes: run.closes, clickWork: run.clickWork, used: run.used, banks: run.closes.filter((c) => c.year === 1).map((c) => c.bankBefore), steady: run.closes.find((c) => c.bought.some((b) => b.id === 'construction-steady-hand')) || null, bank: run.closes.length ? run.closes[0].bankBefore : null, years: run.years.map((y) => Object.assign({ pad: pads[y.year] }, y)),
       pad: (run.closes.find((c) => c.bought.some((b) => b.id === 'ce-intake-calls')) || null) });
   }
   return out;
@@ -74,6 +75,13 @@ async function main() {
     const at = (y, q) => r.filter((x) => x.steady && x.steady.year === y && x.steady.quarter === q).length;
     console.log('  Bank at Year 1\'s closes, in the middle: ' + [0, 1, 2, 3].map((q) => 'Q' + (q + 1) + ' ' + mid(r.map((x) => x.banks[q]).filter((x) => x !== undefined))).join(', ') + '. The way to Steady Hand alone: ' + cost.join(' + ') + ' = ' + num(way) +
       '. Steady Hand bought in Year 1 at Q1 ' + at(1, 1) + ', Q2 ' + at(1, 2) + ', Q3 ' + at(1, 3) + ', Q4 ' + at(1, 4) + '; Year 2 ' + r.filter((x) => x.steady && x.steady.year === 2).length);
+    // Abilities (24.0): when the first is bought, which, and how many times a year one is fired.
+    if (r.some((x) => x.used.length)) {
+      const first = {}, which = {}, isAb = (b) => T.node(b.id).effect.type === 'ability';
+      r.forEach((x) => { const c = x.closes.find((y) => y.bought.some(isAb)), w = c ? 'Year ' + c.year + ' Q' + c.quarter : 'never'; first[w] = (first[w] || 0) + 1; if (c) { const n = E.abilities.LIST.find((q) => q.node === c.bought.find(isAb).id).name; which[n] = (which[n] || 0) + 1; } });
+      console.log('  First ability: ' + Object.keys(first).sort().map((w) => w + ' ' + first[w]).join(', ') + ' (' + Object.keys(which).map((w) => w + ' ' + which[w]).join(', ') + '). Fired: ' +
+        [1, 2, 3, 4, 5].slice(0, years).map((y) => { const l = r.filter((x) => x.years[y - 1]); return l.length ? 'Year ' + y + ' ' + mean(l.map((x) => x.used.filter((u) => u.year === y).length)).toFixed(1) + ' times' : null; }).filter(Boolean).join(', '));
+    }
     // Clicks (23.0): the work time they took off, by hand, held and automatic, and when the first auto-clicker was bought.
     const autoAt = {}; r.forEach((x) => { const c = x.closes.find((y) => y.bought.some((b) => T.node(b.id).effect.type === 'auto')); const w = c ? 'Year ' + c.year + ' Q' + c.quarter : 'never'; autoAt[w] = (autoAt[w] || 0) + 1; });
     console.log('  Work taken off by clicks, workdays a year: ' + [1, 2, 3, 4, 5].slice(0, years).map((y) => { const l = r.map((x) => x.clickWork[y]).filter(Boolean); return l.length ? 'Year ' + y + ' ' + ['real', 'held', 'auto'].map((t) => t + ' ' + mean(l.map((x) => x[t])).toFixed(1)).join(', ') : null; }).filter(Boolean).join('; ') +
