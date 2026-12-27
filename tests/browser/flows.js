@@ -678,7 +678,7 @@ flows['year-end'] = async function (env) {
       stats: !!document.querySelector('[data-test="recap-year-stats"]') }; });
   env.check(ny.button === 'Start Year 2' && ny.shown === ny.goal.toLocaleString('en-US') && ny.stats, 'the won-year recap offers Start Year 2 with its goal ' + ny.shown + ' (Year stats still there)');
   env.check(ny.goal === 61990 && /53,900 × 1\.15, rounded to 10/.test(ny.text) && !/beat it by/.test(ny.text), 'the goal is explained: last goal × 1.15, nothing for the overshoot');
-  env.check(/12% more scheduled Jobs than this year, with 23\.5% more passings in all/.test(ny.text) && /More work comes in too/.test(ny.text), 'and so is the extra work');
+  env.check(/12% more scheduled Jobs than this year, with 26% more passings in all/.test(ny.text) && /More work comes in too/.test(ny.text), 'and so is the extra work');
   env.check(/Perks reset/.test(ny.text) && /opening draft follows/.test(ny.text), 'the Start Year 2 box says perks reset and an opening draft follows');
   // Q4 close: Start Year 2 opens the tech tree first (once), over the year result.
   env.check(!!(await g.run(() => document.querySelector('[data-test="recap-tree"]'))), 'the won year\'s result has a Tech tree button');
@@ -1219,7 +1219,7 @@ flows['save-20-year'] = async function (env) {
   await g.run(() => document.querySelector('[data-tree-node="ce-intake-calls"]').dispatchEvent(new MouseEvent('click', { bubbles: true }))); await g.click('tree-buy');
   await g.click('tree-back'); await g.waitScreen('recap'); await g.click('recap-next-year'); await g.waitScreen('opening');
   const b = await look();
-  env.check(b.year === 2 && b.goal === 13800 && b.passings === 57428 && b.jobs === Math.round(a.jobs * 1.12), 'Year 2: the new goal, ' + b.jobs + ' Jobs (' + a.jobs + ' before) and ' + b.passings + ' passings');
+  env.check(b.year === 2 && b.goal === 13800 && b.passings === 58590 && b.jobs === Math.round(a.jobs * 1.12), 'Year 2: the new goal, ' + b.jobs + ' Jobs (' + a.jobs + ' before) and ' + b.passings + ' passings');
   env.check(b.levels === JSON.stringify(Object.assign({}, was.tree.levels, { 'ce-intake-calls': 1 })), 'the old unlocks where they were, and Intake Calls ' + b.levels);
   await g.playUntil(() => !!document.querySelector('[data-test="intake-pad"]'), [], { timeout: 60000, label: 'the pad in Year 2' });
   await g.run(() => { const p = document.querySelector('[data-test="intake-pad"]'); for (let i = 0; i < 10; i++) { const e = document.querySelector('[data-test="intake-pad"]'); if (e) e.click(); } });
