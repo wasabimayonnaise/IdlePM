@@ -4,14 +4,18 @@
 //   20.0-mid-year.json  Release 20.0, seed 4, the middle of Week 30, with Capacity Engineering upgrades bought at two quarter closes
 //   21.0-mid-year.json  Release 21.0, seed 4, the middle of Week 30, with the Construction upgrades up to Build 22's split bought at two quarter closes
 //   22.0-mid-year.json  Release 22.0, seed 4, the middle of Week 14, with Check-In Radio but no holding upgrade
-//   22.0-holding-mid-year.json  The same with Steady Hand (level 2) and Next in Line, and no Check-In Radio (see gift below)
+//   22.0-abilities-mid-year.json, 23.0-abilities-mid-year.json  Releases 22.0 and 23.0, the same week, with three of the old
+//               abilities fired by their keys on Monday: Spare Crew (running), Pre-Submittal Meeting (armed), Forecast (recharging)
+//   24.0-first-mid-year.json  Release 24.0 as it was before its balance pass, the same week and keys (Spare Crew running, for a week then)
+//   24.0-spare-crew-mid-year.json  Release 24.0, the same week on Tuesday, with Spare Crew running
+//   22.0-holding-mid-year.json  The same as 22.0's with Steady Hand (level 2) and Next in Line, and no Check-In Radio (see gift below)
 // It takes that release's files out of git (into a temporary folder), opens the page in headless Firefox and plays it with
 // its own buttons and clock (a wall clock that runs quickly): the first card in every draft, Safe on every issue, no Follow
 // Ups. Then it pauses and uses the page's own Export backup.
 //
 // A hand-test save should come from the page like this, not from the engine alone: the page has settings of its own.
 //
-// Usage: node tests/make-page-save.js <19.0|20.0|21.0|22.0|22.0-holding> [output file]   (needs Firefox, git and the full history; 2 to 4 minutes)
+// Usage: node tests/make-page-save.js <19.0|20.0|21.0|22.0|22.0-holding|22.0-abilities|23.0-abilities|24.0-first|24.0-spare-crew> [output file]   (needs Firefox, git and the full history; 2 to 4 minutes)
 'use strict';
 const fs = require('fs'), os = require('os'), path = require('path');
 const { execFileSync } = require('child_process');
@@ -19,6 +23,8 @@ const { pathToFileURL } = require('url');
 const { Browser } = require('./browser/bidi.js');
 const { sleep } = require('./browser/util.js');
 
+const ABILITIES = ['construction-start', 'construction-pothole-first', 'construction-locate-tickets', 'construction-spare-crew', 'permit-start', 'permit-pre-check', 'permit-complete-packets', 'permit-plan-checker-liaison',
+  'ce-start', 'ce-survey-margin', 'ce-data-hygiene', 'ce-utilization-dashboard'];
 const ROOT = path.join(__dirname, '..'), RELEASES = {
   '19.0': { commit: '464f25a', seed: 12, week: 22, buy: [] },
   // The unlocks of line A in order, as far as the bank allows: they sit on both sides of the split Build 21 added.
@@ -29,7 +35,14 @@ const ROOT = path.join(__dirname, '..'), RELEASES = {
   // `gift` bonus passings at that quarter close; everything else is the page's own.
   '22.0-holding': { commit: '3f6a447', seed: 4, week: 14, gift: 100000, buy: ['construction-start', 'construction-tool-trailer', 'construction-foreman-calls', 'construction-steady-hand', 'construction-steady-hand', 'construction-next-in-line'] },
   // Neither of them, but the Check-In Radio they need since 23.0.
-  '22.0': { commit: '3f6a447', seed: 4, week: 14, buy: ['construction-start', 'construction-check-in-radio'] }
+  '22.0': { commit: '3f6a447', seed: 4, week: 14, buy: ['construction-start', 'construction-check-in-radio'] },
+  // The old abilities, before 24.0 (the bank gets `gift` here too); `fire`: how many ability keys are pressed on Monday.
+  '22.0-abilities': { commit: '3f6a447', seed: 4, week: 14, gift: 200000, buy: ABILITIES, fire: 3 },
+  '23.0-abilities': { commit: '9784de1', seed: 4, week: 14, gift: 200000, buy: ABILITIES, fire: 3 },
+  // 24.0 before its abilities were balanced (never released): Spare Crew ran for a week, one growth value for every year.
+  '24.0-first': { commit: 'd41076f', seed: 4, week: 14, gift: 200000, buy: ABILITIES, fire: 3 },
+  // 24.0 as released, saved on Tuesday while Spare Crew runs (`at`: how far into the week).
+  '24.0-spare-crew': { commit: '5840460', seed: 4, week: 14, at: 0.25, gift: 200000, buy: ABILITIES, fire: 1 }
 };
 const NAME = process.argv[2], R = RELEASES[NAME];
 if (!R) { console.error('Usage: node tests/make-page-save.js <' + Object.keys(RELEASES).join('|') + '> [output file]'); process.exit(1); }
@@ -56,7 +69,7 @@ async function main() {
     const BUTTONS = { 'issue-result': 'issue-result-continue', 'week-ready': 'report-start', tree: 'tree-back', recap: 'recap-continue' };
     // The tech tree at a quarter close: select the next unlock on the map, press the buy button while it can be bought.
     const wanted = R.buy.slice();
-    let shopped = 0;
+    let shopped = 0, fired = 0;
     const shop = async (week) => {
       shopped = week;
       if (R.gift) await page.js('window.idlePMState.bonusBank += ' + R.gift);
@@ -76,7 +89,13 @@ async function main() {
     for (let i = 0; ; i++) {
       if (i > 5000) throw new Error('Week ' + WEEK + ' never came');
       const s = await status(), runs = s.phase === 'running' && !s.screen && !s.issue;
-      if (runs && s.week === WEEK && s.share >= 0.5) break;
+      if (runs && s.week === WEEK && s.share >= (R.at || 0.5)) break;
+      while (runs && s.week === WEEK && fired < (R.fire || 0)) {
+        await page.js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: '${++fired}', bubbles: true }))`);
+        await sleep(300);
+        await until(() => page.js(`!document.querySelector('[data-test="ability-fx"]')`), 'the effect to end'); // 24.0: the week stands still for it
+        console.log('key ' + fired + ': ' + await page.js(`document.querySelectorAll('[data-test="ability-slot"]')[${fired - 1}].getAttribute('aria-label')`));
+      }
       await page.js('window.__add = ' + (!runs ? 0 : s.week === WEEK ? 1500 : 7000));
       if (s.screen === 'issue') await click('issue-covered');
       if (s.screen === 'tree' && wanted.length && shopped !== s.week) await shop(s.week);

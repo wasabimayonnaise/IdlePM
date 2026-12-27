@@ -35,6 +35,9 @@
 // Version 12 (Build 21, later years) has the new growth from year to year (state.config.years) and the "Bring in a Job" pad: its
 // numbers (state.config.intakePad), random stream (rng.intake) and state (state.intake), and padJob on the Jobs it brought in.
 // Version 13 (Build 22, holding) has the numbers of a held press (state.config.hold) and counts held clicks (stats.input.held).
+// Version 14 (Release 24.0, new abilities; design/big-abilities.md) has their new rules: what an ability still running or armed did
+// ends with the old version; state.abilities.splits counts the Jobs Node Split made (each has split: { root, name, n });
+// state.undo is what the last issue did, for Rollback; a Job sent back from Permitting keeps permitWas (its work there).
 // The gameplay snapshot never holds timers, pointer, focus, hover or Crew Check-In state.
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
@@ -50,8 +53,8 @@
   'use strict';
 
   const FORMAT = 'idlepm-save';
-  const VERSION = 13;
-  const BUILD = '23';                  // game build; also recorded in each run's metadata when it starts
+  const VERSION = 14;
+  const BUILD = '24';                  // game build; also recorded in each run's metadata when it starts
   const KEYS = { run: 'idlepm:run', history: 'idlepm:history', historyDamaged: 'idlepm:history-damaged', lock: 'idlepm:lock', ping: 'idlepm:ping', probe: 'idlepm:probe' };
   const CHECKPOINT_MS = 5000;          // autosave interval while a week is running
   const MAX_IMPORT_CHARS = 20 * 1024 * 1024;
@@ -293,6 +296,24 @@
       s.config.years = JSON.parse(JSON.stringify(CFG.years));
       if (s.stats && s.stats.input && typeof s.stats.input === 'object') s.stats.input.held = 0;
       return e;
+    },
+    // v13 (22.0 and 23.0) -> v14 (24.0): the 15 abilities have new effects. Bought and equipped ones stay so, without refunds.
+    // One that is recharging keeps its remaining time; one that was running or armed ends here and is ready to use. A lost
+    // roll held for an old ability's offer keeps its result; Second Look is offered on it when it is equipped and ready.
+    13: function (e) {
+      e.version = 14;
+      const s = e.state, ab = s.abilities;
+      if (!isObj(ab)) return e; // validateRawState says what is wrong
+      const over = (Array.isArray(ab.effects) ? ab.effects : []).map(function (fx) { return fx && fx.id; }).concat(Object.keys(ab.armed || {}));
+      ab.readyAt = ab.readyAt || {};
+      over.forEach(function (id) { delete ab.readyAt[id]; });
+      ab.effects = [];
+      ab.splits = 0;
+      delete ab.armed; delete ab.forecast; delete ab.avoided;
+      (Array.isArray(s.jobs) ? s.jobs : []).forEach(function (j) { if (j) delete j.blanket; });
+      const p = s.issue && s.issue.pending, look = Array.isArray(ab.slots) ? ab.slots.indexOf('second-look') : -1;
+      if (p && p.ability !== 'second-look') { if (look >= 0 && ab.readyAt['second-look'] === undefined) { p.ability = 'second-look'; p.slot = look; } else p.ability = null; }
+      return e;
     }
   };
   // The seven cards that went by housings in Capacity Engineering and Design until Build 19 (by passings since), as they were.
@@ -400,6 +421,7 @@
   function encodeState(state) {
     const s = encodeValue(state);
     s.lastRealMs = null; // a browser timestamp, rebased on load
+    delete s.still;      // an ability's effect is over after a reload; what it did is in the save
     return s;
   }
   function deepFreeze(o) {
@@ -492,10 +514,14 @@
     // Test builds of 22.0 before release: a held click was worth a whole one, and later years grew by 21%.
     if (isObj(s.config.hold) && s.config.hold.heldClickWorth === undefined) {
       s.config.hold.heldClickWorth = CFG.hold.heldClickWorth;
-      if (isObj(s.config.years) && s.config.years.passingsGrowth === 1.21) s.config.years.passingsGrowth = CFG.years.passingsGrowth;
+      if (isObj(s.config.years) && s.config.years.passingsGrowth === 1.21) s.config.years.passingsGrowth = CFG.years.passingsGrowth.slice();
     }
     // 22.0's yearly growth, 23.5%: the year under way keeps its Jobs, the next ones grow as a new run's do (as 22.0 did with 21.0's).
-    if (isObj(s.config.years) && s.config.years.passingsGrowth === 1.235) s.config.years.passingsGrowth = CFG.years.passingsGrowth;
+    // 24.0: a value for each year. The releases' own single value (23.5%, and 26% in 23.0) becomes the new ones; any other is kept for every year.
+    const y = s.config.years, g = isObj(y) && y.passingsGrowth;
+    // Test builds of 24.0 before release: 18%, 17%, 17%.
+    if (Array.isArray(g) && g.join() === '1.18,1.17,1.17') y.passingsGrowth = CFG.years.passingsGrowth.slice();
+    if (typeof g === 'number') y.passingsGrowth = g === 1.235 || g === 1.26 ? CFG.years.passingsGrowth.slice() : [g, g, g];
     if (s.rng.special === undefined) s.rng.special = E.specialSeed(s.seeds);
     if (s.special) return;
     s.special = E.newSpecial();
@@ -532,7 +558,7 @@
     check(typeof s.bonusBank === 'number' && isFinite(s.bonusBank) && s.bonusBank >= 0, 'the bonus bank is invalid');
     check(Array.isArray(s.pastYears), 'the past years are missing');
     check(isObj(c.followUp) && typeof c.followUp.workDaysPerClickAt1x === 'number' && isObj(c.years) &&
-      ['goalGrowth', 'jobsGrowth', 'passingsGrowth'].every(function (k) { return c.years[k] > 0; }), 'the rules (config) are incomplete');
+      ['goalGrowth', 'jobsGrowth'].every(function (k) { return c.years[k] > 0; }) && Array.isArray(c.years.passingsGrowth) && c.years.passingsGrowth.length > 0 && c.years.passingsGrowth.every(function (g) { return g > 0; }), 'the rules (config) are incomplete');
     const pad = c.intakePad, most = TR.node('ce-intake-calls').maxLevel;
     check(isObj(pad) && isInt(pad.clicks, 1) && pad.fillDays > 0 && Array.isArray(pad.levels) && pad.levels.length >= most && pad.levels.every(function (l) { return isObj(l) && isInt(l.jobs, 1) && isInt(l.weeks, 1); }) &&
       isObj(s.intake) && typeof s.intake.meter === 'number' && s.intake.meter >= 0 && s.intake.meter <= pad.clicks && isInt(s.intake.nextId, 1) &&
@@ -556,12 +582,15 @@
       'the reserved card is invalid');
     check(s.issue === null || (isObj(s.issue) && Array.isArray(s.issue.options) && s.issue.options.length === 2 && s.phase === 'running' &&
       (s.issue.pending === undefined || (isObj(s.issue.pending) && isInt(s.issue.pending.choice, 0, 1) && isObj(s.issue.pending.outcome) &&
-        !!E.abilities.get(s.issue.pending.ability)))), 'the pending issue is invalid');
+        (s.issue.pending.ability === null || !!E.abilities.get(s.issue.pending.ability))))), 'the pending issue is invalid');
     const ab = s.abilities, known = function (id) { return !!E.abilities.get(id); };
     check(isObj(ab) && Array.isArray(ab.slots) && ab.slots.length === E.abilities.SLOTS && ab.slots.every(function (id) { return id === null || known(id); }) &&
       ab.slots.filter(Boolean).length === new Set(ab.slots.filter(Boolean)).size && isObj(ab.readyAt) && Object.keys(ab.readyAt).every(known) &&
-      isObj(ab.armed) && Object.keys(ab.armed).every(known) && Array.isArray(ab.effects) && ab.effects.every(function (fx) { return isObj(fx) && known(fx.id) && Array.isArray(fx.targets); }) &&
-      Array.isArray(ab.log) && isObj(ab.auto) && typeof ab.auto.next === 'number' && isObj(ab.auto.count), 'the abilities are invalid');
+      isInt(ab.splits, 0) && Array.isArray(ab.effects) && ab.effects.every(function (fx) { return isObj(fx) && known(fx.id) && typeof fx.from === 'number' && typeof fx.until === 'number' && Array.isArray(fx.targets) &&
+        (fx.had === undefined || (isObj(fx.had) && Object.keys(fx.had).every(function (j) { return Array.isArray(fx.had[j]) && fx.had[j].every(function (i) { return isInt(i, 0); }); }))); }) &&
+      Array.isArray(ab.log) && isObj(ab.auto) && typeof ab.auto.next === 'number' && isObj(ab.auto.count) &&
+      (s.abilityPay === undefined || (Array.isArray(s.abilityPay) && s.abilityPay.every(function (p) { return isObj(p) && known(p.ability) && isInt(p.amount, 0) && isInt(p.jobs, 0); }))), 'the abilities are invalid');
+    check(!s.undo || (isObj(s.undo) && isObj(s.undo.jobs)), 'the last issue\'s effects are invalid');
     const plan = function (p) { return p === null || (isObj(p) && isInt(p.week, 1) && isInt(p.year, 1) && (p.atMs === null || typeof p.atMs === 'number')); };
     check(plan(s.nextIssuePlan) && plan(s.weekPlan) && (s.issuePlan === null || (isObj(s.issuePlan) && typeof s.issuePlan.atMs === 'number')), 'the issue plan is invalid');
     const ids = function (list) { return Array.isArray(list) && list.every(function (x) { return typeof x === 'string'; }); };

@@ -21,10 +21,10 @@
 // Costs and caps come from state.config.tree. Effect sizes below are placeholders for Balance.
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
-  const api = factory(isNode ? require('./config.js') : root.IdlePM.config);
+  const api = factory(isNode ? require('./config.js') : root.IdlePM.config, isNode ? require('./abilitynumbers.js') : root.IdlePM.abilitynumbers);
   if (isNode) module.exports = api;
   else { root.IdlePM = root.IdlePM || {}; root.IdlePM.tree = api; }
-})(typeof self !== 'undefined' ? self : this, function (CFG) {
+})(typeof self !== 'undefined' ? self : this, function (CFG, AN) {
   'use strict';
 
   const STAGES = ['ce', 'design', 'permit', 'construction', 'activation'];
@@ -44,6 +44,7 @@
   ];
   const SIDE_PATTERN = ['square', 'end']; // a side branch: a line's `side: { after: position, nodes }`, its branch is 'S'
 
+  const slug = function (s) { return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); };
   // Effect specs (per level for upgrades and ends). Types the engine applies:
   //   speed, click, slot, housings {min|max}, aged, closeout, issueWork, issueChance, risky, signOff, rawPct, sameHub,
   //   lessons, postMortem, riskyWin {amount, lossShare, streak, cleanMonth, perfectMonth}, passProtect, noLossPassings,
@@ -53,7 +54,9 @@
   // The ten draft, token and perk ends (Build 16): draftCards, tokenBank, freeRerolls, designPerks, permitUpgrade, cityHall,
   // reserve, weekCards, sOdds, champion. The engine reads their levels (endLevel); their numbers are config.ends.
   const U = function (name, effect, extra) { return Object.assign({ name: name, effect: effect }, extra || {}); };
-  const ability = function (name, every, text) { return { type: 'ability', ability: name, every: every, text: text }; };
+  // An ability's triangle: its words here ({pct}, {days}... are filled in), its numbers in abilitynumbers.js. Its price never
+  // changes, like Next in Line's: nothing raises it, and owning one raises no other price (see bought).
+  const ability = function (name, text) { return { type: 'ability', ability: name, id: slug(name), text: text }; };
   const amp = { type: 'amp' };
   const RISKY_WIN = 150; // (Balance) bonus passings for a Risky win with the milestone's line B end
 
@@ -76,10 +79,10 @@
         { name: 'Forecasting', nodes: [
           U('Survey Margin', { type: 'issueWork', per: 8 }),
           U('Data Hygiene', { type: 'issueChance', per: 4 }),
-          U('Utilization Dashboard', ability('Forecast', 2, 'names next week\'s issue and the milestone it will hit, if any'))],
+          U('Utilization Dashboard', ability('Forecast', 'no issue hits any milestone for {days}, and every milestone works {pct}% faster'))],
           A: [
             U('Calculated Risk', { type: 'risky', per: 3 }),
-            U('War Room', ability('Escalate', 6, 'the open Capacity Engineering issue\'s Risky choice wins without a roll, bonus included')),
+            U('War Room', ability('Escalate', 'an open issue on any milestone is settled as a win')),
             U('Risk Register', { type: 'riskyWin', amount: RISKY_WIN })],
           B: [
             U('Lessons Learned', { type: 'lessons', per: 10 }),
@@ -89,7 +92,7 @@
           U('Sign-off Pay', { type: 'signOff', per: 15 }),
           U('Hub Batching', { type: 'hubBatch', pct: 10 }),
           U('Headroom', { type: 'rawPct', per: 1 }),
-          U('Node Split Program', ability('Node Split', 5, 'the next 5 Jobs to finish Capacity Engineering get +25% passings')),
+          U('Node Split Program', ability('Node Split', 'every Job in Capacity Engineering splits into two, each with full passings and {work} the Construction work')),
           U('Long-Range Plan', { type: 'tokenBank', text: 'The token bank holds 5 instead of 3, plus 1 free token at each quarter close.' })] }
       ]
     },
@@ -107,10 +110,10 @@
         { name: 'Walkout', nodes: [
           U('Walkout Notes', { type: 'issueWork', per: 8 }),
           U('Easement Check', { type: 'issueChance', per: 4 }),
-          U('Right-of-Way Desk', ability('Reroute', 4, 'the open Design issue\'s Safe cost is cut by 75%'))],
+          U('Right-of-Way Desk', ability('Reroute', 'every Job in Design skips Permitting, goes straight to Construction and needs only {work} the work there'))],
           A: [
             U('Calculated Risk', { type: 'risky', per: 3 }),
-            U('Peer Review', ability('Second Look', 4, 'a failed Design Risky roll is rolled again at +15% odds (up to 95%)')),
+            U('Peer Review', ability('Second Look', 'a lost Risky roll on any milestone turns into a win')),
             U('Design Review Board', { type: 'riskyWin', amount: RISKY_WIN, streak: 3 })],
           B: [
             U('Passing Protection', { type: 'passProtect', per: 3 }),
@@ -120,7 +123,7 @@
           U('Approval Pay', { type: 'signOff', per: 15 }),
           U('Typical Section', { type: 'typical', per: 2, max: 10 }),
           U('Efficient Route', { type: 'rawPct', per: 1 }),
-          U('Value Engineering', ability('Redesign', 5, 'the 2 Jobs in Design with the most passings get +30% passings')),
+          U('Value Engineering', ability('Redesign', 'every Job in Design gets +{pct}% passings')),
           U('Design Standards', { type: 'designPerks', text: 'Design perks are worth 10% more (their cards show the new numbers).' })] }
       ]
     },
@@ -138,10 +141,10 @@
         { name: 'Plan Check', nodes: [
           U('Pre-Check', { type: 'issueWork', per: 8 }),
           U('Complete Packets', { type: 'issueChance', per: 4 }),
-          U('Plan Checker Liaison', ability('Pre-Submittal Meeting', 5, 'the next 2 Permitting issues planned are called off'))],
+          U('Plan Checker Liaison', ability('Pre-Submittal Meeting', 'every Job in Permitting is approved on the spot and pays {pay} bonus passings'))],
           A: [
             U('Calculated Risk', { type: 'risky', per: 3 }),
-            U('Revision Desk', ability('Fast Resubmit', 5, 'a Job sent back by a lost roll stays put, progress kept')),
+            U('Revision Desk', ability('Fast Resubmit', 'every Job that was sent back returns to where it was, finishes there and moves on')),
             U('Resubmittal Record', { type: 'riskyWin', amount: RISKY_WIN, lossShare: 0.25 })],
           B: [
             U('Saved Progress', { type: 'savedProgress', per: 10 }),
@@ -151,7 +154,7 @@
           U('Issued Pay', { type: 'signOff', per: 15 }),
           U('Standing Permit', { type: 'standingPermit', every: 3, pct: 25 }),
           U('Wider Scope', { type: 'rawPct', per: 1 }),
-          U('Master Agreement', ability('Blanket Permit', 5, 'the 4 Jobs at the front of the Permitting queue start 75% done')),
+          U('Master Agreement', ability('Blanket Permit', 'for {days}, Jobs pass straight through Permitting and Construction works at {mult} the speed')),
           U('Friends at City Hall', { type: 'cityHall', text: '+1 extra token at any month close that beats its goal by 10% or more.' })] }
       ]
     },
@@ -169,10 +172,10 @@
         { name: 'Locates', nodes: [
           U('Pothole First', { type: 'issueWork', per: 8 }),
           U('Locate Tickets', { type: 'issueChance', per: 4 }),
-          U('Spare Crew', ability('Spare Crew', 4, '+3 Construction slots for the rest of the week'))],
+          U('Spare Crew', ability('Spare Crew', 'for {days}, crews work on every Job in Construction at once, even the queue; then the extra crews go home'))],
           A: [
             U('Calculated Risk', { type: 'risky', per: 3 }),
-            U('Utility Coordinator', ability('Emergency Locate', 6, 'the open Construction issue costs nothing')),
+            U('Utility Coordinator', ability('Emergency Locate', 'clears every slowdown, stop, lost slot and all issue-added work on the whole board')),
             U('Zero Incident Record', { type: 'riskyWin', amount: RISKY_WIN, cleanMonth: 600 })],
           B: [
             U('Backup Crew', { type: 'templateCut', template: 'cons-crew-no-show', per: 10 }),
@@ -182,7 +185,7 @@
           U('Build Pay', { type: 'signOff', per: 15 }),
           U('Mobilized Crew', { type: 'mobilized', pct: 10 }),
           U('Extra Drops', { type: 'rawPct', per: 1 }),
-          U('Night Shift', ability('Night Shift', 5, 'Construction works at double speed for 3 workdays')),
+          U('Night Shift', ability('Night Shift', 'Construction works at {mult} the speed for {days}')),
           U('Ribbon Cutting', { type: 'weekCards', text: 'Week cards last two weeks.' })] }
       ]
     },
@@ -200,10 +203,10 @@
         { name: 'Light Levels', nodes: [
           U('Clean Connectors', { type: 'issueWork', per: 8 }),
           U('Pre-Sweep', { type: 'issueChance', per: 4 }),
-          U('Light Meter', ability('Re-Splice', 5, 'removes all issue-added work from every Activation Job'))],
+          U('Light Meter', ability('Re-Splice', 'every Job in Activation finishes on the spot and delivers +{pct}% raw passings'))],
           A: [
             U('Calculated Risk', { type: 'risky', per: 3 }),
-            U('NOC Liaison', ability('Rollback', 5, 'undoes the added work from the last failed Activation Risky roll; slowdowns, stops and slot losses stay')),
+            U('NOC Liaison', ability('Rollback', 'undoes every bad thing the last issue did')),
             U('Five Nines', { type: 'riskyWin', amount: RISKY_WIN, perfectMonth: true })],
           B: [
             // Issues v2 (spec 5.2, oddity 15): capped at 6 levels (90%), so it never reaches 100%; level 7 in an old save is
@@ -215,7 +218,7 @@
           U('Turn-Up Pay', { type: 'signOff', per: 15 }),
           U('Cutover Batch', { type: 'cutover', pct: 5 }),
           U('Subscriber Count', { type: 'rawPct', per: 1 }),
-          U('Launch Party', ability('Launch Party', 5, 'Jobs clearing in the next 3 workdays deliver +25% raw passings')),
+          U('Launch Party', ability('Launch Party', 'for {days}, Jobs that clear deliver +{pct}% raw passings')),
           U('Fiscal Close Champion', { type: 'champion', text: 'Every month-close draft includes one Fiscal Close card.' })] }
       ]
     }
@@ -279,7 +282,6 @@
   // An unlock whose own limit is its shape's plain cap or less: nothing raises it.
   const fixed = function (n) { return n.maxLevel <= LABEL_CAPS[n.shape]; };
   const LABEL_CAPS = { circle: 2, square: 4, hex: 8, end: 2 };
-  const slug = function (s) { return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); };
 
   // ---------- build the node list from the maps and the pattern ----------
   // Node: { id, stage, kind: 'start'|'upgrade'|'tri'|'end', shape: 'start'|'circle'|'square'|'hex'|'tri'|'end',
@@ -309,7 +311,7 @@
         const m = END_MORE[u.name];
         const extra = kind === 'end' && m ? { more: m[0], effect: m[1] ? Object.assign({}, u.effect, { next: m[1] }) : u.effect } : {};
         const n = add(Object.assign({ id: stage + '-' + slug(u.name), kind: kind, shape: shape, line: li, branch: branch, pos: pos, needs: prev,
-          amp: kind === 'tri' ? null : ampId }, u, extra));
+          amp: kind === 'tri' ? null : ampId }, u.effect.type === 'ability' ? { fixedPrice: true } : {}, u, extra));
         if (kind === 'tri') ampId = n.id;
         if (!branch) main.push(n);
         prev = n.id; pos++;
@@ -930,7 +932,7 @@
   // it widens by the splitter's radius in one step (an even distance from both legs). Built from the drawing's own lines,
   // so it follows any route, diagonals included. The node's boundaries (one per line) may touch, never overlap (checked on
   // all ten maps for 15.3). Nothing on the map moves for it: where its edge meets a label, the label's text knocks the
-  // dashes out (ui.js, styles.css .tt-raising); CAPS +3 keeps clear of it (caps). It carries no tag: the details panel
+  // dashes out (raisedGaps); CAPS +3 keeps clear of it (caps). It carries no tag: the details panel
   // lists what is raised. Sizes are map units (desktop: about CSS px).
   const BAND = { d: 18, r: 8, clear: 3 };
   // The boundary of a selected triangle or node and the rings round it (SEL_RING, FOCUS_RING above): the boundary starts outside both (except where the splitter
@@ -1240,6 +1242,17 @@
       return { ids: g.ids, line: g.line, path: g.loops.map(function (lp) { return lp.d; }).join(' '), loops: g.loops.map(function (lp) { return lp.outline; }) };
     }));
   }
+  // Where a boundary's dashes stop for a selection's labels: every row of text, GAP_PX of clear space round it as rendered
+  // (names, levels, line names, small notes and CAPS +3), as boxes in map units.
+  const GAP_PX = 5;
+  function raisedGaps(stage, kind, sel) {
+    const L = layout(stage, kind), g = GAP_PX / (L.scale || 1), r2 = function (v) { return Math.round(v * 100) / 100; };
+    return [].concat.apply([], drawingOf(stage, kind, sel).labels.map(function (l) {
+      const nd = L.nodes[l.id], bold = nd && (l.id === sel || BY_ID[l.id].kind === 'start');
+      const rows = bold ? rowsOf(Object.assign({}, nd.label, { lines: nd.label.lines.map(function (n) { return Object.assign({}, n, { kind: n.kind === 'name' ? 'bold' : n.kind }); }) }), L.k) : l.rows || [l.ink || l.box];
+      return rows.map(function (b) { return [r2(b[0] - g), r2(b[1] - g), r2(b[2] + g), r2(b[3] + g)]; });
+    }));
+  }
   // The drawing with the estimated label boxes (the browser test measures the real ones), drafting details included.
   // Splitters are shapes too. gap: the least gap between two labels, in map units. sel: a selected unlock whose CAPS +3
   // label and leader line join the drawing.
@@ -1286,7 +1299,7 @@
   function round(state, v) { const r = cfg(state).roundTo || 1; return Math.max(r, Math.round(v / r) * r); }
   function levelOneCost(state, n) { const c = cfg(state); return c.baseCost * Math.pow(c.posGrowth, n.pos); }
   // Levels bought in the whole tree (each level of an upgrade, end or the start node, and each triangle, counts once), as the
-  // prices count them: an unlock with a fixedPrice (Next in Line) stays out.
+  // prices count them: an unlock with a fixedPrice (Next in Line, the abilities) stays out.
   function bought(state) {
     const lv = (state.tree && state.tree.levels) || {};
     return Object.keys(lv).reduce(function (t, k) { return t + (BY_ID[k] && BY_ID[k].fixedPrice ? 0 : lv[k]); }, 0);
@@ -1294,7 +1307,7 @@
   // The price of the next level (or of the triangle): by kind and position along the line, raised by ownedGrowth for every
   // level already bought anywhere in the tree (so each purchase makes the next a little dearer). The start node:
   // startCost, x startGrowth per level; an end: endMult x the level-1 price at its position, x levelGrowth per level like
-  // any upgrade. An unlock with a fixedPrice (Next in Line) always costs that. null when there is nothing left to buy.
+  // any upgrade. An unlock with a fixedPrice (Next in Line, the abilities) always costs that. null when there is nothing left to buy.
   // atLevel: the price of level atLevel + 1 instead.
   function cost(state, id, atLevel) {
     const lv = atLevel !== undefined ? atLevel : level(state, id);
@@ -1304,6 +1317,7 @@
   // levels already bought (the Build 14 save migration refunds removed levels at this plain price).
   function price(state, id, lv, plain) {
     const n = BY_ID[id], c = cfg(state);
+    if (n.effect.type === 'ability') return AN.value(state, n.effect.id, 'price');
     if (n.fixedPrice) return n.fixedPrice;
     const g = plain ? 1 : Math.pow(c.ownedGrowth || 1, bought(state));
     if (n.kind === 'start') return round(state, c.startCost * Math.pow(c.startGrowth || 1, lv) * g);
@@ -1414,7 +1428,7 @@
       case 'standingPermit': return 'Every ' + (e.every === 3 ? '3rd' : e.every + 'th') + ' Job from the same hub needs ' + e.pct + '% less ' + S + ' work.';
       case 'mobilized': return 'When a housing finishes, the same Job\'s other housings build ' + e.pct + '% faster.';
       case 'cutover': return 'When 2+ Jobs clear on the same workday, each pays bonus passings worth ' + e.pct + '% of its passings.';
-      case 'ability': return 'Ability: ' + e.ability + ' (every ' + e.every + ' weeks): ' + e.text + '.';
+      case 'ability': return 'Ability: ' + e.ability + ' (every ' + AN.value(state, e.id, 'every') + ' weeks): ' + AN.words(state, e.id, e.text) + '.';
       case 'auto': return 'Turns on ' + AUTO_LINES[n.stage][2] + ', the ' + S + ' auto-clicker: ' + e.per + ' clicks a second per level at slow speed, faster at the faster speeds. It clicks the oldest active ' + S + ' Job, each click worth a full Follow Up.';
       case 'autoWeight': return S + ' auto-clicks are worth ' + e.per + '% more per level.';
       case 'autoSecond': return 'The ' + S + ' auto-clicker also clicks the second-oldest active Job.';
@@ -1448,7 +1462,7 @@
     create: create, level: level, owned: owned, cap: cap, cost: cost, price: price, status: status, canBuy: canBuy, buy: buy, count: count,
     needsMet: needsMet, bought: bought, levelText: levelText,
     value: value, ownedOf: ownedOf, any: any, bySize: bySize, effectText: effectText, detailsText: detailsText, endLevel: endLevel, END_OF: END_OF,
-    ROUTES: ROUTES, layout: layout, caps: caps, raiseOf: raiseOf, capsText: capsText, raisedBounds: raisedBounds, BAND: BAND, SEL_RING: SEL_RING, FOCUS_RING: FOCUS_RING, INK: INK, SIDE_GAP: SIDE_GAP, sideGap: sideGap, ringGap: ringGap, splitter: splitter, segmentsOf: segmentsOf, shapesOf: shapesOf, checkDrawing: checkDrawing, drawingOf: drawingOf,
+    ROUTES: ROUTES, layout: layout, caps: caps, raiseOf: raiseOf, capsText: capsText, raisedBounds: raisedBounds, raisedGaps: raisedGaps, BAND: BAND, SEL_RING: SEL_RING, FOCUS_RING: FOCUS_RING, INK: INK, SIDE_GAP: SIDE_GAP, sideGap: sideGap, ringGap: ringGap, splitter: splitter, segmentsOf: segmentsOf, shapesOf: shapesOf, checkDrawing: checkDrawing, drawingOf: drawingOf,
     textWidth: textWidth, wrapName: wrapName, routeOf: function (stage) { return ROUTES[stage].route; }, WIDE_AREA: WIDE_AREA, NAME_PX: NAME_PX, NODE: NODE
   };
 });

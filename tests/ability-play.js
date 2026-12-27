@@ -1,7 +1,7 @@
 // Build 14 ability check (Node only): plays seeds 1-10 with the 'good' autoplay player through Year 1 and, where it was
 // won, Year 2, buying from the tree at every quarter close, once without using abilities (held losses accepted) and once
-// using them (tests/autoplay.js opts.abilities: Instants as soon as they can fire, Issue abilities when ready, After-a-loss
-// abilities on every held loss). Prints, per year, the runs won and missed and the average margin (raw - goal).
+// using them (tests/autoplay.js opts.abilities: as a sensible person would, 24.0).
+// Prints, per year, the runs won and missed and the average margin (raw - goal).
 // The 'progress' buyer rarely reaches an ability triangle in two years, so the default buyer here is 'abilities' (tests/
 // autoplay.js buyTree: it saves up for the cheapest ability chain until three are owned, then buys as 'progress').
 // --own=a,b,c owns and equips those abilities (ids from src/abilities.js) from the start, to show what they do once owned.

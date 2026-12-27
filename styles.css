@@ -278,7 +278,6 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .cp-segs i.on { background: var(--ms-cap); box-shadow: 0 0 8px rgba(90,184,255,.7); }
 .call-pad.used { min-height: 90px; background: none; box-shadow: inset 0 0 0 1px var(--line-100); color: var(--ink-dim); transform: none; cursor: default; }
 .call-mark { position: absolute; z-index: 3; top: -7px; right: -7px; width: 18px; height: 18px; background: var(--ms-cap); color: var(--bg-000); font: 700 15px/18px var(--font-mono); text-align: center; }
-.ab-bang ~ .call-mark { right: auto; left: -7px; } /* a forecast's "!" has the right corner */
 .empty-note { color: var(--ink-faint); font: 400 11px/1.3 var(--font-mono); text-align: center; padding: 6px 0; }
 
 /* JobTile: the whole tile is the Follow Up button. Children ignore the pointer so every press lands on the button itself,
@@ -686,15 +685,15 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 html:has(#overlay:not([hidden])) { overflow: hidden; }
 /* The frame: the same size and place whatever it shows (popup-w x popup-h, centred). Square corners, drawn as four strokes
    (SH.frame, hashed from the popup's name) with section lines (SH.rule) under the header and over the action bar. */
-#dialog { position: relative; flex: none; width: min(var(--popup-w), calc(100vw - 24px)); height: min(var(--popup-h), calc(100vh - 24px));
+:is(#dialog, .dialog-copy) { position: relative; flex: none; width: min(var(--popup-w), calc(100vw - 24px)); height: min(var(--popup-h), calc(100vh - 24px));
   display: flex; flex-direction: column; background: var(--grain) 0 0 / 256px 256px, var(--bg-500); color: var(--ink); box-shadow: var(--frame); }
-#dialog:focus { outline: none; }
+:is(#dialog, .dialog-copy):focus { outline: none; }
 .rule { position: absolute; left: var(--o1); right: var(--o2); height: 1px; background: var(--ink-line); opacity: var(--op); pointer-events: none; }
 .pf-head { position: relative; flex: none; height: var(--popup-header-h); padding: 0 26px; display: flex; align-items: center; gap: 14px; }
 .pf-head > .rule { bottom: 0; }
 .pf-titles { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
-.pf-label, #dialog h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#dialog h2 { margin: 0; font: 700 26px/1.05 var(--font-display); }
+.pf-label, :is(#dialog, .dialog-copy) h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+:is(#dialog, .dialog-copy) h2 { margin: 0; font: 700 26px/1.05 var(--font-display); }
 .pf-counter { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; max-width: 40%; }
 .pf-counter b { font: 700 18px/1.2 var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .issue-badge { font: 700 11px/1 var(--font-mono); letter-spacing: .08em; color: var(--on-brand); background: var(--warn); border-radius: var(--radius-chip); padding: 5px 8px; }
@@ -715,8 +714,8 @@ html:has(#overlay:not([hidden])) { overflow: hidden; }
 .pf-bar .pf-primary { flex: none; margin-left: auto; padding: 0 20px; box-shadow: var(--press), var(--glow-brand); max-width: 330px; white-space: normal; line-height: 1.15; }
 /* A disabled primary: a flat, muted plate with readable words (at least 4.5:1), not a faded copy of the live button. */
 .pf-bar .pf-primary:disabled { opacity: 1; background: var(--line-100); color: var(--ink-muted); box-shadow: none; }
-#dialog p { margin: 0; }
-#dialog h3 { margin: 0; font: 700 16px/1.1 var(--font-display); }
+:is(#dialog, .dialog-copy) p { margin: 0; }
+:is(#dialog, .dialog-copy) h3 { margin: 0; font: 700 16px/1.1 var(--font-display); }
 .pf-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
 .pf-intro { color: var(--ink-muted); max-width: 720px; }
 .pf-foot { text-align: center; }
@@ -959,7 +958,7 @@ button.mcard { cursor: pointer; text-align: left; }
 .report-loadout { background: var(--bg-100); border-radius: 0; padding: 6px 10px; display: flex; flex-direction: column; gap: 4px; }
 .report-loadout .chip { margin: 2px 0; }
 /* Perk chips inside popups stay small pills (the mini cards are cards). */
-#dialog .chip:not(.mcard), .report-loadout .chip:not(.mcard) { display: inline-block; width: auto; height: auto; padding: 1px 8px; border-radius: var(--radius-chip); font: 400 12px/18px var(--font-display);
+:is(#dialog, .dialog-copy) .chip:not(.mcard), .report-loadout .chip:not(.mcard) { display: inline-block; width: auto; height: auto; padding: 1px 8px; border-radius: var(--radius-chip); font: 400 12px/18px var(--font-display);
   background: var(--bg-400); box-shadow: 0 0 0 1px var(--ring); transform: none; overflow: visible; }
 .result.met { color: var(--crystal-light); } .result.missed { color: var(--alert-text); }
 .save-box { border: 2px solid var(--line-100); border-radius: 0; padding: 8px 10px; background: var(--bg-100); }
@@ -1035,7 +1034,7 @@ details summary { cursor: pointer; }
 /* The tree popup and the Abilities picker share one larger frame (Build 15.0): as tall as the window allows (up to 900px)
    and as wide as keeps the map area at the maps' 1.65 : 1 (the 214px and 310px are the header, tabs, footer and padding,
    and the side column with its gap), so each map fills its area. At 1366 x 768 the map area is about 874 x 530. */
-#dialog:has(.tt-tabs), #dialog:has(.abp) { --tree-h: min(900px, calc(100vh - 24px)); height: var(--tree-h);
+:is(#dialog, .dialog-copy):has(.tt-tabs), :is(#dialog, .dialog-copy):has(.abp) { --tree-h: min(900px, calc(100vh - 24px)); height: var(--tree-h);
   width: min(calc(100vw - 24px), calc((var(--tree-h) - 214px) * 1.65 + 310px)); }
 .tt-map { display: block; position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 /* Text sizes in map units, times the map's text scale --tt-k (src/tree.js layout: desktop names show at 11px or more). */
@@ -1045,12 +1044,11 @@ details summary { cursor: pointer; }
 .tt-map .tt-line { font: 400 calc(9px * var(--tt-k, 1)) var(--font-mono); letter-spacing: calc(1px * var(--tt-k, 1)); }
 .tt-map .tt-caps { font: 700 calc(9px * var(--tt-k, 1)) var(--font-mono); }
 /* 15.3: the stretch a selected triangle (or the node) raises: one dashed boundary at an even distance from the line, a
-   faint tint inside, unbroken and with no tag (board R8-Raised-Marker, B; the details panel lists what is raised). */
-.tt-map .tt-band { fill: #F2EEFF; fill-opacity: .035; stroke: #F2EEFF; stroke-opacity: .8; stroke-width: 1.4; stroke-dasharray: 5 3; }
+   faint tint inside, with no tag, broken only where it meets a label (board R8-Raised-Marker, B; the details panel lists what is raised). */
+.tt-map .tt-tint { fill: #F2EEFF; fill-opacity: .035; }
+.tt-map .tt-band { fill: none; stroke: #F2EEFF; stroke-opacity: .8; stroke-width: 1.4; stroke-dasharray: 5 3; }
 .tt-map .tt-raised { pointer-events: none; }
-/* Nothing moves for a boundary: where its edge meets a label, the text knocks the dashes out (an outline in the popup's
-   colour, under the letters), only while a boundary shows. */
-.tt-map.tt-raising :is(.tt-name, .tt-lv, .tt-line, .tt-caps, .tt-dim) { paint-order: stroke; stroke: var(--bg-500); stroke-width: 3px; stroke-linejoin: round; }
+/* Nothing moves for a boundary: its dashes stop just before a label and go on after it (24.0; src/tree.js raisedGaps). */
 /* Affordable now (Build 15.0): a crisp ring just outside the shape, breathing over 2s; steady under reduced motion. */
 .tt-map .tt-afford { stroke-width: 1.5; stroke-opacity: .9; animation: tt-breathe 2s ease-in-out infinite; pointer-events: none; }
 @keyframes tt-breathe { 0%, 100% { stroke-opacity: .3; } 50% { stroke-opacity: .95; } }
@@ -1139,9 +1137,8 @@ details summary { cursor: pointer; }
 #h-abil .abtn.st-fired { box-shadow: inset 0 0 0 2px #fff, 0 0 18px rgba(255,255,255,.55); }
 #h-abil .abtn.st-fired .abtn-s { color: #fff; }
 #h-abil .abtn.st-fired .abtn-i { background: #fff; border-color: #fff; }
-#h-abil .abtn.st-running, #h-abil .abtn.st-armed { box-shadow: inset 0 0 0 2px var(--ms); }
-#h-abil .abtn.st-running .abtn-s, #h-abil .abtn.st-armed .abtn-s { color: var(--ms); }
-#h-abil .abtn.st-armed .abtn-i { background: var(--ms); animation: ab-pulse 1.2s ease-in-out infinite; }
+#h-abil .abtn.st-running { box-shadow: inset 0 0 0 2px var(--ms); }
+#h-abil .abtn.st-running .abtn-s { color: var(--ms); }
 @keyframes ab-pulse { 50% { opacity: .3; } }
 /* Waiting: dim, an inset outline, a hollow dot. Cooling: dim with the section hatch, the pie filling in. */
 #h-abil .abtn.st-cooling, #h-abil .abtn.st-waiting, #h-abil .abtn.st-closed { color: var(--ink-muted); background-color: var(--bg-500); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ms) 55%, transparent); }
@@ -1188,19 +1185,13 @@ details summary { cursor: pointer; }
 .ab-head { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; min-height: 18px; } /* the auto-clicker icon's room, kept when it has none */
 #board:not(:has(.ab-head:not(:empty))) .ab-head { display: none; } /* no column shows anything there: no room kept (the troughs keep their height) */
 .ab-chip { font: 700 9px/1 var(--font-mono); letter-spacing: .05em; padding: 4px 6px; border-radius: var(--radius-chip); color: var(--bg-000); background: var(--ms); }
-.ab-flag { font: 700 9px/1 var(--font-mono); letter-spacing: .05em; padding: 4px 6px; border-radius: var(--radius-chip); color: var(--warn); box-shadow: inset 0 0 0 1px var(--warn);
   background: repeating-linear-gradient(45deg, rgba(255,138,92,.16) 0 4px, transparent 4px 8px); }
-.ab-flag { max-width: 100%; text-align: center; line-height: 1.2; }
-.ab-flag.off { color: var(--ink-dim); box-shadow: inset 0 0 0 1px var(--ink-dim); background: none; } /* Build 18: an issue called off */
-.ab-noflag { display: block; margin-top: 2px; font: 700 9px/1 var(--font-mono); letter-spacing: .05em; color: var(--ink-dim); }
-.ab-noflag[hidden] { display: none; }
 .ab-auto { display: inline-flex; width: 18px; height: 18px; align-items: center; justify-content: center; color: var(--ms); }
 .ab-auto svg { width: 14px; height: 14px; }
 .ab-auto.t1 svg { animation: ab-tick .4s ease-out; }
 .ab-auto.t0 svg { animation: ab-tock .4s ease-out; }
 @keyframes ab-tick { from { transform: scale(1.3); } to { transform: none; } }
 @keyframes ab-tock { from { transform: scale(1.3); } to { transform: none; } }
-.ab-bang { position: absolute; right: -6px; top: -6px; width: 14px; height: 14px; border-radius: 50%; font: 700 10px/14px var(--font-mono); text-align: center; color: var(--bg-000); background: var(--warn); }
 /* The issue work still to do: an orange hatched piece at the end of the unit's bar. */
 .seg { position: relative; }
 .seg .iss { position: absolute; right: 0; top: 0; bottom: 0; background: repeating-linear-gradient(45deg, var(--warn) 0 2px, rgba(255,138,92,.35) 2px 4px); }
@@ -1278,7 +1269,8 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
 .abp-rows { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow: auto; }
 @media (prefers-reduced-motion: reduce) {
   .abstamp { animation: stamp-fade .15s linear both; }
-  .ab-auto svg, #h-abil .abtn.st-armed .abtn-i { animation: none !important; }
+  .ab-auto svg { animation: none !important; }
+  body[data-run] #col-permit .trough { animation: none !important; }
 }
 
 /* ---------- phone (design/phone.md, design/boards/phone-*.html) ----------
@@ -1467,10 +1459,9 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   #h-abil .abtn.st-running .abtn-i { background: var(--ms); }
   #h-abil .abtn.st-empty .abtn-i { border-style: dashed; }
   .ab-log { left: 0; right: 0; max-width: none; font-size: 11px; }
-  .ab-head, .ab-noflag { display: none !important; } /* the phone shows Forecast on the stage badges; its clock block has no room */
+  .ab-head { display: none !important; }
   .stab-n.ab-run { color: var(--ms); }
-  .stab-n.ab-fc { color: var(--warn); }
-  .stab-n.ab-fc.off { color: var(--ink-dim); }
+  .stab-n.ab-fc { color: var(--warn); } /* an issue stops or slows it */
   .stab .ab-auto { position: absolute; left: -7px; top: -7px; width: 14px; height: 14px; }
   .stab .ab-auto svg { width: 12px; height: 12px; }
   .choices.three > .ocard { width: auto; }
@@ -1533,13 +1524,13 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   .iss-result-detail .pd-eff { font-size: 13px; line-height: 1.35; }
   /* Popups: the screen minus 12px on each side, the same drafted frame, a fixed header, tabs where the popup has them, and a
      fixed action bar in two rows (secondary and tools, then the one primary at full width). */
-  #dialog { width: calc(100vw - 24px); height: calc(100vh - 24px); height: calc(100dvh - 24px); }
-  #dialog:has(.tt-tabs), #dialog:has(.abp) { width: calc(100vw - 24px); height: calc(100vh - 24px); height: calc(100dvh - 24px); }
+  :is(#dialog, .dialog-copy) { width: calc(100vw - 24px); height: calc(100vh - 24px); height: calc(100dvh - 24px); }
+  :is(#dialog, .dialog-copy):has(.tt-tabs), :is(#dialog, .dialog-copy):has(.abp) { width: calc(100vw - 24px); height: calc(100vh - 24px); height: calc(100dvh - 24px); }
   .pf-head { height: auto; min-height: 60px; padding: 10px 14px; gap: 10px; }
   .pf-titles { gap: 3px; }
   .pf-label { font-size: 9px; white-space: normal; } /* a long label wraps instead of running past the screen */
-  #dialog th, #dialog td { padding: 4px 5px; } /* words stay whole (Build 14.0); a table too wide scrolls in its .tbl box */
-  #dialog h2 { font-size: 20px; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  :is(#dialog, .dialog-copy) th, :is(#dialog, .dialog-copy) td { padding: 4px 5px; } /* words stay whole (Build 14.0); a table too wide scrolls in its .tbl box */
+  :is(#dialog, .dialog-copy) h2 { font-size: 20px; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .pf-counter { max-width: 34%; }
   .pf-counter b { font-size: 15px; }
   .pf-body { padding: 10px 14px; gap: 10px; }
@@ -1670,8 +1661,10 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
    choosing the rows carry their own text, so the details box is not shown; after, the outcome box and Continue follow
    below. The popup body scrolls if the rows do not fit (the header and the action bar stay put). */
 @media (max-width: 760px) {
-  [data-test-screen="issue"] .pf-body, [data-test-screen="issue-result"] .pf-body { overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
-  [data-test-screen="issue"] .pf-body > *, [data-test-screen="issue-result"] .pf-body > * { flex-shrink: 0; }
+  /* Hung on the popup's own content, not on its data-test hooks: the picture of the popup that Escalate and Second Look
+     carry has none of those, and its outcome box shrank under its text (24.0). */
+  .pf-body:has(> .issue-choices) { overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+  .pf-body:has(> .issue-choices) > * { flex-shrink: 0; }
   .choices.issue-choices, .choices.iss-result { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 14px; padding: 4px 0 12px; }
   .choices.issue-choices > .ocard, .choices.iss-result > .ocard { flex: none; width: auto; min-width: 0; height: auto; min-height: 0; padding: 12px 14px 14px; gap: 7px; }
   .choices.issue-choices > .ocard[aria-checked="true"], .choices.iss-result > .res-chosen, .choices.iss-result > .res-chosen:hover { transform: none; }
@@ -1789,10 +1782,10 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
    (the week report, a month or year close) is as tall as its tallest tab: the other tabs sit in the same grid cell,
    hidden (ui.js tabSizers), so switching tabs never changes the frame. The tech tree and the Abilities picker keep their
    own size. */
-#dialog { height: auto; max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); }
+:is(#dialog, .dialog-copy) { height: auto; max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); }
 .pf-body { flex: 0 1 auto; }
 /* The tree and the Abilities picker keep their own fixed frame; their body fills it. */
-#dialog:has(.tt-tabs) .pf-body, #dialog:has(.abp) .pf-body { flex: 1 1 0; }
+:is(#dialog, .dialog-copy):has(.tt-tabs) .pf-body, :is(#dialog, .dialog-copy):has(.abp) .pf-body { flex: 1 1 0; }
 /* The frame's strokes overshoot the popup a little: the layer clips them and can never be scrolled by focus (a bottom
    sheet would otherwise ride 2px up). */
 #overlay { overflow: clip; }
@@ -1816,9 +1809,9 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
 .tab-sizer .view-panel, .tab-sizer .tab-panel { flex: none; overflow: visible; } /* measured whole, like the shown tab */
 .tab-sizer * { animation: none !important; }
 /* The screens with tabs (Menu, Stats, History) keep the fixed frame: their tabs differ a lot and the frame must not jump. */
-#dialog:has(.menu-body), #dialog:has(.pf-body > .tabs:not(.report-tabs)) { height: min(var(--popup-h), calc(100vh - 24px)); }
-#dialog:has(.menu-body) .pf-body, #dialog:has(.pf-body > .tabs:not(.report-tabs)) .pf-body { flex: 1 1 0; }
-#dialog:has(.menu-body) .pf-fill > .menu-body, #dialog:has(.menu-body) .menu-body > .tab-panel, #dialog:has(.pf-body > .tabs:not(.report-tabs)) .pf-fill > .tab-panel { flex: 1 1 0; }
+:is(#dialog, .dialog-copy):has(.menu-body), :is(#dialog, .dialog-copy):has(.pf-body > .tabs:not(.report-tabs)) { height: min(var(--popup-h), calc(100vh - 24px)); }
+:is(#dialog, .dialog-copy):has(.menu-body) .pf-body, :is(#dialog, .dialog-copy):has(.pf-body > .tabs:not(.report-tabs)) .pf-body { flex: 1 1 0; }
+:is(#dialog, .dialog-copy):has(.menu-body) .pf-fill > .menu-body, :is(#dialog, .dialog-copy):has(.menu-body) .menu-body > .tab-panel, :is(#dialog, .dialog-copy):has(.pf-body > .tabs:not(.report-tabs)) .pf-fill > .tab-panel { flex: 1 1 0; }
 @media (max-width: 760px) {
   /* The phone's card face: the column's width (two a row), the same parts in the same order, sized for the phone. */
   .pcard { width: auto; min-width: 0; padding: 9px 10px 9px; gap: 4px; border-radius: 0; }
@@ -1864,16 +1857,16 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   /* POPUPS: a sheet at the bottom of the screen, as tall as its content up to the screen less a strip of the dimmed,
      paused board above; the action button at the bottom. */
   #overlay { align-items: flex-end; }
-  #dialog { width: 100vw; height: auto; max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px); animation: sheet-up .2s ease-out; }
-  #dialog:has(.tt-tabs), #dialog:has(.abp) { width: 100vw; }
-  #dialog:has(.menu-body), #dialog:has(.pf-body > .tabs:not(.report-tabs)) { width: 100vw; height: calc(100vh - 40px); height: calc(100dvh - 40px); }
+  :is(#dialog, .dialog-copy) { width: 100vw; height: auto; max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px); animation: sheet-up .2s ease-out; }
+  :is(#dialog, .dialog-copy):has(.tt-tabs), :is(#dialog, .dialog-copy):has(.abp) { width: 100vw; }
+  :is(#dialog, .dialog-copy):has(.menu-body), :is(#dialog, .dialog-copy):has(.pf-body > .tabs:not(.report-tabs)) { width: 100vw; height: calc(100vh - 40px); height: calc(100dvh - 40px); }
   .pf-bar { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
   .pf-body:has(> .choice-detail) { overflow-y: auto; }
   .choice-detail { flex: none; }
   .cd-body { overflow: visible; }
 }
 @media (max-width: 760px) and (prefers-reduced-motion: reduce) {
-  #dialog { animation: none; }
+  :is(#dialog, .dialog-copy) { animation: none; }
   .face-grid > .pcard { transition: none; }
 }
 
@@ -1959,9 +1952,9 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   .face-grid.offers.wider { --pw: 1200px; }
   .face-grid.offers > .pcard { width: min(var(--cap, var(--face-w)), (min(var(--pw), 100vw - 24px) - 52px - (var(--n, 3) - 1) * 16px) / var(--n, 3)); }
   .face-grid.offers.has-res { grid-template-columns: minmax(0, var(--cap)) 44px repeat(var(--n, 3), minmax(0, var(--cap))); }
-  #dialog:has(.offers.wide) { width: min(1040px, calc(100vw - 24px)); }
-  #dialog:has(.offers.wider) { width: min(1200px, calc(100vw - 24px)); }
-  #dialog:has(.rr-swap) { width: min(560px, calc(100vw - 24px)); }
+  :is(#dialog, .dialog-copy):has(.offers.wide) { width: min(1040px, calc(100vw - 24px)); }
+  :is(#dialog, .dialog-copy):has(.offers.wider) { width: min(1200px, calc(100vw - 24px)); }
+  :is(#dialog, .dialog-copy):has(.rr-swap) { width: min(560px, calc(100vw - 24px)); }
 }
 @media (max-width: 760px) {
   .pcard .pc-win .art { height: 46px; }
@@ -2103,7 +2096,7 @@ button:not(.ghost):not(.mini):not(.res-btn):focus-visible { outline-color: var(-
 .res-btn, #h-abil .abtn { --bw: 1px; }
 .res-btn { --bc: var(--line-300); position: relative; }
 .res-btn:hover { --bc: var(--brand); }
-#h-abil .abtn.st-ready, #h-abil .abtn.st-running, #h-abil .abtn.st-armed { --bc: var(--ms); --bw: 2px; }
+#h-abil .abtn.st-ready, #h-abil .abtn.st-running { --bc: var(--ms); --bw: 2px; }
 #h-abil .abtn.st-fired { --bc: #fff; --bw: 2px; }
 #h-abil .abtn.st-cooling, #h-abil .abtn.st-waiting, #h-abil .abtn.st-closed { --bc: color-mix(in srgb, var(--ms) 55%, transparent); }
 #h-abil .abtn.st-empty { --bc: var(--line-300); }
@@ -2115,15 +2108,15 @@ button:not(.ghost):not(.mini):not(.res-btn):focus-visible { outline-color: var(-
    clipped to the chamfer; a popup's drop shadow to an ::after inset from the corners, so it still falls under the cuts. The
    frame's edges stop at the cuts and a line runs across each cut, past its ends like the edges (sheet.js frame, cut).
    --ct and --cb are the top and bottom cuts: a phone sheet meets the screen edge, so its bottom corners stay square. */
-#dialog, .framed { --ct: var(--cut-popup); --cb: var(--cut-popup); isolation: isolate; box-shadow: none; }
+:is(#dialog, .dialog-copy), .framed { --ct: var(--cut-popup); --cb: var(--cut-popup); isolation: isolate; box-shadow: none; }
 .framed { background: none; }
-#dialog { background: none; --panel-bg: var(--grain) 0 0 / 256px 256px, var(--bg-500); }
-#dialog::before, .framed::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: var(--panel-bg, var(--bg-100));
+:is(#dialog, .dialog-copy) { background: none; --panel-bg: var(--grain) 0 0 / 256px 256px, var(--bg-500); }
+:is(#dialog, .dialog-copy)::before, .framed::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: var(--panel-bg, var(--bg-100));
   clip-path: polygon(var(--ct) 0, calc(100% - var(--ct)) 0, 100% var(--ct), 100% calc(100% - var(--cb)), calc(100% - var(--cb)) 100%, var(--cb) 100%, 0 calc(100% - var(--cb)), 0 var(--ct)); }
-#dialog::after { content: ""; position: absolute; inset: 8px; z-index: -2; pointer-events: none; box-shadow: var(--frame); }
-:is(#dialog, .framed) > .fr > .ln.t { left: calc(var(--ct) + var(--o1)); right: calc(var(--ct) + var(--o2)); }
-:is(#dialog, .framed) > .fr > .ln.b { left: calc(var(--cb) + var(--o1)); right: calc(var(--cb) + var(--o2)); }
-:is(#dialog, .framed) > .fr > :is(.ln.l, .ln.r) { top: calc(var(--ct) + var(--o1)); bottom: calc(var(--cb) + var(--o2)); }
+:is(#dialog, .dialog-copy)::after { content: ""; position: absolute; inset: 8px; z-index: -2; pointer-events: none; box-shadow: var(--frame); }
+:is(#dialog, .dialog-copy, .framed) > .fr > .ln.t { left: calc(var(--ct) + var(--o1)); right: calc(var(--ct) + var(--o2)); }
+:is(#dialog, .dialog-copy, .framed) > .fr > .ln.b { left: calc(var(--cb) + var(--o1)); right: calc(var(--cb) + var(--o2)); }
+:is(#dialog, .dialog-copy, .framed) > .fr > :is(.ln.l, .ln.r) { top: calc(var(--ct) + var(--o1)); bottom: calc(var(--cb) + var(--o2)); }
 .fr > .ln.c { --k: var(--ct); --L: calc(var(--k) * 1.4142 - var(--o1) - var(--o2)); width: var(--L); height: 1.5px; --s: translateX(calc((var(--o1) - var(--o2)) / 2));
   background: linear-gradient(90deg, transparent 0, var(--lc) var(--a), var(--lc) calc(100% - var(--b)), transparent); }
 .fr > .ln.c.bl, .fr > .ln.c.br { --k: var(--cb); }
@@ -2144,8 +2137,8 @@ button:not(.ghost):not(.mini):not(.res-btn):focus-visible { outline-color: var(-
 .pf-cut.mk-off { display: none; }
 @media (max-width: 760px) {
   :root { --cut-popup: 10px; }
-  #dialog, .psheet { --cb: 0px; }
-  :is(#dialog, .psheet) > .fr > .ln.c:is(.bl, .br) { display: none; }
+  :is(#dialog, .dialog-copy), .psheet { --cb: 0px; }
+  :is(#dialog, .dialog-copy, .psheet) > .fr > .ln.c:is(.bl, .br) { display: none; }
   .pf-cut { display: none; } /* a phone sheet fills the width: no room outside it */
   .pf-sht { padding: 3px 8px; }
 }
@@ -2492,3 +2485,29 @@ html:has(#start:not([hidden]):not(.st-off)) { overflow: hidden; }
   .st-map .mp { animation: none; stroke-dashoffset: 0; }
   .st-map .mpf { animation: none; opacity: 1; }
 }
+
+/* ---------- the abilities' effects (24.0; src/abilityfx.js, design/big-abilities.md) ----------
+   Pictures over the page: no presses, nothing read out. .abx-tile and .abx-popup hold copies (.dialog-copy has every rule
+   of #dialog). body[data-run]: the small glow while an ability runs. */
+.abx, .abx canvas, .abx-sheet, .abx-tiles { position: fixed; inset: 0; pointer-events: none; }
+.abx { z-index: 40; overflow: hidden; }
+.abx canvas { width: 100%; height: 100%; }
+.abx-tile { position: absolute; }
+.abx-tile > :first-child { width: 100% !important; margin: 0 !important; box-shadow: 0 0 0 2px var(--ms), 0 0 26px color-mix(in srgb, var(--ms) 55%, transparent) !important; background: var(--bg-300); }
+.abx-tile .robot { display: none; }
+.abx-stamp { position: absolute; left: 50%; top: 50%; width: max-content; padding: .28em .5em; font-weight: 700; font-family: var(--font-display); line-height: 1; letter-spacing: .05em; color: #FF8FC0; background: rgba(18,15,28,.9); border: .14em solid #FF8FC0; box-shadow: 0 0 0 .1em #120F1C; }
+.abx-bot { position: absolute; width: 72px; height: 72px; transform-origin: 50% 90%; }
+.abx-bot .bot { width: 72px; height: 72px; overflow: visible; filter: drop-shadow(0 0 10px rgba(255,181,71,.6)); }
+.abx-bot .bot-arm { transform-origin: 29px 25px; transform-box: view-box; }
+.abx-bot .bot-spark { opacity: 0; }
+.abx-bot .chute { position: absolute; left: -14px; bottom: 62px; width: 96px; height: 64px; overflow: visible; fill: rgba(255,181,71,.28); stroke: #FFE04A; stroke-width: 2; }
+.chute .cord { fill: none; stroke-width: 1.2; }
+.abx-popup { position: absolute; overflow: hidden; }
+.abx-popup .dialog-copy { position: absolute; inset: 0; width: 100%; height: 100%; max-height: none; margin: 0; transform: none; animation: none; box-shadow: none; } /* its shadow falls outside, where it is cut off */
+body.abx-popup-on #dialog { visibility: hidden; }
+body[data-run~="night-shift"] #col-construction .trough { box-shadow: 0 0 34px rgba(255,200,90,.45), inset 0 60px 70px -30px rgba(255,220,130,.4); }
+body[data-run~="night-shift"] #board .col:not(#col-construction) { opacity: .7; }
+body[data-run~="spare-crew"] #col-construction .trough { box-shadow: inset 0 0 0 2px #FFE04A, 0 0 20px rgba(255,224,74,.3); }
+body[data-run~="blanket-permit"] #col-permit .trough { background-image: repeating-linear-gradient(90deg, transparent 0 34px, rgba(255,143,192,.16) 34px 40px); animation: abx-flow 1s linear infinite; }
+body[data-run~="launch-party"] #col-cleared .bin { box-shadow: inset 0 0 0 2px #FFD54A, 0 0 30px rgba(57,242,195,.4); }
+@keyframes abx-flow { to { background-position: 40px 0; } }

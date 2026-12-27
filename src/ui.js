@@ -4,6 +4,11 @@
   const PM = window.IdlePM;
   const E = PM.engine;
   const FB = PM.feedback, FX = PM.specialfx, RW = PM.rework;
+  // The abilities' effects (src/abilityfx.js). Made first, so its press handlers come before every other one of the page: while
+  // an effect plays the week stands still (engine standStill) and no press reaches anything.
+  const ABX = PM.abilityfx.create({ robot: function (n) { return PM.robots.svg('construction', PM.robots.look('Job-' + (100 + n * 7), n % 3 ? 100 : 900, null, 250), false); },
+    sparks: function (x, y, n, c, far) { FXS.sparks(x, y, n, c, far); }, shake: function (p) { FXS.shake(isPhone() ? p * 0.6 : p); }, flash: function (c, a) { FXS.flash(c, a); },
+    start: function (ms) { if (state) E.standStill(state, ms, Date.now()); }, over: function () { if (state) { E.goOn(state, Date.now()); render(); } } });
   const SH = PM.sheet;
   const SV = PM.save;
   const ST = PM.stats, H = PM.history, SU = PM.statsui;
@@ -128,7 +133,7 @@
     '<circle class="fill" id="h-ring-fill" cx="32" cy="32" r="27" fill="none" stroke-width="8" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0"/></svg>' +
     '<div class="ring-center" id="h-time"></div></div>' +
     '<div><div id="h-week" data-test="hud-week"><span class="month" id="h-month"></span><span class="sr-only"> - </span><span class="hud-data" id="h-weekline"></span></div>' +
-    '<div id="h-day" data-test="hud-clock"></div><span id="h-fc" class="ab-noflag" data-test="forecast-none" hidden>No issue forecast</span></div></div>' +
+    '<div id="h-day" data-test="hud-clock"></div></div></div>' +
     // Score panel: this month's raw passings (the gold total) against the month's base goal, and the bonus passings earned
     // this month beside it (they never count towards a goal). The head names the year and its goal.
     '<div class="score framed" id="h-score">' + SH.frame('score', { cut: true }) + balloonPin('goal') + '<div class="score-head"><span class="label" id="h-target-label" data-test="score-year"></span>' +
@@ -328,9 +333,6 @@
       treeBtn.setAttribute('aria-label', tw.open ? 'Tech tree: open to buy at this quarter close' : 'Tech tree (view only until the next quarter close)');
     }
     if ($('h-msg').textContent !== message) { $('h-msg').textContent = message; if (message) stripAt.msg = Date.now(); }
-    const fcNone = forecastNone();
-    if ($('h-fc').hidden === fcNone) $('h-fc').hidden = !fcNone;
-    if (fcNone) { const sp = E.forecastView(state).special, t = sp ? (sp === 'escalation' ? 'Escalation' : 'Rework') + ' forecast' : 'No issue forecast'; if ($('h-fc').textContent !== t) $('h-fc').textContent = t; }
     const pause = $('h-pause');
     const pauseKey = state.paused ? 'resume' : 'pause';
     if (pauseKey !== lastPauseKey) {
@@ -449,7 +451,6 @@
       neck: model.neck ? { name: model.neck.st.name, queued: model.neck.order.length } : null,
       effects: E.issueWarnings(state),
       cards: E.cardWarnings(state),
-      forecast: isPhone() && E.forecastView(state) ? forecastLine(E.forecastView(state)).replace(/^Forecast: /, '') : null,
       report: state.phase === 'draft' && last ? { label: state.config.months[Math.floor((last.week - 1) / state.config.weeksPerMonth)].name + ' week ' + ((last.week - 1) % state.config.weeksPerMonth + 1) } : null,
       goal: m.target > 0 && E.monthMet(state.totals.rawPassings, m.target) ? { month: m.name, raw: state.totals.rawPassings, target: m.target } : null,
       tokens: state.tokens >= E.maxTokens(state) ? { n: state.tokens, max: E.maxTokens(state) } : null
@@ -878,7 +879,7 @@
     const sv = E.specialView(state, job);
     if (sv && sv.kind === 'escalation') canMove = false; // always first
     const est = estimated(job), known = E.jobKnown(job);
-    return '<div class="qtile' + (justBumped(stageId) === job.id ? ' just-bumped' : '') + (canMove ? ' has-grip' : '') + (sv ? ' sp sp-' + sv.kind : '') + (job.blanket && stageId === 'permit' ? ' ab-target' : '') + '" data-test="queue-job" data-job="' + esc(job.id) + '"' + (canMove ? ' data-queue-item="' + esc(job.id) + '"' : '') +
+    return '<div class="qtile' + (justBumped(stageId) === job.id ? ' just-bumped' : '') + (canMove ? ' has-grip' : '') + (sv ? ' sp sp-' + sv.kind : '') + '" data-test="queue-job" data-job="' + esc(job.id) + '"' + (canMove ? ' data-queue-item="' + esc(job.id) + '"' : '') +
       ' data-tip-title="' + esc('Queue #' + pos + ': ' + job.id + ' · ' + job.name) +
       '" data-tip="' + esc(jobFacts(job) +
       (est ? '|Scope pending' : !known.scope ? '|Not designed yet' : (known.lines ? '|' + FB.LINE_NAMES[known.lines] : '') + (job.complexity ? '|' + job.complexity : '')) + jobNoteLines(job).map(function (t) { return '|' + t; }).join('')) + '">' + (canMove ? grip(job, pos, len) : '') + (sv ? (sv.kind === 'escalation' ? bossStrip(sv) : goldStrip(sv, true)) : '') +
@@ -1150,12 +1151,11 @@
       return '<button type="button" role="tab" class="stab' + (t.id === 'cleared' ? '' : ' ms-' + t.id) + (on ? ' on' : '') + (t.neck ? ' neck' : '') + (t.id === 'cleared' ? ' cleared' : '') + '" id="sttab-' + t.id + '" data-test="stage-tab" data-stage="' + t.id +
         '" aria-selected="' + on + '" aria-controls="col-' + t.id + '" tabindex="' + (on ? 0 : -1) + '" aria-label="' + esc(t.name + ', ' + t.say + (t.neck ? ', bottleneck' : '') +
           (t.fx ? (t.fx.kind === 'stop' ? ', stopped' : ', ' + t.fx.pct + '% slower') + ' by an issue' : '') + (t.wide ? ', open issue' : '') + (t.boss ? ', Escalation here' : '') + (t.gold ? ', Golden Job here' : '') + (t.pad ? ', you can bring in a Job' : '') +
-          (t.ab && t.ab.flag ? ', forecast: ' + (t.ab.title || 'issue') + ' here ' + (t.ab.label === 'this wk' ? 'this week' : 'next week') : '') +
-          (t.ab && t.ab.off ? ', forecast: ' + (t.ab.title || 'issue') + ' called off' : '') + (t.ab && t.ab.run ? ', ability running' : '') + (t.ab && t.ab.auto ? ', auto-clicking' : '')) + '">' +
+          (t.ab && t.ab.run ? ', ability running' : '') + (t.ab && t.ab.auto ? ', auto-clicking' : '')) + '">' +
         '<span class="badge' + (t.neck ? ' neck-ring' : '') + '" aria-hidden="true">' + SH.compass('tab-' + t.id) + t.label + (t.fx ? '<span class="pin balloon n-effects" data-test="tab-effect-balloon">' + (noteNumber('effects') || '') + '</span>' : t.neck && neckN ? '<span class="pin balloon n-neck">' + neckN + '</span>' : '') +
           (t.wide ? '<span class="pin balloon n-issue" data-test="tab-issue-balloon">' + (noteNumber('issue') || '') + '</span>' : '') +
-          (t.ab && t.ab.flag ? '<span class="ab-bang" data-test="forecast-flag-phone">!</span>' : '') + (t.ab && t.ab.auto ? autoIcon(t.id) : '') + (t.pad ? '<span class="call-mark" data-test="tab-intake">+</span>' : '') + (t.boss ? '<span class="boss-mark" data-test="tab-escalation"></span>' : '') + (t.gold ? '<span class="gold-mark" data-test="tab-golden"><svg viewBox="0 0 20 20"><path d="M10 1l2.6 6 6.4.6-4.8 4.300 1.400 6.300L10 14.900 4.400 18.200l1.400-6.300L1 7.600 7.400 7z"/></svg></span>' : '') + '</span>' +
-        '<span class="stab-n label' + (t.fx ? ' ab-fc" data-test="stage-tab-effect' : t.neck ? ' neck-label" data-test="neck-label' : t.ab && t.ab.label ? ((t.ab.flag || t.ab.off) && !t.ab.run ? ' ab-fc' + (t.ab.off ? ' off' : '') : ' ab-run ms-' + t.id) + '" data-test="stage-tab-ability' : '') + '" aria-hidden="true">' +
+          (t.ab && t.ab.auto ? autoIcon(t.id) : '') + (t.pad ? '<span class="call-mark" data-test="tab-intake">+</span>' : '') + (t.boss ? '<span class="boss-mark" data-test="tab-escalation"></span>' : '') + (t.gold ? '<span class="gold-mark" data-test="tab-golden"><svg viewBox="0 0 20 20"><path d="M10 1l2.6 6 6.4.6-4.8 4.300 1.400 6.300L10 14.900 4.400 18.200l1.400-6.300L1 7.600 7.400 7z"/></svg></span>' : '') + '</span>' +
+        '<span class="stab-n label' + (t.fx ? ' ab-fc" data-test="stage-tab-effect' : t.neck ? ' neck-label" data-test="neck-label' : t.ab && t.ab.label ? ' ab-run ms-' + t.id + '" data-test="stage-tab-ability' : '') + '" aria-hidden="true">' +
           (t.fx ? effectWord(t.fx) : t.neck ? 'BOTTLENECK' : t.ab && t.ab.label ? esc(t.ab.label) : t.full ? t.count.replace(/^\S+ /, '<span class="stab-c">$&</span>') : t.count) + '</span></button>';
     }).join('');
     if (html !== lastTabs) {
@@ -1375,7 +1375,7 @@
         if (tile) tile.focus({ preventScroll: true });
       }
     }
-    const live = now === 'work', changed = live !== hold.live, period = 1000 / rules.perSecond;
+    const live = now === 'work' && !E.standing(state), changed = live !== hold.live, period = 1000 / rules.perSecond;
     hold.live = live;
     hold.at = Math.max(hold.at + period, Date.now()); // a steady pace; a page that was held up does not catch up in a burst
     hold.timer = setTimeout(holdStep, Math.max(0, hold.at - Date.now()));
@@ -2135,10 +2135,11 @@
       message = r.ok ? 'Upgraded to ' + r.to + '-tier; effective from next week.' + (r.free ? ' Permit Lead: no tokens spent.' : '') : r.reason;
       upgradeView = false; upgradeSel = null;
     } else if (mode === 'issue') {
-      const abCard = E.issueAbility(state);
+      const abCard = E.issueAbility(state), shot = Number(v) === 2 ? popupShot() : null;
       const r = E.resolveIssue(state, Number(v), Date.now());
       message = r.ok ? '' : r.reason;
       if (r.ok) startResult(r.pending ? pendingRecord() : null, abCard);
+      if (r.ok && shot) { render(); popupFx(abCard.id, shot); return; }
     } else return;
     render();
   }
@@ -2453,7 +2454,7 @@
         ' passings · ' + esc(stageName(iss.stage)) + (iss.housing !== null && iss.housing >= 0 ? ' · housing ' + (iss.housing + 1) + ' of ' + job.housings : '') + ' · ' + esc(E.clockView(state).day) + '</span></div>';
     };
     if (mode === 'issue') {
-      const iss = state.issue, abv = E.issueAbility(state); // abv: the milestone's Issue ability as a third card (Build 14)
+      const iss = state.issue, abv = E.issueAbility(state); // abv: Escalate as a third card (Build 14)
       const job = E.jobById(state, iss.jobId);
       // Spec 5.3: a covered issue shows one card, "Covered by <card>", and Continue: no choice, no roll.
       if (iss.covered) {
@@ -2616,7 +2617,7 @@
         ? '<div class="next-year" data-test="next-year"><h3>Year ' + (year.year + 1) + '</h3>' +
           '<p>Goal: <b class="gold" data-test="next-year-goal">' + fmt(year.nextGoal) + '</b> raw passings <span class="meta">(' + fmt(year.target) + ' × ' + g.goalGrowth +
           ', rounded to ' + g.roundTo + ')</span></p>' +
-          '<p data-test="next-year-jobs">More work comes in too: ' + pct(g.jobsGrowth) + ' more scheduled Jobs than this year, with ' + pct(g.passingsGrowth) + ' more passings in all.</p>' +
+          '<p data-test="next-year-jobs">More work comes in too: ' + pct(g.jobsGrowth) + ' more scheduled Jobs than this year, with ' + pct(E.growthInto(state, year.year + 1)) + ' more passings in all.</p>' +
           '<p>The twelve monthly goals grow by the same factor. Your bonus bank (<b>' + fmt(state.bonusBank) + '</b>), tokens and unfinished Jobs carry over. ' +
           '<b>Perks reset:</b> every equipped card is cleared, and an opening draft follows, as before Year 1.</p></div>'
         : '<p data-test="project-ended"><b>A missed year ends the Project.</b> A new run starts again at Year 1 with the base goals and an empty bonus bank.</p>';
@@ -2907,8 +2908,9 @@
     const pending = !!rec.pending;
     issueHold = { id: rec.id + ':' + state.issueLog.length + (pending ? ':held' : ''), record: rec, abCard: abCard || null, pending: pending,
       token: pending ? null : SU.openPause(E, state, Date.now()), ready: false };
-    // Second Chance (cards v2): the lost first roll shows as "First roll", like Second Look's (both real re-rolls).
-    if (rec.outcome && rec.outcome.first) { issueHold.again = rec.outcome.first; issueHold.reroll = true; }
+    // Second Chance (cards v2) rolls again: the lost first roll shows as "First roll". Second Look (24.0) makes the loss a win
+    // without a roll: "Roll".
+    if (rec.outcome && rec.outcome.first) { issueHold.again = rec.outcome.first; issueHold.reroll = rec.outcome.ability !== 'second-look'; }
     const hold = issueHold;
     setTimeout(function () { hold.ready = true; }, 0);
   }
@@ -2947,26 +2949,32 @@
   // ---------- abilities (Build 14; design/abilities.md) ----------
   // The dock's three ability buttons (desktop: a group left of Pause; phone: a row above the dock), keys 1-3, what firing
   // shows (a stamp on the milestone's column, outlines on its targets, a chip on the column head, a log line, the button's
-  // flash), Forecast's flag, the auto-clickers' ticking icons, and the picker in the tech tree.
+  // flash; the effect itself is src/abilityfx.js), the auto-clickers' ticking icons, and the picker in the tech tree.
   const AB = PM.abilities;
   const AB_FLASH_MS = 500, AB_STAMP_MS = 1500, AB_LOG_MS = 10000;
   let abFlash = {}, abRecent = null, abLogShown = 0, abLogAt = 0, lastAbil = '';
   const anyAbility = function () { return !!state && AB.LIST.some(function (a) { return E.abilityOwned(state, a.id); }); };
-  // A short label of a running effect, for the column chip and the phone tab ("×2 · 1.4d", "+15% · 2 LEFT").
-  const AB_CHIP = { 'night-shift': '×' + AB.get('night-shift').mult, 'spare-crew': '+' + AB.get('spare-crew').slots + ' SLOTS', 'launch-party': '+' + AB.get('launch-party').pct + '% RAW',
-    'node-split': '+' + AB.get('node-split').pct + '%', 'blanket-permit': Math.round(AB.get('blanket-permit').share * 100) + '%' };
+  // A short label of a running effect, for the column chip and the phone tab ("×3 · 1.4d").
+  // An effect that also works in other milestones shows there too: Blanket Permit's speed in Construction (unless Night Shift is
+  // faster) and Forecast's everywhere.
+  function chipWord(id, stageId) {
+    const n = function (k) { return AB.num(state, id, k); }, own = AB.get(id).stage === stageId;
+    if (id === 'forecast') return own ? 'NO ISSUES' : '+' + n('pct') + '%';
+    if (id === 'blanket-permit') { const b = !own && stageId === 'construction' && E.buildSpeed(state); return own ? 'OPEN' : b && b.id === id ? '×' + b.mult : null; }
+    return !own ? null : id === 'night-shift' ? '×' + n('mult') : id === 'spare-crew' ? 'ALL CREWS' : '+' + n('pct') + '% RAW';
+  }
   function runningChips(stageId) {
     const now = E.gameWeeks(state);
-    return E.abilityEffects(state).filter(function (fx) { return fx.stage === stageId && E.abilityRunning(state, fx.id); }).map(function (fx) {
-      return { id: fx.id, name: AB.get(fx.id).name, text: fx.until !== undefined ? ((fx.until - now) * E.DAYS).toFixed(1) + 'd' : fx.count + ' LEFT' };
+    return E.abilityEffects(state).filter(function (fx) { return E.abilityRunning(state, fx.id) && chipWord(fx.id, stageId); })
+      .sort(function (a, b) { return (b.stage === stageId) - (a.stage === stageId); }).map(function (fx) {
+      return { id: fx.id, word: chipWord(fx.id, stageId), name: AB.get(fx.id).name, text: ((fx.until - now) * E.DAYS).toFixed(1) + 'd' };
     });
   }
-  // Jobs outlined in the milestone's colour: the targets of a lasting effect (every active Job of its milestone; Blanket
-  // Permit's marked Jobs) and, for a moment, the Job an instant ability just changed.
+  // Jobs outlined in the milestone's colour: every active Job in the milestone of a lasting effect and, for a moment, the
+  // Jobs an instant ability just changed.
   function abilityTargetOf(job, stageId) {
     if (abRecent && Date.now() < abRecent.until && abRecent.ids.indexOf(job.id) >= 0) return abRecent.stage;
-    if (job.blanket && stageId === 'permit') return 'permit';
-    const wide = { 'night-shift': 'construction', 'spare-crew': 'construction', 'launch-party': 'activation', 'node-split': 'ce' };
+    const wide = { 'night-shift': 'construction', 'spare-crew': 'construction', 'launch-party': 'activation' };
     return E.abilityEffects(state).some(function (fx) { return wide[fx.id] === stageId && E.abilityRunning(state, fx.id) && E.activeCount(job) > 0; }) ? stageId : null;
   }
   // Day and time of a log entry ("Tue 09:00").
@@ -2979,8 +2987,8 @@
     const per = state.config.weeksPerMonth, mi = Math.floor((e.week - 1) / per), mon = state.config.months[Math.min(mi, state.config.months.length - 1)];
     return (mon ? mon.name.slice(0, 3) + ' · ' : '') + 'Wk ' + ((e.week - 1) % per + 1) + ' · ' + logTime(e.simMs) + ' · ' + e.text;
   }
-  function runWords(v) { return /d$/.test(v.run.text) ? v.run.text.slice(0, -1) + ' workdays left' : v.run.left + (v.run.left === 1 ? ' Job' : ' Jobs') + ' left'; }
-  // The dock button for one slot (design/abilities.md section 3: seven states).
+  function runWords(v) { return v.run.text.slice(0, -1) + ' workdays left'; }
+  // The dock button for one slot (design/abilities.md section 3: six states).
   function abilityButton(v, phone) {
     const key = v.slot + 1;
     if (v.empty) {
@@ -2991,9 +2999,9 @@
     }
     const flash = abFlash[v.slot] && abFlash[v.slot] > Date.now() && !reducedMotion();
     const status = flash ? 'fired' : v.status;
-    const sub = flash ? 'FIRED' : status === 'ready' ? 'READY' : status === 'running' ? v.run.text : status === 'armed' ? v.reason : status === 'cooling' ? AB.weeksText(v.weeksLeft) : v.reason;
+    const sub = flash ? 'FIRED' : status === 'ready' ? 'READY' : status === 'running' ? v.run.text : status === 'cooling' ? AB.weeksText(v.weeksLeft) : v.reason;
     const words = status === 'ready' ? 'ready' : status === 'fired' ? 'fired' : status === 'running' ? 'running, ' + runWords(v)
-      : status === 'armed' ? 'armed, ' + v.why.replace(/^Armed: it /, '').replace(/\.$/, '') : status === 'cooling' ? 'cooling down, ' + AB.weeksLong(v.weeksLeft) + ' left' : v.why;
+      : status === 'cooling' ? 'cooling down, ' + AB.weeksLong(v.weeksLeft) + ' left' : v.why;
     // Build 15.0, the phone: the name and the coloured dot only (filled when it can fire or is working); the state line is
     // in the long-press text (data-tip), so the three buttons share the row equally at every phone width.
     let ind = '<span class="abtn-i" aria-hidden="true"></span>';
@@ -3031,11 +3039,11 @@
       lastAbil = html;
       if (fi !== null && document.activeElement !== box.children[fi]) box.children[fi].focus();
     }
-    // The log: the newest ability line for a while (fired here, or an event such as an avoided issue).
+    // The log: the newest ability line for a while (fired here, or an event).
     const log = state.abilities.log, logEl = $('ab-log');
     if (log.length && log.length !== abLogShown) {
       const e = log[log.length - 1];
-      if (abLogShown && log.length > abLogShown) { abLogAt = Date.now(); logEl.textContent = logLine(e); if (!abRecent || abRecent.say !== e.text) announce(e.text); }
+      if (abLogShown && log.length > abLogShown) { abLogAt = Date.now(); logEl.textContent = logLine(e); announce(e.text); }
       abLogShown = log.length;
     }
     const on = abLogAt && Date.now() - abLogAt < AB_LOG_MS;
@@ -3047,19 +3055,66 @@
     if (!state || passive || screen || !$('overlay').hidden || issueHold) return;
     const v = E.abilitySlotView(state, i);
     if (v.empty) { message = 'Ability slot ' + (i + 1) + ' is empty. Equip an ability at a quarter close.'; render(); return; }
-    const r = E.fireAbility(state, v.id, Date.now());
+    const a = AB.get(v.id), c = E.abilityCheck(state, v.id);
+    if (!c.ok || ABX.playing()) { message = v.name + ': ' + (c.why || 'Another ability is still at work.'); render(); return; }
+    // A phone opens the milestone it happens in first (a Job sent back: where it is now; Rollback: the issue's).
+    const back = v.id === 'fast-resubmit' && E.sentJobs(state)[0], at = back ? back.stage : v.id === 'rollback' ? state.undo.stage : a.stage;
+    if (isPhone() && phoneStage !== at) setPhoneStage(at, 0);
+    const calm = reducedMotion(), before = calm ? null : tileBoxes(), r = E.fireAbility(state, v.id, Date.now());
     if (!r.ok) { message = v.name + ': ' + r.reason; render(); return; }
     message = '';
-    const a = AB.get(v.id);
     abFlash[i] = Date.now() + AB_FLASH_MS;
-    setTimeout(function () { if (state) render(); }, AB_FLASH_MS + 20);
-    abRecent = { ids: r.targets, stage: a.stage, until: Date.now() + AB_STAMP_MS, say: (state.abilities.log[state.abilities.log.length - 1] || {}).text };
-    setTimeout(function () { if (state) render(); }, AB_STAMP_MS + 20);
+    setTimeout(function () { if (state && !ABX.playing()) render(); }, AB_FLASH_MS + 20);
+    if (calm) { abRecent = { ids: r.targets, stage: a.stage, until: Date.now() + AB_STAMP_MS }; setTimeout(function () { if (state) render(); }, AB_STAMP_MS + 20); }
     abLogShown = state.abilities.log.length; abLogAt = Date.now();
     $('ab-log').textContent = logLine(state.abilities.log[state.abilities.log.length - 1]);
     announce(a.name + ' fired: ' + r.text);
-    if (v.id !== 'forecast') stampColumn(a, r);
+    if (calm) { stampColumn(a, r); render(); return; } // the board changes at once, with a stamp; nothing plays and nothing stops
+    Object.keys(before).forEach(function (id) { if (r.targets.indexOf(id) >= 0) before[id].el = before[id].el.cloneNode(true); }); // as they looked, before the board is drawn again
     render();
+    const to = {};
+    r.targets.forEach(function (id) { to[id] = E.jobById(state, id).stage; });
+    ABX.play({ id: v.id, name: a.name, line: r.line, stage: a.stage, before: before, after: tileBoxes(), ids: r.targets, to: to, copies: r.copies, gain: r.gain, area: fxArea, mult: AB.num(state, v.id, 'mult'), time: AB.words(state, v.id, '{time}').toUpperCase(), top: $('app').getBoundingClientRect().top });
+  }
+  // Every Job tile on the screen: { Job id: { rect, el, stage } } (what an effect moves, and where to).
+  function boxAt(q) { return { left: q.left, top: q.top, width: q.width, height: q.height }; }
+  function tileBoxes() {
+    const out = {};
+    $('board').querySelectorAll('.job[data-job], .qtile[data-job]').forEach(function (el) {
+      const q = el.getBoundingClientRect(), col = el.closest('.col');
+      if (q.width && q.top <= window.innerHeight) out[el.dataset.job] = { rect: boxAt(q), el: el, stage: col ? col.dataset.stage : '' };
+    });
+    return out;
+  }
+  // A milestone's box on the screen; on a phone one that is not open is its badge in the row. 'board': the whole board.
+  function fxArea(stage) {
+    const b = $('board').getBoundingClientRect();
+    if (stage === 'board') { const t = Math.max(0, isPhone() ? $('stage-tabs').getBoundingClientRect().bottom : b.top); return { left: b.left, top: t, width: b.width, height: Math.min(b.bottom, window.innerHeight) - t }; }
+    const col = $('col-' + stage), tr = col && (col.querySelector('.trough, .bin') || col), q = tr && tr.getBoundingClientRect();
+    if (q && q.width) return boxAt(q);
+    const badge = document.querySelector('#sttab-' + stage + ' .badge');
+    return boxAt(badge ? badge.getBoundingClientRect() : b);
+  }
+  // An ability used on the issue popup: a picture of the popup as it was, over the one that shows the result.
+  function popupShot() {
+    if (reducedMotion()) return null;
+    const d = $('dialog'), c = d.querySelector('.res-chosen') || d.querySelector('.ocard');
+    return { rect: boxAt(d.getBoundingClientRect()), card: c && boxAt(c.getBoundingClientRect()), el: ABX.still(d), scroll: (d.querySelector('[data-test="popup-body"]') || d).scrollTop };
+  }
+  function popupFx(id, shot) {
+    if (!shot) return;
+    const a = AB.get(id);
+    ABX.play({ id: id, name: a.name, line: id === 'escalate' ? 'SETTLED AS A WIN' : 'IT IS A WIN AFTER ALL', stage: a.stage, before: {}, after: {}, ids: [], to: {}, copies: {}, gain: {}, area: fxArea, popup: shot, top: $('app').getBoundingClientRect().top });
+  }
+  // While a lasting ability runs its milestone keeps a small glow (styles.css, body[data-run]); a Job that clears during
+  // Launch Party gets a small burst.
+  let abCleared = null;
+  function abilityGlow() {
+    const run = E.abilityEffects(state).map(function (f) { return f.id; }).filter(function (id) { return E.abilityRunning(state, id); }).join(' ');
+    if ((document.body.dataset.run || '') !== run) document.body.dataset.run = run;
+    const n = state.jobs.filter(function (j) { return j.stage === 'cleared' && j.launchParty; }).length;
+    if (abCleared && abCleared.state === state && n > abCleared.n && !ABX.playing()) ABX.pop(fxArea('cleared'));
+    abCleared = { state: state, n: n };
   }
   // The stamp on the milestone's column (phone: on the open stage panel, or over the stage tabs), fading after 1.5 s.
   function stampColumn(a, r) {
@@ -3072,7 +3127,7 @@
     const box = host.getBoundingClientRect(), el = document.createElement('div');
     el.className = 'abstamp ms-' + a.stage + (badge ? ' mini' : '') + (reducedMotion() ? ' flat' : '');
     el.dataset.test = 'ability-stamp'; el.dataset.ability = a.id; el.setAttribute('aria-hidden', 'true');
-    el.innerHTML = '<span class="abstamp-ink"><span class="abstamp-w">' + esc(a.name.toUpperCase()) + '</span>' + (badge ? '' : '<span class="abstamp-s">' + esc(a.sub || '') + '</span>') + '</span>';
+    el.innerHTML = '<span class="abstamp-ink"><span class="abstamp-w">' + esc(a.name.toUpperCase()) + '</span>' + (badge ? '' : '<span class="abstamp-s">' + esc(r.line || '') + '</span>') + '</span>';
     if (badge) {
       el.style.left = '0px'; el.style.top = '0px'; el.style.visibility = 'hidden';
       document.body.append(el);
@@ -3159,7 +3214,7 @@
     if (rw.m) rw.m.keep(rw.range);
   }
   function placeRework() { $('rework').style.transform = 'translate(' + rw.m.x.toFixed(1) + 'px,' + rw.m.y.toFixed(1) + 'px) rotate(' + RW_TILT + 'deg)'; }
-  function reworkStill() { return state.paused || !boardFree(); } // its clock stands still then, and so does it
+  function reworkStill() { return state.paused || E.standing(state) || !boardFree(); } // its clock stands still then, and so does it
   function reworkFrame(now) {
     if (!rw) return;
     rw.raf = 0;
@@ -3420,33 +3475,15 @@
     FXS.slide(partly ? '' : t.innerHTML, from, to);
   }
 
-  // The column head's ability marks (desktop): running chips, Forecast's flag, the auto-clicker's ticking icon.
+  // The column head's ability marks (desktop): running chips and the auto-clicker's ticking icon.
   function abilityHead(stageId) {
     if (!state.abilities) return '';
     let html = '';
     runningChips(stageId).forEach(function (v) {
-      html += '<span class="ab-chip ms-' + stageId + '" data-test="ability-chip" data-ability="' + v.id + '" title="' + esc(v.name + ' running') + '">' + esc(AB_CHIP[v.id] + ' · ' + v.text) + '</span>';
+      html += '<span class="ab-chip ms-' + stageId + '" data-test="ability-chip" data-ability="' + v.id + '" title="' + esc(v.name + ' running') + '">' + esc(v.word + ' · ' + v.text) + '</span>';
     });
-    const f = E.forecastView(state);
-    if (f && f.stage === stageId) {
-      html += '<span class="ab-flag" data-test="forecast-flag" data-stage="' + stageId + '" data-issue="' + esc(f.templateId || '') + '" title="' + esc(forecastLine(f)) + '">FORECAST · ' +
-        (f.title ? esc(f.title.toUpperCase()) + ' · ' : 'ISSUE HERE ') + (f.current ? 'THIS WEEK' : 'NEXT WEEK') + '</span>';
-    } else if (f && f.off && f.off.stage === stageId) {
-      // Build 18: an issue called off stays in its column as "Called off", naming the card, upgrade or ability.
-      html += '<span class="ab-flag off" data-test="forecast-flag" data-stage="' + stageId + '" data-issue="' + esc(f.off.templateId || '') + '" data-off="true" title="' + esc(forecastLine(f)) + '">FORECAST · CALLED OFF' +
-        (forecastBy(f) ? ' · ' + esc(forecastBy(f).toUpperCase()) : '') + '</span>';
-    }
     if (E.autoStages(state).indexOf(stageId) >= 0) html += autoIcon(stageId);
     return html;
-  }
-  // Forecast in words (the flag's hover, the phone note): the issue, its milestone, its week, and who called it off.
-  function forecastBy(f) { return f.off ? f.off.by || (f.off.why === 'noJob' ? 'no Job to take it' : '') : ''; }
-  function forecastLine(f) {
-    const when = f.current ? 'this week' : 'next week', ms = function (id) { return state.config.stages.find(function (st) { return st.id === id; }).name; };
-    if (f.special) return 'Forecast: ' + (f.special === 'escalation' ? 'an Escalation arrives ' : 'a Rework can rise ') + when + '; no issue.';
-    if (f.stage) return 'Forecast: ' + (f.title || 'an issue') + ' in ' + ms(f.stage) + ' ' + when + '.';
-    if (f.off) return 'Forecast: ' + (f.off.title || 'the issue') + ' in ' + ms(f.off.stage) + ' ' + when + ', called off' + (f.off.by ? ' by ' + f.off.by : f.off.why === 'noJob' ? ': no Job to take it' : '') + '.';
-    return 'Forecast: no issue ' + when + '.';
   }
   // One stopwatch per milestone that auto-clicks: line D, an auto-clicking perk card (Crew Check-In), or both (their rates
   // add up). It pulses with each click (t0 / t1 flip on the click count).
@@ -3468,17 +3505,12 @@
     const who = TR.ownedOf(state, stageId, 'autoAll') ? 'every active Job' : TR.ownedOf(state, stageId, 'autoSecond') ? 'the two oldest active Jobs' : 'the oldest active Job';
     return autoNames(stageId).join(' + ') + ': clicks ' + who + ' ' + (+r.toFixed(2)) + ' times a second' + (wgt > 1 ? ', each click worth ' + (+(wgt * 100).toFixed(0)) + '%' : '');
   }
-  // Phone: under a stage badge, a running ability's short label instead of the slot count; Forecast's "!" and "next wk".
+  // Phone: under a stage badge, a running ability's short label instead of the slot count.
   function abilityTab(stageId) {
     if (!state.abilities) return null;
-    const chips = runningChips(stageId), f = E.forecastView(state);
-    const off = !!(f && !f.stage && f.off && f.off.stage === stageId);
-    return { label: chips.length ? AB_CHIP[chips[0].id] : f && f.stage === stageId ? (f.current ? 'this wk' : 'next wk') : off ? 'called off' : null,
-      flag: !!(f && f.stage === stageId), off: off, title: f && f.stage === stageId ? f.title : off ? f.off.title : null,
-      auto: E.autoStages(state).indexOf(stageId) >= 0, run: chips.length > 0 };
+    const chips = runningChips(stageId);
+    return { label: chips.length ? chips[0].word : null, auto: E.autoStages(state).indexOf(stageId) >= 0, run: chips.length > 0 };
   }
-  // "No issue forecast" by the week title (not when an issue was called off: its column says so).
-  function forecastNone() { const f = state && E.forecastView(state); return !!(f && !f.stage && !f.off); }
 
   // ---------- the issue popup's ability card and a held result ----------
   function abilityIssueCard(v, res) {
@@ -3513,14 +3545,13 @@
   function useHeld() {
     const prev = issueHold;
     if (!prev || !prev.pending) return;
-    const r = E.useLossAbility(state, Date.now());
+    const used = E.lossOffer(state), shot = popupShot(), r = E.useLossAbility(state, Date.now());
     if (!r.ok) { message = r.reason; render(); return; }
     issueHold = null;
     startResult(state.lastIssueResult, prev.abCard);
     issueHold.again = prev.record.outcome;
-    // "ROLLED AGAIN" only for a real re-roll (Second Look); Fast Resubmit and Rollback change the result without one.
-    issueHold.reroll = state.lastIssueResult.outcome.ability === 'second-look';
     render();
+    popupFx(used.id, shot);
   }
 
   // ---------- the ability picker (tech tree footer → Abilities; design/abilities.md section 7) ----------
@@ -3530,7 +3561,7 @@
   // turns those buttons into Swap in (one step: out, then in). Changes only at a quarter close, like buying: between closes
   // the picker is view-only (the buttons show, disabled).
   const LOCK_SVG = '<svg class="abp-lk" viewBox="0 0 10 12" aria-hidden="true"><rect x="1" y="5" width="8" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M3 5V3.5a2 2 0 0 1 4 0V5" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>';
-  const KIND_CHIP = { instant: 'INSTANT', armed: 'ARMED', issue: 'ISSUE', loss: 'AFTER A LOSS' };
+  const KIND_CHIP = { instant: 'INSTANT', issue: 'ISSUE', loss: 'AFTER A LOSS' };
   function equippedCount() { return state.abilities.slots.filter(Boolean).length; }
   function abilityPicker(sc) {
     const phone = isPhone(), w = E.treeWindow(state), can = E.canEquip(state);
@@ -3549,10 +3580,10 @@
           (goes ? esc(selA.name) + ' goes here' : phone ? 'pick below' : 'select an ability below') + '</span></span></div>';
       }
       const cooling = v.weeksLeft > 1e-9;
-      const words = v.status === 'running' ? 'running' : v.status === 'armed' ? 'armed' : cooling ? 'cooling' + (phone ? '' : ' · keeps counting') : 'ready';
-      // Beside the name, as on the dock: a filled dot when ready (or armed), a hollow one while running, the pie while cooling.
+      const words = v.status === 'running' ? 'running' : cooling ? 'cooling' + (phone ? '' : ' · keeps counting') : 'ready';
+      // Beside the name, as on the dock: a filled dot when ready, a hollow one while running, the pie while cooling.
       const ind = cooling ? '<span class="abtn-pie" aria-hidden="true" style="--fill:' + Math.round((1 - v.cool) * 100) + '%"></span><b class="abp-w">' + AB.weeksText(v.weeksLeft) + '</b>'
-        : '<span class="abtn-i' + (words === 'ready' || words === 'armed' ? ' on' : '') + '" aria-hidden="true"></span>';
+        : '<span class="abtn-i' + (words === 'ready' ? ' on' : '') + '" aria-hidden="true"></span>';
       const off = can.ok ? '' : ' disabled title="' + esc(can.reason) + '"';
       const act = swap ? '<button type="button" class="ghost abp-act abp-swap" data-test="picker-swap" data-slot="' + i + '" data-sv="ab-swap" data-arg="' + i + '" aria-label="' + esc('Swap ' + selA.name + ' in for ' + v.name + ', slot ' + (i + 1)) + '">Swap in</button>'
         : '<button type="button" class="ghost abp-act" data-test="picker-unequip" data-slot="' + i + '" data-sv="ab-unequip" data-arg="' + i + '" aria-label="' + esc('Unequip ' + v.name + ' from slot ' + (i + 1)) + '"' + off + '>Unequip</button>';
@@ -3564,13 +3595,13 @@
       const owned = E.abilityOwned(state, a.id), slot = E.slotOf(state, a.id), on = sel === a.id;
       const chip = '<span class="abp-kind">' + KIND_CHIP[a.kind] + '</span>';
       if (!owned) {
-        return '<div class="abp-card locked ms-' + a.stage + '" data-test="picker-card" data-ability="' + a.id + '" data-owned="false"><span class="abp-n">' + esc(a.name) + '</span><span class="abp-m">' + chip + '<span class="abp-cd">every ' + a.every + 'w</span></span>' +
+        return '<div class="abp-card locked ms-' + a.stage + '" data-test="picker-card" data-ability="' + a.id + '" data-owned="false"><span class="abp-n">' + esc(a.name) + '</span><span class="abp-m">' + chip + '<span class="abp-cd">every ' + AB.num(state, a.id, 'every') + 'w</span></span>' +
           '<span class="abp-lock">' + LOCK_SVG + '<span>' + esc(a.triangle) + ' · ' + esc(a.line) + '</span></span></div>';
       }
       return '<button type="button" class="abp-card ms-' + a.stage + (slot >= 0 ? ' equipped' : '') + (on ? ' sel' : '') + '" data-test="picker-card" data-ability="' + a.id + '" data-owned="true" data-sv="ab-pick" data-arg="' + a.id + '" aria-pressed="' + on + '"' +
-        ' aria-label="' + esc(a.name + ', ' + AB.KIND_NAMES[a.kind] + ', every ' + a.every + ' weeks: ' + a.text + '.' + (slot >= 0 ? ' In slot ' + (slot + 1) + '.' : '')) + '">' +
-        (slot >= 0 ? '<span class="abp-sno" aria-hidden="true">' + (slot + 1) + '</span>' : '') + '<span class="abp-n">' + esc(a.name) + '</span><span class="abp-m">' + chip + '<span class="abp-cd">every ' + a.every + 'w</span></span>' +
-        '<span class="abp-e">' + esc(a.text) + '</span></button>';
+        ' aria-label="' + esc(a.name + ', ' + AB.KIND_NAMES[a.kind] + ', every ' + AB.num(state, a.id, 'every') + ' weeks: ' + AB.text(state, a.id) + '.' + (slot >= 0 ? ' In slot ' + (slot + 1) + '.' : '')) + '">' +
+        (slot >= 0 ? '<span class="abp-sno" aria-hidden="true">' + (slot + 1) + '</span>' : '') + '<span class="abp-n">' + esc(a.name) + '</span><span class="abp-m">' + chip + '<span class="abp-cd">every ' + AB.num(state, a.id, 'every') + 'w</span></span>' +
+        '<span class="abp-e">' + esc(AB.text(state, a.id)) + '</span></button>';
     };
     let grid;
     if (phone) {
@@ -3585,7 +3616,7 @@
         return '<div class="abp-col ms-' + st + '"><div class="abp-ch"><span class="abp-code">' + TR.BADGES[st] + '</span><span class="label">' + TT_TAB[st] + '</span></div>' + AB.byStage(st).map(card).join('') + '</div>';
       }).join('') + '</div>';
     }
-    const legend = phone ? '' : '<div class="abp-legend"><span class="label">All abilities</span><span class="abp-rule"></span>' + ['instant', 'armed', 'issue', 'loss'].map(function (k) { return '<span class="abp-kind">' + KIND_CHIP[k] + '</span>'; }).join('') + '</div>';
+    const legend = phone ? '' : '<div class="abp-legend"><span class="label">All abilities</span><span class="abp-rule"></span>' + ['instant', 'issue', 'loss'].map(function (k) { return '<span class="abp-kind">' + KIND_CHIP[k] + '</span>'; }).join('') + '</div>';
     let primary;
     if (!can.ok) primary = primaryBtn('data-test="picker-equip" disabled', esc(can.reason));
     else if (!sel) primary = primaryBtn('data-test="picker-equip" disabled', bought ? 'Select an ability' : 'Buy an ability in the tree');
@@ -3645,8 +3676,9 @@
     const o = r.outcome;
     // Build 14: an Issue ability chosen as the third card (choice 2) is shown by its name.
     const abName = r.choice === 2 && o.ability ? AB.get(o.ability).name : null;
-    // Step 3 (spec 3): the odds of the roll that decided it (a re-roll's own), and "Certain" under Rubber Stamp.
-    const odds = function () { return r.stamp ? 'Certain' : Math.round((typeof o.chance === 'number' ? o.chance : r.options[r.choice].chance) * 100) + '% success odds'; };
+    // Step 3 (spec 3): the odds of the roll that decided it (a re-roll's own), and "Certain" under Rubber Stamp;
+    // a loss Second Look turned into a win had no second roll.
+    const odds = function () { return o.ability === 'second-look' ? 'Second Look' : r.stamp ? 'Certain' : Math.round((typeof o.chance === 'number' ? o.chance : r.options[r.choice].chance) * 100) + '% success odds'; };
     // A covered issue (spec 5.3) reads "Covered by <card>", in the Safe colours.
     const head = abName ? abName + ' used' : o.kind === 'covered' ? o.label : o.kind === 'safe' ? (o.same ? 'Risky choice: same result either way' : 'Safe choice') : 'Risky choice: ' + (o.success ? 'SUCCESS' : 'FAILURE') + ' (' + odds() + ')';
     const outcome = abName ? 'ability' : o.kind === 'safe' || o.kind === 'covered' ? 'safe' : o.success ? 'success' : 'failed';
@@ -3927,7 +3959,7 @@
       const model = boardModel();
       computeNotes(model);
       if (state.issue && state.issue.pending && !issueHold && !passive) startResult(pendingRecord(), null); // a held result after a reload
-      renderHud(); renderAbilities(); renderNotes(); renderPerks(); fitDock(); renderNotice(); renderStrip(); renderBoard(model); hideCovered(); renderSheet(model); renderRework();
+      renderHud(); renderAbilities(); abilityGlow(); renderNotes(); renderPerks(); fitDock(); renderNotice(); renderStrip(); renderBoard(model); hideCovered(); renderSheet(model); renderRework();
       specialFx(); // before the column slides in: it measures where things are
       if (slid) slideColumn(phoneStage, slid);
       maybeOpenTree();
@@ -3965,11 +3997,12 @@
     if (!state) return;
     const now = Date.now();
     // Real time with the run loaded and the tab visible (capped per tick so a sleeping computer does not count).
-    if (!document.hidden && !passive) ST.onVisible(state, Math.min(1000, Math.max(0, now - lastTickAt)));
+    if (!document.hidden && !passive && !E.standing(state)) ST.onVisible(state, Math.min(1000, Math.max(0, now - lastTickAt)));
     lastTickAt = now;
     E.syncClock(state, now);
     // Tab lock: refresh it about once a second; if another tab took control, stop here and stop saving.
     if (!passive && !unloading && now - lastBeat >= 1000) { lastBeat = now; if (store.heartbeat() === 'lost') loseControl(store.otherOwner()); }
+    if (ABX.playing()) return; // nothing on the board changes, and the effect gets the whole frame
     render();
   }
   document.addEventListener('visibilitychange', function () {
@@ -4003,7 +4036,7 @@
     return JSON.stringify([state.phase, state.week, state.paused, state.issue ? state.issue.id : null, state.draft, state.opening ? 1 : 0, state.tokens,
       state.equipped, state.activeWeekCards, state.nextWeekCards, state.settlements.length, state.monthResults.length, state.issueLog.length,
       state.timeSpeed, state.bonusBank, state.tree ? JSON.stringify(state.tree.levels) : '',
-      state.abilities ? [state.abilities.slots, state.abilities.fired ? state.abilities.fired.seq : 0, JSON.stringify(state.abilities.armed), state.abilities.log.length] : '', state.issue && state.issue.pending ? 1 : 0, running ? '' : state.jobs.map(function (j) { return j.seq; }).join(), state.config.stages.map(function (st) { return st.slots + '/' + st.speed; }).join(),
+      state.abilities ? [state.abilities.slots, state.abilities.fired ? state.abilities.fired.seq : 0, state.abilities.log.length] : '', state.issue && state.issue.pending ? 1 : 0, running ? '' : state.jobs.map(function (j) { return j.seq; }).join(), state.config.stages.map(function (st) { return st.slots + '/' + st.speed; }).join(),
       state.special.seq, run.customOptions.length, uiView()]);
   }
   function autosave(now) {
@@ -4441,7 +4474,7 @@
       lastBoard = ''; lastPerks = ''; lastTabs = '';
       const model = boardModel();
       computeNotes(model);
-      renderHud(); renderAbilities(); renderNotes(); renderPerks(); fitDock(); renderStrip(); renderBoard(model); renderSheet(model);
+      renderHud(); renderAbilities(); abilityGlow(); renderNotes(); renderPerks(); fitDock(); renderStrip(); renderBoard(model); renderSheet(model);
     } finally {
       backdrop = { state: p.state, run: p.run, saved: !!p.saved };
       state = null; run = null; lastBoard = ''; lastPerks = ''; lastTabs = '';
@@ -4851,8 +4884,11 @@
     // selected node: one boundary per line round the first upgrades (the ones its levels raise). Behind the lines, shapes
     // and labels.
     (TR.raisedBounds(stage, L.kind, sel) || []).forEach(function (b) {
-      raised += '<g class="tt-raised" data-test="tree-raised" data-raised="' + b.ids.join(' ') + '" aria-hidden="true"><path class="tt-band" d="' + b.path + '"/></g>';
+      raised += '<g class="tt-raised" data-test="tree-raised" data-raised="' + b.ids.join(' ') + '" aria-hidden="true"><path class="tt-tint" d="' + b.path + '"/><path class="tt-band" mask="url(#tt-gaps)" d="' + b.path + '"/></g>';
     });
+    // The dashes stop a little before every label they would meet, and go on after it.
+    if (raised) raised = '<mask id="tt-gaps" maskUnits="userSpaceOnUse" x="' + L.x0 + '" y="' + L.y0 + '" width="' + L.w + '" height="' + L.h + '"><rect x="' + L.x0 + '" y="' + L.y0 + '" width="' + L.w + '" height="' + L.h + '" fill="#fff"/>' +
+      TR.raisedGaps(stage, L.kind, sel).map(function (b) { return '<rect x="' + b[0] + '" y="' + b[1] + '" width="' + (b[2] - b[0]) + '" height="' + (b[3] - b[1]) + '" rx="2"/>'; }).join('') + '</mask>' + raised;
     const cp = TR.caps(stage, L.kind, sel);
     if (cp) {
       if (cp.label) {

@@ -40,18 +40,18 @@ for (const [dir, name] of [].concat(...dirs.map((d) => fs.readdirSync(d).filter(
   }
   if (env0.version === 12) {
     // Build 22: only the split is new. Every bought unlock keeps its place, and the rest of the game is as it was.
-    const a = env0.state, lv = a.tree.levels, rest = (s) => { const c = JSON.parse(JSON.stringify(s)); delete c.config.hold; delete c.config.robots; delete c.config.years; if (c.stats.input) delete c.stats.input.held; return JSON.stringify(c); };
+    const a = env0.state, lv = a.tree.levels, rest = (s) => { const c = JSON.parse(JSON.stringify(s)); delete c.config.hold; delete c.config.robots; delete c.config.years; if (c.stats.input) delete c.stats.input.held; c.abilities = { slots: c.abilities.slots, auto: c.abilities.auto, fired: c.abilities.fired }; return JSON.stringify(c); }; // the abilities' own fields are version 14's, checked above
     ok(JSON.stringify(st.tree) === JSON.stringify(a.tree) && Object.keys(lv).every((id) => E.tree.node(id)), 'the tech tree as bought: ' + JSON.stringify(lv));
     ok(rest(st) === rest(a), 'everything else in the run is the same');
   }
   if (env0.version >= 12) {
-    // 23.0: 26% more passings a year; the year under way keeps its goal and its Jobs, the next one grows by it.
+    // 24.0: a passings growth for each year; the year under way keeps its goal and its Jobs, the next one grows by its own value.
     const a = env0.state, year = (s) => JSON.stringify([s.config.months, s.schedule, s.jobs, s.week, s.bonusBank]);
-    ok(st.config.years.passingsGrowth === C.years.passingsGrowth && year(st) === year(a), 'yearly growth ' + a.config.years.passingsGrowth + ' -> ' + st.config.years.passingsGrowth + '; Year ' + st.year + ' keeps its goal, week ' + st.week + ', bank and Jobs');
+    ok(String(st.config.years.passingsGrowth) === String(C.years.passingsGrowth) && year(st) === year(a), 'yearly growth ' + a.config.years.passingsGrowth + ' -> ' + st.config.years.passingsGrowth + '; Year ' + st.year + ' keeps its goal, week ' + st.week + ', bank and Jobs');
     const y = SV.loadEnvelope(SV.parseSave(text).envelope, 0).state;
     Object.assign(y, { week: E.totalWeeks(y), simMs: 0, phase: 'recap', paused: false, runComplete: true, issue: null }); y.runTotals.rawPassings = 1e6;
     const r = E.startNextYear(y), total = [].concat(...Object.values(y.schedule).map((w) => [].concat(...w.map((b) => b.jobs)))).reduce((n, d) => n + d.passings, 0);
-    ok(r.ok && total === Math.round(46500 * Math.pow(1.26, y.year - 1)), 'its Year ' + y.year + ' brings ' + total + ' passings');
+    ok(r.ok && total === Math.round(C.years.passingsGrowth.slice(0, y.year - 1).reduce((n, g) => n * g, 46500)), 'its Year ' + y.year + ' brings ' + total + ' passings');
   }
   if (env0.version === 13) {
     // 23.0 moved the holding upgrades to line D (after Check-In Radio) without a new format: what was bought stays, works and goes on.
@@ -92,8 +92,8 @@ for (const [dir, name] of [].concat(...dirs.map((d) => fs.readdirSync(d).filter(
     const was = env0.state.nextIssuePlan ? Object.assign({}, env0.state.nextIssuePlan) : null;
     if (was && was.atMs != null) was.atMs *= 2; // the same time of the week, in Build 19's longer week
     ok(JSON.stringify(st.nextIssuePlan) === JSON.stringify(was), 'the plan made already kept: ' + JSON.stringify(st.nextIssuePlan));
-    const f0 = env0.state.abilities && env0.state.abilities.forecast, L0 = SV.loadEnvelope(p.envelope, 0).state, fv = E.forecastView(L0);
-    if (f0) ok(fv && fv.week === f0.week && fv.stage === f0.stage, 'Forecast still shows week ' + f0.week + ': ' + (fv ? fv.stage || 'no issue' : 'nothing'));
+    const f0 = env0.state.abilities && env0.state.abilities.forecast;
+    if (f0) ok(st.abilities.forecast === undefined, 'Forecast\'s old flag is gone (24.0)');
   }
   if (env0.version < 10) {
     const a = env0.state, near = (x, y) => Math.abs(x - y) < 1e-6 * Math.max(1, Math.abs(y));
@@ -125,6 +125,15 @@ for (const [dir, name] of [].concat(...dirs.map((d) => fs.readdirSync(d).filter(
     Object.assign(y, { week: E.totalWeeks(y), simMs: 0, phase: 'recap', paused: false, runComplete: true, issue: null }); y.runTotals.rawPassings = 1e6;
     const r = E.startNextYear(y), n = E.scheduledJobs(y.schedule);
     ok(r.ok && r.goal === Math.round(goal * 1.15 / 10 + 1e-9) * 10 && n === Math.round(was * 1.12), 'the next year asks ' + r.goal + ' and has ' + n + ' scheduled Jobs (' + was + ' this year)');
+  }
+  if (env0.version >= 5 && env0.version < 14) {
+    // 24.0: abilities stay owned and equipped, without a refund; recharging keeps its remaining time; running or armed: over, ready.
+    const a = env0.state.abilities, b = SV.loadEnvelope(SV.parseSave(text).envelope, 0).state, wk = (s) => (s.year - 1) * E.totalWeeks(s) + s.week - 1 + s.simMs / E.weekMs(s), at0 = wk(env0.state), at1 = wk(b);
+    ok(JSON.stringify(b.abilities.slots) === JSON.stringify(a.slots) && E.abilities.LIST.every((x) => (env0.state.tree.levels[x.node] || 0) === (b.tree.levels[x.node] || 0)), 'equipped as before: ' + a.slots.map((x) => x || '-').join(', '));
+    const live = a.effects.map((f) => f.id).concat(Object.keys(a.armed || {}));
+    ok(b.abilities.effects.length === 0 && b.abilities.armed === undefined && live.every((id) => E.cooldownLeft(b, id) === 0), live.length ? 'running or armed, over and ready: ' + live.join(', ') : 'nothing was running or armed');
+    const cool = Object.keys(a.readyAt).filter((id) => live.indexOf(id) < 0 && a.readyAt[id] > at0);
+    ok(cool.every((id) => Math.abs(E.cooldownLeft(b, id) - (a.readyAt[id] - at0)) < 1e-6 && Math.abs(at0 - at1) < 1e-9), 'recharging, with the time it had: ' + (cool.map((id) => id + ' ' + E.cooldownLeft(b, id).toFixed(1) + ' weeks').join(', ') || 'none'));
   }
   // Build 18 step 2: every template and an open issue use the new effect kinds (a v9 save from step 1 gets them as it loads).
   const OLD_KINDS = ['addWork', 'addLaterWork', 'tempSlots', 'passingsPct', 'reworkTo', 'divert'];

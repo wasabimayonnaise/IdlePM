@@ -16,7 +16,7 @@
   // Passings per remaining work day (current stage + Construction/Activation still ahead), highest first.
   function density(job) {
     let ahead = 0;
-    if (job.cur) ahead = job.work.construction.reduce(function (s, x) { return s + x; }, 0) + job.work.activation.reduce(function (s, x) { return s + x; }, 0);
+    if (job.cur) ahead = job.work.construction.reduce(function (s, x) { return s + x; }, 0) * (job.buildShare || 1) + job.work.activation.reduce(function (s, x) { return s + x; }, 0);
     else if (job.stage === 'construction') ahead = job.work.activation.reduce(function (s, x) { return s + x; }, 0);
     return job.passings / (remainingWork(job) + ahead);
   }
@@ -287,31 +287,44 @@
   const HOLD_WAY = ['construction-start', 'construction-check-in-radio', 'construction-steady-hand'];
   // The ways of buying that go by the milestone (23.0). necks: how often each milestone was the bottleneck (the board's own,
   // E.bottleneck) since the last close; the most often comes first, one that never was keeps its place in the line.
-  // 'auto', automation first: the first level of every milestone's auto-clicker (with the node before it), in that order; then
-  // Steady Hand; then Next in Line; then sensible upgrades for the bottleneck. 'auto-v1': the same without Next in Line.
+  // 'auto', automation first (24.0's order): the first level of two auto-clickers (each with the node before it), those of the two
+  // commonest bottlenecks; then the first ability of the commonest one's board, with the unlocks before it; then the other three
+  // auto-clickers; then Steady Hand; then Next in Line; then sensible upgrades for the bottleneck, where an ability is a sensible
+  // unlock too until three are owned (there are three slots).
+  // 'auto-robots', the order until then: all five auto-clickers first, then the first ability, then the same.
+  // 'auto-plain': as 'auto-robots' without any ability (automation first as 23.0 measured it). 'auto-v1': that without Next in Line.
   // 'board-<milestone>': in Year 1 only sensible upgrades of that board, but no auto-clicker (line D), so that the boards
-  // compare with 'auto'; from Year 2 on for the bottleneck, auto-clickers too.
+  // compare with 'auto-plain'; from Year 2 on for the bottleneck, auto-clickers too.
   // Sensible: the cheapest that can be bought of the unlocks that get work done faster, one level at a time. Nothing is planned: no
   // saving for a dear one, no issue or pay upgrade, no draft or token end. Too dear: the bank waits for the next close.
   const SENSIBLE = ['speed', 'click', 'slot', 'housings', 'aged', 'closeout', 'intakePad', 'intakeFill', 'sameHub', 'typical', 'hubBatch', 'standingPermit', 'mobilized'];
+  const FIRST_ABILITY = { ce: 'forecast', design: 'reroute', permit: 'pre-submittal-meeting', construction: 'spare-crew', activation: 're-splice' };
+  const abilitiesOwned = function (E, s) { return E.abilities.LIST.filter(function (a) { return E.abilityOwned(s, a.id); }).length; };
   const SENSIBLE_AUTO = ['auto', 'autoWeight', 'autoSecond', 'autoRate', 'autoAll'];
   function byNeck(E, necks) { return E.tree.STAGES.slice().sort(function (a, b) { return (necks[b] || 0) - (necks[a] || 0); }); }
   function nextSensible(E, s, stage, autos) {
-    const T = E.tree, types = autos ? SENSIBLE.concat(SENSIBLE_AUTO) : SENSIBLE;
+    const T = E.tree, types = (autos ? SENSIBLE.concat(SENSIBLE_AUTO) : SENSIBLE).concat(autos === 'ab' && abilitiesOwned(E, s) < 3 ? ['ability'] : []);
     if (!T.owned(s, stage + '-start')) return stage + '-start';
     const open = T.nodes(stage).filter(function (n) { return types.indexOf(n.effect.type) >= 0 && n.kind !== 'start' && T.status(s, n.id) === 'buyable'; });
     return open.length ? open.sort(function (a, b) { return T.cost(s, a.id) - T.cost(s, b.id) || a.order - b.order; })[0].id : null;
   }
+  // The unlocks on the way to one, itself last (one level of each).
+  function wayTo(E, s, id) { const out = []; for (let n = E.tree.node(id); n; n = n.needs ? E.tree.node(n.needs) : null) out.unshift(n.id); return out; }
   function buyByStage(E, s, mode, necks) {
     const T = E.tree, bought = [], order = byNeck(E, necks || {}), board = /^board-/.test(mode) && s.year === 1 ? mode.slice(6) : null;
     const wants = function () {
       if (board) return nextSensible(E, s, board, false);
-      if (mode === 'auto' || mode === 'auto-v1') {
-        const way = [].concat.apply([], order.map(function (st) { return [st + '-start', T.nodes(st).find(function (n) { return n.effect.type === 'auto'; }).id]; })).concat(HOLD_WAY, mode === 'auto' ? ['construction-next-in-line'] : []);
+      const ab = mode === 'auto' || mode === 'auto-robots';
+      if (ab || mode === 'auto-plain' || mode === 'auto-v1') {
+        const robots = order.map(function (st) { return [st + '-start', T.nodes(st).find(function (n) { return n.effect.type === 'auto'; }).id]; }), have = robots.filter(function (w) { return T.owned(s, w[1]); }).length;
+        const first = ab && !abilitiesOwned(E, s) ? [wayTo(E, s, E.abilities.get(FIRST_ABILITY[order[0]]).node)] : [];
+        // Two in all before the ability, whichever they were: the bottleneck may have changed since the last close.
+        const todo = robots.filter(function (w) { return !T.owned(s, w[1]); }), n = mode === 'auto' ? Math.max(0, 2 - have) : todo.length;
+        const way = [].concat.apply([], todo.slice(0, n).concat(first, todo.slice(n))).concat(HOLD_WAY, mode === 'auto-v1' ? [] : ['construction-next-in-line']);
         const id = way.find(function (x) { return !T.owned(s, x); });
         if (id) return id;
       }
-      for (let i = 0; i < order.length; i++) { const id = nextSensible(E, s, order[i], true); if (id) return id; }
+      for (let i = 0; i < order.length; i++) { const id = nextSensible(E, s, order[i], ab ? 'ab' : true); if (id) return id; }
       return null;
     };
     for (let id = wants(); id; id = wants()) {
@@ -362,8 +375,7 @@
   // opts.diagnostics: true to sample utilization/queues every 0.1 day of sim time (returned as result.diagnostics).
   // opts.tree: 'progress' (or 'abilities', 'pad') to buy from the tech tree at each quarter close (buyTree); result.closes lists each close:
   //   { year, quarter, bankBefore, bankAfter, bought }. opts.years (playYears): years to play while each is won.
-  // opts.abilities (Build 14): use the abilities the tree equips (Instants as soon as they can fire, Issue abilities when
-  // ready, After-a-loss abilities on every held loss); without it held losses are accepted.
+  // opts.abilities: use the abilities the tree equips as a sensible person would (above); without it held losses are accepted.
   // Build 19, opts.clicks: hits a second (real seconds; the scripts play at the slow speed, and a steady pace does the same per
   // game week at every speed). They go to a running Rework, else to the active Escalation, else to the active Golden Job;
   // normal Jobs get none, so a run differs from one without clicks only through its Special Jobs.
@@ -397,7 +409,7 @@
     // to click, they hold a normal Job instead; the other spells are the distracted player's). When the held Job leaves, they
     // press the next one `find` ms later, unless Next in Line moves on by itself.
     holding: { rate: 4, special: 0.5, other: 0.25, find: 600, hold: 0.6 },
-    // 23.0, how the game's owner plays (with tree: 'auto'), the player win-rate targets are measured on: taps a lot at first and less
+    // 23.0, how the game's owner plays (with tree: 'auto'; until 24.0 'auto-plain'), the player win-rate targets are measured on: taps a lot at first and less
     // as the robots take over (OWNER). Its spells come from the distracted player's dice, so with no auto-clicker it plays as that one
     // does. It gives Special Jobs and Reworks the time the distracted player does, however little it taps: in a spell for Special Jobs
     // it taps one that is there, and otherwise rests, or holds a normal Job.
@@ -478,22 +490,70 @@
     for (h.owed += rules.perSecond * step / 1000; h.owed >= 1; h.owed--) if (clicked(s, ctx, 'held', E.heldClick(s, h.id, ctx.t, h.stage)).ok) r.stats.held++;
     return true;
   }
+  // ---------- abilities as a sensible person uses them (24.0; opts.abilities) ----------
+  // One that acts on Jobs waits until it would hit at least 3 (HITS: Spare Crew counts the ones waiting, which it adds; Launch
+  // Party the ones in Activation, about to clear). Forecast has nothing to wait for. Rollback, Fast Resubmit and Emergency Locate
+  // wait for real harm: HURT workdays of work or more (Fast Resubmit: any Job sent back). Escalate and Second Look: on an issue, or
+  // a loss, that would cost HURT workdays more than the win.
+  const HITS = 3, HURT = 3;
+  function wouldHit(E, s, id) {
+    const a = E.abilities.get(id), here = E.abilityJobs(s, a.stage);
+    return id === 'spare-crew' ? here.filter(function (j) { return E.queuedCount(j) > 0; }).length : here.length;
+  }
+  function harmNow(E, s) {
+    const now = (s.week - 1) * E.weekMs(s) + s.simMs, units = function (st) { return E.stageJobs(s, st).reduce(function (n, j) { return n + E.activeCount(j); }, 0); };
+    return s.tempMods.reduce(function (n, m) {
+      const days = Math.max(0, m.untilAbs - now) / E.dayMs(s), w = DAY[m.stage] === undefined ? 1 : DAY[m.stage];
+      if (!m.issueId && !m.title) return n;
+      return n + (m.add < 0 ? days * 0.9 * -m.add * w : typeof m.speed === 'number' && m.speed < 1 ? days * units(m.stage) * 1.5 * (1 - m.speed) * w : 0);
+    }, 0) + s.jobs.reduce(function (n, j) { return n + (j.stage === 'cleared' ? 0 : E.jobIssueLeft(j)); }, 0);
+  }
+  function wantsAbility(E, s, ctx, id) {
+    if (!E.abilityCheck(s, id).ok) return false;
+    if (id === 'forecast' || id === 'fast-resubmit') return true;
+    if (id === 'rollback') return (ctx.lastHurt || 0) >= HURT;
+    if (id === 'emergency-locate') return harmNow(E, s) >= HURT;
+    return wouldHit(E, s, id) >= HITS;
+  }
+  // opts.abilities: true, or a function (id, s) that may still say no (tests/sim-abilities.js allows one use).
+  function mayUse(opts, id, s) { return !!opts.abilities && (typeof opts.abilities !== 'function' || opts.abilities(id, s)); }
+  function usedAbility(s, ctx, id, targets) { (ctx.used = ctx.used || []).push({ id: id, year: s.year, week: s.week, jobs: targets }); }
+  // The open issue, answered: { choice, log }.
+  function answerIssue(E, s, how, opts, ctx) {
+    const o = s.issue.options, ab = opts.abilities && E.issueAbility ? E.issueAbility(s) : null, iss = s.issue;
+    let choice = issueChoice(E, s, how);
+    ctx.safeHurt = o[0].effects ? effectsCost(E, s, iss, o[0].effects) : 0; ctx.hurts = null;
+    if (o[1] && !iss.covered) {
+      const win = effectsCost(E, s, iss, o[1].success.effects), loss = effectsCost(E, s, iss, o[1].failure.effects);
+      if (ab && ab.ready && issueCost(E, s, o[choice]) - win >= HURT && mayUse(opts, ab.id, s)) choice = 2;
+      // With Second Look ready a loss is no danger: Risky is a win for sure.
+      else if (loss - win >= HURT && issueCost(E, s, o[0]) - win >= HURT && E.slotOf(s, 'second-look') >= 0 && E.cooldownLeft(s, 'second-look') <= 0 && mayUse(opts, 'second-look', s)) choice = 1;
+      ctx.lastHurt = choice === 2 ? win : null; ctx.hurts = [win, loss];
+    }
+    const label = choice === 2 ? ab.name : o[choice].label, say = iss.templateId + ' ' + iss.jobId + ' -> ' + label;
+    const r = E.resolveIssue(s, choice, ctx.t), hurts = ctx.hurts || [0, 0], id = iss.id;
+    if (choice === 2 && r.ok) usedAbility(s, ctx, ab.id, 0);
+    let won = !r.pending && s.lastIssueResult && s.lastIssueResult.id === id && s.lastIssueResult.outcome.success;
+    if (r.pending) {
+      if (E.lossOffer(s) && hurts[1] - hurts[0] >= HURT && mayUse(opts, 'second-look', s)) { E.useLossAbility(s, ctx.t); usedAbility(s, ctx, 'second-look', 0); won = true; } else E.acceptResult(s, ctx.t);
+    }
+    if (choice < 2) ctx.lastHurt = choice === 0 || !o[1] ? (iss.covered ? 0 : ctx.safeHurt) : won ? hurts[0] : hurts[1];
+    return say;
+  }
   function playWeeks(E, s, pol, opts, weeks, ctx) {
     const diag = ctx.diag;
-    // Build 14: an equipped Issue ability that is ready is taken (opts.abilities); a held result (a Risky loss an After-a-loss
-    // ability covers) is answered with the ability (opts.abilities) or accepted.
     const resolve = function (w) {
-      const o = s.issue.options, ab = opts.abilities && E.issueAbility ? E.issueAbility(s) : null;
-      const choice = ab && ab.ready ? 2 : issueChoice(E, s, opts.issues || pol.issues);
-      ctx.log.push('W' + w + ' ' + s.issue.templateId + ' ' + s.issue.jobId + ' -> ' + (choice === 2 ? ab.name : o[choice].label));
-      const r = E.resolveIssue(s, choice, ctx.t);
-      if (r.pending) { if (opts.abilities) E.useLossAbility(s, ctx.t); else E.acceptResult(s, ctx.t); }
+      ctx.log.push('W' + w + ' ' + answerIssue(E, s, opts.issues || pol.issues, opts, ctx));
       if (s.issue) throw new Error('autoplay: the issue on ' + s.issue.jobId + ' is still open');
     };
-    // Build 14 (opts.abilities): fire every equipped Instant or Armed ability as soon as it can fire.
+    // opts.abilities: fire what a sensible person would.
     const fire = function () {
       if (!opts.abilities || !s.abilities) return;
-      s.abilities.slots.forEach(function (id) { if (id && E.abilityCheck(s, id).ok) E.fireAbility(s, id); });
+      s.abilities.slots.forEach(function (id) {
+        if (!id || !wantsAbility(E, s, ctx, id) || !mayUse(opts, id, s)) return;
+        const r = E.fireAbility(s, id);
+        if (r.ok) { usedAbility(s, ctx, id, r.targets.length); if (id === 'rollback') ctx.lastHurt = 0; }
+      });
     };
     const autoWork = function () { const w = (s.abilities && s.abilities.auto.work) || {}; return Object.keys(w).reduce(function (n, k) { return n + w[k]; }, 0); };
     for (let w = 1; w <= weeks; w++) {
@@ -533,12 +593,7 @@
   // taken out to see whether the card did anything (it checks each run that an empty replay gives the same week).
   // opts.beforeWeek(s, ctx, w) and opts.afterEndWeek(s, ctx, w), in playWeeks, are its hooks; nothing else uses them.
   function playOneWeek(E, s, pol, opts, ctx) {
-    const resolve = function () {
-      const o = s.issue.options, ab = opts.abilities && E.issueAbility ? E.issueAbility(s) : null;
-      const choice = ab && ab.ready ? 2 : issueChoice(E, s, opts.issues || pol.issues);
-      const r = E.resolveIssue(s, choice, ctx.t);
-      if (r.pending) { if (opts.abilities) E.useLossAbility(s, ctx.t); else E.acceptResult(s, ctx.t); }
-    };
+    const resolve = function () { answerIssue(E, s, opts.issues || pol.issues, opts, ctx); };
     if (pol.queue) manageQueues(E, s);
     E.startWeek(s, ctx.t);
     const step = E.dayMs(s) / 2;
@@ -584,8 +639,8 @@
       if (!won || y === opts.years) break;
       E.startNextYear(s); // the Q4 close already ran in playWeeks (week 48, from the year result)
     }
-    return { state: s, log: ctx.log, closes: ctx.closes, years: years, clickWork: ctx.clickWork || {} };
+    return { state: s, log: ctx.log, closes: ctx.closes, years: years, clickWork: ctx.clickWork || {}, used: ctx.used || [] };
   }
 
-  return { CLICKERS: CLICKERS, OWNER: OWNER, tapShare: tapShare, playOneWeek: playOneWeek, playMonth: playMonth, playRun: playRun, playYears: playYears, buyTree: buyTree, manageQueues: manageQueues, remainingWork: remainingWork, effectsCost: effectsCost, issueCost: issueCost, issueChoice: issueChoice, PRESETS: PRESETS };
+  return { HITS: HITS, HURT: HURT, CLICKERS: CLICKERS, OWNER: OWNER, tapShare: tapShare, playOneWeek: playOneWeek, playMonth: playMonth, playRun: playRun, playYears: playYears, buyTree: buyTree, manageQueues: manageQueues, remainingWork: remainingWork, effectsCost: effectsCost, issueCost: issueCost, issueChoice: issueChoice, PRESETS: PRESETS };
 });

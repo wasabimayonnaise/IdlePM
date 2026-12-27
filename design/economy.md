@@ -42,8 +42,8 @@ Agreed in design chat, Dec 5, 2026. This is the reference for the economy build 
 - Next year's goal = **last goal × 1.15**, rounded to 10, however far the year was beaten *(21.0; until then × 1.3 plus half of the overshoot)*.
   - 53,900, then **61,990**, then **71,290**.
 - Monthly base goals scale by the same factor, keeping their shape.
-- More work comes in as well: each year has **12% more scheduled Jobs** than the last, and their passings add up to **26% more** *(23.0; 23.5% in 22.0, 25% in 21.0)*: 46,500, then 58,590, then 73,823. A run under way keeps its year and grows by this from the next one. Sizes keep the same spread, so small Jobs still come.
-- *(Balance)* All three factors: `config.years`.
+- More work comes in as well: each year has **12% more scheduled Jobs** than the last, and their passings grow by a value for each year *(24.0)*: **18%** into Year 2, **21%** into Year 3 and **24%** into every later year (26% every year in 23.0, 23.5% in 22.0, 25% in 21.0): 46,500, then 54,870, then 66,393. A run under way keeps its year and grows by these from the next one. Sizes keep the same spread, so small Jobs still come.
+- *(Balance)* All of them: `config.years` (`passingsGrowth` is the list: into Year 2, into Year 3, every year after).
 
 **Measured in 22.0, with holding** (`node tests/sim-years.js --clickers=distracted,holding`, seeds 1 to 200, the good player, a held click worth half a click, 23.5% more passings a year). Both click 4 times a second when they click. The holding player is the distracted one who buys the way to Intake Calls, then to Steady Hand, and in 60% of the spells holds a normal Job when there is no Special Job to click; while holding, only the first press is a real click. Won out of the years started, average raw passings:
 
@@ -97,6 +97,78 @@ How simulations are run: at the lowest priority on no more than half of the CPU 
 - Work taken off by automation first's clicks, workdays a year (automatic / held / real): Year 1 22.0 / 0 / 96.2 (19 / 0 / 81%), Year 2 50.3 / 9.4 / 45.2 (48 / 9 / 43%), Year 3 55.6 / 19.0 / 42.1 (48 / 16 / 36%).
 - It buys Steady Hand mostly at Year 2's first three closes (150 of 200 seeds; 10 in Year 1), and Next in Line two or three closes later, most often at the end of Year 2. By then it owns 11 upgrades, so Next in Line cost about 7,130 (since then its price is fixed).
 - What would close the gap in Years 2 and 3 (same seeds, tried on a copy, **not in the game**): never buying Next in Line 87.5 / 58.3 / 53.9%; auto-clickers at 0.35 clicks a second per level instead of 0.25, 90.0 / 56.1 / 50.5%; yearly growth of 29%, 87.5 / 71.4 / 80.0%.
+
+**Release 24.0, final numbers** (seeds 1 to 200; abilities as in `design/big-abilities.md`, the first at 1,400; growth 18% / 21% / 24%). Won out of started, beside the aims:
+
+| | Year 1 | Year 2 | Year 3 |
+|---|---|---|---|
+| Aim | 78 to 94% (no growth, only watched) | 70% (62 to 78) | 60% (52 to 68) |
+| **Automation first** | 180 of 200 (90.0%) | 130 of 180 (72.2%) | 82 of 130 (63.1%) |
+
+- **Year 4** (60 seeds, 25 games reach it): 19 of 25 (76.0%) at 24%. Only reported, not tuned.
+- How the values were found, 60 seeds (Year 2 from 54 wins of Year 1, Year 3 from the 36 wins of Year 2): Year 2 at 18%: 66.7%. Year 3 at 17 / 18 / 19 / 20 / 21 / 22 / 23%: 52.8 / 50.0 / 52.8 / 63.9 / 69.4 / 75.0 / 83.3%. The pass before had come out 9 points lower on 200 seeds than on 60 in Year 3, so 21% was taken.
+- **"Automation first" since 24.0** (tree `auto`): two auto-clickers, then the first ability on its commonest bottleneck's board, then the other three auto-clickers, Steady Hand, Next in Line, then for its bottleneck. The old order (all five auto-clickers first) is `auto-robots`; the same without any ability is `auto-plain`.
+- **An early ability is clearly better** than finishing the auto-clickers first (60 seeds, measured in the pass before: growth 18% / 17% / 17%, Spare Crew's Jobs worked on to their end, Redesign +50%):
+
+| Buying order | Year 1 | Year 2 | Year 3 |
+|---|---|---|---|
+| Two auto-clickers, ability, three more (`auto`) | 55 of 60 (91.7%) | 38 of 55 (69.1%) | 22 of 38 (57.9%) |
+| Five auto-clickers, then the ability (`auto-robots`) | 53 of 60 (88.3%) | 23 of 53 (43.4%) | 12 of 23 (52.2%) |
+| No ability (`auto-plain`) | 53 of 60 (88.3%) | 20 of 53 (37.7%) | 7 of 20 (35.0%) |
+
+- The first ability comes in Year 1 on 163 of the 200 seeds (Q2 15, Q3 45, Q4 103), in Year 2 on 21, never on 16; Spare Crew 130 times, Reroute 54. Fired a year: 0.4 / 3.9 / 4.1 times.
+
+What one use is worth in Year 2 (`tests/sim-abilities.js`, method below; 60 seeds, 53 games in Year 2, still at 26% growth; the player is `auto-plain`), before and after this pass. Raw passings over the 12 weeks that follow, ± the 95% range; bonus: the bonus passings that come in more in the same weeks (a month over its goal pays them, Pre-Submittal Meeting too).
+
+| Ability | Before | After | ± | Bonus |
+|---|---|---|---|---|
+| *First, aim 250 to 600* | | | | |
+| Spare Crew | 1,138 | **759** | 144 | 451 |
+| Forecast | 28 | **367** | 103 | 245 |
+| Reroute | 48 | **342** | 121 | 214 |
+| Re-Splice | -3 | **341** | 57 | 196 |
+| Pre-Submittal Meeting | 37 | **55** | 67 | 483 |
+| *Middle, rescues* | | | | |
+| Second Look | 324 | 324 | 101 | 238 |
+| Rollback | 233 | 233 | 90 | 49 |
+| Escalate | 222 | 222 | 102 | 156 |
+| Emergency Locate | 208 | 208 | 87 | 73 |
+| Fast Resubmit | 5 | **147** | 74 | -36 |
+| *Deep, aim 500 to 900* | | | | |
+| Night Shift | 891 | 891 | 162 | 595 |
+| Launch Party | 827 | 827 | 59 | 540 |
+| Node Split | 319 | **645** | 115 | 375 |
+| Blanket Permit | -3 | **611** | 123 | 382 |
+| Redesign | 412 | **487** | 82 | 257 |
+
+- Adjusted after the first measurement: Reroute's Construction work from half to a quarter (203 to 342).
+- **Spare Crew:** when its extra crews went on with every Job they had started, any length was worth about 1,000 (996 at 2 workdays). Since they go home it is worth 849 ± 158 at 3 workdays and 759 ± 144 at 2, the shortest tried (the middle one of the 106 uses: 573). Its aim was then 350 to 650.
+- Spare Crew and Redesign (+65%) were measured again for the release, at 18% growth into Year 2; the others stand from the pass before.
+
+**Abilities as first built (24.0), 60 seeds, "automation first" of then (`auto-robots`; without: `auto-plain`), 26% growth, 2,400 for a first ability.** The same player and seeds, once without abilities and once buying the first ability on its commonest bottleneck's board after the five auto-clickers (`tests/sim-years.js`). Won out of started:
+
+| | Year 1 | Year 2 | Year 3 |
+|---|---|---|---|
+| Aim | 80% | 70% | 60% |
+| Without abilities | 53 of 60 (88.3%) | 33 of 53 (62.3%) | 24 of 33 (72.7%) |
+| With abilities | 53 of 60 (88.3%) | 34 of 53 (64.2%) | 32 of 34 (94.1%) |
+
+The first ability comes in Year 2 for 27 of the 60 and in Year 3 for 8 more; 25 runs end without one. It is Spare Crew 30 times and Reroute 5. Fired a year: 0.0 / 0.5 / 3.9.
+
+What one use is worth in Year 2 (`tests/sim-abilities.js`: the same game twice from the moment of the use, with and without it; raw passings gained over the 12 weeks that follow; up to two uses in each of the 53 games that reach Year 2; ± is the 95% range). Bonus passings and work clicked off are not counted.
+
+| Ability | Worth | ± | | Ability | Worth | ± |
+|---|---|---|---|---|---|---|
+| Spare Crew | 1,138 | 213 | | Emergency Locate | 208 | 87 |
+| Night Shift | 891 | 162 | | Reroute | 48 | 96 |
+| Launch Party | 827 | 59 | | Pre-Submittal Meeting | 37 | 58 |
+| Redesign | 412 | 98 | | Forecast | 28 | 82 |
+| Second Look | 324 | 101 | | Fast Resubmit | 5 | 67 |
+| Node Split | 319 | 104 | | Re-Splice | -3 | 46 |
+| Rollback | 233 | 90 | | Blanket Permit | -3 | 69 |
+| Escalate | 222 | 102 | | | | |
+
+The six at the bottom can't be told from nothing: they move Jobs on faster in milestones that are not what holds this player's year back.
 
 **Openings, first measured for 23.0** (Tool Trailer still at 4%, Next in Line at 20,250; automation first is `automation-v1`). Seeds 1 to 200, 23.5% growth, holding on line D; the command is at the top of `tests/sim-years.js`. "Automation first" buys the first level of all five auto-clickers, the milestone that was the bottleneck most often first; then Steady Hand; then the cheapest upgrade that speeds up the bottleneck. It clicks exactly like the clicking-only player, and in 60% of the spells that one does nothing it holds a normal Job. The board players click like the clicking-only one, buy the cheapest work upgrades of one board in Year 1 (none of line D, so that they compare with automation), then for the bottleneck. Won out of started:
 
@@ -264,7 +336,7 @@ The game never shows the words tap, amplifier, splitter, terminator, fiber node,
   - Capacity Engineering and Design come before a Job's housings are known, so their unlocks go by its passings (Small and Big Jobs, `design/jobs.md` section 9).
   - The exceptions are ends that change drafts, perk slots or tokens, because those aren't tied to a milestone.
 - **Abilities** (`design/abilities.md`):
-  - Abilities have cooldowns in weeks.
+  - Since 24.0 they are big moments (`design/big-abilities.md`): every one recharges in 12 weeks *(Balance)*.
   - **At most 3 can be ready at once:** the player picks which 3 to equip, at a quarter close.
   - They appear as buttons on the dock. On a phone, 3 fit with no tray.
 
@@ -272,6 +344,7 @@ The game never shows the words tap, amplifier, splitter, terminator, fiber node,
 
 The price of the next step, in bonus passings, with *n* = the levels already owned anywhere in the tree (every upgrade, node and end level and every triangle counts once) and *p* = the position along the line from the node (0-based; branch positions continue after the split):
 
+- **The 15 ability triangles have a fixed price** *(24.0, Balance)*, by the same rule as Next in Line: **1,400** for the first on a board, **7,000** for the middle one, **9,000** for the deep one. It does not rise with other upgrades and makes none dearer; the triangle still raises the caps after it. With everything before them, and nothing else bought, about 5,000 / 16,000 / 27,000. Every number of an ability is in `src/abilitynumbers.js`.
 - Node, level *L* + 1: **1,000 × 3^L × 1.1^n**.
 - Upgrade, level *L* + 1: **900 × 1.5^p × 1.6^L × 1.1^n**.
 - Triangle: **4 ×** the level-1 price at its position (**900 × 1.5^p × 1.1^n**).
@@ -353,9 +426,9 @@ The price of the next step, in bonus passings, with *n* = the levels already own
 | ◎ Capacity Lead | Drafts offer 4 cards instead of 3 |
 | □ Survey Margin | Issue-added CE work −8% per level |
 | ○ Data Hygiene | CE issues 4% less likely per level |
-| ▷ Utilization Dashboard | **Ability: Forecast** (every 2 weeks): shows which milestone next week's issue will hit, if any |
+| ▷ Utilization Dashboard | **Ability: Forecast** (every 12 weeks): no issue hits any milestone for 2 weeks |
 | ⬡ Calculated Risk | CE Risky win chance +3% per level |
-| ▷ War Room | **Ability: Escalate** (every 6 weeks): the open CE issue's Risky choice wins without a roll, bonus included (Issues v2) |
+| ▷ War Room | **Ability: Escalate** (every 12 weeks): an open issue on any milestone is settled as its Risky win, bonus included |
 | ◎ Risk Register | Every CE Risky win pays bonus passings |
 | □ Lessons Learned | After a CE Risky loss, the next CE Job is +10% faster per level |
 | ◎ Post-Mortem | **New in Build 13 (branch 2's own end).** After a CE Risky loss, the next CE issue costs half |
@@ -363,7 +436,7 @@ The price of the next step, in bonus passings, with *n* = the levels already own
 | ○ Sign-off Pay | Bonus passings per Big Job (over 150 passings) finishing CE, once per Job, more per level |
 | ▷ Hub Batching | Same-hub Jobs in the CE queue line up back to back. The second needs 10% less CE work. |
 | □ Headroom | Jobs finishing CE deliver +1% raw passings per level |
-| ▷ Node Split Program | **Ability: Node Split** (every 5 weeks): the next 5 Jobs to finish CE get +25% passings |
+| ▷ Node Split Program | **Ability: Node Split** (every 12 weeks): every Job in CE splits into two, each with full passings |
 | ◎ Long-Range Plan | Token bank holds 5 instead of 3, plus 1 free token at each quarter close |
 | ○ Desk Autopilot | **Line D.** Turns on Tally, the Capacity Engineering auto-clicker: 0.25 clicks a second per level at slow speed, faster at the faster speeds. It clicks the oldest active Capacity Engineering Job, each click worth a full Follow Up. **(Build 15.0; Build 14's auto-clicker triangle)** |
 | □ Macro Library | Capacity Engineering auto-clicks are worth 15% more per level. **(Build 15.0; new)** |
@@ -408,9 +481,9 @@ Capacity Engineering's 35 cards (23 year perks, 12 week cards) and their final v
 | ◎ Design Lead | One free reroll at each month close (no token used) |
 | □ Walkout Notes | Issue-added Design work −8% per level |
 | ○ Easement Check | Design issues 4% less likely per level |
-| ▷ Right-of-Way Desk | **Ability: Reroute** (every 4 weeks): the open Design issue's Safe cost is cut by 75% |
+| ▷ Right-of-Way Desk | **Ability: Reroute** (every 12 weeks): every Job in Design skips Permitting and goes straight to Construction |
 | ⬡ Calculated Risk | Design Risky win chance +3% per level |
-| ▷ Peer Review | **Ability: Second Look** (every 4 weeks): a failed Design Risky roll is rolled again at +15% odds (15 percentage points, up to 95%) |
+| ▷ Peer Review | **Ability: Second Look** (every 12 weeks): a lost Risky roll on any milestone turns into a win |
 | ◎ Design Review Board | Design Risky wins pay bonus. Three wins in a row pay double. |
 | □ Passing Protection | Design Risky losses that cost passings cost 3% less per level |
 | ◎ Contingency Route | **New in Build 13 (branch 2's own end).** Design Risky losses never cost passings |
@@ -418,7 +491,7 @@ Capacity Engineering's 35 cards (23 year perks, 12 week cards) and their final v
 | ○ Approval Pay | Bonus per Big Job (over 150 passings) finishing Design, once per Job |
 | ▷ Typical Section | Each Design Job after the first in a week needs 2% less work, up to 10% |
 | □ Efficient Route | Jobs finishing Design deliver +1% raw passings per level |
-| ▷ Value Engineering | **Ability: Redesign** (every 5 weeks): the 2 Jobs in Design with the most passings get +30% passings |
+| ▷ Value Engineering | **Ability: Redesign** (every 12 weeks): every Job in Design gets +65% passings |
 | ◎ Design Standards | Design perks +10%; each further level +5% *(Balance; 15.1: it no longer gives a perk slot; built in 16.0)* |
 | ○ Batch Plot | **Line D.** Turns on Dot, the Design auto-clicker: 0.25 clicks a second per level at slow speed, faster at the faster speeds. It clicks the oldest active Design Job, each click worth a full Follow Up. **(Build 15.0; Build 14's auto-clicker triangle)** |
 | □ Script Library | Design auto-clicks are worth 15% more per level. **(Build 15.0; new)** |
@@ -463,9 +536,9 @@ Design's 35 cards (23 year perks, 12 week cards) and their final values are in [
 | ◎ Permit Lead | Upgrade tokens raise a card two tiers instead of one |
 | □ Pre-Check | Issue-added Permitting work −8% per level |
 | ○ Complete Packets | Permitting issues 4% less likely per level |
-| ▷ Plan Checker Liaison | **Ability: Pre-Submittal Meeting** (every 5 weeks): the next 2 Permitting issues planned are called off |
+| ▷ Plan Checker Liaison | **Ability: Pre-Submittal Meeting** (every 12 weeks): every Job in Permitting is approved on the spot |
 | ⬡ Calculated Risk | Permitting Risky win chance +3% per level |
-| ▷ Revision Desk | **Ability: Fast Resubmit** (every 5 weeks): a Job sent back by a lost roll stays put, progress kept (18.0: any send-back, from Permitting or Construction) |
+| ▷ Revision Desk | **Ability: Fast Resubmit** (every 12 weeks): every Job that was sent back returns to where it was |
 | ◎ Resubmittal Record | Permitting Risky wins pay bonus. Losses pay a quarter as much. |
 | □ Saved Progress | A Job sent back from Permitting keeps 10% of its Permitting progress per level |
 | ◎ Paperless Filing | **New in Build 13 (branch 2's own end).** Jobs sent back from Permitting keep all their Permitting progress |
@@ -473,7 +546,7 @@ Design's 35 cards (23 year perks, 12 week cards) and their final values are in [
 | ○ Issued Pay | Bonus per multi-housing Job finishing Permitting, once per Job |
 | ▷ Standing Permit | Every 3rd Job from the same hub needs 25% less Permitting work |
 | □ Wider Scope | Jobs finishing Permitting deliver +1% raw passings per level |
-| ▷ Master Agreement | **Ability: Blanket Permit** (every 5 weeks): the 4 Jobs at the front of the Permitting queue start 75% done |
+| ▷ Master Agreement | **Ability: Blanket Permit** (every 12 weeks): Jobs pass straight through Permitting for a week |
 | ◎ Friends at City Hall | +1 extra token at any month close that beat its goal by 10% or more |
 | ○ Status Bot | **Line D.** Turns on Stamp, the Permitting auto-clicker: 0.25 clicks a second per level at slow speed, faster at the faster speeds. It clicks the oldest active Permitting Job, each click worth a full Follow Up. **(Build 15.0; Build 14's auto-clicker triangle)** |
 | □ Form Autofill | Permitting auto-clicks are worth 15% more per level. **(Build 15.0; new)** |
@@ -523,9 +596,9 @@ Construction works per housing, so many effects act on single housings.
 | ◎ Construction Manager | Once a month, keep one draft card in reserve to take in a later draft |
 | □ Pothole First | Issue-added Construction work −8% per level |
 | ○ Locate Tickets | Construction issues 4% less likely per level |
-| ▷ Spare Crew | **Ability: Spare Crew** (every 4 weeks): +3 Construction slots for the rest of the week |
+| ▷ Spare Crew | **Ability: Spare Crew** (every 12 weeks): for 2 workdays, crews work on every Job in Construction at once, even the queue; then the extra crews go home |
 | ⬡ Calculated Risk | Construction Risky win chance +3% per level |
-| ▷ Utility Coordinator | **Ability: Emergency Locate** (every 6 weeks): the open Construction issue costs nothing |
+| ▷ Utility Coordinator | **Ability: Emergency Locate** (every 12 weeks): clears every slowdown, stop, lost slot and all issue-added work on the board |
 | ◎ Zero Incident Record | Construction Risky wins pay bonus. A month with no Construction issue pays a large bonus. |
 | □ Backup Crew | Crew no-show delays −10% per level |
 | ◎ Standby Crew | **New in Build 13 (branch 2's own end).** "Crew no-show" never costs anything |
@@ -533,7 +606,7 @@ Construction works per housing, so many effects act on single housings.
 | ○ Build Pay | Bonus per multi-housing Job finishing Construction, once per Job |
 | ▷ Mobilized Crew | When a housing finishes, the same Job's next housing builds 10% faster |
 | □ Extra Drops | Jobs finishing Construction deliver +1% raw passings per level |
-| ▷ Night Shift | **Ability: Night Shift** (every 5 weeks): Construction works at double speed for 3 workdays |
+| ▷ Night Shift | **Ability: Night Shift** (every 12 weeks): Construction works at three times the speed for a week |
 | ◎ Ribbon Cutting | Week cards last two weeks |
 | ○ Check-In Radio | **Line D.** Turns on Rivet, the Construction auto-clicker: 0.25 clicks a second per level at slow speed, faster at the faster speeds. It clicks the oldest active Construction Job, each click worth a full Follow Up. **(Build 15.0; Build 14's auto-clicker triangle)** |
 | □ Crew App | Construction auto-clicks are worth 15% more per level. **(Build 15.0; new)** |
@@ -580,9 +653,9 @@ Activation is where Jobs clear and are scored, so raw-passing effects here pay o
 | ◎ Activation Lead | S-tier odds in drafts doubled (3% → 6%) |
 | □ Clean Connectors | Issue-added Activation work −8% per level |
 | ○ Pre-Sweep | Activation issues 4% less likely per level |
-| ▷ Light Meter | **Ability: Re-Splice** (every 5 weeks): removes all issue-added work from every Activation Job |
+| ▷ Light Meter | **Ability: Re-Splice** (every 12 weeks): every Job in Activation finishes on the spot |
 | ⬡ Calculated Risk | Activation Risky win chance +3% per level |
-| ▷ NOC Liaison | **Ability: Rollback** (every 5 weeks): undoes the added work from the last failed Activation Risky roll; slowdowns, stops and slot losses stay |
+| ▷ NOC Liaison | **Ability: Rollback** (every 12 weeks): undoes every bad thing the last issue did |
 | ◎ Five Nines | Activation Risky wins pay bonus. A month where every Activation Risky roll won pays double. |
 | □ Window Buffer | Slot losses from a missed maintenance window are 15% shorter per level (Issues v2: at most 6 levels, 90%; a 7th in an old save is refunded at its plain price) |
 | ◎ Standing Window | **New in Build 13 (branch 2's own end).** "Maintenance window missed" never costs a slot |
@@ -590,7 +663,7 @@ Activation is where Jobs clear and are scored, so raw-passing effects here pay o
 | ○ Turn-Up Pay | Bonus per multi-housing Job finishing Activation, once per Job |
 | ▷ Cutover Batch | When 2+ Jobs clear on the same workday, each pays bonus worth 5% of its passings |
 | □ Subscriber Count | Jobs clearing deliver +1% raw passings per level |
-| ▷ Launch Party | **Ability: Launch Party** (every 5 weeks): Jobs clearing in the next 3 workdays deliver +25% raw passings |
+| ▷ Launch Party | **Ability: Launch Party** (every 12 weeks): Jobs that clear in the next week deliver +50% raw passings |
 | ◎ Fiscal Close Champion | Every month-close draft includes one Fiscal Close card |
 | ○ Auto-Provisioning | **Line D.** Turns on Blink, the Activation auto-clicker: 0.25 clicks a second per level at slow speed, faster at the faster speeds. It clicks the oldest active Activation Job, each click worth a full Follow Up. **(Build 15.0; Build 14's auto-clicker triangle)** |
 | □ Config Templates | Activation auto-clicks are worth 15% more per level. **(Build 15.0; new)** |
