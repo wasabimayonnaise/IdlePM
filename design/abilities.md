@@ -2,6 +2,8 @@
 
 From the design chat, Dec 6, 2026. Source of truth for the effects: `design/economy.md` (the milestone tables). Mockups (Round 7, markup references only; they need a `support.js` that isn't included, so read them, don't run them):
 
+**Since 24.0 the 15 abilities work as `design/big-abilities.md` says:** their effects, prices, the 12-week recharge, what plays on the screen and how the week stands still. This file keeps what did not change: owning and equipping, the dock, the picker, issue-added work and the auto-clickers. Sections 10 and 12 to 14 are the history of Build 14.
+
 | Board | Shows |
 |---|---|
 | `ArtBoards/R7-Picker.dc.html` | Desktop ability picker at a quarter close |
@@ -34,7 +36,8 @@ This is a new build: bump `SV.BUILD`, add a save migration from Build 13, releas
 ## 2. Cooldowns
 
 - Measured in **game time**, in weeks (5 workdays = 1 week; use whatever the game's week length is).
-- A cooldown **starts when the ability fires**. Exception: Pre-Submittal Meeting (armed) starts its cooldown when it is used up.
+- Every ability recharges in **12 weeks** *(Balance, 24.0)*.
+- A cooldown **starts when the ability fires**.
 - Cooldowns **keep counting through quarter closes and into the next year**. Popups that pause the board pause them, like everything else.
 - An ability **equipped fresh starts ready**, even if it was cooling when it was unequipped.
 - Display: whole weeks rounded up ("3w"); under one week show "<1w".
@@ -52,91 +55,57 @@ This is a new build: bump `SV.BUILD`, add a save migration from Build 13, releas
 |---|---|---|
 | Ready | milestone-colour ring and glow, filled indicator dot | can fire now |
 | Just fired | white ring and white glow for about 0.5 s | right after firing |
-| Running | milestone-colour ring, a bar along the bottom that drains | an effect with a duration or a count is active |
-| Armed | milestone-colour ring, pulsing dot | Pre-Submittal Meeting waiting for its issue |
-| Waiting | dim fill, milestone-colour inset outline, hollow dot, short reason ("ON A LOSS", "NEEDS A CE ISSUE", "NO JOB IN DESIGN") | ready, but it can't be used from the dock right now |
+| Running | milestone-colour ring, a bar along the bottom that drains | an effect that lasts is active |
+| Waiting | dim fill, milestone-colour inset outline, hollow dot, short reason ("ON A LOSS", "ON AN ISSUE", "NO JOBS HERE", "NOTHING TO UNDO") | ready, but it can't be used from the dock right now |
 | Cooling | dim fill with the 13.1 section hatch, a pie filling in the milestone colour, weeks left | cooling down |
 | Empty | dashed outline, "Empty slot" | no ability in that slot |
 
-- Under reduced motion: no pulse and no flash; states change instantly.
+- Under reduced motion: no flash; states change instantly.
 
 ## 4. The 15 abilities
 
-Kinds: **Instant** (fire from the dock), **Armed** (fire from the dock, waits for an event), **Issue** (used from the issue popup), **After a loss** (used from the issue result). Kind tags in the picker are the plain grey chips from the mockups.
+Kinds: **Instant** (fired from the dock), **Issue** (Escalate: a third card on the issue popup) and **After a loss** (Second Look: offered on a lost Risky's result). Kind tags in the picker are plain grey chips. The rules in full, with Escalations, Golden Jobs and empty milestones: `design/big-abilities.md`, section 2.
 
-**(Balance) First pass, 14.0 follow-up:** the cooldowns and effects below are the reworked ones (the original 14.0 numbers are in brackets). A first pass only: they are to be tuned again with the tree's prices and Year 2 (HANDOFF, Balance).
-
-| Ability | Milestone | Triangle | Cooldown | Kind | Effect |
+| Ability | Milestone | Triangle | Kind | Effect | Price |
 |---|---|---|---|---|---|
-| Forecast | CE | Utilization Dashboard | 2w (was 4w) | Instant | Shows which milestone(s) next week's issue(s) will hit, if any |
-| Escalate | CE | War Room | 6w (was 8w) | Issue | The open CE issue's Risky choice wins without a roll, bonus included (Issues v2; not offered on a covered issue) |
-| Node Split | CE | Node Split Program | 5w (was 6w) | Instant | The next 5 Jobs to finish CE get +25% passings (was 3, +15%) |
-| Reroute | Design | Right-of-Way Desk | 4w (was 6w) | Issue | The open Design issue's Safe cost is cut by 75% (was halved) |
-| Second Look | Design | Peer Review | 4w (was 6w) | After a loss | A failed Design Risky roll is rolled again at +15% odds (15 percentage points, up to 95%; was the same odds) |
-| Redesign | Design | Value Engineering | 5w (was 6w) | Instant | The 2 Jobs in Design with the most passings get +30% passings (was 1 Job, +20%) |
-| Pre-Submittal Meeting | Permitting | Plan Checker Liaison | 5w (was 6w) | Armed | The next 2 Permitting issues planned are called off (was 1) |
-| Fast Resubmit | Permitting | Revision Desk | 5w (was 8w) | After a loss | A Job sent back by a lost roll stays put, progress kept |
-| Blanket Permit | Permitting | Master Agreement | 5w (was 6w) | Instant | The 4 Jobs at the front of the Permitting queue start 75% done (was 3, 50%) |
-| Spare Crew | Construction | Spare Crew | 4w (was 6w) | Instant | +3 Construction slots for the rest of the week (was +2) |
-| Emergency Locate | Construction | Utility Coordinator | 6w (was 8w) | Issue | The open Construction issue costs nothing |
-| Night Shift | Construction | Night Shift | 5w (was 6w) | Instant | Construction works at double speed for 3 workdays (was 2) |
-| Re-Splice | Activation | Light Meter | 5w (was 6w) | Instant | Removes all issue-added work from every Activation Job (was one Job) |
-| Rollback | Activation | NOC Liaison | 5w (was 8w) | After a loss | Undoes the added work from a failed Activation Risky roll; slowdowns, stops and slot losses stay |
-| Launch Party | Activation | Launch Party | 5w (was 6w) | Instant | Jobs clearing in the next 3 workdays deliver +25% raw passings (was 2 workdays, +10%) |
+| Forecast | CE | Utilization Dashboard | Instant | No issue hits any milestone for 2 weeks | 2,400 |
+| Escalate | CE | War Room | Issue | An open issue on any milestone is settled as a win | 7,000 |
+| Node Split | CE | Node Split Program | Instant | Every Job in Capacity Engineering splits into two, each with full passings | 9,000 |
+| Reroute | Design | Right-of-Way Desk | Instant | Every Job in Design skips Permitting and goes straight to Construction | 2,400 |
+| Second Look | Design | Peer Review | After a loss | A lost Risky roll on any milestone turns into a win | 7,000 |
+| Redesign | Design | Value Engineering | Instant | Every Job in Design gets +50% passings | 9,000 |
+| Pre-Submittal Meeting | Permitting | Plan Checker Liaison | Instant | Every Job in Permitting is approved on the spot | 2,400 |
+| Fast Resubmit | Permitting | Revision Desk | Instant | Every Job that was sent back returns to where it was | 7,000 |
+| Blanket Permit | Permitting | Master Agreement | Instant | For a week, Jobs pass straight through Permitting | 9,000 |
+| Spare Crew | Construction | Spare Crew | Instant | For a week, crews work on every Job in Construction at once, even the queue | 2,400 |
+| Emergency Locate | Construction | Utility Coordinator | Instant | Clears every slowdown, stop, lost slot and all issue-added work on the whole board | 7,000 |
+| Night Shift | Construction | Night Shift | Instant | Construction works at three times the speed for a week | 9,000 |
+| Re-Splice | Activation | Light Meter | Instant | Every Job in Activation finishes on the spot | 2,400 |
+| Rollback | Activation | NOC Liaison | Instant | Undoes every bad thing the last issue did | 7,000 |
+| Launch Party | Activation | Launch Party | Instant | Jobs that clear in the next week deliver +50% raw passings | 9,000 |
 
-### Details and targets
-
-- **Forecast:** to show next week's issues truthfully, the game must decide each week's issue plan (which milestones get an issue, and when) one week ahead, always, whether or not Forecast is owned. Forecast only reveals it. Keep runs deterministic from the seed (a new build may change what a given seed produces; that's fine). The flag: an orange "FORECAST · ISSUE HERE NEXT WEEK" tag on each affected column header (phone: an orange "!" on the stage badge and "next wk" under it), or "No issue forecast" by the week title. It stays until next week ends.
-- **Node Split:** a count, not a duration. The running bar shows Jobs left (5, 4, … 1).
-- **Redesign:** the 2 Jobs with the most passings; ties go to the oldest Job. With no Job in Design: Waiting, "NO JOB IN DESIGN".
-- **Pre-Submittal Meeting:** the next 2 Permitting issues don't happen. Log each ("Pre-Submittal Meeting: the Permitting issue on Job-… was avoided (1 more to skip)", then "… was avoided"). Its cooldown starts when the second is used up. While armed the dock button shows the skips left ("ARMED · 2 LEFT", then "ARMED · 1 LEFT").
-- **Blanket Permit:** marks up to 4 queued Jobs; each starts Permitting 75% done when it reaches a slot. With an empty queue: Waiting, "QUEUE IS EMPTY".
-- **Spare Crew:** +3 slots, running until the end of the current week.
-- **Night Shift, Launch Party:** running for 3 workdays of game time.
-- **Second Look:** the new roll uses the option's odds plus 15 percentage points, capped at 95% (never lower than the option's own odds).
-- **Re-Splice:** every Activation Job with issue-added work remaining (section 5) loses all of it. With none: Waiting, "NO ISSUE WORK".
-
-### Issue abilities (third card)
-
-- When an issue opens in a milestone, and an equipped Issue ability for that milestone is **ready**, the popup shows a third card beside Safe and Risky (`R7-Issue-Ability`): a "<MILESTONE> ABILITY" tag in the milestone colour, the ability name, a 100% bar, the outcome, and "Starts its N-week cooldown".
-  - Escalate: "Risky wins without a roll, bonus included" and the Risky win outcome. Issues v2: Escalate, Reroute and Emergency Locate are not offered on a covered issue (spec 5.3).
-  - Reroute: the Safe outcome at a quarter of its cost.
-  - Emergency Locate: "This issue costs nothing".
-- If that ability is **cooling**, the third card shows greyed with the 13.1 hatch and "Ready in Nw", and can't be picked.
-- Choosing it resolves the issue that way. The result stamp is the **ability's name** in its milestone colour (inked, same size as APPROVED), and the outcome box shows what happened.
-- If more than two cards don't fit on phone, stack the cards vertically; say what you did.
-
-### After-a-loss abilities (on the result)
-
-- When a result is a loss that an equipped, **ready** After-a-loss ability covers, the result popup **holds open** (13.1's hold hook) and shows the offer strip under the cards (`R7-Result-Ability`): "<MILESTONE> ABILITY · SLOT n", the ability name, one line on what it does, and "Starts its N-week cooldown".
-  - Second Look: a Design Risky loss. Footer: "Accept result" and primary "Second Look · roll again". Rolling again uses the odds plus 15 percentage points (up to 95%; "at +15% odds"); the stamp lifts, the card rolls again, and the new stamp lands. The new result stands (no second offer).
-  - Rollback: an Activation Risky loss. Primary "Rollback · undo the added work". The stamp changes to ROLLBACK in the Activation colour and the added work is removed.
-  - Fast Resubmit: a lost Risky roll that sends a Job back (18.0: from Permitting or Construction, to Design or Permitting). Primary "Fast Resubmit · skip the trip". The Job stays where it is with its progress kept.
-- "Accept result" (or closing) keeps the ability ready for the next time.
-- When no such ability is ready, the result shows with Continue (14.0 follow-up: it no longer closes by itself; see section 14).
+- **Issue plans** are made a week ahead, whether or not Forecast is owned (`planIssue`), so a used Forecast never changes the seed's other dice.
+- **On the issue popup** Escalate is a third card on an issue of any milestone, in its own milestone's colour: "CAP ABILITY", a 100% bar, the win's outcome and "starts its 12-week cooldown". While it cools the card is hatched, "Ready in Nw", and can't be picked. A covered issue does not offer it.
+- **On a lost Risky** the result holds open while Second Look is ready: "Accept result" and the primary "Second Look · make it a win". Accepting keeps it ready.
 
 ## 5. Issue-added work (new tracking)
 
-Re-Splice and Rollback need to know how much of a Job's work came from issues.
+Emergency Locate and Rollback need to know how much of a Job's work came from issues.
 
 - Track, per Job and per milestone, the issue-added work still remaining. Raise it when an issue adds work. The issue-added part counts as the **last** part of the work: the amount still remaining is `min(issueAdded, workRemaining)`.
-- Rollback removes the work its roll added. Re-Splice removes all remaining issue-added work in Activation for its Job.
+- Rollback removes what is left of the work the last issue added. Emergency Locate removes all of it, on the whole board.
 - **Progress bars** show that remaining issue-added part as an orange hatched segment at the end of the bar (`#FF8A5C`, 2px lines every 6px at 135°, as in the 13.1 spec). This is the piece 13.1 skipped.
 - Migration: existing Jobs start with zero issue-added work.
 
 ## 6. Feedback when an ability fires
 
-As in `R7-Fire` and `R7-Phone-Dock`, using the milestone colour:
-
-1. **Stamp** with the ability name (and a short subline such as "×2 SPEED · 2 WORKDAYS") lands on that milestone's column, inked, rotated about −7°. It fades after about 1.5 s. Phone: on the stage panel if that stage is showing; otherwise over the stage badge row.
-2. **Targets** (the Jobs it affects) get an outline in the milestone colour while the effect lasts.
-3. **Column chip:** effects that last add a chip to the column header with the time or count left (desktop), or a small label under the stage badge (phone).
-4. **Log:** one line ("Wk 14 Tue 09:00 · Night Shift: Construction works at double speed for 2 workdays.").
+1. **The effect** (24.0): the ability's own full-board scene, 2.5 to 3.2 seconds, while the week stands still (`design/big-abilities.md`, sections 4 and 5). With low motion a flat stamp with the ability's name on its milestone's column instead, and nothing stands still.
+2. **Targets:** the active Jobs of a milestone with a lasting effect are outlined in its colour, and the board keeps a small glow while it runs.
+3. **Column chip:** effects that last add a chip to the column head with the time left (desktop), or a small label under the stage badge (phone).
+4. **Log:** one line ("Apr · Wk 2 · Tue 09:00 · Night Shift: construction works at three times the speed for a week.").
 5. **Button:** flashes white, then Running or Cooling.
 
-Reduced motion: no slam or flash; the stamp fades in flat. Screen readers: announce "Night Shift fired: …" once, politely.
-
-Forecast is the exception: no stamp; it places its flags (section 4).
+Screen readers: "Night Shift fired: …" once, politely; the effect itself is hidden from them.
 
 ## 7. The picker
 
@@ -176,7 +145,7 @@ Keyboard: all of it reachable with Tab, Enter and Space; Unequip, Swap in and th
 
 ## 9. Tree text
 
-- The ability triangles' "Ability: coming in the next update." becomes "Ability: <name> (every Nw): <effect>".
+- The ability triangles' "Ability: coming in the next update." became "Ability: <name> (every 12 weeks): <effect>".
 - The 10 ends stayed "Coming in the next update" until the end-rewards build (Build 16, release 16.0).
 
 ## 10. Migration from Build 13

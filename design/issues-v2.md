@@ -10,7 +10,7 @@ Numbers marked *(Balance)* are the ones to tune. The code is in `src/config.js` 
 
 1. **84 issues:** 49 by milestone (Capacity Engineering 6, Design 7, Permitting 10, Construction 16, Activation 10), 4 calendar, 6 weather and 25 fun.
 2. **Four shapes:** Job (one Job or one of its housings), milestone-wide (every Job in a milestone), weather (milestone-wide, seasonal, the big gamble) and fun (a rare pool).
-3. **At most one issue a week,** planned a week ahead, so Forecast can name it. Since 19.0 a week in which an Escalation or a Rework starts has none (`special-jobs.md`), so a year has about 20 instead of 27.
+3. **At most one issue a week,** planned a week ahead, so Forecast can name it (until 24.0). Since 19.0 a week in which an Escalation or a Rework starts has none (`special-jobs.md`), so a year has about 20 instead of 27.
 4. **The chance is flat:** 0.6 a week all year. Difficulty comes from the passing goals.
 5. **Risky:** a 35–45% base chance. A win means no delay and pays bonus passings. A loss costs more than Safe.
 6. **Send-backs** go to Design or Permitting, from Permitting or Construction, about 3 a year.
@@ -27,18 +27,19 @@ Numbers marked *(Balance)* are the ones to tune. The code is in `src/config.js` 
 - **Which milestone?** Only milestones with a Job active or queued when the plan is made, or with Jobs due to arrive that week. Weight = (0.5 × an even share + 0.5 × that milestone's share of the active work) × the milestone's own weight: Capacity Engineering 0.7, Design 1, Permitting 1.2, Construction 0.8, Activation 1.35 *(Balance)*. An empty board gives even shares.
 - **Which issue?** One from that milestone's pool, by the weights in 1.4: the milestone's own issues, and its calendar and weather issues whose months include the planned week's month. On a fun roll, the fun issues instead (1.5).
 - **Which Job?** Drawn when the issue comes up, among the milestone's active Jobs. A milestone-wide issue has no Job.
-- **No Job to take it:** it tries again later in the week, then is dropped. Forecast shows a dropped issue as "Called off".
+- **No Job to take it:** it tries again later in the week, then is dropped.
 - An issue that can send a Job to Permitting only picks Jobs that needed a permit.
 
 ### 1.2 Cards and upgrades that change the odds
 They act on the plan, always in this order, so the order of the cards in the hand never matters.
 1. **"More likely" cards first,** all in one go and with one draw. The chance that the week's issue lands in milestone M becomes `min(0.9, base × (1 + the cards' % added together / 100))`.
 2. **Then every cancel,** each an independent draw: the tree's issue chance upgrades, cards that cancel a milestone's issues or one named issue, Field Day, Rubber Ducky Review.
-3. **Pre-Submittal Meeting** also acts on the plan: it calls off the next 2 Permitting issues planned.
+3. **Forecast** *(24.0)* also acts on the plan: it calls off every issue whose time falls within its 2 weeks. (Pre-Submittal Meeting no longer does.)
 4. The plan always makes the same number of random draws, whatever the player owns, so a seed stays stable when the tree changes.
 5. Cards taken in Friday's draft act on the coming week's plan at once.
 
 ### 1.3 Forecast
+*Until 24.0 it named next week's issue on the board. Now it calls issues off for 2 weeks (`design/big-abilities.md`), and there is no flag any more. The old rule:*
 - It names the issue, its milestone and when: "FORECAST · Locate miss · next week".
 - It is live. If the issue is called off, it says so, with the card, upgrade or ability that did it. If a card adds an issue to an empty week, the flag appears.
 
@@ -165,7 +166,7 @@ Every line says what will really happen, and names the cards and upgrades that c
 ## 6. What the player sees
 
 1. **Popup:** the Job, or "Whole milestone"; the WEATHER tag; under each option, the cards and upgrades that change it; how many Jobs a lost slot, a slowdown or a stop affects.
-2. **Board:** the orange tags; the balloon on the column's badge for a milestone-wide issue; Forecast's flag.
+2. **Board:** the orange tags; the balloon on the column's badge for a milestone-wide issue.
 3. **Week report:** an Issues tab with each issue's Job or milestone, the choice, the result and what it cost or paid, and any issue called off, with the reason.
 4. **Job details:** the Job's last 5 notes.
 5. **Stats:** covered issues, Jobs sent back, odd issues seen.
