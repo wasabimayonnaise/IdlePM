@@ -8523,7 +8523,8 @@ flows['one-line-labels'] = async function (env) {
         s.bonusBank = bank; s.tree.levels = {};
         if (level) T.nodes().forEach((n) => { s.tree.levels[n.id] = level === 'cap' ? 1 : 1; });
         if (level === 'cap') T.nodes().forEach((n) => { if (n.kind !== 'tri') s.tree.levels[n.id] = T.cap(s, n.id); });
-        window.__win = window.__win || P.treeWindow; P.treeWindow = open ? () => ({ open: true, quarter: 2, yearEnd: false, week: null }) : window.__win;
+        // yearEnd: at any other quarter close the game opens the tree by itself, which could come before the tap below.
+        window.__win = window.__win || P.treeWindow; P.treeWindow = open ? () => ({ open: true, quarter: 4, yearEnd: true, week: null }) : window.__win;
       }, bank, level, open);
       await (phone ? g.tap('bonus-counter') : g.click('tree-button')); await g.waitScreen('tree');
       const bad = [], texts = new Set(); let off = 0, size = 0;
