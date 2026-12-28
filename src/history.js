@@ -1,6 +1,7 @@
 // Idle PM - local game history: one compact entry per game, newest first, at most MAX_ENTRIES. No DOM, no storage.
 // Stored under idlepm:history as { format: 'idlepm-history', version: 1, entries: [...] } and included in backups.
 // Entry: { id, seed, seedSource, build, custom, customOptions, year and project (Build 12 on: the Project's first run id), status: 'in progress'|'finished'|'abandoned',
+//          length and kept (25.0: the Project's length, see projects.js; none in an older entry: Endless),
 //          started, lastPlayed (ISO), finished (ISO, set once when it first became finished),
 //          progress: { week, month, weekOfMonth, phase, label }, stats: stats.snapshot() }
 // Damaged stored history is never thrown away: its raw text is kept under idlepm:history-damaged (see load()).
@@ -33,10 +34,12 @@
   }
   function entry(state, run, status, nowIso) {
     const m = E.monthView(state);
-    return { id: run.id, seed: run.seed, seedSource: run.seedSource, build: run.build || 'unknown', custom: !!run.custom,
+    const e = { id: run.id, seed: run.seed, seedSource: run.seedSource, build: run.build || 'unknown', custom: !!run.custom,
       customOptions: (run.customOptions || []).slice(), status: status || statusOf(state), started: run.startedAt, lastPlayed: nowIso, year: state.year || 1, project: run.projectId || run.id,
       progress: { week: state.week, month: m.name, weekOfMonth: m.weekOfMonth, phase: state.phase, label: phaseLabel(state) },
-      stats: ST.snapshot(state, E) };
+      length: run.length || 0, stats: ST.snapshot(state, E) };
+    if (run.kept) e.kept = true;
+    return e;
   }
   const byRecent = function (a, b) { return a.lastPlayed < b.lastPlayed ? 1 : a.lastPlayed > b.lastPlayed ? -1 : 0; };
   function cap(entries, max) { return entries.slice().sort(byRecent).slice(0, max || MAX_ENTRIES); }

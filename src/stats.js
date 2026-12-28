@@ -6,6 +6,7 @@
 //   perks  (recorded by the engine)  the perk log: opening pick, take, replace, upgrade, skip, reroll
 //   input  (recorded by ui.js)       Follow Ups by source, work credited by clicks, clicks per week, peak clicks in
 //                                    one real second, real time loaded with the tab visible, manual pauses
+//   feats  (recorded by the engine)  25.0: this year's best moments, for the permanent record (record.js): see newFeats
 // Everything the saved game state already records exactly (monthly delivery, Jobs, issues, tokens, one-shots,
 // loadout) is computed from it by snapshot() rather than counted twice.
 // A run saved before stats existed has its counted groups set to NOT_TRACKED (never zero) for the whole run.
@@ -31,6 +32,16 @@
     return i >= 0 ? SPEED_NAMES[i] : String(speed);
   }
 
+  // 25.0. best values: built (Jobs that finished Construction in one week), day (Jobs cleared on one workday, those an ability
+  // finished left out), risky (Risky wins in a row), clean (closed months without an issue), bank (the bonus bank), reach (Jobs
+  // one use of an ability reached), robots (auto-clickers at work at once); golden: Golden Jobs taken to the full multiplier;
+  // spent: bonus passings spent; later: spent after the year closed (it counts for the next year); used: ability ids.
+  // week, today, run and reached are what is being counted now.
+  function newFeats(bank, spent) {
+    return { built: 0, day: 0, risky: 0, clean: 0, bank: bank || 0, reach: 0, robots: 0, golden: 0, spent: spent || 0, later: 0, used: [],
+      week: { w: 0, ids: [] }, today: { d: '', n: 0 }, run: 0, reached: {} };
+  }
+  const FEATS = ['built', 'day', 'risky', 'clean', 'bank', 'reach', 'robots', 'golden', 'spent'];
   function create(config) {
     const stages = {};
     config.stages.forEach(function (st) { stages[st.id] = { busy: 0, avail: 0, queue: 0 }; });
@@ -40,10 +51,11 @@
       sim: { ms: 0, stages: stages, runMsBySpeed: bySpeed },
       perks: [],
       input: { mouse: 0, keyboard: 0, held: 0, crew: 0, workMinutes: 0, perWeek: new Array(config.months.length * config.weeksPerMonth).fill(0),
-        peakPerSecond: 0, visibleMs: 0, pauses: 0 }
+        peakPerSecond: 0, visibleMs: 0, pauses: 0 },
+      feats: newFeats()
     };
   }
-  function notTracked() { return { sim: NOT_TRACKED, perks: NOT_TRACKED, input: NOT_TRACKED }; }
+  function notTracked() { return { sim: NOT_TRACKED, perks: NOT_TRACKED, input: NOT_TRACKED, feats: NOT_TRACKED }; }
 
   // ---------- engine hooks ----------
   // One simulated step of length ms with the board unchanged during it. perStage: { id: { active, queued, slots } }.
@@ -70,6 +82,43 @@
     if (!Array.isArray(log)) return;
     log.push(Object.assign({ w: week }, entry));
   }
+
+  // ---------- engine hooks: this year's best moments (25.0) ----------
+  const featsOf = function (state) { const f = state.stats && state.stats.feats; return live(f) ? f : null; };
+  const top = function (f, k, n) { if (n > f[k]) f[k] = n; };
+  // A Job finished Construction (once a week for each Job).
+  function onBuilt(state, jobId) {
+    const f = featsOf(state);
+    if (!f) return;
+    if (f.week.w !== state.week) f.week = { w: state.week, ids: [] };
+    if (f.week.ids.indexOf(jobId) < 0) f.week.ids.push(jobId);
+    top(f, 'built', f.week.ids.length);
+  }
+  // A Job cleared on this workday (0 to 4) of the week, not finished by an ability.
+  function onCleared(state, day) {
+    const f = featsOf(state), d = state.week + ':' + day;
+    if (!f) return;
+    if (f.today.d !== d) f.today = { d: d, n: 0 };
+    f.today.n++;
+    top(f, 'day', f.today.n);
+  }
+  function onRisky(state, won) { const f = featsOf(state); if (f) { f.run = won ? f.run + 1 : 0; top(f, 'risky', f.run); } }
+  function onMonth(state, clean) { const f = featsOf(state); if (f && clean) f.clean++; }
+  function onBank(state) { const f = featsOf(state); if (f) top(f, 'bank', Math.floor(state.bonusBank)); }
+  function onSpend(state, amount) { const f = featsOf(state); if (f) f[state.runComplete ? 'later' : 'spent'] += amount; }
+  function onGoldenFull(state) { const f = featsOf(state); if (f) f.golden++; }
+  function onRobots(state, n) { const f = featsOf(state); if (f) top(f, 'robots', n); }
+  // An ability was used; ids: the Jobs it reached. more: Jobs it reached later in the same use.
+  function onAbility(state, id, ids, more) {
+    const f = featsOf(state);
+    if (!f) return;
+    if (f.used.indexOf(id) < 0) f.used.push(id);
+    const list = f.reached[id] = more ? f.reached[id] || [] : [];
+    ids.forEach(function (x) { if (list.indexOf(x) < 0) list.push(x); });
+    top(f, 'reach', list.length);
+  }
+  // The next year's counters: the bank it starts with, and what was spent after the last year closed.
+  function nextFeats(state) { const f = featsOf(state); return newFeats(Math.floor(state.bonusBank), f ? f.later : 0); }
 
   // ---------- ui hooks (input) ----------
   // recent: a transient list of recent click times (not saved) used for the peak within any 1 real second.
@@ -203,7 +252,19 @@
       return n + s.cardsInEffect.filter(function (c) { const f = fam(c.familyId); return f && (f.kind ? f.kind === 'week' : f.duration !== 'permanent'); }).length;
     }, 0);
 
+    // 25.0, for the permanent record: the year's best moments, and the milestones' boards with every end reward (lit) or every
+    // unlock (built) owned.
+    let feats = NOT_TRACKED;
+    if (live(stats.feats)) { feats = { used: stats.feats.used.slice() }; FEATS.forEach(function (k) { feats[k] = stats.feats[k]; }); }
+    const boards = { lit: 0, built: 0 };
+    if (state.tree) E.tree.STAGES.forEach(function (st) {
+      const nodes = E.tree.nodes(st), own = function (n) { return E.tree.owned(state, n.id); };
+      if (nodes.filter(function (n) { return n.kind === 'end'; }).every(own)) boards.lit++;
+      if (nodes.every(own)) boards.built++;
+    });
+
     return {
+      feats: feats, boards: boards,
       // met: each closed month's own result, as month close recorded it (the same flags "Months met" counts); null while open.
       delivery: { raw: raw, bonus: bonus, base: base, met: cfg.months.map(function (m, i) { return state.monthResults[i] ? !!state.monthResults[i].met : null; }),
         monthsClosed: state.monthResults.length,
@@ -247,6 +308,10 @@
       if (!live(i) || !Array.isArray(i.perWeek) || i.perWeek.length !== config.months.length * config.weeksPerMonth ||
         !SOURCES.concat(['workMinutes', 'peakPerSecond', 'visibleMs', 'pauses']).every(function (k) { return typeof i[k] === 'number' && i[k] >= 0; })) return 'input stats are invalid';
     }
+    // A save made before 25.0 has them marked not tracked (save.js).
+    const f = stats.feats;
+    if (f !== NOT_TRACKED && !(live(f) && FEATS.concat(['later', 'run']).every(function (k) { return typeof f[k] === 'number' && f[k] >= 0; }) && Array.isArray(f.used) &&
+      live(f.week) && Array.isArray(f.week.ids) && live(f.today) && typeof f.today.n === 'number' && live(f.reached))) return 'the year\'s best moments are invalid';
     return null;
   }
 
@@ -254,5 +319,6 @@
   function optionsText(list) { return list.map(function (o) { return o === 'stage settings' ? 'edited slots or speeds' : o; }).join(', '); }
 
   return { SPEED_NAMES: SPEED_NAMES, speedKey: speedKey, optionsText: optionsText, NOT_TRACKED: NOT_TRACKED, SOURCES: SOURCES, create: create, notTracked: notTracked, onStep: onStep, onClock: onClock, onPerk: onPerk,
+    FEATS: FEATS, nextFeats: nextFeats, onBuilt: onBuilt, onCleared: onCleared, onRisky: onRisky, onMonth: onMonth, onBank: onBank, onSpend: onSpend, onGoldenFull: onGoldenFull, onRobots: onRobots, onAbility: onAbility,
     onFollowUp: onFollowUp, onVisible: onVisible, onPause: onPause, snapshot: snapshot, validate: validate };
 });

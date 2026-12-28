@@ -8,6 +8,7 @@
 //               abilities fired by their keys on Monday: Spare Crew (running), Pre-Submittal Meeting (armed), Forecast (recharging)
 //   24.0-first-mid-year.json  Release 24.0 as it was before its balance pass, the same week and keys (Spare Crew running, for a week then)
 //   24.0-spare-crew-mid-year.json  Release 24.0, the same week on Tuesday, with Spare Crew running
+//   24.0-year-2-mid-year.json  Release 24.0, seed 4, the middle of Week 7 of Year 2 (Year 1 won), with abilities and upgrades bought at every close
 //   22.0-holding-mid-year.json  The same as 22.0's with Steady Hand (level 2) and Next in Line, and no Check-In Radio (see gift below)
 // It takes that release's files out of git (into a temporary folder), opens the page in headless Firefox and plays it with
 // its own buttons and clock (a wall clock that runs quickly): the first card in every draft, Safe on every issue, no Follow
@@ -15,7 +16,7 @@
 //
 // A hand-test save should come from the page like this, not from the engine alone: the page has settings of its own.
 //
-// Usage: node tests/make-page-save.js <19.0|20.0|21.0|22.0|22.0-holding|22.0-abilities|23.0-abilities|24.0-first|24.0-spare-crew> [output file]   (needs Firefox, git and the full history; 2 to 4 minutes)
+// Usage: node tests/make-page-save.js <19.0|20.0|21.0|22.0|22.0-holding|22.0-abilities|23.0-abilities|24.0-first|24.0-spare-crew|24.0-year-2> [output file]   (needs Firefox, git and the full history; 2 to 4 minutes)
 'use strict';
 const fs = require('fs'), os = require('os'), path = require('path');
 const { execFileSync } = require('child_process');
@@ -42,7 +43,9 @@ const ROOT = path.join(__dirname, '..'), RELEASES = {
   // 24.0 before its abilities were balanced (never released): Spare Crew ran for a week, one growth value for every year.
   '24.0-first': { commit: 'd41076f', seed: 4, week: 14, gift: 200000, buy: ABILITIES, fire: 3 },
   // 24.0 as released, saved on Tuesday while Spare Crew runs (`at`: how far into the week).
-  '24.0-spare-crew': { commit: '5840460', seed: 4, week: 14, at: 0.25, gift: 200000, buy: ABILITIES, fire: 1 }
+  '24.0-spare-crew': { commit: '5840460', seed: 4, week: 14, at: 0.25, gift: 200000, buy: ABILITIES, fire: 1 },
+  // 24.0 as released, in Year 2 (`year`; for release 25.0: a Project begun before lengths goes on as Endless).
+  '24.0-year-2': { commit: '921ea79', seed: 4, year: 2, week: 7, gift: 200000, buy: ABILITIES.concat(['construction-tool-trailer', 'construction-foreman-calls', 'construction-second-crew-truck', 'construction-check-in-radio', 'construction-crew-app', 'permit-form-library', 'permit-status-calls', 'permit-second-permit-tech', 'permit-status-bot', 'ce-load-study-templates', 'ce-desk-follow-ups', 'ce-second-analyst']), fire: 1 }
 };
 const NAME = process.argv[2], R = RELEASES[NAME];
 if (!R) { console.error('Usage: node tests/make-page-save.js <' + Object.keys(RELEASES).join('|') + '> [output file]'); process.exit(1); }
@@ -60,11 +63,12 @@ async function main() {
     const pick = async (first, then) => { await click(first); await sleep(150); await click(then); };
     await page.goto(pathToFileURL(path.join(old, 'index.html')).href + '?seed=' + SEED);
     await sleep(1500);
-    await until(async () => { await click('start-newrun'); return page.js('!!window.idlePMState'); }, 'a new run');
+    // 25.0 and later: the length cards come first (Endless).
+    await until(async () => { if (await page.js(`(() => { const e = document.querySelector('[data-test="length-pick"][data-choice="0"]'); if (e) e.click(); return !!e; })()`)) await click('length-choose'); else await click('start-newrun'); return page.js('!!window.idlePMState'); }, 'a new run');
     // The page's clock, from an hour ago; __add is how much faster than real time it runs, in ms every 200 ms.
     await page.js('(() => { const real = Date.now.bind(Date); let off = -3600000; window.__add = 0; Date.now = () => real() + off; setInterval(() => { off += window.__add; }, 200); return 1; })()');
     const status = () => page.js(`(() => { const s = window.idlePMState, d = document.querySelector('[data-test="dialog"]');
-      return { week: s.week, phase: s.phase, share: s.simMs / window.IdlePM.engine.weekMs(s), issue: !!s.issue, screen: d && d.offsetParent !== null ? d.dataset.testScreen : null }; })()`);
+      return { year: s.year, week: s.week, phase: s.phase, share: s.simMs / window.IdlePM.engine.weekMs(s), issue: !!s.issue, screen: d && d.offsetParent !== null ? d.dataset.testScreen : null }; })()`);
     const ANSWERS = { opening: ['opening-pick', 'opening-take'], issue: ['issue-safe', 'issue-confirm'], draft: ['draft-pick', 'draft-take'], replace: ['replace-pick', 'replace-confirm'] };
     const BUTTONS = { 'issue-result': 'issue-result-continue', 'week-ready': 'report-start', tree: 'tree-back', recap: 'recap-continue' };
     // The tech tree at a quarter close: select the next unlock on the map, press the buy button while it can be bought.
@@ -87,20 +91,20 @@ async function main() {
       }
     };
     for (let i = 0; ; i++) {
-      if (i > 5000) throw new Error('Week ' + WEEK + ' never came');
-      const s = await status(), runs = s.phase === 'running' && !s.screen && !s.issue;
-      if (runs && s.week === WEEK && s.share >= (R.at || 0.5)) break;
-      while (runs && s.week === WEEK && fired < (R.fire || 0)) {
+      if (i > 9000) throw new Error('Week ' + WEEK + ' never came');
+      const s = await status(), runs = s.phase === 'running' && !s.screen && !s.issue, there = s.week === WEEK && s.year === (R.year || 1);
+      if (runs && there && s.share >= (R.at || 0.5)) break;
+      while (runs && there && fired < (R.fire || 0)) {
         await page.js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: '${++fired}', bubbles: true }))`);
         await sleep(300);
         await until(() => page.js(`!document.querySelector('[data-test="ability-fx"]')`), 'the effect to end'); // 24.0: the week stands still for it
         console.log('key ' + fired + ': ' + await page.js(`document.querySelectorAll('[data-test="ability-slot"]')[${fired - 1}].getAttribute('aria-label')`));
       }
-      await page.js('window.__add = ' + (!runs ? 0 : s.week === WEEK ? 1500 : 7000));
+      await page.js('window.__add = ' + (!runs ? 0 : there ? 1500 : 7000));
       if (s.screen === 'issue') await click('issue-covered');
       if (s.screen === 'tree' && wanted.length && shopped !== s.week) await shop(s.week);
       if (ANSWERS[s.screen]) await pick(...ANSWERS[s.screen]);
-      else if (BUTTONS[s.screen]) await click(BUTTONS[s.screen]);
+      else if (BUTTONS[s.screen]) { if (!(await click(BUTTONS[s.screen])) && s.screen === 'recap' && !(await click('recap-next-year')) && await page.js('!!document.querySelector(\'[data-test="project-ended"]\')')) throw new Error('Year ' + s.year + ' was missed'); }
       else if (!s.screen && s.phase === 'ready') await click('main-action');
       await sleep(150);
     }
@@ -114,7 +118,7 @@ async function main() {
     fs.mkdirSync(path.dirname(out), { recursive: true });
     fs.copyFileSync(path.join(context.downloadDir, file), out);
     const save = JSON.parse(fs.readFileSync(out, 'utf8'));
-    console.log(path.basename(out) + ': build ' + save.build + ', version ' + save.version + ', seed ' + save.run.seed + ', Week ' + save.state.week + ', paused ' + save.state.paused);
+    console.log(path.basename(out) + ': build ' + save.build + ', version ' + save.version + ', seed ' + save.run.seed + ', Year ' + save.state.year + ', Week ' + save.state.week + ', paused ' + save.state.paused);
   } finally {
     await browser.close();
     fs.rmSync(old, { recursive: true, force: true });

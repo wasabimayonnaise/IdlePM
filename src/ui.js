@@ -11,10 +11,10 @@
     start: function (ms) { if (state) E.standStill(state, ms, Date.now()); }, over: function () { if (state) { E.goOn(state, Date.now()); render(); } } });
   const SH = PM.sheet;
   const SV = PM.save;
-  const ST = PM.stats, H = PM.history, SU = PM.statsui;
+  const ST = PM.stats, H = PM.history, SU = PM.statsui, PJ = PM.projects, REC = PM.record;
 
   // ---------- address-bar options ----------
-  // ?seed=N picks the master seed (like typing it in New Run). The test options below also change the rules, so a run
+  // ?seed=N picks the master seed (like typing it in New Project). The test options below also change the rules, so a run
   // that uses them is recorded as "custom settings".
   const params = new URLSearchParams(location.search);
   const url = { seeds: {}, custom: [], warnings: [] };
@@ -63,7 +63,8 @@
   });
 
   // A new run: the master seed derives every random stream exactly as ?seed=N does; per-stream options still override.
-  function createRun(seed, seedSource) {
+  // length: the Project's (projects.js); it changes nothing in the engine.
+  function createRun(seed, seedSource, length) {
     const config = JSON.parse(JSON.stringify(PM.config));
     if (url.issueChance !== undefined) config.issues.chance = url.issueChance;
     if (url.pool) config.testPool = url.pool;
@@ -73,7 +74,7 @@
     const opts = { seed: seed, seeds: Object.assign({}, url.seeds) };
     if (url.weekSeconds) opts.weekSeconds = url.weekSeconds;
     return { state: E.newRun(config, opts), run: { id: 'run-' + Date.now().toString(36) + '-' + SV.randomSeed().toString(36), build: SV.BUILD, seed: seed,
-      seedSource: seedSource, custom: url.custom.length > 0, customOptions: url.custom.slice(), startedAt: new Date().toISOString() } };
+      seedSource: seedSource, custom: url.custom.length > 0, customOptions: url.custom.slice(), startedAt: new Date().toISOString(), length: length || 0 } };
   }
 
   let state = null; // the live run (null on the start screen)
@@ -2117,6 +2118,7 @@
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { fitDetail(document.querySelector('#dialog .choice-detail')); });
   function selectChoice(card, focus) {
     choiceSel = card.dataset.choice;
+    if (screen && screen.mode === 'lengths') screen.length = Number(choiceSel); // kept through Back and Cancel
     // Phone (15.1): the details box is what a tap is for, so the focus does not scroll back to the card (applyChoice
     // brings the box into view).
     if (focus) card.focus({ preventScroll: isPhone() });
@@ -2124,6 +2126,7 @@
   }
   function confirmChoice() {
     const mode = overlayMode();
+    if (mode === 'lengths') { if (choiceSel !== null) chooseLength(Number(choiceSel)); return; }
     if (!state || choiceSel === null) return;
     const v = choiceSel;
     message = '';
@@ -2490,14 +2493,14 @@
     }
     if (mode === 'opening') {
       const later = (state.year || 1) > 1;
-      return { id: 'opening', label: 'Starting perk · once per year', title: later ? 'Year ' + state.year + ': pick your starting perk' : 'Pick your starting perk', counter: counter('Perks', state.equipped.length + ' / ' + maxPerks),
+      return { id: 'opening', label: PJ.runLabel(run) + ' · starting perk, once per year', title: later ? 'Year ' + state.year + ': pick your starting perk' : 'Pick your starting perk', counter: counter('Perks', state.equipped.length + ' / ' + maxPerks),
         body: '<p class="pf-intro">' + (later ? 'Your perks were reset for Year ' + state.year + '; your tokens, bonus bank and unfinished Jobs carried over. ' : '') +
           'Choose one permanent perk before January Week 1. It equips immediately; the clock does not start until you press Start January Week 1.</p>' +
           choicesHtml('Starting perks', state.opening.offered.map(function (c, i) { return cardFace(c, { value: i, hook: 'opening-pick', action: 'Take ' + E.describeCard(state, c).name, slot: 'permanent' }); }).join(''),
             'face-grid offers' + (state.opening.offered.length >= 4 ? ' wide' : '') + (state.opening.offered.length >= 5 ? ' many' : ''), true, ' style="--n:' + state.opening.offered.length + ';--cap:' + (state.opening.offered.length >= 5 ? 184 : state.opening.offered.length === 4 ? 232 : 208) + 'px"') +
           '<p class="meta pf-foot">' + seedLine() + '</p>',
-        // A new seed would replace the whole Project, so it is only offered before Year 1 (New Run in the Menu still is).
-        secondary: later ? [] : [secBtn('data-test="opening-newrun" data-sv="newrun"', 'Start with a different seed')],
+        // 25.0: before Year 1, back to the length cards.
+        secondary: later ? [] : [secBtn('data-test="opening-back" data-sv="opening-back"', 'Back')],
         primary: confirmBtn('opening-take', 'Select a perk') };
     }
     if (mode === 'draft' || mode === 'week-ready') {
@@ -2609,31 +2612,37 @@
       }
       const year = E.fiscalYearView(state);
       const met = state.monthResults.filter(function (x) { return x.met; }).length;
-      const spec = { id: 'recap', label: 'Year result', title: 'Year ' + year.year + ' closed', counter: counter('Months met', met + ' / ' + state.monthResults.length) };
+      // 25.0: the Project's years on the milestone line. A Project's last year passed completes it; it can go on as Endless.
+      const len = PJ.goal(run), out = PJ.outcome(run, year.year, year.won), passed = year.won ? year.year : year.year - 1;
+      const spec = { id: 'recap', label: PJ.runLabel(run) + ' · year result', title: out === 'complete' ? 'Project complete' : out === 'passed' ? 'Year ' + year.year + ' complete' : !len && passed ? 'You lasted ' + PJ.years(passed) : 'The Project ends in Year ' + year.year,
+        counter: counter('Years passed', len ? passed + ' / ' + len : String(passed)) };
+      const route = '<div class="year-route" data-test="year-route" data-outcome="' + out + '" role="img" aria-label="' + esc('Years passed: ' + passed + (len ? ' of ' + len : '') + (year.won ? '' : '. Year ' + year.year + ' missed') + '.') + '">' +
+        PJ.route(len, { w: 480, h: 64, r: 17, done: passed, lost: year.won ? null : year.year }) + '</div>';
       const cell = function (label, value) { return '<span><span class="label">' + label + '</span>' + value + '</span>'; };
       const g = state.config.years, pct = function (x) { return Math.round((x - 1) * 1000) / 10 + '%'; };
       // A won year offers the next one (goal growth from config.years); a missed year ends the Project.
       const next = year.won
-        ? '<div class="next-year" data-test="next-year"><h3>Year ' + (year.year + 1) + '</h3>' +
+        ? '<div class="next-year" data-test="next-year">' + (out === 'complete' ? '<p data-test="project-complete">Finish here, or <b>keep this Project going as Endless</b> with the same tech tree and bonus bank. It stays completed either way.</p>' : '') +
+          '<h3>Year ' + (year.year + 1) + '</h3>' +
           '<p>Goal: <b class="gold" data-test="next-year-goal">' + fmt(year.nextGoal) + '</b> raw passings <span class="meta">(' + fmt(year.target) + ' × ' + g.goalGrowth +
           ', rounded to ' + g.roundTo + ')</span></p>' +
           '<p data-test="next-year-jobs">More work comes in too: ' + pct(g.jobsGrowth) + ' more scheduled Jobs than this year, with ' + pct(E.growthInto(state, year.year + 1)) + ' more passings in all.</p>' +
           '<p>The twelve monthly goals grow by the same factor. Your bonus bank (<b>' + fmt(state.bonusBank) + '</b>), tokens and unfinished Jobs carry over. ' +
           '<b>Perks reset:</b> every equipped card is cleared, and an opening draft follows, as before Year 1.</p></div>'
-        : '<p data-test="project-ended"><b>A missed year ends the Project.</b> A new run starts again at Year 1 with the base goals and an empty bonus bank.</p>';
+        : '<p data-test="project-ended"><b>A missed year ends the Project.</b>' + (run.kept && run.length ? ' It stays completed as a ' + PJ.label(run.length) + '.' : '') + ' A New Project starts again at Year 1 with the base goals and an empty bonus bank.</p>';
       return tabbed(Object.assign(spec, {
-        body: '<div class="month-banner year ' + (year.won ? 'met' : 'missed') + '" data-test="year-result"><div class="mb-row"><span class="mb-badge">' +
+        body: route + '<div class="month-banner year ' + (year.won ? 'met' : 'missed') + '" data-test="year-result"><div class="mb-row"><span class="mb-badge">' +
           (year.won ? 'ANNUAL GOAL MET ' + icon('check') : 'ANNUAL GOAL MISSED ' + icon('cross')) + '</span><span class="mb-text">' + fmt(year.raw) + ' / ' + fmt(year.target) + ' raw passings' +
           (year.remaining ? ' · short by ' + fmt(year.remaining) : '') + '</span></div></div>' +
           '<div class="strip" data-test="report-strip">' + cell('Months met', '<b>' + met + '</b><small>of ' + state.monthResults.length + '</small>') + cell('Annual raw', '<b class="gold">' + fmt(state.runTotals.rawPassings) + '</b>') +
           cell('Bonus this year', '<b>' + fmt(state.runTotals.bonusPassings) + '</b>') + cell('Bonus bank', '<b>' + fmt(state.bonusBank) + '</b>') + '</div>' +
           monthBanner(r, index, true) + next +
           '<p class="meta">' + seedLine() + '</p>',
-        secondary: [secBtn('data-test="recap-view-board" data-hide-recap="1" data-esc', 'View board'), secBtn('data-test="recap-newrun" data-sv="newrun"', 'New run')],
-        tools: [secBtn('data-test="recap-export" data-sv="export"', 'Export backup')].concat(year.won ? [secBtn('data-test="recap-year-stats" data-sv="year-stats"', 'Year stats'),
-          secBtn('data-test="recap-tree" data-sv="tree"', 'Tech tree')] : []),
-        primary: year.won ? primaryBtn('data-test="recap-next-year" data-next-year="1"', 'Start Year ' + (year.year + 1))
-          : primaryBtn('data-test="recap-year-stats" data-sv="year-stats"', 'View year stats') }), tabs,
+        secondary: [secBtn('data-test="recap-view-board" data-hide-recap="1" data-esc', 'View board'), year.won ? secBtn('data-test="recap-newrun" data-sv="newrun"', 'New Project') : secBtn('data-test="recap-same" data-sv="same-again"', 'Same choices again')],
+        tools: [secBtn('data-test="recap-export" data-sv="export"', 'Export backup'), secBtn('data-test="recap-year-stats" data-sv="year-stats"', 'Year stats')]
+          .concat(year.won ? [secBtn('data-test="recap-tree" data-sv="tree"', 'Tech tree')] : []),
+        primary: year.won ? primaryBtn('data-test="recap-next-year" data-next-year="1"', out === 'complete' ? 'Keep going' : 'Start Year ' + (year.year + 1))
+          : primaryBtn('data-test="recap-newrun" data-sv="newrun"', 'New Project') }), tabs,
         { breakdown: '<div class="view-panel" data-test="breakdown-view" tabindex="0"><h3>Months</h3>' + monthsTable() + weekStats + pushed + '</div>', issues: issuesView(last) });
     }
     return null;
@@ -2757,7 +2766,7 @@
   function drawOverlay() {
     const mode = overlayMode();
     // The start screen (17.1) is its own layer, not a popup: on top, or under a popup opened from it (Stats, History,
-    // New Run, a confirmation), which closes back to it.
+    // New Project, a confirmation), which closes back to it.
     renderStart(startUnder(), mode === 'start');
     if (mode === 'start') {
       $('app').inert = true;
@@ -2779,7 +2788,7 @@
     if (mode) dlg.setAttribute('data-test-screen', mode); else dlg.removeAttribute('data-test-screen');
     if (!mode) { overlay.hidden = true; dlg.innerHTML = ''; choiceKey = ''; choiceSel = null; reportView = 'cards'; return; }
     if (screen) {
-      choiceKey = ''; choiceSel = null;
+      choiceKey = ''; choiceSel = screen.mode === 'lengths' && screen.length !== null ? String(screen.length) : null;
       // The phone tree's map scrolls in its own area: a new selection on the same tab keeps its place.
       const mw = dlg.querySelector('.tt-mapwrap'), mwKey = mw && screen.mode === 'tree' ? dlg.querySelector('#tt-panel').getAttribute('aria-labelledby') : null, mwTop = mw ? mw.scrollTop : 0;
       dlg.innerHTML = popupHtml(screenPopup(screen));
@@ -2787,6 +2796,7 @@
       if (mwKey) { const m2 = dlg.querySelector('.tt-mapwrap'), p2 = dlg.querySelector('#tt-panel'); if (m2 && p2 && p2.getAttribute('aria-labelledby') === mwKey) m2.scrollTop = mwTop; }
       renderRunStatus();
       overlay.hidden = false;
+      if (screen.mode === 'lengths') { applyChoice(); dlg.focus(); return; } // as the other choice popups: focus on the frame
       const af = dlg.querySelector('[data-autofocus]') || dlg.querySelector('[data-test-primary]:not(:disabled)') || dlg.querySelector('button:not(:disabled)') || dlg;
       // A tree unlock selected by a click or tap keeps focus without the keyboard ring (Firefox would show it after a redraw).
       if (!lastInputKey && af.classList && af.classList.contains('tt-node')) af.focus({ focusVisible: false }); else af.focus();
@@ -2820,6 +2830,7 @@
     const d = t.dataset;
     if (d.sv !== undefined) { screenAction(d.sv, t); return; }
     if (d.run !== undefined) { runAction(d.run); return; }
+    if (screen && screen.mode === 'lengths') { if (d.choice !== undefined) selectChoice(t, true); else if (d.confirm !== undefined) confirmChoice(); return; }
     if (!state || screen) return;
     if (d.accept !== undefined) { acceptHeld(); return; }
     if (d.useAbility !== undefined) { useHeld(); return; }
@@ -4025,6 +4036,9 @@
   let clickWindow = [], lastTickAt = Date.now(); // transient input state for stats (not saved)
   // Game history (history.js): kept in memory and written under idlepm:history by the tab in control only.
   let history = [], historyDirty = false, lastHistoryKey = null;
+  // The permanent record (25.0, record.js): in memory, and written under idlepm:record by the tab in control only, always
+  // together with what is stored there by then. recordTold: a damaged one has been reported.
+  let record = REC.empty(), recordDirty = false, recordTold = false;
   function uiView() {
     return { reportMinimized: reportMinimized, recapHidden: recapHidden, view: replaceOffer !== null ? 'replace' : upgradeView ? 'upgrade' : null,
       replaceOffer: replaceOffer, upgradeSel: upgradeSel, treeSeen: treeSeen };
@@ -4049,6 +4063,7 @@
     if (!state || passive || unloading) return;
     if (state.phase === 'running') E.syncClock(state, now);
     updateHistory(now, forceHistory);
+    updateRecord(now);
     lastSaveKey = key || transitionKey();
     lastSaveAt = now;
     if (!store.isAvailable()) return;
@@ -4057,6 +4072,7 @@
       saveStatus = { ok: true, at: now, error: null };
       if (saveNoticeKind === 'failed') hideSaveNotice();
       persistHistory();
+      persistRecord();
     } else if (r.reason === 'lost') loseControl(r.owner);
     else {
       saveStatus = { ok: false, at: now, error: r.error };
@@ -4089,28 +4105,61 @@
     history = hp.entries;
     if (!hp.ok) showSaveNotice('history-damaged', 'Part of the saved game history could not be read (' + hp.reason + '). The readable games are kept, and the damaged data has been set aside so you can export it.');
   }
+  // The permanent record: this year's moments as they happen, and its row once it has ended (never twice, never replaced).
+  function updateRecord(now) {
+    if (!state || passive || run.custom) return;
+    const iso = new Date(now).toISOString();
+    let next = REC.note(record, run, state.year || 1, REC.reached(state, PM.tree), iso);
+    if (state.runComplete && !REC.has(next, run.id)) next = REC.add(next, REC.row(H.entry(state, run, 'finished', iso)));
+    if (next !== record) { record = next; recordDirty = true; }
+  }
+  // Read what is stored into this tab's record. Without one (an update from before 25.0) it is filled from the history, once.
+  function reloadRecord() {
+    if (!store.isAvailable()) return;
+    const p = REC.load(store.readRecord(), function (text) { store.keepDamagedRecord(text); }, new Date().toISOString());
+    const was = record;
+    record = REC.merge(p.record, record);
+    if (record !== p.record || !p.ok) recordDirty = true;
+    if (!p.present || !p.ok) { record = REC.merge(record, REC.fromHistory(history)); recordDirty = true; }
+    if (!p.ok && !recordTold) {
+      recordTold = true;
+      showSaveNotice('record-damaged', 'Part of the permanent record could not be read (' + p.reason + '). The readable years are kept, with those the game history still has, and the damaged data has been set aside so you can export it.');
+    }
+    return was;
+  }
+  function persistRecord() {
+    if (!recordDirty || passive || unloading || !store.isAvailable()) return;
+    reloadRecord();
+    const r = store.writeRecord(JSON.stringify(REC.section(record)));
+    if (r.ok) recordDirty = false;
+    else if (r.reason === 'lost') loseControl(r.owner);
+    else showSaveNotice('failed', 'Saving the permanent record failed (' + (r.error || 'unknown error') + '). The run itself is unaffected; Export backup includes the record.');
+  }
   // Start the next year of a won Project. The finished year keeps its own history entry (Finished, with that year's stats);
   // the new year is a new entry under the same Project (run.projectId), so each year shows in the history and records.
   function startNextYear(now) {
     const iso = new Date(now).toISOString();
     const done = H.entry(state, run, 'finished', iso);
+    updateRecord(now);
+    const complete = state.runComplete && PJ.outcome(run, state.year || 1, E.fiscalYearView(state).won) === 'complete';
     const r = E.startNextYear(state);
     if (!r.ok) { message = r.reason; return; }
     history = H.upsert(history, done);
     const project = run.projectId || run.id;
-    run = Object.assign({}, run, { projectId: project, id: project + '-y' + state.year, startedAt: iso });
+    run = Object.assign({}, run, { projectId: project, id: project + '-y' + state.year, startedAt: iso }, complete ? { kept: true } : null); // kept going: Endless from here on, and completed for good
     historyDirty = true; lastHistoryKey = null;
     recapHidden = false; reportMinimized = false; reportView = 'cards';
     message = 'Year ' + state.year + ' starts: goal ' + fmt(r.goal) + ' raw passings.';
     updateHistory(now, true);
   }
-  // The run being replaced by New Run or an import: Abandoned if it was played (Finished stays Finished); a run still at
+  // The run being replaced by a New Project or an import: Abandoned if it was played (Finished stays Finished); a run still at
   // the opening pick was never played, so its entry is removed. The run in this tab, else the saved run on the start screen.
   function retireCurrent(nextId, now) {
     let cur = null;
     if (state && !passive) cur = { state: state, run: run };
     else if (!state && saved && saved.parsed.ok) cur = SV.loadEnvelope(saved.parsed.envelope, 0);
     if (!cur || cur.run.id === nextId) return;
+    if (state) updateRecord(now);
     history = H.hasProgress(cur.state)
       ? H.upsert(history, H.entry(cur.state, cur.run, cur.state.runComplete ? 'finished' : 'abandoned', new Date(now).toISOString()))
       : H.remove(history, cur.run.id);
@@ -4129,6 +4178,7 @@
     // Keep the start screen's Saved run current (17.1: and the board behind it), even with a popup open over it.
     if (ev.key === SV.KEYS.run && !state && startUnder()) { readSaved(); drawBackdrop(); renderOverlay(); }
     if (ev.key === SV.KEYS.history && !state && startUnder() && store.isAvailable()) { reloadHistory(); renderOverlay(); } // its Last run
+    if (ev.key === SV.KEYS.record && !state && startUnder() && store.isAvailable()) { reloadRecord(); renderOverlay(); } // the best results on the length cards
   });
 
   // Another tab took control of the run: stop the clock, stop saving, and say which tab is in control.
@@ -4149,6 +4199,7 @@
     // Storage problems always offer a backup (the run starts right after the page-load notice); other notices do not.
     n.innerHTML = '<span>' + esc(text) + '</span>' + (kind === 'unavailable' || kind === 'failed' ? '<button class="mini" data-notice-export>Export backup</button>' : '') +
       (kind === 'history-damaged' ? '<button class="mini" data-notice-damaged>Export damaged history</button>' : '') +
+      (kind === 'record-damaged' ? '<button class="mini" data-notice-damaged-record>Export damaged record</button>' : '') +
       '<button class="mini" data-notice-dismiss>Dismiss</button>';
     n.hidden = false;
   }
@@ -4156,6 +4207,7 @@
   $('save-notice').addEventListener('click', function (ev) {
     if (ev.target.closest('[data-notice-export]')) exportBackup();
     if (ev.target.closest('[data-notice-damaged]')) { const t = store.readDamagedHistory(); if (t) download('idle-pm-damaged-history.json', t); }
+    if (ev.target.closest('[data-notice-damaged-record]')) { const t = store.readDamagedRecord(); if (t) download('idle-pm-damaged-record.json', t); }
     if (ev.target.closest('[data-notice-dismiss]')) hideSaveNotice();
   });
 
@@ -4199,7 +4251,7 @@
   }
 
   // ---------- run panel ----------
-  function seedSourceText(src) { return src === 'chosen' ? 'chosen in New run' : src === 'url' ? 'from the address bar' : 'random'; }
+  function seedSourceText(src) { return src === 'chosen' ? 'chosen in New Project' : src === 'url' ? 'from the address bar' : 'random'; }
   function seedLine() { return 'Run seed <b>' + run.seed + '</b> (' + seedSourceText(run.seedSource) + ').'; }
   function customText(r) { return r.custom ? 'Custom settings: ' + PM.stats.optionsText(r.customOptions) + '.' : 'Standard settings.'; }
   // The Menu's "Run and backup" tab.
@@ -4208,20 +4260,20 @@
     if (!state) {
       const sum = savedSummary();
       return '<p>Idle PM <b>Build ' + esc(SV.BUILD) + '</b>. No run is open.</p>' +
-        '<p data-test="run-saved">' + (sum ? 'Saved run: <b>' + esc(sum.label) + '</b> (seed ' + sum.seed + '). It is not changed until you continue it, start a new run or load a backup.'
+        '<p data-test="run-saved">' + (sum ? 'Saved run: <b>' + esc(sum.label) + '</b> (seed ' + sum.seed + '). It is not changed until you continue it, start a New Project or load a backup.'
           : saved ? 'The saved run can\'t be loaded.' : 'No saved run in this browser.') + '</p>' +
-        '<p class="meta">Year results and Settings belong to a run: press Continue or New run on the start screen first.</p>' +
+        '<p class="meta">Year results and Settings belong to a run: press Continue or New Project on the start screen first.</p>' +
         '<div class="row-actions"><button class="ghost" data-test="run-export" data-run="export"' + (sum ? '' : ' disabled') + '>Export backup</button><button class="ghost" data-test="run-import" data-run="import">Import backup</button>' +
-        '<button class="ghost" data-test="run-newrun" data-run="newrun">New run</button><button class="ghost" data-test="run-history" data-run="history">Game history</button></div>';
+        '<button class="ghost" data-test="run-newrun" data-run="newrun">New Project</button><button class="ghost" data-test="run-history" data-run="history">Game history</button></div>';
     }
-    return '<p>Idle PM <b>Build ' + esc(SV.BUILD) + '</b>. This run started in Build ' + esc(run.build || 'unknown') + '.</p>' +
-      '<p>' + seedLine() + ' Replay it with the same seed in <b>New run</b>. ' + esc(customText(run)) + '</p>' +
+    return '<p>Idle PM <b>Build ' + esc(SV.BUILD) + '</b>. This run started in Build ' + esc(run.build || 'unknown') + '. <span data-test="run-length">' + esc(PJ.fullLabel(run)) + '.</span></p>' +
+      '<p>' + seedLine() + ' Replay it with the same seed in <b>New Project</b>. ' + esc(customText(run)) + '</p>' +
       '<p>Autosave: <span id="run-status"></span></p>' +
       '<p class="meta">Saves in this browser at every step (start, pause, issue, report, draft) and every ' + (SV.CHECKPOINT_MS / 1000) + ' s while a week runs. ' +
       'Reloading or closing the tab saves first. If the browser crashes, a running week loses at most its last ' + (SV.CHECKPOINT_MS / 1000) + ' s. ' +
       'A running week always comes back paused.</p>' +
       '<div class="row-actions"><button class="ghost" data-test="run-export" data-run="export">Export backup</button><button class="ghost" data-test="run-import" data-run="import">Import backup</button>' +
-      '<button class="ghost" data-test="run-newrun" data-run="newrun">New run</button><button class="ghost" data-test="run-history" data-run="history">Game history</button></div>';
+      '<button class="ghost" data-test="run-newrun" data-run="newrun">New Project</button><button class="ghost" data-test="run-history" data-run="history">Game history</button></div>';
   }
   function clockText(ms) { return new Date(ms).toLocaleTimeString(); }
   function renderRunStatus() {
@@ -4251,13 +4303,15 @@
   // Backups carry the game history too.
   function exportBackup() {
     if (state) {
-      if (!passive) { if (state.phase === 'running') E.syncClock(state, Date.now()); updateHistory(Date.now(), true); persistHistory(); }
-      download(SV.backupFileName(state, run), SV.stringify(SV.makeSave(state, run, uiView(), undefined, history)));
+      if (!passive) { if (state.phase === 'running') E.syncClock(state, Date.now()); updateHistory(Date.now(), true); updateRecord(Date.now()); persistHistory(); persistRecord(); }
+      download(SV.backupFileName(state, run), SV.stringify(SV.makeSave(state, run, uiView(), undefined, history, record)));
     } else if (saved && saved.parsed.ok) {
       const L = SV.loadEnvelope(saved.parsed.envelope, 0);
       reloadHistory();
       const env = JSON.parse(saved.text);
       env.history = H.section(history);
+      reloadRecord();
+      env.record = REC.section(record);
       download(SV.backupFileName(L.state, L.run), JSON.stringify(env));
     }
   }
@@ -4269,8 +4323,8 @@
       const p = SV.parseSave(text);
       if (!p.ok) { importFailed(file.name, p.reason); return; }
       const replacing = state ? !passive : saved && saved.parsed.ok;
-      if (replacing || (saved && !saved.parsed.ok)) setScreen({ mode: 'confirm-import', env: p.envelope, hist: p.history, file: file.name, back: screen });
-      else importRun(p.envelope, p.history);
+      if (replacing || (saved && !saved.parsed.ok)) setScreen({ mode: 'confirm-import', env: p.envelope, hist: p.history, rec: p.record, file: file.name, back: screen });
+      else importRun(p.envelope, p.history, p.record);
     }, function (e) { importFailed(file.name, 'The file could not be read (' + (e && e.message) + ').'); });
   });
   function importFailed(name, reason) {
@@ -4280,7 +4334,7 @@
     else showSaveNotice('import', text);
   }
 
-  // ---------- start screen, New Run, confirmations, tab conflicts ----------
+  // ---------- start screen, New Project, confirmations, tab conflicts ----------
   let screen = null, screenRev = 0;
   let saved = null; // { text, parsed } of the save found in storage
   function setScreen(sc) { screen = sc; screenRev++; render(); }
@@ -4321,13 +4375,13 @@
       fmt(sum.rawPassings) + ' raw passings so far &middot; bonus bank ' + fmt(sum.bonusBank) + ' &middot; saved ' + esc(new Date(sum.savedAt).toLocaleString()) + ' &middot; started in Build ' + esc(sum.build) + '</p>' +
       (sum.custom ? '<p class="meta">Custom settings: ' + esc(PM.stats.optionsText(sum.customOptions)) + '</p>' : '') + '</div>';
   }
-  // New Run, confirmations, the other-tab notice, stats, history and the Menu: frame specs for popupHtml(). (The start
+  // New Project, confirmations, the other-tab notice, stats, history and the Menu: frame specs for popupHtml(). (The start
   // screen is its own layer since 17.1: see "the start screen" below.)
   function screenPopup(sc) {
     const err = sc.error ? '<p class="form-error" role="alert">' + esc(sc.error) + '</p>' : '';
     const back = sc.back ? 'Back' : 'Close';
     if (sc.mode === 'newrun') {
-      return { id: 'newrun', label: 'New run', title: 'New run',
+      return { id: 'newrun', label: 'New Project', title: 'New Project',
         body: '<form class="seed-form" id="seed-form" data-newrun novalidate>' +
           '<label for="seed-input">Seed (optional)<input id="seed-input" data-test="seed-input" name="seed" inputmode="numeric" autocomplete="off" spellcheck="false" data-autofocus value="' +
           esc(sc.value || '') + '"' + (sc.error ? ' aria-invalid="true" aria-describedby="seed-error"' : '') + '></label>' +
@@ -4335,13 +4389,20 @@
           '<p class="meta">Leave blank for a random seed. A whole number from 0 to ' + SV.SEED_MAX.toLocaleString() + '. The same seed and the same choices replay the same run.</p>' +
           (url.custom.length ? '<p class="meta">Address-bar test options apply to this run (' + esc(url.custom.join(', ')) + '), so it is recorded as using custom settings.</p>' : '') + '</form>',
         secondary: [secBtn('data-test="dialog-back" data-sv="back" data-esc', 'Back')],
-        primary: '<button type="submit" form="seed-form" class="pf-primary" data-test="newrun-submit" data-test-primary>Start new run</button>' };
+        primary: '<button type="submit" form="seed-form" class="pf-primary" data-test="newrun-submit" data-test-primary>Next: its length</button>' };
+    }
+    if (sc.mode === 'lengths') {
+      return { id: 'lengths', label: 'New Project', title: 'How long is this Project?', counter: counter('Seed', sc.seed === null ? 'RANDOM' : String(sc.seed)),
+        body: '<p class="pf-intro">The tech tree and your bonus carry over from year to year until the Project ends.</p>' +
+          choicesHtml('Project length', PJ.LENGTHS.map(lengthCard).join(''), 'face-grid offers wide len-grid', true, ' style="--n:4;--cap:232px"'),
+        secondary: [secBtn('data-test="dialog-back" data-sv="back" data-esc', 'Back')],
+        primary: confirmBtn('length-choose', 'Select a length') };
     }
     if (sc.mode === 'confirm-new' || sc.mode === 'confirm-import') {
       const cur = state && !passive ? { label: SV.phaseLabel(state), seed: run.seed } : savedSummary();
       const what = cur ? '<b>' + esc(cur.label) + '</b> (seed ' + cur.seed + ')' : 'the unreadable saved run';
       const body = sc.mode === 'confirm-new'
-        ? '<p>Starting a new run ' + (sc.seed === null ? 'with a random seed' : 'with seed <b>' + sc.seed + '</b>') + ' replaces ' + what + '. This cannot be undone unless you export a backup first.</p>'
+        ? '<p>Starting a new <b>' + esc(PJ.label(sc.length)) + '</b> ' + (sc.seed === null ? 'with a random seed' : 'with seed <b>' + sc.seed + '</b>') + ' replaces ' + what + '. This cannot be undone unless you export a backup first.</p>'
         : '<p>' + esc(sc.file) + ' contains:</p>' + summaryHtml(SV.summarize(sc.env)) + '<p>Loading it replaces ' + what + '. Export a backup first if you want to keep it.</p>' +
           (!state && ownerWatch && ownerWatch.owner ? '<p class="warn-line">' + esc(ownerText(true)) + ' Loading here takes control; the other tab stops and stops saving.</p>' : '');
       return { id: sc.mode, label: 'Confirm', title: sc.mode === 'confirm-new' ? 'Replace your run?' : 'Load this backup?', body: err + body,
@@ -4372,6 +4433,17 @@
     if (sc.mode === 'menu') return menuPopup(sc);
     return { id: 'none', label: '', title: '', body: '' };
   }
+  // One length as a card: the perk cards' own parts (cardFace), its years on the milestone line, its best result at the foot.
+  function lengthCard(l) {
+    const mark = l.years ? String(l.years) : '∞', best = REC.best(record, l.years);
+    return '<button type="button" class="pcard len-card r-' + l.tier + '" role="radio" aria-checked="false" tabindex="-1" data-test="length-pick" data-choice="' + l.years + '" data-action="Choose ' + esc(l.name) + '" style="--tilt:' + l.tilt + 'deg"' +
+      ' aria-label="' + esc(l.name + '. ' + l.level + '. ' + l.text + ' Best result: ' + best.text + '.') + '">' + SH.cardFrame('length:' + l.years) +
+      '<span class="pc-top"><span class="ix"><span class="ix-l">' + mark + '</span></span><span class="pc-stage label">' + esc(l.level) + '</span></span>' +
+      '<span class="pc-win">' + PJ.route(l.years, { r: l.years === 5 ? 11 : 13 }) + '</span>' +
+      '<span class="pc-mid"><span class="pc-name">' + esc(l.name) + '</span><span class="pc-eff">' + esc(l.text) + '</span></span>' +
+      '<span class="pc-ft"><span class="label">Best</span><span class="fv" data-test="length-best">' + esc(best.text) + '</span><span class="ix-l ix2" aria-hidden="true">' + mark + '</span></span>' +
+      '<span class="selt" data-test="selected-tab" aria-hidden="true">Selected</span></button>';
+  }
   // Tabs at the top of the body (role tablist; arrows, Home and End move), then one panel that scrolls by itself.
   function tabsHtml(label, list, current, sv, hookPrefix, idPrefix, panelId, disabled) {
     return '<div role="tablist" class="tabs" aria-label="' + esc(label) + '">' + list.map(function (t) {
@@ -4386,6 +4458,35 @@
     if (!saved) return false;
     const sum = savedSummary();
     return !sum || sum.phase !== 'opening';
+  }
+  // New Project (25.0): the seed is known (null: random); the length cards come next. length: selected already, or null.
+  function openLengths(seed, source, back, length) {
+    if (!state) reloadRecord();
+    setScreen({ mode: 'lengths', seed: seed, source: source, length: length === undefined ? null : length, back: back });
+  }
+  function chooseLength(length) { startOver(screen.seed, screen.source, length, screen); }
+  // The last step: ask before a run is replaced (Cancel goes back to `back`), else start.
+  function startOver(seed, source, length, back) {
+    if (wouldDiscard()) setScreen({ mode: 'confirm-new', seed: seed, source: source, length: length, back: back });
+    else beginNewRun(seed, source, length);
+  }
+  // Back from the Year 1 opening pick to the length cards, with the seed and the length kept. The run never began: it leaves the
+  // save and the history. Behind the cards is the screen the player came from, or the start screen if that was the replaced run.
+  function openingBack() {
+    if (!state || passive || state.phase !== 'opening' || (state.year || 1) > 1) return;
+    const was = run;
+    reloadHistory();
+    history = H.remove(history, was.id); historyDirty = true;
+    persistHistory(); persistRecord();
+    if (passive) return;
+    store.removeRun();
+    state = null; run = null; window.idlePMState = null; infoPause = null; infoOpener = null;
+    lastSaveKey = null; lastHistoryKey = null; saveStatus = { ok: null, at: 0, error: null };
+    store.release();
+    const from = cameFrom || { mode: 'start', owner: null, error: null, value: '', back: null };
+    screen = null;
+    readSaved(); drawBackdrop(); watchOwner();
+    openLengths(was.seed, was.seedSource, from, was.length);
   }
   function screenAction(a, btn) {
     const arg = btn && btn.dataset.arg;
@@ -4407,7 +4508,9 @@
       if (e) setScreen({ mode: 'stats', tab: 'overview', source: state && !passive && e.id === run.id ? 'current' : 'entry', entry: e, back: screen });
       return;
     }
-    if (a === 'play-seed') { setScreen({ mode: 'newrun', value: arg, back: screen }); return; }
+    if (a === 'play-seed') { openLengths(Number(arg), 'chosen', screen); return; }
+    if (a === 'same-again') { startOver(null, 'random', run.length || 0, screen); return; }
+    if (a === 'opening-back') { openingBack(); return; }
     if (a === 'clear-history') { setScreen({ mode: 'confirm-clear', back: screen }); return; }
     if (a === 'confirm-clear') { clearHistory(); return; }
     if (a === 'back' || a === 'close') { closeScreen(); return; }
@@ -4419,8 +4522,8 @@
     else if (a === 'import') $('import-file').click();
     else if (a === 'export') exportBackup();
     else if (a === 'export-raw') { if (saved) download('idle-pm-unreadable-save.json', saved.text); }
-    else if (a === 'confirm-new') beginNewRun(screen.seed, screen.source);
-    else if (a === 'confirm-import') importRun(screen.env, screen.hist);
+    else if (a === 'confirm-new') beginNewRun(screen.seed, screen.source, screen.length);
+    else if (a === 'confirm-import') importRun(screen.env, screen.hist, screen.rec);
     else if (a === 'take-control') {
       readSaved();
       if (!saved || !saved.parsed.ok) { setScreen(Object.assign({}, screen, { error: 'No readable save to take over: ' + (saved ? saved.parsed.reason : 'storage is empty') })); return; }
@@ -4435,8 +4538,7 @@
     const p = SV.parseSeed(value);
     if (!p.ok) { setScreen(Object.assign({}, screen, { value: value, error: p.reason })); return; }
     const source = p.seed === null ? 'random' : url.seed !== undefined && p.seed === url.seed ? 'url' : 'chosen';
-    if (wouldDiscard()) setScreen({ mode: 'confirm-new', seed: p.seed, source: source, back: screen });
-    else beginNewRun(p.seed, source);
+    openLengths(p.seed, source, Object.assign({}, screen, { value: value, error: null }));
   });
   // ---------- the start screen (release 17.1; design/start-screen.md) ----------
   // A drafted sheet over the dimmed game board, on every page load and from Menu > Start screen. Behind it is the live run
@@ -4444,7 +4546,7 @@
   // of a fresh run when there is none): drawn once, never ticking, never saved, never taking the tab lock, so the two-tab
   // rules and the save are exactly as before. The intro (about 3 s) unrolls the sheet and draws it in; a click, tap or key
   // during it only skips to the finished sheet. The plant map behind the panels loops while the screen shows and pauses
-  // while it is hidden. Stats, History, New Run and confirmations open as popups over it and close back to it.
+  // while it is hidden. Stats, History, New Project and confirmations open as popups over it and close back to it.
   const SS = PM.start;
   const startEl = $('start');
   let startOn = false, startTop = false, startKind = null, startKey = '';
@@ -4519,9 +4621,9 @@
         '<p class="st-meta" data-test="start-saved-meta">Year ' + s.year + ' · Seed ' + esc(String(s.seed)) + ' · ' + esc(s.status) + '</p>';
     } else if (m.saved.kind === 'unreadable') {
       sv += '<h2 id="st-saved-h" data-test="start-saved-label">Can\'t be loaded</h2><p class="st-meta st-warn" data-test="start-unreadable">' + esc(m.saved.reason) + '</p>' +
-        '<p class="st-meta">A new run replaces it. Download it first to keep it.</p>';
+        '<p class="st-meta">A New Project replaces it. Download it first to keep it.</p>';
     } else {
-      sv += '<h2 id="st-saved-h" data-test="start-saved-label">No saved run</h2><p class="st-meta">Start a new run' + (phone ? ' below' : ' below; it saves as you play') + '.</p>' +
+      sv += '<h2 id="st-saved-h" data-test="start-saved-label">No saved run</h2><p class="st-meta">Start a New Project' + (phone ? ' below' : ' below; it saves as you play') + '.</p>' +
         (m.storage ? '' : '<p class="st-meta st-warn">This browser does not allow saving here: Export backup (Menu) keeps a run.</p>') +
         // 17.1c: with nothing saved, a backup can be loaded from here (the same import as Menu > Run and backup, which is
         // out of reach until a run is open). With a save it lives only in the Menu.
@@ -4531,12 +4633,12 @@
     if (m.error) sv += '<p class="form-error st-err" role="alert" data-test="start-error">' + esc(m.error) + '</p>';
     if (hasRun) sv += go('<button type="button" class="st-primary" data-test="start-continue" data-test-primary data-st="continue">Continue <span aria-hidden="true">▶</span></button>');
     sv += '</div></section>';
-    // New run: the seed (blank = random), the same rules as the New Run popup.
+    // New run: the seed (blank = random), the same rules as the New Project popup.
     const field = '<input id="st-seed" name="seed" data-test="start-seed" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="Random" value="' + esc(sc.value || '') + '"' +
       ' aria-describedby="' + (m.seedError ? 'st-seed-err ' : '') + 'st-seed-hint"' + (m.seedError ? ' aria-invalid="true"' : '') + '>';
-    const nbtn = '<button type="submit" class="' + (hasRun ? 'ghost st-btn"' : 'st-primary" data-test-primary') + ' data-test="start-newrun">New run</button>';
+    const nbtn = '<button type="submit" class="' + (hasRun ? 'ghost st-btn"' : 'st-primary" data-test-primary') + ' data-test="start-newrun">New Project</button>';
     let nr = '<section class="st-panel st-new" data-st-box="new" data-test="start-new" aria-labelledby="st-new-h"><form class="st-in st-up" data-st-form novalidate style="' + stDelay(1.85) + '">' +
-      '<div class="st-hrow"><h2 class="label" id="st-new-h">New run</h2></div>';
+      '<div class="st-hrow"><h2 class="label" id="st-new-h">New Project</h2></div>';
     if (phone) nr += '<div class="st-seedrow"><div class="st-field"><label for="st-seed">Seed</label>' + field + '</div>' + (hasRun ? nbtn : go(nbtn)) + '</div>';
     else nr += '<label for="st-seed" class="st-seedlabel">Seed</label><div class="st-field"><span aria-hidden="true">#</span>' + field + '</div>';
     if (m.seedError) nr += '<p class="form-error st-err" id="st-seed-err" role="alert" data-test="start-seed-error">' + esc(m.seedError) + '</p>';
@@ -4724,7 +4826,7 @@
     if (a === 'history') { openInfo({ mode: 'history', view: 'games', filter: 'all' }); return; }
     // 18.0: the game's own Menu. With no run open in this tab it is on Run and backup, and what needs a run is off.
     if (a === 'menu') { openInfo({ mode: 'menu', tab: state && !passive ? 'year' : 'run' }); return; }
-    screenAction(a, btn); // play-seed (New Run with the seed filled in), import (nothing saved), export-raw (an unreadable save)
+    screenAction(a, btn); // play-seed (New Project with the seed filled in), import (nothing saved), export-raw (an unreadable save)
   }
   // Input during the intro only skips it: the press that skips never reaches a button (its click is swallowed), and a
   // held key does not repeat into the button that gets focus.
@@ -4745,7 +4847,7 @@
   }, true);
   document.addEventListener('keyup', function (ev) { if (ev.key === startSwallowKey) startSwallowKey = null; }, true);
   startEl.addEventListener('input', function (ev) { if (ev.target.id === 'st-seed' && screen && screen.mode === 'start') screen.value = ev.target.value; });
-  // New run: the seed rules and the replace-your-run confirmation are the New Run popup's.
+  // New run: the seed rules and the replace-your-run confirmation are the New Project popup's.
   startEl.addEventListener('submit', function (ev) {
     const form = ev.target.closest('[data-st-form]');
     if (!form) return;
@@ -4760,8 +4862,7 @@
     const seed = p.seed === null && url.seed !== undefined ? url.seed : p.seed;
     const source = seed === null ? 'random' : url.seed !== undefined && seed === url.seed ? 'url' : 'chosen';
     const here = Object.assign({}, screen, { value: value, seedError: null });
-    if (wouldDiscard()) setScreen({ mode: 'confirm-new', seed: seed, source: source, back: here });
-    else beginNewRun(seed, source);
+    openLengths(seed, source, here);
   });
 
   // ---------- tech tree screen (design/tech-tree.md section 2; Build 15: design/tree-v2.md) ----------
@@ -5083,10 +5184,10 @@
   }
   function liveMeta() {
     return { status: H.statusOf(state), seed: run.seed, seedSource: run.seedSource, build: run.build || 'unknown', custom: run.custom,
-      customOptions: run.customOptions, progressLabel: SV.phaseLabel(state) };
+      customOptions: run.customOptions, project: PJ.fullLabel(run), progressLabel: SV.phaseLabel(state) };
   }
   function entryMeta(e) {
-    return { status: e.status, seed: e.seed, seedSource: e.seedSource, build: e.build, custom: e.custom, customOptions: e.customOptions || [], progressLabel: e.progress.label };
+    return { status: e.status, seed: e.seed, seedSource: e.seedSource, build: e.build, custom: e.custom, customOptions: e.customOptions || [], project: PJ.fullLabel(e), progressLabel: e.progress.label };
   }
   function dateText(iso) { return iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '\u2014'; }
   function statsPopup(sc, back) {
@@ -5105,7 +5206,7 @@
   function historyRow(e) {
     const cur = e.id === currentGameId();
     return '<li class="hist-row" data-test="history-game" data-game="' + esc(e.id) + '"><div><b class="status st-' + e.status.replace(' ', '-') + '">' + esc(SU.statusLabel(e.status)) + '</b>' + (cur ? ' <span class="meta">(current game)</span>' : '') +
-      ' &middot; Seed ' + esc(String(e.seed)) + ' &middot; Build ' + esc(e.build) + (e.custom ? ' &middot; <span class="meta">custom settings</span>' : '') + '</div>' +
+      ' &middot; <span data-test="history-length">' + esc(PJ.runLabel(e)) + '</span> &middot; Seed ' + esc(String(e.seed)) + ' &middot; Build ' + esc(e.build) + (e.custom ? ' &middot; <span class="meta">custom settings</span>' : '') + '</div>' +
       '<div class="meta">' + esc(e.progress.label) + ' &middot; ' + SU.num(e.stats.delivery ? e.stats.delivery.yearRaw : 0) + ' raw passings &middot; started ' + esc(dateText(e.started)) + ' &middot; last played ' + esc(dateText(e.lastPlayed)) + '</div>' +
       '<div class="row-actions"><button class="mini" data-test="history-game-stats" data-sv="entry-stats" data-arg="' + esc(e.id) + '">Stats</button><button class="mini" data-test="history-game-play" data-sv="play-seed" data-arg="' + esc(String(e.seed)) + '">Play this seed</button></div></li>';
   }
@@ -5172,25 +5273,41 @@
     setScreen({ mode: 'start', owner: ownerWatch ? ownerWatch.owner : null, error: error || null, value: was ? was.value : '' });
     watchOwner();
   }
-  function beginNewRun(seed, source) {
-    const r = createRun(seed === null || seed === undefined ? SV.randomSeed() : seed, seed === null || seed === undefined ? 'random' : source);
+  let cameFrom = null; // the screens under the length cards the run was started from, for Back from its opening pick (openingBack)
+  function beginNewRun(seed, source, length) {
+    const r = createRun(seed === null || seed === undefined ? SV.randomSeed() : seed, seed === null || seed === undefined ? 'random' : source, length);
+    const cards = screen && screen.mode === 'confirm-new' ? screen.back : screen;
+    cameFrom = cards && cards.mode === 'lengths' && !state && startUnder() ? cards.back : null;
     reloadHistory();
+    reloadRecord();
     retireCurrent(r.run.id, Date.now());
     startRun(r.state, r.run, null, '');
   }
   function loadRun(L, note) {
+    cameFrom = null;
     reloadHistory();
+    reloadRecord();
     startRun(L.state, L.run, L.ui, note + (L.state.phase === 'running' ? ' The week is paused: press Play to continue.' : ''));
   }
   // A backup replaces the run: retire the current one, merge the backup's history by game id (newer copy wins), then load.
   // A damaged history section never blocks the run; it is reported instead.
-  function importRun(env, hist) {
+  // The permanent records are joined: every year of both, each once (record.js).
+  function importRun(env, hist, rec) {
     const L = SV.loadEnvelope(env, Date.now());
+    cameFrom = null;
     reloadHistory();
     retireCurrent(L.run.id, Date.now());
     if (hist && hist.entries.length) { history = H.merge(history, hist.entries); historyDirty = true; }
+    joinRecord(rec, hist);
     startRun(L.state, L.run, L.ui, 'Backup loaded.' + (L.state.phase === 'running' ? ' The week is paused: press Play to continue.' : ''));
     if (hist && hist.present && !hist.ok) showSaveNotice('history', 'Backup loaded, but its game history was ' + (hist.entries.length ? 'only partly used: ' : 'skipped: ') + hist.reason + '.');
+    else if (rec && rec.present && !rec.ok) showSaveNotice('history', 'Backup loaded, but its permanent record was ' + (rec.record.rows.length ? 'only partly used: ' : 'skipped: ') + rec.reason + '.');
+  }
+  function joinRecord(rec, hist) {
+    reloadRecord();
+    let next = rec ? REC.merge(record, rec.record) : record;
+    if (hist) next = REC.merge(next, REC.fromHistory(hist.entries)); // a backup from before 25.0 has only its history
+    if (next !== record) { record = next; recordDirty = true; }
   }
 
   // Install a run in this tab: reset every piece of browser-only state (views, pointer, hover, bubbles, tooltips),
@@ -5242,6 +5359,6 @@
   if (!probe.ok) showSaveNotice('unavailable', 'Autosave is off: this browser does not allow storage for this page (' + (probe.error || 'blocked') + '). ' +
     'The game is fully playable, but reloading or closing the tab starts over. Use Export backup (Menu, Run and backup) to keep your progress.');
   else if (url.warnings.length) showSaveNotice('url', url.warnings.join(' '));
-  if (store.isAvailable()) reloadHistory();
+  if (store.isAvailable()) { reloadHistory(); reloadRecord(); }
   showStart(); // 17.1: every page load starts on the start screen, with or without a save
 })();

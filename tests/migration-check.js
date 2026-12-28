@@ -40,9 +40,15 @@ for (const [dir, name] of [].concat(...dirs.map((d) => fs.readdirSync(d).filter(
   }
   if (env0.version === 12) {
     // Build 22: only the split is new. Every bought unlock keeps its place, and the rest of the game is as it was.
-    const a = env0.state, lv = a.tree.levels, rest = (s) => { const c = JSON.parse(JSON.stringify(s)); delete c.config.hold; delete c.config.robots; delete c.config.years; if (c.stats.input) delete c.stats.input.held; c.abilities = { slots: c.abilities.slots, auto: c.abilities.auto, fired: c.abilities.fired }; return JSON.stringify(c); }; // the abilities' own fields are version 14's, checked above
+    const a = env0.state, lv = a.tree.levels, rest = (s) => { const c = JSON.parse(JSON.stringify(s)); delete c.config.hold; delete c.config.robots; delete c.config.years; if (c.stats.input) delete c.stats.input.held; delete c.stats.feats; c.abilities = { slots: c.abilities.slots, auto: c.abilities.auto, fired: c.abilities.fired }; return JSON.stringify(c); }; // the abilities' own fields are version 14's, checked above
     ok(JSON.stringify(st.tree) === JSON.stringify(a.tree) && Object.keys(lv).every((id) => E.tree.node(id)), 'the tech tree as bought: ' + JSON.stringify(lv));
     ok(rest(st) === rest(a), 'everything else in the run is the same');
+  }
+  // 25.0: the Project is Endless and the new counters are not tracked for the year under way. A 24.0 save is the same otherwise.
+  if (env0.version < 15) ok(p.envelope.run.length === 0 && p.envelope.run.kept === undefined && st.stats.feats === 'not tracked', 'an Endless Project; this year\'s best moments not tracked');
+  if (env0.version === 14) {
+    const bare = (s) => { const c = JSON.parse(JSON.stringify(s)); delete c.stats.feats; c.config.years = null; return JSON.stringify(c); };
+    ok(bare(st) === bare(env0.state), 'everything else in the run is the same');
   }
   if (env0.version >= 12) {
     // 24.0: a passings growth for each year; the year under way keeps its goal and its Jobs, the next one grows by its own value.

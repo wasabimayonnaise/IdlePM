@@ -1,0 +1,203 @@
+# Project lengths, PMs and achievements
+
+Design settled in the design chat on Dec 27, 2026. It replaces the Dec 6 character draft (`characters/characters.md`) and its portraits. Numbers marked *(Balance)* are first guesses.
+
+**Reference:** `mockup/index.html` (open it in a browser; it runs from disk). It uses the game's own stylesheet, frames and fonts over pictures of the real board. Every record, score and progress number in it is a made-up sample. The strip along the bottom is for testing only and is never built. Where the mockup and the game's design system disagree, the design system wins.
+
+## Release plan
+
+| Release | What |
+| --- | --- |
+| 25.0 | Project lengths, the New Project length screen, Project complete, the permanent record |
+| 26.0 | The ten PMs: choosing one, signature cards, favorite abilities, unlocks, portraits on the board and at a year's end |
+| 27.0 | Achievements: the screen, PM records, stars and gold frames, the notices when one is earned |
+
+26.0 may be split in two.
+
+## 1. Project lengths
+
+| Length | Shown as | Ends when |
+| --- | --- | --- |
+| 1 year | Easy | Its year is passed (complete) or missed |
+| 3 years | Medium | Three years passed in a row (complete), or any year missed |
+| 5 years | Hard | Five years passed in a row (complete), or any year missed |
+| Endless | No finish | A year is missed |
+
+- The rules, goals and growth are the same for every length. The length is the difficulty.
+- The tech tree and bonus bank last for the Project, as now.
+- **Project complete:** after the last year is passed, the player can finish, or **keep going as Endless** with the same tech tree, bonus and PM. The completed Project stays completed whatever happens next.
+- **Projects begun before 25.0** are Endless, with no PM. That is how they already play.
+- **Best result, one for each length**, on its card. 1, 3 and 5 years: "Not yet", the furthest year reached, or that it has been completed. Endless: the most years passed. A Project kept going as Endless counts all of its years there. From 26.0 it also shows which PM was used.
+- At the win-rate targets (80 / 70 / 60%), about 1 in 3 three-year Projects is completed, and about 1 in 8 five-year Projects if later years stay at 60%. That is intended and can change after real play.
+
+## 2. New Project
+
+1. The start screen's New run panel keeps its seed field. Its button says **New Project**.
+2. **How long is this Project?** Four cards, like perk cards: each year is a station on the milestone line, with the gold target at the finish. Endless runs off the card and has no target.
+3. **Who's running it?** (26.0) No PM, the ten PMs, and Random (one of the unlocked PMs). Locked PMs are dashed shadows. Choosing one shows what they do and the progress toward unlocking them.
+4. The opening perk pick, as now.
+
+Every step has a Back button, and so does the opening pick in Year 1. Back never loses the seed, length or PM already chosen.
+
+## 3. The ten PMs (26.0)
+
+Choosing a PM is optional. **No PM is exactly today's game**, and the balance targets go on describing it. PMs make the game a little easier; none may land far from the others.
+
+Each PM has a **signature card** (it bends a rule) and a **favorite ability** (it works better for them, but must still be bought).
+
+- The signature card comes **as well as** the opening pick, at the start of every year. It takes one of the six perk slots, never appears in drafts, and can be upgraded with tokens. If it is replaced, it is gone for the rest of that year and returns the next.
+- Nothing ever fires an ability by itself.
+
+| PM | Signature card *(Balance)* | Favorite ability *(Balance)* | Downside |
+| --- | --- | --- | --- |
+| Dana Whitfield, The Generalist | Whichever milestone is the bottleneck works 15% faster | All abilities recharge in 10 weeks, not 12 | |
+| Theo Marchetti, The CAD Jockey | Starts with Dot working; robots hit harder | Redesign adds more passings | Own clicks are weaker |
+| Jules Ferreira, The Follow-Up Machine | Nonstop clicking builds a streak that makes clicks stronger | Escalate recharges faster | Robots are weaker |
+| Hank Delacroix, The Field Walker | Clicking a Construction Job also hits the next one | Spare Crew stays a day longer | |
+| Priya Venkataraman, The Spreadsheet Wizard | Sees which milestone the next issue will hit, and when | Forecast lasts 3 weeks | |
+| Rosalind Okonkwo, The Permit Whisperer | Every third Safe choice approves everything in Permitting | Pre-Submittal Meeting pays more | |
+| Mina Sato, The Cutover Lead | Jobs clearing on the same day pay a growing jackpot | Re-Splice delivers more | |
+| Vic Calloway, The Gambler | After a Risky win, flip a coin: double it or lose it | Second Look recharges faster | Safe costs double |
+| Gordon Pruitt, The Bean Counter | Unspent bonus earns interest at each month close | All abilities cost less | |
+| Margaret "Peg" Holloway, The Veteran | Keeps one perk from last year; in Year 1, a second opening pick instead | Rollback recharges faster | |
+
+**Open from the start:** Dana, Theo, Jules. Theo and Jules are opposites on purpose.
+
+**Unlocked by achievements,** in any Project, with any PM or none:
+
+| PM | Achievement | How *(Balance)* |
+| --- | --- | --- |
+| Hank | Boots On | Finish 6 Jobs in Construction in one week |
+| Priya | Clean Month | A whole month with no issues |
+| Rosalind | By the Book | Win a year with 8 or more issues taken Safe |
+| Vic | Hot Streak | Win 3 Risky rolls in a row |
+| Mina | Big Night | Clear 4 Jobs on one workday, without an ability finishing them |
+| Gordon | Rainy Day Fund | Have 50,000 bonus passings banked at once |
+| Peg | Seen It All | Pass 3 years in one Project, of any length |
+
+### Portraits
+
+- `portraits.json` holds the drawings (SVG, 240 x 240) and `portraits.css` their colours and poses. They are drawn in the robots' style: chunky shapes, straight lines, one big prop. The old `characters/` PNG portraits are not used.
+- Four poses through `data-mood`: `calm`, `win`, `lose`, `go` (an ability is fired).
+- They stand on graph paper with a thin outline in the PM's own colour. No filled colour behind them.
+- **On the board:** beside the clock on desktop, beside the raw passings on a phone. It reacts to abilities, year results and other big moments.
+- **At a year's end:** large, on a card with a stamp: YEAR PASSED, YEAR MISSED or PROJECT COMPLETE.
+- With no PM, the five robots stand in.
+
+## 4. The permanent record (25.0)
+
+History keeps only 100 years played, so lifetime totals can't come from it. The record is kept separately, never trimmed, and goes into backups.
+
+- One small row for each year played, for ever. Totals are always worked out from the rows and never stored, so nothing is counted twice.
+- **A Project counts as played** once its first year ends, passed or missed.
+- **Kept for every PM and for No PM:** Projects played and completed, years passed and played, best run, best year, raw passings, clicks by hand, held and by robots, Escalations beaten, Golden Jobs, Reworks caught, issues taken Safe, Risky rolls won and lost.
+- **Older games** count for what the history can prove, as Endless with no PM. What it can't prove stays "not tracked", never zero.
+- Years played with test options in the address bar are not recorded.
+
+## 5. Achievements (27.0)
+
+Permanent, across all Projects. Looks only, never power. Progress is recorded from 25.0 on.
+
+**For each PM (30).** Each earns a star on the PM's card; all three make its frame gold.
+- **On the Job:** play 5 Projects as them.
+- **Trusted:** complete a 3-year Project as them.
+- **Signature Move** *(Balance)*:
+
+| PM | Signature Move |
+| --- | --- |
+| Dana | Pass a year with all 12 months met |
+| Theo | Pass a year with fewer than 300 clicks |
+| Jules | Keep one click streak going for a minute |
+| Hank | Build 100 housings in one year |
+| Priya | Dodge 5 issues with Forecast in one year |
+| Rosalind | Pass a year with every issue taken Safe |
+| Vic | Win 3 coin flips in a row |
+| Mina | Clear 8 Jobs on one workday |
+| Gordon | Earn 10,000 interest in one Project |
+| Peg | Keep the same perk for 3 years |
+
+**Projects (10):**
+
+| Achievement | How |
+| --- | --- |
+| First Close | Pass your first year |
+| Signed Off | Complete a 1-year Project |
+| Three-Peat | Complete a 3-year Project |
+| Long Haul | Complete a 5-year Project |
+| Still Here | Pass 10 years in an Endless Project |
+| Every Kind | Complete a 1, 3 and 5-year Project |
+| Seen It All | Pass 3 years in one Project (unlocks Peg) |
+| Over Delivered | Beat a year's goal by 25% |
+| Flying Solo | Complete a 3-year Project with no PM |
+| Full Roster | Unlock all ten PMs |
+
+**On the board (11):**
+
+| Achievement | How |
+| --- | --- |
+| Boots On, Clean Month, By the Book, Hot Streak, Big Night | The five unlocks in section 3 |
+| Rubber Stamped | Win 50 Risky rolls in total |
+| Boss Level | Beat 25 Escalations in total |
+| Nothing Escapes | Beat every Escalation in one year |
+| Pure Gold | Take a Golden Job to its full multiplier |
+| Rest in Peace | Catch 10 Reworks in total |
+| Persistent | 5,000 clicks by hand in total |
+
+**Building up (10):**
+
+| Achievement | How |
+| --- | --- |
+| Rainy Day Fund | The unlock in section 3 |
+| Big Spender | Spend 100,000 bonus in total |
+| First Robot | Put a robot to work |
+| Robot Parade | Have all five robots working at once |
+| Big Moment | Fire one ability that reaches 8 Jobs at once |
+| Full Toolbox | Use all 15 abilities at least once |
+| Full Hand | Fill every perk slot |
+| S-Tier | Take an S card |
+| Lit Up | Own every end reward on one milestone's board |
+| Fully Built | Own every unlock on every board |
+
+
+
+## 6. Left for later
+
+Crystals pay more for longer Projects (about x1 / x4 / x8) once they exist. Areas join the New Project steps when they are designed.
+
+## 7. As built in 25.0
+
+Sections 1 and 4 are built, and section 2 without its step 3. The code: `src/projects.js`, `src/record.js`, the counters in `src/stats.js`, the screens in `src/ui.js`.
+
+**Lengths**
+- A run has `length` (1, 3, 5, or 0 for Endless) and `kept: true` once a completed Project was kept going. Neither reaches the engine: the same seed and choices play the same year at every length.
+- The seed is chosen before the length. The start screen, Menu and the year result ask for a seed first; "Play this seed" already has one and goes straight to the cards.
+- "Same choices again" keeps the length and takes a new random seed. It still asks before it replaces the result on screen.
+- Back from the Year 1 opening pick removes the run that never began from the save and from the history. If a run was replaced to get there, Back leads on to the start screen, because the screen before belonged to that run.
+- A year's result shows the Project's years on the milestone line and has the length in its label. Titles: "Project complete", "Year 2 complete", "The Project ends in Year 2", and for Endless "You lasted 4 years". Endless shows four years: the latest ones.
+- "Year N" on a length card is the furthest year reached: passing Year 1 of a 3-year Project reaches Year 2.
+- The mockup's strip and its sample numbers are not built. Where it differed, the game's own frame, card parts and button rules won.
+
+**The record**
+- Stored under `idlepm:record`, apart from the history, as `{ format, version, rows, moments }`. A row's fields are listed at the top of `src/record.js`.
+- A row is written when a year ends. It is never replaced: not by a reload, another tab, a backup, or the same year played again from an old backup with another result. When a backup has the same year with the same result, it only fills in what was "not tracked".
+- Moments are dated the first time they are reached and are written as they happen: the most Jobs through Construction in one week (from 3), the most cleared on one workday (from 3), a Risky winning streak (from 2), a month with no issues, each 10,000 of bonus banked, an ability reaching 5 Jobs or more, robots at work, a full Golden Job, an S card, every perk slot filled, a board with every end reward or every unlock, and each ability used. The limits above are only floors for what is stored; what an achievement needs is decided later.
+- **Issues.** One that Forecast called off never came, so it does not count. A covered one did.
+- **Risky streak.** Safe choices and issues solved by an ability neither lengthen nor break it. A win through Second Look is a win.
+- **Bonus spent** in the tech tree after December closed counts for the next year.
+- Damaged entries are set aside under `idlepm:record-damaged` and reported, with a button to export them; the rest is kept.
+
+**How often each unlock happens in Year 1** (the simulated player "automation first", 60 seeds): 54 of the 60 years were won.
+
+| Needs | Years with it | First seen (median week) | Best value: median | Middle half | Range |
+| --- | --- | --- | --- | --- | --- |
+| 6 Jobs finishing Construction in one week | 60 of 60 (100%) | 2 | 13 | 12 to 14 | 10 to 22 |
+| A month with no issue | 42 of 60 (70%) | 24 | 1 | 0 to 2 | 0 to 3 |
+| 3 Risky wins in a row | 27 of 60 (45%) | 23 | 2 | 2 to 3 | 0 to 7 |
+| 4 Jobs cleared on one workday, without an ability | 60 of 60 (100%) | 8 | 5 | 5 to 6 | 4 to 8 |
+| 50,000 bonus banked at once | none of 60 | - | 5,786 | 4,940 to 7,245 | 2,798 to 11,183 |
+
+- Boots On and Big Night are free as they stand: every year has both, Boots On within the first weeks. In the same years: 14 Jobs through Construction in a week 37%, 16 Jobs 10%; 6 Jobs on one workday 48%, 7 Jobs 13%.
+- Rainy Day Fund is out of reach in Year 1: a year earns 13,557 bonus on average (22,394 at most), before anything is spent. 10,000 at once: 2% (this player buys at every quarter close).
+- The player does take Risky: 11.8 rolls a year, 4.8 of them won, and never fewer than 3 in a year. So the streak is a fair number. It takes Risky whenever its own estimate says so; a player who goes for a streak would get it more often.
+
+Nothing was changed. Run it again with `node tests/sim-moments.js`.

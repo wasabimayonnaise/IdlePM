@@ -1098,6 +1098,7 @@ details summary { cursor: pointer; }
   .score-chip b.pulse, .bonus-counter.pulse { animation: none; }
   .tile:active:not([aria-disabled="true"]) { transform: none; }
   .robot * { animation: none !important; } .bot-bulb { fill: #d8fff4; } /* the robots stand still, Blink's bulb lit */
+  .pcard.len-card { transition: none; }
 }
 
 /* ---------- narrow screens (the phone layout comes in phase 3; until then everything stays reachable) ---------- */
@@ -1536,7 +1537,7 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   .pf-body { padding: 10px 14px; gap: 10px; }
   .pf-body.pf-fill { gap: 8px; }
   .pf-bar { height: auto; flex-wrap: wrap; padding: 10px 14px 12px; gap: 8px; }
-  .pf-left { flex: 1 1 100%; gap: 6px; }
+  .pf-left { flex: 1 1 100%; flex-wrap: wrap; gap: 6px; } /* 25.0: five buttons take two rows; no label is cut */
   .pf-left:empty { display: none; }
   .pf-left > button { flex: 1 1 auto; min-width: 0; padding: 0 8px; white-space: nowrap; }
   .pf-bar button { height: 40px; font-size: 13px; }
@@ -2511,3 +2512,21 @@ body[data-run~="spare-crew"] #col-construction .trough { box-shadow: inset 0 0 0
 body[data-run~="blanket-permit"] #col-permit .trough { background-image: repeating-linear-gradient(90deg, transparent 0 34px, rgba(255,143,192,.16) 34px 40px); animation: abx-flow 1s linear infinite; }
 body[data-run~="launch-party"] #col-cleared .bin { box-shadow: inset 0 0 0 2px #FFD54A, 0 0 30px rgba(57,242,195,.4); }
 @keyframes abx-flow { to { background-position: 40px 0; } }
+/* 25.0, Project lengths (src/projects.js): a Project's years as stations on the milestone line, with the gold target at its
+   end. In a length card's window (New Project) and across the top of a year's result. */
+.years .ry-band { stroke: var(--bg-400); fill: none; }
+.years .ry-line { stroke: var(--brand); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 0 9; fill: none; }
+.years .ry-pencil { fill: none; stroke: var(--line-300); stroke-width: 1; }
+.years .ry-dot { fill: var(--bg-100); stroke: var(--brand); stroke-width: 3; }
+.years .passed .ry-dot { fill: var(--success-deep); stroke: var(--success); }
+.years .missed .ry-dot { fill: var(--warn-deep); stroke: var(--warn); }
+.years text { fill: var(--ink); font-family: var(--font-mono); font-weight: 700; text-anchor: middle; }
+.years .ry-ring { fill: var(--gold-deep); stroke: var(--gold); stroke-width: 3; }
+.years .ry-eye { fill: none; stroke: var(--gold); stroke-width: 2; }
+.years .won .ry-eye { fill: var(--gold); }
+.len-card .pc-name { font-size: 21px; }
+.year-route { display: flex; justify-content: center; }
+.year-route .art { width: 100%; max-width: 480px; height: auto; }
+@media (min-width: 761px) { .pcard.len-card .pc-win .art { height: 96px; } }
+.year-route ~ .month-banner .mb-text { white-space: normal; } /* nothing cut in a year's result */
+:is(#dialog, .dialog-copy) .next-year p + h3 { margin-top: 10px; }

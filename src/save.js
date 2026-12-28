@@ -2,13 +2,15 @@
 //
 // Envelope (one JSON object, stored under KEYS.run and used as the backup file format):
 //   { format: 'idlepm-save', version, savedAt (ISO), build,
-//     run:   { id, build, seed, seedSource: 'random'|'chosen'|'url', custom, customOptions[], startedAt, projectId? }, (run identity, for later history;
+//     run:   { id, build, seed, seedSource: 'random'|'chosen'|'url', custom, customOptions[], startedAt, projectId?, length, kept? }, (run identity, for later history;
 //            projectId, from Year 2 on: the first year's run id; each year of a Project is its own run id, '<projectId>-y<N>';
+//            length, kept: the Project's length, see projects.js;
 //            build = the game build the run started in, kept when continued; 'unknown' for saves made before it existed)
 //     ui:    { reportMinimized, recapHidden, view: null|'upgrade'|'replace', replaceOffer, upgradeSel, treeSeen }, (which report view was
 //            open; treeSeen: the last quarter close whose tech tree already opened on its own, e.g. 'y1q1')
 //     state: the engine state as plain JSON (non-finite numbers tagged, wall-clock time dropped), including state.stats,
-//     history: (backup files only) the game history section, see history.js }
+//     history: (backup files only) the game history section, see history.js,
+//     record: (backup files only) the permanent record, see record.js }
 // Version 2 (Build 10) added state.stats. Version-1 saves are migrated with every counted stat marked "not tracked".
 // Version 3 (Build 12) replaced goal credit with bonus passings (state.bonusBank) and added years (state.year).
 // Version 4 (Build 13) added the tech tree (state.tree, rules in state.config.tree).
@@ -38,6 +40,8 @@
 // Version 14 (Release 24.0, new abilities; design/big-abilities.md) has their new rules: what an ability still running or armed did
 // ends with the old version; state.abilities.splits counts the Jobs Node Split made (each has split: { root, name, n });
 // state.undo is what the last issue did, for Rollback; a Job sent back from Permitting keeps permitWas (its work there).
+// Version 15 (Release 25.0, Project lengths) has run.length (0, Endless, for every run begun before) and run.kept, and counts the
+// year's best moments (stats.feats: not tracked for the year under way when an older save is loaded).
 // The gameplay snapshot never holds timers, pointer, focus, hover or Crew Check-In state.
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
@@ -46,16 +50,18 @@
   const stats = isNode ? require('./stats.js') : root.IdlePM.stats;
   const history = isNode ? require('./history.js') : root.IdlePM.history;
   const tree = isNode ? require('./tree.js') : root.IdlePM.tree;
-  const api = factory(engine, stats, history, config, tree);
+  const record = isNode ? require('./record.js') : root.IdlePM.record;
+  const projects = isNode ? require('./projects.js') : root.IdlePM.projects;
+  const api = factory(engine, stats, history, config, tree, record, projects);
   if (isNode) module.exports = api;
   else { root.IdlePM = root.IdlePM || {}; root.IdlePM.save = api; }
-})(typeof self !== 'undefined' ? self : this, function (E, ST, H, CFG, TR) {
+})(typeof self !== 'undefined' ? self : this, function (E, ST, H, CFG, TR, REC, PJ) {
   'use strict';
 
   const FORMAT = 'idlepm-save';
-  const VERSION = 14;
-  const BUILD = '24';                  // game build; also recorded in each run's metadata when it starts
-  const KEYS = { run: 'idlepm:run', history: 'idlepm:history', historyDamaged: 'idlepm:history-damaged', lock: 'idlepm:lock', ping: 'idlepm:ping', probe: 'idlepm:probe' };
+  const VERSION = 15;
+  const BUILD = '25';                  // game build; also recorded in each run's metadata when it starts
+  const KEYS = { run: 'idlepm:run', history: 'idlepm:history', historyDamaged: 'idlepm:history-damaged', record: 'idlepm:record', recordDamaged: 'idlepm:record-damaged', lock: 'idlepm:lock', ping: 'idlepm:ping', probe: 'idlepm:probe' };
   const CHECKPOINT_MS = 5000;          // autosave interval while a week is running
   const MAX_IMPORT_CHARS = 20 * 1024 * 1024;
   const SEED_MAX = 4294967295;         // seeds are 32-bit unsigned integers
@@ -314,6 +320,13 @@
       const p = s.issue && s.issue.pending, look = Array.isArray(ab.slots) ? ab.slots.indexOf('second-look') : -1;
       if (p && p.ability !== 'second-look') { if (look >= 0 && ab.readyAt['second-look'] === undefined) { p.ability = 'second-look'; p.slot = look; } else p.ability = null; }
       return e;
+    },
+    // v14 (24.0) -> v15 (25.0): the Project is Endless, which is how it was played. The year's best moments were not counted.
+    14: function (e) {
+      e.version = 15;
+      if (isObj(e.run)) { e.run.length = PJ.ENDLESS; delete e.run.kept; }
+      if (isObj(e.state) && isObj(e.state.stats)) e.state.stats.feats = ST.NOT_TRACKED;
+      return e;
     }
   };
   // The seven cards that went by housings in Capacity Engineering and Design until Build 19 (by passings since), as they were.
@@ -468,10 +481,12 @@
       upgradeSel: typeof ui.upgradeSel === 'string' ? ui.upgradeSel : null, treeSeen: typeof ui.treeSeen === 'string' ? ui.treeSeen : null };
   }
   // historyEntries: only for backup files (Export); the autosave keeps history under its own key.
-  function makeSave(state, run, ui, savedAt, historyEntries) {
+  // record: only for backup files too.
+  function makeSave(state, run, ui, savedAt, historyEntries, record) {
     const env = { format: FORMAT, version: VERSION, savedAt: savedAt || new Date().toISOString(), build: BUILD,
       run: Object.assign({}, run), ui: cleanUi(ui), state: encodeState(state) };
     if (historyEntries) env.history = H.section(historyEntries);
+    if (record) env.record = REC.section(record);
     return env;
   }
   function stringify(env) { return JSON.stringify(env); }
@@ -500,6 +515,9 @@
     check(['random', 'chosen', 'url'].indexOf(run.seedSource) >= 0, 'the seed source is invalid');
     check(typeof run.custom === 'boolean', 'the custom-settings flag is missing');
     check(Array.isArray(run.customOptions) && run.customOptions.every(function (x) { return typeof x === 'string'; }), 'the custom options list is invalid');
+    if (run.length === undefined) run.length = PJ.ENDLESS; // a run made without one
+    check(PJ.isLength(run.length), 'the Project length is invalid');
+    check(run.kept === undefined || (run.kept === true && run.length > 0), 'the Project length is invalid');
     check(run.build === undefined || typeof run.build === 'string', 'the run build is invalid');
   }
   // Build 19: a save without Special Jobs (18.x, or 19.0 before they came) gets its rules and the special weeks still to
@@ -649,6 +667,8 @@
     const from = env.version;
     const hist = H.parse(env.history);
     delete env.history;
+    const rec = REC.parse(env.record);
+    delete env.record;
     try { env = migrate(env, options.migrations, target); } catch (e) { return { ok: false, reason: e.message }; }
     try {
       validateRun(env.run);
@@ -659,7 +679,7 @@
     env.ui = cleanUi(env.ui);
     // run.build arrived after the first v1 saves (format not yet released, so no version bump): fill it in, never guess.
     if (typeof env.run.build !== 'string' || !env.run.build) env.run.build = 'unknown';
-    return { ok: true, envelope: env, migrated: from !== env.version, fromVersion: from, history: hist };
+    return { ok: true, envelope: env, migrated: from !== env.version, fromVersion: from, history: hist, record: rec };
   }
 
   // Load a parsed envelope into a live state (running weeks come back paused) plus sanitized UI view state.
@@ -757,6 +777,20 @@
       keepDamagedHistory: function (text) {
         if (!available) return { ok: false };
         try { storage.setItem(KEYS.historyDamaged, text); return { ok: true }; } catch (e) { lastError = errText(e); return { ok: false, error: lastError }; }
+      },
+      // The permanent record (25.0), the same way.
+      readRecord: function () { return available ? get(KEYS.record) : null; },
+      writeRecord: function (text) { return this.writeKey(KEYS.record, text); },
+      keepDamagedRecord: function (text) {
+        if (!available) return { ok: false };
+        try { storage.setItem(KEYS.recordDamaged, text); return { ok: true }; } catch (e) { lastError = errText(e); return { ok: false, error: lastError }; }
+      },
+      readDamagedRecord: function () { return available ? get(KEYS.recordDamaged) : null; },
+      // Going back from the opening pick (25.0): the run that never began is not kept.
+      removeRun: function () {
+        const l = readLock();
+        if (!available || (l && l.tab !== tab)) return false;
+        try { storage.removeItem(KEYS.run); return true; } catch (e) { lastError = errText(e); return false; }
       },
       readDamagedHistory: function () { return available ? get(KEYS.historyDamaged) : null; },
       // Only the tab in control writes (save or history); another tab's lock means 'lost'.

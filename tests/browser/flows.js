@@ -115,7 +115,7 @@ function pageSelectedTab() {
     const r = c.getBoundingClientRect();
     c.querySelectorAll('*').forEach(function (e) {
       // The drafted frame (16.1: its lines run past the corners) and its marks sit outside the card by design.
-      if (e.closest('.selt, .stamp, .strike, .cf, .cf-fill') || !e.getClientRects().length) return;
+      if (e.closest('.selt, .stamp, .strike, .cf, .cf-fill, svg.years') /* the picture clips its own line */ || !e.getClientRects().length) return;
       const b = e.getBoundingClientRect();
       if (b.width && b.height && (b.left < r.left - 1 || b.right > r.right + 1 || b.top < r.top - 1 || b.bottom > r.bottom + 1)) out.spill.push((c.getAttribute('data-test') || '') + ' ' + (e.getAttribute('class') || e.tagName));
     });
@@ -221,7 +221,13 @@ class Game {
     await this.waitFor(() => !!window.IdlePM, [], 10000, 'game scripts loaded');
     if (opts.intro) return;
     await this.waitStart();
-    if (!opts.stay && !(await this.count('start-continue'))) { await this.press('start-newrun'); await this.waitFor(() => !!window.idlePMState, [], 10000, 'the new run'); }
+    if (!opts.stay && !(await this.count('start-continue'))) { await this.press('start-newrun'); await this.pickLength(opts.length); await this.waitFor(() => !!window.idlePMState, [], 10000, 'the new run'); }
+  }
+  // 25.0: the length cards are up: choose one (1, 3, 5 or 0, Endless, which is how every run before lengths played).
+  async pickLength(years) {
+    await this.waitScreen('lengths');
+    await this.press('length-pick', [1, 3, 5, 0].indexOf(years || 0), 'dialog');
+    await this.press('length-choose');
   }
   // 17.1: the start screen is up; its intro is skipped (a press on the dimmed board beside the sheet, which only skips) and
   // it has finished drawing. A phone flow (this.touch) skips with a tap.
@@ -255,7 +261,12 @@ class Game {
     else if (!tree && CHECKED.indexOf(vp) >= 0) {
       // A frame that grows with content can still be settling (fonts, the stamp): look again before failing.
       let bad = frameRule(f);
-      if (bad.length) { await sleep(250); bad = frameRule(await this.run(pageFrame)); }
+      if (bad.length) {
+        await sleep(250);
+        // A phone's popup slides up (sheet-up): on a busy computer it can still be on its way.
+        await this.waitFor(() => !document.querySelector('[data-test="dialog"]').getAnimations().some((a) => a.animationName === 'sheet-up' && a.playState === 'running'), [], 3000, 'the popup in its place');
+        bad = frameRule(await this.run(pageFrame));
+      }
       if (bad.length) throw new Error('popup "' + screen + '" frame at ' + vp + ' (' + f.size + '): ' + bad.join('; '));
     }
     if (this.env.frames) this.env.frames.add(screen + ' ' + f.size + ' @' + f.vw + 'x' + f.vh);
@@ -427,7 +438,9 @@ flows['new-run'] = async function (env) {
   const g = await env.game();
   await g.goto('seed=4');
   await g.waitScreen('opening');
-  await g.click('opening-newrun');
+  // 25.0: Back goes to the length cards, and from there to the start screen; Menu > New Project has the seed field too.
+  await g.click('opening-back'); await g.waitScreen('lengths'); await g.click('dialog-back'); await g.waitStart();
+  await g.click('start-menu-button'); await g.waitScreen('menu'); await g.click('run-newrun');
   await g.waitScreen('newrun');
   env.check(await g.run(() => document.querySelector('[data-test="seed-input"]').value) === '4', 'seed field prefilled from ?seed=4');
   await g.click('seed-input');
@@ -440,6 +453,7 @@ flows['new-run'] = async function (env) {
     await g.run(() => { const i = document.querySelector('[data-test="seed-input"]'); i.value = '777'; i.dispatchEvent(new Event('input', { bubbles: true })); });
   }
   await g.click('newrun-submit');
+  await g.pickLength(3);
   await g.waitScreen('opening');
   env.check(await g.run(() => window.idlePMState.seeds.arrivals) === 777, 'New Run started with seed 777');
   const offers = await g.count('opening-pick');
@@ -649,7 +663,7 @@ flows['year-end'] = async function (env) {
   await g.speed('fast');
   await g.playUntil(() => !!document.querySelector('[data-test="dialog"][data-test-screen="recap"]'), [], { timeout: 200000, label: 'the year-end recap' });
   const r = await g.run(() => ({ done: window.idlePMState.runComplete, months: window.idlePMState.monthResults.length, title: document.getElementById('dlg-title').textContent }));
-  env.check(r.done && r.months === 12 && /Year 1 closed/.test(r.title), 'December closed the year: ' + r.title + ', ' + r.months + ' months');
+  env.check(r.done && r.months === 12 && /^(Year 1 complete|The Project ends in Year 1)$/.test(r.title), 'December closed the year: ' + r.title + ', ' + r.months + ' months');
   env.check(await g.count('draft-pick', 'dialog') === 0, 'no final draft after December');
   await g.waitScreen('recap'); // fits its frame without scrolling
   await g.click('recap-breakdown');
@@ -691,9 +705,9 @@ flows['year-end'] = async function (env) {
   await g.click('recap-next-year');
   await g.waitScreen('opening'); // fits its frame without scrolling
   const op = await g.run(() => ({ title: document.getElementById('dlg-title').textContent, perks: window.idlePMState.equipped.length, tokens: window.idlePMState.tokens,
-    offers: document.querySelectorAll('[data-test="dialog"] [data-test="opening-pick"]').length, newSeed: !!document.querySelector('[data-test="opening-newrun"]') }));
+    offers: document.querySelectorAll('[data-test="dialog"] [data-test="opening-pick"]').length, newSeed: !!document.querySelector('[data-test="opening-back"]') }));
   env.check(op.perks === 0 && op.offers === 3 && /Year 2: pick your starting perk/.test(op.title) && op.tokens === ny.tokens && !op.newSeed,
-    'Year 2 opens with the opening draft: perks reset (' + ny.perks + ' -> ' + op.perks + '), 3 offers, tokens kept (' + op.tokens + '), no "different seed" button: ' + op.title);
+    'Year 2 opens with the opening draft: perks reset (' + ny.perks + ' -> ' + op.perks + '), 3 offers, tokens kept (' + op.tokens + '), no Back: ' + op.title);
   await g.choose('opening-pick', 0, 'opening-take');
   await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready after the Year 2 opening pick');
   const y2 = await g.run(() => { const s = window.idlePMState, E = window.IdlePM.engine;
@@ -2116,15 +2130,18 @@ flows['popups'] = async function (env) {
   await g.waitScreen('newrun');
   await frame('newrun');
   await g.click('newrun-submit');
+  await g.pickLength(0);
   await g.waitScreen('confirm-new');
   await frame('confirm-new');
+  await key('Escape');
+  await g.waitScreen('lengths');
   await key('Escape');
   await g.waitScreen('newrun');
   await key('Escape');
   await g.waitScreen('menu');
   await key('Escape');
   await g.waitNoScreen();
-  env.check(true, 'Escape: Close on Stats and Menu, Back on History and New Run, Cancel on the confirmation');
+  env.check(true, 'Escape: Close on Stats and Menu, Back on History, the length cards and New Project, Cancel on the confirmation');
   // 15.1: every popup is 880 wide and centred; its height follows its content (Menu, Stats and history: 620).
   const off = frames.filter((x) => { const m = x.match(/(\d+)x(\d+)@(-?\d+),(-?\d+)$/); return !m || +m[1] !== 880 || +m[3] !== 280 || Math.abs(+m[4] - (900 - +m[2]) / 2) > 1 ||
     (/^(menu|stats|history)\b/.test(x) && +m[2] !== 620); });
@@ -6963,7 +6980,7 @@ flows['start-continue'] = async function (env) {
   await g.run((t) => localStorage.setItem('idlepm:history', t), startHistoryText());
   await g.page.reload();
   await g.waitStart();
-  await g.press('start-newrun');
+  await g.press('start-newrun'); await g.pickLength(0);
   await g.waitScreen('opening');
   await g.choose('opening-pick', 0, 'opening-take');
   await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'phase ready');
@@ -7005,6 +7022,7 @@ flows['start-newrun'] = async function (env) {
   const g = await env.game();
   await g.goto('', { stay: true });
   await g.press('start-newrun');
+  await g.pickLength(0);
   await g.waitScreen('opening');
   const r = await g.run(() => ({ seed: window.idlePMState.seeds.arrivals, saved: JSON.parse(localStorage.getItem('idlepm:run') || 'null') }));
   env.check(Number.isInteger(r.seed) && r.seed >= 0 && r.saved && r.saved.run.seedSource === 'random', 'a blank seed starts a random run (seed ' + r.seed + ', saved as random)');
@@ -7016,13 +7034,13 @@ flows['start-newrun'] = async function (env) {
   let s = await t.run(pageStart);
   env.check(s.shown && !s.loaded && /4,?294,?967,?295/.test(s.seedError) && s.focus === 'start-seed', 'a seed past 4,294,967,295 is refused, no run started, focus on the field (' + s.seedError + ')');
   await startTypeSeed(env, t, '4294967295');
-  await t.press('start-newrun');
+  await t.press('start-newrun'); await t.pickLength(1);
   await t.waitScreen('opening');
   env.check(await t.run(() => window.idlePMState.seeds.arrivals) === 4294967295, 'the largest seed starts its run');
   const u = await env.game();
   await u.goto('', { stay: true });
   await startTypeSeed(env, u, '777');
-  await u.press('start-newrun');
+  await u.press('start-newrun'); await u.pickLength(5);
   await u.waitScreen('opening');
   env.check(await u.run(() => window.idlePMState.seeds.arrivals) === 777, 'a typed seed (777) starts that run');
   s = await u.run(pageStart);
@@ -7038,15 +7056,18 @@ flows['start-replace'] = async function (env) {
   await g.page.reload();
   await g.waitStart();
   await startTypeSeed(env, g, '55');
-  await g.press('start-newrun');
+  await g.press('start-newrun'); await g.pickLength(3);
   await g.waitScreen('confirm-new');
   let s = await g.run(pageStart);
   env.check(s.shown === false || s.boardInert, 'the confirmation opens over the start screen');
   await g.page.key('Escape');
+  await g.waitScreen('lengths');
+  env.check(await g.run(() => document.querySelector('[data-test="length-pick"][aria-checked="true"]').dataset.choice) === '3', 'cancel: back on the length cards, 3 years still selected');
+  await g.page.key('Escape');
   await g.waitFor(() => document.getElementById('start').dataset.intro === 'done' && !document.querySelector('[data-test="dialog"]').hasAttribute('data-test-screen'), [], 3000, 'back on the start screen');
   s = await g.run(pageStart);
   env.check(s.shown && s.seed === '55' && s.intro === 'done' && !s.loaded, 'cancel: back on the start screen, the seed kept, no intro, nothing replaced');
-  await g.press('start-newrun');
+  await g.press('start-newrun'); await g.pickLength(3);
   await g.waitScreen('confirm-new');
   await g.click('confirm-replace');
   await g.waitScreen('opening');
@@ -7065,9 +7086,9 @@ flows['start-play-seed'] = async function (env) {
   await g.page.reload();
   await g.waitStart();
   await g.press('start-play-seed');
-  await g.waitScreen('newrun');
-  env.check(await g.run(() => document.querySelector('[data-test="seed-input"]').value) === '4021', 'New Run opens with the Last run\'s seed (4021)');
-  await g.click('newrun-submit');
+  await g.waitScreen('lengths');
+  env.check(/4021/.test(await g.text('popup-counter')), 'the length cards open with the Last run\'s seed (4021)');
+  await g.pickLength(0);
   await g.waitScreen('opening');
   env.check(await g.run(() => window.idlePMState.seeds.arrivals) === 4021, 'Play this seed starts seed 4021');
 };
@@ -7094,8 +7115,8 @@ flows['start-skip'] = async function (env) {
   env.check(s.intro === 'done' && !s.loaded && !s.dialog && s.focus === 'start-newrun', 'Enter during the intro only skips it (focus on New run, nothing started)');
   env.check(s.ring === 'chamfer +10 ' + await startColor(g, '--brand-light'), '17.1c: skipped with a key, the chamfered focus ring shows (' + s.ring + ')');
   await g.page.key('Enter');
-  await g.waitScreen('opening');
-  env.check(true, 'after the intro, Enter on New run starts the run');
+  await g.waitScreen('lengths');
+  env.check(true, 'after the intro, Enter on New Project opens the length cards');
 };
 
 // Stats and History open over the start screen and close back to it (focus on the button that opened them).
@@ -7260,7 +7281,7 @@ flows['start-menu-import'] = async function (env) {
   await g.goto('', { stay: true });
   await g.run((t) => localStorage.setItem('idlepm:history', t), startHistoryText());
   await g.page.reload(); await g.waitStart();
-  await g.tap('start-newrun'); await g.waitScreen('opening'); await g.tap('opening-pick', 0, 'dialog'); await g.tap('opening-take');
+  await g.tap('start-newrun'); await g.pickLength(0); await g.waitScreen('opening'); await g.tap('opening-pick', 0, 'dialog'); await g.tap('opening-take');
   await g.waitFor(() => window.idlePMState.phase === 'ready', [], 5000, 'ready');
   await g.page.reload(); await g.waitStart();
   for (const [w, h] of [[320, 640], [375, 667], [390, 844], [412, 915]]) {
@@ -7763,7 +7784,7 @@ function pageRobots() {
   while (walk.nextNode()) { const e = walk.currentNode.parentElement; if (!walk.currentNode.data.trim() || e.closest('.sr-only, .robot') || getComputedStyle(e).visibility === 'hidden') continue;
     const r = document.createRange(); r.selectNodeContents(walk.currentNode); Array.from(r.getClientRects()).forEach((q) => { if (q.width) text.push({ t: walk.currentNode.data.trim(), b: [q.left, q.top + q.height * .22, q.right, q.bottom - q.height * .14] }); }); }
   document.querySelectorAll('.tile-info').forEach((e) => { if (e.offsetWidth) { const x = box(e); text.push({ t: 'i', b: [x[0] + 11, x[1] + 11, x[2] - 11, x[3] - 11], ring: e }); } });
-  document.querySelectorAll('.col-head .ab-auto svg').forEach((e) => { const x = box(e); if (x[2] > x[0]) text.push({ t: 'the stopwatch', b: x }); });
+  document.querySelectorAll('.col-head .ab-auto').forEach((e) => { const x = box(e); if (x[2] > x[0]) text.push({ t: 'the stopwatch', b: x }); }); // its place, as the game keeps it clear: the picture in it swells by 1px for a moment at every tick
   const jobs = Array.from(document.querySelectorAll('.stage-work > .job')).filter((j) => j.offsetWidth);
   const up1 = (j) => { const p = j.previousElementSibling, b = p && p.querySelector(':scope > .robot'); return b && b.dataset.at; };
   jobs.forEach((j) => { const stage = j.closest('.col').dataset.stage, b = j.querySelector(':scope > .robot'), want = E.autoRate(s, stage) > 0 && E.autoTargets(s, stage).some((x) => x.id === j.dataset.job);
@@ -7894,7 +7915,250 @@ flows['robot-shots'] = async function (env) {
   await g.page.screenshot(file('robot-spots')); fs.rmSync(dir, { recursive: true });
 };
 flows['robot-shots'].timeout = 120000;
-const DEFAULT_ORDER = ['ability-freeze', 'ability-skip', 'ability-low-motion', 'ability-effects-1', 'ability-effects-2', 'ability-effects-3', 'phone-ability-effects-1', 'phone-ability-effects-2', 'phone-ability-effects-3', 'phone-second-look-text', 'tree-ability-outline', 'unit-tests', 'load', 'new-run', 'follow-up', 'press-counts', 'phone-press-counts-320', 'phone-press-counts-375', 'phone-press-counts-390', 'phone-press-counts-412', 'job-tiles-1440', 'job-tiles-1366', 'job-tiles-1101', 'job-tiles-800', 'job-tiles-320', 'job-tiles-375', 'job-tiles-390', 'job-tiles-412', 'job-escalation-1440', 'job-golden-1440', 'job-escalation-1101', 'job-golden-1101', 'job-escalation-320', 'job-golden-320', 'job-escalation-375', 'job-golden-375', 'job-escalation-390', 'job-golden-390', 'job-escalation-412', 'job-golden-412', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'queue-fit', 'many-slots', 'save-week-close', 'save-19-year', 'save-20-year', 'year2-board', 'intake-pad', 'intake-pad-phone', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-rings-1440', 'tree-rings-390', 'tree-split', 'tree-split-hold', 'save-21-year', 'save-22-holding', 'save-24-abilities', 'save-24-first', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
+// ---------- Project lengths and the permanent record (25.0) ----------
+// A save at the end of a year, made in Node (seed 3, the good player's year). o: length, year, won, kept, id, project; history
+// and record: sections to put in the backup.
+let endedYear = null;
+function yearSave(dir, o) {
+  const E = require(path.join(ROOT, 'src/engine.js')), SV = require(path.join(ROOT, 'src/save.js')), AP = require(path.join(ROOT, 'tests/autoplay.js'));
+  if (!endedYear) endedYear = JSON.stringify(SV.encodeState(AP.playMonth(E, JSON.parse(JSON.stringify(require(path.join(ROOT, 'src/config.js')))), { seed: 3, strategy: 'good', months: 12 }).state));
+  const s = SV.decodeState(JSON.parse(endedYear), 0), iso = '2026-05-0' + o.year + 'T12:00:00.000Z', project = o.project || 'project-flow';
+  s.year = o.year; s.runTotals.rawPassings = E.fiscalYearView(s).target + (o.won ? 1234 : -1234);
+  const run = { id: o.year > 1 ? project + '-y' + o.year : project, projectId: project, build: SV.BUILD, seed: 3, seedSource: 'chosen', custom: false, customOptions: [], startedAt: iso, length: o.length };
+  if (o.kept) run.kept = true;
+  const env = SV.makeSave(s, run, {}, iso);
+  if (o.history) env.history = o.history;
+  if (o.record) env.record = o.record;
+  const file = path.join(dir, 'year-save-' + Math.random().toString(36).slice(2) + '.json');
+  fs.writeFileSync(file, SV.stringify(env));
+  return file;
+}
+// Rows as the game writes them: list of { id, project, year, length, won, kept }.
+function recordOf(list) {
+  const REC = require(path.join(ROOT, 'src/record.js')), H = require(path.join(ROOT, 'src/history.js')), SV = require(path.join(ROOT, 'src/save.js')), E = require(path.join(ROOT, 'src/engine.js'));
+  const s = E.newRun(require(path.join(ROOT, 'src/config.js')), { seed: 7 }); s.runComplete = true;
+  const rows = list.map((x) => {
+    s.year = x.year; s.runTotals.rawPassings = E.fiscalYearView(s).target + (x.won ? 10 : -10);
+    const run = { id: x.id, projectId: x.project || x.id, build: SV.BUILD, seed: 7, seedSource: 'chosen', custom: false, customOptions: [], startedAt: '2026-04-01T00:00:00.000Z', length: x.length };
+    if (x.kept) run.kept = true;
+    return REC.row(H.entry(s, run, 'finished', '2026-04-0' + x.year + 'T00:00:00.000Z'));
+  });
+  return REC.section({ rows, moments: [] });
+}
+const projDir = (g) => path.dirname(g.page.ctx.downloadDir || require('os').tmpdir());
+async function openYear(env, g, o) {
+  await g.goto('', { stay: true });
+  await g.page.setFiles('[data-test="import-file"]', yearSave(projDir(g), o));
+  await g.waitScreen('recap');
+}
+// The open popup and what is stored, for the Project flows.
+function pageProject() {
+  const d = document.querySelector('[data-test="dialog"]'), q = (h) => { const e = d.querySelector('[data-test="' + h + '"]'); return e ? e.textContent.trim() : null; };
+  const get = (k) => JSON.parse(localStorage.getItem(k) || 'null'), run = get('idlepm:run'), rec = get('idlepm:record'), hist = get('idlepm:history'), st = window.idlePMState;
+  const prim = d.querySelector('[data-test-primary]'), route = d.querySelector('[data-test="year-route"]');
+  return { screen: d.getAttribute('data-test-screen'), title: (document.getElementById('dlg-title') || {}).textContent, label: (d.querySelector('.pf-label') || {}).textContent, counter: q('popup-counter'),
+    primary: prim && prim.textContent.trim(), off: prim ? prim.disabled : null, left: Array.from(d.querySelectorAll('.pf-left button'), (e) => e.textContent.trim()),
+    cards: Array.from(d.querySelectorAll('[data-test="length-pick"]'), (e) => e.dataset.choice), sel: Array.from(d.querySelectorAll('[data-test="length-pick"][aria-checked="true"]'), (e) => e.dataset.choice).join(),
+    best: Array.from(d.querySelectorAll('[data-test="length-best"]'), (e) => e.textContent), stops: route ? Array.from(route.querySelectorAll('.ry-stop'), (e) => e.dataset.year + ':' + e.classList[1]).join(' ') : null, outcome: route && route.dataset.outcome,
+    goal: route ? !!route.querySelector('.ry-goal') : null, goalWon: route ? !!route.querySelector('.ry-goal.won') : null,
+    run: run && run.run, year: st ? st.year : null, phase: st ? st.phase : null, seed: st ? st.seeds.arrivals : null,
+    rows: rec ? rec.rows : null, moments: rec ? rec.moments : null, hist: hist ? hist.entries.map((e) => ({ id: e.id, status: e.status, length: e.length, kept: e.kept })) : null, start: !document.getElementById('start').classList.contains('st-off') };
+}
+flows['project-lengths'] = async function (env) {
+  const g = await env.game(); await g.page.viewport(1440, 900);
+  await g.goto('', { stay: true });
+  await startTypeSeed(env, g, '4242');
+  await g.click('start-newrun'); await g.waitScreen('lengths');
+  let p = await g.run(pageProject);
+  env.check(p.title === 'How long is this Project?' && /4242/.test(p.counter) && p.cards.join() === '1,3,5,0' && !p.sel && p.off && p.best.every((b) => b === 'Not yet') && p.seed === null, 'four length cards, nothing selected, the seed shown, nothing started ' + JSON.stringify(p));
+  env.check(await g.run(() => ['[data-choice="1"] .ry-stop', '[data-choice="3"] .ry-stop', '[data-choice="5"] .ry-stop', '[data-choice="0"] .ry-stop'].map((q) => document.querySelectorAll(q).length).join() + ' ' + Array.from(document.querySelectorAll('[data-test="length-pick"]'), (e) => e.querySelectorAll('.ry-goal').length).join()) === '1,3,5,4 1,1,1,0', 'each card draws its years and its target; Endless has no target');
+  const fits = await g.run(pageScroll); env.check(!fits.over.length, 'no scrolling ' + fits.over.join());
+  for (const [i, n] of [[0, 1], [1, 3], [2, 5], [3, 0]]) {
+    await g.click('length-pick', i, 'dialog');
+    const tab = await g.run(pageSelectedTab); env.check(tab.selected && tab.tab.seen && !tab.spill.length, 'the Selected tab shows ' + JSON.stringify(tab));
+    p = await g.run(pageProject); env.check(p.sel === String(n) && !p.off && p.primary === 'Choose ' + ['1 year', '3 years', '5 years', 'Endless'][i] && p.screen === 'lengths', 'selected, not started yet: ' + p.primary);
+    await g.click('length-choose'); await g.waitScreen('opening');
+    p = await g.run(pageProject);
+    env.check(p.run && p.run.length === n && p.run.seed === 4242 && p.seed === 4242 && p.label.indexOf((n ? n + '-year' : 'Endless') + ' Project') === 0 && p.left.join() === 'Back', 'the opening pick of a ' + p.label);
+    await g.click('opening-back'); await g.waitScreen('lengths');
+    p = await g.run(pageProject);
+    env.check(p.sel === String(n) && /4242/.test(p.counter) && p.seed === null && !p.run && !(p.hist || []).length && p.start, 'Back: the cards, the seed and ' + p.sel + ' kept; no save and no game in the history ' + JSON.stringify(p.hist));
+  }
+  await g.click('dialog-back'); await g.waitStart();
+  const s = await g.run(pageStart); env.check(s.seed === '4242' && !s.loaded && !s.cont && s.saved === 'No saved run', 'Back to the start screen, the seed still typed, nothing saved ' + JSON.stringify([s.seed, s.saved]));
+  await g.page.reload(); await g.waitStart(); env.check(!(await g.count('start-continue')), 'nothing after a reload either');
+  // Started for real: the length is in the save after a reload, and in Stats and History.
+  await g.click('start-newrun'); await g.pickLength(5); await g.waitScreen('opening'); await g.choose('opening-pick', 0, 'opening-take'); await g.waitNoScreen();
+  await g.page.reload(); await g.waitStart(); await g.click('start-continue'); await g.waitNoScreen();
+  await openStats(g); await g.waitScreen('stats'); env.check(/5-year Project/.test(await g.text('stats-panel')), 'Stats shows the length');
+  await g.click('dialog-close'); await g.waitNoScreen();
+  await g.click('menu-button'); await g.waitScreen('menu'); await g.click('run-panel-toggle'); env.check(/5-year Project/.test(await g.text('run-length')), 'and so does Run and backup');
+  await g.click('run-history'); await g.waitScreen('history'); env.check(await g.text('history-length') === '5-year Project', 'and History');
+  env.check(!g.page.errors.length, 'no page errors ' + g.page.errors.join(' | '));
+};
+flows['project-keys'] = async function (env) {
+  const g = await env.keyGame(); await g.page.viewport(1440, 900); await g.goto('', { stay: true });
+  await g.run(() => document.querySelector('[data-test="start-newrun"]').focus()); await g.page.key('Enter'); await g.waitScreen('lengths');
+  const at = () => g.run(() => ({ sel: (document.querySelector('[data-test="length-pick"][aria-checked="true"]') || { dataset: {} }).dataset.choice, focus: document.activeElement.dataset.choice || document.activeElement.dataset.test || document.activeElement.id }));
+  env.check((await at()).sel === undefined, 'nothing selected');
+  const seen = [];
+  for (const k of ['ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowLeft', 'End', 'Home', 'ArrowDown']) { await g.page.key(k); const a = await at(); env.check(a.sel === a.focus, 'the focus is on the selected card'); seen.push(a.sel); }
+  env.check(seen.join() === '1,3,5,0,1,0,0,1,3', 'the arrows, Home and End move the selection: ' + seen.join());
+  await g.page.key('Enter'); await g.waitScreen('opening'); env.check((await g.run(pageProject)).run.length === 3, 'Enter on the selected card chooses it');
+  await g.run(() => document.querySelector('[data-test="opening-back"]').focus()); await g.page.key('Enter'); await g.waitScreen('lengths'); env.check((await at()).sel === '3', 'Back by key: 3 years kept');
+  await g.page.key('Escape'); await g.waitStart(); env.check((await g.run(pageStart)).focus === 'start-newrun', 'Escape: the start screen, the focus on New Project');
+  // Low motion: nothing on the cards or the year result moves.
+  const still = () => document.getAnimations().filter((a) => a.playState === 'running' && a.effect && a.effect.target && a.effect.target.closest('#dialog')).length;
+  const c = await env.calmGame(); await c.page.viewport(1440, 900); await c.goto('', { stay: true });
+  await c.click('start-newrun'); await c.waitScreen('lengths'); await c.click('length-pick', 1, 'dialog');
+  env.check(await c.run(still) === 0 && await c.run(() => parseFloat(getComputedStyle(document.querySelector('[data-test="length-pick"]')).transitionDuration) < 0.02), 'low motion: a card is selected without moving');
+  await c.click('length-choose'); await c.waitScreen('opening');
+  const y = await env.calmGame(); await y.page.viewport(1440, 900); await openYear(env, y, { length: 3, year: 3, won: true }); env.check(await y.run(still) === 0, 'low motion: Project complete does not move');
+};
+flows['project-replace'] = async function (env) {
+  const g = await env.game(); await g.page.viewport(1440, 900); await g.startWeek1('seed=4&week=600'); await g.click('pause');
+  const id = () => g.run(() => { const s = window.idlePMState; return JSON.stringify([s.seeds.arrivals, s.week, s.simMs, s.jobs.length, s.bonusBank]); }), was = await id();
+  await g.click('menu-button'); await g.waitScreen('menu'); await g.click('run-panel-toggle'); await g.click('run-newrun'); await g.waitScreen('newrun');
+  env.check(await g.text('newrun-submit') === 'Next: its length', 'Menu > New Project asks for a seed'); await g.click('newrun-submit'); await g.pickLength(3);
+  await g.waitScreen('confirm-new'); let p = await g.run(pageProject);
+  env.check(/3-year Project/.test(await g.text('popup-body')) && /seed 4/.test(await g.text('popup-body')), 'the confirmation comes last and names the length');
+  await g.click('confirm-cancel'); await g.waitScreen('lengths'); p = await g.run(pageProject); env.check(p.sel === '3' && p.primary === 'Choose 3 years', 'Cancel: the length cards, 3 years selected');
+  await g.click('dialog-back'); await g.waitScreen('newrun'); await g.click('dialog-back'); await g.waitScreen('menu');
+  await g.click('run-panel-toggle'); await g.click('run-history'); await g.waitScreen('history'); await g.click('history-game-play'); await g.waitScreen('lengths');
+  env.check(/Seed\s*4$/.test(await g.text('popup-counter')), 'Play this seed goes to the cards with its seed'); await g.click('dialog-back'); await g.waitScreen('history'); await g.click('dialog-close'); await g.waitScreen('menu'); await g.click('menu-close'); await g.waitNoScreen();
+  env.check(await id() === was, 'looking around changed nothing in the run ' + was);
+  await g.click('menu-button'); await g.waitScreen('menu'); await g.click('run-panel-toggle'); await g.click('run-newrun'); await g.waitScreen('newrun'); await g.click('newrun-submit'); await g.pickLength(1); await g.waitScreen('confirm-new'); await g.click('confirm-replace'); await g.waitScreen('opening');
+  p = await g.run(pageProject); env.check(p.run.length === 1 && p.hist.length === 2 && p.hist.some((e) => e.status === 'abandoned'), 'replaced: the old run is abandoned ' + JSON.stringify(p.hist));
+  await g.click('opening-back'); await g.waitScreen('lengths'); p = await g.run(pageProject);
+  env.check(p.sel === '1' && p.hist.length === 1 && p.hist[0].status === 'abandoned' && !p.run && !p.rows.length, 'Back: no empty game in the history, and an abandoned year is no row in the record');
+  await g.click('dialog-back'); await g.waitStart(); env.check((await g.run(pageStart)).stamp === 'ABANDONED', 'then the start screen, since the run it came from is gone');
+  // From History over the start screen, Back from the opening pick returns there step by step.
+  await g.click('start-history'); await g.waitScreen('history'); await g.click('history-game-play'); await g.pickLength(5); await g.waitScreen('opening'); await g.click('opening-back'); await g.waitScreen('lengths'); await g.click('dialog-back'); await g.waitScreen('history');
+  env.check(await g.count('history-game') === 1 && !g.page.errors.length, 'Back to History, with only the abandoned game ' + g.page.errors.join(' | '));
+};
+flows['project-complete'] = async function (env) {
+  const g = await env.game(); await g.page.viewport(1440, 900);
+  await openYear(env, g, { length: 3, year: 3, won: true, record: recordOf([{ id: 'project-flow', year: 1, length: 3, won: true }, { id: 'project-flow-y2', project: 'project-flow', year: 2, length: 3, won: true }]) });
+  let p = await g.run(pageProject);
+  const complete = (q) => q.title === 'Project complete' && q.primary === 'Keep going' && q.left.indexOf('New Project') >= 0 && /3 \/ 3/.test(q.counter) && /^3-year Project/.test(q.label) && q.stops === '1:passed 2:passed 3:passed' && q.goalWon;
+  env.check(complete(p) && p.rows.length === 3 && p.rows[2].won && p.rows[2].length === 3 && p.rows[2].pm === null, 'Project complete, and its three years in the record ' + JSON.stringify([p.title, p.label, p.counter, p.stops, p.left]));
+  if (env.shots) { await sleep(300); await g.page.screenshot(path.join(ROOT, 'screenshots', 'project-complete-desktop.png')); env.note('saved project-complete-desktop.png'); }
+  await g.page.reload(); await g.waitStart(); await g.click('start-continue'); await g.waitScreen('recap'); p = await g.run(pageProject);
+  env.check(complete(p) && p.rows.length === 3, 'the same after a reload, and no row twice');
+  // New Project, looked at and cancelled.
+  await g.click('recap-newrun'); await g.waitScreen('newrun'); await g.click('newrun-submit'); await g.waitScreen('lengths'); p = await g.run(pageProject);
+  env.check(p.best.join() === 'Not yet,Completed,Not yet,Not yet', 'the 3-year card says Completed: ' + p.best.join()); await g.click('dialog-back'); await g.waitScreen('newrun'); await g.click('dialog-back'); await g.waitScreen('recap');
+  const before = await g.run(() => ({ bank: window.idlePMState.bonusBank, tree: JSON.stringify(window.idlePMState.tree.levels) }));
+  await g.click('recap-next-year'); await g.waitScreen('tree'); await g.click('tree-back'); await g.waitScreen('recap'); await g.click('recap-next-year'); await g.waitScreen('opening');
+  p = await g.run(pageProject); const after = await g.run(() => ({ bank: window.idlePMState.bonusBank, tree: JSON.stringify(window.idlePMState.tree.levels) }));
+  env.check(p.year === 4 && p.run.kept === true && p.run.length === 3 && /^Endless Project/.test(p.label) && !p.left.length && JSON.stringify(before) === JSON.stringify(after), 'Keep going: Year 4 as Endless, the same tree and bank');
+  await g.page.reload(); await g.waitStart(); await g.click('start-continue'); await g.waitScreen('opening'); await g.choose('opening-pick', 0, 'opening-take'); await g.waitNoScreen(); p = await g.run(pageProject);
+  env.check(p.run.kept && p.year === 4, 'still so after a reload');
+  await g.click('menu-button'); await g.waitScreen('menu'); await g.click('run-panel-toggle'); env.check(/Endless Project, kept going after completing 3 years/.test(await g.text('run-length')), 'the Menu says what it completed'); await g.click('menu-close'); await g.waitNoScreen();
+  // Year 4 missed: it ends as an Endless one, and both cards count it.
+  const m = await env.game(); await m.page.viewport(1440, 900);
+  await openYear(env, m, { length: 3, kept: true, year: 5, won: false, record: recordOf([1, 2, 3, 4].map((y) => ({ id: 'project-flow' + (y > 1 ? '-y' + y : ''), project: 'project-flow', year: y, length: 3, kept: y > 3, won: true }))) });
+  p = await m.run(pageProject); env.check(p.title === 'You lasted 4 years' && p.stops === '2:passed 3:passed 4:passed 5:missed' && !p.goal && /It stays completed as a 3-year Project/.test(await m.text('project-ended')), 'a kept-on Project that ends: ' + p.title + ', ' + p.stops);
+  await m.click('recap-newrun'); await m.waitScreen('newrun'); await m.click('newrun-submit'); await m.waitScreen('lengths'); p = await m.run(pageProject); env.check(p.best.join() === 'Not yet,Completed,Not yet,4 years', 'completed stays, and Endless counts all its years: ' + p.best.join());
+  env.check(!g.page.errors.length && !m.page.errors.length, 'no page errors ' + g.page.errors.concat(m.page.errors).join(' | '));
+};
+flows['project-missed'] = async function (env) {
+  const g = await env.game(); await g.page.viewport(1440, 900); await openYear(env, g, { length: 5, year: 2, won: false });
+  let p = await g.run(pageProject);
+  env.check(p.title === 'The Project ends in Year 2' && p.stops === '1:passed 2:missed 3:open 4:open 5:open' && p.goal && !p.goalWon && p.primary === 'New Project' && p.left[0] === 'View board' && p.left[1] === 'Same choices again' && /1 \/ 5/.test(p.counter), 'the missed year ' + JSON.stringify([p.title, p.stops, p.left, p.primary]));
+  env.check(p.rows.length === 1 && p.rows[0].won === false, 'a missed year is in the record too');
+  await g.click('recap-same'); await g.waitScreen('confirm-new'); await g.click('confirm-cancel'); await g.waitScreen('recap'); env.check((await g.run(pageProject)).run.id === p.run.id, 'cancelled: the result is still there');
+  await g.click('recap-same'); await g.waitScreen('confirm-new'); await g.click('confirm-replace'); await g.waitScreen('opening'); const q = await g.run(pageProject);
+  env.check(q.run.length === 5 && !q.run.kept && q.run.seedSource === 'random' && q.run.seed !== 3 && q.year === 1 && q.rows.length === 1 && q.hist.filter((e) => e.status === 'finished').length === 1, 'the same length again with a new random seed (' + q.run.seed + '), the missed year still recorded once');
+  await g.click('opening-back'); await g.waitScreen('lengths'); p = await g.run(pageProject); env.check(p.sel === '5' && p.best[2] === 'Year 2', 'Back from it: the cards, 5 years, best ' + p.best[2]);
+  const w = await env.game(); await w.page.viewport(1440, 900); await openYear(env, w, { length: 3, year: 1, won: true }); p = await w.run(pageProject);
+  env.check(p.title === 'Year 1 complete' && p.primary === 'Start Year 2' && p.stops === '1:passed 2:open 3:open' && !p.goalWon, 'a passed year in the middle: ' + p.title);
+  env.check(!g.page.errors.length && !w.page.errors.length, 'no page errors ' + g.page.errors.concat(w.page.errors).join(' | '));
+};
+flows['project-old-save'] = async function (env) {
+  // A browser as 24.0 left it: its save (Year 2, Week 7) and its history, no record.
+  const text = fs.readFileSync(path.join(ROOT, 'tests/saves/24.0-year-2-mid-year.json'), 'utf8'), old = JSON.parse(text), hist = JSON.stringify(old.history); delete old.history;
+  const g = await env.game(); await g.goto('', { stay: true });
+  await g.run((a, b) => { localStorage.setItem('idlepm:run', a); localStorage.setItem('idlepm:history', b); }, JSON.stringify(old), hist);
+  await g.page.reload(); await g.waitStart(); await g.click('start-continue'); await g.waitNoScreen();
+  let p = await g.run(pageProject); const st = await g.run(() => ({ week: window.idlePMState.week, paused: window.idlePMState.paused, bank: window.idlePMState.bonusBank, tree: JSON.stringify(window.idlePMState.tree.levels), feats: window.idlePMState.stats.feats, simMs: window.idlePMState.simMs }));
+  env.check(p.run.length === 0 && !p.run.kept && p.year === 2 && st.week === 7 && st.paused && st.bank === old.state.bonusBank && st.tree === JSON.stringify(old.state.tree.levels) && st.simMs === old.state.simMs && st.feats === 'not tracked', 'Year 2, Week 7 goes on as Endless exactly where it was ' + JSON.stringify([p.run.length, st.week, st.simMs]));
+  env.check(p.rows.length === 1 && p.rows[0].year === 1 && p.rows[0].won && p.rows[0].length === 0 && p.rows[0].best.built === 'not tracked' && typeof p.rows[0].clicks.hand === 'number', 'the record starts with Year 1, from the history: what it cannot prove is not tracked');
+  await openStats(g); await g.waitScreen('stats'); env.check(/Endless Project/.test(await g.text('stats-panel')), 'Stats says Endless'); await g.click('dialog-close'); await g.waitNoScreen();
+  await g.run(() => { const real = Date.now.bind(Date); let off = 0; Date.now = () => real() + off; setInterval(() => { off += 8000; }, 200); }); await g.click('pause');
+  await g.playUntil(() => window.idlePMState.week === 9 && window.idlePMState.phase === 'running', [], { label: 'Week 9' });
+  await g.page.reload(); await g.waitStart(); p = await g.run(pageProject); env.check(p.rows.length === 1, 'filled once, not again after a reload');
+  await g.click('start-newrun'); await g.waitScreen('lengths'); p = await g.run(pageProject); env.check(p.best.join() === 'Not yet,Not yet,Not yet,1 year', 'the Endless card: ' + p.best.join()); env.check(!g.page.errors.length, 'no page errors ' + g.page.errors.join(' | '));
+};
+flows['project-backup'] = async function (env) {
+  const g = await env.game(); await g.page.viewport(1440, 900);
+  // This browser has two years; the backup three others, one of them the same year with another result.
+  const mine = recordOf([{ id: 'a', year: 1, length: 1, won: true }, { id: 'shared', year: 1, length: 3, won: true }]), theirs = recordOf([{ id: 'shared', year: 1, length: 3, won: false }, { id: 'b', year: 1, length: 5, won: true }, { id: 'c', year: 2, project: 'cc', length: 5, won: false }]);
+  await g.goto('', { stay: true }); await g.run((t) => localStorage.setItem('idlepm:record', t), JSON.stringify(mine)); await g.page.reload(); await g.waitStart();
+  const file = yearSave(projDir(g), { length: 1, year: 1, won: true, project: 'mine', record: theirs });
+  await g.page.setFiles('[data-test="import-file"]', file); await g.waitScreen('recap');
+  let p = await g.run(pageProject); const ids = (l) => l.map((r) => r.id).sort().join();
+  env.check(ids(p.rows) === 'a,b,c,mine,shared' && p.rows.find((r) => r.id === 'shared').won === true, 'both records joined, each year once, the year already here not replaced: ' + ids(p.rows));
+  await g.click('recap-newrun'); await g.waitScreen('newrun'); await g.click('newrun-submit'); await g.pickLength(0); await g.waitScreen('confirm-new'); await g.click('confirm-replace'); await g.waitScreen('opening'); await g.choose('opening-pick', 0, 'opening-take'); await g.waitNoScreen();
+  // The same backup again: the finished year is played from it once more, and nothing is counted twice.
+  await g.click('menu-button'); await g.waitScreen('menu'); await g.click('run-panel-toggle'); await g.page.setFiles('[data-test="import-file"]', file); await g.waitScreen('confirm-import'); await g.click('confirm-replace'); await g.waitScreen('recap');
+  p = await g.run(pageProject); env.check(ids(p.rows) === 'a,b,c,mine,shared', 'imported again: still each year once');
+  // Another tab: it takes control, and the record stays whole.
+  const t = new Game(env, await env.page(g.page.ctx)); await t.goto('', { stay: true }); await t.waitStart(); await t.click('start-continue'); await t.waitScreen('recap'); await g.waitScreen('passive'); await sleep(1200);
+  p = await t.run(pageProject); env.check(ids(p.rows) === 'a,b,c,mine,shared', 'a second tab adds no row');
+  await t.click('recap-export'); let save = null;
+  for (let i = 0; i < 50 && !save; i++) { await sleep(100); const f = fs.readdirSync(g.page.ctx.downloadDir).filter((x) => /\.json$/.test(x)); if (f.length) { try { save = JSON.parse(fs.readFileSync(path.join(g.page.ctx.downloadDir, f[0]), 'utf8')); } catch (e) { save = null; } } }
+  env.check(save && save.record && ids(save.record.rows) === 'a,b,c,mine,shared' && save.version === 15, 'an exported backup has the whole record');
+  // A damaged record: set aside, reported, and what can be read is kept.
+  const d = await env.game(); await d.goto('', { stay: true }); const bad = JSON.parse(JSON.stringify(mine)); bad.rows[1].raw = 'x'; await d.run((x) => localStorage.setItem('idlepm:record', x), JSON.stringify(bad)); await d.page.reload(); await d.waitStart();
+  const n = await d.run(() => ({ kind: document.getElementById('save-notice').dataset.kind, text: document.getElementById('save-notice').textContent, aside: !!localStorage.getItem('idlepm:record-damaged') }));
+  env.check(n.kind === 'record-damaged' && /1 entry/.test(n.text) && /Export damaged record/.test(n.text) && n.aside, 'a damaged record is set aside and reported: ' + n.text);
+  // Test options: never recorded.
+  const c = await env.game(); await c.startWeek1('seed=4&week=2'); await c.speed('fast'); await c.playUntil(() => window.idlePMState.week === 5, [], { label: 'Week 5' }); p = await c.run(pageProject); env.check(p.run.custom && p.rows !== null && !p.rows.length && !p.moments.length, 'a run with test options leaves the record empty');
+  env.check(![g, t, d, c].some((x) => x.page.errors.length), 'no page errors');
+};
+// Every new screen at 320 x 640, 390 x 844 and 1440 x 900: nothing cut, shrunk or wider than its box, and no sideways scroll.
+function pageWhole() {
+  const d = document.querySelector('[data-test="dialog"]'), bad = [], b = d.querySelector('[data-test="popup-body"]');
+  if (b.scrollWidth > b.clientWidth + 1) bad.push('the body scrolls sideways');
+  if (document.documentElement.scrollWidth > innerWidth) bad.push('the page scrolls sideways');
+  d.querySelectorAll('.pf-label, #dlg-title, .pf-counter, .pf-intro, .pc-stage, .pc-name, .pc-eff, .fv, .pf-bar button, .next-year, .next-year p, [data-test="project-ended"], .strip, .strip span, .mb-row, .mb-text').forEach((e) => {
+    if (!e.getClientRects().length || e.closest('.tab-sizer')) return;
+    const c = getComputedStyle(e), r = e.getBoundingClientRect();
+    if (e.scrollWidth > e.clientWidth + 1 && c.display !== 'inline') bad.push('"' + e.textContent.trim().slice(0, 30) + '" is wider than its box (' + e.scrollWidth + ' > ' + e.clientWidth + ')');
+    if (c.textOverflow === 'ellipsis' && c.overflowX !== 'visible' && e.scrollWidth > e.clientWidth) bad.push('"' + e.textContent.trim().slice(0, 30) + '" is truncated');
+    if (r.left < -1 || r.right > innerWidth + 1) bad.push('"' + e.textContent.trim().slice(0, 30) + '" leaves the screen');
+  });
+  d.querySelectorAll('[data-test="length-pick"]').forEach((c) => { const r = c.getBoundingClientRect(); c.querySelectorAll('.pc-name, .pc-eff, .pc-ft, .pc-win').forEach((e) => { const q = e.getBoundingClientRect(); if (q.bottom > r.bottom + 2 || q.top < r.top - 2 || q.left < r.left - 6 || q.right > r.right + 6) bad.push(c.dataset.choice + ': ' + e.className + ' leaves the card'); });
+    const best = c.querySelector('.fv').getBoundingClientRect(), mark = c.querySelector('.ix2').getBoundingClientRect(); if (best.right > mark.left + 1 && best.bottom > mark.top + 1) bad.push(c.dataset.choice + ': the best result runs into the corner index'); });
+  return bad;
+}
+async function projectSizes(env, w, h) {
+  const best = recordOf([{ id: 'one', year: 1, length: 1, won: true }, { id: 'three', year: 2, project: 'p3', length: 3, won: false }, { id: 'long', year: 9, project: 'pl', length: 0, won: true }].map((x) => x));
+  best.rows[2].year = 128;
+  {
+    const phone = w < 761, make = async () => { const g = phone ? await env.touchGame() : await env.game(); g.touch = phone; await (phone ? g.page.mobileViewport(w, h) : g.page.viewport(w, h)); return g; };
+    const g = await make(), at = ' at ' + w + 'x' + h, whole = async (x, what) => { await sleep(250); const bad = await x.run(pageWhole); env.check(!bad.length, what + at + ': ' + bad.join('; ')); };
+    await g.goto('', { stay: true }); await g.run((t) => localStorage.setItem('idlepm:record', t), JSON.stringify(best)); await g.page.reload(); await g.waitStart();
+    env.check(await g.run(() => { const b = document.querySelector('[data-test="start-newrun"]'); return b.scrollWidth <= b.clientWidth + 1 && b.textContent === 'New Project' && b.getClientRects().length === 1 && b.offsetHeight < 60; }), 'the start screen\'s New Project button is whole' + at);
+    await startTypeSeedBy(g, '4294967295'); await g.press('start-newrun'); await g.waitScreen('lengths'); await whole(g, 'the length cards');
+    env.check((await g.run(pageProject)).best.join() === 'Completed,Year 2,Not yet,128 years', 'the best results');
+    if (w >= 390) { const f = await g.run(pageScroll); env.check(!f.over.length, 'the length cards do not scroll' + at + ' ' + f.over.join()); }
+    for (let i = 0; i < 4; i++) { await g.press('length-pick', i, 'dialog'); await whole(g, 'card ' + i + ' selected'); }
+    await g.press('length-choose'); await g.waitScreen('opening');
+    env.check(await g.run(() => Array.from(document.querySelectorAll('#dialog .pf-label, #dlg-title, #dialog .pf-bar button')).every((e) => e.scrollWidth <= e.clientWidth + 1)), 'the opening pick\'s label, title and buttons are whole' + at); await g.press('opening-back'); await g.waitScreen('lengths');
+    for (const o of [{ length: 5, year: 5, won: true }, { length: 3, year: 2, won: true }, { length: 5, year: 4, won: false }, { length: 3, kept: true, year: 12, won: false }]) {
+      const y = await make(); await y.goto('', { stay: true }); await y.page.setFiles('[data-test="import-file"]', yearSave(projDir(y), Object.assign({}, o, { year: Math.min(o.year, 9) }))); await y.waitScreen('recap'); await whole(y, 'the result of ' + JSON.stringify(o));
+      if (env.shots) await y.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + '-result-' + o.length + '-' + o.year + (o.won ? 'won' : 'missed') + '-' + w + '.png'));
+    }
+    if (w !== 320 && env.shots) { const f = 'length-cards-' + (phone ? 'phone' : 'desktop') + '.png', c = await make(); await c.goto('', { stay: true }); await c.run((t) => localStorage.setItem('idlepm:record', t), JSON.stringify(best)); await c.page.reload(); await c.waitStart(); await c.press('start-newrun'); await c.waitScreen('lengths'); await sleep(300); await c.page.screenshot(path.join(ROOT, 'screenshots', f)); env.note('saved ' + f); }
+    env.check(!g.page.errors.length, 'no page errors ' + g.page.errors.join(' | '));
+  }
+};
+for (const [w, h] of [[320, 640], [390, 844], [1440, 900]]) flows['project-size-' + w] = (env) => projectSizes(env, w, h);
+const startTypeSeedBy = (g, t) => g.run((v) => { const i = document.querySelector('[data-test="start-seed"]'); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); }, t);
+
+const DEFAULT_ORDER = ['project-lengths', 'project-keys', 'project-replace', 'project-complete', 'project-missed', 'project-old-save', 'project-backup', 'project-size-320', 'project-size-390', 'project-size-1440', 'ability-freeze', 'ability-skip', 'ability-low-motion', 'ability-effects-1', 'ability-effects-2', 'ability-effects-3', 'phone-ability-effects-1', 'phone-ability-effects-2', 'phone-ability-effects-3', 'phone-second-look-text', 'tree-ability-outline', 'unit-tests', 'load', 'new-run', 'follow-up', 'press-counts', 'phone-press-counts-320', 'phone-press-counts-375', 'phone-press-counts-390', 'phone-press-counts-412', 'job-tiles-1440', 'job-tiles-1366', 'job-tiles-1101', 'job-tiles-800', 'job-tiles-320', 'job-tiles-375', 'job-tiles-390', 'job-tiles-412', 'job-escalation-1440', 'job-golden-1440', 'job-escalation-1101', 'job-golden-1101', 'job-escalation-320', 'job-golden-320', 'job-escalation-375', 'job-golden-375', 'job-escalation-390', 'job-golden-390', 'job-escalation-412', 'job-golden-412', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'queue-fit', 'many-slots', 'save-week-close', 'save-19-year', 'save-20-year', 'year2-board', 'intake-pad', 'intake-pad-phone', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-rings-1440', 'tree-rings-390', 'tree-split', 'tree-split-hold', 'save-21-year', 'save-22-holding', 'save-24-abilities', 'save-24-first', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
   'start-first', 'start-continue', 'start-newrun', 'start-replace', 'start-play-seed', 'start-skip', 'start-popups', 'start-menu', 'start-menu-import',
   'cut-corners', 'messages-no-push', 'one-line-labels', 'hover-and-speeds', 'step1-fixes', 'phone-step1-fixes', 'popup-scrollbar', 'special-jobs', 'special-rework', 'phone-special', 'hold-mouse', 'hold-enter', 'hold-space', 'hold-finger-390', 'hold-finger-320', 'hold-special', 'hold-numbers-1440', 'hold-numbers-1101', 'hold-numbers-390', 'hold-numbers-320', 'job-info', 'robot-outline', 'robot-spots-1440', 'robot-spots-390', 'robots-1440', 'robots-1366', 'robots-1101', 'robots-800', 'robots-390', 'robots-320', 'robots-live-1440', 'robots-live-390', 'robots-low-motion', 'phone-second-finger', 'escalation-look', 'escalation-narrow', 'escalation-pile', 'phone-escalation', 'phone-escalation-2', 'golden-look', 'golden-narrow', 'phone-golden', 'phone-golden-2', 'rework-look', 'rework-sizes', 'phone-rework', 'phone-rework-2'];
 // Opt-in (17.0 step 7; not in the default run): draft-fit (about 7 minutes; run it when card layouts change and once before a
