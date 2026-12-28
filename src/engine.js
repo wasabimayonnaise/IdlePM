@@ -1272,6 +1272,9 @@
     return neck;
   }
 
+  // The Jobs an ability is finishing right now (for the year's best moments only: stats.js).
+  let finishing = [];
+  function byAbility(jobs, fn) { const was = finishing; finishing = was.concat(jobs); try { fn(); } finally { finishing = was; } }
   function completeStage(state, job) {
     const stageId = job.stage;
     // Sign-off cards: bonus passings, recorded now and paid when the whole Job clears. At most once per Job per milestone:
@@ -1330,15 +1333,17 @@
       // Review at the Permitting gate, before deciding whether there is work to queue.
       reviewPermits(state, job);
     }
+    if (stageId === 'construction') stats.onBuilt(state, job.id);
     const next = nextStageId(state, job, stageId);
     if (next === null) {
+      if (finishing.indexOf(job) < 0) stats.onCleared(state, Math.min(DAYS - 1, Math.floor(state.simMs / dayMs(state) + 1e-6)));
       cardsOnClear(state, job, stageId);
       specialOnClear(state, job);
       leaveStage(job); job.stage = 'cleared'; job.cur = null;
       job.clearedWeek = state.week;
       // Ability Launch Party: Jobs clearing while it runs deliver more raw passings (added like the tree's).
       const party = abilityRunning(state, 'launch-party');
-      if (party) { job.launchParty = AB.num(state, 'launch-party', 'pct'); party.targets.push(job.id); jobNote(job, 'Launch Party +' + job.launchParty + '% raw passings'); }
+      if (party) { job.launchParty = AB.num(state, 'launch-party', 'pct'); party.targets.push(job.id); stats.onAbility(state, 'launch-party', [job.id], true); jobNote(job, 'Launch Party +' + job.launchParty + '% raw passings'); }
       if (job.treeRaw || job.launchParty || job.reSplice || job.cardRaw) { // all of them add up
         const sum = function (o) { return Object.keys(o || {}).reduce(function (a, k) { return a + o[k]; }, 0); };
         const pct = sum(job.treeRaw) + sum(job.cardRaw) + (job.launchParty || 0) + (job.reSplice || 0);
@@ -1667,7 +1672,7 @@
     }
     const full = state.config.special.golden.meter, a = tenths(Math.min(n, full - job.meter));
     job.meter = tenths(job.meter + a);
-    if (a > 0 && job.meter >= full) happened(state, 'goldenFull', job);
+    if (a > 0 && job.meter >= full) { happened(state, 'goldenFull', job); stats.onGoldenFull(state); }
     return a;
   }
   // The Job cleared: the Escalation's reward (it was in time: past its due date it is a normal Job), the Golden Job's bonus.
@@ -2844,7 +2849,7 @@
   function finishIssue(state, choiceIndex, choiceLabel, effects, outcome, nowMs) {
     const issue = state.issue;
     if (outcome.kind === 'risky' || outcome.ability === 'escalate') treeOnRisky(state, issue.stage, !!outcome.success);
-    if (outcome.kind === 'risky') cardsOnRisky(state, issue, !!outcome.success);
+    if (outcome.kind === 'risky') { cardsOnRisky(state, issue, !!outcome.success); stats.onRisky(state, !!outcome.success); }
     if (issue.free) {
       // The payout line reads "Covered · <issue> · <card>" (spec 5.3).
       const x = readyEffects(state, 'issue', 'free', issue.stage).filter(function (r) { return r.def.id === issue.free; })[0];
@@ -2914,6 +2919,7 @@
     const a = Math.min(amount, Math.max(0, state.bonusBank));
     if (!(a > 0)) return 0;
     state.bonusBank -= a;
+    stats.onSpend(state, a);
     const list = state.cardSpent = state.cardSpent || [];
     const line = list.find(function (p) { return p.card === def.id; });
     if (line) line.amount += a; else list.push({ card: def.id, label: def.name, amount: a });
@@ -3325,6 +3331,7 @@
     const carried = state.tempMods.filter(function (m) { return carries(m) && m.leftMs > EPS; });
     state.tempMods = [];
     state.phase = 'running';
+    stats.onRobots(state, autoStages(state).length);
     state.paused = false;
     state.simMs = 0;
     // 17.0 step 6: a card's slot carries what it had left (from Friday close); Issues v2: an issue's slot, slow or stop too.
@@ -3465,6 +3472,7 @@
 
     if (weekOfMonth(state) >= state.config.weeksPerMonth) {
       monthStacks(state);
+      stats.onMonth(state, !state.issueLog.some(function (x) { return x.week > state.week - state.config.weeksPerMonth && x.week <= state.week; }));
       // Reroll token: monthly RAW passings must strictly exceed the target; bonus passings never count.
       const target = monthView(state).target;
       const raw = state.totals.rawPassings;
@@ -3718,6 +3726,7 @@
     state.totals.rawPassings = Math.max(0, state.totals.rawPassings + raw); state.runTotals.rawPassings = Math.max(0, state.runTotals.rawPassings + raw);
     state.totals.bonusPassings += bonus; state.runTotals.bonusPassings += bonus;
     state.bonusBank += bonus;
+    stats.onBank(state);
   }
 
   // From a month-close recap to the draft for the next month's Week 1.
@@ -4279,7 +4288,7 @@
   function startNextYear(state) {
     if (state.phase !== 'recap' || !state.runComplete) return { ok: false, reason: 'The year is not over yet.' };
     const y = fiscalYearView(state);
-    if (!y.won) return { ok: false, reason: 'A missed year ends the Project. Start a new run to play Year 1 again.' };
+    if (!y.won) return { ok: false, reason: 'A missed year ends the Project. Start a New Project to play Year 1 again.' };
     const goal = y.nextGoal;
     state.pastYears.push({ year: state.year, goal: y.target, raw: y.raw, bonus: state.runTotals.bonusPassings,
       monthsMet: state.monthResults.filter(r => r.met).length });
@@ -4309,7 +4318,9 @@
     state.schedule = buildSchedule(state, scheduledJobs(state.schedule));
     state.special = newSpecial(state.special);
     planSpecials(state);
+    const feats = stats.nextFeats(state);
     state.stats = stats.create(state.config);
+    state.stats.feats = feats;
     fillSlots(state);
     dealOpeningDraft(state); // from the opening stream, which continues from Year 1
     return { ok: true, year: state.year, goal: goal };
@@ -4333,6 +4344,7 @@
     const w = treeWindow(state);
     if (!w.open) return { ok: false, reason: w.week ? 'The tech tree opens at Q' + w.quarter + ' close (week ' + w.week + ').' : 'The tech tree is closed.' };
     const r = T.buy(state, id);
+    if (r.ok) stats.onSpend(state, r.cost);
     // Build 14: an ability's triangle puts the ability into the first empty slot (it stays unequipped when all are full).
     const a = r.ok ? AB.LIST.find(function (x) { return x.node === id; }) : null;
     if (a && state.abilities) {
@@ -4453,14 +4465,14 @@
       if (by) jobNote(j, stageById(state, j.stage).name + ': ' + by);
       openUnits(j).forEach(function (u) { u.active = true; u.progress = u.work; units.push({ job: j, unit: u }); });
     });
-    completeUnits(state, units);
+    byAbility(jobs, function () { completeUnits(state, units); });
   }
   // Blanket Permit, while it runs: whatever is in Permitting is approved at once (every fillSlots, so also a Job that has just
   // arrived or was sent back there).
   function blanketPass(state) {
     if (!abilityRunning(state, 'blanket-permit')) return;
     const jobs = abilityJobs(state, 'permit');
-    if (jobs.length) finishNow(state, jobs, 'Blanket Permit, approved');
+    if (jobs.length) { stats.onAbility(state, 'blanket-permit', jobs.map(function (j) { return j.id; }), true); finishNow(state, jobs, 'Blanket Permit, approved'); }
   }
   // Node Split: the copy keeps what the Job is, hidden details too, and how far it is, and waits right behind it. It is a
   // normal Job on top of the year's own: its number comes from a range of its own (as the "Bring in a Job" pad's does), so no
@@ -4495,7 +4507,7 @@
       const spent = openUnits(job).filter(function (u) { return u.work - u.progress <= WORK_TOL; });
       if (!spent.length) return;
       spent.forEach(function (u) { u.active = true; });
-      completeUnits(state, spent.map(function (u) { return { job: job, unit: u }; }));
+      byAbility([job], function () { completeUnits(state, spent.map(function (u) { return { job: job, unit: u }; })); });
     }
   }
 
@@ -4721,6 +4733,8 @@
     abilityLog(state, id, a.name + ': ' + text.charAt(0).toLowerCase() + text.slice(1) + '.');
     if (id === 'rollback') state.abilities.log[state.abilities.log.length - 1].text = a.name + ': ' + text + '.'; // an issue's title keeps its capital
     ab.fired = { id: id, at: now, seq: (ab.fired ? ab.fired.seq : 0) + 1, targets: targets };
+    // Launch Party reaches the Jobs that clear while it runs, not those it starts with.
+    stats.onAbility(state, id, id === 'launch-party' ? [] : targets);
     fillSlots(state);
     learnHousings(state);
     return { ok: true, id: id, targets: targets, text: text + '.', line: line.toUpperCase(), copies: copies, gain: gain };
@@ -4782,6 +4796,7 @@
     if (!v.ready) return { ok: false, reason: v.name + ' is cooling down: ready in ' + AB.weeksLong(v.weeksLeft) + '.' };
     const issue = state.issue;
     startCooldown(state, v.id);
+    stats.onAbility(state, v.id, issue.jobId ? [issue.jobId] : []);
     abilityLog(state, v.id, v.name + ': ' + issue.title + ' ' + issueWhere(state, issue) + '. ' + v.consequences.join(' '));
     return finishIssue(state, 2, v.name, v.effects, { kind: 'ability', ability: v.id, success: true, label: v.label, consequences: v.consequences }, nowMs);
   }
@@ -4807,6 +4822,7 @@
     const p = issue.pending, opt = issue.options[p.choice], a = AB.get(p.ability), win = opt.success;
     if (slotOf(state, a.id) < 0 || cooldownLeft(state, a.id) > EPS) return { ok: false, reason: a.name + ' is not ready.' };
     startCooldown(state, a.id);
+    stats.onAbility(state, a.id, issue.jobId ? [issue.jobId] : []);
     abilityLog(state, a.id, a.name + ': ' + issue.title + ' ' + issueWhere(state, issue) + ' is a win after all.');
     return finishIssue(state, p.choice, opt.label, win.effects, { kind: 'risky', success: true, roll: p.outcome.roll, chance: p.outcome.chance, label: win.label, consequences: win.consequences, ability: a.id,
       first: { roll: p.outcome.roll, label: p.outcome.label, consequences: p.outcome.consequences } }, nowMs);

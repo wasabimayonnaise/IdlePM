@@ -2,6 +2,8 @@
 
 The screen a player sees every time the page opens. It replaces the Continue / New run popup of Builds 9 to 17.0.
 
+**Since 25.0** the button says **New Project** everywhere, and it opens the length cards ("How long is this Project?", `projects-and-pms.md`) before anything starts. The question about replacing a run comes after the length; Cancel goes back to the cards.
+
 **Reference boards:** `design/boards/start-screen-desktop.dc.html` and `design/boards/start-screen-phone.dc.html`. They are copied unchanged from the design canvas: plain HTML, SVG and CSS inside the canvas's `<x-dc>`, `<helmet>` and support.js wrapper, which can be ignored. Every number on them is example data; the game shows real state.
 
 **Code:**
@@ -44,7 +46,7 @@ The order follows the boards:
 
 **Skipping.** A click, tap or key during the intro skips straight to the finished sheet.
 - That press does nothing else: its click is swallowed, and a held key's repeats are swallowed until it is released.
-- After the intro (finished or skipped), focus goes to the primary button: **Continue**, or **New run** when nothing is saved.
+- After the intro (finished or skipped), focus goes to the primary button: **Continue**, or **New Project** when nothing is saved.
 - **Focus ring (17.1b):** the design system's 2px brand-light ring, for keyboard use only. After a click or tap (or with no input yet), the button gets focus without a ring; a key press shows it. When the intro was skipped with a key, it shows at once. The other buttons keep the game's ring inside their cut corners. The glowing primary has no clip of its own (its glow spills out), so an outline would be a plain square: since 17.1c its ring is a layer of its own (`::after`), a 2px brand-light band 3px outside the button cut to the same chamfer (top-left and bottom-right), on desktop and phone.
 
 **Reduced motion** (`prefers-reduced-motion: reduce`):
@@ -81,14 +83,14 @@ Behind the panels, four made-up neighbourhoods are drawn and erased in turn: one
 - **Saved run.**
   - Shows the month and week, the year, the seed and the status, read from the real save. The status is "Paused", or "Opening pick" before the first pick, or "Year complete" at a finished year's recap.
   - **Continue** is the glowing primary.
-  - **No save:** "No saved run" and "Start a new run below". New run then becomes the glowing primary. An **Import backup** button sits under it (17.1c): the existing import, which loads the backup's run and merges its history (nothing is replaced, so it does not ask first).
+  - **No save:** "No saved run" and "Start a new Project below". New Project then becomes the glowing primary. An **Import backup** button sits under it (17.1c): the existing import, which loads the backup's run and merges its history (nothing is replaced, so it does not ask first).
   - **Unreadable save:** "Can't be loaded", the reason, and the unreadable-save download.
   - **Another tab live:** the warning appears under the summary.
-- **New run.**
-  - A labelled **Seed** field (blank = random; 0 to 4,294,967,295, with the same validation and messages as the New run popup). It always starts empty, with the placeholder "Random": on a page load, after a run, and from Menu → Start screen (17.1b). A seed typed before a confirmation or a popup is kept when the start screen comes back.
+- **New Project.**
+  - A labelled **Seed** field (blank = random; 0 to 4,294,967,295, with the same validation and messages as the New Project popup). It always starts empty, with the placeholder "Random": on a page load, after a run, and from Menu → Start screen (17.1b). A seed typed before a confirmation or a popup is kept when the start screen comes back.
   - With the test option `?seed=N` in the address, a blank field means seed N (as a page load without a save used to start it), and the hint says so.
-  - The **New run** button.
-  - Over a run that would be lost, New run asks first, with the existing confirmation. Cancel returns to the start screen with the typed seed kept.
+  - The **New Project** button: the length cards.
+  - Over a run that would be lost, the existing confirmation comes last, once the length is chosen. Cancel returns to the length cards, and Back from them to the start screen, with the typed seed kept.
 - **Last run.**
   - Shows the most recently played Finished or Abandoned game in History.
   - Raw passings against the annual goal, with a bar. The gold mark is the goal.
@@ -97,12 +99,12 @@ Behind the panels, four made-up neighbourhoods are drawn and erased in turn: one
     - "MISSED BY n" in warn;
     - "ABANDONED" in grey.
   - Months met (n / 12), issues and Follow Ups. "Not tracked" appears where the save could not count a value.
-  - **Play this seed** opens New run with the seed filled in: the History screen's behaviour.
+  - **Play this seed** goes straight to the length cards with that seed, as the History screen's does.
   - **No ended game in History:** "No finished runs yet" and no numbers.
 - **Stats and History.** They open the existing screens over the start screen, and closing them returns to it (focus back on the button).
   - **Stats** is the live run's. Without one, it is the saved run's. Without that, it is the Last run's. It is disabled when none exists.
 - **Menu (18.0).** On a phone it sits in the sheet's top right corner, level with SHEET 00 · START and 44px tall, so it shows without scrolling at every size (that corner has no registration mark). On desktop, where the Saved run panel fills that corner and the sheet never scrolls, it is the third button in the row with Stats and History. It opens the game's own Menu over the start screen; closing it returns here with focus back on Menu, and nothing is started or saved.
-  - With no run open in this tab it shows **Run and backup**: Import backup, Export backup (the saved run; off when there is none), New run and Game history. Year results and Settings need a run, so they are greyed out. Stats works as the start screen's own Stats button does.
+  - With no run open in this tab it shows **Run and backup**: Import backup, Export backup (the saved run; off when there is none), New Project and Game history. Year results and Settings need a run, so they are greyed out. Stats works as the start screen's own Stats button does.
   - Import backup over a saved run asks first, with the existing confirmation. A file that cannot be loaded is reported in the Menu.
   - From **Menu → Start screen** (a run open behind it) every tab works.
 - **Title block.** IDLE PM · START · 1 : 1 · the release (`IDLEPM_RELEASE`), with the build in a revision triangle.

@@ -3,7 +3,7 @@
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
   const PM = isNode
-    ? { config: require('../src/config.js'), scoring: require('../src/scoring.js'), engine: require('../src/engine.js'), feedback: require('../src/feedback.js'), rework: require('../src/rework.js'), sheet: require('../src/sheet.js'), save: require('../src/save.js'), stats: require('../src/stats.js'), abilitynumbers: require('../src/abilitynumbers.js'), tree: require('../src/tree.js'), history: require('../src/history.js'), statsui: require('../src/statsui.js'), start: require('../src/start.js'), robots: require('../src/robots.js') }
+    ? { config: require('../src/config.js'), scoring: require('../src/scoring.js'), engine: require('../src/engine.js'), feedback: require('../src/feedback.js'), rework: require('../src/rework.js'), sheet: require('../src/sheet.js'), save: require('../src/save.js'), stats: require('../src/stats.js'), projects: require('../src/projects.js'), record: require('../src/record.js'), abilitynumbers: require('../src/abilitynumbers.js'), tree: require('../src/tree.js'), history: require('../src/history.js'), statsui: require('../src/statsui.js'), start: require('../src/start.js'), robots: require('../src/robots.js') }
     : root.IdlePM;
   const AP = isNode ? require('./autoplay.js') : root.IdlePMAutoplay;
   const suite = factory(PM, AP);
@@ -2712,16 +2712,16 @@
     if (build === undefined) delete e.run.build; else e.run.build = build;
     return e;
   }
-  test('save: run metadata records the build the run started in (Build 24), kept when continued (a Build 10 run stays Build 10); older saves without it load as "unknown"', function () {
+  test('save: run metadata records the build the run started in (Build 25), kept when continued (a Build 10 run stays Build 10); older saves without it load as "unknown"', function () {
     const s = E.newRun(uiCfg(), { seed: 21, weekSeconds: 60 });
     E.pickOpening(s, 0);
-    eq(PM.save.BUILD, '24', 'current build'); eq(PM.save.VERSION, 14, 'format version');
+    eq(PM.save.BUILD, '25', 'current build'); eq(PM.save.VERSION, 15, 'format version');
     const meta = Object.assign({}, RUN_META, { build: PM.save.BUILD });
     const p = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, meta, null, SAVE_AT)));
-    eq(p.ok, true, p.reason); eq(p.envelope.version, PM.save.VERSION); eq(p.envelope.run.build, '24');
+    eq(p.ok, true, p.reason); eq(p.envelope.version, PM.save.VERSION); eq(p.envelope.run.build, '25');
     const L = PM.save.loadEnvelope(p.envelope, 0);
-    eq(L.run.build, '24', 'continued run keeps it');
-    eq(PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L.state, L.run, null, SAVE_AT))).envelope.run.build, '24', 'and saves it again unchanged');
+    eq(L.run.build, '25', 'continued run keeps it');
+    eq(PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L.state, L.run, null, SAVE_AT))).envelope.run.build, '25', 'and saves it again unchanged');
     const old = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, Object.assign({}, RUN_META, { build: '10' }), null, SAVE_AT)));
     eq(PM.save.loadEnvelope(old.envelope, 0).run.build, '10', 'a run started in Build 10 keeps Build 10 when continued in Build 22');
     const q = PM.save.parseSave(JSON.stringify(asV1(s)));
@@ -2735,10 +2735,10 @@
     const NT = PM.stats.NOT_TRACKED;
     const s = savePlayYear(6, { weeks: 6 }).state;
     const p = PM.save.parseSave(JSON.stringify(asV1(s, '9')));
-    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.fromVersion, 1); eq(p.envelope.version, 14, 'v1 -> v2 -> ... -> v13 -> v14');
+    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.fromVersion, 1); eq(p.envelope.version, 15, 'v1 -> v2 -> ... -> v14 -> v15');
     eq(p.envelope.run.build, '9', 'a migrated run keeps its original build');
     const L = PM.save.loadEnvelope(p.envelope, 0);
-    ['sim', 'perks', 'input'].forEach(function (k) { eq(L.state.stats[k], NT, k + ' not tracked (not zero)'); });
+    ['sim', 'perks', 'input', 'feats'].forEach(function (k) { eq(L.state.stats[k], NT, k + ' not tracked (not zero)'); });
     const snap = PM.stats.snapshot(L.state, E), full = PM.stats.snapshot(s, E);
     [snap.stages, snap.clicks, snap.perks.log, snap.time.runSecBySpeed, snap.time.visibleSec, snap.time.pauses].forEach(function (v, i) { eq(v, NT, 'not tracked #' + i); });
     // Bonus passings did not exist before Build 12: the migrated game starts with none; everything else is rebuilt exactly.
@@ -3982,7 +3982,7 @@
   test('save: 22.0 and 23.0 saves (v13) become v14: abilities owned and equipped stay, no refund; recharging keeps its time; running or armed ends and is ready; a held loss keeps its result', function () {
     const s = abGame([jd({ id: 'P', permit: true, work: { permit: 9 } })], AB.LIST.map(function (a) { return a.id; })); equipAll(s, ['night-shift', 'pre-submittal-meeting', 'redesign']); place(s, 'P', 'permit', 9); E.startWeek(s, T0); E.syncClock(s, T0 + D(s));
     const now = E.gameWeeks(s), old = function (f) { const e = JSON.parse(saveText(s)); e.version = 13; e.build = '23'; delete e.state.abilities.splits; Object.assign(e.state.abilities, { armed: { 'pre-submittal-meeting': 2 }, forecast: { year: 1, week: 2 }, avoided: null, readyAt: { 'night-shift': now + 4.5, redesign: now + 3 }, effects: [{ id: 'night-shift', stage: 'construction', from: now, until: now + 0.5, total: 3, targets: [] }, { id: 'node-split', stage: 'ce', from: now, count: 3, total: 5, targets: [] }] }); e.state.jobs[0].blanket = true; if (f) f(e.state); return e; };
-    const p = PM.save.parseSave(JSON.stringify(old())); eq(p.ok, true, p.reason); eq(p.fromVersion, 13); eq(p.envelope.version, 14); const L = PM.save.loadEnvelope(p.envelope, T0).state;
+    const p = PM.save.parseSave(JSON.stringify(old())); eq(p.ok, true, p.reason); eq(p.fromVersion, 13); eq(p.envelope.version, PM.save.VERSION); const L = PM.save.loadEnvelope(p.envelope, T0).state;
     eq(L.abilities.slots.join(), 'night-shift,pre-submittal-meeting,redesign'); eq(JSON.stringify(L.tree.levels), JSON.stringify(s.tree.levels)); eq(L.bonusBank, s.bonusBank, 'no refund'); near(E.cooldownLeft(L, 'redesign'), 3, 'recharging: its remaining time'); eq(E.cooldownLeft(L, 'night-shift') + E.cooldownLeft(L, 'pre-submittal-meeting'), 0, 'running and armed: over, ready');
     eq(L.abilities.effects.length, 0); eq(L.abilities.armed, undefined); eq(L.jobs[0].blanket, undefined); eq(E.rateOf ? 1 : 1, 1); E.resume(L, T0); eq(E.fireAbility(L, 'pre-submittal-meeting', T0).ok, true, 'and works by its new rules'); eq(L.jobs[0].stage, 'construction');
     // A lost roll held for an old ability: with Second Look ready it is offered, else only Accept.
@@ -8551,7 +8551,7 @@
     const e = JSON.parse(saveText(a.s)); asBuild20(e.state); e.version = 10; e.build = '19'; e.run.build = '19'; e.state.config.followUp.workDaysPerClickAt1x = 0.002;
     const p = PM.save.parseSave(JSON.stringify(e)); eq(p.ok, true, p.reason); eq(p.fromVersion, 10); eq(p.envelope.version, PM.save.VERSION); eq(p.envelope.run.build, '19', 'the run keeps its build');
     // Nothing else of the run changes: not one setting is lost (the page's own autoWeekReport among them), added or replaced.
-    const was = clone(e.state), now = clone(p.envelope.state); eq(was.config.autoWeekReport, true); delete now.config.nextYear; asBuild20(now); now.config.followUp.workDaysPerClickAt1x = 0.002; eq(JSON.stringify(now), JSON.stringify(was), 'the rest of the run as it was');
+    const was = clone(e.state), now = clone(p.envelope.state); eq(was.config.autoWeekReport, true); eq(now.stats.feats, PM.stats.NOT_TRACKED, 'the best moments (25.0) are not tracked this year'); now.stats.feats = was.stats.feats; delete now.config.nextYear; asBuild20(now); now.config.followUp.workDaysPerClickAt1x = 0.002; eq(JSON.stringify(now), JSON.stringify(was), 'the rest of the run as it was');
     const L = PM.save.loadEnvelope(p.envelope, t).state;
     eq(L.config.autoWeekReport, true); eq(L.config.followUp.workDaysPerClickAt1x, 0.01, 'the new click value'); eq(L.config.jobRules, undefined, 'the old Job rules'); assert(L.config.nextYear, 'the new ones wait');
     eq(JSON.stringify(PM.save.encodeState(L).jobs), JSON.stringify(e.state.jobs), 'every Job as it was'); eq(JSON.stringify(L.schedule), JSON.stringify(a.s.schedule), 'and every Job to come');
@@ -8844,7 +8844,7 @@
     const s = E.newRun(PM.config, { seed: 9 }); E.pickOpening(s, 0); Object.assign(s.tree.levels, { 'construction-start': 2, 'construction-tool-trailer': 2, 'construction-foreman-calls': 3, 'construction-second-crew-truck': 1, 'construction-single-drop-crew': 2 });
     const e = JSON.parse(saveText(s)); e.version = 12; e.build = '21'; e.run.build = '21'; delete e.state.config.hold; delete e.state.config.robots; e.state.config.years.passingsGrowth = 1.25; delete e.state.stats.input.held; const was = clone(e.state);
     const p = PM.save.parseSave(JSON.stringify(e)); eq(p.ok, true, p.reason); eq(p.fromVersion, 12); eq(p.envelope.version, PM.save.VERSION); eq(p.envelope.run.build, '21'); const now = clone(p.envelope.state);
-    eq(JSON.stringify(now.config.hold), JSON.stringify(PM.config.hold)); eq(now.stats.input.held, 0); eq(JSON.stringify(now.tree), JSON.stringify(was.tree)); eq(JSON.stringify(now.config.robots), JSON.stringify(PM.config.robots)); eq(String(now.config.years.passingsGrowth), String(PM.config.years.passingsGrowth), 'the next years grow as new runs do'); now.config.years.passingsGrowth = 1.25; delete now.config.hold; delete now.config.robots; delete now.stats.input.held; eq(JSON.stringify(now), JSON.stringify(was), 'nothing else changed');
+    eq(JSON.stringify(now.config.hold), JSON.stringify(PM.config.hold)); eq(now.stats.input.held, 0); eq(JSON.stringify(now.tree), JSON.stringify(was.tree)); eq(JSON.stringify(now.config.robots), JSON.stringify(PM.config.robots)); eq(String(now.config.years.passingsGrowth), String(PM.config.years.passingsGrowth), 'the next years grow as new runs do'); now.config.years.passingsGrowth = 1.25; delete now.config.hold; delete now.config.robots; delete now.stats.input.held; eq(now.stats.feats, PM.stats.NOT_TRACKED); now.stats.feats = was.stats.feats; eq(JSON.stringify(now), JSON.stringify(was), 'nothing else changed');
     [function (z) { delete z.config.hold; }, function (z) { z.config.hold.perSecond = [2]; }, function (z) { z.config.hold.heldClickWorth = 0; }, function (z) { z.config.hold.heldClickWorth = 2; }, function (z) { z.config.hold.perSecond[0] = 999; }, function (z) { z.tree.levels['construction-steady-hand'] = 5; }, function (z) { z.tree.levels['construction-next-in-line'] = 2; }].forEach(function (f, i) { const bad = JSON.parse(saveText(s)); f(bad.state); eq(PM.save.parseSave(JSON.stringify(bad)).ok, false, 'damage ' + (i + 1)); });
   });
   test('years: passings growth by year (24.0): one value into Year 2, one into Year 3, one for every later year; a 22.0 or 23.0 run keeps its year and grows by them from the next one', function () {
@@ -8905,6 +8905,181 @@
     const d = play('distracted', 0), a = play('automation', 0); eq(a.end, d.end, 'no robots, no Steady Hand: the distracted player\'s game');
     const five = play('automation', 5), held = play('automation', 5, true); assert(five.clicks.real < a.clicks.real * 0.5 && five.clicks.real > a.clicks.real * 0.15, 'real clicks on Jobs ' + five.clicks.real + ' of ' + a.clicks.real); eq(five.clicks.held, undefined);
     assert(d.clicks.hit > 20 && five.clicks.hit > d.clicks.hit * 0.6, 'Special Jobs still get theirs: ' + five.clicks.hit + ' hits of ' + d.clicks.hit); assert(held.clicks.held > 100 && held.work.held > 0, 'held ' + held.clicks.held); assert(five.work.auto > a.work.auto, 'the robots work');
+  });
+
+  // ---------- 25.0: Project lengths and the permanent record (src/projects.js, src/record.js) ----------
+  const PJ = PM.projects, REC = PM.record, NT25 = PM.stats.NOT_TRACKED;
+  // A finished year without playing it: year, won, and its run. A few numbers are set so the rows can be checked.
+  function endedState(year, won) {
+    const s = E.newRun(PM.config, { seed: 7 }); s.year = year || 1; s.runComplete = true; s.phase = 'recap';
+    s.runTotals.rawPassings = E.fiscalYearView(s).target + (won ? 0 : -1);
+    return s;
+  }
+  function runOf(id, o) { return Object.assign({ id: id, projectId: id, build: PM.save.BUILD, seed: 7, seedSource: 'chosen', custom: false, customOptions: [], startedAt: iso(T0), length: 0 }, o); }
+  function entryOf(id, o, won, at) { o = o || {}; const y = o.year || 1; return PM.history.entry(endedState(y, won !== false), runOf(id, Object.assign({}, o, { year: undefined })), 'finished', iso(at || T0)); }
+  const rowOf = function (id, o, won, at) { return REC.row(entryOf(id, o, won, at)); };
+  const recWith = function (rows, moments) { return { rows: rows, moments: moments || [] }; };
+
+  test('projects: 1, 3, 5 and Endless; labels, the length still to play, and how a year leaves its Project', function () {
+    eq(PJ.LENGTHS.map(function (l) { return l.years; }).join(), '1,3,5,0'); [1, 3, 5, 0].forEach(function (n) { eq(PJ.isLength(n), true); }); [2, -1, '3', null, undefined, 1.5].forEach(function (n) { eq(PJ.isLength(n), false, String(n)); });
+    eq(PJ.label(3), '3-year Project'); eq(PJ.label(0), 'Endless Project'); eq(PJ.runLabel({ length: 5 }), '5-year Project'); eq(PJ.runLabel({ length: 5, kept: true }), 'Endless Project'); eq(PJ.runLabel(null), 'Endless Project');
+    eq(PJ.fullLabel({ length: 1, kept: true }), 'Endless Project, kept going after completing 1 year'); eq(PJ.fullLabel({ length: 3 }), '3-year Project'); eq(PJ.fullLabel({ length: 3, kept: true }, true), 'Endless Project, kept going after 3 years', 'not completed: it had a missed year');
+    const out = function (length, year, won, kept) { return PJ.outcome({ length: length, kept: kept }, year, won); };
+    eq([out(1, 1, true), out(3, 1, true), out(3, 2, true), out(3, 3, true), out(5, 4, true), out(5, 5, true), out(0, 9, true)].join(), 'complete,passed,passed,complete,passed,complete,passed');
+    eq([out(1, 1, false), out(3, 3, false), out(0, 4, false), out(3, 4, false, true)].join(), 'missed,missed,missed,missed'); eq(out(3, 4, true, true), 'passed', 'kept going: Endless from then on');
+  });
+  test('projects: the drawing has each year once, passed or missed, and a target only where there is a finish', function () {
+    const stops = function (length, o) { return Array.from(PJ.route(length, o).matchAll(/ry-stop (\w+)" data-year="(\d+)"/g), function (m) { return m[2] + m[1][0]; }).join(' '); };
+    const goal = function (length, o) { const m = /class="ry-goal( won)?"/.exec(PJ.route(length, o)); return !m ? 'none' : m[1] ? 'won' : 'open'; };
+    eq(stops(1), '1o'); eq(stops(3), '1o 2o 3o'); eq(stops(5), '1o 2o 3o 4o 5o'); eq(stops(0), '1o 2o 3o 4o'); eq([1, 3, 5, 0].map(function (n) { return goal(n); }).join(), 'open,open,open,none');
+    eq(stops(3, { done: 3 }), '1p 2p 3p'); eq(goal(3, { done: 3 }), 'won'); eq(goal(3, { done: 3, open: true }), 'open', 'a finish that does not count'); eq(stops(5, { done: 1, lost: 2 }), '1p 2m 3o 4o 5o'); eq(goal(5, { done: 1, lost: 2 }), 'open');
+    eq(stops(0, { done: 2 }), '1p 2p 3o 4o'); eq(stops(0, { done: 7 }), '5p 6p 7p 8o', 'Endless: the latest years and the next one'); eq(stops(0, { done: 7, lost: 8 }), '5p 6p 7p 8m'); eq(stops(0, { done: 0, lost: 1 }), '1m 2o 3o 4o');
+    assert(!/NaN|undefined/.test([1, 3, 5, 0].map(function (n) { return PJ.route(n, { w: 480, h: 64, r: 17, done: 120 }); }).join('')));
+  });
+  test('projects: the length is in the save, the backup and the history, and never in the game state; a wrong one is refused', function () {
+    const s = E.newRun(PM.config, { seed: 5 }), text = function (run) { return PM.save.stringify(PM.save.makeSave(s, run, {}, iso(T0))); };
+    [1, 3, 5, 0].forEach(function (n) {
+      const p = PM.save.parseSave(text(runOf('r', { length: n }))); eq(p.ok, true, p.reason); eq(p.envelope.run.length, n); eq(JSON.stringify(p.envelope.state), JSON.stringify(PM.save.parseSave(text(runOf('r'))).envelope.state), 'the same state at length ' + n);
+      eq(PM.history.entry(s, runOf('r', { length: n }), 'in-progress', iso(T0)).length, n);
+    });
+    const kept = PM.save.parseSave(text(runOf('r', { length: 3, kept: true }))); eq(kept.envelope.run.kept, true, 'kept going is saved'); eq(PM.history.entry(s, kept.envelope.run, 'in-progress', iso(T0)).kept, true);
+    [2, -1, 'x', null, 1.5].forEach(function (n) { eq(PM.save.parseSave(text(runOf('r', { length: n }))).ok, false, 'refused: ' + n); });
+  });
+  test('projects: the same seed and choices play the same weeks at every length, through saves and reloads', function () {
+    const play = function (length, kept) {
+      return savePlayYear(6, { weeks: 5, at: function (label, s, t) {
+        if (label !== 'draft' && label !== 'midweek' && label !== 'month-close') return null;
+        const p = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, runOf('r', kept ? { length: length, kept: true } : { length: length }), {}, iso(T0)))); eq(p.ok, true, p.reason); return PM.save.loadEnvelope(p.envelope, t).state;
+      } });
+    };
+    const end = function (r) { return JSON.stringify([r.marks, PM.save.encodeState(r.state)]); }, want = end(play(0));
+    [1, 3, 5].forEach(function (n) { eq(end(play(n)) === want, true, 'length ' + n); }); eq(end(play(3, true)) === want, true, 'kept going');
+  });
+  test('save: a run from 24.0 or before is Endless, its new counters not tracked', function () {
+    const s = E.newRun(PM.config, { seed: 5 }), e = JSON.parse(saveText(s)); e.version = 14; delete e.run.length; delete e.state.stats.feats;
+    const was = clone(e.state), p = PM.save.parseSave(JSON.stringify(e)); eq(p.ok, true, p.reason); eq(p.envelope.version, 15); eq(p.envelope.run.length, 0); eq(p.envelope.state.stats.feats, NT25);
+    const now = clone(p.envelope.state); delete now.stats.feats; eq(JSON.stringify(now), JSON.stringify(was), 'nothing else changed');
+    // The next year is counted again.
+    const l = PM.save.loadEnvelope(p.envelope, T0).state; Object.assign(l, { week: E.totalWeeks(l), simMs: 0, phase: 'recap', paused: false, runComplete: true, issue: null }); l.runTotals.rawPassings = 1e6; eq(E.startNextYear(l).ok, true); eq(l.stats.feats.built, 0); eq(l.stats.feats.bank, Math.floor(l.bonusBank));
+  });
+
+  test('record: a row for each year that ended, passed or missed, with a place for the PM; none for a year still going, abandoned or with test options', function () {
+    const r = rowOf('a', { length: 3, projectId: 'p', year: 2 }, true); eq([r.id, r.project, r.year, r.length, r.pm, r.won, r.kept].join(), 'a,p,2,3,,true,'); eq(r.pm, null); eq(r.ended, iso(T0)); eq(r.raw, r.goal); eq(r.spent, 0); eq(r.used.length, 0); eq(r.best.built, 0);
+    eq(rowOf('b', {}, false).won, false); eq(rowOf('c', { length: 3, kept: true, year: 4 }).kept, true);
+    ['in-progress', 'abandoned'].forEach(function (st) { eq(REC.row(PM.history.entry(endedState(1, true), runOf('a'), st, iso(T0))), null, st); });
+    eq(rowOf('a', { custom: true, customOptions: ['week'] }), null, 'test options');
+    const p = REC.parse(JSON.parse(JSON.stringify(REC.section(recWith([r]))))); eq(p.ok, true, p.reason); eq(JSON.stringify(p.record.rows[0]), JSON.stringify(r));
+  });
+  test('record: a finished year is never added or replaced again', function () {
+    const a = REC.add(REC.empty(), rowOf('a', {}, true)), text = JSON.stringify(a);
+    eq(REC.add(a, rowOf('a', {}, true)), a, 'a reload'); eq(REC.add(a, null), a);
+    // The same year with another result (played again from an old backup, or in an imported one): the row stays as it was, and only says that and when.
+    const b = REC.add(a, rowOf('a', {}, false, T0 + 9e6)), other = REC.section(recWith([rowOf('a', {}, false, T0 + 9e6)])); eq(b.rows.length, 1); const r = clone(b.rows[0]); eq(r.missed, iso(T0 + 9e6)); delete r.missed; eq(JSON.stringify(r), JSON.stringify(a.rows[0]), 'its result and numbers are unchanged');
+    eq(REC.add(b, rowOf('a', {}, false, T0 + 9e7)), b, 'missed once more: nothing new'); eq(JSON.stringify(REC.merge(a, REC.parse(other).record)), JSON.stringify(b)); eq(REC.parse(JSON.parse(JSON.stringify(REC.section(b)))).ok, true); eq(JSON.stringify(a), text);
+    eq([REC.wants(a, 'a', true), REC.wants(a, 'a', false), REC.wants(b, 'a', false), REC.wants(b, 'x', true)].join(), 'false,true,false,true'); eq(REC.add(a, rowOf('b')).rows.length, 2);
+  });
+  test('record: importing merges both records, each year once and nothing lost, in either order and any number of times', function () {
+    const a = recWith([rowOf('a'), rowOf('b')]), b = recWith([rowOf('b'), rowOf('c'), rowOf('d')]), ids = function (r) { return r.rows.map(function (x) { return x.id; }).sort().join(); };
+    const ab = REC.merge(a, b); eq(ids(ab), 'a,b,c,d'); eq(ids(REC.merge(b, a)), 'a,b,c,d'); eq(REC.merge(ab, b), ab, 'again: the same record'); eq(REC.merge(ab, a), ab); eq(REC.merge(a, REC.empty()), a); eq(ids(REC.merge(REC.empty(), b)), 'b,c,d'); eq(ids(a) + '|' + ids(b), 'a,b|b,c,d', 'the originals are untouched');
+    // A row filled from the history gets what a fuller copy of the same year knows; a known value never changes.
+    const poor = clone(rowOf('a')); poor.best.built = NT25; poor.used = NT25; poor.spent = 5; const rich = clone(rowOf('a')); rich.best.built = 9; rich.used = ['redesign']; rich.spent = 70;
+    const m = REC.merge(recWith([poor]), recWith([rich])).rows[0]; eq(m.best.built, 9); eq(m.used.join(), 'redesign'); eq(m.spent, 5); const lost = clone(rich); lost.raw -= 1; lost.won = false; eq(REC.merge(recWith([poor]), recWith([lost])).rows[0].best.built, NT25, 'not from a different result');
+  });
+  test('record: never trimmed, while the history keeps its last games', function () {
+    let rec = REC.empty(); const base = rowOf('x'); for (let i = 0; i < 400; i++) rec = REC.add(rec, Object.assign({}, base, { id: 'y' + i, project: 'y' + i }));
+    const p = REC.parse(JSON.parse(JSON.stringify(REC.section(rec)))); eq(p.ok, true); eq(p.record.rows.length, 400); const size = JSON.stringify(rec).length / 400; assert(size < 1100, 'a compact row: ' + size + ' characters');
+  });
+  test('record: a moment keeps the best value and when it was reached; only a higher one replaces it, also when records are merged', function () {
+    const run = runOf('a', { length: 3 }); let r = REC.note(REC.empty(), run, 1, { risky: 3, built: 6 }, iso(T0)); eq(r.moments.length, 1); eq(r.moments[0].length, 3); eq(r.moments[0].pm, null); eq(r.moments[0].got.risky[3], iso(T0));
+    eq(REC.note(r, run, 1, { risky: 3, built: 5 }, iso(T0 + 5000)), r, 'nothing new'); const n = REC.note(r, run, 1, { risky: 4 }, iso(T0 + 9000)); eq(n.moments.length, 1); eq(JSON.stringify(n.moments[0].got.risky), JSON.stringify({ 4: iso(T0 + 9000) }), 'beaten: the new best and its date'); eq(JSON.stringify(n.moments[0].got.built), JSON.stringify({ 6: iso(T0) }), 'not beaten');
+    eq(REC.note(r, runOf('z', { custom: true }), 1, { risky: 5 }, iso(T0)), r, 'never with test options');
+    // Once the year is over (a replay from an old backup), only the tech tree can still add.
+    const over = REC.add(n, rowOf('a', { length: 3 })); eq(REC.note(over, run, 1, { risky: 9, day: 6 }, iso(T0)), over); eq(REC.note(over, run, 1, { risky: 9, lit: 1 }, iso(T0)).moments[0].got.lit[1], iso(T0)); eq(REC.note(over, run, 1, { risky: 9, lit: 1 }, iso(T0)).moments[0].got.risky[9], undefined);
+    // Merged, in both orders: the higher value wins with its own date, whichever was first.
+    [[n, r], [r, n]].forEach(function (x) { const m = REC.merge(x[0], x[1]); eq(m.moments.length, 1); eq(JSON.stringify(m.moments[0].got.risky), JSON.stringify({ 4: iso(T0 + 9000) })); eq(JSON.stringify(m.moments[0].got.built), JSON.stringify({ 6: iso(T0) })); });
+    // A record kept while 25.0 was being made has every step: it is read, and only the best stays.
+    const steps = REC.section(n); steps.moments = clone(steps.moments); steps.moments[0].got.risky[3] = iso(T0); const read = REC.parse(steps); eq(read.ok, true); eq(JSON.stringify(read.record.moments), JSON.stringify(n.moments));
+    // The same value twice: the earlier date stays.
+    const late = REC.note(REC.empty(), run, 1, { risky: 3, day: 4 }, iso(T0 + 99000)), m = REC.merge(late, r); eq(m.moments.length, 1); eq(m.moments[0].got.risky[3], iso(T0)); eq(m.moments[0].got.day[4], iso(T0 + 99000)); eq(m.moments[0].got.built[6], iso(T0)); eq(REC.merge(m, r), m);
+    const p = REC.parse(JSON.parse(JSON.stringify(REC.section(m)))); eq(p.ok, true, p.reason); eq(JSON.stringify(p.record), JSON.stringify(m));
+  });
+  test('record: an abandoned year still counts what it reached: a streak, a big night, an S card, five robots, a full hand', function () {
+    const s = E.newRun(PM.config, { seed: 7 }), f = s.stats.feats; eq(JSON.stringify(REC.reached(s, PM.tree)), '{}', 'a new year');
+    Object.assign(f, { risky: 3, day: 4, built: 6, robots: 5, bank: 52345, reach: 5, clean: 1, golden: 2, used: ['redesign'] }); s.stats.perks.push({ w: 1, a: 'take', f: 'x', r: 'S' }, { w: 2, a: 'skip', r: 'S' });
+    const got = REC.reached(s, PM.tree); eq(JSON.stringify([got.risky, got.day, got.built, got.robots, got.bank, got.reach, got.clean, got.golden, got.sCards, got['used:redesign'], got.slots]), JSON.stringify([3, 4, 6, 5, 52345, 5, 1, 2, 1, 1, undefined]));
+    // No target is known here: every number is kept as it is, however small.
+    const low = E.newRun(PM.config, { seed: 7 }); Object.assign(low.stats.feats, { risky: 1, day: 1, built: 2, robots: 1, bank: 37, reach: 1 }); eq(JSON.stringify(REC.reached(low, PM.tree)), JSON.stringify({ built: 2, day: 1, risky: 1, bank: 37, reach: 1, robots: 1 }));
+    while (s.equipped.length < s.config.maxPermanentPerks) s.equipped.push({ familyId: 'x' }); eq(REC.reached(s, PM.tree).slots, 1);
+    PM.tree.nodes('ce').forEach(function (n) { if (n.kind === 'end') s.tree.levels[n.id] = 1; }); eq(REC.reached(s, PM.tree).lit, 1); eq(REC.reached(s, PM.tree).boards, undefined);
+    s.stats.feats = NT25; const nt = REC.reached(s, PM.tree); eq(nt.risky, undefined, 'not tracked: nothing claimed'); eq(nt.sCards, 1);
+  });
+  test('record: filled once from the history as Endless, with only what it proves', function () {
+    const old = clone(entryOf('old', { year: 1 }, true)); delete old.length; old.stats.feats = undefined; delete old.stats.feats; delete old.stats.boards; old.stats.input = NT25; old.stats.clicks = NT25;
+    const going = PM.history.entry(endedState(1, true), runOf('now'), 'in-progress', iso(T0)), left = clone(PM.history.entry(endedState(1, true), runOf('left'), 'abandoned', iso(T0 + 7))); left.stats.perks.log = [{ w: 3, a: 'take', f: 'x', r: 'S' }];
+    const r = REC.fromHistory([old, going, left, entryOf('test', { custom: true, customOptions: ['week'] })]); eq(r.rows.map(function (x) { return x.id; }).join(), 'old');
+    const o = r.rows[0]; eq(o.length, 0); eq(o.won, true); eq([o.best.built, o.best.risky, o.best.bank, o.spent, o.used, o.clicks.hand, o.clicks.robots, o.boards.lit].every(function (v) { return v === NT25; }), true, 'not tracked, never zero ' + JSON.stringify(o));
+    eq(r.moments.length, 1); eq(r.moments[0].id, 'left'); eq(r.moments[0].got.sCards[1], iso(T0 + 7)); eq(REC.parse(JSON.parse(JSON.stringify(REC.section(r)))).ok, true);
+    const again = REC.merge(r, REC.fromHistory([old, going, left])); eq(again, r, 'filling again changes nothing');
+  });
+  test('record: the best result for each length', function () {
+    const b = function (rows, length) { return REC.best(recWith(rows), length).text; };
+    eq([1, 3, 5, 0].map(function (n) { return b([], n); }).join(), 'Not yet,Not yet,Not yet,Not yet');
+    eq(b([rowOf('a', { length: 3 })], 3), '1 of 3', 'the years passed, not the year reached'); eq(b([rowOf('a', { length: 3 }, false)], 3), 'Not yet'); eq(b([rowOf('a', { length: 1 }, false)], 1), 'Not yet'); eq(b([rowOf('a', { length: 3, year: 2 }, false), rowOf('b', { length: 3 })], 3), '1 of 3'); eq(b([rowOf('a', { length: 3, year: 3 }, false)], 3), '2 of 3');
+    eq(b([rowOf('a', { length: 1 })], 1), 'Completed'); eq(b([rowOf('a', { length: 5, year: 4 })], 5), '4 of 5'); eq(b([rowOf('a', { length: 5, year: 5 })], 5), 'Completed'); eq(b([rowOf('a', { length: 5, year: 5 })], 3), 'Not yet', 'each length by itself');
+    const kept = [rowOf('a', { length: 3, projectId: 'p', year: 3 }), rowOf('b', { length: 3, projectId: 'p', kept: true, year: 4 }), rowOf('c', { length: 3, projectId: 'p', kept: true, year: 5 }, false)]; eq(b(kept, 3), 'Completed', 'whatever happens later'); eq(b(kept, 0), '4 years'); eq(b(kept.slice(2), 3), 'Completed', 'a kept-on year proves it');
+    eq(b([rowOf('a')], 0), '1 year'); eq(b([rowOf('a', {}, false)], 0), 'Not yet');
+  });
+  test('record: a missed year ends its Project for good: an older backup played on from there never completes it or raises a best result', function () {
+    const y = function (n, won, at, o) { return rowOf(n > 1 ? 'p-y' + n : 'p', Object.assign({ length: 3, projectId: 'p', year: n }, o), won, T0 + at); }, b = function (rec, n) { return REC.best(rec, n).text; };
+    // Year 1 passed, Year 2 missed; then the backup from before it: Years 2 and 3 passed.
+    let r = REC.empty(); [y(1, true, 1), y(2, false, 2)].forEach(function (x) { r = REC.add(r, x); }); eq(b(r, 3), '1 of 3'); eq(REC.spoiled(r, 'p', 1), false); eq(REC.spoiled(r, 'p', 3), true);
+    [y(2, true, 3), y(3, true, 4)].forEach(function (x) { r = REC.add(r, x); }); eq(r.rows.length, 3); eq(r.rows[1].won, false, 'the missed year stays missed'); eq(b(r, 3), '1 of 3'); eq(REC.spoiled(r, 'p', 3), true);
+    // Kept going as Endless: nothing there either.
+    const on = REC.add(REC.add(r, y(4, true, 5, { kept: true })), y(5, false, 6, { kept: true })); eq(b(on, 3), '1 of 3'); eq(b(on, 0), 'Not yet'); eq(REC.spoiled(on, 'p', 3), true);
+    // The same for every length, and for an Endless Project.
+    const five = [y(1, true, 1, { length: 5 }), y(2, false, 2, { length: 5 })].concat([3, 4, 5].map(function (n) { return y(n, true, n, { length: 5 }); })); eq(b(recWith(five), 5), '1 of 5');
+    const end = [y(1, true, 1, { length: 0 }), y(2, true, 2, { length: 0 }), y(3, false, 3, { length: 0 }), y(4, true, 5, { length: 0 }), y(5, true, 6, { length: 0 })]; eq(b(recWith(end), 0), '2 years');
+    const one = REC.add(recWith([y(1, false, 1, { length: 1 })]), y(1, true, 2, { length: 1 })); eq(b(one, 1), 'Not yet'); eq(REC.spoiled(one, 'p', 1), true);
+    // Another Project is not touched by it, and one without a miss is never spoiled.
+    const both = recWith(r.rows.concat([1, 2, 3].map(function (n) { return rowOf('q' + n, { length: 3, projectId: 'q', year: n }); }))); eq(b(both, 3), 'Completed'); eq(REC.spoiled(both, 'q', 3), false); eq(REC.spoiled(both, 'nobody', 3), false);
+  });
+  test('record: a missed year is recognised in every order the records and backups arrive', function () {
+    const y = function (n, won, at) { return rowOf(n > 1 ? 'p-y' + n : 'p', { length: 3, projectId: 'p', year: n }, won, T0 + at); }, text = function (r, n) { return REC.best(r, n).text + '|' + REC.spoiled(r, 'p', 3); };
+    const orders = function (list) { return list.length < 2 ? [list] : list.reduce(function (all, x, i) { return all.concat(orders(list.filter(function (q, j) { return j !== i; })).map(function (o) { return [x].concat(o); })); }, []); };
+    // One browser missed Year 2; another never saw that and passed Years 2 and 3 later. Whichever record gets the other.
+    const A = recWith([y(1, true, 1), y(2, false, 2)]), B = recWith([y(1, true, 1), y(2, true, 3), y(3, true, 4)]); eq(text(B, 3), 'Completed|false', 'as far as that browser knows');
+    [REC.merge(A, B), REC.merge(B, A), REC.merge(REC.merge(REC.empty(), B), A)].forEach(function (m) { eq(text(m, 3), '1 of 3|true'); eq(m.rows.length, 3); eq(REC.merge(m, A), m, 'again: nothing new'); eq(REC.merge(m, B), m); });
+    eq(orders([y(1, true, 1), y(2, false, 2), y(2, true, 3), y(3, true, 4)]).every(function (o) { return text(o.reduce(REC.add, REC.empty()), 3) === '1 of 3|true'; }), true, 'one row at a time, in all 24 orders');
+    // Read back from a backup it is the same.
+    eq(text(REC.parse(JSON.parse(JSON.stringify(REC.section(REC.merge(B, A))))).record, 3), '1 of 3|true');
+    // A clock that was set back does not help: Year 2 was missed before it was passed.
+    eq(text(recWith([y(1, true, 5), y(2, false, 6), y(3, true, 2)]), 3), '1 of 3|true');
+    // Completed first, and Year 2 missed later in a replay from an old backup: it stays completed, in every order.
+    eq(orders([y(1, true, 1), y(2, true, 2), y(3, true, 3), y(2, false, 9)]).every(function (o) { return text(o.reduce(REC.add, REC.empty()), 3) === 'Completed|false'; }), true, 'completed for good');
+  });
+  test('record: damaged data is set aside and what can be read is kept; a newer version is refused whole', function () {
+    const kept = [], keep = function (t) { kept.push(JSON.parse(t)); }, good = REC.section(recWith([rowOf('a'), rowOf('b')])); let r = REC.load(JSON.stringify(good), keep, iso(T0)); eq(r.ok, true); eq(kept.length, 0); eq(REC.load(null, keep, iso(T0)).present, false); eq(kept.length, 0);
+    const bad = clone(good); bad.rows[1].goal = 'x'; r = REC.load(JSON.stringify(bad), keep, iso(T0)); eq(r.ok, false); eq(r.skipped, 1); eq(r.record.rows.length, 1); eq(kept.length, 1); eq(kept[0].raw, JSON.stringify(bad)); eq(kept[0].format, 'idlepm-record-damaged');
+    const twice = clone(good); twice.rows.push(twice.rows[0]); eq(REC.parse(twice).record.rows.length, 2, 'a year twice is counted once'); const lie = clone(good); lie.rows[0].won = false; eq(REC.parse(lie).skipped, 1, 'a result that its numbers do not support');
+    ['{', 'null', '[]', '{"format":"x"}'].forEach(function (t) { const n = kept.length, l = REC.load(t, keep, iso(T0)); eq(l.ok, false, t); eq(l.record.rows.length, 0); eq(kept.length, n + 1); }); const newer = clone(good); newer.version = 2; eq(REC.parse(newer).ok, false); eq(REC.parse(newer).record.rows.length, 0);
+  });
+  test('record: in backups only, never in the run\'s own save; a backup without one, or with a damaged one, still loads', function () {
+    const s = E.newRun(PM.config, { seed: 5 }), rec = recWith([rowOf('a')]); eq(JSON.parse(PM.save.stringify(PM.save.makeSave(s, runOf('r'), {}, iso(T0)))).record, undefined);
+    const env = JSON.parse(PM.save.stringify(PM.save.makeSave(s, runOf('r'), {}, iso(T0), [], rec))); let p = PM.save.parseSave(JSON.stringify(env)); eq(p.ok, true, p.reason); eq(JSON.stringify(p.record.record), JSON.stringify(rec)); eq(p.envelope.record, undefined, 'and it does not stay in the loaded run');
+    env.record.rows[0].raw = null; p = PM.save.parseSave(JSON.stringify(env)); eq(p.ok, true); eq(p.record.skipped, 1); delete env.record; eq(PM.save.parseSave(JSON.stringify(env)).record.present, false);
+  });
+  test('feats: the best week, day, streak, month, bank and spending of a year; an ability\'s Jobs do not count for the day', function () {
+    const s = E.newRun(PM.config, { seed: 5 }), f = s.stats.feats, S = PM.stats; s.week = 2; ['a', 'b', 'b', 'c'].forEach(function (id) { S.onBuilt(s, id); }); eq(f.built, 3, 'each Job once a week'); s.week = 3; S.onBuilt(s, 'a'); eq(f.built, 3);
+    S.onCleared(s, 1); S.onCleared(s, 1); S.onCleared(s, 2); s.week = 4; S.onCleared(s, 2); eq(f.day, 2, 'one workday of one week'); [true, true, false, true, true, true].forEach(function (w) { S.onRisky(s, w); }); eq(f.risky, 3); S.onMonth(s, false); S.onMonth(s, true); eq(f.clean, 1);
+    s.bonusBank = 1200.7; S.onBank(s); s.bonusBank = 100; S.onBank(s); eq(f.bank, 1200); S.onSpend(s, 300); S.onAbility(s, 'redesign', ['a', 'b']); S.onAbility(s, 'redesign', ['c']); eq(f.reach, 2); eq(f.used.join(), 'redesign'); S.onAbility(s, 'redesign', ['d', 'e'], true); eq(f.reach, 3, 'the same use goes on'); S.onRobots(s, 5); eq(f.robots, 5);
+    s.runComplete = true; S.onSpend(s, 50); eq(f.spent, 300, 'spent after the year closed'); eq(S.nextFeats(s).spent, 50, 'counts for the next one'); const off = E.newRun(PM.config, { seed: 5 }); off.stats.feats = NT25; ['onBuilt', 'onRisky', 'onBank', 'onSpend', 'onRobots'].forEach(function (k) { S[k](off, 1); }); eq(off.stats.feats, NT25);
+  });
+  test('feats: what the engine counted in a played year is what its Jobs, issues and weeks say', function () {
+    const s = AP.playMonth(E, clone(PM.config), { seed: 3, strategy: 'good', months: 12 }).state, f = s.stats.feats, day = E.dayMs(s); eq(s.runComplete, true); eq(f.used.length, 0, 'no ability was used');
+    const cleared = s.jobs.filter(function (j) { return j.stage === 'cleared'; }), nights = {}; cleared.forEach(function (j) { const k = j.clearedWeek + ':' + Math.min(4, Math.floor(j.clearedAtMs / day + 1e-6)); nights[k] = (nights[k] || 0) + 1; }); eq(f.day, Math.max.apply(null, Object.values(nights)), 'the most Jobs cleared on one workday');
+    let run = 0, most = 0; s.issueLog.forEach(function (i) { if (i.outcome && i.outcome.kind === 'risky') { run = i.outcome.success ? run + 1 : 0; most = Math.max(most, run); } }); eq(f.risky, most, 'the longest Risky winning streak');
+    const busy = new Set(s.issueLog.map(function (i) { return Math.floor((i.week - 1) / 4); })); eq(f.clean, 12 - busy.size, 'months with no issue');
+    const r = REC.row(PM.history.entry(s, runOf('y'), 'finished', iso(T0))); eq(r.jobs, cleared.length); eq(r.issues.all, s.issueLog.length); eq(r.monthsMet, s.monthResults.filter(function (m) { return m.met; }).length); eq(r.bankEnd, s.bonusBank); eq(r.best.built, f.built); assert(f.built >= 1 && f.bank >= Math.floor(s.bonusBank)); eq(REC.parse(JSON.parse(JSON.stringify(REC.section(recWith([r]))))).ok, true);
   });
 
   return { run: run };

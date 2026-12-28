@@ -114,6 +114,8 @@ class Page {
   // not apply the page's viewport meta (Firefox's mobile viewport prefs stall headless Firefox), so a phone's own layout-width
   // rules are not emulated here; Brave covers them.
   async mobileViewport(width, height) { await this.send('browsingContext.setViewport', { context: this.id, viewport: { width, height }, devicePixelRatio: 3 }); }
+  // This tab in front, as when a player switches to it (a background tab's timers run late).
+  async front() { await this.send('browsingContext.activate', { context: this.id }); }
   async screenshot(file, opts) {
     const clip = opts && opts.clip ? { clip: Object.assign({ type: 'box' }, opts.clip) } : {};
     const r = await this.send('browsingContext.captureScreenshot', Object.assign({ context: this.id }, clip));
