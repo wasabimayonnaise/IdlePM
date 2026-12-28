@@ -2613,23 +2613,23 @@
       const year = E.fiscalYearView(state);
       const met = state.monthResults.filter(function (x) { return x.met; }).length;
       // 25.0: the Project's years on the milestone line. A Project's last year passed completes it; it can go on as Endless.
-      const len = PJ.goal(run), out = PJ.outcome(run, year.year, year.won), passed = year.won ? year.year : year.year - 1;
-      const spec = { id: 'recap', label: PJ.runLabel(run) + ' · year result', title: out === 'complete' ? 'Project complete' : out === 'passed' ? 'Year ' + year.year + ' complete' : !len && passed ? 'You lasted ' + PJ.years(passed) : 'The Project ends in Year ' + year.year,
+      const len = PJ.goal(run), out = PJ.outcome(run, year.year, year.won), passed = year.won ? year.year : year.year - 1, spoiled = projectSpoiled(run, len || run.length);
+      const spec = { id: 'recap', label: PJ.runLabel(run) + ' · year result', title: out === 'complete' && !spoiled ? 'Project complete' : year.won ? 'Year ' + year.year + ' complete' : !len && passed ? 'You lasted ' + PJ.years(passed) : 'The Project ends in Year ' + year.year,
         counter: counter('Years passed', len ? passed + ' / ' + len : String(passed)) };
-      const route = '<div class="year-route" data-test="year-route" data-outcome="' + out + '" role="img" aria-label="' + esc('Years passed: ' + passed + (len ? ' of ' + len : '') + (year.won ? '' : '. Year ' + year.year + ' missed') + '.') + '">' +
-        PJ.route(len, { w: 480, h: 64, r: 17, done: passed, lost: year.won ? null : year.year }) + '</div>';
+      const route = '<div class="year-route" data-test="year-route" data-outcome="' + (out === 'complete' && spoiled ? 'spoiled' : out) + '" role="img" aria-label="' + esc('Years passed: ' + passed + (len ? ' of ' + len : '') + (year.won ? '' : '. Year ' + year.year + ' missed') + '.') + '">' +
+        PJ.route(len, { w: 480, h: 64, r: 17, done: passed, lost: year.won ? null : year.year, open: spoiled }) + '</div>';
       const cell = function (label, value) { return '<span><span class="label">' + label + '</span>' + value + '</span>'; };
       const g = state.config.years, pct = function (x) { return Math.round((x - 1) * 1000) / 10 + '%'; };
       // A won year offers the next one (goal growth from config.years); a missed year ends the Project.
       const next = year.won
-        ? '<div class="next-year" data-test="next-year">' + (out === 'complete' ? '<p data-test="project-complete">Finish here, or <b>keep this Project going as Endless</b> with the same tech tree and bonus bank. It stays completed either way.</p>' : '') +
+        ? '<div class="next-year" data-test="next-year">' + (out === 'complete' && spoiled ? '<p data-test="project-spoiled">This Project already ended with a missed year, so it doesn\'t count in the records.</p>' : out === 'complete' ? '<p data-test="project-complete">Finish here, or <b>keep this Project going as Endless</b> with the same tech tree and bonus bank. It stays completed either way.</p>' : '') +
           '<h3>Year ' + (year.year + 1) + '</h3>' +
           '<p>Goal: <b class="gold" data-test="next-year-goal">' + fmt(year.nextGoal) + '</b> raw passings <span class="meta">(' + fmt(year.target) + ' × ' + g.goalGrowth +
           ', rounded to ' + g.roundTo + ')</span></p>' +
           '<p data-test="next-year-jobs">More work comes in too: ' + pct(g.jobsGrowth) + ' more scheduled Jobs than this year, with ' + pct(E.growthInto(state, year.year + 1)) + ' more passings in all.</p>' +
           '<p>The twelve monthly goals grow by the same factor. Your bonus bank (<b>' + fmt(state.bonusBank) + '</b>), tokens and unfinished Jobs carry over. ' +
           '<b>Perks reset:</b> every equipped card is cleared, and an opening draft follows, as before Year 1.</p></div>'
-        : '<p data-test="project-ended"><b>A missed year ends the Project.</b>' + (run.kept && run.length ? ' It stays completed as a ' + PJ.label(run.length) + '.' : '') + ' A New Project starts again at Year 1 with the base goals and an empty bonus bank.</p>';
+        : '<p data-test="project-ended"><b>A missed year ends the Project.</b>' + (run.kept && run.length && !spoiled ? ' It stays completed as a ' + PJ.label(run.length) + '.' : '') + ' A New Project starts again at Year 1 with the base goals and an empty bonus bank.</p>';
       return tabbed(Object.assign(spec, {
         body: route + '<div class="month-banner year ' + (year.won ? 'met' : 'missed') + '" data-test="year-result"><div class="mb-row"><span class="mb-badge">' +
           (year.won ? 'ANNUAL GOAL MET ' + icon('check') : 'ANNUAL GOAL MISSED ' + icon('cross')) + '</span><span class="mb-text">' + fmt(year.raw) + ' / ' + fmt(year.target) + ' raw passings' +
@@ -2648,6 +2648,9 @@
     return null;
   }
 
+  // Whether a Project (a run, or a game of the history) had a missed year before it passed this many years (record.js).
+  function projectSpoiled(r, years) { return !!years && REC.spoiled(record, r.projectId || r.project || r.id, years); }
+  function projectText(r) { return PJ.fullLabel(r, projectSpoiled(r, r.length)); }
   // The reserve as it stands (the card and the month's count), for the redraw keys.
   function reserveKeyOf() { const r = state && state.cardReserve; return r ? (r.card ? r.card.familyId + r.card.rarity : '-') + ':' + r.used + ':' + r.key : ''; }
   // ---------- popup guard (18.1) ----------
@@ -4105,12 +4108,13 @@
     history = hp.entries;
     if (!hp.ok) showSaveNotice('history-damaged', 'Part of the saved game history could not be read (' + hp.reason + '). The readable games are kept, and the damaged data has been set aside so you can export it.');
   }
-  // The permanent record: this year's moments as they happen, and its row once it has ended (never twice, never replaced).
+  // The permanent record: this year's moments as they happen, and its row once it has ended (never twice, never replaced; a
+  // different result from an older backup is noted on it).
   function updateRecord(now) {
     if (!state || passive || run.custom) return;
     const iso = new Date(now).toISOString();
     let next = REC.note(record, run, state.year || 1, REC.reached(state, PM.tree), iso);
-    if (state.runComplete && !REC.has(next, run.id)) next = REC.add(next, REC.row(H.entry(state, run, 'finished', iso)));
+    if (state.runComplete && REC.wants(next, run.id, E.fiscalYearView(state).won)) next = REC.add(next, REC.row(H.entry(state, run, 'finished', iso)));
     if (next !== record) { record = next; recordDirty = true; }
   }
   // Read what is stored into this tab's record. Without one (an update from before 25.0) it is filled from the history, once.
@@ -4266,7 +4270,7 @@
         '<div class="row-actions"><button class="ghost" data-test="run-export" data-run="export"' + (sum ? '' : ' disabled') + '>Export backup</button><button class="ghost" data-test="run-import" data-run="import">Import backup</button>' +
         '<button class="ghost" data-test="run-newrun" data-run="newrun">New Project</button><button class="ghost" data-test="run-history" data-run="history">Game history</button></div>';
     }
-    return '<p>Idle PM <b>Build ' + esc(SV.BUILD) + '</b>. This run started in Build ' + esc(run.build || 'unknown') + '. <span data-test="run-length">' + esc(PJ.fullLabel(run)) + '.</span></p>' +
+    return '<p>Idle PM <b>Build ' + esc(SV.BUILD) + '</b>. This run started in Build ' + esc(run.build || 'unknown') + '. <span data-test="run-length">' + esc(projectText(run)) + '.</span></p>' +
       '<p>' + seedLine() + ' Replay it with the same seed in <b>New Project</b>. ' + esc(customText(run)) + '</p>' +
       '<p>Autosave: <span id="run-status"></span></p>' +
       '<p class="meta">Saves in this browser at every step (start, pause, issue, report, draft) and every ' + (SV.CHECKPOINT_MS / 1000) + ' s while a week runs. ' +
@@ -5184,10 +5188,10 @@
   }
   function liveMeta() {
     return { status: H.statusOf(state), seed: run.seed, seedSource: run.seedSource, build: run.build || 'unknown', custom: run.custom,
-      customOptions: run.customOptions, project: PJ.fullLabel(run), progressLabel: SV.phaseLabel(state) };
+      customOptions: run.customOptions, project: projectText(run), progressLabel: SV.phaseLabel(state) };
   }
   function entryMeta(e) {
-    return { status: e.status, seed: e.seed, seedSource: e.seedSource, build: e.build, custom: e.custom, customOptions: e.customOptions || [], project: PJ.fullLabel(e), progressLabel: e.progress.label };
+    return { status: e.status, seed: e.seed, seedSource: e.seedSource, build: e.build, custom: e.custom, customOptions: e.customOptions || [], project: projectText(e), progressLabel: e.progress.label };
   }
   function dateText(iso) { return iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '\u2014'; }
   function statsPopup(sc, back) {

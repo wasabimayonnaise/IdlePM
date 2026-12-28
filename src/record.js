@@ -9,12 +9,15 @@
 //   issues: { all, safe, covered, ability, won, lost } (won and lost: Risky rolls), jobs (cleared), sCards (taken), perks (equipped
 //   at the end), boards: { lit, built } (milestones with every end reward, or every unlock, owned),
 //   best: { built, day, risky, clean, bank, reach, robots } (stats.js, newFeats), spent, used: [ability ids] }
+//   missed, passed (ISO, only when there is something to say): another play of the same year (an old backup) was missed, or
+//   passed, and when. The row's own result and numbers never change; see `proves` for what a miss means.
 // A value nothing can prove is 'not tracked', never 0.
 //
 // Moments: what was reached during a year, written when it happens, so a year that is abandoned still counts for it:
-//   { id, project, year, length, kept, pm, got: { kind: { value: ISO date } } }. A date never changes once written.
-//   Kinds: built, day, risky, clean, bank (each full 10,000), reach, robots, golden, sCards, slots (1: every perk slot filled),
-//   lit, boards, and used:<ability id>.
+//   { id, project, year, length, kept, pm, got: { kind: { value: ISO date } } }: for each kind the best value reached and when,
+//   replaced only by a higher one. No kind knows a target, so a target can change later.
+//   Kinds: built, day, risky, clean, bank, reach, robots, golden, sCards, slots (1: every perk slot filled), lit, boards, and
+//   used:<ability id> (1).
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
   const api = isNode ? factory(require('./stats.js'), require('./projects.js')) : factory(root.IdlePM.stats, root.IdlePM.projects);
@@ -53,10 +56,21 @@
   }
   const BEST = ['built', 'day', 'risky', 'clean', 'bank', 'reach', 'robots'];
   const tookS = function (x) { return x.r === 'S' && (x.a === 'opening' || x.a === 'take' || x.a === 'replace'); };
+  // When a year was missed, and when it was passed, in any play of it the record knows of (Infinity: never).
+  const at = function (iso) { return iso ? Date.parse(iso) : Infinity; };
+  const missedAt = function (r) { return Math.min(r.won ? Infinity : at(r.ended), at(r.missed)); };
+  const passedAt = function (r) { return Math.min(r.won ? at(r.ended) : Infinity, at(r.passed)); };
   // Two copies of one finished year: the first stays. Only what it could not track is filled in, and only when the other copy
-  // has the same result (the same year, from a fuller record).
+  // has the same result (the same year, from a fuller record). When the other play was missed or passed (earlier), that is
+  // added with its date, so both orders of joining know the same.
   function fill(a, b) {
-    if (a.year !== b.year || a.raw !== b.raw || a.goal !== b.goal || a.project !== b.project) return a;
+    const m = missedAt(b), p = passedAt(b), more = {};
+    if (m < missedAt(a)) more.missed = new Date(m).toISOString();
+    if (p < passedAt(a)) more.passed = new Date(p).toISOString();
+    const same = a.year === b.year && a.raw === b.raw && a.goal === b.goal && a.project === b.project, out = same ? filled(a, b) : a;
+    return more.missed || more.passed ? Object.assign({}, out, more) : out;
+  }
+  function filled(a, b) {
     const mix = function (x, y) {
       if (x === NT) return y;
       if (!isObj(x) || !isObj(y)) return x;
@@ -67,18 +81,18 @@
     return mix(a, b);
   }
   const has = function (rec, id) { return rec.rows.some(function (r) { return r.id === id; }); };
-  // The record with a year added. The same record when the year is in it already.
-  function add(rec, r) { return !r || has(rec, r.id) ? rec : { rows: rec.rows.concat([r]), moments: rec.moments }; }
+  // The record with a year added. A year that is in it already keeps its row (fill): the same record when that says nothing new.
+  function add(rec, r) { return r ? merge(rec, { rows: [r], moments: [] }) : rec; }
+  // Whether a year that ended with this result can still tell the record something (asked often, so without making a row).
+  function wants(rec, id, won) { const r = rec.rows.find(function (x) { return x.id === id; }); return !r || (won ? passedAt(r) : missedAt(r)) === Infinity; }
 
   // ---------- moments ----------
-  // What this year has reached so far: { kind: value }. Only what this game can prove.
-  const FLOOR = { built: 3, day: 3, risky: 2, clean: 1, bank: 10000, reach: 5, robots: 1, golden: 1, sCards: 1, slots: 1, lit: 1, boards: 1 };
+  // What this year has reached so far: { kind: value }. Only what this game can prove, and never compared with a target.
   function reached(state, tree) {
     const st = state.stats || {}, f = isObj(st.feats) ? st.feats : null, out = {};
-    const put = function (k, n) { if (n >= FLOOR[k]) out[k] = n; };
+    const put = function (k, n) { if (n > 0) out[k] = n; };
     if (f) {
-      ['built', 'day', 'risky', 'clean', 'reach', 'robots', 'golden'].forEach(function (k) { put(k, f[k]); });
-      put('bank', Math.floor(f.bank / 10000) * 10000);
+      BEST.concat('golden').forEach(function (k) { put(k, f[k]); });
       f.used.forEach(function (id) { out['used:' + id] = 1; });
     }
     if (Array.isArray(st.perks)) put('sCards', st.perks.filter(tookS).length);
@@ -96,25 +110,27 @@
   }
   // The tree is the only thing that still changes after a year has closed (the tech tree at the Q4 close).
   const AFTER = ['lit', 'boards'];
-  // The record with this year's new moments, dated now; the same record when there are none. run: save.js's run.
+  const high = function (o) { return o ? Math.max.apply(null, Object.keys(o).map(Number)) : 0; }; // the value of a moment
+  // The record with this year's new or beaten moments, dated now; the same record when there are none. run: save.js's run.
   function note(rec, run, year, got, iso) {
     if (run.custom) return rec;
     const over = has(rec, run.id), at = rec.moments.findIndex(function (m) { return m.id === run.id; }), was = at >= 0 ? rec.moments[at].got : {};
-    const fresh = Object.keys(got).filter(function (k) { return (!over || AFTER.indexOf(k) >= 0) && !(was[k] && Object.keys(was[k]).some(function (n) { return Number(n) >= got[k]; })); });
+    const fresh = Object.keys(got).filter(function (k) { return (!over || AFTER.indexOf(k) >= 0) && got[k] > high(was[k]); });
     if (!fresh.length) return rec;
     const now = Object.assign({}, was);
-    fresh.forEach(function (k) { const o = {}; o[got[k]] = iso; now[k] = Object.assign({}, was[k], o); });
+    fresh.forEach(function (k) { const o = {}; o[got[k]] = iso; now[k] = o; });
     const m = { id: run.id, project: run.projectId || run.id, year: year, length: PJ.isLength(run.length) ? run.length : PJ.ENDLESS, pm: null, got: now };
     if (run.kept) m.kept = true;
     const list = rec.moments.slice();
     if (at >= 0) list[at] = m; else list.push(m);
     return { rows: rec.rows, moments: list };
   }
+  // The higher value of each kind, with its date; the earlier date when both are the same.
   function joinMoments(a, b) {
     const got = Object.assign({}, a.got);
     Object.keys(b.got).forEach(function (k) {
-      const o = got[k] = Object.assign({}, got[k]);
-      Object.keys(b.got[k]).forEach(function (n) { if (!o[n] || b.got[k][n] < o[n]) o[n] = b.got[k][n]; });
+      const x = high(got[k]), y = high(b.got[k]);
+      if (y > x || (y === x && at(b.got[k][y]) < at(got[k][x]))) got[k] = b.got[k];
     });
     return Object.assign({}, a, { got: got });
   }
@@ -123,12 +139,12 @@
   // Every year and moment of both, each year once; `rec` wins where both have a year. The same record when nothing is new.
   function merge(rec, other) {
     const join = function (list, more, both) {
-      const at = new Map(), out = list.slice();
+      const where = new Map(), out = list.slice();
       let changed = false;
-      out.forEach(function (x, i) { at.set(x.id, i); });
+      out.forEach(function (x, i) { where.set(x.id, i); });
       more.forEach(function (x) {
-        if (!at.has(x.id)) { at.set(x.id, out.length); out.push(x); changed = true; return; }
-        const i = at.get(x.id), y = both(out[i], x);
+        if (!where.has(x.id)) { where.set(x.id, out.length); out.push(x); changed = true; return; }
+        const i = where.get(x.id), y = both(out[i], x);
         if (JSON.stringify(y) !== JSON.stringify(out[i])) { out[i] = y; changed = true; }
       });
       return changed ? out : list;
@@ -156,12 +172,18 @@
   const values = function (o, keys) { return isObj(o) && keys.every(function (k) { return value(o[k]); }); };
   const head = function (r) { return isObj(r) && isId(r.id) && isId(r.project) && Number.isInteger(r.year) && r.year >= 1 && PJ.isLength(r.length) && (r.pm === null || typeof r.pm === 'string') && (r.kept === undefined || r.kept === true); };
   function validRow(r) {
-    return head(r) && Number.isInteger(r.seed) && typeof r.build === 'string' && isDate(r.ended) && typeof r.won === 'boolean' && typeof r.raw === 'number' && typeof r.goal === 'number' && r.won === (r.raw >= r.goal) &&
+    return head(r) && [r.missed, r.passed].every(function (d) { return d === undefined || isDate(d); }) && Number.isInteger(r.seed) && typeof r.build === 'string' && isDate(r.ended) && typeof r.won === 'boolean' && typeof r.raw === 'number' && typeof r.goal === 'number' && r.won === (r.raw >= r.goal) &&
       values(r, ['bonus', 'bankEnd', 'monthsMet', 'jobs', 'sCards', 'perks', 'spent']) && values(r.clicks, ['hand', 'held', 'robots']) && values(r.escalations, ['met', 'beaten']) && values(r.golden, ['met', 'full']) &&
       values(r.reworks, ['caught', 'missed']) && values(r.issues, ['all', 'safe', 'covered', 'ability', 'won', 'lost']) && values(r.boards, ['lit', 'built']) && values(r.best, BEST) && (r.used === NT || Array.isArray(r.used));
   }
   function validMoments(m) {
-    return head(m) && isObj(m.got) && Object.keys(m.got).every(function (k) { return isObj(m.got[k]) && Object.keys(m.got[k]).every(function (n) { return Number(n) > 0 && isDate(m.got[k][n]); }); });
+    return head(m) && isObj(m.got) && Object.keys(m.got).every(function (k) { return isObj(m.got[k]) && Object.keys(m.got[k]).length > 0 && Object.keys(m.got[k]).every(function (n) { return Number(n) > 0 && isDate(m.got[k][n]); }); });
+  }
+  // Only the highest value of each kind (the first drafts of 25.0 kept every step on the way).
+  function highest(m) {
+    const got = {};
+    Object.keys(m.got).forEach(function (k) { const n = high(m.got[k]), key = Object.keys(m.got[k]).find(function (x) { return Number(x) === n; }); got[k] = {}; got[k][key] = m.got[k][key]; });
+    return Object.assign({}, m, { got: got });
   }
   function section(rec) { return { format: FORMAT, version: VERSION, rows: rec.rows.slice(), moments: rec.moments.slice() }; }
   // From storage or a backup. Damaged rows are skipped and counted, never guessed at.
@@ -172,7 +194,7 @@
     if (!Number.isInteger(s.version) || s.version > VERSION) return bad('the permanent record was made by a newer version of Idle PM');
     let skipped = 0;
     const good = function (list, valid) { const seen = new Set(); return list.filter(function (x) { const ok = valid(x) && !seen.has(x.id); if (ok) seen.add(x.id); else skipped++; return ok; }); };
-    const rec = { rows: good(s.rows, validRow), moments: good(s.moments, validMoments) };
+    const rec = { rows: good(s.rows, validRow), moments: good(s.moments, validMoments).map(highest) };
     return { ok: !skipped, present: true, record: rec, skipped: skipped, reason: skipped ? skipped + (skipped === 1 ? ' entry' : ' entries') + ' of the permanent record ' + (skipped === 1 ? 'was' : 'were') + ' damaged and skipped' : null };
   }
   // Stored text. If any of it is damaged, the raw text goes to keepDamaged first, so it can still be exported.
@@ -184,21 +206,42 @@
     return p;
   }
 
-  // ---------- the best result for a length (on its card) ----------
-  // 1, 3 and 5 years: 'Completed', else the furthest year reached (passing a year reaches the next). Endless: the most years
-  // passed; a Project kept going counts all of its years there. A later year proves the ones before it.
-  function best(rec, length) {
-    let done = false, top = 0;
-    rec.rows.forEach(function (r) {
-      if (length) {
-        if (r.length !== length) return;
-        if (r.kept || (r.won && r.year >= length)) done = true;
-        top = Math.max(top, Math.min(length, r.won ? r.year + 1 : r.year));
-      } else if (!r.length || r.kept) top = Math.max(top, r.won ? r.year : r.year - 1);
+  // ---------- what a Project has proved, and the best result for a length (on its card) ----------
+  // A missed year ends its Project. Whatever is played in it after that (from an older backup) stays in the record but proves
+  // nothing here: no completion, no best result. What was passed before the miss stays, so a completed Project stays completed.
+  // It goes by when things happened, not by the order in which records and backups were joined.
+  // -> [{ row, years }] for the rows that prove something: the years in a row passed by then (a later year proves the ones before it).
+  function proves(rows) {
+    const misses = rows.filter(function (r) { return missedAt(r) < Infinity; });
+    // The first year that was missed before it was ever passed: neither it nor any later year can count.
+    const wall = Math.min.apply(null, [Infinity].concat(misses.filter(function (r) { return missedAt(r) <= passedAt(r); }).map(function (r) { return r.year; })));
+    const free = function (t, year) { return !misses.some(function (m) { return missedAt(m) < t || (missedAt(m) === t && m.year < year); }); };
+    const out = [];
+    rows.forEach(function (r) {
+      const p = passedAt(r), m = missedAt(r);
+      if (p < Infinity && r.year < wall && free(p, r.year)) out.push({ row: r, years: r.year });
+      else if (m < Infinity && r.year <= wall && free(m, r.year)) out.push({ row: r, years: r.year - 1 });
     });
-    return { done: done, years: top, text: done ? 'Completed' : !top ? 'Not yet' : length ? 'Year ' + top : PJ.years(top) };
+    return out;
+  }
+  const most = function (list) { return list.reduce(function (n, x) { return Math.max(n, x.years); }, 0); };
+  // Whether passing this year of a Project does not count, because the Project had already ended with a missed year.
+  function spoiled(rec, project, year) {
+    const rows = rec.rows.filter(function (r) { return r.project === project; });
+    return rows.some(function (r) { return missedAt(r) < Infinity; }) && most(proves(rows)) < year;
+  }
+  // 1, 3 and 5 years: 'Completed', else the most years passed in one Project ('1 of 3'). Endless: the most years passed; a
+  // Project kept going counts all of its years there.
+  function best(rec, length) {
+    const by = new Map();
+    rec.rows.forEach(function (r) { if (length ? r.length === length : !r.length || r.kept) by.set(r.project, null); });
+    rec.rows.forEach(function (r) { if (by.has(r.project)) by.set(r.project, (by.get(r.project) || []).concat([r])); });
+    let top = 0;
+    by.forEach(function (rows) { top = Math.max(top, most(proves(rows).filter(function (x) { return length || !x.row.length || x.row.kept; }))); });
+    const done = !!length && top >= length;
+    return { done: done, years: length ? Math.min(top, length) : top, text: done ? 'Completed' : !top ? 'Not yet' : length ? top + ' of ' + length : PJ.years(top) };
   }
 
-  return { FORMAT: FORMAT, VERSION: VERSION, NOT_TRACKED: NT, empty: empty, row: row, has: has, add: add, reached: reached, note: note, merge: merge, fromHistory: fromHistory,
-    section: section, parse: parse, load: load, best: best };
+  return { FORMAT: FORMAT, VERSION: VERSION, NOT_TRACKED: NT, empty: empty, row: row, has: has, add: add, wants: wants, reached: reached, note: note, merge: merge, fromHistory: fromHistory,
+    section: section, parse: parse, load: load, spoiled: spoiled, best: best };
 });

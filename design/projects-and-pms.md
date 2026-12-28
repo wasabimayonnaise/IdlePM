@@ -26,8 +26,9 @@ Design settled in the design chat on Dec 27, 2026. It replaces the Dec 6 charact
 - The rules, goals and growth are the same for every length. The length is the difficulty.
 - The tech tree and bonus bank last for the Project, as now.
 - **Project complete:** after the last year is passed, the player can finish, or **keep going as Endless** with the same tech tree, bonus and PM. The completed Project stays completed whatever happens next.
+- **A missed year ends a Project for good.** An older backup can still be loaded and played on, but nothing played in that Project after the miss completes it or raises a best result.
 - **Projects begun before 25.0** are Endless, with no PM. That is how they already play.
-- **Best result, one for each length**, on its card. 1, 3 and 5 years: "Not yet", the furthest year reached, or that it has been completed. Endless: the most years passed. A Project kept going as Endless counts all of its years there. From 26.0 it also shows which PM was used.
+- **Best result, one for each length**, on its card. 1, 3 and 5 years: "Not yet", the years passed ("1 of 3"), or that it has been completed. Endless: the most years passed. A Project kept going as Endless counts all of its years there. From 26.0 it also shows which PM was used.
 - At the win-rate targets (80 / 70 / 60%), about 1 in 3 three-year Projects is completed, and about 1 in 8 five-year Projects if later years stay at 60%. That is intended and can change after real play.
 
 ## 2. New Project
@@ -67,13 +68,15 @@ Each PM has a **signature card** (it bends a rule) and a **favorite ability** (i
 
 | PM | Achievement | How *(Balance)* |
 | --- | --- | --- |
-| Hank | Boots On | Finish 6 Jobs in Construction in one week |
-| Priya | Clean Month | A whole month with no issues |
+| Hank | Boots On | Finish 14 Jobs in Construction in one week |
+| Priya | Clean Month | A whole month with no issues (one called off by Forecast never came; one covered by a card did) |
 | Rosalind | By the Book | Win a year with 8 or more issues taken Safe |
-| Vic | Hot Streak | Win 3 Risky rolls in a row |
-| Mina | Big Night | Clear 4 Jobs on one workday, without an ability finishing them |
-| Gordon | Rainy Day Fund | Have 50,000 bonus passings banked at once |
+| Vic | Hot Streak | Win 3 Risky rolls in a row (Safe choices and abilities don't break it; a win through Second Look counts) |
+| Mina | Big Night | Clear 6 Jobs on one workday, without an ability finishing them |
+| Gordon | Rainy Day Fund | Have 10,000 bonus passings banked at once |
 | Peg | Seen It All | Pass 3 years in one Project, of any length |
+
+Hank's, Mina's and Gordon's targets were set on Dec 27, 2026, after measuring Year 1 (section 7). Years played in a Project after it ended with a missed year don't count for Peg.
 
 ### Portraits
 
@@ -97,6 +100,8 @@ History keeps only 100 years played, so lifetime totals can't come from it. The 
 ## 5. Achievements (27.0)
 
 Permanent, across all Projects. Looks only, never power. Progress is recorded from 25.0 on.
+
+A Project that had a missed year never counts as completed, and years played in it after the miss (from an older backup) don't count as years passed in that Project.
 
 **For each PM (30).** Each earns a star on the PM's card; all three make its frame gold.
 - **On the Job:** play 5 Projects as them.
@@ -135,7 +140,7 @@ Permanent, across all Projects. Looks only, never power. Progress is recorded fr
 
 | Achievement | How |
 | --- | --- |
-| Boots On, Clean Month, By the Book, Hot Streak, Big Night | The five unlocks in section 3 |
+| Boots On, Clean Month, By the Book, Hot Streak, Big Night | The five unlocks in section 3, with the same targets (14 Jobs, a month without an issue, 8 taken Safe, 3 Risky wins, 6 Jobs) |
 | Rubber Stamped | Win 50 Risky rolls in total |
 | Boss Level | Beat 25 Escalations in total |
 | Nothing Escapes | Beat every Escalation in one year |
@@ -147,7 +152,7 @@ Permanent, across all Projects. Looks only, never power. Progress is recorded fr
 
 | Achievement | How |
 | --- | --- |
-| Rainy Day Fund | The unlock in section 3 |
+| Rainy Day Fund | The unlock in section 3 (10,000 banked at once) |
 | Big Spender | Spend 100,000 bonus in total |
 | First Robot | Put a robot to work |
 | Robot Parade | Have all five robots working at once |
@@ -174,13 +179,15 @@ Sections 1 and 4 are built, and section 2 without its step 3. The code: `src/pro
 - "Same choices again" keeps the length and takes a new random seed. It still asks before it replaces the result on screen.
 - Back from the Year 1 opening pick removes the run that never began from the save and from the history. If a run was replaced to get there, Back leads on to the start screen, because the screen before belonged to that run.
 - A year's result shows the Project's years on the milestone line and has the length in its label. Titles: "Project complete", "Year 2 complete", "The Project ends in Year 2", and for Endless "You lasted 4 years". Endless shows four years: the latest ones.
-- "Year N" on a length card is the furthest year reached: passing Year 1 of a 3-year Project reaches Year 2.
+- A length card shows the years passed: "Not yet", "1 of 3", "Completed"; Endless "4 years".
+- **Passing the last year of a Project that had already ended with a missed year** (an older backup was played on) is "Year 3 complete", with the target not filled in, and says "This Project already ended with a missed year, so it doesn't count in the records." Keep going and New Project are both there.
 - The mockup's strip and its sample numbers are not built. Where it differed, the game's own frame, card parts and button rules won.
 
 **The record**
 - Stored under `idlepm:record`, apart from the history, as `{ format, version, rows, moments }`. A row's fields are listed at the top of `src/record.js`.
 - A row is written when a year ends. It is never replaced: not by a reload, another tab, a backup, or the same year played again from an old backup with another result. When a backup has the same year with the same result, it only fills in what was "not tracked".
-- Moments are dated the first time they are reached and are written as they happen: the most Jobs through Construction in one week (from 3), the most cleared on one workday (from 3), a Risky winning streak (from 2), a month with no issues, each 10,000 of bonus banked, an ability reaching 5 Jobs or more, robots at work, a full Golden Job, an S card, every perk slot filled, a board with every end reward or every unlock, and each ability used. The limits above are only floors for what is stored; what an achievement needs is decided later.
+- **A missed year is recognised in any order.** When another play of a recorded year had the other result, the row keeps its own result and numbers and only notes when the year was `missed` or `passed` elsewhere. What a Project has proved goes by when things happened, not by the order in which records and backups were joined: a year counts if it was passed before the Project's first miss. So a miss blocks everything after it, and a Project completed before a later replay missed a year stays completed (`proves` in `src/record.js`).
+- Moments are written as they happen. Each keeps the best value of the year and the date it was reached, replaced only by a higher one; when two records are merged the higher value wins (the earlier date if they are equal). They are: the most Jobs through Construction in one week, the most cleared on one workday, the longest Risky winning streak, months with no issues, the highest bonus bank, the most Jobs one ability reached, robots at work, a full Golden Job, an S card, every perk slot filled, a board with every end reward or every unlock, and each ability used. No target is known to the record, so targets can change later. Once a year has its row, a replay of it on the same browser adds no moments.
 - **Issues.** One that Forecast called off never came, so it does not count. A covered one did.
 - **Risky streak.** Safe choices and issues solved by an ability neither lengthen nor break it. A win through Second Look is a win.
 - **Bonus spent** in the tech tree after December closed counts for the next year.
@@ -196,8 +203,10 @@ Sections 1 and 4 are built, and section 2 without its step 3. The code: `src/pro
 | 4 Jobs cleared on one workday, without an ability | 60 of 60 (100%) | 8 | 5 | 5 to 6 | 4 to 8 |
 | 50,000 bonus banked at once | none of 60 | - | 5,786 | 4,940 to 7,245 | 2,798 to 11,183 |
 
-- Boots On and Big Night are free as they stand: every year has both, Boots On within the first weeks. In the same years: 14 Jobs through Construction in a week 37%, 16 Jobs 10%; 6 Jobs on one workday 48%, 7 Jobs 13%.
-- Rainy Day Fund is out of reach in Year 1: a year earns 13,557 bonus on average (22,394 at most), before anything is spent. 10,000 at once: 2% (this player buys at every quarter close).
+These were the first targets. The new ones for Hank (14), Mina (6) and Gordon (10,000) come from this table:
+
+- Boots On and Big Night were free: every year had both, Boots On within the first weeks. In the same years: 14 Jobs through Construction in a week 37%, 16 Jobs 10%; 6 Jobs on one workday 48%, 7 Jobs 13%.
+- Rainy Day Fund was out of reach in Year 1: a year earns 13,557 bonus on average (22,394 at most), before anything is spent. 10,000 at once: 2% (this player buys at every quarter close).
 - The player does take Risky: 11.8 rolls a year, 4.8 of them won, and never fewer than 3 in a year. So the streak is a fair number. It takes Risky whenever its own estimate says so; a player who goes for a streak would get it more often.
 
-Nothing was changed. Run it again with `node tests/sim-moments.js`.
+The game itself was not changed for this. Run it again with `node tests/sim-moments.js`.

@@ -23,14 +23,14 @@
   // "3-year Project", "Endless Project".
   function label(length) { return isLength(length) && length ? length + '-year Project' : 'Endless Project'; }
   function runLabel(run) { return label(goal(run)); }
-  // For Stats and History: a kept-on Project says what it completed.
-  function fullLabel(run) { return runLabel(run) + (run && run.kept && run.length ? ', kept going after completing ' + years(run.length) : ''); }
+  // For Stats and History: a kept-on Project says what it completed. spoiled: it had already ended with a missed year (record.js).
+  function fullLabel(run, spoiled) { return runLabel(run) + (run && run.kept && run.length ? ', kept going after ' + (spoiled ? '' : 'completing ') + years(run.length) : ''); }
   function years(n) { return n + (n === 1 ? ' year' : ' years'); }
   // How a year that is over leaves its Project: 'complete' (its last year passed), 'passed' or 'missed'.
   function outcome(run, year, won) { const n = goal(run); return !won ? 'missed' : n && year >= n ? 'complete' : 'passed'; }
 
   // ---------- the years on the milestone line (the length cards and the year results) ----------
-  // o: w, h (viewBox), r (a station's radius), done (years passed), lost (the missed year). Endless shows four stations and
+  // o: w, h (viewBox), r (a station's radius), done (years passed), lost (the missed year), open (the finish does not count: no gold). Endless shows four stations and
   // runs off the edge; later on, the latest ones: the next year last, or the missed one.
   function route(length, o) {
     o = o || {};
@@ -45,7 +45,7 @@
         '<text x="' + at(i) + '" y="' + y + '" dy=".36em" font-size="' + (n > 99 ? f(R * 0.75) : R) + '">' + n + '</text></g>';
     }
     if (length) {
-      const won = done >= length;
+      const won = done >= length && !o.open;
       s += '<g class="ry-goal' + (won ? ' won' : '') + '" data-goal="1"><circle class="ry-ring" cx="' + f(xGoal) + '" cy="' + y + '" r="' + (R - 1) + '"/><circle class="ry-eye" cx="' + f(xGoal) + '" cy="' + y + '" r="' + f(R * 0.42) + '"/></g>';
     }
     return '<svg class="art years" viewBox="0 0 ' + W + ' ' + H + '" aria-hidden="true" focusable="false">' + s + '</svg>';
