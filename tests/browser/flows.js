@@ -309,6 +309,12 @@ class Game {
     await (tap ? this.tap('issue-result-continue') : this.click('issue-result-continue'));
     await this.waitFor(() => document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') !== 'issue-result', [], 3000, 'the issue result closed');
   }
+  // Another tab took control while this one was behind it; then the player switches to this one and sees the passive popup.
+  async waitPassive() {
+    await this.waitFor(() => document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') === 'passive', [], 8000, 'the passive popup');
+    await this.page.front();
+    return this.waitScreen('passive');
+  }
   waitNoScreen(timeout) { return this.waitFor(() => !document.querySelector('[data-test="dialog"]').hasAttribute('data-test-screen') && (document.getElementById('start').hidden || document.getElementById('start').classList.contains('st-off')), [], timeout, 'no popup'); }
   count(hook, within) { return this.run((h, w) => { const r = w ? document.querySelector('[data-test="' + w + '"]') : document; return r ? r.querySelectorAll('[data-test="' + h + '"]').length : 0; }, hook, within || null); }
   text(hook) { return this.run((h) => { const el = document.querySelector('[data-test="' + h + '"]'); return el ? el.textContent : null; }, hook); }
@@ -1569,11 +1575,11 @@ flows['two-tab'] = async function (env) {
   env.check(sa.phase === 'running' && !sa.paused && sa.screen === null, 'the first tab keeps running in control');
   await b.click('start-continue');
   await b.waitNoScreen();
-  await a.waitScreen('passive', 8000);
+  await a.waitPassive();
   env.check((await a.status()).paused, 'continuing in the second tab stops the first tab (paused, passive)');
   await a.click('take-control');
   await a.waitNoScreen();
-  await b.waitScreen('passive', 8000);
+  await b.waitPassive();
   env.check(true, 'Take control here moves control back to the first tab');
 };
 
@@ -8125,7 +8131,7 @@ flows['project-backup'] = async function (env) {
   await g.click('menu-button'); await g.waitScreen('menu'); await g.click('run-panel-toggle'); await g.page.setFiles('[data-test="import-file"]', file); await g.waitScreen('confirm-import'); await g.click('confirm-replace'); await g.waitScreen('recap');
   p = await g.run(pageProject); env.check(ids(p.rows) === 'a,b,c,mine,shared', 'imported again: still each year once');
   // Another tab: it takes control, and the record stays whole.
-  const t = new Game(env, await env.page(g.page.ctx)); await t.goto('', { stay: true }); await t.waitStart(); await t.click('start-continue'); await t.waitScreen('recap'); await g.waitScreen('passive'); await sleep(1200);
+  const t = new Game(env, await env.page(g.page.ctx)); await t.goto('', { stay: true }); await t.waitStart(); await t.click('start-continue'); await t.waitScreen('recap'); await g.waitPassive(); await sleep(1200);
   p = await t.run(pageProject); env.check(ids(p.rows) === 'a,b,c,mine,shared', 'a second tab adds no row');
   await t.click('recap-export'); let save = null;
   for (let i = 0; i < 50 && !save; i++) { await sleep(100); const f = fs.readdirSync(g.page.ctx.downloadDir).filter((x) => /\.json$/.test(x)); if (f.length) { try { save = JSON.parse(fs.readFileSync(path.join(g.page.ctx.downloadDir, f[0]), 'utf8')); } catch (e) { save = null; } } }

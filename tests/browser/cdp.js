@@ -153,6 +153,8 @@ class Page {
     await this.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 3, mobile: true });
     await this.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   }
+  // This tab in front, as when a player switches to it (a background tab's timers run late).
+  async front() { await this.send('Page.bringToFront'); }
   async screenshot(file, opts) {
     const clip = opts && opts.clip ? { clip: Object.assign({ scale: 1 }, opts.clip) } : {};
     const r = await this.send('Page.captureScreenshot', Object.assign({ format: 'png' }, clip));
