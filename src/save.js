@@ -2,9 +2,9 @@
 //
 // Envelope (one JSON object, stored under KEYS.run and used as the backup file format):
 //   { format: 'idlepm-save', version, savedAt (ISO), build,
-//     run:   { id, build, seed, seedSource: 'random'|'chosen'|'url', custom, customOptions[], startedAt, projectId?, length, kept? }, (run identity, for later history;
+//     run:   { id, build, seed, seedSource: 'random'|'chosen'|'url', custom, customOptions[], startedAt, projectId?, length, kept?, pm }, (run identity, for later history;
 //            projectId, from Year 2 on: the first year's run id; each year of a Project is its own run id, '<projectId>-y<N>';
-//            length, kept: the Project's length, see projects.js;
+//            length, kept: the Project's length, see projects.js; pm: its PM's id, or null, see pms.js;
 //            build = the game build the run started in, kept when continued; 'unknown' for saves made before it existed)
 //     ui:    { reportMinimized, recapHidden, view: null|'upgrade'|'replace', replaceOffer, upgradeSel, treeSeen }, (which report view was
 //            open; treeSeen: the last quarter close whose tech tree already opened on its own, e.g. 'y1q1')
@@ -42,6 +42,8 @@
 // state.undo is what the last issue did, for Rollback; a Job sent back from Permitting keeps permitWas (its work there).
 // Version 15 (Release 25.0, Project lengths) has run.length (0, Endless, for every run begun before) and run.kept, and counts the
 // year's best moments (stats.feats: not tracked for the year under way when an older save is loaded).
+// Version 16 (Release 26.0, PMs) has run.pm and, only in a Project with a PM, state.pm (pms.js); the PM's signature card is in
+// state.equipped. Every run begun before has no PM.
 // The gameplay snapshot never holds timers, pointer, focus, hover or Crew Check-In state.
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
@@ -52,15 +54,16 @@
   const tree = isNode ? require('./tree.js') : root.IdlePM.tree;
   const record = isNode ? require('./record.js') : root.IdlePM.record;
   const projects = isNode ? require('./projects.js') : root.IdlePM.projects;
-  const api = factory(engine, stats, history, config, tree, record, projects);
+  const pms = isNode ? require('./pms.js') : root.IdlePM.pms;
+  const api = factory(engine, stats, history, config, tree, record, projects, pms);
   if (isNode) module.exports = api;
   else { root.IdlePM = root.IdlePM || {}; root.IdlePM.save = api; }
-})(typeof self !== 'undefined' ? self : this, function (E, ST, H, CFG, TR, REC, PJ) {
+})(typeof self !== 'undefined' ? self : this, function (E, ST, H, CFG, TR, REC, PJ, PMS) {
   'use strict';
 
   const FORMAT = 'idlepm-save';
-  const VERSION = 15;
-  const BUILD = '25';                  // game build; also recorded in each run's metadata when it starts
+  const VERSION = 16;
+  const BUILD = '26';                  // game build; also recorded in each run's metadata when it starts
   const KEYS = { run: 'idlepm:run', history: 'idlepm:history', historyDamaged: 'idlepm:history-damaged', record: 'idlepm:record', recordDamaged: 'idlepm:record-damaged', lock: 'idlepm:lock', ping: 'idlepm:ping', probe: 'idlepm:probe' };
   const CHECKPOINT_MS = 5000;          // autosave interval while a week is running
   const MAX_IMPORT_CHARS = 20 * 1024 * 1024;
@@ -327,6 +330,13 @@
       if (isObj(e.run)) { e.run.length = PJ.ENDLESS; delete e.run.kept; }
       if (isObj(e.state) && isObj(e.state.stats)) e.state.stats.feats = ST.NOT_TRACKED;
       return e;
+    },
+    // v15 (25.0) -> v16 (26.0): no PM, which is how it was played.
+    15: function (e) {
+      e.version = 16;
+      if (isObj(e.run)) e.run.pm = null;
+      if (isObj(e.state)) delete e.state.pm;
+      return e;
     }
   };
   // The seven cards that went by housings in Capacity Engineering and Design until Build 19 (by passings since), as they were.
@@ -518,6 +528,8 @@
     if (run.length === undefined) run.length = PJ.ENDLESS; // a run made without one
     check(PJ.isLength(run.length), 'the Project length is invalid');
     check(run.kept === undefined || (run.kept === true && run.length > 0), 'the Project length is invalid');
+    if (run.pm === undefined) run.pm = null;
+    check(run.pm === null || PMS.playable(run.pm), 'the PM is not one this version can play');
     check(run.build === undefined || typeof run.build === 'string', 'the run build is invalid');
   }
   // Build 19: a save without Special Jobs (18.x, or 19.0 before they came) gets its rules and the special weeks still to
@@ -566,7 +578,8 @@
     check(isObj(s.schedule), 'the arrival schedule is missing');
     const famIds = c.cardFamilies.map(function (f) { return f.id; });
     const cards = function (list) { return Array.isArray(list) && list.every(function (x) { return isObj(x) && famIds.indexOf(x.familyId) >= 0; }); };
-    check(cards(s.equipped) && cards(s.activeWeekCards) && cards(s.nextWeekCards) && cards(s.readyCards), 'a perk list refers to an unknown card');
+    const hand = Array.isArray(s.equipped) ? s.equipped.filter(function (x) { return !isObj(x) || !PMS.card(x.familyId); }) : null; // a signature card is in no list
+    check(cards(hand) && cards(s.activeWeekCards) && cards(s.nextWeekCards) && cards(s.readyCards), 'a perk list refers to an unknown card');
     check(Array.isArray(s.lastDraft) && s.lastDraft.every(function (id) { return famIds.indexOf(id) >= 0; }), 'the previous draft refers to an unknown card');
     check(isObj(c.dealing) && c.cardFamilies.every(function (f) { return isObj(f) && ['year', 'week', 'fiscal'].indexOf(f.kind) >= 0 && Array.isArray(f.effects); }),
       'the card rules (config) are incomplete');
@@ -674,6 +687,8 @@
       validateRun(env.run);
       if (env.version === VERSION) fillSpecial(env.state);
       validateRawState(env.state);
+      const pm = env.state.pm ? env.state.pm.id : null, wrong = PMS.invalid(env.state);
+      check(!wrong && (env.run.pm === pm), wrong || 'the run and the game name different PMs');
       dryRun(env.state);
     } catch (e) { return { ok: false, reason: 'The save is damaged or incomplete: ' + e.message + '.' }; }
     env.ui = cleanUi(env.ui);

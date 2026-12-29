@@ -161,7 +161,9 @@ class Browser {
       'browser.shell.checkDefaultBrowser': false, 'browser.aboutwelcome.enabled': false, 'browser.startup.homepage_override.mstone': 'ignore',
       'datareporting.policy.dataSubmissionEnabled': false, 'toolkit.telemetry.reportingpolicy.firstRun': false, 'app.update.disabledForTesting': true,
       'browser.tabs.warnOnClose': false, 'browser.safebrowsing.malware.enabled': false, 'browser.safebrowsing.phishing.enabled': false,
-      'browser.safebrowsing.downloads.enabled': false, 'network.captive-portal-service.enabled': false,
+      'browser.safebrowsing.downloads.enabled': false,
+      'layers.acceleration.disabled': true, 'gfx.webrender.software': true, 'webgl.disabled': true, // drawn by the processor: no video memory taken
+      'network.captive-portal-service.enabled': false,
       ...(extraPrefs || {})
     };
     fs.writeFileSync(path.join(dir, 'user.js'), Object.entries(prefs).map(([k, v]) => 'user_pref(' + JSON.stringify(k) + ', ' + JSON.stringify(v) + ');').join('\n'));

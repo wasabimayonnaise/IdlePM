@@ -86,6 +86,7 @@
 
   const RANK = { S: 4, A: 3, B: 2, C: 1 };
   function draftGood(E, s) {
+    if (upgradeSignature(E, s)) return { ok: true };
     const offers = s.draft.offered.map(function (c, i) { return { c: c, i: i, f: E.family(s, c.familyId) }; })
       .filter(function (o) { return o.f.kind !== 'fiscal' && THROUGHPUT.indexOf(o.f.mechanic) >= 0; })
       .sort(function (a, b) { return (THROUGHPUT.indexOf(a.f.mechanic) - THROUGHPUT.indexOf(b.f.mechanic)) || RANK[b.c.rarity] - RANK[a.c.rarity]; });
@@ -93,12 +94,19 @@
     let idx = offers.length ? offers[0].i : (nextWeekOnly >= 0 ? nextWeekOnly : 0);
     return E.pickCard(s, idx, weakestPerk(s));
   }
+  // 26.0, in a Project with a PM (opts.pm), the same player with a little sense about the signature card: never replaced, and
+  // upgraded with the draft pick as soon as the tokens are there. Without a PM nothing changes.
+  const signature = function (E, s) { return s.pm ? s.equipped.find(function (c) { return E.family(s, c.familyId).signature; }) : undefined; };
+  function upgradeSignature(E, s) {
+    const c = signature(E, s);
+    return !!c && !!E.nextRarity(c.rarity) && s.tokens >= s.config.rerolls.upgradeCost && E.upgradePerk(s, c.familyId).ok;
+  }
   function weakestPerk(s) {
     if (!s.equipped.length) return undefined;
-    return s.equipped.slice().sort(function (a, b) { return (RANK[a.rarity] || 0) - (RANK[b.rarity] || 0); })[0].familyId;
+    return s.equipped.filter(function (c) { return !/^pm-/.test(c.familyId); }).sort(function (a, b) { return (RANK[a.rarity] || 0) - (RANK[b.rarity] || 0); })[0].familyId;
   }
   function draftPassive(E, s) {
-    return E.pickCard(s, 0, s.equipped.length ? s.equipped[0].familyId : undefined);
+    return E.pickCard(s, 0, s.equipped.length ? s.equipped[signature(E, s) === s.equipped[0] ? 1 : 0].familyId : undefined);
   }
   function openingPick(E, s, mode) {
     if (s.phase !== 'opening') return;
@@ -414,6 +422,8 @@
     // does. It gives Special Jobs and Reworks the time the distracted player does, however little it taps: in a spell for Special Jobs
     // it taps one that is there, and otherwise rests, or holds a normal Job.
     automation: { rate: 4, special: 0.5, other: 0.25, find: 600, tap: OWNER.tap, holdIdle: OWNER.holdIdle },
+    // 26.0: the same player who never stops tapping: with the robots at work they tap as much as before them (pm balance, for Jules).
+    'by-hand': { rate: 4, special: 0.5, other: 0.25, find: 600, tap: [0.75, 0.75], holdIdle: OWNER.holdIdle },
     // The first version (with tree: 'auto-v1'; commit a080d86): the distracted player, click for click, who in holdIdle of the spells
     // without clicks holds a normal Job, once Steady Hand is there; never in a spell of real clicks. Whether it holds comes from
     // dice of its own, so its spells are the distracted player's.
@@ -614,7 +624,7 @@
   }
   function playMonth(E, config, opts) {
     const pol = opts.policy || PRESETS[opts.strategy || 'passive'];
-    const s = E.newRun(config, { seed: opts.seed, seeds: opts.seeds });
+    const s = E.newRun(config, { seed: opts.seed, seeds: opts.seeds, pm: opts.pm });
     openingPick(E, s, pol.opening);
     if (opts.setup) opts.setup(s);
     const ctx = { t: 0, log: [], closes: [], seed: opts.seed || 1, diag: opts.diagnostics ? makeDiagnostics(s) : null };
@@ -626,7 +636,7 @@
   function playYears(E, config, opts) {
     const pol = opts.policy || PRESETS[opts.strategy || 'passive'];
     // opts.resume: the { state, ctx, years } an opts.afterYear hook was given after a won year, to play on from there.
-    const from = opts.resume, s = from ? from.state : E.newRun(config, { seed: opts.seed, seeds: opts.seeds });
+    const from = opts.resume, s = from ? from.state : E.newRun(config, { seed: opts.seed, seeds: opts.seeds, pm: opts.pm });
     if (opts.setup && !from) opts.setup(s); // a test's own starting state (e.g. abilities owned from the start)
     const ctx = from ? from.ctx : { t: 0, log: [], closes: [], diag: null, seed: opts.seed || 1 }, years = from ? from.years : [];
     if (from) E.startNextYear(s);

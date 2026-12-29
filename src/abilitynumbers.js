@@ -3,14 +3,14 @@
 //   days   workdays it runs (5 are a week); none: it acts at once    pct    percent: passings, raw passings or speed
 //   mult   how many times the speed in Construction                 work   the share of its Construction work a Job still needs
 //   pay    bonus passings for each Job
-// Nothing else reads the table: the tree, the rules, the page and the texts all ask value(state, id, key). Whatever may change
-// an ability for one run later on (a shorter recharge, a stronger effect) belongs in that one function; the texts follow by
-// themselves, because words() fills them in from it.
+// Nothing else reads the table: the tree, the rules, the page and the texts all ask value(state, id, key). What a PM changes about
+// an ability (26.0, pms.js) comes in there and only there; the texts follow by themselves, because words() fills them in from it.
 (function (root, factory) {
-  const api = factory();
-  if (typeof module === 'object' && module.exports) module.exports = api;
+  const isNode = typeof module === 'object' && module.exports;
+  const api = factory(isNode ? require('./pms.js') : root.IdlePM.pms);
+  if (isNode) module.exports = api;
   else { root.IdlePM = root.IdlePM || {}; root.IdlePM.abilitynumbers = api; }
-})(typeof self !== 'undefined' ? self : this, function () {
+})(typeof self !== 'undefined' ? self : this, function (PMS) {
   'use strict';
   const FIRST = 1400, MIDDLE = 7000, DEEP = 9000, EVERY = 12; // prices by the place on the board; the recharge they all share
   const NUMBERS = {
@@ -35,7 +35,8 @@
   function value(state, id, key) {
     const n = NUMBERS[id];
     if (!n) throw new Error('abilities: no numbers for ' + id);
-    return n[key] || 0;
+    const own = PMS.ability(state, id, key); // the PM's favorite ability (26.0)
+    return own === undefined ? n[key] || 0 : own;
   }
   const many = function (n, one) { return n + ' ' + one + (n === 1 ? '' : 's'); };
   const SAY = {

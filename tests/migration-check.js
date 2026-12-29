@@ -50,6 +50,12 @@ for (const [dir, name] of [].concat(...dirs.map((d) => fs.readdirSync(d).filter(
     const bare = (s) => { const c = JSON.parse(JSON.stringify(s)); delete c.stats.feats; c.config.years = null; return JSON.stringify(c); };
     ok(bare(st) === bare(env0.state), 'everything else in the run is the same');
   }
+  // 26.0: no PM, and nothing else is new for a 25.0 save.
+  if (env0.version < 16) ok(p.envelope.run.pm === null && !('pm' in st), 'no PM');
+  if (env0.version === 15) {
+    const run = Object.assign({}, p.envelope.run); delete run.pm;
+    ok(JSON.stringify(st) === JSON.stringify(env0.state) && JSON.stringify(run) === JSON.stringify(env0.run), 'the run is the same to the letter; ' + (run.length ? 'a ' + run.length + '-year Project' : 'Endless') + ', Year ' + (st.year || 1));
+  }
   if (env0.version >= 12) {
     // 24.0: a passings growth for each year; the year under way keeps its goal and its Jobs, the next one grows by its own value.
     const a = env0.state, year = (s) => JSON.stringify([s.config.months, s.schedule, s.jobs, s.week, s.bonusBank]);

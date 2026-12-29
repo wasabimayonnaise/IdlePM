@@ -9,10 +9,11 @@ Design settled in the design chat on Dec 27, 2026. It replaces the Dec 6 charact
 | Release | What |
 | --- | --- |
 | 25.0 | Project lengths, the New Project length screen, Project complete, the permanent record |
-| 26.0 | The ten PMs: choosing one, signature cards, favorite abilities, unlocks, portraits on the board and at a year's end |
+| 26.0 | PMs, part one: choosing one, the rules every PM follows, Dana, Theo and Jules, all ten portraits, the unlocks and their progress |
+| 26.1 | PMs, part two: Hank, Priya, Rosalind, Mina, Vic, Gordon and Peg can be played |
 | 27.0 | Achievements: the screen, PM records, stars and gold frames, the notices when one is earned |
 
-26.0 may be split in two.
+The PMs were split in two: 26.0 shows all ten, and three can be played.
 
 ## 1. Project lengths
 
@@ -35,25 +36,31 @@ Design settled in the design chat on Dec 27, 2026. It replaces the Dec 6 charact
 
 1. The start screen's New run panel keeps its seed field. Its button says **New Project**.
 2. **How long is this Project?** Four cards, like perk cards: each year is a station on the milestone line, with the gold target at the finish. Endless runs off the card and has no target.
-3. **Who's running it?** (26.0) No PM, the ten PMs, and Random (one of the unlocked PMs). Locked PMs are dashed shadows. Choosing one shows what they do and the progress toward unlocking them.
+3. **Who's running it?** (26.0) No PM, the ten PMs, and Random (one of the PMs that can be played). Locked PMs are dashed shadows. Choosing one shows what they do and the progress toward unlocking them.
 4. The opening perk pick, as now.
 
 Every step has a Back button, and so does the opening pick in Year 1. Back never loses the seed, length or PM already chosen.
 
-## 3. The ten PMs (26.0)
+## 3. The ten PMs (26.0 and 26.1)
 
 Choosing a PM is optional. **No PM is exactly today's game**, and the balance targets go on describing it. PMs make the game a little easier; none may land far from the others.
 
 Each PM has a **signature card** (it bends a rule) and a **favorite ability** (it works better for them, but must still be bought).
 
-- The signature card comes **as well as** the opening pick, at the start of every year. It takes one of the six perk slots, never appears in drafts, and can be upgraded with tokens. If it is replaced, it is gone for the rest of that year and returns the next.
+**Rules for every PM**
+
+1. A PM is optional and belongs to the Project. No PM plays exactly as 25.0: same seed, same choices, same year.
+2. The favorite ability's change belongs to the PM. It works whether or not the signature card is in the hand. The ability is still bought at the normal price unless its rule says otherwise.
+3. The signature card comes **as well as** the opening pick, at the start of every year. It takes one of the six perk slots and never appears in drafts. It has tiers C / B / A / S and is upgraded with tokens like any perk, starting at C.
+4. **The signature card keeps its tier for the whole Project.** If it is replaced, it is gone for the rest of that year and returns the next at the tier it had. A new Project starts at C. Other perks reset each year.
+5. Everything the card does, its downside included, stops while it isn't in the hand.
 - Nothing ever fires an ability by itself.
 
 | PM | Signature card *(Balance)* | Favorite ability *(Balance)* | Downside |
 | --- | --- | --- | --- |
-| Dana Whitfield, The Generalist | Whichever milestone is the bottleneck works 15% faster | All abilities recharge in 10 weeks, not 12 | |
-| Theo Marchetti, The CAD Jockey | Starts with Dot working; robots hit harder | Redesign adds more passings | Own clicks are weaker |
-| Jules Ferreira, The Follow-Up Machine | Nonstop clicking builds a streak that makes clicks stronger | Escalate recharges faster | Robots are weaker |
+| Dana Whitfield, The Generalist | All Hands: whichever milestone is the bottleneck works 15 / 25 / 35 / 50% faster | All abilities recharge in 10 weeks, not 12 | |
+| Theo Marchetti, The CAD Jockey | Macros: Dot clicks the oldest Design Job once a second from the start; automatic clicks are worth 100 / 150 / 200 / 300% more | Redesign adds 80%, not 65% | Own clicks, held ones too, are worth 5% less |
+| Jules Ferreira, The Follow-Up Machine | Just Checking In: each click within 2 seconds of the last makes the next 8% stronger, up to 150 / 225 / 300 / 400% | Escalate recharges in 8 weeks, not 12 | Automatic clicks are worth 5% less |
 | Hank Delacroix, The Field Walker | Clicking a Construction Job also hits the next one | Spare Crew stays a day longer | |
 | Priya Venkataraman, The Spreadsheet Wizard | Sees which milestone the next issue will hit, and when | Forecast lasts 3 weeks | |
 | Rosalind Okonkwo, The Permit Whisperer | Every third Safe choice approves everything in Permitting | Pre-Submittal Meeting pays more | |
@@ -210,3 +217,50 @@ These were the first targets. The new ones for Hank (14), Mina (6) and Gordon (1
 - The player does take Risky: 11.8 rolls a year, 4.8 of them won, and never fewer than 3 in a year. So the streak is a fair number. It takes Risky whenever its own estimate says so; a player who goes for a streak would get it more often.
 
 The game itself was not changed for this. Run it again with `node tests/sim-moments.js`.
+
+## 8. As built in 26.0
+
+Section 2's step 3, and section 3 for Dana, Theo and Jules. **The other seven come in 26.1:** they are shown, their unlocks count and stay, and they can't be chosen yet. The code: `src/pms.js` (rules, numbers, texts and targets), `src/pmart.js` (the portraits), hooks in `src/engine.js`, the unlocks in `src/record.js`, the screens in `src/ui.js`. Every number of a PM is in `BALANCE` at the top of `src/pms.js`.
+
+**The game**
+- A run has `pm` (an id, or null). With a PM the game state has `pm: { id, tier, streak }`. With no PM it has nothing at all, so its years are the same as 25.0's to the last number.
+- A run's PM numbers come from the release, like an ability's, not from the save.
+- **Dana** uses the bottleneck of the game's own badge. With no bottleneck, her card does nothing.
+- **Theo:** Dot's clicks are added to what the Design auto-clicker and cards already do.
+- **What a click is worth** applies to work time and an Escalation's HP. Reworks, a Golden Job's multiplier and the "Bring in a Job" pad count clicks one by one.
+- **Jules' streak:** a first click starts it and adds nothing. The next one within 2 seconds is worth the usual, the third 8% more, and so on, up to the tier's limit. It counts across Jobs and milestones. Hits on a Rework and on the pad are clicks by hand too, so they raise it, though they get nothing from it. Held clicks get the bonus and keep it alive, but neither start nor raise it.
+- The 2 seconds are real ones at every speed, and stand still in a pause, a popup, a report and an ability's effect, and while the board can't be seen (the phone's perk sheet, another tab). The streak is saved with the run. It is gone when a year starts and when the card is replaced.
+
+**Choosing**
+- "New Project" is two steps: 1 of 2 the length, 2 of 2 the PM. Dana is selected at first, so the step shows a card at once.
+- Back never loses the seed, length or PM, however far back it goes. The Year 1 opening pick's Back leads to the PMs. With Random it comes back with the PM that was drawn.
+- Unlocks are kept in the record (`pms`), for good. They are mentioned once, in the next week report or year result.
+- A length card shows who ran the best Project. When several are equally good, it is the latest.
+
+**On the board**
+- The portrait stands beside the clock from 1300px wide. In a narrower window, where the longest month name leaves no room, it is first in the row of the raw passings, as on a phone.
+- A pose holds for 1.5 to 2.6 seconds and waits under a popup, so a month's result is still seen after the report.
+
+**Balance: the aim is not met yet**
+
+Aim: 3 to 12% more raw passings than No PM played the same way, and no PM more than 6 points above another. Measured with `tests/sim-pms.js`, 60 seeds, Years 1 to 3, numbers against No PM over all years:
+
+| PM, player | First numbers | Round 1 | Round 2 (in the code) |
+|---|---|---|---|
+| Dana, automation first | +6.3% | same | same |
+| Theo, automation first | -0.6% | +1.0% | **+2.0%** |
+| Jules, automation first | +0.7% | +1.9% | **+2.7%** |
+| Jules, clicking by hand | +2.4% | +4.5% | +6.0% |
+
+| Numbers | First | Round 1 | Round 2 |
+|---|---|---|---|
+| Theo: automatic clicks, C / B / A / S | 25 / 40 / 55 / 75% | 50 / 75 / 100 / 130% | 100 / 150 / 200 / 300% |
+| Theo: Dot, clicks a second | 0.5 | 1 | 1 |
+| Theo: own clicks | -25% | -10% | -5% |
+| Jules: limit, C / B / A / S | 50 / 75 / 100 / 130% | 100 / 150 / 200 / 250% | 150 / 225 / 300 / 400% |
+| Jules: each click | 2% | 5% | 8% |
+| Jules: automatic clicks | -25% | -10% | -5% |
+
+- About four fifths of Theo's extra work lands in Design, while Construction is mostly the bottleneck, so bigger numbers add little.
+- The simulated players never buy Redesign or Escalate: Theo's and Jules' favorite abilities are worth nothing in these numbers. Dana's shorter recharge is in hers.
+- Nearly every player has the signature card at S by the end of Year 1.

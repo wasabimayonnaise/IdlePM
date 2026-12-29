@@ -3,7 +3,7 @@
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
   const PM = isNode
-    ? { config: require('../src/config.js'), scoring: require('../src/scoring.js'), engine: require('../src/engine.js'), feedback: require('../src/feedback.js'), rework: require('../src/rework.js'), sheet: require('../src/sheet.js'), save: require('../src/save.js'), stats: require('../src/stats.js'), projects: require('../src/projects.js'), record: require('../src/record.js'), abilitynumbers: require('../src/abilitynumbers.js'), tree: require('../src/tree.js'), history: require('../src/history.js'), statsui: require('../src/statsui.js'), start: require('../src/start.js'), robots: require('../src/robots.js') }
+    ? { config: require('../src/config.js'), scoring: require('../src/scoring.js'), engine: require('../src/engine.js'), feedback: require('../src/feedback.js'), rework: require('../src/rework.js'), sheet: require('../src/sheet.js'), save: require('../src/save.js'), stats: require('../src/stats.js'), projects: require('../src/projects.js'), record: require('../src/record.js'), abilitynumbers: require('../src/abilitynumbers.js'), pms: require('../src/pms.js'), pmart: require('../src/pmart.js'), tree: require('../src/tree.js'), history: require('../src/history.js'), statsui: require('../src/statsui.js'), start: require('../src/start.js'), robots: require('../src/robots.js') }
     : root.IdlePM;
   const AP = isNode ? require('./autoplay.js') : root.IdlePMAutoplay;
   const suite = factory(PM, AP);
@@ -2712,16 +2712,16 @@
     if (build === undefined) delete e.run.build; else e.run.build = build;
     return e;
   }
-  test('save: run metadata records the build the run started in (Build 25), kept when continued (a Build 10 run stays Build 10); older saves without it load as "unknown"', function () {
+  test('save: run metadata records the build the run started in (Build 26), kept when continued (a Build 10 run stays Build 10); older saves without it load as "unknown"', function () {
     const s = E.newRun(uiCfg(), { seed: 21, weekSeconds: 60 });
     E.pickOpening(s, 0);
-    eq(PM.save.BUILD, '25', 'current build'); eq(PM.save.VERSION, 15, 'format version');
+    eq(PM.save.BUILD, '26', 'current build'); eq(PM.save.VERSION, 16, 'format version');
     const meta = Object.assign({}, RUN_META, { build: PM.save.BUILD });
     const p = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, meta, null, SAVE_AT)));
-    eq(p.ok, true, p.reason); eq(p.envelope.version, PM.save.VERSION); eq(p.envelope.run.build, '25');
+    eq(p.ok, true, p.reason); eq(p.envelope.version, PM.save.VERSION); eq(p.envelope.run.build, '26');
     const L = PM.save.loadEnvelope(p.envelope, 0);
-    eq(L.run.build, '25', 'continued run keeps it');
-    eq(PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L.state, L.run, null, SAVE_AT))).envelope.run.build, '25', 'and saves it again unchanged');
+    eq(L.run.build, '26', 'continued run keeps it');
+    eq(PM.save.parseSave(PM.save.stringify(PM.save.makeSave(L.state, L.run, null, SAVE_AT))).envelope.run.build, '26', 'and saves it again unchanged');
     const old = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, Object.assign({}, RUN_META, { build: '10' }), null, SAVE_AT)));
     eq(PM.save.loadEnvelope(old.envelope, 0).run.build, '10', 'a run started in Build 10 keeps Build 10 when continued in Build 22');
     const q = PM.save.parseSave(JSON.stringify(asV1(s)));
@@ -2735,7 +2735,7 @@
     const NT = PM.stats.NOT_TRACKED;
     const s = savePlayYear(6, { weeks: 6 }).state;
     const p = PM.save.parseSave(JSON.stringify(asV1(s, '9')));
-    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.fromVersion, 1); eq(p.envelope.version, 15, 'v1 -> v2 -> ... -> v14 -> v15');
+    eq(p.ok, true, p.reason); eq(p.migrated, true); eq(p.fromVersion, 1); eq(p.envelope.version, 16, 'v1 -> v2 -> ... -> v15 -> v16');
     eq(p.envelope.run.build, '9', 'a migrated run keeps its original build');
     const L = PM.save.loadEnvelope(p.envelope, 0);
     ['sim', 'perks', 'input', 'feats'].forEach(function (k) { eq(L.state.stats[k], NT, k + ' not tracked (not zero)'); });
@@ -8957,7 +8957,7 @@
   });
   test('save: a run from 24.0 or before is Endless, its new counters not tracked', function () {
     const s = E.newRun(PM.config, { seed: 5 }), e = JSON.parse(saveText(s)); e.version = 14; delete e.run.length; delete e.state.stats.feats;
-    const was = clone(e.state), p = PM.save.parseSave(JSON.stringify(e)); eq(p.ok, true, p.reason); eq(p.envelope.version, 15); eq(p.envelope.run.length, 0); eq(p.envelope.state.stats.feats, NT25);
+    const was = clone(e.state), p = PM.save.parseSave(JSON.stringify(e)); eq(p.ok, true, p.reason); eq(p.envelope.version, 16); eq(p.envelope.run.pm, null); eq(p.envelope.run.length, 0); eq(p.envelope.state.stats.feats, NT25);
     const now = clone(p.envelope.state); delete now.stats.feats; eq(JSON.stringify(now), JSON.stringify(was), 'nothing else changed');
     // The next year is counted again.
     const l = PM.save.loadEnvelope(p.envelope, T0).state; Object.assign(l, { week: E.totalWeeks(l), simMs: 0, phase: 'recap', paused: false, runComplete: true, issue: null }); l.runTotals.rawPassings = 1e6; eq(E.startNextYear(l).ok, true); eq(l.stats.feats.built, 0); eq(l.stats.feats.bank, Math.floor(l.bonusBank));
@@ -9080,6 +9080,169 @@
     let run = 0, most = 0; s.issueLog.forEach(function (i) { if (i.outcome && i.outcome.kind === 'risky') { run = i.outcome.success ? run + 1 : 0; most = Math.max(most, run); } }); eq(f.risky, most, 'the longest Risky winning streak');
     const busy = new Set(s.issueLog.map(function (i) { return Math.floor((i.week - 1) / 4); })); eq(f.clean, 12 - busy.size, 'months with no issue');
     const r = REC.row(PM.history.entry(s, runOf('y'), 'finished', iso(T0))); eq(r.jobs, cleared.length); eq(r.issues.all, s.issueLog.length); eq(r.monthsMet, s.monthResults.filter(function (m) { return m.met; }).length); eq(r.bankEnd, s.bonusBank); eq(r.best.built, f.built); assert(f.built >= 1 && f.bank >= Math.floor(s.bonusBank)); eq(REC.parse(JSON.parse(JSON.stringify(REC.section(recWith([r]))))).ok, true);
+  });
+
+  // ---------- 26.0: PMs, part one (src/pms.js; design/projects-and-pms.md, section 3) ----------
+  const PMS = PM.pms, PB = PMS.BALANCE, OWN = 1 - PB.theo.own / 100, ROB = 1 - PB.jules.robots / 100, STEP = PB.jules.step, TIERS = ['C', 'B', 'A', 'S'], sigOf = function (s) { return PMS.inHand(s); };
+  // A running week with a PM (or none): no issues, no Special Jobs, one plain Job at work in the stage.
+  function pmGame(pm, stage, o) {
+    o = o || {}; const cfg = clone(PM.config); cfg.issues.chance = 0; if (!o.special) cfg.special.enabled = false;
+    const s = E.newRun(cfg, { seed: o.seed || 5, pm: pm || undefined }); E.pickOpening(s, 0); s.equipped = s.equipped.filter(function (c) { return PMS.card(c.familyId); }); E.startWeek(s, 0);
+    if (o.tier) setTier(s, o.tier);
+    return s;
+  }
+  function setTier(s, t) { s.pm.tier = t; if (sigOf(s)) sigOf(s).rarity = t; }
+  function drop(s) { s.equipped = s.equipped.filter(function (c) { return !PMS.card(c.familyId); }); return s; }
+  const busy = function (s, st) { return s.jobs.find(function (j) { return (!st || j.stage === st) && E.followUpView(s, j.id).available; }); };
+  test('pm: without one nothing is there: no state.pm, no card, the same game; with one the signature card is first in the hand, at C, beside the opening pick', function () {
+    const a = E.newRun(PM.config, { seed: 5 }), b = E.newRun(PM.config, { seed: 5, pm: undefined }); eq('pm' in a, false); eq(JSON.stringify(a), JSON.stringify(b));
+    PMS.PLAYABLE.forEach(function (id) {
+      const s = E.newRun(PM.config, { seed: 5, pm: id }); eq(s.equipped.length, 1); eq(s.equipped[0].familyId, 'pm-' + id); eq(s.equipped[0].rarity, 'C'); eq(JSON.stringify(s.opening.offered), JSON.stringify(a.opening.offered), 'the same opening offers');
+      E.pickOpening(s, 0); eq(s.equipped.length, 2, 'it takes one of the six slots');
+    });
+    eq(PMS.PLAYABLE.join(), 'dana,theo,jules'); eq(PMS.LIST.length, 10);
+  });
+  test('pm: the signature card is never dealt: in no list of cards, no opening draft and no weekly draft', function () {
+    eq(PM.config.cardFamilies.some(function (f) { return PMS.card(f.id); }), false);
+    PMS.PLAYABLE.forEach(function (id) {
+      AP.playMonth(E, clone(PM.config), { seed: 8, strategy: 'good', months: 6, pm: id, afterEndWeek: function (s) { if (s.draft) s.draft.offered.forEach(function (c) { eq(!!PMS.card(c.familyId), false, 'week ' + s.week); }); } });
+    });
+  });
+  test('pm: the signature card is upgraded with tokens in a draft, C to B to A to S and no further, and the PM keeps the tier', function () {
+    const s = E.newRun(clone(PM.config), { seed: 5, pm: 'dana' }); E.pickOpening(s, 0);
+    ['B', 'A', 'S'].forEach(function (t) {
+      s.phase = 'draft'; s.draft = { offered: [], rerolled: false, free: 0 }; s.tokens = s.config.rerolls.upgradeCost; const r = E.upgradePerk(s, 'pm-dana'); eq(r.ok, true, r.reason); eq(r.to, t); eq(s.tokens, 0); eq(sigOf(s).rarity, t); eq(s.pm.tier, t);
+    });
+    s.phase = 'draft'; s.draft = { offered: [], rerolled: false, free: 0 }; s.tokens = 9; eq(E.upgradePerk(s, 'pm-dana').ok, false);
+    s.tokens = 1; s.equipped[0].rarity = s.pm.tier = 'C'; eq(E.upgradePerk(s, 'pm-dana').ok, false, 'not without the tokens');
+  });
+  // The year's end without playing it: won, ready for the next one.
+  function endYear(s) { Object.assign(s, { week: E.totalWeeks(s), simMs: 0, phase: 'recap', paused: false, runComplete: true, issue: null, draft: null }); s.runTotals.rawPassings = 1e6; const r = E.startNextYear(s); eq(r.ok, true, r.reason); return s; }
+  test('pm: the tier is kept over the years, other perks go; replaced, the card is gone for the year and is back the next one at its tier; a new Project starts at C', function () {
+    const s = E.newRun(clone(PM.config), { seed: 5, pm: 'theo' }); E.pickOpening(s, 0); setTier(s, 'B');
+    endYear(s); eq(s.year, 2); eq(JSON.stringify(s.equipped), '[{"familyId":"pm-theo","rarity":"B"}]'); assert(s.opening && s.opening.offered.length > 0, 'and the opening pick as well');
+    E.pickOpening(s, 0); s.phase = 'draft'; const held = s.equipped.map(function (c) { return c.familyId; }), pool = s.config.cardFamilies.filter(function (f) { return f.kind === 'year' && held.indexOf(f.id) < 0; });
+    while (s.equipped.length < s.config.maxPermanentPerks) s.equipped.push({ familyId: pool.pop().id, rarity: 'C' });
+    s.draft = { offered: [{ familyId: pool.pop().id, rarity: 'A' }], rerolled: false, free: 0 };
+    const r = E.pickCard(s, 0, 'pm-theo'); eq(r.ok, true, r.reason); eq(sigOf(s), null); eq(s.pm.tier, 'B'); eq(PMS.robotClicks(s), 1); eq(PMS.ownClicks(s), 1);
+    const L = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, runOf('t', { pm: 'theo' }), {}, iso(T0)))); eq(L.ok, true, L.reason);
+    endYear(s); eq(JSON.stringify(s.equipped), '[{"familyId":"pm-theo","rarity":"B"}]'); eq(PMS.inHand(E.newRun(PM.config, { seed: 5, pm: 'theo' })).rarity, 'C');
+  });
+  test('pm: the ability changes go through value(), for that PM only, with the card in the hand or not, at the usual price', function () {
+    const N = PM.abilitynumbers, game = function (id) { return E.newRun(clone(PM.config), { seed: 5, pm: id }); }, none = E.newRun(PM.config, { seed: 5 });
+    PM.engine.abilities.LIST.forEach(function (a) {
+      eq(N.value(none, a.id, 'every'), 12, a.id); eq(N.value(game('dana'), a.id, 'every'), 10, a.id); eq(N.value(drop(game('dana')), a.id, 'every'), 10, 'without the card'); eq(N.value(game('theo'), a.id, 'every'), 12);
+      eq(N.value(game('jules'), a.id, 'every'), a.id === 'escalate' ? 8 : 12, a.id);
+    });
+    eq(N.value(none, 'redesign', 'pct'), 65); eq(N.value(game('theo'), 'redesign', 'pct'), 80); eq(N.value(drop(game('theo')), 'redesign', 'pct'), 80); eq(N.value(game('dana'), 'redesign', 'pct'), 65);
+    const node = PM.engine.abilities.LIST.find(function (a) { return a.id === 'redesign'; }).node; eq(PM.tree.cost(game('theo'), node), PM.tree.cost(none, node));
+  });
+  test('pm Dana: the bottleneck, and only the bottleneck, works 15 / 25 / 35 / 50% faster; nothing without the card', function () {
+    eq(JSON.stringify(PB.dana.tiers), '{"C":15,"B":25,"A":35,"S":50}');
+    const s = pmGame('dana'), at = E.bottleneck(s); assert(at, 'there is a bottleneck'); const plain = drop(clone(s));
+    ['C', 'B', 'A', 'S'].forEach(function (t) { setTier(s, t); s.config.stages.forEach(function (st) { const j = s.jobs[0]; eq(+(E.speedBonus(s, j, st.id) - E.speedBonus(plain, j, st.id)).toFixed(6), st.id === at ? PB.dana.tiers[t] : 0, t + ' ' + st.id); }); });
+  });
+  test('pm Theo: Dot clicks the oldest Design Job from the start, added to the Design auto-clicker\'s; gone with the card', function () {
+    const s = pmGame('theo'); eq(E.autoRate(s, 'design'), PB.theo.dot); s.config.stages.forEach(function (st) { if (st.id !== 'design') eq(E.autoRate(s, st.id), 0, st.id); }); eq(E.autoStages(s).join(), 'design'); eq(E.autoRate(drop(clone(s)), 'design'), 0);
+    const auto = PM.tree.nodes('design').find(function (n) { return n.effect.type === 'auto'; }).id, a = clone(s), b = drop(clone(s)); a.tree.levels[auto] = 1; b.tree.levels[auto] = 1; eq(+(E.autoRate(a, 'design') - E.autoRate(b, 'design')).toFixed(6), PB.theo.dot);
+  });
+  test('pm Theo and Jules: what a click is worth: automatic ones more with Theo by its tier and less with Jules, the player\'s own less with Theo; nothing without the card', function () {
+    TIERS.forEach(function (t) {
+      const s = pmGame('theo', null, { tier: t }), j = pmGame('jules', null, { tier: t }), job = busy(s), base = E.followUpView(drop(clone(s)), job.id).workDays;
+      eq(PMS.robotClicks(s), 1 + PB.theo.tiers[t] / 100); eq(PMS.ownClicks(s), OWN); eq(PMS.robotClicks(j), ROB); eq(PMS.ownClicks(j), 1);
+      eq(+(E.followUpView(s, job.id).workDays / base).toFixed(6), OWN, 'the click\'s own number'); [s, j].forEach(function (x) { drop(x); eq(PMS.robotClicks(x), 1); eq(PMS.ownClicks(x), 1); });
+    });
+    const d = pmGame('dana'); eq(PMS.robotClicks(d), 1); eq(PMS.ownClicks(d), 1);
+  });
+  test('pm Theo: a click by hand takes less work off, a held one too', function () {
+    [false, true].forEach(function (held) {
+      const s = pmGame('theo'), p = drop(clone(s)), id = busy(s).id, work = function (x) { const r = held ? (x.tree.levels['construction-steady-hand'] = 1, E.heldClick(x, id, 0)) : E.followUp(x, id, 0); eq(r.ok, true, r.reason); return r.workDays; };
+      eq(+(work(s) / work(p)).toFixed(4), OWN, held ? 'held' : 'clicked');
+    });
+  });
+  test('pm: automatic clicks do their share of work: more with Theo, less with Jules', function () {
+    const auto = PM.tree.nodes('ce').find(function (n) { return n.effect.type === 'auto'; }).id;
+    const done = function (pm) { const s = pmGame(pm); s.tree.levels[auto] = 1; let n = 0; for (let t = 200; t <= 4000; t += 200) E.syncClock(s, t); n = s.stats.clicks ? JSON.stringify(s.abilities.auto.count) : ''; return { s: s, n: n }; };
+    const work = function (s) { return s.jobs.reduce(function (a, j) { return a + (j.stage === 'ce' && j.cur ? j.cur.progress : 0); }, 0); }, base = done(null), stay = pmGame(null); for (let t = 200; t <= 4000; t += 200) E.syncClock(stay, t);
+    const gain = function (x) { return work(x.s) - work(stay); }; assert(gain(base) > 0.01, 'the robot worked: ' + gain(base));
+    eq(+(gain(done('jules')) / gain(base)).toFixed(3), ROB); eq(+(gain(done('theo')) / gain(base)).toFixed(3), 1 + PB.theo.tiers.C / 100);
+  });
+  test('pm Jules: each click within 2 seconds of the last makes the next one stronger by a step, up to the tier\'s limit, across all Jobs; then it is gone', function () {
+    TIERS.forEach(function (t) {
+      const cap = PB.jules.tiers[t], s = pmGame('jules', null, { tier: t }), got = []; for (let n = 0; n < 200; n++) { got.push(PMS.streak(s).pct); PMS.clicked(s, false); }
+      eq(got.slice(0, 4).join(), [0, 0, STEP, 2 * STEP].join(), 'the first click starts it, the second is the first within 2 seconds'); eq(got[199], cap); eq(Math.max.apply(null, got), cap); eq(PMS.ownClicks(s), 1 + cap / 100);
+    });
+    const s = pmGame('jules'), jobs = s.jobs.filter(function (j) { return E.followUpView(s, j.id).available; }); assert(jobs.length > 1, 'several Jobs at work'); jobs.slice(0, 2).forEach(function (j) { eq(E.followUp(s, j.id, 0).ok, true); }); eq(PMS.streak(s).pct, STEP);
+  });
+  test('pm Jules: the 2 seconds are real ones at every speed; just under they hold, at 2 the streak is gone', function () {
+    PM.config.timeSpeeds.forEach(function (sp) {
+      const s = pmGame('jules'); eq(E.setTimeSpeed(s, sp, 0).ok, true); for (let n = 0; n < 6; n++) PMS.clicked(s, false); eq(PMS.streak(s).pct, 5 * STEP);
+      let t = 0; const run = function (ms) { for (let k = 0; k < ms; k += 50) E.syncClock(s, t += 50); }; run(1950); eq(PMS.streak(s).alive, true, 'speed ' + sp); eq(PMS.streak(s).pct, 5 * STEP); run(50); eq(PMS.streak(s).alive, false); eq(PMS.streak(s).pct, 0); PMS.clicked(s, false); eq(PMS.streak(s).pct, 0);
+    });
+  });
+  test('pm Jules: held clicks get the bonus and keep the streak alive, but neither raise nor start it', function () {
+    const s = pmGame('jules'), id = busy(s).id; s.tree.levels['construction-steady-hand'] = 1; PMS.clicked(s, true); eq(PMS.streak(s).alive, false, 'not started');
+    for (let n = 0; n < 11; n++) PMS.clicked(s, false); eq(PMS.streak(s).pct, 10 * STEP); PMS.tick(s, 1900); const p = drop(clone(s)), a = E.heldClick(s, id, 0), b = E.heldClick(p, id, 0); eq(a.ok && b.ok, true, a.reason); eq(+(a.workDays / b.workDays).toFixed(3), +(1 + STEP / 10).toFixed(3)); eq(PMS.streak(s).pct, 10 * STEP, 'not raised'); eq(PMS.streak(s).left, 1);
+  });
+  test('pm Jules: a pause, an issue, a report and an ability\'s effect stop the 2 seconds', function () {
+    const left = function (s) { return s.pm.streak.left; }, s = pmGame('jules'); let t = 0; const go = function (ms) { E.syncClock(s, t += ms); }; for (let n = 0; n < 3; n++) PMS.clicked(s, false); go(200); eq(left(s), 1800);
+    eq(E.pause(s, t).ok, true); go(200); go(200); eq(left(s), 1800, 'paused'); E.resume(s, t); go(200); eq(left(s), 1600);
+    s.issue = { id: 'x' }; go(200); eq(left(s), 1600, 'an issue is open'); s.issue = null; s.lastRealMs = t; const ph = s.phase; ['draft', 'ready', 'friday'].forEach(function (p) { s.phase = p; s.config.autoWeekReport = false; go(200); eq(left(s), 1600, p); }); s.phase = ph; s.lastRealMs = t; go(200); eq(left(s), 1400); E.standStill(s, 1000, t); go(400); go(400); eq(left(s), 1400, 'an effect plays'); E.goOn(s, t); go(200); eq(left(s), 1200); E.holdSpecials(true); go(200); E.holdSpecials(false); eq(left(s), 1200, 'the board can\'t be seen');
+  });
+  test('pm Jules: the streak is saved with the run and is as it was after a reload', function () {
+    const s = pmGame('jules'); for (let n = 0; n < 8; n++) PMS.clicked(s, false); PMS.tick(s, 700); const p = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, runOf('j', { pm: 'jules' }), {}, iso(T0)))); eq(p.ok, true, p.reason);
+    eq(JSON.stringify(PM.save.loadEnvelope(p.envelope, 0).state.pm), '{"id":"jules","tier":"C","streak":{"n":7,"left":1300}}');
+  });
+  test('pm Theo and Jules: an Escalation\'s HP follows what a click is worth; a Golden Job, a Rework and the “Bring in a Job” pad count clicks one by one', function () {
+    [['theo', OWN], ['jules', 1 + STEP / 10]].forEach(function (x) {
+      const s = pmGame(x[0], null, { special: true }); if (x[0] === 'jules') for (let n = 0; n < 11; n++) PMS.clicked(s, false);
+      const plain = drop(clone(s)), view = function (st, how) { const c = clone(st), j = busy(c); how(j); return E.followUpView(c, j.id).hit; };
+      const boss = function (j) { j.special = 'escalation'; j.hp = {}; s.config.stages.forEach(function (st) { j.hp[st.id] = { max: 100, left: 100 }; }); j.dueAbs = 1e15; }, gold = function (j) { j.special = 'golden'; j.meter = 0; };
+      const a = view(s, boss), b = view(plain, boss); assert(Math.abs(a - b * x[1]) <= 0.051, x[0] + ' on an Escalation (HP go by tenths) ' + a + ' / ' + b); eq(view(s, gold), view(plain, gold), x[0] + ' on a Golden Job'); assert(b > 0, 'an Escalation was hit');
+    });
+    ['theo', 'jules'].forEach(function (id) {
+      const s = pmGame(id, null, { special: true }); for (let n = 0; n < 11; n++) PMS.clicked(s, false); s.special.rework = { jobId: busy(s).id, name: 'Z', passings: 90, hits: 0, ms: 9000, leftMs: 9000, riseMs: 0, stage: 'ce' }; const r = E.hitRework(s, 0); eq(r.ok, true, r.reason); eq(s.config.special.rework.hits - r.left, 1, 'one hit');
+      s.jobs = s.jobs.filter(function (j) { return j.stage !== 'ce'; }); s.tree.levels['ce-intake-calls'] = 1; assert(E.padView(s), 'the pad is open'); const m = s.intake.meter; eq(E.padClick(s, 0).ok, true); eq(s.intake.meter - m, 1);
+    });
+  });
+  test('pm: the text of a signature card names its tier\'s number and its downside', function () {
+    const s = pmGame('theo', null, { tier: 'A' }), d = E.describeCard(s, sigOf(s)); assert(d.effect.indexOf(PB.theo.tiers.A + '% more') > 0 && /(once|times) a second/.test(d.effect) && d.effect.indexOf(PB.theo.own + '% less') > 0, d.effect); eq(d.category, 'signature'); eq(d.name, 'Macros');
+    eq(E.describeCard(pmGame('dana', null, { tier: 'S' }), { familyId: 'pm-dana', rarity: 'S' }).effect, 'Whichever milestone is the bottleneck works 50% faster.'); assert(PMS.signText('jules', 'S').indexOf('up to ' + PB.jules.tiers.S + '%') > 0); eq(PM.statsui.cardName(PM.config, 'pm-dana', 'B').indexOf('All Hands'), 0);
+    const banned = /\b(tap|amplifier|splitter|node|terminator|plant map|span|stage|milestone credit)\b/i; PMS.LIST.forEach(function (p) { [p.sign.text, p.ability, p.down || '', p.unlock ? p.unlock.text : ''].forEach(function (x) { assert(!banned.test(x), p.id + ': ' + x); assert(!/—|\.\.\./.test(x), x); }); });
+  });
+  test('pm: saves: a run from before 26.0 has no PM and is otherwise as it was; a wrong PM or card is refused; the history and the record name the PM', function () {
+    const s = E.newRun(PM.config, { seed: 5 }), env = JSON.parse(PM.save.stringify(PM.save.makeSave(s, runOf('o', { pm: null }), {}, iso(T0)))), old = clone(env); old.version = 15; old.build = '25'; delete old.run.pm;
+    const p = PM.save.parseSave(JSON.stringify(old)); eq(p.ok, true, p.reason); eq(p.envelope.run.pm, null); eq('pm' in p.envelope.state, false); eq(JSON.stringify(p.envelope.state), JSON.stringify(env.state));
+    const g = JSON.parse(PM.save.stringify(PM.save.makeSave(E.newRun(PM.config, { seed: 5, pm: 'dana' }), runOf('d', { pm: 'dana' }), {}, iso(T0)))), bad = function (f) { const c = clone(g); f(c); return PM.save.parseSave(JSON.stringify(c)).ok; };
+    eq(bad(function () {}), true); eq(bad(function (c) { c.run.pm = 'theo'; }), false); eq(bad(function (c) { c.run.pm = c.state.pm.id = 'hank'; }), false); eq(bad(function (c) { c.state.pm.tier = 'Z'; }), false); eq(bad(function (c) { c.state.equipped[0].rarity = 'S'; }), false, 'a card of another tier'); eq(bad(function (c) { delete c.state.pm; c.run.pm = null; }), false, 'a card without its PM');
+    const e = entryOf('h', { pm: 'jules' }); eq(e.pm, 'jules'); eq(REC.row(e).pm, 'jules'); eq(REC.row(entryOf('n')).pm, null); eq('pm' in entryOf('n'), false);
+  });
+  test('pm: the best result of a length says who ran it, the latest of equals; none before there is a result', function () {
+    eq(REC.best(REC.empty(), 1).pm, undefined); eq(REC.best(recWith([rowOf('a', { length: 1 }, true, 1)]), 1).pm, null);
+    const a = rowOf('a', { length: 1, pm: 'theo' }, true, 1), b = rowOf('b', { length: 1, pm: 'dana' }, true, 9), c = rowOf('c', { length: 1, pm: 'jules' }, false, 20); eq(REC.best(recWith([a, b, c]), 1).pm, 'dana'); eq(REC.best(recWith([b, a]), 1).pm, 'dana');
+  });
+  test('pm unlocks: each of the seven at its target and not one short, from a year or a moment', function () {
+    const kinds = { hank: ['built', 14], priya: ['clean', 1], mina: ['day', 6], vic: ['risky', 3], gordon: ['bank', 10000] };
+    const zero = function () { const r = rowOf('z', {}, true); Object.keys(r.best).forEach(function (k) { if (typeof r.best[k] === 'number') r.best[k] = 0; }); r.bankEnd = 0; r.issues = Object.assign({}, r.issues, { safe: 0, won: 0, lost: 1 }); return r; };
+    Object.keys(kinds).forEach(function (id) { [[-1, false], [0, true]].forEach(function (x) { const r = zero(); r.best[kinds[id][0]] = kinds[id][1] + x[0]; const u = REC.unlock(recWith([r]), id); eq(u.open, x[1], id); eq(u.best, kinds[id][1] + x[0]); eq(u.target, kinds[id][1]); }); });
+    const safe = function (n, won) { const r = zero(); r.issues.safe = n; r.won = won; return REC.unlock(recWith([r]), 'rosalind').open; }; eq(safe(7, true), false); eq(safe(8, true), true); eq(safe(8, false), false, 'only a year that was won');
+    const years = function (n) { const rows = []; for (let y = 1; y <= n; y++) rows.push(rowOf('p' + y, { projectId: 'p', year: y }, true, T0 + y)); return REC.unlock(recWith(rows), 'peg'); }; eq(years(2).open, false); eq(years(2).best, 2); eq(years(3).open, true);
+    const bank = zero(); bank.best.bank = NT25; bank.bankEnd = 12000; eq(REC.unlock(recWith([bank]), 'gordon').open, true, 'proved by an older year\'s bank'); PMS.PLAYABLE.forEach(function (id) { eq(REC.unlock(REC.empty(), id).open, true); });
+  });
+  test('pm unlocks: written down for good, mentioned in one report only, and joined with another record', function () {
+    const r = rowOf('a'); r.best.built = 20; const base = recWith([r]), a = REC.unlocks(base, iso(T0)); eq(a.pms.hank.at, iso(T0)); eq(REC.unlocks(a, iso(T0 + 5)), a, 'once'); eq(REC.news(a, 'w1').indexOf('hank') >= 0, true);
+    const b = REC.told(a, 'w1'); eq(REC.news(b, 'w1').indexOf('hank') >= 0, true, 'the same report again, after a reload'); eq(REC.news(b, 'w2').length, 0); eq(REC.told(b, 'w2'), b);
+    const c = REC.parse(JSON.parse(JSON.stringify(REC.section(b)))); eq(c.ok, true); eq(JSON.stringify(c.record.pms), JSON.stringify(b.pms)); const gone = { rows: [], moments: [], pms: b.pms }; eq(REC.unlock(gone, 'hank').open, true, 'for good');
+    [REC.merge(a, b), REC.merge(b, a)].forEach(function (m) { eq(REC.news(m, 'w2').length, 0, 'mentioned anywhere is mentioned'); eq(m.pms.hank.at, iso(T0)); }); eq(REC.section(REC.empty()).pms, undefined, 'left out while there is none');
+  });
+  test('pm balance numbers: as in design/projects-and-pms.md, section 8', function () {
+    eq(JSON.stringify(PB), JSON.stringify({ dana: { tiers: { C: 15, B: 25, A: 35, S: 50 }, every: 10 }, theo: { tiers: { C: 100, B: 150, A: 200, S: 300 }, dot: 1, own: 5, redesign: 80 },
+      jules: { tiers: { C: 150, B: 225, A: 300, S: 400 }, step: 8, seconds: 2, robots: 5, escalate: 8 } }));
+  });
+  test('portraits: all ten PMs, the robots and the dice, each with its four poses, hidden from screen readers', function () {
+    const A = PM.pmart; eq(PMS.LIST.every(function (p) { return A.ART[p.id]; }), true); eq(A.MOODS.join(), 'calm,win,lose,go');
+    PMS.LIST.forEach(function (p) { A.MOODS.forEach(function (m) { const h = A.portrait(p.id, m); assert(h.indexOf('data-mood="' + m + '"') > 0 && h.indexOf('pma-' + m) > 0 && h.indexOf('aria-hidden="true"') > 0, p.id + ' ' + m); }); assert(!/class="(?!pma|pmw|pmart|bot)/.test(A.portrait(p.id, 'calm')), p.id + ': no class of the game\'s'); });
+    assert(/pmw-locked/.test(A.portrait('peg', 'calm', true)));
   });
 
   return { run: run };

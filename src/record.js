@@ -4,7 +4,7 @@
 // Stored under idlepm:record and in backups as { format: 'idlepm-record', version: 1, rows: [...], moments: [...] }.
 //
 // Row: { id (the year's run id), project (its first year's run id), year, length (0 = Endless), kept (true: kept going after it
-//   was completed), pm (null until there are PMs), seed, build, ended (ISO), won, raw, goal, bonus, bankEnd, monthsMet,
+//   was completed), pm (its id, or null: none, as in every year before 26.0), seed, build, ended (ISO), won, raw, goal, bonus, bankEnd, monthsMet,
 //   clicks: { hand, held, robots }, escalations: { met, beaten }, golden: { met, full }, reworks: { caught, missed },
 //   issues: { all, safe, covered, ability, won, lost } (won and lost: Risky rolls), jobs (cleared), sCards (taken), perks (equipped
 //   at the end), boards: { lit, built } (milestones with every end reward, or every unlock, owned),
@@ -18,18 +18,22 @@
 //   replaced only by a higher one. No kind knows a target, so a target can change later.
 //   Kinds: built, day, risky, clean, bank, reach, robots, golden, sCards, slots (1: every perk slot filled), lit, boards, and
 //   used:<ability id> (1).
+//
+// PMs (26.0): pms: { <PM id>: { at: ISO date, told: where its unlock was mentioned } } for each PM whose target was reached (most,
+// unlock). It stays for good, whatever is found out about the rows later. Left out while there is none.
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
-  const api = isNode ? factory(require('./stats.js'), require('./projects.js')) : factory(root.IdlePM.stats, root.IdlePM.projects);
+  const api = isNode ? factory(require('./stats.js'), require('./projects.js'), require('./pms.js')) : factory(root.IdlePM.stats, root.IdlePM.projects, root.IdlePM.pms);
   if (isNode) module.exports = api;
   else { root.IdlePM = root.IdlePM || {}; root.IdlePM.record = api; }
-})(typeof self !== 'undefined' ? self : this, function (ST, PJ) {
+})(typeof self !== 'undefined' ? self : this, function (ST, PJ, PMS) {
   'use strict';
 
   const FORMAT = 'idlepm-record', VERSION = 1, NT = ST.NOT_TRACKED;
   const isObj = function (v) { return !!v && typeof v === 'object' && !Array.isArray(v); };
   const num = function (v) { return typeof v === 'number' && isFinite(v) ? v : NT; };
   const known = function (v) { return typeof v === 'number'; };
+  const withPms = function (rec, pms) { if (pms && Object.keys(pms).length) rec.pms = pms; return rec; };
   const empty = function () { return { rows: [], moments: [] }; };
 
   // ---------- rows ----------
@@ -44,7 +48,7 @@
     const log = st.perks && Array.isArray(st.perks.log) ? st.perks.log : null, b = isObj(st.boards) ? st.boards : {};
     const best = {};
     BEST.forEach(function (k) { best[k] = f ? num(f[k]) : NT; });
-    const r = { id: e.id, project: e.project || e.id, year: e.year || 1, length: PJ.isLength(e.length) ? e.length : PJ.ENDLESS, pm: null, seed: e.seed, build: e.build, ended: e.finished || e.lastPlayed,
+    const r = { id: e.id, project: e.project || e.id, year: e.year || 1, length: PJ.isLength(e.length) ? e.length : PJ.ENDLESS, pm: e.pm || null, seed: e.seed, build: e.build, ended: e.finished || e.lastPlayed,
       won: raw >= goal, raw: raw, goal: goal, bonus: num(d.yearBonus), bankEnd: num(d.bank), monthsMet: num(d.monthsMet),
       clicks: { hand: c && known(num(c.mouse)) && known(num(c.keyboard)) ? c.mouse + c.keyboard : NT, held: c ? num(c.held) : NT, robots: c ? num(c.crew) : NT },
       escalations: { met: num(sp.escalations), beaten: num(sp.cleared) }, golden: { met: num(sp.golden), full: f ? num(f.golden) : NT }, reworks: { caught: num(sp.kept), missed: num(sp.missed) },
@@ -119,11 +123,11 @@
     if (!fresh.length) return rec;
     const now = Object.assign({}, was);
     fresh.forEach(function (k) { const o = {}; o[got[k]] = iso; now[k] = o; });
-    const m = { id: run.id, project: run.projectId || run.id, year: year, length: PJ.isLength(run.length) ? run.length : PJ.ENDLESS, pm: null, got: now };
+    const m = { id: run.id, project: run.projectId || run.id, year: year, length: PJ.isLength(run.length) ? run.length : PJ.ENDLESS, pm: run.pm || null, got: now };
     if (run.kept) m.kept = true;
     const list = rec.moments.slice();
     if (at >= 0) list[at] = m; else list.push(m);
-    return { rows: rec.rows, moments: list };
+    return withPms({ rows: rec.rows, moments: list }, rec.pms);
   }
   // The higher value of each kind, with its date; the earlier date when both are the same.
   function joinMoments(a, b) {
@@ -150,7 +154,19 @@
       return changed ? out : list;
     };
     const rows = join(rec.rows, other.rows, fill), moments = join(rec.moments, other.moments, joinMoments);
-    return rows === rec.rows && moments === rec.moments ? rec : { rows: rows, moments: moments };
+    const pms = joinPms(rec.pms, other.pms);
+    return rows === rec.rows && moments === rec.moments && pms === rec.pms ? rec : withPms({ rows: rows, moments: moments }, pms);
+  }
+  // An unlock keeps its earliest date, and once it was mentioned anywhere it is not mentioned again.
+  function joinPms(a, b) {
+    const out = Object.assign({}, a);
+    let changed = false;
+    Object.keys(b || {}).forEach(function (id) {
+      const x = out[id], y = b[id], z = !x ? y : { at: at(y.at) < at(x.at) ? y.at : x.at };
+      if (x && (x.told || y.told)) z.told = x.told || y.told;
+      if (!x || z.at !== x.at || z.told !== x.told) { out[id] = z; changed = true; }
+    });
+    return changed ? out : a;
   }
   // What the history proves: a row for each finished game; an S card taken in a game that was abandoned (its perk log says so,
   // without a date: the day it was last played).
@@ -160,7 +176,7 @@
       const r = row(e);
       if (r) out.rows.push(r);
       const log = e.status === 'abandoned' && !e.custom && e.stats.perks && Array.isArray(e.stats.perks.log) ? e.stats.perks.log.filter(tookS).length : 0;
-      if (log) { const got = { sCards: {} }; got.sCards[log] = e.lastPlayed; const m = { id: e.id, project: e.project || e.id, year: e.year || 1, length: PJ.isLength(e.length) ? e.length : PJ.ENDLESS, pm: null, got: got }; if (e.kept) m.kept = true; out.moments.push(m); }
+      if (log) { const got = { sCards: {} }; got.sCards[log] = e.lastPlayed; const m = { id: e.id, project: e.project || e.id, year: e.year || 1, length: PJ.isLength(e.length) ? e.length : PJ.ENDLESS, pm: e.pm || null, got: got }; if (e.kept) m.kept = true; out.moments.push(m); }
     });
     return out;
   }
@@ -185,7 +201,8 @@
     Object.keys(m.got).forEach(function (k) { const n = high(m.got[k]), key = Object.keys(m.got[k]).find(function (x) { return Number(x) === n; }); got[k] = {}; got[k][key] = m.got[k][key]; });
     return Object.assign({}, m, { got: got });
   }
-  function section(rec) { return { format: FORMAT, version: VERSION, rows: rec.rows.slice(), moments: rec.moments.slice() }; }
+  function section(rec) { return withPms({ format: FORMAT, version: VERSION, rows: rec.rows.slice(), moments: rec.moments.slice() }, rec.pms); }
+  const validPm = function (id, x) { return !!PMS.get(id) && isObj(x) && isDate(x.at) && (x.told === undefined || typeof x.told === 'string'); };
   // From storage or a backup. Damaged rows are skipped and counted, never guessed at.
   function parse(s) {
     if (s === undefined || s === null) return { ok: true, present: false, record: empty(), skipped: 0 };
@@ -194,7 +211,9 @@
     if (!Number.isInteger(s.version) || s.version > VERSION) return bad('the permanent record was made by a newer version of Idle PM');
     let skipped = 0;
     const good = function (list, valid) { const seen = new Set(); return list.filter(function (x) { const ok = valid(x) && !seen.has(x.id); if (ok) seen.add(x.id); else skipped++; return ok; }); };
-    const rec = { rows: good(s.rows, validRow), moments: good(s.moments, validMoments).map(highest) };
+    const rec = { rows: good(s.rows, validRow), moments: good(s.moments, validMoments).map(highest) }, pms = {};
+    if (s.pms !== undefined) { if (!isObj(s.pms)) skipped++; else Object.keys(s.pms).forEach(function (id) { if (validPm(id, s.pms[id])) pms[id] = s.pms[id]; else skipped++; }); }
+    withPms(rec, pms);
     return { ok: !skipped, present: true, record: rec, skipped: skipped, reason: skipped ? skipped + (skipped === 1 ? ' entry' : ' entries') + ' of the permanent record ' + (skipped === 1 ? 'was' : 'were') + ' damaged and skipped' : null };
   }
   // Stored text. If any of it is damaged, the raw text goes to keepDamaged first, so it can still be exported.
@@ -224,24 +243,73 @@
     });
     return out;
   }
-  const most = function (list) { return list.reduce(function (n, x) { return Math.max(n, x.years); }, 0); };
+  const mostYears = function (list) { return list.reduce(function (n, x) { return Math.max(n, x.years); }, 0); };
   // Whether passing this year of a Project does not count, because the Project had already ended with a missed year.
   function spoiled(rec, project, year) {
     const rows = rec.rows.filter(function (r) { return r.project === project; });
-    return rows.some(function (r) { return missedAt(r) < Infinity; }) && most(proves(rows)) < year;
+    return rows.some(function (r) { return missedAt(r) < Infinity; }) && mostYears(proves(rows)) < year;
   }
+  // `pm`: who ran the best Project (null: no PM), the latest one when several are as good; undefined without a result.
   // 1, 3 and 5 years: 'Completed', else the most years passed in one Project ('1 of 3'). Endless: the most years passed; a
   // Project kept going counts all of its years there.
   function best(rec, length) {
     const by = new Map();
     rec.rows.forEach(function (r) { if (length ? r.length === length : !r.length || r.kept) by.set(r.project, null); });
     rec.rows.forEach(function (r) { if (by.has(r.project)) by.set(r.project, (by.get(r.project) || []).concat([r])); });
-    let top = 0;
-    by.forEach(function (rows) { top = Math.max(top, most(proves(rows).filter(function (x) { return length || !x.row.length || x.row.kept; }))); });
+    let top = 0, last = null;
+    by.forEach(function (rows) {
+      const n = mostYears(proves(rows).filter(function (x) { return length || !x.row.length || x.row.kept; })), end = rows.reduce(function (a, r) { return at(r.ended) > at(a.ended) ? r : a; });
+      if (n > top || (n && n === top && at(end.ended) > at(last.ended))) last = end;
+      top = Math.max(top, n);
+    });
     const done = !!length && top >= length;
-    return { done: done, years: length ? Math.min(top, length) : top, text: done ? 'Completed' : !top ? 'Not yet' : length ? top + ' of ' + length : PJ.years(top) };
+    return { done: done, years: length ? Math.min(top, length) : top, text: done ? 'Completed' : !top ? 'Not yet' : length ? top + ' of ' + length : PJ.years(top), pm: last ? last.pm : undefined };
+  }
+
+  // ---------- unlocking the PMs (26.0) ----------
+  // The most of one kind (a moment's, 'safe': issues taken Safe in a won year, or 'years' passed in one Project) this record proves.
+  function most(rec, kind) {
+    const list = [0];
+    const put = function (v) { if (known(v)) list.push(v); };
+    if (kind === 'years') {
+      const by = new Map();
+      rec.rows.forEach(function (r) { by.set(r.project, (by.get(r.project) || []).concat([r])); });
+      by.forEach(function (rows) { put(mostYears(proves(rows))); });
+    } else if (kind === 'safe') rec.rows.forEach(function (r) { if (r.won) put(r.issues.safe); });
+    else {
+      rec.moments.forEach(function (m) { if (m.got[kind]) put(high(m.got[kind])); });
+      rec.rows.forEach(function (r) {
+        put(r.best[kind]);
+        // What an older year proves without having counted it: what its bank held at the end, and Risky rolls that were all won.
+        if (kind === 'bank') put(r.bankEnd);
+        if (kind === 'risky' && r.issues.lost === 0) put(r.issues.won);
+      });
+    }
+    return Math.max.apply(null, list);
+  }
+  // How far a PM's unlock is: { open, best, target }. The three that are open from the start have no target.
+  function unlock(rec, id) {
+    const u = PMS.get(id).unlock;
+    if (!u) return { open: true, best: 0, target: 0 };
+    const n = most(rec, u.kind);
+    return { open: n >= u.target || !!(rec.pms && rec.pms[id]), best: n, target: u.target };
+  }
+  // The record with every PM whose target is reached written down for good; the same record when there is no new one.
+  function unlocks(rec, iso) {
+    const pms = Object.assign({}, rec.pms);
+    let fresh = false;
+    PMS.LIST.forEach(function (p) { if (p.unlock && !pms[p.id] && unlock(rec, p.id).open) { pms[p.id] = { at: iso }; fresh = true; } });
+    return fresh ? withPms({ rows: rec.rows, moments: rec.moments }, pms) : rec;
+  }
+  // The unlocks to mention at `where` (one week report or one year's result): those never mentioned, and those mentioned there.
+  function news(rec, where) { return PMS.LIST.filter(function (p) { const x = rec.pms && rec.pms[p.id]; return !!x && (!x.told || x.told === where); }).map(function (p) { return p.id; }); }
+  function told(rec, where) {
+    const ids = news(rec, where).filter(function (id) { return !rec.pms[id].told; }), pms = Object.assign({}, rec.pms);
+    if (!ids.length) return rec;
+    ids.forEach(function (id) { pms[id] = { at: pms[id].at, told: where }; });
+    return withPms({ rows: rec.rows, moments: rec.moments }, pms);
   }
 
   return { FORMAT: FORMAT, VERSION: VERSION, NOT_TRACKED: NT, empty: empty, row: row, has: has, add: add, wants: wants, reached: reached, note: note, merge: merge, fromHistory: fromHistory,
-    section: section, parse: parse, load: load, spoiled: spoiled, best: best };
+    section: section, parse: parse, load: load, spoiled: spoiled, best: best, most: most, unlock: unlock, unlocks: unlocks, news: news, told: told };
 });

@@ -134,6 +134,7 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 
 /* ---------- HUD ---------- */
 #hud { display: grid; grid-template-columns: 1fr minmax(0, 500px) 1fr; gap: var(--space-4); align-items: start; padding: 16px 24px 0; }
+.hud-left { justify-self: start; display: flex; align-items: stretch; gap: 10px; } /* the clock, and the PM's portrait beside it (26.0) */
 .clock-hud { justify-self: start; display: flex; gap: 14px; align-items: center; background: var(--bg-100); padding: 12px 18px 12px 12px; }
 .ring { position: relative; width: 64px; height: 64px; flex: none; }
 .ring > svg { width: 64px; height: 64px; transform: rotate(-90deg); }
@@ -1099,12 +1100,14 @@ details summary { cursor: pointer; }
   .tile:active:not([aria-disabled="true"]) { transform: none; }
   .robot * { animation: none !important; } .bot-bulb { fill: #d8fff4; } /* the robots stand still, Blink's bulb lit */
   .pcard.len-card { transition: none; }
+  .pmw .pmart *, .pm-tile { animation: none !important; transition: none !important; } /* the portraits change their pose at once */
 }
 
 /* ---------- narrow screens (the phone layout comes in phase 3; until then everything stays reachable) ---------- */
 @media (max-width: 1100px) {
   #hud { grid-template-columns: 1fr; padding: 12px 12px 0; }
-  .clock-hud, .hud-right { justify-self: stretch; }
+  .hud-left { display: block; }
+  .hud-left, .hud-right { justify-self: stretch; }
   .hud-right { align-items: stretch; padding-left: 0; }
   #h-msg { position: static; margin-top: 6px; text-align: left; max-width: none; }
   #notice { position: static; margin: 12px 12px 0; max-width: none; }
@@ -1289,7 +1292,7 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
     grid-template-rows: auto auto 38px auto auto minmax(0, 1fr) auto auto;
     grid-template-areas: "clock btns" "score score" "strip strip" "save save" "tabs tabs" "board board" "dock dock" "tb tb";
     height: 100vh; height: 100dvh; min-height: 0; padding: 14px 14px 12px; overflow: hidden; overflow: clip; } /* clip: the frames' overshooting strokes never make it scroll */
-  #hud, .hud-right { display: contents; }
+  #hud, .hud-left, .hud-right { display: contents; }
   .wide-only { display: none; }
   .phone-only { display: inline; }
   /* HUD: clock ring, month, week and day; Stats and Menu beside it. */
@@ -2528,5 +2531,187 @@ body[data-run~="launch-party"] #col-cleared .bin { box-shadow: inset 0 0 0 2px #
 .year-route { display: flex; justify-content: center; }
 .year-route .art { width: 100%; max-width: 480px; height: auto; }
 @media (min-width: 761px) { .pcard.len-card .pc-win .art { height: 96px; } }
-.year-route ~ .month-banner .mb-text { white-space: normal; } /* nothing cut in a year's result */
+.year-top .mb-text, .year-top ~ .month-banner .mb-text { white-space: normal; min-width: 130px; } .year-top ~ .month-banner .mb-row { flex-wrap: wrap; row-gap: 4px; } /* nothing cut in a year's result */
 :is(#dialog, .dialog-copy) .next-year p + h3 { margin-top: 10px; }
+
+/* ---------- PM portraits (26.0, src/pmart.js) ---------- */
+/* A portrait is a box of any size (.pmw): graph paper, a drafted circle, and the drawing with an outline in the PM's colour. The
+   pose is data-mood (calm, win, lose, go); a locked PM is only a shadow. The names in here all start with pmw- or pma-. */
+.pmw { --c: #a89ccf; container-type: size; position: relative; display: block; overflow: hidden;
+  background: repeating-linear-gradient(0deg, transparent 0 7px, rgba(155,123,255,.07) 7px 8px), repeating-linear-gradient(90deg, transparent 0 7px, rgba(155,123,255,.07) 7px 8px), var(--bg-100); }
+.pmw-random { --c: #9b7bff; }
+.pmw-dr { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pmw-dr * { fill: none; stroke: var(--ink-line); stroke-width: 1; opacity: .7; }
+.pmw-fig { position: absolute; left: 50%; bottom: 0; width: min(108cqw, 94cqh); aspect-ratio: 1; transform: translateX(-50%);
+  filter: drop-shadow(1.5px 0 0 var(--c)) drop-shadow(-1.5px 0 0 var(--c)) drop-shadow(0 -1.5px 0 var(--c)); }
+.pmw-locked .pmw-fig { filter: none; }
+.pmw-locked .pmw-fig > svg { filter: brightness(0) invert(.24) sepia(1) hue-rotate(212deg) saturate(1.5); }
+.pmw-hank, .pmw .pma-hank { --c: #ff9a3d; --d: #4a2712; }
+.pmw-jules, .pmw .pma-jules { --c: #ff6f91; --d: #4b1830; }
+.pmw-hank, .pmw .pma-hank { --skin: #d99a6c; --shade: #b87449; --hair: #c9c4d6; --hair2: #9890ad; --a: #ff8a2b; --a2: #d9641a; --b: #a83a3f; --b2: #7e2734; --hat: #ffd83d; --hat2: #e0a91f; --p: #dcecff; --p2: #8fb8ec; --s: #e8ff9a; }
+.pmw-jules, .pmw .pma-jules { --skin: #f0b88e; --shade: #cf8a66; --hair: #5b2f8f; --hair2: #3d1f66; --a: #1fb8a6; --a2: #148577; --b: #f2eeff; --b2: #c4b8e8; --hat: #f2eeff; --hat2: #b8acdc; --p: #ff6f91; --p2: #c9456b; --s: #8cf7dd; }
+.pmw-dana, .pmw .pma-dana { --c: #8f9bff; --d: #262b5c; --skin: #eab692; --shade: #c98b69; --hair: #8b5a43; --hair2: #66402f; --g: #dcd4e6; --a: #4f63d9; --a2: #3a49a8; --b: #f2eeff; --b2: #c4b8e8; --p2: #a86f3d; --s: #ffd54a; }
+.pmw-priya, .pmw .pma-priya { --c: #4fc3ff; --d: #123a55; --skin: #bd7d52; --shade: #96593a; --hair: #40306b; --hair2: #6a55a3; --a: #e8a03a; --a2: #b87722; --b: #f2eeff; --p: #ff7d9c; --s: #7dffb8; --s2: #12463a; }
+.pmw-theo, .pmw .pma-theo { --c: #b8e86a; --d: #2f4418; --skin: #dfa577; --shade: #b87b52; --st: #c08d68; --hair: #7a4528; --hair2: #54301f; --a: #3f7fc4; --a2: #2c5c94; --b: #f2eeff; --hat: #f2eeff; --p: #ff8a5c; --s: #fff; }
+.pmw-rosalind, .pmw .pma-rosalind { --c: #dd86ff; --d: #45205a; --skin: #85513a; --shade: #643827; --hair: #37264f; --hair2: #5f4785; --a: #a03fc0; --a2: #7a2d95; --b: #ffe7b5; --p: #c98548; --p2: #8a5528; --s: #ff9cc8; }
+.pmw-mina, .pmw .pma-mina { --c: #39f2c3; --d: #0f4438; --skin: #f4caa4; --shade: #d39c78; --hair: #3b3168; --hair2: #6a5cb0; --a: #e8574a; --a2: #b83c36; --s: #ffe9a8; --hat: #f2eeff; --hat2: #4a4468; --p: #39f2c3; }
+.pmw-vic, .pmw .pma-vic { --c: #ff5f52; --d: #521a20; --skin: #e6b08a; --shade: #c08561; --hair: #4d2b3f; --hair2: #7d4a66; --a: #3b4a8c; --a2: #2b3669; --b: #fff0e2; --b2: #d6bfb4; --p: #ff5f52; --p2: #b8332e; }
+.pmw-gordon, .pmw .pma-gordon { --c: #ffd54a; --d: #4a3a10; --d2: #d19f22; --skin: #f0c0a0; --shade: #cf9474; --hair: #d9d3e2; --hair2: #a59db8; --a: #2f8a63; --a2: #216647; --b: #fff6e2; --b2: #d6cab0; --p: #e0405c; --p2: #a89ccf; --s: #ffd54a; }
+.pmw-peg, .pmw .pma-peg { --c: #d9c7a3; --d: #453c2c; --skin: #e6b498; --shade: #c28c72; --hair: #ece8f4; --hair2: #ada6c2; --a: #7f8a45; --a2: #5f6833; --b: #c7534a; --p: #5b3fc4; --s: #8cf7dd; }
+.pmw .pmart { display: block; width: 100%; height: 100%; overflow: visible; }
+.pmw .pmart .pma-o { stroke: var(--k); stroke-width: 4; stroke-linejoin: round; stroke-linecap: round; }
+.pmw .pmart .pma-l { fill: none; stroke: var(--k); stroke-width: 4; stroke-linejoin: round; stroke-linecap: round; }
+.pmw .pmart g { transform-box: view-box; }
+.pmw .pma-mood { display: none; }
+.pmw[data-mood=calm] .pma-calm, .pmw[data-mood=win] .pma-win, .pmw[data-mood=lose] .pma-lose, .pmw[data-mood=go] .pma-go { display: inline; }
+.pmw .pma-hatg, .pmw .pma-headg, .pmw .pma-stache, .pmw .pma-propL, .pmw .pma-propR, .pmw .pma-fringe { transition: transform .22s cubic-bezier(.3,1.7,.5,1); }
+.pmw .pma-hatg { transform-origin: 70px 88px; }
+.pmw .pma-headg { transform-origin: 120px 170px; }
+.pmw .pma-stache { transform-origin: 124px 134px; }
+.pmw .pma-propL { transform-origin: 40px 240px; }
+.pmw .pma-propR { transform-origin: 200px 240px; }
+.pmw .pma-fringe { transform-origin: 100px 60px; }
+.pmw[data-mood=win] .pma-hatg { transform: translate(-4px,-16px) rotate(-12deg); }
+.pmw[data-mood=win] .pma-headg { transform: rotate(3deg) translateY(-3px); }
+.pmw[data-mood=win] .pma-stache { transform: translateY(-3px) scaleX(1.12); }
+.pmw[data-mood=win] .pma-propL, .pmw[data-mood=win] .pma-propR { transform: translateY(-16px); }
+.pmw[data-mood=win] .pma-fringe { transform: rotate(-7deg); }
+.pmw[data-mood=lose] .pma-hatg { transform: translate(2px,11px) rotate(4deg); }
+.pmw[data-mood=lose] .pma-headg { transform: rotate(-5deg) translateY(7px); }
+.pmw[data-mood=lose] .pma-stache { transform: translateY(3px) scaleX(.88); }
+.pmw[data-mood=lose] .pma-propL, .pmw[data-mood=lose] .pma-propR { transform: translateY(16px); }
+.pmw[data-mood=lose] .pma-fringe { transform: rotate(9deg) translateY(5px); }
+.pmw[data-mood=go] .pma-headg { transform: translateY(4px) scale(1.04); }
+.pmw[data-mood=go] .pma-hatg { transform: rotate(3deg); }
+.pmw[data-mood=go] .pma-propL { transform: translate(6px,-22px) rotate(7deg); }
+.pmw[data-mood=go] .pma-hank .pma-propR { transform: translateY(-12px); }
+.pmw .pma-blink { transform-origin: 128px 112px; animation: pma-blink 4.6s step-end infinite; }
+.pmw .pma-jules .pma-blink { animation-delay: -2s; }
+@keyframes pma-blink { 0%,95%{transform:none}96%,99%{transform:scaleY(.1)} }
+.pmw .pma-buzz { animation: pma-buzz .16s linear infinite; }
+@keyframes pma-buzz { 0%,100%{transform:translateX(-2px)}50%{transform:translateX(2px)} }
+.pmw .pma-dana .pma-propR, .pmw .pma-priya .pma-propR { transform-origin: 170px 240px; }
+.pmw .pma-lens { fill: #fff; opacity: .16; }
+.pmw[data-mood=go] .pma-lens { opacity: .95; }
+.pmw .pma-lamp, .pmw .pma-tips { fill: #fff6b0; }
+.pmw[data-mood=lose] .pma-lamp { fill: #7d7450; }
+.pmw .pma-tips { fill: #d8fff4; }
+.pmw[data-mood=lose] .pma-tips { fill: #1b6b57; }
+.pmw .pma-coin, .pmw .pma-dot, .pmw .pma-tape, .pmw .pma-pmtag { transition: transform .25s cubic-bezier(.3,1.7,.5,1); }
+.pmw[data-mood=win] .pma-coin { transform: translateY(-14px) scale(1); }
+.pmw[data-mood=lose] .pma-coin { transform: translateY(24px); }
+.pmw[data-mood=go] .pma-coin { transform: translateY(-14px); }
+.pmw .pma-spin { transform-origin: 193px 139px; }
+.pmw[data-mood=go] .pma-spin { animation: pma-spin .5s linear infinite; }
+@keyframes pma-spin { 50%{transform:scaleX(.12)} }
+.pmw[data-mood=win] .pma-vic .pma-propR, .pmw[data-mood=go] .pma-vic .pma-propR { transform: none; }
+.pmw[data-mood=win] .pma-dot { transform: translateY(-14px); }
+.pmw[data-mood=lose] .pma-dot { transform: translateY(5px); }
+.pmw .pma-tape { transform-origin: 136px 216px; }
+.pmw[data-mood=win] .pma-tape { transform: scaleY(1.5); }
+.pmw[data-mood=lose] .pma-tape { transform: scaleY(.8); }
+.pmw .bot { display: block; overflow: visible; }
+.pmw .bot-spark { opacity: 0; }
+.pmw .bot-arm { transform-box: view-box; transform-origin: 30px 25px; transform: rotate(-14deg); transition: transform .2s; }
+.pmw[data-mood=win] .pma-bots .bot-arm, .pmw[data-mood=go] .pma-bots .bot-arm { transform: rotate(-75deg); }
+.pmw[data-mood=lose] .pma-bots .bot-arm { transform: rotate(12deg); }
+.pmw .pma-bots .bot-head { transform-box: view-box; transform-origin: 20px 22px; transition: transform .2s; }
+.pmw[data-mood=lose] .pma-bots .bot-head { transform: rotate(-9deg) translateY(1px); }
+.pmw .pmart { --k: #15101f; }
+/* In a card's window (the signature card). */
+.pc-win > .pmw { height: 72px; }
+.sign .rar-label, .pcard.sign .pc-stage { color: var(--gold); }
+.mcard.sign::after, .pcard.sign::after { content: ""; position: absolute; inset: 4px; border: 1px dashed var(--gold); opacity: .55; pointer-events: none; }
+
+/* On the board: beside the clock, or first in the row of the raw passings (ui.js placePm). Jules' meter stands beside it. */
+.hud-pm { display: flex; gap: 5px; flex: none; }
+.hud-pm[hidden], .pm-meter[hidden] { display: none; }
+.hud-pm-btn { position: relative; width: 88px; min-height: 0; padding: 4px; background: var(--bg-100); box-shadow: none; }
+.hud-pm-btn:active:not(:disabled) { box-shadow: none; }
+.hud-pm-btn .pmw { width: 100%; height: 100%; background-color: transparent; }
+#h-pm-pic { display: block; width: 100%; height: 100%; }
+.pm-meter { position: relative; width: 6px; background: var(--bg-000); box-shadow: inset 0 0 0 1px var(--line-200); }
+.pm-meter i { position: absolute; left: 1px; right: 1px; bottom: 1px; height: calc((100% - 2px) * var(--streak-n, 0)); background: #ff6f91; opacity: calc(.45 + .55 * var(--left, 0)); }
+.pm-meter[data-full] i { background: var(--gold); }
+.hud-pm.in-score { gap: 3px; }
+.hud-pm.in-score .hud-pm-btn { width: 46px; height: 46px; padding: 2px; }
+.hud-pm.in-score .pm-meter { width: 4px; }
+
+/* Choosing a PM: the tiles, and the selected one's card beside them (under them on a phone). */
+.pm-pick { display: grid; grid-template-columns: minmax(0, 440px) minmax(0, 1fr); gap: 24px; height: 436px; }
+.choices.pm-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: 12px; margin: 0; padding: 4px 0; align-items: stretch; }
+.choices.pm-grid.has-sel > [aria-checked="false"] { opacity: 1; filter: none; }
+button.pm-tile { position: relative; isolation: isolate; clip-path: none; background: none; box-shadow: none; border: 0; min-width: 0; min-height: 0; padding: 7px 7px 6px; display: flex; flex-direction: column; gap: 5px;
+  color: var(--ink); --cut: 8px; --card-bg: var(--bg-200); --ring: var(--rarity-common); }
+button.pm-tile:active:not(:disabled) { box-shadow: none; }
+.pm-tile > .pmw { flex: 1 1 0; min-height: 0; }
+.pm-tile > b { font: 700 13px/1.1 var(--font-display); text-align: center; white-space: nowrap; }
+.pm-tile[aria-checked="true"] { transform: translateY(-4px); --cf-glow: drop-shadow(2px 0 0 var(--brand-light)) drop-shadow(-2px 0 0 var(--brand-light)) drop-shadow(0 2px 0 var(--brand-light)) drop-shadow(0 -2px 0 var(--brand-light)) drop-shadow(0 0 12px rgba(155,123,255,.6)); }
+button.pm-tile.is-locked { background: var(--bg-500); }
+.pm-tile.is-locked::after { content: ""; position: absolute; inset: 0; border: 1px dashed var(--line-300); pointer-events: none; }
+.pm-tile.is-locked[aria-checked="true"]::after { border: 2px solid var(--brand-light); }
+.pm-tile.is-locked > b { color: var(--ink-dim); }
+button.pm-tile:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+.pm-side { min-width: 0; min-height: 0; display: flex; }
+.pm-card { position: relative; isolation: isolate; flex: 1 1 auto; min-width: 0; margin: 4px; padding: 13px 18px 14px; display: flex; flex-direction: column; gap: 8px; --cut: 14px; --card-bg: var(--bg-200); --ring: var(--brand); }
+.pm-card.is-locked { --ring: var(--line-300); }
+.pm-card.gold { --ring: var(--gold); }
+.pm-card > .pmw { flex: 1 1 0; min-height: 110px; border-block: 1px solid var(--line-100); }
+.pm-card .pm-role, .pm-card .pm-name { text-align: center; }
+:is(#dialog, .dialog-copy) .pm-card .pm-name { margin: 0; font: 700 21px/1.15 var(--font-display); color: var(--ink); }
+.pm-card dl { margin: 0; display: grid; gap: 7px; }
+.pm-card dt { font-size: 9px; line-height: 12px; }
+.pm-card dd { margin: 1px 0 0; font-size: 14px; line-height: 1.3; color: var(--ink); }
+.pm-card .down dd { color: var(--warn); }
+.pm-tiers { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 3px; }
+.pm-tiers .on { color: var(--gold); }
+.pm-gone { display: block; color: var(--warn); margin-top: 3px; }
+.pm-bar { display: block; height: 9px; background: var(--bg-000); margin: 5px 0 3px; }
+.pm-bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--brand-deep), var(--brand-light)); }
+.pm-side.alone { height: 470px; max-width: 420px; margin: 0 auto; }
+:is(#dialog, .dialog-copy):has(.pm-side.alone) { width: min(520px, calc(100vw - 24px)); }
+.len-pm { color: var(--ink-dim); }
+.pcard.len-card .pc-ft .fv { white-space: normal; flex: 1 1 0; min-width: 0; } .len-pm { display: inline-block; margin-left: .3em; }
+
+/* A year's result: the PM with the stamp, beside the year's own lines. */
+.year-top { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 24px; align-items: center; }
+.year-side { min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.pm-card.result { height: 270px; align-self: start; }
+/* Its four numbers two by two: beside the card there is no room for one line. */
+.year-side .strip { height: auto; display: grid; grid-template-columns: 1fr 1fr; }
+.year-side .strip > span { padding: 7px 14px; border-left: 0; }
+.year-side .strip > span:nth-child(2n) { border-left: 1px dashed var(--line-200); }
+.pm-stamp { position: absolute; left: 50%; bottom: 58px; z-index: 3; transform: translateX(-50%) rotate(-8deg); font: 700 15px/1.15 var(--font-mono); letter-spacing: .06em; border: 3px double; padding: 7px 11px; background: rgba(18,15,28,.86); text-align: center; white-space: nowrap; }
+.pm-stamp.good { color: var(--success); } .pm-stamp.bad { color: var(--warn); }
+/* The narrowest phones: the two bonus numbers stand one over the other beside the raw passings, so the portrait fits. */
+@media (max-width: 374px) {
+  .score-row:has(> .hud-pm:not([hidden])) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 6px; }
+  .score-row > .hud-pm { grid-area: 1 / 1 / 3 / 2; }
+  .hud-pm:not([hidden]) ~ .score-chip.total { grid-area: 1 / 2 / 3 / 3; }
+  .hud-pm:not([hidden]) ~ .score-chip.bonus { grid-area: 1 / 3 / 2 / 4; }
+  .hud-pm:not([hidden]) ~ .score-chip.bonus b { padding: 1px 6px; }
+  .hud-pm:not([hidden]) ~ .bonus-counter { grid-area: 2 / 3 / 3 / 4; flex-direction: row; gap: 5px; padding: 1px 6px; }
+}
+/* A PM unlocked: said once, in a week's report or a year's result. */
+.pm-news { display: flex; gap: 12px; align-items: center; margin-top: 10px; padding: 8px 12px 8px 8px; background: var(--gold-deep); box-shadow: 0 0 0 2px var(--gold); }
+.pm-news > .pmw { flex: none; width: 54px; height: 54px; }
+:is(#dialog, .dialog-copy) .pm-news p { margin: 0; font-size: 14px; line-height: 1.35; color: var(--gold-light); }
+.pm-news b { color: var(--ink); }
+.year-side > .pm-news { margin-top: 0; }
+
+@media (max-width: 760px) {
+  .pc-win > .pmw { height: 46px; }
+  .pm-pick { display: flex; flex-direction: column; gap: 12px; height: auto; }
+  .choices.pm-grid { grid-auto-rows: 92px; gap: 8px; }
+  .pm-tile > b { font-size: 12px; }
+  button.pm-tile { padding: 5px 5px 5px; gap: 4px; }
+  .pm-card:not(.result) { display: grid; grid-template-columns: 104px minmax(0, 1fr); grid-template-rows: auto auto 1fr; gap: 4px 14px; margin: 2px; padding: 12px 14px; }
+  .pm-card:not(.result) > .pmw { grid-column: 1; grid-row: 1 / span 3; min-height: 130px; }
+  .pm-card:not(.result) > :is(.pm-role, .pm-name, dl) { grid-column: 2; text-align: left; }
+  :is(#dialog, .dialog-copy) .pm-card:not(.result) .pm-name { font-size: 18px; }
+  .pm-card dd { font-size: 13px; }
+  .pm-side.alone { height: auto; }
+  :is(#dialog, .dialog-copy):has(.pm-side.alone) { width: 100vw; }
+  .year-top { display: flex; flex-direction: column; align-items: stretch; gap: 14px; }
+  .pm-card.result { width: 200px; height: 230px; align-self: center; }
+}

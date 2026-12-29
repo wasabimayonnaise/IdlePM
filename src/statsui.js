@@ -2,10 +2,10 @@
 // No DOM, no storage, works under file://. Reads a stats snapshot (stats.js) plus a little game metadata.
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
-  const api = isNode ? factory(require('./engine.js'), require('./stats.js')) : factory(root.IdlePM.engine, root.IdlePM.stats);
+  const api = isNode ? factory(require('./engine.js'), require('./stats.js'), require('./pms.js')) : factory(root.IdlePM.engine, root.IdlePM.stats, root.IdlePM.pms);
   if (isNode) module.exports = api;
   else { root.IdlePM = root.IdlePM || {}; root.IdlePM.statsui = api; }
-})(typeof self !== 'undefined' ? self : this, function (E, ST) {
+})(typeof self !== 'undefined' ? self : this, function (E, ST, PMS) {
   'use strict';
   // Charts are drawn 820 wide: the popup frame's body width (880 minus its padding), so they fill it at 1:1 on desktop.
   const CHART_W = 820;
@@ -34,7 +34,7 @@
   const ntHtml = '<span class="nt">Not tracked</span>';
   const none = '<span class="nt">None yet</span>';
   function show(v, f) { return v === NT ? ntHtml : v === null || v === undefined ? none : f ? f(v) : esc(v); }
-  function family(config, id) { return config.cardFamilies.find(function (f) { return f.id === id; }) || null; }
+  function family(config, id) { return config.cardFamilies.find(function (f) { return f.id === id; }) || PMS.card(id) || null; }
   function rarityName(r) { return r ? E.RARITY_NAMES[r] || r : 'Scoring card'; }
   function cardName(config, id, r) {
     const f = family(config, id);
