@@ -1258,7 +1258,7 @@
   // from the middle), and the PM's face in a circle of radius `face` on the nearest clear spot, joined by a plain line. A spot is clear
   // of every name, level, line name, note, shape, cloud and other face, and of the CAPS label of every unlock, selected or not: so
   // nothing here ever moves with the selection. near: the closest a face comes; room: the air round it. A phone's map is tighter.
-  const MARK = { wide: { face: 14, ring: 20, room: 4, near: 47 }, phone: { face: 12, ring: 17.2, room: 2, near: 36 } }, FAR = 190, TURNS = 48, HUMPS = 3, SAG = 3.4;
+  const MARK = { wide: { face: 14, ring: 20, room: 4, near: 47 }, phone: { face: 12, ring: 17.2, room: 2, near: 36 } }, FAR = 190, LINE = 5, TURNS = 48, HUMPS = 3, SAG = 3.4;
   const MARKS = {};
   function cloudPath(x, y, r) {
     const b = r - SAG, c = 2 * b / HUMPS, R = ((c * c / 4 + SAG * SAG) / (2 * SAG)).toFixed(2), f = function (v) { return v.toFixed(2); };
@@ -1299,6 +1299,7 @@
         if ((best && least >= best.cost) || !faceFits(x, y)) return;
         let cost = lines.some(function (s) { return segDist([x, y], s.a, s.b) < air; }) ? 90 : 0;
         for (let i = 1; i < points.length; i++) { const c = stretch(id, points[i - 1], points[i], gap); if (c === null) return; cost += c; }
+        if (vlen(vsub(points[points.length - 1], points[0])) < LINE) cost += 30; // so near that no line would show
         if (!best || cost < best.cost) best = { cost: cost, x: x, y: y, line: points };
       };
       const ways = Array.from({ length: TURNS }, function (_, i) { const a = i * 2 * Math.PI / TURNS, c = Math.cos(a), s = Math.sin(a), edge = (Z.ring - 1) / Math.max(Math.abs(c), Math.abs(s)); return { c: c, s: s, from: [o.x + edge * c, o.y + edge * s] }; });

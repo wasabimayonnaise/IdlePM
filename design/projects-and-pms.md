@@ -300,3 +300,32 @@ All ten PMs can be played. The seven's rules are the table in section 3; every n
 **Saves:** version 17. New in `state.pm`: Rosalind's `safe`, Mina's `today`, Vic's `run`, Peg's `keep` and `rerolls`; `rng.coin` for Vic; `opening.keep` and `opening.second`; `issue.pending.coin`. A version 16 save gets nothing new unless it needs it: No PM, Dana, Theo and Jules play on exactly as in 26.0.
 
 **For 27.0** a record's row and the moments have `move`: the year's best for the PM's own Signature Move where nothing counted it yet. Hank: housings built in the year. Priya: issues Forecast called off. Vic: the most coins won in a row. Gordon: interest earned in the year (a Project is the sum of its years). Peg: how many years in a row the perk she keeps has been kept. Rosalind's and Mina's were there already (issues taken Safe, Jobs cleared on one workday). Jules' minute-long streak is still counted nowhere.
+
+**Balance** (100 seeds, Years 1 to 3, three rounds; the aim is section 3's: 10 to 25 points above No PM, nobody above 88%). Every simulated player is "automation first" with one difference, and "No PM" is the same player without a PM. A PM's player never replaces the signature card and upgrades it as soon as there are tokens.
+
+| PM | How it plays | All three years | No PM, same way | Points | Raw passings, Years 1 / 2 / 3 |
+|---|---|---|---|---|---|
+| Hank | By hand: clicks on while the robots work | 86% | 62% | +24 | 58,122 / 66,212 / 75,419 |
+| Hank | Field: by hand, Construction first | 99% | 82% | +17 | 59,362 / 67,509 / 77,647 |
+| Priya | Automation first | 54% | 42% | +12 | 56,902 / 64,583 / 72,938 |
+| Rosalind | Every issue Safe | 42% | 40% | **+2** | 56,280 / 63,898 / 72,690 |
+| Mina | Automation first | 56% | 42% | +14 | 56,922 / 64,577 / 73,886 |
+| Vic | Every issue Risky, flips every coin | 43% | 33% | +10 | 56,304 / 63,928 / 72,477 |
+| Gordon | Automation first | 50% | 42% | **+8** | 56,814 / 63,997 / 73,301 |
+| Peg | Automation first; keeps her best perk, uses her free rerolls | 62% | 42% | +20 | 57,380 / 64,998 / 74,304 |
+
+| Points above No PM | Round 1 | Round 2 | Round 3: final |
+|---|---|---|---|
+| Hank, by hand / field | - / +17 | 50 / 70 / 85 / 100%: +27 / +17 | 40 / 55 / 70 / 85%: **+24 / +17** |
+| Priya | -9 | the same numbers: +12 | the same: **+12** |
+| Rosalind | every third Safe, 25 / 50 / 75 / 100: -30 | the same numbers: +1 | every second Safe, 100 / 200 / 300 / 400: **+2** |
+| Mina | from the third Job, 10 / 15 / 20 / 25%: -1 | the same numbers: +34 | from the fourth, 15 / 20 / 25 / 30%: **+14** |
+| Vic | +10 | the same numbers: +10 | the same: **+10** |
+| Gordon | 5 / 7 / 9 / 12%, up to 500: +6 | 7 / 9 / 12 / 15%, up to 750: +8 | 9 / 12 / 15 / 18%, up to 1,000: **+8** |
+| Peg | 1 / 2 / 3 / 4 rerolls: +9 | 2 / 3 / 4 / 5: +5 | 1 / 2 / 3 / 4, the month's first a tier higher: **+20** |
+
+- In round 1 the simulated player bought a PM's favorite ability before anything else, which cost Priya, Rosalind and Mina their second year. From round 2 on it buys as it does with No PM. So rounds 1 and 2 are not comparable for those three.
+- With 100 seeds a difference of a few points is chance. Vic's +10 and Gordon's +8 are close to the edge.
+- **Open: Rosalind** misses the aim. Permitting holds only a Job or two when she approves it, and bonus passings do little for the year's goal.
+- **Open: Gordon** misses it by a little. Raising the interest twice changed nothing: more bonus alone hardly wins years.
+- **Open: Hank in the field** is above 88%. That player wins 82% with No PM, so there no PM can be both 10 points better and under 88%.
