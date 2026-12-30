@@ -9137,8 +9137,7 @@
     eq(N.value(none, 'redesign', 'pct'), 65); eq(N.value(game('theo'), 'redesign', 'pct'), 80); eq(N.value(drop(game('theo')), 'redesign', 'pct'), 80); eq(N.value(game('dana'), 'redesign', 'pct'), 65);
     const node = PM.engine.abilities.LIST.find(function (a) { return a.id === 'redesign'; }).node; eq(PM.tree.cost(game('theo'), node), PM.tree.cost(none, node));
   });
-  test('pm Dana: the bottleneck, and only the bottleneck, works 15 / 25 / 35 / 50% faster; nothing without the card', function () {
-    eq(JSON.stringify(PB.dana.tiers), '{"C":15,"B":25,"A":35,"S":50}');
+  test('pm Dana: the bottleneck, and only the bottleneck, works faster by its tier; nothing without the card', function () {
     const s = pmGame('dana'), at = E.bottleneck(s); assert(at, 'there is a bottleneck'); const plain = drop(clone(s));
     ['C', 'B', 'A', 'S'].forEach(function (t) { setTier(s, t); s.config.stages.forEach(function (st) { const j = s.jobs[0]; eq(+(E.speedBonus(s, j, st.id) - E.speedBonus(plain, j, st.id)).toFixed(6), st.id === at ? PB.dana.tiers[t] : 0, t + ' ' + st.id); }); });
   });
@@ -9176,12 +9175,12 @@
   });
   test('pm Jules: the 2 seconds are real ones at every speed; just under they hold, at 2 the streak is gone', function () {
     PM.config.timeSpeeds.forEach(function (sp) {
-      const s = pmGame('jules'); eq(E.setTimeSpeed(s, sp, 0).ok, true); for (let n = 0; n < 6; n++) PMS.clicked(s, false); eq(PMS.streak(s).pct, 5 * STEP);
+      const s = pmGame('jules', null, { tier: 'S' }); eq(E.setTimeSpeed(s, sp, 0).ok, true); for (let n = 0; n < 6; n++) PMS.clicked(s, false); eq(PMS.streak(s).pct, 5 * STEP);
       let t = 0; const run = function (ms) { for (let k = 0; k < ms; k += 50) E.syncClock(s, t += 50); }; run(1950); eq(PMS.streak(s).alive, true, 'speed ' + sp); eq(PMS.streak(s).pct, 5 * STEP); run(50); eq(PMS.streak(s).alive, false); eq(PMS.streak(s).pct, 0); PMS.clicked(s, false); eq(PMS.streak(s).pct, 0);
     });
   });
   test('pm Jules: held clicks get the bonus and keep the streak alive, but neither raise nor start it', function () {
-    const s = pmGame('jules'), id = busy(s).id; s.tree.levels['construction-steady-hand'] = 1; PMS.clicked(s, true); eq(PMS.streak(s).alive, false, 'not started');
+    const s = pmGame('jules', null, { tier: 'S' }), id = busy(s).id; s.tree.levels['construction-steady-hand'] = 1; PMS.clicked(s, true); eq(PMS.streak(s).alive, false, 'not started');
     for (let n = 0; n < 11; n++) PMS.clicked(s, false); eq(PMS.streak(s).pct, 10 * STEP); PMS.tick(s, 1900); const p = drop(clone(s)), a = E.heldClick(s, id, 0), b = E.heldClick(p, id, 0); eq(a.ok && b.ok, true, a.reason); eq(+(a.workDays / b.workDays).toFixed(3), +(1 + STEP / 10).toFixed(3)); eq(PMS.streak(s).pct, 10 * STEP, 'not raised'); eq(PMS.streak(s).left, 1);
   });
   test('pm Jules: a pause, an issue, a report and an ability\'s effect stop the 2 seconds', function () {
@@ -9190,12 +9189,12 @@
     s.issue = { id: 'x' }; go(200); eq(left(s), 1600, 'an issue is open'); s.issue = null; s.lastRealMs = t; const ph = s.phase; ['draft', 'ready', 'friday'].forEach(function (p) { s.phase = p; s.config.autoWeekReport = false; go(200); eq(left(s), 1600, p); }); s.phase = ph; s.lastRealMs = t; go(200); eq(left(s), 1400); E.standStill(s, 1000, t); go(400); go(400); eq(left(s), 1400, 'an effect plays'); E.goOn(s, t); go(200); eq(left(s), 1200); E.holdSpecials(true); go(200); E.holdSpecials(false); eq(left(s), 1200, 'the board can\'t be seen');
   });
   test('pm Jules: the streak is saved with the run and is as it was after a reload', function () {
-    const s = pmGame('jules'); for (let n = 0; n < 8; n++) PMS.clicked(s, false); PMS.tick(s, 700); const p = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, runOf('j', { pm: 'jules' }), {}, iso(T0)))); eq(p.ok, true, p.reason);
-    eq(JSON.stringify(PM.save.loadEnvelope(p.envelope, 0).state.pm), '{"id":"jules","tier":"C","streak":{"n":7,"left":1300}}');
+    const s = pmGame('jules', null, { tier: 'S' }); for (let n = 0; n < 8; n++) PMS.clicked(s, false); PMS.tick(s, 700); const p = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, runOf('j', { pm: 'jules' }), {}, iso(T0)))); eq(p.ok, true, p.reason);
+    eq(JSON.stringify(PM.save.loadEnvelope(p.envelope, 0).state.pm), '{"id":"jules","tier":"S","streak":{"n":7,"left":1300}}');
   });
   test('pm Theo and Jules: an Escalation\'s HP follows what a click is worth; a Golden Job, a Rework and the “Bring in a Job” pad count clicks one by one', function () {
     [['theo', OWN], ['jules', 1 + STEP / 10]].forEach(function (x) {
-      const s = pmGame(x[0], null, { special: true }); if (x[0] === 'jules') for (let n = 0; n < 11; n++) PMS.clicked(s, false);
+      const s = pmGame(x[0], null, { special: true, tier: 'S' }); if (x[0] === 'jules') for (let n = 0; n < 11; n++) PMS.clicked(s, false);
       const plain = drop(clone(s)), view = function (st, how) { const c = clone(st), j = busy(c); how(j); return E.followUpView(c, j.id).hit; };
       const boss = function (j) { j.special = 'escalation'; j.hp = {}; s.config.stages.forEach(function (st) { j.hp[st.id] = { max: 100, left: 100 }; }); j.dueAbs = 1e15; }, gold = function (j) { j.special = 'golden'; j.meter = 0; };
       const a = view(s, boss), b = view(plain, boss); assert(Math.abs(a - b * x[1]) <= 0.051, x[0] + ' on an Escalation (HP go by tenths) ' + a + ' / ' + b); eq(view(s, gold), view(plain, gold), x[0] + ' on a Golden Job'); assert(b > 0, 'an Escalation was hit');
@@ -9207,7 +9206,7 @@
   });
   test('pm: the text of a signature card names its tier\'s number and its downside', function () {
     const s = pmGame('theo', null, { tier: 'A' }), d = E.describeCard(s, sigOf(s)); assert(d.effect.indexOf(PB.theo.tiers.A + '% more') > 0 && /(once|times) a second/.test(d.effect) && d.effect.indexOf(PB.theo.own + '% less') > 0, d.effect); eq(d.category, 'signature'); eq(d.name, 'Macros');
-    eq(E.describeCard(pmGame('dana', null, { tier: 'S' }), { familyId: 'pm-dana', rarity: 'S' }).effect, 'Whichever milestone is the bottleneck works 50% faster.'); assert(PMS.signText('jules', 'S').indexOf('up to ' + PB.jules.tiers.S + '%') > 0); eq(PM.statsui.cardName(PM.config, 'pm-dana', 'B').indexOf('All Hands'), 0);
+    eq(E.describeCard(pmGame('dana', null, { tier: 'S' }), { familyId: 'pm-dana', rarity: 'S' }).effect, 'Whichever milestone is the bottleneck works ' + PB.dana.tiers.S + '% faster.'); assert(PMS.signText('jules', 'S').indexOf('up to ' + PB.jules.tiers.S + '%') > 0); eq(PM.statsui.cardName(PM.config, 'pm-dana', 'B').indexOf('All Hands'), 0);
     const banned = /\b(tap|amplifier|splitter|node|terminator|plant map|span|stage|milestone credit)\b/i; PMS.LIST.forEach(function (p) { [p.sign.text, p.ability, p.down || '', p.unlock ? p.unlock.text : ''].forEach(function (x) { assert(!banned.test(x), p.id + ': ' + x); assert(!/—|\.\.\./.test(x), x); }); });
   });
   test('pm: saves: a run from before 26.0 has no PM and is otherwise as it was; a wrong PM or card is refused; the history and the record name the PM', function () {
@@ -9236,8 +9235,11 @@
     [REC.merge(a, b), REC.merge(b, a)].forEach(function (m) { eq(REC.news(m, 'w2').length, 0, 'mentioned anywhere is mentioned'); eq(m.pms.hank.at, iso(T0)); }); eq(REC.section(REC.empty()).pms, undefined, 'left out while there is none');
   });
   test('pm balance numbers: as in design/projects-and-pms.md, section 8', function () {
-    eq(JSON.stringify(PB), JSON.stringify({ dana: { tiers: { C: 15, B: 25, A: 35, S: 50 }, every: 10 }, theo: { tiers: { C: 100, B: 150, A: 200, S: 300 }, dot: 1, own: 5, redesign: 80 },
-      jules: { tiers: { C: 150, B: 225, A: 300, S: 400 }, step: 8, seconds: 2, robots: 5, escalate: 8 } }));
+    eq(JSON.stringify(PB), JSON.stringify({ dana: { tiers: { C: 2, B: 3, A: 4, S: 5 }, every: 10 }, theo: { tiers: { C: 100, B: 150, A: 200, S: 300 }, dot: 0.5, own: 25, redesign: 80 },
+      jules: { tiers: { C: 16, B: 24, A: 32, S: 40 }, step: 4, seconds: 2, robots: 25, escalate: 8 } }));
+  });
+  test('pm balance: every tier is clearly better than the one before, by a fifth or more', function () {
+    Object.keys(PB).forEach(function (id) { const t = PB[id].tiers; TIERS.slice(1).forEach(function (k, i) { assert(t[k] >= t[TIERS[i]] * 1.2, id + ' ' + k); }); });
   });
   test('portraits: all ten PMs, the robots and the dice, each with its four poses, hidden from screen readers', function () {
     const A = PM.pmart; eq(PMS.LIST.every(function (p) { return A.ART[p.id]; }), true); eq(A.MOODS.join(), 'calm,win,lose,go');

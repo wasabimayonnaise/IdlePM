@@ -643,7 +643,8 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 /* Special Jobs' effects (src/specialfx.js): damage numbers, sparks, pieces, the band and the stamp. */
 .fx-bubble.reveal { animation-duration: 1.8s; } /* what a Job has just shown: long enough to read */
 .fx-bubble.from-robot:not(.hit) { font-size: 11px; line-height: 12px; }
-.fx-bubble.held { font-size: 14px; line-height: 14px; color: #fff; text-shadow: 1px 1px 0 var(--bg-000), -1px -1px 0 var(--bg-000), 1px -1px 0 var(--bg-000), -1px 1px 0 var(--bg-000), 0 0 6px var(--bg-000); animation: fx-held .9s linear forwards; } /* ui.js heldNumber sets its rise and its time */
+.fx-bubble:is(.held, .hand) { font-size: 14px; line-height: 14px; color: #fff; text-shadow: 1px 1px 0 var(--bg-000), -1px -1px 0 var(--bg-000), 1px -1px 0 var(--bg-000), -1px 1px 0 var(--bg-000), 0 0 6px var(--bg-000); animation: fx-held .9s linear forwards; } /* ui.js heldNumber and handNumber set its rise and its time */
+.fx-bubble.hand { font-size: 16px; line-height: 16px; color: var(--brand-light); }
 .fx-bubble.hit { color: #fff; text-shadow: 2px 2px 0 var(--on-brand), -1px -1px 0 var(--on-brand), 1px -1px 0 var(--on-brand), -1px 1px 0 var(--on-brand); animation: fx-hit .48s ease-out forwards; }
 .fx-bubble.hit.gold { color: var(--gold); }
 .fx-bubble.hit.auto { color: var(--brand-light); font-size: 16px; animation: fx-rise .9s ease-out forwards; }
@@ -2671,7 +2672,7 @@ button.pm-tile:focus-visible { outline: 2px solid var(--ink); outline-offset: 3p
 .pm-side.alone { height: 470px; max-width: 420px; margin: 0 auto; }
 :is(#dialog, .dialog-copy):has(.pm-side.alone) { width: min(520px, calc(100vw - 24px)); }
 .len-pm { color: var(--ink-dim); }
-.pcard.len-card .pc-ft .fv { white-space: normal; flex: 1 1 0; min-width: 0; } .len-pm { display: inline-block; margin-left: .3em; }
+.pcard.len-card .pc-ft .fv { white-space: normal; flex: 1 1 0; min-width: 0; } .len-pm { display: inline-block; }
 
 /* A year's result: the PM with the stamp, beside the year's own lines. */
 .year-top { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 24px; align-items: center; }

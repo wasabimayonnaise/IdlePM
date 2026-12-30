@@ -17,11 +17,11 @@
 
   const BALANCE = {
     // the bottleneck works tiers % faster; every ability recharges in `every` weeks
-    dana: { tiers: { C: 15, B: 25, A: 35, S: 50 }, every: 10 },
+    dana: { tiers: { C: 2, B: 3, A: 4, S: 5 }, every: 10 },
     // automatic clicks are worth tiers % more; Dot clicks `dot` times a second; own clicks lose `own` %; Redesign adds `redesign` %
-    theo: { tiers: { C: 100, B: 150, A: 200, S: 300 }, dot: 1, own: 5, redesign: 80 },
+    theo: { tiers: { C: 100, B: 150, A: 200, S: 300 }, dot: 0.5, own: 25, redesign: 80 },
     // the streak goes up to tiers %, `step` % for each click within `seconds`; automatic clicks lose `robots` %; Escalate recharges in `escalate` weeks
-    jules: { tiers: { C: 150, B: 225, A: 300, S: 400 }, step: 8, seconds: 2, robots: 5, escalate: 8 }
+    jules: { tiers: { C: 16, B: 24, A: 32, S: 40 }, step: 4, seconds: 2, robots: 25, escalate: 8 }
   };
   const TARGETS = { hank: 14, priya: 1, rosalind: 8, vic: 3, mina: 6, gordon: 10000, peg: 3 };
   const D = BALANCE.dana, T = BALANCE.theo, J = BALANCE.jules;

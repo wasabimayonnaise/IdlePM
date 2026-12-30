@@ -1358,12 +1358,13 @@
     }
     // Position before render(): a finished stage can move the card to another column.
     const text = hitText(r), damage = r.hit ? (up(r.jobId) ? 'gold' : 'hit') : '';
-    const pop = at ? showBubble(text, at.x, at.y, false, damage, multEdge(follow)) : bubbleAtCard(follow, text, false, damage);
+    const number = function (tile, words, where, dmg) { return !dmg ? handNumber(tile, words, where) : where ? showBubble(words, where.x, where.y, false, dmg, multEdge(tile)) : bubbleAtCard(tile, words, false, dmg); };
+    const pop = number(follow, text, at, damage);
     const pops = [pop];
     const hit = damage && pop && { x: parseFloat(pop.style.left), y: at ? at.y : parseFloat(pop.style.top) };
     if (hit && damage === 'gold') goldHits[r.jobId] = hit; else if (hit) bossHit = hit;
-    also.forEach(function (x) { const el = workingTile(x.jobId); if (el) pops.push(bubbleAtCard(el, hitText(x), false, x.hit ? (up(x.jobId) ? 'gold' : 'hit') : '')); });
-    if (hold) { hold.pops = pops.filter(Boolean); hold.pops.forEach(underHead); } // this press may become a hold
+    also.forEach(function (x) { const el = workingTile(x.jobId); if (el) pops.push(number(el, hitText(x), null, x.hit ? (up(x.jobId) ? 'gold' : 'hit') : '')); });
+    if (hold) { hold.pops = pops.filter(Boolean); hold.pops.filter(function (el) { return !el.classList.contains('hand'); }).forEach(underHead); } // this press may become a hold
   }
   // A number on its way up stays under the milestone's name and status line.
   const NUMBER_RISE = 36; // styles.css fx-rise
@@ -1380,21 +1381,49 @@
   function bandsNow() { const now = Date.now(); return Object.keys(heldBands).map(function (id) { return heldBands[id]; }).filter(function (b) { return b.until > now; }); }
   // Where a rising number passes. A number of an automatic click that would cross a band in use is not shown (its robot still swings).
   function pathOf(el) { const x = parseFloat(el.style.left), y = parseFloat(el.style.top), w = el.offsetWidth / 2; return { left: x - w, right: x + w, top: y - el.offsetHeight - NUMBER_RISE, bottom: y }; }
+  function bandOf(tile) {
+    const name = tile.querySelector('.t-name').getBoundingClientRect(), foot = tile.querySelector('.t-foot'), o = tile.getBoundingClientRect();
+    return { left: o.left + 4, right: o.right - 4, top: name.bottom + 1, bottom: foot ? foot.getBoundingClientRect().top - 1 : o.bottom - 8 };
+  }
+  const bandUsed = function (id, now) { return heldBands[id] && heldBands[id].until > now ? heldBands[id] : { n: 0, last: [] }; };
+  const lanesIn = function (box, el) { return Math.max(1, Math.min(3, Math.floor((box.right - box.left) / (el.offsetWidth + 8)))); };
+  // 26.0: the numbers of clicks by hand (a press or a key) rise in the same band, in the free lane nearest the press. With no free
+  // lane the number is left out; the click counts all the same. All of a band rise at one speed, so a lane free at the start stays free.
+  const HAND_LIFE = 700; // ms
+  function handNumber(tile, text, at) {
+    const id = tile.dataset.followUp, now = Date.now(), box = bandOf(tile), b = bandUsed(id, now);
+    if (!text || bubbles.some(function (el) { return el.classList.contains('reveal') && meets(pathOf(el), box); })) return null;
+    const el = document.createElement('div');
+    el.className = 'fx-bubble hand'; el.dataset.test = 'hand-bubble'; el.textContent = text; fxLayer.appendChild(el);
+    const lanes = lanesIn(box, el), wide = (box.right - box.left) / lanes, half = el.offsetWidth / 2, high = el.offsetHeight, rise = Math.max(0, box.bottom - box.top - high);
+    const others = bubbles.filter(function (o) { return o.classList.contains('hand') || o.classList.contains('held'); }).map(function (o) { return o.getBoundingClientRect(); }).filter(function (o) { return meets(o, box); });
+    const near = at ? at.x : box.left + wide * (b.n % lanes + .5);
+    const x = Array.from({ length: lanes }, function (_, i) { return box.left + wide * (i + .5); }).sort(function (p, q) { return Math.abs(p - near) - Math.abs(q - near); })
+      .find(function (c) { const start = { left: c - half - 3, right: c + half + 3, top: box.bottom - high - 3, bottom: box.bottom }; return !others.some(function (o) { return meets(o, start); }); });
+    if (x === undefined) { el.remove(); return null; }
+    bubbles.filter(function (o) { return o.classList.contains('auto') && meets(pathOf(o), box); }).forEach(removeBubble);
+    b.life = others.length && b.life ? b.life : HAND_LIFE;
+    el.style.left = Math.round(x) + 'px'; el.style.top = Math.round(box.bottom) + 'px';
+    el.style.setProperty('--rise', -Math.round(rise) + 'px'); if (!reducedMotion()) el.style.animationDuration = Math.round(b.life) + 'ms';
+    b.n++; b.box = box; b.until = now + HELD_LONGEST; heldBands[id] = b;
+    FB.pushCapped(bubbles, el).forEach(function (old) { old.remove(); });
+    el.addEventListener('animationend', function () { removeBubble(el); }); setTimeout(function () { removeBubble(el); }, 1500);
+    return el;
+  }
   function heldNumber(tile, text) {
-    const id = tile.dataset.followUp, name = tile.querySelector('.t-name').getBoundingClientRect(), foot = tile.querySelector('.t-foot'), o = tile.getBoundingClientRect(), rules = E.holdRules(state), now = Date.now();
-    const box = { left: o.left + 4, right: o.right - 4, top: name.bottom + 1, bottom: foot ? foot.getBoundingClientRect().top - 1 : o.bottom - 8 };
-    const b = heldBands[id] && heldBands[id].until > now ? heldBands[id] : { n: 0, last: [] };
+    const id = tile.dataset.followUp, rules = E.holdRules(state), now = Date.now(), box = bandOf(tile), b = bandUsed(id, now);
     if (!text || bubbles.some(function (el) { return el.classList.contains('reveal') && meets(pathOf(el), box); })) return; // what a Job has just shown comes first
     if (hold && hold.pops) { hold.pops.forEach(removeBubble); hold.pops = null; }
     bubbles.filter(function (el) { return el.classList.contains('auto') && meets(pathOf(el), box); }).forEach(removeBubble);
     const el = document.createElement('div');
     el.className = 'fx-bubble held'; el.dataset.test = 'held-bubble'; el.textContent = text; fxLayer.appendChild(el);
-    const lanes = Math.max(1, Math.min(3, Math.floor((box.right - box.left) / (el.offsetWidth + 8)))), lane = b.n % lanes, wide = (box.right - box.left) / lanes, rise = Math.max(0, box.bottom - box.top - HELD_LINE);
+    const lanes = lanesIn(box, el), lane = b.n % lanes, wide = (box.right - box.left) / lanes, rise = Math.max(0, box.bottom - box.top - HELD_LINE);
     const life = Math.min(HELD_LONGEST, rise / HELD_ROOM * lanes * 1000 / rules.perSecond);
     if (b.last[lane] && now - b.last[lane].at < b.last[lane].room * .8) removeBubble(b.last[lane].el); // a page that was held up
     el.style.left = Math.round(box.left + wide * (lane + .5)) + 'px'; el.style.top = Math.round(box.bottom) + 'px';
     el.style.setProperty('--rise', -Math.round(rise) + 'px'); if (!reducedMotion()) el.style.animationDuration = Math.round(life) + 'ms';
-    b.last[lane] = { el: el, at: now, room: life * HELD_ROOM / Math.max(1, rise) }; b.n++; b.box = box; b.until = now + HELD_LONGEST; heldBands[id] = b;
+    bubbles.filter(function (o) { return o.classList.contains('hand') && meets(o.getBoundingClientRect(), box); }).forEach(removeBubble); // a click's number just before the hold
+    b.last[lane] = { el: el, at: now, room: life * HELD_ROOM / Math.max(1, rise) }; b.life = life; b.n++; b.box = box; b.until = now + HELD_LONGEST; heldBands[id] = b;
     FB.pushCapped(bubbles, el).forEach(function (old) { old.remove(); });
     el.addEventListener('animationend', function () { removeBubble(el); }); setTimeout(function () { removeBubble(el); }, 1500);
   }
@@ -4520,13 +4549,13 @@
   }
   // One length as a card: the perk cards' own parts (cardFace), its years on the milestone line, its best result at the foot.
   function lengthCard(l) {
-    const mark = l.years ? String(l.years) : '∞', best = REC.best(record, l.years), who = best.pm === undefined ? '' : ' · ' + PMS.nameOf(best.pm);
+    const mark = l.years ? String(l.years) : '∞', best = REC.best(record, l.years), who = best.pm === undefined ? '' : '· ' + PMS.nameOf(best.pm);
     return '<button type="button" class="pcard len-card r-' + l.tier + '" role="radio" aria-checked="false" tabindex="-1" data-test="length-pick" data-choice="' + l.years + '" data-action="Choose ' + esc(l.name) + '" style="--tilt:' + l.tilt + 'deg"' +
-      ' aria-label="' + esc(l.name + '. ' + l.level + '. ' + l.text + ' Best result: ' + best.text + who + '.') + '">' + SH.cardFrame('length:' + l.years) +
+      ' aria-label="' + esc(l.name + '. ' + l.level + '. ' + l.text + ' Best result: ' + best.text + (who && ' ' + who) + '.') + '">' + SH.cardFrame('length:' + l.years) +
       '<span class="pc-top"><span class="ix"><span class="ix-l">' + mark + '</span></span><span class="pc-stage label">' + esc(l.level) + '</span></span>' +
       '<span class="pc-win">' + PJ.route(l.years, { r: l.years === 5 ? 11 : 13 }) + '</span>' +
       '<span class="pc-mid"><span class="pc-name">' + esc(l.name) + '</span><span class="pc-eff">' + esc(l.text) + '</span></span>' +
-      '<span class="pc-ft"><span class="label">Best</span><span class="fv"><span data-test="length-best">' + esc(best.text) + '</span>' + (who ? '<span class="len-pm" data-test="length-best-pm">' + esc(who) + '</span>' : '') + '</span><span class="ix-l ix2" aria-hidden="true">' + mark + '</span></span>' +
+      '<span class="pc-ft"><span class="label">Best</span><span class="fv"><span data-test="length-best">' + esc(best.text) + '</span>' + (who ? ' <span class="len-pm" data-test="length-best-pm">' + esc(who) + '</span>' : '') + '</span><span class="ix-l ix2" aria-hidden="true">' + mark + '</span></span>' +
       '<span class="selt" data-test="selected-tab" aria-hidden="true">Selected</span></button>';
   }
   // ---------- choosing a PM, and a PM's card (26.0) ----------

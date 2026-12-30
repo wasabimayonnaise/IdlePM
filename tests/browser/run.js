@@ -11,6 +11,7 @@
 //   node tests/browser/run.js --flow=board-shots --screenshots=15.1 --browser=brave   the board's stopwatch and hand hover
 //   node tests/browser/run.js --list                  list the flows
 'use strict';
+const fs = require('fs'), path = require('path');
 const { flows, DEFAULT_ORDER } = require('./flows');
 const { Game } = require('./flows');
 const DRIVERS = { brave: require('./cdp').Browser, firefox: require('./bidi').Browser };
@@ -95,6 +96,10 @@ async function runFlow(browser, name) {
     if (errors.length) throw new Error('console errors: ' + errors.join(' | '));
   } catch (e) {
     result.status = 'fail'; result.error = e.message;
+    if (process.env.FAIL_SHOTS) { // what every open page looked like
+      const dir = path.resolve(process.env.FAIL_SHOTS); fs.mkdirSync(dir, { recursive: true });
+      for (let i = 0; i < pages.length; i++) await Promise.race([pages[i].screenshot(path.join(dir, browser.name + '-' + name + '-' + (i + 1) + '.png'), { midAnimation: true }), new Promise((ok) => setTimeout(ok, 8000))]).catch(() => {});
+    }
   } finally {
     clearTimeout(timer);
     for (const c of contexts) await c.close().catch(() => {});
