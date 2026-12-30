@@ -110,7 +110,7 @@ code { font-family: var(--font-mono); font-size: 12px; color: var(--ink-muted); 
 .balloon { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; border-radius: 50%; border: 1.2px solid currentColor;
   font: 700 9px/1 var(--font-mono); background: var(--bg-000); color: var(--ink-muted); }
 .balloon.n-neck { color: #fff; } .balloon.n-issue { color: var(--alert-text); } .balloon.n-report { color: var(--brand-light); }
-.balloon.n-goal { color: var(--success); } .balloon.n-tokens { color: var(--gold-light); }
+.balloon.n-plan { color: var(--gold-light); } .balloon.n-goal { color: var(--success); } .balloon.n-tokens { color: var(--gold-light); }
 .balloon[hidden] { display: none; }
 .pin { position: absolute; z-index: 2; pointer-events: none; }
 
@@ -645,8 +645,8 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .fx-bubble.from-robot:not(.hit) { font-size: 11px; line-height: 12px; }
 .fx-bubble:is(.held, .hand) { font-size: 14px; line-height: 14px; color: #fff; text-shadow: 1px 1px 0 var(--bg-000), -1px -1px 0 var(--bg-000), 1px -1px 0 var(--bg-000), -1px 1px 0 var(--bg-000), 0 0 6px var(--bg-000); animation: fx-held .9s linear forwards; } /* ui.js heldNumber and handNumber set its rise and its time */
 .fx-bubble.hand { font-size: 16px; line-height: 16px; color: var(--brand-light); }
-.fx-bubble.hit { color: #fff; text-shadow: 2px 2px 0 var(--on-brand), -1px -1px 0 var(--on-brand), 1px -1px 0 var(--on-brand), -1px 1px 0 var(--on-brand); animation: fx-hit .48s ease-out forwards; }
-.fx-bubble.hit.gold { color: var(--gold); }
+.fx-bubble.hit:not(.hand) { color: #fff; text-shadow: 2px 2px 0 var(--on-brand), -1px -1px 0 var(--on-brand), 1px -1px 0 var(--on-brand), -1px 1px 0 var(--on-brand); animation: fx-hit .48s ease-out forwards; }
+.fx-bubble.hand.hit { color: #fff; } .fx-bubble.hit.gold { color: var(--gold); } /* by hand, on a Special Job: in the lanes of its card */
 .fx-bubble.hit.auto { color: var(--brand-light); font-size: 16px; animation: fx-rise .9s ease-out forwards; }
 .fx-bubble.hit.still { animation: fx-fade .9s linear forwards; }
 @keyframes fx-hit { from { opacity: 1; transform: translate(-50%, -100%) scale(1.5); } 50% { opacity: 1; transform: translate(calc(-50% + var(--dx, 0px) / 2), calc(-100% - 34px)); } to { opacity: 0; transform: translate(calc(-50% + var(--dx, 0px)), calc(-100% - 70px)) scale(.9); } }
@@ -1096,6 +1096,8 @@ details summary { cursor: pointer; }
   .badge.neck-ring::after { animation: none; box-shadow: 0 0 14px 2px rgba(255,255,255,.45), inset 0 0 6px rgba(255,255,255,.22); } /* a still glow */
   #h-action.cue { animation: none; box-shadow: var(--press), 0 0 0 4px var(--gold); }
   .fx-bubble { animation-duration: .01s; } .fx-bubble.reveal { animation: fx-fade 1.8s linear forwards; }
+  .fx-bubble.hand.hit { animation: fx-fade .9s linear forwards; } #fx-layer .fx-jackpot { animation: fx-fade 2.2s linear forwards; }
+  .tt-map .fav-cloud.can { animation: none; fill-opacity: .22; }
   .goalbar span, .ring .fill { transition: none; }
   .score-chip b.pulse, .bonus-counter.pulse { animation: none; }
   .tile:active:not([aria-disabled="true"]) { transform: none; }
@@ -2639,7 +2641,7 @@ body[data-run~="launch-party"] #col-cleared .bin { box-shadow: inset 0 0 0 2px #
 .hud-pm.in-score .pm-meter { width: 4px; }
 
 /* Choosing a PM: the tiles, and the selected one's card beside them (under them on a phone). */
-.pm-pick { display: grid; grid-template-columns: minmax(0, 440px) minmax(0, 1fr); gap: 24px; height: 436px; }
+.pm-pick { position: relative; display: grid; grid-template-columns: minmax(0, 440px) minmax(0, 1fr); gap: 24px; min-height: 436px; }
 .choices.pm-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: 12px; margin: 0; padding: 4px 0; align-items: stretch; }
 .choices.pm-grid.has-sel > [aria-checked="false"] { opacity: 1; filter: none; }
 button.pm-tile { position: relative; isolation: isolate; clip-path: none; background: none; box-shadow: none; border: 0; min-width: 0; min-height: 0; padding: 7px 7px 6px; display: flex; flex-direction: column; gap: 5px;
@@ -2657,19 +2659,61 @@ button.pm-tile:focus-visible { outline: 2px solid var(--ink); outline-offset: 3p
 .pm-card { position: relative; isolation: isolate; flex: 1 1 auto; min-width: 0; margin: 4px; padding: 13px 18px 14px; display: flex; flex-direction: column; gap: 8px; --cut: 14px; --card-bg: var(--bg-200); --ring: var(--brand); }
 .pm-card.is-locked { --ring: var(--line-300); }
 .pm-card.gold { --ring: var(--gold); }
-.pm-card > .pmw { flex: 1 1 0; min-height: 110px; border-block: 1px solid var(--line-100); }
-.pm-card .pm-role, .pm-card .pm-name { text-align: center; }
+.pm-card > .pmw, .pm-pic > .pmw { flex: 1 1 0; min-height: 110px; border-block: 1px solid var(--line-100); }
+.pm-pic { position: relative; flex: 1 1 0; min-height: 110px; display: flex; flex-direction: column; } /* a year's end: the picture with the stamp on its lower edge, however long the name is */
+.pm-card.result :is(.pm-role, .pm-name) { text-align: center; }
+/* 26.1: the portrait at the top left with the role and the name beside it, the text below at full width. */
+.pm-card:not(.result) { display: grid; grid-template-columns: 128px minmax(0, 1fr); grid-template-rows: auto auto 1fr; gap: 4px 16px; align-content: start; }
+.pm-card:not(.result) > .pmw { grid-column: 1; grid-row: 1 / span 2; height: 128px; min-height: 0; }
+.pm-card:not(.result) > .pm-role { grid-column: 2; grid-row: 1; align-self: end; }
+.pm-card:not(.result) > .pm-name { grid-column: 2; grid-row: 2; align-self: start; }
+.pm-card:not(.result) > dl { grid-column: 1 / -1; grid-row: 3; margin-top: 8px; gap: 10px; align-content: start; }
+.pm-side.pm-measure { position: absolute; left: 0; top: 0; display: block; visibility: hidden; pointer-events: none; } /* ui.js evenCards */
 :is(#dialog, .dialog-copy) .pm-card .pm-name { margin: 0; font: 700 21px/1.15 var(--font-display); color: var(--ink); }
 .pm-card dl { margin: 0; display: grid; gap: 7px; }
 .pm-card dt { font-size: 9px; line-height: 12px; }
 .pm-card dd { margin: 1px 0 0; font-size: 14px; line-height: 1.3; color: var(--ink); }
-.pm-card .down dd { color: var(--warn); }
+.pm-card .down dd { color: var(--warn); } .pm-card .no-down dd { color: var(--success); }
+.pm-now { display: block; margin-top: 3px; color: var(--gold-light); font-weight: 700; font-size: 13px; }
+.fav-h { display: flex; align-items: center; gap: 6px; } .fav-h svg + svg { margin-left: -8px; }
+.fav-tri { flex: none; width: 18px; height: 18px; } .fav-tri path { fill: var(--ms); fill-opacity: .2; stroke: var(--ms); stroke-width: 2.5; stroke-linejoin: round; } .fav-tri.own path { fill-opacity: 1; }
+.fav-does, .fav-where { display: block; margin-top: 2px; } .fav-where { color: var(--ink-dim); font-size: 13px; } .fav-where b { color: var(--ink); }
+.fav-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 7px; }
+.fav-own { color: var(--warn); font-weight: 700; font-size: 13px; } .fav-own.yes { color: var(--success); }
+button.fav-go { min-height: 40px; padding: 0 14px; font-size: 13px; }
+/* The PM's face on the tech tree's board and in the details of a favorite ability. */
+.fav-face { display: block; box-sizing: border-box; width: 100%; height: 100%; border-radius: 50%; overflow: hidden; background: var(--bg-000); border: 1.5px solid var(--gold); }
+.fav-face .pmw { width: 100%; height: 100%; min-height: 0; }
+.tt-fav { cursor: pointer; } .tt-fav > path { pointer-events: none; }
+.fav-cloud { fill: var(--gold); fill-opacity: .07; stroke: var(--gold); stroke-width: 2; stroke-linejoin: round; } .fav-line { fill: none; stroke: var(--gold); stroke-width: 1.5; }
+.fav-cloud.on { fill-opacity: .14; stroke: var(--gold-light); filter: drop-shadow(0 0 5px rgba(255,213,74,.75)); }
+.fav-cloud.can { animation: fav-can 2s ease-in-out infinite; } @keyframes fav-can { 50% { fill-opacity: .24; } }
+:is(#dialog, .dialog-copy) .tt-favline { display: flex; gap: 10px; align-items: center; margin: 8px 0; padding: 8px; background: var(--gold-deep); box-shadow: 0 0 0 1px var(--gold); color: var(--gold-light); font-size: 13px; line-height: 1.35; }
+.tt-favline .fav-face { flex: none; width: 40px; height: 40px; } .tt-favline b { color: var(--ink); }
+/* What the signature card counts, on the portrait. */
+.pm-tag { position: absolute; left: 4px; right: 4px; bottom: 4px; padding: 2px 0; background: rgba(18,15,28,.88); color: var(--gold-light); font: 700 11px/13px var(--font-mono); text-align: center; white-space: nowrap; text-transform: uppercase; }
+.hud-pm.in-score .pm-tag { left: 1px; right: 1px; bottom: 1px; padding: 0; font-size: 9px; line-height: 11px; letter-spacing: -.04em; }
+/* Vic's coin, in the strip under an issue's result. */
+.coin-offer { --ms: var(--gold); position: relative; padding-left: 86px; min-height: 72px; box-shadow: inset 0 0 0 1px var(--gold); }
+.coin-offer.lost { --ms: var(--warn); box-shadow: inset 0 0 0 1px var(--warn); }
+.coin { position: absolute; left: 14px; top: 50%; width: 56px; height: 56px; margin-top: -28px; perspective: 300px; transform-style: preserve-3d; }
+.coin i { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 50%; border: 3px double var(--on-brand); outline: 2px solid var(--gold); background: var(--gold); color: var(--on-brand); font: 700 26px/1 var(--font-mono); backface-visibility: hidden; }
+.coin .t { transform: rotateY(180deg); } .coin.tails { transform: rotateY(180deg); } .coin.tails i { background: var(--ink-dim); outline-color: var(--ink-dim); }
+.coin.spin { animation: coin-heads .9s cubic-bezier(.2,.7,.3,1); } .coin.tails.spin { animation-name: coin-tails; }
+@keyframes coin-heads { from { transform: translateY(0) rotateY(0); } 45% { transform: translateY(-14px) rotateY(900deg); } to { transform: translateY(0) rotateY(1800deg); } }
+@keyframes coin-tails { from { transform: translateY(0) rotateY(0); } 45% { transform: translateY(-14px) rotateY(990deg); } to { transform: translateY(0) rotateY(1980deg); } }
+/* Mina's Jackpot over the board: bigger with every Job of the day (--grow 1 to 5). */
+.fx-jackpot { --size: calc(22px + 7px * var(--grow, 1)); position: fixed; left: 50%; top: 30%; max-width: calc(100vw - 16px); padding: 12px 22px; box-sizing: border-box; text-align: center; transform: translate(-50%, -50%) rotate(-3deg); background: rgba(18,15,28,.94); color: var(--gold);
+  border: 3px solid var(--gold); box-shadow: 0 0 calc(14px * var(--grow, 1)) rgba(255,213,74,.6); animation: fx-jackpot 2.2s ease-out forwards; }
+.fx-jackpot b, .fx-jackpot strong { display: block; font: 700 var(--size)/1.05 var(--font-display); letter-spacing: .04em; } .fx-jackpot strong { font-family: var(--font-mono); color: var(--gold-light); }
+.fx-jackpot small { display: block; margin-top: 6px; font: 700 13px/1.3 var(--font-mono); color: var(--ink); }
+@keyframes fx-jackpot { from { opacity: 0; transform: translate(-50%, -50%) rotate(-3deg) scale(2); } 9% { opacity: 1; transform: translate(-50%, -50%) rotate(-3deg) scale(.95); } 14%, 85% { opacity: 1; transform: translate(-50%, -50%) rotate(-3deg); } to { opacity: 0; transform: translate(-50%, -60%) rotate(-3deg); } }
 .pm-tiers { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 3px; }
 .pm-tiers .on { color: var(--gold); }
 .pm-gone { display: block; color: var(--warn); margin-top: 3px; }
 .pm-bar { display: block; height: 9px; background: var(--bg-000); margin: 5px 0 3px; }
 .pm-bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--brand-deep), var(--brand-light)); }
-.pm-side.alone { height: 470px; max-width: 420px; margin: 0 auto; }
+.pm-side.alone { max-width: 420px; margin: 0 auto; }
 :is(#dialog, .dialog-copy):has(.pm-side.alone) { width: min(520px, calc(100vw - 24px)); }
 .len-pm { color: var(--ink-dim); }
 .pcard.len-card .pc-ft .fv { white-space: normal; flex: 1 1 0; min-width: 0; } .len-pm { display: inline-block; }
@@ -2682,8 +2726,14 @@ button.pm-tile:focus-visible { outline: 2px solid var(--ink); outline-offset: 3p
 .year-side .strip { height: auto; display: grid; grid-template-columns: 1fr 1fr; }
 .year-side .strip > span { padding: 7px 14px; border-left: 0; }
 .year-side .strip > span:nth-child(2n) { border-left: 1px dashed var(--line-200); }
-.pm-stamp { position: absolute; left: 50%; bottom: 58px; z-index: 3; transform: translateX(-50%) rotate(-8deg); font: 700 15px/1.15 var(--font-mono); letter-spacing: .06em; border: 3px double; padding: 7px 11px; background: rgba(18,15,28,.86); text-align: center; white-space: nowrap; }
+.pm-stamp { position: absolute; left: 50%; bottom: -1px; z-index: 3; transform: translateX(-50%) rotate(-5deg); font: 700 13px/1.15 var(--font-mono); letter-spacing: .06em; border: 3px double; padding: 4px 9px; background: rgba(18,15,28,.86); text-align: center; white-space: nowrap; }
 .pm-stamp.good { color: var(--success); } .pm-stamp.bad { color: var(--warn); }
+/* The narrowest phones: the line beside a milestone's name stays one line. Its tab already says "BOTTLENECK", so beside a speed bonus
+   (Dana's Mondays) the word gives way. */
+@media (max-width: 374px) {
+  .neck-label, .col-head > .slots { letter-spacing: 0; }
+  .col-head > .slots:has(.ws) .neck-label { display: none; }
+}
 /* The narrowest phones: the two bonus numbers stand one over the other beside the raw passings, so the portrait fits. */
 @media (max-width: 374px) {
   .score-row:has(> .hud-pm:not([hidden])) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 6px; }
@@ -2706,13 +2756,16 @@ button.pm-tile:focus-visible { outline: 2px solid var(--ink); outline-offset: 3p
   .choices.pm-grid { grid-auto-rows: 92px; gap: 8px; }
   .pm-tile > b { font-size: 12px; }
   button.pm-tile { padding: 5px 5px 5px; gap: 4px; }
-  .pm-card:not(.result) { display: grid; grid-template-columns: 104px minmax(0, 1fr); grid-template-rows: auto auto 1fr; gap: 4px 14px; margin: 2px; padding: 12px 14px; }
-  .pm-card:not(.result) > .pmw { grid-column: 1; grid-row: 1 / span 3; min-height: 130px; }
-  .pm-card:not(.result) > :is(.pm-role, .pm-name, dl) { grid-column: 2; text-align: left; }
+  .pm-card:not(.result) { grid-template-columns: 104px minmax(0, 1fr); gap: 4px 14px; margin: 2px; padding: 12px 14px; }
+  .pm-card:not(.result) > .pmw { height: 104px; }
+  .fav-cloud { stroke-width: 1.7; }
+  .iss-result-detail:has(~ .coin-offer) { display: none; } /* the card above and the coin below say it all */
+  .coin-offer { padding-left: 66px; } .coin { left: 10px; width: 44px; height: 44px; margin-top: -22px; } .coin i { font-size: 20px; }
+  .pf-bar .pf-div { display: none; } /* the buttons wrap here: it would stand alone */
+  .col-head > .slots { white-space: nowrap; }
   :is(#dialog, .dialog-copy) .pm-card:not(.result) .pm-name { font-size: 18px; }
   .pm-card dd { font-size: 13px; }
-  .pm-side.alone { height: auto; }
   :is(#dialog, .dialog-copy):has(.pm-side.alone) { width: 100vw; }
   .year-top { display: flex; flex-direction: column; align-items: stretch; gap: 14px; }
-  .pm-card.result { width: 200px; height: 230px; align-self: center; }
+  .pm-card.result { width: 200px; height: auto; align-self: center; } .pm-card.result .pm-pic { flex: none; height: 149px; }
 }

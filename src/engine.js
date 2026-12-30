@@ -276,15 +276,19 @@
   }
 
   // The signature cards' (26.0, 26.1), while they are in the hand; null for one that counts nothing.
+  function clearedToday(state) { return PMS.clearedToday(state, state.week + ':' + today(state)); }
+  function interestNow(state) { return PMS.interest(state, state.bonusBank); }
   function signatureCounter(state, pm) {
+    if (!PMS.inHand(state)) return null; // replaced: it counts nothing
     if (pm === 'jules') return 'Next click: +' + PMS.streak(state).pct + '%';
     if (pm === 'priya') { const p = pivot(state); return p ? p.text : null; }
     if (pm === 'rosalind') { const c = PMS.safeCount(state); return 'Safe choices: ' + c.n + '/' + c.of; }
-    if (pm === 'mina') { const c = PMS.clearedToday(state, state.week + ':' + today(state)); return 'Cleared today: ' + c.n + '. The next one pays +' + c.next + '%'; }
-    if (pm === 'gordon') return 'On the bank now: +' + PMS.interest(state, state.bonusBank).amount;
-    if (pm === 'peg') { const k = PMS.rerolls(state, reserveKey(state)); return 'Free rerolls left this month: ' + k; }
+    if (pm === 'mina') { const c = clearedToday(state); return 'Cleared today: ' + c.n + '. The next one pays +' + c.next + '%'; }
+    if (pm === 'gordon') return 'On the bank now: +' + interestNow(state).amount;
+    if (pm === 'peg') { const k = pegRerolls(state); return 'Free rerolls left this month: ' + k; }
     return null;
   }
+  function pegRerolls(state) { return PMS.rerolls(state, reserveKey(state)); } // her own free ones left this month
   // Priya's Pivot Table: the next week's issue as it is planned right now: { week, stage, day (0 to 4), text }, stage null when none
   // is planned. Null without the card, or while no plan is made (never after the opening pick).
   function pivot(state) {
@@ -5079,7 +5083,7 @@
     startWeek: startWeek, syncClock: syncClock, setTimeSpeed: setTimeSpeed, speedIndex: speedIndex, speedName: speedName, weekRealSeconds: weekRealSeconds, advance: advance,
     pause: pause, resume: resume, canReorder: canReorder, reorder: reorder,
     buildIssue: buildIssue, resolveIssue: resolveIssue, endWeek: endWeek, continueToNextMonth: continueToNextMonth, pickCard: pickCard, dealCards: dealCards,
-    rerollDraft: rerollDraft, freeLeft: freeLeft, keepPerk: keepPerk, coinOffer: coinOffer, flipCoin: flipCoin, pivot: pivot, upgradeOptions: upgradeOptions, upgradePerk: upgradePerk, skipDraft: skipDraft, nextRarity: nextRarity,
+    rerollDraft: rerollDraft, freeLeft: freeLeft, keepPerk: keepPerk, coinOffer: coinOffer, flipCoin: flipCoin, pivot: pivot, DAY_NAMES: DAY_NAMES, clearedToday: clearedToday, interestNow: interestNow, signatureCounter: signatureCounter, freeRerolls: function (state) { return PMS.rerolls(state, reserveKey(state)); }, upgradeOptions: upgradeOptions, upgradePerk: upgradePerk, skipDraft: skipDraft, nextRarity: nextRarity,
     padView: padView, padClick: padClick, newIntake: newIntake, intakeSeed: intakeSeed,
     followUp: followUp, heldClick: heldClick, holdRules: holdRules, heldState: heldState, nextToHold: nextToHold, followUpView: followUpView, clickWorkDays: clickWorkDays,
     bonusBySource: scoring.bonusBySource,
@@ -5103,7 +5107,7 @@
     standStill: standStill, goOn: goOn, standing: standing,
     // Build 16: the ten end rewards
     RESERVED: RESERVED, endsSeed: endsSeed, newCardReserve: newCardReserve, maxTokens: maxTokens, draftCount: draftCount, cardValue: cardValue,
-    rarityWeights: rarityWeights, tierUpChance: tierUpChance, freeRerolls: freeRerolls, cityHallThreshold: cityHallThreshold, upgradeTiers: upgradeTiers,
+    rarityWeights: rarityWeights, tierUpChance: tierUpChance, freeRerolls: freeRerolls, pegRerolls: pegRerolls, cityHallThreshold: cityHallThreshold, upgradeTiers: upgradeTiers,
     upgradedRarity: upgradedRarity, reservesLeft: reservesLeft, reservedOffer: reservedOffer, reserveCard: reserveCard
   };
 });

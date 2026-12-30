@@ -9254,6 +9254,75 @@
   test('pm balance: a signature card can be felt: Dana\'s at least 8%, Jules\' at least 24% in steps of 3%', function () {
     assert(PB.dana.tiers.C >= 8); assert(PB.jules.tiers.C >= 24); eq(PB.jules.step, 3);
   });
+  // ---------- 26.1: PMs, part two: the seven (design/projects-and-pms.md, section 3) ----------
+  const again = function (s) { const p = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, Object.assign({}, RUN_META, { pm: s.pm.id }), {}, SAVE_AT))); assert(p.ok, 'parseSave: ' + p.reason); return PM.save.loadEnvelope(p.envelope, 0).state; };
+  const site = function (s, stage, n, work) { const js = s.jobs.filter(function (j) { return j.stage !== 'cleared'; }).slice(0, n); js.forEach(function (j) { j.stage = stage; j.enteredStageAt = 0; const h = stage === 'construction' || stage === 'activation'; j.cur = h ? null : { work: work, progress: 0, active: true, issue: 0 }; j.h = h ? Array.from({ length: j.housings }, function (_, i) { return { work: work, progress: 0, active: i === 0, done: false, issue: 0 }; }) : j.h; }); return js; };
+  const done = function (j) { return j.h.reduce(function (n, x) { return n + x.progress; }, 0); };
+  // The first issue of a run that has one as soon as it can.
+  function firstIssue(s) { s.config.issues.chance = 1; for (let i = 0; i < 4000 && !s.issue; i++) { if (s.phase === 'draft') E.pickCard(s, 0); else if (s.phase === 'ready') E.startWeek(s, 0); else if (s.phase === 'running') E.advance(s, 500); else if (s.phase === 'friday') E.endWeek(s); else if (s.phase === 'recap') E.continueToNextMonth(s); } assert(s.issue, 'an issue came (week ' + s.week + ', ' + s.phase + ')'); return s; }
+  test('pm Hank: a click by hand in Construction also lands on the next working Job, from the last back to the top, at each tier\'s strength; alone, elsewhere, by a robot or without the card it does not', function () {
+    TIERS.forEach(function (t) {
+      const s = pmGame('hank', null, { tier: t }), js = site(s, 'construction', 3, 40), at = function (i) { return js.map(done)[i]; }; const w = js.filter(function (j) { return E.followUpView(s, j.id).available; }); assert(w.length >= 2, 'two at work');
+      const was = js.map(done); E.followUp(s, w[0].id); const d0 = done(w[0]) - was[js.indexOf(w[0])], d1 = done(w[1]) - was[js.indexOf(w[1])]; near(d1 / d0, PB.hank.tiers[t] / 100, t, 1e-6);
+      const b = w.map(done), last = w[w.length - 1]; E.followUp(s, last.id); near((done(w[0]) - b[0]) / (done(last) - b[w.length - 1]), PB.hank.tiers[t] / 100, 'back to the top', 1e-6);
+    });
+    const one = pmGame('hank'), a = site(one, 'construction', 1, 40)[0], n = pmGame(null), b = site(n, 'construction', 1, 40)[0]; E.followUp(one, a.id); E.followUp(n, b.id); eq(done(a), done(b), 'one Job: nothing extra');
+    const off = drop(pmGame('hank')), js = site(off, 'construction', 2, 40), had = done(js[1]); E.followUp(off, js[0].id); eq(done(js[1]), had, 'replaced: nothing');
+    const ce = pmGame('hank'), c = ce.jobs.filter(function (j) { return j.stage === 'ce' && j.cur.active; }), p = c[1].cur.progress; E.followUp(ce, c[0].id); eq(c[1].cur.progress, p, 'not in Capacity Engineering');
+  });
+  test('pm Priya: all the work an issue adds is smaller by the tier, and the choices say the smaller numbers', function () {
+    TIERS.forEach(function (t) { const s = pmGame('priya', null, { tier: t }); near(PMS.issueShare(s), 1 - PB.priya.tiers[t] / 100); eq(PMS.issueShare(drop(s)), 1); });
+    const at = function (pm) { const s = pmGame(pm, null, { seed: 3 }); firstIssue(s); return s; }, a = at(null), b = at('priya'); assert(a.issue && b.issue, 'an issue came'); assert(JSON.stringify(a.issue.options) !== JSON.stringify(b.issue.options), 'smaller numbers on the cards');
+    eq(E.pivot(pmGame('priya')).stage, null, 'none planned'); eq(E.pivot(drop(pmGame('priya'))), null); eq(E.pivot(pmGame('dana')), null);
+  });
+  test('pm Rosalind: the count goes up with Safe only, the third approves, a new year starts it again; a save in the middle keeps it', function () {
+    TIERS.forEach(function (t) { const s = pmGame('rosalind', null, { tier: t }); eq(PMS.safeTaken(s), null); eq(PMS.safeCount(s).n, 1); eq(PMS.safeTaken(s), null); const r = again(s); eq(r.pm.safe, 2, 'saved at 2 of 3'); eq(PMS.safeTaken(r), PB.rosalind.tiers[t]); eq(r.pm.safe, 0); });
+    const s = pmGame('rosalind'); s.pm.safe = 2; s.equipped = []; PMS.startYear(s); eq(s.pm.safe, 0); eq(PMS.safeTaken(drop(s)), null); eq(s.pm.safe, 0, 'replaced: it does not count');
+    const bad = pmGame('rosalind'); bad.pm.safe = 3; assert(PMS.invalid(bad)); bad.pm.safe = 1; eq(PMS.invalid(bad), null);
+  });
+  test('pm Mina: nothing for two Jobs, then more for each one of the same workday; the next day starts again; a save in the middle keeps the day', function () {
+    TIERS.forEach(function (t) { const s = pmGame('mina', null, { tier: t }), k = PB.mina.tiers[t]; eq([1, 2, 3, 4, 5].map(function () { return PMS.cleared(s, '1:0').pct; }).join(), [0, 0, k, 2 * k, 3 * k].join()); const r = again(s); eq(PMS.clearedToday(r, '1:0').next, 4 * k, 'after a reload'); eq(PMS.cleared(r, '1:1').pct, 0, 'Tuesday'); });
+    eq(PMS.cleared(drop(pmGame('mina')), '1:0'), null); eq(PMS.cleared(pmGame('dana'), '1:0'), null);
+    const clear = function (pm) { const s = pmGame(pm); let sum = 0; for (let i = 0; i < 4; i++) { const j = site(s, 'activation', 1, .0001)[0]; const p = j.passings; for (let k = 0; k < 4; k++) E.advance(s, 20); eq(j.stage, 'cleared'); sum += p; } return s; };
+    const m = clear('mina').jobs.filter(function (j) { return j.stage === 'cleared'; }); eq(m.filter(function (j) { return j.jackpot; }).length, 2, 'the third and the fourth');
+  });
+  // Vic's issue, won by a certain roll.
+  function wonRisky(pm, seed) { const s = pmGame(pm, null, { seed: seed }); firstIssue(s); const k = s.issue.options.findIndex(function (o) { return o.kind === 'risky'; }); s.issue.options[k].chance = 1; const r = E.resolveIssue(s, k, 0); return { s: s, r: r }; }
+  test('pm Vic: a Risky win waits for the coin; keeping it is the plain win; heads pays the tier\'s times and finishes the Job, tails pays nothing and stays won', function () {
+    let heads = 0, tails = 0;
+    for (let seed = 1; seed <= 12; seed++) { const g = wonRisky('vic', seed), s = g.s, o = E.coinOffer(s); if (g.r.outcome.kind === 'covered') continue; /* a perk took the whole issue: no roll, no coin */ eq(g.r.coin, true); assert(o && o.times === PB.vic.tiers.C && o.heads === o.bonus * o.times); const before = JSON.stringify(Object.assign({}, s.rng, { coin: 0 }));
+      const twin = again(s); eq(JSON.stringify(E.coinOffer(twin)), JSON.stringify(o), 'the offer is in the save'); E.flipCoin(s, 0); E.flipCoin(twin, 0); const c = s.lastIssueResult.outcome.coin; eq(JSON.stringify(twin.lastIssueResult.outcome.coin), JSON.stringify(c), 'a reload gives the same side'); eq(JSON.stringify(Object.assign({}, s.rng, { coin: 0 })), before, 'no other stream moves');
+      eq(s.lastIssueResult.outcome.success, true); eq(E.flipCoin(s, 0).ok, false, 'never twice'); if (c.heads) { heads++; eq(c.bonus, o.heads); if (o.jobId) assert(s.jobs.find(function (j) { return j.id === o.jobId; }).stage !== o.stage, 'the Job moved on'); eq(s.pm.run, 1); } else { tails++; eq(c.bonus, 0); eq(s.pm.run, 0); } }
+    assert(heads > 1 && tails > 1, heads + ' heads, ' + tails + ' tails'); const k = wonRisky('vic', 3).s; E.acceptResult(k, 0); eq(k.issue, null); eq(k.lastIssueResult.outcome.coin, undefined); eq(!!wonRisky(null, 3).r.pending, false, 'without him there is no coin');
+  });
+  test('pm Vic: the coin is honest: 50 of 100 over 20,000 flips of its stream', function () {
+    const s = pmGame('vic'); let n = 0; for (let i = 0; i < 20000; i++) { const g = { issue: { options: [{ kind: 'risky', success: { effects: [] } }], stage: 'ce', jobId: 'none', pending: { choice: 0, coin: true, outcome: { kind: 'risky', success: true, consequences: [] } } } }; s.issue = g.issue; s.issueLog = []; E.flipCoin(s, 0); if (s.lastIssueResult.outcome.coin.heads) n++; s.phase = 'running'; } assert(Math.abs(n / 20000 - .5) < .012, n + ' heads');
+  });
+  test('pm Gordon: interest on the unspent bank at each tier, never more than the most; abilities cost a fifth less, other unlocks do not', function () {
+    TIERS.forEach(function (t) { const s = pmGame('gordon', null, { tier: t }); eq(PMS.interest(s, 1000).amount, 10 * PB.gordon.tiers[t]); eq(PMS.interest(s, 1e6).amount, PB.gordon.most); eq(PMS.interest(s, 0).amount, 0); eq(PMS.interest(drop(s), 1000), null); });
+    const g = pmGame('gordon'), n = pmGame(null), T = PM.tree; T.nodes().forEach(function (x) { const a = T.price(g, x.id, 0), b = T.price(n, x.id, 0); eq(a, x.effect.type === 'ability' ? Math.round(b * .8) : b, x.id); });
+    const s = drop(g); T.nodes().filter(function (x) { return x.effect.type === 'ability'; }).forEach(function (x) { assert(T.price(s, x.id, 0) < T.price(n, x.id, 0), 'the favorite stays without the card'); });
+  });
+  test('pm Peg: a second opening pick in Year 1 only; then one kept perk at its tier and the opening pick; saves in the middle go on', function () {
+    let s = E.newRun(clone(PM.config), { seed: 5, pm: 'peg' }); E.pickOpening(s, 0); eq(s.phase, 'opening'); s = again(s); eq(s.phase, 'opening'); E.pickOpening(s, 0); eq(s.phase, 'ready'); eq(s.equipped.length, 3);
+    s.equipped[1].rarity = 'A'; const kept = s.equipped[1].familyId; Object.assign(s, { week: E.totalWeeks(s), phase: 'recap', runComplete: true }); s.runTotals.rawPassings = 1e6; eq(E.startNextYear(s).ok, true); eq(s.phase, 'opening'); eq(s.opening.keep.length, 2); assert(!s.opening.keep.some(function (c) { return PMS.card(c.familyId); }), 'never her signature card');
+    s = again(s); eq(s.opening.keep.length, 2, 'the choice is in the save'); eq(E.keepPerk(s, 'pm-peg').ok, false); eq(E.keepPerk(s, kept).ok, true); eq(s.equipped[1].rarity, 'A'); assert(s.opening.offered.every(function (c) { return c.familyId !== kept; }), 'the opening pick offers others'); E.pickOpening(s, 0); eq(s.phase, 'ready', 'one opening pick from Year 2 on'); eq(s.equipped.length, 3); eq(s.pm.keep.f, kept);
+  });
+  test('pm Peg: free rerolls each month by tier, none carried over, and the count is in the save', function () {
+    TIERS.forEach(function (t) { const s = pmGame('peg', null, { tier: t }), n = PB.peg.tiers[t]; eq(PMS.rerolls(s, '1:0'), n); PMS.reroll(s, '1:0'); eq(PMS.rerolls(again(s), '1:0'), n - 1); eq(PMS.rerolls(s, '1:1'), n, 'the next month'); eq(PMS.rerolls(drop(s), '1:1'), 0); });
+  });
+  test('pm favorites: with its PM each ability has its own number, card or no card; the others keep theirs', function () {
+    const n = pmGame(null), AB = E.abilities, want = { hank: ['spare-crew', 'days'], priya: ['forecast', 'days'], rosalind: ['pre-submittal-meeting', 'pay'], mina: ['re-splice', 'pct'], vic: ['second-look', 'every'], peg: ['rollback', 'every'] };
+    Object.keys(want).forEach(function (id) { const s = drop(pmGame(id)); AB.LIST.forEach(function (a) { ['days', 'pay', 'pct', 'every'].forEach(function (k) { eq(PMS.ability(s, a.id, k, 7) !== undefined, a.id === want[id][0] && k === want[id][1], id + ' ' + a.id + ' ' + k); }); }); assert(AB.favorite(id).length > 10); });
+  });
+  test('pm marks on the tech tree: a cloud and a face for every favorite, on both maps, none over a name, another mark or the edge', function () {
+    const T = PM.tree, all = function (st) { return T.nodes(st).filter(function (x) { return x.effect.type === 'ability'; }).map(function (x) { return x.id; }); };
+    T.STAGES.forEach(function (st) { ['wide', 'phone'].forEach(function (kind) { const L = T.layout(st, kind); [all(st)].concat(all(st).map(function (x) { return [x]; })).forEach(function (ids) { const m = T.favoriteMarks(st, kind, ids); ids.forEach(function (id) { const f = m[id].face; assert(m[id].cloud && f, id); Object.keys(L.nodes).forEach(function (o) { const b = L.nodes[o].label.box, d = Math.hypot(Math.max(b[0] - f.x, 0, f.x - b[2]), Math.max(b[1] - f.y, 0, f.y - b[3])); assert(d >= f.r, kind + ' ' + id + ' over ' + o); }); ids.forEach(function (o) { if (o !== id) assert(Math.hypot(f.x - m[o].face.x, f.y - m[o].face.y) > 2 * f.r, id + ' and ' + o); }); assert(f.x - f.r >= L.vb[0] && f.x + f.r <= L.vb[0] + L.vb[2] && f.y - f.r >= L.vb[1] && f.y + f.r <= L.vb[1] + L.vb[3], id + ' in the map'); assert(m[id].line.length <= 3, 'one bend at most'); }); }); }); });
+  });
+  test('pm: the counters read nothing, and break nothing, once the signature card is replaced', function () {
+    PMS.IDS.forEach(function (id) { const s = drop(pmGame(id)); eq(E.signatureCounter(s, id), null, id); eq(PMS.invalid(s), null); again(s); });
+    PMS.IDS.forEach(function (id) { again(pmGame(id)); });
+  });
   test('portraits: all ten PMs, the robots and the dice, each with its four poses, hidden from screen readers', function () {
     const A = PM.pmart; eq(PMS.LIST.every(function (p) { return A.ART[p.id]; }), true); eq(A.MOODS.join(), 'calm,win,lose,go');
     PMS.LIST.forEach(function (p) { A.MOODS.forEach(function (m) { const h = A.portrait(p.id, m); assert(h.indexOf('data-mood="' + m + '"') > 0 && h.indexOf('pma-' + m) > 0 && h.indexOf('aria-hidden="true"') > 0, p.id + ' ' + m); }); assert(!/class="(?!pma|pmw|pmart|bot)/.test(A.portrait(p.id, 'calm')), p.id + ': no class of the game\'s'); });
