@@ -9245,8 +9245,8 @@
   test('pm balance numbers: as in design/projects-and-pms.md, section 8', function () {
     eq(JSON.stringify(PB), JSON.stringify({ dana: { tiers: { C: 10, B: 15, A: 20, S: 25 }, every: 10 }, theo: { tiers: { C: 100, B: 150, A: 200, S: 300 }, dot: 0.5, own: 25, redesign: 80 },
       jules: { tiers: { C: 30, B: 45, A: 60, S: 80 }, step: 3, seconds: 2, robots: 25, escalate: 8 },
-      hank: { tiers: { C: 50, B: 70, A: 85, S: 100 }, crew: 3 }, priya: { tiers: { C: 25, B: 40, A: 60, S: 80 }, forecast: 15 }, rosalind: { tiers: { C: 25, B: 50, A: 75, S: 100 }, each: 3, meeting: 250 },
-      mina: { tiers: { C: 10, B: 15, A: 20, S: 25 }, from: 3, resplice: 75 }, vic: { tiers: { C: 3, B: 4, A: 5, S: 6 }, safe: 2, look: 8 }, gordon: { tiers: { C: 7, B: 9, A: 12, S: 15 }, most: 750, less: 20 }, peg: { tiers: { C: 2, B: 3, A: 4, S: 5 }, rollback: 8 } }));
+      hank: { tiers: { C: 40, B: 55, A: 70, S: 85 }, crew: 3 }, priya: { tiers: { C: 25, B: 40, A: 60, S: 80 }, forecast: 15 }, rosalind: { tiers: { C: 100, B: 200, A: 300, S: 400 }, each: 2, meeting: 250 },
+      mina: { tiers: { C: 15, B: 20, A: 25, S: 30 }, from: 4, resplice: 75 }, vic: { tiers: { C: 3, B: 4, A: 5, S: 6 }, safe: 2, look: 8 }, gordon: { tiers: { C: 9, B: 12, A: 15, S: 18 }, most: 1000, less: 20 }, peg: { tiers: { C: 1, B: 2, A: 3, S: 4 }, rollback: 8 } }));
   });
   test('pm balance: every tier is clearly better than the one before, by a sixth or more', function () {
     Object.keys(PB).forEach(function (id) { const t = PB[id].tiers; TIERS.slice(1).forEach(function (k, i) { assert(t[k] >= t[TIERS[i]] * 1.16, id + ' ' + k); }); });
@@ -9275,16 +9275,16 @@
     const at = function (pm) { const s = pmGame(pm, null, { seed: 3 }); firstIssue(s); return s; }, a = at(null), b = at('priya'); assert(a.issue && b.issue, 'an issue came'); assert(JSON.stringify(a.issue.options) !== JSON.stringify(b.issue.options), 'smaller numbers on the cards');
     eq(E.pivot(pmGame('priya')).stage, null, 'none planned'); eq(E.pivot(drop(pmGame('priya'))), null); eq(E.pivot(pmGame('dana')), null);
   });
-  test('pm Rosalind: the count goes up with Safe only, the third approves, a new year starts it again; a save in the middle keeps it', function () {
-    TIERS.forEach(function (t) { const s = pmGame('rosalind', null, { tier: t }); eq(PMS.safeTaken(s), null); eq(PMS.safeCount(s).n, 1); eq(PMS.safeTaken(s), null); const r = again(s); eq(r.pm.safe, 2, 'saved at 2 of 3'); eq(PMS.safeTaken(r), PB.rosalind.tiers[t]); eq(r.pm.safe, 0); });
-    const s = pmGame('rosalind'); s.pm.safe = 2; s.equipped = []; PMS.startYear(s); eq(s.pm.safe, 0); eq(PMS.safeTaken(drop(s)), null); eq(s.pm.safe, 0, 'replaced: it does not count');
-    const bad = pmGame('rosalind'); bad.pm.safe = 3; assert(PMS.invalid(bad)); bad.pm.safe = 1; eq(PMS.invalid(bad), null);
+  test('pm Rosalind: the count goes up with Safe only, the second approves, a new year starts it again; a save in the middle keeps it', function () {
+    TIERS.forEach(function (t) { const s = pmGame('rosalind', null, { tier: t }); eq(PMS.safeTaken(s), null); eq(PMS.safeCount(s).n, 1); const r = again(s); eq(r.pm.safe, 1, 'saved at 1 of 2'); eq(PMS.safeTaken(r), PB.rosalind.tiers[t]); eq(r.pm.safe, 0); });
+    const s = pmGame('rosalind'); s.pm.safe = 1; s.equipped = []; PMS.startYear(s); eq(s.pm.safe, 0); eq(PMS.safeTaken(drop(s)), null); eq(s.pm.safe, 0, 'replaced: it does not count');
+    const bad = pmGame('rosalind'); bad.pm.safe = 2; assert(PMS.invalid(bad)); bad.pm.safe = 1; eq(PMS.invalid(bad), null);
   });
-  test('pm Mina: nothing for two Jobs, then more for each one of the same workday; the next day starts again; a save in the middle keeps the day', function () {
-    TIERS.forEach(function (t) { const s = pmGame('mina', null, { tier: t }), k = PB.mina.tiers[t]; eq([1, 2, 3, 4, 5].map(function () { return PMS.cleared(s, '1:0').pct; }).join(), [0, 0, k, 2 * k, 3 * k].join()); const r = again(s); eq(PMS.clearedToday(r, '1:0').next, 4 * k, 'after a reload'); eq(PMS.cleared(r, '1:1').pct, 0, 'Tuesday'); });
+  test('pm Mina: nothing for three Jobs, then more for each one of the same workday; the next day starts again; a save in the middle keeps the day', function () {
+    TIERS.forEach(function (t) { const s = pmGame('mina', null, { tier: t }), k = PB.mina.tiers[t]; eq([1, 2, 3, 4, 5].map(function () { return PMS.cleared(s, '1:0').pct; }).join(), [0, 0, 0, k, 2 * k].join()); const r = again(s); eq(PMS.clearedToday(r, '1:0').next, 3 * k, 'after a reload'); eq(PMS.cleared(r, '1:1').pct, 0, 'Tuesday'); });
     eq(PMS.cleared(drop(pmGame('mina')), '1:0'), null); eq(PMS.cleared(pmGame('dana'), '1:0'), null);
-    const clear = function (pm) { const s = pmGame(pm); let sum = 0; for (let i = 0; i < 4; i++) { const j = site(s, 'activation', 1, .0001)[0]; const p = j.passings; for (let k = 0; k < 4; k++) E.advance(s, 20); eq(j.stage, 'cleared'); sum += p; } return s; };
-    const m = clear('mina').jobs.filter(function (j) { return j.stage === 'cleared'; }); eq(m.filter(function (j) { return j.jackpot; }).length, 2, 'the third and the fourth');
+    const clear = function (pm) { const s = pmGame(pm); let sum = 0; for (let i = 0; i < 5; i++) { const j = site(s, 'activation', 1, .0001)[0]; const p = j.passings; for (let k = 0; k < 4; k++) E.advance(s, 20); eq(j.stage, 'cleared'); sum += p; } return s; };
+    const m = clear('mina').jobs.filter(function (j) { return j.stage === 'cleared'; }); eq(m.filter(function (j) { return j.jackpot; }).length, 2, 'the fourth and the fifth');
   });
   // Vic's issue, won by a certain roll.
   function wonRisky(pm, seed) { const s = pmGame(pm, null, { seed: seed }); firstIssue(s); const k = s.issue.options.findIndex(function (o) { return o.kind === 'risky'; }); s.issue.options[k].chance = 1; const r = E.resolveIssue(s, k, 0); return { s: s, r: r }; }
@@ -9310,6 +9310,9 @@
   });
   test('pm Peg: free rerolls each month by tier, none carried over, and the count is in the save', function () {
     TIERS.forEach(function (t) { const s = pmGame('peg', null, { tier: t }), n = PB.peg.tiers[t]; eq(PMS.rerolls(s, '1:0'), n); PMS.reroll(s, '1:0'); eq(PMS.rerolls(again(s), '1:0'), n - 1); eq(PMS.rerolls(s, '1:1'), n, 'the next month'); eq(PMS.rerolls(drop(s), '1:1'), 0); });
+    const draft = function (n) { const s = pmGame('peg', null, { tier: 'S', seed: n }); for (let i = 0; i < 40000 && s.phase !== 'draft'; i++) { if (s.phase === 'friday') E.endWeek(s); else if (s.phase === 'running' && !s.issue) E.advance(s, 1000); else if (s.issue) E.resolveIssue(s, 0, 0); else if (s.phase === 'opening') E.pickOpening(s, 0); else if (s.phase === 'ready') E.startWeek(s, 0); else break; } return s; };
+    const up = function (s) { return s.draft.offered.filter(function (c) { return c.up; }).length; }, s = draft(3); eq(s.phase, 'draft'); s.draft.free = 0;
+    eq(E.rerollDraft(s).free, true); assert(up(s) > 0, 'the first comes a tier higher'); assert(s.draft.offered.every(function (c) { return c.rarity !== null; }), 'an S card stays S'); eq(E.rerollDraft(s).free, true); eq(up(s), 0, 'the second is a plain one');
   });
   test('pm favorites: with its PM each ability has its own number, card or no card; the others keep theirs', function () {
     const n = pmGame(null), AB = E.abilities, want = { hank: ['spare-crew', 'days'], priya: ['forecast', 'days'], rosalind: ['pre-submittal-meeting', 'pay'], mina: ['re-splice', 'pct'], vic: ['second-look', 'every'], peg: ['rollback', 'every'] };

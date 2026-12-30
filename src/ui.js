@@ -2653,7 +2653,7 @@
       const full = state.equipped.length >= maxPerks, phone = isPhone();
       const cost = state.config.rerolls.upgradeCost, tiers = E.upgradeTiers(state), free = E.freeLeft(state);
       // Design Lead's free rerolls go first (FREE and how many are left, in green), then Peg's of the month (26.1); then the paid reroll, as before.
-      const rerollNote = free && !state.draft.free ? 'Free reroll (' + PMS.get('peg').sign.name + '): replaces the offers. ' + free + ' left this month; unused ones are lost when it ends.' : free ? 'Free reroll (Design Lead): replaces the offers. ' + free + ' left in this draft; unused ones are lost when it ends.'
+      const rerollNote = free && !state.draft.free ? 'Free reroll (' + PMS.get('peg').sign.name + '): replaces the offers' + (E.pegFirst(state) ? ', a tier higher' : '') + '. ' + free + ' left this month; unused ones are lost when it ends.' : free ? 'Free reroll (Design Lead): replaces the offers. ' + free + ' left in this draft; unused ones are lost when it ends.'
         : state.draft.rerolled ? 'Already rerolled this draft' : state.tokens < 1 ? 'No tokens' : 'Spends 1 token; replaces the offers';
       const rerollBtn = '<button type="button" class="ghost" data-test="draft-reroll" data-reroll="1"' + (!free && (state.draft.rerolled || state.tokens < 1) ? ' disabled' : '') + ' title="' + esc(rerollNote) + '">' +
         (free ? 'Reroll · <span class="free">FREE</span><span class="ct" data-test="free-rerolls" aria-label="' + free + ' free reroll' + (free === 1 ? '' : 's') + '">' + free + '</span>' : phone ? 'Reroll · 1' : 'Reroll · 1 token') + '</button>';

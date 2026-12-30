@@ -288,6 +288,7 @@
     if (pm === 'peg') { const k = pegRerolls(state); return 'Free rerolls left this month: ' + k; }
     return null;
   }
+  function pegFirst(state) { return PMS.firstReroll(state, reserveKey(state)); }
   function pegRerolls(state) { return PMS.rerolls(state, reserveKey(state)); } // her own free ones left this month
   // Priya's Pivot Table: the next week's issue as it is planned right now: { week, stage, day (0 to 4), text }, stage null when none
   // is planned. Null without the card, or while no plan is made (never after the opening pick).
@@ -2956,7 +2957,7 @@
     effects.map(function (e) { return applyEffect(state, issue, e, win); }).forEach(function (after) { if (after) after(); });
     state.undo = undoAfter(state, issue, was); // what the ability Rollback can undo: only this issue's harm
     if (outcome.coin && outcome.coin.jobId) { const j = coinJob(state, issue); if (j) finishNow(state, [j], 'heads, finished', true); }
-    // Rosalind: every third Safe choice approves everything in Permitting, and pays for each Job.
+    // Rosalind: every second Safe choice (BALANCE) approves everything in Permitting, and pays for each Job.
     const each = outcome.kind === 'safe' ? PMS.safeTaken(state) : null;
     let approved = null;
     if (each !== null) {
@@ -4054,14 +4055,16 @@
     const discarded = (state.draft.discarded || []).concat(state.draft.offered.map(function (c) { return c.familyId; }));
     if (draftPool(state, discarded).length < count) return { ok: false, reason: free ? 'Not enough eligible cards to reroll.' : 'Not enough eligible cards to reroll; token kept.' };
     const offered = dealCards(state, count, 'reroll', discarded);
+    const pegs = free && !((state.draft.free || 0) > 0); // this draft's own free ones (Design Lead's) come first: Peg's are the month's
+    if (pegs && pegFirst(state)) offered.forEach(function (c) { if (nextRarity(c.rarity)) { c.rarity = nextRarity(c.rarity); c.up = (c.up || 0) + 1; } }); // the month's first comes a tier higher
     if (state.draft.rollover) championCard(state, offered, discarded);
     state.draft.offered = offered;
     state.draft.discarded = discarded;
     const shown = state.draft.shown || discarded.slice();
     ids(offered).forEach(function (id) { if (shown.indexOf(id) < 0) shown.push(id); });
     state.draft.shown = shown;
-    if ((state.draft.free || 0) > 0) state.draft.free -= 1; // this draft's own first: Peg's are the month's
-    else if (free) PMS.reroll(state, reserveKey(state));
+    if (pegs) PMS.reroll(state, reserveKey(state));
+    else if (free) state.draft.free -= 1;
     else { state.draft.rerolled = true; state.tokens -= 1; }
     stats.onPerk(state, state.week, free ? { a: 'reroll', free: true } : { a: 'reroll' });
     return { ok: true, free: free };
@@ -5107,7 +5110,7 @@
     standStill: standStill, goOn: goOn, standing: standing,
     // Build 16: the ten end rewards
     RESERVED: RESERVED, endsSeed: endsSeed, newCardReserve: newCardReserve, maxTokens: maxTokens, draftCount: draftCount, cardValue: cardValue,
-    rarityWeights: rarityWeights, tierUpChance: tierUpChance, freeRerolls: freeRerolls, pegRerolls: pegRerolls, cityHallThreshold: cityHallThreshold, upgradeTiers: upgradeTiers,
+    rarityWeights: rarityWeights, tierUpChance: tierUpChance, freeRerolls: freeRerolls, pegRerolls: pegRerolls, pegFirst: pegFirst, cityHallThreshold: cityHallThreshold, upgradeTiers: upgradeTiers,
     upgradedRarity: upgradedRarity, reservesLeft: reservesLeft, reservedOffer: reservedOffer, reserveCard: reserveCard
   };
 });

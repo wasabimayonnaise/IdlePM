@@ -25,19 +25,19 @@
     // the streak goes up to tiers %, `step` % for each click within `seconds`; automatic clicks lose `robots` %; Escalate recharges in `escalate` weeks
     jules: { tiers: { C: 30, B: 45, A: 60, S: 80 }, step: 3, seconds: 2, robots: 25, escalate: 8 },
     // own clicks in Construction also hit the next working Job, at tiers % strength; Spare Crew stays `crew` workdays
-    hank: { tiers: { C: 50, B: 70, A: 85, S: 100 }, crew: 3 },
+    hank: { tiers: { C: 40, B: 55, A: 70, S: 85 }, crew: 3 },
     // the work an issue adds is tiers % smaller; Forecast lasts `forecast` workdays
     priya: { tiers: { C: 25, B: 40, A: 60, S: 80 }, forecast: 15 },
     // every `each`th Safe choice approves everything in Permitting and pays tiers a Job; Pre-Submittal Meeting pays `meeting`
-    rosalind: { tiers: { C: 25, B: 50, A: 75, S: 100 }, each: 3, meeting: 250 },
+    rosalind: { tiers: { C: 100, B: 200, A: 300, S: 400 }, each: 2, meeting: 250 },
     // from the `from`th Job cleared on a workday each pays tiers % more than the one before; Re-Splice adds `resplice` %
-    mina: { tiers: { C: 10, B: 15, A: 20, S: 25 }, from: 3, resplice: 75 },
+    mina: { tiers: { C: 15, B: 20, A: 25, S: 30 }, from: 4, resplice: 75 },
     // heads pays tiers times the issue's bonus; Safe costs `safe` times as much; Second Look recharges in `look` weeks
     vic: { tiers: { C: 3, B: 4, A: 5, S: 6 }, safe: 2, look: 8 },
     // the bank earns tiers % at a month's close, `most` at the most; abilities cost `less` % less
-    gordon: { tiers: { C: 7, B: 9, A: 12, S: 15 }, most: 750, less: 20 },
-    // tiers free rerolls a month; Rollback recharges in `rollback` weeks
-    peg: { tiers: { C: 2, B: 3, A: 4, S: 5 }, rollback: 8 }
+    gordon: { tiers: { C: 9, B: 12, A: 15, S: 18 }, most: 1000, less: 20 },
+    // tiers free rerolls a month, the first with its cards a tier higher; Rollback recharges in `rollback` weeks
+    peg: { tiers: { C: 1, B: 2, A: 3, S: 4 }, rollback: 8 }
   };
   const TARGETS = { hank: 14, priya: 1, rosalind: 8, vic: 3, mina: 6, gordon: 10000, peg: 3 };
   // What a year counts for a PM's Signature Move (27.0; record.js, `move`), where nothing counted it yet: housings built in the year,
@@ -72,7 +72,7 @@
       fav: { ability: 'second-look', key: 'every', does: 'Turns a lost Risky roll into a win. Recharges in {new} weeks, not {old}.' }, down: 'Safe costs ' + (V.safe === 2 ? 'double' : V.safe + ' times as much') + '.', unlock: { kind: 'risky', target: TARGETS.vic, text: 'Win ' + TARGETS.vic + ' Risky rolls in a row.' } },
     { id: 'gordon', first: 'Gordon', name: 'Gordon Pruitt', role: 'The Bean Counter', sign: { name: 'Compound Interest', unit: '%', text: 'At each month close, unspent bonus earns {v}% interest, up to ' + n(G.most) + '.' },
       fav: { ability: 'all', key: 'price', does: 'They cost ' + G.less + '% less.', one: 'Costs ' + G.less + '% less.' }, unlock: { kind: 'bank', target: TARGETS.gordon, text: 'Have ' + n(TARGETS.gordon) + ' bonus passings banked at once.' } },
-    { id: 'peg', first: 'Peg', name: 'Margaret "Peg" Holloway', role: 'The Veteran', sign: { name: 'Seen It All', unit: '', text: 'Keep one perk from last year (Year 1: a second opening pick instead). Free rerolls each month: {v}.' },
+    { id: 'peg', first: 'Peg', name: 'Margaret "Peg" Holloway', role: 'The Veteran', sign: { name: 'Seen It All', unit: '', text: 'Keep one perk from last year (Year 1: a second opening pick instead). Free rerolls each month: {v}; the first comes a tier higher.' },
       fav: { ability: 'rollback', key: 'every', does: 'Undoes everything bad the last issue did. Recharges in {new} weeks, not {old}.' }, unlock: { kind: 'years', target: TARGETS.peg, text: 'Pass ' + TARGETS.peg + ' years in one Project.' } }
   ];
   const BY_ID = {};
@@ -196,6 +196,8 @@
   }
   // Peg: the free rerolls left in this month (its key), and one used.
   function rerolls(state, key) { return holds(state, 'peg') ? Math.max(0, top(state) - (state.pm.rerolls.key === key ? state.pm.rerolls.n : 0)) : 0; }
+  // The month's first one deals its cards a tier higher.
+  function firstReroll(state, key) { return holds(state, 'peg') && !(state.pm.rerolls.key === key && state.pm.rerolls.n); }
   function reroll(state, key) { const r = state.pm.rerolls; if (r.key !== key) { r.key = key; r.n = 0; } r.n++; }
   // The perks she can keep one of: what was in the hand as the year ended, without her own card.
   function keepable(state) { return state.pm && state.pm.id === 'peg' ? state.equipped.filter(function (c) { return !card(c.familyId); }) : []; }
@@ -232,6 +234,6 @@
   return { BALANCE: BALANCE, TARGETS: TARGETS, MOVES: MOVES, LIST: LIST, IDS: IDS, get: get, favors: favors, nameOf: nameOf, card: card, cardId: cardId, signText: signText, tierText: tierText,
     create: create, inHand: inHand, ability: ability, ownClicks: ownClicks, robotClicks: robotClicks, streak: streak, clicked: clicked, tick: tick,
     echo: echo, issueShare: issueShare, safeTaken: safeTaken, safeCount: safeCount, cleared: cleared, clearedToday: clearedToday, coin: coin, safeCost: safeCost, interest: interest,
-    rerolls: rerolls, reroll: reroll, keepable: keepable, kept: kept,
+    firstReroll: firstReroll, rerolls: rerolls, reroll: reroll, keepable: keepable, kept: kept,
     startYear: startYear, upgraded: upgraded, replaced: replaced, invalid: invalid };
 });
