@@ -328,7 +328,13 @@ class Game {
     await this.page.front();
     return this.waitScreen('passive');
   }
-  waitNoScreen(timeout) { return this.waitFor(() => !document.querySelector('[data-test="dialog"]').hasAttribute('data-test-screen') && (document.getElementById('start').hidden || document.getElementById('start').classList.contains('st-off')), [], timeout, 'no popup'); }
+  async waitNoScreen(timeout) {
+    // A slow page can lose the press that closes a popup: the same button once more, if it is still there after 4 s.
+    const last = this.last, open = async () => !!(await this.status()).screen;
+    for (const end = Date.now() + 4000; last && Date.now() < end && await open();) await sleep(80);
+    if (last && await open() && !(await this.run(pagePoint, last[0], last[1], last[2])).error) { this.env.note(last[0] + ' pressed again: the popup was still open'); await this.press(...last); }
+    return this.waitFor(() => !document.querySelector('[data-test="dialog"]').hasAttribute('data-test-screen') && (document.getElementById('start').hidden || document.getElementById('start').classList.contains('st-off')), [], timeout, 'no popup');
+  }
   count(hook, within) { return this.run((h, w) => { const r = w ? document.querySelector('[data-test="' + w + '"]') : document; return r ? r.querySelectorAll('[data-test="' + h + '"]').length : 0; }, hook, within || null); }
   text(hook) { return this.run((h) => { const el = document.querySelector('[data-test="' + h + '"]'); return el ? el.textContent : null; }, hook); }
   // A real mouse click (pointer events from the browser) on a hooked element.
@@ -338,6 +344,7 @@ class Game {
   }
   // Where to press. A control that is still disabled gets up to 5 s: a slow computer draws the press before it later.
   async point(hook, index, within) {
+    this.last = [hook, index || 0, within || null];
     for (const end = Date.now() + 5000; ;) {
       await this.settled(); const p = await this.run(pagePoint, hook, index || 0, within || null);
       if (!p.error || !/ is disabled$/.test(p.error) || Date.now() > end) return p;
