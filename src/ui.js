@@ -236,15 +236,16 @@
   });
 
   // ---------- the PM on the board (26.0) ----------
-  // The portrait shows "go" when an ability is fired, "win" for a month met or an Escalation beaten, "lose" for a month missed, and
+  // The portrait shows "go" when an ability is fired and as a Monday of Dana's card starts (after a month's result, if one shows), "win" for a month met or an Escalation beaten, "lose" for a month missed, and
   // is calm otherwise. A pose holds for its time on a board the player can see: under a popup it waits.
   const POSE_MS = { go: 1500, win: 2600, lose: 2600 };
-  let pmPose = 'calm', pmPoseLeft = 0, pmPoseAt = 0, pmMonths = null, pmShown = '';
+  let pmPose = 'calm', pmPoseLeft = 0, pmPoseAt = 0, pmMonths = null, pmShown = '', pmWeek = '', pmMonday = false;
   function pmReact(pose) { if (!state || !state.pm) return; pmPose = pose; pmPoseLeft = POSE_MS[pose]; pmPoseAt = Date.now(); renderPm(); }
   function renderPm() {
     placePm();
     const pm = state.pm, now = Date.now(), closed = state.monthResults.length;
-    if (!pmMonths || pmMonths.state !== state) { pmPose = 'calm'; pmPoseLeft = 0; }
+    const week = state.phase === 'running' ? state.year + ':' + state.week : '';
+    if (!pmMonths || pmMonths.state !== state) { pmPose = 'calm'; pmPoseLeft = 0; pmWeek = week; pmMonday = false; }
     else if (closed > pmMonths.n) { pmMonths.n = closed; pmReact(state.monthResults[closed - 1].met ? 'win' : 'lose'); return; }
     pmMonths = { state: state, n: closed };
     if (pmBox.hidden !== !pm) { pmBox.hidden = !pm; $('hud').toggleAttribute('data-pm', !!pm); }
@@ -254,6 +255,9 @@
       pmPoseAt = now;
       if (pmPoseLeft <= 0) pmPose = 'calm';
     }
+    if (week && week !== pmWeek) { pmWeek = week; pmMonday = pm.id === 'dana' && !!PMS.inHand(state); }
+    if (pmMonday && state.simMs >= E.weekMs(state) / 5) pmMonday = false;
+    if (pmMonday && pmPose === 'calm') { pmMonday = false; pmReact('go'); return; }
     if (pmShown !== pm.id) {
       pmShown = pm.id;
       $('h-pm-pic').innerHTML = PA.portrait(pm.id, pmPose);

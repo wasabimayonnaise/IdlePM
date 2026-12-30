@@ -16,12 +16,12 @@
   'use strict';
 
   const BALANCE = {
-    // the bottleneck works tiers % faster; every ability recharges in `every` weeks
-    dana: { tiers: { C: 2, B: 3, A: 4, S: 5 }, every: 10 },
+    // on Mondays the bottleneck works tiers % faster; every ability recharges in `every` weeks
+    dana: { tiers: { C: 10, B: 15, A: 20, S: 25 }, every: 10 },
     // automatic clicks are worth tiers % more; Dot clicks `dot` times a second; own clicks lose `own` %; Redesign adds `redesign` %
     theo: { tiers: { C: 100, B: 150, A: 200, S: 300 }, dot: 0.5, own: 25, redesign: 80 },
     // the streak goes up to tiers %, `step` % for each click within `seconds`; automatic clicks lose `robots` %; Escalate recharges in `escalate` weeks
-    jules: { tiers: { C: 16, B: 24, A: 32, S: 40 }, step: 4, seconds: 2, robots: 25, escalate: 8 }
+    jules: { tiers: { C: 30, B: 45, A: 60, S: 80 }, step: 3, seconds: 2, robots: 25, escalate: 8 }
   };
   const TARGETS = { hank: 14, priya: 1, rosalind: 8, vic: 3, mina: 6, gordon: 10000, peg: 3 };
   const D = BALANCE.dana, T = BALANCE.theo, J = BALANCE.jules;
@@ -31,7 +31,7 @@
   // (the favorite one), down (the downside), unlock: { kind (what the permanent record counts: record.js, most), target, text }.
   // The seven with an unlock can't be played before 26.1.
   const LIST = [
-    { id: 'dana', first: 'Dana', name: 'Dana Whitfield', role: 'The Generalist', sign: { name: 'All Hands', text: 'Whichever milestone is the bottleneck works {v}% faster.' },
+    { id: 'dana', first: 'Dana', name: 'Dana Whitfield', role: 'The Generalist', sign: { name: 'All Hands', text: 'Every Monday, whichever milestone is the bottleneck works {v}% faster.' },
       ability: 'Every ability recharges in ' + D.every + ' weeks, not 12.' },
     { id: 'theo', first: 'Theo', name: 'Theo Marchetti', role: 'The CAD Jockey', sign: { name: 'Macros', text: 'Dot clicks the oldest Design Job ' + (T.dot === 1 ? 'once' : T.dot + ' times') + ' a second from the start. Automatic clicks are worth {v}% more.' },
       ability: 'Redesign adds ' + T.redesign + '% passings, not 65%.', down: 'Your own clicks are worth ' + T.own + '% less.' },
@@ -63,7 +63,7 @@
   // ---------- the signature cards, in the engine's card format (config.js) ----------
   // everyStage: the effect acts on every milestone (each one it holds for), not on the card's own: it has none.
   const EFFECTS = {
-    dana: [{ hook: 'speed', type: 'speedPct', value: 'v', everyStage: true, if: { bottleneck: true } }],
+    dana: [{ hook: 'speed', type: 'speedPct', value: 'v', everyStage: true, if: { bottleneck: true, weekday: 0 } }],
     theo: [{ hook: 'auto', type: 'autoRate', value: T.dot, stage: 'design' }],
     jules: []
   };

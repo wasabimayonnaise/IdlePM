@@ -9137,7 +9137,15 @@
     eq(N.value(none, 'redesign', 'pct'), 65); eq(N.value(game('theo'), 'redesign', 'pct'), 80); eq(N.value(drop(game('theo')), 'redesign', 'pct'), 80); eq(N.value(game('dana'), 'redesign', 'pct'), 65);
     const node = PM.engine.abilities.LIST.find(function (a) { return a.id === 'redesign'; }).node; eq(PM.tree.cost(game('theo'), node), PM.tree.cost(none, node));
   });
-  test('pm Dana: the bottleneck, and only the bottleneck, works faster by its tier; nothing without the card', function () {
+  test('pm Dana: on Mondays only, all day, it follows the bottleneck, and the card says ON; nothing without the card', function () {
+    const s = pmGame('dana', null, { tier: 'S' }), day = E.weekMs(s) / 5, sum = function (st) { return E.cardSum(s, 'speed', 'speedPct', st); };
+    [[0, true], [day / 2, true], [day - 1, true], [day, false], [day * 2.5, false], [day * 4.9, false]].forEach(function (x) {
+      s.simMs = x[0]; const at = E.bottleneck(s); assert(at, 'a bottleneck'); eq(sum(at), x[1] ? PB.dana.tiers.S : 0, 'at ' + x[0]); eq(!!E.cardStatus(s, sigOf(s)), x[1], 'ON at ' + x[0]);
+    });
+    s.simMs = day / 2; const first = E.bottleneck(s), other = s.config.stages.find(function (st) { return st.id !== first; }).id;
+    s.jobs = s.jobs.filter(function (j) { return j.stage !== first; }); eq(sum(first), 0, 'no longer the bottleneck'); const now = E.bottleneck(s); eq(s.config.stages.filter(function (st) { return sum(st.id) > 0; }).map(function (st) { return st.id; }).join(), now || '', 'it moved along, ' + other);
+  });
+  test('pm Dana: on a Monday the bottleneck, and only the bottleneck, works faster by its tier; nothing without the card', function () {
     const s = pmGame('dana'), at = E.bottleneck(s); assert(at, 'there is a bottleneck'); const plain = drop(clone(s));
     ['C', 'B', 'A', 'S'].forEach(function (t) { setTier(s, t); s.config.stages.forEach(function (st) { const j = s.jobs[0]; eq(+(E.speedBonus(s, j, st.id) - E.speedBonus(plain, j, st.id)).toFixed(6), st.id === at ? PB.dana.tiers[t] : 0, t + ' ' + st.id); }); });
   });
@@ -9206,7 +9214,7 @@
   });
   test('pm: the text of a signature card names its tier\'s number and its downside', function () {
     const s = pmGame('theo', null, { tier: 'A' }), d = E.describeCard(s, sigOf(s)); assert(d.effect.indexOf(PB.theo.tiers.A + '% more') > 0 && /(once|times) a second/.test(d.effect) && d.effect.indexOf(PB.theo.own + '% less') > 0, d.effect); eq(d.category, 'signature'); eq(d.name, 'Macros');
-    eq(E.describeCard(pmGame('dana', null, { tier: 'S' }), { familyId: 'pm-dana', rarity: 'S' }).effect, 'Whichever milestone is the bottleneck works ' + PB.dana.tiers.S + '% faster.'); assert(PMS.signText('jules', 'S').indexOf('up to ' + PB.jules.tiers.S + '%') > 0); eq(PM.statsui.cardName(PM.config, 'pm-dana', 'B').indexOf('All Hands'), 0);
+    eq(E.describeCard(pmGame('dana', null, { tier: 'S' }), { familyId: 'pm-dana', rarity: 'S' }).effect, 'Every Monday, whichever milestone is the bottleneck works ' + PB.dana.tiers.S + '% faster.'); assert(PMS.signText('jules', 'S').indexOf('up to ' + PB.jules.tiers.S + '%') > 0); eq(PM.statsui.cardName(PM.config, 'pm-dana', 'B').indexOf('All Hands'), 0);
     const banned = /\b(tap|amplifier|splitter|node|terminator|plant map|span|stage|milestone credit)\b/i; PMS.LIST.forEach(function (p) { [p.sign.text, p.ability, p.down || '', p.unlock ? p.unlock.text : ''].forEach(function (x) { assert(!banned.test(x), p.id + ': ' + x); assert(!/—|\.\.\./.test(x), x); }); });
   });
   test('pm: saves: a run from before 26.0 has no PM and is otherwise as it was; a wrong PM or card is refused; the history and the record name the PM', function () {
@@ -9235,11 +9243,14 @@
     [REC.merge(a, b), REC.merge(b, a)].forEach(function (m) { eq(REC.news(m, 'w2').length, 0, 'mentioned anywhere is mentioned'); eq(m.pms.hank.at, iso(T0)); }); eq(REC.section(REC.empty()).pms, undefined, 'left out while there is none');
   });
   test('pm balance numbers: as in design/projects-and-pms.md, section 8', function () {
-    eq(JSON.stringify(PB), JSON.stringify({ dana: { tiers: { C: 2, B: 3, A: 4, S: 5 }, every: 10 }, theo: { tiers: { C: 100, B: 150, A: 200, S: 300 }, dot: 0.5, own: 25, redesign: 80 },
-      jules: { tiers: { C: 16, B: 24, A: 32, S: 40 }, step: 4, seconds: 2, robots: 25, escalate: 8 } }));
+    eq(JSON.stringify(PB), JSON.stringify({ dana: { tiers: { C: 10, B: 15, A: 20, S: 25 }, every: 10 }, theo: { tiers: { C: 100, B: 150, A: 200, S: 300 }, dot: 0.5, own: 25, redesign: 80 },
+      jules: { tiers: { C: 30, B: 45, A: 60, S: 80 }, step: 3, seconds: 2, robots: 25, escalate: 8 } }));
   });
   test('pm balance: every tier is clearly better than the one before, by a fifth or more', function () {
     Object.keys(PB).forEach(function (id) { const t = PB[id].tiers; TIERS.slice(1).forEach(function (k, i) { assert(t[k] >= t[TIERS[i]] * 1.2, id + ' ' + k); }); });
+  });
+  test('pm balance: a signature card can be felt: Dana\'s at least 8%, Jules\' at least 24% in steps of 3%', function () {
+    assert(PB.dana.tiers.C >= 8); assert(PB.jules.tiers.C >= 24); eq(PB.jules.step, 3);
   });
   test('portraits: all ten PMs, the robots and the dice, each with its four poses, hidden from screen readers', function () {
     const A = PM.pmart; eq(PMS.LIST.every(function (p) { return A.ART[p.id]; }), true); eq(A.MOODS.join(), 'calm,win,lose,go');

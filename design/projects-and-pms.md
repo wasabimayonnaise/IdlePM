@@ -51,6 +51,7 @@ Choosing a PM is optional. **No PM is exactly today's game**, and the balance ta
 - Jules with a player who clicks less and less ("automation first"): not below No PM, and at most 25 points above.
 - Nobody wins all three years on more than 88% of the seeds.
 - Raw passings are reported, but are no aim: 1% more of them can win many more years.
+- **A signature card must be noticeable in play.** If a bonus is too strong, make it happen less often instead of making it tiny. Dana's C tier is never below 8%, Jules' never below 24% with 3% a click.
 
 Each PM has a **signature card** (it bends a rule) and a **favorite ability** (it works better for them, but must still be bought).
 
@@ -65,9 +66,9 @@ Each PM has a **signature card** (it bends a rule) and a **favorite ability** (i
 
 | PM | Signature card *(Balance)* | Favorite ability *(Balance)* | Downside |
 | --- | --- | --- | --- |
-| Dana Whitfield, The Generalist | All Hands: whichever milestone is the bottleneck works 2 / 3 / 4 / 5% faster | All abilities recharge in 10 weeks, not 12 | |
+| Dana Whitfield, The Generalist | All Hands: every Monday, whichever milestone is the bottleneck works 10 / 15 / 20 / 25% faster | All abilities recharge in 10 weeks, not 12 | |
 | Theo Marchetti, The CAD Jockey | Macros: Dot clicks the oldest Design Job 0.5 times a second from the start; automatic clicks are worth 100 / 150 / 200 / 300% more | Redesign adds 80%, not 65% | Own clicks, held ones too, are worth 25% less |
-| Jules Ferreira, The Follow-Up Machine | Just Checking In: each click within 2 seconds of the last makes the next 4% stronger, up to 16 / 24 / 32 / 40% | Escalate recharges in 8 weeks, not 12 | Automatic clicks are worth 25% less |
+| Jules Ferreira, The Follow-Up Machine | Just Checking In: each click within 2 seconds of the last makes the next 3% stronger, up to 30 / 45 / 60 / 80% | Escalate recharges in 8 weeks, not 12 | Automatic clicks are worth 25% less |
 | Hank Delacroix, The Field Walker | Clicking a Construction Job also hits the next one | Spare Crew stays a day longer | |
 | Priya Venkataraman, The Spreadsheet Wizard | Sees which milestone the next issue will hit, and when | Forecast lasts 3 weeks | |
 | Rosalind Okonkwo, The Permit Whisperer | Every third Safe choice approves everything in Permitting | Pre-Submittal Meeting pays more | |
@@ -232,10 +233,10 @@ Section 2's step 3, and section 3 for Dana, Theo and Jules. **The other seven co
 **The game**
 - A run has `pm` (an id, or null). With a PM the game state has `pm: { id, tier, streak }`. With no PM it has nothing at all, so its years are the same as 25.0's to the last number.
 - A run's PM numbers come from the release, like an ability's, not from the save.
-- **Dana** uses the bottleneck of the game's own badge. With no bottleneck, her card does nothing.
+- **Dana** uses the bottleneck of the game's own badge and follows it all Monday. With no bottleneck, and from Tuesday to Friday, her card does nothing. While it works, the bottleneck's head shows the bonus beside its slots and the card in the hand says ON. Her portrait shows "go" as each Monday starts, after a month's result if one is showing.
 - **Theo:** Dot's clicks are added to what the Design auto-clicker and cards already do.
 - **What a click is worth** applies to work time and an Escalation's HP. Reworks, a Golden Job's multiplier and the "Bring in a Job" pad count clicks one by one.
-- **Jules' streak:** a first click starts it and adds nothing. The next one within 2 seconds is worth the usual, the third 4% more, and so on, up to the tier's limit. It counts across Jobs and milestones. Hits on a Rework and on the pad are clicks by hand too, so they raise it, though they get nothing from it. Held clicks get the bonus and keep it alive, but neither start nor raise it.
+- **Jules' streak:** a first click starts it and adds nothing. The next one within 2 seconds is worth the usual, the third 3% more, and so on, up to the tier's limit. It counts across Jobs and milestones. Hits on a Rework and on the pad are clicks by hand too, so they raise it, though they get nothing from it. Held clicks get the bonus and keep it alive, but neither start nor raise it.
 - The 2 seconds are real ones at every speed, and stand still in a pause, a popup, a report and an ability's effect, and while the board can't be seen (the phone's perk sheet, another tab). The streak is saved with the run. It is gone when a year starts and when the card is replaced.
 
 **Choosing**
