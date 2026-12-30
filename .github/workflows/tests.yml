@@ -11,18 +11,8 @@ concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  unit:
-    name: Unit tests and migration checks
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with: { node-version: 26.15.0 }
-      - run: node tests/ci/unit.js
   same-as-25:
-    name: No PM against 25.0 (${{ matrix.part }})
+    name: Unit tests, saves, No PM against 25.0 (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -33,7 +23,10 @@ jobs:
         with: { persist-credentials: false, fetch-depth: 0 }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 26.15.0 }
-      - run: node tests/compare-release.js --shard=${{ matrix.part }}/2 --jobs=4
+      - if: matrix.part == 1
+        run: node tests/ci/unit.js
+      - if: always()
+        run: node tests/compare-release.js --shard=${{ matrix.part }}/2 --jobs=4
   flows:
     name: ${{ matrix.browser }} ${{ matrix.part }}
     runs-on: ubuntu-latest
@@ -42,11 +35,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { browser: firefox, part: 1/5 }
-          - { browser: firefox, part: 2/5 }
-          - { browser: firefox, part: 3/5 }
-          - { browser: firefox, part: 4/5 }
-          - { browser: firefox, part: 5/5 }
+          - { browser: firefox, part: 1/6 }
+          - { browser: firefox, part: 2/6 }
+          - { browser: firefox, part: 3/6 }
+          - { browser: firefox, part: 4/6 }
+          - { browser: firefox, part: 5/6 }
+          - { browser: firefox, part: 6/6 }
           - { browser: chrome, part: 1/4 }
           - { browser: chrome, part: 2/4 }
           - { browser: chrome, part: 3/4 }

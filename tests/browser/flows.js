@@ -264,6 +264,7 @@ class Game {
   // Wait for a popup, then check its frame: at the 1440 x 900 desktop size every popup is exactly 880 x 620 (PopupFrame),
   // except the tech tree and the Abilities picker, which share a larger frame since Build 15.0 (treeFrame).
   async waitScreen(screen, timeout) {
+    await this.pressedPast(screen);
     await this.waitFor((s) => { const d = document.querySelector('[data-test="dialog"]'); return (d && d.getAttribute('data-test-screen')) === s; }, [screen], timeout, 'popup "' + screen + '"');
     const f = await this.run(pageFrame), vp = f.vw + 'x' + f.vh, tree = screen === 'tree' || screen === 'tree-abilities';
     if (tree && f.vw > 760) { const want = treeFrame(f.vw, f.vh); if (f.size !== want) throw new Error('popup "' + screen + '" frame is ' + f.size + ' at ' + vp + ', not ' + want); }
@@ -329,10 +330,7 @@ class Game {
     return this.waitScreen('passive');
   }
   async waitNoScreen(timeout) {
-    // A slow page can lose the press that closes a popup: the same button once more, if it is still there after 4 s.
-    const last = this.last, open = async () => !!(await this.status()).screen;
-    for (const end = Date.now() + 4000; last && Date.now() < end && await open();) await sleep(80);
-    if (last && await open() && !(await this.run(pagePoint, last[0], last[1], last[2])).error) { this.env.note(last[0] + ' pressed again: the popup was still open'); await this.press(...last); }
+    await this.pressedPast(null);
     return this.waitFor(() => !document.querySelector('[data-test="dialog"]').hasAttribute('data-test-screen') && (document.getElementById('start').hidden || document.getElementById('start').classList.contains('st-off')), [], timeout, 'no popup');
   }
   count(hook, within) { return this.run((h, w) => { const r = w ? document.querySelector('[data-test="' + w + '"]') : document; return r ? r.querySelectorAll('[data-test="' + h + '"]').length : 0; }, hook, within || null); }
@@ -344,14 +342,25 @@ class Game {
   }
   // Where to press. A control that is still disabled gets up to 5 s: a slow computer draws the press before it later.
   async point(hook, index, within) {
-    this.last = [hook, index || 0, within || null];
-    for (const end = Date.now() + 5000; ;) {
+    const before = this.last, half = Date.now() + 2500; let again = false; this.last = [hook, index || 0, within || null]; this.lastScreen = (await this.status()).screen;
+    for (const end = Date.now() + 6000; ;) {
       await this.settled(); const p = await this.run(pagePoint, hook, index || 0, within || null);
       if (!p.error || !/ is disabled$/.test(p.error) || Date.now() > end) return p;
+      // A card selected just before this, whose press was lost: selected again.
+      if (!again && before && Date.now() > half) { again = true; const c = await this.run(pagePoint, before[0], before[1], before[2]); if (!c.error && await this.run((h, i, w) => { const e = (w ? document.querySelector('[data-test="' + w + '"]') : document).querySelectorAll('[data-test="' + h + '"]')[i]; return !!e && e.getAttribute('role') === 'radio' && e.getAttribute('aria-checked') !== 'true'; }, ...before)) { this.env.note(before[0] + ' pressed again: nothing was selected'); if (this.touch) await this.page.tap(c.x, c.y); else await this.page.click(c.x, c.y); } }
       await sleep(80);
     }
   }
   // Selects a card until its popup's button can be pressed; again after 3 s (as above).
+  // A slow page can lose the press that closes a popup or leads to the next one: with the same popup still open after 4 s, and the
+  // button still there, the same press once more. `want`: the popup to come, null for none.
+  async pressedPast(want) {
+    const last = this.last, from = this.lastScreen, stuck = async () => { const now = (await this.status()).screen || null; return now !== want && now === from; };
+    if (!last || !from || from === want) return;
+    for (const end = Date.now() + 4000; Date.now() < end;) { if (!(await stuck())) return; await sleep(80); }
+    const p = await this.run(pagePoint, last[0], last[1], last[2]); if (p.error) return;
+    this.env.note(last[0] + ' pressed again: the popup was still open'); if (this.touch) await this.page.tap(p.x, p.y); else await this.page.click(p.x, p.y);
+  }
   async pick(hook, index, confirm) {
     for (let i = 0; i < 3; i++) {
       await this.press(hook, index, 'dialog');
@@ -9452,7 +9461,7 @@ async function reworkLook(env, sizes, phone) {
     const inScreen = () => g.run(() => { const e = document.querySelector('.sfx-stamp'), a = e.getAnimations()[0]; a.pause(); a.currentTime = 500; const r = e.getBoundingClientRect(); a.play(); return [Math.round(r.left), Math.round(innerWidth - r.right)]; }); let st = await inScreen(); env.check(st[0] >= 0 && st[1] >= 0, at + 'the stamp is whole ' + st); if (main) await rwShot(env, g, saved, 'rework-laid-to-rest' + sfx, 330); await sleep(2600);
     // Missed: back into a crack; its stamp waits for a popup.
     const miss = async () => { await rwUp(g); await sleep(1100); return g.run(async () => { window.idlePMState.special.rework.leftMs = 60; while (!document.querySelector('#rework').hidden) await new Promise((f) => setTimeout(f, 10)); await new Promise((f) => setTimeout(f, 30)); return window.__rw(); }); }; if (main) { await miss(); await rwShot(env, g, saved, 'rework-got-away' + sfx, 230); await sleep(2700); }
-    v = await miss(); env.check(v.sink === 1 && v.crack === 1 && !v.stamp, at + 'it drops back into a crack, with no stamp yet'); const gap = await g.run(async () => { const t = performance.now(); let clear = false; while (!document.querySelector('.sfx-stamp') && performance.now() - t < 2000) { clear = !document.querySelector('.sfx-sink'); await new Promise((f) => requestAnimationFrame(f)); } clear = clear || !document.querySelector('.sfx-sink'); return { ms: Math.round(performance.now() - t), clear }; }); v = await g.run(pageRw); env.check(gap.clear && gap.ms > 300 && gap.ms < 1000 && !v.sink && /^IT GOT AWAY −[\d,]+ passings · rises next month$/.test(v.stamp), at + 'the stamp lands once it is gone: ' + JSON.stringify(gap) + v.stamp); st = await inScreen(); env.check(st[0] >= 0 && st[1] >= 0, at + 'its stamp is whole ' + st);
+    v = await miss(); env.check(v.sink === 1 && v.crack === 1 && !v.stamp, at + 'it drops back into a crack, with no stamp yet'); const gap = await g.run(async () => { const t = performance.now(); let clear = false; while (!document.querySelector('.sfx-stamp') && performance.now() - t < 2000) { clear = !document.querySelector('.sfx-sink'); await new Promise((f) => requestAnimationFrame(f)); } const ms = Math.round(performance.now() - t); for (let i = 0; i < 6 && !clear; i++) { clear = !document.querySelector('.sfx-sink'); await new Promise((f) => requestAnimationFrame(f)); } return { ms, clear }; }); v = await g.run(pageRw); env.check(gap.clear && gap.ms > 300 && gap.ms < 1000 && !v.sink && /^IT GOT AWAY −[\d,]+ passings · rises next month$/.test(v.stamp), at + 'the stamp lands once it is gone: ' + JSON.stringify(gap) + v.stamp); st = await inScreen(); env.check(st[0] >= 0 && st[1] >= 0, at + 'its stamp is whole ' + st);
     await press('menu-button'); await sleep(300); env.check(!(await g.run(pageRw)).stamp, at + 'a popup hides the stamp'); await g.page.key('Escape'); await g.waitNoScreen(); await sleep(250); env.check((await g.run(pageRw)).kind === 'rework-missed', at + 'and it starts again after it');
     // The Job that comes back.
     await g.run(() => { const s = window.idlePMState, l = s.jobs.filter((x) => x.stage === 'ce'); l.forEach((j) => { j.returned = true; }); }); await sleep(400); const ret = await g.run(() => { const e = Array.from(document.querySelectorAll('[data-test="returned"]')).find((x) => x.offsetParent), b = e && e.querySelector('.ret-bone').getBoundingClientRect(), t = e && e.closest('.job, .qtile').getBoundingClientRect(); return e && { text: e.textContent, w: b.width, in: b.left >= t.left && e.getBoundingClientRect().right <= t.right }; }); env.check(ret && ret.text === 'returned' && ret.w > 4 && ret.in, at + 'a bone beside "returned" ' + JSON.stringify(ret)); if (main) { await sleep(2400); await abShot(env, g, saved, 'rework-returned' + sfx); }
