@@ -1,9 +1,9 @@
 // Idle PM - scripted players for balance checks and tests. Uses only the public engine API and a fake clock.
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
-  const api = factory();
+  const api = factory(isNode ? require('../src/pms.js') : root.IdlePM.pms);
   if (isNode) module.exports = api; else root.IdlePMAutoplay = api;
-})(typeof self !== 'undefined' ? self : this, function () {
+})(typeof self !== 'undefined' ? self : this, function (PMS) {
   'use strict';
 
   const THROUGHPUT = ['slots', 'speed', 'smallLane', 'kickoff', 'queueAging', 'hubStreak', 'reworkShield'];
@@ -87,6 +87,7 @@
   const RANK = { S: 4, A: 3, B: 2, C: 1 };
   function draftGood(E, s) {
     if (upgradeSignature(E, s)) return { ok: true };
+    if (s.pm && s.pm.id === 'peg') while (E.freeLeft(s) > 0 && !s.draft.offered.some(function (c) { return RANK[c.rarity] >= 3 && THROUGHPUT.indexOf(E.family(s, c.familyId).mechanic) >= 0; }) && E.rerollDraft(s).ok);
     const offers = s.draft.offered.map(function (c, i) { return { c: c, i: i, f: E.family(s, c.familyId) }; })
       .filter(function (o) { return o.f.kind !== 'fiscal' && THROUGHPUT.indexOf(o.f.mechanic) >= 0; })
       .sort(function (a, b) { return (THROUGHPUT.indexOf(a.f.mechanic) - THROUGHPUT.indexOf(b.f.mechanic)) || RANK[b.c.rarity] - RANK[a.c.rarity]; });
@@ -108,8 +109,17 @@
   function draftPassive(E, s) {
     return E.pickCard(s, 0, s.equipped.length ? s.equipped[signature(E, s) === s.equipped[0] ? 1 : 0].familyId : undefined);
   }
+  // 26.1: Peg keeps the best perk of last year first (its tier, then how much it helps, then Construction), and picks twice in Year 1.
   function openingPick(E, s, mode) {
     if (s.phase !== 'opening') return;
+    if (s.opening.keep) {
+      const by = function (c) { const f = E.family(s, c.familyId), m = THROUGHPUT.indexOf(f.mechanic); return (m < 0 ? 0 : 100) + RANK[c.rarity] * 10 + (f.stage === 'construction' ? 5 : 0) - m / 10; };
+      E.keepPerk(s, s.opening.keep.slice().sort(function (a, b) { return by(b) - by(a); })[0].familyId);
+    }
+    pickOne(E, s, mode);
+    if (s.phase === 'opening') pickOne(E, s, mode);
+  }
+  function pickOne(E, s, mode) {
     let idx = 0;
     if (mode === 'throughput') {
       idx = s.opening.offered.map(function (c, i) { return { i: i, m: E.family(s, c.familyId).mechanic, r: RANK[c.rarity] }; })
@@ -325,7 +335,9 @@
       const ab = mode === 'auto' || mode === 'auto-robots';
       if (ab || mode === 'auto-plain' || mode === 'auto-v1') {
         const robots = order.map(function (st) { return [st + '-start', T.nodes(st).find(function (n) { return n.effect.type === 'auto'; }).id]; }), have = robots.filter(function (w) { return T.owned(s, w[1]); }).length;
-        const first = ab && !abilitiesOwned(E, s) ? [wayTo(E, s, E.abilities.get(FIRST_ABILITY[order[0]]).node)] : [];
+        // 26.1: a PM's favorite first, where it is one of these five.
+        const fav = s.pm && E.abilities.get(PMS.get(s.pm.id).fav.ability), dear = !fav || FIRST_ABILITY[fav.stage] !== fav.id;
+        const first = ab && !abilitiesOwned(E, s) ? [wayTo(E, s, E.abilities.get(dear ? FIRST_ABILITY[order[0]] : fav.id).node)] : [];
         // Two in all before the ability, whichever they were: the bottleneck may have changed since the last close.
         const todo = robots.filter(function (w) { return !T.owned(s, w[1]); }), n = mode === 'auto' ? Math.max(0, 2 - have) : todo.length;
         const way = [].concat.apply([], todo.slice(0, n).concat(first, todo.slice(n))).concat(HOLD_WAY, mode === 'auto-v1' ? [] : ['construction-next-in-line']);
@@ -424,6 +436,8 @@
     automation: { rate: 4, special: 0.5, other: 0.25, find: 600, tap: OWNER.tap, holdIdle: OWNER.holdIdle },
     // 26.0: the same player who never stops tapping: with the robots at work they tap as much as before them (pm balance, for Jules).
     'by-hand': { rate: 4, special: 0.5, other: 0.25, find: 600, tap: [0.75, 0.75], holdIdle: OWNER.holdIdle },
+    // 26.1: by-hand, who clicks a Job in Construction whenever there is one to click (pm balance, for Hank).
+    field: { rate: 4, special: 0.5, other: 0.25, find: 600, tap: [0.75, 0.75], holdIdle: OWNER.holdIdle, stage: 'construction' },
     // The first version (with tree: 'auto-v1'; commit a080d86): the distracted player, click for click, who in holdIdle of the spells
     // without clicks holds a normal Job, once Steady Hand is there; never in a spell of real clicks. Whether it holds comes from
     // dice of its own, so its spells are the distracted player's.
@@ -460,8 +474,9 @@
       if (r.rest && !job) continue; // no Special Job to tap in this spell
       // Capacity Engineering stands empty and the "Bring in a Job" pad has a Job left: that first (Build 21).
       if (!job) { const pad = E.padView(s); if (pad && pad.left) { E.padClick(s, ctx.t); continue; } }
-      if (!job && r.last) { job = E.jobById(s, r.last); if (!job || job.special || !can(job)) job = null; }
-      if (!job) job = s.jobs.filter(function (j) { return !j.special && can(j); }).sort(function (a, b) { return b.passings - a.passings || (a.id < b.id ? -1 : 1); })[0];
+      const here = who.stage && s.jobs.some(function (j) { return !j.special && j.stage === who.stage && can(j); }) ? who.stage : null;
+      if (!job && r.last) { job = E.jobById(s, r.last); if (!job || job.special || !can(job) || (here && job.stage !== here)) job = null; }
+      if (!job) job = s.jobs.filter(function (j) { return !j.special && can(j) && (!here || j.stage === here); }).sort(function (a, b) { return b.passings - a.passings || (a.id < b.id ? -1 : 1); })[0];
       r.last = job && !job.special ? job.id : r.last;
       if (job) clicked(s, ctx, 'real', E.followUp(s, job.id, ctx.t, job.stage));
     }
@@ -488,7 +503,8 @@
     if (!h) {
       r.held = null;
       if (ctx.t < (r.again || 0)) return true;
-      const j = s.jobs.filter(can).sort(function (a, b) { return b.passings - a.passings || (a.id < b.id ? -1 : 1); })[0];
+      const all = s.jobs.filter(can), there = all.filter(function (j) { return j.stage === who.stage; });
+      const j = (there.length ? there : all).sort(function (a, b) { return b.passings - a.passings || (a.id < b.id ? -1 : 1); })[0];
       if (!j) return true;
       r.held = { id: j.id, stage: j.stage, from: ctx.t + rules.waitMs, owed: 1 }; r.last = j.id; r.stats = r.stats || { held: 0, presses: 0 }; r.stats.presses++;
       clicked(s, ctx, 'real', E.followUp(s, j.id, ctx.t, j.stage));
@@ -541,11 +557,12 @@
       ctx.lastHurt = choice === 2 ? win : null; ctx.hurts = [win, loss];
     }
     const label = choice === 2 ? ab.name : o[choice].label, say = iss.templateId + ' ' + iss.jobId + ' -> ' + label;
-    const r = E.resolveIssue(s, choice, ctx.t), hurts = ctx.hurts || [0, 0], id = iss.id;
+    let r = E.resolveIssue(s, choice, ctx.t); const hurts = ctx.hurts || [0, 0], id = iss.id;
     if (choice === 2 && r.ok) usedAbility(s, ctx, ab.id, 0);
     let won = !r.pending && s.lastIssueResult && s.lastIssueResult.id === id && s.lastIssueResult.outcome.success;
     if (r.pending) {
-      if (E.lossOffer(s) && hurts[1] - hurts[0] >= HURT && mayUse(opts, 'second-look', s)) { E.useLossAbility(s, ctx.t); usedAbility(s, ctx, 'second-look', 0); won = true; } else E.acceptResult(s, ctx.t);
+      if (E.lossOffer(s) && hurts[1] - hurts[0] >= HURT && mayUse(opts, 'second-look', s)) { r = E.useLossAbility(s, ctx.t); usedAbility(s, ctx, 'second-look', 0); won = true; } else if (!r.coin) { E.acceptResult(s, ctx.t); r = {}; }
+      if (r.coin) { E.flipCoin(s, ctx.t); won = true; } // Vic's coin: heads pays 3 times or more, so the flip is worth more than the win
     }
     if (choice < 2) ctx.lastHurt = choice === 0 || !o[1] ? (iss.covered ? 0 : ctx.safeHurt) : won ? hurts[0] : hurts[1];
     return say;

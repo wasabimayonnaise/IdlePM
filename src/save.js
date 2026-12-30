@@ -44,6 +44,9 @@
 // year's best moments (stats.feats: not tracked for the year under way when an older save is loaded).
 // Version 16 (Release 26.0, PMs) has run.pm and, only in a Project with a PM, state.pm (pms.js); the PM's signature card is in
 // state.equipped. Every run begun before has no PM.
+// Version 17 (Release 26.1, the other seven PMs) lets run.pm be any of the ten. state.pm has more for four of them (pms.js), Vic's runs
+// have rng.coin and a held win issue.pending.coin, Peg's year can begin with state.opening.keep (the perks she can keep), a month's
+// result can have `interest`, and a cleared Job `jackpot`. Nothing changes for a game begun before.
 // The gameplay snapshot never holds timers, pointer, focus, hover or Crew Check-In state.
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
@@ -62,7 +65,7 @@
   'use strict';
 
   const FORMAT = 'idlepm-save';
-  const VERSION = 16;
+  const VERSION = 17;
   const BUILD = '26';                  // game build; also recorded in each run's metadata when it starts
   const KEYS = { run: 'idlepm:run', history: 'idlepm:history', historyDamaged: 'idlepm:history-damaged', record: 'idlepm:record', recordDamaged: 'idlepm:record-damaged', lock: 'idlepm:lock', ping: 'idlepm:ping', probe: 'idlepm:probe' };
   const CHECKPOINT_MS = 5000;          // autosave interval while a week is running
@@ -337,7 +340,9 @@
       if (isObj(e.run)) e.run.pm = null;
       if (isObj(e.state)) delete e.state.pm;
       return e;
-    }
+    },
+    // v16 (26.0) -> v17 (26.1): no PM, Dana, Theo or Jules, which all play on as they were.
+    16: function (e) { e.version = 17; return e; }
   };
   // The seven cards that went by housings in Capacity Engineering and Design until Build 19 (by passings since), as they were.
   function jobCards19() {
@@ -529,7 +534,7 @@
     check(PJ.isLength(run.length), 'the Project length is invalid');
     check(run.kept === undefined || (run.kept === true && run.length > 0), 'the Project length is invalid');
     if (run.pm === undefined) run.pm = null;
-    check(run.pm === null || PMS.playable(run.pm), 'the PM is not one this version can play');
+    check(run.pm === null || !!PMS.get(run.pm), 'the PM is not one this version can play');
     check(run.build === undefined || typeof run.build === 'string', 'the run build is invalid');
   }
   // Build 19: a save without Special Jobs (18.x, or 19.0 before they came) gets its rules and the special weeks still to
@@ -613,7 +618,8 @@
       'the reserved card is invalid');
     check(s.issue === null || (isObj(s.issue) && Array.isArray(s.issue.options) && s.issue.options.length === 2 && s.phase === 'running' &&
       (s.issue.pending === undefined || (isObj(s.issue.pending) && isInt(s.issue.pending.choice, 0, 1) && isObj(s.issue.pending.outcome) &&
-        (s.issue.pending.ability === null || !!E.abilities.get(s.issue.pending.ability))))), 'the pending issue is invalid');
+        (s.issue.pending.ability === null || !!E.abilities.get(s.issue.pending.ability)) &&
+        (s.issue.pending.coin === undefined || (s.issue.pending.coin === true && !!E.coinOffer(s) && s.issue.pending.outcome.success === true))))), 'the pending issue is invalid');
     const ab = s.abilities, known = function (id) { return !!E.abilities.get(id); };
     check(isObj(ab) && Array.isArray(ab.slots) && ab.slots.length === E.abilities.SLOTS && ab.slots.every(function (id) { return id === null || known(id); }) &&
       ab.slots.filter(Boolean).length === new Set(ab.slots.filter(Boolean)).size && isObj(ab.readyAt) && Object.keys(ab.readyAt).every(known) &&
@@ -648,7 +654,7 @@
     }), 'a Job\'s make-up is invalid');
     check(s.phase !== 'draft' || (isObj(s.draft) && cards(s.draft.offered) && isInt(s.draft.free, 0) &&
       (s.draft.shown === undefined || (Array.isArray(s.draft.shown) && s.draft.shown.every(function (id) { return famIds.indexOf(id) >= 0; })))), 'the draft offers are missing');
-    check(s.phase !== 'opening' || (isObj(s.opening) && cards(s.opening.offered)), 'the opening offers are missing');
+    check(s.phase !== 'opening' || (isObj(s.opening) && cards(s.opening.offered) && (s.opening.keep === undefined || (cards(s.opening.keep) && s.opening.keep.length > 0 && isObj(s.pm) && s.pm.id === 'peg'))), 'the opening offers are missing');
     check(s.phase !== 'recap' || isObj(s.recap), 'the month recap is missing');
     const bad = ST.validate(s.stats, c);
     check(!bad, bad);
@@ -659,7 +665,7 @@
     E.monthView(s); E.clockView(s); E.fiscalYearView(s);
     s.config.stages.forEach(function (st) { E.stageJobs(s, st.id); E.queueOrder(s, st.id); E.stageSlots(s, st.id); });
     s.jobs.forEach(function (j) { if (j.stage !== 'cleared') { E.jobView(s, j); E.whereIs(s, j); E.followUpView(s, j.id); } });
-    s.equipped.concat(s.activeWeekCards, s.nextWeekCards, s.readyCards, s.draft ? s.draft.offered : [], s.opening ? s.opening.offered : [], s.cardReserve.card ? [s.cardReserve.card] : [])
+    s.equipped.concat(s.activeWeekCards, s.nextWeekCards, s.readyCards, s.draft ? s.draft.offered : [], s.opening ? s.opening.offered.concat(s.opening.keep || []) : [], s.cardReserve.card ? [s.cardReserve.card] : [])
       .forEach(function (card) { E.describeCard(s, card); });
     ST.snapshot(s, E);
     return s;

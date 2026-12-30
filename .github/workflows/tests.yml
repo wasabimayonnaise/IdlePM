@@ -11,8 +11,8 @@ concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  same-as-25:
-    name: Unit tests, saves, No PM against 25.0 (${{ matrix.part }})
+  same-as-26:
+    name: Unit tests, saves, games against 26.0 (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:

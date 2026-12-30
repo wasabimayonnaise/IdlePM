@@ -36,7 +36,7 @@
   // finished left out), risky (Risky wins in a row), clean (closed months without an issue), bank (the bonus bank), reach (Jobs
   // one use of an ability reached), robots (auto-clickers at work at once); golden: Golden Jobs taken to the full multiplier;
   // spent: bonus passings spent; later: spent after the year closed (it counts for the next year); used: ability ids.
-  // week, today, run and reached are what is being counted now.
+  // week, today, run and reached are what is being counted now. move (26.1): onMove.
   function newFeats(bank, spent) {
     return { built: 0, day: 0, risky: 0, clean: 0, bank: bank || 0, reach: 0, robots: 0, golden: 0, spent: spent || 0, later: 0, used: [],
       week: { w: 0, ids: [] }, today: { d: '', n: 0 }, run: 0, reached: {} };
@@ -107,6 +107,8 @@
   function onBank(state) { const f = featsOf(state); if (f) top(f, 'bank', Math.floor(state.bonusBank)); }
   function onSpend(state, amount) { const f = featsOf(state); if (f) f[state.runComplete ? 'later' : 'spent'] += amount; }
   function onGoldenFull(state) { const f = featsOf(state); if (f) f.golden++; }
+  // 26.1, for a PM's Signature Move (pms.js MOVES): n more, or the most so far. Only a year with such a PM has it (feats.move).
+  function onMove(state, n, more) { const f = featsOf(state); if (f && n > 0) f.move = more ? (f.move || 0) + n : Math.max(f.move || 0, n); }
   function onRobots(state, n) { const f = featsOf(state); if (f) top(f, 'robots', n); }
   // An ability was used; ids: the Jobs it reached. more: Jobs it reached later in the same use.
   function onAbility(state, id, ids, more) {
@@ -255,7 +257,7 @@
     // 25.0, for the permanent record: the year's best moments, and the milestones' boards with every end reward (lit) or every
     // unlock (built) owned.
     let feats = NOT_TRACKED;
-    if (live(stats.feats)) { feats = { used: stats.feats.used.slice() }; FEATS.forEach(function (k) { feats[k] = stats.feats[k]; }); }
+    if (live(stats.feats)) { feats = { used: stats.feats.used.slice() }; FEATS.forEach(function (k) { feats[k] = stats.feats[k]; }); if (stats.feats.move) feats.move = stats.feats.move; }
     const boards = { lit: 0, built: 0 };
     if (state.tree) E.tree.STAGES.forEach(function (st) {
       const nodes = E.tree.nodes(st), own = function (n) { return E.tree.owned(state, n.id); };
@@ -310,7 +312,7 @@
     }
     // A save made before 25.0 has them marked not tracked (save.js).
     const f = stats.feats;
-    if (f !== NOT_TRACKED && !(live(f) && FEATS.concat(['later', 'run']).every(function (k) { return typeof f[k] === 'number' && f[k] >= 0; }) && Array.isArray(f.used) &&
+    if (f !== NOT_TRACKED && !(live(f) && FEATS.concat(['later', 'run']).every(function (k) { return typeof f[k] === 'number' && f[k] >= 0; }) && (f.move === undefined || f.move >= 0) && Array.isArray(f.used) &&
       live(f.week) && Array.isArray(f.week.ids) && live(f.today) && typeof f.today.n === 'number' && live(f.reached))) return 'the year\'s best moments are invalid';
     return null;
   }
@@ -319,6 +321,6 @@
   function optionsText(list) { return list.map(function (o) { return o === 'stage settings' ? 'edited slots or speeds' : o; }).join(', '); }
 
   return { SPEED_NAMES: SPEED_NAMES, speedKey: speedKey, optionsText: optionsText, NOT_TRACKED: NOT_TRACKED, SOURCES: SOURCES, create: create, notTracked: notTracked, onStep: onStep, onClock: onClock, onPerk: onPerk,
-    FEATS: FEATS, nextFeats: nextFeats, onBuilt: onBuilt, onCleared: onCleared, onRisky: onRisky, onMonth: onMonth, onBank: onBank, onSpend: onSpend, onGoldenFull: onGoldenFull, onRobots: onRobots, onAbility: onAbility,
+    FEATS: FEATS, nextFeats: nextFeats, onBuilt: onBuilt, onCleared: onCleared, onRisky: onRisky, onMonth: onMonth, onBank: onBank, onSpend: onSpend, onGoldenFull: onGoldenFull, onRobots: onRobots, onMove: onMove, onAbility: onAbility,
     onFollowUp: onFollowUp, onVisible: onVisible, onPause: onPause, snapshot: snapshot, validate: validate };
 });
