@@ -29,7 +29,7 @@
     // the work an issue adds is tiers % smaller; Forecast lasts `forecast` workdays
     priya: { tiers: { C: 25, B: 40, A: 60, S: 80 }, forecast: 15 },
     // Safe costs tiers % less, and every `each`th Safe choice approves everything in Permitting; Pre-Submittal Meeting pays `meeting`
-    rosalind: { tiers: { C: 35, B: 45, A: 55, S: 65 }, each: 2, meeting: 250 },
+    rosalind: { tiers: { C: 50, B: 60, A: 70, S: 85 }, each: 2, meeting: 250 },
     // from the `from`th Job cleared on a workday each pays tiers % more than the one before; Re-Splice adds `resplice` %
     mina: { tiers: { C: 15, B: 20, A: 25, S: 30 }, from: 4, resplice: 75 },
     // heads pays tiers times the issue's bonus; Safe costs `safe` times as much; Second Look recharges in `look` weeks

@@ -9245,7 +9245,7 @@
   test('pm balance numbers: as in design/projects-and-pms.md, section 8', function () {
     eq(JSON.stringify(PB), JSON.stringify({ dana: { tiers: { C: 10, B: 15, A: 20, S: 25 }, every: 10 }, theo: { tiers: { C: 100, B: 150, A: 200, S: 300 }, dot: 0.5, own: 25, redesign: 80 },
       jules: { tiers: { C: 30, B: 45, A: 60, S: 80 }, step: 3, seconds: 2, robots: 25, escalate: 8 },
-      hank: { tiers: { C: 40, B: 55, A: 70, S: 85 }, crew: 3 }, priya: { tiers: { C: 25, B: 40, A: 60, S: 80 }, forecast: 15 }, rosalind: { tiers: { C: 35, B: 45, A: 55, S: 65 }, each: 2, meeting: 250 },
+      hank: { tiers: { C: 40, B: 55, A: 70, S: 85 }, crew: 3 }, priya: { tiers: { C: 25, B: 40, A: 60, S: 80 }, forecast: 15 }, rosalind: { tiers: { C: 50, B: 60, A: 70, S: 85 }, each: 2, meeting: 250 },
       mina: { tiers: { C: 15, B: 20, A: 25, S: 30 }, from: 4, resplice: 75 }, vic: { tiers: { C: 3, B: 4, A: 5, S: 6 }, safe: 2, look: 8 }, gordon: { tiers: { C: 9, B: 12, A: 15, S: 18 }, most: 1000, less: 20 }, peg: { tiers: { C: 1, B: 2, A: 3, S: 4 }, rollback: 8 } }));
   });
   test('pm balance: every tier is clearly better than the one before, by a sixth or more', function () {
