@@ -33,7 +33,7 @@ function play(dir, kind, what, pm) {
     const tar = cp.execFileSync('git', ['archive', OLD, 'src', 'tests/autoplay.js'], { cwd: ROOT, maxBuffer: 1 << 28 }); cp.execFileSync('tar', ['-x', '-C', old], { input: tar });
     const saves = path.resolve(ARGS.saves || path.join(ROOT, 'tests/saves')), [part, of] = (ARGS.shard || '1/1').split('/').map(Number);
     let list = fs.readdirSync(saves).filter((f) => f.endsWith('.json')).map((f) => ['save', path.join(saves, f)]); if (ARGS.only !== 'saves') list = Array.from({ length: +(ARGS.seeds || 32) }, (_, i) => ['seed', i + 1]).concat(...PMS.map((pm) => Array.from({ length: +(ARGS['pm-seeds'] || 8) }, (_, i) => ['seed', i + 1, pm])), list);
-    list = list.filter((_, i) => i % of === part - 1); const todo = list.slice(), bad = [];
+    list = list.filter((_, i) => Math.floor(i / 2) % of === part - 1); /* by pairs: every second game has clicks by hand and takes longer */ const todo = list.slice(), bad = [];
     const name = (x) => x[0] + ' ' + path.basename(String(x[1])) + (x[2] ? ' ' + x[2] : ''), count = (f) => list.filter(f).length;
     const one = (dir, x) => new Promise((ok) => cp.execFile(process.execPath, [__filename, '--play=' + JSON.stringify([dir].concat(x))], (e, so, se) => ok(e ? 'broke: ' + se.slice(-300) : so.trim())));
     await Promise.all(Array.from({ length: +(ARGS.jobs || 2) }, async () => { while (todo.length) { const x = todo.shift(), a = await one(old, x), b = await one(ROOT, x), same = a === b && !/^broke/.test(a); if (!same) bad.push(name(x) + ': ' + a + ' | ' + b); console.log((same ? 'same ' : 'DIFFERENT ') + name(x)); } }));
