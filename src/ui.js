@@ -1389,7 +1389,7 @@
   const lanesIn = function (box, el) { return Math.max(1, Math.min(3, Math.floor((box.right - box.left) / (el.offsetWidth + 8)))); };
   // 26.0: the numbers of clicks by hand (a press or a key) rise in the same band, in the free lane nearest the press. With no free
   // lane the number is left out; the click counts all the same. All of a band rise at one speed, so a lane free at the start stays free.
-  const HAND_LIFE = 700; // ms
+  const HAND_LIFE = 700, HAND_LEAST = 450; // ms: quicker in a low card, so that its lanes are free again for the next clicks
   function handNumber(tile, text, at) {
     const id = tile.dataset.followUp, now = Date.now(), box = bandOf(tile), b = bandUsed(id, now);
     if (!text || bubbles.some(function (el) { return el.classList.contains('reveal') && meets(pathOf(el), box); })) return null;
@@ -1402,7 +1402,7 @@
       .find(function (c) { const start = { left: c - half - 3, right: c + half + 3, top: box.bottom - high - 3, bottom: box.bottom }; return !others.some(function (o) { return meets(o, start); }); });
     if (x === undefined) { el.remove(); return null; }
     bubbles.filter(function (o) { return o.classList.contains('auto') && meets(pathOf(o), box); }).forEach(removeBubble);
-    b.life = others.length && b.life ? b.life : HAND_LIFE;
+    b.life = others.length && b.life ? b.life : Math.max(HAND_LEAST, Math.min(HAND_LIFE, rise / HELD_ROOM * lanes * 100));
     el.style.left = Math.round(x) + 'px'; el.style.top = Math.round(box.bottom) + 'px';
     el.style.setProperty('--rise', -Math.round(rise) + 'px'); if (!reducedMotion()) el.style.animationDuration = Math.round(b.life) + 'ms';
     b.n++; b.box = box; b.until = now + HELD_LONGEST; heldBands[id] = b;

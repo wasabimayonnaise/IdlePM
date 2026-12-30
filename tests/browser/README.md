@@ -9,6 +9,25 @@ End-to-end checks that drive the real game in **headless Brave** and **headless 
 - **Real input.** Each flow gets fresh storage (a new browser context). Clicks are real pointer events at the element's position, after checking that the element is visible, enabled, not behind a dialog and not covered.
 - **Repeatable.** The game loads from `file://` with a fixed seed (`?seed=4`, or 9 or 777 where a second run is needed). Short weeks (`?week=`) and `?issueChance=1` are used where a flow needs them.
 
+## Where the tests run
+
+**On GitHub: everything.** A push to any branch but `main` starts `.github/workflows/tests.yml` (it can also be started by hand; a newer push to the same branch cancels the older run): the unit tests, the migration checks, No PM against 25.0 (`tests/compare-release.js`), and every browser flow, the full-year ones too, in Firefox and in Chrome. Chrome stands in for Brave through `BRAVE_BIN`. Free standard Linux computers, at most 12 jobs at once. Read the results with `node tests/ci/results.js [--wait]`, without signing in. Screenshots of failed flows stay on the run's page for 7 days (GitHub asks for a sign-in to download them).
+
+**The balance simulation** (`.github/workflows/balance.yml`) only starts when asked: on the Actions page with a number of seeds, or with a tag: `git tag balance-100-<name> && git push origin balance-100-<name>`. Delete the tag afterwards. 100 seeds in every round.
+
+**On a PC: little.** The unit tests, and the few flows for what has changed, in one browser, through `tests/pc.js`, never with `run.js` directly:
+
+```sh
+node tests/pc.js --browser=firefox --flow=pm-board,pm-hand     # at most 10 flows
+node tests/pc.js -- node tests/compare-release.js --only=saves  # any other script
+```
+
+It holds everything together to a quarter of the processor's threads, 6 GB of memory and the lowest priority, runs one thing at a time, uses no graphics card, waits while a Steam game is running (it goes on 5 minutes after the game was closed), and closes all it started, whatever happens. If a limit makes a timing check fail, give the check more time; don't raise the limit.
+
+**Before a release** the full set passes on GitHub for the exact commit that is merged; then a short smoke test in real Brave through `tests/pc.js`. After a small fix, only the flows it affects; the full set again only if game code changed.
+
+A flow that fails on GitHub only because its computers are slower, have other fonts, or run Chrome: fix the test, not the game. `tests/ci/times.json` has the seconds of each flow, to make the parts equally long (`results.js --times` rewrites it).
+
 ## Running
 
 From the project root:
@@ -25,7 +44,7 @@ node tests/browser/run.js --flow=screenshots --browser=brave --screenshots=after
 - **Exit code:** 0 when every flow passes.
 - **Result marks:** each flow is printed as `PASS`, `FAIL`, or `PASS*`. `PASS*` means it passed but lists a "hand check": a part the headless browser cannot test, which a person has to check by hand.
 - **Browser paths:** set `BRAVE_BIN` or `FIREFOX_BIN` if the browsers are not on `PATH` as `brave` / `firefox`.
-- **Run time:** the default run takes about 12 minutes per browser at 17.0 (48 flows; 56 since 17.1, the start-screen flows adding about 25 s); `year-end` takes about 55 s, `phone-fit-board` and `phone-fit-popups` about a minute each.
+- **Run time:** see `tests/ci/times.json`. Each part on GitHub runs three flows at a time.
 - **Opt-in flows** (never in the default run; name them with `--flow=`): `draft-fit` (run when card layouts change and once before a release) and `name-widths` (run after adding or renaming cards; it rewrites `tests/name-widths.json`), both `--browser=firefox`; the screenshot flows `popup-shots`, `phone-shots`, `board-shots` and `tree-shots`. `screenshots` runs only with `--screenshots`. The release phone check, `phone-check`, is in the default run; with `--screenshots=<prefix>` it saves `<prefix>-phone-<opening|issue|settlement|perks|draft6|tree>-<width>.png` (320, 375, 390, 412).
 - **The start screen (17.1):** every page load opens on it. `Game.goto(query)` waits for it, skips its intro (a press on the dimmed board beside the sheet) and, with nothing saved, presses New Project and chooses a length (Endless, or `opts.length`), so the run starts as a page load used to (the seed field holds `?seed=`); with a save it stays on the start screen. `goto(query, { stay: true })` always stays; `goto(query, { intro: true })` does not skip the intro either. `waitStart()` waits for the start screen with its intro done (skipping it); `waitNoScreen()` also needs the start screen hidden; `press(hook)` taps on a touch game (`g.touch`), else clicks. The `start-*` flows were written and checked in Firefox only.
 - **Popup frame:** `waitScreen` also measures the popup frame: at 1440×900 (both browsers' default) every popup must be exactly 880×620, and on a phone exactly the screen minus 12px a side (390×844: 366×820; also 360×800, 375×667 and 430×932), or the flow fails.
@@ -342,7 +361,7 @@ Build 18 step 3: the 84 issues of the spec (`design/issues-v2.md`, appendix), th
 
 **PM unlocks (25.0):** `nice -n 19 node tests/sim-moments.js` plays Year 1 on seeds 1 to 60 with "automation first" and reports how often the things that may unlock PMs happen, and their best values (about a minute on 16 cores; never beside the browser flows).
 
-**Years balance (21.0):** `node tests/sim-years.js` plays on for up to five years on the same seeds and clickers (run it at the lowest priority on half of the cores, never beside the browser flows): the player first saves up for Intake Calls and uses the "Bring in a Job" pad, then buys as before. It reports each year's wins out of the years started, the average raw passings, goal and pad Jobs, and the bank at the first quarter close against the price of the way to Intake Calls. `--passings=1.15,1.2` tries other values of `years.passingsGrowth`; `--clickers=none` alone is much quicker. Report only.
+**Years balance (21.0):** `node tests/sim-years.js` plays on for up to five years on the same seeds and clickers (long: on GitHub, or a few seeds through `tests/pc.js`): the player first saves up for Intake Calls and uses the "Bring in a Job" pad, then buys as before. It reports each year's wins out of the years started, the average raw passings, goal and pad Jobs, and the bank at the first quarter close against the price of the way to Intake Calls. `--passings=1.15,1.2` tries other values of `years.passingsGrowth`; `--clickers=none` alone is much quicker. Report only.
 
 **Cards simulation (17.0 step 8):** `node tests/sim-cards.js --compare=<git ref> --out=ArtBoards/cards-sim.md` plays the autoplay players (good, mixed-plus, passive; seeds 1–24; up to 2 years) and writes a report: per card, how often it is offered a year, taken when offered and acts while held (each week replayed without the card); repeats from the previous draft; pass rates, raw and bonus; each effect kind's share of picks; queues at week starts. `--compare` plays another build too (e.g. `2d51ec6`, release 16.3, from a `git archive` copy in the system temp folder, deleted after). Options `--seeds=1-24`, `--players=good,passive`, `--years=1`, `--no-replay` (much faster, no "acts"), `--jobs=N`; without `--out` it prints the report. The full default run takes about 10 minutes on 8 cores; `--seeds=1-2 --players=good --years=1` takes seconds. It uses the week hooks in `tests/autoplay.js` (`beforeWeek`, `afterEndWeek`, `playOneWeek`). The "Worth a look in Balance" section is left for a person to write.
 

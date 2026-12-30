@@ -43,7 +43,14 @@ Every step has a Back button, and so does the opening pick in Year 1. Back never
 
 ## 3. The ten PMs (26.0 and 26.1)
 
-Choosing a PM is optional. **No PM is exactly today's game**, and the balance targets go on describing it. PMs make the game a little easier; none may land far from the others.
+Choosing a PM is optional. **No PM is exactly today's game**, and the balance targets go on describing it. PMs make the game easier; none may land far from the others.
+
+**The balance aim, for every PM (26.1's seven too).** What counts is the share of seeds on which all three of Years 1 to 3 are won, against No PM played the same way on the same seeds:
+
+- Each PM, played the way it is made for: 10 to 25 percentage points above No PM.
+- Jules with a player who clicks less and less ("automation first"): not below No PM, and at most 25 points above.
+- Nobody wins all three years on more than 88% of the seeds.
+- Raw passings are reported, but are no aim: 1% more of them can win many more years.
 
 Each PM has a **signature card** (it bends a rule) and a **favorite ability** (it works better for them, but must still be bought).
 
@@ -58,9 +65,9 @@ Each PM has a **signature card** (it bends a rule) and a **favorite ability** (i
 
 | PM | Signature card *(Balance)* | Favorite ability *(Balance)* | Downside |
 | --- | --- | --- | --- |
-| Dana Whitfield, The Generalist | All Hands: whichever milestone is the bottleneck works 15 / 25 / 35 / 50% faster | All abilities recharge in 10 weeks, not 12 | |
-| Theo Marchetti, The CAD Jockey | Macros: Dot clicks the oldest Design Job once a second from the start; automatic clicks are worth 100 / 150 / 200 / 300% more | Redesign adds 80%, not 65% | Own clicks, held ones too, are worth 5% less |
-| Jules Ferreira, The Follow-Up Machine | Just Checking In: each click within 2 seconds of the last makes the next 8% stronger, up to 150 / 225 / 300 / 400% | Escalate recharges in 8 weeks, not 12 | Automatic clicks are worth 5% less |
+| Dana Whitfield, The Generalist | All Hands: whichever milestone is the bottleneck works 2 / 3 / 4 / 5% faster | All abilities recharge in 10 weeks, not 12 | |
+| Theo Marchetti, The CAD Jockey | Macros: Dot clicks the oldest Design Job 0.5 times a second from the start; automatic clicks are worth 100 / 150 / 200 / 300% more | Redesign adds 80%, not 65% | Own clicks, held ones too, are worth 25% less |
+| Jules Ferreira, The Follow-Up Machine | Just Checking In: each click within 2 seconds of the last makes the next 4% stronger, up to 16 / 24 / 32 / 40% | Escalate recharges in 8 weeks, not 12 | Automatic clicks are worth 25% less |
 | Hank Delacroix, The Field Walker | Clicking a Construction Job also hits the next one | Spare Crew stays a day longer | |
 | Priya Venkataraman, The Spreadsheet Wizard | Sees which milestone the next issue will hit, and when | Forecast lasts 3 weeks | |
 | Rosalind Okonkwo, The Permit Whisperer | Every third Safe choice approves everything in Permitting | Pre-Submittal Meeting pays more | |
@@ -228,7 +235,7 @@ Section 2's step 3, and section 3 for Dana, Theo and Jules. **The other seven co
 - **Dana** uses the bottleneck of the game's own badge. With no bottleneck, her card does nothing.
 - **Theo:** Dot's clicks are added to what the Design auto-clicker and cards already do.
 - **What a click is worth** applies to work time and an Escalation's HP. Reworks, a Golden Job's multiplier and the "Bring in a Job" pad count clicks one by one.
-- **Jules' streak:** a first click starts it and adds nothing. The next one within 2 seconds is worth the usual, the third 8% more, and so on, up to the tier's limit. It counts across Jobs and milestones. Hits on a Rework and on the pad are clicks by hand too, so they raise it, though they get nothing from it. Held clicks get the bonus and keep it alive, but neither start nor raise it.
+- **Jules' streak:** a first click starts it and adds nothing. The next one within 2 seconds is worth the usual, the third 4% more, and so on, up to the tier's limit. It counts across Jobs and milestones. Hits on a Rework and on the pad are clicks by hand too, so they raise it, though they get nothing from it. Held clicks get the bonus and keep it alive, but neither start nor raise it.
 - The 2 seconds are real ones at every speed, and stand still in a pause, a popup, a report and an ability's effect, and while the board can't be seen (the phone's perk sheet, another tab). The streak is saved with the run. It is gone when a year starts and when the card is replaced.
 
 **Choosing**
@@ -241,26 +248,29 @@ Section 2's step 3, and section 3 for Dana, Theo and Jules. **The other seven co
 - The portrait stands beside the clock from 1300px wide. In a narrower window, where the longest month name leaves no room, it is first in the row of the raw passings, as on a phone.
 - A pose holds for 1.5 to 2.6 seconds and waits under a popup, so a month's result is still seen after the report.
 
-**Balance: the aim is not met yet**
+- Numbers of fast clicks by hand rise inside the Job's card, between its name and its bottom row, in up to three lanes, as a hold's do. A click that finds no free lane shows no number; it counts all the same. Hits on an Escalation and on a Golden Job keep their own flying numbers.
 
-Aim: 3 to 12% more raw passings than No PM played the same way, and no PM more than 6 points above another. Measured with `tests/sim-pms.js`, 60 seeds, Years 1 to 3, numbers against No PM over all years:
+**Balance**
 
-| PM, player | First numbers | Round 1 | Round 2 (in the code) |
+100 seeds, Years 1 to 3, `tests/sim-pms.js` (section 3 has the aim). "Automation first" clicks less as robots take over; "by hand" keeps clicking.
+
+| Player | PM | Year 1 | Year 2 | Year 3 | All three years | Against No PM | Raw passings, Years 1 / 2 / 3 |
+|---|---|---|---|---|---|---|---|
+| Automation first | No PM | 89 of 100 | 64 of 89 | 42 of 64 | 42% | | 56,825 / 63,846 / 72,613 |
+| Automation first | Dana | 94 of 100 | 77 of 94 | 61 of 77 | 61% | +19 | 57,180 / 64,643 / 73,529 |
+| Automation first | Theo | 87 of 100 | 75 of 87 | 63 of 75 | 63% | +21 | 56,694 / 65,103 / 73,889 |
+| Automation first | Jules | 86 of 100 | 69 of 86 | 44 of 69 | 44% | +2 | 56,906 / 64,170 / 72,065 |
+| By hand | No PM | 90 of 100 | 80 of 90 | 62 of 80 | 62% | | 57,224 / 65,073 / 73,721 |
+| By hand | Jules | 98 of 100 | 88 of 98 | 73 of 88 | 73% | +11 | 57,472 / 65,406 / 74,295 |
+
+How the numbers got there (all three years, against No PM; the first two on 60 seeds):
+
+| Tiers C / B / A / S | Start | Round 1 | Round 2: final |
 |---|---|---|---|
-| Dana, automation first | +6.3% | same | same |
-| Theo, automation first | -0.6% | +1.0% | **+2.0%** |
-| Jules, automation first | +0.7% | +1.9% | **+2.7%** |
-| Jules, clicking by hand | +2.4% | +4.5% | +6.0% |
+| Dana: bottleneck faster | 8 / 12 / 16 / 20%: +53 | 3 / 5 / 7 / 9%: +32 | 2 / 3 / 4 / 5%: **+19** |
+| Theo: automatic clicks | 25 / 40 / 55 / 75%: +7 | 50 / 80 / 110 / 150%: +7 | 100 / 150 / 200 / 300%: **+21** |
+| Jules: limit (by hand; automation first) | 50 / 75 / 100 / 130%: +28; +12 | 30 / 45 / 60 / 80%: +27; +17 | 16 / 24 / 32 / 40%: **+11**; **+2** |
 
-| Numbers | First | Round 1 | Round 2 |
-|---|---|---|---|
-| Theo: automatic clicks, C / B / A / S | 25 / 40 / 55 / 75% | 50 / 75 / 100 / 130% | 100 / 150 / 200 / 300% |
-| Theo: Dot, clicks a second | 0.5 | 1 | 1 |
-| Theo: own clicks | -25% | -10% | -5% |
-| Jules: limit, C / B / A / S | 50 / 75 / 100 / 130% | 100 / 150 / 200 / 250% | 150 / 225 / 300 / 400% |
-| Jules: each click | 2% | 5% | 8% |
-| Jules: automatic clicks | -25% | -10% | -5% |
-
-- About four fifths of Theo's extra work lands in Design, while Construction is mostly the bottleneck, so bigger numbers add little.
 - The simulated players never buy Redesign or Escalate: Theo's and Jules' favorite abilities are worth nothing in these numbers. Dana's shorter recharge is in hers.
+- About four fifths of Theo's extra work lands in Design, while Construction is mostly the bottleneck.
 - Nearly every player has the signature card at S by the end of Year 1.
