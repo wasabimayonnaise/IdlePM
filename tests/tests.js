@@ -9246,7 +9246,7 @@
     eq(JSON.stringify(PB), JSON.stringify({ dana: { tiers: { C: 10, B: 15, A: 20, S: 25 }, every: 10 }, theo: { tiers: { C: 100, B: 150, A: 200, S: 300 }, dot: 0.5, own: 25, redesign: 80 },
       jules: { tiers: { C: 30, B: 45, A: 60, S: 80 }, step: 3, seconds: 2, robots: 25, escalate: 8 },
       hank: { tiers: { C: 50, B: 70, A: 85, S: 100 }, crew: 3 }, priya: { tiers: { C: 25, B: 40, A: 60, S: 80 }, forecast: 15 }, rosalind: { tiers: { C: 25, B: 50, A: 75, S: 100 }, each: 3, meeting: 250 },
-      mina: { tiers: { C: 10, B: 15, A: 20, S: 25 }, from: 3, resplice: 75 }, vic: { tiers: { C: 3, B: 4, A: 5, S: 6 }, safe: 2, look: 8 }, gordon: { tiers: { C: 5, B: 7, A: 9, S: 12 }, most: 500, less: 20 }, peg: { tiers: { C: 1, B: 2, A: 3, S: 4 }, rollback: 8 } }));
+      mina: { tiers: { C: 10, B: 15, A: 20, S: 25 }, from: 3, resplice: 75 }, vic: { tiers: { C: 3, B: 4, A: 5, S: 6 }, safe: 2, look: 8 }, gordon: { tiers: { C: 7, B: 9, A: 12, S: 15 }, most: 750, less: 20 }, peg: { tiers: { C: 2, B: 3, A: 4, S: 5 }, rollback: 8 } }));
   });
   test('pm balance: every tier is clearly better than the one before, by a sixth or more', function () {
     Object.keys(PB).forEach(function (id) { const t = PB[id].tiers; TIERS.slice(1).forEach(function (k, i) { assert(t[k] >= t[TIERS[i]] * 1.16, id + ' ' + k); }); });

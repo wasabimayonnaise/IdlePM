@@ -2,7 +2,7 @@
 // Balance report for the PMs (release 26.0; design/projects-and-pms.md, section 3). Report only: it changes nothing.
 //
 // "Automation first" (tests/autoplay.js) plays Years 1 to 3 of the same seeds with no PM and with each PM. PLAYERS are others: each
-// plays the way a PM is made for, with that PM and with none. By hand: keeps clicking when the robots are at work (Jules); field: the
+// plays the way a PM is made for, with that PM and with none. By hand: keeps clicking when the robots are at work (Jules, Hank); field: the
 // same, Jobs in Construction first (Hank); risky: takes every Risky choice (Vic, who flips every coin); safe: every Safe one (Rosalind).
 // Peg keeps the best perk of last year and uses her free rerolls until an offer is worth it. A player with a PM never replaces the signature card and upgrades it with
 // the draft pick as soon as the tokens are there; nothing else is played differently.
@@ -23,7 +23,7 @@ const ARGS = {};
 process.argv.slice(2).forEach((a) => { const m = /^--([^=]+)(?:=(.*))?$/.exec(a); if (m) ARGS[m[1]] = m[2] === undefined ? true : m[2]; });
 const E = require('../src/engine.js'), AP = require('./autoplay.js'), CONFIG = require('../src/config.js'), PMS = require('../src/pms.js');
 const PLAYERS = { automation: {}, 'by-hand': { clicker: 'by-hand' }, field: { clicker: 'field' }, risky: { issues: 'risky' }, safe: { issues: 'A' } };
-const RUNS = ['automation:none', 'automation:priya', 'automation:mina', 'automation:gordon', 'automation:peg', 'field:none', 'field:hank', 'risky:none', 'risky:vic', 'safe:none', 'safe:rosalind'];
+const RUNS = ['automation:none', 'automation:priya', 'automation:mina', 'automation:gordon', 'automation:peg', 'by-hand:none', 'by-hand:hank', 'field:none', 'field:hank', 'risky:none', 'risky:vic', 'safe:none', 'safe:rosalind'];
 // The three of 26.0, whose games are the same since: --runs=before.
 const BEFORE = ['automation:none', 'automation:dana', 'automation:theo', 'automation:jules', 'by-hand:none', 'by-hand:jules'];
 

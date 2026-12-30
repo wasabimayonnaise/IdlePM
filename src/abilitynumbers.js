@@ -56,9 +56,9 @@
   }
   // What the favorite ability does with this PM, in a sentence, with the number they change and the plain one. {pct} and the
   // others that they don't change are filled in as in words().
-  function favorite(pmId) {
+  function favorite(pmId, one) { // one: said of a single ability (Dana's and Gordon's favorites are all of them)
     const f = PMS.get(pmId).fav, id = f.ability === 'all' ? 'forecast' : f.ability, per = f.per || 1; // all: every one has the same recharge
-    return f.does.replace('{new}', value({ pm: { id: pmId } }, id, f.key) / per).replace('{old}', NUMBERS[id][f.key] / per).replace(/\{(\w+)\}/g, function (_, k) { return SAY[k](value({ pm: { id: pmId } }, id, k)); });
+    return (one && f.one || f.does).replace('{new}', value({ pm: { id: pmId } }, id, f.key) / per).replace('{old}', NUMBERS[id][f.key] / per).replace(/\{(\w+)\}/g, function (_, k) { return SAY[k](value({ pm: { id: pmId } }, id, k)); });
   }
   return { favorite: favorite, NUMBERS: NUMBERS, LEAST_WORK: LEAST_WORK, value: value, words: words };
 });

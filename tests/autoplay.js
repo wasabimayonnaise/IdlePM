@@ -335,9 +335,7 @@
       const ab = mode === 'auto' || mode === 'auto-robots';
       if (ab || mode === 'auto-plain' || mode === 'auto-v1') {
         const robots = order.map(function (st) { return [st + '-start', T.nodes(st).find(function (n) { return n.effect.type === 'auto'; }).id]; }), have = robots.filter(function (w) { return T.owned(s, w[1]); }).length;
-        // 26.1: a PM's favorite first, where it is one of these five.
-        const fav = s.pm && E.abilities.get(PMS.get(s.pm.id).fav.ability), dear = !fav || FIRST_ABILITY[fav.stage] !== fav.id;
-        const first = ab && !abilitiesOwned(E, s) ? [wayTo(E, s, E.abilities.get(dear ? FIRST_ABILITY[order[0]] : fav.id).node)] : [];
+        const first = ab && !abilitiesOwned(E, s) ? [wayTo(E, s, E.abilities.get(FIRST_ABILITY[order[0]]).node)] : [];
         // Two in all before the ability, whichever they were: the bottleneck may have changed since the last close.
         const todo = robots.filter(function (w) { return !T.owned(s, w[1]); }), n = mode === 'auto' ? Math.max(0, 2 - have) : todo.length;
         const way = [].concat.apply([], todo.slice(0, n).concat(first, todo.slice(n))).concat(HOLD_WAY, mode === 'auto-v1' ? [] : ['construction-next-in-line']);

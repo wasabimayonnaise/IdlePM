@@ -35,9 +35,9 @@
     // heads pays tiers times the issue's bonus; Safe costs `safe` times as much; Second Look recharges in `look` weeks
     vic: { tiers: { C: 3, B: 4, A: 5, S: 6 }, safe: 2, look: 8 },
     // the bank earns tiers % at a month's close, `most` at the most; abilities cost `less` % less
-    gordon: { tiers: { C: 5, B: 7, A: 9, S: 12 }, most: 500, less: 20 },
+    gordon: { tiers: { C: 7, B: 9, A: 12, S: 15 }, most: 750, less: 20 },
     // tiers free rerolls a month; Rollback recharges in `rollback` weeks
-    peg: { tiers: { C: 1, B: 2, A: 3, S: 4 }, rollback: 8 }
+    peg: { tiers: { C: 2, B: 3, A: 4, S: 5 }, rollback: 8 }
   };
   const TARGETS = { hank: 14, priya: 1, rosalind: 8, vic: 3, mina: 6, gordon: 10000, peg: 3 };
   // What a year counts for a PM's Signature Move (27.0; record.js, `move`), where nothing counted it yet: housings built in the year,
@@ -55,7 +55,7 @@
   // record counts: record.js, most), target, text }. The three without an unlock are open from the start.
   const LIST = [
     { id: 'dana', first: 'Dana', name: 'Dana Whitfield', role: 'The Generalist', sign: { name: 'All Hands', unit: '%', text: 'Every Monday, whichever milestone is the bottleneck works {v}% faster.' },
-      fav: { ability: 'all', key: 'every', does: 'They recharge in {new} weeks, not {old}.' } },
+      fav: { ability: 'all', key: 'every', does: 'They recharge in {new} weeks, not {old}.', one: 'Recharges in {new} weeks, not {old}.' } },
     { id: 'theo', first: 'Theo', name: 'Theo Marchetti', role: 'The CAD Jockey', sign: { name: 'Macros', unit: '%', text: 'Dot clicks the oldest Design Job ' + every(1 / T.dot) + ' from the start. Automatic clicks are worth {v}% more.' },
       fav: { ability: 'redesign', key: 'pct', does: 'Every Job in Design gets +{new}% passings, not {old}%.' }, down: 'Your own clicks are worth ' + T.own + '% less.' },
     { id: 'jules', first: 'Jules', name: 'Jules Ferreira', role: 'The Follow-Up Machine', sign: { name: 'Just Checking In', unit: '%', text: 'Each click within ' + J.seconds + ' seconds of the last makes the next ' + J.step + '% stronger, up to {v}%.' },
@@ -71,7 +71,7 @@
     { id: 'vic', first: 'Vic', name: 'Vic Calloway', role: 'The Gambler', sign: { name: 'Double or Nothing', unit: '×', text: 'After a Risky win, you can flip a coin. Heads: {v} times the bonus, and that Job finishes its milestone. Tails: no bonus.' },
       fav: { ability: 'second-look', key: 'every', does: 'Turns a lost Risky roll into a win. Recharges in {new} weeks, not {old}.' }, down: 'Safe costs ' + (V.safe === 2 ? 'double' : V.safe + ' times as much') + '.', unlock: { kind: 'risky', target: TARGETS.vic, text: 'Win ' + TARGETS.vic + ' Risky rolls in a row.' } },
     { id: 'gordon', first: 'Gordon', name: 'Gordon Pruitt', role: 'The Bean Counter', sign: { name: 'Compound Interest', unit: '%', text: 'At each month close, unspent bonus earns {v}% interest, up to ' + n(G.most) + '.' },
-      fav: { ability: 'all', key: 'price', does: 'They cost ' + G.less + '% less.' }, unlock: { kind: 'bank', target: TARGETS.gordon, text: 'Have ' + n(TARGETS.gordon) + ' bonus passings banked at once.' } },
+      fav: { ability: 'all', key: 'price', does: 'They cost ' + G.less + '% less.', one: 'Costs ' + G.less + '% less.' }, unlock: { kind: 'bank', target: TARGETS.gordon, text: 'Have ' + n(TARGETS.gordon) + ' bonus passings banked at once.' } },
     { id: 'peg', first: 'Peg', name: 'Margaret "Peg" Holloway', role: 'The Veteran', sign: { name: 'Seen It All', unit: '', text: 'Keep one perk from last year (Year 1: a second opening pick instead). Free rerolls each month: {v}.' },
       fav: { ability: 'rollback', key: 'every', does: 'Undoes everything bad the last issue did. Recharges in {new} weeks, not {old}.' }, unlock: { kind: 'years', target: TARGETS.peg, text: 'Pass ' + TARGETS.peg + ' years in one Project.' } }
   ];

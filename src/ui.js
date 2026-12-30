@@ -1408,7 +1408,8 @@
     const o = tile.getBoundingClientRect(), box = function (el) { return el.getBoundingClientRect(); };
     if (tile.dataset.intakePad !== undefined) return { left: o.left + 4, right: o.right - 4, top: o.top + 5, bottom: box(tile.querySelector('.cp-plus')).bottom, lanes: 2 };
     const name = box(tile.querySelector('.t-name')), foot = tile.querySelector('.t-foot'), draw = foot ? null : tile.querySelector('.t-draw');
-    return { left: o.left + 4, right: o.right - 4, top: name.bottom + (foot ? 1 : 5) /* a hit jolts its tile */, bottom: foot ? box(foot).top - 1 : draw && draw.nextElementSibling ? box(draw.nextElementSibling).top - 4 : o.bottom - 8 };
+    const off = foot ? 0 : new DOMMatrixReadOnly(getComputedStyle(tile).transform).m42, room = foot ? 1 : 5; // a Special Job's tile jolts at each hit: measured where it comes to rest, with room for the jolt
+    return { left: o.left + 4, right: o.right - 4, top: name.bottom - off + room, bottom: foot ? box(foot).top - 1 : draw && draw.nextElementSibling ? box(draw.nextElementSibling).top - off - room : o.bottom - off - 8 };
   }
   const bandUsed = function (id, now) { return heldBands[id] && heldBands[id].until > now ? heldBands[id] : { n: 0, last: [] }; };
   const lanesIn = function (box, el) { return box.lanes || Math.max(1, Math.min(3, Math.floor((box.right - box.left) / (el.offsetWidth + 8)))); };
@@ -1420,7 +1421,7 @@
     const id = tile.dataset.followUp || 'pad', now = Date.now(), box = bandOf(tile), b = bandUsed(id, now);
     if (!text || bubbles.some(function (el) { return el.classList.contains('reveal') && meets(pathOf(el), box); })) return null;
     const el = document.createElement('div');
-    el.className = 'fx-bubble hand' + (damage ? ' hit' + (damage === 'gold' ? ' gold' : '') : ''); el.dataset.test = 'hand-bubble'; el.textContent = text;
+    el.className = 'fx-bubble hand' + (damage ? ' hit' + (damage === 'gold' ? ' gold' : '') + (reducedMotion() ? ' still' : '') : ''); el.dataset.test = 'hand-bubble'; el.textContent = text;
     if (damage) el.style.fontSize = Math.round(damage === 'gold' ? 16 + 4 * goldShare : 19) + 'px';
     fxLayer.appendChild(el);
     const lanes = lanesIn(box, el), wide = (box.right - box.left) / lanes, half = el.offsetWidth / 2, high = el.offsetHeight, rise = Math.max(0, box.bottom - box.top - high);
@@ -1522,7 +1523,7 @@
     const b = pad.getBoundingClientRect(), r = E.padClick(state, Date.now());
     if (r.ok) {
       const x = at ? at.x : b.left + b.width / 2, y = at ? at.y : b.top + 20;
-      if (r.job) showBubble('New Job!', x, y); else handNumber(pad, '+1', at);
+      if (r.job) { bubbles.filter(function (o) { return o.classList.contains('hand') && meets(o.getBoundingClientRect(), pad.getBoundingClientRect()); }).forEach(removeBubble); showBubble('New Job!', x, y); } else handNumber(pad, '+1', at);
       if (!reducedMotion()) FXS.sparks(x, y, r.job ? 22 : 5, 'var(--ms-cap)', r.job ? 150 : 70);
       message = r.job ? r.job.id + ' came in: ' + r.job.name + '.' : '';
     }
@@ -3485,7 +3486,7 @@
     if (jackpotEl) jackpotEl.remove();
     const el = jackpotEl = document.createElement('div'), k = Math.min(5, e.n - PMS.BALANCE.mina.from + 1);
     el.className = 'fx-jackpot'; el.dataset.test = 'jackpot'; el.dataset.n = e.n; el.style.setProperty('--grow', k);
-    el.innerHTML = '<b>JACKPOT</b><strong>+' + e.pct + '%</strong><small>' + esc(e.jobId) + ' · Job ' + e.n + ' today · +' + fmt(e.raw) + ' raw</small>';
+    el.innerHTML = '<b>JACKPOT</b><strong>+' + e.pct + '%</strong><small>' + esc(e.jobId) + ' · Job ' + e.n + ' today<span>+' + fmt(e.raw) + ' raw</span></small>';
     fxLayer.appendChild(el);
     const r = el.getBoundingClientRect();
     FXS.sparks(r.left + r.width / 2, r.top + r.height / 2, 8 + 8 * k, 'var(--gold)', 120 + 50 * k);
@@ -5361,7 +5362,7 @@
     let html = '<span class="label tt-dline" style="color:' + c + '">' + esc(lineName) + '</span><h3 class="tt-dname" data-test="tree-detail-name">' + esc(n.name) + '</h3>' +
       '<p class="tt-effect" data-test="tree-detail-effect">' + esc(parts[0] || '') + '</p>' +
       (parts[1] ? '<p class="tt-more" data-test="tree-detail-more">' + esc(parts[1]) + '</p>' : '') +
-      (favoriteHere(n) ? '<p class="tt-favline" data-test="tree-detail-favorite"><span class="fav-face">' + PA.portrait(state.pm.id, 'win') + '</span><span><b>' + esc(PMS.nameOf(state.pm.id)) + '\'s favorite.</b> ' + esc(AB.favorite(state.pm.id)) + '</span></p>' : '');
+      (favoriteHere(n) ? '<p class="tt-favline" data-test="tree-detail-favorite"><span class="fav-face">' + PA.portrait(state.pm.id, 'win') + '</span><span><b>' + esc(PMS.nameOf(state.pm.id)) + '\'s favorite.</b> ' + esc(AB.favorite(state.pm.id, true)) + '</span></p>' : '');
     if (n.kind !== 'tri') {
       const by = TR.raisedBy(n.id)[0];
       html += '<div class="tt-sec">' + row('Level', lv + ' / ' + cap + (n.kind === 'end' ? ' · end' : ''), '', 'tree-detail-level') +
