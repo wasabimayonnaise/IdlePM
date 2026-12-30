@@ -258,20 +258,21 @@ Section 2's step 3, and section 3 for Dana, Theo and Jules. **The other seven co
 | Player | PM | Year 1 | Year 2 | Year 3 | All three years | Against No PM | Raw passings, Years 1 / 2 / 3 |
 |---|---|---|---|---|---|---|---|
 | Automation first | No PM | 89 of 100 | 64 of 89 | 42 of 64 | 42% | | 56,825 / 63,846 / 72,613 |
-| Automation first | Dana | 94 of 100 | 77 of 94 | 61 of 77 | 61% | +19 | 57,180 / 64,643 / 73,529 |
+| Automation first | Dana | 90 of 100 | 79 of 90 | 67 of 79 | 67% | +25 | 57,059 / 64,929 / 73,743 |
 | Automation first | Theo | 87 of 100 | 75 of 87 | 63 of 75 | 63% | +21 | 56,694 / 65,103 / 73,889 |
-| Automation first | Jules | 86 of 100 | 69 of 86 | 44 of 69 | 44% | +2 | 56,906 / 64,170 / 72,065 |
+| Automation first | Jules | 96 of 100 | 72 of 96 | 49 of 72 | 49% | +7 | 57,397 / 63,988 / 72,365 |
 | By hand | No PM | 90 of 100 | 80 of 90 | 62 of 80 | 62% | | 57,224 / 65,073 / 73,721 |
-| By hand | Jules | 98 of 100 | 88 of 98 | 73 of 88 | 73% | +11 | 57,472 / 65,406 / 74,295 |
+| By hand | Jules | 97 of 100 | 90 of 97 | 80 of 90 | 80% | +18 | 58,080 / 66,006 / 75,133 |
 
 How the numbers got there (all three years, against No PM; the first two on 60 seeds):
 
-| Tiers C / B / A / S | Start | Round 1 | Round 2: final |
-|---|---|---|---|
-| Dana: bottleneck faster | 8 / 12 / 16 / 20%: +53 | 3 / 5 / 7 / 9%: +32 | 2 / 3 / 4 / 5%: **+19** |
-| Theo: automatic clicks | 25 / 40 / 55 / 75%: +7 | 50 / 80 / 110 / 150%: +7 | 100 / 150 / 200 / 300%: **+21** |
-| Jules: limit (by hand; automation first) | 50 / 75 / 100 / 130%: +28; +12 | 30 / 45 / 60 / 80%: +27; +17 | 16 / 24 / 32 / 40%: **+11**; **+2** |
+| Tiers C / B / A / S | Start | Round 1 | Round 2 | New shape: final |
+|---|---|---|---|---|
+| Dana: bottleneck faster | 8 / 12 / 16 / 20%: +53 | 3 / 5 / 7 / 9%: +32 | 2 / 3 / 4 / 5%: +19 | Mondays only, 10 / 15 / 20 / 25%: **+25** |
+| Theo: automatic clicks | 25 / 40 / 55 / 75%: +7 | 50 / 80 / 110 / 150%: +7 | 100 / 150 / 200 / 300%: +21 | the same: **+21** |
+| Jules: limit (by hand; automation first) | 50 / 75 / 100 / 130%: +28; +12 | 30 / 45 / 60 / 80%: +27; +17 | 16 / 24 / 32 / 40%: +11; +2 | 3% a click, not 4%, 30 / 45 / 60 / 80%: **+18**; **+7** |
 
+- Round 2 met the aim, but its two small cards could not be felt: Dana's 2 to 5%, and a streak that was full after about four clicks. So both got a new shape. Dana's +25 is the most the aim allows: don't make her stronger.
 - The simulated players never buy Redesign or Escalate: Theo's and Jules' favorite abilities are worth nothing in these numbers. Dana's shorter recharge is in hers.
 - About four fifths of Theo's extra work lands in Design, while Construction is mostly the bottleneck.
 - Nearly every player has the signature card at S by the end of Year 1.
