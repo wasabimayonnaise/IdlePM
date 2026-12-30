@@ -1804,7 +1804,7 @@
     const sp = state.special, r = sp.rework;
     if (!r) return { ok: false, reason: 'The Rework got away.' };
     r.hits++;
-    PMS.clicked(state, false); // a click by hand like any other, for Jules' streak
+    stats.onMove(state, PMS.clicked(state, false)); // a click by hand like any other, for Jules' streak
     const left = state.config.special.rework.hits - r.hits;
     if (left > 0) return { ok: true, jobId: r.jobId, left: left, kept: false };
     sp.rework = null;
@@ -1908,7 +1908,7 @@
     const v = padView(state);
     if (!v || !v.left) return { ok: false, reason: v ? 'No more extra Jobs this week.' : '“Bring in a Job” is not open now.' };
     state.intake.meter += 1;
-    PMS.clicked(state, false);
+    stats.onMove(state, PMS.clicked(state, false));
     return { ok: true, job: padDone(state) };
   }
   // A full pad brings in its Job at once and starts again at 0.
@@ -1948,12 +1948,13 @@
   const isWork = function (e) { return WORK_HERE.indexOf(e.type) >= 0 || e.type === 'later'; };
   const isBonus = function (e) { return e.type === 'bonus'; };
 
-  // Effects measured in time, and one made f times as long.
+  // Effects measured in time, and one made f times as long (Vic's Safe, Rosalind's Safe). What costs something never costs nothing.
   const isTimed = function (e) { return typeof e.days === 'number' || e.type === 'sendBack'; };
   function dearer(e, f) {
-    if (typeof e.days === 'number') { e.days = round2(e.days * f); if (e.after) e.after = round2(e.after * f); }
-    else e.scale = round2((e.scale === undefined ? 1 : e.scale) * f);
+    if (typeof e.days === 'number') { e.days = least(e.days, f); if (e.after) e.after = round2(e.after * f); }
+    else e.scale = least(e.scale === undefined ? 1 : e.scale, f);
   }
+  function least(v, f) { return v > 0 ? Math.max(0.01, round2(v * f)) : round2(v * f); }
 
   // ---------- issue effects (Issues v2, spec 2.2) ----------
   // The milestone an effect acts on: its own stage (slot, slow, stop, later) or the issue's.
@@ -2202,6 +2203,7 @@
         raw = oneHousing(raw, names);
         const effects = free ? raw.filter(isBonus) : adj.effects(raw, 'safe');
         // Vic: Safe costs double, its delays, added work and durations (what starts after another effect starts that much later).
+        // Rosalind: the same things cost less.
         const dear = PMS.safeCost(state);
         if (dear !== 1 && !issue.covered && effects.some(isTimed)) { effects.filter(isTimed).forEach(function (e) { dearer(e, dear); }); names.push(PMS.card(PMS.cardId(state.pm.id)).name); }
         if (free) { names.push(free.def.name); more.push(pays(free.value)); }
@@ -2957,14 +2959,12 @@
     effects.map(function (e) { return applyEffect(state, issue, e, win); }).forEach(function (after) { if (after) after(); });
     state.undo = undoAfter(state, issue, was); // what the ability Rollback can undo: only this issue's harm
     if (outcome.coin && outcome.coin.jobId) { const j = coinJob(state, issue); if (j) finishNow(state, [j], 'heads, finished', true); }
-    // Rosalind: every second Safe choice (BALANCE) approves everything in Permitting, and pays for each Job.
-    const each = outcome.kind === 'safe' ? PMS.safeTaken(state) : null;
+    // Rosalind: every second Safe choice (BALANCE) also approves everything in Permitting.
     let approved = null;
-    if (each !== null) {
-      const jobs = abilityJobs(state, 'permit'), def = PMS.card(PMS.cardId(state.pm.id));
-      approved = { jobs: jobs.length, bonus: jobs.length * each };
-      finishNow(state, jobs, def.name + ', approved');
-      cardPay(state, def, approved.bonus, 'Permits approved', true);
+    if (outcome.kind === 'safe' && PMS.safeTaken(state)) {
+      const jobs = abilityJobs(state, 'permit');
+      approved = { jobs: jobs.length };
+      finishNow(state, jobs, PMS.card(PMS.cardId(state.pm.id)).name + ', approved');
     }
     const base = clone(issue);
     delete base.pending;
@@ -3231,7 +3231,7 @@
       const a = Math.min(pay, x.effect.cap - st.n);
       if (a > 0) { st.n += a; cardPay(state, x.def, a, 'Follow Ups', true); }
     });
-    PMS.clicked(state, held);
+    stats.onMove(state, PMS.clicked(state, held));
     // Apply the usual milestone gate; unused boost never spills to another housing or stage.
     completeUnits(state, [target].concat(also.map(function (x) { return x.unit; })));
     fillSlots(state);

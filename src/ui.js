@@ -3721,7 +3721,7 @@
   function jobsText(n) { return n + ' Job' + (n === 1 ? '' : 's'); }
   function approvedText(a) {
     const name = PMS.get('rosalind').sign.name + ': ';
-    return a.jobs ? name + jobsText(a.jobs) + ' in Permitting approved. Pays ' + fmt(a.bonus) + ' bonus passings.' : name + 'no Job was in Permitting to approve.';
+    return a.jobs ? name + jobsText(a.jobs) + ' in Permitting approved.' : name + 'no Job was in Permitting to approve.';
   }
   function coinText(o) {
     return 'Heads (50%): ' + fmt(o.heads) + ' bonus passings, ' + o.times + ' times the bonus' + (o.jobId ? ', and ' + o.jobId + ' finishes ' + stageName(o.stage) : '') + '. Tails (50%): no bonus. The issue stays won either way.';

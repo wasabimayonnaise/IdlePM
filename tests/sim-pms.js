@@ -15,6 +15,8 @@
 //
 // --shard=2/12: only every 12th seed, from the 2nd. --join=DIR: play nothing, report all .json files in DIR together.
 //
+// --for=TEXT: only the PMs named in it, each with No PM played the same way (the tag balance-100-rosalind1 asks for Rosalind's).
+//
 // The aim (design/projects-and-pms.md, section 3) is about the share of seeds that win all three years, against No PM played the
 // same way. 100 seeds take hours of processor time: run it on GitHub (.github/workflows/balance.yml), not on a PC.
 'use strict';
@@ -23,10 +25,14 @@ const ARGS = {};
 process.argv.slice(2).forEach((a) => { const m = /^--([^=]+)(?:=(.*))?$/.exec(a); if (m) ARGS[m[1]] = m[2] === undefined ? true : m[2]; });
 const E = require('../src/engine.js'), AP = require('./autoplay.js'), CONFIG = require('../src/config.js'), PMS = require('../src/pms.js');
 const PLAYERS = { automation: {}, 'by-hand': { clicker: 'by-hand' }, field: { clicker: 'field' }, risky: { issues: 'risky' }, safe: { issues: 'A' } };
-const RUNS = ['automation:none', 'automation:priya', 'automation:mina', 'automation:gordon', 'automation:peg', 'by-hand:none', 'by-hand:hank', 'field:none', 'field:hank', 'risky:none', 'risky:vic', 'safe:none', 'safe:rosalind'];
+const RUNS = ['automation:none', 'automation:priya', 'automation:mina', 'automation:gordon', 'automation:peg', 'by-hand:none', 'by-hand:hank', 'field:none', 'field:hank', 'risky:none', 'risky:vic', 'safe:none', 'safe:rosalind', 'automation:rosalind'];
 // The three of 26.0, whose games are the same since: --runs=before.
 const BEFORE = ['automation:none', 'automation:dana', 'automation:theo', 'automation:jules', 'by-hand:none', 'by-hand:jules'];
 
+function asked(text) {
+  const mine = RUNS.filter((r) => !/:none$/.test(r) && String(text || '').indexOf(r.split(':')[1]) >= 0);
+  return mine.length ? RUNS.filter((r) => mine.indexOf(r) >= 0 || mine.some((m) => m.split(':')[0] + ':none' === r)) : RUNS;
+}
 function play(run, seed, years) {
   const [player, pm] = run.split(':'), tiers = [];
   const r = AP.playYears(E, JSON.parse(JSON.stringify(CONFIG)), Object.assign({ seed: seed, policy: AP.PRESETS.good, clicker: 'automation', years: years, tree: 'auto', abilities: true, pm: pm === 'none' ? undefined : pm,
@@ -45,7 +51,7 @@ function table(all, runs) {
 }
 async function main() {
   if (ARGS.batch) { process.stdout.write(JSON.stringify(JSON.parse(ARGS.batch).map((x) => play(...x)))); return; }
-  const [a, b] = String(ARGS.seeds || '1-60').split('-').map(Number), years = +(ARGS.years || 3), runs = ARGS.runs === 'before' ? BEFORE : ARGS.runs ? String(ARGS.runs).split(',') : RUNS, todo = [], all = [];
+  const [a, b] = String(ARGS.seeds || '1-60').split('-').map(Number), years = +(ARGS.years || 3), runs = ARGS.runs === 'before' ? BEFORE : ARGS.runs ? String(ARGS.runs).split(',') : asked(ARGS.for), todo = [], all = [];
   const [part, of] = String(ARGS.shard || '1/1').split('/').map(Number);
   for (let s = a; s <= (b || a) && !ARGS.join; s++) if ((s - 1) % of === part - 1) runs.forEach((r) => todo.push([r, s, years]));
   const work = async () => { while (todo.length) { const batch = todo.splice(0, 1); all.push(...await new Promise((ok, no) => cp.execFile(process.execPath, [__filename, '--batch=' + JSON.stringify(batch)], { maxBuffer: 1 << 26 }, (e, so) => e ? no(e) : ok(JSON.parse(so))))); } };

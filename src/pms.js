@@ -2,7 +2,7 @@
 // A PM is optional and belongs to the Project. Without one there is no state.pm at all, and the game plays exactly as 25.0.
 //
 // state.pm: { id, tier (the signature card's, kept for the whole Project), streak: { n (clicks that raised it), left (ms of real
-//   time until it is gone) } }, and for four of them something of their own (OWN): Rosalind's safe (Safe choices since the last
+//   time until it is gone), run (Jules only: ms it has been kept going; 26.1) } }, and for four of them something of their own (OWN): Rosalind's safe (Safe choices since the last
 //   approval), Mina's today ({ d: 'week:day', n: Jobs cleared on it }), Vic's run (coins won in a row), Peg's keep (null or { f:
 //   the perk kept, n: how many years in a row }) and rerolls ({ key: the month, n: free ones used in it }).
 // The signature card sits in state.equipped as { familyId: 'pm-<id>', rarity: the tier }. Its definition is not in the run's card
@@ -28,8 +28,8 @@
     hank: { tiers: { C: 40, B: 55, A: 70, S: 85 }, crew: 3 },
     // the work an issue adds is tiers % smaller; Forecast lasts `forecast` workdays
     priya: { tiers: { C: 25, B: 40, A: 60, S: 80 }, forecast: 15 },
-    // every `each`th Safe choice approves everything in Permitting and pays tiers a Job; Pre-Submittal Meeting pays `meeting`
-    rosalind: { tiers: { C: 100, B: 200, A: 300, S: 400 }, each: 2, meeting: 250 },
+    // Safe costs tiers % less, and every `each`th Safe choice approves everything in Permitting; Pre-Submittal Meeting pays `meeting`
+    rosalind: { tiers: { C: 35, B: 45, A: 55, S: 65 }, each: 2, meeting: 250 },
     // from the `from`th Job cleared on a workday each pays tiers % more than the one before; Re-Splice adds `resplice` %
     mina: { tiers: { C: 15, B: 20, A: 25, S: 30 }, from: 4, resplice: 75 },
     // heads pays tiers times the issue's bonus; Safe costs `safe` times as much; Second Look recharges in `look` weeks
@@ -41,9 +41,9 @@
   };
   const TARGETS = { hank: 14, priya: 1, rosalind: 8, vic: 3, mina: 6, gordon: 10000, peg: 3 };
   // What a year counts for a PM's Signature Move (27.0; record.js, `move`), where nothing counted it yet: housings built in the year,
-  // issues Forecast called off in it, the most coins won in a row, interest earned in it, and for how many years in a row the
+  // the longest click streak kept going in it (Jules; whole seconds, from its first click to its last), issues Forecast called off in it, the most coins won in a row, interest earned in it, and for how many years in a row the
   // perk kept at its start had been kept.
-  const MOVES = { hank: 'housings', priya: 'dodged', vic: 'coins', gordon: 'interest', peg: 'kept' };
+  const MOVES = { jules: 'streak', hank: 'housings', priya: 'dodged', vic: 'coins', gordon: 'interest', peg: 'kept' };
   const D = BALANCE.dana, T = BALANCE.theo, J = BALANCE.jules, R = BALANCE.rosalind, M = BALANCE.mina, V = BALANCE.vic, G = BALANCE.gordon;
   const nth = function (k) { return ['', 'first', 'second', 'third', 'fourth', 'fifth'][k] || k + 'th'; };
   const every = function (seconds) { return seconds === 1 ? 'every second' : 'every ' + seconds + ' seconds'; };
@@ -64,7 +64,7 @@
       fav: { ability: 'spare-crew', key: 'days', does: 'Works on every Job in Construction at once, for {new} days, not {old}.' }, unlock: { kind: 'built', target: TARGETS.hank, text: 'Finish ' + TARGETS.hank + ' Jobs in Construction in one week.' } },
     { id: 'priya', first: 'Priya', name: 'Priya Venkataraman', role: 'The Spreadsheet Wizard', sign: { name: 'Pivot Table', unit: '%', text: 'See which milestone next week\'s issue will hit, and on what day. The work an issue adds is {v}% smaller.' },
       fav: { ability: 'forecast', key: 'days', per: 5, does: 'No issues, and everything is {pct}% faster, for {new} weeks, not {old}.' }, unlock: { kind: 'clean', target: TARGETS.priya, text: 'Go a whole month with no issues.' } },
-    { id: 'rosalind', first: 'Rosalind', name: 'Rosalind Okonkwo', role: 'The Permit Whisperer', sign: { name: 'Good Standing', unit: '', text: 'Every ' + nth(R.each) + ' Safe choice approves everything in Permitting. Each Job approved pays {v} bonus.' },
+    { id: 'rosalind', first: 'Rosalind', name: 'Rosalind Okonkwo', role: 'The Permit Whisperer', sign: { name: 'Good Standing', unit: '%', text: 'Safe choices cost {v}% less. Every ' + nth(R.each) + ' one also approves everything in Permitting.' },
       fav: { ability: 'pre-submittal-meeting', key: 'pay', does: 'Approves every Job in Permitting and pays {new} bonus for each, not {old}.' }, unlock: { kind: 'safe', target: TARGETS.rosalind, text: 'Win a year with ' + TARGETS.rosalind + ' or more issues taken Safe.' } },
     { id: 'mina', first: 'Mina', name: 'Mina Sato', role: 'The Cutover Lead', sign: { name: 'Jackpot', unit: '%', text: 'From the ' + nth(M.from) + ' Job cleared on the same day, each one pays {v}% more than the one before.' },
       fav: { ability: 're-splice', key: 'pct', does: 'Finishes every Job in Activation with +{new}% raw passings, not {old}%.' }, unlock: { kind: 'day', target: TARGETS.mina, text: 'Clear ' + TARGETS.mina + ' Jobs on one workday, without an ability finishing them.' } },
@@ -142,17 +142,21 @@
   // ---------- Jules' streak ----------
   // What it adds to the next click, in %.
   function streakPct(state) { return Math.min(top(state), J.step * state.pm.streak.n); }
+  // Returns for how many whole seconds the streak has been kept going, up to this click.
   function clicked(state, held) {
-    if (!holds(state, 'jules')) return;
+    if (!holds(state, 'jules')) return 0;
     const s = state.pm.streak, alive = s.left > 0;
-    if (held) { if (alive) s.left = J.seconds * 1000; return; } // a held click keeps it alive, but never starts or raises it
-    s.n = alive ? Math.min(s.n + 1, Math.ceil(top(state) / J.step)) : 0;
+    if (held && !alive) return 0; // a held click keeps it alive, but never starts or raises it
+    if (!held) s.n = alive ? Math.min(s.n + 1, Math.ceil(top(state) / J.step)) : 0;
+    if (!alive) s.run = 0;
     s.left = J.seconds * 1000;
+    return Math.floor((s.run || 0) / 1000);
   }
   // ms of real time the week's clock ran.
   function tick(state, ms) {
     const s = state.pm && state.pm.streak;
     if (!s || !(s.left > 0) || !(ms > 0)) return;
+    if (state.pm.id === 'jules') s.run = Math.round(((s.run || 0) + Math.min(ms, s.left)) * 1000) / 1000;
     s.left = Math.max(0, Math.round((s.left - ms) * 1000) / 1000);
     if (!s.left) s.n = 0;
   }
@@ -168,11 +172,11 @@
   function echo(state) { return holds(state, 'hank') ? top(state) / 100 : 0; }
   // Priya: the share of an issue's work that stays.
   function issueShare(state) { return holds(state, 'priya') ? 1 - top(state) / 100 : 1; }
-  // Rosalind: a Safe choice was made. What each Job in Permitting pays when it was the one that approves them, or null.
+  // Rosalind: a Safe choice was made. Whether it is the one that approves everything in Permitting.
   function safeTaken(state) {
-    if (!holds(state, 'rosalind')) return null;
+    if (!holds(state, 'rosalind')) return false;
     state.pm.safe = (state.pm.safe + 1) % R.each;
-    return state.pm.safe ? null : top(state);
+    return !state.pm.safe;
   }
   function safeCount(state) { return holds(state, 'rosalind') ? { n: state.pm.safe, of: R.each } : null; }
   // Mina: a Job cleared on this workday ('week:day'). { n: which one of the day, pct: what it pays more }, or null.
@@ -185,9 +189,9 @@
   function jackpot(state, k) { return Math.max(0, k - M.from + 1) * top(state); }
   // { n: Jobs cleared on this workday, next: what the next one pays more }.
   function clearedToday(state, day) { if (!holds(state, 'mina')) return null; const k = state.pm.today.d === day ? state.pm.today.n : 0; return { n: k, next: jackpot(state, k + 1) }; }
-  // Vic: how many times the bonus heads pays; how many times as much Safe costs.
+  // Vic: how many times the bonus heads pays. What Safe costs, as a share of the usual: more with Vic, less with Rosalind.
   function coin(state) { return holds(state, 'vic') ? top(state) : 0; }
-  function safeCost(state) { return holds(state, 'vic') ? V.safe : 1; }
+  function safeCost(state) { return holds(state, 'vic') ? V.safe : holds(state, 'rosalind') ? 1 - top(state) / 100 : 1; }
   // Gordon: what this bank earns at a month's close.
   function interest(state, bank) {
     if (!holds(state, 'gordon')) return null;
@@ -222,7 +226,7 @@
   function invalid(state) {
     const pm = state.pm, mine = state.equipped.filter(function (c) { return !!card(c.familyId); });
     if (pm === undefined) return mine.length ? 'a signature card without its PM' : null;
-    if (!pm || !get(pm.id) || !BALANCE[pm.id].tiers[pm.tier] || !pm.streak || !(pm.streak.n >= 0) || !(pm.streak.left >= 0 && pm.streak.left <= J.seconds * 1000)) return 'the PM is invalid';
+    if (!pm || !get(pm.id) || !BALANCE[pm.id].tiers[pm.tier] || !pm.streak || !(pm.streak.n >= 0) || !(pm.streak.left >= 0 && pm.streak.left <= J.seconds * 1000) || !(pm.streak.run === undefined || pm.streak.run >= 0)) return 'the PM is invalid';
     const whole = function (v, most) { return Number.isInteger(v) && v >= 0 && v <= most; }, words = function (v) { return typeof v === 'string'; };
     if (pm.id === 'rosalind' && !whole(pm.safe, R.each - 1)) return 'the count of Safe choices is invalid';
     if (pm.id === 'mina' && !(pm.today && words(pm.today.d) && whole(pm.today.n, Infinity))) return 'the Jobs cleared today are invalid';
