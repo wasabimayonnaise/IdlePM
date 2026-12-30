@@ -1,0 +1,64 @@
+# The full test set, on every branch but main (main gets commits that have passed here). See tests/browser/README.md.
+# Standard free Linux computers only, 12 jobs at most, nothing but GitHub's own actions, no secrets, read access only.
+name: Tests
+on:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  same-as-25:
+    name: Unit tests, saves, No PM against 25.0 (${{ matrix.part }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix: { part: [1, 2] }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 26.15.0 }
+      - if: matrix.part == 1
+        run: node tests/ci/unit.js
+      - if: always()
+        run: node tests/compare-release.js --shard=${{ matrix.part }}/2 --jobs=4
+  flows:
+    name: ${{ matrix.browser }} ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { browser: firefox, part: 1/6 }
+          - { browser: firefox, part: 2/6 }
+          - { browser: firefox, part: 3/6 }
+          - { browser: firefox, part: 4/6 }
+          - { browser: firefox, part: 5/6 }
+          - { browser: firefox, part: 6/6 }
+          - { browser: chrome, part: 1/4 }
+          - { browser: chrome, part: 2/4 }
+          - { browser: chrome, part: 3/4 }
+          - { browser: chrome, part: 4/4 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 26.15.0 }
+      # Chrome stands in for Brave: the same engine, the same driver (tests/browser/cdp.js).
+      - run: node tests/ci/flows.js --browser=${{ matrix.browser }} --shard=${{ matrix.part }}
+        env:
+          BRAVE_BIN: /usr/bin/google-chrome
+          FAIL_SHOTS: failed
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: failed-${{ matrix.browser }}-${{ strategy.job-index }}
+          path: failed
+          retention-days: 7
+          if-no-files-found: ignore

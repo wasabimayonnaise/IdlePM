@@ -1,7 +1,7 @@
 // Idle PM - local game history: one compact entry per game, newest first, at most MAX_ENTRIES. No DOM, no storage.
 // Stored under idlepm:history as { format: 'idlepm-history', version: 1, entries: [...] } and included in backups.
 // Entry: { id, seed, seedSource, build, custom, customOptions, year and project (Build 12 on: the Project's first run id), status: 'in progress'|'finished'|'abandoned',
-//          length and kept (25.0: the Project's length, see projects.js; none in an older entry: Endless),
+//          length and kept (25.0: the Project's length, see projects.js; none in an older entry: Endless), pm (26.0: the PM's id; none: no PM),
 //          started, lastPlayed (ISO), finished (ISO, set once when it first became finished),
 //          progress: { week, month, weekOfMonth, phase, label }, stats: stats.snapshot() }
 // Damaged stored history is never thrown away: its raw text is kept under idlepm:history-damaged (see load()).
@@ -39,6 +39,7 @@
       progress: { week: state.week, month: m.name, weekOfMonth: m.weekOfMonth, phase: state.phase, label: phaseLabel(state) },
       length: run.length || 0, stats: ST.snapshot(state, E) };
     if (run.kept) e.kept = true;
+    if (run.pm) e.pm = run.pm;
     return e;
   }
   const byRecent = function (a, b) { return a.lastPlayed < b.lastPlayed ? 1 : a.lastPlayed > b.lastPlayed ? -1 : 0; };

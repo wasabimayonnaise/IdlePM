@@ -5,10 +5,11 @@
   const stats = isNode ? require('./stats.js') : root.IdlePM.stats;
   const tree = isNode ? require('./tree.js') : root.IdlePM.tree;
   const abilities = isNode ? require('./abilities.js') : root.IdlePM.abilities;
-  const api = factory(scoring, stats, tree, abilities);
+  const pms = isNode ? require('./pms.js') : root.IdlePM.pms;
+  const api = factory(scoring, stats, tree, abilities, pms);
   if (isNode) module.exports = api;
   else { root.IdlePM = root.IdlePM || {}; root.IdlePM.engine = api; }
-})(typeof self !== 'undefined' ? self : this, function (scoring, stats, T, AB) {
+})(typeof self !== 'undefined' ? self : this, function (scoring, stats, T, AB, PMS) {
   'use strict';
 
   const DAYS = 5;
@@ -58,7 +59,8 @@
   function stageIndex(state, id) { return state.config.stages.findIndex(function (s) { return s.id === id; }); }
   function stageById(state, id) { return state.config.stages[stageIndex(state, id)]; }
   function jobById(state, id) { return state.jobs.find(function (j) { return j.id === id; }); }
-  function family(state, id) { return state.config.cardFamilies.find(function (f) { return f.id === id; }); }
+  // A PM's signature card is in no run's list, so nothing deals it: its definition is in pms.js (26.0).
+  function family(state, id) { return state.config.cardFamilies.find(function (f) { return f.id === id; }) || PMS.card(id); }
   function weekMs(state) { return state.config.weekSeconds * 1000; }
   function dayMs(state) { return weekMs(state) / DAYS; }
   function absNow(state) { return (state.week - 1) * weekMs(state) + state.simMs; }
@@ -142,8 +144,8 @@
       const d = cardDef(state, card.familyId);
       if (d.kind === 'fiscal') return;
       d.effects.forEach(function (e) {
-        // An effect acts on its card's milestone, or on the one it names (Ahead of Schedule's Design speed).
-        if ((e.stage || d.stage) !== stageId) return;
+        // An effect acts on its card's milestone, or on the one it names (Ahead of Schedule's Design speed); Dana's on every one.
+        if (!e.everyStage && (e.stage || d.stage) !== stageId) return;
         // A two-week card's week (Holiday Week: runWeek 1, then 2): its weeks left count down from the card's own weeks.
         if (e.if && e.if.runWeek !== undefined && (d.weeks || 1) - (card.weeks || 1) + 1 !== e.if.runWeek) return;
         if (e.hook === hook && e.type === type && effectApplies(state, e, stageId, job, unit)) out.push({ card: card, def: d, effect: e, value: effectValue(state, card, e) });
@@ -210,7 +212,7 @@
   // config for the same family and mechanic (15.1: Crew Check-In no longer says "hover"); values stay the run's own.
   function describeCard(state, card) {
     const f = cardDef(state, card.familyId), words = f;
-    const stageName = f.stage ? stageById(state, f.stage).name : 'Fiscal Close';
+    const stageName = f.stage ? stageById(state, f.stage).name : f.signature ? 'Signature' : 'Fiscal Close';
     // A word written "word(s)" reads singular when the card's value is 1 ("1 slot", "1 time a second"), plural otherwise.
     const v = cardValue(state, card), fm = f.kind === 'fiscal' ? fiscalMult(state, f) : 1;
     // A Fiscal Close card's wording has its shares as numbers ("worth 50%"): with Champion's boost they read the new share.
@@ -226,7 +228,7 @@
     const own = (f.effects || []).filter(function (x) { return x.tiers; })[0], w = own && card.rarity ? own.tiers[card.rarity] : null;
     const fill = function (s) { return fiscal(s.replace(/\{w\}/g, w).replace(/\{v\}/g, v).replace(/\{stage\}/g, stageName).replace(/([A-Za-z-]+)\(s\)/g, v === 1 ? '$1' : '$1s')); };
     return {
-      familyId: f.id, name: f.name, category: f.kind === 'fiscal' ? 'fiscal' : 'stage', stage: stageName,
+      familyId: f.id, name: f.name, category: f.kind === 'fiscal' ? 'fiscal' : f.signature ? 'signature' : 'stage', stage: stageName,
       rarity: card.rarity, rarityName: card.rarity ? RARITY_NAMES[card.rarity] : 'Scoring',
       effect: fill(words.text), trigger: fill(words.trigger),
       duration: f.ready ? 'Ready until used' : f.kind === 'week' ? 'Next week only' : 'Permanent perk',
@@ -241,6 +243,7 @@
     const d = cardDef(state, card.familyId);
     if (!d || !activeCards(state).some(function (c) { return c.familyId === d.id; })) return null;
     if (d.kind === 'fiscal') return fiscalCounter(state, d);
+    if (d.signature === 'jules') return 'Next click: +' + PMS.streak(state).pct + '%';
     const st = state.cardStacks && state.cardStacks[d.id], n = st ? st.n : 0;
     for (let i = 0; i < d.effects.length; i++) {
       const e = d.effects[i];
@@ -312,7 +315,8 @@
     if (!d || d.kind === 'fiscal' || !activeCards(state).some(function (c) { return c.familyId === d.id; })) return null;
     let on = false, warn = null;
     d.effects.forEach(function (e) {
-      const st = e.stage || d.stage, c = e.if || {};
+      const st = e.everyStage ? bottleneck(state) : e.stage || d.stage, c = e.if || {};
+      if (e.everyStage && !st) return; // no bottleneck now
       if (c.runWeek !== undefined && (d.weeks || 1) - (card.weeks || 1) + 1 !== c.runWeek) return;
       const board = {};
       Object.keys(c).forEach(function (k) { if (k !== 'runWeek' && k !== 'hubCount' && JOB_IF.indexOf(k) < 0) board[k] = c[k]; });
@@ -895,6 +899,7 @@
       abilities: newAbilities(), // Build 14: slots, cooldowns and running effects (kept for the whole Project)
       special: newSpecial() // Build 19: Special Jobs, this year's weeks and what is going on (see "Special Jobs")
     };
+    if (opts.pm) { state.pm = PMS.create(opts.pm); PMS.startYear(state); } // 26.0: no PM, no state.pm
     const starterDefs = cfg.starter.jobs ? cfg.starter.jobs.map(clone)
       : Array.from({ length: cfg.starter.count }, function () { return genJob(state, cfg.starter); });
     if (!cfg.starter.jobs && newJobs(state)) shapeStarters(state, starterDefs);
@@ -1655,8 +1660,9 @@
   }
   // On the Job's own passings, as it arrived: no card or tree unlock raises it.
   function goldenBonus(state, job) { return Math.round((job.basePassings || job.passings) * (goldenMult(state, job) - 1)); }
-  // A player's hit, before the milestone's own bonuses are rounded in: 3 / 4 / 8 at the three speeds.
-  function hitWorth(state, stageId) { return tenths(state.config.special.hit * state.timeSpeed * clickBonus(state, stageId)); }
+  // A player's hit, before the milestone's own bonuses are rounded in: 3 / 4 / 8 at the three speeds. pm: what the PM makes a
+  // click worth (26.0), on an Escalation's HP only: a Golden Job counts clicks one by one.
+  function hitWorth(state, stageId, pm) { return tenths(state.config.special.hit * state.timeSpeed * clickBonus(state, stageId) * (pm || 1)); }
   // Whether a click hits a Special Job: an Escalation with HP in its milestone, a Golden Job below ×3. Otherwise a click is a
   // Follow Up like on any Job: it adds work.
   function takesHits(state, job) {
@@ -1761,6 +1767,7 @@
     const sp = state.special, r = sp.rework;
     if (!r) return { ok: false, reason: 'The Rework got away.' };
     r.hits++;
+    PMS.clicked(state, false); // a click by hand like any other, for Jules' streak
     const left = state.config.special.rework.hits - r.hits;
     if (left > 0) return { ok: true, jobId: r.jobId, left: left, kept: false };
     sp.rework = null;
@@ -1864,6 +1871,7 @@
     const v = padView(state);
     if (!v || !v.left) return { ok: false, reason: v ? 'No more extra Jobs this week.' : '“Bring in a Job” is not open now.' };
     state.intake.meter += 1;
+    PMS.clicked(state, false);
     return { ok: true, job: padDone(state) };
   }
   // A full pad brings in its Job at once and starts again at 0.
@@ -3025,7 +3033,7 @@
     const reason = !canRun(state) ? 'Available while the week is running.' :
       !activeCount(job) ? 'This Job is waiting for a slot.' :
       !special && off ? off + ': ' + stageById(state, job.stage).name + ' does no work now.' : '';
-    return { stage: job.stage, workDays: special ? 0 : clickWorkDays(state) * clickMult(state, job.stage), hit: special ? hitWorth(state, job.stage) : 0, available: !reason, reason };
+    return { stage: job.stage, workDays: special ? 0 : clickWorkDays(state) * clickMult(state, job.stage) * PMS.ownClicks(state), hit: special ? hitWorth(state, job.stage, isBoss(job) ? PMS.ownClicks(state) : 1) : 0, available: !reason, reason };
   }
   // Clicks count in game time: a manual click (per real second) is worth the 1x value times the speed, so a steady clicking
   // pace credits the same work per game week at every speed (see config followUp).
@@ -3077,11 +3085,12 @@
     const target = activeUnits(state).filter(u => u.job.id === jobId && !u.shadow)
       .sort((a,b) => (a.unit.work-a.unit.progress)-(b.unit.work-b.unit.progress))[0];
     if (!target) return { ok: false, reason: 'No active work to follow up on.' };
-    const want = (fixedClicks > 0 ? state.config.followUp.workDaysPerClickAt1x * fixedClicks : clickWorkDays(state)) * clickMult(state, v.stage) * (held ? state.config.hold.heldClickWorth : 1);
+    const mine = PMS.ownClicks(state); // the PM's part (26.0): work time and an Escalation's HP
+    const want = (fixedClicks > 0 ? state.config.followUp.workDaysPerClickAt1x * fixedClicks : clickWorkDays(state)) * clickMult(state, v.stage) * (held ? state.config.hold.heldClickWorth : 1) * mine;
     // A Special Job takes a hit instead of work, and what is left of its last hit is not turned into work.
     const hits = fixedClicks > 0 ? fixedClicks : 1, own = takesHits(state, target.job);
     if (own && held) return { ok: false, reason: 'Held clicks only speed up the Job.' };
-    const hit = own ? specialHit(state, target.job, tenths(hitWorth(state, v.stage) * hits)) : 0;
+    const hit = own ? specialHit(state, target.job, tenths(hitWorth(state, v.stage, isBoss(target.job) ? mine : 1) * hits)) : 0;
     const work = own ? 0 : Math.min(want, target.unit.work - target.unit.progress);
     target.unit.progress += work;
     // Redline Party (rule 3: the player's own clicks only): the same click also lands on the next active Jobs of the
@@ -3096,7 +3105,7 @@
         if (!u) return;
         if (takesHits(state, j)) {
           if (held) return;
-          const h = specialHit(state, j, tenths(hitWorth(state, v.stage) * hits));
+          const h = specialHit(state, j, tenths(hitWorth(state, v.stage, isBoss(j) ? mine : 1) * hits));
           if (h) also.push({ jobId: j.id, workDays: 0, hit: h, unit: u });
           return;
         }
@@ -3121,6 +3130,7 @@
       const a = Math.min(pay, x.effect.cap - st.n);
       if (a > 0) { st.n += a; cardPay(state, x.def, a, 'Follow Ups', true); }
     });
+    PMS.clicked(state, held);
     // Apply the usual milestone gate; unused boost never spills to another housing or stage.
     completeUnits(state, [target].concat(also.map(function (x) { return x.unit; })));
     fillSlots(state);
@@ -3282,6 +3292,7 @@
     state.lastRealMs = nowMs;
     const advanced = advance(state, dt * state.timeSpeed);
     stats.onClock(state, advanced, state.timeSpeed);
+    if (!specialHold) PMS.tick(state, advanced / state.timeSpeed); // Jules' streak: only while the week runs and the board can be seen
     if (state.config.autoWeekReport && state.phase === 'friday') {
       endWeek(state);
       if (state.phase === 'recap' && !state.runComplete) continueToNextMonth(state);
@@ -3952,6 +3963,7 @@
     if (!free) state.tokens -= cost;
     const from = card.rarity;
     card.rarity = upgradedRarity(state, from);
+    PMS.upgraded(state, card);
     stats.onPerk(state, state.week, { a: 'upgrade', f: card.familyId, r: card.rarity, from: from });
     resolveDraft(state);
     return { ok: true, from: from, to: card.rarity, free: free };
@@ -3979,6 +3991,7 @@
         const idx = state.equipped.findIndex(function (c) { return c.familyId === replaceFamilyId; });
         if (idx < 0) return { ok: false, needsReplace: true, reason: 'Perks are full; choose one to replace.' };
         stats.onPerk(state, state.week, { a: 'replace', f: card.familyId, r: card.rarity, x: state.equipped[idx].familyId, xr: state.equipped[idx].rarity });
+        PMS.replaced(state, state.equipped[idx].familyId);
         state.equipped[idx] = handCopy(card);
       } else { state.equipped.push(handCopy(card)); stats.onPerk(state, state.week, { a: 'take', f: card.familyId, r: card.rarity }); }
     } else if (def.ready) {
@@ -4306,6 +4319,7 @@
       arrivalCursor: 0, reserveCount: 0, reserveCheckMs: Infinity, intake: Object.assign({}, state.intake, { used: [] }), yearStartTokens: state.tokens,
       equipped: [], nextWeekCards: [], readyCards: [], lastDraft: [], opening: null, openingDealt: false
     });
+    PMS.startYear(state); // the signature card is back, at the tier it had
     // The tech tree is the Project's: every unlock and level carries over (only its weekly counter starts again).
     if (state.tree) state.tree.week = { designStarts: 0 };
     // A run saved before Build 20 ends its year on the old Job rules; the new ones (and the cards that go by passings) start here.
@@ -4886,12 +4900,12 @@
       const owed = (au.acc[stage] || 0) + autoRate(state, stage) * ticks, clicks = Math.floor(owed + 1e-9);
       au.acc[stage] = Math.max(0, Math.round((owed - clicks) * 1e6) / 1e6);
       if (!clicks) return;
-      const each = state.config.followUp.workDaysPerClickAt1x * clickMult(state, stage) * autoWeight(state, stage);
+      const each = state.config.followUp.workDaysPerClickAt1x * clickMult(state, stage) * autoWeight(state, stage) * PMS.robotClicks(state);
       let landed = 0;
       let struck = 0;
       autoTargets(state, stage).forEach(function (job) {
         if (takesHits(state, job)) {
-          const h = specialHit(state, job, tenths(state.config.special.hit * clickBonus(state, stage) * autoWeight(state, stage) * clicks));
+          const h = specialHit(state, job, tenths(state.config.special.hit * clickBonus(state, stage) * autoWeight(state, stage) * (isBoss(job) ? PMS.robotClicks(state) : 1) * clicks));
           au.count[stage] = (au.count[stage] || 0) + clicks;
           struck += h;
           (job.cur ? [job.cur] : job.h.filter(function (u) { return u.active; })).forEach(function (u) { done.push({ job: job, unit: u }); });

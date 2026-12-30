@@ -3,6 +3,7 @@
   'use strict';
   const PM = window.IdlePM;
   const E = PM.engine;
+  const PMS = PM.pms, PA = PM.pmart; // the ten PMs (26.0) and their portraits
   const FB = PM.feedback, FX = PM.specialfx, RW = PM.rework;
   // The abilities' effects (src/abilityfx.js). Made first, so its press handlers come before every other one of the page: while
   // an effect plays the week stands still (engine standStill) and no press reaches anything.
@@ -63,8 +64,8 @@
   });
 
   // A new run: the master seed derives every random stream exactly as ?seed=N does; per-stream options still override.
-  // length: the Project's (projects.js); it changes nothing in the engine.
-  function createRun(seed, seedSource, length) {
+  // length: the Project's (projects.js); it changes nothing in the engine. pm: its PM's id, or null (pms.js).
+  function createRun(seed, seedSource, length, pm) {
     const config = JSON.parse(JSON.stringify(PM.config));
     if (url.issueChance !== undefined) config.issues.chance = url.issueChance;
     if (url.pool) config.testPool = url.pool;
@@ -73,8 +74,9 @@
     if (url.special === '0') config.special.on = false; else if (url.special) config.testSpecial = url.special;
     const opts = { seed: seed, seeds: Object.assign({}, url.seeds) };
     if (url.weekSeconds) opts.weekSeconds = url.weekSeconds;
+    if (pm) opts.pm = pm;
     return { state: E.newRun(config, opts), run: { id: 'run-' + Date.now().toString(36) + '-' + SV.randomSeed().toString(36), build: SV.BUILD, seed: seed,
-      seedSource: seedSource, custom: url.custom.length > 0, customOptions: url.custom.slice(), startedAt: new Date().toISOString(), length: length || 0 } };
+      seedSource: seedSource, custom: url.custom.length > 0, customOptions: url.custom.slice(), startedAt: new Date().toISOString(), length: length || 0, pm: pm || null } };
   }
 
   let state = null; // the live run (null on the start screen)
@@ -130,11 +132,11 @@
   // Note balloons (.pin) are filled in by renderNotes().
   const balloonPin = function (kind) { return '<span class="pin balloon n-' + kind + '" id="b-' + kind + '" data-test="note-balloon" data-note="' + kind + '" aria-hidden="true" hidden></span>'; };
   $('hud').innerHTML =
-    '<div class="clock-hud framed">' + SH.frame('clock', { cut: true }) + '<div class="ring" id="h-ring"><svg viewBox="0 0 64 64" aria-hidden="true"><circle class="track" cx="32" cy="32" r="27" fill="none" stroke-width="8"/>' +
+    '<div class="hud-left"><div class="clock-hud framed">' + SH.frame('clock', { cut: true }) + '<div class="ring" id="h-ring"><svg viewBox="0 0 64 64" aria-hidden="true"><circle class="track" cx="32" cy="32" r="27" fill="none" stroke-width="8"/>' +
     '<circle class="fill" id="h-ring-fill" cx="32" cy="32" r="27" fill="none" stroke-width="8" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0"/></svg>' +
     '<div class="ring-center" id="h-time"></div></div>' +
     '<div><div id="h-week" data-test="hud-week"><span class="month" id="h-month"></span><span class="sr-only"> - </span><span class="hud-data" id="h-weekline"></span></div>' +
-    '<div id="h-day" data-test="hud-clock"></div></div></div>' +
+    '<div id="h-day" data-test="hud-clock"></div></div></div></div>' +
     // Score panel: this month's raw passings (the gold total) against the month's base goal, and the bonus passings earned
     // this month beside it (they never count towards a goal). The head names the year and its goal.
     '<div class="score framed" id="h-score">' + SH.frame('score', { cut: true }) + balloonPin('goal') + '<div class="score-head"><span class="label" id="h-target-label" data-test="score-year"></span>' +
@@ -163,6 +165,23 @@
     '<button id="h-perks" data-test="perks-button" aria-controls="perks" aria-expanded="false"></button>' +
     '<button id="h-action" data-test="main-action"></button>';
   placeBankBox(); // the phone keeps the Bonus counter in the score panel
+  // The PM's portrait (26.0; only in a Project with one): beside the clock, on a phone beside the raw passings. Its own box, so
+  // nothing gives way to it; placePm finds its place. The meter beside it is Jules' streak.
+  const PM_CLOCK_WIDTH = 1300; // the longest month's clock, the portrait and the meter fit beside the score panel from here on
+  const pmBox = document.createElement('div');
+  pmBox.id = 'h-pm'; pmBox.className = 'hud-pm'; pmBox.hidden = true;
+  pmBox.innerHTML = '<button type="button" class="hud-pm-btn framed" id="h-pm-btn" data-test="pm-portrait" aria-haspopup="dialog">' + SH.frame('hud-pm', { cut: true }) + '<span id="h-pm-pic"></span></button>' +
+    '<span class="pm-meter" id="h-pm-meter" data-test="pm-meter" aria-hidden="true" hidden><i></i></span>';
+  // Beside the clock; where the window is too narrow for that (and on every phone), first in the row of the raw passings.
+  function placePm() {
+    const beside = window.innerWidth >= PM_CLOCK_WIDTH && !isPhone();
+    const home = beside ? document.querySelector('#hud .hud-left') : document.querySelector('#h-score .score-row');
+    if (pmBox.parentNode === home) return;
+    if (beside) home.appendChild(pmBox); else home.insertBefore(pmBox, home.firstChild);
+    pmBox.classList.toggle('in-score', !beside);
+  }
+  placePm();
+  $('h-pm-btn').addEventListener('click', function () { if (state && state.pm && !passive) openInfo({ mode: 'pm' }); });
   // Title block: Project, Sheet (month · week), Scale (speed) and Build with the revision triangle. aria-hidden: it repeats
   // what the HUD, the dock and the Menu already say.
   $('titleblock').innerHTML = SH.frame('titleblock', { pencil: true, cut: true }) +
@@ -215,6 +234,46 @@
     message = r.ok ? '' : r.reason;
     render();
   });
+
+  // ---------- the PM on the board (26.0) ----------
+  // The portrait shows "go" when an ability is fired and as a Monday of Dana's card starts (after a month's result, if one shows), "win" for a month met or an Escalation beaten, "lose" for a month missed, and
+  // is calm otherwise. A pose holds for its time on a board the player can see: under a popup it waits.
+  const POSE_MS = { go: 1500, win: 2600, lose: 2600 };
+  let pmPose = 'calm', pmPoseLeft = 0, pmPoseAt = 0, pmMonths = null, pmShown = '', pmWeek = '', pmMonday = false;
+  function pmReact(pose) { if (!state || !state.pm) return; pmPose = pose; pmPoseLeft = POSE_MS[pose]; pmPoseAt = Date.now(); renderPm(); }
+  function renderPm() {
+    placePm();
+    const pm = state.pm, now = Date.now(), closed = state.monthResults.length;
+    const week = state.phase === 'running' ? state.year + ':' + state.week : '';
+    if (!pmMonths || pmMonths.state !== state) { pmPose = 'calm'; pmPoseLeft = 0; pmWeek = week; pmMonday = false; }
+    else if (closed > pmMonths.n) { pmMonths.n = closed; pmReact(state.monthResults[closed - 1].met ? 'win' : 'lose'); return; }
+    pmMonths = { state: state, n: closed };
+    if (pmBox.hidden !== !pm) { pmBox.hidden = !pm; $('hud').toggleAttribute('data-pm', !!pm); }
+    if (!pm) return;
+    if (pmPose !== 'calm') {
+      if (overlayMode() === null && !document.hidden) pmPoseLeft -= Math.min(500, Math.max(0, now - pmPoseAt));
+      pmPoseAt = now;
+      if (pmPoseLeft <= 0) pmPose = 'calm';
+    }
+    if (week && week !== pmWeek) { pmWeek = week; pmMonday = pm.id === 'dana' && !!PMS.inHand(state); }
+    if (pmMonday && state.simMs >= E.weekMs(state) / 5) pmMonday = false;
+    if (pmMonday && pmPose === 'calm') { pmMonday = false; pmReact('go'); return; }
+    if (pmShown !== pm.id) {
+      pmShown = pm.id;
+      $('h-pm-pic').innerHTML = PA.portrait(pm.id, pmPose);
+      $('h-pm-btn').setAttribute('aria-label', PMS.get(pm.id).name + ', your PM: open the card');
+    }
+    const pic = $('h-pm-pic').firstChild;
+    if (pic.dataset.mood !== pmPose) pic.dataset.mood = pmPose;
+    const st = PMS.streak(state), bar = $('h-pm-meter');
+    if (bar.hidden !== !st) bar.hidden = !st;
+    if (st) {
+      if (bar.dataset.pct !== String(st.pct)) bar.dataset.pct = st.pct;
+      bar.toggleAttribute('data-full', st.pct >= st.max);
+      bar.style.setProperty('--streak-n', st.alive ? Math.max(.04, st.pct / st.max).toFixed(3) : 0);
+      bar.style.setProperty('--left', st.left.toFixed(2));
+    }
+  }
 
   let lastPauseKey = '';
   // Score count-up: a settled week's raw passings count from the old value to the new one over about a second, on the
@@ -505,9 +564,10 @@
   }
   function miniCard(card, o) {
     const d = E.describeCard(state, card), letter = d.rarity || 'FC', slot = o.slot || 'permanent';
-    const label = o.small ? (slot === 'next' ? 'Next week' : slot === 'ready' ? 'Ready' : 'This week') : d.rarity ? d.rarityName : 'Scoring';
-    const cls = 'chip mcard r-' + (d.rarity || 'F') + (o.small ? ' small' : '') + (slot === 'ready' ? ' rdy' : '');
-    const name = esc(label + ' perk: ' + d.name);
+    const sign = d.category === 'signature'; // the PM's own card says so instead of its rarity: its letter shows the tier
+    const label = o.small ? (slot === 'next' ? 'Next week' : slot === 'ready' ? 'Ready' : 'This week') : sign ? 'Signature' : d.rarity ? d.rarityName : 'Scoring';
+    const cls = 'chip mcard r-' + (d.rarity || 'F') + (o.small ? ' small' : '') + (slot === 'ready' ? ' rdy' : '') + (sign ? ' sign' : '');
+    const name = esc(sign ? 'Signature card, ' + d.rarityName + ': ' + d.name : label + ' perk: ' + d.name);
     const inner = SH.cardFrame(card.familyId + ':' + (card.rarity || 'F'), { mini: true }) + '<span class="mc-top" aria-hidden="true" data-test="mini-top"><span class="ix-l" data-test="mini-tier">' + letter + starMark(d, true) + '</span><span class="rar-label" data-test="mini-label">' + esc(label) + '</span></span>' +
       '<span class="perk-name" aria-hidden="true" data-test="mini-name">' + esc(FB.nameBreaks(d.name)) + '</span>' + cardTag(card, slot);
     if (o.as === 'sheet') return '<button type="button" class="' + cls + '" data-test="perk-card" data-perk-key="' + esc(o.key) + '" aria-pressed="' + !!o.on + '" aria-label="' + name + '">' + inner +
@@ -1302,12 +1362,13 @@
     }
     // Position before render(): a finished stage can move the card to another column.
     const text = hitText(r), damage = r.hit ? (up(r.jobId) ? 'gold' : 'hit') : '';
-    const pop = at ? showBubble(text, at.x, at.y, false, damage, multEdge(follow)) : bubbleAtCard(follow, text, false, damage);
+    const number = function (tile, words, where, dmg) { return !dmg ? handNumber(tile, words, where) : where ? showBubble(words, where.x, where.y, false, dmg, multEdge(tile)) : bubbleAtCard(tile, words, false, dmg); };
+    const pop = number(follow, text, at, damage);
     const pops = [pop];
     const hit = damage && pop && { x: parseFloat(pop.style.left), y: at ? at.y : parseFloat(pop.style.top) };
     if (hit && damage === 'gold') goldHits[r.jobId] = hit; else if (hit) bossHit = hit;
-    also.forEach(function (x) { const el = workingTile(x.jobId); if (el) pops.push(bubbleAtCard(el, hitText(x), false, x.hit ? (up(x.jobId) ? 'gold' : 'hit') : '')); });
-    if (hold) { hold.pops = pops.filter(Boolean); hold.pops.forEach(underHead); } // this press may become a hold
+    also.forEach(function (x) { const el = workingTile(x.jobId); if (el) pops.push(number(el, hitText(x), null, x.hit ? (up(x.jobId) ? 'gold' : 'hit') : '')); });
+    if (hold) { hold.pops = pops.filter(Boolean); hold.pops.filter(function (el) { return !el.classList.contains('hand'); }).forEach(underHead); } // this press may become a hold
   }
   // A number on its way up stays under the milestone's name and status line.
   const NUMBER_RISE = 36; // styles.css fx-rise
@@ -1324,21 +1385,49 @@
   function bandsNow() { const now = Date.now(); return Object.keys(heldBands).map(function (id) { return heldBands[id]; }).filter(function (b) { return b.until > now; }); }
   // Where a rising number passes. A number of an automatic click that would cross a band in use is not shown (its robot still swings).
   function pathOf(el) { const x = parseFloat(el.style.left), y = parseFloat(el.style.top), w = el.offsetWidth / 2; return { left: x - w, right: x + w, top: y - el.offsetHeight - NUMBER_RISE, bottom: y }; }
+  function bandOf(tile) {
+    const name = tile.querySelector('.t-name').getBoundingClientRect(), foot = tile.querySelector('.t-foot'), o = tile.getBoundingClientRect();
+    return { left: o.left + 4, right: o.right - 4, top: name.bottom + 1, bottom: foot ? foot.getBoundingClientRect().top - 1 : o.bottom - 8 };
+  }
+  const bandUsed = function (id, now) { return heldBands[id] && heldBands[id].until > now ? heldBands[id] : { n: 0, last: [] }; };
+  const lanesIn = function (box, el) { return Math.max(1, Math.min(3, Math.floor((box.right - box.left) / (el.offsetWidth + 8)))); };
+  // 26.0: the numbers of clicks by hand (a press or a key) rise in the same band, in the free lane nearest the press. With no free
+  // lane the number is left out; the click counts all the same. All of a band rise at one speed, so a lane free at the start stays free.
+  const HAND_LIFE = 700, HAND_LEAST = 450; // ms: quicker in a low card, so that its lanes are free again for the next clicks
+  function handNumber(tile, text, at) {
+    const id = tile.dataset.followUp, now = Date.now(), box = bandOf(tile), b = bandUsed(id, now);
+    if (!text || bubbles.some(function (el) { return el.classList.contains('reveal') && meets(pathOf(el), box); })) return null;
+    const el = document.createElement('div');
+    el.className = 'fx-bubble hand'; el.dataset.test = 'hand-bubble'; el.textContent = text; fxLayer.appendChild(el);
+    const lanes = lanesIn(box, el), wide = (box.right - box.left) / lanes, half = el.offsetWidth / 2, high = el.offsetHeight, rise = Math.max(0, box.bottom - box.top - high);
+    const others = bubbles.filter(function (o) { return o.classList.contains('hand') || o.classList.contains('held'); }).map(function (o) { return o.getBoundingClientRect(); }).filter(function (o) { return meets(o, box); });
+    const near = at ? at.x : box.left + wide * (b.n % lanes + .5);
+    const x = Array.from({ length: lanes }, function (_, i) { return box.left + wide * (i + .5); }).sort(function (p, q) { return Math.abs(p - near) - Math.abs(q - near); })
+      .find(function (c) { const start = { left: c - half - 3, right: c + half + 3, top: box.bottom - high - 3, bottom: box.bottom }; return !others.some(function (o) { return meets(o, start); }); });
+    if (x === undefined) { el.remove(); return null; }
+    bubbles.filter(function (o) { return o.classList.contains('auto') && meets(pathOf(o), box); }).forEach(removeBubble);
+    b.life = others.length && b.life ? b.life : Math.max(HAND_LEAST, Math.min(HAND_LIFE, rise / HELD_ROOM * lanes * 100));
+    el.style.left = Math.round(x) + 'px'; el.style.top = Math.round(box.bottom) + 'px';
+    el.style.setProperty('--rise', -Math.round(rise) + 'px'); if (!reducedMotion()) el.style.animationDuration = Math.round(b.life) + 'ms';
+    b.n++; b.box = box; b.until = now + HELD_LONGEST; heldBands[id] = b;
+    FB.pushCapped(bubbles, el).forEach(function (old) { old.remove(); });
+    el.addEventListener('animationend', function () { removeBubble(el); }); setTimeout(function () { removeBubble(el); }, 1500);
+    return el;
+  }
   function heldNumber(tile, text) {
-    const id = tile.dataset.followUp, name = tile.querySelector('.t-name').getBoundingClientRect(), foot = tile.querySelector('.t-foot'), o = tile.getBoundingClientRect(), rules = E.holdRules(state), now = Date.now();
-    const box = { left: o.left + 4, right: o.right - 4, top: name.bottom + 1, bottom: foot ? foot.getBoundingClientRect().top - 1 : o.bottom - 8 };
-    const b = heldBands[id] && heldBands[id].until > now ? heldBands[id] : { n: 0, last: [] };
+    const id = tile.dataset.followUp, rules = E.holdRules(state), now = Date.now(), box = bandOf(tile), b = bandUsed(id, now);
     if (!text || bubbles.some(function (el) { return el.classList.contains('reveal') && meets(pathOf(el), box); })) return; // what a Job has just shown comes first
     if (hold && hold.pops) { hold.pops.forEach(removeBubble); hold.pops = null; }
     bubbles.filter(function (el) { return el.classList.contains('auto') && meets(pathOf(el), box); }).forEach(removeBubble);
     const el = document.createElement('div');
     el.className = 'fx-bubble held'; el.dataset.test = 'held-bubble'; el.textContent = text; fxLayer.appendChild(el);
-    const lanes = Math.max(1, Math.min(3, Math.floor((box.right - box.left) / (el.offsetWidth + 8)))), lane = b.n % lanes, wide = (box.right - box.left) / lanes, rise = Math.max(0, box.bottom - box.top - HELD_LINE);
+    const lanes = lanesIn(box, el), lane = b.n % lanes, wide = (box.right - box.left) / lanes, rise = Math.max(0, box.bottom - box.top - HELD_LINE);
     const life = Math.min(HELD_LONGEST, rise / HELD_ROOM * lanes * 1000 / rules.perSecond);
     if (b.last[lane] && now - b.last[lane].at < b.last[lane].room * .8) removeBubble(b.last[lane].el); // a page that was held up
     el.style.left = Math.round(box.left + wide * (lane + .5)) + 'px'; el.style.top = Math.round(box.bottom) + 'px';
     el.style.setProperty('--rise', -Math.round(rise) + 'px'); if (!reducedMotion()) el.style.animationDuration = Math.round(life) + 'ms';
-    b.last[lane] = { el: el, at: now, room: life * HELD_ROOM / Math.max(1, rise) }; b.n++; b.box = box; b.until = now + HELD_LONGEST; heldBands[id] = b;
+    bubbles.filter(function (o) { return o.classList.contains('hand') && meets(o.getBoundingClientRect(), box); }).forEach(removeBubble); // a click's number just before the hold
+    b.last[lane] = { el: el, at: now, room: life * HELD_ROOM / Math.max(1, rise) }; b.life = life; b.n++; b.box = box; b.until = now + HELD_LONGEST; heldBands[id] = b;
     FB.pushCapped(bubbles, el).forEach(function (old) { old.remove(); });
     el.addEventListener('animationend', function () { removeBubble(el); }); setTimeout(function () { removeBubble(el); }, 1500);
   }
@@ -1778,7 +1867,7 @@
     const count = o.value === undefined && slot === 'permanent' ? E.cardCounter(state, card) : null;
     const inner = SH.cardFrame(card.familyId + ':' + (card.rarity || 'F')) + '<span class="pc-top"><span class="ix"><span class="ix-l">' + letter + starMark(d, true) + '</span><span class="ix-n">' + esc(d.rarityName) + '</span></span>' +
       '<span class="pc-stage label' + (/\s/.test(d.stage) ? ' two' : '') + '">' + esc(d.stage) + '</span></span>' + // two: it wraps (phone CSS)
-      '<span class="pc-win">' + SH.art(f.kind === 'fiscal' ? 'fiscal' : f.stage) + '</span>' +
+      '<span class="pc-win">' + (f.signature ? PA.portrait(f.signature) : SH.art(f.kind === 'fiscal' ? 'fiscal' : f.stage)) + '</span>' +
       '<span class="pc-mid"><span class="pc-name">' + esc(FB.nameBreaks(d.name)) + '</span>' +
       '<span class="pc-eff">' + (o.effect || esc(d.effect)) + '</span>' + (count ? '<span class="pc-count" data-test="card-counter">' + esc(count) + '</span>' : '') + '</span>' +
       '<span class="pc-ft"' + (steps.length > 1 ? ' data-lasts="' + esc(steps.join('|')) + '"' : '') + '><span class="label">Lasts</span><span class="fv">' + esc(lasts) + '</span>' +
@@ -1786,10 +1875,10 @@
       (card.champion ? '<span class="added-tag champ" data-test="card-champion" aria-hidden="true">CHAMPION</span>' : '') +
       (o.reserved ? '<span class="cstamp res" data-test="card-reserved-stamp" aria-hidden="true">RESERVED</span>' : '') +
       (card.up ? '<span class="cstamp up' + (o.reserved ? ' low' : '') + '" data-test="card-tier-stamp" aria-hidden="true">+1 TIER</span>' : '');
-    const cls = 'pcard r-' + (d.rarity || 'F');
+    const cls = 'pcard r-' + (d.rarity || 'F') + (f.signature ? ' sign' : '');
     const tilt = ' style="--tilt:' + cardTilt(card.familyId) + 'deg"';
     const marks = (d.star ? ' Star card: offered about a third as often.' : '') + (o.reserved ? ' Reserved.' : '') + (card.up ? ' Rose a tier.' : '') + (card.champion ? ' Champion: the guaranteed Fiscal Close card.' : '');
-    const label = esc((d.rarity ? d.rarityName : 'Fiscal Close scoring') + ' perk: ' + d.name + '. ' + d.stage + '. ' + d.effect + (count ? ' Now: ' + count + '.' : '') + ' Lasts: ' + lasts + (w ? ', ' + w + (w === 1 ? ' week' : ' weeks') : '') + '.' + marks);
+    const label = esc((d.rarity ? d.rarityName : 'Fiscal Close scoring') + (f.signature ? ' signature card: ' : ' perk: ') + d.name + '. ' + (f.signature ? '' : d.stage + '. ') + d.effect + (count ? ' Now: ' + count + '.' : '') + ' Lasts: ' + lasts + (w ? ', ' + w + (w === 1 ? ' week' : ' weeks') : '') + '.' + marks);
     const attrs = ' data-perk-face="' + esc(card.familyId) + '" data-rarity="' + esc(card.rarity || '') + '"' + (w ? ' data-weeks="' + w + '"' : '');
     if (o.as === 'tip') return '<div class="' + cls + '"' + attrs + ' data-test="tip-card">' + inner + '</div>';
     if (o.as === 'static' || o.value === undefined) return '<div class="' + cls + '" tabindex="0" role="group" aria-label="' + label + '"' + (o.hook ? ' data-test="' + o.hook + '"' : '') + attrs + tilt + '>' + inner + '</div>';
@@ -2088,7 +2177,9 @@
         box.style.setProperty('--ax', Math.round(r.left + r.width / 2 - b.left) + 'px');
       }
     }
-    if (p) { p.disabled = !sel; p.textContent = sel ? sel.dataset.action : p.dataset.idle; }
+    if (p) { p.disabled = !sel || sel.dataset.shut !== undefined; p.textContent = sel ? sel.dataset.action : p.dataset.idle; }
+    const pcard = dlg.querySelector('[data-pm-card]'); // New Project's second step: the selected PM's card
+    if (pcard && sel && pcard.dataset.pmCard !== choiceSel) { pcard.dataset.pmCard = choiceSel; pcard.innerHTML = pmCard(choiceSel); placeCut(pcard); }
     // Upgrade: the preview of the selected perk after the upgrade, as one full card on the left.
     dlg.querySelectorAll('[data-preview]').forEach(function (el) { el.hidden = !sel || el.dataset.preview !== choiceSel; });
     const hole = dlg.querySelector('[data-preview-hole]');
@@ -2118,7 +2209,8 @@
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { fitDetail(document.querySelector('#dialog .choice-detail')); });
   function selectChoice(card, focus) {
     choiceSel = card.dataset.choice;
-    if (screen && screen.mode === 'lengths') screen.length = Number(choiceSel); // kept through Back and Cancel
+    if (screen && screen.mode === 'lengths') screen.length = picked.length = Number(choiceSel); // kept through Back and Cancel
+    if (screen && screen.mode === 'pms') screen.pm = screen.back.pm = picked.pm = choiceSel;
     // Phone (15.1): the details box is what a tap is for, so the focus does not scroll back to the card (applyChoice
     // brings the box into view).
     if (focus) card.focus({ preventScroll: isPhone() });
@@ -2127,6 +2219,7 @@
   function confirmChoice() {
     const mode = overlayMode();
     if (mode === 'lengths') { if (choiceSel !== null) chooseLength(Number(choiceSel)); return; }
+    if (mode === 'pms') { choosePm(choiceSel); return; }
     if (!state || choiceSel === null) return;
     const v = choiceSel;
     message = '';
@@ -2141,6 +2234,7 @@
       const abCard = E.issueAbility(state), shot = Number(v) === 2 ? popupShot() : null;
       const r = E.resolveIssue(state, Number(v), Date.now());
       message = r.ok ? '' : r.reason;
+      if (r.ok && Number(v) === 2) pmReact('go');
       if (r.ok) startResult(r.pending ? pendingRecord() : null, abCard);
       if (r.ok && shot) { render(); popupFx(abCard.id, shot); return; }
     } else return;
@@ -2362,7 +2456,7 @@
     const index = Math.floor((last.week - 1) / wpm);
     const closed = state.monthResults[index];
     return { title: esc(state.config.months[index].name) + ' Week ' + ((last.week - 1) % wpm + 1) + ' report', closed: closed,
-      html: (closed ? monthBanner(closed, index) : '') + weekStrip(last, true) };
+      html: (closed ? monthBanner(closed, index) : '') + weekStrip(last, true) + pmNews(run.id + ':y' + (state.year || 1) + 'w' + last.week) };
   }
   const minimizeBtn = function () { return secBtn('data-test="report-minimize" data-minimize data-esc title="Minimize to reorder queues"', 'Minimize'); };
   // The report's tabs at the top of the body (Report · Equipped n/6 · Settlement · Issues; Report · Breakdown · Issues at a month or year
@@ -2494,8 +2588,8 @@
     if (mode === 'opening') {
       const later = (state.year || 1) > 1;
       return { id: 'opening', label: PJ.runLabel(run) + ' · starting perk, once per year', title: later ? 'Year ' + state.year + ': pick your starting perk' : 'Pick your starting perk', counter: counter('Perks', state.equipped.length + ' / ' + maxPerks),
-        body: '<p class="pf-intro">' + (later ? 'Your perks were reset for Year ' + state.year + '; your tokens, bonus bank and unfinished Jobs carried over. ' : '') +
-          'Choose one permanent perk before January Week 1. It equips immediately; the clock does not start until you press Start January Week 1.</p>' +
+        body: '<p class="pf-intro">' + (state.pm ? '<span data-test="opening-signature">' + esc(PMS.nameOf(state.pm.id)) + '\'s signature card is already in your hand' + (later ? ', at the tier it had' : '') + '.</span> ' : '') + (later ? 'Your perks were reset for Year ' + state.year + '; your tokens, bonus bank and unfinished Jobs carried over. ' : '') +
+          'Choose one ' + (state.pm ? 'more ' : '') + 'permanent perk before January Week 1. It equips immediately; the clock does not start until you press Start January Week 1.</p>' +
           choicesHtml('Starting perks', state.opening.offered.map(function (c, i) { return cardFace(c, { value: i, hook: 'opening-pick', action: 'Take ' + E.describeCard(state, c).name, slot: 'permanent' }); }).join(''),
             'face-grid offers' + (state.opening.offered.length >= 4 ? ' wide' : '') + (state.opening.offered.length >= 5 ? ' many' : ''), true, ' style="--n:' + state.opening.offered.length + ';--cap:' + (state.opening.offered.length >= 5 ? 184 : state.opening.offered.length === 4 ? 232 : 208) + 'px"') +
           '<p class="meta pf-foot">' + seedLine() + '</p>',
@@ -2614,7 +2708,7 @@
       const met = state.monthResults.filter(function (x) { return x.met; }).length;
       // 25.0: the Project's years on the milestone line. A Project's last year passed completes it; it can go on as Endless.
       const len = PJ.goal(run), out = PJ.outcome(run, year.year, year.won), passed = year.won ? year.year : year.year - 1, spoiled = projectSpoiled(run, len || run.length);
-      const spec = { id: 'recap', label: PJ.runLabel(run) + ' · year result', title: out === 'complete' && !spoiled ? 'Project complete' : year.won ? 'Year ' + year.year + ' complete' : !len && passed ? 'You lasted ' + PJ.years(passed) : 'The Project ends in Year ' + year.year,
+      const spec = { id: 'recap', label: PJ.runLabel(run) + ' · ' + esc(PMS.nameOf(run.pm)) + ' · year result', title: out === 'complete' && !spoiled ? 'Project complete' : year.won ? 'Year ' + year.year + ' complete' : !len && passed ? 'You lasted ' + PJ.years(passed) : 'The Project ends in Year ' + year.year,
         counter: counter('Years passed', len ? passed + ' / ' + len : String(passed)) };
       const route = '<div class="year-route" data-test="year-route" data-outcome="' + (out === 'complete' && spoiled ? 'spoiled' : out) + '" role="img" aria-label="' + esc('Years passed: ' + passed + (len ? ' of ' + len : '') + (year.won ? '' : '. Year ' + year.year + ' missed') + '.') + '">' +
         PJ.route(len, { w: 480, h: 64, r: 17, done: passed, lost: year.won ? null : year.year, open: spoiled }) + '</div>';
@@ -2631,11 +2725,13 @@
           '<b>Perks reset:</b> every equipped card is cleared, and an opening draft follows, as before Year 1.</p></div>'
         : '<p data-test="project-ended"><b>A missed year ends the Project.</b>' + (run.kept && run.length && !spoiled ? ' It stays completed as a ' + PJ.label(run.length) + '.' : '') + ' A New Project starts again at Year 1 with the base goals and an empty bonus bank.</p>';
       return tabbed(Object.assign(spec, {
-        body: route + '<div class="month-banner year ' + (year.won ? 'met' : 'missed') + '" data-test="year-result"><div class="mb-row"><span class="mb-badge">' +
+        // 26.0: the PM with the year's stamp (No PM: the five robots) beside it.
+        body: '<div class="year-top">' + pmCard(run.pm || 'none', { result: { mood: year.won ? 'win' : 'lose', gold: year.won, stamp: out === 'complete' && !spoiled ? 'PROJECT<br>COMPLETE' : year.won ? 'YEAR PASSED' : 'YEAR MISSED' } }) +
+          '<div class="year-side">' + route + '<div class="month-banner year ' + (year.won ? 'met' : 'missed') + '" data-test="year-result"><div class="mb-row"><span class="mb-badge">' +
           (year.won ? 'ANNUAL GOAL MET ' + icon('check') : 'ANNUAL GOAL MISSED ' + icon('cross')) + '</span><span class="mb-text">' + fmt(year.raw) + ' / ' + fmt(year.target) + ' raw passings' +
           (year.remaining ? ' · short by ' + fmt(year.remaining) : '') + '</span></div></div>' +
           '<div class="strip" data-test="report-strip">' + cell('Months met', '<b>' + met + '</b><small>of ' + state.monthResults.length + '</small>') + cell('Annual raw', '<b class="gold">' + fmt(state.runTotals.rawPassings) + '</b>') +
-          cell('Bonus this year', '<b>' + fmt(state.runTotals.bonusPassings) + '</b>') + cell('Bonus bank', '<b>' + fmt(state.bonusBank) + '</b>') + '</div>' +
+          cell('Bonus this year', '<b>' + fmt(state.runTotals.bonusPassings) + '</b>') + cell('Bonus bank', '<b>' + fmt(state.bonusBank) + '</b>') + '</div>' + pmNews(run.id + ':year') + '</div></div>' +
           monthBanner(r, index, true) + next +
           '<p class="meta">' + seedLine() + '</p>',
         secondary: [secBtn('data-test="recap-view-board" data-hide-recap="1" data-esc', 'View board'), year.won ? secBtn('data-test="recap-newrun" data-sv="newrun"', 'New Project') : secBtn('data-test="recap-same" data-sv="same-again"', 'Same choices again')],
@@ -2650,7 +2746,7 @@
 
   // Whether a Project (a run, or a game of the history) had a missed year before it passed this many years (record.js).
   function projectSpoiled(r, years) { return !!years && REC.spoiled(record, r.projectId || r.project || r.id, years); }
-  function projectText(r) { return PJ.fullLabel(r, projectSpoiled(r, r.length)); }
+  function projectText(r) { return PJ.fullLabel(r, projectSpoiled(r, r.length)) + ' · ' + PMS.nameOf(r.pm); }
   // The reserve as it stands (the card and the month's count), for the redraw keys.
   function reserveKeyOf() { const r = state && state.cardReserve; return r ? (r.card ? r.card.familyId + r.card.rarity : '-') + ':' + r.used + ':' + r.key : ''; }
   // ---------- popup guard (18.1) ----------
@@ -2791,7 +2887,7 @@
     if (mode) dlg.setAttribute('data-test-screen', mode); else dlg.removeAttribute('data-test-screen');
     if (!mode) { overlay.hidden = true; dlg.innerHTML = ''; choiceKey = ''; choiceSel = null; reportView = 'cards'; return; }
     if (screen) {
-      choiceKey = ''; choiceSel = screen.mode === 'lengths' && screen.length !== null ? String(screen.length) : null;
+      choiceKey = ''; choiceSel = screen.mode === 'lengths' && screen.length !== null ? String(screen.length) : screen.mode === 'pms' ? screen.pm : null;
       // The phone tree's map scrolls in its own area: a new selection on the same tab keeps its place.
       const mw = dlg.querySelector('.tt-mapwrap'), mwKey = mw && screen.mode === 'tree' ? dlg.querySelector('#tt-panel').getAttribute('aria-labelledby') : null, mwTop = mw ? mw.scrollTop : 0;
       dlg.innerHTML = popupHtml(screenPopup(screen));
@@ -2799,7 +2895,7 @@
       if (mwKey) { const m2 = dlg.querySelector('.tt-mapwrap'), p2 = dlg.querySelector('#tt-panel'); if (m2 && p2 && p2.getAttribute('aria-labelledby') === mwKey) m2.scrollTop = mwTop; }
       renderRunStatus();
       overlay.hidden = false;
-      if (screen.mode === 'lengths') { applyChoice(); dlg.focus(); return; } // as the other choice popups: focus on the frame
+      if (screen.mode === 'lengths' || screen.mode === 'pms') { applyChoice(); dlg.focus(); return; } // as the other choice popups: focus on the frame
       const af = dlg.querySelector('[data-autofocus]') || dlg.querySelector('[data-test-primary]:not(:disabled)') || dlg.querySelector('button:not(:disabled)') || dlg;
       // A tree unlock selected by a click or tap keeps focus without the keyboard ring (Firefox would show it after a redraw).
       if (!lastInputKey && af.classList && af.classList.contains('tt-node')) af.focus({ focusVisible: false }); else af.focus();
@@ -2833,7 +2929,7 @@
     const d = t.dataset;
     if (d.sv !== undefined) { screenAction(d.sv, t); return; }
     if (d.run !== undefined) { runAction(d.run); return; }
-    if (screen && screen.mode === 'lengths') { if (d.choice !== undefined) selectChoice(t, true); else if (d.confirm !== undefined) confirmChoice(); return; }
+    if (screen && (screen.mode === 'lengths' || screen.mode === 'pms')) { if (d.choice !== undefined) selectChoice(t, true); else if (d.confirm !== undefined) confirmChoice(); return; }
     if (!state || screen) return;
     if (d.accept !== undefined) { acceptHeld(); return; }
     if (d.useAbility !== undefined) { useHeld(); return; }
@@ -3077,6 +3173,7 @@
     const calm = reducedMotion(), before = calm ? null : tileBoxes(), r = E.fireAbility(state, v.id, Date.now());
     if (!r.ok) { message = v.name + ': ' + r.reason; render(); return; }
     message = '';
+    pmReact('go');
     abFlash[i] = Date.now() + AB_FLASH_MS;
     setTimeout(function () { if (state && !ABX.playing()) render(); }, AB_FLASH_MS + 20);
     if (calm) { abRecent = { ids: r.targets, stage: a.stage, until: Date.now() + AB_STAMP_MS }; setTimeout(function () { if (state) render(); }, AB_STAMP_MS + 20); }
@@ -3339,6 +3436,7 @@
     if (sp.seq === specialSeen.seq) return;
     const fresh = sp.events.filter(function (e) { return e.seq > specialSeen.seq; });
     fresh.forEach(function (e) {
+      if (e.what === 'bossCleared') pmReact('win');
       if (['escalation', 'bumped', 'bossCleared', 'bossMissed', 'golden', 'goldenFull', 'goldenCleared', 'reworkKept', 'reworkMissed'].indexOf(e.what) >= 0) fxWait.push({ e: e, week: state.week });
       if (e.what === 'rework' && isPhone()) $('queue-status').textContent = FB.specialText(e, fmt); // the phone's short line leaves out the key
       if (e.what === 'bumped') $('queue-status').textContent = e.jobId + ' made room for the Escalation and waits first in the queue.';
@@ -3510,14 +3608,15 @@
   function autoNames(stageId) {
     const names = [];
     if (E.autoLineStages(state).indexOf(stageId) >= 0) names.push(AB.AUTOS.find(function (x) { return x.stage === stageId; }).name);
-    E.perkCardsIn(state).forEach(function (c) { const f = E.family(state, c.familyId); if (f.mechanic === 'hoverFollowUp' && f.stage === stageId && names.indexOf(f.name) < 0) names.push(f.name); });
+    E.perkCardsIn(state).forEach(function (c) { const f = E.family(state, c.familyId); if (f.mechanic === 'hoverFollowUp' && f.stage === stageId && names.indexOf(f.name) < 0) names.push(f.name);
+      if (f.signature === 'theo' && stageId === 'design') names.push(f.name); });
     return names;
   }
   // Build 15 line D (and 15.1's auto-clicking cards): the rate, the weight and which Jobs it clicks, in words.
   function autoTitle(stageId) {
-    const r = E.autoRate(state, stageId), wgt = E.autoWeight(state, stageId);
+    const r = E.autoRate(state, stageId), wgt = E.autoWeight(state, stageId) * PMS.robotClicks(state);
     const who = TR.ownedOf(state, stageId, 'autoAll') ? 'every active Job' : TR.ownedOf(state, stageId, 'autoSecond') ? 'the two oldest active Jobs' : 'the oldest active Job';
-    return autoNames(stageId).join(' + ') + ': clicks ' + who + ' ' + (+r.toFixed(2)) + ' times a second' + (wgt > 1 ? ', each click worth ' + (+(wgt * 100).toFixed(0)) + '%' : '');
+    return autoNames(stageId).join(' + ') + ': clicks ' + who + ' ' + (+r.toFixed(2)) + ' times a second' + (wgt !== 1 ? ', each click worth ' + (+(wgt * 100).toFixed(0)) + '%' : '');
   }
   // Phone: under a stage badge, a running ability's short label instead of the slot count.
   function abilityTab(stageId) {
@@ -3561,6 +3660,7 @@
     if (!prev || !prev.pending) return;
     const used = E.lossOffer(state), shot = popupShot(), r = E.useLossAbility(state, Date.now());
     if (!r.ok) { message = r.reason; render(); return; }
+    pmReact('go');
     issueHold = null;
     startResult(state.lastIssueResult, prev.abCard);
     issueHold.again = prev.record.outcome;
@@ -3973,7 +4073,7 @@
       const model = boardModel();
       computeNotes(model);
       if (state.issue && state.issue.pending && !issueHold && !passive) startResult(pendingRecord(), null); // a held result after a reload
-      renderHud(); renderAbilities(); abilityGlow(); renderNotes(); renderPerks(); fitDock(); renderNotice(); renderStrip(); renderBoard(model); hideCovered(); renderSheet(model); renderRework();
+      renderHud(); renderPm(); renderAbilities(); abilityGlow(); renderNotes(); renderPerks(); fitDock(); renderNotice(); renderStrip(); renderBoard(model); hideCovered(); renderSheet(model); renderRework();
       specialFx(); // before the column slides in: it measures where things are
       if (slid) slideColumn(phoneStage, slid);
       maybeOpenTree();
@@ -4115,6 +4215,7 @@
     const iso = new Date(now).toISOString();
     let next = REC.note(record, run, state.year || 1, REC.reached(state, PM.tree), iso);
     if (state.runComplete && REC.wants(next, run.id, E.fiscalYearView(state).won)) next = REC.add(next, REC.row(H.entry(state, run, 'finished', iso)));
+    next = REC.unlocks(next, iso);
     if (next !== record) { record = next; recordDirty = true; }
   }
   // Read what is stored into this tab's record. Without one (an update from before 25.0) it is filled from the history, once.
@@ -4125,6 +4226,8 @@
     record = REC.merge(p.record, record);
     if (record !== p.record || !p.ok) recordDirty = true;
     if (!p.present || !p.ok) { record = REC.merge(record, REC.fromHistory(history)); recordDirty = true; }
+    const opened = REC.unlocks(record, new Date().toISOString()); // also what older years prove
+    if (opened !== record) { record = opened; recordDirty = true; }
     if (!p.ok && !recordTold) {
       recordTold = true;
       showSaveNotice('record-damaged', 'Part of the permanent record could not be read (' + p.reason + '). The readable years are kept, with those the game history still has, and the damaged data has been set aside so you can export it.');
@@ -4396,17 +4499,28 @@
         primary: '<button type="submit" form="seed-form" class="pf-primary" data-test="newrun-submit" data-test-primary>Next: its length</button>' };
     }
     if (sc.mode === 'lengths') {
-      return { id: 'lengths', label: 'New Project', title: 'How long is this Project?', counter: counter('Seed', sc.seed === null ? 'RANDOM' : String(sc.seed)),
+      return { id: 'lengths', label: 'New Project · 1 of 2', title: 'How long is this Project?', counter: counter('Seed', sc.seed === null ? 'RANDOM' : String(sc.seed)),
         body: '<p class="pf-intro">The tech tree and your bonus carry over from year to year until the Project ends.</p>' +
           choicesHtml('Project length', PJ.LENGTHS.map(lengthCard).join(''), 'face-grid offers wide len-grid', true, ' style="--n:4;--cap:232px"'),
         secondary: [secBtn('data-test="dialog-back" data-sv="back" data-esc', 'Back')],
         primary: confirmBtn('length-choose', 'Select a length') };
     }
+    if (sc.mode === 'pms') {
+      const open = PMS.LIST.filter(function (p) { return REC.unlock(record, p.id).open; }).length;
+      return { id: 'pms', label: 'New Project · 2 of 2', title: 'Who\'s running it?', counter: counter('Unlocked', open + ' / ' + PMS.LIST.length),
+        body: '<div class="pm-pick">' + choicesHtml('PM', PM_ORDER.map(pmTile).join(''), 'pm-grid', true) + '<div class="pm-side" data-pm-card="" aria-live="polite"></div></div>',
+        secondary: [secBtn('data-test="dialog-back" data-sv="back" data-esc', 'Back')],
+        primary: confirmBtn('pm-choose', 'Select a PM') };
+    }
+    if (sc.mode === 'pm') {
+      return { id: 'pm', label: esc(PJ.runLabel(run)) + ' · Year ' + state.year, title: 'Your PM', body: '<div class="pm-side alone">' + pmCard(state.pm.id, { live: true }) + '</div>',
+        primary: primaryBtn('data-test="dialog-close" data-sv="close" data-esc', 'Close') };
+    }
     if (sc.mode === 'confirm-new' || sc.mode === 'confirm-import') {
       const cur = state && !passive ? { label: SV.phaseLabel(state), seed: run.seed } : savedSummary();
       const what = cur ? '<b>' + esc(cur.label) + '</b> (seed ' + cur.seed + ')' : 'the unreadable saved run';
       const body = sc.mode === 'confirm-new'
-        ? '<p>Starting a new <b>' + esc(PJ.label(sc.length)) + '</b> ' + (sc.seed === null ? 'with a random seed' : 'with seed <b>' + sc.seed + '</b>') + ' replaces ' + what + '. This cannot be undone unless you export a backup first.</p>'
+        ? '<p>Starting a new <b>' + esc(PJ.label(sc.length)) + '</b> with ' + (sc.pm === 'random' ? 'a random PM' : sc.pm ? '<b>' + esc(PMS.nameOf(sc.pm)) + '</b>' : 'no PM') + ' and ' + (sc.seed === null ? 'a random seed' : 'seed <b>' + sc.seed + '</b>') + ' replaces ' + what + '. This cannot be undone unless you export a backup first.</p>'
         : '<p>' + esc(sc.file) + ' contains:</p>' + summaryHtml(SV.summarize(sc.env)) + '<p>Loading it replaces ' + what + '. Export a backup first if you want to keep it.</p>' +
           (!state && ownerWatch && ownerWatch.owner ? '<p class="warn-line">' + esc(ownerText(true)) + ' Loading here takes control; the other tab stops and stops saving.</p>' : '');
       return { id: sc.mode, label: 'Confirm', title: sc.mode === 'confirm-new' ? 'Replace your run?' : 'Load this backup?', body: err + body,
@@ -4439,14 +4553,62 @@
   }
   // One length as a card: the perk cards' own parts (cardFace), its years on the milestone line, its best result at the foot.
   function lengthCard(l) {
-    const mark = l.years ? String(l.years) : '∞', best = REC.best(record, l.years);
+    const mark = l.years ? String(l.years) : '∞', best = REC.best(record, l.years), who = best.pm === undefined ? '' : '· ' + PMS.nameOf(best.pm);
     return '<button type="button" class="pcard len-card r-' + l.tier + '" role="radio" aria-checked="false" tabindex="-1" data-test="length-pick" data-choice="' + l.years + '" data-action="Choose ' + esc(l.name) + '" style="--tilt:' + l.tilt + 'deg"' +
-      ' aria-label="' + esc(l.name + '. ' + l.level + '. ' + l.text + ' Best result: ' + best.text + '.') + '">' + SH.cardFrame('length:' + l.years) +
+      ' aria-label="' + esc(l.name + '. ' + l.level + '. ' + l.text + ' Best result: ' + best.text + (who && ' ' + who) + '.') + '">' + SH.cardFrame('length:' + l.years) +
       '<span class="pc-top"><span class="ix"><span class="ix-l">' + mark + '</span></span><span class="pc-stage label">' + esc(l.level) + '</span></span>' +
       '<span class="pc-win">' + PJ.route(l.years, { r: l.years === 5 ? 11 : 13 }) + '</span>' +
       '<span class="pc-mid"><span class="pc-name">' + esc(l.name) + '</span><span class="pc-eff">' + esc(l.text) + '</span></span>' +
-      '<span class="pc-ft"><span class="label">Best</span><span class="fv" data-test="length-best">' + esc(best.text) + '</span><span class="ix-l ix2" aria-hidden="true">' + mark + '</span></span>' +
+      '<span class="pc-ft"><span class="label">Best</span><span class="fv"><span data-test="length-best">' + esc(best.text) + '</span>' + (who ? ' <span class="len-pm" data-test="length-best-pm">' + esc(who) + '</span>' : '') + '</span><span class="ix-l ix2" aria-hidden="true">' + mark + '</span></span>' +
       '<span class="selt" data-test="selected-tab" aria-hidden="true">Selected</span></button>';
+  }
+  // ---------- choosing a PM, and a PM's card (26.0) ----------
+  const PM_ORDER = ['none'].concat(PMS.LIST.map(function (p) { return p.id; }), 'random');
+  const pmTitle = function (id) { return id === 'random' ? 'Random' : PMS.nameOf(id); };
+  // Why a PM can't be chosen: 'locked', 'later' (unlocked, but not playable in this release), or null.
+  function pmShut(id) { return !PMS.get(id) || PMS.playable(id) ? null : REC.unlock(record, id).open ? 'later' : 'locked'; }
+  function pmTile(id) {
+    const shut = pmShut(id), p = PMS.get(id);
+    const action = shut === 'locked' ? 'Not unlocked yet' : shut ? 'Playable in the next update' : id === 'none' ? 'Start with no PM' : id === 'random' ? 'Start with a random PM' : 'Start with ' + p.first;
+    return '<button type="button" class="pm-tile' + (shut === 'locked' ? ' is-locked' : '') + '" role="radio" aria-checked="false" tabindex="-1" data-test="pm-pick" data-choice="' + id + '" data-action="' + action + '"' + (shut ? ' data-shut="' + shut + '"' : '') +
+      ' aria-label="' + esc((p ? p.name : pmTitle(id) === 'Random' ? 'Random PM' : 'No PM') + (shut === 'locked' ? ', not unlocked yet' : shut ? ', unlocked, playable in the next update' : '')) + '">' +
+      (shut === 'locked' ? '' : SH.cardFrame('pm:' + id, { mini: true })) + PA.portrait(id, 'calm', shut === 'locked') + '<b>' + esc(pmTitle(id)) + '</b></button>';
+  }
+  // One PM as a card: portrait, name, signature card, favorite ability, downside; a locked one: how to unlock it, and the best so
+  // far. o: live (this Project's PM, with the card's tier now), result (a year's end: only the portrait, the name and its stamp:
+  // { mood, stamp, gold }).
+  function pmCard(id, o) {
+    o = o || {};
+    const p = PMS.get(id), u = p && p.unlock ? REC.unlock(record, id) : null, shut = pmShut(id), res = o.result;
+    const row = function (label, html, hook, cls) { return '<div data-test="' + hook + '"' + (cls ? ' class="' + cls + '"' : '') + '><dt class="label">' + label + '</dt><dd>' + html + '</dd></div>'; };
+    let rows = '';
+    if (!p) rows = '<div><dd>' + (id === 'random' ? 'One of the PMs you can play, picked when the Project starts.' : 'No signature card and no favorite ability. Just you and the robots.') + '</dd></div>';
+    else {
+      const best = u && !u.open ? Math.min(u.best, u.target) : 0;
+      if (shut === 'locked') rows += row('To unlock', '<b>' + esc(p.unlock.text) + '</b><span class="pm-bar" aria-hidden="true"><i style="width:' + (100 * best / u.target).toFixed(1) + '%"></i></span><span class="label" data-test="pm-best">Best so far ' + fmt(best) + ' / ' + fmt(u.target) + '</span>', 'pm-unlock');
+      if (shut === 'later') rows += row('Status', '<b>Unlocked. Playable in the next update.</b>', 'pm-later');
+      const tier = o.live ? state.pm.tier : 'C', all = PMS.BALANCE[id];
+      rows += row('Signature card', (p.sign.name ? '<b>' + esc(p.sign.name) + '.</b> ' : '') + esc(PMS.signText(id, tier)) +
+        (all ? '<span class="pm-tiers label" data-test="pm-tiers">' + Object.keys(all.tiers).map(function (t) { return '<span' + (o.live && t === tier ? ' class="on"' : '') + '>' + t + ' ' + all.tiers[t] + '%</span>'; }).join('') + '</span>' : '') +
+        (o.live && !PMS.inHand(state) ? '<span class="pm-gone" data-test="pm-gone">Replaced: it does nothing until next year, when it returns at tier ' + tier + '.</span>' : ''), 'pm-signature');
+      rows += row('Favorite ability', esc(p.ability), 'pm-ability');
+      if (p.down) rows += row('Downside', esc(p.down), 'pm-downside', 'down');
+    }
+    const name = p ? p.name : id === 'random' ? 'Random PM' : 'No PM', role = p ? p.role : id === 'random' ? 'Surprise me' : 'Just you and the robots';
+    return '<section class="pm-card' + (shut === 'locked' ? ' is-locked' : '') + (res ? ' result' + (res.gold ? ' gold' : '') : '') + '" data-test="' + (res ? 'year-pm' : 'pm-card') + '" data-pm="' + id + '">' + SH.cardFrame('pm-card:' + id, { mini: true }) +
+      '<span class="pm-role label">' + esc(role) + '</span>' + PA.portrait(id, res ? res.mood : 'calm', shut === 'locked') + '<h3 class="pm-name">' + esc(name) + '</h3>' +
+      (res ? '<span class="pm-stamp ' + (res.mood === 'win' ? 'good' : 'bad') + '" data-test="year-stamp">' + res.stamp + '</span>' : '<dl>' + rows + '</dl>') + '</section>';
+  }
+  // The PMs unlocked since the last report: said once, in one week report or one year's result (`where`).
+  function pmNews(where) {
+    if (run.custom || passive) return '';
+    updateRecord(Date.now()); // what this week or year has just reached
+    const ids = REC.news(record, where), next = REC.told(record, where);
+    if (next !== record) { record = next; recordDirty = true; }
+    return ids.map(function (id) {
+      const p = PMS.get(id);
+      return '<div class="pm-news" data-test="pm-news" data-pm="' + id + '">' + PA.portrait(id, 'win') + '<p><b>New PM: ' + esc(p.first) + '.</b> ' + esc(p.unlock.text) + ' <span class="nw">Playable in the next update.</span></p></div>';
+    }).join('');
   }
   // Tabs at the top of the body (role tablist; arrows, Home and End move), then one panel that scrolls by itself.
   function tabsHtml(label, list, current, sv, hookPrefix, idPrefix, panelId, disabled) {
@@ -4464,17 +4626,21 @@
     return !sum || sum.phase !== 'opening';
   }
   // New Project (25.0): the seed is known (null: random); the length cards come next. length: selected already, or null.
-  function openLengths(seed, source, back, length) {
+  let picked = {}; // the length and the PM selected for a Project that has not begun: kept however far the player goes back
+  function openLengths(seed, source, back) {
     if (!state) reloadRecord();
-    setScreen({ mode: 'lengths', seed: seed, source: source, length: length === undefined ? null : length, back: back });
+    setScreen({ mode: 'lengths', seed: seed, source: source, length: picked.length === undefined ? null : picked.length, pm: picked.pm, back: back });
   }
-  function chooseLength(length) { startOver(screen.seed, screen.source, length, screen); }
+  // The second step (26.0). pm: 'none', a PM's id or 'random'; Dana to begin with, as nobody was chosen yet. The length cards keep it.
+  function chooseLength(length) { screen.length = length; openPms(screen); }
+  function openPms(cards) { setScreen({ mode: 'pms', seed: cards.seed, source: cards.source, length: cards.length, pm: cards.pm || 'dana', back: cards }); }
+  function choosePm(id) { if (id !== null && !pmShut(id)) startOver(screen.seed, screen.source, screen.length, id === 'none' ? null : id, screen); }
   // The last step: ask before a run is replaced (Cancel goes back to `back`), else start.
-  function startOver(seed, source, length, back) {
-    if (wouldDiscard()) setScreen({ mode: 'confirm-new', seed: seed, source: source, length: length, back: back });
-    else beginNewRun(seed, source, length);
+  function startOver(seed, source, length, pm, back) {
+    if (wouldDiscard()) setScreen({ mode: 'confirm-new', seed: seed, source: source, length: length, pm: pm, back: back });
+    else beginNewRun(seed, source, length, pm);
   }
-  // Back from the Year 1 opening pick to the length cards, with the seed and the length kept. The run never began: it leaves the
+  // Back from the Year 1 opening pick to the choice of a PM, with the seed, the length and the PM kept. The run never began: it leaves the
   // save and the history. Behind the cards is the screen the player came from, or the start screen if that was the replaced run.
   function openingBack() {
     if (!state || passive || state.phase !== 'opening' || (state.year || 1) > 1) return;
@@ -4490,7 +4656,8 @@
     const from = cameFrom || { mode: 'start', owner: null, error: null, value: '', back: null };
     screen = null;
     readSaved(); drawBackdrop(); watchOwner();
-    openLengths(was.seed, was.seedSource, from, was.length);
+    picked = { length: was.length, pm: was.pm || 'none' };
+    openPms({ mode: 'lengths', seed: was.seed, source: was.seedSource, length: was.length, pm: picked.pm, back: from });
   }
   function screenAction(a, btn) {
     const arg = btn && btn.dataset.arg;
@@ -4513,7 +4680,7 @@
       return;
     }
     if (a === 'play-seed') { openLengths(Number(arg), 'chosen', screen); return; }
-    if (a === 'same-again') { startOver(null, 'random', run.length || 0, screen); return; }
+    if (a === 'same-again') { startOver(null, 'random', run.length || 0, run.pm || null, screen); return; }
     if (a === 'opening-back') { openingBack(); return; }
     if (a === 'clear-history') { setScreen({ mode: 'confirm-clear', back: screen }); return; }
     if (a === 'confirm-clear') { clearHistory(); return; }
@@ -4526,7 +4693,7 @@
     else if (a === 'import') $('import-file').click();
     else if (a === 'export') exportBackup();
     else if (a === 'export-raw') { if (saved) download('idle-pm-unreadable-save.json', saved.text); }
-    else if (a === 'confirm-new') beginNewRun(screen.seed, screen.source, screen.length);
+    else if (a === 'confirm-new') beginNewRun(screen.seed, screen.source, screen.length, screen.pm);
     else if (a === 'confirm-import') importRun(screen.env, screen.hist, screen.rec);
     else if (a === 'take-control') {
       readSaved();
@@ -4580,7 +4747,7 @@
       lastBoard = ''; lastPerks = ''; lastTabs = '';
       const model = boardModel();
       computeNotes(model);
-      renderHud(); renderAbilities(); abilityGlow(); renderNotes(); renderPerks(); fitDock(); renderStrip(); renderBoard(model); renderSheet(model);
+      renderHud(); renderPm(); renderAbilities(); abilityGlow(); renderNotes(); renderPerks(); fitDock(); renderStrip(); renderBoard(model); renderSheet(model);
     } finally {
       backdrop = { state: p.state, run: p.run, saved: !!p.saved };
       state = null; run = null; lastBoard = ''; lastPerks = ''; lastTabs = '';
@@ -5210,7 +5377,7 @@
   function historyRow(e) {
     const cur = e.id === currentGameId();
     return '<li class="hist-row" data-test="history-game" data-game="' + esc(e.id) + '"><div><b class="status st-' + e.status.replace(' ', '-') + '">' + esc(SU.statusLabel(e.status)) + '</b>' + (cur ? ' <span class="meta">(current game)</span>' : '') +
-      ' &middot; <span data-test="history-length">' + esc(PJ.runLabel(e)) + '</span> &middot; Seed ' + esc(String(e.seed)) + ' &middot; Build ' + esc(e.build) + (e.custom ? ' &middot; <span class="meta">custom settings</span>' : '') + '</div>' +
+      ' &middot; <span data-test="history-length">' + esc(PJ.runLabel(e)) + '</span> &middot; <span data-test="history-pm">' + esc(PMS.nameOf(e.pm)) + '</span> &middot; Seed ' + esc(String(e.seed)) + ' &middot; Build ' + esc(e.build) + (e.custom ? ' &middot; <span class="meta">custom settings</span>' : '') + '</div>' +
       '<div class="meta">' + esc(e.progress.label) + ' &middot; ' + SU.num(e.stats.delivery ? e.stats.delivery.yearRaw : 0) + ' raw passings &middot; started ' + esc(dateText(e.started)) + ' &middot; last played ' + esc(dateText(e.lastPlayed)) + '</div>' +
       '<div class="row-actions"><button class="mini" data-test="history-game-stats" data-sv="entry-stats" data-arg="' + esc(e.id) + '">Stats</button><button class="mini" data-test="history-game-play" data-sv="play-seed" data-arg="' + esc(String(e.seed)) + '">Play this seed</button></div></li>';
   }
@@ -5278,10 +5445,12 @@
     watchOwner();
   }
   let cameFrom = null; // the screens under the length cards the run was started from, for Back from its opening pick (openingBack)
-  function beginNewRun(seed, source, length) {
-    const r = createRun(seed === null || seed === undefined ? SV.randomSeed() : seed, seed === null || seed === undefined ? 'random' : source, length);
-    const cards = screen && screen.mode === 'confirm-new' ? screen.back : screen;
-    cameFrom = cards && cards.mode === 'lengths' && !state && startUnder() ? cards.back : null;
+  function beginNewRun(seed, source, length, pm) {
+    if (pm === 'random') pm = PMS.PLAYABLE[SV.randomSeed() % PMS.PLAYABLE.length];
+    const r = createRun(seed === null || seed === undefined ? SV.randomSeed() : seed, seed === null || seed === undefined ? 'random' : source, length, pm);
+    const step = screen && screen.mode === 'confirm-new' ? screen.back : screen, cards = step && step.mode === 'pms' ? step.back : null;
+    cameFrom = cards && !state && startUnder() ? cards.back : null;
+    picked = {};
     reloadHistory();
     reloadRecord();
     retireCurrent(r.run.id, Date.now());

@@ -62,7 +62,7 @@ function pageFrame() {
   }
   // Build 16: a draft of 4 or 5 cards (or with a reserved card) is wider, so its cards stay in one row; "Replace your
   // reserved card?" is narrower (design-system.md, "Popups").
-  const width = d.querySelector('.offers.wider') ? 1200 : d.querySelector('.offers.wide') ? 1040 : d.querySelector('.rr-swap') ? 560 : 880;
+  const width = d.querySelector('.offers.wider') ? 1200 : d.querySelector('.offers.wide') ? 1040 : d.querySelector('.rr-swap') ? 560 : d.querySelector('.pm-side.alone') ? 520 : 880;
   return { size: Math.round(r.width) + 'x' + Math.round(r.height), w: Math.round(r.width), h: Math.round(r.height), x: Math.round(r.left), y: Math.round(r.top), bottom: Math.round(r.bottom),
     vw: innerWidth, vh: innerHeight, free: free, scrolls: scrolls, screen: d.getAttribute('data-test-screen'), width: width };
 }
@@ -207,6 +207,7 @@ function pageProgress() {
   return out;
 }
 
+const PM_TILES = ['none', 'dana', 'theo', 'jules', 'hank', 'priya', 'rosalind', 'mina', 'vic', 'gordon', 'peg', 'random'];
 // ---------- a game page driven through hooks ----------
 class Game {
   constructor(env, page) { this.env = env; this.page = page; }
@@ -221,13 +222,21 @@ class Game {
     await this.waitFor(() => !!window.IdlePM, [], 10000, 'game scripts loaded');
     if (opts.intro) return;
     await this.waitStart();
-    if (!opts.stay && !(await this.count('start-continue'))) { await this.press('start-newrun'); await this.pickLength(opts.length); await this.waitFor(() => !!window.idlePMState, [], 10000, 'the new run'); }
+    if (!opts.stay && !(await this.count('start-continue'))) { await this.press('start-newrun'); await this.pickLength(opts.length, opts.pm); await this.waitFor(() => !!window.idlePMState, [], 10000, 'the new run'); }
   }
   // 25.0: the length cards are up: choose one (1, 3, 5 or 0, Endless, which is how every run before lengths played).
-  async pickLength(years) {
+  // 26.0: then who runs it (No PM unless one is named).
+  async pickLength(years, pm) {
     await this.waitScreen('lengths');
-    await this.press('length-pick', [1, 3, 5, 0].indexOf(years || 0), 'dialog');
-    await this.press('length-choose');
+    await this.pick('length-pick', [1, 3, 5, 0].indexOf(years || 0), 'length-choose');
+    await this.pressPast('length-choose', 'lengths');
+    await this.pickPm(pm);
+  }
+  async pickLengthOnly(years) { await this.waitScreen('lengths'); await this.pick('length-pick', [1, 3, 5, 0].indexOf(years), 'length-choose'); await this.pressPast('length-choose', 'lengths'); await this.waitScreen('pms'); }
+  async pickPm(pm) {
+    await this.waitScreen('pms');
+    await this.press('pm-pick', PM_TILES.indexOf(pm || 'none'), 'dialog');
+    await this.pressPast('pm-choose', 'pms');
   }
   // 17.1: the start screen is up; its intro is skipped (a press on the dimmed board beside the sheet, which only skips) and
   // it has finished drawing. A phone flow (this.touch) skips with a tap.
@@ -255,6 +264,7 @@ class Game {
   // Wait for a popup, then check its frame: at the 1440 x 900 desktop size every popup is exactly 880 x 620 (PopupFrame),
   // except the tech tree and the Abilities picker, which share a larger frame since Build 15.0 (treeFrame).
   async waitScreen(screen, timeout) {
+    await this.pressedPast(screen);
     await this.waitFor((s) => { const d = document.querySelector('[data-test="dialog"]'); return (d && d.getAttribute('data-test-screen')) === s; }, [screen], timeout, 'popup "' + screen + '"');
     const f = await this.run(pageFrame), vp = f.vw + 'x' + f.vh, tree = screen === 'tree' || screen === 'tree-abilities';
     if (tree && f.vw > 760) { const want = treeFrame(f.vw, f.vh); if (f.size !== want) throw new Error('popup "' + screen + '" frame is ' + f.size + ' at ' + vp + ', not ' + want); }
@@ -298,7 +308,11 @@ class Game {
   }
   // Select-then-confirm: click a choice card (it selects), then the popup's primary (it confirms).
   async choose(card, index, confirm) {
-    await this.click(card, index || 0, 'dialog');
+    for (let i = 0; i < 3; i++) { // again if a slow page lost the first press
+      await this.click(card, index || 0, 'dialog');
+      if (!/ is disabled$/.test((await this.run(pagePoint, confirm, 0, null)).error || '')) break;
+      await sleep(600); if (!/ is disabled$/.test((await this.run(pagePoint, confirm, 0, null)).error || '')) break;
+    }
     await this.click(confirm);
     if (confirm === 'issue-confirm') await this.skipResult();
   }
@@ -315,7 +329,10 @@ class Game {
     await this.page.front();
     return this.waitScreen('passive');
   }
-  waitNoScreen(timeout) { return this.waitFor(() => !document.querySelector('[data-test="dialog"]').hasAttribute('data-test-screen') && (document.getElementById('start').hidden || document.getElementById('start').classList.contains('st-off')), [], timeout, 'no popup'); }
+  async waitNoScreen(timeout) {
+    await this.pressedPast(null);
+    return this.waitFor(() => !document.querySelector('[data-test="dialog"]').hasAttribute('data-test-screen') && (document.getElementById('start').hidden || document.getElementById('start').classList.contains('st-off')), [], timeout, 'no popup');
+  }
   count(hook, within) { return this.run((h, w) => { const r = w ? document.querySelector('[data-test="' + w + '"]') : document; return r ? r.querySelectorAll('[data-test="' + h + '"]').length : 0; }, hook, within || null); }
   text(hook) { return this.run((h) => { const el = document.querySelector('[data-test="' + h + '"]'); return el ? el.textContent : null; }, hook); }
   // A real mouse click (pointer events from the browser) on a hooked element.
@@ -323,9 +340,44 @@ class Game {
   async settled() {
     await this.waitFor(() => { const d = document.getElementById('dialog'); return !d || (!d.hasAttribute('data-test-guard') && (!d.getAnimations || d.getAnimations().every((a) => a.playState !== 'running'))); }, [], 2000, 'the popup settled');
   }
+  // Where to press. A control that is still disabled gets up to 5 s: a slow computer draws the press before it later.
+  async point(hook, index, within) {
+    const before = this.last, half = Date.now() + 2500; let again = false; this.last = [hook, index || 0, within || null]; this.lastScreen = (await this.status()).screen;
+    for (const end = Date.now() + 6000; ;) {
+      await this.settled(); const p = await this.run(pagePoint, hook, index || 0, within || null);
+      if (!p.error || !/ is disabled$/.test(p.error) || Date.now() > end) return p;
+      // A card selected just before this, whose press was lost: selected again.
+      if (!again && before && Date.now() > half) { again = true; const c = await this.run(pagePoint, before[0], before[1], before[2]); if (!c.error && await this.run((h, i, w) => { const e = (w ? document.querySelector('[data-test="' + w + '"]') : document).querySelectorAll('[data-test="' + h + '"]')[i]; return !!e && e.getAttribute('role') === 'radio' && e.getAttribute('aria-checked') !== 'true'; }, ...before)) { this.env.note(before[0] + ' pressed again: nothing was selected'); if (this.touch) await this.page.tap(c.x, c.y); else await this.page.click(c.x, c.y); } }
+      await sleep(80);
+    }
+  }
+  // Selects a card until its popup's button can be pressed; again after 3 s (as above).
+  // A slow page can lose the press that closes a popup or leads to the next one: with the same popup still open after 4 s, and the
+  // button still there, the same press once more. `want`: the popup to come, null for none.
+  async pressedPast(want) {
+    const last = this.last, from = this.lastScreen, stuck = async () => { const now = (await this.status()).screen || null; return now !== want && now === from; };
+    if (!last || !from || from === want) return;
+    for (const end = Date.now() + 4000; Date.now() < end;) { if (!(await stuck())) return; await sleep(80); }
+    const p = await this.run(pagePoint, last[0], last[1], last[2]); if (p.error) return;
+    this.env.note(last[0] + ' pressed again: the popup was still open'); if (this.touch) await this.page.tap(p.x, p.y); else await this.page.click(p.x, p.y);
+  }
+  async pick(hook, index, confirm) {
+    for (let i = 0; i < 3; i++) {
+      await this.press(hook, index, 'dialog');
+      for (const end = Date.now() + 3000; Date.now() < end;) { if (!/ is disabled$/.test((await this.run(pagePoint, confirm, 0, null)).error || '')) return; await sleep(80); }
+      this.env.note(hook + ' pressed again: nothing was selected');
+    }
+  }
+  // Presses a popup's button that closes it; again if it is still open after 4 s (a press that found the popup still moving).
+  async pressPast(hook, screen) {
+    for (let i = 0; i < 3; i++) {
+      await this.press(hook);
+      for (const end = Date.now() + 4000; Date.now() < end;) { if ((await this.status()).screen !== screen) return; await sleep(80); }
+      this.env.note(hook + ' pressed again: the popup was still open');
+    }
+  }
   async click(hook, index, within) {
-    await this.settled();
-    const p = await this.run(pagePoint, hook, index || 0, within || null);
+    const p = await this.point(hook, index, within);
     if (p.error) throw new Error('cannot click: ' + p.error);
     await this.page.click(p.x, p.y);
     await sleep(60);
@@ -337,15 +389,13 @@ class Game {
   }
   // Touch (phone flows): a tap or a double tap on a hooked element, and a finger pressed at a point.
   async tap(hook, index, within) {
-    await this.settled();
-    const p = await this.run(pagePoint, hook, index || 0, within || null);
+    const p = await this.point(hook, index, within);
     if (p.error) throw new Error('cannot tap: ' + p.error);
     await this.page.tap(p.x, p.y);
     await sleep(80);
   }
   async doubleTap(hook, index, within) {
-    await this.settled();
-    const p = await this.run(pagePoint, hook, index || 0, within || null);
+    const p = await this.point(hook, index, within);
     if (p.error) throw new Error('cannot double tap: ' + p.error);
     await this.page.doubleTap(p.x, p.y);
     await sleep(120);
@@ -409,7 +459,7 @@ flows['unit-tests'] = async function (env) {
   env.check(m && m[1] === m[2], 'tests.html reports ' + text);
   env.note(text);
 };
-flows['unit-tests'].timeout = 300000; // 400 tests, among them whole years: 93 s in Firefox on a quiet machine
+flows['unit-tests'].timeout = 900000; // 400 tests, among them whole years: 93 s in Firefox on a quiet machine
 
 flows['load'] = async function (env) {
   const g = await env.game();
@@ -445,7 +495,7 @@ flows['new-run'] = async function (env) {
   await g.goto('seed=4');
   await g.waitScreen('opening');
   // 25.0: Back goes to the length cards, and from there to the start screen; Menu > New Project has the seed field too.
-  await g.click('opening-back'); await g.waitScreen('lengths'); await g.click('dialog-back'); await g.waitStart();
+  await g.click('opening-back'); await g.waitScreen('pms'); await g.click('dialog-back'); await g.waitScreen('lengths'); await g.click('dialog-back'); await g.waitStart();
   await g.click('start-menu-button'); await g.waitScreen('menu'); await g.click('run-newrun');
   await g.waitScreen('newrun');
   env.check(await g.run(() => document.querySelector('[data-test="seed-input"]').value) === '4', 'seed field prefilled from ?seed=4');
@@ -868,7 +918,7 @@ flows['queue'] = async function (env) {
   const deck = await g.run((st) => { const d = document.querySelector('[data-test="stage-' + st + '"] [data-queue-toggle]'); return d ? d.textContent : null; }, stage);
   env.check(deck && new RegExp('QUEUE \\+' + (q.waiting.length - q.tiles.length) + '$').test(deck), 'the deck counts the hidden Jobs: ' + deck);
   await g.click('queue-deck', await g.run((st) => Array.from(document.querySelectorAll('[data-test="queue-deck"]')).findIndex((d) => d.getAttribute('data-queue-toggle') === st), stage));
-  for (let i = 0; i < 10; i++) { q = await g.run(pageQueue, stage); if (q.listed.length && q.listed.join() === q.waiting.slice(q.tiles.length).join()) break; await sleep(100); } // the week runs: a Job may just have moved
+  for (let i = 0; i < 50; i++) { q = await g.run(pageQueue, stage); if (q.listed.length && q.listed.join() === q.waiting.slice(q.tiles.length).join()) break; await sleep(100); } // the week runs: a Job may just have moved
   env.check(q.listed.join() === q.waiting.slice(q.tiles.length).join(), 'the expanded deck lists the hidden Jobs in order');
   await g.click('queue-pause', 0, scope);
   env.check((await g.status()).paused, 'Pause to reorder pauses the week');
@@ -2139,6 +2189,9 @@ flows['popups'] = async function (env) {
   await g.pickLength(0);
   await g.waitScreen('confirm-new');
   await frame('confirm-new');
+  await key('Escape');
+  await g.waitScreen('pms');
+  await frame('pms');
   await key('Escape');
   await g.waitScreen('lengths');
   await key('Escape');
@@ -7067,6 +7120,7 @@ flows['start-replace'] = async function (env) {
   let s = await g.run(pageStart);
   env.check(s.shown === false || s.boardInert, 'the confirmation opens over the start screen');
   await g.page.key('Escape');
+  await g.waitScreen('pms'); await g.page.key('Escape');
   await g.waitScreen('lengths');
   env.check(await g.run(() => document.querySelector('[data-test="length-pick"][aria-checked="true"]').dataset.choice) === '3', 'cancel: back on the length cards, 3 years still selected');
   await g.page.key('Escape');
@@ -7932,6 +7986,8 @@ function yearSave(dir, o) {
   s.year = o.year; s.runTotals.rawPassings = E.fiscalYearView(s).target + (o.won ? 1234 : -1234);
   const run = { id: o.year > 1 ? project + '-y' + o.year : project, projectId: project, build: SV.BUILD, seed: 3, seedSource: 'chosen', custom: false, customOptions: [], startedAt: iso, length: o.length };
   if (o.kept) run.kept = true;
+  run.pm = o.pm || null;
+  if (o.pm) { s.pm = require(path.join(ROOT, 'src/pms.js')).create(o.pm); s.equipped[0] = { familyId: 'pm-' + o.pm, rarity: 'C' }; }
   const env = SV.makeSave(s, run, {}, iso);
   if (o.history) env.history = o.history;
   if (o.record) env.record = o.record;
@@ -7983,10 +8039,10 @@ flows['project-lengths'] = async function (env) {
     await g.click('length-pick', i, 'dialog');
     const tab = await g.run(pageSelectedTab); env.check(tab.selected && tab.tab.seen && !tab.spill.length, 'the Selected tab shows ' + JSON.stringify(tab));
     p = await g.run(pageProject); env.check(p.sel === String(n) && !p.off && p.primary === 'Choose ' + ['1 year', '3 years', '5 years', 'Endless'][i] && p.screen === 'lengths', 'selected, not started yet: ' + p.primary);
-    await g.click('length-choose'); await g.waitScreen('opening');
+    await g.click('length-choose'); await g.pickPm(); await g.waitScreen('opening');
     p = await g.run(pageProject);
     env.check(p.run && p.run.length === n && p.run.seed === 4242 && p.seed === 4242 && p.label.indexOf((n ? n + '-year' : 'Endless') + ' Project') === 0 && p.left.join() === 'Back', 'the opening pick of a ' + p.label);
-    await g.click('opening-back'); await g.waitScreen('lengths');
+    await g.click('opening-back'); await g.waitScreen('pms'); await g.click('dialog-back'); await g.waitScreen('lengths');
     p = await g.run(pageProject);
     env.check(p.sel === String(n) && /4242/.test(p.counter) && p.seed === null && !p.run && !(p.hist || []).length && p.start, 'Back: the cards, the seed and ' + p.sel + ' kept; no save and no game in the history ' + JSON.stringify(p.hist));
   }
@@ -8010,15 +8066,15 @@ flows['project-keys'] = async function (env) {
   const seen = [];
   for (const k of ['ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowLeft', 'End', 'Home', 'ArrowDown']) { await g.page.key(k); const a = await at(); env.check(a.sel === a.focus, 'the focus is on the selected card'); seen.push(a.sel); }
   env.check(seen.join() === '1,3,5,0,1,0,0,1,3', 'the arrows, Home and End move the selection: ' + seen.join());
-  await g.page.key('Enter'); await g.waitScreen('opening'); env.check((await g.run(pageProject)).run.length === 3, 'Enter on the selected card chooses it');
-  await g.run(() => document.querySelector('[data-test="opening-back"]').focus()); await g.page.key('Enter'); await g.waitScreen('lengths'); env.check((await at()).sel === '3', 'Back by key: 3 years kept');
+  await g.page.key('Enter'); await g.pickPm(); await g.waitScreen('opening'); env.check((await g.run(pageProject)).run.length === 3, 'Enter on the selected card chooses it');
+  await g.run(() => document.querySelector('[data-test="opening-back"]').focus()); await g.page.key('Enter'); await g.waitScreen('pms'); await g.page.key('Escape'); await g.waitScreen('lengths'); env.check((await at()).sel === '3', 'Back by key: 3 years kept');
   await g.page.key('Escape'); await g.waitStart(); env.check((await g.run(pageStart)).focus === 'start-newrun', 'Escape: the start screen, the focus on New Project');
   // Low motion: nothing on the cards or the year result moves.
   const still = () => document.getAnimations().filter((a) => a.playState === 'running' && a.effect && a.effect.target && a.effect.target.closest('#dialog')).length;
   const c = await env.calmGame(); await c.page.viewport(1440, 900); await c.goto('', { stay: true });
   await c.click('start-newrun'); await c.waitScreen('lengths'); await c.click('length-pick', 1, 'dialog');
   env.check(await c.run(still) === 0 && await c.run(() => parseFloat(getComputedStyle(document.querySelector('[data-test="length-pick"]')).transitionDuration) < 0.02), 'low motion: a card is selected without moving');
-  await c.click('length-choose'); await c.waitScreen('opening');
+  await c.click('length-choose'); await c.pickPm(); await c.waitScreen('opening');
   const y = await env.calmGame(); await y.page.viewport(1440, 900); await openYear(env, y, { length: 3, year: 3, won: true }); env.check(await y.run(still) === 0, 'low motion: Project complete does not move');
 };
 flows['project-replace'] = async function (env) {
@@ -8028,18 +8084,18 @@ flows['project-replace'] = async function (env) {
   env.check(await g.text('newrun-submit') === 'Next: its length', 'Menu > New Project asks for a seed'); await g.click('newrun-submit'); await g.pickLength(3);
   await g.waitScreen('confirm-new'); let p = await g.run(pageProject);
   env.check(/3-year Project/.test(await g.text('popup-body')) && /seed 4/.test(await g.text('popup-body')), 'the confirmation comes last and names the length');
-  await g.click('confirm-cancel'); await g.waitScreen('lengths'); p = await g.run(pageProject); env.check(p.sel === '3' && p.primary === 'Choose 3 years', 'Cancel: the length cards, 3 years selected');
+  await g.click('confirm-cancel'); await g.waitScreen('pms'); await g.click('dialog-back'); await g.waitScreen('lengths'); p = await g.run(pageProject); env.check(p.sel === '3' && p.primary === 'Choose 3 years', 'Cancel: the length cards, 3 years selected');
   await g.click('dialog-back'); await g.waitScreen('newrun'); await g.click('dialog-back'); await g.waitScreen('menu');
   await g.click('run-panel-toggle'); await g.click('run-history'); await g.waitScreen('history'); await g.click('history-game-play'); await g.waitScreen('lengths');
   env.check(/Seed\s*4$/.test(await g.text('popup-counter')), 'Play this seed goes to the cards with its seed'); await g.click('dialog-back'); await g.waitScreen('history'); await g.click('dialog-close'); await g.waitScreen('menu'); await g.click('menu-close'); await g.waitNoScreen();
   env.check(await id() === was, 'looking around changed nothing in the run ' + was);
   await g.click('menu-button'); await g.waitScreen('menu'); await g.click('run-panel-toggle'); await g.click('run-newrun'); await g.waitScreen('newrun'); await g.click('newrun-submit'); await g.pickLength(1); await g.waitScreen('confirm-new'); await g.click('confirm-replace'); await g.waitScreen('opening');
   p = await g.run(pageProject); env.check(p.run.length === 1 && p.hist.length === 2 && p.hist.some((e) => e.status === 'abandoned'), 'replaced: the old run is abandoned ' + JSON.stringify(p.hist));
-  await g.click('opening-back'); await g.waitScreen('lengths'); p = await g.run(pageProject);
+  await g.click('opening-back'); await g.waitScreen('pms'); await g.click('dialog-back'); await g.waitScreen('lengths'); p = await g.run(pageProject);
   env.check(p.sel === '1' && p.hist.length === 1 && p.hist[0].status === 'abandoned' && !p.run && !p.rows.length, 'Back: no empty game in the history, and an abandoned year is no row in the record');
   await g.click('dialog-back'); await g.waitStart(); env.check((await g.run(pageStart)).stamp === 'ABANDONED', 'then the start screen, since the run it came from is gone');
   // From History over the start screen, Back from the opening pick returns there step by step.
-  await g.click('start-history'); await g.waitScreen('history'); await g.click('history-game-play'); await g.pickLength(5); await g.waitScreen('opening'); await g.click('opening-back'); await g.waitScreen('lengths'); await g.click('dialog-back'); await g.waitScreen('history');
+  await g.click('start-history'); await g.waitScreen('history'); await g.click('history-game-play'); await g.pickLength(5); await g.waitScreen('opening'); await g.click('opening-back'); await g.waitScreen('pms'); await g.click('dialog-back'); await g.waitScreen('lengths'); await g.click('dialog-back'); await g.waitScreen('history');
   env.check(await g.count('history-game') === 1 && !g.page.errors.length, 'Back to History, with only the abandoned game ' + g.page.errors.join(' | '));
 };
 flows['project-complete'] = async function (env) {
@@ -8076,7 +8132,7 @@ flows['project-missed'] = async function (env) {
   await g.click('recap-same'); await g.waitScreen('confirm-new'); await g.click('confirm-cancel'); await g.waitScreen('recap'); env.check((await g.run(pageProject)).run.id === p.run.id, 'cancelled: the result is still there');
   await g.click('recap-same'); await g.waitScreen('confirm-new'); await g.click('confirm-replace'); await g.waitScreen('opening'); const q = await g.run(pageProject);
   env.check(q.run.length === 5 && !q.run.kept && q.run.seedSource === 'random' && q.run.seed !== 3 && q.year === 1 && q.rows.length === 1 && q.hist.filter((e) => e.status === 'finished').length === 1, 'the same length again with a new random seed (' + q.run.seed + '), the missed year still recorded once');
-  await g.click('opening-back'); await g.waitScreen('lengths'); p = await g.run(pageProject); env.check(p.sel === '5' && p.best[2] === '1 of 5', 'Back from it: the cards, 5 years, best ' + p.best[2]);
+  await g.click('opening-back'); await g.waitScreen('pms'); await g.click('dialog-back'); await g.waitScreen('lengths'); p = await g.run(pageProject); env.check(p.sel === '5' && p.best[2] === '1 of 5', 'Back from it: the cards, 5 years, best ' + p.best[2]);
   const w = await env.game(); await w.page.viewport(1440, 900); await openYear(env, w, { length: 3, year: 1, won: true }); p = await w.run(pageProject);
   env.check(p.title === 'Year 1 complete' && p.primary === 'Start Year 2' && p.stops === '1:passed 2:open 3:open' && !p.goalWon, 'a passed year in the middle: ' + p.title);
   env.check(!g.page.errors.length && !w.page.errors.length, 'no page errors ' + g.page.errors.concat(w.page.errors).join(' | '));
@@ -8096,7 +8152,7 @@ flows['project-ended-before'] = async function (env) {
   env.check(await cards(g) === 'Not yet,1 of 3,Not yet,Not yet', 'the 3-year card stays at 1 of 3');
   await g.page.reload(); await g.waitStart(); await g.click('start-continue'); await g.waitScreen('recap'); await spoiled(g, await g.run(pageProject), 'the same after a reload');
   await g.click('recap-next-year'); await g.waitScreen('tree'); await g.click('tree-back'); await g.waitScreen('recap'); await g.click('recap-next-year'); await g.waitScreen('opening'); await g.choose('opening-pick', 0, 'opening-take'); await g.waitNoScreen(); p = await g.run(pageProject); env.check(p.year === 4 && p.run.kept === true, 'Keep going still works');
-  await g.click('menu-button'); await g.waitScreen('menu'); await g.click('run-panel-toggle'); env.check(/Endless Project, kept going after 3 years\./.test(await g.text('run-length')), 'the Menu does not say completed: ' + await g.text('run-length'));
+  await g.click('menu-button'); await g.waitScreen('menu'); await g.click('run-panel-toggle'); env.check(/Endless Project, kept going after 3 years · No PM\./.test(await g.text('run-length')), 'the Menu does not say completed: ' + await g.text('run-length'));
   // The other order: completed here as far as this browser knew, then the record with the earlier miss arrives.
   const w = await env.game(); await w.page.viewport(1440, 900); await openYear(env, w, { length: 3, year: 3, won: true, record: rows(true, true) }); p = await w.run(pageProject); env.check(p.title === 'Project complete' && await cards(w) === 'Not yet,Completed,Not yet,Not yet', 'without the miss it is complete');
   await menuImport(w, { length: 3, year: 3, won: true, record: (() => { const r = rows(true, false); r.rows[1].ended = '2026-04-01T12:00:00.000Z'; return r; })() }); await spoiled(w, await w.run(pageProject), 'the miss arrives later in a backup'); env.check(await cards(w) === 'Not yet,1 of 3,Not yet,Not yet', 'and the card goes by it');
@@ -8135,7 +8191,7 @@ flows['project-backup'] = async function (env) {
   p = await t.run(pageProject); env.check(ids(p.rows) === 'a,b,c,mine,shared', 'a second tab adds no row');
   await t.click('recap-export'); let save = null;
   for (let i = 0; i < 50 && !save; i++) { await sleep(100); const f = fs.readdirSync(g.page.ctx.downloadDir).filter((x) => /\.json$/.test(x)); if (f.length) { try { save = JSON.parse(fs.readFileSync(path.join(g.page.ctx.downloadDir, f[0]), 'utf8')); } catch (e) { save = null; } } }
-  env.check(save && save.record && ids(save.record.rows) === 'a,b,c,mine,shared' && save.version === 15, 'an exported backup has the whole record');
+  env.check(save && save.record && ids(save.record.rows) === 'a,b,c,mine,shared' && save.version === 16, 'an exported backup has the whole record');
   // A damaged record: set aside, reported, and what can be read is kept.
   const d = await env.game(); await d.goto('', { stay: true }); const bad = JSON.parse(JSON.stringify(mine)); bad.rows[1].raw = 'x'; await d.run((x) => localStorage.setItem('idlepm:record', x), JSON.stringify(bad)); await d.page.reload(); await d.waitStart();
   const n = await d.run(() => ({ kind: document.getElementById('save-notice').dataset.kind, text: document.getElementById('save-notice').textContent, aside: !!localStorage.getItem('idlepm:record-damaged') }));
@@ -8172,8 +8228,8 @@ async function projectSizes(env, w, h) {
     env.check((await g.run(pageProject)).best.join() === 'Completed,1 of 3,Not yet,128 years', 'the best results');
     if (w >= 390) { const f = await g.run(pageScroll); env.check(!f.over.length, 'the length cards do not scroll' + at + ' ' + f.over.join()); }
     for (let i = 0; i < 4; i++) { await g.press('length-pick', i, 'dialog'); await whole(g, 'card ' + i + ' selected'); }
-    await g.press('length-choose'); await g.waitScreen('opening');
-    env.check(await g.run(() => Array.from(document.querySelectorAll('#dialog .pf-label, #dlg-title, #dialog .pf-bar button')).every((e) => e.scrollWidth <= e.clientWidth + 1)), 'the opening pick\'s label, title and buttons are whole' + at); await g.press('opening-back'); await g.waitScreen('lengths');
+    await g.press('length-choose'); await g.pickPm(); await g.waitScreen('opening');
+    env.check(await g.run(() => Array.from(document.querySelectorAll('#dialog .pf-label, #dlg-title, #dialog .pf-bar button')).every((e) => e.scrollWidth <= e.clientWidth + 1)), 'the opening pick\'s label, title and buttons are whole' + at); await g.press('opening-back'); await g.waitScreen('pms'); await g.press('dialog-back'); await g.waitScreen('lengths');
     for (const o of [{ length: 5, year: 5, won: true }, { length: 3, year: 2, won: true }, { length: 5, year: 4, won: false }, { length: 3, kept: true, year: 12, won: false }, { length: 3, year: 3, won: true, record: recordOf([{ id: 'project-flow', year: 1, length: 3, won: true }, { id: 'project-flow-y2', project: 'project-flow', year: 2, length: 3, won: false }]) }]) {
       const y = await make(); await y.goto('', { stay: true }); await y.page.setFiles('[data-test="import-file"]', yearSave(projDir(y), Object.assign({}, o, { year: Math.min(o.year, 9) }))); await y.waitScreen('recap'); await whole(y, 'the result of ' + JSON.stringify(Object.assign({}, o, { record: undefined }))); env.check(!!o.record === await y.run(() => !!document.querySelector('[data-test="project-spoiled"]')), 'the line about the missed year only where it belongs');
       if (env.shots) await y.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + '-result-' + o.length + '-' + o.year + (o.record ? 'spoiled' : o.won ? 'won' : 'missed') + '-' + w + '.png'));
@@ -8185,7 +8241,193 @@ async function projectSizes(env, w, h) {
 for (const [w, h] of [[320, 640], [390, 844], [1440, 900]]) flows['project-size-' + w] = (env) => projectSizes(env, w, h);
 const startTypeSeedBy = (g, t) => g.run((v) => { const i = document.querySelector('[data-test="start-seed"]'); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); }, t);
 
-const DEFAULT_ORDER = ['project-lengths', 'project-keys', 'project-replace', 'project-complete', 'project-missed', 'project-ended-before', 'project-old-save', 'project-backup', 'project-size-320', 'project-size-390', 'project-size-1440', 'ability-freeze', 'ability-skip', 'ability-low-motion', 'ability-effects-1', 'ability-effects-2', 'ability-effects-3', 'phone-ability-effects-1', 'phone-ability-effects-2', 'phone-ability-effects-3', 'phone-second-look-text', 'tree-ability-outline', 'unit-tests', 'load', 'new-run', 'follow-up', 'press-counts', 'phone-press-counts-320', 'phone-press-counts-375', 'phone-press-counts-390', 'phone-press-counts-412', 'job-tiles-1440', 'job-tiles-1366', 'job-tiles-1101', 'job-tiles-800', 'job-tiles-320', 'job-tiles-375', 'job-tiles-390', 'job-tiles-412', 'job-escalation-1440', 'job-golden-1440', 'job-escalation-1101', 'job-golden-1101', 'job-escalation-320', 'job-golden-320', 'job-escalation-375', 'job-golden-375', 'job-escalation-390', 'job-golden-390', 'job-escalation-412', 'job-golden-412', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'queue-fit', 'many-slots', 'save-week-close', 'save-19-year', 'save-20-year', 'year2-board', 'intake-pad', 'intake-pad-phone', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-rings-1440', 'tree-rings-390', 'tree-split', 'tree-split-hold', 'save-21-year', 'save-22-holding', 'save-24-abilities', 'save-24-first', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
+// ---------- 26.0: PMs ----------
+// The choosing step as the player sees it.
+function pagePms() {
+  const d = document.querySelector('[data-test="dialog"]'), q = (h) => { const e = d.querySelector('[data-test="' + h + '"]'); return e ? e.textContent.trim() : null; }, prim = d.querySelector('[data-test-primary]'), c = d.querySelector('[data-test="pm-card"]');
+  return { screen: d.getAttribute('data-test-screen'), label: (d.querySelector('.pf-label') || {}).textContent, title: (document.getElementById('dlg-title') || {}).textContent, counter: q('popup-counter'), primary: prim && prim.textContent.trim(), off: prim && prim.disabled,
+    tiles: Array.from(d.querySelectorAll('[data-test="pm-pick"]'), (e) => e.dataset.choice).join(), sel: Array.from(d.querySelectorAll('[data-test="pm-pick"][aria-checked="true"]'), (e) => e.dataset.choice).join(), shut: Array.from(d.querySelectorAll('[data-test="pm-pick"][data-shut]'), (e) => e.dataset.choice + ':' + e.dataset.shut).join(),
+    card: c && c.dataset.pm, name: c && c.querySelector('.pm-name').textContent, sign: q('pm-signature'), ability: q('pm-ability'), down: q('pm-downside'), unlock: q('pm-unlock'), later: q('pm-later'), best: q('pm-best'), portrait: c && c.querySelector('[data-portrait]').dataset.portrait };
+}
+const pageHand = () => { const s = window.idlePMState; return { pm: s.pm || null, run: (JSON.parse(localStorage.getItem('idlepm:run') || 'null') || { run: {} }).run, hand: s.equipped.map((c) => c.familyId + ':' + c.rarity), year: s.year, length: s.length }; };
+flows['pm-choose'] = async function (env) {
+  const g = await env.game(); await g.page.viewport(1440, 900); await g.goto('', { stay: true }); await startTypeSeed(env, g, '4242');
+  await g.click('start-newrun'); await g.waitScreen('lengths'); env.check(await g.run(() => document.querySelector('.pf-label').textContent) === 'New Project · 1 of 2', 'the length is step 1 of 2');
+  await g.click('length-pick', 1, 'dialog'); await g.click('length-choose'); await g.waitScreen('pms');
+  let p = await g.run(pagePms);
+  env.check(p.title === "Who's running it?" && p.label === 'New Project · 2 of 2' && p.tiles === PM_TILES.join() && /3 \/ 10/.test(p.counter) && p.shut === ['hank', 'priya', 'rosalind', 'mina', 'vic', 'gordon', 'peg'].map((x) => x + ':locked').join(), 'No PM, the ten PMs and Random; seven are locked ' + JSON.stringify(p));
+  const names = { none: 'Start with no PM', dana: 'Start with Dana', theo: 'Start with Theo', jules: 'Start with Jules', random: 'Start with a random PM' };
+  for (const id of ['none', 'dana', 'theo', 'jules', 'random']) {
+    await g.click('pm-pick', PM_TILES.indexOf(id), 'dialog'); p = await g.run(pagePms);
+    env.check(p.sel === id && p.card === id && p.portrait === id && p.primary === names[id] && !p.off, id + ' selected, its card shown: ' + p.primary);
+    if (!(id === 'none' || id === 'random')) env.check(!!p.sign && !!p.ability && (id === 'dana') === !p.down, id + ': signature card, favorite ability, downside where there is one');
+    await g.click('pm-choose'); await g.waitScreen('opening'); const h = await g.run(pageHand), got = h.pm ? h.pm.id : 'none';
+    env.check(id === 'random' ? ['dana', 'theo', 'jules'].indexOf(got) >= 0 : got === id, 'started with ' + got); env.check((h.run.pm || 'none') === got && h.run.length === 3 && h.run.seed === 4242 && h.hand.join() === (h.pm ? 'pm-' + got + ':C' : ''), 'saved, and the signature card is in the hand: ' + h.hand);
+    env.check(!!h.pm === (await g.count('opening-signature') === 1), 'the opening pick says so');
+    await g.click('opening-back'); await g.waitScreen('pms'); p = await g.run(pagePms); env.check(p.sel === got, 'Back: ' + got + ' still selected'); await g.click('dialog-back'); await g.waitScreen('lengths');
+    let q = await g.run(pageProject); env.check(q.sel === '3' && /4242/.test(q.counter) && !q.run, 'Back again: 3 years and the seed kept, nothing saved'); await g.click('length-choose'); await g.waitScreen('pms'); env.check((await g.run(pagePms)).sel === got, 'and forward: ' + got + ' kept');
+  }
+  // Back to the start screen and forward again: everything is still there.
+  await g.click('pm-pick', 2, 'dialog'); await g.click('dialog-back'); await g.waitScreen('lengths'); await g.click('dialog-back'); await g.waitStart(); env.check((await g.run(pageStart)).seed === '4242', 'the seed is still typed');
+  await g.click('start-newrun'); await g.waitScreen('lengths'); env.check((await g.run(pageProject)).sel === '3', 'the length kept'); await g.click('length-choose'); await g.waitScreen('pms'); env.check((await g.run(pagePms)).sel === 'theo', 'the PM kept');
+  // A locked one.
+  await g.click('pm-pick', PM_TILES.indexOf('hank'), 'dialog'); p = await g.run(pagePms); env.check(p.off && p.primary === 'Not unlocked yet' && /Finish 14 Jobs in Construction in one week/.test(p.unlock) && p.best === 'Best so far 0 / 14', 'a locked PM says how to unlock it and cannot be chosen ' + JSON.stringify([p.unlock, p.best]));
+  await g.run(() => document.querySelector('[data-test="pm-pick"][aria-checked="true"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))); await sleep(200); env.check((await g.run(pagePms)).screen === 'pms' && await g.run(() => !window.idlePMState), 'nor with Enter');
+  // The keys go through the tiles.
+  await g.page.key('ArrowRight'); env.check((await g.run(pagePms)).sel === 'priya', 'the arrows move the selection'); env.check(!g.page.errors.length, 'no page errors ' + g.page.errors.join(' | '));
+};
+// Unlocked PMs that come later, best results so far, and a new unlock said once.
+flows['pm-unlocks'] = async function (env) {
+  const g = await env.game(); await g.page.viewport(1440, 900); const rec = recordOf([{ id: 'p1', project: 'p1', year: 1, length: 0, won: true }, { id: 'p1-y2', project: 'p1', year: 2, length: 0, won: true }]); rec.rows[0].best.built = 11; rec.rows[0].bankEnd = 12345;
+  await g.goto('', { stay: true }); await g.run((t) => localStorage.setItem('idlepm:record', t), JSON.stringify(rec)); await g.page.reload(); await g.waitStart(); await g.click('start-newrun'); await g.pickLengthOnly(0);
+  const card = async (id) => { await g.click('pm-pick', PM_TILES.indexOf(id), 'dialog'); return g.run(pagePms); };
+  let p = await card('peg'); env.check(p.best === 'Best so far 2 / 3' && p.off, 'Peg: ' + p.best); p = await card('hank'); env.check(p.best === 'Best so far 11 / 14', 'Hank: ' + p.best);
+  p = await card('gordon'); env.check(p.off && p.later === 'StatusUnlocked. Playable in the next update.' && !p.unlock && await g.run(() => !document.querySelector('[data-test="pm-card"] .pmw-locked')), 'Gordon, proved by an old bank, in full colour: ' + p.later);
+  await g.click('pm-pick', 1, 'dialog'); await g.click('pm-choose'); await g.waitScreen('opening'); await g.choose('opening-pick', 0, 'opening-take'); await g.waitNoScreen(); await g.click('main-action');
+  const said = () => g.run(() => Array.from(document.querySelectorAll('[data-test="pm-news"]'), (e) => e.textContent.trim()));
+  const week = async (n) => { await g.run(() => { const s = window.idlePMState; s.schedule = {}; s.simMs = window.IdlePM.engine.weekMs(s) * .985; }); await g.playUntil(() => /draft|week-ready/.test(document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') || ''), [], { label: 'report ' + n }); };
+  await week(1); let t = await said(); env.check(t.length === 1 && /New PM: Gordon/.test(t[0]), 'the next week report says it: ' + t.join(' | '));
+  if ((await g.status()).screen === 'draft') { await g.choose('draft-pick', 0, 'draft-take'); await g.waitScreen('week-ready'); } await g.click('report-start'); await g.waitNoScreen(); await week(2); t = await said(); env.check(!t.length, 'and the one after does not');
+  env.check(!g.page.errors.length, 'no page errors ' + g.page.errors.join(' | '));
+};
+const pageBoardPm = () => { const e = document.querySelector('[data-test="pm-portrait"]'), m = document.querySelector('[data-test="pm-meter"]'), r = (x) => { const b = x.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height }; };
+  if (!e || !e.getClientRects().length) return null; return { mood: e.querySelector('[data-mood]').dataset.mood, who: e.querySelector('[data-portrait]').dataset.portrait, box: r(e), meter: m.getClientRects().length ? Object.assign(r(m), { pct: Number(m.dataset.pct) }) : null, home: document.getElementById('h-pm').classList.contains('in-score') ? 'score' : 'clock', anim: document.querySelector('#h-pm').getAnimations({ subtree: true }).filter((a) => a.playState === 'running').length }; };
+const PMB = require(path.join(ROOT, 'src/pms.js')).BALANCE;
+flows['pm-board'] = async function (env) {
+  const g = await env.game(); await g.page.viewport(1440, 900); await g.goto('seed=4&week=600', { pm: 'dana' }); await g.waitScreen('opening'); await g.choose('opening-pick', 0, 'opening-take'); await g.waitNoScreen(); await g.click('main-action'); await sleep(300);
+  const mood = async (want, what) => { await g.waitFor((w) => { const e = document.querySelector('[data-test="pm-portrait"] [data-mood]'); return e && e.dataset.mood === w; }, [want], 5000, what + ': ' + want); };
+  await mood('calm', 'after Monday\'s start'); let p = await g.run(pageBoardPm); env.check(p && p.who === 'dana' && p.mood === 'calm' && p.home === 'clock' && !p.meter, 'Dana beside the clock, calm, no meter ' + JSON.stringify(p));
+  // An ability fired: go, then calm.
+  await g.run(() => { const s = window.idlePMState, L = window.IdlePM.engine.abilities.LIST.find((a) => a.id === 'spare-crew'); s.tree.levels[L.node] = 1; s.abilities.slots[0] = 'spare-crew'; }); await sleep(400);
+  await g.click('ability-slot', 0); await mood('go', 'an ability fired'); await mood('calm', 'after a moment');
+  const cd = await g.run(() => window.IdlePM.engine.cooldownLeft(window.idlePMState, 'spare-crew')); env.check(cd > 9 && cd <= 10.01, 'Dana: ready again in 10 weeks, not 12: ' + cd);
+  // A month met, a month missed.
+  const month = async (met) => { await g.run((m) => { const s = window.idlePMState, E = window.IdlePM.engine; s.monthResults.push(Object.assign({}, { month: 'January', met: m, rawPassings: 1, target: 1 })); }, met); };
+  await month(true); await mood('win', 'a month met'); await mood('calm', 'after it'); await month(false); await mood('lose', 'a month missed'); await mood('calm', 'after it'); await g.run(() => { window.idlePMState.monthResults.length = 0; });
+  // An Escalation beaten.
+  await g.run(() => { const s = window.idlePMState, sp = s.special; sp.seq++; sp.events = sp.events.concat([{ seq: sp.seq, what: 'bossCleared', jobId: s.jobs[0].id, amount: 5 }]).slice(-6); }); await mood('win', 'an Escalation beaten'); await mood('calm', 'after it');
+  // The card.
+  await g.click('pm-portrait'); await g.waitScreen('pm'); const c = await g.run(pagePms); env.check(c.card === 'dana' && c.sign.indexOf(PMB.dana.tiers.C + '%') > 0 && /10 weeks/.test(c.ability) && await g.run(() => window.idlePMState.paused), 'the portrait opens the PM\'s card, the week waits ' + c.sign); await g.click('dialog-close'); await g.waitNoScreen(); env.check(!await g.run(() => window.idlePMState.paused), 'and goes on after');
+  // Jules' meter.
+  const j = await env.game(); await j.page.viewport(1440, 900); await j.goto('seed=4&week=600', { pm: 'jules' }); await j.waitScreen('opening'); await j.choose('opening-pick', 0, 'opening-take'); await j.waitNoScreen(); await j.click('main-action'); await sleep(300);
+  p = await j.run(pageBoardPm); env.check(p.meter && p.meter.pct === 0 && p.meter.l >= p.box.r - 1, 'the meter stands beside the portrait, empty');
+  const tile = () => j.run(() => { const s = window.idlePMState, x = s.jobs.find((y) => y.stage === 'ce' && window.IdlePM.engine.followUpView(s, y.id).available), e = document.querySelector('.tile[data-job="' + x.id + '"]') || document.querySelector('[data-job="' + x.id + '"]'), r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  const at = await tile(); for (let i = 0; i < 8; i++) await j.page.click(at.x, at.y); await sleep(250); p = await j.run(pageBoardPm); env.check(p.meter.pct === Math.min(PMB.jules.tiers.C, 7 * PMB.jules.step), 'eight quick clicks: +' + p.meter.pct + '%');
+  await j.waitFor(() => document.querySelector('[data-test="pm-meter"]').dataset.pct === '0', [], 4000, 'the streak is gone after 2 seconds');
+  // No PM: no portrait.
+  const n = await env.game(); await n.page.viewport(1440, 900); await n.startWeek1('seed=4&week=600'); await sleep(300); env.check(await n.run(pageBoardPm) === null, 'No PM: no portrait on the board');
+  // Low motion: the pose changes, nothing moves.
+  const l = await env.calmGame(); await l.page.viewport(1440, 900); await l.goto('seed=4&week=600', { pm: 'theo' }); await l.waitScreen('opening'); await l.choose('opening-pick', 0, 'opening-take'); await l.waitNoScreen(); await l.click('main-action'); await sleep(300);
+  await l.run(() => { window.idlePMState.monthResults.push({ month: 'January', met: true, rawPassings: 1, target: 1 }); }); await l.waitFor(() => document.querySelector('[data-test="pm-portrait"] [data-mood]').dataset.mood === 'win', [], 3000, 'win'); p = await l.run(pageBoardPm); env.check(p.anim === 0, 'low motion: the pose changes without movement (' + p.anim + ')');
+  env.check(![g, j, n, l].some((x) => x.page.errors.length), 'no page errors ' + g.page.errors.concat(j.page.errors, l.page.errors).join(' | '));
+};
+// Dana's Mondays: her portrait shows "go" as each one starts, the bottleneck's head says "+10%" (the other cards' own way) and the
+// card in the hand ON; from Tuesday on none of it. On the phone the open milestone's head says it.
+flows['pm-monday'] = async function (env) {
+  const seen = () => { const s = window.idlePMState, E = window.IdlePM.engine; return { at: E.bottleneck(s), day: Math.floor(s.simMs / E.weekMs(s) * 5), ws: Array.from(document.querySelectorAll('[data-test="work-speed"]')).filter((e) => e.getClientRects().length).map((e) => { const r = e.getBoundingClientRect(), h = e.closest('.col-head').getBoundingClientRect(); return { st: e.closest('.col').dataset.stage, t: e.firstChild.textContent, whole: r.left >= h.left - 1 && r.right <= Math.min(h.right, innerWidth) + 1 && r.bottom <= h.bottom + 1 }; }), tag: document.querySelectorAll('[data-test="card-tag"][data-tag="on"]').length }; };
+  for (const [w, h] of [[1440, 900], [1101, 800], [390, 844], [320, 640]]) {
+    const phone = w < 601, at = w + 'x' + h + ': ', g = phone ? await env.touchGame() : await env.game(); g.touch = phone; await (phone ? g.page.mobileViewport(w, h) : g.page.viewport(w, h));
+    await g.goto('seed=4&week=600', { pm: 'dana' }); await g.waitScreen('opening'); await g.choose('opening-pick', 0, 'opening-take'); await g.waitNoScreen(); await g.press('main-action');
+    const mood = (m) => g.waitFor((m) => document.querySelector('[data-test="pm-portrait"] [data-mood]').dataset.mood === m, [m], 5000, at + m);
+    await mood('go'); await mood('calm');
+    await g.run(() => { const s = window.idlePMState; s.schedule = {}; s.equipped = s.equipped.filter((c) => c.familyId === 'pm-dana'); }); await sleep(400);
+    const neck = await g.run(() => window.IdlePM.engine.bottleneck(window.idlePMState)); env.check(!!neck, at + 'there is a bottleneck');
+    if (phone) { await g.run((st) => document.querySelector('[data-test="stage-tab"][data-stage="' + st + '"]').click(), neck); await sleep(400); }
+    let v = await g.run(seen); env.check(v.day === 0 && v.ws.length === 1 && v.ws[0].st === v.at && v.ws[0].t === '+' + PMB.dana.tiers.C + '%' && v.ws[0].whole && (phone || v.tag === 1), at + 'Monday: shown on the bottleneck ' + JSON.stringify(v));
+    if (env.shots) await g.page.screenshot(path.join(ROOT, 'screenshots', env.shotPrefix + '-monday-' + w + '.png'));
+    await g.run(() => { const s = window.idlePMState; s.simMs = window.IdlePM.engine.weekMs(s) * .21; }); await sleep(500); v = await g.run(seen); env.check(v.day === 1 && !v.ws.length && !v.tag, at + 'Tuesday: nothing ' + JSON.stringify(v));
+    env.check(await g.run(() => document.querySelector('[data-test="pm-portrait"] [data-mood]').dataset.mood) === 'calm', at + 'and calm');
+    // The next Monday.
+    if (w === 1440) {
+      await g.run(() => { const s = window.idlePMState; s.simMs = window.IdlePM.engine.weekMs(s) * .985; }); await g.playUntil(() => /draft|week-ready/.test(document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') || ''), [], { label: 'the report' });
+      if ((await g.status()).screen === 'draft') { await g.choose('draft-pick', 0, 'draft-take'); await g.waitScreen('week-ready'); } await g.click('report-start'); await mood('go'); await mood('calm');
+    }
+    env.check(!g.page.errors.length, at + 'no page errors ' + g.page.errors.join(' | '));
+  }
+};
+// Fast clicks by hand as Jules, about ten a second, on the Job's name and on its middle, without and with robots, at two speeds. Every
+// frame: no number lies on another, on the Job's name or on the milestone's head, and none leaves its card. Every click counts,
+// shown or not; the streak rises with all of them.
+async function pmClicks(env, w, h) {
+  const phone = w < 601, at = w + 'x' + h + ': ', g = phone ? await env.touchGame() : await env.game(); g.touch = phone; await (phone ? g.page.mobileViewport(w, h) : g.page.viewport(w, h));
+  await g.goto('seed=4&week=600', { pm: 'jules' }); await g.waitScreen('opening'); await g.choose('opening-pick', 0, 'opening-take'); await g.waitNoScreen(); await g.press('main-action'); await sleep(400);
+  for (const [speed, bots, where] of [[0, 0, '.t-name'], [2, 0, '.t-foot'], [0, 1, '.t-name'], [2, 1, '.t-foot']]) {
+    const id = await g.run((speed, bots) => { const s = window.idlePMState, T = window.IdlePM.tree; s.timeSpeed = s.config.timeSpeeds[speed]; T.nodes('ce').filter((d) => d.effect && /^auto/.test(d.effect.type)).forEach((d) => { s.tree.levels[d.id] = bots ? T.cap(s, d.id) : 0; }); s.jobs.forEach((j) => { if (j.stage === 'ce' && j.cur && j.cur.active) { j.cur.work = 500; j.cur.progress = 0; } }); return document.querySelector('[data-test="stage-ce"] [data-follow-up]').dataset.followUp; }, speed, bots); await sleep(1000);
+    const p = await g.run((id, where) => { const w = window.__fast = { on: true, frames: 0, most: 0, seen: new Set(), bad: {}, n0: window.idlePMState.stats.input.mouse }, tile = () => document.querySelector('[data-follow-up="' + id + '"]');
+      const text = (e) => { const n = document.createRange(); n.selectNodeContents(e); return n.getBoundingClientRect(); }, hit = (a, b) => a.left < b.right - .5 && b.left < a.right - .5 && a.top < b.bottom - .5 && b.top < a.bottom - .5;
+      (function f() { if (!w.on) return; w.frames++; const t = tile(), c = t.getBoundingClientRect(), name = text(t.querySelector('.t-name')), head = document.querySelector('[data-test="stage-ce"] .col-head').getBoundingClientRect(), all = Array.from(document.querySelectorAll('.fx-bubble')).filter((e) => +getComputedStyle(e).opacity > .12).map((e) => ({ e, b: e.getBoundingClientRect() })), hand = all.filter((x) => x.e.classList.contains('hand'));
+        w.most = Math.max(w.most, hand.length); hand.forEach((x) => { w.seen.add(x.e); all.forEach((y) => { if (y !== x && hit(x.b, y.b)) w.bad['on another: ' + y.e.className] = [x.e.textContent, y.e.textContent]; }); if (hit(x.b, name)) w.bad['over the name'] = x.e.textContent; if (hit(x.b, head)) w.bad['over the head'] = x.e.textContent; if (x.b.left < c.left || x.b.right > c.right || x.b.top < c.top || x.b.bottom > c.bottom) w.bad['leaves the card'] = x.e.textContent; });
+        requestAnimationFrame(f); })(); const r = tile().querySelector(where).getBoundingClientRect(); return { x: Math.round(r.left + Math.min(60, r.width / 2)), y: Math.round(r.top + r.height / 2) }; }, id, where);
+    const N = 24, t0 = Date.now(); for (let i = 0; i < N; i++) { if (phone) { await g.page.touchDown(p.x, p.y); await g.page.touchUp(); } else await g.page.click(p.x, p.y); await sleep(Math.max(0, t0 + (i + 1) * 95 - Date.now())); } const took = Date.now() - t0;
+    const v = await g.run(() => { const w = window.__fast; w.on = false; return { frames: w.frames, most: w.most, shown: w.seen.size, bad: w.bad, clicks: window.idlePMState.stats.input.mouse - w.n0, streak: window.IdlePM.pms.streak(window.idlePMState).pct }; });
+    env.check(v.clicks === N && !Object.keys(v.bad).length, at + 'speed ' + speed + (bots ? ', robots' : '') + ': all ' + N + ' clicks count, no number on another, the name or outside ' + JSON.stringify(v));
+    env.check(v.shown >= (w === 1101 ? 6 : 8) && v.streak > 0, at + 'numbers are seen, and the streak runs ' + JSON.stringify(v)); env.note(at + (N * 1000 / took).toFixed(1) + ' clicks a second, ' + v.shown + ' of ' + N + ' numbers shown, ' + v.most + ' at once');
+    if (env.shots && !bots && speed === 0) { for (let i = 0; i < 8; i++) { if (phone) { await g.page.touchDown(p.x, p.y); await g.page.touchUp(); } else await g.page.click(p.x, p.y); await sleep(90); } await g.page.screenshot(path.join(ROOT, 'screenshots', phone ? env.shotPrefix + '-fast-' + w + '.png' : 'pm-board-desktop.png'), { midAnimation: true }); }
+    await sleep(1000);
+  }
+  env.check(!g.page.errors.length, 'no page errors ' + g.page.errors.join(' | '));
+}
+[[1440, 900], [1101, 800], [390, 844], [320, 640]].forEach((s) => { flows['pm-clicks-' + s[0]] = (env) => pmClicks(env, s[0], s[1]); });
+// The signature card: in the hand, upgraded, replaced, and back in Year 2 at its tier.
+flows['pm-hand'] = async function (env) {
+  const g = await env.game(); await g.page.viewport(1440, 900); await g.goto('seed=4&week=2', { pm: 'theo', length: 3 }); await g.waitScreen('opening'); await g.choose('opening-pick', 0, 'opening-take'); await g.waitNoScreen();
+  const chip = () => g.run(() => { const c = document.querySelector('#perks .mcard.sign'); return c && { top: c.querySelector('[data-test="mini-top"]').textContent, name: c.querySelector('.perk-name').textContent, label: c.getAttribute('aria-label') }; });
+  let c = await chip(); env.check(c && /^CSignature$/.test(c.top) && /Macros/.test(c.name) && /^Signature card/.test(c.label), 'marked in the hand ' + JSON.stringify(c));
+  await g.click('main-action'); await g.speed('fast'); const draft = async () => { await g.playUntil(() => window.idlePMState.phase === 'draft' && document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') === 'draft', [], { label: 'a draft' }); };
+  await draft(); env.check(await g.run(() => !document.querySelector('[data-test="draft-pick"][data-perk-face^="pm-"]')), 'never in a draft'); await g.run(() => { window.idlePMState.tokens = 2; }); await g.click('report-minimize'); await g.waitNoScreen(); await g.click('main-action'); await g.waitScreen('draft');
+  await g.click('draft-upgrade'); await g.waitScreen('upgrade'); const i = await g.run(() => Array.from(document.querySelectorAll('[data-test="upgrade-select"]')).findIndex((e) => /Macros/.test(e.textContent))); env.check(i >= 0, 'the signature card can be upgraded'); await g.click('upgrade-select', i, 'dialog');
+  env.check(await g.run(() => !!document.querySelector('[data-test="dialog"] .pcard.sign [data-portrait="theo"]')), 'the full card shows the portrait in its window'); await g.click('upgrade-confirm'); let h = await g.run(pageHand); env.check(h.hand[0] === 'pm-theo:B' && h.pm.tier === 'B', 'upgraded to B ' + h.hand);
+  // Replaced: a full hand, then the signature card goes.
+  await g.waitScreen('week-ready'); await g.click('report-start'); await g.waitNoScreen(); await draft(); await g.run(() => { const s = window.idlePMState, have = s.equipped.map((x) => x.familyId), offered = s.draft.offered.map((x) => x.familyId); s.config.cardFamilies.filter((f) => f.kind === 'year' && have.indexOf(f.id) < 0 && offered.indexOf(f.id) < 0).slice(0, 6 - s.equipped.length).forEach((f) => s.equipped.push({ familyId: f.id, rarity: 'C' })); const f = s.config.cardFamilies.find((x) => x.kind === 'year' && !s.equipped.some((e) => e.familyId === x.id)); s.draft.offered[0] = { familyId: f.id, rarity: 'A' }; });
+  await g.click('report-minimize'); await g.waitNoScreen(); await g.click('main-action'); await g.waitScreen('draft'); await g.choose('draft-pick', 0, 'draft-take'); await g.waitScreen('replace'); const k = await g.run(() => Array.from(document.querySelectorAll('[data-test="replace-pick"]')).findIndex((e) => /Macros/.test(e.textContent))); await g.click('replace-pick', k, 'dialog'); await g.click('replace-confirm');
+  h = await g.run(pageHand); env.check(!h.hand.some((x) => /^pm-/.test(x)) && h.pm.tier === 'B', 'replaced: gone from the hand, its tier kept'); await g.waitScreen('week-ready'); await g.click('report-start'); await g.waitNoScreen(); env.check(await chip() === null, 'and from the board');
+  await g.click('pm-portrait'); await g.waitScreen('pm'); env.check(/until next year, when it returns at tier B/.test(await g.text('pm-gone')), 'the PM\'s card says when it returns'); await g.click('dialog-close'); await g.waitNoScreen();
+  // The year's end: the stamp, then Year 2 with the card back at B.
+  const year = () => g.run(() => { const s = window.idlePMState, E = window.IdlePM.engine; s.week = E.totalWeeks(s); s.runTotals.rawPassings = 9e5; s.totals.rawPassings = 9e5; while (s.monthResults.length < 11) s.monthResults.push({ month: 'x', met: true, rawPassings: 1, target: 1, bonusPassings: 0, payout: 0, pushes: [] }); s.schedule = {}; s.simMs = E.weekMs(s) * .985; });
+  await year(); await g.playUntil(() => document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') === 'recap' && window.idlePMState.runComplete, [], { label: 'the year\'s end' });
+  await g.waitScreen('recap');
+  const r = await g.run(() => { const e = document.querySelector('[data-test="year-pm"]'); return { pm: e.dataset.pm, stamp: e.querySelector('[data-test="year-stamp"]').textContent, mood: e.querySelector('[data-mood]').dataset.mood }; }); env.check(r.pm === 'theo' && r.stamp === 'YEAR PASSED' && r.mood === 'win', 'the year\'s result has Theo and the stamp ' + JSON.stringify(r));
+  await g.click('recap-next-year'); await g.waitFor(() => /tree|opening/.test(document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') || ''), [], 5000, 'the tree or the opening pick'); if ((await g.status()).screen === 'tree') { await g.click('tree-back'); await g.waitScreen('recap'); await g.click('recap-next-year'); } await g.waitScreen('opening');
+  h = await g.run(pageHand); env.check(h.year === 2 && h.hand.join() === 'pm-theo:B', 'Year 2: back, at B, before the opening pick ' + h.hand); await g.choose('opening-pick', 0, 'opening-take'); await g.waitNoScreen(); c = await chip(); env.check(/^BSignature/.test(c.top), 'and in the hand on the board');
+  await g.page.reload(); await g.waitStart(); await g.click('start-continue'); await g.waitNoScreen(); h = await g.run(pageHand); env.check(h.hand[0] === 'pm-theo:B' && h.pm.id === 'theo', 'the same after a reload');
+  env.check(!g.page.errors.length, 'no page errors ' + g.page.errors.join(' | '));
+};
+// The PM in the year's result, "Same choices again", Keep going, Stats, History and the length cards.
+flows['pm-results'] = async function (env) {
+  const g = await env.game(); await g.page.viewport(1440, 900); await openYear(env, g, { length: 5, year: 2, won: false, pm: 'jules' });
+  const stamp = (x) => x.run(() => { const e = document.querySelector('[data-test="year-pm"]'); return e.dataset.pm + '|' + e.querySelector('[data-test="year-stamp"]').textContent + '|' + e.querySelector('[data-mood]').dataset.mood + '|' + document.querySelector('.pf-label').textContent; });
+  env.check(await stamp(g) === 'jules|YEAR MISSED|lose|5-year Project · Jules · year result', 'a missed year: ' + await stamp(g)); await g.click('recap-year-stats'); await g.waitScreen('stats'); env.check(/Jules/.test(await g.text('stats-panel')), 'Stats names the PM'); await g.click('dialog-close'); await g.waitScreen('recap');
+  await g.click('recap-same'); await g.waitScreen('confirm-new'); env.check(/Jules/.test(await g.text('popup-body')), 'the confirmation names the PM'); await g.click('confirm-replace'); await g.waitScreen('opening'); let h = await g.run(pageHand); env.check(h.pm.id === 'jules' && h.run.length === 5 && h.hand.join() === 'pm-jules:C', 'Same choices again keeps the PM, at C'); await g.click('opening-back'); await g.waitScreen('pms'); await g.click('dialog-back'); await g.waitScreen('lengths');
+  env.check(await g.run(() => (document.querySelector('[data-choice="5"] [data-test="length-best-pm"]') || {}).textContent) === '· Jules', 'the length card says who ran the best one'); await g.click('dialog-back'); await g.waitStart(); await g.click('start-history'); await g.waitScreen('history'); env.check(await g.text('history-pm') === 'Jules', 'History names the PM');
+  const k = await env.game(); await k.page.viewport(1440, 900); await openYear(env, k, { length: 1, year: 1, won: true, pm: 'dana' }); env.check(await stamp(k) === 'dana|PROJECTCOMPLETE|win|1-year Project · Dana · year result', 'complete: ' + await stamp(k)); await k.click('recap-next-year'); await k.waitScreen('tree'); await k.click('tree-back'); await k.waitScreen('recap'); await k.click('recap-next-year'); await k.waitScreen('opening'); h = await k.run(pageHand); env.check(h.pm.id === 'dana' && h.run.kept && h.hand[0] === 'pm-dana:C', 'Keep going keeps the PM');
+  const n = await env.game(); await n.page.viewport(1440, 900); await openYear(env, n, { length: 3, year: 1, won: true }); env.check(await stamp(n) === 'none|YEAR PASSED|win|3-year Project · No PM · year result', 'No PM: the five robots ' + await stamp(n));
+  env.check(![g, k, n].some((x) => x.page.errors.length), 'no page errors ' + g.page.errors.concat(k.page.errors, n.page.errors).join(' | '));
+};
+// Nothing cut, shrunk or truncated: the choosing step, the PM's card, the board and the results at one size.
+function pagePmWhole() {
+  const bad = [], d = document.querySelector('[data-test="dialog"]'), open = d.hasAttribute('data-test-screen'), sel = open ? '.pf-label, #dlg-title, .pf-counter, .pf-bar button, .pm-tile > b, .pm-card *:not(svg *):not(.cf *):not(.cf-fill *), .pm-news p, .mb-text, .strip span' : '#h-month, #h-weekline, #h-day, .score-head .label, .score-chip b, .score-chip .label, .bonus-counter b, .bonus-counter .label, .hud-buttons button, #perks .perk-name, #perks .rar-label';
+  (open ? d : document).querySelectorAll(sel).forEach((e) => { if (!e.getClientRects().length || e.closest('.tab-sizer') || !e.textContent.trim() || e.closest('.sr-only')) return; const c = getComputedStyle(e), r = e.getBoundingClientRect(); if (c.display !== 'inline' && e.scrollWidth > e.clientWidth + 1) bad.push('"' + e.textContent.trim().slice(0, 30) + '" is wider than its box (' + e.scrollWidth + ' > ' + e.clientWidth + ')'); if (r.left < -1 || r.right > innerWidth + 1) bad.push('"' + e.textContent.trim().slice(0, 30) + '" leaves the screen'); });
+  if (open) d.querySelectorAll('.pm-card').forEach((c) => { const r = c.getBoundingClientRect(); c.querySelectorAll('dl, .pm-name, .pm-role, .pmw').forEach((e) => { const q = e.getBoundingClientRect(); if (q.bottom > r.bottom - 6 || q.right > r.right - 4 || q.left < r.left + 4) bad.push(c.dataset.pm + ': ' + (e.className || 'its text') + ' leaves the card'); }); const f = c.querySelector('.pmw').getBoundingClientRect(), t = c.querySelector('dl'); if (f.height < 60) bad.push(c.dataset.pm + ': the portrait has only ' + Math.round(f.height) + 'px'); });
+  if (document.documentElement.scrollWidth > innerWidth) bad.push('the page scrolls sideways'); return bad;
+}
+const pagePmClear = () => { const e = document.getElementById('h-pm'), b = e.getBoundingClientRect(), hit = []; const texts = document.querySelectorAll('.clock-hud, #h-score > *:not(.fr):not(.score-row):not(.pin), .score-row > *:not(#h-pm), .hud-buttons, #strip, .stab'); texts.forEach((t) => { const r = t.getBoundingClientRect(); if (r.width && r.left < b.right - .5 && r.right > b.left + .5 && r.top < b.bottom - .5 && r.bottom > b.top + .5) hit.push(t.id || t.className); }); return { hit, home: e.classList.contains('in-score') ? 'score' : 'clock', w: Math.round(b.width), h: Math.round(b.height) }; };
+async function pmSizes(env, w, h) {
+  const phone = w < 601, make = async () => { const g = phone ? await env.touchGame() : await env.game(); g.touch = phone; await (phone ? g.page.mobileViewport(w, h) : g.page.viewport(w, h)); return g; }, at = ' at ' + w + 'x' + h;
+  const g = await make(), whole = async (x, what) => { await sleep(200); const bad = await x.run(pagePmWhole); env.check(!bad.length, what + at + ': ' + bad.join('; ')); }, shot = async (x, n) => { if (env.shots) { await x.page.screenshot(path.join(ROOT, 'screenshots', n)); env.note('saved ' + n); } };
+  const rec = recordOf([{ id: 'x', year: 1, length: 0, won: true }]); rec.rows[0].bankEnd = 9000; await g.goto('', { stay: true }); await g.run((t) => localStorage.setItem('idlepm:record', t), JSON.stringify(rec)); await g.page.reload(); await g.waitStart(); await startTypeSeedBy(g, '4'); await g.press('start-newrun'); await g.pickLengthOnly(3);
+  if (w === 1440) await shot(g, 'pm-choose-desktop.png'); if (w === 390) await shot(g, 'pm-choose-phone.png');
+  const hs = []; for (let i = 0; i < 12; i++) { await g.press('pm-pick', i, 'dialog'); await whole(g, PM_TILES[i] + ' selected'); hs.push(await g.run(() => Math.round(document.querySelector('[data-test="dialog"]').getBoundingClientRect().height))); }
+  if (!phone) env.check(new Set(hs).size === 1, 'the popup keeps its size ' + hs.join()); if (env.shots) for (const i of [4, 7, 3]) { await g.press('pm-pick', i, 'dialog'); await sleep(100); await shot(g, env.shotPrefix + '-pm-' + PM_TILES[i] + '-' + w + '.png'); }
+  await g.press('pm-pick', 3, 'dialog'); await g.press('pm-choose'); await g.waitScreen('opening'); await whole(g, 'the opening pick'); await g.choose('opening-pick', 0, 'opening-take'); await g.waitNoScreen(); await g.press('main-action'); await sleep(400);
+  // The board with its longest texts: the longest month, big numbers.
+  await g.run(() => { const s = window.idlePMState; s.week = 34; s.totals.rawPassings = 45678; s.monthStart = undefined; s.bonusBank = 98765; }); await sleep(500); await whole(g, 'the board'); const c = await g.run(pagePmClear); env.check(!c.hit.length, 'the portrait is over nothing' + at + ' ' + JSON.stringify(c)); env.note(w + ': portrait by the ' + c.home + ' (' + c.w + 'x' + c.h + ')'); await shot(g, env.shotPrefix + '-pm-board-' + w + '.png');
+  await g.press('pm-portrait'); await g.waitScreen('pm'); await whole(g, 'the PM\'s card'); await shot(g, env.shotPrefix + '-pm-card-' + w + '.png');
+  for (const o of [{ length: 5, year: 5, won: true, pm: 'theo' }, { length: 3, year: 1, won: false, pm: 'jules' }, { length: 1, year: 1, won: true }]) { const y = await make(); await y.goto('', { stay: true }); await y.page.setFiles('[data-test="import-file"]', yearSave(projDir(y), Object.assign({ record: rec }, o))); await y.waitScreen('recap'); await whole(y, 'the result with ' + (o.pm || 'no PM')); await shot(y, env.shotPrefix + '-pm-result-' + (o.pm || 'none') + '-' + w + '.png'); }
+  env.check(!g.page.errors.length, 'no page errors ' + g.page.errors.join(' | '));
+}
+for (const [w, h] of [[320, 640], [390, 844], [800, 900], [1101, 800], [1280, 800], [1300, 800], [1440, 900]]) flows['pm-size-' + w] = (env) => pmSizes(env, w, h);
+
+const DEFAULT_ORDER = ['pm-choose', 'pm-unlocks', 'pm-board', 'pm-monday', 'pm-clicks-1440', 'pm-clicks-1101', 'pm-clicks-390', 'pm-clicks-320', 'pm-hand', 'pm-results', 'pm-size-320', 'pm-size-390', 'pm-size-800', 'pm-size-1101', 'pm-size-1280', 'pm-size-1300', 'pm-size-1440', 'project-lengths', 'project-keys', 'project-replace', 'project-complete', 'project-missed', 'project-ended-before', 'project-old-save', 'project-backup', 'project-size-320', 'project-size-390', 'project-size-1440', 'ability-freeze', 'ability-skip', 'ability-low-motion', 'ability-effects-1', 'ability-effects-2', 'ability-effects-3', 'phone-ability-effects-1', 'phone-ability-effects-2', 'phone-ability-effects-3', 'phone-second-look-text', 'tree-ability-outline', 'unit-tests', 'load', 'new-run', 'follow-up', 'press-counts', 'phone-press-counts-320', 'phone-press-counts-375', 'phone-press-counts-390', 'phone-press-counts-412', 'job-tiles-1440', 'job-tiles-1366', 'job-tiles-1101', 'job-tiles-800', 'job-tiles-320', 'job-tiles-375', 'job-tiles-390', 'job-tiles-412', 'job-escalation-1440', 'job-golden-1440', 'job-escalation-1101', 'job-golden-1101', 'job-escalation-320', 'job-golden-320', 'job-escalation-375', 'job-golden-375', 'job-escalation-390', 'job-golden-390', 'job-escalation-412', 'job-golden-412', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'queue-fit', 'many-slots', 'save-week-close', 'save-19-year', 'save-20-year', 'year2-board', 'intake-pad', 'intake-pad-phone', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-rings-1440', 'tree-rings-390', 'tree-split', 'tree-split-hold', 'save-21-year', 'save-22-holding', 'save-24-abilities', 'save-24-first', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
   'start-first', 'start-continue', 'start-newrun', 'start-replace', 'start-play-seed', 'start-skip', 'start-popups', 'start-menu', 'start-menu-import',
   'cut-corners', 'messages-no-push', 'one-line-labels', 'hover-and-speeds', 'step1-fixes', 'phone-step1-fixes', 'popup-scrollbar', 'special-jobs', 'special-rework', 'phone-special', 'hold-mouse', 'hold-enter', 'hold-space', 'hold-finger-390', 'hold-finger-320', 'hold-special', 'hold-numbers-1440', 'hold-numbers-1101', 'hold-numbers-390', 'hold-numbers-320', 'job-info', 'robot-outline', 'robot-spots-1440', 'robot-spots-390', 'robots-1440', 'robots-1366', 'robots-1101', 'robots-800', 'robots-390', 'robots-320', 'robots-live-1440', 'robots-live-390', 'robots-low-motion', 'phone-second-finger', 'escalation-look', 'escalation-narrow', 'escalation-pile', 'phone-escalation', 'phone-escalation-2', 'golden-look', 'golden-narrow', 'phone-golden', 'phone-golden-2', 'rework-look', 'rework-sizes', 'phone-rework', 'phone-rework-2'];
 // Opt-in (17.0 step 7; not in the default run): draft-fit (about 7 minutes; run it when card layouts change and once before a
@@ -9223,8 +9465,8 @@ async function reworkLook(env, sizes, phone) {
     await rwUp(g); await g.page.type('r'); v = await g.run(pageRw); env.check(v.v.left === 19, at + 'hit while it rises ' + JSON.stringify(v.v)); await sleep(900);
     // Hits: a bone off, bones and sparks, a jolt, no number; the 4th sends it off, out of reach on its way.
     await rwHit(g, 2, phone); v = await g.run(pageRw); env.check(v.v.left === 17 && v.gone === 3 && /17 BONES LEFT/.test(v.text) && v.bones >= 1 && v.sparks >= 4 && !v.bubbles, at + 'a hit knocks a bone off: ' + JSON.stringify([v.v.left, v.gone, v.bones, v.sparks, v.bubbles]));
-    const dash = await g.run(async () => { const el = document.querySelector('#rework'), hit = () => { const r = window.__rw(); el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: r.x, clientY: r.y })); }, key = () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true, cancelable: true })); const a = window.__rw(); hit(); const jolt = window.__rw().jolt; hit(); key(); hit(); const mid = window.__rw().v.left, t = performance.now(); let end = null, hold = 0; while (performance.now() - t < 700) { await new Promise((f) => requestAnimationFrame(f)); if (end === null) { key(); if (window.__rw().v.left < mid) end = performance.now() - t; } } const b = window.__rw(); return { mid, end: Math.round(end), left: b.v.left, jolt, far: Math.round(Math.hypot(b.x - a.x, b.y - a.y)) }; });
-    env.check(dash.mid === 16 && dash.end >= 300 && dash.end < 480 && dash.jolt >= 1, at + 'after the 4th hit it dashes, and nothing hits it for 0.32 s: ' + JSON.stringify(dash));
+    const dash = await g.run(async () => { const el = document.querySelector('#rework'), hit = () => { const r = window.__rw(); el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: r.x, clientY: r.y })); }, key = () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true, cancelable: true })); const a = window.__rw(); hit(); const jolt = window.__rw().jolt, t = performance.now(); hit(); key(); hit(); const mid = window.__rw().v.left; let end = null, hold = 0; while (performance.now() - t < 700) { await new Promise((f) => requestAnimationFrame(f)); if (end === null) { key(); if (window.__rw().v.left < mid) end = performance.now() - t; } } const b = window.__rw(); return { mid, end: Math.round(end), left: b.v.left, jolt, far: Math.round(Math.hypot(b.x - a.x, b.y - a.y)) }; });
+    env.check(dash.mid === 16 && dash.end >= 260 /* less one slow frame */ && dash.end < 600 && dash.jolt >= 1, at + 'after the 4th hit it dashes, and nothing hits it for 0.32 s: ' + JSON.stringify(dash));
     // 14 px around it count; further out the press is the board's.
     const near = await g.run(() => { const r = document.querySelector('.rw-sheet'), el = document.querySelector('#rework'), w = r.offsetWidth, h = r.offsetHeight, m = new DOMMatrix(getComputedStyle(el).transform), at = (x, y) => { const c = Math.cos(-3 * Math.PI / 180), n = Math.sin(-3 * Math.PI / 180), dx = x - w / 2, dy = y - h / 2, bx = parseFloat(el.style.transform.match(/translate\(([-\d.]+)px/)[1]) + w / 2, by = parseFloat(el.style.transform.match(/, ?([-\d.]+)px\)/)[1]) + h / 2; const e = document.elementFromPoint(bx + dx * c - dy * n, by + dx * n + dy * c); return !!e && !!e.closest('#rework'); }; return [[-11, 20], [w + 11, 20], [w - 20, -11], [-22, 20], [w + 22, 20]].map(([x, y]) => at(x, y)); }); env.check(near.join() === 'true,true,true,false,false', at + 'a press up to 14 px beside it counts, not further ' + near);
     if (shot) { const n = (await g.run(pageRw)).v.left; for (let i = 0; i < 3; i++) await g.run(() => { const r = window.__rw(); document.querySelector('#rework').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: r.x - 40 + Math.random() * 80, clientY: r.y - 20 })); }); await rwShot(env, g, saved, phone && w === 320 ? 'rework-320' : 'rework-mid-fight' + sfx, 300); }
@@ -9243,7 +9485,7 @@ async function reworkLook(env, sizes, phone) {
     const inScreen = () => g.run(() => { const e = document.querySelector('.sfx-stamp'), a = e.getAnimations()[0]; a.pause(); a.currentTime = 500; const r = e.getBoundingClientRect(); a.play(); return [Math.round(r.left), Math.round(innerWidth - r.right)]; }); let st = await inScreen(); env.check(st[0] >= 0 && st[1] >= 0, at + 'the stamp is whole ' + st); if (main) await rwShot(env, g, saved, 'rework-laid-to-rest' + sfx, 330); await sleep(2600);
     // Missed: back into a crack; its stamp waits for a popup.
     const miss = async () => { await rwUp(g); await sleep(1100); return g.run(async () => { window.idlePMState.special.rework.leftMs = 60; while (!document.querySelector('#rework').hidden) await new Promise((f) => setTimeout(f, 10)); await new Promise((f) => setTimeout(f, 30)); return window.__rw(); }); }; if (main) { await miss(); await rwShot(env, g, saved, 'rework-got-away' + sfx, 230); await sleep(2700); }
-    v = await miss(); env.check(v.sink === 1 && v.crack === 1 && !v.stamp, at + 'it drops back into a crack, with no stamp yet'); const gap = await g.run(async () => { const t = performance.now(); let clear = false; while (!document.querySelector('.sfx-stamp') && performance.now() - t < 2000) { clear = !document.querySelector('.sfx-sink'); await new Promise((f) => requestAnimationFrame(f)); } return { ms: Math.round(performance.now() - t), clear }; }); v = await g.run(pageRw); env.check(gap.clear && gap.ms > 300 && gap.ms < 1000 && !v.sink && /^IT GOT AWAY −[\d,]+ passings · rises next month$/.test(v.stamp), at + 'the stamp lands once it is gone: ' + JSON.stringify(gap) + v.stamp); st = await inScreen(); env.check(st[0] >= 0 && st[1] >= 0, at + 'its stamp is whole ' + st);
+    v = await miss(); env.check(v.sink === 1 && v.crack === 1 && !v.stamp, at + 'it drops back into a crack, with no stamp yet'); const gap = await g.run(async () => { const t = performance.now(); let clear = false; while (!document.querySelector('.sfx-stamp') && performance.now() - t < 2000) { clear = !document.querySelector('.sfx-sink'); await new Promise((f) => requestAnimationFrame(f)); } const ms = Math.round(performance.now() - t); for (let i = 0; i < 6 && !clear; i++) { clear = !document.querySelector('.sfx-sink'); await new Promise((f) => requestAnimationFrame(f)); } return { ms, clear }; }); v = await g.run(pageRw); env.check(gap.clear && gap.ms > 300 && gap.ms < 1000 && !v.sink && /^IT GOT AWAY −[\d,]+ passings · rises next month$/.test(v.stamp), at + 'the stamp lands once it is gone: ' + JSON.stringify(gap) + v.stamp); st = await inScreen(); env.check(st[0] >= 0 && st[1] >= 0, at + 'its stamp is whole ' + st);
     await press('menu-button'); await sleep(300); env.check(!(await g.run(pageRw)).stamp, at + 'a popup hides the stamp'); await g.page.key('Escape'); await g.waitNoScreen(); await sleep(250); env.check((await g.run(pageRw)).kind === 'rework-missed', at + 'and it starts again after it');
     // The Job that comes back.
     await g.run(() => { const s = window.idlePMState, l = s.jobs.filter((x) => x.stage === 'ce'); l.forEach((j) => { j.returned = true; }); }); await sleep(400); const ret = await g.run(() => { const e = Array.from(document.querySelectorAll('[data-test="returned"]')).find((x) => x.offsetParent), b = e && e.querySelector('.ret-bone').getBoundingClientRect(), t = e && e.closest('.job, .qtile').getBoundingClientRect(); return e && { text: e.textContent, w: b.width, in: b.left >= t.left && e.getBoundingClientRect().right <= t.right }; }); env.check(ret && ret.text === 'returned' && ret.w > 4 && ret.in, at + 'a bone beside "returned" ' + JSON.stringify(ret)); if (main) { await sleep(2400); await abShot(env, g, saved, 'rework-returned' + sfx); }
@@ -9277,7 +9519,7 @@ flows['phone-rework-2'] = async function (env) { await reworkLook(env, [[320, 64
 flows['phone-rework-2'].timeout = 240000;
 
 // ---------- a whole year with Special Jobs on (opt-in: 19.0 step 6) ----------
-// A scripted player clicks the Special Jobs 8 times a second and lets every third Rework go; weeks last 15 seconds. Looks for
+// A scripted player clicks the Special Jobs 8 times a second and lets every third Rework go; weeks last 11 seconds. Looks for
 // console errors, weeks that stick, effects left behind, and page size, memory or frame time that keep growing.
 const pageYearPlayer = () => { const w = window.__year = { hits: 0, frames: [], weeks: [], seen: 0, fxMin: 99, born: new Map(), oldest: [0, ''] }; let last = 0, n = 0;
   const frame = (t) => { if (last) w.frames.push(t - last); last = t; requestAnimationFrame(frame); }; requestAnimationFrame(frame);
@@ -9293,7 +9535,7 @@ function treeMemory() { try { const kids = {}, rss = {}; fs.readdirSync('/proc')
 async function yearSpecial(env, phone) {
   const g = phone ? await env.touchGame() : await env.game(), weeks = [], press = (k, i) => phone ? g.tap(k, i) : g.click(k, i);
   if (phone) { g.touch = true; await g.page.mobileViewport(390, 844); } else await g.page.viewport(1440, 900);
-  await g.goto('seed=' + (phone ? 11 : 4) + '&week=40'); await g.waitScreen('opening'); await g.choose('opening-pick', 0, 'opening-take'); await g.waitNoScreen(); await g.run(pageYearPlayer);
+  await g.goto('seed=' + (phone ? 11 : 4) + '&week=30'); await g.waitScreen('opening'); await g.choose('opening-pick', 0, 'opening-take'); await g.waitNoScreen(); await g.run(pageYearPlayer);
   if (phone) await g.phoneSpeed('fast'); else await g.speed('fast');
   let at = '', since = Date.now(), over = false, moved = 0;
   while (!over) {

@@ -9,6 +9,7 @@
 //   24.0-first-mid-year.json  Release 24.0 as it was before its balance pass, the same week and keys (Spare Crew running, for a week then)
 //   24.0-spare-crew-mid-year.json  Release 24.0, the same week on Tuesday, with Spare Crew running
 //   24.0-year-2-mid-year.json  Release 24.0, seed 4, the middle of Week 7 of Year 2 (Year 1 won), with abilities and upgrades bought at every close
+//   25.0-3-years-mid-year.json  Release 25.0, seed 4, the middle of Week 7 of Year 2 of a 3-year Project (Year 1 won), with abilities and upgrades
 //   22.0-holding-mid-year.json  The same as 22.0's with Steady Hand (level 2) and Next in Line, and no Check-In Radio (see gift below)
 // It takes that release's files out of git (into a temporary folder), opens the page in headless Firefox and plays it with
 // its own buttons and clock (a wall clock that runs quickly): the first card in every draft, Safe on every issue, no Follow
@@ -16,7 +17,7 @@
 //
 // A hand-test save should come from the page like this, not from the engine alone: the page has settings of its own.
 //
-// Usage: node tests/make-page-save.js <19.0|20.0|21.0|22.0|22.0-holding|22.0-abilities|23.0-abilities|24.0-first|24.0-spare-crew|24.0-year-2> [output file]   (needs Firefox, git and the full history; 2 to 4 minutes)
+// Usage: node tests/make-page-save.js <19.0|20.0|21.0|22.0|22.0-holding|22.0-abilities|23.0-abilities|24.0-first|24.0-spare-crew|24.0-year-2|25.0-3-years> [output file]   (needs Firefox, git and the full history; 2 to 4 minutes)
 'use strict';
 const fs = require('fs'), os = require('os'), path = require('path');
 const { execFileSync } = require('child_process');
@@ -47,6 +48,8 @@ const ROOT = path.join(__dirname, '..'), RELEASES = {
   // 24.0 as released, in Year 2 (`year`; for release 25.0: a Project begun before lengths goes on as Endless).
   '24.0-year-2': { commit: '921ea79', seed: 4, year: 2, week: 7, gift: 200000, buy: ABILITIES.concat(['construction-tool-trailer', 'construction-foreman-calls', 'construction-second-crew-truck', 'construction-check-in-radio', 'construction-crew-app', 'permit-form-library', 'permit-status-calls', 'permit-second-permit-tech', 'permit-status-bot', 'ce-load-study-templates', 'ce-desk-follow-ups', 'ce-second-analyst']), fire: 1 }
 };
+// 25.0 as released, the same Year 2 in a Project of 3 years (`length`; for release 26.0: a run begun before the PMs has none).
+RELEASES['25.0-3-years'] = Object.assign({}, RELEASES['24.0-year-2'], { commit: '5c1f0f6', length: 3 });
 const NAME = process.argv[2], R = RELEASES[NAME];
 if (!R) { console.error('Usage: node tests/make-page-save.js <' + Object.keys(RELEASES).join('|') + '> [output file]'); process.exit(1); }
 const SEED = R.seed, WEEK = R.week;
@@ -63,8 +66,8 @@ async function main() {
     const pick = async (first, then) => { await click(first); await sleep(150); await click(then); };
     await page.goto(pathToFileURL(path.join(old, 'index.html')).href + '?seed=' + SEED);
     await sleep(1500);
-    // 25.0 and later: the length cards come first (Endless).
-    await until(async () => { if (await page.js(`(() => { const e = document.querySelector('[data-test="length-pick"][data-choice="0"]'); if (e) e.click(); return !!e; })()`)) await click('length-choose'); else await click('start-newrun'); return page.js('!!window.idlePMState'); }, 'a new run');
+    // 25.0 and later: the length cards come first (Endless, or the release's `length`).
+    await until(async () => { if (await page.js(`(() => { const e = document.querySelector('[data-test="length-pick"][data-choice="${R.length || 0}"]'); if (e) e.click(); return !!e; })()`)) await click('length-choose'); else await click('start-newrun'); return page.js('!!window.idlePMState'); }, 'a new run');
     // The page's clock, from an hour ago; __add is how much faster than real time it runs, in ms every 200 ms.
     await page.js('(() => { const real = Date.now.bind(Date); let off = -3600000; window.__add = 0; Date.now = () => real() + off; setInterval(() => { off += window.__add; }, 200); return 1; })()');
     const status = () => page.js(`(() => { const s = window.idlePMState, d = document.querySelector('[data-test="dialog"]');
