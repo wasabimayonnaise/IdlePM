@@ -21,6 +21,7 @@
   const RARITY_NAMES = { C: 'Common', B: 'Uncommon', A: 'Rare', S: 'Superior' };
   const CLOSEOUT_AT = 0.8; // tech tree closeout upgrades: the last 20% of a unit's work
 
+  const is = function (state, pm) { return !!state.pm && state.pm.id === pm; }; // whose Project this is
   function clone(v) { return JSON.parse(JSON.stringify(v)); }
   function deepFreeze(o) {
     Object.values(o).forEach(function (v) { if (v && typeof v === 'object') deepFreeze(v); });
@@ -63,6 +64,8 @@
   function family(state, id) { return state.config.cardFamilies.find(function (f) { return f.id === id; }) || PMS.card(id); }
   function weekMs(state) { return state.config.weekSeconds * 1000; }
   function dayMs(state) { return weekMs(state) / DAYS; }
+  // The workday of the week, 0 to 4.
+  function today(state) { return Math.min(DAYS - 1, Math.floor(state.simMs / dayMs(state) + 1e-6)); }
   function absNow(state) { return (state.week - 1) * weekMs(state) + state.simMs; }
   // Game time in weeks across the whole Project, never reset by a new year: ability cooldowns and lasting effects use it.
   // Between weeks (ready) it sits at the start of the coming week; at Friday close and in the reports, at the week's end.
@@ -243,7 +246,7 @@
     const d = cardDef(state, card.familyId);
     if (!d || !activeCards(state).some(function (c) { return c.familyId === d.id; })) return null;
     if (d.kind === 'fiscal') return fiscalCounter(state, d);
-    if (d.signature === 'jules') return 'Next click: +' + PMS.streak(state).pct + '%';
+    if (d.signature) return signatureCounter(state, d.signature);
     const st = state.cardStacks && state.cardStacks[d.id], n = st ? st.n : 0;
     for (let i = 0; i < d.effects.length; i++) {
       const e = d.effects[i];
@@ -270,6 +273,32 @@
       }
     }
     return null;
+  }
+
+  // The signature cards' (26.0, 26.1), while they are in the hand; null for one that counts nothing.
+  function clearedToday(state) { return PMS.clearedToday(state, state.week + ':' + today(state)); }
+  function interestNow(state) { return PMS.interest(state, state.bonusBank); }
+  function signatureCounter(state, pm) {
+    if (!PMS.inHand(state)) return null; // replaced: it counts nothing
+    if (pm === 'jules') return 'Next click: +' + PMS.streak(state).pct + '%';
+    if (pm === 'priya') { const p = pivot(state); return p ? p.text : null; }
+    if (pm === 'rosalind') { const c = PMS.safeCount(state); return 'Safe choices: ' + c.n + '/' + c.of; }
+    if (pm === 'mina') { const c = clearedToday(state); return 'Cleared today: ' + c.n + '. The next one pays +' + c.next + '%'; }
+    if (pm === 'gordon') return 'On the bank now: +' + interestNow(state).amount;
+    if (pm === 'peg') { const k = pegRerolls(state); return 'Free rerolls left this month: ' + k; }
+    return null;
+  }
+  function pegFirst(state) { return PMS.firstReroll(state, reserveKey(state)); }
+  function pegRerolls(state) { return PMS.rerolls(state, reserveKey(state)); } // her own free ones left this month
+  // Priya's Pivot Table: the next week's issue as it is planned right now: { week, stage, day (0 to 4), text }, stage null when none
+  // is planned. Null without the card, or while no plan is made (never after the opening pick).
+  function pivot(state) {
+    const p = state.nextIssuePlan;
+    if (!is(state, 'priya') || !PMS.inHand(state) || !p || (state.runComplete && !fiscalYearView(state).won)) return null;
+    const wpm = state.config.weeksPerMonth, when = state.config.months[Math.floor((p.week - 1) / wpm)].name + ' Week ' + ((p.week - 1) % wpm + 1);
+    if (p.atMs === null) return { week: p.week, stage: null, day: null, text: when + ': no issue is planned' };
+    const day = Math.min(DAYS - 1, Math.floor(p.atMs / dayMs(state) + EPS)), stage = stageById(state, p.stage).name;
+    return { week: p.week, stage: p.stage, day: day, text: when + ': an issue in ' + stage + ' on ' + DAY_NAMES[day] };
   }
 
   // 17.0 step 7: Fiscal Close counters: Clean Sweep's qualifying weeks this month, Hub Hat Trick's best hub this week,
@@ -899,7 +928,7 @@
       abilities: newAbilities(), // Build 14: slots, cooldowns and running effects (kept for the whole Project)
       special: newSpecial() // Build 19: Special Jobs, this year's weeks and what is going on (see "Special Jobs")
     };
-    if (opts.pm) { state.pm = PMS.create(opts.pm); PMS.startYear(state); } // 26.0: no PM, no state.pm
+    if (opts.pm) { state.pm = PMS.create(opts.pm); PMS.startYear(state); if (opts.pm === 'vic') state.rng.coin = coinSeed(seeds); } // 26.0: no PM, no state.pm
     const starterDefs = cfg.starter.jobs ? cfg.starter.jobs.map(clone)
       : Array.from({ length: cfg.starter.count }, function () { return genJob(state, cfg.starter); });
     if (!cfg.starter.jobs && newJobs(state)) shapeStarters(state, starterDefs);
@@ -1341,7 +1370,7 @@
     if (stageId === 'construction') stats.onBuilt(state, job.id);
     const next = nextStageId(state, job, stageId);
     if (next === null) {
-      if (finishing.indexOf(job) < 0) stats.onCleared(state, Math.min(DAYS - 1, Math.floor(state.simMs / dayMs(state) + 1e-6)));
+      if (finishing.indexOf(job) < 0) stats.onCleared(state, today(state));
       cardsOnClear(state, job, stageId);
       specialOnClear(state, job);
       leaveStage(job); job.stage = 'cleared'; job.cur = null;
@@ -1349,10 +1378,17 @@
       // Ability Launch Party: Jobs clearing while it runs deliver more raw passings (added like the tree's).
       const party = abilityRunning(state, 'launch-party');
       if (party) { job.launchParty = AB.num(state, 'launch-party', 'pct'); party.targets.push(job.id); stats.onAbility(state, 'launch-party', [job.id], true); jobNote(job, 'Launch Party +' + job.launchParty + '% raw passings'); }
-      if (job.treeRaw || job.launchParty || job.reSplice || job.cardRaw) { // all of them add up
+      // Mina's Jackpot: the more Jobs clear on one workday, the more each of them pays. Whatever finished the Job, it counts.
+      const jackpot = PMS.cleared(state, state.week + ':' + today(state));
+      if (jackpot && jackpot.pct) job.jackpot = jackpot.pct;
+      if (job.treeRaw || job.launchParty || job.reSplice || job.cardRaw || job.jackpot) { // all of them add up
         const sum = function (o) { return Object.keys(o || {}).reduce(function (a, k) { return a + o[k]; }, 0); };
-        const pct = sum(job.treeRaw) + sum(job.cardRaw) + (job.launchParty || 0) + (job.reSplice || 0);
+        const pct = sum(job.treeRaw) + sum(job.cardRaw) + (job.launchParty || 0) + (job.reSplice || 0) + (job.jackpot || 0);
         job.extraRaw = Math.round(job.passings * pct / 100);
+      }
+      if (job.jackpot) {
+        jobNote(job, 'Jackpot +' + job.jackpot + '% raw passings');
+        happened(state, 'jackpot', job, { n: jackpot.n, pct: jackpot.pct, raw: Math.round(job.passings * jackpot.pct / 100) });
       }
       // Rounded so float drift between tick sizes can't reorder the scoring tie-breaker.
       job.clearedAtMs = Math.round(state.simMs * 1000) / 1000;
@@ -1455,6 +1491,7 @@
         u.unit.progress = u.unit.work;
         if (job.cur) { completeStage(state, job); return; }
         u.unit.done = true;
+        if (job.stage === 'construction' && is(state, 'hank')) stats.onMove(state, 1, true);
         cardsOnHousing(state, job, u.unit, swaps);
         // Construction gate: the Job moves on only when every housing is done.
         if (job.h.every(function (h) { return h.done; })) completeStage(state, job);
@@ -1767,7 +1804,7 @@
     const sp = state.special, r = sp.rework;
     if (!r) return { ok: false, reason: 'The Rework got away.' };
     r.hits++;
-    PMS.clicked(state, false); // a click by hand like any other, for Jules' streak
+    stats.onMove(state, PMS.clicked(state, false)); // a click by hand like any other, for Jules' streak
     const left = state.config.special.rework.hits - r.hits;
     if (left > 0) return { ok: true, jobId: r.jobId, left: left, kept: false };
     sp.rework = null;
@@ -1871,7 +1908,7 @@
     const v = padView(state);
     if (!v || !v.left) return { ok: false, reason: v ? 'No more extra Jobs this week.' : '“Bring in a Job” is not open now.' };
     state.intake.meter += 1;
-    PMS.clicked(state, false);
+    stats.onMove(state, PMS.clicked(state, false));
     return { ok: true, job: padDone(state) };
   }
   // A full pad brings in its Job at once and starts again at 0.
@@ -1911,6 +1948,14 @@
   const isWork = function (e) { return WORK_HERE.indexOf(e.type) >= 0 || e.type === 'later'; };
   const isBonus = function (e) { return e.type === 'bonus'; };
 
+  // Effects measured in time, and one made f times as long (Vic's Safe, Rosalind's Safe). What costs something never costs nothing.
+  const isTimed = function (e) { return typeof e.days === 'number' || e.type === 'sendBack'; };
+  function dearer(e, f) {
+    if (typeof e.days === 'number') { e.days = least(e.days, f); if (e.after) e.after = round2(e.after * f); }
+    else e.scale = least(e.scale === undefined ? 1 : e.scale, f);
+  }
+  function least(v, f) { return v > 0 ? Math.max(0.01, round2(v * f)) : round2(v * f); }
+
   // ---------- issue effects (Issues v2, spec 2.2) ----------
   // The milestone an effect acts on: its own stage (slot, slow, stop, later) or the issue's.
   function effStage(issue, eff) { return eff.stage || issue.stage; }
@@ -1946,7 +1991,7 @@
     const to1 = old ? round2 : tenths;
     const c = state.config.issues.sendBack || { design: 0.35, permitAfterDesign: 0.4, permit: 0.6 }, scale = eff.scale === undefined ? 1 : eff.scale;
     const from = job.stage, out = { from: from, to: eff.to, design: null, permit: null, keep: eff.keep || 0 };
-    const permitWork = function (share) { return job.permitRequired === false ? 0 : to1(share * scale * workSum(job.work.permit)); };
+    const permitWork = function (share) { return job.permitRequired === false ? 0 : to1(share * scale * workSum(job.work.permit) * PMS.issueShare(state)); };
     if (eff.to === 'design') {
       // Step 3 (Balance): the redo is at least minDesign workdays before the shield and the tree's cuts.
       const base = eff.redoDays !== undefined ? eff.redoDays * scale : Math.max(c.design * workSum(job.work.design), c.minDesign || 0) * scale;
@@ -2157,6 +2202,10 @@
         if (guy && sends(raw)) { raw = noBack(raw, guy); names.push(guy.def.name); }
         raw = oneHousing(raw, names);
         const effects = free ? raw.filter(isBonus) : adj.effects(raw, 'safe');
+        // Vic: Safe costs double, its delays, added work and durations (what starts after another effect starts that much later).
+        // Rosalind: the same things cost less.
+        const dear = PMS.safeCost(state);
+        if (dear !== 1 && !issue.covered && effects.some(isTimed)) { effects.filter(isTimed).forEach(function (e) { dearer(e, dear); }); names.push(PMS.card(PMS.cardId(state.pm.id)).name); }
         if (free) { names.push(free.def.name); more.push(pays(free.value)); }
         safePay.forEach(function (x) { more.push(pays(x.value)); names.push(x.def.name); });
         const l = line(use.label, effects, more, names);
@@ -2455,11 +2504,13 @@
       });
     });
   }
+  function dodged(state) { if (is(state, 'priya')) stats.onMove(state, 1, true); }
   // Ability Forecast: an issue planned for a moment before it ends is called off (the week report names Forecast).
   function forecastCancel(state, plan) {
     const fx = abilityRunning(state, 'forecast');
     if (!fx || plan.atMs === null || (plan.year - 1) * totalWeeks(state) + plan.week - 1 + plan.atMs / weekMs(state) >= fx.until - EPS) return false;
     callOff(plan, 'Forecast');
+    dodged(state);
     return true;
   }
   // The cards in play during a week (for its issue plan): the perks, and the week cards that will run that week.
@@ -2570,6 +2621,7 @@
     // Forecast is running: a plan it did not meet when it was made or fired (an older save's, or one that waited for a Job).
     if (abilityRunning(state, 'forecast')) {
       state.issuePlan = null;
+      dodged(state);
       if (state.weekPlan && state.weekPlan.week === state.week) callOff(state.weekPlan, 'Forecast');
       return false;
     }
@@ -2851,8 +2903,44 @@
       state.lastRealMs = nowMs;
       return { ok: true, outcome: outcome, pending: true, offer: offer.id };
     }
+    if (holdForCoin(state, choiceIndex, outcome, nowMs)) return { ok: true, outcome: outcome, pending: true, coin: true };
     return finishIssue(state, choiceIndex, opt.label, branch.effects, outcome, nowMs);
   }
+  // ---------- Vic's coin (26.1) ----------
+  // After a Risky win (Second Look's too, Escalate's not) the result is held as a loss is for Second Look, with pending.coin: the
+  // player keeps the win (acceptResult) or flips (flipCoin). The offer is in the save. The flip draws from a stream of its own
+  // (rng.coin), and settles the issue in the same step, so nothing between the two can be saved or tried again.
+  function holdForCoin(state, choice, outcome, nowMs) {
+    if (!PMS.coin(state) || outcome.kind !== 'risky' || !outcome.success) return false;
+    state.issue.pending = { choice: choice, outcome: outcome, ability: null, coin: true };
+    state.lastRealMs = nowMs;
+    return true;
+  }
+  // The Job that heads finishes: the issue's; on an issue of the whole milestone, the oldest working one there.
+  function coinJob(state, issue) {
+    const j = issue.jobId ? jobById(state, issue.jobId) : activeJobs(state, issue.stage)[0];
+    return j && j.stage === issue.stage && !isBoss(j) ? j : null;
+  }
+  // { times, bonus (the win's own), heads (what heads pays), jobId, jobName, stage } or null when no coin is offered.
+  function coinOffer(state) {
+    const issue = state.issue, p = issue && issue.pending;
+    if (!p || !p.coin) return null;
+    const bonus = issue.options[p.choice].success.effects.filter(isBonus).reduce(function (n, e) { return n + bonusAmount(state, e); }, 0), j = coinJob(state, issue), times = PMS.coin(state);
+    return { times: times, bonus: bonus, heads: bonus * times, jobId: j ? j.id : null, jobName: j ? j.name : null, stage: issue.stage };
+  }
+  function flipCoin(state, nowMs) {
+    const o = coinOffer(state);
+    if (!o) return { ok: false, reason: 'No coin to flip.' };
+    const issue = state.issue, p = issue.pending, opt = issue.options[p.choice], heads = rand(state, 'coin') < 0.5;
+    const pay = 'Pays ' + passingCount(o.bonus) + '.', now = heads ? 'Pays ' + passingCount(o.heads) + '.' : 'No bonus passings.';
+    const effects = opt.success.effects.filter(function (e) { return heads || !isBonus(e); }).map(function (e) { return isBonus(e) ? { type: 'bonus', amount: bonusAmount(state, e) * o.times } : e; });
+    state.pm.run = heads ? state.pm.run + 1 : 0;
+    stats.onMove(state, state.pm.run);
+    const outcome = Object.assign({}, p.outcome, { consequences: p.outcome.consequences.map(function (c) { return c.replace(pay.slice(0, -1), now.slice(0, -1)); }),
+      coin: { heads: heads, times: o.times, bonus: heads ? o.heads : 0, jobId: heads ? o.jobId : null, jobName: heads ? o.jobName : null } });
+    return finishIssue(state, p.choice, opt.label, effects, outcome, nowMs);
+  }
+
   // Applies the chosen effects, records the result and lets the board run again.
   function finishIssue(state, choiceIndex, choiceLabel, effects, outcome, nowMs) {
     const issue = state.issue;
@@ -2870,9 +2958,18 @@
     const was = undoBefore(state);
     effects.map(function (e) { return applyEffect(state, issue, e, win); }).forEach(function (after) { if (after) after(); });
     state.undo = undoAfter(state, issue, was); // what the ability Rollback can undo: only this issue's harm
+    if (outcome.coin && outcome.coin.jobId) { const j = coinJob(state, issue); if (j) finishNow(state, [j], 'heads, finished', true); }
+    // Rosalind: every second Safe choice (BALANCE) also approves everything in Permitting.
+    let approved = null;
+    if (outcome.kind === 'safe' && PMS.safeTaken(state)) {
+      const jobs = abilityJobs(state, 'permit');
+      approved = { jobs: jobs.length };
+      finishNow(state, jobs, PMS.card(PMS.cardId(state.pm.id)).name + ', approved');
+    }
     const base = clone(issue);
     delete base.pending;
     const record = Object.assign(base, { choice: choiceIndex, choiceLabel: choiceLabel, outcome: outcome });
+    if (approved) record.approved = approved;
     state.issueLog.push(record);
     state.lastIssueResult = record;
     state.issue = null;
@@ -3095,25 +3192,29 @@
     target.unit.progress += work;
     // Redline Party (rule 3: the player's own clicks only): the same click also lands on the next active Jobs of the
     // milestone in line after this one (then from the front), each on its unit nearest done.
-    const chain = cardSum(state, 'click', 'chain', v.stage), also = [];
-    if (chain > 0) {
+    // Hank's Double Time (26.1): in Construction it lands on the next working Job too, at the card's share of its strength.
+    const chain = cardSum(state, 'click', 'chain', v.stage), also = [], echo = v.stage === 'construction' ? PMS.echo(state) : 0;
+    if (chain > 0 || echo > 0) {
       const act = stageJobs(state, v.stage).filter(function (j) { return activeCount(j) > 0; });
       const at = act.indexOf(target.job);
-      act.slice(at + 1).concat(act.slice(0, at)).slice(0, chain).forEach(function (j) {
+      const land = function (j, share) {
         const u = activeUnits(state).filter(function (x) { return x.job === j && !x.shadow; })
           .sort(function (a, b) { return (a.unit.work - a.unit.progress) - (b.unit.work - b.unit.progress); })[0];
         if (!u) return;
         if (takesHits(state, j)) {
           if (held) return;
-          const h = specialHit(state, j, tenths(hitWorth(state, v.stage, isBoss(j) ? mine : 1) * hits));
+          const h = specialHit(state, j, tenths(hitWorth(state, v.stage, isBoss(j) ? mine : 1) * hits * share));
           if (h) also.push({ jobId: j.id, workDays: 0, hit: h, unit: u });
           return;
         }
-        const w = Math.min(want, u.unit.work - u.unit.progress);
+        const w = Math.min(want * share, u.unit.work - u.unit.progress);
         if (!(w > 0)) return;
         u.unit.progress += w;
         also.push({ jobId: j.id, workDays: w, unit: u });
-      });
+      };
+      const next = act.slice(at + 1).concat(act.slice(0, at));
+      next.slice(0, chain).forEach(function (j) { land(j, 1); });
+      if (echo && next.length) land(next[0], echo);
     }
     // Speed Dial (rule 3: the player's own clicks only): each Follow Up pays, up to the card's cap a week (state.cardStacks:
     // the week and what it paid; one settlement line). A held click counts for heldClickWorth (half) of one: only whole passings are
@@ -3130,7 +3231,7 @@
       const a = Math.min(pay, x.effect.cap - st.n);
       if (a > 0) { st.n += a; cardPay(state, x.def, a, 'Follow Ups', true); }
     });
-    PMS.clicked(state, held);
+    stats.onMove(state, PMS.clicked(state, held));
     // Apply the usual milestone gate; unused boost never spills to another housing or stage.
     completeUnits(state, [target].concat(also.map(function (x) { return x.unit; })));
     fillSlots(state);
@@ -3495,6 +3596,9 @@
       // Quarterly budget at a quarter close: a share of the quarter's raw passings, met or not.
       const quarter = quarterBudget(state);
       if (quarter) addBonus(state, 0, quarter.budget);
+      // Gordon's Compound Interest: on everything in the bank by now.
+      const interest = PMS.interest(state, state.bonusBank);
+      if (interest && interest.amount) { addBonus(state, 0, interest.amount); stats.onMove(state, interest.amount, true); }
       // Build 16: Friends at City Hall's extra token (the goal beaten by its threshold or more), Long-Range Plan's quarter
       // close tokens. A token earned at the bank limit is lost.
       const award = { status: status };
@@ -3511,7 +3615,7 @@
       }
       award.tokensAfter = state.tokens; award.maxTokens = maxTokens(state);
       state.phase = 'recap';
-      state.recap = buildRecap(state, award, payout, quarter);
+      state.recap = buildRecap(state, award, payout, quarter, interest);
       state.monthResults.push(state.recap);
       state.runComplete = state.week >= totalWeeks(state);
     } else {
@@ -3760,21 +3864,21 @@
   function dealOpeningDraft(state) {
     if (state.openingDealt || state.week !== 1 || state.phase !== 'ready' || state.simMs !== 0) return { ok: false, reason: 'The opening draft is only dealt once a year, before January Week 1.' };
     const od = state.config.openingDraft;
-    const held = state.cardReserve && state.cardReserve.card ? state.cardReserve.card.familyId : null;
+    const held = state.cardReserve && state.cardReserve.card ? state.cardReserve.card.familyId : null, mine = ids(state.equipped); // Peg's kept perk or first pick
     // Rule 10: the cards marked opening (plain year perks), one per milestone, C or B; no star, week or Fiscal Close card.
     let pool = state.config.cardFamilies.filter(function (d) {
-      return d.kind === 'year' && d.opening && !d.star && d.id !== held && inTestPool(state, d);
+      return d.kind === 'year' && d.opening && !d.star && d.id !== held && mine.indexOf(d.id) < 0 && inTestPool(state, d);
     }).map(function (d) { return d.id; });
     // ?pool=<group>: that group's opening cards (Fiscal Close has none: its cards), any number from one milestone.
     const test = testPool(state);
-    if (test === 'fc') pool = state.config.cardFamilies.filter(function (d) { return d.kind === 'fiscal' && d.id !== held; }).map(function (d) { return d.id; });
+    if (test === 'fc') pool = state.config.cardFamilies.filter(function (d) { return d.kind === 'fiscal' && d.id !== held && mine.indexOf(d.id) < 0; }).map(function (d) { return d.id; });
     const count = od.count + extraCards(state);
     for (let i = pool.length - 1; i > 0; i--) {
       const k = Math.floor(rand(state, 'opening') * (i + 1));
       const t = pool[i]; pool[i] = pool[k]; pool[k] = t;
     }
     // ?offer=: the named Opening cards first, whatever their milestone.
-    const forced = testOffers(state).filter(function (id) { return pool.indexOf(id) >= 0 || (test !== 'fc' && family(state, id).kind === 'year' && family(state, id).opening && !family(state, id).star); });
+    const forced = testOffers(state).filter(function (id) { return mine.indexOf(id) < 0; }).filter(function (id) { return pool.indexOf(id) >= 0 || (test !== 'fc' && family(state, id).kind === 'year' && family(state, id).opening && !family(state, id).star); });
     pool = forced.concat(pool.filter(function (id) { return forced.indexOf(id) < 0; }));
     const usedStages = [];
     const offered = [];
@@ -3800,14 +3904,37 @@
 
   function pickOpening(state, offerIndex) {
     if (state.phase !== 'opening') return { ok: false, reason: 'No opening draft in progress.' };
+    if (state.opening.keep) return { ok: false, reason: 'Choose the perk to keep first.' };
     const card = state.opening.offered[offerIndex];
     if (!card) return { ok: false, reason: 'Card was not offered.' };
     state.equipped.push(handCopy(card));
     stats.onPerk(state, state.week, { a: 'opening', f: card.familyId, r: card.rarity });
-    state.lastDraft = ids(state.opening.offered);
+    state.lastDraft = state.lastDraft.concat(ids(state.opening.offered));
+    const second = state.opening.second;
     state.opening = null;
     state.phase = 'ready';
+    // Peg, Year 1: nothing to keep yet, so she picks from a second opening draft.
+    if (is(state, 'peg') && state.year === 1 && !second) {
+      state.openingDealt = false;
+      dealOpeningDraft(state);
+      state.opening.second = true;
+      return { ok: true };
+    }
     fillSlots(state);
+    // Priya sees the first week's issue before she starts it: it is planned now, with the same draws startWeek would make.
+    if (is(state, 'priya')) comingPlan(state);
+    return { ok: true };
+  }
+  // Peg, at the start of a later year: one perk of last year stays, at its tier, before the opening draft (which leaves it out).
+  function keepPerk(state, familyId) {
+    const list = state.phase === 'opening' && state.opening.keep, c = list && list.find(function (x) { return x.familyId === familyId; });
+    if (!c) return { ok: false, reason: list ? 'That perk was not in your hand.' : 'There is no perk to keep now.' };
+    state.equipped.push(c);
+    stats.onPerk(state, state.week, { a: 'keep', f: c.familyId, r: c.rarity });
+    stats.onMove(state, PMS.kept(state, c.familyId));
+    state.opening = null;
+    state.phase = 'ready';
+    dealOpeningDraft(state);
     return { ok: true };
   }
 
@@ -3914,25 +4041,30 @@
     }));
   }
 
+  // The free rerolls of the open draft: its own, and what Peg has left this month.
+  function freeLeft(state) { return state.draft ? (state.draft.free || 0) + PMS.rerolls(state, reserveKey(state)) : 0; }
   // Replaces all offers using the reroll stream, so standard draft draws are unaffected. Design Lead's free rerolls (Build
   // 16) are used first and spend no token; then the one paid reroll a draft, as before. A month-close draft keeps Fiscal
   // Close Champion's card.
   function rerollDraft(state) {
     if (state.phase !== 'draft') return { ok: false, reason: 'No draft in progress.' };
-    const free = (state.draft.free || 0) > 0;
+    const free = freeLeft(state) > 0;
     if (!free && state.draft.rerolled) return { ok: false, reason: 'Only one reroll per draft.' };
     if (!free && state.tokens < 1) return { ok: false, reason: 'No reroll tokens.' };
     const count = draftCount(state);
     const discarded = (state.draft.discarded || []).concat(state.draft.offered.map(function (c) { return c.familyId; }));
     if (draftPool(state, discarded).length < count) return { ok: false, reason: free ? 'Not enough eligible cards to reroll.' : 'Not enough eligible cards to reroll; token kept.' };
     const offered = dealCards(state, count, 'reroll', discarded);
+    const pegs = free && !((state.draft.free || 0) > 0); // this draft's own free ones (Design Lead's) come first: Peg's are the month's
+    if (pegs && pegFirst(state)) offered.forEach(function (c) { if (nextRarity(c.rarity)) { c.rarity = nextRarity(c.rarity); c.up = (c.up || 0) + 1; } }); // the month's first comes a tier higher
     if (state.draft.rollover) championCard(state, offered, discarded);
     state.draft.offered = offered;
     state.draft.discarded = discarded;
     const shown = state.draft.shown || discarded.slice();
     ids(offered).forEach(function (id) { if (shown.indexOf(id) < 0) shown.push(id); });
     state.draft.shown = shown;
-    if (free) state.draft.free -= 1;
+    if (pegs) PMS.reroll(state, reserveKey(state));
+    else if (free) state.draft.free -= 1;
     else { state.draft.rerolled = true; state.tokens -= 1; }
     stats.onPerk(state, state.week, free ? { a: 'reroll', free: true } : { a: 'reroll' });
     return { ok: true, free: free };
@@ -4062,6 +4194,8 @@
   function specialSeed(seeds) { return ((seeds.scope ^ 0x3c6ef372) >>> 0); }
   // The "Bring in a Job" pad's Jobs (Build 21): their own rolls, so using it changes nothing else in the year.
   function intakeSeed(seeds) { return ((seeds.scope ^ 0x510e527f) >>> 0); }
+  // Vic's coin (26.1): a stream of its own, only in his runs, so a flip changes nothing else in the year.
+  function coinSeed(seeds) { return ((seeds.scope ^ 0x1f83d9ab) >>> 0); }
   // meter: the clicks made on the pad so far (with what Standing Intake filled); used: the week of each Job it brought in this
   // year; nextId: its next Job's number.
   function newIntake(c) { return { meter: 0, used: [], nextId: c.idStart }; }
@@ -4239,7 +4373,7 @@
   // The one rule for "met": month close records it, and the stats screen marks met months with it.
   function monthMet(rawPassings, target) { return rawPassings >= target; }
 
-  function buildRecap(state, tokenAward, payout, quarter) {
+  function buildRecap(state, tokenAward, payout, quarter, interest) {
     const m = monthView(state);
     const pushes = state.jobs.filter(function (j) { return j.stage !== 'cleared'; }).map(function (j) { return pushDetail(state, j); })
       .sort(function (a, b) { return a.stagesLeft - b.stagesLeft || (a.jobId < b.jobId ? -1 : 1); });
@@ -4247,7 +4381,7 @@
       const jobs = pushes.filter(function (p) { return p.stage === st.id; });
       return { stage: st.id, stageName: st.name, count: jobs.length, passings: jobs.reduce(function (a, p) { return a + p.passings; }, 0), jobs: jobs };
     }).filter(function (g) { return g.count > 0; });
-    return deepFreeze({
+    return deepFreeze(Object.assign({
       month: m.name, monthIndex: m.index, target: m.target,
       carryIn: m.carryIn, catchUpTarget: m.catchUpTarget, carryOut: m.remainingRaw,
       rawPassings: state.totals.rawPassings, bonusPassings: state.totals.bonusPassings, payout: payout || 0, bankAfter: state.bonusBank,
@@ -4255,7 +4389,7 @@
       met: monthMet(state.totals.rawPassings, m.target), pushes: pushes, pushGroups: pushGroups, tokenAward: tokenAward || null,
       weeks: state.settlements.filter(function (s) { return Math.floor((s.week - 1) / state.config.weeksPerMonth) === m.index; })
         .map(function (s) { return { week: s.week, rawPassings: s.rawPassings, bonusPassings: s.bonusPassings }; })
-    });
+    }, interest ? { interest: interest } : null));
   }
 
   // ---------- months ----------
@@ -4307,7 +4441,7 @@
       monthsMet: state.monthResults.filter(r => r.met).length });
     scaledMonthTargets(state, goal).forEach((v, i) => { state.config.months[i].target = v; });
     // Settled Jobs leave the board; unfinished ones keep going, their times moved back one year so durations stay right.
-    const weeks = totalWeeks(state), shift = weeks * weekMs(state);
+    const weeks = totalWeeks(state), shift = weeks * weekMs(state), keep = PMS.keepable(state);
     state.jobs = state.jobs.filter(j => j.stage !== 'cleared');
     state.jobs.forEach(j => { j.arrivedAbs -= shift; j.enteredAbs -= shift; j.arrivedWeek -= weeks; if (j.dueAbs !== undefined) j.dueAbs -= shift; });
     Object.assign(state, {
@@ -4336,6 +4470,8 @@
     state.stats = stats.create(state.config);
     state.stats.feats = feats;
     fillSlots(state);
+    if (keep.length) { state.phase = 'opening'; state.opening = { offered: [], keep: keep }; return { ok: true, year: state.year, goal: goal }; }
+    if (is(state, 'peg')) PMS.kept(state, null);
     dealOpeningDraft(state); // from the opening stream, which continues from Year 1
     return { ok: true, year: state.year, goal: goal };
   }
@@ -4473,13 +4609,14 @@
   function openUnits(job) { return job.cur ? [job.cur] : (job.h || []).filter(function (h) { return !h.done; }); }
   function jobIssueLeft(job) { return openUnits(job).reduce(function (a, u) { return a + issueLeft(u); }, 0); }
   // These Jobs finish the milestone they are in now, by its normal end (completeUnits): sign-off pay, cards, reveals and notes.
-  function finishNow(state, jobs, by) {
+  // own: it is no ability that finishes them (Vic's coin), so they count as cleared by the player.
+  function finishNow(state, jobs, by, own) {
     const units = [];
     jobs.forEach(function (j) {
       if (by) jobNote(j, stageById(state, j.stage).name + ': ' + by);
       openUnits(j).forEach(function (u) { u.active = true; u.progress = u.work; units.push({ job: j, unit: u }); });
     });
-    byAbility(jobs, function () { completeUnits(state, units); });
+    if (own) completeUnits(state, units); else byAbility(jobs, function () { completeUnits(state, units); });
   }
   // Blanket Permit, while it runs: whatever is in Permitting is approved at once (every fillSlots, so also a Job that has just
   // arrived or was sent back there).
@@ -4838,8 +4975,10 @@
     startCooldown(state, a.id);
     stats.onAbility(state, a.id, issue.jobId ? [issue.jobId] : []);
     abilityLog(state, a.id, a.name + ': ' + issue.title + ' ' + issueWhere(state, issue) + ' is a win after all.');
-    return finishIssue(state, p.choice, opt.label, win.effects, { kind: 'risky', success: true, roll: p.outcome.roll, chance: p.outcome.chance, label: win.label, consequences: win.consequences, ability: a.id,
-      first: { roll: p.outcome.roll, label: p.outcome.label, consequences: p.outcome.consequences } }, nowMs);
+    const outcome = { kind: 'risky', success: true, roll: p.outcome.roll, chance: p.outcome.chance, label: win.label, consequences: win.consequences, ability: a.id,
+      first: { roll: p.outcome.roll, label: p.outcome.label, consequences: p.outcome.consequences } };
+    if (holdForCoin(state, p.choice, outcome, nowMs)) return { ok: true, outcome: outcome, pending: true, coin: true };
+    return finishIssue(state, p.choice, opt.label, win.effects, outcome, nowMs);
   }
 
   // ---------- views ----------
@@ -4947,7 +5086,7 @@
     startWeek: startWeek, syncClock: syncClock, setTimeSpeed: setTimeSpeed, speedIndex: speedIndex, speedName: speedName, weekRealSeconds: weekRealSeconds, advance: advance,
     pause: pause, resume: resume, canReorder: canReorder, reorder: reorder,
     buildIssue: buildIssue, resolveIssue: resolveIssue, endWeek: endWeek, continueToNextMonth: continueToNextMonth, pickCard: pickCard, dealCards: dealCards,
-    rerollDraft: rerollDraft, upgradeOptions: upgradeOptions, upgradePerk: upgradePerk, skipDraft: skipDraft, nextRarity: nextRarity,
+    rerollDraft: rerollDraft, freeLeft: freeLeft, keepPerk: keepPerk, coinOffer: coinOffer, flipCoin: flipCoin, pivot: pivot, DAY_NAMES: DAY_NAMES, clearedToday: clearedToday, interestNow: interestNow, signatureCounter: signatureCounter, freeRerolls: function (state) { return PMS.rerolls(state, reserveKey(state)); }, upgradeOptions: upgradeOptions, upgradePerk: upgradePerk, skipDraft: skipDraft, nextRarity: nextRarity,
     padView: padView, padClick: padClick, newIntake: newIntake, intakeSeed: intakeSeed,
     followUp: followUp, heldClick: heldClick, holdRules: holdRules, heldState: heldState, nextToHold: nextToHold, followUpView: followUpView, clickWorkDays: clickWorkDays,
     bonusBySource: scoring.bonusBySource,
@@ -4971,7 +5110,7 @@
     standStill: standStill, goOn: goOn, standing: standing,
     // Build 16: the ten end rewards
     RESERVED: RESERVED, endsSeed: endsSeed, newCardReserve: newCardReserve, maxTokens: maxTokens, draftCount: draftCount, cardValue: cardValue,
-    rarityWeights: rarityWeights, tierUpChance: tierUpChance, freeRerolls: freeRerolls, cityHallThreshold: cityHallThreshold, upgradeTiers: upgradeTiers,
+    rarityWeights: rarityWeights, tierUpChance: tierUpChance, freeRerolls: freeRerolls, pegRerolls: pegRerolls, pegFirst: pegFirst, cityHallThreshold: cityHallThreshold, upgradeTiers: upgradeTiers,
     upgradedRarity: upgradedRarity, reservesLeft: reservesLeft, reservedOffer: reservedOffer, reserveCard: reserveCard
   };
 });

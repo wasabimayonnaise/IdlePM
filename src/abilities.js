@@ -60,5 +60,5 @@
   function weeksLong(w) { const n = Math.ceil(w - 1e-9); return w < 1 ? 'under a week' : n + ' week' + (n === 1 ? '' : 's'); }
 
   return { SLOTS: SLOTS, LIST: LIST, AUTOS: AUTOS, KIND_NAMES: KIND_NAMES, get: function (id) { return BY_ID[id] || null; },
-    LEAST_WORK: AN.LEAST_WORK, num: num, text: text, words: AN.words, sub: sub, byStage: byStage, weeksText: weeksText, weeksLong: weeksLong, slug: slug };
+    LEAST_WORK: AN.LEAST_WORK, num: num, text: text, words: AN.words, favorite: AN.favorite, sub: sub, byStage: byStage, weeksText: weeksText, weeksLong: weeksLong, slug: slug };
 });

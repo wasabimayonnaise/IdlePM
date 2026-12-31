@@ -40,6 +40,7 @@
       case 'reworkKept': return 'Rework cleared: ' + n(e.passings) + ' passings kept';
       case 'reworkMissed': return 'Rework missed: ' + n(e.passings) + ' passings lost';
       case 'returned': return e.jobId + ' is back after a Rework';
+      case 'jackpot': return 'Jackpot: ' + e.jobId + ' pays ' + e.pct + '% more';
     }
     switch (e.what) {
       case 'escalation': return 'Escalation: ' + e.jobId + ', due in 3 weeks.';
@@ -52,6 +53,7 @@
       case 'reworkKept': return 'Rework cleared: ' + e.jobId + ' keeps its ' + n(e.passings) + ' passings.';
       case 'reworkMissed': return 'Rework missed: ' + n(e.passings) + ' passings lost. ' + e.jobId + ' returns next month.';
       case 'returned': return e.jobId + ' returned after a missed Rework.';
+      case 'jackpot': return 'Jackpot: ' + e.jobId + ' is Job ' + e.n + ' cleared today and pays ' + e.pct + '% more (+' + n(e.raw) + ' raw passings).';
       default: return '';
     }
   }

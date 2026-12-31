@@ -10,6 +10,8 @@
 //   24.0-spare-crew-mid-year.json  Release 24.0, the same week on Tuesday, with Spare Crew running
 //   24.0-year-2-mid-year.json  Release 24.0, seed 4, the middle of Week 7 of Year 2 (Year 1 won), with abilities and upgrades bought at every close
 //   25.0-3-years-mid-year.json  Release 25.0, seed 4, the middle of Week 7 of Year 2 of a 3-year Project (Year 1 won), with abilities and upgrades
+//   26.0-dana-mid-year.json, 26.0-theo-mid-year.json, 26.0-jules-mid-year.json  Not made here: Release 26.0's own engine and simulated
+//               player (tests/autoplay.js, by-hand), seeds 11 to 13, Wednesday of Week 30 of a 3-year Project with that PM
 //   22.0-holding-mid-year.json  The same as 22.0's with Steady Hand (level 2) and Next in Line, and no Check-In Radio (see gift below)
 // It takes that release's files out of git (into a temporary folder), opens the page in headless Firefox and plays it with
 // its own buttons and clock (a wall clock that runs quickly): the first card in every draft, Safe on every issue, no Follow

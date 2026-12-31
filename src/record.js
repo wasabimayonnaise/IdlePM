@@ -8,7 +8,8 @@
 //   clicks: { hand, held, robots }, escalations: { met, beaten }, golden: { met, full }, reworks: { caught, missed },
 //   issues: { all, safe, covered, ability, won, lost } (won and lost: Risky rolls), jobs (cleared), sCards (taken), perks (equipped
 //   at the end), boards: { lit, built } (milestones with every end reward, or every unlock, owned),
-//   best: { built, day, risky, clean, bank, reach, robots } (stats.js, newFeats), spent, used: [ability ids] }
+//   best: { built, day, risky, clean, bank, reach, robots } (stats.js, newFeats), spent, used: [ability ids],
+//   move (26.1, only with a PM in pms.js MOVES): the year's count for that PM's Signature Move }
 //   missed, passed (ISO, only when there is something to say): another play of the same year (an old backup) was missed, or
 //   passed, and when. The row's own result and numbers never change; see `proves` for what a miss means.
 // A value nothing can prove is 'not tracked', never 0.
@@ -17,7 +18,7 @@
 //   { id, project, year, length, kept, pm, got: { kind: { value: ISO date } } }: for each kind the best value reached and when,
 //   replaced only by a higher one. No kind knows a target, so a target can change later.
 //   Kinds: built, day, risky, clean, bank, reach, robots, golden, sCards, slots (1: every perk slot filled), lit, boards, and
-//   used:<ability id> (1).
+//   used:<ability id> (1); move (26.1): as in a row.
 //
 // PMs (26.0): pms: { <PM id>: { at: ISO date, told: where its unlock was mentioned } } for each PM whose target was reached (most,
 // unlock). It stays for good, whatever is found out about the rows later. Left out while there is none.
@@ -56,6 +57,7 @@
       jobs: num(st.jobs && st.jobs.completed), sCards: log ? log.filter(tookS).length : NT, perks: st.perks && Array.isArray(st.perks.loadout) ? st.perks.loadout.length : NT,
       boards: { lit: num(b.lit), built: num(b.built) }, best: best, spent: f ? num(f.spent) : NT, used: f && Array.isArray(f.used) ? f.used.slice() : NT };
     if (e.kept) r.kept = true;
+    if (PMS.MOVES[r.pm]) r.move = f ? num(f.move || 0) : NT;
     return r;
   }
   const BEST = ['built', 'day', 'risky', 'clean', 'bank', 'reach', 'robots'];
@@ -97,6 +99,7 @@
     const put = function (k, n) { if (n > 0) out[k] = n; };
     if (f) {
       BEST.concat('golden').forEach(function (k) { put(k, f[k]); });
+      put('move', f.move);
       f.used.forEach(function (id) { out['used:' + id] = 1; });
     }
     if (Array.isArray(st.perks)) put('sCards', st.perks.filter(tookS).length);
@@ -190,7 +193,7 @@
   function validRow(r) {
     return head(r) && [r.missed, r.passed].every(function (d) { return d === undefined || isDate(d); }) && Number.isInteger(r.seed) && typeof r.build === 'string' && isDate(r.ended) && typeof r.won === 'boolean' && typeof r.raw === 'number' && typeof r.goal === 'number' && r.won === (r.raw >= r.goal) &&
       values(r, ['bonus', 'bankEnd', 'monthsMet', 'jobs', 'sCards', 'perks', 'spent']) && values(r.clicks, ['hand', 'held', 'robots']) && values(r.escalations, ['met', 'beaten']) && values(r.golden, ['met', 'full']) &&
-      values(r.reworks, ['caught', 'missed']) && values(r.issues, ['all', 'safe', 'covered', 'ability', 'won', 'lost']) && values(r.boards, ['lit', 'built']) && values(r.best, BEST) && (r.used === NT || Array.isArray(r.used));
+      values(r.reworks, ['caught', 'missed']) && values(r.issues, ['all', 'safe', 'covered', 'ability', 'won', 'lost']) && values(r.boards, ['lit', 'built']) && values(r.best, BEST) && (r.used === NT || Array.isArray(r.used)) && (r.move === undefined || value(r.move));
   }
   function validMoments(m) {
     return head(m) && isObj(m.got) && Object.keys(m.got).every(function (k) { return isObj(m.got[k]) && Object.keys(m.got[k]).length > 0 && Object.keys(m.got[k]).every(function (n) { return Number(n) > 0 && isDate(m.got[k][n]); }); });

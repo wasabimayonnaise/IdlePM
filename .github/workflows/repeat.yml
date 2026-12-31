@@ -1,0 +1,30 @@
+# Some flows many times, to see whether one fails now and then. Only when asked: push a tag repeat-<times>-<name> such as
+# repeat-10-three, with the flows named in the tag's message, separated by commas. Each runs without a second try, beside others.
+name: Repeat
+on:
+  push:
+    tags: ['repeat-*']
+permissions:
+  contents: read
+jobs:
+  flows:
+    name: ${{ matrix.browser }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: { browser: [chrome, firefox] }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 26.15.0 }
+      - run: |
+          git fetch --force --depth=1 origin "refs/tags/$TAG:refs/tags/$TAG"
+          FLOWS=$(git for-each-ref --format='%(contents:subject)' "refs/tags/$TAG" | tr -cd 'a-z0-9,-')
+          TIMES=$(printf '%s' "$TAG" | grep -oE '[0-9]+' | head -1)
+          node tests/ci/flows.js --browser=${{ matrix.browser }} --repeat="$FLOWS" --times="$TIMES"
+        env:
+          TAG: ${{ github.ref_name }}
+          BRAVE_BIN: /usr/bin/google-chrome
+          FAIL_SHOTS: failed

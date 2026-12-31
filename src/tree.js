@@ -1253,6 +1253,71 @@
       return rows.map(function (b) { return [r2(b[0] - g), r2(b[1] - g), r2(b[2] + g), r2(b[3] + g)]; });
     }));
   }
+  // ---------- a PM's favorite abilities on a board (26.1) ----------
+  // Round each one a square revision cloud, as drafters draw round what has to be looked at (three humps a side, their tops `ring`
+  // from the middle), and the PM's face in a circle of radius `face` on the nearest clear spot, joined by a plain line. A spot is clear
+  // of every name, level, line name, note, shape, cloud and other face, and of the CAPS label of every unlock, selected or not: so
+  // nothing here ever moves with the selection. near: the closest a face comes; room: the air round it. A phone's map is tighter.
+  const MARK = { wide: { face: 14, ring: 20, room: 4, near: 47 }, phone: { face: 12, ring: 17.2, room: 2, near: 36 } }, FAR = 190, LINE = 5, TURNS = 48, HUMPS = 3, SAG = 3.4;
+  const MARKS = {};
+  function cloudPath(x, y, r) {
+    const b = r - SAG, c = 2 * b / HUMPS, R = ((c * c / 4 + SAG * SAG) / (2 * SAG)).toFixed(2), f = function (v) { return v.toFixed(2); };
+    let d = 'M' + f(x - b) + ' ' + f(y - b);
+    [[-1, -1, 1, 0], [1, -1, 0, 1], [1, 1, -1, 0], [-1, 1, 0, -1]].forEach(function (s) { for (let i = 1; i <= HUMPS; i++) d += ' A' + R + ' ' + R + ' 0 0 1 ' + f(x + s[0] * b + s[2] * c * i) + ' ' + f(y + s[1] * b + s[3] * c * i); });
+    return d + ' Z';
+  }
+  const boxDist = function (x, y, b) { return Math.hypot(Math.max(b[0] - x, 0, x - b[2]), Math.max(b[1] - y, 0, y - b[3])); };
+  // ids: the unlocks to mark. { id: { cloud (a path), box (the cloud's), face: { x, y, r }, line: the points from the cloud to the face } }.
+  function favoriteMarks(stage, kind, ids) {
+    const key = stage + kind + ids.join();
+    if (MARKS[key]) return MARKS[key];
+    const L = layout(stage, kind), Z = MARK[kind], air = Z.face + Z.room, texts = [], shapes = [], lines = segmentsOf(L), drawn = [], out = {};
+    Object.keys(L.nodes).forEach(function (id) { const n = L.nodes[id]; texts.push(n.label.box); if (BY_ID[id].kind === 'start') texts.push(shapeBox(n)); else shapes.push({ x: n.x, y: n.y, r: 17, id: id }); });
+    L.names.concat(L.decor.texts).forEach(function (t) { texts.push(t.box); });
+    BY_STAGE[stage].forEach(function (n) { const c = caps(stage, kind, n.id); if (c && c.label) texts.push(c.label.box); });
+    L.splitters.forEach(function (sp) { shapes.push({ x: sp.x, y: sp.y, r: sp.r }); });
+    ids.forEach(function (id) { shapes.push({ x: L.nodes[id].x, y: L.nodes[id].y, r: Z.ring * 1.25, id: id }); });
+    const inside = function (x, y) { return x - air >= L.vb[0] && y - air >= L.vb[1] && x + air <= L.vb[0] + L.vb[2] && y + air <= L.vb[1] + L.vb[3]; };
+    const faceFits = function (x, y) {
+      return inside(x, y) && !texts.some(function (b) { return boxDist(x, y, b) < air; }) && !shapes.some(function (s) { return Math.hypot(x - s.x, y - s.y) < air + s.r; }) &&
+        !drawn.some(function (l) { return segDist([x, y], l[0], l[1]) < air; });
+    };
+    // A stretch of the line to a face: how much it costs (it may cross the tree's own lines), or null where it can't go.
+    const stretch = function (id, a, b, gap) {
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1]); let cost = l;
+      for (let u = 0; u <= l; u += 2) {
+        const q = [a[0] + (b[0] - a[0]) * u / l, a[1] + (b[1] - a[1]) * u / l];
+        if (texts.some(function (t) { return boxDist(q[0], q[1], t) < gap; }) || shapes.some(function (s) { return s.id !== id && Math.hypot(q[0] - s.x, q[1] - s.y) < s.r + gap; }) ||
+          drawn.some(function (d) { return segDist(q, d[0], d[1]) < 3; })) return null;
+        if (lines.some(function (s) { return segDist(q, s.a, s.b) < 3; })) cost += 8;
+      }
+      return cost;
+    };
+    ids.forEach(function (id) {
+      const o = L.nodes[id]; let best = null;
+      const take = function (x, y, points, gap, least) {
+        if ((best && least >= best.cost) || !faceFits(x, y)) return;
+        let cost = lines.some(function (s) { return segDist([x, y], s.a, s.b) < air; }) ? 90 : 0;
+        for (let i = 1; i < points.length; i++) { const c = stretch(id, points[i - 1], points[i], gap); if (c === null) return; cost += c; }
+        if (vlen(vsub(points[points.length - 1], points[0])) < LINE) cost += 30; // so near that no line would show
+        if (!best || cost < best.cost) best = { cost: cost, x: x, y: y, line: points };
+      };
+      const ways = Array.from({ length: TURNS }, function (_, i) { const a = i * 2 * Math.PI / TURNS, c = Math.cos(a), s = Math.sin(a), edge = (Z.ring - 1) / Math.max(Math.abs(c), Math.abs(s)); return { c: c, s: s, from: [o.x + edge * c, o.y + edge * s] }; });
+      for (let d = Z.near; d <= FAR; d += 3) ways.forEach(function (w) { take(o.x + d * w.c, o.y + d * w.s, [w.from, [o.x + (d - Z.face) * w.c, o.y + (d - Z.face) * w.s]], 3, d - Z.ring * 1.5 - Z.face); });
+      // No clear spot straight out: the line leaves at an angle, bends once and runs level to the face.
+      if (!best) for (let e = Z.ring + 9; e <= 60; e += 2) ways.forEach(function (w) {
+        [-1, 1].forEach(function (side) {
+          if (w.c * side < 0) return;
+          const bend = [o.x + e * w.c, o.y + e * w.s];
+          for (let run = Z.face + 2; run <= 220; run += 3) take(bend[0] + side * run, bend[1], [w.from, bend, [bend[0] + side * (run - Z.face), bend[1]]], 1.5, e + run - Z.ring * 1.5 - Z.face);
+        });
+      });
+      out[id] = { cloud: cloudPath(o.x, o.y, Z.ring), box: [o.x - Z.ring, o.y - Z.ring, o.x + Z.ring, o.y + Z.ring], face: best && { x: best.x, y: best.y, r: Z.face }, line: best && best.line };
+      if (best) { shapes.push({ x: best.x, y: best.y, r: Z.face }); for (let i = 1; i < best.line.length; i++) drawn.push([best.line[i - 1], best.line[i]]); }
+    });
+    return (MARKS[key] = out);
+  }
+
   // The drawing with the estimated label boxes (the browser test measures the real ones), drafting details included.
   // Splitters are shapes too. gap: the least gap between two labels, in map units. sel: a selected unlock whose CAPS +3
   // label and leader line join the drawing.
@@ -1454,6 +1519,7 @@
   }
 
   return {
+    favoriteMarks: favoriteMarks,
     STAGES: STAGES, STAGE_NAMES: STAGE_NAMES, BADGES: BADGES, SHEETS: SHEETS, PORTS: PORTS, LINE_COLORS: LINE_COLORS, LINE_DASH: LINE_DASH,
     TRUNK_COLOR: TRUNK_COLOR, PATTERN: PATTERN,
     nodes: function (stage) { return stage ? BY_STAGE[stage] : NODES; }, node: function (id) { return BY_ID[id] || null; },

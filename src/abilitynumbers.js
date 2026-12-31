@@ -35,7 +35,7 @@
   function value(state, id, key) {
     const n = NUMBERS[id];
     if (!n) throw new Error('abilities: no numbers for ' + id);
-    const own = PMS.ability(state, id, key); // the PM's favorite ability (26.0)
+    const own = PMS.ability(state, id, key, n[key]); // the PM's favorite ability (26.0)
     return own === undefined ? n[key] || 0 : own;
   }
   const many = function (n, one) { return n + ' ' + one + (n === 1 ? '' : 's'); };
@@ -54,5 +54,11 @@
       return SAY[k](value(state, id, k));
     });
   }
-  return { NUMBERS: NUMBERS, LEAST_WORK: LEAST_WORK, value: value, words: words };
+  // What the favorite ability does with this PM, in a sentence, with the number they change and the plain one. {pct} and the
+  // others that they don't change are filled in as in words().
+  function favorite(pmId, one) { // one: said of a single ability (Dana's and Gordon's favorites are all of them)
+    const f = PMS.get(pmId).fav, id = f.ability === 'all' ? 'forecast' : f.ability, per = f.per || 1; // all: every one has the same recharge
+    return (one && f.one || f.does).replace('{new}', value({ pm: { id: pmId } }, id, f.key) / per).replace('{old}', NUMBERS[id][f.key] / per).replace(/\{(\w+)\}/g, function (_, k) { return SAY[k](value({ pm: { id: pmId } }, id, k)); });
+  }
+  return { favorite: favorite, NUMBERS: NUMBERS, LEAST_WORK: LEAST_WORK, value: value, words: words };
 });

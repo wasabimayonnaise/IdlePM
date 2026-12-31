@@ -28,6 +28,7 @@
       const line = { jobId: j.id, name: j.name, hub: j.hub, raw: j.passings, bonus: 0, bonuses: [] };
       // Tech tree raw-passings upgrades: extra raw passings fixed when the Job cleared (treeRaw shows how many).
       if (j.extraRaw) { line.raw += j.extraRaw; line.treeRaw = j.extraRaw; }
+      if (j.jackpot) line.jackpot = j.jackpot; // Mina's part of it, in % (26.1)
       (j.signOffs || []).forEach(function (m) {
         line.bonus += m.bonus;
         line.bonuses.push({ kind: m.tree ? 'tree' : 'signOff', label: m.label + ' +' + m.bonus, amount: m.bonus });

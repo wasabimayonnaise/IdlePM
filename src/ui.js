@@ -170,7 +170,7 @@
   const PM_CLOCK_WIDTH = 1300; // the longest month's clock, the portrait and the meter fit beside the score panel from here on
   const pmBox = document.createElement('div');
   pmBox.id = 'h-pm'; pmBox.className = 'hud-pm'; pmBox.hidden = true;
-  pmBox.innerHTML = '<button type="button" class="hud-pm-btn framed" id="h-pm-btn" data-test="pm-portrait" aria-haspopup="dialog">' + SH.frame('hud-pm', { cut: true }) + '<span id="h-pm-pic"></span></button>' +
+  pmBox.innerHTML = '<button type="button" class="hud-pm-btn framed" id="h-pm-btn" data-test="pm-portrait" aria-haspopup="dialog">' + SH.frame('hud-pm', { cut: true }) + '<span id="h-pm-pic"></span><span class="pm-tag" id="h-pm-tag" data-test="pm-tag" aria-hidden="true" hidden></span></button>' +
     '<span class="pm-meter" id="h-pm-meter" data-test="pm-meter" aria-hidden="true" hidden><i></i></span>';
   // Beside the clock; where the window is too narrow for that (and on every phone), first in the row of the raw passings.
   function placePm() {
@@ -241,6 +241,20 @@
   const POSE_MS = { go: 1500, win: 2600, lose: 2600 };
   let pmPose = 'calm', pmPoseLeft = 0, pmPoseAt = 0, pmMonths = null, pmShown = '', pmWeek = '', pmMonday = false;
   function pmReact(pose) { if (!state || !state.pm) return; pmPose = pose; pmPoseLeft = POSE_MS[pose]; pmPoseAt = Date.now(); renderPm(); }
+  // What the signature card counts, in at most 7 letters on the portrait (26.1): Priya's next issue, Rosalind's Safe choices, Mina's
+  // Jobs cleared today, Gordon's interest so far, Peg's free rerolls. '' for the others, and without the card.
+  let pmTagged = null;
+  function pmTag(pm) {
+    if (!PMS.inHand(state)) return '';
+    switch (pm.id) {
+      case 'priya': { const p = E.pivot(state); return !p ? '' : p.stage ? STATION[p.stage] + ' ' + E.DAY_NAMES[p.day].slice(0, 3) : 'Clear'; }
+      case 'rosalind': { const c = PMS.safeCount(state); return c.n + '/' + c.of; }
+      case 'mina': { const c = E.clearedToday(state); return c.next ? '+' + c.next + '%' : c.n + ' today'; }
+      case 'gordon': return '+' + E.interestNow(state).amount;
+      case 'peg': return E.pegRerolls(state) + ' free';
+      default: return '';
+    }
+  }
   function renderPm() {
     placePm();
     const pm = state.pm, now = Date.now(), closed = state.monthResults.length;
@@ -261,7 +275,13 @@
     if (pmShown !== pm.id) {
       pmShown = pm.id;
       $('h-pm-pic').innerHTML = PA.portrait(pm.id, pmPose);
-      $('h-pm-btn').setAttribute('aria-label', PMS.get(pm.id).name + ', your PM: open the card');
+      pmTagged = null;
+    }
+    const tag = pmTag(pm), say = E.signatureCounter(state, pm.id);
+    if (pmTagged !== tag + '|' + say) {
+      pmTagged = tag + '|' + say;
+      $('h-pm-tag').textContent = tag; $('h-pm-tag').hidden = !tag;
+      $('h-pm-btn').setAttribute('aria-label', PMS.get(pm.id).name + ', your PM: open the card' + (tag ? '. ' + say : ''));
     }
     const pic = $('h-pm-pic').firstChild;
     if (pic.dataset.mood !== pmPose) pic.dataset.mood = pmPose;
@@ -502,6 +522,8 @@
     const n = noteNumber(kind);
     return n ? '<span class="' + (pin ? 'pin ' : '') + 'balloon n-' + kind + '" data-test="note-balloon" data-note="' + kind + '" aria-hidden="true">' + n + '</span>' : '';
   }
+  // Priya's Pivot Table on the sheet.
+  function planNote() { const p = E.pivot(state); return p ? p.text : null; }
   function computeNotes(model) {
     const m = E.monthView(state);
     const iss = state.issue;
@@ -510,6 +532,7 @@
       issue: iss ? { jobId: iss.jobId, milestone: stageName(iss.stage), title: iss.title } : null,
       neck: model.neck ? { name: model.neck.st.name, queued: model.neck.order.length } : null,
       effects: E.issueWarnings(state),
+      plan: planNote(),
       cards: E.cardWarnings(state),
       report: state.phase === 'draft' && last ? { label: state.config.months[Math.floor((last.week - 1) / state.config.weeksPerMonth)].name + ' week ' + ((last.week - 1) % state.config.weeksPerMonth + 1) } : null,
       goal: m.target > 0 && E.monthMet(state.totals.rawPassings, m.target) ? { month: m.name, raw: state.totals.rawPassings, target: m.target } : null,
@@ -1361,21 +1384,16 @@
       return;
     }
     // Position before render(): a finished stage can move the card to another column.
-    const text = hitText(r), damage = r.hit ? (up(r.jobId) ? 'gold' : 'hit') : '';
-    const number = function (tile, words, where, dmg) { return !dmg ? handNumber(tile, words, where) : where ? showBubble(words, where.x, where.y, false, dmg, multEdge(tile)) : bubbleAtCard(tile, words, false, dmg); };
-    const pop = number(follow, text, at, damage);
-    const pops = [pop];
-    const hit = damage && pop && { x: parseFloat(pop.style.left), y: at ? at.y : parseFloat(pop.style.top) };
-    if (hit && damage === 'gold') goldHits[r.jobId] = hit; else if (hit) bossHit = hit;
-    also.forEach(function (x) { const el = workingTile(x.jobId); if (el) pops.push(number(el, hitText(x), null, x.hit ? (up(x.jobId) ? 'gold' : 'hit') : '')); });
-    if (hold) { hold.pops = pops.filter(Boolean); hold.pops.filter(function (el) { return !el.classList.contains('hand'); }).forEach(underHead); } // this press may become a hold
+    const kind = function (x) { return !x.hit ? '' : up(x.jobId) ? 'gold' : 'hit'; }, damage = kind(r);
+    const pops = [handNumber(follow, hitText(r), at, damage)];
+    if (damage) {
+      const b = follow.getBoundingClientRect(), hit = { x: at ? at.x : b.left + b.width / 2, y: at ? at.y : b.top + b.height / 3 };
+      if (damage === 'gold') goldHits[r.jobId] = hit; else bossHit = hit;
+    }
+    also.forEach(function (x) { const el = workingTile(x.jobId); if (el) pops.push(handNumber(el, hitText(x), null, kind(x))); });
+    if (hold) { hold.pops = pops.filter(Boolean); } // this press may become a hold
   }
-  // A number on its way up stays under the milestone's name and status line.
   const NUMBER_RISE = 36; // styles.css fx-rise
-  function underHead(el) {
-    const x = parseFloat(el.style.left), head = Array.from($('board').querySelectorAll('.col-head')).map(function (h) { return h.getBoundingClientRect(); }).find(function (h) { return h.width && x >= h.left && x <= h.right; });
-    if (head) el.style.top = Math.max(parseFloat(el.style.top), head.bottom + 4 + NUMBER_RISE + el.offsetHeight) + 'px';
-  }
   // The numbers of held clicks rise inside the held card, in the band between the Job's name and its bottom row: in as many lanes
   // as fit side by side, one lane after the other, and just fast enough that a number has made room when the next one starts in
   // its lane. So they never meet at 5 a second, and never leave the card.
@@ -1385,20 +1403,27 @@
   function bandsNow() { const now = Date.now(); return Object.keys(heldBands).map(function (id) { return heldBands[id]; }).filter(function (b) { return b.until > now; }); }
   // Where a rising number passes. A number of an automatic click that would cross a band in use is not shown (its robot still swings).
   function pathOf(el) { const x = parseFloat(el.style.left), y = parseFloat(el.style.top), w = el.offsetWidth / 2; return { left: x - w, right: x + w, top: y - el.offsetHeight - NUMBER_RISE, bottom: y }; }
+  // On a Special Job the band is its drawing, between the name and the bars; on the "Bring in a Job" pad, the row of its plus sign.
   function bandOf(tile) {
-    const name = tile.querySelector('.t-name').getBoundingClientRect(), foot = tile.querySelector('.t-foot'), o = tile.getBoundingClientRect();
-    return { left: o.left + 4, right: o.right - 4, top: name.bottom + 1, bottom: foot ? foot.getBoundingClientRect().top - 1 : o.bottom - 8 };
+    const o = tile.getBoundingClientRect(), box = function (el) { return el.getBoundingClientRect(); };
+    if (tile.dataset.intakePad !== undefined) return { left: o.left + 4, right: o.right - 4, top: o.top + 5, bottom: box(tile.querySelector('.cp-plus')).bottom, lanes: 2 };
+    const name = box(tile.querySelector('.t-name')), foot = tile.querySelector('.t-foot'), draw = foot ? null : tile.querySelector('.t-draw');
+    const off = foot ? 0 : new DOMMatrixReadOnly(getComputedStyle(tile).transform).m42, room = foot ? 1 : 5; // a Special Job's tile jolts at each hit: measured where it comes to rest, with room for the jolt
+    return { left: o.left + 4, right: o.right - 4, top: name.bottom - off + room, bottom: foot ? box(foot).top - 1 : draw && draw.nextElementSibling ? box(draw.nextElementSibling).top - off - room : o.bottom - off - 8 };
   }
   const bandUsed = function (id, now) { return heldBands[id] && heldBands[id].until > now ? heldBands[id] : { n: 0, last: [] }; };
-  const lanesIn = function (box, el) { return Math.max(1, Math.min(3, Math.floor((box.right - box.left) / (el.offsetWidth + 8)))); };
+  const lanesIn = function (box, el) { return box.lanes || Math.max(1, Math.min(3, Math.floor((box.right - box.left) / (el.offsetWidth + 8)))); };
   // 26.0: the numbers of clicks by hand (a press or a key) rise in the same band, in the free lane nearest the press. With no free
   // lane the number is left out; the click counts all the same. All of a band rise at one speed, so a lane free at the start stays free.
   const HAND_LIFE = 700, HAND_LEAST = 450; // ms: quicker in a low card, so that its lanes are free again for the next clicks
-  function handNumber(tile, text, at) {
-    const id = tile.dataset.followUp, now = Date.now(), box = bandOf(tile), b = bandUsed(id, now);
+  // damage (26.1): 'hit' (an Escalation's HP coming off, white) or 'gold' (a Golden Job's bonus; it grows with the meter).
+  function handNumber(tile, text, at, damage) {
+    const id = tile.dataset.followUp || 'pad', now = Date.now(), box = bandOf(tile), b = bandUsed(id, now);
     if (!text || bubbles.some(function (el) { return el.classList.contains('reveal') && meets(pathOf(el), box); })) return null;
     const el = document.createElement('div');
-    el.className = 'fx-bubble hand'; el.dataset.test = 'hand-bubble'; el.textContent = text; fxLayer.appendChild(el);
+    el.className = 'fx-bubble hand' + (damage ? ' hit' + (damage === 'gold' ? ' gold' : '') + (reducedMotion() ? ' still' : '') : ''); el.dataset.test = 'hand-bubble'; el.textContent = text;
+    if (damage) el.style.fontSize = Math.round(damage === 'gold' ? 16 + 4 * goldShare : 19) + 'px';
+    fxLayer.appendChild(el);
     const lanes = lanesIn(box, el), wide = (box.right - box.left) / lanes, half = el.offsetWidth / 2, high = el.offsetHeight, rise = Math.max(0, box.bottom - box.top - high);
     const others = bubbles.filter(function (o) { return o.classList.contains('hand') || o.classList.contains('held'); }).map(function (o) { return o.getBoundingClientRect(); }).filter(function (o) { return meets(o, box); });
     const near = at ? at.x : box.left + wide * (b.n % lanes + .5);
@@ -1498,7 +1523,7 @@
     const b = pad.getBoundingClientRect(), r = E.padClick(state, Date.now());
     if (r.ok) {
       const x = at ? at.x : b.left + b.width / 2, y = at ? at.y : b.top + 20;
-      showBubble(r.job ? 'New Job!' : '+1', x, y);
+      if (r.job) { bubbles.filter(function (o) { return o.classList.contains('hand') && meets(o.getBoundingClientRect(), pad.getBoundingClientRect()); }).forEach(removeBubble); showBubble('New Job!', x, y); } else handNumber(pad, '+1', at);
       if (!reducedMotion()) FXS.sparks(x, y, r.job ? 22 : 5, 'var(--ms-cap)', r.job ? 150 : 70);
       message = r.job ? r.job.id + ' came in: ' + r.job.name + '.' : '';
     }
@@ -1773,7 +1798,7 @@
     if (!state) return null;
     if (issueHold) return 'issue-result';
     if (state.issue) return 'issue';
-    if (state.phase === 'opening') return 'opening';
+    if (state.phase === 'opening') return state.opening.keep ? 'keep' : 'opening';
     if (hasReport() && reportMinimized) return null;
     if (state.phase === 'ready' && hasReport()) return 'week-ready';
     if (state.phase === 'draft') {
@@ -2082,6 +2107,7 @@
       return '<div class="ocard o-' + o.kind + (res.chosen ? ' res-chosen' : ' res-other') + '" data-test="issue-' + o.kind + '" data-result="' + (res.chosen ? 'chosen' : 'other') + '">' +
         '<span class="ohead"><span class="obadge">' + (risky ? 'RISKY' : 'SAFE') + '</span><span class="label">' + (res.chosen ? (risky && !same ? (res.again && res.reroll ? 'rolled again' : 'rolled') : 'chosen') : 'not chosen') + '</span></span>' +
         '<span class="otitle">' + esc(o.label) + '</span>' + bar(won) + '<span class="orows">' + rows() + '</span>' +
+        (res.chosen && res.more ? '<span class="onotes phone-only" aria-hidden="true"><span class="onote">' + esc(res.more) + '</span></span>' : '') + // a phone's box with it is further down
         (res.chosen ? stampHtml(res.stamp) : '') + '</div>';
     }
     const list = notes || [];
@@ -2179,7 +2205,7 @@
     }
     if (p) { p.disabled = !sel || sel.dataset.shut !== undefined; p.textContent = sel ? sel.dataset.action : p.dataset.idle; }
     const pcard = dlg.querySelector('[data-pm-card]'); // New Project's second step: the selected PM's card
-    if (pcard && sel && pcard.dataset.pmCard !== choiceSel) { pcard.dataset.pmCard = choiceSel; pcard.innerHTML = pmCard(choiceSel); placeCut(pcard); }
+    if (pcard && sel && pcard.dataset.pmCard !== choiceSel) { pcard.dataset.pmCard = choiceSel; pcard.innerHTML = pmCard(choiceSel); evenCards(); placeCut(pcard); }
     // Upgrade: the preview of the selected perk after the upgrade, as one full card on the left.
     dlg.querySelectorAll('[data-preview]').forEach(function (el) { el.hidden = !sel || el.dataset.preview !== choiceSel; });
     const hole = dlg.querySelector('[data-preview-hole]');
@@ -2223,7 +2249,8 @@
     if (!state || choiceSel === null) return;
     const v = choiceSel;
     message = '';
-    if (mode === 'opening') { const r = E.pickOpening(state, Number(v)); if (!r.ok) message = r.reason; }
+    if (mode === 'keep') { const r = E.keepPerk(state, v); if (!r.ok) message = r.reason; }
+    else if (mode === 'opening') { const r = E.pickOpening(state, Number(v)); if (!r.ok) message = r.reason; }
     else if (mode === 'draft') { const r = E.pickCard(state, Number(v)); if (r.needsReplace) replaceOffer = Number(v); else if (!r.ok) message = r.reason; }
     else if (mode === 'replace') { const r = E.pickCard(state, replaceOffer, v); message = r.ok ? '' : r.reason; replaceOffer = null; }
     else if (mode === 'upgrade') {
@@ -2290,7 +2317,7 @@
       html += '<div class="tbl"><table><tr><th>Job</th><th>Hub</th><th class="num" title="Raw passings">Raw</th><th title="Bonus cards paid">Bonus cards</th><th class="num" title="Bonus passings">Bonus</th></tr>';
       s.lines.forEach(function (l) {
         html += '<tr><td><span class="nw">' + esc(l.jobId) + '</span> ' + esc(l.name) + '</td><td>' + esc(l.hub) + '</td><td class="num">' + fmt(l.raw) + '</td><td>' +
-          (l.bonuses.map(function (b) { return esc(b.label); }).join(', ') || '-') + '</td><td class="num">+' + fmt(l.bonus) + '</td></tr>';
+          (l.bonuses.map(function (b) { return esc(b.label); }).concat(l.jackpot ? ['Jackpot +' + l.jackpot + '% raw'] : []).join(', ') || '-') + '</td><td class="num">+' + fmt(l.bonus) + '</td></tr>';
       });
       // Build 19: what a missed Rework took back, as a line of its own: the Subtotal adds the lines up.
       missed.forEach(function (m) {
@@ -2435,6 +2462,8 @@
       // The recap (withPlan) says "Quarterly budget +X"; the Week 4 report and its draft have less room: "Budget +X".
       (r.quarter ? '<span class="mb-budget label" data-test="quarter-budget" tabindex="0" aria-describedby="perk-tip" data-tip-title="Quarterly budget" data-tip="' + esc(budgetText(r)) + '">' +
         (withPlan ? 'Quarterly budget +' : 'Budget +') + fmt(r.quarter.budget) + '<span class="sr-only">. ' + esc(budgetText(r)) + '</span></span>' : '') +
+      (r.interest ? '<span class="mb-budget label" data-test="month-interest" tabindex="0" aria-describedby="perk-tip" data-tip-title="' + esc(PMS.get('gordon').sign.name) + '" data-tip="' + esc(interestText(r)) + '">' +
+        'Interest +' + fmt(r.interest.amount) + '<span class="sr-only">. ' + esc(interestText(r)) + '</span></span>' : '') +
       beat + (a ? '<span class="mb-token label" data-test="token-line" tabindex="0" aria-describedby="perk-tip" data-tip-title="Tokens" data-tip="' + esc(tokenText(r)) + '">' + tok +
         '<span class="sr-only">. ' + esc(tokenText(r)) + '</span></span>' : '') + '</div>' +
       (withPlan ? '<div class="mb-plan">' + rawPlan(r, true) + '</div>' : '') + '</div>';
@@ -2443,6 +2472,10 @@
   function budgetText(r) {
     const q = r.quarter;
     return 'Q' + q.quarter + ' close: ' + Math.round(q.share * 100) + '% of the quarter\'s ' + fmt(q.rawPassings) + ' raw passings, paid into the bonus bank whether or not the goals were met. Spend it in the tech tree.';
+  }
+  function interestText(r) {
+    const i = r.interest;
+    return i.pct + '% of the unspent bonus at the month\'s close' + (i.capped ? ', up to ' + fmt(i.amount) : '') + ', paid into the bonus bank.';
   }
   function payoutText(r) {
     if (r.migrated) return 'Closed before Build 12: no month-end payout.';
@@ -2562,7 +2595,7 @@
       }
       return { id: 'issue', label: 'Issue · board paused', title: esc(iss.title), counter: kindTag(iss) + '<span class="issue-badge">ISSUE</span>',
         body: issJob(iss, job) + '<p class="iss-text">' + esc(iss.text) + ' The whole board is paused until you choose.</p>' +
-          choicesHtml('Issue choices', iss.options.map(function (o, i) { return issueCard(o, i, null, E.optionNotes(iss, i)); }).join('') + (abv ? abilityIssueCard(abv) : ''), 'issue-choices' + (abv ? ' three' : '')),
+          choicesHtml('Issue choices', iss.options.map(function (o, i) { return issueCard(o, i, null, E.optionNotes(iss, i).concat(o.kind === 'safe' ? safeNote() : [])); }).join('') + (abv ? abilityIssueCard(abv) : ''), 'issue-choices' + (abv ? ' three' : '')),
         primary: confirmBtn('issue-confirm', abv && abv.ready ? 'Select a card' : 'Select Safe or Risky') };
     }
     if (mode === 'issue-result') {
@@ -2570,26 +2603,35 @@
       // (Build 14) adds the offer strip under the cards, Accept result and the ability as the primary.
       const rec = issueHold.record, job = E.jobById(state, rec.jobId), st = FB.issueStamp(rec), o = rec.outcome;
       const chosen = rec.options[rec.choice], again = issueHold.again, reroll = !!issueHold.reroll, abv = issueHold.abCard;
-      const offer = issueHold.pending ? E.lossOffer(state) : null;
+      const offer = issueHold.pending ? E.lossOffer(state) : null, coin = issueHold.pending ? E.coinOffer(state) : null;
       const covered = o.kind === 'covered';
       const detail = '<div class="choice-detail has-sel iss-result-detail" data-test="choice-detail"><div class="cd-body"><b class="pd-name">' + esc(o.label) + '</b>' +
-        '<span class="pd-eff">' + esc(o.consequences.join(' ')) + '</span>' + (chosen && chosen.kind === 'risky' && !chosen.same && !covered && !o.ability && !offer ? '<span class="pd-eff off">' + esc(o.success ? chosen.failure.label + ': ' + chosen.failure.consequences.join(' ')
+        '<span class="pd-eff">' + esc(o.consequences.join(' ')) + '</span>' + (chosen && chosen.kind === 'risky' && !chosen.same && !covered && !o.ability && !offer && !coin && !o.coin ? '<span class="pd-eff off">' + esc(o.success ? chosen.failure.label + ': ' + chosen.failure.consequences.join(' ')
           : chosen.success.label + ': ' + chosen.success.consequences.join(' ')) + '</span>' : '') +
-        (again ? '<span class="pd-eff off">' + (reroll ? 'First roll: ' : 'Roll: ') + esc(again.label) + '</span>' : '') + '</div></div>';
-      return { id: 'issue', label: offer ? 'Issue · result · waiting for you' : 'Issue · result · board paused', title: esc(rec.title), counter: kindTag(rec) + '<span class="issue-badge">ISSUE</span>',
+        (again ? '<span class="pd-eff off">' + (reroll ? 'First roll: ' : 'Roll: ') + esc(again.label) + '</span>' : '') +
+        (rec.approved ? '<span class="pd-eff" data-test="permits-approved">' + esc(approvedText(rec.approved)) + '</span>' : '') + '</div></div>';
+      return { id: 'issue', label: offer || coin ? 'Issue · result · waiting for you' : 'Issue · result · board paused', title: esc(rec.title), counter: kindTag(rec) + '<span class="issue-badge">ISSUE</span>',
         body: issJob(rec, job) + '<p class="iss-text">' + esc(rec.text) + '</p>' +
           '<div class="choices issue-choices iss-result' + (abv ? ' three' : covered ? ' one' : '') + '" data-test="choices" data-result="' + st.kind + '"' + (again ? ' data-again="1"' : '') + '>' +
-          (covered ? coveredCard(rec.covered, { stamp: st }) : rec.options.map(function (op, i) { return issueCard(op, i, { chosen: i === rec.choice, outcome: o, stamp: st, again: !!again, reroll: reroll }); }).join('')) +
+          (covered ? coveredCard(rec.covered, { stamp: st }) : rec.options.map(function (op, i) { return issueCard(op, i, { chosen: i === rec.choice, outcome: o, stamp: st, again: !!again, reroll: reroll, more: rec.approved ? approvedText(rec.approved) : '' }); }).join('')) +
           (abv ? abilityIssueCard(abv, { chosen: rec.choice === 2, stamp: st }) : '') + '</div>' +
-          detail + (offer ? offerHtml(offer) : '') + '<p class="sr-only" role="status" aria-live="polite" data-test="issue-result-live"></p>',
-        secondary: offer ? [secBtn('data-test="issue-accept" data-accept="1"', 'Accept result')] : undefined,
-        primary: offer ? primaryBtn('data-test="issue-use-ability" data-use-ability="1"', esc(offer.name + ' · ' + offer.button)) : primaryBtn('data-test="issue-result-continue" data-result-close="1"', 'Continue') };
+          detail + (offer ? offerHtml(offer) : coin ? coinOfferHtml(coin) : o.coin ? coinResultHtml(o.coin) : '') + '<p class="sr-only" role="status" aria-live="polite" data-test="issue-result-live"></p>',
+        secondary: offer ? [secBtn('data-test="issue-accept" data-accept="1"', 'Accept result')] : coin ? [secBtn('data-test="coin-keep" data-accept="1"', 'Keep the win')] : undefined,
+        primary: coin ? primaryBtn('data-test="coin-flip" data-flip="1"', 'Flip the coin') : offer ? primaryBtn('data-test="issue-use-ability" data-use-ability="1"', esc(offer.name + ' · ' + offer.button)) : primaryBtn('data-test="issue-result-continue" data-result-close="1"', 'Continue') };
+    }
+    if (mode === 'keep') {
+      const list = state.opening.keep, n = list.length, who = PMS.nameOf(state.pm.id);
+      return { id: 'keep', label: PJ.runLabel(run) + ' · Year ' + state.year + ' · ' + esc(PMS.get(state.pm.id).sign.name), title: 'Keep one perk from last year', counter: counter('Perks', state.equipped.length + ' / ' + maxPerks),
+        body: '<p class="pf-intro">' + esc(who) + ' keeps one of the perks you ended Year ' + (state.year - 1) + ' with, at its tier. Then you pick your starting perk as usual.</p>' +
+          choicesHtml('Perks to keep', list.map(function (c) { return cardFace(c, { value: c.familyId, hook: 'keep-pick', action: 'Keep ' + E.describeCard(state, c).name, slot: 'permanent' }); }).join(''),
+            'face-grid offers' + (n >= 4 ? ' wide' : '') + (n >= 5 ? ' many' : '') + (n >= 6 ? ' wider' : ''), true, ' style="--n:' + n + ';--cap:' + (n >= 6 ? 172 : n === 5 ? 184 : n === 4 ? 232 : 208) + 'px"'),
+        primary: confirmBtn('keep-take', 'Select a perk') };
     }
     if (mode === 'opening') {
-      const later = (state.year || 1) > 1;
-      return { id: 'opening', label: PJ.runLabel(run) + ' · starting perk, once per year', title: later ? 'Year ' + state.year + ': pick your starting perk' : 'Pick your starting perk', counter: counter('Perks', state.equipped.length + ' / ' + maxPerks),
-        body: '<p class="pf-intro">' + (state.pm ? '<span data-test="opening-signature">' + esc(PMS.nameOf(state.pm.id)) + '\'s signature card is already in your hand' + (later ? ', at the tier it had' : '') + '.</span> ' : '') + (later ? 'Your perks were reset for Year ' + state.year + '; your tokens, bonus bank and unfinished Jobs carried over. ' : '') +
-          'Choose one ' + (state.pm ? 'more ' : '') + 'permanent perk before January Week 1. It equips immediately; the clock does not start until you press Start January Week 1.</p>' +
+      const later = (state.year || 1) > 1, twice = state.pm && state.pm.id === 'peg' && !later, second = !!state.opening.second, kept = later && state.pm && state.pm.keep && state.equipped.length > 1;
+      return { id: 'opening', label: PJ.runLabel(run) + ' · starting perk, once per year', title: later ? 'Year ' + state.year + ': pick your starting perk' : second ? 'Pick a second starting perk' : 'Pick your starting perk', counter: counter('Perks', state.equipped.length + ' / ' + maxPerks),
+        body: '<p class="pf-intro">' + (state.pm ? '<span data-test="opening-signature">' + esc(PMS.nameOf(state.pm.id)) + '\'s signature card is already in your hand' + (later ? ', at the tier it had' : '') + '.</span> ' : '') + (later ? (kept ? 'You kept ' + esc(E.describeCard(state, state.equipped[1]).name) + '; your other perks were reset for Year ' : 'Your perks were reset for Year ') + state.year + '; your tokens, bonus bank and unfinished Jobs carried over. ' : '') +
+          'Choose one ' + (state.pm ? 'more ' : '') + 'permanent perk before January Week 1' + (twice ? second ? ': your second of two' : ': your first of two' : '') + '. It equips immediately; the clock does not start until you press Start January Week 1.</p>' +
           choicesHtml('Starting perks', state.opening.offered.map(function (c, i) { return cardFace(c, { value: i, hook: 'opening-pick', action: 'Take ' + E.describeCard(state, c).name, slot: 'permanent' }); }).join(''),
             'face-grid offers' + (state.opening.offered.length >= 4 ? ' wide' : '') + (state.opening.offered.length >= 5 ? ' many' : ''), true, ' style="--n:' + state.opening.offered.length + ';--cap:' + (state.opening.offered.length >= 5 ? 184 : state.opening.offered.length === 4 ? 232 : 208) + 'px"') +
           '<p class="meta pf-foot">' + seedLine() + '</p>',
@@ -2609,9 +2651,9 @@
           primary: primaryBtn('data-test="report-start" data-start-next', 'Start ' + esc(m.name) + ' Week ' + m.weekOfMonth) }), reportTabs(), views);
       }
       const full = state.equipped.length >= maxPerks, phone = isPhone();
-      const cost = state.config.rerolls.upgradeCost, tiers = E.upgradeTiers(state), free = state.draft.free || 0;
-      // Design Lead's free rerolls go first (FREE and how many are left, in green); then the paid reroll, as before.
-      const rerollNote = free ? 'Free reroll (Design Lead): replaces the offers. ' + free + ' left in this draft; unused ones are lost when it ends.'
+      const cost = state.config.rerolls.upgradeCost, tiers = E.upgradeTiers(state), free = E.freeLeft(state);
+      // Design Lead's free rerolls go first (FREE and how many are left, in green), then Peg's of the month (26.1); then the paid reroll, as before.
+      const rerollNote = free && !state.draft.free ? 'Free reroll (' + PMS.get('peg').sign.name + '): replaces the offers' + (E.pegFirst(state) ? ', a tier higher' : '') + '. ' + free + ' left this month; unused ones are lost when it ends.' : free ? 'Free reroll (Design Lead): replaces the offers. ' + free + ' left in this draft; unused ones are lost when it ends.'
         : state.draft.rerolled ? 'Already rerolled this draft' : state.tokens < 1 ? 'No tokens' : 'Spends 1 token; replaces the offers';
       const rerollBtn = '<button type="button" class="ghost" data-test="draft-reroll" data-reroll="1"' + (!free && (state.draft.rerolled || state.tokens < 1) ? ' disabled' : '') + ' title="' + esc(rerollNote) + '">' +
         (free ? 'Reroll · <span class="free">FREE</span><span class="ct" data-test="free-rerolls" aria-label="' + free + ' free reroll' + (free === 1 ? '' : 's') + '">' + free + '</span>' : phone ? 'Reroll · 1' : 'Reroll · 1 token') + '</button>';
@@ -2722,11 +2764,11 @@
           ', rounded to ' + g.roundTo + ')</span></p>' +
           '<p data-test="next-year-jobs">More work comes in too: ' + pct(g.jobsGrowth) + ' more scheduled Jobs than this year, with ' + pct(E.growthInto(state, year.year + 1)) + ' more passings in all.</p>' +
           '<p>The twelve monthly goals grow by the same factor. Your bonus bank (<b>' + fmt(state.bonusBank) + '</b>), tokens and unfinished Jobs carry over. ' +
-          '<b>Perks reset:</b> every equipped card is cleared, and an opening draft follows, as before Year 1.</p></div>'
+          '<b>Perks reset:</b> every equipped card is cleared' + (state.pm && state.pm.id === 'peg' ? ' but one that you choose' : '') + ', and an opening draft follows, as before Year 1.</p></div>'
         : '<p data-test="project-ended"><b>A missed year ends the Project.</b>' + (run.kept && run.length && !spoiled ? ' It stays completed as a ' + PJ.label(run.length) + '.' : '') + ' A New Project starts again at Year 1 with the base goals and an empty bonus bank.</p>';
       return tabbed(Object.assign(spec, {
         // 26.0: the PM with the year's stamp (No PM: the five robots) beside it.
-        body: '<div class="year-top">' + pmCard(run.pm || 'none', { result: { mood: year.won ? 'win' : 'lose', gold: year.won, stamp: out === 'complete' && !spoiled ? 'PROJECT<br>COMPLETE' : year.won ? 'YEAR PASSED' : 'YEAR MISSED' } }) +
+        body: '<div class="year-top">' + pmCard(run.pm || 'none', { result: { mood: year.won ? 'win' : 'lose', gold: year.won, stamp: out === 'complete' && !spoiled ? 'PROJECT COMPLETE' : year.won ? 'YEAR PASSED' : 'YEAR MISSED' } }) +
           '<div class="year-side">' + route + '<div class="month-banner year ' + (year.won ? 'met' : 'missed') + '" data-test="year-result"><div class="mb-row"><span class="mb-badge">' +
           (year.won ? 'ANNUAL GOAL MET ' + icon('check') : 'ANNUAL GOAL MISSED ' + icon('cross')) + '</span><span class="mb-text">' + fmt(year.raw) + ' / ' + fmt(year.target) + ' raw passings' +
           (year.remaining ? ' · short by ' + fmt(year.remaining) : '') + '</span></div></div>' +
@@ -2876,7 +2918,7 @@
       return;
     }
     const key =screen ? 'screen|' + screenRev + '|' + isPhone() : !state ? 'none' : [mode, isPhone(), state.phase, state.week, replaceOffer, upgradeView, reportView, state.issue ? state.issue.id : '', issueHold ? issueHold.id : '', state.tokens,
-      state.draft ? state.draft.offered.map(function (c) { return c.familyId + c.rarity; }).join() + '|' + state.draft.free : '', reserveAsk, reserveKeyOf()].join('|');
+      state.draft ? state.draft.offered.map(function (c) { return c.familyId + c.rarity; }).join() + '|' + E.freeLeft(state) : '', state.opening ? state.equipped.length : '', reserveAsk, reserveKeyOf()].join('|');
     if (key === lastOverlayKey) return;
     lastOverlayKey = key;
     const overlay = $('overlay');
@@ -2933,6 +2975,7 @@
     if (!state || screen) return;
     if (d.accept !== undefined) { acceptHeld(); return; }
     if (d.useAbility !== undefined) { useHeld(); return; }
+    if (d.flip !== undefined) { flipHeld(); return; }
     // The issue result waits for Continue. A pointer's click (detail > 0) on it is always a new one (the click that confirmed
     // was on a card or Confirm); a click made by a key counts only from the next task on (ready), as the key handler does.
     if (d.resultClose !== undefined) { if (issueHold && !issueHold.pending && (issueHold.ready || ev.detail > 0)) endResult(); return; }
@@ -3042,9 +3085,11 @@
     if (body && chosen && body.scrollHeight > body.clientHeight + 1) {
       const b = body.getBoundingClientRect(), c = chosen.getBoundingClientRect();
       if (c.bottom > b.bottom || c.top < b.top) body.scrollTop += c.top - b.top - 8;
+      const strip = body.querySelector('.coin-offer'); // the coin (26.1) is always in view: before the choice, and as it lands
+      if (strip) body.scrollTop += Math.max(0, strip.getBoundingClientRect().bottom - b.bottom + 8);
     }
-    const offer = issueHold.pending ? E.lossOffer(state) : null;
-    const live = dlg.querySelector('[data-test="issue-result-live"]'), say = FB.issueStamp(issueHold.record).say + (offer ? ' ' + offer.name + ' is ready: ' + offer.offer + '.' : '');
+    const offer = issueHold.pending ? E.lossOffer(state) : null, coin = issueHold.pending ? E.coinOffer(state) : null, flipped = issueHold.record.outcome.coin;
+    const live = dlg.querySelector('[data-test="issue-result-live"]'), say = (flipped ? (flipped.heads ? 'Heads. ' : 'Tails. ') : '') + FB.issueStamp(issueHold.record).say + (offer ? ' ' + offer.name + ' is ready: ' + offer.offer + '.' : coin ? ' You can flip a coin. ' + coinText(coin) : '');
     setTimeout(function () { if (live.isConnected) live.textContent = say; }, 60);
   }
   document.addEventListener('keydown', function (ev) {
@@ -3430,13 +3475,31 @@
   });
   // What happened to the Special Jobs since the last look, in the status line (read to screen readers too).
   let specialSeen = null;
+  // Mina's Jackpot: one sign over the board that grows with every Job cleared on the same day, and starts over with each.
+  let jackpotFx = null, jackpotEl = null;
+  const JACKPOT_MS = 2200;
+  function jackpotNow() {
+    const e = jackpotFx;
+    if (e && state.phase !== 'running' && state.phase !== 'friday') jackpotFx = null; // the week is over: its report says it
+    if (!jackpotFx || !boardFree()) return;
+    jackpotFx = null;
+    if (jackpotEl) jackpotEl.remove();
+    const el = jackpotEl = document.createElement('div'), k = Math.min(5, e.n - PMS.BALANCE.mina.from + 1);
+    el.className = 'fx-jackpot'; el.dataset.test = 'jackpot'; el.dataset.n = e.n; el.style.setProperty('--grow', k);
+    el.innerHTML = '<b>JACKPOT</b><strong>+' + e.pct + '%</strong><small>' + esc(e.jobId) + ' · Job ' + e.n + ' today<span>+' + fmt(e.raw) + ' raw</span></small>';
+    fxLayer.appendChild(el);
+    const r = el.getBoundingClientRect();
+    FXS.sparks(r.left + r.width / 2, r.top + r.height / 2, 8 + 8 * k, 'var(--gold)', 120 + 50 * k);
+    setTimeout(function () { el.remove(); }, JACKPOT_MS);
+  }
   function specialNews() {
     const sp = state.special;
-    if (specialSeen === null || specialSeen.state !== state) { specialSeen = { state: state, seq: sp.seq }; fxWait = []; stamps = []; stampOn = null; bumpSaid = null; goldSeen = {}; goldHits = {}; bossSeen = null; bossAt = null; bossTab = null; clearFx(); return; }
-    if (sp.seq === specialSeen.seq) return;
+    if (specialSeen === null || specialSeen.state !== state) { specialSeen = { state: state, seq: sp.seq }; fxWait = []; jackpotFx = null; stamps = []; stampOn = null; bumpSaid = null; goldSeen = {}; goldHits = {}; bossSeen = null; bossAt = null; bossTab = null; clearFx(); return; }
+    if (sp.seq === specialSeen.seq) { jackpotNow(); return; }
     const fresh = sp.events.filter(function (e) { return e.seq > specialSeen.seq; });
     fresh.forEach(function (e) {
-      if (e.what === 'bossCleared') pmReact('win');
+      if (e.what === 'bossCleared' || e.what === 'jackpot') pmReact('win');
+      if (e.what === 'jackpot') jackpotFx = e; // the last of them says how far it has grown
       if (['escalation', 'bumped', 'bossCleared', 'bossMissed', 'golden', 'goldenFull', 'goldenCleared', 'reworkKept', 'reworkMissed'].indexOf(e.what) >= 0) fxWait.push({ e: e, week: state.week });
       if (e.what === 'rework' && isPhone()) $('queue-status').textContent = FB.specialText(e, fmt); // the phone's short line leaves out the key
       if (e.what === 'bumped') $('queue-status').textContent = e.jobId + ' made room for the Escalation and waits first in the queue.';
@@ -3444,6 +3507,7 @@
     const news = fresh.map(function (e) { return FB.specialText(e, fmt, isPhone()); }).filter(Boolean);
     specialSeen.seq = sp.seq;
     if (news.length) message = news.join(' ');
+    jackpotNow();
   }
 
   // ---------- the Escalation on the board: phone switching and effects (Build 19 step 3) ----------
@@ -3649,6 +3713,44 @@
     return '<div class="ab-offer ms-' + o.stage + '" data-test="ability-offer" data-ability="' + o.id + '"><span class="label ab-offer-k">' + STATION[o.stage] + ' ABILITY · SLOT ' + (o.slot + 1) + '</span>' +
       '<span class="ab-offer-t"><b>' + esc(o.name) + ' is ready:</b> ' + esc(o.offer) + '.</span><span class="label">Starts its ' + o.every + '-week cooldown</span></div>';
   }
+  // ---------- Vic's coin and Rosalind's approvals (26.1) ----------
+  function safeNote() {
+    const c = PMS.safeCount(state), n = c && c.n === c.of - 1 ? E.abilityJobs(state, 'permit').length : null;
+    return n === null ? [] : [PMS.get('rosalind').sign.name + ' ' + c.of + '/' + c.of + ': approves ' + (n ? jobsText(n) + ' in Permitting' : 'Permitting, but no Job is there')];
+  }
+  function jobsText(n) { return n + ' Job' + (n === 1 ? '' : 's'); }
+  function approvedText(a) {
+    const name = PMS.get('rosalind').sign.name + ': ';
+    return a.jobs ? name + jobsText(a.jobs) + ' in Permitting approved.' : name + 'no Job was in Permitting to approve.';
+  }
+  function coinText(o) {
+    return 'Heads (50%): ' + fmt(o.heads) + ' bonus passings, ' + o.times + ' times the bonus' + (o.jobId ? ', and ' + o.jobId + ' finishes ' + stageName(o.stage) : '') + '. Tails (50%): no bonus. The issue stays won either way.';
+  }
+  // side: 'heads' or 'tails' once it has landed; without one it stands on its edge of the question.
+  function coinFace(side) {
+    return '<span class="coin' + (side ? ' ' + side + (reducedMotion() ? '' : ' spin') : '') + '" data-test="coin" data-side="' + (side || '') + '" aria-hidden="true"><i class="h">H</i><i class="t">T</i></span>';
+  }
+  function coinOfferHtml(o) {
+    return '<div class="ab-offer coin-offer" data-test="coin-offer">' + coinFace() + '<span class="label ab-offer-k">' + esc(PMS.get('vic').sign.name) + '</span>' +
+      '<span class="ab-offer-t"><b>Heads, 50%:</b> <span data-test="coin-heads">' + o.times + '× the bonus = ' + fmt(o.heads) + (o.jobId ? '</span>, and ' + esc(o.jobId) + ' finishes ' + esc(stageName(o.stage)) : '</span>') + '.<br><b>Tails, 50%:</b> no bonus. The issue stays won.' +
+      '<br><b>Keep the win:</b> ' + fmt(o.bonus) + ' bonus.</span></div>';
+  }
+  function coinResultHtml(c) {
+    return '<div class="ab-offer coin-offer ' + (c.heads ? 'won' : 'lost') + '" data-test="coin-result" data-side="' + (c.heads ? 'heads' : 'tails') + '">' + coinFace(c.heads ? 'heads' : 'tails') + '<span class="label ab-offer-k">' + (c.heads ? 'Heads' : 'Tails') + '</span>' +
+      '<span class="ab-offer-t">' + (c.heads ? '<b>' + c.times + '× the bonus: ' + fmt(c.bonus) + ' bonus passings.</b>' + (c.jobId ? ' ' + esc(c.jobId) + ' finished the milestone.' : '') : '<b>No bonus.</b> The issue stays won.') + '</span></div>';
+  }
+  // The flip is in the save before anything shows it, so a reload can't flip again.
+  function flipHeld() {
+    const prev = issueHold;
+    if (!prev || !prev.pending) return;
+    const r = E.flipCoin(state, Date.now());
+    if (!r.ok) { message = r.reason; render(); return; }
+    saveNow(Date.now());
+    pmReact(r.outcome.coin.heads ? 'win' : 'lose');
+    issueHold = null;
+    startResult(state.lastIssueResult, prev.abCard);
+    render();
+  }
   function acceptHeld() {
     if (!issueHold || !issueHold.pending) return;
     const r = E.acceptResult(state, Date.now());
@@ -3662,7 +3764,7 @@
     if (!r.ok) { message = r.reason; render(); return; }
     pmReact('go');
     issueHold = null;
-    startResult(state.lastIssueResult, prev.abCard);
+    startResult(r.pending ? pendingRecord() : state.lastIssueResult, prev.abCard); // Vic: the win can go on to the coin
     issueHold.again = prev.record.outcome;
     render();
     popupFx(used.id, shot);
@@ -3908,7 +4010,7 @@
     if (sv) goldShare = sv.meter / sv.full;
     return sv ? FB.gainLabel(r.hit * sv.per) : FB.hitLabel(r.hit);
   }
-  // damage: 'hit' (an Escalation's HP coming off, a bigger white number) or 'gold' (a Golden Job's bonus; automatic clicks: small and violet).
+  // damage, of automatic clicks: 'hit' or 'gold', both small and violet.
   let goldShare = 0; // how full the meter of the Golden Job last hit is
   // Where a Golden Job's multiplier ends: its bonus numbers start right of that and pop off to the side, never over it.
   // The hit itself can make it longer (×2 becomes ×2.01), so there is always room for its longest form, ×2.75.
@@ -3920,7 +4022,6 @@
     if (!text) return null; // nothing credited: no bubble
     const el = document.createElement('div');
     el.className = 'fx-bubble' + (auto ? ' auto' : '') + (damage ? ' hit' + (damage === 'gold' ? ' gold' : '') + (reducedMotion() ? ' still' : '') : '');
-    if (damage && !auto) { el.style.setProperty('--dx', Math.round(damage === 'gold' ? 30 + Math.random() * 30 : Math.random() * 52 - 26) + 'px'); el.style.fontSize = Math.round(damage === 'gold' ? 16 + 6 * goldShare : 19 + Math.random() * 6) + 'px'; }
     if (auto) { el.dataset.test = 'auto-bubble'; el.dataset.clicks = '1'; }
     el.textContent = text;
     el.style.left = x + 'px';
@@ -3929,17 +4030,17 @@
     fxLayer.appendChild(el);
     // Centred on x, but never past the screen's sides (a float near the edge would widen a phone's page).
     const half = el.offsetWidth / 2 + 4, vw = document.documentElement.clientWidth;
-    if (damage === 'gold' && edge) { x = Math.max(x, edge + (auto ? 1 : 1.5) * half); el.style.left = x + 'px'; } // it starts at 1.5 times its size
+    if (damage === 'gold' && edge) { x = Math.max(x, edge + half); el.style.left = x + 'px'; }
     if (x - half < 0 || x + half > vw) el.style.left = Math.round(Math.max(half, Math.min(vw - half, x))) + 'px';
     el.addEventListener('animationend', function () { removeBubble(el); });
     setTimeout(function () { removeBubble(el); }, 2200); // fallback if animations never run
     return el;
   }
-  // Keyboard clicks and automatic clicks: near the top-center of the card, with a small random sideways offset.
+  // Automatic clicks: near the top-center of the card, with a small random sideways offset.
   // Math.random is presentation-only; the game's seeded RNG streams are untouched.
-  function bubbleAtCard(button, text, auto, damage) {
+  function bubbleAtCard(button, text, damage) {
     const r = (button.closest('.job') || button).getBoundingClientRect();
-    return showBubble(text, r.left + r.width / 2 + (Math.random() * 2 - 1) * Math.min(24, r.width / 4), r.top + 14, auto, damage, multEdge(button));
+    return showBubble(text, r.left + r.width / 2 + (Math.random() * 2 - 1) * Math.min(24, r.width / 4), r.top + 14, true, damage, multEdge(button));
   }
 
   // ---------- perk and chart tooltips ----------
@@ -4102,7 +4203,7 @@
     // no number this time (the next landing shows one).
     if (!card) { r.entry.el = null; return; }
     const box = card && card.getBoundingClientRect();
-    r.entry.el = box && box.width > 0 ? bubbleAtCard(card, text, true, !hitJob ? '' : hitJob.special === 'golden' ? 'gold' : 'hit') : null;
+    r.entry.el = box && box.width > 0 ? bubbleAtCard(card, text, !hitJob ? '' : hitJob.special === 'golden' ? 'gold' : 'hit') : null;
     if (r.entry.el && bot && !bot.hidden && bot.offsetWidth) { r.entry.el.classList.add('from-robot'); besideRobot(bot, r.entry.el); }
     if (r.entry.el && bandsNow().some(function (b) { return meets(pathOf(r.entry.el), b.box); })) { removeBubble(r.entry.el); r.entry.el = null; }
   });
@@ -4565,13 +4666,13 @@
   // ---------- choosing a PM, and a PM's card (26.0) ----------
   const PM_ORDER = ['none'].concat(PMS.LIST.map(function (p) { return p.id; }), 'random');
   const pmTitle = function (id) { return id === 'random' ? 'Random' : PMS.nameOf(id); };
-  // Why a PM can't be chosen: 'locked', 'later' (unlocked, but not playable in this release), or null.
-  function pmShut(id) { return !PMS.get(id) || PMS.playable(id) ? null : REC.unlock(record, id).open ? 'later' : 'locked'; }
+  // Why a PM can't be chosen: 'locked', or null.
+  function pmShut(id) { return !PMS.get(id) || REC.unlock(record, id).open ? null : 'locked'; }
   function pmTile(id) {
     const shut = pmShut(id), p = PMS.get(id);
-    const action = shut === 'locked' ? 'Not unlocked yet' : shut ? 'Playable in the next update' : id === 'none' ? 'Start with no PM' : id === 'random' ? 'Start with a random PM' : 'Start with ' + p.first;
+    const action = shut ? 'Not unlocked yet' : id === 'none' ? 'Start with no PM' : id === 'random' ? 'Start with a random PM' : 'Start with ' + p.first;
     return '<button type="button" class="pm-tile' + (shut === 'locked' ? ' is-locked' : '') + '" role="radio" aria-checked="false" tabindex="-1" data-test="pm-pick" data-choice="' + id + '" data-action="' + action + '"' + (shut ? ' data-shut="' + shut + '"' : '') +
-      ' aria-label="' + esc((p ? p.name : pmTitle(id) === 'Random' ? 'Random PM' : 'No PM') + (shut === 'locked' ? ', not unlocked yet' : shut ? ', unlocked, playable in the next update' : '')) + '">' +
+      ' aria-label="' + esc((p ? p.name : pmTitle(id) === 'Random' ? 'Random PM' : 'No PM') + (shut ? ', not unlocked yet' : '')) + '">' +
       (shut === 'locked' ? '' : SH.cardFrame('pm:' + id, { mini: true })) + PA.portrait(id, 'calm', shut === 'locked') + '<b>' + esc(pmTitle(id)) + '</b></button>';
   }
   // One PM as a card: portrait, name, signature card, favorite ability, downside; a locked one: how to unlock it, and the best so
@@ -4586,19 +4687,62 @@
     else {
       const best = u && !u.open ? Math.min(u.best, u.target) : 0;
       if (shut === 'locked') rows += row('To unlock', '<b>' + esc(p.unlock.text) + '</b><span class="pm-bar" aria-hidden="true"><i style="width:' + (100 * best / u.target).toFixed(1) + '%"></i></span><span class="label" data-test="pm-best">Best so far ' + fmt(best) + ' / ' + fmt(u.target) + '</span>', 'pm-unlock');
-      if (shut === 'later') rows += row('Status', '<b>Unlocked. Playable in the next update.</b>', 'pm-later');
-      const tier = o.live ? state.pm.tier : 'C', all = PMS.BALANCE[id];
-      rows += row('Signature card', (p.sign.name ? '<b>' + esc(p.sign.name) + '.</b> ' : '') + esc(PMS.signText(id, tier)) +
-        (all ? '<span class="pm-tiers label" data-test="pm-tiers">' + Object.keys(all.tiers).map(function (t) { return '<span' + (o.live && t === tier ? ' class="on"' : '') + '>' + t + ' ' + all.tiers[t] + '%</span>'; }).join('') + '</span>' : '') +
+      const tier = o.live ? state.pm.tier : 'C', now = o.live ? E.signatureCounter(state, id) : null;
+      rows += row('Signature card', '<b>' + esc(p.sign.name) + '.</b> ' + esc(PMS.signText(id, tier)) +
+        '<span class="pm-tiers label" data-test="pm-tiers">' + Object.keys(PMS.BALANCE[id].tiers).map(function (t) { return '<span' + (o.live && t === tier ? ' class="on"' : '') + '>' + t + ' ' + PMS.tierText(id, t) + '</span>'; }).join('') + '</span>' +
+        (now && PMS.inHand(state) ? '<span class="pm-now" data-test="pm-now">' + esc(now) + '</span>' : '') +
         (o.live && !PMS.inHand(state) ? '<span class="pm-gone" data-test="pm-gone">Replaced: it does nothing until next year, when it returns at tier ' + tier + '.</span>' : ''), 'pm-signature');
-      rows += row('Favorite ability', esc(p.ability), 'pm-ability');
-      if (p.down) rows += row('Downside', esc(p.down), 'pm-downside', 'down');
+      rows += row('Favorite ability', favoriteHtml(id, !!o.live), 'pm-ability');
+      rows += row('Downside', p.down ? esc(p.down) : 'None', 'pm-downside', p.down ? 'down' : 'no-down');
     }
     const name = p ? p.name : id === 'random' ? 'Random PM' : 'No PM', role = p ? p.role : id === 'random' ? 'Surprise me' : 'Just you and the robots';
     return '<section class="pm-card' + (shut === 'locked' ? ' is-locked' : '') + (res ? ' result' + (res.gold ? ' gold' : '') : '') + '" data-test="' + (res ? 'year-pm' : 'pm-card') + '" data-pm="' + id + '">' + SH.cardFrame('pm-card:' + id, { mini: true }) +
-      '<span class="pm-role label">' + esc(role) + '</span>' + PA.portrait(id, res ? res.mood : 'calm', shut === 'locked') + '<h3 class="pm-name">' + esc(name) + '</h3>' +
-      (res ? '<span class="pm-stamp ' + (res.mood === 'win' ? 'good' : 'bad') + '" data-test="year-stamp">' + res.stamp + '</span>' : '<dl>' + rows + '</dl>') + '</section>';
+      '<span class="pm-role label">' + esc(role) + '</span>' + (res ? '<div class="pm-pic">' + PA.portrait(id, res.mood) + '<span class="pm-stamp ' + (res.mood === 'win' ? 'good' : 'bad') + '" data-test="year-stamp">' + res.stamp + '</span></div>' : PA.portrait(id, 'calm', shut === 'locked')) + '<h3 class="pm-name">' + esc(name) + '</h3>' +
+      (res ? '' : '<dl>' + rows + '</dl>') + '</section>';
   }
+  // ---------- the favorite ability (26.1): on the card, and on its board of the tech tree ----------
+  // Its triangle as it stands in the tree, in its milestone's colour: filled once owned.
+  function favoriteMark(stage, own) { return '<svg class="fav-tri ms-' + stage + (own ? ' own' : '') + '" viewBox="0 0 28 28" aria-hidden="true"><path d="M5 3 L25 14 L5 25 Z"/></svg>'; }
+  // What it takes to own it: every unlock on the way that isn't owned yet, in this game, or (no state) in a new Project with this PM.
+  const freshGame = {};
+  function favoriteWay(id, a, s) {
+    s = s || (freshGame[id] = freshGame[id] || E.newRun(PM.config, { seed: 1, pm: id }));
+    let before = 0, price = 0;
+    for (let n = a.node; n; n = TR.node(n).needs) if (!TR.owned(s, n)) { price += TR.cost(s, n); if (n !== a.node) before++; }
+    return fmt(price) + ' bonus' + (before ? ' in all, with the ' + (before === 1 ? 'unlock' : before + ' unlocks') + ' before it' : '');
+  }
+  function favoriteHtml(id, live) {
+    const all = PMS.get(id).fav.ability === 'all', a = all ? null : AB.get(PMS.get(id).fav.ability), own = function (x) { return live && TR.owned(state, x.node); };
+    const have = AB.LIST.filter(function (x) { return (all || x === a) && own(x); }).length;
+    const head = '<span class="fav-h">' + (a ? favoriteMark(a.stage, have) : TR.STAGES.map(function (st) { return favoriteMark(st, true); }).join('')) + '<b>' + esc(a ? a.name : 'Every ability') + '</b></span><span class="fav-does">' + esc(AB.favorite(id)) + '</span>';
+    if (!live) return head + '<span class="fav-where" data-test="fav-where">' + (a ? 'Get it in the tech tree: <b>' + esc(a.triangle) + '</b> in ' + esc(TR.STAGE_NAMES[a.stage]) + '. ' + favoriteWay(id, a) + '.' : 'All ' + AB.LIST.length + ' are in the tech tree, ' + AB.LIST.length / TR.STAGES.length + ' in each milestone.') + '</span>';
+    return head + (a ? '<span class="fav-where" data-test="fav-where"><b>' + esc(a.triangle) + '</b> in ' + esc(TR.STAGE_NAMES[a.stage]) + '.</span>' : '') + '<span class="fav-row"><span class="fav-own' + (have ? ' yes' : '') + '" data-test="fav-own">' + (a ? have ? 'You own it' : 'Not owned yet: ' + favoriteWay(id, a, state) : 'You own ' + have + ' of ' + AB.LIST.length) + '</span>' +
+      '<button type="button" class="ghost fav-go" data-test="fav-open" data-sv="tree-favorite" data-arg="' + (a ? a.node : '') + '">' + (a && !have ? 'Get it in the tech tree' : 'Show in the tech tree') + '</button></span>';
+  }
+  const favoriteHere = function (n) { return !!state && !!state.pm && n.effect.type === 'ability' && PMS.favors(state.pm.id, n.effect.id); };
+  function favoriteMarks(stage, kind, sel) {
+    const list = TR.nodes(stage).filter(favoriteHere), at = TR.favoriteMarks(stage, kind, list.map(function (n) { return n.id; })), f = function (v) { return v.toFixed(2); };
+    return list.map(function (n) {
+      const m = at[n.id], c = m.face;
+      return '<g class="tt-fav" data-test="tree-favorite" data-fav="' + n.id + '" data-tree-node="' + n.id + '" aria-hidden="true"><path class="fav-cloud' + (n.id === sel ? ' on' : '') + (ttAffordable(n.id) ? ' can' : '') + '" d="' + m.cloud + '"/>' +
+        (c ? '<path class="fav-line" d="M' + m.line.map(function (p) { return f(p[0]) + ' ' + f(p[1]); }).join(' L') + '"/><foreignObject x="' + f(c.x - c.r) + '" y="' + f(c.y - c.r) + '" width="' + 2 * c.r + '" height="' + 2 * c.r + '"><div xmlns="http://www.w3.org/1999/xhtml" class="fav-face">' + PA.portrait(state.pm.id, 'calm') + '</div></foreignObject>' : '') + '</g>';
+    }).join('');
+  }
+  // Every PM's card gets the height of the tallest one, at this width and with these fonts, so nothing moves when another is picked.
+  function evenCards() {
+    const box = document.querySelector('#dialog .pm-pick [data-pm-card]'), w = box ? box.offsetWidth : 0, key = w + (isPhone() ? ' phone ' : ' ') + document.fonts.status;
+    if (!w || box.dataset.even === key) return;
+    const copy = document.createElement('div');
+    copy.className = 'pm-side pm-measure'; copy.setAttribute('aria-hidden', 'true'); copy.style.width = w + 'px';
+    copy.innerHTML = PM_ORDER.map(function (id) { return pmCard(id); }).join('');
+    copy.querySelectorAll('[data-test]').forEach(function (el) { el.removeAttribute('data-test'); });
+    box.parentNode.appendChild(copy);
+    const h = Math.max.apply(null, Array.from(copy.children, function (c) { return c.offsetHeight + 2 * parseFloat(getComputedStyle(c).marginTop); }));
+    copy.remove();
+    box.style.minHeight = Math.ceil(h) + 'px'; box.dataset.even = key;
+  }
+  window.addEventListener('resize', evenCards);
+  document.fonts.ready.then(evenCards); document.fonts.addEventListener('loadingdone', evenCards);
   // The PMs unlocked since the last report: said once, in one week report or one year's result (`where`).
   function pmNews(where) {
     if (run.custom || passive) return '';
@@ -4607,7 +4751,7 @@
     if (next !== record) { record = next; recordDirty = true; }
     return ids.map(function (id) {
       const p = PMS.get(id);
-      return '<div class="pm-news" data-test="pm-news" data-pm="' + id + '">' + PA.portrait(id, 'win') + '<p><b>New PM: ' + esc(p.first) + '.</b> ' + esc(p.unlock.text) + ' <span class="nw">Playable in the next update.</span></p></div>';
+      return '<div class="pm-news" data-test="pm-news" data-pm="' + id + '">' + PA.portrait(id, 'win') + '<p><b>New PM: ' + esc(p.first) + '.</b> ' + esc(p.unlock.text) + '</p></div>';
     }).join('');
   }
   // Tabs at the top of the body (role tablist; arrows, Home and End move), then one panel that scrolls by itself.
@@ -5186,25 +5330,26 @@
       // The selected ring (one tighter ring on a phone, where labels sit beside the shapes); the node's is a rectangle.
       const rr = function (g, extra) { return '<rect x="' + (x - nd.hw - g) + '" y="' + (y - nd.hh - g) + '" width="' + (2 * (nd.hw + g)) + '" height="' + (2 * (nd.hh + g)) + '" rx="' + (6 + g) + '" fill="none" stroke="#F2EEFF"' + extra + '/>'; };
       const sr = TR.SEL_RING[phone ? 'phone' : 'wide']; // the raised boundary starts just outside these
-      const ring = !on ? '' : n.kind === 'start' ? rr(sr.gap, ' stroke-width="1.5" stroke-dasharray="2 3" data-test="tree-selected"')
+      const fav = favoriteHere(n); // its cloud shows both of these (26.1)
+      const ring = !on || fav ? '' : n.kind === 'start' ? rr(sr.gap, ' stroke-width="1.5" stroke-dasharray="2 3" data-test="tree-selected"')
         : '<circle cx="' + x + '" cy="' + y + '" r="' + sr.r + '" fill="none" stroke="#F2EEFF" stroke-width="1.5" stroke-dasharray="2 3" data-test="tree-selected"/>';
       // Affordable now: a thin ring in the line's colour just outside the shape, breathing slowly (steady under reduced
       // motion). Unlike the raised boundary (white dashes round a whole stretch) it is a solid ring in the line's colour.
-      const afford = !ttAffordable(n.id) ? '' : n.kind === 'start'
+      const afford = !ttAffordable(n.id) || fav ? '' : n.kind === 'start'
         ? '<rect class="tt-afford" data-test="tree-afford" data-afford="' + n.id + '" x="' + (x - nd.hw - 4) + '" y="' + (y - nd.hh - 4) + '" width="' + (2 * nd.hw + 8) + '" height="' + (2 * nd.hh + 8) + '" rx="9" fill="none" stroke="#C9B6FF"/>'
         : '<circle class="tt-afford" data-test="tree-afford" data-afford="' + n.id + '" cx="' + x + '" cy="' + y + '" r="' + (nd.half + 4) + '" fill="none" stroke="' + c + '"/>';
       const hit = n.kind === 'start' ? '<rect class="tt-hit" x="' + (x - nd.hw - 4) + '" y="' + (y - nd.hh - 4) + '" width="' + (2 * nd.hw + 8) + '" height="' + (2 * nd.hh + 8) + '" fill="transparent"/>' +
         '<rect class="tt-focus" x="' + (x - nd.hw - 7) + '" y="' + (y - nd.hh - 7) + '" width="' + (2 * nd.hw + 14) + '" height="' + (2 * nd.hh + 14) + '" rx="10" fill="none"/>'
         : '<circle class="tt-hit" cx="' + x + '" cy="' + y + '" r="20" fill="transparent"/><circle class="tt-focus" cx="' + x + '" cy="' + y + '" r="22" fill="none"/>';
       marks += '<g class="tt-node" role="button" tabindex="0" data-tree-node="' + n.id + '" data-test="tree-node" data-kind="' + n.kind + '" data-look="' + look + '"' + (on ? ' aria-current="true"' : '') +
-        ' aria-label="' + esc(n.name + ', ' + lineName + ', ' + stateWord + sayAfford) + '">' + hit +
+        ' aria-label="' + esc(n.name + ', ' + lineName + ', ' + stateWord + sayAfford + (fav ? ', ' + PMS.nameOf(state.pm.id) + '\'s favorite' : '')) + '">' + hit +
         afford + ring + '<g class="tt-shape" data-shape="' + n.id + '"' + (look === 'locked' ? ' data-texture="hatch"' : '') + '>' + ttShape(n, x, y, look, phone, nd.dir, nd) + '</g>' + lab + '</g>';
     });
     // Desktop: the drawing is centred on the node, cropped to its extent and scaled to fill the map area (which grows with the
     // window); its text scale k keeps names at 12px or more in the smallest area (1366 x 768). Phone: the map fills the width and scrolls.
     return '<svg class="tt-map' + (raised ? ' tt-raising' : '') + '" data-test="tree-map" data-route="' + L.route + '" role="group" aria-label="' + esc(TR.STAGE_NAMES[stage] + ' upgrades: four lines from ' + start.name) + '" viewBox="' + L.vb.join(' ') + '"' +
       (phone ? '' : ' preserveAspectRatio="xMidYMid meet"') + ' style="--tt-k:' + L.k + '">' + TT_HATCH +
-      ttDecor(L) + raised + edges + labels + marks + '</svg>';
+      ttDecor(L) + raised + edges + labels + marks + favoriteMarks(stage, L.kind, sel) + '</svg>';
   }
   // The details of the selected unlock: line and name, what it does (and what each further level adds), its level, what it
   // raises or what raises it, needs, cost and the bank after. Under it, the sheet's title block.
@@ -5216,7 +5361,8 @@
     const parts = TR.detailsText(n, state).filter(function (t) { return !/^Raises the level cap/.test(t); });
     let html = '<span class="label tt-dline" style="color:' + c + '">' + esc(lineName) + '</span><h3 class="tt-dname" data-test="tree-detail-name">' + esc(n.name) + '</h3>' +
       '<p class="tt-effect" data-test="tree-detail-effect">' + esc(parts[0] || '') + '</p>' +
-      (parts[1] ? '<p class="tt-more" data-test="tree-detail-more">' + esc(parts[1]) + '</p>' : '');
+      (parts[1] ? '<p class="tt-more" data-test="tree-detail-more">' + esc(parts[1]) + '</p>' : '') +
+      (favoriteHere(n) ? '<p class="tt-favline" data-test="tree-detail-favorite"><span class="fav-face">' + PA.portrait(state.pm.id, 'win') + '</span><span><b>' + esc(PMS.nameOf(state.pm.id)) + '\'s favorite.</b> ' + esc(AB.favorite(state.pm.id, true)) + '</span></p>' : '');
     if (n.kind !== 'tri') {
       const by = TR.raisedBy(n.id)[0];
       html += '<div class="tt-sec">' + row('Level', lv + ' / ' + cap + (n.kind === 'end' ? ' · end' : ''), '', 'tree-detail-level') +
@@ -5277,7 +5423,7 @@
     else primary = primaryBtn('data-test="tree-buy" data-sv="tree-buy" data-arg="' + sel + '"' + (chk.ok ? '' : ' disabled'), chk.ok ? 'Buy ' + esc(n.name) + (n.kind !== 'tri' && TR.level(state, sel) > 0 ? ' level ' + (TR.level(state, sel) + 1) : '') + ' · ' + fmt(price)
       // 19.0: one line at every width; the unlock's name, level and what it needs are in the details panel beside it.
       : (!TR.needsMet(state, sel) ? 'Locked · ' : 'Not enough bonus · ') + fmt(price));
-    const backText = state.phase === 'recap' && !recapHidden ? ['Back to year result', 'Year result'] : ['Back to board', 'Board'];
+    const backText = sc.back && sc.back.mode === 'pm' ? ['Back to your PM', 'Your PM'] : state.phase === 'recap' && !recapHidden ? ['Back to year result', 'Year result'] : ['Back to board', 'Board'];
     return { id: 'tree', label: label, title: 'Tech tree', fill: true,
       counter: '<div class="tt-counters"><div class="tt-abil"><span class="label">Abilities</span><b data-test="tree-abilities-count">' + equippedCount() + ' / ' + AB.SLOTS + '</b></div>' +
         '<div class="tt-bank"><span class="label">Bonus bank</span><b data-test="tree-bank">' + fmt(Math.floor(state.bonusBank)) + '</b></div></div>',
@@ -5303,6 +5449,13 @@
   function treeAction(a, btn) {
     const arg = btn && btn.dataset.arg;
     if (a === 'tree') { const w = E.treeWindow(state); if (w.open) treeSeen = treeCloseKey(w); openTree('button'); return true; }
+    if (a === 'tree-favorite') { // from "Your PM": closing the tree comes back to it
+      const w = E.treeWindow(state);
+      if (w.open) treeSeen = treeCloseKey(w);
+      if (arg) treeTab = TR.node(arg).stage;
+      openInfo({ mode: 'tree', tab: treeTab, sel: arg || null, focus: arg ? 'node' : 'tab', from: 'button' });
+      return true;
+    }
     if (!screen || screen.mode !== 'tree') return false;
     if (a === 'tree-tab') { treeTab = arg; setScreen(Object.assign({}, screen, { tab: arg, sel: null, focus: 'tab' })); return true; }
     if (a === 'tree-sel') { setScreen(Object.assign({}, screen, { sel: arg, focus: 'node' })); return true; }
@@ -5446,7 +5599,7 @@
   }
   let cameFrom = null; // the screens under the length cards the run was started from, for Back from its opening pick (openingBack)
   function beginNewRun(seed, source, length, pm) {
-    if (pm === 'random') pm = PMS.PLAYABLE[SV.randomSeed() % PMS.PLAYABLE.length];
+    if (pm === 'random') { const open = PMS.IDS.filter(function (id) { return !pmShut(id); }); pm = open[SV.randomSeed() % open.length]; }
     const r = createRun(seed === null || seed === undefined ? SV.randomSeed() : seed, seed === null || seed === undefined ? 'random' : source, length, pm);
     const step = screen && screen.mode === 'confirm-new' ? screen.back : screen, cards = step && step.mode === 'pms' ? step.back : null;
     cameFrom = cards && !state && startUnder() ? cards.back : null;

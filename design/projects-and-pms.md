@@ -13,7 +13,7 @@ Design settled in the design chat on Dec 27, 2026. It replaces the Dec 6 charact
 | 26.1 | PMs, part two: Hank, Priya, Rosalind, Mina, Vic, Gordon and Peg can be played |
 | 27.0 | Achievements: the screen, PM records, stars and gold frames, the notices when one is earned |
 
-The PMs were split in two: 26.0 shows all ten, and three can be played.
+The PMs were split in two: 26.0 shows all ten, and three can be played; from 26.1 on all ten can.
 
 ## 1. Project lengths
 
@@ -50,6 +50,7 @@ Choosing a PM is optional. **No PM is exactly today's game**, and the balance ta
 - Each PM, played the way it is made for: 10 to 25 percentage points above No PM.
 - Jules with a player who clicks less and less ("automation first"): not below No PM, and at most 25 points above.
 - Nobody wins all three years on more than 88% of the seeds.
+- **Two exceptions, accepted on Dec 30, 2026.** Gordon stays at 8 points above No PM: more interest alone hardly wins years. Hank wins 99% when he is played by hand with Construction first, because that player wins 82% with No PM already; by hand without that he is at 86%.
 - Raw passings are reported, but are no aim: 1% more of them can win many more years.
 - **A signature card must be noticeable in play.** If a bonus is too strong, make it happen less often instead of making it tiny. Dana's C tier is never below 8%, Jules' never below 24% with 3% a click.
 
@@ -67,15 +68,15 @@ Each PM has a **signature card** (it bends a rule) and a **favorite ability** (i
 | PM | Signature card *(Balance)* | Favorite ability *(Balance)* | Downside |
 | --- | --- | --- | --- |
 | Dana Whitfield, The Generalist | All Hands: every Monday, whichever milestone is the bottleneck works 10 / 15 / 20 / 25% faster | All abilities recharge in 10 weeks, not 12 | |
-| Theo Marchetti, The CAD Jockey | Macros: Dot clicks the oldest Design Job 0.5 times a second from the start; automatic clicks are worth 100 / 150 / 200 / 300% more | Redesign adds 80%, not 65% | Own clicks, held ones too, are worth 25% less |
+| Theo Marchetti, The CAD Jockey | Macros: Dot clicks the oldest Design Job every 2 seconds from the start; automatic clicks are worth 100 / 150 / 200 / 300% more | Redesign adds 80%, not 65% | Own clicks, held ones too, are worth 25% less |
 | Jules Ferreira, The Follow-Up Machine | Just Checking In: each click within 2 seconds of the last makes the next 3% stronger, up to 30 / 45 / 60 / 80% | Escalate recharges in 8 weeks, not 12 | Automatic clicks are worth 25% less |
-| Hank Delacroix, The Field Walker | Clicking a Construction Job also hits the next one | Spare Crew stays a day longer | |
-| Priya Venkataraman, The Spreadsheet Wizard | Sees which milestone the next issue will hit, and when | Forecast lasts 3 weeks | |
-| Rosalind Okonkwo, The Permit Whisperer | Every third Safe choice approves everything in Permitting | Pre-Submittal Meeting pays more | |
-| Mina Sato, The Cutover Lead | Jobs clearing on the same day pay a growing jackpot | Re-Splice delivers more | |
-| Vic Calloway, The Gambler | After a Risky win, flip a coin: double it or lose it | Second Look recharges faster | Safe costs double |
-| Gordon Pruitt, The Bean Counter | Unspent bonus earns interest at each month close | All abilities cost less | |
-| Margaret "Peg" Holloway, The Veteran | Keeps one perk from last year; in Year 1, a second opening pick instead | Rollback recharges faster | |
+| Hank Delacroix, The Field Walker | Double Time: a click by hand on a working Construction Job, a held one too, also hits the next working one, at 40 / 55 / 70 / 85% strength; after the last comes the first | Spare Crew lasts 3 days, not 2 | |
+| Priya Venkataraman, The Spreadsheet Wizard | Pivot Table: shows which milestone next week's issue will hit and on which day, or that none is planned; all work an issue adds is 25 / 40 / 60 / 80% smaller | Forecast lasts 3 weeks, not 2 | |
+| Rosalind Okonkwo, The Permit Whisperer | Good Standing: Safe choices cost 50 / 60 / 70 / 85% less (their delays, added work and durations), and every second one also approves everything in Permitting. The count starts again each year | Pre-Submittal Meeting pays 250, not 150 | |
+| Mina Sato, The Cutover Lead | Jackpot: from the fourth Job cleared on the same workday, each pays 15 / 20 / 25 / 30% more raw passings than the one before | Re-Splice adds 75%, not 50% | |
+| Vic Calloway, The Gambler | Double or Nothing: after a Risky win, flip a coin or keep the win. Heads, 50%: 3 / 4 / 5 / 6 times that issue's bonus, and the Job finishes its milestone. Tails: no bonus, the issue stays won | Second Look recharges in 8 weeks, not 12 | Safe costs double |
+| Gordon Pruitt, The Bean Counter | Compound Interest: at each month close unspent bonus earns 9 / 12 / 15 / 18%, up to 1,000, before the tech tree opens | All abilities cost 20% less | |
+| Margaret "Peg" Holloway, The Veteran | Seen It All: from Year 2 on, keeps one permanent perk from last year at its tier, as well as the opening pick; in Year 1, a second opening pick instead. 1 / 2 / 3 / 4 free rerolls a month, not carried over; the first of each month deals its cards a tier higher | Rollback recharges in 8 weeks, not 12 | |
 
 **Open from the start:** Dana, Theo, Jules. Theo and Jules are opposites on purpose.
 
@@ -228,7 +229,7 @@ The game itself was not changed for this. Run it again with `node tests/sim-mome
 
 ## 8. As built in 26.0
 
-Section 2's step 3, and section 3 for Dana, Theo and Jules. **The other seven come in 26.1:** they are shown, their unlocks count and stay, and they can't be chosen yet. The code: `src/pms.js` (rules, numbers, texts and targets), `src/pmart.js` (the portraits), hooks in `src/engine.js`, the unlocks in `src/record.js`, the screens in `src/ui.js`. Every number of a PM is in `BALANCE` at the top of `src/pms.js`.
+Section 2's step 3, and section 3 for Dana, Theo and Jules. **The other seven came in 26.1** (section 9): in 26.0 they were shown, their unlocks counted, and they couldn't be chosen yet. The code: `src/pms.js` (rules, numbers, texts and targets), `src/pmart.js` (the portraits), hooks in `src/engine.js`, the unlocks in `src/record.js`, the screens in `src/ui.js`. Every number of a PM is in `BALANCE` at the top of `src/pms.js`.
 
 **The game**
 - A run has `pm` (an id, or null). With a PM the game state has `pm: { id, tier, streak }`. With no PM it has nothing at all, so its years are the same as 25.0's to the last number.
@@ -249,7 +250,7 @@ Section 2's step 3, and section 3 for Dana, Theo and Jules. **The other seven co
 - The portrait stands beside the clock from 1300px wide. In a narrower window, where the longest month name leaves no room, it is first in the row of the raw passings, as on a phone.
 - A pose holds for 1.5 to 2.6 seconds and waits under a popup, so a month's result is still seen after the report.
 
-- Numbers of fast clicks by hand rise inside the Job's card, between its name and its bottom row, in up to three lanes, as a hold's do. A click that finds no free lane shows no number; it counts all the same. Hits on an Escalation and on a Golden Job keep their own flying numbers.
+- Numbers of fast clicks by hand rise inside the Job's card, between its name and its bottom row, in up to three lanes, as a hold's do. A click that finds no free lane shows no number; it counts all the same. Since 26.1 hits on an Escalation and on a Golden Job, and the "+1" of Bring in a Job, use lanes as well.
 
 **Balance**
 
@@ -276,3 +277,57 @@ How the numbers got there (all three years, against No PM; the first two on 60 s
 - The simulated players never buy Redesign or Escalate: Theo's and Jules' favorite abilities are worth nothing in these numbers. Dana's shorter recharge is in hers.
 - About four fifths of Theo's extra work lands in Design, while Construction is mostly the bottleneck.
 - Nearly every player has the signature card at S by the end of Year 1.
+
+## 9. As built in 26.1
+
+All ten PMs can be played. The seven's rules are the table in section 3; every number is in `BALANCE` in `src/pms.js`, and the texts, prices and screens read it from there.
+
+**The rules in detail**
+- **Hank:** a click by hand on a working Construction Job, a held one too, also lands on the next working one in the order of the board, and from the last on the first. It is not a click of its own: nothing counts it, and no card answers it. With one working Job nothing happens. Automatic clicks don't do it.
+- **Priya:** all work an issue adds is smaller: days on a Job, days later in Construction, days on every Job of a milestone. A Job sent back needs less of a new permit too. Slots and pauses are not work. What the choices say is what happens. Her note and portrait read next week's plan as it stands, so an issue that is called off, or moved by Forecast, is gone from them at once.
+- **Rosalind:** Safe's days, later work and pauses, and the redo when Safe sends a Job back, are smaller, through the same function that doubles them for Vic. The Safe card shows the smaller numbers and names her card. A cost never comes down to nothing: 0.1 workdays is the least a card says. Only Safe choices count, and an issue a perk covers is no choice. The second one approves every Job in Permitting after its own effects. With nothing in Permitting the count starts again all the same. The count is gone at a year's start and stays, unused, while the card is out of the hand.
+- **Mina:** the workday is the board's own (Monday to Friday). Every Job cleared on it counts, one finished by an ability too; that doesn't count for her unlock. The extra is raw passings and is a line of its own in the settlement.
+- **Vic:** the win is held, as a loss is for Second Look, until he keeps it or flips. Offer and flip are in the save; the side comes from a random stream of its own, `rng.coin`, and is saved before it is shown. Heads multiplies only the issue's bonus and finishes the Job's milestone; an Escalation is never finished by it. On an issue of a whole milestone it is the oldest working Job there. An issue a perk covers has no roll and so no coin. Safe's days, later work and pauses are doubled, and the Safe card shows them doubled and names his card.
+- **Gordon:** interest is worked out on the bank after the month's own payouts, before the tech tree opens, rounded, and is no part of the month's bonus. Everything that shows, sums up or takes an ability's price asks the same function.
+- **Peg:** in Year 1 the second opening pick is a new deal. From Year 2 on she first chooses among the permanent perks she ended the year with, then takes the opening pick, which never offers the kept one. With nothing to keep, the choice is left out. Her free rerolls are used before a token and can be used several times in one draft.
+- A signature card that is replaced stops all of it at once; the favorite ability goes on.
+
+**The card and the tech tree**
+- Every card in "Who's running it?" is as high as the tallest one, measured again when the width changes or the fonts arrive.
+- A price is the unlock's and every unlock before it that isn't owned, from the tree itself, with Gordon's discount.
+- The clouds and faces are placed by `favoriteMarks` in `src/tree.js` once for each board and set of favorites, from the board's own boxes, for every selection at once. So a face can't move with the selection. A line may cross one of the tree's own lines where there is no other way; it touches nothing else.
+- Milestone colours and the yellow are the design system's tokens (`--ms-*`, `--gold`), not the mockup's slightly different ones.
+
+**Saves:** version 17. New in `state.pm`: Jules' `streak.run`, Rosalind's `safe`, Mina's `today`, Vic's `run`, Peg's `keep` and `rerolls`; `rng.coin` for Vic; `opening.keep` and `opening.second`; `issue.pending.coin`. A version 16 save gets nothing new unless it needs it: No PM, Dana, Theo and Jules play on exactly as in 26.0.
+
+**For 27.0** a record's row and the moments have `move`: the year's best for the PM's own Signature Move where nothing counted it yet. Hank: housings built in the year. Priya: issues Forecast called off. Vic: the most coins won in a row. Gordon: interest earned in the year (a Project is the sum of its years). Peg: how many years in a row the perk she keeps has been kept. Rosalind's and Mina's were there already (issues taken Safe, Jobs cleared on one workday). Jules: the longest click streak kept going in the year, in whole seconds, from its first click to the last one that kept it alive. It runs on the streak's own clock, so pauses and popups don't count, and neither do the 2 seconds after the last click. While it runs it is in `state.pm.streak.run`.
+
+**Balance** (100 seeds, Years 1 to 3, three rounds; the aim is section 3's: 10 to 25 points above No PM, nobody above 88%). Every simulated player is "automation first" with one difference, and "No PM" is the same player without a PM. A PM's player never replaces the signature card and upgrades it as soon as there are tokens.
+
+| PM | How it plays | All three years | No PM, same way | Points | Raw passings, Years 1 / 2 / 3 |
+|---|---|---|---|---|---|
+| Hank | By hand: clicks on while the robots work | 86% | 62% | +24 | 58,122 / 66,212 / 75,419 |
+| Hank | Field: by hand, Construction first | 99% | 82% | +17 | 59,362 / 67,509 / 77,647 |
+| Priya | Automation first | 54% | 42% | +12 | 56,902 / 64,583 / 72,938 |
+| Rosalind (new card) | Every issue Safe | 53% | 40% | +13 | 57,317 / 64,708 / 72,656 |
+| Rosalind (new card), for information | Automation first | 58% | 42% | +16 | 57,276 / 64,625 / 73,012 |
+| Mina | Automation first | 56% | 42% | +14 | 56,922 / 64,577 / 73,886 |
+| Vic | Every issue Risky, flips every coin | 43% | 33% | +10 | 56,304 / 63,928 / 72,477 |
+| Gordon | Automation first | 50% | 42% | **+8** | 56,814 / 63,997 / 73,301 |
+| Peg | Automation first; keeps her best perk, uses her free rerolls | 62% | 42% | +20 | 57,380 / 64,998 / 74,304 |
+
+| Points above No PM | Round 1 | Round 2 | Round 3: final |
+|---|---|---|---|
+| Hank, by hand / field | - / +17 | 50 / 70 / 85 / 100%: +27 / +17 | 40 / 55 / 70 / 85%: **+24 / +17** |
+| Priya | -9 | the same numbers: +12 | the same: **+12** |
+| Rosalind | every third Safe, 25 / 50 / 75 / 100: -30 | the same numbers: +1 | every second Safe, 100 / 200 / 300 / 400: **+2** |
+| Mina | from the third Job, 10 / 15 / 20 / 25%: -1 | the same numbers: +34 | from the fourth, 15 / 20 / 25 / 30%: **+14** |
+| Vic | +10 | the same numbers: +10 | the same: **+10** |
+| Gordon | 5 / 7 / 9 / 12%, up to 500: +6 | 7 / 9 / 12 / 15%, up to 750: +8 | 9 / 12 / 15 / 18%, up to 1,000: **+8** |
+| Peg | 1 / 2 / 3 / 4 rerolls: +9 | 2 / 3 / 4 / 5: +5 | 1 / 2 / 3 / 4, the month's first a tier higher: **+20** |
+
+- In round 1 the simulated player bought a PM's favorite ability before anything else, which cost Priya, Rosalind and Mina their second year. From round 2 on it buys as it does with No PM. So rounds 1 and 2 are not comparable for those three.
+- With 100 seeds a difference of a few points is chance. Vic's +10 and Gordon's +8 are close to the edge.
+- **Rosalind** got a new card after the three rounds, because approvals and bonus passings alone did little for the year's goal: Permitting holds only a Job or two when she approves it. Safe choices that cost less, in two more rounds: 35 / 45 / 55 / 65%: 49%, +9 (automation first 59%, +17); 50 / 60 / 70 / 85%: 53%, **+13** (automation first 58%, +16). The other six were not played again: their rules are the same.
+- **Gordon** misses it by a little. Raising the interest twice changed nothing: more bonus alone hardly wins years. Accepted (section 3).
+- **Hank in the field** is above 88%. That player wins 82% with No PM, so there no PM can be both 10 points better and under 88%. Accepted (section 3).
