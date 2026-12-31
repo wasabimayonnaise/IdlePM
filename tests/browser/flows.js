@@ -183,9 +183,11 @@ function pageFit() {
 function pageIssueCards() {
   const problems = [], cards = Array.from(document.querySelectorAll('[data-test="dialog"] .choices.issue-choices > .ocard'));
   // The result's stamp comes down from 1.4 times its size, past its card's edge. What counts is where it lands: its animation is put at
-  // its end while the cards are measured, and back again, all in one go, so nothing has to be waited for.
+  // its end while the cards are measured, and back again, all in one go, so nothing has to be waited for. Chrome can go on reporting the
+  // height from the stamp's first, large moment until the card is laid out again (283 with everything inside 258): so each card is.
   const landing = [];
   document.querySelectorAll('[data-test="dialog"] .istamp').forEach(function (e) { e.getAnimations().forEach(function (a) { landing.push([a, a.currentTime]); a.currentTime = a.effect.getComputedTiming().endTime; }); });
+  if (landing.length) cards.forEach(function (c) { const was = c.style.paddingBottom; c.style.paddingBottom = '17px'; void c.offsetHeight; c.style.paddingBottom = was; });
   cards.forEach(function (c) {
     const name = c.getAttribute('data-test');
     if (c.querySelector('.eff-clamp')) problems.push(name + ' clamps its text');
@@ -7401,7 +7403,14 @@ flows['issues-old-saves'] = async function (env) {
       await g.waitScreen('issue');
       seen.push(await g.run(() => window.idlePMState.issue.templateId + (window.idlePMState.issue.covered ? ' covered' : '')));
       if (seen.length === 2) await abShot(env, g, saved, 'covered-popup');
-      await g.click(seen.length === 2 ? 'issue-covered' : 'issue-safe', 0, 'dialog'); await g.click('issue-confirm'); await g.skipResult();
+      await g.click(seen.length === 2 ? 'issue-covered' : 'issue-safe', 0, 'dialog'); await g.click('issue-confirm');
+      if (seen.length === 2) { // the check itself: a stamp too big for its card is found, the real one fits
+        await g.waitScreen('issue-result');
+        const big = (px) => g.run((px) => { document.querySelector('[data-test="dialog"] .istamp').style.paddingBottom = px; }, px);
+        await big('90px'); const over = (await g.run(pageIssueCards)).problems; await big(''); const real = (await g.run(pageIssueCards)).problems;
+        env.check(over.some((x) => /overflows/.test(x)) && !real.length, 'a stamp too big for its card is found, the real one fits: ' + JSON.stringify([over, real]));
+      }
+      await g.skipResult();
       if (seen.length === 2) break;
       await g.waitFor(() => window.idlePMState.phase === 'draft', [], 40000, 'the week\'s end');
     }
