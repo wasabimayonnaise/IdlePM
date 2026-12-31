@@ -182,6 +182,10 @@ function pageFit() {
 // and every card in the row as tall as the tallest.
 function pageIssueCards() {
   const problems = [], cards = Array.from(document.querySelectorAll('[data-test="dialog"] .choices.issue-choices > .ocard'));
+  // The result's stamp comes down from 1.4 times its size, past its card's edge. What counts is where it lands: its animation is put at
+  // its end while the cards are measured, and back again, all in one go, so nothing has to be waited for.
+  const landing = [];
+  document.querySelectorAll('[data-test="dialog"] .istamp').forEach(function (e) { e.getAnimations().forEach(function (a) { landing.push([a, a.currentTime]); a.currentTime = a.effect.getComputedTiming().endTime; }); });
   cards.forEach(function (c) {
     const name = c.getAttribute('data-test');
     if (c.querySelector('.eff-clamp')) problems.push(name + ' clamps its text');
@@ -191,6 +195,7 @@ function pageIssueCards() {
   });
   const hs = cards.map(function (c) { return Math.round(c.getBoundingClientRect().height); });
   if (hs.length && Math.max.apply(null, hs) - Math.min.apply(null, hs) > 1) problems.push('cards of different heights: ' + hs.join(', '));
+  landing.forEach(function (x) { x[0].currentTime = x[1]; });
   return { problems: problems, heights: hs };
 }
 // The full game state minus fields that keep changing while a page is merely open.
@@ -296,10 +301,7 @@ class Game {
       return;
     }
     if (r.screen === 'issue' || r.screen === 'issue-result') {
-      // The result's stamp comes down from 1.4 times its size, past its card's edge: look again once it has landed (on a busy computer
-      // that takes far longer than its 250 ms), as with the frame.
-      let ic = await this.run(pageIssueCards);
-      if (ic.problems.length) { await this.waitFor(() => !Array.from(document.querySelectorAll('[data-test="dialog"] .istamp')).some((e) => e.getAnimations().some((a) => a.playState !== 'finished')), [], 5000, 'the stamp landed'); ic = await this.run(pageIssueCards); }
+      const ic = await this.run(pageIssueCards);
       if (ic.problems.length) throw new Error('popup "' + r.screen + '" at ' + size + ': ' + ic.problems.join('; '));
     }
     if (r.over.length) throw new Error('popup "' + r.screen + '" scrolls at ' + size + ': ' + r.over.join('; '));

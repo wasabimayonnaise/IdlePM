@@ -309,7 +309,8 @@ All ten PMs can be played. The seven's rules are the table in section 3; every n
 | Hank | By hand: clicks on while the robots work | 86% | 62% | +24 | 58,122 / 66,212 / 75,419 |
 | Hank | Field: by hand, Construction first | 99% | 82% | +17 | 59,362 / 67,509 / 77,647 |
 | Priya | Automation first | 54% | 42% | +12 | 56,902 / 64,583 / 72,938 |
-| Rosalind | Every issue Safe | 42% | 40% | **+2** | 56,280 / 63,898 / 72,690 |
+| Rosalind (new card) | Every issue Safe | 53% | 40% | +13 | 57,317 / 64,708 / 72,656 |
+| Rosalind (new card), for information | Automation first | 58% | 42% | +16 | 57,276 / 64,625 / 73,012 |
 | Mina | Automation first | 56% | 42% | +14 | 56,922 / 64,577 / 73,886 |
 | Vic | Every issue Risky, flips every coin | 43% | 33% | +10 | 56,304 / 63,928 / 72,477 |
 | Gordon | Automation first | 50% | 42% | **+8** | 56,814 / 63,997 / 73,301 |
@@ -327,6 +328,6 @@ All ten PMs can be played. The seven's rules are the table in section 3; every n
 
 - In round 1 the simulated player bought a PM's favorite ability before anything else, which cost Priya, Rosalind and Mina their second year. From round 2 on it buys as it does with No PM. So rounds 1 and 2 are not comparable for those three.
 - With 100 seeds a difference of a few points is chance. Vic's +10 and Gordon's +8 are close to the edge.
-- **Open: Rosalind** misses the aim. Permitting holds only a Job or two when she approves it, and bonus passings do little for the year's goal.
+- **Rosalind** got a new card after the three rounds, because approvals and bonus passings alone did little for the year's goal: Permitting holds only a Job or two when she approves it. Safe choices that cost less, in two more rounds: 35 / 45 / 55 / 65%: 49%, +9 (automation first 59%, +17); 50 / 60 / 70 / 85%: 53%, **+13** (automation first 58%, +16). The other six were not played again: their rules are the same.
 - **Gordon** misses it by a little. Raising the interest twice changed nothing: more bonus alone hardly wins years. Accepted (section 3).
 - **Hank in the field** is above 88%. That player wins 82% with No PM, so there no PM can be both 10 points better and under 88%. Accepted (section 3).
