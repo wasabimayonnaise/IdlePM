@@ -216,6 +216,12 @@ input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; u
 .toast-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; cursor: help; }
 #notice button { flex: none; min-height: 22px; height: 22px; font-size: 11px; padding: 0 9px; }
 /* Autosave and storage problems: non-blocking, in the page flow above the board. */
+/* An achievement earned during a week (27.0) takes the same place for a moment; its text may take two lines. */
+#ach-notice { position: absolute; left: 24px; top: 110px; z-index: 3; box-sizing: border-box; height: 30px; max-width: min(440px, calc((100vw - 600px) / 2)); display: flex; gap: 8px; align-items: center;
+  background: var(--gold-deep); border: 2px solid var(--gold); padding: 0 8px 0 4px; font-size: 12px; line-height: 13px; color: var(--ink); }
+#ach-notice .toast-badge { background: var(--gold); white-space: nowrap; } #ach-notice .ach-star { width: 11px; height: 11px; } #ach-notice .ach-star path { fill: var(--on-brand); stroke: none; }
+.ach-text { min-width: 0; font-weight: 700; }
+#ach-notice[hidden], #app:not([data-strip="ach"]) #ach-notice, #app[data-strip="ach"] #notice { display: none; }
 #save-notice { margin: 12px 24px 0; padding: 8px 12px; background: var(--warn-deep); border: 2px solid var(--warn); border-radius: 0; font-size: 12px;
   display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 #save-notice[hidden] { display: none; }
@@ -1331,9 +1337,9 @@ button.abp-card:hover { box-shadow: inset 0 0 0 1px var(--ms); }
   /* Build 14.0: one fixed strip above the stage badges (38px row: 8px gap, a 30px line) shows the latest message (the issue
      result toast or the HUD message) or else the general notes; it stays empty when there is nothing. ui.js renderStrip
      picks one (#app data-strip); the others are not shown. Nothing below it moves; the opened notes lie over the board. */
-  #notice, .notes, #h-msg { grid-area: strip; align-self: start; margin: 8px 0 0; }
+  #notice, #ach-notice, .notes, #h-msg { grid-area: strip; align-self: start; margin: 8px 0 0; }
   #app:not([data-strip="notice"]) #notice, #app:not([data-strip="notes"]) .notes, #app:not([data-strip="msg"]) #h-msg { display: none; }
-  #notice { position: static; max-width: none; }
+  #notice, #ach-notice { position: static; max-width: none; }
   .toast-text { white-space: normal; line-height: 13px; overflow: visible; }
   #save-notice { grid-area: save; margin: 8px 0 0; }
   #h-msg { position: static; height: 30px; max-width: none; padding: 0 10px; display: flex; align-items: center; text-align: left; font-size: 12px; line-height: 15px; overflow: hidden; /* two lines fit the strip */
@@ -2183,9 +2189,9 @@ button:not(.ghost):not(.mini):not(.res-btn):focus-visible { outline-color: var(-
 @media (min-width: 761px) and (max-width: 1100px) {
   #board { margin-top: 40px; padding-top: 12px; } /* the padding keeps the badges' rings whole: the board scrolls sideways and clips */
   #save-notice { margin: 46px 12px 0; }
-  #notice { position: absolute; left: 0; top: auto; margin: 9px 12px 0; max-width: calc(100% - 24px); }
+  #notice, #ach-notice { position: absolute; left: 0; top: auto; margin: 9px 12px 0; max-width: calc(100% - 24px); }
   #h-msg { position: absolute; top: 100%; left: 0; right: 0; margin-top: 9px; }
-  #app[data-strip="notice"] #h-msg, #app[data-strip="msg"] #notice { display: none; }
+  #app:is([data-strip="notice"], [data-strip="ach"]) #h-msg, #app[data-strip="msg"] #notice { display: none; }
 }
 @media (min-width: 1101px) { #save-notice { right: auto; max-width: calc(100% - 440px); } } /* clear of the HUD message on the right */
 @media (max-width: 760px) {
@@ -2396,7 +2402,7 @@ html:has(#start:not([hidden]):not(.st-off)) { overflow: hidden; }
 .st-play { margin-left: auto; min-height: 40px; font-size: 13px; }
 .st-empty { margin: 14px 0 0; font: 400 16px/1.4 var(--font-display); color: var(--ink-muted); }
 .st-row { position: absolute; left: 664px; top: 586px; width: 408px; display: flex; gap: 12px; }
-.st-row > button { flex: 1; min-height: 40px; font-size: 13px; }
+.st-row > button { flex: 1 1 auto; padding: 0 8px; min-height: 40px; font-size: 13px; }
 .st-tb { position: absolute; left: 664px; top: 642px; width: 408px; height: 62px; display: grid; grid-template-columns: repeat(4, 1fr); }
 .st-tb > div { position: relative; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
 .st-tb .label { font-size: 9px; }
@@ -2756,6 +2762,40 @@ button.fav-go { min-height: 40px; padding: 0 14px; font-size: 13px; }
 .pm-news b { color: var(--ink); }
 .year-side > .pm-news { margin-top: 0; }
 
+/* ---------- achievements (27.0) ---------- */
+/* A star: an outline until it is earned, then filled. */
+.ach-star { flex: none; display: block; width: 24px; height: 24px; } .ach-star path { fill: none; stroke: var(--line-300); stroke-width: 1.6; stroke-dasharray: 3 2; stroke-linejoin: round; }
+.ach-star.on path { fill: var(--gold); stroke: var(--gold-light); stroke-width: 1; stroke-dasharray: none; }
+/* All three of a PM: a second gold line inside the frame. An S card has one line and a gold ground; this has two and keeps its own ground. */
+.master { --ring: var(--gold); }
+.pm-card.master::before, .pm-tile.master::before, .ach-who.master::before { content: ""; position: absolute; inset: 7px; border: 1px solid var(--gold); pointer-events: none; }
+.pm-tile.master::before { inset: 4px; z-index: 1; }
+.pm-card.master { padding: 17px 20px 18px; }
+.pm-stars { display: flex; gap: 3px; } .pm-stars .ach-star { width: 18px; height: 18px; }
+.pm-card:not(.result) { grid-template-rows: auto auto auto 1fr; } .pm-card:not(.result) > .pmw { grid-row: 1 / span 3; }
+.pm-card:not(.result) > .pm-stars { grid-column: 2; grid-row: 3; align-self: start; } .pm-card:not(.result) > dl { grid-row: 4; }
+.pm-card.result > .pm-stars { justify-content: center; } .pm-card.result.master { padding: 15px 18px 16px; gap: 6px; }
+
+.ach-pms { display: grid; grid-template-columns: minmax(0, 400px) minmax(0, 1fr); gap: 24px; align-items: start; padding: 4px 4px 0; }
+.ach-grid { position: sticky; top: 4px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 124px; gap: 10px; }
+.ach-pips { position: absolute; right: 9px; top: 9px; z-index: 2; display: flex; flex-direction: column; gap: 1px; padding: 2px; background: rgba(18,15,28,.88); } .ach-pips .ach-star { width: 13px; height: 13px; }
+.ach-all { display: grid; place-items: center; } .ach-all .ach-star { width: 44px; height: 44px; }
+.ach-who { position: relative; display: flex; gap: 14px; align-items: center; margin-bottom: 10px; } .ach-who > .pmw { flex: none; width: 84px; height: 84px; }
+.ach-who.master { padding: 12px; box-shadow: inset 0 0 0 2px var(--gold); } .ach-who.master::before { inset: 5px; }
+:is(#dialog, .dialog-copy) .ach-who h3 { margin: 0; font-size: 20px; line-height: 1.2; } .ach-who .pm-stars { margin-top: 6px; }
+:is(#dialog, .dialog-copy) .ach-file h4 { margin: 14px 0 4px; }
+:is(#dialog, .dialog-copy) .ach-lock { margin: 0 0 10px; padding: 9px 12px; border: 1px dashed var(--line-300); font-size: 14px; line-height: 1.35; } .ach-lock .label { display: block; margin-top: 4px; }
+.ach-file .st-table th { width: auto; text-align: left; } .ach-file .st-table td { text-align: right; } .ach-file .st-table small { display: block; color: var(--ink-dim); font-size: 11px; }
+.achs { list-style: none; margin: 0; padding: 4px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .ach-file .achs { grid-template-columns: minmax(0, 1fr); gap: 7px; padding: 0; }
+.ach { min-width: 0; display: grid; grid-template-columns: 46px minmax(0, 1fr); gap: 0 12px; align-items: center; padding: 10px 12px 10px 10px; background: var(--bg-200); box-shadow: inset 0 0 0 1px var(--line-200); }
+.ach > :is(.pmw, .ach-star) { width: 46px; height: 46px; } .ach-file .ach { grid-template-columns: 30px minmax(0, 1fr); } .ach-file .ach > .ach-star { width: 30px; height: 30px; }
+.ach.done { background: var(--gold-deep); box-shadow: inset 0 0 0 1px var(--gold); }
+:is(#dialog, .dialog-copy) .ach h3 { margin: 0; font: 700 15px/1.25 var(--font-display); color: var(--ink); } :is(#dialog, .dialog-copy) .ach.done h3 { color: var(--gold); }
+:is(#dialog, .dialog-copy) .ach p { margin: 2px 0 0; font-size: 13px; line-height: 1.35; color: var(--ink-muted); } .ach-un { color: var(--brand-light); white-space: nowrap; }
+.ach .pm-bar { height: 6px; margin: 6px 0 2px; } .ach-at { display: block; margin-top: 3px; font: 400 12px/1.35 var(--font-mono); color: var(--ink-dim); } .ach.done .ach-at { color: var(--gold-light); }
+.ach-news { align-items: flex-start; } .ach-news > .ach-star { width: 40px; height: 40px; } .ach-news > div { min-width: 0; }
+.ach-old { display: flex; gap: 16px; align-items: center; } .ach-old > .ach-star { width: 54px; height: 54px; }
+
 @media (max-width: 760px) {
   .pc-win > .pmw { height: 46px; }
   .pm-pick { display: flex; flex-direction: column; gap: 12px; height: auto; }
@@ -2773,5 +2813,7 @@ button.fav-go { min-height: 40px; padding: 0 14px; font-size: 13px; }
   .pm-card dd { font-size: 13px; }
   :is(#dialog, .dialog-copy):has(.pm-side.alone) { width: 100vw; }
   .year-top { display: flex; flex-direction: column; align-items: stretch; gap: 14px; }
+  .ach-pms { display: block; padding: 2px 2px 0; } .ach-grid { position: static; grid-auto-rows: 92px; gap: 8px; margin-bottom: 14px; } .ach-pips { right: 6px; top: 6px; padding: 1px; } .ach-pips .ach-star { width: 11px; height: 11px; }
+  .achs { grid-template-columns: minmax(0, 1fr); padding: 2px; gap: 8px; }
   .pm-card.result { width: 200px; height: auto; align-self: center; } .pm-card.result .pm-pic { flex: none; height: 149px; }
 }

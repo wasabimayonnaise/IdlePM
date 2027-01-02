@@ -3,6 +3,7 @@
   'use strict';
   const PM = window.IdlePM;
   const E = PM.engine;
+  const ACH = PM.achievements; // the achievements (27.0)
   const PMS = PM.pms, PA = PM.pmart; // the ten PMs (26.0) and their portraits
   const FB = PM.feedback, FX = PM.specialfx, RW = PM.rework;
   // The abilities' effects (src/abilityfx.js). Made first, so its press handlers come before every other one of the page: while
@@ -3915,11 +3916,34 @@
   }
   // Phone (Build 14.0): the strip above the stage badges shows one thing: the latest of the issue result toast and the HUD
   // message, or else the general notes, or nothing. It is one fixed-height row, so the badges and the column never move.
-  const stripAt = { notice: 0, msg: 0 };
+  // An achievement earned during a week (27.0) has that place for ACH_MS, on every screen size; what stood there comes back after it.
+  const stripAt = { notice: 0, msg: 0 }, ACH_MS = 7000;
+  let achUntil = 0, achWaiting = [];
+  function achNotice(was) {
+    const had = ACH.untold(was);
+    achWaiting = achWaiting.concat(ACH.untold(record).filter(function (id) { return had.indexOf(id) < 0 && achWaiting.indexOf(id) < 0; }));
+  }
+  // Shown once the board is free (a popup's own report lists them instead). One notice for all that were earned by then.
+  function renderAch() {
+    const el = $('ach-notice'), now = Date.now();
+    if (achWaiting.length) achWaiting = achWaiting.filter(function (id) { return ACH.untold(record).indexOf(id) >= 0; });
+    if (achWaiting.length && !passive && !overlayMode() && now >= achUntil) {
+      const ids = achWaiting, pm = ids.map(function (id) { return ACH.get(id).unlocks; }).filter(Boolean), names = ids.map(ACH.fullName);
+      achWaiting = []; achUntil = now + ACH_MS;
+      const head = ids.length > 1 ? ids.length + ' achievements' : 'Achievement', who = pm.map(function (id) { return PMS.get(id).first; }).join(' and ');
+      const text = ids.length > 1 ? (who ? 'New PM: ' + who : ACH.get(ids[0]).name + ' and ' + (names.length - 1) + ' more') : names[0] + (who ? ' · New PM: ' + who : '');
+      el.innerHTML = '<span class="toast-badge">' + achStar(true) + esc(head) + '</span><span class="ach-text">' + esc(text) + '</span>';
+      $('ach-live').textContent = (ids.length > 1 ? ids.length + ' achievements earned: ' : 'Achievement earned: ') + names.join(', ') + '.' + (who ? ' New PM: ' + who + '.' : '');
+    }
+    el.hidden = now >= achUntil;
+  }
+  const achStar = function (on) { return '<svg class="ach-star' + (on ? ' on' : '') + '" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.2l2.9 6.2 6.8.8-5 4.6 1.3 6.7-6-3.3-6 3.3 1.3-6.7-5-4.6 6.8-.8z"/></svg>'; };
   let twoLines = { text: null };
   function renderStrip() {
     let pick = '';
-    if (isPhone()) {
+    renderAch();
+    if (!$('ach-notice').hidden) pick = 'ach';
+    else if (isPhone()) {
       const notice = !$('notice').hidden, msg = !!$('h-msg').textContent;
       pick = notice && msg ? (stripAt.msg > stripAt.notice ? 'msg' : 'notice') : notice ? 'notice' : msg ? 'msg' : !$('notes').hidden ? 'notes' : 'none';
     } else if (!$('notice').hidden && $('h-msg').textContent) pick = stripAt.msg > stripAt.notice ? 'msg' : 'notice'; // up to 1100px both use one strip (styles.css)
@@ -4267,7 +4291,7 @@
     if (!state || passive || unloading) return;
     if (state.phase === 'running') E.syncClock(state, now);
     updateHistory(now, forceHistory);
-    updateRecord(now);
+    updateRecord(now, !forceHistory && key !== undefined && key === lastSaveKey);
     lastSaveKey = key || transitionKey();
     lastSaveAt = now;
     if (!store.isAvailable()) return;
@@ -4311,13 +4335,26 @@
   }
   // The permanent record: this year's moments as they happen, and its row once it has ended (never twice, never replaced; a
   // different result from an older backup is noted on it).
-  function updateRecord(now) {
+  // rough: an ordinary checkpoint of a running week (record.js, reached).
+  function updateRecord(now, rough) {
     if (!state || passive || run.custom) return;
-    const iso = new Date(now).toISOString();
-    let next = REC.note(record, run, state.year || 1, REC.reached(state, PM.tree), iso);
-    if (state.runComplete && REC.wants(next, run.id, E.fiscalYearView(state).won)) next = REC.add(next, REC.row(H.entry(state, run, 'finished', iso)));
-    next = REC.unlocks(next, iso);
-    if (next !== record) { record = next; recordDirty = true; }
+    const iso = new Date(now).toISOString(), was = record;
+    setRecord(ACH.earn(REC.unlocks(recordWith(record, state, run, iso, rough), iso), iso));
+    if (record !== was) achNotice(was);
+  }
+  // The record with what this game has reached so far.
+  function recordWith(rec, s, r, iso, rough) {
+    if (r.custom) return rec;
+    const next = REC.note(rec, r, s.year || 1, REC.reached(s, PM.tree, rough), iso);
+    return s.runComplete && REC.wants(next, r.id, E.fiscalYearView(s).won) ? REC.add(next, REC.row(H.entry(s, r, 'finished', iso))) : next;
+  }
+  function setRecord(next) { if (next !== record) { record = next; recordDirty = true; } }
+  // What an older record, a saved game or a backup proves: written down without a notice, and said in one message (sayOld).
+  function earnOld() {
+    const iso = new Date().toISOString();
+    let next = record;
+    if (!state && saved && saved.parsed.ok) { try { const L = SV.loadEnvelope(saved.parsed.envelope, 0); next = recordWith(next, L.state, L.run, iso); } catch (e) { /* the start screen says why it can't be loaded */ } }
+    setRecord(ACH.earn(REC.unlocks(next, iso), iso, true));
   }
   // Read what is stored into this tab's record. Without one (an update from before 25.0) it is filled from the history, once.
   function reloadRecord() {
@@ -4327,8 +4364,7 @@
     record = REC.merge(p.record, record);
     if (record !== p.record || !p.ok) recordDirty = true;
     if (!p.present || !p.ok) { record = REC.merge(record, REC.fromHistory(history)); recordDirty = true; }
-    const opened = REC.unlocks(record, new Date().toISOString()); // also what older years prove
-    if (opened !== record) { record = opened; recordDirty = true; }
+    setRecord(REC.unlocks(record, new Date().toISOString())); // also what older years prove
     if (!p.ok && !recordTold) {
       recordTold = true;
       showSaveNotice('record-damaged', 'Part of the permanent record could not be read (' + p.reason + '). The readable years are kept, with those the game history still has, and the damaged data has been set aside so you can export it.');
@@ -4649,6 +4685,8 @@
     if (sc.mode === 'tree-abilities') return abilityPicker(sc);
     if (sc.mode === 'stats') return statsPopup(sc, back);
     if (sc.mode === 'history') return historyPopup(sc, back);
+    if (sc.mode === 'achievements') return achPopup(sc, back);
+    if (sc.mode === 'ach-old') return achOldPopup(sc);
     if (sc.mode === 'menu') return menuPopup(sc);
     return { id: 'none', label: '', title: '', body: '' };
   }
@@ -4696,9 +4734,100 @@
       rows += row('Downside', p.down ? esc(p.down) : 'None', 'pm-downside', p.down ? 'down' : 'no-down');
     }
     const name = p ? p.name : id === 'random' ? 'Random PM' : 'No PM', role = p ? p.role : id === 'random' ? 'Surprise me' : 'Just you and the robots';
-    return '<section class="pm-card' + (shut === 'locked' ? ' is-locked' : '') + (res ? ' result' + (res.gold ? ' gold' : '') : '') + '" data-test="' + (res ? 'year-pm' : 'pm-card') + '" data-pm="' + id + '">' + SH.cardFrame('pm-card:' + id, { mini: true }) +
-      '<span class="pm-role label">' + esc(role) + '</span>' + (res ? '<div class="pm-pic">' + PA.portrait(id, res.mood) + '<span class="pm-stamp ' + (res.mood === 'win' ? 'good' : 'bad') + '" data-test="year-stamp">' + res.stamp + '</span></div>' : PA.portrait(id, 'calm', shut === 'locked')) + '<h3 class="pm-name">' + esc(name) + '</h3>' +
+    return '<section class="pm-card' + (shut === 'locked' ? ' is-locked' : '') + (allStars(id) ? ' master' : '') + (res ? ' result' + (res.gold ? ' gold' : '') : '') + '" data-test="' + (res ? 'year-pm' : 'pm-card') + '" data-pm="' + id + '">' + SH.cardFrame('pm-card:' + id, { mini: true }) +
+      '<span class="pm-role label">' + esc(role) + '</span>' + (res ? '<div class="pm-pic">' + PA.portrait(id, res.mood) + '<span class="pm-stamp ' + (res.mood === 'win' ? 'good' : 'bad') + '" data-test="year-stamp">' + res.stamp + '</span></div>' : PA.portrait(id, 'calm', shut === 'locked')) + '<h3 class="pm-name">' + esc(name) + '</h3>' + starsHtml(id) +
       (res ? '' : '<dl>' + rows + '</dl>') + '</section>';
+  }
+  // ---------- achievements (27.0; achievements.js) ----------
+  const pmStars = function (id) { return ACH.stars(record, id); };
+  const allStars = function (id) { return !!PMS.get(id) && pmStars(id).every(Boolean); };
+  function starsHtml(id) {
+    if (!PMS.get(id)) return '';
+    const s = pmStars(id), n = s.filter(Boolean).length;
+    return '<span class="pm-stars" data-test="pm-stars" data-stars="' + n + '" role="img" aria-label="' + n + ' of 3 achievements earned">' + s.map(achStar).join('') + '</span>';
+  }
+  const dayText = function (iso) { return new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' }); };
+  function achRow(a, facts) {
+    const x = ACH.progress(record, a.id, facts), done = !!x.earned;
+    return '<li class="ach' + (done ? ' done' : '') + '" data-test="ach" data-ach="' + a.id + '">' + (a.unlocks ? PA.portrait(a.unlocks, done ? 'win' : 'calm', !done) : achStar(done)) +
+      '<div><h3>' + esc(a.name) + '</h3><p>' + esc(a.how) + (a.unlocks ? ' <b class="ach-un">Unlocks ' + esc(PMS.get(a.unlocks).first) + '.</b>' : '') + '</p>' +
+      (!done && x.known && a.target > 1 ? '<span class="pm-bar" aria-hidden="true"><i style="width:' + Math.min(100, 100 * x.value / a.target).toFixed(1) + '%"></i></span>' : '') +
+      '<span class="ach-at" data-test="ach-progress">' + (done ? 'Earned ' + esc(dayText(x.earned)) : x.text ? esc(x.text) : 'Not earned yet') + '</span></div></li>';
+  }
+  const achList = function (list, facts, label) { return '<ul class="achs" aria-label="' + esc(label) + '">' + list.map(function (a) { return achRow(a, facts); }).join('') + '</ul>'; };
+  // The PM tab: No PM, the ten and All; beside them the chosen one's achievements and records.
+  const ACH_WHO = ['none'].concat(PMS.IDS, 'all');
+  const whoTitle = function (id) { return id === 'all' ? 'All' : pmTitle(id); };
+  function achTile(id, on) {
+    const shut = pmShut(id) === 'locked', p = PMS.get(id), n = p ? pmStars(id).filter(Boolean).length : 0;
+    return '<button type="button" class="pm-tile' + (shut ? ' is-locked' : '') + (allStars(id) ? ' master' : '') + '" role="radio" aria-checked="' + on + '" tabindex="' + (on ? 0 : -1) + '" data-test="ach-pm" data-sv="ach-pm" data-arg="' + id + '"' +
+      ' aria-label="' + esc((p ? p.name : id === 'all' ? 'All together' : 'No PM') + (shut ? ', not unlocked yet' : '') + (p ? ', ' + n + ' of 3 achievements' : '')) + '">' + (shut ? '' : SH.cardFrame('ach:' + id, { mini: true })) +
+      (p ? '<span class="ach-pips" aria-hidden="true">' + pmStars(id).map(achStar).join('') + '</span>' : '') + (id === 'all' ? '<span class="pmw ach-all">' + achStar(true) + '</span>' : PA.portrait(id, 'calm', shut)) + '<b>' + esc(whoTitle(id)) + '</b></button>';
+  }
+  function achFile(id, facts) {
+    const p = PMS.get(id), shut = pmShut(id) === 'locked', rows = ACH.records(record, id), u = shut ? REC.unlock(record, id) : null;
+    const num = function (v) { return v === REC.NOT_TRACKED ? 'Not tracked' : fmt(v); };
+    return '<section class="ach-file" data-test="ach-file" data-pm="' + id + '" aria-label="' + esc(p ? p.name : whoTitle(id)) + '"><div class="ach-who' + (allStars(id) ? ' master' : '') + '">' + (id === 'all' ? '' : PA.portrait(id, allStars(id) ? 'win' : 'calm', shut)) +
+      '<div><h3>' + esc(p ? p.name : id === 'all' ? 'All together' : 'No PM') + '</h3><span class="label">' + esc(p ? p.role : id === 'all' ? 'Every PM and No PM' : 'Just you and the robots') + '</span>' + starsHtml(id) + '</div></div>' +
+      (shut ? '<p class="ach-lock" data-test="ach-unlock"><b>To unlock:</b> ' + esc(p.unlock.text) + ' <span class="label">Best so far ' + fmt(Math.min(u.best, u.target)) + ' of ' + fmt(u.target) + '</span></p>' : '') +
+      (p ? achList(ACH.mine(id), facts, p.first + '\'s achievements') : '') +
+      (rows.length ? '<h4 class="label">Records</h4><table class="st-table" data-test="ach-records"><tbody>' + rows.map(function (r) {
+        return '<tr data-record="' + r.key + '"><th scope="row">' + esc(r.label) + '</th><td>' + num(r.value) + (r.of !== null && r.of !== REC.NOT_TRACKED && r.value !== REC.NOT_TRACKED ? ' of ' + fmt(r.of) : '') +
+          (r.skipped && r.value !== REC.NOT_TRACKED ? '<small>' + r.skipped + (r.skipped === 1 ? ' year' : ' years') + ' not tracked</small>' : '') + '</td></tr>';
+      }).join('') + '</tbody></table><p class="meta">From years that ended, passed or missed. Achievements also count what you did in years you left.</p>'
+        : '<p class="meta" data-test="ach-none">No records yet. They start when a first year has ended' + (p ? ' with ' + esc(p.first) : id === 'none' ? ' with no PM' : '') + '.</p>') + '</section>';
+  }
+  function achPopup(sc, back) {
+    const facts = ACH.facts(record), tab = ACH.TABS.find(function (t) { return t[0] === sc.tab; }) || ACH.TABS[0], list = ACH.LIST.filter(function (a) { return a.tab === tab[0]; });
+    return { id: 'achievements', label: 'All Projects', title: 'Achievements', counter: counter('Earned', ACH.earned(record).length + ' / ' + ACH.LIST.length), fill: true,
+      body: tabsHtml('Achievements', ACH.TABS, tab[0], 'ach-tab', 'ach-tab-', 'atab-', 'ach-panel') +
+        '<div role="tabpanel" id="ach-panel" data-test="ach-panel" class="tab-panel" tabindex="0" aria-labelledby="atab-' + tab[0] + '">' + (tab[0] === 'pms'
+          ? '<div class="ach-pms"><div class="pm-grid ach-grid" role="radiogroup" aria-label="Whose achievements and records">' + ACH_WHO.map(function (id) { return achTile(id, id === sc.who); }).join('') + '</div>' + achFile(sc.who, facts) + '</div>'
+          : achList(list, facts, tab[1])) + '</div>',
+      primary: primaryBtn('data-test="dialog-close" data-sv="close" data-esc', back) };
+  }
+  function openAchievements() {
+    if (!state) reloadRecord(); else updateRecord(Date.now());
+    openInfo({ mode: 'achievements', tab: 'pms', who: run && run.pm || 'none' });
+  }
+  // Another PM in the grid: only the tiles' marks and the file change, so the focus and the scrolling stay.
+  function pickAch(id) {
+    screen.who = id;
+    const dlg = $('dialog'), file = dlg.querySelector('.ach-file');
+    dlg.querySelectorAll('.ach-grid [role="radio"]').forEach(function (b) { const on = b.dataset.arg === id; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; if (on) b.focus({ preventScroll: true }); });
+    file.outerHTML = achFile(id, ACH.facts(record));
+    if (isPhone()) dlg.querySelector('.ach-who').scrollIntoView({ block: 'nearest' });
+    syncBars();
+  }
+  $('dialog').addEventListener('keydown', function (ev) {
+    const b = ev.target.closest && ev.target.closest('.ach-grid [role="radio"]');
+    if (!b) return;
+    const i = ACH_WHO.indexOf(b.dataset.arg), step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[ev.key], n = ACH_WHO.length;
+    if (!step && ev.key !== 'Home' && ev.key !== 'End') return;
+    ev.preventDefault();
+    pickAch(ev.key === 'Home' ? ACH_WHO[0] : ev.key === 'End' ? ACH_WHO[n - 1] : ACH_WHO[(i + step + n) % n]);
+  });
+  // ---------- the one message about what an older record, a saved game or a backup had already earned ----------
+  function achOldPopup(sc) {
+    const n = sc.ids.length, pms = sc.pms.map(function (id) { return PMS.get(id).first; }), many = n === 1 ? '1 achievement' : n + ' achievements';
+    return { id: 'ach-old', label: 'Achievements', title: 'You had already earned ' + many, counter: counter('Earned', ACH.earned(record).length + ' / ' + ACH.LIST.length),
+      body: '<div class="ach-old">' + achStar(true) + '<div><p data-test="ach-old-text">Your permanent record proves ' + (n === 1 ? 'it' : 'them') + '. ' + (n === 1 ? 'It has' : 'Each has') + ' the day it was earned, as far as the record knows it.</p>' +
+        (pms.length ? '<p data-test="ach-old-pms"><b>New ' + (pms.length === 1 ? 'PM' : 'PMs') + ' unlocked: ' + esc(pms.join(', ')) + '.</b></p>' : '') + '</div></div>',
+      secondary: [secBtn('data-test="ach-old-close" data-sv="ach-old-close" data-esc', 'Close')], primary: primaryBtn('data-test="ach-old-open" data-sv="ach-old-open"', 'See your achievements') };
+  }
+  // Shown over the start screen once it is drawn, or over a game just loaded. Said once it is closed.
+  function sayOld() {
+    const ids = ACH.waiting(record);
+    if (!ids.length || passive || (screen && screen.mode !== 'start') || (ownerWatch && ownerWatch.live)) return;
+    openInfo({ mode: 'ach-old', ids: ids, pms: ids.map(function (id) { return ACH.get(id).unlocks; }).filter(function (pm) { return pm && record.pms && record.pms[pm] && !record.pms[pm].told; }) });
+  }
+  function oldSaid(open) {
+    setRecord(ACH.told(record, screen.ids, 'message'));
+    // Only the tab in control writes: on the start screen this one takes the lock for a moment, as clearHistory does.
+    if (state) persistRecord();
+    else if (store.isAvailable() && !(ownerWatch && ownerWatch.live)) { store.claim(); persistRecord(); store.release(); }
+    if (!open) { closeScreen(); return; }
+    setScreen({ mode: 'achievements', tab: 'pms', who: run && run.pm || 'none', back: screen.back });
   }
   // ---------- the favorite ability (26.1): on the card, and on its board of the tech tree ----------
   // Its triangle as it stands in the tree, in its milestone's colour: filled once owned.
@@ -4743,16 +4872,19 @@
   }
   window.addEventListener('resize', evenCards);
   document.fonts.ready.then(evenCards); document.fonts.addEventListener('loadingdone', evenCards);
-  // The PMs unlocked since the last report: said once, in one week report or one year's result (`where`).
+  // The PMs unlocked and the achievements earned since the last report: said once, in one week report or one year's result (`where`).
+  // An achievement that unlocks a PM is said with the PM.
   function pmNews(where) {
     if (run.custom || passive) return '';
     updateRecord(Date.now()); // what this week or year has just reached
-    const ids = REC.news(record, where), next = REC.told(record, where);
-    if (next !== record) { record = next; recordDirty = true; }
+    const ids = REC.news(record, where), ach = ACH.news(record, where), by = function (pm) { return ach.find(function (id) { return ACH.get(id).unlocks === pm; }); };
+    const rest = ach.filter(function (id) { return ids.indexOf(ACH.get(id).unlocks) < 0; });
+    setRecord(ACH.told(REC.told(record, where), ach, where));
     return ids.map(function (id) {
-      const p = PMS.get(id);
-      return '<div class="pm-news" data-test="pm-news" data-pm="' + id + '">' + PA.portrait(id, 'win') + '<p><b>New PM: ' + esc(p.first) + '.</b> ' + esc(p.unlock.text) + '</p></div>';
-    }).join('');
+      const p = PMS.get(id), a = by(id);
+      return '<div class="pm-news" data-test="pm-news" data-pm="' + id + '">' + PA.portrait(id, 'win') + '<p><b>New PM: ' + esc(p.first) + '.</b> ' + (a ? 'Achievement earned: <b>' + esc(ACH.get(a).name) + '.</b> ' : '') + esc(p.unlock.text) + '</p></div>';
+    }).join('') + (rest.length ? '<div class="pm-news ach-news" data-test="ach-news">' + achStar(true) + '<div><p><b>' + (rest.length === 1 ? 'Achievement earned' : rest.length + ' achievements earned') + '</b></p>' +
+      rest.map(function (id) { return '<p data-ach="' + id + '"><b>' + esc(ACH.fullName(id)) + '.</b> ' + esc(ACH.get(id).how) + '</p>'; }).join('') + '</div></div>' : '');
   }
   // Tabs at the top of the body (role tablist; arrows, Home and End move), then one panel that scrolls by itself.
   function tabsHtml(label, list, current, sv, hookPrefix, idPrefix, panelId, disabled) {
@@ -4812,6 +4944,10 @@
     if (a === 'history-filter') { setScreen(Object.assign({}, screen, { filter: arg })); return; }
     if (a === 'menu-tab') { setScreen(Object.assign({}, screen, { tab: arg, error: null })); return; }
     if (a === 'history') { openInfo({ mode: 'history', view: 'games', filter: 'all' }); return; }
+    if (a === 'achievements') { openAchievements(); return; }
+    if (a === 'ach-tab') { setScreen(Object.assign({}, screen, { tab: arg })); return; }
+    if (a === 'ach-pm') { pickAch(arg); return; }
+    if (a === 'ach-old-open' || a === 'ach-old-close') { oldSaid(a === 'ach-old-open'); return; }
     if (a === 'year-stats') { openInfo({ mode: 'stats', tab: 'overview', source: 'current' }); return; }
     // From the Menu: Stats takes the Menu's place, so Close goes back to the board as the old top-bar button did.
     if (a === 'menu-stats' && (!state || passive)) { const st = startStatsScreen(); if (st) setScreen(Object.assign(st, { back: screen.back })); return; } // from the start screen
@@ -4983,7 +5119,7 @@
     }
     lr += '</div></section>';
     const row = '<div class="st-row st-up" data-st-box="row" style="' + stDelay(2) + '"><button type="button" class="ghost st-btn" data-test="start-stats" data-st="stats"' + (m.stats ? '' : ' disabled') +
-      '>Stats</button><button type="button" class="ghost st-btn" data-test="start-history" data-st="history">History</button>' + (phone ? '' : menu) + '</div>';
+      '>Stats</button><button type="button" class="ghost st-btn" data-test="start-history" data-st="history">History</button><button type="button" class="ghost st-btn" data-test="start-achievements" data-st="achievements">Achievements</button>' + (phone ? '' : menu) + '</div>';
     const rev = '<svg class="st-rev" viewBox="0 0 20 17" aria-hidden="true" focusable="false"><path d="M10 1 L19 16 L1 16 Z"/><text x="10" y="14" text-anchor="middle">' + esc(String(SV.BUILD)) + '</text></svg>';
     const tb = phone
       ? '<div class="st-tb st-fade" data-st-box="tb" style="' + stDelay(1.7) + '"><b>IDLE PM</b><span>START</span><span>1:1</span><b data-test="start-release">' + esc(m.release) + '</b>' + rev + '</div>'
@@ -5047,6 +5183,7 @@
     startEl.classList.add('st-done');
     startEl.dataset.intro = 'done';
     if (startOn && startTop) focusStart();
+    sayOld();
   }
   function focusStart(fallback) {
     const s = startSheets[startKind];
@@ -5139,6 +5276,7 @@
     if (a === 'continue') { if (state && !passive) closeScreen(); else screenAction('continue'); return; }
     if (a === 'stats') { const sc = startStatsScreen(); if (sc) setScreen(Object.assign(sc, { back: screen })); return; }
     if (a === 'history') { openInfo({ mode: 'history', view: 'games', filter: 'all' }); return; }
+    if (a === 'achievements') { openAchievements(); return; }
     // 18.0: the game's own Menu. With no run open in this tab it is on Run and backup, and what needs a run is off.
     if (a === 'menu') { openInfo({ mode: 'menu', tab: state && !passive ? 'year' : 'run' }); return; }
     screenAction(a, btn); // play-seed (New Project with the seed filled in), import (nothing saved), export-raw (an unreadable save)
@@ -5569,7 +5707,7 @@
       body: (sc.error ? '<p class="form-error" role="alert" data-test="menu-error">' + esc(sc.error) + '</p>' : '') + '<div class="menu-body" data-test="menu">' + tabsHtml('Menu sections', MENU_TABS, t[0], 'menu-tab', function (id) { return MENU_TABS.find(function (x) { return x[0] === id; })[2] + '-toggle'; }, 'mtab-', 'menu-panel', open ? null : ['year', 'settings']) +
         '<div role="tabpanel" id="menu-panel" data-test="' + t[2] + '" data-panel="' + t[0] + '" class="tab-panel" tabindex="0" aria-labelledby="mtab-' + t[0] + '">' + panel + '</div></div>',
       // Stats moved here from the top bar in Build 15.0 (the Tech tree button took its place).
-      secondary: [secBtn('data-test="menu-stats" data-sv="menu-stats"' + (open || startStatsScreen() ? '' : ' disabled'), 'Stats'), fromStart ? '' : secBtn('data-test="menu-start" data-sv="menu-start"', 'Start screen')],
+      secondary: [secBtn('data-test="menu-stats" data-sv="menu-stats"' + (open || startStatsScreen() ? '' : ' disabled'), 'Stats'), secBtn('data-test="menu-achievements" data-sv="achievements"', 'Achievements'), fromStart ? '' : secBtn('data-test="menu-start" data-sv="menu-start"', 'Start screen')],
       primary: primaryBtn('data-test="menu-close" data-sv="close" data-esc', fromStart ? 'Back' : 'Close') };
   }
   // Clear past games; the current game's entry stays. Only the tab in control writes, so on the start screen this tab
@@ -5596,6 +5734,7 @@
     // 17.1b: the seed field opens empty ("Random"); a seed already typed survives a refresh from another tab.
     setScreen({ mode: 'start', owner: ownerWatch ? ownerWatch.owner : null, error: error || null, value: was ? was.value : '' });
     watchOwner();
+    if (!startIntro) sayOld(); // otherwise once the intro is over
   }
   let cameFrom = null; // the screens under the length cards the run was started from, for Back from its opening pick (openingBack)
   function beginNewRun(seed, source, length, pm) {
@@ -5608,12 +5747,13 @@
     reloadRecord();
     retireCurrent(r.run.id, Date.now());
     startRun(r.state, r.run, null, '');
+    sayOld();
   }
   function loadRun(L, note) {
     cameFrom = null;
     reloadHistory();
     reloadRecord();
-    startRun(L.state, L.run, L.ui, note + (L.state.phase === 'running' ? ' The week is paused: press Play to continue.' : ''));
+    startOld(L.state, L.run, L.ui, note + (L.state.phase === 'running' ? ' The week is paused: press Play to continue.' : ''));
   }
   // A backup replaces the run: retire the current one, merge the backup's history by game id (newer copy wins), then load.
   // A damaged history section never blocks the run; it is reported instead.
@@ -5625,9 +5765,16 @@
     retireCurrent(L.run.id, Date.now());
     if (hist && hist.entries.length) { history = H.merge(history, hist.entries); historyDirty = true; }
     joinRecord(rec, hist);
-    startRun(L.state, L.run, L.ui, 'Backup loaded.' + (L.state.phase === 'running' ? ' The week is paused: press Play to continue.' : ''));
+    startOld(L.state, L.run, L.ui, 'Backup loaded.' + (L.state.phase === 'running' ? ' The week is paused: press Play to continue.' : ''));
     if (hist && hist.present && !hist.ok) showSaveNotice('history', 'Backup loaded, but its game history was ' + (hist.entries.length ? 'only partly used: ' : 'skipped: ') + hist.reason + '.');
     else if (rec && rec.present && !rec.ok) showSaveNotice('history', 'Backup loaded, but its permanent record was ' + (rec.record.rows.length ? 'only partly used: ' : 'skipped: ') + rec.reason + '.');
+  }
+  // A saved game or a backup: what it has already reached is no news.
+  function startOld(s, r, ui, note) {
+    const iso = new Date().toISOString();
+    setRecord(ACH.earn(REC.unlocks(recordWith(record, s, r, iso), iso), iso, true));
+    startRun(s, r, ui, note);
+    sayOld();
   }
   function joinRecord(rec, hist) {
     reloadRecord();
@@ -5686,5 +5833,6 @@
     'The game is fully playable, but reloading or closing the tab starts over. Use Export backup (Menu, Run and backup) to keep your progress.');
   else if (url.warnings.length) showSaveNotice('url', url.warnings.join(' '));
   if (store.isAvailable()) { reloadHistory(); reloadRecord(); }
+  readSaved(); earnOld();
   showStart(); // 17.1: every page load starts on the start screen, with or without a save
 })();

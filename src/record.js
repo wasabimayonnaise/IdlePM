@@ -18,10 +18,13 @@
 //   { id, project, year, length, kept, pm, got: { kind: { value: ISO date } } }: for each kind the best value reached and when,
 //   replaced only by a higher one. No kind knows a target, so a target can change later.
 //   Kinds: built, day, risky, clean, bank, reach, robots, golden, sCards, slots (1: every perk slot filled), lit, boards, and
-//   used:<ability id> (1); move (26.1): as in a row.
+//   used:<ability id> (1); move (26.1): as in a row; and, for the totals of a year that is never finished (27.0): won (Risky rolls),
+//   beaten (Escalations), caught (Reworks), hand (clicks by hand), spent (bonus passings).
 //
 // PMs (26.0): pms: { <PM id>: { at: ISO date, told: where its unlock was mentioned } } for each PM whose target was reached (most,
 // unlock). It stays for good, whatever is found out about the rows later. Left out while there is none.
+// Achievements (27.0): ach: { <id>: { at, told, old } }, kept the same way (achievements.js works them out). old: it was found in an older
+// record and not said yet; all of those are said together, in one message, and never in a report.
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
   const api = isNode ? factory(require('./stats.js'), require('./projects.js'), require('./pms.js')) : factory(root.IdlePM.stats, root.IdlePM.projects, root.IdlePM.pms);
@@ -34,7 +37,13 @@
   const isObj = function (v) { return !!v && typeof v === 'object' && !Array.isArray(v); };
   const num = function (v) { return typeof v === 'number' && isFinite(v) ? v : NT; };
   const known = function (v) { return typeof v === 'number'; };
-  const withPms = function (rec, pms) { if (pms && Object.keys(pms).length) rec.pms = pms; return rec; };
+  // The record with some of its parts changed. What was written down for good is left out while it is empty.
+  const GIVEN = ['pms', 'ach'];
+  function change(rec, o) {
+    const out = { rows: o.rows || rec.rows, moments: o.moments || rec.moments };
+    GIVEN.forEach(function (k) { const v = o[k] || rec[k]; if (v && Object.keys(v).length) out[k] = v; });
+    return out;
+  }
   const empty = function () { return { rows: [], moments: [] }; };
 
   // ---------- rows ----------
@@ -94,14 +103,21 @@
 
   // ---------- moments ----------
   // What this year has reached so far: { kind: value }. Only what this game can prove, and never compared with a target.
-  function reached(state, tree) {
+  // rough: clicks by hand in steps of ROUGH, so a running week's checkpoints don't write the record again for every click.
+  const ROUGH = 25;
+  function reached(state, tree, rough) {
     const st = state.stats || {}, f = isObj(st.feats) ? st.feats : null, out = {};
     const put = function (k, n) { if (n > 0) out[k] = n; };
     if (f) {
       BEST.concat('golden').forEach(function (k) { put(k, f[k]); });
       put('move', f.move);
       f.used.forEach(function (id) { out['used:' + id] = 1; });
+      put('spent', f.spent);
     }
+    const hand = isObj(st.input) ? st.input.mouse + st.input.keyboard : 0, sp = state.special && state.special.count;
+    put('hand', rough ? hand - hand % ROUGH : hand);
+    put('won', (state.issueLog || []).filter(function (x) { return x.outcome.kind === 'risky' && x.outcome.success; }).length);
+    if (sp) { put('beaten', sp.cleared); put('caught', sp.kept); }
     if (Array.isArray(st.perks)) put('sCards', st.perks.filter(tookS).length);
     if (state.equipped.length >= state.config.maxPermanentPerks) out.slots = 1;
     if (state.tree && tree) {
@@ -130,7 +146,7 @@
     if (run.kept) m.kept = true;
     const list = rec.moments.slice();
     if (at >= 0) list[at] = m; else list.push(m);
-    return withPms({ rows: rec.rows, moments: list }, rec.pms);
+    return change(rec, { moments: list });
   }
   // The higher value of each kind, with its date; the earlier date when both are the same.
   function joinMoments(a, b) {
@@ -157,17 +173,18 @@
       return changed ? out : list;
     };
     const rows = join(rec.rows, other.rows, fill), moments = join(rec.moments, other.moments, joinMoments);
-    const pms = joinPms(rec.pms, other.pms);
-    return rows === rec.rows && moments === rec.moments && pms === rec.pms ? rec : withPms({ rows: rows, moments: moments }, pms);
+    const pms = joinGiven(rec.pms, other.pms), ach = joinGiven(rec.ach, other.ach);
+    return rows === rec.rows && moments === rec.moments && pms === rec.pms && ach === rec.ach ? rec : change(rec, { rows: rows, moments: moments, pms: pms, ach: ach });
   }
-  // An unlock keeps its earliest date, and once it was mentioned anywhere it is not mentioned again.
-  function joinPms(a, b) {
+  // An unlock or an achievement keeps its earliest date, and once it was mentioned anywhere it is not mentioned again.
+  function joinGiven(a, b) {
     const out = Object.assign({}, a);
     let changed = false;
     Object.keys(b || {}).forEach(function (id) {
       const x = out[id], y = b[id], z = !x ? y : { at: at(y.at) < at(x.at) ? y.at : x.at };
       if (x && (x.told || y.told)) z.told = x.told || y.told;
-      if (!x || z.at !== x.at || z.told !== x.told) { out[id] = z; changed = true; }
+      else if (x && x.old && y.old) z.old = true;
+      if (!x || z.at !== x.at || z.told !== x.told || z.old !== x.old) { out[id] = z; changed = true; }
     });
     return changed ? out : a;
   }
@@ -204,8 +221,9 @@
     Object.keys(m.got).forEach(function (k) { const n = high(m.got[k]), key = Object.keys(m.got[k]).find(function (x) { return Number(x) === n; }); got[k] = {}; got[k][key] = m.got[k][key]; });
     return Object.assign({}, m, { got: got });
   }
-  function section(rec) { return withPms({ format: FORMAT, version: VERSION, rows: rec.rows.slice(), moments: rec.moments.slice() }, rec.pms); }
-  const validPm = function (id, x) { return !!PMS.get(id) && isObj(x) && isDate(x.at) && (x.told === undefined || typeof x.told === 'string'); };
+  function section(rec) { return Object.assign({ format: FORMAT, version: VERSION }, change(rec, { rows: rec.rows.slice(), moments: rec.moments.slice() })); }
+  const given = function (x) { return isObj(x) && isDate(x.at) && (x.told === undefined || typeof x.told === 'string') && (x.old === undefined || x.old === true); };
+  const VALID = { pms: function (id, x) { return !!PMS.get(id) && given(x); }, ach: function (id, x) { return isId(id) && given(x); } }; // an achievement this version doesn't know is kept
   // From storage or a backup. Damaged rows are skipped and counted, never guessed at.
   function parse(s) {
     if (s === undefined || s === null) return { ok: true, present: false, record: empty(), skipped: 0 };
@@ -214,10 +232,14 @@
     if (!Number.isInteger(s.version) || s.version > VERSION) return bad('the permanent record was made by a newer version of Idle PM');
     let skipped = 0;
     const good = function (list, valid) { const seen = new Set(); return list.filter(function (x) { const ok = valid(x) && !seen.has(x.id); if (ok) seen.add(x.id); else skipped++; return ok; }); };
-    const rec = { rows: good(s.rows, validRow), moments: good(s.moments, validMoments).map(highest) }, pms = {};
-    if (s.pms !== undefined) { if (!isObj(s.pms)) skipped++; else Object.keys(s.pms).forEach(function (id) { if (validPm(id, s.pms[id])) pms[id] = s.pms[id]; else skipped++; }); }
-    withPms(rec, pms);
-    return { ok: !skipped, present: true, record: rec, skipped: skipped, reason: skipped ? skipped + (skipped === 1 ? ' entry' : ' entries') + ' of the permanent record ' + (skipped === 1 ? 'was' : 'were') + ' damaged and skipped' : null };
+    const rec = { rows: good(s.rows, validRow), moments: good(s.moments, validMoments).map(highest) }, extra = {};
+    GIVEN.forEach(function (k) {
+      if (s[k] === undefined) return;
+      if (!isObj(s[k])) { skipped++; return; }
+      extra[k] = {};
+      Object.keys(s[k]).forEach(function (id) { if (VALID[k](id, s[k][id])) extra[k][id] = s[k][id]; else skipped++; });
+    });
+    return { ok: !skipped, present: true, record: change(rec, extra), skipped: skipped, reason: skipped ? skipped + (skipped === 1 ? ' entry' : ' entries') + ' of the permanent record ' + (skipped === 1 ? 'was' : 'were') + ' damaged and skipped' : null };
   }
   // Stored text. If any of it is damaged, the raw text goes to keepDamaged first, so it can still be exported.
   function load(text, keepDamaged, nowIso) {
@@ -232,7 +254,8 @@
   // A missed year ends its Project. Whatever is played in it after that (from an older backup) stays in the record but proves
   // nothing here: no completion, no best result. What was passed before the miss stays, so a completed Project stays completed.
   // It goes by when things happened, not by the order in which records and backups were joined.
-  // -> [{ row, years }] for the rows that prove something: the years in a row passed by then (a later year proves the ones before it).
+  // -> [{ row, years, at, passed }] for the rows that prove something: the years in a row passed by then (a later year proves the
+  // ones before it), when (ms), and whether it was this year's being passed that proved it.
   function proves(rows) {
     const misses = rows.filter(function (r) { return missedAt(r) < Infinity; });
     // The first year that was missed before it was ever passed: neither it nor any later year can count.
@@ -241,10 +264,16 @@
     const out = [];
     rows.forEach(function (r) {
       const p = passedAt(r), m = missedAt(r);
-      if (p < Infinity && r.year < wall && free(p, r.year)) out.push({ row: r, years: r.year });
-      else if (m < Infinity && r.year <= wall && free(m, r.year)) out.push({ row: r, years: r.year - 1 });
+      if (p < Infinity && r.year < wall && free(p, r.year)) out.push({ row: r, years: r.year, at: p, passed: true });
+      else if (m < Infinity && r.year <= wall && free(m, r.year)) out.push({ row: r, years: r.year - 1, at: m, passed: false });
     });
     return out;
+  }
+  // The same for every Project of the record: [{ id, rows, proof }].
+  function projects(rec) {
+    const by = new Map();
+    rec.rows.forEach(function (r) { if (by.has(r.project)) by.get(r.project).push(r); else by.set(r.project, [r]); });
+    return Array.from(by, function (x) { return { id: x[0], rows: x[1], proof: proves(x[1]) }; });
   }
   const mostYears = function (list) { return list.reduce(function (n, x) { return Math.max(n, x.years); }, 0); };
   // Whether passing this year of a Project does not count, because the Project had already ended with a missed year.
@@ -274,11 +303,8 @@
   function most(rec, kind) {
     const list = [0];
     const put = function (v) { if (known(v)) list.push(v); };
-    if (kind === 'years') {
-      const by = new Map();
-      rec.rows.forEach(function (r) { by.set(r.project, (by.get(r.project) || []).concat([r])); });
-      by.forEach(function (rows) { put(mostYears(proves(rows))); });
-    } else if (kind === 'safe') rec.rows.forEach(function (r) { if (r.won) put(r.issues.safe); });
+    if (kind === 'years') projects(rec).forEach(function (p) { put(mostYears(p.proof)); });
+    else if (kind === 'safe') rec.rows.forEach(function (r) { if (r.won) put(r.issues.safe); });
     else {
       rec.moments.forEach(function (m) { if (m.got[kind]) put(high(m.got[kind])); });
       rec.rows.forEach(function (r) {
@@ -302,7 +328,7 @@
     const pms = Object.assign({}, rec.pms);
     let fresh = false;
     PMS.LIST.forEach(function (p) { if (p.unlock && !pms[p.id] && unlock(rec, p.id).open) { pms[p.id] = { at: iso }; fresh = true; } });
-    return fresh ? withPms({ rows: rec.rows, moments: rec.moments }, pms) : rec;
+    return fresh ? change(rec, { pms: pms }) : rec;
   }
   // The unlocks to mention at `where` (one week report or one year's result): those never mentioned, and those mentioned there.
   function news(rec, where) { return PMS.LIST.filter(function (p) { const x = rec.pms && rec.pms[p.id]; return !!x && (!x.told || x.told === where); }).map(function (p) { return p.id; }); }
@@ -310,9 +336,9 @@
     const ids = news(rec, where).filter(function (id) { return !rec.pms[id].told; }), pms = Object.assign({}, rec.pms);
     if (!ids.length) return rec;
     ids.forEach(function (id) { pms[id] = { at: pms[id].at, told: where }; });
-    return withPms({ rows: rec.rows, moments: rec.moments }, pms);
+    return change(rec, { pms: pms });
   }
 
   return { FORMAT: FORMAT, VERSION: VERSION, NOT_TRACKED: NT, empty: empty, row: row, has: has, add: add, wants: wants, reached: reached, note: note, merge: merge, fromHistory: fromHistory,
-    section: section, parse: parse, load: load, spoiled: spoiled, best: best, most: most, unlock: unlock, unlocks: unlocks, news: news, told: told };
+    change: change, projects: projects, high: high, section: section, parse: parse, load: load, spoiled: spoiled, best: best, most: most, unlock: unlock, unlocks: unlocks, news: news, told: told };
 });

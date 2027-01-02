@@ -11,6 +11,8 @@ const fileUrl = (name, query) => pathToFileURL(path.join(ROOT, name)).href + (qu
 const STAGES = ['stage-ce', 'stage-design', 'stage-permit', 'stage-construction', 'stage-activation', 'stage-cleared'];
 
 // ---------- in-page helpers (run inside the page; they may not use outside variables) ----------
+// 27.0: what an older record had already earned is said once, in a popup. Flows about something else close it (not with g.keepOld).
+function pageCloseOld() { const b = document.querySelector('[data-test="ach-old-close"]'); if (b) b.click(); return !!b; }
 function pageStatus() {
   const s = window.idlePMState, d = document.querySelector('[data-test="dialog"]');
   return { loaded: !!s, phase: s && s.phase, week: s && s.week, paused: s && s.paused, issue: !!(s && s.issue), simMs: s && s.simMs,
@@ -71,7 +73,7 @@ function pageFrame() {
 function pageScroll() {
   const b = document.querySelector('[data-test="popup-body"]');
   if (!b) return null;
-  const allowed = '.report-panel, .tab-sizer, [data-test="stats-panel"], [data-test="history-panel"], #menu-panel';
+  const allowed = '.report-panel, .tab-sizer, [data-test="stats-panel"], [data-test="history-panel"], [data-test="ach-panel"], #menu-panel';
   const over = [];
   if (b.scrollWidth > b.clientWidth + 1) over.push('popup-body scrolls sideways ' + b.scrollWidth + '>' + b.clientWidth);
   b.querySelectorAll(".report-panel").forEach(function (e) { if (e.scrollWidth > e.clientWidth + 1) over.push('report-stack scrolls sideways'); });
@@ -87,7 +89,7 @@ function pageScroll() {
 // then its body scrolls. The tabbed screens (Menu, Stats, history) keep a fixed frame: 880 x 620 on the desktop, the
 // screen's width by the screen less 40px on a phone.
 const CHECKED = ['1440x900', '390x844', '360x800', '375x667', '430x932', '612x1300', '744x1133'];
-const FIXED = ['menu', 'stats', 'history'];
+const FIXED = ['menu', 'stats', 'history', 'achievements'];
 function frameRule(f) {
   const phone = f.vw <= 760, maxH = phone ? f.vh - 40 : f.vh - 24;
   const problems = [];
@@ -254,6 +256,8 @@ class Game {
       if (this.touch) await this.page.tap(p.x, p.y); else await this.page.click(p.x, p.y);
     }
     await this.waitFor(() => document.getElementById('start').dataset.intro === 'done', [], 5000, 'the start screen\'s intro done');
+    if (this.keepOld) return;
+    await this.run(pageCloseOld);
     // Firefox, for some 40 ms after a reload that restores a scrolled page, finds nothing under the pointer there.
     await this.waitFor(() => { const a = document.elementFromPoint(innerWidth / 2, innerHeight / 2); return !!a && !!a.closest('#start'); }, [], 2000, 'the start screen under the pointer');
   }
@@ -272,7 +276,8 @@ class Game {
   // except the tech tree and the Abilities picker, which share a larger frame since Build 15.0 (treeFrame).
   async waitScreen(screen, timeout) {
     await this.pressedPast(screen);
-    await this.waitFor((s) => { const d = document.querySelector('[data-test="dialog"]'); return (d && d.getAttribute('data-test-screen')) === s; }, [screen], timeout, 'popup "' + screen + '"');
+    if (!this.keepOld && screen !== 'ach-old') await this.run(pageCloseOld);
+    await this.waitFor((s, keep) => { const d = document.querySelector('[data-test="dialog"]'), at = d && d.getAttribute('data-test-screen'); if (at === 'ach-old' && at !== s && !keep) document.querySelector('[data-test="ach-old-close"]').click(); return at === s; }, [screen, !!this.keepOld], timeout, 'popup "' + screen + '"');
     const f = await this.run(pageFrame), vp = f.vw + 'x' + f.vh, tree = screen === 'tree' || screen === 'tree-abilities';
     if (tree && f.vw > 760) { const want = treeFrame(f.vw, f.vh); if (f.size !== want) throw new Error('popup "' + screen + '" frame is ' + f.size + ' at ' + vp + ', not ' + want); }
     else if (!tree && CHECKED.indexOf(vp) >= 0) {
@@ -336,6 +341,7 @@ class Game {
   }
   async waitNoScreen(timeout) {
     await this.pressedPast(null);
+    if (!this.keepOld) await this.run(pageCloseOld);
     return this.waitFor(() => !document.querySelector('[data-test="dialog"]').hasAttribute('data-test-screen') && (document.getElementById('start').hidden || document.getElementById('start').classList.contains('st-off')), [], timeout, 'no popup');
   }
   count(hook, within) { return this.run((h, w) => { const r = w ? document.querySelector('[data-test="' + w + '"]') : document; return r ? r.querySelectorAll('[data-test="' + h + '"]').length : 0; }, hook, within || null); }
@@ -7353,7 +7359,7 @@ flows['start-menu-import'] = async function (env) {
     await g.page.mobileViewport(w, h); await sleep(400);
     await abShot(env, g, saved, 'phone' + w + '-start');
     const f = await g.run(pageStartFit);
-    env.check(!f.bad.length && !f.wide && f.row.join() === 'Stats,History' && f.end && f.room[0] >= 3 && f.room[1] >= 3 && (w < 390 || !f.scrolls), w + ' x ' + h + ': Menu in sight, the tagline has room, Last run whole at the end of the scroll, nothing cut or shrunk' + (w < 390 ? '' : ', no scrolling') + ' ' + JSON.stringify(f));
+    env.check(!f.bad.length && !f.wide && f.row.join() === 'Stats,History,Achievements' && f.end && f.room[0] >= 3 && f.room[1] >= 3 && (w < 390 || !f.scrolls), w + ' x ' + h + ': Menu in sight, the tagline has room, Last run whole at the end of the scroll, nothing cut or shrunk' + (w < 390 ? '' : ', no scrolling') + ' ' + JSON.stringify(f));
     if (f.scrolls) {
       await g.run(() => { document.querySelector('.st-phone .st-content').scrollTop = 1e6; }); await abShot(env, g, saved, 'phone' + w + '-start-end');
       await g.run(() => { document.querySelector('.st-phone .st-content').scrollTop = 0; });
@@ -8298,7 +8304,8 @@ flows['pm-unlocks'] = async function (env) {
   await g.click('pm-pick', 1, 'dialog'); await g.click('pm-choose'); await g.waitScreen('opening'); await g.choose('opening-pick', 0, 'opening-take'); await g.waitNoScreen(); await g.click('main-action');
   const said = () => g.run(() => Array.from(document.querySelectorAll('[data-test="pm-news"]'), (e) => e.textContent.trim()));
   const week = async (n) => { await g.run(() => { const s = window.idlePMState; s.schedule = {}; s.simMs = window.IdlePM.engine.weekMs(s) * .985; }); await g.playUntil(() => /draft|week-ready/.test(document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') || ''), [], { label: 'report ' + n }); };
-  await week(1); let t = await said(); env.check(t.length === 1 && /New PM: Gordon/.test(t[0]), 'the next week report says it: ' + t.join(' | '));
+  await g.run(() => { window.idlePMState.stats.feats.built = 14; });
+  await week(1); let t = await said(); env.check(t.length === 1 && /New PM: Hank\..*Achievement earned: Boots On\./.test(t[0]), 'the next week report says a new one with its achievement, and not Gordon, who was in the message about the old record: ' + t.join(' | '));
   if ((await g.status()).screen === 'draft') { await g.choose('draft-pick', 0, 'draft-take'); await g.waitScreen('week-ready'); } await g.click('report-start'); await g.waitNoScreen(); await week(2); t = await said(); env.check(!t.length, 'and the one after does not');
   env.check(!g.page.errors.length, 'no page errors ' + g.page.errors.join(' | '));
 };
@@ -8599,7 +8606,95 @@ async function specialNumbers(env, w, h) {
 }
 for (const [w, h] of [[320, 640], [390, 844], [1101, 800], [1440, 900]]) flows['special-numbers-' + w] = (env) => specialNumbers(env, w, h);
 
-const DEFAULT_ORDER = ['pm-rosalind-320', 'pm-rosalind-1440', 'tree-favorites-320', 'tree-favorites-b-320', 'tree-favorites-390', 'tree-favorites-b-390', 'tree-favorites-1280', 'tree-favorites-b-1280', 'tree-favorites-1920', 'tree-favorites-b-1920', 'tree-favorite-look', 'pm-replaced', 'pm-stamps-passed', 'pm-stamps-missed', 'pm-stamps-complete', 'pm-coin-320', 'pm-coin-390', 'pm-coin-1440', 'pm-peg-320', 'pm-peg-1440', 'pm-seven-390', 'pm-seven-1440', 'special-numbers-320', 'special-numbers-390', 'special-numbers-1101', 'special-numbers-1440', 'pm-choose', 'pm-unlocks', 'pm-board', 'pm-monday', 'pm-clicks-1440', 'pm-clicks-1101', 'pm-clicks-390', 'pm-clicks-320', 'pm-hand', 'pm-results', 'pm-size-320', 'pm-size-390', 'pm-size-800', 'pm-size-1101', 'pm-size-1280', 'pm-size-1300', 'pm-size-1440', 'project-lengths', 'project-keys', 'project-replace', 'project-complete', 'project-missed', 'project-ended-before', 'project-old-save', 'project-backup', 'project-size-320', 'project-size-390', 'project-size-1440', 'ability-freeze', 'ability-skip', 'ability-low-motion', 'ability-effects-1', 'ability-effects-2', 'ability-effects-3', 'phone-ability-effects-1', 'phone-ability-effects-2', 'phone-ability-effects-3', 'phone-second-look-text', 'tree-ability-outline', 'unit-tests', 'load', 'new-run', 'follow-up', 'press-counts', 'phone-press-counts-320', 'phone-press-counts-375', 'phone-press-counts-390', 'phone-press-counts-412', 'job-tiles-1440', 'job-tiles-1366', 'job-tiles-1101', 'job-tiles-800', 'job-tiles-320', 'job-tiles-375', 'job-tiles-390', 'job-tiles-412', 'job-escalation-1440', 'job-golden-1440', 'job-escalation-1101', 'job-golden-1101', 'job-escalation-320', 'job-golden-320', 'job-escalation-375', 'job-golden-375', 'job-escalation-390', 'job-golden-390', 'job-escalation-412', 'job-golden-412', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'queue-fit', 'many-slots', 'save-week-close', 'save-19-year', 'save-20-year', 'year2-board', 'intake-pad', 'intake-pad-phone', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-rings-1440', 'tree-rings-390', 'tree-split', 'tree-split-hold', 'save-21-year', 'save-22-holding', 'save-24-abilities', 'save-24-first', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
+// ---------- 27.0: achievements ----------
+// A record as an older release left it: a completed 3-year Project, a year with Dana, and no word of achievements.
+function oldRecord(pm) {
+  const rec = recordOf([1, 2, 3].map((y) => ({ id: 'p' + y, project: 'p', year: y, length: 3, won: true })).concat([{ id: 'q', year: 1, length: 1, won: false }]));
+  if (pm) rec.rows.forEach((r) => { if (r.project === 'p') { r.pm = pm; if (pm === 'jules') r.move = 75; } });
+  rec.rows[0].best.built = 14; rec.rows[3].spent = 1234;
+  return rec;
+}
+const setRecord = async (g, rec) => { await g.goto('', { stay: true }); await g.run((t) => { localStorage.setItem('idlepm:record', t); }, JSON.stringify(rec)); await g.page.reload(); await g.waitStart(); };
+const pageAch = () => {
+  const d = document.querySelector('[data-test="dialog"]'), q = (h) => { const e = d.querySelector('[data-test="' + h + '"]'); return e ? e.textContent.trim() : null; }, rec = JSON.parse(localStorage.getItem('idlepm:record') || 'null'), f = d.querySelector('[data-test="ach-file"]');
+  return { screen: d.getAttribute('data-test-screen'), title: (document.getElementById('dlg-title') || {}).textContent, counter: q('popup-counter'), tab: (d.querySelector('[role="tab"][aria-selected="true"]') || {}).textContent, back: q('dialog-close'),
+    rows: Array.from(d.querySelectorAll('[data-test="ach"]'), (e) => ({ id: e.dataset.ach, done: e.classList.contains('done'), at: e.querySelector('[data-test="ach-progress"]').textContent, text: e.textContent })),
+    who: f && f.dataset.pm, tiles: Array.from(d.querySelectorAll('[data-test="ach-pm"]'), (e) => e.dataset.arg).join(), stars: f && f.querySelector('[data-test="pm-stars"]') ? Number(f.querySelector('[data-test="pm-stars"]').dataset.stars) : null, unlock: q('ach-unlock'), none: q('ach-none'),
+    records: f ? Object.fromEntries(Array.from(f.querySelectorAll('[data-record]'), (e) => [e.dataset.record, e.querySelector('td').textContent])) : null, focus: document.activeElement.dataset.arg || document.activeElement.getAttribute('data-test'),
+    stored: rec && rec.ach ? Object.keys(rec.ach).length : 0, untold: rec && rec.ach ? Object.values(rec.ach).filter((x) => !x.told).length : 0 };
+};
+// Nothing in the open popup (or the strip over the board) is cut off, outside the window or smaller than the design's smallest letters.
+function pageAchWhole() {
+  const bad = [], d = document.querySelector('[data-test="dialog"]'), open = d.hasAttribute('data-test-screen'), root = open ? d : document.getElementById('ach-notice'), R = (e) => e.getBoundingClientRect();
+  root.querySelectorAll(open ? '.pf-label, #dlg-title, .pf-counter, .pf-bar button, [role="tab"], .ach *, .ach-who *, .ach-lock, .ach-file th, .ach-file td, .meta, .pm-tile > b, .ach-old p' : '.toast-badge, .ach-text').forEach((e) => {
+    if (!e.getClientRects().length || e.closest('svg, .pmw') || !e.textContent.trim()) return;
+    const r = R(e), name = (e.className || e.tagName) + ' "' + e.textContent.trim().slice(0, 30) + '"';
+    if (r.left < -0.5 || r.right > innerWidth + .5) bad.push(name + ' is outside the window'); if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline') bad.push(name + ' is cut (' + e.scrollWidth + ' > ' + e.clientWidth + ')');
+    if (parseFloat(getComputedStyle(e).fontSize) < 9) bad.push(name + ' is too small');
+  });
+  if (open) { const p = d.querySelector('.tab-panel'); if (p && p.scrollWidth > p.clientWidth + 1) bad.push('the panel scrolls sideways'); } else { const n = R(root), t = R(root.querySelector('.ach-text')); if (t.top < n.top - .5 || t.bottom > n.bottom + .5 || t.right > n.right + .5) bad.push('the notice\'s text leaves it'); }
+  return bad;
+}
+flows['ach-first'] = async function (env) {
+  const g = await env.game(); g.keepOld = true; await g.page.viewport(1440, 900); await setRecord(g, oldRecord());
+  await g.waitScreen('ach-old'); let a = await g.run(pageAch); const n = Number((/earned (\d+) achievements/.exec(a.title) || [])[1]); env.check(n >= 6 && a.counter.indexOf(n + ' / 61') >= 0, 'one message with the number: ' + a.title + ', ' + a.counter);
+  env.check(/Hank/.test(await g.text('ach-old-pms')) && /Peg/.test(await g.text('ach-old-pms')), 'the PMs it unlocked are in the same message: ' + await g.text('ach-old-pms')); let b = await g.run(pageAchWhole); env.check(!b.length, 'all of it whole ' + b.join('; '));
+  await g.page.reload(); await g.waitStart(); await g.waitScreen('ach-old'); await g.click('ach-old-open'); await g.waitScreen('achievements'); a = await g.run(pageAch); env.check(a.stored === n && !a.untold && a.who === 'none' && a.back === 'Back', 'the button leads to the screen, and they are written down: ' + JSON.stringify([a.stored, a.untold, a.who]));
+  await g.click('dialog-close'); await g.waitStart(); await g.page.reload(); await g.waitStart(); await sleep(600); env.check(!(await g.status()).screen, 'a reload says nothing again'); const before = await g.run(() => localStorage.getItem('idlepm:record'));
+  // Another tab, a new Project and its first report: nothing of the old ones.
+  await g.click('start-newrun'); await g.pickLength(3); await g.waitScreen('opening'); await g.choose('opening-pick', 0, 'opening-take'); await g.waitNoScreen(); env.check(!(await g.count('ach-news')), 'nothing on the board');
+  await g.click('main-action'); await g.run(() => { const s = window.idlePMState; s.schedule = {}; s.simMs = window.IdlePM.engine.weekMs(s) * .985; }); await g.playUntil(() => /draft|week-ready/.test(document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') || ''), [], { label: 'the report' }); env.check(!(await g.run(() => Array.from(document.querySelectorAll('[data-test="pm-news"], [data-test="ach-news"]')).some((e) => /Three-Peat|Hank|Peg/.test(e.textContent)))), 'nor in the next report');
+  env.check(await g.run((t) => { const was = JSON.parse(t).ach, now = JSON.parse(localStorage.getItem('idlepm:record')).ach; return Object.keys(was).every((k) => JSON.stringify(was[k]) === JSON.stringify(now[k])); }, before), 'and none of them has changed'); noErrors(env, g);
+};
+flows['ach-import'] = async function (env) {
+  const g = await env.game(); g.keepOld = true; await g.page.viewport(1440, 900); await g.goto('', { stay: true }); const file = yearSave(projDir(g), { length: 3, year: 2, won: true, record: oldRecord() });
+  const load = async () => g.page.setFiles('[data-test="import-file"]', file); await load(); await g.waitScreen('ach-old'); await g.click('ach-old-close'); await g.waitScreen('recap'); env.check(!(await g.count('ach-news')) && !(await g.count('pm-news')), 'a backup\'s achievements are in the message, not in the result under it');
+  const n = (await g.run(pageAch)).stored; await g.page.reload(); await g.waitStart(); await sleep(500); env.check(!(await g.status()).screen, 'a reload: no message'); await load(); await g.waitScreen('confirm-import'); await g.click('confirm-replace'); await g.waitScreen('recap'); const a = await g.run(pageAch); env.check(a.stored === n && !a.untold, 'the same backup again earns and says nothing twice'); noErrors(env, g);
+};
+async function achScreen(env, w, h) {
+  const phone = w < 601, g = phone ? await env.touchGame() : await env.game(), at = ' at ' + w + 'x' + h; g.touch = phone; await (phone ? g.page.mobileViewport(w, h) : g.page.viewport(w, h));
+  const rec = oldRecord('jules'); ['a', 'b', 'c', 'd'].forEach((id) => rec.rows.push(Object.assign(JSON.parse(JSON.stringify(rec.rows[3])), { id, project: id, pm: 'jules', move: 0 }))); await setRecord(g, rec);
+  const whole = async (what) => { await sleep(150); const b = await g.run(pageAchWhole); env.check(!b.length, what + at + ': ' + b.join('; ')); };
+  await g.press('start-achievements'); await g.waitScreen('achievements'); let a = await g.run(pageAch); env.check(a.tab === 'PMs' && a.who === 'none' && a.tiles === 'none,dana,theo,jules,hank,priya,rosalind,mina,vic,gordon,peg,all' && a.records.completed === '0 of 1' && a.back === 'Back', 'No PM first, with its records: ' + JSON.stringify(a.records)); await whole('No PM');
+  for (const id of ['jules', 'dana', 'rosalind', 'all']) {
+    await g.press('ach-pm', a.tiles.split(',').indexOf(id), 'dialog'); await whole(id); const x = await g.run(pageAch);
+    if (id === 'jules') { env.check(x.stars === 3 && x.rows.every((r) => r.done && /^Earned /.test(r.at)) && x.records.completed === '1 of 5' && await g.run(() => !!document.querySelector('.ach-who.master') && !!document.querySelector('[data-arg="jules"].master')), 'three stars, a gold frame, five Projects: ' + JSON.stringify(x.records)); await pmShot(env, g, 'ach-pms-' + w); }
+    if (id === 'dana') env.check(x.stars === 0 && x.rows.length === 3 && /0 of 5/.test(x.rows[0].at) && !!x.none, 'a PM who has not played'); if (id === 'rosalind') env.check(/To unlock/.test(x.unlock) && x.rows.length === 3, 'a locked PM: how to unlock, and its achievements'); if (id === 'all') env.check(!x.rows.length && x.records.completed === '1 of 6', 'everything together: ' + x.records.completed);
+  }
+  let total = 30; for (const t of ['projects', 'board', 'build']) { await g.press('ach-tab-' + t); await whole(t); const x = await g.run(pageAch); total += x.rows.length; if (t === 'board') env.check(/Hank/.test(x.rows[0].text) && x.rows[0].done && x.rows.some((r) => / of 50/.test(r.at)), 'progress with its numbers, and the PM one unlocks'); await pmShot(env, g, 'ach-' + t + '-' + w); } env.check(total === 61, 'all 61 can be seen');
+  if (!phone) {
+    await g.click('ach-tab-pms'); await g.run(() => document.querySelector('[data-test="ach-tab-pms"]').focus()); await g.page.key('ArrowRight'); await sleep(200); env.check((await g.run(pageAch)).tab === 'Projects', 'the arrows move between the tabs'); await g.page.key('Home'); await sleep(200);
+    await g.run(() => document.querySelector('[data-test="ach-pm"][aria-checked="true"]').focus()); await g.page.key('Home'); await g.page.key('ArrowRight'); await sleep(150); a = await g.run(pageAch); env.check(a.who === 'dana' && a.focus === 'dana', 'and between the PMs: ' + a.who); await g.page.key('Escape');
+  } else await g.press('dialog-close');
+  await g.waitStart(); env.check((await g.run(() => document.activeElement.getAttribute('data-test'))) === 'start-achievements', 'Back leads to the start screen');
+  // The stars on Jules' card, and every card as high as the others.
+  await g.press('start-newrun'); await g.pickLengthOnly(1); const hs = []; for (let i = 0; i < 12; i++) { await g.press('pm-pick', i, 'dialog'); await sleep(60); hs.push(await g.run(() => document.querySelector('[data-test="pm-card"]').getBoundingClientRect().height)); const b = await g.run(pagePmWhole); env.check(!b.length, PM_TILES[i] + at + ': ' + b.join('; ')); if (PM_TILES[i] === 'jules') { env.check(await g.run(() => { const c = document.querySelector('[data-test="pm-card"]'); return c.classList.contains('master') && c.querySelector('[data-test="pm-stars"]').dataset.stars === '3'; }), 'the stars and the frame on the card'); await pmShot(env, g, 'ach-card-' + w); } } env.check(Math.max(...hs) - Math.min(...hs) < .6, 'every card as high as the tallest: ' + hs.map(Math.round).join());
+  const y = phone ? await env.touchGame() : await env.game(); y.touch = phone; await (phone ? y.page.mobileViewport(w, h) : y.page.viewport(w, h)); await y.goto('', { stay: true }); await y.page.setFiles('[data-test="import-file"]', yearSave(projDir(y), { length: 3, year: 2, won: true, pm: 'jules', record: rec })); await y.waitScreen('recap'); const b = await y.run(pagePmWhole); env.check(!b.length && await y.run(() => { const c = document.querySelector('[data-test="year-pm"]'); return c.classList.contains('master') && c.querySelector('[data-test="pm-stars"]').dataset.stars === '3'; }), 'the year\'s result has them' + at + ' ' + b.join('; ')); await pmShot(env, y, 'ach-result-' + w);
+  noErrors(env, g); noErrors(env, y);
+}
+for (const [w, h] of [[320, 640], [390, 844], [800, 900], [1280, 800], [1920, 1080]]) flows['ach-screen-' + w] = (env) => achScreen(env, w, h);
+// Earned in the middle of a week: one small notice that covers nothing, stops nothing and takes no focus; then one report says it.
+async function achNotice(env, w, h) {
+  const phone = w < 601, g = phone ? await env.touchGame() : await env.game(), at = ' at ' + w + 'x' + h; g.touch = phone; await (phone ? g.page.mobileViewport(w, h) : g.page.viewport(w, h)); await setRecord(g, { format: 'idlepm-record', version: 1, rows: [], moments: [] });
+  await startTypeSeedBy(g, '4'); await g.press('start-newrun'); await g.pickLength(3); await g.waitScreen('opening'); await g.choose('opening-pick', 0, 'opening-take'); await g.waitNoScreen(); await g.press('main-action'); await sleep(400);
+  const look = () => g.run(() => { const n = document.getElementById('ach-notice'), r = n.getBoundingClientRect(), s = window.idlePMState, hit = []; if (r.width) for (let x = r.left + 2; x < r.right; x += 6) for (let y = r.top + 2; y < r.bottom; y += 5) { n.style.visibility = 'hidden'; const e = document.elementFromPoint(x, y); n.style.visibility = ''; if (e && (e.closest('button, [role="button"], [tabindex="0"]') || (e.childNodes.length && Array.from(e.childNodes).some((t) => { if (t.nodeType !== 3 || !t.textContent.trim()) return false; const a = document.createRange(); a.selectNodeContents(t); return Array.from(a.getClientRects()).some((c) => x >= c.left && x <= c.right && y >= c.top && y <= c.bottom); })))) hit.push((e.getAttribute('data-test') || e.className || e.tagName) + ''); }
+    return { shown: r.width > 0, text: n.textContent, hit: Array.from(new Set(hit)).join(), paused: s.paused, sim: s.simMs, focus: document.activeElement.getAttribute('data-test') || document.activeElement.tagName, live: document.getElementById('ach-live').textContent, role: document.getElementById('ach-live').getAttribute('role'), board: Math.round(document.getElementById('board').getBoundingClientRect().top), in: r.left >= 0 && r.right <= innerWidth }; });
+  await g.run(() => { window.idlePMState.stats.input.mouse = 0; }); const was = await look(); env.check(!was.shown, 'nothing yet'); await g.run(() => { const f = window.idlePMState.stats.feats; f.built = 14; f.robots = 1; f.golden = 1; }); await g.waitFor(() => document.getElementById('ach-notice').getBoundingClientRect().width > 0, [], 9000, 'the notice');
+  const now = await look(); env.check(/3 achievements/.test(now.text) && /New PM: Hank/.test(now.text) && /Boots On/.test(now.live) && now.role === 'status', 'three share one notice, read out: ' + now.text + ' / ' + now.live); env.check(!now.hit && now.in && now.board === was.board, 'it covers nothing and moves nothing' + at + ': ' + now.hit + ' ' + now.board + '/' + was.board); env.check(!now.paused && now.sim > was.sim && now.focus === was.focus, 'the week goes on and the focus stays: ' + now.focus); const b = await g.run(pageAchWhole); env.check(!b.length, 'its text is whole' + at + ' ' + b.join('; ')); await pmShot(env, g, 'ach-notice-' + w);
+  await g.waitFor(() => document.getElementById('ach-notice').hidden, [], 12000, 'the notice gone'); await g.run(() => { const f = window.idlePMState.stats.feats; f.reach = 8; }); await g.waitFor(() => /Big Moment/.test(document.getElementById('ach-notice').textContent) && !document.getElementById('ach-notice').hidden, [], 9000, 'the next one'); await g.page.reload(); g.keepOld = true; await g.waitStart(); await sleep(400); env.check(!(await g.status()).screen, 'a reload says none of them again'); await g.press('start-continue'); await g.waitNoScreen(); env.check(!(await look()).shown, 'nor on the board');
+  await g.run(() => { const s = window.idlePMState; s.schedule = {}; s.simMs = window.IdlePM.engine.weekMs(s) * .985; }); if ((await g.status()).paused) await g.press('pause'); await g.playUntil(() => /draft|week-ready/.test(document.querySelector('[data-test="dialog"]').getAttribute('data-test-screen') || ''), [], { label: 'the report' });
+  const said = await g.run(() => [Array.from(document.querySelectorAll('[data-test="pm-news"]'), (e) => e.textContent), Array.from(document.querySelectorAll('[data-test="ach-news"]'), (e) => e.textContent)]); env.check(said[0].length === 1 && /New PM: Hank/.test(said[0][0]) && /Boots On/.test(said[0][0]), 'Hank and Boots On are one message: ' + said[0].join(' | ')); env.check(said[1].length === 1 && /First Robot/.test(said[1][0]) && /Pure Gold/.test(said[1][0]) && /Big Moment/.test(said[1][0]) && !/Boots On/.test(said[1][0]), 'the others are listed once: ' + said[1].join(' | ')); await pmShot(env, g, 'ach-report-' + w);
+  noErrors(env, g);
+}
+for (const [w, h] of [[320, 640], [390, 844], [800, 900], [1101, 800], [1440, 900]]) flows['ach-notice-' + w] = (env) => achNotice(env, w, h);
+// From the Menu during a year: the week waits, and Back leads to the Menu, then to the game.
+flows['ach-menu'] = async function (env) {
+  const g = await pmGame(env, 'dana', 1440, 900, 'seed=4&issueChance=0&week=600'); const sim = () => g.run(() => window.idlePMState.simMs);
+  await g.click('menu-button'); await g.waitScreen('menu'); await g.click('menu-achievements'); await g.waitScreen('achievements'); const a = await g.run(pageAch), t = await sim(); env.check(a.who === 'dana' && a.back === 'Back', 'this Project\'s PM is chosen: ' + a.who); await sleep(700); env.check(await sim() === t, 'the week waits'); await g.click('dialog-close'); await g.waitScreen('menu'); await g.click('menu-close'); await g.waitNoScreen(); await sleep(600); env.check(await sim() > t, 'and goes on');
+  await g.run(() => { const f = window.idlePMState.stats.feats; f.built = 14; f.robots = 5; }); await sleep(6500); env.check(await g.run(() => document.getElementById('ach-notice').hidden && !Object.keys(JSON.parse(localStorage.getItem('idlepm:record')).ach || {}).length), 'a game with test options earns nothing'); noErrors(env, g);
+};
+
+const DEFAULT_ORDER = ['ach-first', 'ach-import', 'ach-menu', 'ach-screen-320', 'ach-screen-390', 'ach-screen-800', 'ach-screen-1280', 'ach-screen-1920', 'ach-notice-320', 'ach-notice-390', 'ach-notice-800', 'ach-notice-1101', 'ach-notice-1440', 'pm-rosalind-320', 'pm-rosalind-1440', 'tree-favorites-320', 'tree-favorites-b-320', 'tree-favorites-390', 'tree-favorites-b-390', 'tree-favorites-1280', 'tree-favorites-b-1280', 'tree-favorites-1920', 'tree-favorites-b-1920', 'tree-favorite-look', 'pm-replaced', 'pm-stamps-passed', 'pm-stamps-missed', 'pm-stamps-complete', 'pm-coin-320', 'pm-coin-390', 'pm-coin-1440', 'pm-peg-320', 'pm-peg-1440', 'pm-seven-390', 'pm-seven-1440', 'special-numbers-320', 'special-numbers-390', 'special-numbers-1101', 'special-numbers-1440', 'pm-choose', 'pm-unlocks', 'pm-board', 'pm-monday', 'pm-clicks-1440', 'pm-clicks-1101', 'pm-clicks-390', 'pm-clicks-320', 'pm-hand', 'pm-results', 'pm-size-320', 'pm-size-390', 'pm-size-800', 'pm-size-1101', 'pm-size-1280', 'pm-size-1300', 'pm-size-1440', 'project-lengths', 'project-keys', 'project-replace', 'project-complete', 'project-missed', 'project-ended-before', 'project-old-save', 'project-backup', 'project-size-320', 'project-size-390', 'project-size-1440', 'ability-freeze', 'ability-skip', 'ability-low-motion', 'ability-effects-1', 'ability-effects-2', 'ability-effects-3', 'phone-ability-effects-1', 'phone-ability-effects-2', 'phone-ability-effects-3', 'phone-second-look-text', 'tree-ability-outline', 'unit-tests', 'load', 'new-run', 'follow-up', 'press-counts', 'phone-press-counts-320', 'phone-press-counts-375', 'phone-press-counts-390', 'phone-press-counts-412', 'job-tiles-1440', 'job-tiles-1366', 'job-tiles-1101', 'job-tiles-800', 'job-tiles-320', 'job-tiles-375', 'job-tiles-390', 'job-tiles-412', 'job-escalation-1440', 'job-golden-1440', 'job-escalation-1101', 'job-golden-1101', 'job-escalation-320', 'job-golden-320', 'job-escalation-375', 'job-golden-375', 'job-escalation-390', 'job-golden-390', 'job-escalation-412', 'job-golden-412', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'queue-fit', 'many-slots', 'save-week-close', 'save-19-year', 'save-20-year', 'year2-board', 'intake-pad', 'intake-pad-phone', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-rings-1440', 'tree-rings-390', 'tree-split', 'tree-split-hold', 'save-21-year', 'save-22-holding', 'save-24-abilities', 'save-24-first', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',
   'start-first', 'start-continue', 'start-newrun', 'start-replace', 'start-play-seed', 'start-skip', 'start-popups', 'start-menu', 'start-menu-import',
   'cut-corners', 'messages-no-push', 'one-line-labels', 'hover-and-speeds', 'step1-fixes', 'phone-step1-fixes', 'popup-scrollbar', 'special-jobs', 'special-rework', 'phone-special', 'hold-mouse', 'hold-enter', 'hold-space', 'hold-finger-390', 'hold-finger-320', 'hold-special', 'hold-numbers-1440', 'hold-numbers-1101', 'hold-numbers-390', 'hold-numbers-320', 'job-info', 'robot-outline', 'robot-spots-1440', 'robot-spots-390', 'robots-1440', 'robots-1366', 'robots-1101', 'robots-800', 'robots-390', 'robots-320', 'robots-live-1440', 'robots-live-390', 'robots-low-motion', 'phone-second-finger', 'escalation-look', 'escalation-narrow', 'escalation-pile', 'phone-escalation', 'phone-escalation-2', 'golden-look', 'golden-narrow', 'phone-golden', 'phone-golden-2', 'rework-look', 'rework-sizes', 'phone-rework', 'phone-rework-2'];
 // Opt-in (17.0 step 7; not in the default run): draft-fit (about 7 minutes; run it when card layouts change and once before a

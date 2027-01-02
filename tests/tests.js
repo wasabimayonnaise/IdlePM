@@ -3,7 +3,7 @@
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
   const PM = isNode
-    ? { config: require('../src/config.js'), scoring: require('../src/scoring.js'), engine: require('../src/engine.js'), feedback: require('../src/feedback.js'), rework: require('../src/rework.js'), sheet: require('../src/sheet.js'), save: require('../src/save.js'), stats: require('../src/stats.js'), projects: require('../src/projects.js'), record: require('../src/record.js'), abilitynumbers: require('../src/abilitynumbers.js'), pms: require('../src/pms.js'), pmart: require('../src/pmart.js'), tree: require('../src/tree.js'), history: require('../src/history.js'), statsui: require('../src/statsui.js'), start: require('../src/start.js'), robots: require('../src/robots.js') }
+    ? { config: require('../src/config.js'), scoring: require('../src/scoring.js'), engine: require('../src/engine.js'), feedback: require('../src/feedback.js'), rework: require('../src/rework.js'), sheet: require('../src/sheet.js'), save: require('../src/save.js'), stats: require('../src/stats.js'), projects: require('../src/projects.js'), record: require('../src/record.js'), achievements: require('../src/achievements.js'), abilitynumbers: require('../src/abilitynumbers.js'), pms: require('../src/pms.js'), pmart: require('../src/pmart.js'), tree: require('../src/tree.js'), history: require('../src/history.js'), statsui: require('../src/statsui.js'), start: require('../src/start.js'), robots: require('../src/robots.js') }
     : root.IdlePM;
   const AP = isNode ? require('./autoplay.js') : root.IdlePMAutoplay;
   const suite = factory(PM, AP);
@@ -2715,7 +2715,7 @@
   test('save: run metadata records the build the run started in (Build 26), kept when continued (a Build 10 run stays Build 10); older saves without it load as "unknown"', function () {
     const s = E.newRun(uiCfg(), { seed: 21, weekSeconds: 60 });
     E.pickOpening(s, 0);
-    eq(PM.save.BUILD, '26', 'current build'); eq(PM.save.VERSION, 17, 'format version');
+    eq(PM.save.BUILD, '27', 'current build'); eq(PM.save.VERSION, 17, 'format version');
     const meta = Object.assign({}, RUN_META, { build: PM.save.BUILD });
     const p = PM.save.parseSave(PM.save.stringify(PM.save.makeSave(s, meta, null, SAVE_AT)));
     eq(p.ok, true, p.reason); eq(p.envelope.version, PM.save.VERSION); eq(p.envelope.run.build, '26');
@@ -9056,6 +9056,86 @@
     eq(text(recWith([y(1, true, 5), y(2, false, 6), y(3, true, 2)]), 3), '1 of 3|true');
     // Completed first, and Year 2 missed later in a replay from an old backup: it stays completed, in every order.
     eq(orders([y(1, true, 1), y(2, true, 2), y(3, true, 3), y(2, false, 9)]).every(function (o) { return text(o.reduce(REC.add, REC.empty()), 3) === 'Completed|false'; }), true, 'completed for good');
+  });
+  // ---------- 27.0: achievements (src/achievements.js) ----------
+  const ACH = PM.achievements, has = function (rec, id) { return !!(rec.ach && rec.ach[id]); }, NOW = iso(T0 + 1e10);
+  // A row with some of its numbers changed: { 'issues.safe': 8 }.
+  const rowWith = function (id, o, won, at, more) { const r = clone(rowOf(id, o, won, at)); Object.keys(more || {}).forEach(function (k) { const p = k.split('.'); if (p[1]) r[p[0]][p[1]] = more[k]; else r[k] = more[k]; }); return r; };
+  const earnedBy = function (rows, moments) { const r = ACH.earn(REC.unlocks(recWith(rows, moments), NOW), NOW); return ACH.earned(r); };
+  const gives = function (id, rows, moments) { return earnedBy(rows, moments).indexOf(id) >= 0; };
+  const project = function (name, length, years, pm, more) { return years.map(function (won, i) { return rowWith(name + i, { length: length, projectId: name, year: i + 1, pm: pm }, won, T0 + i * 1000, more); }); };
+  const moment = function (id, pm, got) { const g = {}; Object.keys(got).forEach(function (k) { g[k] = {}; g[k][got[k]] = iso(T0); }); return { id: id, project: id, year: 1, length: 0, pm: pm || null, got: g }; };
+  const won3 = [true, true, true];
+
+  test('achievements: 61, three for each PM and 31 general ones; every one can be read, and none uses a word players must not see', function () {
+    eq(ACH.LIST.length, 61); eq(ACH.TABS.map(function (t) { return ACH.LIST.filter(function (a) { return a.tab === t[0]; }).length; }).join(), '30,10,11,10'); eq(new Set(ACH.LIST.map(function (a) { return a.id; })).size, 61);
+    PM.pms.IDS.forEach(function (id) { eq(ACH.mine(id).map(function (a) { return a.name; }).join(), 'On the Job,Trusted,Signature Move'); });
+    ACH.LIST.forEach(function (a) { assert(a.name && /\.$/.test(a.how) && a.target > 0, a.id); assert(!/\b(add work|tap|amplifier|splitter|fiber node|leg|terminator|end of line|plant map|stage|milestone credit)s?\b/i.test(a.name + ' ' + a.how), a.id + ': ' + a.how); });
+    eq(ACH.LIST.filter(function (a) { return a.unlocks; }).map(function (a) { return a.unlocks; }).sort().join(), 'gordon,hank,mina,peg,priya,rosalind,vic'); ACH.LIST.forEach(function (a) { if (a.unlocks) { const u = PM.pms.get(a.unlocks).unlock; eq(a.target, u.target); eq(a.how, u.text); } });
+    eq(earnedBy([]).length, 0, 'an empty record earns nothing');
+  });
+  test('achievements: the Projects, with a missed year ending one for good', function () {
+    eq(gives('first-close', project('p', 3, [true])), true); eq(gives('first-close', project('p', 3, [false])), false); eq(gives('signed-off', project('p', 1, [true])), true); eq(gives('signed-off', project('p', 3, [true])), false);
+    eq(gives('three-peat', project('p', 3, won3)), true); eq(gives('three-peat', project('p', 5, won3)), false); eq(gives('three-peat', project('p', 3, [true, false, true])), false, 'passed after a miss'); eq(gives('long-haul', project('p', 5, [1, 1, 1, 1, 1].map(Boolean))), true);
+    const ten = Array.from({ length: 10 }, function () { return true; }); eq(gives('still-here', project('p', 0, ten)), true); eq(gives('still-here', project('p', 0, ten.slice(1))), false); eq(gives('still-here', project('p', 1, ten)), false, 'not kept going'); eq(gives('still-here', project('p', 1, ten).map(function (r, i) { return i ? Object.assign(r, { kept: true }) : r; })), true, 'kept going: all of its years');
+    eq(gives('every-kind', project('a', 1, [true]).concat(project('b', 3, won3))), false); eq(gives('every-kind', project('a', 1, [true]).concat(project('b', 3, won3), project('c', 5, ten.slice(5)))), true); eq(gives('seen-it-all', project('p', 0, won3)), true);
+    eq(gives('flying-solo', project('p', 3, won3)), true); eq(gives('flying-solo', project('p', 3, won3, 'dana')), false);
+    const g = rowOf('x').goal; eq(gives('over-delivered', [rowWith('x', {}, true, T0, { raw: Math.ceil(g * 1.25) })]), true); eq(gives('over-delivered', [rowWith('x', {}, true, T0, { raw: Math.ceil(g * 1.25) - 1 })]), false);
+    const all = recWith([]); all.pms = {}; PM.pms.LIST.forEach(function (p) { if (p.unlock) all.pms[p.id] = { at: iso(T0) }; }); eq(has(ACH.earn(all, NOW), 'full-roster'), true); delete all.pms.peg; const nine = ACH.earn(all, NOW); eq(has(nine, 'full-roster'), false); eq(ACH.progress(nine, 'full-roster').text, '9 of 10');
+  });
+  test('achievements: three for a PM: five Projects begun and a year ended, a completed 3-year Project, and each Signature Move', function () {
+    const five = [].concat.apply([], [1, 2, 3, 4, 5].map(function (i) { return project('p' + i, 1, [i > 2], 'dana'); })); eq(gives('dana:job', five), true, 'missed ones count'); eq(gives('dana:job', five.slice(1)), false); eq(gives('theo:job', five), false);
+    eq(gives('hank:trusted', project('p', 3, won3, 'hank')), true); eq(gives('hank:trusted', project('p', 5, [1, 1, 1, 1, 1].map(Boolean), 'hank')), false, 'another length'); eq(gives('hank:trusted', project('p', 3, won3)), false);
+    const one = function (pm, won, more) { return gives(pm + ':move', [rowWith('x', { pm: pm }, won, T0, more)]); };
+    eq([one('dana', true, { monthsMet: 9 }), one('dana', true, { monthsMet: 8 }), one('dana', false, { monthsMet: 9 })].join(), 'true,false,false');
+    eq([one('theo', true, { 'clicks.hand': 200, 'clicks.held': 99, 'clicks.robots': 9999 }), one('theo', true, { 'clicks.hand': 200, 'clicks.held': 100 }), one('theo', false, { 'clicks.hand': 0, 'clicks.held': 0 }), one('theo', true, { 'clicks.hand': 1, 'clicks.held': NT25 })].join(), 'true,false,false,false');
+    const safe = { 'issues.safe': 8, 'issues.won': 0, 'issues.lost': 0, 'issues.ability': 0, 'issues.covered': 3 }; eq([one('rosalind', true, safe), one('rosalind', true, Object.assign({}, safe, { 'issues.safe': 7 })), one('rosalind', true, Object.assign({}, safe, { 'issues.won': 1 })), one('rosalind', true, Object.assign({}, safe, { 'issues.lost': 1 })), one('rosalind', true, Object.assign({}, safe, { 'issues.ability': 1 })), one('rosalind', false, safe)].join(), 'true,false,false,false,false,false');
+    [['jules', 60], ['hank', 600], ['priya', 3], ['vic', 4], ['gordon', 10000], ['peg', 3]].forEach(function (x) { eq([one(x[0], false, { move: x[1] }), one(x[0], true, { move: x[1] - 1 })].join(), 'true,false', x[0]); eq(gives(x[0] + ':move', [], [moment('m', x[0], { move: x[1] })]), true, x[0] + ', in a year that was left'); eq(gives(x[0] + ':move', [], [moment('m', null, { move: x[1] })]), false); });
+    eq([one('mina', false, { 'best.day': 8 }), one('mina', true, { 'best.day': 7 }), gives('mina:move', [], [moment('m', 'mina', { day: 8 })])].join(), 'true,false,true');
+  });
+  test('achievements: on the board and building up, in ended years and in years that were left', function () {
+    const row = function (more, won) { return [rowWith('x', {}, won !== false, T0, more)]; };
+    eq([gives('boots-on', row({ 'best.built': 14 })), gives('clean-month', row({ 'best.clean': 1 })), gives('by-the-book', row({ 'issues.safe': 8 })), gives('by-the-book', row({ 'issues.safe': 8 }, false)), gives('hot-streak', row({ 'best.risky': 3 })), gives('big-night', row({ 'best.day': 6 })), gives('rainy-day-fund', row({ bankEnd: 10000 }))].join(), 'true,true,true,false,true,true,true');
+    eq([gives('nothing-escapes', row({ 'escalations.met': 4, 'escalations.beaten': 4 }, false)), gives('nothing-escapes', row({ 'escalations.met': 4, 'escalations.beaten': 3 })), gives('nothing-escapes', row({ 'escalations.met': 0, 'escalations.beaten': 0 }))].join(), 'true,false,false');
+    // Totals: an ended year's row and a left year's moments together, and a year that has both only once.
+    const two = function (n) { return [[rowWith('a', {}, true, T0, { 'issues.won': 30, 'escalations.beaten': 15, 'reworks.caught': 6, 'clicks.hand': 3000, spent: 60000 })], [moment('a', null, { won: 30, beaten: 15, caught: 6, hand: 3000, spent: 60000 }), moment('b', null, n)]]; };
+    const ids = ['rubber-stamped', 'boss-level', 'rest-in-peace', 'persistent', 'big-spender'], full = two({ won: 20, beaten: 10, caught: 4, hand: 2000, spent: 40000 }), less = two({ won: 19, beaten: 9, caught: 3, hand: 1999, spent: 39999 }); ids.forEach(function (id) { eq(gives(id, full[0], full[1]), true, id); eq(gives(id, less[0], less[1]), false, id); });
+    const all = PM.engine.abilities.LIST.map(function (a) { return a.id; }); eq(all.length, 15); const m = {}; all.slice(7).forEach(function (id) { m['used:' + id] = 1; }); eq(gives('full-toolbox', row({ used: all.slice(0, 7) }), [moment('b', null, m)]), true); eq(gives('full-toolbox', row({ used: all.slice(0, 6) }), [moment('b', null, m)]), false);
+    eq([gives('first-robot', [], [moment('b', null, { robots: 1 })]), gives('robot-parade', [], [moment('b', null, { robots: 4 })]), gives('robot-parade', [], [moment('b', null, { robots: 5 })]), gives('big-moment', [], [moment('b', null, { reach: 8 })]), gives('full-hand', [], [moment('b', null, { slots: 1 })]), gives('full-hand', row({ perks: 6 })), gives('full-hand', row({ perks: 5 })), gives('s-tier', [], [moment('b', null, { sCards: 1 })]), gives('lit-up', row({ 'boards.lit': 1 })), gives('fully-built', row({ 'boards.built': 4 })), gives('fully-built', [], [moment('b', null, { boards: 5 })]), gives('pure-gold', row({ 'golden.full': 1 }))].join(), 'true,false,true,true,true,true,false,true,true,false,true,true');
+  });
+  test('achievements: what can\'t be proved is not tracked, never zero and never earned', function () {
+    const nt = rowWith('a', { pm: 'dana' }, true, T0, { monthsMet: NT25, spent: NT25, used: NT25, 'issues.won': NT25, 'clicks.hand': NT25, 'escalations.met': NT25, 'escalations.beaten': NT25 }), r = recWith([nt]), t = function (rec, id) { return ACH.progress(rec, id).text; };
+    eq(['dana:move', 'big-spender', 'full-toolbox', 'rubber-stamped', 'persistent', 'nothing-escapes'].map(function (id) { return t(r, id); }).join(), Array.from({ length: 6 }, function () { return 'Not tracked'; }).join()); eq(ACH.earned(ACH.earn(r, NOW)).filter(function (id) { return /spender|toolbox|persistent|escapes/.test(id); }).length, 0);
+    eq(t(recWith([nt, rowWith('b', {}, true, T0, { 'issues.won': 7 })]), 'rubber-stamped'), '7 of 50 · some years not tracked'); eq(t(recWith([]), 'rubber-stamped'), '0 of 50');
+    eq(t(recWith([rowWith('a', { pm: 'jules' }, true, T0, { move: 0 })]), 'jules:move'), 'Not tracked', 'a streak nobody counted yet'); eq(t(recWith([rowWith('a', { pm: 'jules' }, true, T0, { move: 41 })]), 'jules:move'), '41 of 60 seconds'); eq(t(recWith([rowWith('a', { pm: 'theo' }, true, T0, { 'clicks.hand': 400, 'clicks.held': 12 })]), 'theo:move'), 'Fewest in a passed year: 412');
+    const s = ACH.records(r, 'dana').find(function (x) { return x.key === 'won'; }); eq(s.value, NT25); eq(s.skipped, 1);
+  });
+  test('achievements: once earned it stays with its first date, whatever happens to rows, targets or backups', function () {
+    const rows = project('p', 3, won3), a = ACH.earn(recWith(rows), NOW); eq(a.ach['three-peat'].at, iso(T0 + 2000), 'the day the third year ended, not today'); eq(a.ach['first-close'].at, iso(T0)); eq(ACH.earn(a, iso(T0 + 2e10)), a, 'again: the same record');
+    const lost = { rows: [], moments: [], ach: a.ach }; eq(ACH.progress(lost, 'three-peat').earned, iso(T0 + 2000), 'without the rows'); eq(ACH.earn(lost, NOW), lost);
+    const early = { rows: [], moments: [], ach: { 'three-peat': { at: iso(T0 - 5000), told: 'x' }, 'something-newer': { at: iso(T0) } } };
+    [REC.merge(a, early), REC.merge(early, a)].forEach(function (m) { eq(m.ach['three-peat'].at, iso(T0 - 5000)); eq(m.ach['three-peat'].told, 'x'); eq(!!m.ach['something-newer'], true, 'one this version does not know is kept'); eq(REC.merge(m, a), m); eq(REC.merge(m, early), m); });
+    const p = REC.parse(JSON.parse(JSON.stringify(REC.section(a)))); eq(p.ok, true, p.reason); eq(JSON.stringify(p.record), JSON.stringify(a)); const bad = JSON.parse(JSON.stringify(REC.section(a))); bad.ach['three-peat'].at = 'x'; eq(REC.parse(bad).skipped, 1); eq(REC.parse(bad).record.rows.length, 3); bad.ach = []; eq(REC.parse(bad).skipped, 1);
+    eq(REC.section(recWith(rows)).ach, undefined, 'an older record has none'); eq(JSON.stringify(Object.keys(REC.section(REC.empty()))), '["format","version","rows","moments"]');
+    // Every other change of the record carries it along.
+    eq(REC.note(a, runOf('n'), 1, { risky: 1 }, NOW).ach, a.ach); const u = clone(a); u.pms = { hank: { at: iso(T0) } }; eq(JSON.stringify(REC.told(u, 'w').ach), JSON.stringify(a.ach)); eq(JSON.stringify(REC.add(a, rowOf('z')).ach), JSON.stringify(a.ach));
+  });
+  test('achievements: an older record says all of it in one message; later ones are listed in one report; a PM and its achievement go together', function () {
+    const old = ACH.earn(REC.unlocks(recWith(project('p', 3, won3)), NOW), NOW, true), ids = ACH.waiting(old); eq(ids.indexOf('three-peat') >= 0 && ids.indexOf('seen-it-all') >= 0, true); eq(ACH.news(old, 'w1').length, 0, 'never in a report'); eq(REC.news(old, 'w1').join(), 'peg');
+    const said = ACH.told(old, ids, 'message'); eq(ACH.waiting(said).length, 0); eq(REC.news(said, 'w1').length, 0, 'Peg was said with Seen It All'); eq(ACH.told(said, ids, 'again'), said); eq(said.ach['three-peat'].old, undefined);
+    const live = ACH.earn(REC.unlocks(REC.note(said, runOf('n'), 1, { built: 14, sCards: 1 }, NOW), NOW), NOW); eq(ACH.untold(live).join(), 'boots-on,s-tier'); eq(ACH.news(live, 'w2').join(), 'boots-on,s-tier'); const t2 = ACH.told(live, ACH.news(live, 'w2'), 'w2'); eq(ACH.news(t2, 'w2').join(), 'boots-on,s-tier', 'the same report drawn again'); eq(ACH.news(t2, 'w3').length, 0); eq(REC.news(t2, 'w3').length, 0);
+    // A backup from before the message, and one from before 27.0, joined back: nothing to say again.
+    [old, recWith(project('p', 3, won3))].forEach(function (b) { [REC.merge(t2, b), REC.merge(b, t2)].forEach(function (m) { const e = ACH.earn(REC.unlocks(m, NOW), NOW, true); eq(ACH.waiting(e).length + ACH.untold(e).length, 0); eq(ACH.earned(e).length, ACH.earned(t2).length); }); });
+    eq(has(ACH.earn({ rows: [], moments: [], pms: { hank: { at: iso(T0), told: 'x' } } }, NOW), 'boots-on'), true, 'a PM that is unlocked has its achievement, whatever the target is now');
+  });
+  test('achievements: a year with test options earns nothing; a left year counts its clicks, rolls, Escalations, Reworks and spending', function () {
+    const s = E.newRun(PM.config, { seed: 7 }); s.stats.input.mouse = 130; s.stats.input.keyboard = 7; s.stats.feats.spent = 900; s.special.count.cleared = 2; s.special.count.kept = 1; s.issueLog.push({ outcome: { kind: 'risky', success: true } }, { outcome: { kind: 'risky', success: false } }, { outcome: { kind: 'safe' } });
+    const g = REC.reached(s, PM.tree); eq([g.hand, g.spent, g.beaten, g.caught, g.won].join(), '137,900,2,1,1'); eq(REC.reached(s, PM.tree, true).hand, 125, 'an ordinary checkpoint counts in steps'); eq(REC.note(REC.empty(), runOf('z', { custom: true }), 1, g, NOW).moments.length, 0);
+    const r = REC.note(REC.empty(), runOf('z'), 1, g, NOW); eq(ACH.progress(r, 'persistent').value, 137); eq(REC.parse(JSON.parse(JSON.stringify(REC.section(r)))).ok, true);
+  });
+  test('achievements: the records of each PM, of No PM and of all together', function () {
+    const rec = recWith(project('a', 3, won3, 'dana').concat(project('b', 1, [false]), project('c', 0, [true, false], 'dana'))), of = function (who) { const o = {}; ACH.records(rec, who).forEach(function (x) { o[x.key] = x.of === null ? x.value : x.value + '/' + x.of; }); return o; };
+    const d = of('dana'), n = of('none'), all = of('all'); eq([d.completed, d.passed, d.run].join(), '1/2,4/5,3'); eq([n.completed, n.passed, n.run].join(), '0/1,0/1,0'); eq([all.completed, all.passed, all.run].join(), '1/3,4/6,3'); eq(all.raw, rec.rows.reduce(function (x, r) { return x + r.raw; }, 0)); eq(ACH.records(rec, 'theo').length, 0); eq(ACH.stars(ACH.earn(rec, NOW), 'dana').join(), 'false,true,' + (rec.rows[0].monthsMet >= 9));
   });
   test('record: damaged data is set aside and what can be read is kept; a newer version is refused whole', function () {
     const kept = [], keep = function (t) { kept.push(JSON.parse(t)); }, good = REC.section(recWith([rowOf('a'), rowOf('b')])); let r = REC.load(JSON.stringify(good), keep, iso(T0)); eq(r.ok, true); eq(kept.length, 0); eq(REC.load(null, keep, iso(T0)).present, false); eq(kept.length, 0);

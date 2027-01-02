@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   same-as-26:
-    name: Unit tests, saves, games against 26.0 (${{ matrix.part }})
+    name: Unit tests, saves, games against 26.1 (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:

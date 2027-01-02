@@ -120,22 +120,24 @@ Permanent, across all Projects. Looks only, never power. Progress is recorded fr
 A Project that had a missed year never counts as completed, and years played in it after the miss (from an older backup) don't count as years passed in that Project.
 
 **For each PM (30).** Each earns a star on the PM's card; all three make its frame gold.
-- **On the Job:** play 5 Projects as them.
-- **Trusted:** complete a 3-year Project as them.
+- **On the Job:** play 5 Projects as them. One counts once its first year has ended (section 4).
+- **Trusted:** complete a 3-year Project as them. Other lengths don't count.
 - **Signature Move** *(Balance)*:
 
 | PM | Signature Move |
 | --- | --- |
-| Dana | Pass a year with all 12 months met |
-| Theo | Pass a year with fewer than 300 clicks |
-| Jules | Keep one click streak going for a minute |
-| Hank | Build 100 housings in one year |
-| Priya | Dodge 5 issues with Forecast in one year |
-| Rosalind | Pass a year with every issue taken Safe |
-| Vic | Win 3 coin flips in a row |
-| Mina | Clear 8 Jobs on one workday |
-| Gordon | Earn 10,000 interest in one Project |
-| Peg | Keep the same perk for 3 years |
+| Dana | Pass a year with at least 9 months met |
+| Theo | Pass a year with fewer than 300 clicks by hand, held ones included; the robots' and Dot's don't count |
+| Jules | Keep one click streak going for 60 seconds |
+| Hank | Build 600 housings in one year |
+| Priya | Dodge 3 issues with Forecast in one year |
+| Rosalind | Pass a year with at least 8 issues taken Safe, none Risky and none settled by an ability; covered ones don't matter |
+| Vic | Win 4 coin flips in a row |
+| Mina | Clear 8 Jobs on one workday; Jobs finished by an ability don't count |
+| Gordon | Earn 10,000 interest in one year |
+| Peg | Keep the same perk for 3 years in a row |
+
+Goals that say "pass a year" need a passed year. The others also count in a year that was missed or left.
 
 **Projects (10):**
 
@@ -331,3 +333,31 @@ All ten PMs can be played. The seven's rules are the table in section 3; every n
 - **Rosalind** got a new card after the three rounds, because approvals and bonus passings alone did little for the year's goal: Permitting holds only a Job or two when she approves it. Safe choices that cost less, in two more rounds: 35 / 45 / 55 / 65%: 49%, +9 (automation first 59%, +17); 50 / 60 / 70 / 85%: 53%, **+13** (automation first 58%, +16). The other six were not played again: their rules are the same.
 - **Gordon** misses it by a little. Raising the interest twice changed nothing: more bonus alone hardly wins years. Accepted (section 3).
 - **Hank in the field** is above 88%. That player wins 82% with No PM, so there no PM can be both 10 points better and under 88%. Accepted (section 3).
+
+## 10. As built in 27.0
+
+Section 5 is built. The code: `src/achievements.js` (all 61, with every target in `TARGETS` at its top; the seven that unlock a PM share theirs with `src/pms.js`), the optional `ach` in `src/record.js`, the screens and the notice in `src/ui.js`. Nothing in the engine changed: the game plays as 26.1 to the last number.
+
+**Earning**
+- An achievement is worked out from the record alone, never from a counter of its own. Once earned it is in the record as `ach: { <id>: { at, told } }`, for good, whatever later happens to rows or targets. Joining two records keeps the earlier date. The record's version stays 1 and a save's 17: an older record has no `ach`, and that is valid.
+- `at` is the day the record says it was reached, not the day it was found.
+- Five more moments are written down during a year, so the totals also count years that were left: Risky rolls won, Escalations beaten, Reworks caught, clicks by hand, bonus spent. While a week runs, the clicks are written in steps of 25; at every pause, popup and week's end exactly. Years left before 27.0 don't have them.
+- **Over Delivered** and **Nothing Escapes** are about a whole year, so they count when it ends (missed or passed for the second). An Escalation of the year before that is beaten in January counts for the new year, as it does in Stats.
+- **Jules' streak** was not counted before 26.1, so a 0 from then is "not tracked".
+- **Peg:** the perk is kept at the start of Years 2, 3 and 4, so it takes a 5-year or an Endless Project.
+- A PM that is unlocked has the achievement that unlocks it, even if its target was changed since.
+- A year with test options earns nothing.
+
+**Saying so**
+- What an older record, a saved game or a backup proves is said in one popup, with the PMs it unlocks, over the start screen or the loaded game. It comes back until it is closed.
+- One earned during a week: a notice for 7 seconds in the place of the last issue's result (on a phone, and up to 1100px, the strip over the board). What stood there comes back after it. It waits while a popup is open. Several share it.
+- The next week report or year result lists them once. One that unlocks a PM is said with the PM, as one message.
+
+**The screen**
+- On the start screen and in the Menu. Four tabs; the PM tab has No PM, the ten and "All".
+- No PM has records but no stars. Records come from years that ended; the achievements' totals also count years that were left, and the screen says so.
+- The stars are also on the PM's card in "Who's running it?", on "Your PM" and on a year's result. All three make the frame gold, with a second line inside it. An S card has one line and a gold ground, a year's result one line, so the line count tells them apart without the color.
+
+**Where the mockup broke the design system**, the design system won: its counter and dates are in the game's number font at the design's smallest size or larger (it had 9 to 11px text); its own scrolling box for the PM's file is gone, the tab scrolls as in every popup; its gold frame differed from an S card's only by what was inside it; its "Close" says "Back", as in every popup opened from another.
+
+**Measured:** not yet.
