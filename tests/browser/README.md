@@ -499,7 +499,7 @@ Screenshots wait until no number is counting up (`[data-counting]`: the week rep
 | `pm-peg-320`, `-1440` | 26.1: Peg's second opening pick, the perk she keeps (also after a reload), her free rerolls. |
 | `pm-rosalind-320`, `-1440` | 26.1: an issue with Rosalind: the Safe card shows the smaller cost and names her card before the choice; every word whole. |
 | `pm-seven-390`, `-1440` | 26.1: Hank's second number, Priya's forecast, Rosalind's approval, Mina's jackpot, Gordon's interest. |
-| `ach-first` | 27.0: an older record: one message with its number and its PMs, again until it is closed, then never; nothing of it in the next report. |
+| `ach-first` | 27.0: an older record: one message with its number and its PMs, again until it is closed, then never; nothing of it in the next report. An achievement the game no longer has stays in the record and isn't counted. |
 | `ach-import` | 27.0: a backup, loaded twice: its achievements are said once and earned once. |
 | `ach-menu` | 27.0: the screen from the Menu during a week: the week waits, Back leads to the Menu; a game with test options earns nothing. |
 | `ach-screen-320`, `-390`, `-800`, `-1280`, `-1920` | 27.0: the four tabs, PMs with three stars, none, and locked, the records, the keyboard; the stars on the cards and on a year's result; all cards equally high; nothing cut. |

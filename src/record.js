@@ -9,7 +9,10 @@
 //   issues: { all, safe, covered, ability, won, lost } (won and lost: Risky rolls), jobs (cleared), sCards (taken), perks (equipped
 //   at the end), boards: { lit, built } (milestones with every end reward, or every unlock, owned),
 //   best: { built, day, risky, clean, bank, reach, robots } (stats.js, newFeats), spent, used: [ability ids],
-//   move (26.1, only with a PM in pms.js MOVES): the year's count for that PM's Signature Move }
+//   move (26.1, only with a PM in pms.js MOVES): the year's count for that PM's Signature Move,
+//   keeps (27.0, only with Peg): for how many years in a row, this one included, a perk in the hand at its end has been kept }
+//   Since 27.0 escalations also has late (of those beaten, how many had appeared in the year before), and boards has ends and owned
+//   (end rewards, and unlocks in all, owned). A row from before can't say: they are left out.
 //   missed, passed (ISO, only when there is something to say): another play of the same year (an old backup) was missed, or
 //   passed, and when. The row's own result and numbers never change; see `proves` for what a miss means.
 // A value nothing can prove is 'not tracked', never 0.
@@ -19,7 +22,8 @@
 //   replaced only by a higher one. No kind knows a target, so a target can change later.
 //   Kinds: built, day, risky, clean, bank, reach, robots, golden, sCards, slots (1: every perk slot filled), lit, boards, and
 //   used:<ability id> (1); move (26.1): as in a row; and, for the totals of a year that is never finished (27.0): won (Risky rolls),
-//   beaten (Escalations), caught (Reworks), hand (clicks by hand), spent (bonus passings).
+//   beaten (Escalations), late (of those, the ones that had appeared in the year before), caught (Reworks), hand (clicks by hand),
+//   spent (bonus passings); and ends and unlocks (27.0): the end rewards, and the unlocks in all, owned at once.
 //
 // PMs (26.0): pms: { <PM id>: { at: ISO date, told: where its unlock was mentioned } } for each PM whose target was reached (most,
 // unlock). It stays for good, whatever is found out about the rows later. Left out while there is none.
@@ -61,14 +65,20 @@
     const r = { id: e.id, project: e.project || e.id, year: e.year || 1, length: PJ.isLength(e.length) ? e.length : PJ.ENDLESS, pm: e.pm || null, seed: e.seed, build: e.build, ended: e.finished || e.lastPlayed,
       won: raw >= goal, raw: raw, goal: goal, bonus: num(d.yearBonus), bankEnd: num(d.bank), monthsMet: num(d.monthsMet),
       clicks: { hand: c && known(num(c.mouse)) && known(num(c.keyboard)) ? c.mouse + c.keyboard : NT, held: c ? num(c.held) : NT, robots: c ? num(c.crew) : NT },
-      escalations: { met: num(sp.escalations), beaten: num(sp.cleared) }, golden: { met: num(sp.golden), full: f ? num(f.golden) : NT }, reworks: { caught: num(sp.kept), missed: num(sp.missed) },
+      escalations: said({ met: num(sp.escalations), beaten: num(sp.cleared) }, { late: sp.late }), golden: { met: num(sp.golden), full: f ? num(f.golden) : NT }, reworks: { caught: num(sp.kept), missed: num(sp.missed) },
       issues: { all: num(i.count), safe: num(i.safe), covered: num(i.covered), ability: num(i.ability), won: num(i.riskyBetter), lost: num(i.riskyWorse) },
       jobs: num(st.jobs && st.jobs.completed), sCards: log ? log.filter(tookS).length : NT, perks: st.perks && Array.isArray(st.perks.loadout) ? st.perks.loadout.length : NT,
-      boards: { lit: num(b.lit), built: num(b.built) }, best: best, spent: f ? num(f.spent) : NT, used: f && Array.isArray(f.used) ? f.used.slice() : NT };
+      boards: said({ lit: num(b.lit), built: num(b.built) }, { ends: b.ends, owned: b.owned }), best: best, spent: f ? num(f.spent) : NT, used: f && Array.isArray(f.used) ? f.used.slice() : NT };
     if (e.kept) r.kept = true;
     if (PMS.MOVES[r.pm]) r.move = f ? num(f.move || 0) : NT;
+    if (r.pm === 'peg' && known(r.move) && log && known(r.perks)) {
+      const kept = log.find(function (x) { return x.a === 'keep'; }), mine = st.perks.loadout.filter(function (c) { return !PMS.card(c.f); });
+      r.keeps = kept && mine.some(function (c) { return c.f === kept.f; }) ? r.move + 1 : mine.length ? 1 : 0;
+    }
     return r;
   }
+  // `o` with those of `more` that a year could say (27.0: an older one can't).
+  function said(o, more) { Object.keys(more).forEach(function (k) { if (known(num(more[k]))) o[k] = more[k]; }); return o; }
   const BEST = ['built', 'day', 'risky', 'clean', 'bank', 'reach', 'robots'];
   const tookS = function (x) { return x.r === 'S' && (x.a === 'opening' || x.a === 'take' || x.a === 'replace'); };
   // When a year was missed, and when it was passed, in any play of it the record knows of (Infinity: never).
@@ -117,22 +127,24 @@
     const hand = isObj(st.input) ? st.input.mouse + st.input.keyboard : 0, sp = state.special && state.special.count;
     put('hand', rough ? hand - hand % ROUGH : hand);
     put('won', (state.issueLog || []).filter(function (x) { return x.outcome.kind === 'risky' && x.outcome.success; }).length);
-    if (sp) { put('beaten', sp.cleared); put('caught', sp.kept); }
+    if (sp) { put('beaten', sp.cleared); put('late', ST.lateEscalations(state)); put('caught', sp.kept); }
     if (Array.isArray(st.perks)) put('sCards', st.perks.filter(tookS).length);
     if (state.equipped.length >= state.config.maxPermanentPerks) out.slots = 1;
     if (state.tree && tree) {
-      const own = function (n) { return tree.owned(state, n.id); }, boards = { lit: 0, boards: 0 };
+      const own = function (n) { return tree.owned(state, n.id); }, boards = { lit: 0, boards: 0, ends: 0, unlocks: 0 };
       tree.STAGES.forEach(function (s) {
         const all = tree.nodes(s);
         if (all.filter(function (n) { return n.kind === 'end'; }).every(own)) boards.lit++;
         if (all.every(own)) boards.boards++;
+        boards.ends += all.filter(function (n) { return n.kind === 'end' && own(n); }).length;
+        boards.unlocks += all.filter(own).length;
       });
-      put('lit', boards.lit); put('boards', boards.boards);
+      Object.keys(boards).forEach(function (k) { put(k, boards[k]); });
     }
     return out;
   }
   // The tree is the only thing that still changes after a year has closed (the tech tree at the Q4 close).
-  const AFTER = ['lit', 'boards'];
+  const AFTER = ['lit', 'boards', 'ends', 'unlocks'];
   const high = function (o) { return o ? Math.max.apply(null, Object.keys(o).map(Number)) : 0; }; // the value of a moment
   // The record with this year's new or beaten moments, dated now; the same record when there are none. run: save.js's run.
   function note(rec, run, year, got, iso) {
@@ -210,7 +222,7 @@
   function validRow(r) {
     return head(r) && [r.missed, r.passed].every(function (d) { return d === undefined || isDate(d); }) && Number.isInteger(r.seed) && typeof r.build === 'string' && isDate(r.ended) && typeof r.won === 'boolean' && typeof r.raw === 'number' && typeof r.goal === 'number' && r.won === (r.raw >= r.goal) &&
       values(r, ['bonus', 'bankEnd', 'monthsMet', 'jobs', 'sCards', 'perks', 'spent']) && values(r.clicks, ['hand', 'held', 'robots']) && values(r.escalations, ['met', 'beaten']) && values(r.golden, ['met', 'full']) &&
-      values(r.reworks, ['caught', 'missed']) && values(r.issues, ['all', 'safe', 'covered', 'ability', 'won', 'lost']) && values(r.boards, ['lit', 'built']) && values(r.best, BEST) && (r.used === NT || Array.isArray(r.used)) && (r.move === undefined || value(r.move));
+      values(r.reworks, ['caught', 'missed']) && values(r.issues, ['all', 'safe', 'covered', 'ability', 'won', 'lost']) && values(r.boards, ['lit', 'built']) && values(r.best, BEST) && (r.used === NT || Array.isArray(r.used)) && [r.move, r.keeps, r.escalations.late, r.boards.ends, r.boards.owned].every(function (v) { return v === undefined || value(v); });
   }
   function validMoments(m) {
     return head(m) && isObj(m.got) && Object.keys(m.got).every(function (k) { return isObj(m.got[k]) && Object.keys(m.got[k]).length > 0 && Object.keys(m.got[k]).every(function (n) { return Number(n) > 0 && isDate(m.got[k][n]); }); });

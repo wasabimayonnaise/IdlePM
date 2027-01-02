@@ -10,20 +10,20 @@
 //   count: 'most' (the highest n), 'sum' (all n together) or 'kinds' (how many different keys).
 (function (root, factory) {
   const isNode = typeof module === 'object' && module.exports;
-  const api = isNode ? factory(require('./config.js'), require('./pms.js'), require('./tree.js'), require('./abilities.js'), require('./record.js'))
-    : factory(root.IdlePM.config, root.IdlePM.pms, root.IdlePM.tree, root.IdlePM.abilities, root.IdlePM.record);
+  const api = isNode ? factory(require('./config.js'), require('./pms.js'), require('./abilities.js'), require('./record.js'))
+    : factory(root.IdlePM.config, root.IdlePM.pms, root.IdlePM.abilities, root.IdlePM.record);
   if (isNode) module.exports = api;
   else { root.IdlePM = root.IdlePM || {}; root.IdlePM.achievements = api; }
-})(typeof self !== 'undefined' ? self : this, function (C, PMS, TR, AB, REC) {
+})(typeof self !== 'undefined' ? self : this, function (C, PMS, AB, REC) {
   'use strict';
 
   // Every target. The seven that unlock a PM have theirs in pms.js (TARGETS), shared with the unlock.
   const TARGETS = {
     job: 5, trusted: 3, // Projects played; the length of the completed one
-    dana: 9, theo: 300, jules: 60, hank: 600, priya: 3, rosalind: 8, vic: 4, mina: 8, gordon: 10000, peg: 3,
-    endless: 10, over: 25, // years; % over the goal
-    risky: 50, escalations: 25, reworks: 10, clicks: 5000,
-    spent: 100000, robots: 5, reach: 8, abilities: AB.LIST.length, slots: C.maxPermanentPerks, boards: TR.STAGES.length, pms: PMS.LIST.length
+    dana: 9, theo: 300, jules: 120, hank: 600, priya: 3, rosalind: 8, vic: 4, mina: 8, gordon: 10000, peg: 3,
+    endless: 10, over: 10, escapes: 3, // years; % over the goal; the length of the Project
+    risky: 50, escalations: 25, reworks: 50, clicks: 25000,
+    spent: 100000, robots: 5, reach: 20, abilities: AB.LIST.length, slots: C.maxPermanentPerks, unlocks: 20, pms: PMS.LIST.length
   };
   const T = TARGETS, NT = REC.NOT_TRACKED;
   const num = function (n) { return n.toLocaleString('en-US'); };
@@ -37,7 +37,8 @@
     rec.rows.forEach(function (r) { by.set(r.id, { id: r.id, pm: r.pm, row: r, got: {} }); });
     rec.moments.forEach(function (m) { const y = by.get(m.id); if (y) y.got = m.got; else by.set(m.id, { id: m.id, pm: m.pm, row: null, got: m.got }); });
     return { rec: rec, years: Array.from(by.values()),
-      projects: REC.projects(rec).map(function (p) { const r = p.rows[0]; return Object.assign(p, { pm: r.pm, length: r.length, from: Math.min.apply(null, p.rows.map(function (x) { return ms(x.ended); })) }); }) };
+      // left: the years of it that have not ended (moments).
+      projects: REC.projects(rec).map(function (p) { const r = p.rows[0]; return Object.assign(p, { left: rec.moments.filter(function (m) { return m.project === p.id && !REC.has(rec, m.id); }), pm: r.pm, length: r.length, from: Math.min.apply(null, p.rows.map(function (x) { return ms(x.ended); })) }); }) };
   }
   // One number of a year: the most its row and its moments say (an unfinished year has only moments). null: nothing to say.
   function value(y, kind, fromRow) {
@@ -64,6 +65,32 @@
   const all = function (list, n) { return list.some(function (v) { return v === NT; }) ? NT : n; };
   const handAndHeld = function (r) { return known(r.clicks.hand) && known(r.clicks.held) ? r.clicks.hand + r.clicks.held : NT; };
 
+  // ---------- every Escalation of a Project ----------
+  // An Escalation belongs to the year it appeared in. Of the years of one Project: how many had each of theirs beaten ({ n, at }), NT
+  // beside it when a year can't say. Every one of them needs the Project completed and at least one Escalation met.
+  function escapes(p) {
+    const years = [], out = [];
+    let clean = 0, met = 0, at = 0, blind = false, carried = 0; // carried: how many came along from the year before (null: nobody knows)
+    for (let y = 1; y <= T.escapes + 1; y++) years.push(p.rows.find(function (r) { return r.year === y; }));
+    for (let y = 0; y < T.escapes; y++) {
+      const r = years[y], e = r && r.escalations, next = years[y + 1], left = p.left.find(function (x) { return x.year === y + 2; });
+      if (!r) { if (p.rows.some(function (x) { return x.year > y + 1; })) blind = true; carried = null; continue; }
+      // Beaten in its own year: what a year before 27.0 counted holds only when nothing can have come along.
+      const own = !known(e.beaten) ? NT : known(e.late) ? e.beaten - e.late : carried === 0 ? e.beaten : NT;
+      const after = next && known(next.escalations.late) ? next.escalations.late : left && left.got.late ? REC.high(left.got.late) : next ? NT : 0;
+      carried = own !== NT && own >= e.met ? 0 : null;
+      met += known(e.met) ? e.met : 0;
+      if (!r.won && !r.passed) continue; // a missed year ends the Project
+      if (e.met === 0 || (known(e.met) && own !== NT && own >= e.met)) { clean++; at = Math.max(at, ms(r.ended)); }
+      else if (known(e.met) && own !== NT && after !== NT && own + after >= e.met) { clean++; at = Math.max(at, next ? ms(next.ended) : ms(left.got.late[after])); }
+      else if (!known(e.met) || own === NT || after === NT) blind = true;
+    }
+    const done = completed({ projects: [p] }, T.escapes)[0];
+    if (clean >= T.escapes && !(done && met)) clean = T.escapes - 1;
+    if (clean || !blind) out.push({ n: clean, at: done ? Math.max(at, done.at) : at });
+    return blind ? out.concat(NT) : out;
+  }
+
   // ---------- the PMs' Signature Moves ----------
   // move: what the year counted for that PM. Jules' streak is counted since 26.1: a 0 says nothing.
   const move = function (pm) { return yearly('move', function (r) { return r.move === undefined || (pm === 'jules' && !r.move) ? NT : r.move; }, pm); };
@@ -72,7 +99,7 @@
     theo: { how: 'Pass a year with fewer than ' + T.theo + ' clicks by hand. Held clicks count too; the robots\' and Dot\'s don\'t.', target: 1,
       of: function (f) { return passed(f, 'theo', function (r) { const n = handAndHeld(r); return n === NT ? NT : n < T.theo ? 1 : 0; }); },
       note: function (f) { const l = passed(f, 'theo', handAndHeld).filter(function (x) { return x !== NT; }); return l.length ? 'Fewest in a passed year: ' + num(Math.min.apply(null, l.map(function (x) { return x.n; }))) : ''; } },
-    jules: { how: 'Keep one click streak going for ' + T.jules + ' seconds.', target: T.jules, unit: ' seconds', of: move('jules') },
+    jules: { how: 'Keep one click streak going for ' + T.jules / 60 + ' minutes.', target: T.jules, unit: ' seconds', of: move('jules') },
     hank: { how: 'Build ' + T.hank + ' housings in one year.', target: T.hank, of: move('hank') },
     priya: { how: 'Dodge ' + T.priya + ' issues with Forecast in one year.', target: T.priya, of: move('priya') },
     rosalind: { how: 'Pass a year with at least ' + T.rosalind + ' issues taken Safe, none taken Risky and none settled by an ability. Covered ones don\'t matter.', target: T.rosalind,
@@ -80,7 +107,9 @@
     vic: { how: 'Win ' + T.vic + ' coin flips in a row.', target: T.vic, of: move('vic') },
     mina: { how: 'Clear ' + T.mina + ' Jobs on one workday. Jobs finished by an ability don\'t count.', target: T.mina, of: yearly('day', best('day'), 'mina') },
     gordon: { how: 'Earn ' + num(T.gordon) + ' interest in one year.', target: T.gordon, of: move('gordon') },
-    peg: { how: 'Keep the same perk for ' + T.peg + ' years in a row.', target: T.peg, of: move('peg') }
+    // In the hand at the end of each (record.js keeps), the last one passed. Or what the next year says as it starts: kept for so many.
+    peg: { how: 'Keep the same perk for ' + T.peg + ' years in a row and pass the third. Year 1 counts as the first.', target: T.peg, unit: ' years',
+      of: function (f) { return passed(f, 'peg', function (r) { return known(r.keeps) ? r.keeps : NT; }).concat(move('peg')(f)); } }
   };
 
   // ---------- the list ----------
@@ -116,9 +145,8 @@
   opens('board', 'big-night', 'Big Night', 'mina', yearly('day', best('day')));
   add('board', 'rubber-stamped', 'Rubber Stamped', 'Win ' + T.risky + ' Risky rolls in total.', T.risky, yearly('won', function (r) { return r.issues.won; }), { count: 'sum' });
   add('board', 'boss-level', 'Boss Level', 'Beat ' + T.escalations + ' Escalations in total.', T.escalations, yearly('beaten', function (r) { return r.escalations.beaten; }), { count: 'sum' });
-  add('board', 'nothing-escapes', 'Nothing Escapes', 'Beat every Escalation in one year.', 1,
-    yearly(null, function (r) { const e = r.escalations; return all([e.met, e.beaten], e.met > 0 && e.beaten >= e.met ? 1 : 0); }),
-    { note: function (f) { const l = f.rec.rows.map(function (r) { return r.escalations; }).filter(function (e) { return known(e.met) && known(e.beaten) && e.met > 0; }).sort(function (a, b) { return b.beaten / b.met - a.beaten / a.met || b.met - a.met; }); return l.length ? 'Best year: ' + l[0].beaten + ' of ' + l[0].met : ''; } });
+  add('board', 'nothing-escapes', 'Nothing Escapes', 'Complete a ' + T.escapes + '-year Project and beat every Escalation in each of its years. An Escalation counts for the year it appeared in.', T.escapes,
+    function (f) { return [].concat.apply([], f.projects.filter(function (p) { return p.length === T.escapes; }).map(escapes)); }, { unit: ' years' });
   add('board', 'pure-gold', 'Pure Gold', 'Take a Golden Job to its full multiplier.', 1, yearly('golden', function (r) { return r.golden.full; }));
   add('board', 'rest-in-peace', 'Rest in Peace', 'Catch ' + T.reworks + ' Reworks in total.', T.reworks, yearly('caught', function (r) { return r.reworks.caught; }), { count: 'sum' });
   add('board', 'persistent', 'Persistent', 'Make ' + num(T.clicks) + ' clicks by hand in total.', T.clicks, yearly('hand', function (r) { return r.clicks.hand; }), { count: 'sum' });
@@ -138,8 +166,9 @@
   }, { count: 'kinds' });
   add('build', 'full-hand', 'Full Hand', 'Fill every perk slot.', 1, yearly('slots', function (r) { return r.perks === NT ? NT : r.perks >= T.slots ? 1 : 0; }));
   add('build', 's-tier', 'S-Tier', 'Take an S card.', 1, yearly('sCards', function (r) { return r.sCards; }));
-  add('build', 'lit-up', 'Lit Up', 'Own every end reward on one milestone\'s board.', 1, yearly('lit', function (r) { return r.boards.lit; }));
-  add('build', 'fully-built', 'Fully Built', 'Own every unlock on every board.', T.boards, yearly('boards', function (r) { return r.boards.built; }), { unit: ' boards' });
+  // Since 27.0 a year says how many ends and unlocks it had; before, only a whole board's ends prove one.
+  add('build', 'lit-up', 'Lit Up', 'Own one end reward, on any board.', 1, yearly('ends', function (r) { return known(r.boards.ends) ? r.boards.ends : r.boards.lit > 0 ? 1 : NT; }));
+  add('build', 'branching-out', 'Branching Out', 'Own ' + T.unlocks + ' unlocks at once in one Project.', T.unlocks, yearly('unlocks', function (r) { return known(r.boards.owned) ? r.boards.owned : NT; }), { unit: ' unlocks' });
   const TABS = [['pms', 'PMs'], ['projects', 'Projects'], ['board', 'On the board'], ['build', 'Building up']];
 
   // ---------- how far one is ----------

@@ -128,14 +128,14 @@ A Project that had a missed year never counts as completed, and years played in 
 | --- | --- |
 | Dana | Pass a year with at least 9 months met |
 | Theo | Pass a year with fewer than 300 clicks by hand, held ones included; the robots' and Dot's don't count |
-| Jules | Keep one click streak going for 60 seconds |
+| Jules | Keep one click streak going for 2 minutes |
 | Hank | Build 600 housings in one year |
 | Priya | Dodge 3 issues with Forecast in one year |
 | Rosalind | Pass a year with at least 8 issues taken Safe, none Risky and none settled by an ability; covered ones don't matter |
 | Vic | Win 4 coin flips in a row |
 | Mina | Clear 8 Jobs on one workday; Jobs finished by an ability don't count |
 | Gordon | Earn 10,000 interest in one year |
-| Peg | Keep the same perk for 3 years in a row |
+| Peg | Keep the same perk for 3 years in a row and pass the third. Year 1 counts as the first, so a 3-year Project is enough |
 
 Goals that say "pass a year" need a passed year. The others also count in a year that was missed or left.
 
@@ -150,7 +150,7 @@ Goals that say "pass a year" need a passed year. The others also count in a year
 | Still Here | Pass 10 years in an Endless Project |
 | Every Kind | Complete a 1, 3 and 5-year Project |
 | Seen It All | Pass 3 years in one Project (unlocks Peg) |
-| Over Delivered | Beat a year's goal by 25% |
+| Over Delivered | Beat a year's goal by 10% |
 | Flying Solo | Complete a 3-year Project with no PM |
 | Full Roster | Unlock all ten PMs |
 
@@ -161,10 +161,10 @@ Goals that say "pass a year" need a passed year. The others also count in a year
 | Boots On, Clean Month, By the Book, Hot Streak, Big Night | The five unlocks in section 3, with the same targets (14 Jobs, a month without an issue, 8 taken Safe, 3 Risky wins, 6 Jobs) |
 | Rubber Stamped | Win 50 Risky rolls in total |
 | Boss Level | Beat 25 Escalations in total |
-| Nothing Escapes | Beat every Escalation in one year |
+| Nothing Escapes | Complete a 3-year Project and beat every Escalation in each of its three years. A year without one is fine, but the Project needs at least one. An Escalation counts for the year it appeared in |
 | Pure Gold | Take a Golden Job to its full multiplier |
-| Rest in Peace | Catch 10 Reworks in total |
-| Persistent | 5,000 clicks by hand in total |
+| Rest in Peace | Catch 50 Reworks in total |
+| Persistent | 25,000 clicks by hand in total |
 
 **Building up (10):**
 
@@ -174,12 +174,12 @@ Goals that say "pass a year" need a passed year. The others also count in a year
 | Big Spender | Spend 100,000 bonus in total |
 | First Robot | Put a robot to work |
 | Robot Parade | Have all five robots working at once |
-| Big Moment | Fire one ability that reaches 8 Jobs at once |
+| Big Moment | Fire one ability that reaches 20 Jobs at once |
 | Full Toolbox | Use all 15 abilities at least once |
 | Full Hand | Fill every perk slot |
 | S-Tier | Take an S card |
-| Lit Up | Own every end reward on one milestone's board |
-| Fully Built | Own every unlock on every board |
+| Lit Up | Own one end reward, on any board |
+| Branching Out | Own 20 unlocks at once in one Project (levels don't count). It replaces Fully Built, every unlock on every board, which may return later |
 
 
 
@@ -341,10 +341,13 @@ Section 5 is built. The code: `src/achievements.js` (all 61, with every target i
 **Earning**
 - An achievement is worked out from the record alone, never from a counter of its own. Once earned it is in the record as `ach: { <id>: { at, told } }`, for good, whatever later happens to rows or targets. Joining two records keeps the earlier date. The record's version stays 1 and a save's 17: an older record has no `ach`, and that is valid.
 - `at` is the day the record says it was reached, not the day it was found.
-- Five more moments are written down during a year, so the totals also count years that were left: Risky rolls won, Escalations beaten, Reworks caught, clicks by hand, bonus spent. While a week runs, the clicks are written in steps of 25; at every pause, popup and week's end exactly. Years left before 27.0 don't have them.
-- **Over Delivered** and **Nothing Escapes** are about a whole year, so they count when it ends (missed or passed for the second). An Escalation of the year before that is beaten in January counts for the new year, as it does in Stats.
+- Eight more moments are written down during a year, so a year that is left counts too: Risky rolls won, Escalations beaten, and how many of those had appeared in the year before, Reworks caught, clicks by hand, bonus spent, and the end rewards and unlocks owned. While a week runs, the clicks are written in steps of 25; at every pause, popup and week's end exactly. Years left before 27.0 don't have them.
+- **Over Delivered** counts when its year ends.
+- **Nothing Escapes:** an Escalation belongs to the year it appeared in. Every year says how many of the Escalations it beat had appeared in the year before (`late`; the game's state is unchanged: a beaten one stays in the year's list of Jobs with its arrival week). Those count for the year before and never for the new one; one that is never beaten counts against its own year. One of Year 3 can still be beaten in a Year 4 when the Project is kept going. Stats still shows all that were beaten in a year. With today's numbers none lives that long: the last one appears in Week 44 and is due by Week 47. A year from before 27.0 doesn't say `late`: it is proved when it beat all of its own and nothing can have come along into it, otherwise it is not tracked.
+- **Lit Up** and **Branching Out** count what is owned during a year and in the tree open after it. A year from before 27.0 isn't tracked.
 - **Jules' streak** was not counted before 26.1, so a 0 from then is "not tracked".
-- **Peg:** the perk is kept at the start of Years 2, 3 and 4, so it takes a 5-year or an Endless Project.
+- **Peg:** the perk kept at the start of Years 2 and 3 must still be in the hand at the end of a passed Year 3 (`keeps` in the year's row; one that is replaced starts again at 1). A year from before 27.0 doesn't say what was in the hand, but the next year's start does.
+- An achievement this version doesn't know (Fully Built, from the first drafts of 27.0) stays in the record and is neither shown nor counted.
 - A PM that is unlocked has the achievement that unlocks it, even if its target was changed since.
 - A year with test options earns nothing.
 
@@ -360,7 +363,7 @@ Section 5 is built. The code: `src/achievements.js` (all 61, with every target i
 
 **Where the mockup broke the design system**, the design system won: its counter and dates are in the game's number font at the design's smallest size or larger (it had 9 to 11px text); its own scrolling box for the PM's file is gone, the tab scrolls as in every popup; its gold frame differed from an S card's only by what was inside it; its "Close" says "Back", as in every popup opened from another.
 
-**Measured** (`tests/sim-achievements.js`, on GitHub: one 3-year Project for each of 60 seeds; No PM "automation first" and each PM the way it is made for, 11 runs). No target was changed. "Reached" is the lowest to the highest run, of 60 seeds.
+**Measured** (`tests/sim-achievements.js`, on GitHub: one 3-year Project for each of 60 seeds; No PM "automation first" and each PM the way it is made for, 11 runs). This is the first round, with the targets as they were then. "Reached" is the lowest to the highest run, of 60 seeds.
 
 | Achievement (target) | Reached | When, the middle seed | Middle and highest value | Suggestion |
 |---|---|---|---|---|
@@ -375,4 +378,6 @@ Section 5 is built. The code: `src/achievements.js` (all 61, with every target i
 | Lit Up (one board's ends) | 0 | - | none | one end reward (from 6,120): a whole board costs about 2.9 million |
 | Persistent (5,000 in total) | 60 | Year 1, Week 14 or 15 | 30,000 to 52,000 | 100,000 |
 
-Boss Level and Rubber Stamped take two to four Projects, as meant. First Robot and Full Hand are free, as first steps. Of the Signature Moves, Jules' 60 seconds is reached by every seed in Year 1 (the middle longest streak of three years is 168 seconds). Theo's and Priya's were never reached, but the simulated player makes about 10,000 clicks a year and doesn't go for Forecast, so that says nothing about them; Peg's can't come before a fourth year.
+Boss Level and Rubber Stamped take two to four Projects, as meant. First Robot and Full Hand are free, as first steps. Of the Signature Moves, Jules' 60 seconds is reached by every seed in Year 1 (the middle longest streak of three years is 168 seconds). Theo's and Priya's were never reached, but the simulated player makes about 10,000 clicks a year and doesn't go for Forecast, so that says nothing about them; Peg's, as it was then, couldn't come before a fourth year.
+
+**After the new goals (2027-01-02):** measured again below.

@@ -122,6 +122,10 @@
   // The next year's counters: the bank it starts with, and what was spent after the last year closed.
   function nextFeats(state) { const f = featsOf(state); return newFeats(Math.floor(state.bonusBank), f ? f.later : 0); }
 
+  // The Escalations of the year before that were beaten in this one: a cleared Job stays listed until its year is over, and one
+  // that came along from last year arrived before Week 1 (engine.js, startNextYear).
+  function lateEscalations(state) { return state.jobs.filter(function (j) { return j.special === 'escalation' && j.stage === 'cleared' && j.arrivedWeek < 1; }).length; }
+
   // ---------- ui hooks (input) ----------
   // recent: a transient list of recent click times (not saved) used for the peak within any 1 real second.
   // count: how many Follow Ups this call credited (an automatic tick applies several at once); default 1. Source 'crew' is
@@ -258,11 +262,14 @@
     // unlock (built) owned.
     let feats = NOT_TRACKED;
     if (live(stats.feats)) { feats = { used: stats.feats.used.slice() }; FEATS.forEach(function (k) { feats[k] = stats.feats[k]; }); if (stats.feats.move) feats.move = stats.feats.move; }
-    const boards = { lit: 0, built: 0 };
+    // 27.0: also how many end rewards, and how many unlocks in all, are owned.
+    const boards = { lit: 0, built: 0, ends: 0, owned: 0 };
     if (state.tree) E.tree.STAGES.forEach(function (st) {
       const nodes = E.tree.nodes(st), own = function (n) { return E.tree.owned(state, n.id); };
       if (nodes.filter(function (n) { return n.kind === 'end'; }).every(own)) boards.lit++;
       if (nodes.every(own)) boards.built++;
+      boards.ends += nodes.filter(function (n) { return n.kind === 'end' && own(n); }).length;
+      boards.owned += nodes.filter(own).length;
     });
 
     return {
@@ -281,7 +288,8 @@
         // Build 20: Jobs whose lines Design has shown, and reviewed Jobs with and without permits.
         lines: lines, permits: { needed: permits, none: known.length - permits } },
       // Build 19: this year's Special Jobs (engine state.special.count).
-      special: Object.assign({}, state.special.count),
+      // late (27.0): of the Escalations cleared, those that had appeared in the year before.
+      special: Object.assign({}, state.special.count, { late: lateEscalations(state) }),
       stages: stages,
       clicks: clicks,
       // ability: an Issue ability chosen as the third card (Build 14); Second Look, Rollback and Fast Resubmit stay Risky.
@@ -322,5 +330,5 @@
 
   return { SPEED_NAMES: SPEED_NAMES, speedKey: speedKey, optionsText: optionsText, NOT_TRACKED: NOT_TRACKED, SOURCES: SOURCES, create: create, notTracked: notTracked, onStep: onStep, onClock: onClock, onPerk: onPerk,
     FEATS: FEATS, nextFeats: nextFeats, onBuilt: onBuilt, onCleared: onCleared, onRisky: onRisky, onMonth: onMonth, onBank: onBank, onSpend: onSpend, onGoldenFull: onGoldenFull, onRobots: onRobots, onMove: onMove, onAbility: onAbility,
-    onFollowUp: onFollowUp, onVisible: onVisible, onPause: onPause, snapshot: snapshot, validate: validate };
+    onFollowUp: onFollowUp, onVisible: onVisible, onPause: onPause, lateEscalations: lateEscalations, snapshot: snapshot, validate: validate };
 });

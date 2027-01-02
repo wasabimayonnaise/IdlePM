@@ -5,7 +5,7 @@
 // Project a seed, and keeps a permanent record as the page does: the moments after every week, a row after every year. Clicks count as
 // the page counts them (by hand, held).
 //
-//   node tests/sim-achievements.js [--seeds=1-60] [--years=3] [--jobs=N] [--runs=automation:none,risky:vic] [--json=FILE] [--shard=2/20] [--join=DIR]
+//   node tests/sim-achievements.js [--seeds=1-60] [--years=3] [--jobs=N] [--runs=automation:none,risky:vic] [--json=FILE] [--shard=2/20] [--join=DIR] [--all]
 //
 // 60 seeds take hours of processor time: run it on GitHub (.github/workflows/achievements.yml), not on a PC.
 'use strict';
@@ -15,6 +15,8 @@ process.argv.slice(2).forEach((a) => { const m = /^--([^=]+)(?:=(.*))?$/.exec(a)
 const E = require('../src/engine.js'), AP = require('./autoplay.js'), CONFIG = require('../src/config.js'), REC = require('../src/record.js'), ACH = require('../src/achievements.js'), H = require('../src/history.js'), TR = require('../src/tree.js'), SV = require('../src/save.js');
 const PLAYERS = { automation: {}, 'by-hand': { clicker: 'by-hand' }, risky: { issues: 'risky' }, safe: { issues: 'A' } };
 const RUNS = ['automation:none', 'automation:dana', 'automation:theo', 'by-hand:jules', 'by-hand:hank', 'automation:priya', 'safe:rosalind', 'automation:mina', 'risky:vic', 'automation:gordon', 'automation:peg'];
+// The goals changed on 2027-01-02, measured again: only these are reported (--all: every one).
+const CHANGED = ['jules:move', 'peg:move', 'over-delivered', 'nothing-escapes', 'rest-in-peace', 'persistent', 'big-moment', 'lit-up', 'branching-out'];
 const DAY = 864e5, iso = (week) => new Date(Date.UTC(2026, 0, 1) + week * DAY).toISOString(), weekOf = (at) => Math.round((Date.parse(at) - Date.UTC(2026, 0, 1)) / DAY);
 
 function play(name, seed, years) {
@@ -39,18 +41,15 @@ function play(name, seed, years) {
 const files = (dir) => [].concat(...fs.readdirSync(dir, { withFileTypes: true }).map((d) => d.isDirectory() ? files(path.join(dir, d.name)) : /\.json$/.test(d.name) ? [path.join(dir, d.name)] : []));
 const mid = (l) => l.slice().sort((a, b) => a - b)[Math.floor((l.length - 1) / 2)], n = (x) => x.toLocaleString('en-US');
 const when = (w) => 'Y' + Math.min(3, Math.floor((w - 1) / 48) + 1) + ' W' + ((w - 1) % 48 + 1);
-// Other targets to compare: how many of the games' last values reach them.
-const OTHER = { 'over-delivered': [10, 15, 20], 'rest-in-peace': [15, 20, 50], persistent: [25000, 50000], 'big-moment': [12, 16, 20, 25], 'big-spender': [25000, 50000], 'rubber-stamped': [20, 30], 'boss-level': [15, 20], 'rainy-day-fund': [8000, 15000] };
 // For each run: how many seeds earned it, the middle one's week, and the middle and highest value after all the years that were played.
 function report(all) {
   const say = require('./ci/say.js'), texts = [];
   RUNS.filter((r) => all.some((x) => x.run === r)).forEach((r) => {
-    const games = all.filter((x) => x.run === r), ids = ACH.LIST.filter((a) => a.id in games[0].value);
+    const games = all.filter((x) => x.run === r), ids = ACH.LIST.filter((a) => a.id in games[0].value && (ARGS.all || CHANGED.indexOf(a.id) >= 0));
     const rows = ids.map((a) => { const e = games.filter((g) => a.id in g.got).map((g) => g.got[a.id]), v = games.map((g) => g.value[a.id]), by = [1, 2, 3].map((y) => e.filter((w) => w <= 48 * y).length); return '| ' + [a.id, n(a.target), e.length + ' of ' + games.length, by.join(' / '), e.length ? when(mid(e)) : '-', n(mid(v)), n(Math.max(...v))].join(' | ') + ' |'; });
-    const other = ids.filter((a) => OTHER[a.id]).map((a) => a.id + ' ' + OTHER[a.id].map((t) => n(t) + ': ' + games.filter((g) => g.value[a.id] >= t).length).join(', ')).join('; ');
     const esc = [].concat(...games.map((g) => g.escalations)), full = esc.filter((x) => x[0] && x[1] >= x[0]).length;
     const text = '**' + r + '**, ' + games.length + ' seeds; years started ' + [1, 2, 3].map((y) => games.filter((g) => g.years.length >= y).length).join(' / ') + '; years with every Escalation beaten ' + full + ' of ' + esc.length + ', met a year ' + mid(esc.map((x) => x[0])) + '\n\n' +
-      ['| Achievement | Target | Earned | By Year 1 / 2 / 3 | Middle one | Middle value | Highest |', '|---|---|---|---|---|---|---|'].concat(rows).join('\n') + '\n\nAt other targets: ' + other;
+      ['| Achievement | Target | Earned | By Year 1 / 2 / 3 | Middle one | Middle value | Highest |', '|---|---|---|---|---|---|---|'].concat(rows).join('\n');
     console.log('\n' + text); say.summary(text); texts.push(text);
   });
   // GitHub shows ten notes of a step at most: two runs share one.
