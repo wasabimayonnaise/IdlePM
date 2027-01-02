@@ -360,4 +360,19 @@ Section 5 is built. The code: `src/achievements.js` (all 61, with every target i
 
 **Where the mockup broke the design system**, the design system won: its counter and dates are in the game's number font at the design's smallest size or larger (it had 9 to 11px text); its own scrolling box for the PM's file is gone, the tab scrolls as in every popup; its gold frame differed from an S card's only by what was inside it; its "Close" says "Back", as in every popup opened from another.
 
-**Measured:** not yet.
+**Measured** (`tests/sim-achievements.js`, on GitHub: one 3-year Project for each of 60 seeds; No PM "automation first" and each PM the way it is made for, 11 runs). No target was changed. "Reached" is the lowest to the highest run, of 60 seeds.
+
+| Achievement (target) | Reached | When, the middle seed | Middle and highest value | Suggestion |
+|---|---|---|---|---|
+| Over Delivered (25%) | 0 to 1 | - | 6 to 10%, 27% | 10% (8 to 31 of 60; 15% is 1 to 2) |
+| Nothing Escapes (1 year) | 36 to 60 | Year 1 or 2 | - | every year of a 3-year Project: free for anyone who clicks by hand |
+| Rest in Peace (10 in total) | 47 to 60 | Year 2, Week 32 | 16 to 18, 21 | 50 |
+| Big Spender (100,000 in total) | 0 | - | 34,000 to 52,000, 68,150 | keep: about three Projects |
+| Robot Parade (5) | 43 to 58 | Year 2, Week 13 to 37 | - | keep |
+| Big Moment (8 Jobs) | 45 to 58 | Year 2, Weeks 1 to 28 | 14 to 17, 61 | 20 (15 to 22 of 60) |
+| Full Toolbox (15 in total) | 0 | - | 1, 2 | keep, as a far goal: one ability costs 5,020 to 27,850 with the unlocks before it |
+| Fully Built (139 unlocks) | 0 | - | no board | 20 unlocks in one Project (about 52,500): the whole tree costs well over a billion |
+| Lit Up (one board's ends) | 0 | - | none | one end reward (from 6,120): a whole board costs about 2.9 million |
+| Persistent (5,000 in total) | 60 | Year 1, Week 14 or 15 | 30,000 to 52,000 | 100,000 |
+
+Boss Level and Rubber Stamped take two to four Projects, as meant. First Robot and Full Hand are free, as first steps. Of the Signature Moves, Jules' 60 seconds is reached by every seed in Year 1 (the middle longest streak of three years is 168 seconds). Theo's and Priya's were never reached, but the simulated player makes about 10,000 clicks a year and doesn't go for Forecast, so that says nothing about them; Peg's can't come before a fourth year.
