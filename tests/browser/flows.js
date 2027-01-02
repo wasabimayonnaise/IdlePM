@@ -1081,7 +1081,7 @@ async function importSave(g, file) {
   await g.goto('seed=9'); await g.waitScreen('opening'); await g.choose('opening-pick', 0, 'opening-take'); await g.waitNoScreen();
   await g.click('menu-button'); await g.waitScreen('menu'); await g.click('run-panel-toggle');
   await g.page.setFiles('[data-test="import-file"]', file);
-  await g.waitScreen('confirm-import'); await g.click('confirm-replace');
+  await g.waitScreen('confirm-import'); await g.click('confirm-replace'); await g.run(pageCloseOld);
 }
 flows['save-week-close'] = async function (env) {
   let g = await env.game(); const dir = path.dirname(g.page.ctx.downloadDir || require('os').tmpdir());
@@ -3395,7 +3395,7 @@ async function importTreeBackup(env, g, query, bank, atRecap, build14) {
   await (touch ? g.tap('run-panel-toggle') : g.click('run-panel-toggle'));
   await g.page.setFiles('[data-test="import-file"]', file);
   await g.waitScreen('confirm-import');
-  await (touch ? g.tap('confirm-replace') : g.click('confirm-replace'));
+  await (touch ? g.tap('confirm-replace') : g.click('confirm-replace')); await g.run(pageCloseOld);
   return file;
 }
 // The open tree, read through its hooks.
@@ -4256,7 +4256,7 @@ async function importAbilityBackup(env, g, opts) {
   await (touch ? g.tap('run-panel-toggle') : g.click('run-panel-toggle'));
   await g.page.setFiles('[data-test="import-file"]', b.file);
   await g.waitScreen('confirm-import');
-  await (touch ? g.tap('confirm-replace') : g.click('confirm-replace'));
+  await (touch ? g.tap('confirm-replace') : g.click('confirm-replace')); await g.run(pageCloseOld);
   return b;
 }
 // The dock's ability buttons, read through their hooks.
@@ -8637,7 +8637,7 @@ function pageAchWhole() {
 }
 flows['ach-first'] = async function (env) {
   const g = await env.game(); g.keepOld = true; await g.page.viewport(1440, 900); await setRecord(g, oldRecord());
-  await g.waitScreen('ach-old'); let a = await g.run(pageAch); const n = Number((/earned (\d+) achievements/.exec(a.title) || [])[1]); env.check(n >= 6 && a.counter.indexOf(n + ' / 61') >= 0, 'one message with the number: ' + a.title + ', ' + a.counter);
+  await g.waitScreen('ach-old'); let a = await g.run(pageAch); const n = Number((/earned (\d+) achievements/.exec(a.title) || [])[1]); env.check(n === 5 && a.counter.indexOf(n + ' / 61') >= 0, 'one message with the number: ' + a.title + ', ' + a.counter);
   env.check(/Hank/.test(await g.text('ach-old-pms')) && /Peg/.test(await g.text('ach-old-pms')), 'the PMs it unlocked are in the same message: ' + await g.text('ach-old-pms')); let b = await g.run(pageAchWhole); env.check(!b.length, 'all of it whole ' + b.join('; '));
   await g.page.reload(); await g.waitStart(); await g.waitScreen('ach-old'); await g.click('ach-old-open'); await g.waitScreen('achievements'); a = await g.run(pageAch); env.check(a.stored === n && !a.untold && a.who === 'none' && a.back === 'Back', 'the button leads to the screen, and they are written down: ' + JSON.stringify([a.stored, a.untold, a.who]));
   await g.click('dialog-close'); await g.waitStart(); await g.page.reload(); await g.waitStart(); await sleep(600); env.check(!(await g.status()).screen, 'a reload says nothing again'); const before = await g.run(() => localStorage.getItem('idlepm:record'));
@@ -8691,7 +8691,8 @@ for (const [w, h] of [[320, 640], [390, 844], [800, 900], [1101, 800], [1440, 90
 flows['ach-menu'] = async function (env) {
   const g = await pmGame(env, 'dana', 1440, 900, 'seed=4&issueChance=0&week=600'); const sim = () => g.run(() => window.idlePMState.simMs);
   await g.click('menu-button'); await g.waitScreen('menu'); await g.click('menu-achievements'); await g.waitScreen('achievements'); const a = await g.run(pageAch), t = await sim(); env.check(a.who === 'dana' && a.back === 'Back', 'this Project\'s PM is chosen: ' + a.who); await sleep(700); env.check(await sim() === t, 'the week waits'); await g.click('dialog-close'); await g.waitScreen('menu'); await g.click('menu-close'); await g.waitNoScreen(); await sleep(600); env.check(await sim() > t, 'and goes on');
-  await g.run(() => { const f = window.idlePMState.stats.feats; f.built = 14; f.robots = 5; }); await sleep(6500); env.check(await g.run(() => document.getElementById('ach-notice').hidden && !Object.keys(JSON.parse(localStorage.getItem('idlepm:record')).ach || {}).length), 'a game with test options earns nothing'); noErrors(env, g);
+  const ids = () => g.run(() => Object.keys(JSON.parse(localStorage.getItem('idlepm:record')).ach || {}).join()), had = await ids(); // the PMs unlocked for this flow have theirs
+  await g.run(() => { const f = window.idlePMState.stats.feats; f.built = 14; f.robots = 5; f.reach = 20; }); await sleep(6500); env.check(await g.run(() => document.getElementById('ach-notice').hidden) && await ids() === had && !/robot-parade|big-moment/.test(had), 'a game with test options earns nothing'); noErrors(env, g);
 };
 
 const DEFAULT_ORDER = ['ach-first', 'ach-import', 'ach-menu', 'ach-screen-320', 'ach-screen-390', 'ach-screen-800', 'ach-screen-1280', 'ach-screen-1920', 'ach-notice-320', 'ach-notice-390', 'ach-notice-800', 'ach-notice-1101', 'ach-notice-1440', 'pm-rosalind-320', 'pm-rosalind-1440', 'tree-favorites-320', 'tree-favorites-b-320', 'tree-favorites-390', 'tree-favorites-b-390', 'tree-favorites-1280', 'tree-favorites-b-1280', 'tree-favorites-1920', 'tree-favorites-b-1920', 'tree-favorite-look', 'pm-replaced', 'pm-stamps-passed', 'pm-stamps-missed', 'pm-stamps-complete', 'pm-coin-320', 'pm-coin-390', 'pm-coin-1440', 'pm-peg-320', 'pm-peg-1440', 'pm-seven-390', 'pm-seven-1440', 'special-numbers-320', 'special-numbers-390', 'special-numbers-1101', 'special-numbers-1440', 'pm-choose', 'pm-unlocks', 'pm-board', 'pm-monday', 'pm-clicks-1440', 'pm-clicks-1101', 'pm-clicks-390', 'pm-clicks-320', 'pm-hand', 'pm-results', 'pm-size-320', 'pm-size-390', 'pm-size-800', 'pm-size-1101', 'pm-size-1280', 'pm-size-1300', 'pm-size-1440', 'project-lengths', 'project-keys', 'project-replace', 'project-complete', 'project-missed', 'project-ended-before', 'project-old-save', 'project-backup', 'project-size-320', 'project-size-390', 'project-size-1440', 'ability-freeze', 'ability-skip', 'ability-low-motion', 'ability-effects-1', 'ability-effects-2', 'ability-effects-3', 'phone-ability-effects-1', 'phone-ability-effects-2', 'phone-ability-effects-3', 'phone-second-look-text', 'tree-ability-outline', 'unit-tests', 'load', 'new-run', 'follow-up', 'press-counts', 'phone-press-counts-320', 'phone-press-counts-375', 'phone-press-counts-390', 'phone-press-counts-412', 'job-tiles-1440', 'job-tiles-1366', 'job-tiles-1101', 'job-tiles-800', 'job-tiles-320', 'job-tiles-375', 'job-tiles-390', 'job-tiles-412', 'job-escalation-1440', 'job-golden-1440', 'job-escalation-1101', 'job-golden-1101', 'job-escalation-320', 'job-golden-320', 'job-escalation-375', 'job-golden-375', 'job-escalation-390', 'job-golden-390', 'job-escalation-412', 'job-golden-412', 'pause-speed', 'week-report', 'issue', 'month-close', 'year-end', 'queue', 'queue-fit', 'many-slots', 'save-week-close', 'save-19-year', 'save-20-year', 'year2-board', 'intake-pad', 'intake-pad-phone', 'board-ui', 'crew', 'sheet', 'popups', 'popup-guard', 'phone-popup-guard-320', 'phone-popup-guard-375', 'phone-popup-guard-390', 'phone-popup-guard-412', 'autosave', 'stats', 'two-tab', 'backup', 'phone-board', 'phone-popups', 'phone-fit-board', 'phone-fit-popups', 'phone-details', 'phone-touch-switch', 'phone-title-fit', 'tree', 'phone-tree', 'tree-maps', 'tree-rings-1440', 'tree-rings-390', 'tree-split', 'tree-split-hold', 'save-21-year', 'save-22-holding', 'save-24-abilities', 'save-24-first', 'tree-migration', 'quarter-budget', 'issue-stamp', 'look', 'abilities', 'ability-issue', 'phone-abilities', 'forecast-called-off', 'issues-ui', 'phone-issues-ui-320', 'phone-issues-ui-375', 'phone-issues-ui-390', 'phone-issues-ui-412', 'phone-issue-texts-320', 'phone-issue-texts-375', 'phone-issue-texts-390', 'phone-issue-texts-412', 'phone-strip-320', 'phone-strip-375', 'phone-strip-390', 'phone-strip-412', 'issues-old-saves', 'board-layout', 'ends', 'phone-ends', 'board-on-screen', 'ce-cards', 'design-cards', 'permitting-cards', 'card-tags', 'construction-cards', 'activation-cards', 'fc-cards', 'mini-labels', 'phone-check',

@@ -4877,9 +4877,11 @@
   function pmNews(where) {
     if (run.custom || passive) return '';
     updateRecord(Date.now()); // what this week or year has just reached
-    const ids = REC.news(record, where), ach = ACH.news(record, where), by = function (pm) { return ach.find(function (id) { return ACH.get(id).unlocks === pm; }); };
+    // A PM that waits for the one message about an older record (sayOld) is said there, not here.
+    const wait = ACH.waiting(record).map(function (id) { return ACH.get(id).unlocks; });
+    const ids = REC.news(record, where).filter(function (pm) { return wait.indexOf(pm) < 0; }), ach = ACH.news(record, where), by = function (pm) { return ach.find(function (id) { return ACH.get(id).unlocks === pm; }); };
     const rest = ach.filter(function (id) { return ids.indexOf(ACH.get(id).unlocks) < 0; });
-    setRecord(ACH.told(REC.told(record, where), ach, where));
+    setRecord(ACH.told(wait.length ? record : REC.told(record, where), ach, where));
     return ids.map(function (id) {
       const p = PMS.get(id), a = by(id);
       return '<div class="pm-news" data-test="pm-news" data-pm="' + id + '">' + PA.portrait(id, 'win') + '<p><b>New PM: ' + esc(p.first) + '.</b> ' + (a ? 'Achievement earned: <b>' + esc(ACH.get(a).name) + '.</b> ' : '') + esc(p.unlock.text) + '</p></div>';

@@ -2767,7 +2767,7 @@ button.fav-go { min-height: 40px; padding: 0 14px; font-size: 13px; }
 .ach-star { flex: none; display: block; width: 24px; height: 24px; } .ach-star path { fill: none; stroke: var(--line-300); stroke-width: 1.6; stroke-dasharray: 3 2; stroke-linejoin: round; }
 .ach-star.on path { fill: var(--gold); stroke: var(--gold-light); stroke-width: 1; stroke-dasharray: none; }
 /* All three of a PM: a second gold line inside the frame. An S card has one line and a gold ground; this has two and keeps its own ground. */
-.master { --ring: var(--gold); }
+:is(.pm-card, button.pm-tile).master { --ring: var(--gold); }
 .pm-card.master::before, .pm-tile.master::before, .ach-who.master::before { content: ""; position: absolute; inset: 7px; border: 1px solid var(--gold); pointer-events: none; }
 .pm-tile.master::before { inset: 4px; z-index: 1; }
 .pm-card.master { padding: 17px 20px 18px; }
